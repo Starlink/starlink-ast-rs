@@ -445,14 +445,63 @@ fn check_empty_transform() {
     assert_eq!(yo[1], y[1]);
 }
 
+/// testmoc.c `checkOrderZero`: a MaxOrder of zero starts the search at order
+/// zero, so each of the twelve cells is in the Moc if its centre is in the
+/// Region or on a selected pixel.
+/// The centre of cell zero is at RA 45 degrees, Dec arcsin(2/3).
 #[test]
-fn check_add_region_order_zero() {
+fn order_zero_is_accepted() {
+    // A Circle that holds only the centre of cell zero.
     let mut moc = Moc::new();
     moc.set_max_order(0).unwrap();
-    let err = moc
-        .add_region(CmpOperator::Or, circle(1.2, 0.3, 0.2).as_ref())
-        .unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Invar);
+    moc.add_region(
+        CmpOperator::Or,
+        circle(45.0 * DD2R, (2.0_f64 / 3.0).asin(), 30.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+    check_cells(&moc, "0/0");
+
+    // A Circle about the north pole that holds the centres of the four cells
+    // around that pole and the four on the equator.
+    let mut moc = Moc::new();
+    moc.set_max_order(0).unwrap();
+    moc.add_region(
+        CmpOperator::Or,
+        circle(0.0, 90.0 * DD2R, 100.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+    check_cells(&moc, "0/0-7");
+
+    // An image two degrees across, centred on the centre of cell zero, with
+    // every pixel selected.
+    let mut fc = FitsChan::new().unwrap();
+    fc.set_fits_f("CRVAL1", 45.0, " ", true).unwrap();
+    fc.set_fits_f("CRVAL2", (2.0_f64 / 3.0).asin() / DD2R, " ", true)
+        .unwrap();
+    fc.set_fits_f("CRPIX1", 10.5, " ", true).unwrap();
+    fc.set_fits_f("CRPIX2", 10.5, " ", true).unwrap();
+    fc.set_fits_f("CDELT1", -0.1, " ", true).unwrap();
+    fc.set_fits_f("CDELT2", 0.1, " ", true).unwrap();
+    fc.set_fits_s("CTYPE1", "RA---TAN", " ", true).unwrap();
+    fc.set_fits_s("CTYPE2", "DEC--TAN", " ", true).unwrap();
+    fc.clear_card().unwrap();
+    let Some(AnyObject::FrameSet(iwcs)) = fc.read().unwrap() else {
+        panic!("expected a FrameSet");
+    };
+    let data = vec![1.0_f32; 400];
+    let mut moc = Moc::new();
+    moc.set_max_order(0).unwrap();
+    moc.add_pixel_mask(
+        CmpOperator::Or,
+        &iwcs,
+        0.0_f32,
+        PixelOper::Gt,
+        None,
+        &data,
+        [20, 20],
+    )
+    .unwrap();
+    check_cells(&moc, "0/0");
 }
 
 #[test]

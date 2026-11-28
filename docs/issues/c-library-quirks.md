@@ -2757,6 +2757,7 @@ When MinOrder exceeds MaxOrder, `IncorporateCells` takes the ranges to MaxOrder 
 
 Fixed on `u/timj/norm-unit` in 28473801: `AddRegion` reports AST__INVAR, and the ranges are negated at MaxOrder; `testmoc` `checkAddRegionOrderZero` and `checkOversampleNegate`, which segfault and fail without the fixes.
 The port follows both; `tests/test_region_moc_add_oracle.rs` (`oversample_negated`, `errors_match_c`).
+Upstream `a91c3190` later accepts a MaxOrder of 0 in both functions instead and starts at order zero, as the port now does.
 
 ### RESOLVED (upstream c95aa801): a Moc's boundary mesh depends on the platform's `qsort`, and an empty Moc's `Transform` indexes out of bounds
 
