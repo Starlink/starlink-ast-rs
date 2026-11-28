@@ -504,6 +504,59 @@ fn order_zero_is_accepted() {
     check_cells(&moc, "0/0");
 }
 
+/// A Region that covers more than half the sky is the area outside its
+/// boundary in every projection that could be used to look for its cells.
+/// The expected cells of this Circle, of radius 150 degrees about the south
+/// pole, are those with centers south of Dec +60.
+#[test]
+fn a_large_region_is_the_area_outside_its_boundary() {
+    let mut moc = ordered(2, 2);
+    moc.add_region(
+        CmpOperator::Or,
+        circle(0.0, -90.0 * DD2R, 150.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+    check_cells(&moc, "0/4-11 1/0-2 4-6 8-10 12-14 2/12 28 44 60");
+}
+
+/// The cells of a Region that is the area outside its boundary are found by
+/// searching for the cells of its complement and negating them, so the
+/// search covers only the box around the boundary, however large the Region
+/// is and however fine the grid at MinOrder.
+/// This Circle of radius 170 degrees has the same cells as the complement of
+/// the Circle of radius 10 degrees about the opposite point, except where a
+/// cell center is so close to the shared boundary that rounding puts it on
+/// different sides in the two calculations.
+#[test]
+fn a_large_region_at_high_order_uses_the_complement() {
+    let mut moc = Moc::new();
+    moc.set_max_order(16).unwrap();
+    moc.add_region(
+        CmpOperator::Or,
+        circle(20.0 * DD2R, 30.0 * DD2R, 170.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+
+    let mut moc2 = Moc::new();
+    moc2.set_max_order(16).unwrap();
+    moc2.add_moc_string(CmpOperator::Or, false, -1, "0/0-11")
+        .unwrap();
+    moc2.add_region(
+        CmpOperator::Xor,
+        circle(200.0 * DD2R, -30.0 * DD2R, 10.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+
+    // The area of the symmetric difference of the two Mocs, in cells at
+    // order 16, must be no more than a handful of the cells along the
+    // boundary.
+    moc.add_region(CmpOperator::Xor, &moc2).unwrap();
+    let r2d = 180.0 / PI;
+    let cell = 4.0 * PI * r2d * r2d * 3600.0 * 3600.0 / (12.0 * 4.0_f64.powi(16));
+    let area = moc.moc_area() / cell;
+    assert!(area <= 100.0, "the Mocs differ by {area} cells");
+}
+
 #[test]
 fn check_oversample_negate() {
     let mut reg = circle(1.2, 0.3, 0.2);
