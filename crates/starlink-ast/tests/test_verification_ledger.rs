@@ -254,6 +254,15 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          xml_escape_exclusions_still_differ fails when it matches C again",
     ),
     (
+        "test_line_geometry.rs",
+        "LINE_CONTAINS_EXCLUDED",
+        13,
+        "sky `line_contains` cases whose committed C result predates upstream \
+         746873e0, which puts a point at the end of a sky line outside it; \
+         recapture line_geometry_probe on macOS. \
+         excluded_line_contains_cases_still_differ fails when one matches the oracle",
+    ),
+    (
         "../../ast-plotter-wasm/tests/test_plotter.rs",
         "PLOTTER_EXCLUDED",
         7,

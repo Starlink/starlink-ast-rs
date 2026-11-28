@@ -73,17 +73,91 @@ fn line_offset_matches_the_c_library() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Why every case of [`LINE_CONTAINS_EXCLUDED`] is excluded.
+const LINE_CONTAINS_REASON: &str = "the committed oracle predates upstream 746873e0: its cosine clamp puts a point at the start of a sky line inside it, and its tolerance puts a point at the end outside; recapture `line_geometry_probe` on macOS, whose values the file holds (its `plain` recipe does not link on Linux)";
+
+/// The `line_contains` cases whose committed C result is the old library's.
+/// Each is (frame id, segment, point), as the failure messages print them.
+/// The entry `("sky", 10, [1.0, -0.5])` is listed twice because the oracle holds that case twice.
+/// The companion test fails when the oracle is recaptured and an entry must go.
+const LINE_CONTAINS_EXCLUDED: &[(&str, usize, [f64; 2], &str)] = &[
+    (
+        "sky",
+        1,
+        [0.09999999999999999, 0.19999999999999998],
+        LINE_CONTAINS_REASON,
+    ),
+    ("sky", 1, [0.1, 0.2], LINE_CONTAINS_REASON),
+    (
+        "sky",
+        4,
+        [-0.08318530717958629, 0.09999999999999999],
+        LINE_CONTAINS_REASON,
+    ),
+    ("sky", 4, [0.10000000000000005, -0.1], LINE_CONTAINS_REASON),
+    ("sky", 4, [6.2, 0.1], LINE_CONTAINS_REASON),
+    ("sky", 4, [0.1, -0.1], LINE_CONTAINS_REASON),
+    ("sky", 10, [1.0, -0.5], LINE_CONTAINS_REASON),
+    ("sky", 10, [1.0, 0.49999999999999994], LINE_CONTAINS_REASON),
+    ("sky", 10, [1.0, -0.5], LINE_CONTAINS_REASON),
+    ("sky", 10, [1.0, 0.5], LINE_CONTAINS_REASON),
+    (
+        "sky_perm",
+        4,
+        [-0.08318530717958629, 0.09999999999999999],
+        LINE_CONTAINS_REASON,
+    ),
+    ("sky_perm", 4, [6.2, 0.1], LINE_CONTAINS_REASON),
+    ("sky_perm", 4, [0.1, -0.1], LINE_CONTAINS_REASON),
+];
+
+fn is_line_contains_excluded(id: &str, seg: usize, point: [f64; 2]) -> bool {
+    LINE_CONTAINS_EXCLUDED
+        .iter()
+        .any(|&(i, s, p, _)| i == id && s == seg && p == point)
+}
+
+fn line_contains_port(id: &str, seg: usize, point: &[f64; 2]) -> bool {
+    let f = frame(id);
+    f.line_contains(&line(f.as_ref(), seg).unwrap(), point)
+        .unwrap()
+}
+
 #[test]
 fn line_contains_matches_the_c_library() {
     let mut failures = Vec::new();
     for &(id, seg, point, want) in cases::LINE_CONTAINS_CASES {
-        let f = frame(id);
-        let got = f
-            .line_contains(&line(f.as_ref(), seg).unwrap(), &point)
-            .unwrap();
+        if is_line_contains_excluded(id, seg, point) {
+            continue;
+        }
+        let got = line_contains_port(id, seg, &point);
         if got != want {
             failures.push(format!(
                 "{id} segment {seg} {point:?}: got {got}, C gives {want}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn excluded_line_contains_cases_still_differ() {
+    let mut failures = Vec::new();
+    for &(id, seg, point, _) in LINE_CONTAINS_EXCLUDED {
+        let mut found = false;
+        for &(i, s, p, want) in cases::LINE_CONTAINS_CASES {
+            if i == id && s == seg && p == point {
+                found = true;
+                if line_contains_port(id, seg, &point) == want {
+                    failures.push(format!(
+                        "{id} segment {seg} {point:?}: the port now equals the oracle; remove it from LINE_CONTAINS_EXCLUDED"
+                    ));
+                }
+            }
+        }
+        if !found {
+            failures.push(format!(
+                "{id} segment {seg} {point:?}: no such case in the oracle; remove it from LINE_CONTAINS_EXCLUDED"
             ));
         }
     }
