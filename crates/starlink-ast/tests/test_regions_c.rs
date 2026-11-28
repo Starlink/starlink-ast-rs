@@ -114,6 +114,49 @@ fn check_polygon_mask_large_lobe() {
     );
 }
 
+/// `checkPolygonThroughVertex`: whether a position is inside a Polygon is
+/// decided by counting the edges crossed by a line to it from a point inside
+/// the Polygon. A square about a pole with its vertices on the meridians at
+/// RA 0, 6, 12 and 18 hours has its inside point at the pole, so the line to
+/// every position on those meridians passes through a vertex; such a position
+/// is inside only if it is nearer the pole than the vertices are.
+#[test]
+fn check_polygon_through_vertex() {
+    const DEC: [f64; 9] = [89.0, 80.0, 61.0, 59.0, 30.0, 0.0, -30.0, -60.0, -89.0];
+    let d2r = std::f64::consts::PI / 180.0;
+
+    for south in [false, true] {
+        // The vertices are in the order that puts the pole inside the Polygon.
+        let vertices: Vec<Vec<f64>> = (0..4)
+            .map(|i| {
+                let lon = if south { i } else { 3 - i } as f64 * 90.0 * d2r;
+                vec![lon, if south { -60.0 } else { 60.0 } * d2r]
+            })
+            .collect();
+        let poly = PolygonBuilder::new(SkyFrame::new(SkySystem::Icrs), vertices)
+            .unwrap()
+            .build()
+            .unwrap();
+
+        for j in 0..4 {
+            for dec in DEC {
+                let (x, y) = (j as f64 * 90.0 * d2r, if south { -dec } else { dec } * d2r);
+                let inside = tran_point(&poly, [x, y])[0] != BAD_VALUE;
+                let want = y.abs() > 60.5 * d2r && ((y < 0.0) == south);
+                assert_eq!(
+                    inside,
+                    want,
+                    "({},{}) is {} a square about the {} pole: wrong side of the boundary",
+                    x / d2r,
+                    y / d2r,
+                    if inside { "inside" } else { "outside" },
+                    if south { "south" } else { "north" }
+                );
+            }
+        }
+    }
+}
+
 /// `checkRemoveRegions`: a Circle clips points outside it; a FrameSet that
 /// `convert_to` makes from a Galactic Frame to the ICRS Circle clips them
 /// too, through the Region in its Mapping; `remove_regions` drops the

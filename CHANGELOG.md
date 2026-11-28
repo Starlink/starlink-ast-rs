@@ -74,6 +74,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: a position on the sky is on the right side of a Polygon's boundary when the line to it from the Polygon's inside point passes through a vertex; a point at the end of a sky line is outside it however its distance was rounded, so a point where two edges join is in exactly one of them.
 - `starlink-ast`: a `Moc` with a MaxOrder of zero accepts a Region or a pixel mask, starting at order zero and keeping each of the twelve cells whose center is in the Region or on a selected pixel, where it failed with `ErrorCode::Invar`.
 - `starlink-ast`: a position at a pole, or on a meridian between two polar HEALPix facets, is now inside a `Moc` that contains it, as in the C library; such positions were reported outside.
 - `starlink-ast`: a Region covering about half the sky or more is now added to a `Moc` whole; its cells outside the box round its boundary were left out.

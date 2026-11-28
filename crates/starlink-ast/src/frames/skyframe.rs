@@ -3383,8 +3383,13 @@ fn fmt_decimal_yr(year: f64) -> String {
 /// Determine whether a great-circle segment includes a point known to lie on
 /// its great circle. Returns `(included, dist)` where `dist` is the distance in
 /// radians from the line's start to the point, measured forwards along the
-/// line. The end point is not part of the segment. Mirrors C `LineIncludes`
-/// (skyframe.c:5659).
+/// line.
+///
+/// The start of the line is part of it and the end is not, so that where lines
+/// are joined end to start, as the edges of a Polygon are, a point at a join
+/// is in exactly one of them. A point within `1e-10` radians of the end is
+/// outside the line however its distance was rounded, as a point that far
+/// before the start is taken to be at the start and so inside.
 fn sky_line_includes(
     sl: &SkyLineDef,
     length: f64,
@@ -3392,7 +3397,9 @@ fn sky_line_includes(
     point: &[f64; 3],
 ) -> (bool, f64) {
     // Unsigned distance of the point from the start, 0 - 180 degs.
-    let t1 = pal::dvdv(&sl.start, point);
+    // Rounding can leave the cosine marginally outside -1 to 1 for a point at
+    // the start of the line or opposite it.
+    let t1 = pal::dvdv(&sl.start, point).clamp(-1.0, 1.0);
     let mut t2 = crate::math::acos(t1);
 
     // If the point is more than 90 degrees from the quarter point it is in the
@@ -3405,7 +3412,11 @@ fn sky_line_includes(
     let result = if infinite {
         true
     } else if length > 0.0 {
-        t2 < length
+        // A line too short for the margin is tested as it stands: the arc
+        // cosine cannot resolve a distance below about 1e-8 radians from
+        // zero, so a line that short is in effect a point.
+        let tol = if length > 2.0e-10 { 1.0e-10 } else { 0.0 };
+        t2 < length - tol
     } else {
         t2 == 0.0
     };
