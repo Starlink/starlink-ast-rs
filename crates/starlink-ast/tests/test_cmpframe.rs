@@ -436,3 +436,66 @@ fn match_with_a_selection_of_no_axes() {
     let out = fs.transform(&ps, true).unwrap();
     assert_eq!(out.point(0).to_vec(), [5.0, BAD_VALUE, BAD_VALUE]);
 }
+
+/// testcmpframe.c `check_region_components_equal`: CmpFrames with Region
+/// components compare equal to one built from the same components, to a
+/// copy and to their dump read back, and unequal to one whose Region
+/// differs or whose components are swapped; CmpFrames of plain Frames
+/// still compare by conversion.
+#[test]
+fn region_components_compare_by_component() {
+    use starlink_ast::regions::{BoxRegion, BoxRegionBuilder};
+    use starlink_ast::{AnyObject, from_native_string};
+
+    let pixel = || BasicFrameBuilder::new(1).domain("PIXEL").build().unwrap();
+    let bx = |lo: f64, hi: f64| {
+        BoxRegionBuilder::from_bounds(pixel(), &[lo], &[hi])
+            .unwrap()
+            .build()
+            .unwrap()
+    };
+    let (ba, bb, bc) = (bx(70.0, 120.0), bx(750.0, 1200.0), bx(750.0, 1300.0));
+    let cmp = |a: &BoxRegion, b: &BoxRegion| {
+        CmpFrame::new(Box::new(a.clone()), Box::new(b.clone())).unwrap()
+    };
+    let (cf1, cf2, cf3) = (cmp(&ba, &bb), cmp(&ba, &bb), cmp(&ba, &bc));
+    let copy = cf1.clone();
+    let reread = match from_native_string(&native_dump(&AnyObject::CmpFrame(cf1.clone())).unwrap())
+        .unwrap()
+    {
+        AnyObject::CmpFrame(f) => f,
+        other => panic!("read a {}", other.class_name()),
+    };
+    assert!(Frame::equal(&cf1, &cf2));
+    assert!(Frame::equal(&cf1, &copy));
+    assert!(Frame::equal(&cf1, &reread));
+    assert!(!Frame::equal(&cf1, &cf3));
+    assert!(!Frame::equal(&cf1, &cmp(&bb, &ba)));
+    let plain = || CmpFrame::new(Box::new(pixel()), Box::new(pixel())).unwrap();
+    assert!(Frame::equal(&plain(), &plain()));
+}
+
+/// The C library returns a CmpFrame holding a Region as the Mapping between
+/// that Frame and itself; the port's Frames are not Mappings, so it reports
+/// the gap instead of guessing a UnitMap.
+#[test]
+fn a_frameset_cannot_yet_map_through_a_cmpframe_holding_a_region() {
+    use starlink_ast::frames::{Frame, FrameRef, FrameSet};
+    use starlink_ast::regions::BoxRegionBuilder;
+
+    let pixel = || BasicFrameBuilder::new(1).domain("PIXEL").build().unwrap();
+    let bx = BoxRegionBuilder::from_bounds(pixel(), &[70.0], &[120.0])
+        .unwrap()
+        .build()
+        .unwrap();
+    let cf = CmpFrame::new(Box::new(bx), Box::new(pixel())).unwrap();
+    let fs = FrameSet::new(Box::new(cf));
+    let err = fs.mapping(FrameRef::Base, FrameRef::Current).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Inter);
+
+    // A Frame attribute set through the FrameSet re-fuses its Mappings,
+    // which asks for the same Mapping.
+    let mut fs = fs;
+    let err = Frame::set_title(&mut fs, "x").unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Inter);
+}
