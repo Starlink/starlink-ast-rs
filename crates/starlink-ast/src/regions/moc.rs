@@ -2952,7 +2952,7 @@ fn bounds_at_minorder(
 /// the sky outside the box is either all inside or all outside the Region,
 /// and each such part adjoins the box.
 /// So the Region extends beyond the box if, and only if, it contains
-/// positions in the ring of cells round the box.
+/// positions in the ring of cells around the box.
 /// Each cell of the ring is tested at its corners, the centers of its edges
 /// and its center.
 // C: moc.c RegionBeyondBox
