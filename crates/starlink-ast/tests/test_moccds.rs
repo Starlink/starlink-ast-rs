@@ -38,13 +38,25 @@
 //!   For two Polygons `polygon_coverage` fails one of the crate's debug
 //!   assertions, so that cross-check runs for them only in a build without
 //!   debug assertions; `POLYGON_COVERAGE_EXCLUDED` names them and why.
+//!
+//! Three ignored tests, `sweep_positions`, `sweep_circles` and
+//! `sweep_polygons`, apply the same rules to many cases drawn from a
+//! deterministic pseudo-random generator and to cases placed on cell
+//! boundaries, at the poles and on the meridians at multiples of 90 degrees.
+//! They are run in a release build with
+//! `cargo test -p starlink-ast --release --test regions test_moccds::sweep_ -- --ignored --nocapture`.
+//! Each prints a summary and every disagreement, then fails if there was one.
+//! The sweeps of Regions set aside, rather than compare, the cells whose
+//! center is within 1E-6 degrees of an edge, and choose for each Region the
+//! highest order up to the one drawn at which it covers no more than about
+//! 100000 cells, so that testing every cell stays cheap.
 
 use cdshealpix::nested;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::frames::{SkyFrame, SkySystem};
 use starlink_ast::mappings::Mapping;
 use starlink_ast::regions::{CircleBuilder, CmpOperator, Moc, PolygonBuilder, Region};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 const DD2R: f64 = PI / 180.0;
 
@@ -682,4 +694,569 @@ fn text() {
         equal(&moc, &back),
         "the string MOC '{written}' was not read back as written"
     );
+}
+
+/// The most cells a sweep expects a Region's Moc to hold, which bounds the
+/// order chosen for it.
+const SWEEP_CELLS: f64 = 100_000.0;
+
+/// A deterministic pseudo-random generator, splitmix64, so that a sweep
+/// tests the same cases on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn new() -> Self {
+        Rng(0x0005_EED0_FA57_C0DE)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A value uniform in `[0, 1)`.
+    fn uniform(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+    }
+
+    /// A value uniform in `[lo, hi)`.
+    fn range(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * self.uniform()
+    }
+
+    /// An integer uniform in `[0, n)`.
+    fn below(&mut self, n: u64) -> u64 {
+        self.next_u64() % n
+    }
+
+    /// A position uniform on the sphere, as longitude and latitude in
+    /// radians.
+    fn sky(&mut self) -> (f64, f64) {
+        (self.range(0.0, TAU), self.range(-1.0, 1.0).asin())
+    }
+
+    /// A unit vector uniform within `radius` (radians) of the unit vector
+    /// `c`.
+    fn in_cap(&mut self, c: [f64; 3], radius: f64) -> [f64; 3] {
+        let ct = self.range(radius.cos(), 1.0);
+        let st = (1.0 - ct * ct).max(0.0).sqrt();
+        let phi = self.range(0.0, TAU);
+        let (e1, e2) = tangent_basis(c);
+        norm([
+            ct * c[0] + st * (phi.cos() * e1[0] + phi.sin() * e2[0]),
+            ct * c[1] + st * (phi.cos() * e1[1] + phi.sin() * e2[1]),
+            ct * c[2] + st * (phi.cos() * e1[2] + phi.sin() * e2[2]),
+        ])
+    }
+}
+
+/// Two unit vectors that with `c` make an orthonormal basis.
+fn tangent_basis(c: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let axis = if c[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let e1 = norm(cross(axis, c));
+    (e1, cross(c, e1))
+}
+
+/// What a sweep found, printed by [`Tally::finish`].
+struct Tally {
+    name: &'static str,
+    start: std::time::Instant,
+    cases: usize,
+    compared: usize,
+    set_aside: usize,
+    disagreements: Vec<String>,
+}
+
+impl Tally {
+    fn new(name: &'static str) -> Self {
+        Tally {
+            name,
+            start: std::time::Instant::now(),
+            cases: 0,
+            compared: 0,
+            set_aside: 0,
+            disagreements: Vec::new(),
+        }
+    }
+
+    /// Print the summary and every disagreement, then assert that there was
+    /// none.
+    fn finish(self, items: &str) {
+        let elapsed = self.start.elapsed().as_secs_f64();
+        println!(
+            "{}: {} cases, {} {items} compared, {} near-edge {items} set aside, \
+             {} disagreements, {elapsed:.1} s",
+            self.name,
+            self.cases,
+            self.compared,
+            self.set_aside,
+            self.disagreements.len()
+        );
+        for d in &self.disagreements {
+            println!("DISAGREEMENT {d}");
+        }
+        assert!(
+            self.disagreements.is_empty(),
+            "{}: {} disagreements with the CDS library; the first:\n{}",
+            self.name,
+            self.disagreements.len(),
+            self.disagreements
+                .iter()
+                .take(20)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+}
+
+/// Whether a Moc contains a position given in radians.
+fn contains_rad(moc: &Moc, lon: f64, lat: f64) -> bool {
+    let (xo, yo) = moc.tran2(&[lon], &[lat], true).unwrap();
+    xo[0] != BAD_VALUE && yo[0] != BAD_VALUE
+}
+
+/// The cells at `order` a Moc holds, read from its string MOC.
+fn moc_cells(moc: &Moc, order: u8) -> Vec<u64> {
+    let text = moc.get_moc_string(false).unwrap();
+    let mut cells = Vec::new();
+    let mut shift = 0;
+    for token in text.split_whitespace() {
+        let range = match token.split_once('/') {
+            Some((o, rest)) => {
+                let o: u8 = o.parse().unwrap();
+                shift = 2 * u32::from(order - o);
+                rest
+            }
+            None => token,
+        };
+        if range.is_empty() {
+            continue;
+        }
+        let (lo, hi) = match range.split_once('-') {
+            Some((a, b)) => (a.parse::<u64>().unwrap(), b.parse::<u64>().unwrap()),
+            None => {
+                let a = range.parse::<u64>().unwrap();
+                (a, a)
+            }
+        };
+        cells.extend((lo << shift)..((hi + 1) << shift));
+    }
+    cells.sort_unstable();
+    cells
+}
+
+/// The centers of every cell at each order up to 8, as unit vectors.
+fn all_centers() -> Vec<Vec<[f64; 3]>> {
+    (0..=8u8)
+        .map(|order| {
+            (0..nested::n_hash(order))
+                .map(|c| center(order, c))
+                .collect()
+        })
+        .collect()
+}
+
+/// The highest order up to `order` at which a Region covering `fraction`
+/// of the sky holds no more than [`SWEEP_CELLS`] cells.
+fn bounded_order(order: u8, fraction: f64) -> u8 {
+    (0..=order)
+        .rev()
+        .find(|&o| fraction * nested::n_hash(o) as f64 <= SWEEP_CELLS)
+        .unwrap_or(0)
+}
+
+/// Compare the cells of a Region's Moc with the cells whose center the
+/// reference puts inside, leaving out the cells the reference sets aside
+/// as too near the edge, and record any difference.
+///
+/// `classify` gives, for a cell's center, whether it is inside and its
+/// distance in radians from the nearest edge.
+fn compare_region(
+    tally: &mut Tally,
+    order: u8,
+    region: &dyn Region,
+    centers: &[[f64; 3]],
+    classify: impl Fn([f64; 3]) -> (bool, f64),
+    what: &str,
+) {
+    tally.cases += 1;
+    let mut near = Vec::new();
+    let mut expected = Vec::new();
+    for (cell, &c) in centers.iter().enumerate() {
+        let (inside, distance) = classify(c);
+        if distance < EDGE {
+            near.push(cell as u64);
+        } else if inside {
+            expected.push(cell as u64);
+        }
+    }
+    tally.set_aside += near.len();
+    tally.compared += centers.len() - near.len();
+    let moc = moc_of_region(order, region);
+    let got: Vec<u64> = moc_cells(&moc, order)
+        .into_iter()
+        .filter(|c| near.binary_search(c).is_err())
+        .collect();
+    if got != expected {
+        let describe = |cells: Vec<u64>| -> String {
+            let list: Vec<String> = cells
+                .iter()
+                .take(50)
+                .map(|&cell| {
+                    let (lon, lat) = nested::center(order, cell);
+                    let (_, distance) = classify(centers[cell as usize]);
+                    format!(
+                        "{cell} (center ({:.9}, {:.9}), {:.3e} deg from the edge)",
+                        lon / DD2R,
+                        lat / DD2R,
+                        distance / DD2R
+                    )
+                })
+                .collect();
+            let more = if cells.len() > 50 {
+                format!(" and {} more", cells.len() - 50)
+            } else {
+                String::new()
+            };
+            format!("{} cells: {}{more}", cells.len(), list.join(", "))
+        };
+        let only_port: Vec<u64> = got
+            .iter()
+            .copied()
+            .filter(|c| expected.binary_search(c).is_err())
+            .collect();
+        let only_reference: Vec<u64> = expected
+            .iter()
+            .copied()
+            .filter(|c| got.binary_search(c).is_err())
+            .collect();
+        let mut text = moc.get_moc_string(false).unwrap();
+        if text.len() > 200 {
+            text.truncate(200);
+            text.push_str("...");
+        }
+        tally.disagreements.push(format!(
+            "{what}, order {order}: the port's Moc has {} cells and the reference {}; \
+             the port's string MOC '{text}'; only in the port's: {}; only in the reference: {}",
+            got.len(),
+            expected.len(),
+            describe(only_port),
+            describe(only_reference)
+        ));
+    }
+}
+
+/// The cells `cdshealpix` admits for a position: those it gives for the
+/// position and for eight positions displaced from it by a thousandth of a
+/// cell, as in [`positions`].
+/// `blon` is the longitude, in radians, that sets the local east.
+fn admissible_cells(order: u8, lon: f64, lat: f64, blon: f64) -> Vec<u64> {
+    let d = 1.0e-3 * 58.6323 * DD2R / f64::from(1u32 << order);
+    let u = unit_rad(lon, lat);
+    let east = [-blon.sin(), blon.cos(), 0.0];
+    let north = [-lat.sin() * blon.cos(), -lat.sin() * blon.sin(), lat.cos()];
+    let (plon, plat) = lonlat(u);
+    let mut cells = vec![
+        nested::hash(order, plon, plat),
+        nested::hash(order, lon.rem_euclid(TAU), lat),
+    ];
+    for k in 0..8 {
+        let a = f64::from(k) * PI / 4.0;
+        let (ce, cn) = (a.cos(), a.sin());
+        let v = norm([
+            u[0] + d * (ce * east[0] + cn * north[0]),
+            u[1] + d * (ce * east[1] + cn * north[1]),
+            u[2] + d * (ce * east[2] + cn * north[2]),
+        ]);
+        let (vlon, vlat) = lonlat(v);
+        cells.push(nested::hash(order, vlon, vlat));
+    }
+    cells.sort_unstable();
+    cells.dedup();
+    cells
+}
+
+/// Check one position, in radians, at `order` as [`positions`] does, and
+/// record a disagreement.
+fn check_position(tally: &mut Tally, order: u8, lon: f64, lat: f64, what: &str) {
+    tally.compared += 1;
+    // At a pole east is along longitude 0.
+    let blon = if lat.abs() >= FRAC_PI_2 { 0.0 } else { lon };
+    let cells = admissible_cells(order, lon, lat, blon);
+    let text = cells_string(order, &cells);
+    let inside = contains_rad(&moc_of_string(order, &text, false), lon, lat);
+    let outside = contains_rad(&moc_of_string(order, &text, true), lon, lat);
+    if !inside || outside {
+        let (clon, clat) = (lon / DD2R, lat / DD2R);
+        let port = if inside && outside {
+            "in both Mocs"
+        } else if inside {
+            "in the Moc of the admissible cells only"
+        } else if outside {
+            "in the Moc of the other cells only"
+        } else {
+            "in neither Moc"
+        };
+        tally.disagreements.push(format!(
+            "{what}, order {order}, position ({clon:.12}, {clat:.12}) deg \
+             (radians {lon:e}, {lat:e}): admissible cells {text}; the port puts it {port}"
+        ));
+    }
+}
+
+/// Positions on and around cell boundaries, and random positions, are put
+/// by the port in one of the cells `cdshealpix` admits for them.
+#[test]
+#[ignore = "a sweep of many cases against the CDS library; run with --release -- --ignored --nocapture"]
+fn sweep_positions() {
+    let mut tally = Tally::new("sweep_positions");
+    let mut rng = Rng::new();
+    for order in [0u8, 1, 2, 3, 5, 8, 13, 20, 27] {
+        let cells: Vec<u64> = if order <= 5 {
+            (0..nested::n_hash(order)).collect()
+        } else {
+            (0..20_000)
+                .map(|_| rng.below(nested::n_hash(order)))
+                .collect()
+        };
+        for cell in cells {
+            tally.cases += 1;
+            let (lon, lat) = nested::center(order, cell);
+            check_position(
+                &mut tally,
+                order,
+                lon,
+                lat,
+                &format!("center of cell {cell}"),
+            );
+            let vertices = nested::vertices(order, cell);
+            for (k, &(lon, lat)) in vertices.iter().enumerate() {
+                check_position(
+                    &mut tally,
+                    order,
+                    lon,
+                    lat,
+                    &format!("vertex {k} of cell {cell}"),
+                );
+                let (nlon, nlat) = vertices[(k + 1) % 4];
+                let a = unit_rad(lon, lat);
+                let b = unit_rad(nlon, nlat);
+                let (mlon, mlat) = lonlat(norm([a[0] + b[0], a[1] + b[1], a[2] + b[2]]));
+                check_position(
+                    &mut tally,
+                    order,
+                    mlon,
+                    mlat,
+                    &format!("midpoint of edge {k} of cell {cell}"),
+                );
+            }
+        }
+        for i in 0..100_000 {
+            tally.cases += 1;
+            let (lon, lat) = rng.sky();
+            check_position(&mut tally, order, lon, lat, &format!("random position {i}"));
+        }
+    }
+    tally.finish("positions");
+}
+
+/// The Moc of a Circle holds the cells whose center is inside it, over
+/// random Circles and Circles centered on special positions.
+#[test]
+#[ignore = "a sweep of many cases against the CDS library; run with --release -- --ignored --nocapture"]
+fn sweep_circles() {
+    let mut tally = Tally::new("sweep_circles");
+    let mut rng = Rng::new();
+    let centers = all_centers();
+    let (rmin, rmax) = (0.01f64.ln(), 179.0f64.ln());
+    for i in 0..2200 {
+        let (lon, lat, kind) = if i < 2000 {
+            let (lon, lat) = rng.sky();
+            (lon, lat, "random")
+        } else {
+            let lon = f64::from(rng.below(4) as u32) * FRAC_PI_2;
+            match rng.below(3) {
+                0 => (
+                    lon,
+                    if rng.below(2) == 0 {
+                        FRAC_PI_2
+                    } else {
+                        -FRAC_PI_2
+                    },
+                    "pole",
+                ),
+                1 => (lon, rng.range(-1.0, 1.0).asin(), "meridian"),
+                _ => (lon, 0.0, "equator"),
+            }
+        };
+        let radius = rng.range(rmin, rmax).exp() * DD2R;
+        let order = bounded_order(rng.below(9) as u8, (1.0 - radius.cos()) / 2.0);
+        let c = unit_rad(lon, lat);
+        let circle = CircleBuilder::new(SkyFrame::new(SkySystem::Icrs), vec![lon, lat])
+            .unwrap()
+            .radius(radius)
+            .build()
+            .unwrap();
+        let what = format!(
+            "Circle {i} ({kind}) of radius {:.12} deg at ({:.12}, {:.12}) deg",
+            radius / DD2R,
+            lon / DD2R,
+            lat / DD2R
+        );
+        compare_region(
+            &mut tally,
+            order,
+            &circle,
+            &centers[usize::from(order)],
+            |p| {
+                let sep = separation(p, c);
+                (sep < radius, (sep - radius).abs())
+            },
+            &what,
+        );
+    }
+    tally.finish("cells");
+}
+
+/// The area in steradians of a convex spherical polygon.
+fn polygon_area(v: &[[f64; 3]]) -> f64 {
+    (1..v.len() - 1)
+        .map(|k| {
+            let (a, b, c) = (v[0], v[k], v[k + 1]);
+            let num = dot(a, cross(b, c)).abs();
+            let den = 1.0 + dot(a, b) + dot(b, c) + dot(c, a);
+            2.0 * num.atan2(den)
+        })
+        .sum()
+}
+
+/// The inward normals of the great circles through a polygon's edges if it
+/// is convex, with its vertices in the order that makes the smaller part
+/// the inside, or `None`.
+fn convex_normals(v: &[[f64; 3]]) -> Option<Vec<[f64; 3]>> {
+    let n = v.len();
+    let sense = dot(v[2], cross(v[0], v[1])).signum();
+    let normals: Vec<[f64; 3]> = (0..n)
+        .map(|k| {
+            let p = norm(cross(v[k], v[(k + 1) % n]));
+            [sense * p[0], sense * p[1], sense * p[2]]
+        })
+        .collect();
+    for (k, nk) in normals.iter().enumerate() {
+        for (j, &vj) in v.iter().enumerate() {
+            if j != k && j != (k + 1) % n && dot(vj, *nk) <= 0.0 {
+                return None;
+            }
+        }
+    }
+    Some(normals)
+}
+
+/// The Moc of a convex Polygon holds the cells whose center is inside it,
+/// over random triangles and quadrilaterals and ones with a vertex at a
+/// pole or on a meridian at a multiple of 90 degrees.
+#[test]
+#[ignore = "a sweep of many cases against the CDS library; run with --release -- --ignored --nocapture"]
+fn sweep_polygons() {
+    let mut tally = Tally::new("sweep_polygons");
+    let mut rng = Rng::new();
+    let centers = all_centers();
+    let mut rejected = 0usize;
+    let mut i = 0;
+    while i < 600 {
+        let nv = 3 + rng.below(2) as usize;
+        let cap = rng.range(1.0, 60.0) * DD2R;
+        // The special vertex, if any, as longitude and latitude in radians.
+        let (special, kind) = if i < 500 {
+            (None, "random")
+        } else {
+            let lon = f64::from(rng.below(4) as u32) * FRAC_PI_2;
+            if rng.below(2) == 0 {
+                let lat = if rng.below(2) == 0 {
+                    FRAC_PI_2
+                } else {
+                    -FRAC_PI_2
+                };
+                (Some((lon, lat)), "pole vertex")
+            } else {
+                (
+                    Some((lon, rng.range(-80.0, 80.0) * DD2R)),
+                    "meridian vertex",
+                )
+            }
+        };
+        let middle = match special {
+            Some((lon, lat)) => unit_rad(lon, lat),
+            None => {
+                let (lon, lat) = rng.sky();
+                unit_rad(lon, lat)
+            }
+        };
+        let mut lonlats: Vec<(f64, f64)> = special.into_iter().collect();
+        while lonlats.len() < nv {
+            lonlats.push(lonlat(rng.in_cap(middle, cap)));
+        }
+        // Order the vertices by azimuth about their mean, anticlockwise as
+        // seen from inside the sphere.
+        let v: Vec<[f64; 3]> = lonlats.iter().map(|&(a, b)| unit_rad(a, b)).collect();
+        let mean = norm(
+            v.iter()
+                .fold([0.0; 3], |s, p| [s[0] + p[0], s[1] + p[1], s[2] + p[2]]),
+        );
+        let (e1, e2) = tangent_basis(mean);
+        let mut order_by: Vec<(f64, (f64, f64))> = lonlats
+            .iter()
+            .zip(&v)
+            .map(|(&ll, &p)| (-dot(p, e2).atan2(dot(p, e1)), ll))
+            .collect();
+        order_by.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let lonlats: Vec<(f64, f64)> = order_by.into_iter().map(|(_, ll)| ll).collect();
+        let v: Vec<[f64; 3]> = lonlats.iter().map(|&(a, b)| unit_rad(a, b)).collect();
+        let Some(normals) = convex_normals(&v) else {
+            rejected += 1;
+            continue;
+        };
+        let area = polygon_area(&v);
+        if dot(v[2], cross(v[0], v[1])) >= 0.0 || area >= TAU {
+            rejected += 1;
+            continue;
+        }
+        let order = bounded_order(3 + rng.below(6) as u8, area / (4.0 * PI)).max(3);
+        let points: Vec<Vec<f64>> = lonlats.iter().map(|&(a, b)| vec![a, b]).collect();
+        let polygon = PolygonBuilder::new(SkyFrame::new(SkySystem::Icrs), points)
+            .unwrap()
+            .build()
+            .unwrap();
+        let list: Vec<String> = lonlats
+            .iter()
+            .map(|&(a, b)| format!("({:.12}, {:.12})", a / DD2R, b / DD2R))
+            .collect();
+        let what = format!("Polygon {i} ({kind}) with vertices {} deg", list.join(" "));
+        compare_region(
+            &mut tally,
+            order,
+            &polygon,
+            &centers[usize::from(order)],
+            |p| {
+                let inside = normals.iter().all(|&nk| dot(p, nk) > 0.0);
+                let distance = normals
+                    .iter()
+                    .map(|&nk| dot(p, nk).abs().asin())
+                    .fold(f64::INFINITY, f64::min);
+                (inside, distance)
+            },
+            &what,
+        );
+        i += 1;
+    }
+    println!("sweep_polygons: {rejected} candidate polygons rejected as not convex");
+    tally.finish("cells");
 }
