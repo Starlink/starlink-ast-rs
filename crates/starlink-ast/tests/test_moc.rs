@@ -528,6 +528,11 @@ fn a_large_region_is_the_area_outside_its_boundary() {
 /// the Circle of radius 10 degrees about the opposite point, except where a
 /// cell center is so close to the shared boundary that rounding puts it on
 /// different sides in the two calculations.
+/// In the dev profile this test takes about 16 seconds, nearly all in the
+/// order-16 search of the 10 degree Circle, and under 3 seconds in release;
+/// with `opt-level = 1` on the test profile the two large-Region tests of
+/// this file together take under 5 seconds with debug assertions and
+/// overflow checks still on, which is the lever if the cost becomes a problem.
 #[test]
 fn a_large_region_at_high_order_uses_the_complement() {
     let mut moc = Moc::new();
@@ -570,6 +575,11 @@ fn a_large_region_at_high_order_uses_the_complement() {
 /// a cell at one starting order but not at another, so a few of the six
 /// thousand cells along the boundary may differ.
 /// MinOrder must report its default whatever order the search started at.
+/// In the dev profile this test takes about 28 seconds, nearly all in the
+/// MinOrder 9 search of about a million cells, which in release matches the
+/// C library's own timing; with `opt-level = 1` on the test profile the two
+/// large-Region tests of this file together take under 5 seconds with debug
+/// assertions and overflow checks still on.
 #[test]
 fn the_default_initial_grid_is_bounded() {
     let circ = circle(20.0 * DD2R, 30.0 * DD2R, 80.0 * DD2R);
