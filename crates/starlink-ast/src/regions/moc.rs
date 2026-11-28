@@ -2978,9 +2978,8 @@ impl Moc {
     ///   cannot be found.
     /// - [`ErrorCode::Nodef`] if the Region cannot be mapped to the HEALPix
     ///   grid.
-    /// - [`ErrorCode::Invar`] if MaxOrder and MinOrder are both zero, or
-    ///   MaxOrder is not set and the order it would be set to is outside the
-    ///   range 0 to [`MOC_MAX_ORDER`].
+    /// - [`ErrorCode::Invar`] if MaxOrder is not set and the order it would
+    ///   be set to is outside the range 0 to [`MOC_MAX_ORDER`].
     /// - [`ErrorCode::Bgmoc`] if the normalized Moc would have too many
     ///   cells.
     /// - Passes on the errors of mapping and testing the Region.
@@ -3009,13 +3008,11 @@ impl Moc {
             maxorder = minorder;
             minorder = maxorder - 1;
         }
+        // A maximum order of zero leaves no lower order at which to start, so
+        // start at order zero.
+        // Each of the twelve cells is then tested only at its center.
         if minorder < 0 {
-            return Err(AstError::new(
-                ErrorCode::Invar,
-                format!(
-                    "{method}(Moc): Invalid value ({minorder}) supplied for parameter 'MinOrder'."
-                ),
-            ));
+            minorder = 0;
         }
 
         let picked_frame = picked.get_region_frame();
@@ -3151,9 +3148,8 @@ impl Moc {
     /// # Errors
     ///
     /// - [`ErrorCode::Invar`] if a dimension is zero, `array` holds fewer
-    ///   values than `dims` needs, MaxOrder and MinOrder are both zero, or
-    ///   MaxOrder is not set and the order it would be set to is outside the
-    ///   range 0 to [`MOC_MAX_ORDER`].
+    ///   values than `dims` needs, or MaxOrder is not set and the order it
+    ///   would be set to is outside the range 0 to [`MOC_MAX_ORDER`].
     /// - [`ErrorCode::Nosky`] if the current Frame of `wcs` has no pair of
     ///   sky axes.
     /// - [`ErrorCode::Bdsky`] if the sky axes cannot be split from the other
@@ -3224,13 +3220,11 @@ impl Moc {
             maxorder = minorder;
             minorder = maxorder - 1;
         }
+        // A maximum order of zero leaves no lower order at which to start, so
+        // start at order zero.
+        // Each of the twelve cells is then tested only at its center.
         if minorder < 0 {
-            return Err(AstError::new(
-                ErrorCode::Invar,
-                format!(
-                    "{method}(Moc): Invalid value ({minorder}) supplied for parameter 'MinOrder'."
-                ),
-            ));
+            minorder = 0;
         }
         picked.invert();
 
