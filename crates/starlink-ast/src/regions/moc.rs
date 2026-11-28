@@ -604,6 +604,15 @@ impl Moc {
     /// include features smaller than a cell at MaxOrder.
     /// [MinRes](Self::min_res) gives the same resolution in arc-seconds.
     ///
+    /// If MinOrder has not been set, [`add_region`](Self::add_region) and
+    /// [`add_pixel_mask`](Self::add_pixel_mask) start at a lower order than
+    /// the default if the bounding box of the Region or pixel array would
+    /// hold more than about 260000 cells at the default order, so that the
+    /// time and memory they need are bounded.
+    /// The value of MinOrder itself is not changed.
+    /// Set MinOrder to use a particular order whatever the size of the
+    /// Region or pixel array.
+    ///
     /// Default: [MaxOrder](Self::max_order) minus 5, but not less than 0.
     #[doc(alias = "MinOrder")]
     pub fn min_order(&self) -> i32 {
@@ -1994,6 +2003,17 @@ pub enum MocData {
 /// The highest HEALPix order a Moc can use (`AST__MXORDHPX`).
 const MXORDHPX: i32 = MOC_MAX_ORDER;
 
+/// The largest number of cells the initial grid placed over a Region or
+/// pixel mask may hold when MinOrder has not been set; the grid starts at a
+/// lower order than the default MinOrder if it would otherwise hold more.
+// C: moc.c MAXBOX
+const MAXBOX: i64 = 262144;
+
+/// The number of cells of the initial grid tested at one time, which bounds
+/// the memory used for the test points whatever the size of the grid.
+// C: moc.c BOXCHUNK
+const BOXCHUNK: i64 = 65536;
+
 /// The largest value that can have another decimal digit appended without
 /// overflowing an `i64` (moc.c `MXVALUE`).
 const MXVALUE: i64 = (i64::MAX - 9) / 10;
@@ -3025,6 +3045,12 @@ impl Moc {
     /// If MinOrder is not below MaxOrder, the search goes down to MinOrder,
     /// and the cells it finds are taken to MaxOrder.
     ///
+    /// If MinOrder has not been set, the initial grid starts at a lower order
+    /// than the default MinOrder if the bounding box of the Region would
+    /// otherwise hold more than about 260000 cells, since the time and memory
+    /// needed grow with the number of cells in the initial grid.
+    /// Set MinOrder to prevent this.
+    ///
     /// If MaxOrder is not set, it is set as its documentation describes.
     ///
     /// # Errors
@@ -3130,6 +3156,17 @@ impl Moc {
             ));
         };
 
+        // If MinOrder has not been set, the initial grid may not hold more
+        // than MAXBOX cells, since the time and memory used are in proportion
+        // to the number of cells in it.
+        // The bounding box has a quarter as many cells at each lower order.
+        // C: moc.c AddRegion, the MAXBOX loop.
+        if !self.test_min_order() {
+            while minorder > 0 && npix_min > (MAXBOX << (2 * (maxorder - minorder))) {
+                minorder -= 1;
+            }
+        }
+
         let maps = order_maps(Box::new(UnitMap::new(2)?), maxorder, minorder)?;
         let b = bounds_at_minorder(&maps, maxorder, minorder, b, method)?;
         // The box bounds the boundary of the Region, and so bounds the Region
@@ -3218,6 +3255,13 @@ impl Moc {
     /// The cells inside the selected pixels are found by the search
     /// [`add_region`](Self::add_region) describes, so a hole or island
     /// smaller than a cell at [MinOrder](Self::min_order) may be missed.
+    ///
+    /// If MinOrder has not been set, the initial grid starts at a lower order
+    /// than the default MinOrder if the bounding box of the pixel array would
+    /// otherwise hold more than about 260000 cells, since the time and memory
+    /// needed grow with the number of cells in the initial grid.
+    /// Set MinOrder to prevent this.
+    ///
     /// If [MaxOrder](Self::max_order) is not set, it is set as its
     /// documentation describes.
     /// If no pixel passes the comparison with `value`,
@@ -3368,6 +3412,17 @@ impl Moc {
             }
         }
         let (iproj_min, b, mut array2proj_min) = best.expect("four projections tried");
+
+        // If MinOrder has not been set, the initial grid may not hold more
+        // than MAXBOX cells, since the time and memory used are in proportion
+        // to the number of cells in it.
+        // The bounding box has a quarter as many cells at each lower order.
+        // C: moc.c AddPixelMask<X>, the MAXBOX loop.
+        if !self.test_min_order() {
+            while minorder > 0 && npix_min > (MAXBOX << (2 * (maxorder - minorder))) {
+                minorder -= 1;
+            }
+        }
         array2proj_min.invert();
         let maps = order_maps(array2proj_min, maxorder, minorder)?;
         let b = bounds_at_minorder(&maps, maxorder, minorder, b, &method)?;
@@ -3396,7 +3451,7 @@ impl Moc {
     }
 
     /// The cells over the bounding box `b` at `minorder` that `test` finds
-    /// in the region of interest, put into a CellList by moc.c `PutCell` and
+    /// in the region of interest, put into a CellList by [`put_box`] and
     /// incorporated into the Moc by `IncorporateCells`.
     #[allow(clippy::too_many_arguments)]
     fn fill_cells(
@@ -3424,15 +3479,15 @@ impl Moc {
             ix: vec![Vec::new(); (maxorder + 1) as usize],
             iy: vec![Vec::new(); (maxorder + 1) as usize],
         };
-        let mut ix = Vec::new();
-        let mut iy = Vec::new();
-        for j in b[1]..=b[3] {
-            for i in b[0]..=b[2] {
-                ix.push(i);
-                iy.push(j);
-            }
-        }
-        put_cell(maps, &ix, &iy, minorder, &mut clist, test, None, method)?;
+        put_box(
+            maps,
+            [b[0], b[1]],
+            [b[2], b[3]],
+            minorder,
+            &mut clist,
+            test,
+            method,
+        )?;
         self.incorporate_cells(&clist, oversample, negate, cmode, method)
     }
 
@@ -3535,6 +3590,44 @@ fn hpx12_frameset(order: i32) -> AstResult<FrameSet> {
         Box::new(SkyFrame::new(SkySystem::Icrs)),
     )?;
     Ok(fs)
+}
+
+/// Pass every cell of the box of cells at `order` from `lbnd` to `ubnd`
+/// (1-based grid indices, inclusive) to [`put_cell`], in raster order with X
+/// fastest, at most [`BOXCHUNK`] cells at a time, so that the memory used for
+/// their test points is bounded however many cells the box holds.
+// C: moc.c PutBox
+fn put_box(
+    maps: &[Option<DynMapping>],
+    lbnd: [i64; 2],
+    ubnd: [i64; 2],
+    order: i32,
+    clist: &mut CellList,
+    test: &InsideTest,
+    method: &str,
+) -> AstResult<()> {
+    let nx = ubnd[0] - lbnd[0] + 1;
+    let ncell = nx * (ubnd[1] - lbnd[1] + 1);
+    let mut nchunk = ncell.min(BOXCHUNK);
+    if nchunk <= 0 {
+        return Ok(());
+    }
+    let mut ix = vec![0_i64; nchunk as usize];
+    let mut iy = vec![0_i64; nchunk as usize];
+    let mut icell = 0;
+    while icell < ncell {
+        if nchunk > ncell - icell {
+            nchunk = ncell - icell;
+        }
+        for k in 0..nchunk {
+            ix[k as usize] = lbnd[0] + (icell + k) % nx;
+            iy[k as usize] = lbnd[1] + (icell + k) / nx;
+        }
+        let n = nchunk as usize;
+        put_cell(maps, &ix[..n], &iy[..n], order, clist, test, None, method)?;
+        icell += nchunk;
+    }
+    Ok(())
 }
 
 /// moc.c `PutCell`: test each cell at order `order` (at its center at

@@ -557,6 +557,86 @@ fn a_large_region_at_high_order_uses_the_complement() {
     assert!(area <= 100.0, "the Mocs differ by {area} cells");
 }
 
+/// With MinOrder unset, the search for the cells of a large Region starts at
+/// a lower order than the default MinOrder when the box round the Region
+/// would hold too many cells at the default, and the cells of the initial
+/// grid are tested in chunks however many there are.
+/// Neither changes the Moc of a Region without holes, so this Circle of
+/// radius 80 degrees must give the same cells at MaxOrder 10 from the
+/// default initial grid, from a grid at MinOrder 5 and from a grid at order
+/// 9 of about a million cells, tested in many chunks.
+/// The cells may differ where the boundary passes between the test points of
+/// a cell at one starting order but not at another, so a few of the six
+/// thousand cells along the boundary may differ.
+/// MinOrder must report its default whatever order the search started at.
+#[test]
+fn the_default_initial_grid_is_bounded() {
+    let circ = circle(20.0 * DD2R, 30.0 * DD2R, 80.0 * DD2R);
+
+    let mut moc = Moc::new();
+    moc.set_max_order(10).unwrap();
+    moc.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
+    assert_eq!(moc.min_order(), 5, "the default MinOrder was changed");
+    assert!(!moc.test_min_order(), "MinOrder was set");
+
+    let mut moc2 = ordered(10, 5);
+    moc2.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
+
+    let mut moc3 = ordered(10, 9);
+    moc3.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
+
+    // The area of a cell at order 10, in square arc-seconds.
+    let r2d = 180.0 / PI;
+    let cell = 4.0 * PI * r2d * r2d * 3600.0 * 3600.0 / (12.0 * 4.0_f64.powi(10));
+
+    let mut diff = moc.clone();
+    diff.add_region(CmpOperator::Xor, &moc2).unwrap();
+    let ndiff = diff.moc_area() / cell;
+    assert!(
+        ndiff <= 50.0,
+        "the default initial grid gives {ndiff} cells different from a grid at order 5"
+    );
+
+    let mut diff = moc.clone();
+    diff.add_region(CmpOperator::Xor, &moc3).unwrap();
+    let ndiff = diff.moc_area() / cell;
+    assert!(
+        ndiff <= 50.0,
+        "a grid at order 9 gives {ndiff} cells different from the default initial grid"
+    );
+
+    assert!(
+        moc.moc_length().unwrap() >= 1000,
+        "the Moc is too small to be a test"
+    );
+}
+
+/// The wall time of adding a Circle of radius 80 degrees to a Moc at
+/// MaxOrder 14, 16 and 18 with MinOrder unset, which the bounded initial
+/// grid keeps to seconds and the memory to hundreds of megabytes.
+/// Run under `/usr/bin/time -v` to see the peak memory.
+#[test]
+#[ignore = "a timing, not a check; run with --release -- --ignored --nocapture"]
+fn large_circle_timing() {
+    let circ = circle(20.0 * DD2R, 30.0 * DD2R, 80.0 * DD2R);
+    for maxorder in [14, 16, 18] {
+        let mut moc = Moc::new();
+        moc.set_max_order(maxorder).unwrap();
+        let start = std::time::Instant::now();
+        moc.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
+        let elapsed = start.elapsed();
+        assert!(
+            moc.moc_length().unwrap() > 0,
+            "the Moc at MaxOrder {maxorder} is empty"
+        );
+        println!(
+            "MaxOrder {maxorder}: {:.2} s, {} cells",
+            elapsed.as_secs_f64(),
+            moc.moc_length().unwrap()
+        );
+    }
+}
+
 #[test]
 fn check_oversample_negate() {
     let mut reg = circle(1.2, 0.3, 0.2);
