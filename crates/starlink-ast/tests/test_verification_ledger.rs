@@ -254,17 +254,6 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          xml_escape_exclusions_still_differ fails when it matches C again",
     ),
     (
-        "test_line_geometry.rs",
-        "LINE_CONTAINS_EXCLUDED",
-        13,
-        "sky `line_contains` cases whose committed C result predates upstream \
-         746873e0: its cosine clamp puts a point at the start of a sky line \
-         inside it, and its tolerance puts a point at the end outside; \
-         recapture line_geometry_probe on macOS, or take these 13 results from a \
-         Linux capture and keep the file's values. \
-         excluded_line_contains_cases_still_differ fails when one matches the oracle",
-    ),
-    (
         "test_moccds.rs",
         "POLYGON_COVERAGE_EXCLUDED",
         2,
