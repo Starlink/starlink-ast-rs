@@ -45,11 +45,36 @@
 //! boundaries, at the poles and on the meridians at multiples of 90 degrees.
 //! They are run in a release build with
 //! `cargo test -p starlink-ast --release --test regions test_moccds::sweep_ -- --ignored --nocapture`.
-//! Each prints a summary and every disagreement, then fails if there was one.
 //! The sweeps of Regions set aside, rather than compare, the cells whose
 //! center is within 1E-6 degrees of an edge, and choose for each Region the
 //! highest order up to the one drawn at which it covers no more than about
 //! 100000 cells, so that testing every cell stays cheap.
+//! `sweep_positions` fails on any disagreement.
+//! The C library's Moc of a Region does not always hold every cell whose
+//! center is inside, and the port gives the same Mocs, so the sweeps of
+//! Regions classify each cell on which the port's Moc and the reference
+//! differ:
+//! - A cell the port includes whose center is outside the Region by more
+//!   than 1E-6 degrees or 1E-6 of the Region's extent (a Circle's radius, a
+//!   Polygon's largest vertex separation), whichever is larger, is an
+//!   inclusion error.
+//!   One nearer the edge is within the Region's default uncertainty and is
+//!   counted.
+//! - A cell the port leaves out whose center is inside is explained when the
+//!   C search drops it: when none of the cell's four corners is inside the
+//!   Region (the search, started one order lower, tests the cell's parent at
+//!   nine points, which are the corners of its four children, and drops a
+//!   child none of whose corners is inside without testing its center), or
+//!   when the Region covers more than a hemisphere, the order is 2 or below,
+//!   the Moc is empty and the search of the Region's complement drops every
+//!   cell whose center is in the complement in the same way.
+//!   `docs/issues/c-library-quirks.md` describes the two mechanisms, under
+//!   the headings [`QUIRK_PARENT`] and [`QUIRK_NEGATION`].
+//!   Any other miss is unexplained.
+//!
+//! Each sweep of Regions prints a summary, every explained case and every
+//! failure, then fails if there was an inclusion error or an unexplained
+//! miss.
 
 use cdshealpix::nested;
 use starlink_ast::constants::BAD_VALUE;
@@ -764,6 +789,16 @@ fn tangent_basis(c: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     (e1, cross(c, e1))
 }
 
+/// The heading of the quirks entry for a cell dropped because none of its
+/// corners is inside the Region.
+const QUIRK_PARENT: &str = "A Moc made with MinOrder equal to MaxOrder drops a cell whose \
+                            center is inside a Region but whose corners are not";
+
+/// The heading of the quirks entry for the empty Moc of a Region that covers
+/// nearly the whole sky.
+const QUIRK_NEGATION: &str =
+    "A Moc of a Region covering nearly the whole sky is empty at low orders";
+
 /// What a sweep found, printed by [`Tally::finish`].
 struct Tally {
     name: &'static str,
@@ -771,7 +806,16 @@ struct Tally {
     cases: usize,
     compared: usize,
     set_aside: usize,
+    /// The failures: for positions every disagreement, and for Regions the
+    /// cases with an inclusion error or an unexplained miss.
     disagreements: Vec<String>,
+    /// The cases whose every difference is explained or within the
+    /// Region's uncertainty, each with the quirks heading or the reason.
+    explained: Vec<(&'static str, String)>,
+    /// The cells missed and explained by each quirks heading.
+    explained_cells: [usize; 2],
+    /// The cells the port includes within the Region's uncertainty of it.
+    within_uncertainty: usize,
 }
 
 impl Tally {
@@ -783,11 +827,14 @@ impl Tally {
             compared: 0,
             set_aside: 0,
             disagreements: Vec::new(),
+            explained: Vec::new(),
+            explained_cells: [0; 2],
+            within_uncertainty: 0,
         }
     }
 
-    /// Print the summary and every disagreement, then assert that there was
-    /// none.
+    /// Print the summary, every explained case and every disagreement, then
+    /// assert that there was no disagreement.
     fn finish(self, items: &str) {
         let elapsed = self.start.elapsed().as_secs_f64();
         println!(
@@ -799,6 +846,22 @@ impl Tally {
             self.set_aside,
             self.disagreements.len()
         );
+        if !self.explained.is_empty() || self.within_uncertainty > 0 {
+            for (k, heading) in [QUIRK_PARENT, QUIRK_NEGATION].into_iter().enumerate() {
+                let cases = self.explained.iter().filter(|e| e.0 == heading).count();
+                println!(
+                    "{}: {cases} cases ({} cells missed) explained by \"{heading}\"",
+                    self.name, self.explained_cells[k]
+                );
+            }
+            println!(
+                "{}: {} cells included within the Region's uncertainty of its edge",
+                self.name, self.within_uncertainty
+            );
+        }
+        for (heading, what) in &self.explained {
+            println!("EXPLAINED \"{heading}\": {what}");
+        }
         for d in &self.disagreements {
             println!("DISAGREEMENT {d}");
         }
@@ -873,18 +936,39 @@ fn bounded_order(order: u8, fraction: f64) -> u8 {
         .unwrap_or(0)
 }
 
+/// Whether the C search, started one order below `order`, drops a cell at
+/// `order` without testing its center, because none of its four corners
+/// satisfies `inside`.
+/// The search tests the cell's parent at nine points, its center, corners
+/// and edge midpoints, which are the corners of its four children; it drops
+/// the parent if none is inside, and otherwise takes a child to be outside
+/// if none of the child's corners is.
+/// At order 0 the search tests each cell at its center, so drops none.
+fn dropped_by_corners(order: u8, cell: u64, inside: impl Fn([f64; 3]) -> bool) -> bool {
+    order > 0
+        && !nested::vertices(order, cell)
+            .into_iter()
+            .any(|(lon, lat)| inside(unit_rad(lon, lat)))
+}
+
 /// Compare the cells of a Region's Moc with the cells whose center the
 /// reference puts inside, leaving out the cells the reference sets aside
-/// as too near the edge, and record any difference.
+/// as too near the edge, and classify any difference as described in the
+/// module documentation.
 ///
-/// `classify` gives, for a cell's center, whether it is inside and its
+/// `classify` gives, for a unit vector, whether it is inside and its
 /// distance in radians from the nearest edge.
+/// `extent` is the Region's size in radians, which scales its uncertainty,
+/// and `beyond_hemisphere` whether it covers more than a hemisphere.
+#[allow(clippy::too_many_arguments)]
 fn compare_region(
     tally: &mut Tally,
     order: u8,
     region: &dyn Region,
     centers: &[[f64; 3]],
     classify: impl Fn([f64; 3]) -> (bool, f64),
+    extent: f64,
+    beyond_hemisphere: bool,
     what: &str,
 ) {
     tally.cases += 1;
@@ -901,57 +985,108 @@ fn compare_region(
     tally.set_aside += near.len();
     tally.compared += centers.len() - near.len();
     let moc = moc_of_region(order, region);
-    let got: Vec<u64> = moc_cells(&moc, order)
-        .into_iter()
+    let all_got = moc_cells(&moc, order);
+    let got: Vec<u64> = all_got
+        .iter()
+        .copied()
         .filter(|c| near.binary_search(c).is_err())
         .collect();
-    if got != expected {
-        let describe = |cells: Vec<u64>| -> String {
-            let list: Vec<String> = cells
-                .iter()
-                .take(50)
-                .map(|&cell| {
-                    let (lon, lat) = nested::center(order, cell);
-                    let (_, distance) = classify(centers[cell as usize]);
-                    format!(
-                        "{cell} (center ({:.9}, {:.9}), {:.3e} deg from the edge)",
-                        lon / DD2R,
-                        lat / DD2R,
-                        distance / DD2R
-                    )
-                })
-                .collect();
-            let more = if cells.len() > 50 {
-                format!(" and {} more", cells.len() - 50)
-            } else {
-                String::new()
-            };
-            format!("{} cells: {}{more}", cells.len(), list.join(", "))
-        };
-        let only_port: Vec<u64> = got
-            .iter()
-            .copied()
-            .filter(|c| expected.binary_search(c).is_err())
-            .collect();
-        let only_reference: Vec<u64> = expected
-            .iter()
-            .copied()
-            .filter(|c| got.binary_search(c).is_err())
-            .collect();
-        let mut text = moc.get_moc_string(false).unwrap();
-        if text.len() > 200 {
-            text.truncate(200);
-            text.push_str("...");
-        }
-        tally.disagreements.push(format!(
-            "{what}, order {order}: the port's Moc has {} cells and the reference {}; \
-             the port's string MOC '{text}'; only in the port's: {}; only in the reference: {}",
-            got.len(),
-            expected.len(),
-            describe(only_port),
-            describe(only_reference)
-        ));
+    if got == expected {
+        return;
     }
+    let only_port: Vec<u64> = got
+        .iter()
+        .copied()
+        .filter(|c| expected.binary_search(c).is_err())
+        .collect();
+    let only_reference: Vec<u64> = expected
+        .iter()
+        .copied()
+        .filter(|c| got.binary_search(c).is_err())
+        .collect();
+
+    // A cell the port includes is an inclusion error unless its center is
+    // within the Region's uncertainty of the edge.
+    let tolerance = EDGE.max(1.0e-6 * extent);
+    let (within, inclusion_errors): (Vec<u64>, Vec<u64>) = only_port
+        .iter()
+        .partition(|&&cell| classify(centers[cell as usize]).1 <= tolerance);
+
+    // A Moc of a Region beyond a hemisphere is empty at a low order when
+    // the search of its complement drops every cell whose center is in the
+    // complement, and the negation of no cells is no cells.
+    let inside = |p: [f64; 3]| classify(p).0;
+    let empty_negation = beyond_hemisphere
+        && order <= 2
+        && all_got.is_empty()
+        && (0..centers.len() as u64)
+            .filter(|&cell| !inside(centers[cell as usize]))
+            .all(|cell| dropped_by_corners(order, cell, |p| !inside(p)));
+    let (explained, unexplained): (Vec<u64>, Vec<u64>) = if empty_negation {
+        (only_reference.clone(), Vec::new())
+    } else {
+        only_reference
+            .iter()
+            .partition(|&&cell| dropped_by_corners(order, cell, inside))
+    };
+
+    if inclusion_errors.is_empty() && unexplained.is_empty() {
+        tally.within_uncertainty += within.len();
+        if !explained.is_empty() {
+            let k = usize::from(empty_negation);
+            tally.explained_cells[k] += explained.len();
+            let heading = [QUIRK_PARENT, QUIRK_NEGATION][k];
+            let list: Vec<String> = explained.iter().take(20).map(u64::to_string).collect();
+            tally.explained.push((
+                heading,
+                format!(
+                    "{what}, order {order}: {} of {} cells missed ({})",
+                    explained.len(),
+                    expected.len(),
+                    list.join(" ")
+                ),
+            ));
+        }
+        return;
+    }
+    let describe = |cells: Vec<u64>| -> String {
+        let list: Vec<String> = cells
+            .iter()
+            .take(50)
+            .map(|&cell| {
+                let (lon, lat) = nested::center(order, cell);
+                let (_, distance) = classify(centers[cell as usize]);
+                format!(
+                    "{cell} (center ({:.9}, {:.9}), {:.3e} deg from the edge)",
+                    lon / DD2R,
+                    lat / DD2R,
+                    distance / DD2R
+                )
+            })
+            .collect();
+        let more = if cells.len() > 50 {
+            format!(" and {} more", cells.len() - 50)
+        } else {
+            String::new()
+        };
+        format!("{} cells: {}{more}", cells.len(), list.join(", "))
+    };
+    let mut text = moc.get_moc_string(false).unwrap();
+    if text.len() > 200 {
+        text.truncate(200);
+        text.push_str("...");
+    }
+    tally.disagreements.push(format!(
+        "{what}, order {order}: the port's Moc has {} cells and the reference {}; \
+         the port's string MOC '{text}'; inclusion errors: {}; unexplained misses: {}; \
+         within the uncertainty: {}; explained misses: {}",
+        got.len(),
+        expected.len(),
+        describe(inclusion_errors),
+        describe(unexplained),
+        describe(within),
+        describe(explained)
+    ));
 }
 
 /// The cells `cdshealpix` admits for a position: those it gives for the
@@ -1118,8 +1253,10 @@ fn sweep_circles() {
             &centers[usize::from(order)],
             |p| {
                 let sep = separation(p, c);
-                (sep < radius, (sep - radius).abs())
+                (sep <= radius, (sep - radius).abs())
             },
+            radius,
+            radius > FRAC_PI_2,
             &what,
         );
     }
@@ -1240,6 +1377,10 @@ fn sweep_polygons() {
             .map(|&(a, b)| format!("({:.12}, {:.12})", a / DD2R, b / DD2R))
             .collect();
         let what = format!("Polygon {i} ({kind}) with vertices {} deg", list.join(" "));
+        let extent = v
+            .iter()
+            .flat_map(|&a| v.iter().map(move |&b| separation(a, b)))
+            .fold(0.0, f64::max);
         compare_region(
             &mut tally,
             order,
@@ -1253,6 +1394,8 @@ fn sweep_polygons() {
                     .fold(f64::INFINITY, f64::min);
                 (inside, distance)
             },
+            extent,
+            false,
             &what,
         );
         i += 1;

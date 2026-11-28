@@ -52,6 +52,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [SplineMap's `Dbvalu` loops to the spline order at run time](#splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
 - [SwitchMap converts its selector to `int` without a range check](#switchmap-converts-its-selector-to-int-without-a-range-check)
 - [Moc converts transformed grid bounds to `AstDim` without a range check](#moc-converts-transformed-grid-bounds-to-astdim-without-a-range-check)
+- [A Moc made with MinOrder equal to MaxOrder drops a cell whose center is inside a Region but whose corners are not](#a-moc-made-with-minorder-equal-to-maxorder-drops-a-cell-whose-center-is-inside-a-region-but-whose-corners-are-not)
+- [A Moc of a Region covering nearly the whole sky is empty at low orders](#a-moc-of-a-region-covering-nearly-the-whole-sky-is-empty-at-low-orders)
 - [The Channel `Indent` documentation gives the wrong default](#the-channel-indent-documentation-gives-the-wrong-default)
 - [The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign](#the-chebymap-documentation-gives-the-chebyshev-recurrence-with-the-wrong-sign)
 - [The `astTimeAdd` documentation describes LASTTOLMST and LMSTTOLAST as GMST conversions](#the-asttimeadd-documentation-describes-lasttolmst-and-lmsttolast-as-gmst-conversions)
@@ -645,6 +647,43 @@ Consequence: none observed; if a corner were bad, C's behavior would be undefine
 
 The port (`grid_index` in `crates/starlink-ast/src/regions/moc.rs`) reports AST__NODEF for a bad or out-of-range corner; `bounds_beyond_any_grid_index_are_an_error` pins it with a hand-built Mapping, since no public input reaches it.
 A C fix: check each corner before the cast and report an error.
+
+### A Moc made with MinOrder equal to MaxOrder drops a cell whose center is inside a Region but whose corners are not
+
+C location: `moc.c` `AddRegion`, the `minorder >= maxorder` adjustment, and `PutCell`'s nine-point test and its marking of the four children.
+
+When MinOrder is equal to MaxOrder, `AddRegion` sets `maxorder` to MinOrder and `minorder` to `maxorder - 1`, so the search starts one order below MaxOrder.
+`PutCell` tests a cell below MaxOrder at nine points: its center, its four corners and the midpoints of its four edges, which are together the corners of its four children.
+If all nine are inside the Region the whole cell is added, and if none is the cell is dropped.
+Otherwise the cell is divided, and each child is marked inside if its four corners are all inside, outside if none is, and is tested otherwise; at MaxOrder a child is tested at its center only.
+So a cell at MaxOrder whose center is inside the Region but none of whose corners is never has its center tested: it is dropped with its parent when none of the parent's nine points is inside, and as a child marked outside when some are.
+This contradicts the note in `ast_tester/testmoccds.c` that a Moc made from a Region holds the cells at the maximum order whose center is inside the Region so long as MinOrder is equal to MaxOrder.
+It also goes beyond what the `astAddRegion` documentation allows, that islands smaller than a cell at MinOrder may be missed: the search starts one order below MinOrder here, so a Region larger than a cell at MinOrder can be missed.
+
+Consequence: a small Region gives an empty Moc although it holds a cell center, and a larger Region, such as a narrow Polygon, misses isolated cells near its edges whose centers are well inside.
+A probe of the C library at pin `4029b011` gives the same Mocs as the port for cases of the Moc sweep (`docs/reports/2026-11-28-moc-cds-sweep.md`): empty Mocs for Circle 18 at order 6 and Circle 24 at order 2, which hold cells 10856 and 94 respectively, and Mocs without cell 1328 of Polygon 6 at order 4, cell 35179 of Polygon 9 at order 6, cell 28582 of Circle 1513 at order 7 and cell 6885 of Polygon 16 at order 5.
+The last two are cases where the parent has test points inside and the child is marked outside from its corners.
+
+The port mirrors it (`put_cell` and `Moc::add_region` in `crates/starlink-ast/src/regions/moc.rs`), as the project mirrors the C library's behavior.
+`sweep_circles` and `sweep_polygons` in `crates/starlink-ast/tests/test_moccds.rs` count each miss none of whose corners is inside the Region as explained by this entry, and fail on any other.
+A C fix: start the search at `maxorder` when MinOrder is equal to MaxOrder, so that every cell is tested at its center; or, at `maxorder - 1`, test the center of each child, also when none of the parent's nine points is inside, rather than taking a child to be outside from its corners.
+The probe is `tools/oracle_fixtures/moc_sweep_probe.c`.
+
+### A Moc of a Region covering nearly the whole sky is empty at low orders
+
+C location: `moc.c` `AddRegion`, the `RegionBeyondBox` test and the negated search after it, and `NegateRanges`' early return.
+
+When `RegionBeyondBox` finds that a Region extends beyond the box round its boundary, `AddRegion` negates the Region, searches for the cells of its complement and negates the result.
+For a Circle of radius above about 163 degrees the complement is a cap of radius about 3 to 17 degrees, and at orders 0 to 2 the search drops every cell whose center is in the cap, because none of its corners is, as the previous entry describes; the list of the complement's cells is then empty.
+`NegateRanges` begins with "Nothing to do if the Moc is empty, or no ranges are to be negated" (`if( this->nrange > 0 && start < this->nrange )`), so the negation of no ranges is no ranges rather than the whole sky.
+
+Consequence: such a Region gives an empty Moc where it covers all or nearly all the cells at the order.
+A probe of the C library at pin `4029b011` gives an empty Moc for Circle 99 of radius 177.2 degrees at order 0 and Circle 1156 of radius 169.5 degrees at order 1 of the Moc sweep (`docs/reports/2026-11-28-moc-cds-sweep.md`), whose cell centers inside number 12 and 47, as the port does.
+
+The port mirrors it (`negate_ranges` in `crates/starlink-ast/src/regions/moc.rs`), as the project mirrors the C library's behavior.
+`sweep_circles` in `crates/starlink-ast/tests/test_moccds.rs` counts an empty Moc of a Circle larger than a hemisphere at orders 0 to 2 as explained by this entry when the search of its complement drops every cell whose center is in the complement, as the previous entry describes, and fails on any other.
+A C fix: when the ranges to be negated are empty, add the single range from 0 to `12 * 4^order - 1`.
+The probe is `tools/oracle_fixtures/moc_sweep_probe.c`.
 
 ### The Channel `Indent` documentation gives the wrong default
 

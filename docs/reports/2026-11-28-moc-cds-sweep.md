@@ -8,7 +8,7 @@ Linux x86_64, release build, 118 cores (the sweeps are single-threaded).
 `crates/starlink-ast/tests/test_moccds.rs` checks the Moc class against `cdshealpix` on the 97 cases of the C test `testmoccds.c`, and passes.
 This sweep probes for weaknesses those cases do not reach, with many random cases and cases placed on cell boundaries, at the poles and on the meridians at multiples of 90 degrees.
 The sweeps are three ignored tests in the same file, so they can be rerun after any change to the Moc.
-Each prints a summary and every disagreement, then fails if there was one.
+Each prints a summary and every disagreement, then fails if there was one; since the adjudication below, the sweeps of Regions fail only on a disagreement the C library's behavior does not explain.
 The cases come from a splitmix64 generator with a fixed seed, so every run tests the same cases.
 
 The expectations follow the rules of the existing tests.
@@ -57,7 +57,7 @@ The reference tests the center of every cell at that order.
 
 `sweep_circles` and `sweep_polygons` found 204 cases in which the port's Moc of a Region differs from the cells whose center is inside it.
 In 203 of them the port leaves out cells whose center is well inside; in one it includes a cell whose center is just outside.
-They fall into four patterns, for the controller to adjudicate as a port defect, a C defect the port shares, or a reference artifact.
+They fall into four patterns, adjudicated in the next section.
 
 1. **A Circle holding one or two cell centers gives an empty Moc.**
    Of the 153 Circles whose reference holds exactly one cell, 73 give an empty Moc; of the 67 holding two, 2 give an empty Moc and 1 (Circle 1513) holds only one of them.
@@ -78,6 +78,59 @@ They fall into four patterns, for the controller to adjudicate as a port defect,
 The pattern of patterns 1 and 3, cells missed whatever their distance from the edge and most often when a Region holds few cells, suggests a search that reaches the cells inside a Region from a coarse sample of it and can step over an isolated cell or a narrow part, rather than a wrong inside test; this is an observation, not a diagnosis.
 No disagreement involves a position, and none has the port holding a cell well outside a Region.
 
+## Adjudication
+
+A C probe, `tools/oracle_fixtures/moc_sweep_probe.c`, builds the Moc of representative cases with the reference library at pin `4029b011`: each Region in ICRS, added with `astAddRegion` and AST__OR to a Moc whose MaxOrder and MinOrder are both the case's order, then `astGetMocString`.
+The C library gives the same Mocs as the port on every case probed:
+
+```
+Circle 18 (ref 6/10856): MocLength=0  "6/"
+Circle 24 (ref 2/94): MocLength=0  "2/"
+Circle 125 (ref 1/12): MocLength=0  "1/"
+Circle 35 (ref 5/1752-1753): MocLength=0  "5/"
+Circle 99 (ref all 12 at order 0): MocLength=0  "0/"
+Circle 1156 (ref 47 cells at order 1): MocLength=0  "1/"
+Polygon 6 (ref 19 cells, port misses 4/1328): MocLength=18  "4/1290-1291 1312-1313 1316-1317 2126-2127 2138-2139 2142-2143 2149 2160-2162 2164-2165"
+Polygon 9 (ref 269 cells, port misses 6/35179): MocLength=94  "4/1044 2227 2233 2235-2236 2238 5/… 6/… (35179 absent)"
+Circle 1513 (ref 7/28582-28583, port misses 7/28582): MocLength=1  "7/28583"
+Polygon 16 (ref 342 cells, port misses 5/6885): MocLength=101  "3/327 … (341 cells at order 5, 6885 absent)"
+```
+
+So the disagreements are the C library's own behavior, which the port mirrors, and the port is not changed.
+Two mechanisms in `moc.c` produce them, both mirrored in `crates/starlink-ast/src/regions/moc.rs`:
+
+- **Patterns 1 and 3: a cell whose center is inside but none of whose corners is.**
+  With MinOrder equal to MaxOrder, `AddRegion` starts the search one order below MaxOrder.
+  `PutCell` tests a cell there at nine points, its center, corners and edge midpoints, which are the corners of its four children.
+  It drops the cell if none is inside, and otherwise divides it, taking a child to be outside without testing its center when none of the child's corners is inside.
+  The last two probe cases are of the second kind: their parent has test points inside.
+  The port mirrors it in `put_cell`.
+- **Pattern 2: a Circle of radius above about 163 degrees.**
+  `RegionBeyondBox` finds the Region extends beyond the box round its boundary, so `AddRegion` searches its complement, a small cap, and negates the result.
+  At orders 0 to 2 the first mechanism drops every cell of the cap, and `NegateRanges` returns at once when there are no ranges to negate, so the Moc is empty instead of the whole sky.
+  The port mirrors it in `negate_ranges`.
+
+Pattern 4, Polygon 313's cell 719947, is 4.5E-6 degrees outside an edge of a Polygon about 60 degrees across, within the Region's default uncertainty of about 1E-6 of its size; it is an artifact of the sweep's fixed 1E-6 degree set-aside, not a defect of either library.
+
+`sweep_circles` and `sweep_polygons` now classify each cell on which the port and the reference differ:
+
+- A cell the port includes whose center is outside the Region by more than the larger of 1E-6 degrees and 1E-6 of the Region's extent (a Circle's radius, a Polygon's largest vertex separation) is an inclusion error, and fails the test; one nearer is counted as within the uncertainty.
+- A cell the port misses is explained when none of its four corners, as `cdshealpix` gives them, is inside the Region, since the C search then drops it.
+  An empty Moc of a Circle larger than a hemisphere at orders 0 to 2 is explained when the search of the complement drops in the same way every cell whose center is in the complement.
+  Any other miss fails the test.
+- Explained cases are counted, and each is printed on a line starting `EXPLAINED` with the heading of its quirks entry.
+
+| Sweep | Inclusion errors | Unexplained misses | Explained by the corner test | Explained by the empty negation | Within the uncertainty |
+|---|---|---|---|---|---|
+| `sweep_circles` | 0 | 0 | 76 cases (78 cells) | 11 cases (815 cells) | 0 cells |
+| `sweep_polygons` | 0 | 0 | 116 cases (207 cells) | 0 | 1 cell (Polygon 313) |
+
+That accounts for 203 cases explained and pattern 4 set aside.
+A first form of the rule, which explained a miss only when none of the parent's nine test points is inside, left Circle 1513 and 55 Polygons unexplained; reading `PutCell` showed the marking of the children from their corners, and the probe's last two cases confirm that C misses those cells too.
+
+The quirks entries, open in `docs/issues/c-library-quirks.md`, are "A Moc made with MinOrder equal to MaxOrder drops a cell whose center is inside a Region but whose corners are not" and "A Moc of a Region covering nearly the whole sky is empty at low orders".
+Each names a C fix; both are for the user to raise with Starlink/ast.
+
 ## Rerunning
 
 ```shell
@@ -86,12 +139,13 @@ cargo test -p starlink-ast --release --test regions test_moccds::sweep_circles -
 cargo test -p starlink-ast --release --test regions test_moccds::sweep_polygons -- --ignored --nocapture
 ```
 
-Each disagreement is printed on a line starting `DISAGREEMENT`, with the Region's geometry to 12 decimal places, the order, the port's string MOC (cut at 200 characters), and each differing cell with its center and distance from the edge (the first 50 per case).
+Each explained case is printed on a line starting `EXPLAINED`, with its quirks heading, the Region and the cells missed.
+Each failure is printed on a line starting `DISAGREEMENT`, with the Region's geometry to 12 decimal places, the order, the port's string MOC (cut at 200 characters), and each differing cell, grouped as inclusion errors, unexplained misses, within the uncertainty and explained misses, with its center and distance from the edge (the first 50 per group).
 The existing `test_moccds::` tests still pass in the dev profile; the sweeps are ignored there.
 
 ## The disagreements
 
-Every disagreement as run.
+Every disagreement as first run, before the adjudication; the sweeps now print these cases as explained.
 A cell is given as its nested index, its center (longitude, latitude in degrees) and its center's distance in degrees from the nearest edge; "all N" means the port's Moc is empty and the reference holds N cells.
 
 ### circles
