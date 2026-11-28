@@ -97,7 +97,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The `astMask<X>` documentation counts pixels set to a "badval" it does not take](#the-astmaskx-documentation-counts-pixels-set-to-a-badval-it-does-not-take)
 - [The `astInterval` documentation says at least one axis limit must be supplied](#the-astinterval-documentation-says-at-least-one-axis-limit-must-be-supplied)
 - [The `astDownsize` documentation does not say which Frame `maxerr` is measured in](#the-astdownsize-documentation-does-not-say-which-frame-maxerr-is-measured-in)
-- [The `MinOrder` documentation gives a default of MaxOrder minus 4](#the-minorder-documentation-gives-a-default-of-maxorder-minus-4)
+- [RESOLVED (upstream 78d4c87a): The `MinOrder` documentation gives a default of MaxOrder minus 4](#resolved-upstream-78d4c87a-the-minorder-documentation-gives-a-default-of-maxorder-minus-4)
 - [The C edition of the `astAddMocData` and `astAddMocString` documentation describes `negate` the wrong way round](#the-c-edition-of-the-astaddmocdata-and-astaddmocstring-documentation-describes-negate-the-wrong-way-round)
 - [The `astAddMocString` documentation says cells above `maxorder` are ignored](#the-astaddmocstring-documentation-says-cells-above-maxorder-are-ignored)
 - [The `MaxOrder` and `astAddPixelMask<X>` documentation give different defaults for a pixel mask](#the-maxorder-and-astaddpixelmaskx-documentation-give-different-defaults-for-a-pixel-mask)
@@ -1412,17 +1412,17 @@ Consequence: documentation only.
 `Polygon::downsize` says the distance is measured in the Frame the Polygon was defined in.
 A C fix: say "within the Frame in which the Polygon was originally defined".
 
-### The `MinOrder` documentation gives a default of MaxOrder minus 4
+### RESOLVED (upstream 78d4c87a): The `MinOrder` documentation gives a default of MaxOrder minus 4
 
-C location: `moc.c`, the `MinOrder` prologue (Description, line 10033), and the `astMAKE_GET` for MinOrder (line 10056).
+C location: `moc.c`, the `MinOrder` prologue (Description), and the `astMAKE_GET` for MinOrder.
 
-The Description says the default is (MaxOrder-4), with a lower limit of zero, and gives MaxOrder 16 a default MinOrder of 12, so that holes smaller than 51 arc-seconds may be filled in.
+The Description said the default was (MaxOrder-4), with a lower limit of zero, and gave MaxOrder 16 a default MinOrder of 12, so that holes smaller than 51 arc-seconds may be filled in.
 `astMAKE_GET` computes `astMAX(0,astGetMaxOrder(this)-5)`, so MaxOrder 16 gives 11, and holes smaller than about 100 arc-seconds may be filled in.
 
 Consequence: documentation only.
 
 `Moc::min_order` gives MaxOrder minus 5, as the code does, and the example with 11.
-A C fix: say (MaxOrder-5), with MinOrder 11 and about 100 arc-seconds in the example.
+Upstream now gives the default as (MaxOrder-5), with MinOrder 11 and holes smaller than 103 arc-seconds in the example, so the header and the code agree.
 
 ### The C edition of the `astAddMocData` and `astAddMocString` documentation describes `negate` the wrong way round
 
