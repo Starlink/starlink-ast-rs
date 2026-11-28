@@ -942,7 +942,7 @@ pub const DUMPS: &[(&str, &str)] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1028,7 +1028,7 @@ pub const DUMPS: &[(&str, &str)] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1231,7 +1231,7 @@ pub const DUMPS: &[(&str, &str)] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?

@@ -738,15 +738,6 @@ fn draw_gen_curve_rejects_a_two_input_mapping() {
     assert_eq!(err.code(), ErrorCode::Ncpin);
 }
 
-/// C's `FrcExt` line for a Plot that never set ForceExterior, and the line
-/// the port writes. The same licence as `UNINITIALISED_FORCE_EXTERIOR_LICENSED`
-/// in `test_plot.rs`: C's `astInitPlot` never initialises it, so C dumps it
-/// as set to whatever the allocator left (c-library-quirks.md).
-const FORCE_EXTERIOR_LICENSED: (&str, &str) = (
-    "    FrcExt = 0 \t# Force exterior labelling?\n",
-    "#   FrcExt = 0 \t# Force exterior labelling?\n",
-);
-
 #[test]
 fn dumps_after_drawing_match_the_c_library() {
     for &(name, want) in methods::DUMPS {
@@ -755,13 +746,7 @@ fn dumps_after_drawing_match_the_c_library() {
         apply_settings(&mut plot, case.attr).unwrap();
         run_ops(&mut plot, &mut LogGrf::new(Vec::new()), case.ops).unwrap();
         let got = native_dump(&AnyObject::Plot(Box::new(plot))).unwrap();
-        let (c_line, line) = FORCE_EXTERIOR_LICENSED;
-        assert_eq!(
-            want.matches(c_line).count(),
-            1,
-            "{name}: C now dumps ForceExterior as unset; remove the licence"
-        );
-        assert_c_text(&got, &want.replace(c_line, line), name);
+        assert_c_text(&got, want, name);
     }
 }
 

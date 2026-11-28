@@ -305,41 +305,13 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_attr_strings.rs",
         "NO_RUST_VALUE_EXCLUDED",
-        7,
+        6,
         "attribute strings whose C outcome the port cannot give: gets of \
-         Nobject, ObjSize and RefCount, which count the C library's handles \
+         Nobject and RefCount, which count the C library's handles \
          and allocations, and sets and clears of Invert and Report on a Frame \
          that is not a FrameSet, which stores no Mapping flags; each fails \
          with an error instead, and cases_with_no_rust_value_still_differ \
          fails when one starts to match C",
-    ),
-    (
-        "test_plot.rs",
-        "UNINITIALISED_SET_STATE_EXCLUDED",
-        1,
-        "ForceExterior's set state on a new Plot: C's astInitPlot never \
-         initialises it (c-library-quirks.md); its value is still compared, and \
-         uninitialised_set_states_still_differ_from_c fails when C agrees",
-    ),
-    (
-        "test_plot.rs",
-        "UNINITIALISED_FORCE_EXTERIOR_LICENSED",
-        1,
-        "the FrcExt line of C's dump of a Plot that did not set ForceExterior: \
-         C's astInitPlot never initialises it, so C dumps it as set (to 0 here) \
-         where the port leaves it unset (c-library-quirks.md); compared as the \
-         line C writes for an unset ForceExterior, and \
-         uninitialised_force_exterior_still_dumps_as_set_in_c fails when C agrees",
-    ),
-    (
-        "test_plot_draw.rs",
-        "FORCE_EXTERIOR_LICENSED",
-        1,
-        "the FrcExt line of C's dump of a Plot after drawing on it, for the same \
-         reason as test_plot.rs's UNINITIALISED_FORCE_EXTERIOR_LICENSED: C's \
-         astInitPlot never initialises ForceExterior (c-library-quirks.md); \
-         dumps_after_drawing_match_the_c_library fails when C stops writing the \
-         line as set",
     ),
     (
         "test_fitschan_errors.rs",

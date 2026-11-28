@@ -83,7 +83,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -168,7 +168,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -255,7 +255,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -342,7 +342,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -427,7 +427,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -516,7 +516,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -638,7 +638,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -741,7 +741,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -892,7 +892,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1099,7 +1099,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1225,7 +1225,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1402,7 +1402,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
     DrwAxs1 = 0 	# Draw axis through ticks?
@@ -1497,7 +1497,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1582,7 +1582,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1668,7 +1668,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1756,7 +1756,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1867,7 +1867,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -1976,7 +1976,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -2079,7 +2079,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -2289,7 +2289,7 @@ pub const DUMP_CASES: &[DumpCase] = &[
  IsA FrameSet 	# Set of inter-related coordinate systems
     Grid = 1 	# Is a grid required?
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -2396,7 +2396,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -2508,7 +2508,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
     ClpOp = 1 	# Clip using logical OR?
 #   DrwTtl = 1 	# Add a title to the grid?
@@ -2603,7 +2603,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -2819,7 +2819,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -3035,7 +3035,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -3219,7 +3219,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -3433,7 +3433,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -3649,7 +3649,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -3833,7 +3833,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -3919,7 +3919,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -4138,7 +4138,7 @@ pub const LOAD_CASES: &[LoadCase] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?

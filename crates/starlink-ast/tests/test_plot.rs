@@ -415,44 +415,6 @@ fn query_attr(plot: &Plot, name: &str) -> (bool, attrs::Value) {
     }
 }
 
-/// Attributes whose set state on a new Plot C leaves undefined, as
-/// `(attribute, reason)`; their set state is not compared unless the
-/// scenario sets them, and their value still is.
-const UNINITIALISED_SET_STATE_EXCLUDED: &[(&str, &str)] = &[(
-    "ForceExterior",
-    "C's astInitPlot never initialises forceexterior, so a new Plot reads as \
-     having it set to whatever the allocator left (0 here); the port starts \
-     it unset (c-library-quirks.md)",
-)];
-
-fn set_state_excluded(name: &str, setting: &str) -> bool {
-    UNINITIALISED_SET_STATE_EXCLUDED
-        .iter()
-        .any(|(attr, _)| *attr == name && !setting.contains(attr))
-}
-
-/// C still reports each excluded attribute as set on a new Plot, so the
-/// exclusion still describes C.
-#[test]
-fn uninitialised_set_states_still_differ_from_c() {
-    for (attr, reason) in UNINITIALISED_SET_STATE_EXCLUDED {
-        let sc = &attrs::SCENARIOS[0];
-        let want = sc
-            .attrs
-            .unwrap()
-            .iter()
-            .find(|(n, _, _)| n == attr)
-            .unwrap()
-            .1;
-        let (set, _) = query_attr(&attrs_plot(sc.id), attr);
-        assert_ne!(
-            Some(set),
-            want,
-            "{attr} now matches C; remove it ({reason})"
-        );
-    }
-}
-
 #[test]
 fn plot_attributes_match_the_c_library() {
     let mut failures = Vec::new();
@@ -485,7 +447,7 @@ fn plot_attributes_match_the_c_library() {
                 (attrs::Value::D(g), attrs::Value::D(w)) => crate::common::c_value_eq(*g, *w),
                 (g, w) => g == w,
             };
-            let set_ok = set_state_excluded(name, sc.set) || want_set.is_none_or(|w| w == set);
+            let set_ok = want_set.is_none_or(|w| w == set);
             if !set_ok || !value_ok {
                 failures.push(format!(
                     "{what}: {name} got ({set}, {value:?}), C gives ({want_set:?}, {want_value:?})"
@@ -605,36 +567,12 @@ fn read_plot(dump: &str) -> Plot {
     }
 }
 
-/// A line C writes in the dump of a Plot that did not set ForceExterior,
-/// and the line it would write were ForceExterior initialised as unset, as
-/// `(C's line, licensed line, reason)`.
-const UNINITIALISED_FORCE_EXTERIOR_LICENSED: &[(&str, &str, &str)] = &[(
-    "    FrcExt = 0 \t# Force exterior labelling?\n",
-    "#   FrcExt = 0 \t# Force exterior labelling?\n",
-    "C's astInitPlot never initialises forceexterior, so a Plot that has not \
-     set it dumps it as set, to whatever the allocator left (0 here); the \
-     port's is unset (c-library-quirks.md)",
-)];
-
-/// C's dump of a case, with the licensed substitutions made for a Plot that
-/// did not set ForceExterior.
-fn licensed_dump(case: &native::DumpCase) -> String {
-    let mut dump = case.dump.to_string();
-    if !case.set.contains("ForceExterior") {
-        for (c_line, line, _) in UNINITIALISED_FORCE_EXTERIOR_LICENSED {
-            assert_eq!(dump.matches(c_line).count(), 1, "{}", case.plot);
-            dump = dump.replace(c_line, line);
-        }
-    }
-    dump
-}
-
 #[test]
 fn plot_dumps_match_the_c_library() {
     let mut failures = Vec::new();
     for (n, case) in native::DUMP_CASES.iter().enumerate() {
         let got = plot_dump(&dump_case_plot(case));
-        if got != licensed_dump(case) {
+        if got != case.dump {
             failures.push(format!(
                 "case {n} ({} \"{}\"):\n--- C\n{}--- port\n{got}",
                 case.plot, case.set, case.dump
@@ -644,23 +582,23 @@ fn plot_dumps_match_the_c_library() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// C still dumps an unset ForceExterior as set, so the licence still
-/// describes C.
+/// testplotattr.c: a Plot attribute that was never assigned is unset, so the
+/// dump `astToString` writes carries no `FrcExt` at all; ForceExterior was the
+/// one C left set to 0.
 #[test]
-fn uninitialised_force_exterior_still_dumps_as_set_in_c() {
-    for case in native::DUMP_CASES {
-        if case.set.contains("ForceExterior") {
-            continue;
-        }
-        for (c_line, _, reason) in UNINITIALISED_FORCE_EXTERIOR_LICENSED {
-            assert!(
-                case.dump.contains(c_line),
-                "{} now dumps ForceExterior as unset; remove the licence ({reason})",
-                case.plot
-            );
-            assert!(!plot_dump(&dump_case_plot(case)).contains(c_line));
-        }
-    }
+fn a_new_plot_has_no_attribute_set() {
+    let frame = BasicFrameBuilder::new(2).domain("PIXEL").build().unwrap();
+    let mut plot = Plot::new(&frame, [0.0, 0.0, 1.0, 1.0], [0.5, 0.5, 100.5, 100.5]).unwrap();
+    assert!(!plot.test_force_exterior());
+    assert!(!plot.force_exterior());
+    assert!(!plot.to_native_string().unwrap().contains("FrcExt"));
+    plot.set_force_exterior(true);
+    assert!(plot.test_force_exterior() && plot.force_exterior());
+    plot.clear_force_exterior();
+    assert!(!plot.test_force_exterior());
+    assert!(
+        !plot.test_tick_all() && !plot.test_border() && !plot.test_invisible() && !plot.test_clip()
+    );
 }
 
 #[test]

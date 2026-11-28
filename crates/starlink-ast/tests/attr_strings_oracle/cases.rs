@@ -345,7 +345,6 @@ pub const CASES: &[Case] = &[
 "###,
         ops: &[
             (Op::Get("Nobject"), Out::Value("1")),
-            (Op::Get("ObjSize"), Out::Value("984")),
             (Op::Get("RefCount"), Out::Value("1")),
             (Op::Test("Nobject"), Out::Flag(false)),
             (Op::Test("ObjSize"), Out::Flag(false)),
@@ -5139,7 +5138,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -5205,7 +5204,7 @@ pub const CASES: &[Case] = &[
             (Op::Get("TickAll"), Out::Value("1")),
             (Op::Test("TickAll"), Out::Flag(false)),
             (Op::Get("ForceExterior"), Out::Value("0")),
-            (Op::Test("ForceExterior"), Out::Flag(true)),
+            (Op::Test("ForceExterior"), Out::Flag(false)),
             (Op::Set("ForceExterior=1"), Out::Done),
             (Op::Get("ForceExterior"), Out::Value("1")),
             (Op::Test("ForceExterior"), Out::Flag(true)),
@@ -5683,7 +5682,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -6010,7 +6009,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
     Abbrv1 = 0 	# Abbreviate numerical axis labels?
@@ -6108,7 +6107,7 @@ pub const CASES: &[Case] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -6207,7 +6206,7 @@ pub const CASES: &[Case] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -6414,7 +6413,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -6697,7 +6696,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -6938,7 +6937,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -7193,7 +7192,7 @@ pub const CASES: &[Case] = &[
  IsA FrameSet 	# Set of inter-related coordinate systems
     Grid = 1 	# Is a grid required?
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -7400,7 +7399,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -7635,7 +7634,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -7723,7 +7722,7 @@ pub const CASES: &[Case] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -7819,7 +7818,7 @@ pub const CASES: &[Case] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -7906,7 +7905,7 @@ pub const CASES: &[Case] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -7996,7 +7995,7 @@ pub const CASES: &[Case] = &[
        End WinMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -8203,7 +8202,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -8426,7 +8425,7 @@ pub const CASES: &[Case] = &[
  IsA FrameSet 	# Set of inter-related coordinate systems
     Grid = 1 	# Is a grid required?
     TckAll = 0 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
     Border = 1 	# Draw a border round the grid?
 #   DrwTtl = 1 	# Add a title to the grid?
@@ -8634,7 +8633,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -8839,7 +8838,7 @@ pub const CASES: &[Case] = &[
  IsA FrameSet 	# Set of inter-related coordinate systems
     Grid = 1 	# Is a grid required?
     TckAll = 0 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -9050,7 +9049,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -9254,7 +9253,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
     TckAll = 0 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -9462,7 +9461,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -9669,7 +9668,7 @@ pub const CASES: &[Case] = &[
  IsA FrameSet 	# Set of inter-related coordinate systems
     Grid = 1 	# Is a grid required?
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -9877,7 +9876,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -10083,7 +10082,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -10290,7 +10289,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?
@@ -10496,7 +10495,7 @@ pub const CASES: &[Case] = &[
        End CmpMap
  IsA FrameSet 	# Set of inter-related coordinate systems
 #   TckAll = 1 	# Put ticks on all edges?
-    FrcExt = 0 	# Force exterior labelling?
+#   FrcExt = 0 	# Force exterior labelling?
 #   Invsbl = 0 	# Use invisible ink?
 #   DrwTtl = 1 	# Add a title to the grid?
 #   Escape = 1 	# Interpret escape sequences?

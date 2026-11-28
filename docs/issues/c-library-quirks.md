@@ -19,7 +19,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ### [Open questions for upstream](#open-questions-for-upstream)
 
-- [`astInitPlot` never initialises ForceExterior](#astinitplot-never-initialises-forceexterior)
+- [RESOLVED (upstream 162ff48f): `astInitPlot` never initialised ForceExterior](#resolved-upstream-162ff48f-astinitplot-never-initialised-forceexterior)
 - [Plot's per-axis attributes read past their arrays for a fourth input](#plots-per-axis-attributes-read-past-their-arrays-for-a-fourth-input)
 - [Plot `Dump` writes Gap and LogGap with the set flag left by the Centre loop](#plot-dump-writes-gap-and-loggap-with-the-set-flag-left-by-the-centre-loop)
 - [A Plot built from a Plot never checks its last Frame's Domain](#a-plot-built-from-a-plot-never-checks-its-last-frames-domain)
@@ -262,14 +262,16 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ## Open questions for upstream
 
-### `astInitPlot` never initialises ForceExterior
+### RESOLVED (upstream 162ff48f): `astInitPlot` never initialised ForceExterior
 
-`plot.c` `astInitPlot_` (plot.c:30676) sets every attribute of a new Plot to its "unset" value except `forceexterior`, which it never assigns, so a new Plot reads uninitialised memory for it: `astTestForceExterior` reports whatever the allocator left (a zeroed page reads as set, with value 0), and `Dump` writes `FrcExt` as set.
-This is an uninitialised read, a candidate for the hardening sweep; the fix is `new->forceexterior = -1;` beside the other attributes.
-The port starts ForceExterior unset, its value still 0 by default, and `UNINITIALISED_SET_STATE_EXCLUDED` in `crates/starlink-ast/tests/test_plot.rs` names the set state of a new Plot as differing from C, with a companion test that fails when C agrees.
-The same holds for dumps: C writes `FrcExt = 0` as an active line for every Plot that did not set ForceExterior, and the port writes it commented as a default.
-`UNINITIALISED_FORCE_EXTERIOR_LICENSED` in the same file compares those dumps with C's line replaced by the commented one, and `uninitialised_force_exterior_still_dumps_as_set_in_c` fails when C agrees.
-A C dump read back keeps the value as set, so a Plot read from C re-dumps byte for byte.
+C location: `plot.c`, `astInitPlot_`.
+
+`astInitPlot_` set every attribute of a new Plot to its "unset" value except `forceexterior`, which it never assigned, so a new Plot read uninitialised memory for it: `astTestForceExterior` reported whatever the allocator left (a zeroed page reads as set, with value 0), and `Dump` wrote `FrcExt` as set.
+
+Consequence: a new Plot's ForceExterior was reported as set in C and as unset by the port, and C's dump of a Plot that did not set it carried an active `FrcExt = 0` line where the port's was commented.
+
+Upstream now sets `forceexterior = -1` beside the other attributes, so a new Plot has it unset, as the port always did.
+The two licences in `crates/starlink-ast/tests/test_plot.rs` that described the old behavior were removed and the generated oracles regenerated at 162ff48f; `a_new_plot_has_no_attribute_set` ports `testplotattr.c`.
 
 ### Plot's per-axis attributes read past their arrays for a fourth input
 
