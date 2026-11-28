@@ -1856,17 +1856,6 @@ impl Frame for BoxRegion {
     fn map_from(&self, previous: &dyn Frame) -> AstResult<DynMapping> {
         self.data.frameset.current().map_from(previous)
     }
-
-    fn equal(&self, other: &dyn Frame) -> bool {
-        if let Some(other_box) = other.as_any().downcast_ref::<BoxRegion>() {
-            self.data
-                .frameset
-                .current()
-                .equal(other_box.data.frameset.current())
-        } else {
-            false
-        }
-    }
 }
 
 // ============================================================================

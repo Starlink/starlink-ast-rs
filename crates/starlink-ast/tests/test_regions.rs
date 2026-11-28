@@ -4158,3 +4158,29 @@ fn find_frame_searches_a_region_target_as_its_frame() {
     assert!(!found.base().as_any().is::<Circle>());
     assert!(!found.current().as_any().is::<Circle>());
 }
+
+/// region.c `Equal` is the one equality of a Region, reached whether the
+/// Region is compared as a Frame or as a Mapping (c2bb907a's CmpFrame
+/// `Equal` compares Region components through it).
+#[test]
+fn a_region_compares_as_a_frame_as_it_does_as_a_mapping() {
+    let frame = || BasicFrameBuilder::new(1).domain("PIXEL").build().unwrap();
+    let b1 = BoxRegionBuilder::from_bounds(frame(), &[70.0], &[120.0])
+        .unwrap()
+        .build()
+        .unwrap();
+    let b2 = BoxRegionBuilder::from_bounds(frame(), &[70.0], &[120.0])
+        .unwrap()
+        .build()
+        .unwrap();
+    let b3 = BoxRegionBuilder::from_bounds(frame(), &[70.0], &[130.0])
+        .unwrap()
+        .build()
+        .unwrap();
+    assert!(Frame::equal(&b1, &b2));
+    assert!(!Frame::equal(&b1, &b3));
+    for (a, b) in [(&b1, &b2), (&b1, &b3), (&b2, &b3)] {
+        assert_eq!(Frame::equal(a, b), Mapping::equal(a, b));
+    }
+    assert!(!Frame::equal(&b1, &frame()));
+}

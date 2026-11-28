@@ -4318,17 +4318,6 @@ impl Frame for Moc {
     fn map_from(&self, previous: &dyn Frame) -> AstResult<DynMapping> {
         self.data.frameset.current().map_from(previous)
     }
-
-    fn equal(&self, other: &dyn Frame) -> bool {
-        match other.as_any().downcast_ref::<Moc>() {
-            Some(other) => self
-                .data
-                .frameset
-                .current()
-                .equal(other.data.frameset.current()),
-            None => false,
-        }
-    }
 }
 
 // ============================================================================

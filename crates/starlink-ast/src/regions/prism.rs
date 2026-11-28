@@ -1174,17 +1174,6 @@ impl Frame for Prism {
     fn map_from(&self, previous: &dyn Frame) -> AstResult<DynMapping> {
         self.data.frameset.current().map_from(previous)
     }
-
-    fn equal(&self, other: &dyn Frame) -> bool {
-        if let Some(other_prism) = other.as_any().downcast_ref::<Prism>() {
-            self.data
-                .frameset
-                .current()
-                .equal(other_prism.data.frameset.current())
-        } else {
-            false
-        }
-    }
 }
 
 // ============================================================================

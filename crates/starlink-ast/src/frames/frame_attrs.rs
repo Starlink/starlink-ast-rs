@@ -1300,6 +1300,15 @@ macro_rules! region_frame_attrs {
         fn is_unit_frame(&self) -> bool {
             false
         }
+        // region.c `Equal`: a Region compared as a Frame is the Region compared,
+        // so a CmpFrame, FrameSet or Plot holding one reaches the same equality
+        // as astEqual on the Region itself.
+        fn equal(&self, other: &dyn $crate::frames::Frame) -> bool {
+            other
+                .as_any()
+                .downcast_ref::<Self>()
+                .is_some_and(|that| $crate::mappings::Mapping::equal(self, that))
+        }
         // region.c `PermAxes`: the FrameSet's axes are permuted.
         fn perm_axes(&mut self, perm: &[usize]) -> $crate::error::AstResult<()> {
             self.data.perm_axes(perm)
