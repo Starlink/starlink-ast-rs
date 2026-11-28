@@ -258,9 +258,19 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "LINE_CONTAINS_EXCLUDED",
         13,
         "sky `line_contains` cases whose committed C result predates upstream \
-         746873e0, which puts a point at the end of a sky line outside it; \
+         746873e0: its cosine clamp puts a point at the start of a sky line \
+         inside it, and its tolerance puts a point at the end outside; \
          recapture line_geometry_probe on macOS. \
          excluded_line_contains_cases_still_differ fails when one matches the oracle",
+    ),
+    (
+        "test_moccds.rs",
+        "POLYGON_COVERAGE_EXCLUDED",
+        2,
+        "two of the twelve polygons (one with a vertex at the north pole, one at \
+         longitude 90) skip the cross-check against cdshealpix polygon_coverage in \
+         debug builds, because cdshealpix 0.10.2 trips its own debug assertions. \
+         The self-check fails when the crate stops panicking",
     ),
     (
         "../../ast-plotter-wasm/tests/test_plotter.rs",

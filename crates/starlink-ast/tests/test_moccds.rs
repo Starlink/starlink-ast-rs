@@ -28,8 +28,8 @@
 //!   1E-6 degrees of a Circle's edge or of the great circle through a
 //!   Polygon's edge, so no expectation depends on rounding.
 //!   The Mocs themselves are compared exactly.
-//! - Each Polygon is asserted to be convex, with its vertices in the order
-//!   that makes AST take the smaller of the two areas they bound as inside.
+//! - Each Polygon is asserted to be convex; the vertices are in the order that
+//!   makes the smaller area the inside.
 //! - The cells found from the centers are checked against the crate's own
 //!   coverage functions: they are exactly `cone_coverage_centers` for a
 //!   Circle smaller than a hemisphere, and for a Polygon they are among the
@@ -37,7 +37,7 @@
 //!   fully inside.
 //!   For two Polygons `polygon_coverage` fails one of the crate's debug
 //!   assertions, so that cross-check runs for them only in a build without
-//!   debug assertions; `POLYGON_COVERAGE_DEBUG_PANIC` names them and why.
+//!   debug assertions; `POLYGON_COVERAGE_EXCLUDED` names them and why.
 
 use cdshealpix::nested;
 use starlink_ast::constants::BAD_VALUE;
@@ -307,7 +307,7 @@ const POLYS: [(u8, &[(f64, f64)]); 12] = [
 /// The expected cells do not depend on `polygon_coverage`; only the
 /// cross-check against it is lost, and it runs in a build without debug
 /// assertions.
-const POLYGON_COVERAGE_DEBUG_PANIC: [usize; 2] = [2, 3];
+const POLYGON_COVERAGE_EXCLUDED: &[usize] = &[2, 3];
 
 /// The string MOC cds-moc writes for the cells at order 3 whose center is
 /// within 25 degrees of (123.4, -56.7).
@@ -506,6 +506,8 @@ fn cones() {
         let expected = if 12u64 << (2 * u32::from(order)) <= 1 << 20 {
             cells_in_cone(order, c, r, 0..nested::n_hash(order), &what)
         } else {
+            // Serves a widened sweep at higher orders; every case in the C
+            // tests is at order 5 or below.
             assert!(radius < 90.0, "{what}: too many cells to test them all");
             let approx = nested::cone_coverage_approx(order, clon, clat, r);
             cells_in_cone(order, c, r, approx.flat_iter(), &what)
@@ -585,7 +587,7 @@ fn polygons() {
 
         // Every expected cell is among those polygon_coverage returns, and
         // every cell it returns as fully inside is expected.
-        let coverage = if POLYGON_COVERAGE_DEBUG_PANIC.contains(&i) {
+        let coverage = if POLYGON_COVERAGE_EXCLUDED.contains(&i) {
             // The exclusion holds only while the crate's debug assertion
             // fires; in a build without debug assertions the check runs.
             let result = std::panic::catch_unwind(coverage);
@@ -593,7 +595,7 @@ fn polygons() {
                 result.is_err(),
                 cfg!(debug_assertions),
                 "{what}: polygon_coverage no longer panics with debug assertions; \
-                 remove the polygon from POLYGON_COVERAGE_DEBUG_PANIC"
+                 remove the polygon from POLYGON_COVERAGE_EXCLUDED"
             );
             result.ok()
         } else {
