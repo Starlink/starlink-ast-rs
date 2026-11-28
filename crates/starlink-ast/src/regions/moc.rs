@@ -3096,7 +3096,7 @@ impl Moc {
         }
         // A maximum order of zero leaves no lower order at which to start, so
         // start at order zero.
-        // Each of the twelve cells is then tested only at its centre.
+        // Each of the twelve cells is then tested only at its center.
         if minorder < 0 {
             minorder = 0;
         }
@@ -3349,7 +3349,7 @@ impl Moc {
         }
         // A maximum order of zero leaves no lower order at which to start, so
         // start at order zero.
-        // Each of the twelve cells is then tested only at its centre.
+        // Each of the twelve cells is then tested only at its center.
         if minorder < 0 {
             minorder = 0;
         }

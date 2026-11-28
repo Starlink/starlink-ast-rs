@@ -447,12 +447,12 @@ fn check_empty_transform() {
 }
 
 /// testmoc.c `checkOrderZero`: a MaxOrder of zero starts the search at order
-/// zero, so each of the twelve cells is in the Moc if its centre is in the
+/// zero, so each of the twelve cells is in the Moc if its center is in the
 /// Region or on a selected pixel.
-/// The centre of cell zero is at RA 45 degrees, Dec arcsin(2/3).
+/// The center of cell zero is at RA 45 degrees, Dec arcsin(2/3).
 #[test]
 fn order_zero_is_accepted() {
-    // A Circle that holds only the centre of cell zero.
+    // A Circle that holds only the center of cell zero.
     let mut moc = Moc::new();
     moc.set_max_order(0).unwrap();
     moc.add_region(
@@ -462,7 +462,7 @@ fn order_zero_is_accepted() {
     .unwrap();
     check_cells(&moc, "0/0");
 
-    // A Circle about the north pole that holds the centres of the four cells
+    // A Circle about the north pole that holds the centers of the four cells
     // around that pole and the four on the equator.
     let mut moc = Moc::new();
     moc.set_max_order(0).unwrap();
@@ -473,7 +473,7 @@ fn order_zero_is_accepted() {
     .unwrap();
     check_cells(&moc, "0/0-7");
 
-    // An image two degrees across, centred on the centre of cell zero, with
+    // An image two degrees across, centered on the center of cell zero, with
     // every pixel selected.
     let mut fc = FitsChan::new().unwrap();
     fc.set_fits_f("CRVAL1", 45.0, " ", true).unwrap();
