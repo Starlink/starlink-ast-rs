@@ -63,11 +63,20 @@ fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-# The error library defines astPutErr, which nothing in the probe calls
-# directly, so the linker must be told to load all of it.
+# The libraries ast_link names, less libast_pass2, which the cmake build does
+# not make.  Linking an executable against libast.so on Linux resolves the
+# library's own undefined symbols, so the PAL, cminpack and Grf stub
+# libraries must be on the line; a probe that compiles grf_log.c supplies
+# the 2-D Grf itself and names only the 3-D stubs.  The error library
+# defines astPutErr, which nothing in the probe calls directly, so the
+# linker must be told to load all of it.  macOS's libast.dylib records its
+# own libyaml dependency, which need not be on the linker's search path, so
+# -lyaml is only passed elsewhere.
+astlibs=(-last -last_pal -last_cminpack)
+grfstubs=(-last_grf_2.0 -last_grf_3.2 -last_grf_5.6 -last_grf3d)
 case $(uname -s) in
-Darwin) errlib=(-Wl,-force_load,libast_err.a) ;;
-*) errlib=(-Wl,--whole-archive libast_err.a -Wl,--no-whole-archive) ;;
+Darwin) errlib=(-Wl,-force_load,libast_err.a); yaml=() ;;
+*) errlib=(-Wl,--whole-archive libast_err.a -Wl,--no-whole-archive); yaml=(-lyaml) ;;
 esac
 
 # The compiler lines the probes' headers document, run in $ref/build.
@@ -78,21 +87,23 @@ build_probe() {
         make -s -B -C "$here" REF="$ref" "$probe" ;;
     fast)
         (cd "$ref/build" && cc -ffp-contract=off -O3 -I. -I../src "$here/$probe.c" \
-            -L. -last "${errlib[@]}" -lm -Wl,-rpath,"$PWD" \
-            -o "$here/$probe") ;;
+            -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" "${yaml[@]}" -lm \
+            -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     grflog)
         (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
             "$here/$probe.c" ../src/grf_log.c \
-            -L. -last "${errlib[@]}" -lm -Wl,-rpath,"$PWD" \
-            -o "$here/$probe") ;;
+            -L. "${astlibs[@]}" -last_grf3d "${errlib[@]}" "${yaml[@]}" -lm \
+            -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     grflog-ownerr)
         # The probe defines its own astPutErr, so the error library is not loaded.
         (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
             "$here/$probe.c" ../src/grf_log.c \
-            -L. -last -lm -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
+            -L. "${astlibs[@]}" -last_grf3d "${yaml[@]}" -lm \
+            -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     plain)
-        (cd "$ref/build" && cc "$here/$probe.c" -I. -L. -last -lm -Wl,-rpath,"$PWD" \
-            -o "$here/$probe") ;;
+        (cd "$ref/build" && cc "$here/$probe.c" -I. \
+            -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" "${yaml[@]}" -lm \
+            -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     ctests)
         # The probe includes each C test in turn; build_<probe>.sh builds and
         # runs them, so the program run is a copy of that script.

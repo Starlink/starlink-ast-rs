@@ -24,7 +24,7 @@
  *
  *   cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
  *      ../../../tools/oracle_fixtures/attr_strings_probe.c ../src/grf_log.c \
- *      -L. -last -lm -Wl,-rpath,$PWD \
+ *      -L. -last -last_pal -last_cminpack -last_grf3d -lm -Wl,-rpath,$PWD \
  *      -o ../../../tools/oracle_fixtures/attr_strings_probe
  *   ../../../tools/oracle_fixtures/attr_strings_probe \
  *      > ../../../crates/starlink-ast/tests/attr_strings_oracle/cases.rs

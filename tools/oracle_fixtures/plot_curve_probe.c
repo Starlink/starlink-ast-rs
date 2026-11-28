@@ -15,8 +15,8 @@
  *
  *   cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
  *      ../../../tools/oracle_fixtures/plot_curve_probe.c ../src/grf_log.c \
- *      -L. -last -Wl,-force_load,libast_err.a -lm -Wl,-rpath,$PWD \
- *      -o ../../../tools/oracle_fixtures/plot_curve_probe
+ *      -L. -last -last_pal -last_cminpack -last_grf3d -Wl,-force_load,libast_err.a \
+ *      -lm -Wl,-rpath,$PWD -o ../../../tools/oracle_fixtures/plot_curve_probe
  *   ../../../tools/oracle_fixtures/plot_curve_probe > ...
  */
 #include "plot_draw_probe.h"

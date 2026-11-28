@@ -260,7 +260,8 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "sky `line_contains` cases whose committed C result predates upstream \
          746873e0: its cosine clamp puts a point at the start of a sky line \
          inside it, and its tolerance puts a point at the end outside; \
-         recapture line_geometry_probe on macOS. \
+         recapture line_geometry_probe on macOS, or take these 13 results from a \
+         Linux capture and keep the file's values. \
          excluded_line_contains_cases_still_differ fails when one matches the oracle",
     ),
     (

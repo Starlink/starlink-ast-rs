@@ -74,7 +74,7 @@ fn line_offset_matches_the_c_library() {
 }
 
 /// Why every case of [`LINE_CONTAINS_EXCLUDED`] is excluded.
-const LINE_CONTAINS_REASON: &str = "the committed oracle predates upstream 746873e0: its cosine clamp puts a point at the start of a sky line inside it, and its tolerance puts a point at the end outside; recapture `line_geometry_probe` on macOS, whose values the file holds (its `plain` recipe does not link on Linux)";
+const LINE_CONTAINS_REASON: &str = "the committed oracle predates upstream 746873e0: its cosine clamp puts a point at the start of a sky line inside it, and its tolerance puts a point at the end outside; recapture `line_geometry_probe` on macOS, whose values the file holds, or take these 13 results from a Linux capture and keep the values";
 
 /// The `line_contains` cases whose committed C result is the old library's.
 /// Each is (frame id, segment, point), as the failure messages print them.

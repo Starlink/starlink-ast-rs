@@ -12,7 +12,9 @@
  * Built and run from the reference library's build directory:
  *
  *   cc -I. ../../../tools/oracle_fixtures/fitschanerrors_table.c \
- *      -o fitschanerrors_table -L. -last -lm -Wl,-rpath,$PWD
+ *      -o fitschanerrors_table \
+ *      -L. -last -last_pal -last_cminpack -last_grf_2.0 -last_grf_3.2 -last_grf_5.6 -last_grf3d \
+ *      -Wl,-force_load,libast_err.a -lm -Wl,-rpath,$PWD
  *   ./fitschanerrors_table \
  *      > ../../../crates/starlink-ast/tests/fitschanerrors_oracle/cases.rs
  */
