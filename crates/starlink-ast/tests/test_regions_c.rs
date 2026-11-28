@@ -129,7 +129,7 @@ fn check_polygon_through_vertex() {
         // The vertices are in the order that puts the pole inside the Polygon.
         let vertices: Vec<Vec<f64>> = (0..4)
             .map(|i| {
-                let lon = if south { i } else { 3 - i } as f64 * 90.0 * d2r;
+                let lon = (if south { i } else { 3 - i }) as f64 * 90.0 * d2r;
                 vec![lon, if south { -60.0 } else { 60.0 } * d2r]
             })
             .collect();

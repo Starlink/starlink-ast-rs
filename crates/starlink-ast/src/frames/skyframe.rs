@@ -3396,6 +3396,7 @@ fn sky_line_includes(
     infinite: bool,
     point: &[f64; 3],
 ) -> (bool, f64) {
+    // C: skyframe.c LineIncludes
     // Unsigned distance of the point from the start, 0 - 180 degs.
     // Rounding can leave the cosine marginally outside -1 to 1 for a point at
     // the start of the line or opposite it.
