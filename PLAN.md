@@ -670,7 +670,7 @@ pin.
 | testxmlchan.c / teststcschan.c / testyamlchan.c | — | deferred: XmlChan, StcsChan and YamlChan are not ported |
 | testgrid.c | crates/starlink-ast/tests/test_grid.rs | ported 2026-11-20 with plot stage 4: every case of `fixtures/plot/cases.txt` drawn through `SvgGrf`, its sorted `<text>` lines compared with the reference SVG as `run_grid_test.cmake` does (`cobe` excluded as C excludes it), and through `LogGrf`, its call log compared byte for byte with a capture from the local C build (`tools/oracle_fixtures/capture_grid_logs.sh`) |
 | testplot3d.c / testplotter.c | — | deferred: Plot3D and PLplot are not ported |
-| testmoccds.c | — | not ported — stage 1 of the 4029b011 sync, as test_moccds.rs computing the reference with the cdshealpix crate |
+| testmoccds.c | crates/starlink-ast/tests/test_moccds.rs | ported 2026-11-28, computing the reference with cdshealpix 0.10.2 at test time over the C test's 20 positions, 65 Circles and 12 Polygons |
 | testplotattr.c | — | not ported — stage 2 |
 | testgrf3dlog.c, testplot3dlog.c | — | deferred: Plot3D; their fixtures are mirrored in fixtures/plot3d/ |
 | test_bbox_values.c | — | deferred: it draws through PLplot, which is not ported, and checks only the text box `astGTxExt` gives, not `astBoundingBox` |

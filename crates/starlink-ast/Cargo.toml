@@ -86,6 +86,9 @@ audit-tools = { path = "../audit-tools" }
 # drops a dependency on the package itself, so tests run from the published
 # archive need `--features attribute-strings`.
 starlink-ast = { path = ".", features = ["attribute-strings"] }
+# The CDS HEALPix library, the reference the Moc is checked against in
+# `test_moccds.rs`.
+cdshealpix = "0.10.2"
 
 [features]
 # Opt-in prototypes used for measurement (cross-lane SIMD eval, etc.). Off by
