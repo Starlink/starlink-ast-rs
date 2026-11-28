@@ -160,3 +160,4 @@ use_defs_probe	make	tools	-	-	crates/starlink-ast/tests/use_defs_oracle/cases.rs
 wcsmap_pv_probe	make	tools	-	-	crates/starlink-ast/tests/wcsmap_pv_oracle/cases.rs	-
 xphmap_probe	make	tools	-	-	crates/starlink-ast/tests/xphmap_oracle/cases.rs	-
 hardening_probe	ctests	tools	-	-	crates/starlink-ast/tests/hardening_oracle/cases.rs	-
+plot_tick_values_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_tick_values_oracle/cases.rs	-

@@ -506,9 +506,9 @@ impl Plot {
                     majflags.push(major);
                 };
                 if !info.minticks.is_empty() {
-                    // C reads one value past each list here; the port stops
-                    // at its end. This path is reached only with explicit
-                    // ticks, which a 3-D Plot sets.
+                    // C: DrawTicks (plot.c, e640543a) reads exactly the supplied
+                    // values here. This path is
+                    // reached only with explicit ticks, which a 3-D Plot sets.
                     for (list, major) in [(&info.ticks, true), (&info.minticks, false)] {
                         for &val in list.iter() {
                             let lblat2 = if logticks {
