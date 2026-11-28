@@ -129,7 +129,7 @@ That accounts for 203 cases explained and pattern 4 set aside.
 A first form of the rule, which explained a miss only when none of the parent's nine test points is inside, left Circle 1513 and 55 Polygons unexplained; reading `PutCell` showed the marking of the children from their corners, and the probe's last two cases confirm that C misses those cells too.
 
 The quirks entries, open in `docs/issues/c-library-quirks.md`, are "A Moc made with MinOrder equal to MaxOrder drops a cell whose center is inside a Region but whose corners are not" and "A Moc of a Region covering nearly the whole sky is empty at low orders".
-Each names a C fix; both are for the user to raise with Starlink/ast.
+Each names a C fix; both are reported as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116).
 
 ## Rerunning
 

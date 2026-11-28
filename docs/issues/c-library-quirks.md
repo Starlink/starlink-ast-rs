@@ -668,6 +668,7 @@ The port mirrors it (`put_cell` and `Moc::add_region` in `crates/starlink-ast/sr
 `sweep_circles` and `sweep_polygons` in `crates/starlink-ast/tests/test_moccds.rs` count each miss none of whose corners is inside the Region as explained by this entry, and fail on any other.
 A C fix: start the search at `maxorder` when MinOrder is equal to MaxOrder, so that every cell is tested at its center; or, at `maxorder - 1`, test the center of each child, also when none of the parent's nine points is inside, rather than taking a child to be outside from its corners.
 The probe is `tools/oracle_fixtures/moc_sweep_probe.c`.
+Reported upstream as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116), together with the next entry.
 
 ### A Moc of a Region covering nearly the whole sky is empty at low orders
 
@@ -684,6 +685,7 @@ The port mirrors it (`negate_ranges` in `crates/starlink-ast/src/regions/moc.rs`
 `sweep_circles` in `crates/starlink-ast/tests/test_moccds.rs` counts an empty Moc of a Circle larger than a hemisphere at orders 0 to 2 as explained by this entry when the search of its complement drops every cell whose center is in the complement, as the previous entry describes, and fails on any other.
 A C fix: when the ranges to be negated are empty, add the single range from 0 to `12 * 4^order - 1`.
 The probe is `tools/oracle_fixtures/moc_sweep_probe.c`.
+Reported upstream as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116), together with the previous entry.
 
 ### The Channel `Indent` documentation gives the wrong default
 
