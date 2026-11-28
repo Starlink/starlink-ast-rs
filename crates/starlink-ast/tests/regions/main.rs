@@ -32,6 +32,8 @@ mod test_interval;
 mod test_masking;
 #[path = "../test_moc.rs"]
 mod test_moc;
+#[path = "../test_moccds.rs"]
+mod test_moccds;
 #[path = "../test_mocchan.rs"]
 mod test_mocchan;
 #[path = "../test_mocchan_oracle.rs"]
