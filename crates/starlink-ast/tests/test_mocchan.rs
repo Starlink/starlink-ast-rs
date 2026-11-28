@@ -56,7 +56,7 @@ fn cells_round_trip() {
     let ch = MocChan::new();
     assert!(!ch.test_moc_format());
     let text = write(&moc, ch.moc_format());
-    assert_eq!(text, "6/500 7/997,1000-1002 9/\n");
+    assert_eq!(text, "6/500 7/997 1000-1002 9/\n");
 
     // Errors 4-7.
     let (back, format) = read(&text);

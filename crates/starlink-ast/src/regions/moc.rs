@@ -2735,7 +2735,9 @@ impl Moc {
                     if npix_start < npix_prev {
                         write(&format!("-{npix_prev}"), &mut buf, &mut pw, sink)?;
                     }
-                    write(&format!(",{npix}"), &mut buf, &mut pw, sink)?;
+                    // The MOC recommendation separates the elements of a string
+                    // MOC with spaces.
+                    write(&format!(" {npix}"), &mut buf, &mut pw, sink)?;
                     npix_start = npix;
                 }
                 npix_prev = npix;
