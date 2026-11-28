@@ -2918,6 +2918,64 @@ fn bounds_at_minorder(
     ])
 }
 
+/// Whether `region` extends beyond a box of grid cells that holds the whole
+/// of its boundary with a margin of at least one cell.
+///
+/// `map` takes the grid coordinates in which the box is defined to the
+/// Frame `region` is defined in, and `lbnd` and `ubnd` are the one-based
+/// indices of the first and last cells of the box on each axis.
+/// Since no part of the boundary is outside the box, each connected part of
+/// the sky outside the box is either all inside or all outside the Region,
+/// and each such part adjoins the box.
+/// So the Region extends beyond the box if, and only if, it contains
+/// positions in the ring of cells round the box.
+/// Each cell of the ring is tested at its corners, the centers of its edges
+/// and its center.
+// C: moc.c RegionBeyondBox
+fn region_beyond_box(
+    region: &dyn Region,
+    map: &dyn Mapping,
+    lbnd: [i64; 2],
+    ubnd: [i64; 2],
+) -> AstResult<bool> {
+    // The test points are spaced half a cell apart.
+    // In units of half a cell, the outer edge of the box is at 2*lbnd - 1
+    // and 2*ubnd + 1, and the outer edge of the ring is one cell further out.
+    let ilo = 2 * lbnd[0] - 3;
+    let ihi = 2 * ubnd[0] + 3;
+    let jlo = 2 * lbnd[1] - 3;
+    let jhi = 2 * ubnd[1] + 3;
+
+    // The test points are those on or outside the outer edge of the box:
+    // three complete rows below the box and three above it, and three points
+    // at each end of each of the rows between.
+    let npoint = 6 * (ihi - ilo + 1) + 6 * (jhi - jlo - 5);
+    let mut pts = PointSet::zeros(npoint as usize, 2);
+    let mut k = 0;
+    for j in jlo..=jhi {
+        let mut i = ilo;
+        while i <= ihi {
+            if j < jlo + 3 || j > jhi - 3 || i < ilo + 3 || i > ihi - 3 {
+                let mut p = pts.point_mut(k);
+                p[0] = 0.5 * i as f64;
+                p[1] = 0.5 * j as f64;
+                k += 1;
+            } else {
+                // C: skip the interior of the row.
+                i = ihi - 3;
+            }
+            i += 1;
+        }
+    }
+
+    // Transform them into the Frame of the Region, and then use the Region
+    // to set bad those that are outside it.
+    // A test point that is not on the sky is already bad.
+    let sky = map.transform(&pts, true)?;
+    let masked = region.transform(&sky, true)?;
+    Ok((0..masked.npoint()).any(|i| !is_bad(masked.point(i)[0])))
+}
+
 /// `v` rounded to a grid index, plus `margin`. C converts with
 /// `(AstDim)round(v)`, which is undefined for a bad value or one beyond the
 /// index range, so either is reported as AST__NODEF.
@@ -2988,7 +3046,7 @@ impl Moc {
         }
         let method = "astAddRegion";
         let mut picked = find_sky_axes_region(region, method)?;
-        let negated = picked.is_negated();
+        let mut negated = picked.is_negated();
         picked.clear_negated();
 
         let mut maxorder = if self.test_max_order() {
@@ -3032,7 +3090,7 @@ impl Moc {
         // The HPX-like projection in which the Region's bounding box covers
         // the fewest cells.
         let mut best: Option<(usize, [i64; 4], DynRegion)> = None;
-        let mut npix_min = 0_usize;
+        let mut npix_min = 0_i64;
         for (iproj, proj) in XPH_PROJECTIONS.iter().enumerate() {
             let mut xph = XphMap::new(maxorder as u32, *proj);
             xph.invert();
@@ -3043,8 +3101,12 @@ impl Moc {
                 Err(e) => return Err(e),
             };
             let (glbnd, gubnd) = mapped.get_region_bounds()?;
-            let npix =
-                (((gubnd[0] - glbnd[0] + 1.0) * (gubnd[1] - glbnd[1] + 1.0)) as i32) as usize;
+            let dnpix = (gubnd[0] - glbnd[0] + 1.0) * (gubnd[1] - glbnd[1] + 1.0);
+            let npix: i64 = if dnpix < 1.0e18 {
+                dnpix as i64
+            } else {
+                1_000_000_000_000_000_000
+            };
             if iproj == 0 || npix < npix_min {
                 let d0 = 0.05 * (gubnd[0] - glbnd[0] + 1.0);
                 let d1 = 0.05 * (gubnd[1] - glbnd[1] + 1.0);
@@ -3058,7 +3120,7 @@ impl Moc {
                 best = Some((iproj, b, mapped));
             }
         }
-        let Some((iproj_min, b, mapped_min)) = best else {
+        let Some((iproj_min, b, mut mapped_min)) = best else {
             return Err(AstError::new(
                 ErrorCode::Nodef,
                 format!(
@@ -3070,6 +3132,25 @@ impl Moc {
 
         let maps = order_maps(Box::new(UnitMap::new(2)?), maxorder, minorder)?;
         let b = bounds_at_minorder(&maps, maxorder, minorder, b, method)?;
+        // The box bounds the boundary of the Region, and so bounds the Region
+        // only if the Region is the area inside its boundary.
+        // A Region that covers more than about half the sky can instead be
+        // the area outside its boundary in the chosen projection.
+        // If it extends beyond the box, look instead for the cells of its
+        // complement, which the box does bound, and negate the result.
+        // C: moc.c AddRegion, the RegionBeyondBox call.
+        if region_beyond_box(
+            mapped_min.as_ref(),
+            maps[minorder as usize]
+                .as_ref()
+                .expect("map at minorder")
+                .as_ref(),
+            [b[0], b[1]],
+            [b[2], b[3]],
+        )? {
+            mapped_min.negate();
+            negated = !negated;
+        }
         let test = |pts: &PointSet| -> AstResult<Vec<bool>> {
             let out = mapped_min.transform(pts, true)?;
             Ok((0..out.npoint())
