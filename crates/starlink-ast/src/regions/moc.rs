@@ -199,17 +199,19 @@ fn pos_to_nested(order: i32, x: f64, y: f64) -> i64 {
     let tol = HPXTOL * f64::from(1_i32 << order) / 45.0;
     // C: the nearest cell, plus the cell across the edge if on one.
     let candidates = |v: f64| {
-        let mut c = vec![v.round()];
+        let mut c = [v.round(), 0.0];
+        let mut n = 1;
         let edge = v.floor() + 0.5;
         if (v - edge).abs() <= tol {
-            c.push(if c[0] > edge { edge - 0.5 } else { edge + 0.5 });
+            c[1] = if c[0] > edge { edge - 0.5 } else { edge + 0.5 };
+            n = 2;
         }
-        c
+        (c, n)
     };
-    let ix = candidates(x);
-    let iy = candidates(y);
-    for &jy in &iy {
-        for &jx in &ix {
+    let (ix, nx) = candidates(x);
+    let (iy, ny) = candidates(y);
+    for &jy in &iy[..ny] {
+        for &jx in &ix[..nx] {
             if (1.0..=size).contains(&jx) && (1.0..=size).contains(&jy) {
                 let result = xy_to_nested(order, jx as i32, jy as i32);
                 if result != i64::MAX {
