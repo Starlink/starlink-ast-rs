@@ -522,7 +522,7 @@ fn a_large_region_is_the_area_outside_its_boundary() {
 
 /// The cells of a Region that is the area outside its boundary are found by
 /// searching for the cells of its complement and negating them, so the
-/// search covers only the box round the boundary, however large the Region
+/// search covers only the box around the boundary, however large the Region
 /// is and however fine the grid at MinOrder.
 /// This Circle of radius 170 degrees has the same cells as the complement of
 /// the Circle of radius 10 degrees about the opposite point, except where a
@@ -559,7 +559,7 @@ fn a_large_region_at_high_order_uses_the_complement() {
 }
 
 /// With MinOrder unset, the search for the cells of a large Region starts at
-/// a lower order than the default MinOrder when the box round the Region
+/// a lower order than the default MinOrder when the box around the Region
 /// would hold too many cells at the default, and the cells of the initial
 /// grid are tested in chunks however many there are.
 /// Neither changes the Moc of a Region without holes, so this Circle of
