@@ -49,6 +49,7 @@ use crate::frames::{
     AxisKind, DynFrame, Frame, FrameSet, SkyFrame, SkySystem, simplify_frame_via_mapping,
 };
 use crate::mappings::helpers::is_bad;
+use crate::mappings::xphmap::HPXTOL;
 use crate::mappings::{
     CmpMap, Composition, DynMapping, Mapping, MatrixMap, ShiftMap, UnitMap, ViaSimplify, WcsMap,
     WcsProjection,
@@ -136,12 +137,17 @@ fn nested_to_xy(nested: i64, order: i32) -> (i32, i32) {
 
 /// The nested index of the cell at 1-based grid indices `(ix, iy)` in an
 /// HPX12 projection at `order`, or `i64::MAX` for a position off the
-/// projection (moc.c `XyToNested`). The arithmetic wraps as C's `int` does
-/// for the saturated value a bad position rounds to.
+/// projection (moc.c `XyToNested`). A negative zero-based index is off the
+/// grid, and is rejected because the divisions below round towards zero and
+/// would put it in the first facet. The subtraction wraps as C's `int` does
+/// for a saturated index.
 fn xy_to_nested(order: i32, ix: i32, iy: i32) -> i64 {
     let nppf = 1_i32 << order;
     let ix = ix.wrapping_sub(1);
     let iy = iy.wrapping_sub(1);
+    if ix < 0 || iy < 0 {
+        return i64::MAX;
+    }
     let mut fx = ix / nppf;
     let mut fy = iy / nppf;
     let mut tx = i64::from(ix) - i64::from(nppf) * i64::from(fx);
@@ -170,6 +176,49 @@ fn xy_to_nested(order: i32, ix: i32, iy: i32) -> i64 {
     ty = (ty | (ty << 2)) & 0x3333333333333333;
     ty = (ty | (ty << 1)) & 0x5555555555555555;
     (i64::from(fi) << (2 * order)) | ty | (tx << 1)
+}
+
+/// The nested index of the cell that holds the 1-based HPX12 grid position
+/// `(x, y)` at `order`, or `i64::MAX` for a bad position or one that is not
+/// on the sky (moc.c `PosToNested`).
+///
+/// The cell used is the one with the nearest center.
+/// A position on the edge of the sky, such as one on a meridian that divides
+/// two polar facets, is on the edge of a cell, and the nearest center can
+/// then be that of a cell that is off the sky.
+/// If so, the cell on the other side of the edge is used.
+/// A position within the margin the HPX projection allows for rounding of an
+/// edge is treated as being on it.
+fn pos_to_nested(order: i32, x: f64, y: f64) -> i64 {
+    if x == BAD_VALUE || y == BAD_VALUE {
+        return i64::MAX;
+    }
+    // C: five facets along each axis; a pixel step is 45 degrees over the
+    // pixels along a facet edge.
+    let size = 5.0 * f64::from(1_i32 << order);
+    let tol = HPXTOL * f64::from(1_i32 << order) / 45.0;
+    // C: the nearest cell, plus the cell across the edge if on one.
+    let candidates = |v: f64| {
+        let mut c = vec![v.round()];
+        let edge = v.floor() + 0.5;
+        if (v - edge).abs() <= tol {
+            c.push(if c[0] > edge { edge - 0.5 } else { edge + 0.5 });
+        }
+        c
+    };
+    let ix = candidates(x);
+    let iy = candidates(y);
+    for &jy in &iy {
+        for &jx in &ix {
+            if (1.0..=size).contains(&jx) && (1.0..=size).contains(&jy) {
+                let result = xy_to_nested(order, jx as i32, jy as i32);
+                if result != i64::MAX {
+                    return result;
+                }
+            }
+        }
+    }
+    i64::MAX
 }
 
 /// The Mapping from ICRS (RA, Dec) to 1-based grid coordinates in an HPX12
@@ -3547,7 +3596,7 @@ impl RegionGeometry for Moc {
         Ok((0..grid.npoint())
             .map(|i| {
                 let p = grid.point(i);
-                let inest = xy_to_nested(order, p[0].round() as i32, p[1].round() as i32);
+                let inest = pos_to_nested(order, p[0], p[1]);
                 self.range
                     .chunks(2)
                     .find(|r| r[1] >= inest)
