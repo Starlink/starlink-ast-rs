@@ -315,7 +315,8 @@ fn mocs_of_mocs_and_cells() {
 
 #[test]
 fn string_round_trip() {
-    let mocstr1 = "1/1-2,4 2/12-14,21,23,25 8/";
+    let mocstr1 = "1/1-2 4 2/12-14 21 23 25 8/";
+    // The comma form is still read.
     let mocstr2 = " 1/1,2,4   2/12-14, 21,23,25 8/ ";
     let mut moc = Moc::new();
     moc.add_moc_string(CmpOperator::Or, false, -1, mocstr1)
