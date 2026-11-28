@@ -566,3 +566,28 @@ fn a_pin_far_out_of_range_is_judged_in_bounded_time() {
     assert_eq!(mask.len(), 3);
     assert!(!mask[1], "an infinite longitude is on the boundary");
 }
+
+/// `checkEdgePositions`: positions at the poles and on the meridians that
+/// divide the polar facets are inside a Moc of the whole sky.
+#[test]
+fn edge_positions_are_in_a_whole_sky_moc() {
+    let lon = [90.0, 225.0, 0.0, 180.0, 270.0, 0.0];
+    let lat = [60.0, 90.0, -75.0, 89.9999999, -60.0, -90.0];
+    let x: Vec<f64> = lon.iter().map(|v| v * (PI / 180.0)).collect();
+    let y: Vec<f64> = lat.iter().map(|v| v * (PI / 180.0)).collect();
+    for order in [0, 3, 13, 27] {
+        let mut moc = Moc::new();
+        moc.set_max_order(order).unwrap();
+        moc.add_moc_string(CmpOperator::Or, false, -1, "0/0-11")
+            .unwrap();
+        let (xo, yo) = moc.tran2(&x, &y, true).unwrap();
+        for i in 0..6 {
+            assert!(
+                xo[i] != BAD_VALUE && yo[i] != BAD_VALUE,
+                "order {order}: ({},{}) is outside a Moc of the whole sky",
+                lon[i],
+                lat[i]
+            );
+        }
+    }
+}
