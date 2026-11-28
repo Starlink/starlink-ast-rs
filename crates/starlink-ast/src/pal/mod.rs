@@ -1031,7 +1031,9 @@ mod tests {
             let angles = mixed_angles();
             let (a, b): (Vec<f64>, Vec<f64>) = angles.iter().copied().unzip();
             let m = angles.len();
-            let s2c_with = |run: &dyn Fn(&mut [f64], &mut [f64], &mut [f64])| {
+            // A routine filling the three Cartesian output slices.
+            type FillXyz<'a> = dyn Fn(&mut [f64], &mut [f64], &mut [f64]) + 'a;
+            let s2c_with = |run: &FillXyz<'_>| {
                 let (mut x, mut y, mut z) = (vec![0.0; m], vec![0.0; m], vec![0.0; m]);
                 run(&mut x, &mut y, &mut z);
                 x.iter()

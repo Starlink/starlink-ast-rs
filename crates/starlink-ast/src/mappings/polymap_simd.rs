@@ -154,7 +154,7 @@ impl PolyMap {
 
     /// Protocol-internal forward SIMD eval (2D).
     ///
-    /// Same SIMD pipeline as [`forward_simd_2d_into`], but assumes the
+    /// Same SIMD pipeline as [`Self::forward_simd_2d_into`], but assumes the
     /// caller is inside the NaN-as-bad protocol (i.e. invocations come
     /// from `transform_into_nan`). Therefore:
     ///   - input substitution `BAD_VALUE → NaN` is kept (cheap defense
