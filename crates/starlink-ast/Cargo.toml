@@ -44,6 +44,9 @@ include = [
     "/tests/fixtures/serialisation/c_dssmap.ast",
     "/tests/fixtures/plot/cases.txt",
     "/tests/fixtures/plot/expected/*.svg",
+    "/tests/fixtures/plot3d/cases.txt",
+    "/tests/fixtures/plot3d/inputs/*.ast",
+    "/tests/fixtures/plot3d/expected/*",
     "/tests/fixtures/wcsconv/inputs/**",
     "/tests/fixtures/oracle/headers.oracle",
     "/tests/fixtures/oracle/transform_oracle_overrides.txt",
@@ -83,6 +86,9 @@ audit-tools = { path = "../audit-tools" }
 # drops a dependency on the package itself, so tests run from the published
 # archive need `--features attribute-strings`.
 starlink-ast = { path = ".", features = ["attribute-strings"] }
+# The CDS HEALPix library, the reference the Moc is checked against in
+# `test_moccds.rs`.
+cdshealpix = "0.10.2"
 
 [features]
 # Opt-in prototypes used for measurement (cross-lane SIMD eval, etc.). Off by

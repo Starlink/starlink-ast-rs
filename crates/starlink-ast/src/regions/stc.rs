@@ -1200,17 +1200,6 @@ impl<K: StcKind> Frame for Stc<K> {
     fn map_from(&self, previous: &dyn Frame) -> AstResult<DynMapping> {
         self.data.frameset.current().map_from(previous)
     }
-
-    fn equal(&self, other: &dyn Frame) -> bool {
-        match other.as_any().downcast_ref::<Stc<K>>() {
-            Some(other) => self
-                .data
-                .frameset
-                .current()
-                .equal(other.data.frameset.current()),
-            None => false,
-        }
-    }
 }
 
 // ============================================================================

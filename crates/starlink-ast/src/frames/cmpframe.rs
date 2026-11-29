@@ -1173,14 +1173,31 @@ impl Frame for CmpFrame {
         super::find_frame::integrity_mapping(previous, self)
     }
 
+    // cmpframe.c `IsUnitFrame`: a CmpFrame is a unit Frame only if both
+    // components are.
+    fn is_unit_frame(&self) -> bool {
+        self.frame1.is_unit_frame() && self.frame2.is_unit_frame()
+    }
+
+    // cmpframe.c `Equal`. A CmpFrame equivalent to a UnitMap keeps the
+    // parent Frame's conversion test. Otherwise (a Region component makes the
+    // conversion a non-UnitMap even between identical Frames) the other object
+    // must be a CmpFrame of the same class, and the components, axis count,
+    // axis permutation and Domain are compared in turn.
     fn equal(&self, other: &dyn Frame) -> bool {
-        // C Frame equality is conversion-based (frame.c:3549); CmpFrame
-        // does not override it. The conversion between two CmpFrames is the
-        // parallel combination of the component conversions, so it is a
-        // UnitMap iff each component pair converts to a UnitMap — which
-        // recovers the per-component equality the old code spelled out, but
-        // also folds in cosmetic-attribute and unit tolerance correctly.
-        super::find_frame::frames_equal(self, other)
+        if self.is_unit_frame() {
+            return super::find_frame::frames_equal(self, other);
+        }
+        // A SpecFluxFrame is its own type, so a failed downcast is C's
+        // `astGetClass` comparison failing.
+        let Some(that) = other.as_any().downcast_ref::<CmpFrame>() else {
+            return false;
+        };
+        self.frame1.equal(that.frame1.as_ref())
+            && self.frame2.equal(that.frame2.as_ref())
+            && self.naxes() == that.naxes()
+            && self.perm == that.perm
+            && self.domain() == that.domain()
     }
 
     // cmpframe.c `Cast`: into a class derived from CmpFrame only if this is

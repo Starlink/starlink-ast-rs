@@ -993,7 +993,9 @@ impl Plot {
             ));
         }
         *gap = used_gap;
-        if self.test_min_tick(a1)? {
+        // C: TickMarks (plot.c, b6d01575): supplied minor tick values
+        // keep their count, which DrawTicks reads from the list.
+        if minticks.is_empty() && self.test_min_tick(a1)? {
             nminor = self.min_tick(a1)?;
         }
         Ok(TickInfo {

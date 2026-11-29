@@ -1707,17 +1707,6 @@ impl Frame for CmpRegion {
     fn map_from(&self, previous: &dyn Frame) -> AstResult<DynMapping> {
         self.data.frameset.current().map_from(previous)
     }
-
-    fn equal(&self, other: &dyn Frame) -> bool {
-        if let Some(other_cmp) = other.as_any().downcast_ref::<CmpRegion>() {
-            self.data
-                .frameset
-                .current()
-                .equal(other_cmp.data.frameset.current())
-        } else {
-            false
-        }
-    }
 }
 
 // ============================================================================

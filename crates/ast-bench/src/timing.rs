@@ -80,16 +80,25 @@ mod tests {
 
     #[test]
     fn measure_reports_per_point_time() {
+        // A sleep stands in for a transform. It takes the same time per call
+        // whatever `npoint` says, so the time per point must scale as
+        // 1/npoint: measuring the same op at 1000 points and at 1 point checks
+        // the division without depending on how far the sleep overshoots,
+        // which on a loaded machine can be tenfold.
         let mut f = || -> Result<(), String> {
             std::thread::sleep(Duration::from_micros(100));
             Ok(())
         };
-        let s = &measure(Duration::from_millis(20), 5, 1000, &mut [&mut f]).unwrap()[0];
-        assert!(s.samples >= 5);
-        // 100 µs over 1000 points is about 100 ns per point; sleep only overshoots.
+        let per_point = measure(Duration::from_millis(20), 5, 1000, &mut [&mut f]).unwrap()[0];
+        let per_call = measure(Duration::from_millis(20), 5, 1, &mut [&mut f]).unwrap()[0];
+        assert!(per_point.samples >= 5 && per_call.samples >= 5);
+        assert!(per_point.min_ns_per_point <= per_point.median_ns_per_point);
+        // The sleep never undershoots: 100 µs over 1000 points is 100 ns per point.
+        assert!(per_point.min_ns_per_point >= 100.0, "{per_point:?}");
+        let ratio = per_call.min_ns_per_point / (per_point.min_ns_per_point * 1000.0);
         assert!(
-            s.min_ns_per_point >= 100.0 && s.min_ns_per_point < 1000.0,
-            "{s:?}"
+            (0.5..=2.0).contains(&ratio),
+            "{per_point:?} {per_call:?} ratio {ratio}"
         );
     }
 

@@ -49,6 +49,7 @@ use crate::frames::{
     AxisKind, DynFrame, Frame, FrameSet, SkyFrame, SkySystem, simplify_frame_via_mapping,
 };
 use crate::mappings::helpers::is_bad;
+use crate::mappings::xphmap::HPXTOL;
 use crate::mappings::{
     CmpMap, Composition, DynMapping, Mapping, MatrixMap, ShiftMap, UnitMap, ViaSimplify, WcsMap,
     WcsProjection,
@@ -136,12 +137,17 @@ fn nested_to_xy(nested: i64, order: i32) -> (i32, i32) {
 
 /// The nested index of the cell at 1-based grid indices `(ix, iy)` in an
 /// HPX12 projection at `order`, or `i64::MAX` for a position off the
-/// projection (moc.c `XyToNested`). The arithmetic wraps as C's `int` does
-/// for the saturated value a bad position rounds to.
+/// projection (moc.c `XyToNested`). A negative zero-based index is off the
+/// grid, and is rejected because the divisions below round towards zero and
+/// would put it in the first facet. The subtraction wraps as C's `int` does
+/// for a saturated index.
 fn xy_to_nested(order: i32, ix: i32, iy: i32) -> i64 {
     let nppf = 1_i32 << order;
     let ix = ix.wrapping_sub(1);
     let iy = iy.wrapping_sub(1);
+    if ix < 0 || iy < 0 {
+        return i64::MAX;
+    }
     let mut fx = ix / nppf;
     let mut fy = iy / nppf;
     let mut tx = i64::from(ix) - i64::from(nppf) * i64::from(fx);
@@ -170,6 +176,51 @@ fn xy_to_nested(order: i32, ix: i32, iy: i32) -> i64 {
     ty = (ty | (ty << 2)) & 0x3333333333333333;
     ty = (ty | (ty << 1)) & 0x5555555555555555;
     (i64::from(fi) << (2 * order)) | ty | (tx << 1)
+}
+
+/// The nested index of the cell that holds the 1-based HPX12 grid position
+/// `(x, y)` at `order`, or `i64::MAX` for a bad position or one that is not
+/// on the sky (moc.c `PosToNested`).
+///
+/// The cell used is the one with the nearest center.
+/// A position on the edge of the sky, such as one on a meridian that divides
+/// two polar facets, is on the edge of a cell, and the nearest center can
+/// then be that of a cell that is off the sky.
+/// If so, the cell on the other side of the edge is used.
+/// A position within the margin the HPX projection allows for rounding of an
+/// edge is treated as being on it.
+fn pos_to_nested(order: i32, x: f64, y: f64) -> i64 {
+    if x == BAD_VALUE || y == BAD_VALUE {
+        return i64::MAX;
+    }
+    // C: five facets along each axis; a pixel step is 45 degrees over the
+    // pixels along a facet edge.
+    let size = 5.0 * f64::from(1_i32 << order);
+    let tol = HPXTOL * f64::from(1_i32 << order) / 45.0;
+    // C: the nearest cell, plus the cell across the edge if on one.
+    let candidates = |v: f64| {
+        let mut c = [v.round(), 0.0];
+        let mut n = 1;
+        let edge = v.floor() + 0.5;
+        if (v - edge).abs() <= tol {
+            c[1] = if c[0] > edge { edge - 0.5 } else { edge + 0.5 };
+            n = 2;
+        }
+        (c, n)
+    };
+    let (ix, nx) = candidates(x);
+    let (iy, ny) = candidates(y);
+    for &jy in &iy[..ny] {
+        for &jx in &ix[..nx] {
+            if (1.0..=size).contains(&jx) && (1.0..=size).contains(&jy) {
+                let result = xy_to_nested(order, jx as i32, jy as i32);
+                if result != i64::MAX {
+                    return result;
+                }
+            }
+        }
+    }
+    i64::MAX
 }
 
 /// The Mapping from ICRS (RA, Dec) to 1-based grid coordinates in an HPX12
@@ -554,6 +605,15 @@ impl Moc {
     /// To miss no pixels, set MinOrder to MaxOrder, or a little higher to
     /// include features smaller than a cell at MaxOrder.
     /// [MinRes](Self::min_res) gives the same resolution in arc-seconds.
+    ///
+    /// If MinOrder has not been set, [`add_region`](Self::add_region) and
+    /// [`add_pixel_mask`](Self::add_pixel_mask) start at a lower order than
+    /// the default if the bounding box of the Region or pixel array would
+    /// hold more than about 260000 cells at the default order, so that the
+    /// time and memory they need are bounded.
+    /// The value of MinOrder itself is not changed.
+    /// Set MinOrder to use a particular order whatever the size of the
+    /// Region or pixel array.
     ///
     /// Default: [MaxOrder](Self::max_order) minus 5, but not less than 0.
     #[doc(alias = "MinOrder")]
@@ -1945,6 +2005,17 @@ pub enum MocData {
 /// The highest HEALPix order a Moc can use (`AST__MXORDHPX`).
 const MXORDHPX: i32 = MOC_MAX_ORDER;
 
+/// The largest number of cells the initial grid placed over a Region or
+/// pixel mask may hold when MinOrder has not been set; the grid starts at a
+/// lower order than the default MinOrder if it would otherwise hold more.
+// C: moc.c MAXBOX
+const MAXBOX: i64 = 262144;
+
+/// The number of cells of the initial grid tested at one time, which bounds
+/// the memory used for the test points whatever the size of the grid.
+// C: moc.c BOXCHUNK
+const BOXCHUNK: i64 = 65536;
+
 /// The largest value that can have another decimal digit appended without
 /// overflowing an `i64` (moc.c `MXVALUE`).
 const MXVALUE: i64 = (i64::MAX - 9) / 10;
@@ -2666,7 +2737,9 @@ impl Moc {
                     if npix_start < npix_prev {
                         write(&format!("-{npix_prev}"), &mut buf, &mut pw, sink)?;
                     }
-                    write(&format!(",{npix}"), &mut buf, &mut pw, sink)?;
+                    // The MOC recommendation separates the elements of a string
+                    // MOC with spaces.
+                    write(&format!(" {npix}"), &mut buf, &mut pw, sink)?;
                     npix_start = npix;
                 }
                 npix_prev = npix;
@@ -2869,6 +2942,64 @@ fn bounds_at_minorder(
     ])
 }
 
+/// Whether `region` extends beyond a box of grid cells that holds the whole
+/// of its boundary with a margin of at least one cell.
+///
+/// `map` takes the grid coordinates in which the box is defined to the
+/// Frame `region` is defined in, and `lbnd` and `ubnd` are the one-based
+/// indices of the first and last cells of the box on each axis.
+/// Since no part of the boundary is outside the box, each connected part of
+/// the sky outside the box is either all inside or all outside the Region,
+/// and each such part adjoins the box.
+/// So the Region extends beyond the box if, and only if, it contains
+/// positions in the ring of cells around the box.
+/// Each cell of the ring is tested at its corners, the centers of its edges
+/// and its center.
+// C: moc.c RegionBeyondBox
+fn region_beyond_box(
+    region: &dyn Region,
+    map: &dyn Mapping,
+    lbnd: [i64; 2],
+    ubnd: [i64; 2],
+) -> AstResult<bool> {
+    // The test points are spaced half a cell apart.
+    // In units of half a cell, the outer edge of the box is at 2*lbnd - 1
+    // and 2*ubnd + 1, and the outer edge of the ring is one cell further out.
+    let ilo = 2 * lbnd[0] - 3;
+    let ihi = 2 * ubnd[0] + 3;
+    let jlo = 2 * lbnd[1] - 3;
+    let jhi = 2 * ubnd[1] + 3;
+
+    // The test points are those on or outside the outer edge of the box:
+    // three complete rows below the box and three above it, and three points
+    // at each end of each of the rows between.
+    let npoint = 6 * (ihi - ilo + 1) + 6 * (jhi - jlo - 5);
+    let mut pts = PointSet::zeros(npoint as usize, 2);
+    let mut k = 0;
+    for j in jlo..=jhi {
+        let mut i = ilo;
+        while i <= ihi {
+            if j < jlo + 3 || j > jhi - 3 || i < ilo + 3 || i > ihi - 3 {
+                let mut p = pts.point_mut(k);
+                p[0] = 0.5 * i as f64;
+                p[1] = 0.5 * j as f64;
+                k += 1;
+            } else {
+                // C: skip the interior of the row.
+                i = ihi - 3;
+            }
+            i += 1;
+        }
+    }
+
+    // Transform them into the Frame of the Region, and then use the Region
+    // to set bad those that are outside it.
+    // A test point that is not on the sky is already bad.
+    let sky = map.transform(&pts, true)?;
+    let masked = region.transform(&sky, true)?;
+    Ok((0..masked.npoint()).any(|i| !is_bad(masked.point(i)[0])))
+}
+
 /// `v` rounded to a grid index, plus `margin`. C converts with
 /// `(AstDim)round(v)`, which is undefined for a bad value or one beyond the
 /// index range, so either is reported as AST__NODEF.
@@ -2918,6 +3049,12 @@ impl Moc {
     /// If MinOrder is not below MaxOrder, the search goes down to MinOrder,
     /// and the cells it finds are taken to MaxOrder.
     ///
+    /// If MinOrder has not been set, the initial grid starts at a lower order
+    /// than the default MinOrder if the bounding box of the Region would
+    /// otherwise hold more than about 260000 cells, since the time and memory
+    /// needed grow with the number of cells in the initial grid.
+    /// Set MinOrder to prevent this.
+    ///
     /// If MaxOrder is not set, it is set as its documentation describes.
     ///
     /// # Errors
@@ -2927,9 +3064,8 @@ impl Moc {
     ///   cannot be found.
     /// - [`ErrorCode::Nodef`] if the Region cannot be mapped to the HEALPix
     ///   grid.
-    /// - [`ErrorCode::Invar`] if MaxOrder and MinOrder are both zero, or
-    ///   MaxOrder is not set and the order it would be set to is outside the
-    ///   range 0 to [`MOC_MAX_ORDER`].
+    /// - [`ErrorCode::Invar`] if MaxOrder is not set and the order it would
+    ///   be set to is outside the range 0 to [`MOC_MAX_ORDER`].
     /// - [`ErrorCode::Bgmoc`] if the normalized Moc would have too many
     ///   cells.
     /// - Passes on the errors of mapping and testing the Region.
@@ -2940,7 +3076,7 @@ impl Moc {
         }
         let method = "astAddRegion";
         let mut picked = find_sky_axes_region(region, method)?;
-        let negated = picked.is_negated();
+        let mut negated = picked.is_negated();
         picked.clear_negated();
 
         let mut maxorder = if self.test_max_order() {
@@ -2958,13 +3094,11 @@ impl Moc {
             maxorder = minorder;
             minorder = maxorder - 1;
         }
+        // A maximum order of zero leaves no lower order at which to start, so
+        // start at order zero.
+        // Each of the twelve cells is then tested only at its center.
         if minorder < 0 {
-            return Err(AstError::new(
-                ErrorCode::Invar,
-                format!(
-                    "{method}(Moc): Invalid value ({minorder}) supplied for parameter 'MinOrder'."
-                ),
-            ));
+            minorder = 0;
         }
 
         let picked_frame = picked.get_region_frame();
@@ -2986,7 +3120,7 @@ impl Moc {
         // The HPX-like projection in which the Region's bounding box covers
         // the fewest cells.
         let mut best: Option<(usize, [i64; 4], DynRegion)> = None;
-        let mut npix_min = 0_usize;
+        let mut npix_min = 0_i64;
         for (iproj, proj) in XPH_PROJECTIONS.iter().enumerate() {
             let mut xph = XphMap::new(maxorder as u32, *proj);
             xph.invert();
@@ -2997,8 +3131,12 @@ impl Moc {
                 Err(e) => return Err(e),
             };
             let (glbnd, gubnd) = mapped.get_region_bounds()?;
-            let npix =
-                (((gubnd[0] - glbnd[0] + 1.0) * (gubnd[1] - glbnd[1] + 1.0)) as i32) as usize;
+            let dnpix = (gubnd[0] - glbnd[0] + 1.0) * (gubnd[1] - glbnd[1] + 1.0);
+            let npix: i64 = if dnpix < 1.0e18 {
+                dnpix as i64
+            } else {
+                1_000_000_000_000_000_000
+            };
             if iproj == 0 || npix < npix_min {
                 let d0 = 0.05 * (gubnd[0] - glbnd[0] + 1.0);
                 let d1 = 0.05 * (gubnd[1] - glbnd[1] + 1.0);
@@ -3012,7 +3150,7 @@ impl Moc {
                 best = Some((iproj, b, mapped));
             }
         }
-        let Some((iproj_min, b, mapped_min)) = best else {
+        let Some((iproj_min, b, mut mapped_min)) = best else {
             return Err(AstError::new(
                 ErrorCode::Nodef,
                 format!(
@@ -3022,8 +3160,38 @@ impl Moc {
             ));
         };
 
+        // If MinOrder has not been set, the initial grid may not hold more
+        // than MAXBOX cells, since the time and memory used are in proportion
+        // to the number of cells in it.
+        // The bounding box has a quarter as many cells at each lower order.
+        // C: moc.c AddRegion, the MAXBOX loop.
+        if !self.test_min_order() {
+            while minorder > 0 && npix_min > (MAXBOX << (2 * (maxorder - minorder))) {
+                minorder -= 1;
+            }
+        }
+
         let maps = order_maps(Box::new(UnitMap::new(2)?), maxorder, minorder)?;
         let b = bounds_at_minorder(&maps, maxorder, minorder, b, method)?;
+        // The box bounds the boundary of the Region, and so bounds the Region
+        // only if the Region is the area inside its boundary.
+        // A Region that covers more than about half the sky can instead be
+        // the area outside its boundary in the chosen projection.
+        // If it extends beyond the box, look instead for the cells of its
+        // complement, which the box does bound, and negate the result.
+        // C: moc.c AddRegion, the RegionBeyondBox call.
+        if region_beyond_box(
+            mapped_min.as_ref(),
+            maps[minorder as usize]
+                .as_ref()
+                .expect("map at minorder")
+                .as_ref(),
+            [b[0], b[1]],
+            [b[2], b[3]],
+        )? {
+            mapped_min.negate();
+            negated = !negated;
+        }
         let test = |pts: &PointSet| -> AstResult<Vec<bool>> {
             let out = mapped_min.transform(pts, true)?;
             Ok((0..out.npoint())
@@ -3091,6 +3259,13 @@ impl Moc {
     /// The cells inside the selected pixels are found by the search
     /// [`add_region`](Self::add_region) describes, so a hole or island
     /// smaller than a cell at [MinOrder](Self::min_order) may be missed.
+    ///
+    /// If MinOrder has not been set, the initial grid starts at a lower order
+    /// than the default MinOrder if the bounding box of the pixel array would
+    /// otherwise hold more than about 260000 cells, since the time and memory
+    /// needed grow with the number of cells in the initial grid.
+    /// Set MinOrder to prevent this.
+    ///
     /// If [MaxOrder](Self::max_order) is not set, it is set as its
     /// documentation describes.
     /// If no pixel passes the comparison with `value`,
@@ -3100,9 +3275,8 @@ impl Moc {
     /// # Errors
     ///
     /// - [`ErrorCode::Invar`] if a dimension is zero, `array` holds fewer
-    ///   values than `dims` needs, MaxOrder and MinOrder are both zero, or
-    ///   MaxOrder is not set and the order it would be set to is outside the
-    ///   range 0 to [`MOC_MAX_ORDER`].
+    ///   values than `dims` needs, or MaxOrder is not set and the order it
+    ///   would be set to is outside the range 0 to [`MOC_MAX_ORDER`].
     /// - [`ErrorCode::Nosky`] if the current Frame of `wcs` has no pair of
     ///   sky axes.
     /// - [`ErrorCode::Bdsky`] if the sky axes cannot be split from the other
@@ -3173,13 +3347,11 @@ impl Moc {
             maxorder = minorder;
             minorder = maxorder - 1;
         }
+        // A maximum order of zero leaves no lower order at which to start, so
+        // start at order zero.
+        // Each of the twelve cells is then tested only at its center.
         if minorder < 0 {
-            return Err(AstError::new(
-                ErrorCode::Invar,
-                format!(
-                    "{method}(Moc): Invalid value ({minorder}) supplied for parameter 'MinOrder'."
-                ),
-            ));
+            minorder = 0;
         }
         picked.invert();
 
@@ -3244,6 +3416,17 @@ impl Moc {
             }
         }
         let (iproj_min, b, mut array2proj_min) = best.expect("four projections tried");
+
+        // If MinOrder has not been set, the initial grid may not hold more
+        // than MAXBOX cells, since the time and memory used are in proportion
+        // to the number of cells in it.
+        // The bounding box has a quarter as many cells at each lower order.
+        // C: moc.c AddPixelMask<X>, the MAXBOX loop.
+        if !self.test_min_order() {
+            while minorder > 0 && npix_min > (MAXBOX << (2 * (maxorder - minorder))) {
+                minorder -= 1;
+            }
+        }
         array2proj_min.invert();
         let maps = order_maps(array2proj_min, maxorder, minorder)?;
         let b = bounds_at_minorder(&maps, maxorder, minorder, b, &method)?;
@@ -3272,7 +3455,7 @@ impl Moc {
     }
 
     /// The cells over the bounding box `b` at `minorder` that `test` finds
-    /// in the region of interest, put into a CellList by moc.c `PutCell` and
+    /// in the region of interest, put into a CellList by [`put_box`] and
     /// incorporated into the Moc by `IncorporateCells`.
     #[allow(clippy::too_many_arguments)]
     fn fill_cells(
@@ -3300,15 +3483,15 @@ impl Moc {
             ix: vec![Vec::new(); (maxorder + 1) as usize],
             iy: vec![Vec::new(); (maxorder + 1) as usize],
         };
-        let mut ix = Vec::new();
-        let mut iy = Vec::new();
-        for j in b[1]..=b[3] {
-            for i in b[0]..=b[2] {
-                ix.push(i);
-                iy.push(j);
-            }
-        }
-        put_cell(maps, &ix, &iy, minorder, &mut clist, test, None, method)?;
+        put_box(
+            maps,
+            [b[0], b[1]],
+            [b[2], b[3]],
+            minorder,
+            &mut clist,
+            test,
+            method,
+        )?;
         self.incorporate_cells(&clist, oversample, negate, cmode, method)
     }
 
@@ -3411,6 +3594,44 @@ fn hpx12_frameset(order: i32) -> AstResult<FrameSet> {
         Box::new(SkyFrame::new(SkySystem::Icrs)),
     )?;
     Ok(fs)
+}
+
+/// Pass every cell of the box of cells at `order` from `lbnd` to `ubnd`
+/// (1-based grid indices, inclusive) to [`put_cell`], in raster order with X
+/// fastest, at most [`BOXCHUNK`] cells at a time, so that the memory used for
+/// their test points is bounded however many cells the box holds.
+// C: moc.c PutBox
+fn put_box(
+    maps: &[Option<DynMapping>],
+    lbnd: [i64; 2],
+    ubnd: [i64; 2],
+    order: i32,
+    clist: &mut CellList,
+    test: &InsideTest,
+    method: &str,
+) -> AstResult<()> {
+    let nx = ubnd[0] - lbnd[0] + 1;
+    let ncell = nx * (ubnd[1] - lbnd[1] + 1);
+    let mut nchunk = ncell.min(BOXCHUNK);
+    if nchunk <= 0 {
+        return Ok(());
+    }
+    let mut ix = vec![0_i64; nchunk as usize];
+    let mut iy = vec![0_i64; nchunk as usize];
+    let mut icell = 0;
+    while icell < ncell {
+        if nchunk > ncell - icell {
+            nchunk = ncell - icell;
+        }
+        for k in 0..nchunk {
+            ix[k as usize] = lbnd[0] + (icell + k) % nx;
+            iy[k as usize] = lbnd[1] + (icell + k) / nx;
+        }
+        let n = nchunk as usize;
+        put_cell(maps, &ix[..n], &iy[..n], order, clist, test, None, method)?;
+        icell += nchunk;
+    }
+    Ok(())
 }
 
 /// moc.c `PutCell`: test each cell at order `order` (at its center at
@@ -3547,7 +3768,7 @@ impl RegionGeometry for Moc {
         Ok((0..grid.npoint())
             .map(|i| {
                 let p = grid.point(i);
-                let inest = xy_to_nested(order, p[0].round() as i32, p[1].round() as i32);
+                let inest = pos_to_nested(order, p[0], p[1]);
                 self.range
                     .chunks(2)
                     .find(|r| r[1] >= inest)
@@ -4096,17 +4317,6 @@ impl Frame for Moc {
 
     fn map_from(&self, previous: &dyn Frame) -> AstResult<DynMapping> {
         self.data.frameset.current().map_from(previous)
-    }
-
-    fn equal(&self, other: &dyn Frame) -> bool {
-        match other.as_any().downcast_ref::<Moc>() {
-            Some(other) => self
-                .data
-                .frameset
-                .current()
-                .equal(other.data.frameset.current()),
-            None => false,
-        }
     }
 }
 

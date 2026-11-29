@@ -23,9 +23,8 @@
  * ../ast_tester/fixtures/wcsconv/inputs/car1.head:
  *
  *   cc -ffp-contract=off -O3 -I. ../../../tools/oracle_fixtures/plot_attrs_probe.c \
- *      -L. -last -Wl,-force_load,libast_err.a \
- *      -Wl,-force_load,libast_grf_2.0.a -Wl,-force_load,libast_grf_3.2.a \
- *      -Wl,-force_load,libast_grf_5.6.a -Wl,-force_load,libast_grf3d.a \
+ *      -L. -last -last_pal -last_cminpack -last_grf_2.0 -last_grf_3.2 -last_grf_5.6 -last_grf3d \
+ *      -Wl,-force_load,libast_err.a \
  *      -lm -Wl,-rpath,$PWD \
  *      -o ../../../tools/oracle_fixtures/plot_attrs_probe
  *

@@ -15,7 +15,8 @@
  * -DCMAKE_C_FLAGS=-ffp-contract=off):
  *
  *   cc -ffp-contract=off -O3 -I. ../../../tools/oracle_fixtures/escapes_probe.c \
- *      -L. -last -Wl,-force_load,libast_err.a -lm -Wl,-rpath,$PWD \
+ *      -L. -last -last_pal -last_cminpack -last_grf_2.0 -last_grf_3.2 -last_grf_5.6 -last_grf3d \
+ *      -Wl,-force_load,libast_err.a -lm -Wl,-rpath,$PWD \
  *      -o ../../../tools/oracle_fixtures/escapes_probe
  */
 #include <float.h>

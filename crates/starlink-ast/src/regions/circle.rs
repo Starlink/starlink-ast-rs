@@ -1088,18 +1088,6 @@ impl Frame for Circle {
     fn map_from(&self, previous: &dyn Frame) -> AstResult<DynMapping> {
         self.data.frameset.current().map_from(previous)
     }
-
-    fn equal(&self, other: &dyn Frame) -> bool {
-        // Two Circles are frame-equal if their encapsulated frames are equal.
-        if let Some(other_circle) = other.as_any().downcast_ref::<Circle>() {
-            self.data
-                .frameset
-                .current()
-                .equal(other_circle.data.frameset.current())
-        } else {
-            false
-        }
-    }
 }
 
 // ============================================================================

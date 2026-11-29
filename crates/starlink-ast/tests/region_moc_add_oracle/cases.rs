@@ -33,6 +33,6 @@ pub const CASES: &[Case] = &[
 /// The status of adding a Region with no sky axes.
 pub const NO_SKY: i32 = 233934434;
 /// The status of adding a Region with MaxOrder 0.
-pub const REGION_ORDER_ZERO: i32 = 233934474;
+pub const REGION_ORDER_ZERO: i32 = 0;
 /// The status of adding a pixel mask with MaxOrder 0.
-pub const MASK_ORDER_ZERO: i32 = 233934474;
+pub const MASK_ORDER_ZERO: i32 = 0;

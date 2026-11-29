@@ -315,7 +315,8 @@ fn mocs_of_mocs_and_cells() {
 
 #[test]
 fn string_round_trip() {
-    let mocstr1 = "1/1-2,4 2/12-14,21,23,25 8/";
+    let mocstr1 = "1/1-2 4 2/12-14 21 23 25 8/";
+    // The comma form is still read.
     let mocstr2 = " 1/1,2,4   2/12-14, 21,23,25 8/ ";
     let mut moc = Moc::new();
     moc.add_moc_string(CmpOperator::Or, false, -1, mocstr1)
@@ -445,14 +446,206 @@ fn check_empty_transform() {
     assert_eq!(yo[1], y[1]);
 }
 
+/// testmoc.c `checkOrderZero`: a MaxOrder of zero starts the search at order
+/// zero, so each of the twelve cells is in the Moc if its center is in the
+/// Region or on a selected pixel.
+/// The center of cell zero is at RA 45 degrees, Dec arcsin(2/3).
 #[test]
-fn check_add_region_order_zero() {
+fn order_zero_is_accepted() {
+    // A Circle that holds only the center of cell zero.
     let mut moc = Moc::new();
     moc.set_max_order(0).unwrap();
-    let err = moc
-        .add_region(CmpOperator::Or, circle(1.2, 0.3, 0.2).as_ref())
-        .unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Invar);
+    moc.add_region(
+        CmpOperator::Or,
+        circle(45.0 * DD2R, (2.0_f64 / 3.0).asin(), 30.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+    check_cells(&moc, "0/0");
+
+    // A Circle about the north pole that holds the centers of the four cells
+    // around that pole and the four on the equator.
+    let mut moc = Moc::new();
+    moc.set_max_order(0).unwrap();
+    moc.add_region(
+        CmpOperator::Or,
+        circle(0.0, 90.0 * DD2R, 100.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+    check_cells(&moc, "0/0-7");
+
+    // An image two degrees across, centered on the center of cell zero, with
+    // every pixel selected.
+    let mut fc = FitsChan::new().unwrap();
+    fc.set_fits_f("CRVAL1", 45.0, " ", true).unwrap();
+    fc.set_fits_f("CRVAL2", (2.0_f64 / 3.0).asin() / DD2R, " ", true)
+        .unwrap();
+    fc.set_fits_f("CRPIX1", 10.5, " ", true).unwrap();
+    fc.set_fits_f("CRPIX2", 10.5, " ", true).unwrap();
+    fc.set_fits_f("CDELT1", -0.1, " ", true).unwrap();
+    fc.set_fits_f("CDELT2", 0.1, " ", true).unwrap();
+    fc.set_fits_s("CTYPE1", "RA---TAN", " ", true).unwrap();
+    fc.set_fits_s("CTYPE2", "DEC--TAN", " ", true).unwrap();
+    fc.clear_card().unwrap();
+    let Some(AnyObject::FrameSet(iwcs)) = fc.read().unwrap() else {
+        panic!("expected a FrameSet");
+    };
+    let data = vec![1.0_f32; 400];
+    let mut moc = Moc::new();
+    moc.set_max_order(0).unwrap();
+    moc.add_pixel_mask(
+        CmpOperator::Or,
+        &iwcs,
+        0.0_f32,
+        PixelOper::Gt,
+        None,
+        &data,
+        [20, 20],
+    )
+    .unwrap();
+    check_cells(&moc, "0/0");
+}
+
+/// A Region that covers more than half the sky is the area outside its
+/// boundary in every projection that could be used to look for its cells.
+/// The expected cells of this Circle, of radius 150 degrees about the south
+/// pole, are those with centers south of Dec +60.
+#[test]
+fn a_large_region_is_the_area_outside_its_boundary() {
+    let mut moc = ordered(2, 2);
+    moc.add_region(
+        CmpOperator::Or,
+        circle(0.0, -90.0 * DD2R, 150.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+    check_cells(&moc, "0/4-11 1/0-2 4-6 8-10 12-14 2/12 28 44 60");
+}
+
+/// The cells of a Region that is the area outside its boundary are found by
+/// searching for the cells of its complement and negating them, so the
+/// search covers only the box around the boundary, however large the Region
+/// is and however fine the grid at MinOrder.
+/// This Circle of radius 170 degrees has the same cells as the complement of
+/// the Circle of radius 10 degrees about the opposite point, except where a
+/// cell center is so close to the shared boundary that rounding puts it on
+/// different sides in the two calculations.
+/// In the dev profile this test takes about 16 seconds, nearly all in the
+/// order-16 search of the 10 degree Circle, and under 3 seconds in release;
+/// with `opt-level = 1` on the test profile the two large-Region tests of
+/// this file together take under 5 seconds with debug assertions and
+/// overflow checks still on, which is the lever if the cost becomes a problem.
+#[test]
+fn a_large_region_at_high_order_uses_the_complement() {
+    let mut moc = Moc::new();
+    moc.set_max_order(16).unwrap();
+    moc.add_region(
+        CmpOperator::Or,
+        circle(20.0 * DD2R, 30.0 * DD2R, 170.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+
+    let mut moc2 = Moc::new();
+    moc2.set_max_order(16).unwrap();
+    moc2.add_moc_string(CmpOperator::Or, false, -1, "0/0-11")
+        .unwrap();
+    moc2.add_region(
+        CmpOperator::Xor,
+        circle(200.0 * DD2R, -30.0 * DD2R, 10.0 * DD2R).as_ref(),
+    )
+    .unwrap();
+
+    // The area of the symmetric difference of the two Mocs, in cells at
+    // order 16, must be no more than a handful of the cells along the
+    // boundary.
+    moc.add_region(CmpOperator::Xor, &moc2).unwrap();
+    let r2d = 180.0 / PI;
+    let cell = 4.0 * PI * r2d * r2d * 3600.0 * 3600.0 / (12.0 * 4.0_f64.powi(16));
+    let area = moc.moc_area() / cell;
+    assert!(area <= 100.0, "the Mocs differ by {area} cells");
+}
+
+/// With MinOrder unset, the search for the cells of a large Region starts at
+/// a lower order than the default MinOrder when the box around the Region
+/// would hold too many cells at the default, and the cells of the initial
+/// grid are tested in chunks however many there are.
+/// Neither changes the Moc of a Region without holes, so this Circle of
+/// radius 80 degrees must give the same cells at MaxOrder 10 from the
+/// default initial grid, from a grid at MinOrder 5 and from a grid at order
+/// 9 of about a million cells, tested in many chunks.
+/// The cells may differ where the boundary passes between the test points of
+/// a cell at one starting order but not at another, so a few of the six
+/// thousand cells along the boundary may differ.
+/// MinOrder must report its default whatever order the search started at.
+/// In the dev profile this test takes about 28 seconds, nearly all in the
+/// MinOrder 9 search of about a million cells, which in release matches the
+/// C library's own timing; with `opt-level = 1` on the test profile the two
+/// large-Region tests of this file together take under 5 seconds with debug
+/// assertions and overflow checks still on.
+#[test]
+fn the_default_initial_grid_is_bounded() {
+    let circ = circle(20.0 * DD2R, 30.0 * DD2R, 80.0 * DD2R);
+
+    let mut moc = Moc::new();
+    moc.set_max_order(10).unwrap();
+    moc.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
+    assert_eq!(moc.min_order(), 5, "the default MinOrder was changed");
+    assert!(!moc.test_min_order(), "MinOrder was set");
+
+    let mut moc2 = ordered(10, 5);
+    moc2.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
+
+    let mut moc3 = ordered(10, 9);
+    moc3.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
+
+    // The area of a cell at order 10, in square arc-seconds.
+    let r2d = 180.0 / PI;
+    let cell = 4.0 * PI * r2d * r2d * 3600.0 * 3600.0 / (12.0 * 4.0_f64.powi(10));
+
+    let mut diff = moc.clone();
+    diff.add_region(CmpOperator::Xor, &moc2).unwrap();
+    let ndiff = diff.moc_area() / cell;
+    assert!(
+        ndiff <= 50.0,
+        "the default initial grid gives {ndiff} cells different from a grid at order 5"
+    );
+
+    let mut diff = moc.clone();
+    diff.add_region(CmpOperator::Xor, &moc3).unwrap();
+    let ndiff = diff.moc_area() / cell;
+    assert!(
+        ndiff <= 50.0,
+        "a grid at order 9 gives {ndiff} cells different from the default initial grid"
+    );
+
+    assert!(
+        moc.moc_length().unwrap() >= 1000,
+        "the Moc is too small to be a test"
+    );
+}
+
+/// The wall time of adding a Circle of radius 80 degrees to a Moc at
+/// MaxOrder 14, 16 and 18 with MinOrder unset, which the bounded initial
+/// grid keeps to seconds and the memory to hundreds of megabytes.
+/// Run under `/usr/bin/time -v` to see the peak memory.
+#[test]
+#[ignore = "a timing, not a check; run with --release -- --ignored --nocapture"]
+fn large_circle_timing() {
+    let circ = circle(20.0 * DD2R, 30.0 * DD2R, 80.0 * DD2R);
+    for maxorder in [14, 16, 18] {
+        let mut moc = Moc::new();
+        moc.set_max_order(maxorder).unwrap();
+        let start = std::time::Instant::now();
+        moc.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
+        let elapsed = start.elapsed();
+        assert!(
+            moc.moc_length().unwrap() > 0,
+            "the Moc at MaxOrder {maxorder} is empty"
+        );
+        println!(
+            "MaxOrder {maxorder}: {:.2} s, {} cells",
+            elapsed.as_secs_f64(),
+            moc.moc_length().unwrap()
+        );
+    }
 }
 
 #[test]
@@ -565,4 +758,29 @@ fn a_pin_far_out_of_range_is_judged_in_bounded_time() {
         .unwrap();
     assert_eq!(mask.len(), 3);
     assert!(!mask[1], "an infinite longitude is on the boundary");
+}
+
+/// `checkEdgePositions`: positions at the poles and on the meridians that
+/// divide the polar facets are inside a Moc of the whole sky.
+#[test]
+fn edge_positions_are_in_a_whole_sky_moc() {
+    let lon = [90.0, 225.0, 0.0, 180.0, 270.0, 0.0];
+    let lat = [60.0, 90.0, -75.0, 89.9999999, -60.0, -90.0];
+    let x: Vec<f64> = lon.iter().map(|v| v * (PI / 180.0)).collect();
+    let y: Vec<f64> = lat.iter().map(|v| v * (PI / 180.0)).collect();
+    for order in [0, 3, 13, 27] {
+        let mut moc = Moc::new();
+        moc.set_max_order(order).unwrap();
+        moc.add_moc_string(CmpOperator::Or, false, -1, "0/0-11")
+            .unwrap();
+        let (xo, yo) = moc.tran2(&x, &y, true).unwrap();
+        for i in 0..6 {
+            assert!(
+                xo[i] != BAD_VALUE && yo[i] != BAD_VALUE,
+                "order {order}: ({},{}) is outside a Moc of the whole sky",
+                lon[i],
+                lat[i]
+            );
+        }
+    }
 }

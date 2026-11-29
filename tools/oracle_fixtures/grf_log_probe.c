@@ -18,8 +18,8 @@
  *
  *   cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
  *      ../../../tools/oracle_fixtures/grf_log_probe.c ../src/grf_log.c \
- *      -L. -last -Wl,-force_load,libast_err.a -lm -Wl,-rpath,$PWD \
- *      -o ../../../tools/oracle_fixtures/grf_log_probe
+ *      -L. -last -last_pal -last_cminpack -last_grf3d -Wl,-force_load,libast_err.a \
+ *      -lm -Wl,-rpath,$PWD -o ../../../tools/oracle_fixtures/grf_log_probe
  *
  * On Linux, link the error library with
  * -Wl,--whole-archive -last_err -Wl,--no-whole-archive in place of

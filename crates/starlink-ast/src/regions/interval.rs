@@ -1884,17 +1884,6 @@ impl Frame for Interval {
     fn map_from(&self, previous: &dyn Frame) -> AstResult<DynMapping> {
         self.data.frameset.current().map_from(previous)
     }
-
-    fn equal(&self, other: &dyn Frame) -> bool {
-        if let Some(other_int) = other.as_any().downcast_ref::<Interval>() {
-            self.data
-                .frameset
-                .current()
-                .equal(other_int.data.frameset.current())
-        } else {
-            false
-        }
-    }
 }
 
 // ============================================================================

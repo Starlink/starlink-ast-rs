@@ -16,7 +16,9 @@
  * Build from reference/starlink-ast/build (configured with
  * -DCMAKE_C_FLAGS=-ffp-contract=off):
  *
- *   cc ../../../tools/oracle_fixtures/line_geometry_probe.c -I. -L. -last -lm \
+ *   cc ../../../tools/oracle_fixtures/line_geometry_probe.c -I. \
+ *      -L. -last -last_pal -last_cminpack -last_grf_2.0 -last_grf_3.2 -last_grf_5.6 -last_grf3d \
+ *      -Wl,-force_load,libast_err.a -lm \
  *      -Wl,-rpath,$PWD -o ../../../tools/oracle_fixtures/line_geometry_probe
  */
 #include <float.h>

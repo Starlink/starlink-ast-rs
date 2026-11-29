@@ -13,7 +13,10 @@
 //! each justification, rotated, and with each escape sequence, and
 //! `plot_methods_oracle/cases.rs` by `plot_methods_probe.c`, which draws
 //! curves, polycurves, curves given by a Mapping, markers and Region
-//! outlines, with and without a clip region. The port draws the same Plots through
+//! outlines, with and without a clip region, and
+//! `plot_tick_values_oracle/cases.rs` by `plot_tick_values_probe.c`, which
+//! draws the grid of Plots carrying supplied tick values.
+//! The port draws the same Plots through
 //! [`LogGrf`](starlink_ast::grf::LogGrf) and
 //! [`SvgGrf`](starlink_ast::grf::SvgGrf), and both outputs must be identical.
 
@@ -37,6 +40,11 @@ mod text;
 #[path = "plot_methods_oracle/cases.rs"]
 mod methods;
 
+#[rustfmt::skip]
+#[allow(dead_code)]
+#[path = "plot_tick_values_oracle/cases.rs"]
+mod tick_values;
+
 use starlink_ast::AnyObject;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
@@ -53,7 +61,7 @@ use starlink_ast::regions::{
 use crate::common::plot::{
     FailingGrf, apply_settings, fnv1a, grid_cases, read_head, testgrid_plot,
 };
-use crate::common::{assert_c_text, native_dump};
+use crate::common::{assert_c_text, from_native_string, native_dump};
 
 /// A Plot of a header under `fixtures/wcsconv/inputs`, or of a 2-D Frame.
 fn plot_of(head: Option<&str>, gbox: [f32; 4], pbox: [f64; 4]) -> Plot {
@@ -136,6 +144,15 @@ impl From<&border::Svg> for WantSvg {
     }
 }
 
+impl From<&tick_values::Svg> for WantSvg {
+    fn from(svg: &tick_values::Svg) -> Self {
+        match svg {
+            tick_values::Svg::Text(t) => WantSvg::Text(t),
+            tick_values::Svg::Fnv1a(h) => WantSvg::Hash(*h),
+        }
+    }
+}
+
 /// Compare a drawing's log and SVG with C's, adding any difference to
 /// `failures`.
 fn compare(
@@ -174,6 +191,40 @@ fn grid_lines_match_the_c_library() {
             }
             Ok(())
         });
+        compare(
+            case.name,
+            &log,
+            &svg,
+            case.log,
+            (&case.svg).into(),
+            &mut failures,
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The grid of a Plot read from a dump carrying supplied tick values, as the
+/// C library draws it since b6d01575 and e640543a: MinTick does not change
+/// the count of supplied minor ticks, and interior labelling reads exactly
+/// the supplied values. The dump read back is written again byte for byte.
+#[test]
+fn tick_values_match_the_c_library() {
+    let mut failures = Vec::new();
+    for case in tick_values::CASES {
+        let mut plot = match from_native_string(case.dump).unwrap() {
+            AnyObject::Plot(plot) => *plot,
+            other => panic!("read a {}", other.class_name()),
+        };
+        assert_eq!(
+            AnyObject::Plot(Box::new(plot.clone()))
+                .to_native_string()
+                .unwrap(),
+            case.dump,
+            "{}",
+            case.name
+        );
+        apply_settings(&mut plot, case.attr).unwrap();
+        let (log, svg) = log_and_svg(&plot, |plot, grf| plot.draw_grid(grf));
         compare(
             case.name,
             &log,
@@ -738,15 +789,6 @@ fn draw_gen_curve_rejects_a_two_input_mapping() {
     assert_eq!(err.code(), ErrorCode::Ncpin);
 }
 
-/// C's `FrcExt` line for a Plot that never set ForceExterior, and the line
-/// the port writes. The same licence as `UNINITIALISED_FORCE_EXTERIOR_LICENSED`
-/// in `test_plot.rs`: C's `astInitPlot` never initialises it, so C dumps it
-/// as set to whatever the allocator left (c-library-quirks.md).
-const FORCE_EXTERIOR_LICENSED: (&str, &str) = (
-    "    FrcExt = 0 \t# Force exterior labelling?\n",
-    "#   FrcExt = 0 \t# Force exterior labelling?\n",
-);
-
 #[test]
 fn dumps_after_drawing_match_the_c_library() {
     for &(name, want) in methods::DUMPS {
@@ -755,13 +797,7 @@ fn dumps_after_drawing_match_the_c_library() {
         apply_settings(&mut plot, case.attr).unwrap();
         run_ops(&mut plot, &mut LogGrf::new(Vec::new()), case.ops).unwrap();
         let got = native_dump(&AnyObject::Plot(Box::new(plot))).unwrap();
-        let (c_line, line) = FORCE_EXTERIOR_LICENSED;
-        assert_eq!(
-            want.matches(c_line).count(),
-            1,
-            "{name}: C now dumps ForceExterior as unset; remove the licence"
-        );
-        assert_c_text(&got, &want.replace(c_line, line), name);
+        assert_c_text(&got, want, name);
     }
 }
 

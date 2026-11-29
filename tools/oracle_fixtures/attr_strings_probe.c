@@ -24,7 +24,7 @@
  *
  *   cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
  *      ../../../tools/oracle_fixtures/attr_strings_probe.c ../src/grf_log.c \
- *      -L. -last -lm -Wl,-rpath,$PWD \
+ *      -L. -last -last_pal -last_cminpack -last_grf3d -lm -Wl,-rpath,$PWD \
  *      -o ../../../tools/oracle_fixtures/attr_strings_probe
  *   ../../../tools/oracle_fixtures/attr_strings_probe \
  *      > ../../../crates/starlink-ast/tests/attr_strings_oracle/cases.rs
@@ -134,10 +134,13 @@ static const struct acase cases[] = {
       SET( "ID=r\rs" ), GET( "ID" ),
    } },
 
-/* Attributes of an Object that the Rust library has no value for, and the
+/* ObjSize is set, tested and cleared but never got: its value is the
+   object's in-memory size, which differs between platforms.
+
+   Attributes of an Object that the Rust library has no value for, and the
    Mapping flags of a plain Frame, which it does not store. */
    { "frame2_no_rust_value", "frame2", {
-      GET( "Nobject" ), GET( "ObjSize" ), GET( "RefCount" ),
+      GET( "Nobject" ), GET( "RefCount" ),
       TEST( "Nobject" ), TEST( "ObjSize" ), TEST( "RefCount" ),
       SET( "Nobject=1" ), SET( "ObjSize=1" ), SET( "RefCount=1" ),
       CLEAR( "Nobject" ), CLEAR( "ObjSize" ), CLEAR( "RefCount" ),

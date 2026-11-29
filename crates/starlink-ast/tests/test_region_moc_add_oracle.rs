@@ -296,25 +296,21 @@ fn errors_match_c() {
     assert_eq!(err.code() as i32, cases::NO_SKY);
 
     let mut m = ordered(Some(0), None);
-    let err = m
-        .add_region(CmpOperator::Or, circle(icrs(), 1.2, 0.3, 0.2).as_ref())
-        .unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Invar);
-    assert_eq!(err.code() as i32, cases::REGION_ORDER_ZERO);
+    m.add_region(CmpOperator::Or, circle(icrs(), 1.2, 0.3, 0.2).as_ref())
+        .unwrap();
+    assert_eq!(cases::REGION_ORDER_ZERO, 0);
 
     let a = arrays();
     let mut m = ordered(Some(0), None);
-    let err = m
-        .add_pixel_mask(
-            CmpOperator::Or,
-            &wcs(false),
-            4.0,
-            PixelOper::Gt,
-            None,
-            &a.d,
-            [NX, NY],
-        )
-        .unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Invar);
-    assert_eq!(err.code() as i32, cases::MASK_ORDER_ZERO);
+    m.add_pixel_mask(
+        CmpOperator::Or,
+        &wcs(false),
+        4.0,
+        PixelOper::Gt,
+        None,
+        &a.d,
+        [NX, NY],
+    )
+    .unwrap();
+    assert_eq!(cases::MASK_ORDER_ZERO, 0);
 }

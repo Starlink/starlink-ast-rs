@@ -35,11 +35,6 @@ const NO_RUST_VALUE_EXCLUDED: &[(&str, Op, &str)] = &[
     ),
     (
         "frame2_no_rust_value",
-        Op::Get("ObjSize"),
-        "the Rust library has no in-memory size for an object",
-    ),
-    (
-        "frame2_no_rust_value",
         Op::Get("RefCount"),
         "an owned Rust value has no reference count",
     ),

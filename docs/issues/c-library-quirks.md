@@ -19,7 +19,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ### [Open questions for upstream](#open-questions-for-upstream)
 
-- [`astInitPlot` never initialises ForceExterior](#astinitplot-never-initialises-forceexterior)
+- [RESOLVED (upstream 162ff48f): `astInitPlot` never initialised ForceExterior](#resolved-upstream-162ff48f-astinitplot-never-initialised-forceexterior)
 - [Plot's per-axis attributes read past their arrays for a fourth input](#plots-per-axis-attributes-read-past-their-arrays-for-a-fourth-input)
 - [Plot `Dump` writes Gap and LogGap with the set flag left by the Centre loop](#plot-dump-writes-gap-and-loggap-with-the-set-flag-left-by-the-centre-loop)
 - [A Plot built from a Plot never checks its last Frame's Domain](#a-plot-built-from-a-plot-never-checks-its-last-frames-domain)
@@ -52,6 +52,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [SplineMap's `Dbvalu` loops to the spline order at run time](#splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
 - [SwitchMap converts its selector to `int` without a range check](#switchmap-converts-its-selector-to-int-without-a-range-check)
 - [Moc converts transformed grid bounds to `AstDim` without a range check](#moc-converts-transformed-grid-bounds-to-astdim-without-a-range-check)
+- [A Moc made with MinOrder equal to MaxOrder drops a cell whose center is inside a Region but whose corners are not](#a-moc-made-with-minorder-equal-to-maxorder-drops-a-cell-whose-center-is-inside-a-region-but-whose-corners-are-not)
+- [A Moc of a Region covering nearly the whole sky is empty at low orders](#a-moc-of-a-region-covering-nearly-the-whole-sky-is-empty-at-low-orders)
 - [The Channel `Indent` documentation gives the wrong default](#the-channel-indent-documentation-gives-the-wrong-default)
 - [The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign](#the-chebymap-documentation-gives-the-chebyshev-recurrence-with-the-wrong-sign)
 - [The `astTimeAdd` documentation describes LASTTOLMST and LMSTTOLAST as GMST conversions](#the-asttimeadd-documentation-describes-lasttolmst-and-lmsttolast-as-gmst-conversions)
@@ -60,7 +62,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The `astMathMap` precedence list puts unary operators above `**`](#the-astmathmap-precedence-list-puts-unary-operators-above-)
 - [`astInitMathMap` reports AST__BADNI for a bad output count](#astinitmathmap-reports-ast__badni-for-a-bad-output-count)
 - [A Region's default uncertainty is not reset when the Region moves](#a-regions-default-uncertainty-is-not-reset-when-the-region-moves)
-- [`astLoadXphMap` leaks the projection-type string it reads](#astloadxphmap-leaks-the-projection-type-string-it-reads)
+- [RESOLVED (upstream 69f4a702): `astLoadXphMap` leaks the projection-type string it reads](#resolved-upstream-69f4a702-astloadxphmap-leaks-the-projection-type-string-it-reads)
 - [Table's `Equal` compares only class names, and discards its column comparison](#tables-equal-compares-only-class-names-and-discards-its-column-comparison)
 - [Table's read-only column attributes are not recognized in `astSet`, `astClear` or `astTest`](#tables-read-only-column-attributes-are-not-recognized-in-astset-astclear-or-asttest)
 - [Two simplify references were captured with `Comment` and `Indent` off](#two-simplify-references-were-captured-with-comment-and-indent-off)
@@ -97,7 +99,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The `astMask<X>` documentation counts pixels set to a "badval" it does not take](#the-astmaskx-documentation-counts-pixels-set-to-a-badval-it-does-not-take)
 - [The `astInterval` documentation says at least one axis limit must be supplied](#the-astinterval-documentation-says-at-least-one-axis-limit-must-be-supplied)
 - [The `astDownsize` documentation does not say which Frame `maxerr` is measured in](#the-astdownsize-documentation-does-not-say-which-frame-maxerr-is-measured-in)
-- [The `MinOrder` documentation gives a default of MaxOrder minus 4](#the-minorder-documentation-gives-a-default-of-maxorder-minus-4)
+- [RESOLVED (upstream 78d4c87a): The `MinOrder` documentation gives a default of MaxOrder minus 4](#resolved-upstream-78d4c87a-the-minorder-documentation-gives-a-default-of-maxorder-minus-4)
 - [The C edition of the `astAddMocData` and `astAddMocString` documentation describes `negate` the wrong way round](#the-c-edition-of-the-astaddmocdata-and-astaddmocstring-documentation-describes-negate-the-wrong-way-round)
 - [The `astAddMocString` documentation says cells above `maxorder` are ignored](#the-astaddmocstring-documentation-says-cells-above-maxorder-are-ignored)
 - [The `MaxOrder` and `astAddPixelMask<X>` documentation give different defaults for a pixel mask](#the-maxorder-and-astaddpixelmaskx-documentation-give-different-defaults-for-a-pixel-mask)
@@ -260,14 +262,16 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ## Open questions for upstream
 
-### `astInitPlot` never initialises ForceExterior
+### RESOLVED (upstream 162ff48f): `astInitPlot` never initialised ForceExterior
 
-`plot.c` `astInitPlot_` (plot.c:30676) sets every attribute of a new Plot to its "unset" value except `forceexterior`, which it never assigns, so a new Plot reads uninitialised memory for it: `astTestForceExterior` reports whatever the allocator left (a zeroed page reads as set, with value 0), and `Dump` writes `FrcExt` as set.
-This is an uninitialised read, a candidate for the hardening sweep; the fix is `new->forceexterior = -1;` beside the other attributes.
-The port starts ForceExterior unset, its value still 0 by default, and `UNINITIALISED_SET_STATE_EXCLUDED` in `crates/starlink-ast/tests/test_plot.rs` names the set state of a new Plot as differing from C, with a companion test that fails when C agrees.
-The same holds for dumps: C writes `FrcExt = 0` as an active line for every Plot that did not set ForceExterior, and the port writes it commented as a default.
-`UNINITIALISED_FORCE_EXTERIOR_LICENSED` in the same file compares those dumps with C's line replaced by the commented one, and `uninitialised_force_exterior_still_dumps_as_set_in_c` fails when C agrees.
-A C dump read back keeps the value as set, so a Plot read from C re-dumps byte for byte.
+C location: `plot.c`, `astInitPlot_`.
+
+`astInitPlot_` set every attribute of a new Plot to its "unset" value except `forceexterior`, which it never assigned, so a new Plot read uninitialised memory for it: `astTestForceExterior` reported whatever the allocator left (a zeroed page reads as set, with value 0), and `Dump` wrote `FrcExt` as set.
+
+Consequence: a new Plot's ForceExterior was reported as set in C and as unset by the port, and C's dump of a Plot that did not set it carried an active `FrcExt = 0` line where the port's was commented.
+
+Upstream now sets `forceexterior = -1` beside the other attributes, so a new Plot has it unset, as the port always did.
+The two licences in `crates/starlink-ast/tests/test_plot.rs` that described the old behavior were removed and the generated oracles regenerated at 162ff48f; `a_new_plot_has_no_attribute_set` ports `testplotattr.c`.
 
 ### Plot's per-axis attributes read past their arrays for a fourth input
 
@@ -646,6 +650,45 @@ Consequence: none observed; if a corner were bad, C's behavior would be undefine
 The port (`grid_index` in `crates/starlink-ast/src/regions/moc.rs`) reports AST__NODEF for a bad or out-of-range corner; `bounds_beyond_any_grid_index_are_an_error` pins it with a hand-built Mapping, since no public input reaches it.
 A C fix: check each corner before the cast and report an error.
 
+### A Moc made with MinOrder equal to MaxOrder drops a cell whose center is inside a Region but whose corners are not
+
+C location: `moc.c` `AddRegion`, the `minorder >= maxorder` adjustment, and `PutCell`'s nine-point test and its marking of the four children.
+
+When MinOrder is equal to MaxOrder, `AddRegion` sets `maxorder` to MinOrder and `minorder` to `maxorder - 1`, so the search starts one order below MaxOrder.
+`PutCell` tests a cell below MaxOrder at nine points: its center, its four corners and the midpoints of its four edges, which are together the corners of its four children.
+If all nine are inside the Region the whole cell is added, and if none is the cell is dropped.
+Otherwise the cell is divided, and each child is marked inside if its four corners are all inside, outside if none is, and is tested otherwise; at MaxOrder a child is tested at its center only.
+So a cell at MaxOrder whose center is inside the Region but none of whose corners is never has its center tested: it is dropped with its parent when none of the parent's nine points is inside, and as a child marked outside when some are.
+This contradicts the note in `ast_tester/testmoccds.c` that a Moc made from a Region holds the cells at the maximum order whose center is inside the Region so long as MinOrder is equal to MaxOrder.
+It also goes beyond what the `astAddRegion` documentation allows, that islands smaller than a cell at MinOrder may be missed: the search starts one order below MinOrder here, so a Region larger than a cell at MinOrder can be missed.
+
+Consequence: a small Region gives an empty Moc although it holds a cell center, and a larger Region, such as a narrow Polygon, misses isolated cells near its edges whose centers are well inside.
+A probe of the C library at pin `4029b011` gives the same Mocs as the port for cases of the Moc sweep (`docs/reports/2026-11-28-moc-cds-sweep.md`): empty Mocs for Circle 18 at order 6 and Circle 24 at order 2, which hold cells 10856 and 94 respectively, and Mocs without cell 1328 of Polygon 6 at order 4, cell 35179 of Polygon 9 at order 6, cell 28582 of Circle 1513 at order 7 and cell 6885 of Polygon 16 at order 5.
+The last two are cases where the parent has test points inside and the child is marked outside from its corners.
+
+The port mirrors it (`put_cell` and `Moc::add_region` in `crates/starlink-ast/src/regions/moc.rs`), as the project mirrors the C library's behavior.
+`sweep_circles` and `sweep_polygons` in `crates/starlink-ast/tests/test_moccds.rs` count each miss none of whose corners is inside the Region as explained by this entry, and fail on any other.
+A C fix: start the search at `maxorder` when MinOrder is equal to MaxOrder, so that every cell is tested at its center; or, at `maxorder - 1`, test the center of each child, also when none of the parent's nine points is inside, rather than taking a child to be outside from its corners.
+The probe is `tools/oracle_fixtures/moc_sweep_probe.c`.
+Reported upstream as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116), together with the next entry.
+
+### A Moc of a Region covering nearly the whole sky is empty at low orders
+
+C location: `moc.c` `AddRegion`, the `RegionBeyondBox` test and the negated search after it, and `NegateRanges`' early return.
+
+When `RegionBeyondBox` finds that a Region extends beyond the box round its boundary, `AddRegion` negates the Region, searches for the cells of its complement and negates the result.
+For a Circle of radius above about 163 degrees the complement is a cap of radius about 3 to 17 degrees, and at orders 0 to 2 the search drops every cell whose center is in the cap, because none of its corners is, as the previous entry describes; the list of the complement's cells is then empty.
+`NegateRanges` begins with "Nothing to do if the Moc is empty, or no ranges are to be negated" (`if( this->nrange > 0 && start < this->nrange )`), so the negation of no ranges is no ranges rather than the whole sky.
+
+Consequence: such a Region gives an empty Moc where it covers all or nearly all the cells at the order.
+A probe of the C library at pin `4029b011` gives an empty Moc for Circle 99 of radius 177.2 degrees at order 0 and Circle 1156 of radius 169.5 degrees at order 1 of the Moc sweep (`docs/reports/2026-11-28-moc-cds-sweep.md`), whose cell centers inside number 12 and 47, as the port does.
+
+The port mirrors it (`negate_ranges` in `crates/starlink-ast/src/regions/moc.rs`), as the project mirrors the C library's behavior.
+`sweep_circles` in `crates/starlink-ast/tests/test_moccds.rs` counts an empty Moc of a Circle larger than a hemisphere at orders 0 to 2 as explained by this entry when the search of its complement drops every cell whose center is in the complement, as the previous entry describes, and fails on any other.
+A C fix: when the ranges to be negated are empty, add the single range from 0 to `12 * 4^order - 1`.
+The probe is `tools/oracle_fixtures/moc_sweep_probe.c`.
+Reported upstream as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116), together with the previous entry.
+
 ### The Channel `Indent` documentation gives the wrong default
 
 C location: `channel.c`, the `Indent` attribute prologue (from line 5557) and its accessor (line 5630).
@@ -797,56 +840,20 @@ Each matches the column attributes with a pattern such as `"columntype(%*s)%n"`,
 `Nrow`, `Ncolumn` and `Nparameter` are recognized.
 The port's Table has no string attribute access; this is for `starlink-ast-capi`.
 
-### `astLoadXphMap` leaks the projection-type string it reads
+### RESOLVED (upstream 69f4a702): `astLoadXphMap` leaks the projection-type string it reads
 
-`xphmap.c:1666` reads the `Type` component with `astReadString`, which returns
-newly allocated memory, and never frees it:
+The `astLoadXphMap` loader read the `Type` component with `astReadString`, which returns newly allocated memory, and never freed it.
+The string was used to look the projection up and to phrase an error, then went out of scope.
+`astLoadWcsMap` reads the same component the same way and ends with `text = astFree( text );`.
+Upstream now frees the string in the XphMap loader the same way.
 
-```c
-      new->order = astReadInt( channel, "order", 19 );
-      text = astReadString( channel, "type", proj_name[AST__HPX12] );
-```
+The leak was 31 bytes per XphMap read.
+Nothing observable in output depended on it, so no test caught it by value; it showed up only under LeakSanitizer, for a test that read a dump containing an XphMap.
+Three fixtures reached it: `cap_xphmap_01.map`, `cap_xphmap_02.map` and `neg_xph_not_opposite.map`, each nesting the XphMap inside CmpMaps, so a single read leaked once per XphMap in the tree.
+Every fixture-driven ctest family in `ast_tester` runs with `ASAN_OPTIONS=detect_leaks=0`, which had suppressed it.
 
-`text` is used to look the projection up and to phrase an error, then goes out of
-scope.  `astFree` appears nowhere in that loader.  Compare `astLoadWcsMap`
-(`wcsmap.c:6096`), which reads the same component the same way and ends with
-`text = astFree( text );`.
-
-**Consequence.** 31 bytes leak per XphMap read.  Nothing observable in output, so
-no test catches it by value; it shows up only under LeakSanitizer, and only for a
-test that reads a dump containing an XphMap.  Reproduced with:
-
-```sh
-cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DAST_ENABLE_SANITIZERS=ON
-ASAN_OPTIONS=detect_leaks=1 ./build-asan/ast_tester/roundtrip \
-    ast_tester/fixtures/simplify/cap_xphmap_01.map /tmp/out
-```
-
-Three fixtures reach it: `cap_xphmap_01.map`, `cap_xphmap_02.map` and
-`neg_xph_not_opposite.map`, each nesting the XphMap inside CmpMaps, so a single
-read leaks once per XphMap in the tree.
-
-**Why nothing was failing.** Every fixture-driven ctest family in `ast_tester`
-runs with `ASAN_OPTIONS=detect_leaks=0`, so the leak is suppressed wherever it
-would otherwise appear.  The upstream `roundtrip` family added in
-`u/timj/more-fixtures-2` was briefly registered without that property and the
-sanitizer job failed on this leak; the property was added to match its siblings,
-which restores the suppression.  So the leak is real, unfixed, and currently
-invisible by design.
-
-**Rust side: nothing mirrors this.** A leak is not observable behavior, and
-`XphMap` is not ported — its fixtures sit in the port's deferred list.  This entry
-is here to be fixed upstream, not matched.
-
-**Fix.** Free it as `astLoadWcsMap` does, guarding for the error path where
-`new` is deleted:
-
-```c
-      text = astFree( text );
-```
-
-placed after the projection lookup and the error report, before the
-`if ( !astOK )` cleanup.
+**Rust behavior:** nothing mirrors this.
+A leak is not observable behavior, and `XphMap` is ported (`test_xphmap.rs`) with no counterpart to the leak, since the loader owns the projection-type string.
 
 ### Two simplify references were captured with `Comment` and `Indent` off
 
@@ -1448,17 +1455,17 @@ Consequence: documentation only.
 `Polygon::downsize` says the distance is measured in the Frame the Polygon was defined in.
 A C fix: say "within the Frame in which the Polygon was originally defined".
 
-### The `MinOrder` documentation gives a default of MaxOrder minus 4
+### RESOLVED (upstream 78d4c87a): The `MinOrder` documentation gives a default of MaxOrder minus 4
 
-C location: `moc.c`, the `MinOrder` prologue (Description, line 10033), and the `astMAKE_GET` for MinOrder (line 10056).
+C location: `moc.c`, the `MinOrder` prologue (Description), and the `astMAKE_GET` for MinOrder.
 
-The Description says the default is (MaxOrder-4), with a lower limit of zero, and gives MaxOrder 16 a default MinOrder of 12, so that holes smaller than 51 arc-seconds may be filled in.
+The Description said the default was (MaxOrder-4), with a lower limit of zero, and gave MaxOrder 16 a default MinOrder of 12, so that holes smaller than 51 arc-seconds may be filled in.
 `astMAKE_GET` computes `astMAX(0,astGetMaxOrder(this)-5)`, so MaxOrder 16 gives 11, and holes smaller than about 100 arc-seconds may be filled in.
 
 Consequence: documentation only.
 
 `Moc::min_order` gives MaxOrder minus 5, as the code does, and the example with 11.
-A C fix: say (MaxOrder-5), with MinOrder 11 and about 100 arc-seconds in the example.
+Upstream now gives the default as (MaxOrder-5), with MinOrder 11 and holes smaller than 103 arc-seconds in the example, so the header and the code agree.
 
 ### The C edition of the `astAddMocData` and `astAddMocString` documentation describes `negate` the wrong way round
 
@@ -2793,6 +2800,7 @@ When MinOrder exceeds MaxOrder, `IncorporateCells` takes the ranges to MaxOrder 
 
 Fixed on `u/timj/norm-unit` in 28473801: `AddRegion` reports AST__INVAR, and the ranges are negated at MaxOrder; `testmoc` `checkAddRegionOrderZero` and `checkOversampleNegate`, which segfault and fail without the fixes.
 The port follows both; `tests/test_region_moc_add_oracle.rs` (`oversample_negated`, `errors_match_c`).
+Upstream `a91c3190` later accepts a MaxOrder of 0 in both functions instead and starts at order zero, as the port now does.
 
 ### RESOLVED (upstream c95aa801): a Moc's boundary mesh depends on the platform's `qsort`, and an empty Moc's `Transform` indexes out of bounds
 

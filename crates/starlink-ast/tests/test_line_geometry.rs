@@ -73,14 +73,17 @@ fn line_offset_matches_the_c_library() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+fn line_contains_port(id: &str, seg: usize, point: &[f64; 2]) -> bool {
+    let f = frame(id);
+    f.line_contains(&line(f.as_ref(), seg).unwrap(), point)
+        .unwrap()
+}
+
 #[test]
 fn line_contains_matches_the_c_library() {
     let mut failures = Vec::new();
     for &(id, seg, point, want) in cases::LINE_CONTAINS_CASES {
-        let f = frame(id);
-        let got = f
-            .line_contains(&line(f.as_ref(), seg).unwrap(), &point)
-            .unwrap();
+        let got = line_contains_port(id, seg, &point);
         if got != want {
             failures.push(format!(
                 "{id} segment {seg} {point:?}: got {got}, C gives {want}"

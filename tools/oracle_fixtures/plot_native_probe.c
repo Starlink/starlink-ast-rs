@@ -26,10 +26,9 @@
  * through, in place of the stub graphics library for the current interface;
  * the car1 Plot reads ../ast_tester/fixtures/wcsconv/inputs/car1.head:
  *
- *   cc -ffp-contract=off -O3 -I. -I../src ../../../tools/oracle_fixtures/plot_native_probe.c \
- *      -L. -last -Wl,-force_load,libast_err.a \
- *      -Wl,-force_load,libast_grf_log.a -Wl,-force_load,libast_grf3d.a \
- *      -last_grf_3.2 -last_grf_2.0 \
+ *   cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
+ *      ../../../tools/oracle_fixtures/plot_native_probe.c ../src/grf_log.c \
+ *      -L. -last -last_pal -last_cminpack -last_grf3d -Wl,-force_load,libast_err.a \
  *      -lm -Wl,-rpath,$PWD -o ../../../tools/oracle_fixtures/plot_native_probe
  *
  * The older stub libraries are linked, not forced in: grf_2.0 defines some
