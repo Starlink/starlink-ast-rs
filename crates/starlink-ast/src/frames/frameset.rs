@@ -288,7 +288,13 @@ impl FrameSet {
         let maps: Vec<Option<DynMapping>> = self
             .edges
             .iter()
-            .map(|e| e.mapping.mapping_without_regions())
+            // A changed Mapping that is a Frame becomes a UnitMap
+            // (frameset.c `RemoveRegions`).
+            .map(|e| {
+                e.mapping
+                    .mapping_without_regions()
+                    .map(crate::mappings::frame_as_unit_map)
+            })
             .collect();
         let frames: Vec<Option<DynFrame>> = self
             .frames

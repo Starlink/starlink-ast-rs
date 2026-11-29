@@ -543,19 +543,12 @@ impl Mapping for SwitchMap {
     /// switchmap.c `RemoveRegions`: remove the Regions from every route
     /// Mapping and both selectors.
     fn mapping_without_regions(&self) -> Option<DynMapping> {
-        let fs = self
-            .fsmap
-            .as_ref()
-            .and_then(|m| m.mapping_without_regions());
-        let is = self
-            .ismap
-            .as_ref()
-            .and_then(|m| m.mapping_without_regions());
-        let routes: Vec<Option<DynMapping>> = self
-            .route_maps
-            .iter()
-            .map(|m| m.mapping_without_regions())
-            .collect();
+        // Each changed component that is a Frame becomes a UnitMap
+        // (switchmap.c `RemoveRegions`).
+        let without = |m: &DynMapping| m.mapping_without_regions().map(super::frame_as_unit_map);
+        let fs = self.fsmap.as_ref().and_then(without);
+        let is = self.ismap.as_ref().and_then(without);
+        let routes: Vec<Option<DynMapping>> = self.route_maps.iter().map(without).collect();
         if fs.is_none() && is.is_none() && routes.iter().all(Option::is_none) {
             return None;
         }

@@ -48,38 +48,6 @@ use super::wcsmap::WcsMap;
 use super::{DynMapping, Mapping, ViaSimplify};
 use crate::mappings::SimplifiedRecord;
 
-/// Split a component of a CmpMap of composition `kind` in the requested
-/// direction, as C's `MapSplit0` splits each Mapping that `astMapList` gives
-/// it. `astMapList` replaces a component CmpMap of the same composition by
-/// its own components, unless it may not be simplified, so such a component
-/// is split through its components with no search of its own; any other
-/// component is split by [`map_split1`]. A component used in the other
-/// direction is split as an inverted copy.
-///
-/// Used by [`CmpMap::map_split_forward`].
-fn split_child(
-    child: &dyn Mapping,
-    forward: bool,
-    in_axes: &[usize],
-    kind: Composition,
-) -> AstResult<Option<(Vec<usize>, DynMapping)>> {
-    let mut tmp;
-    let child = if forward {
-        child
-    } else {
-        tmp = child.clone_box();
-        tmp.invert();
-        tmp.as_ref()
-    };
-    if let Some(cm) = child.as_any().downcast_ref::<CmpMap>()
-        && cm.kind == kind
-        && !cm.do_not_simplify()
-    {
-        return cm.map_split_forward(in_axes);
-    }
-    map_split1(child, in_axes)
-}
-
 /// C's `MapSplit1`: split `this` as its own `map_split` does, and failing
 /// that by [`map_split2`]'s search of its inverse.
 fn map_split1(
@@ -622,121 +590,103 @@ impl CmpMap {
     // map_split helpers (forward decomposition + MapSplit2 fallback)      //
     // ------------------------------------------------------------------ //
 
-    /// Forward Series/Parallel decomposition for [`Mapping::map_split`].
+    /// The split of this CmpMap by decomposing it into the Mappings it
+    /// combines, for [`Mapping::map_split`]; `None` when that finds none,
+    /// and the caller then tries [`map_split2`].
     ///
-    /// Mirrors `cmpmap.c::MapSplit0` (~line 2405). For each child we
-    /// compute its effective direction (folding `self.inverted` and any
-    /// recorded `inv_a`/`inv_b` drift relative to the child's current
-    /// `is_inverted` state), call `map_split` on the child in that
-    /// direction, and compose the results. Returns `None` when the
-    /// recursive decomposition can't find a clean partition; the caller
-    /// then falls back to [`Self::map_split2`].
+    /// The CmpMap is decomposed into the list of Mappings it applies in
+    /// series, or in parallel, nested CmpMaps of the same composition
+    /// included. Each is split in the direction the CmpMap applies it, and
+    /// the pieces are joined in the same composition, each new piece added
+    /// to the right of those before it. For a parallel CmpMap, the chosen
+    /// inputs are first sorted into ascending order, a PermMap in front of
+    /// the result restoring the order they were given in.
+    // C: cmpmap.c `MapSplit0` (2713) without its final `MapSplit2`, which is
+    // its `reentry` form. `flatten` is C's `astMapList`.
     fn map_split_forward(&self, in_axes: &[usize]) -> AstResult<Option<(Vec<usize>, DynMapping)>> {
-        let fwd = !self.inverted;
-        let fwd1 = self.first_dir(fwd);
-        let fwd2 = self.second_dir(fwd);
-
-        match self.kind {
-            Composition::Series => {
-                // External in_axes feed into the child that flows first.
-                // For a non-inverted CmpMap that's `first`; for an inverted
-                // one (data flows second^-1 -> first^-1) it's `second`.
-                let (first_in_flow, second_in_flow, dir1, dir2) = if fwd {
-                    (self.first.as_ref(), self.second.as_ref(), fwd1, fwd2)
-                } else {
-                    (self.second.as_ref(), self.first.as_ref(), fwd2, fwd1)
-                };
-
-                let Some((mid_outs, sub1)) = split_child(first_in_flow, dir1, in_axes, self.kind)?
-                else {
-                    return Ok(None);
-                };
-                let Some((out_outs, sub2)) =
-                    split_child(second_in_flow, dir2, &mid_outs, self.kind)?
-                else {
-                    return Ok(None);
-                };
-                let composed = CmpMap::new(sub1, sub2, Composition::Series)?;
-                Ok(Some((out_outs, Box::new(composed))))
-            }
-            Composition::Parallel => {
-                let nin1 = self.effective_first_nin(fwd);
-                let nout1 = self.effective_first_nout(fwd);
-
-                let n = in_axes.len();
-                let mut sorted_orig: Vec<usize> = (0..n).collect();
-                sorted_orig.sort_by_key(|&i| in_axes[i]);
-                let do_perm = sorted_orig.iter().enumerate().any(|(k, &i)| k != i);
-                let sorted_axes: Vec<usize> = sorted_orig.iter().map(|&i| in_axes[i]).collect();
-
-                let mut first_inputs: Vec<usize> = Vec::new();
-                let mut second_inputs: Vec<usize> = Vec::new();
-                for &ax in &sorted_axes {
-                    if ax < nin1 {
-                        first_inputs.push(ax);
-                    } else {
-                        second_inputs.push(ax - nin1);
-                    }
+        let series = self.kind == Composition::Series;
+        // Each listed Mapping with its Invert set as the CmpMap applies it,
+        // which C sets temporarily on the listed Mapping itself.
+        let list: Vec<DynMapping> = super::simplify::flatten(self, false, series)?
+            .into_iter()
+            .map(|(mut map, inv, _)| {
+                if inv {
+                    map.invert();
                 }
+                map
+            })
+            .collect();
 
-                let mut combined_outs: Vec<usize> = Vec::new();
-                let result_map: DynMapping =
-                    match (first_inputs.is_empty(), second_inputs.is_empty()) {
-                        (true, true) => return Ok(None),
-                        (false, true) => {
-                            let Some((outs, sub)) =
-                                split_child(self.first.as_ref(), fwd1, &first_inputs, self.kind)?
-                            else {
-                                return Ok(None);
-                            };
-                            combined_outs.extend(outs);
-                            sub
-                        }
-                        (true, false) => {
-                            let Some((outs, sub)) =
-                                split_child(self.second.as_ref(), fwd2, &second_inputs, self.kind)?
-                            else {
-                                return Ok(None);
-                            };
-                            combined_outs.extend(outs.iter().map(|&o| o + nout1));
-                            sub
-                        }
-                        (false, false) => {
-                            let Some((outs1, sub1)) =
-                                split_child(self.first.as_ref(), fwd1, &first_inputs, self.kind)?
-                            else {
-                                return Ok(None);
-                            };
-                            combined_outs.extend(outs1);
-                            let Some((outs2, sub2)) =
-                                split_child(self.second.as_ref(), fwd2, &second_inputs, self.kind)?
-                            else {
-                                return Ok(None);
-                            };
-                            combined_outs.extend(outs2.iter().map(|&o| o + nout1));
-                            Box::new(CmpMap::new(sub1, sub2, Composition::Parallel)?)
-                        }
-                    };
-
-                let final_map: DynMapping = if do_perm {
-                    let outperm: Vec<i64> = sorted_orig.iter().map(|&i| (i as i64) + 1).collect();
-                    let mut inperm: Vec<i64> = vec![0; n];
-                    for (i, &orig) in sorted_orig.iter().enumerate() {
-                        inperm[orig] = (i as i64) + 1;
-                    }
-                    let pmap = super::PermMap::new(&inperm, &outperm, &[])?;
-                    Box::new(CmpMap::new(
-                        Box::new(pmap),
-                        result_map,
-                        Composition::Series,
-                    )?)
-                } else {
-                    result_map
+        let mut map: Option<DynMapping> = None;
+        if series {
+            // The outputs of each split are the inputs to pick from the next.
+            let mut cin = in_axes.to_vec();
+            for component in &list {
+                let Some((cout, amap)) = map_split1(component.as_ref(), &cin)? else {
+                    return Ok(None);
                 };
-
-                Ok(Some((combined_outs, final_map)))
+                cin = cout;
+                map = Some(match map {
+                    Some(prev) => Box::new(CmpMap::new(prev, amap, Composition::Series)?),
+                    None => amap,
+                });
             }
+            return Ok(map.map(|m| (cin, m)));
         }
+
+        // The order that sorts the chosen inputs into ascending order; C's
+        // bubble sort is stable, as `sort_by_key` is.
+        let nin = in_axes.len();
+        let mut outp: Vec<usize> = (0..nin).collect();
+        outp.sort_by_key(|&i| in_axes[i]);
+        let doperm = outp.iter().enumerate().any(|(k, &i)| k != i);
+        let inp: Vec<usize> = outp.iter().map(|&i| in_axes[i]).collect();
+
+        // `ibot` is the CmpMap input of the current component's first input,
+        // `ibotout` the CmpMap output of its first output, and `iin` the
+        // next sorted input to place.
+        let mut ibot = 0;
+        let mut ibotout = 0;
+        let mut iin = 0;
+        let mut cout: Vec<usize> = Vec::new();
+        for component in &list {
+            let itop = ibot + component.nin();
+            let mut cin = Vec::new();
+            while iin < nin && inp[iin] < itop {
+                cin.push(inp[iin] - ibot);
+                iin += 1;
+            }
+            if !cin.is_empty() {
+                let Some((aout, amap)) = map_split1(component.as_ref(), &cin)? else {
+                    return Ok(None);
+                };
+                cout.extend(aout.iter().map(|&o| o + ibotout));
+                map = Some(match map {
+                    Some(prev) => Box::new(CmpMap::new(prev, amap, Composition::Parallel)?),
+                    None => amap,
+                });
+            }
+            ibot = itop;
+            ibotout += component.nout();
+        }
+        let Some(mut map) = map else {
+            return Ok(None);
+        };
+        if cout.is_empty() {
+            return Ok(None);
+        }
+        if doperm {
+            // C's PermMap( nin, inp, nin, outp ) with `inp` the inverse of
+            // `outp`; PermMap numbers coordinates from 1.
+            let outperm: Vec<i64> = outp.iter().map(|&i| i as i64 + 1).collect();
+            let mut inperm = vec![0_i64; nin];
+            for (i, &o) in outp.iter().enumerate() {
+                inperm[o] = i as i64 + 1;
+            }
+            let pmap = super::PermMap::new(&inperm, &outperm, &[])?;
+            map = Box::new(CmpMap::new(Box::new(pmap), map, Composition::Series)?);
+        }
+        Ok(Some((cout, map)))
     }
 
     /// The number of inputs of the CmpMap in its forward direction, before
@@ -941,8 +891,10 @@ impl Mapping for CmpMap {
         if new1.is_none() && new2.is_none() {
             return None;
         }
-        let map1 = new1.unwrap_or_else(|| self.first.clone_box());
-        let map2 = new2.unwrap_or_else(|| self.second.clone_box());
+        // C replaces either component that is a Frame by a UnitMap
+        // (cmpmap.c:3552-3568), the unchanged one included.
+        let map1 = super::frame_as_unit_map(new1.unwrap_or_else(|| self.first.clone_box()));
+        let map2 = super::frame_as_unit_map(new2.unwrap_or_else(|| self.second.clone_box()));
         let unit1 = map1.as_any().is::<UnitMap>();
         let unit2 = map2.as_any().is::<UnitMap>();
         let alone = |mut map: DynMapping, recorded: bool| -> DynMapping {

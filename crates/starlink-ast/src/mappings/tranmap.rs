@@ -429,8 +429,10 @@ impl Mapping for TranMap {
         if new1.is_none() && new2.is_none() {
             return None;
         }
-        let map1 = new1.unwrap_or_else(|| self.map1.clone_box());
-        let map2 = new2.unwrap_or_else(|| self.map2.clone_box());
+        // C replaces either component that is a Frame by a UnitMap
+        // (tranmap.c:1371-1387), the unchanged one included.
+        let map1 = super::frame_as_unit_map(new1.unwrap_or_else(|| self.map1.clone_box()));
+        let map2 = super::frame_as_unit_map(new2.unwrap_or_else(|| self.map2.clone_box()));
         if map1.as_any().is::<UnitMap>() && map2.as_any().is::<UnitMap>() {
             // Both components act on the TranMap's own inputs, so the result
             // has its number of inputs (C gives the sum of the two, fixed

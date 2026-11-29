@@ -236,7 +236,14 @@ impl Mapping for RateMap {
     /// ratemap.c `RemoveRegions`: remove the Regions from the Mapping whose
     /// rate is found.
     fn mapping_without_regions(&self) -> Option<DynMapping> {
-        let map = self.map.mapping_without_regions()?;
+        // A changed component that is a Frame becomes a UnitMap with the
+        // RateMap's inputs (ratemap.c `RemoveRegions`).
+        let map = match self.map.mapping_without_regions()? {
+            map if super::is_a_frame(map.as_ref()) => {
+                Box::new(UnitMap::within_limit(self.nin())) as DynMapping
+            }
+            map => map,
+        };
         let mut new = self.clone();
         new.map = map;
         Some(Box::new(new))
