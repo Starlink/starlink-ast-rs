@@ -1,8 +1,11 @@
 # Plot3D and Grf3d design
 
-Status: draft for review, 2026-11-22.
+Status: approved by the user 2026-11-29.
+The first draft (2026-11-22) predates the C oracle and the sync to Starlink/ast `4029b011`; this revision replaces it.
+Plans: stage 0 `../plans/2026-11-29-plot3d-stage0-cmpframe-mapping.md`, stage 1 `../plans/2026-11-22-plot3d-stage1-object.md` (revised 2026-11-29); later stages get a plan each as they begin.
 Ticket: not yet created; one ticket, one stacked PR per stage, as the Plot work did.
 Parent designs: [`2026-04-20-rust-port-design.md`](2026-04-20-rust-port-design.md) (delivery step 10) and [`2026-10-30-plot-design.md`](2026-10-30-plot-design.md), which deferred Plot3D to this ticket ("Plot3D later, oracle first").
+Related: [`2026-11-21-wasm-fits-plotter-design.md`](2026-11-21-wasm-fits-plotter-design.md) (the page this design extends), [Starlink/starlink-ast-rs#12](https://github.com/Starlink/starlink-ast-rs/issues/12), Starlink/ast PR 112 (the C oracle), [`docs/issues/frame-in-a-mapping-slot.md`](../../issues/frame-in-a-mapping-slot.md) (the decision stage 0 revises), and the `PLAN.md` port-gap row "FrameSet mapping through a CmpFrame holding a Region".
 
 ## Intent
 
@@ -13,33 +16,36 @@ CARTA (CARTAvis) builds the C library with Emscripten today and wants to switch 
 CARTA does not draw 3D grids yet: its `wasm_src/ast_wrapper/grf_debug.cc` stubs out every `astG3D*` function, so Plot3D is for a 3D view it has still to build, most likely rendered with WebGL by CARTA itself.
 
 A human must be able to check by eye that Plot3D draws correctly, independently of call logs and of CARTA.
-So the crate also renders 3D grids itself: to SVG, in the egui demo, and in the web plotter page when it is given a 3D FITS header.
+So the crate also renders 3D grids itself: to SVG, in the egui demo, and in the browser plotter page, where a 3D grid can be turned with the mouse.
 
 ## Goals
 
 - A Rust-native `Grf3d` trait: the interface between `Plot3D` and a 3D drawing backend, at the granularity of C's `grf3d.h`.
-- `LogGrf3d`, writing the same call log as the C library's 3D logging backend, as the oracle.
-- `Plot3D` with its attributes, Native save and load byte for byte with C, and its drawing methods: `grid`, `border`, `text`, `mark`, and `set_tick_values`.
-- `set_tick_values` on `Plot`, which the Plot work deferred to this ticket.
+- `LogGrf3d`, writing the same call log as the C library's 3D logging backend `grf3d_log.c`, byte for byte, as the oracle.
+- A `CmpFrame` that acts as a Mapping when it holds a Region, as C's does, so that a Plot3D over a Region builds, writes and reads as C's, closing the `PLAN.md` port-gap row and the exclusions that rest on it.
+- `Plot3D` with its attributes, Native save and load byte for byte with C, its FrameSet overrides, and its drawing methods `draw_grid`, `draw_border`, `draw_text` and `draw_mark`, through a `Draw3d` trait.
+- Tick values given to a `Plot` from outside, which the Plot work deferred to this ticket: C's `astSetTickValues` is protected and Plot3D's `Grid` is its only caller, so it is a crate-private method of `Plot`, not public API.
 - A recorded 3D scene and a camera projector, so that one Plot3D drawing can be rendered through any 2D `Grf` from any viewpoint.
 - SVG output of a 3D grid at a fixed viewpoint.
 - A 3D mode in the egui demo, with the view rotated by the mouse.
-- The projector's SVG checked against the C library's 3D SVG at fixed cameras, element for element, without constraining how the projector is written.
-- A 3D mode in the web plotter page (`web/plotter/`, `crates/ast-plotter-wasm`): given a FITS header whose FrameSet is 3D, it draws a Plot3D at a fixed viewpoint.
-- Plot3D's attributes through the attribute-string layer (`starlink_ast::attributes`), including `Norm`, `RootCorner`, axis 3 and the `_XY`, `_XZ` and `_YZ` plane suffixes, because the web page and issue #12's JavaScript API set Plot options as strings.
+- A 3D mode in the browser plotter page (`web/plotter/`, `crates/ast-plotter-wasm`): given a FITS header whose FrameSet is 3D, it draws a Plot3D and turns it as the mouse drags, by re-projecting the recorded scene.
+- Every output checked against the C oracle in `fixtures/plot3d/`: the 27 Native dumps byte for byte, the 26 call logs byte for byte, and the four fixed-camera SVGs element for element.
+- Plot3D's attributes through the attribute-string layer (`starlink_ast::attributes`), including `Norm`, `RootCorner`, axis 3 and the `_XY`, `_XZ` and `_YZ` plane suffixes, because the page and issue #12's JavaScript API set Plot options as strings.
+- The Plot3D parts of the C tests already ported land with their stage: the seven `testloaderhardening` cases in `HARDENING_EXCLUDED`, the Plot3D cases of `testcast.c` and `testcorruptinput.c`, the 27 dumps `every_class_name_matches_the_class_its_dump_names` lists as expected-unread, and `testplot3d.c`'s two tests through `LogGrf3d`.
 
 ## Non-goals
 
-- The C 3D oracle itself: a C logging `grf3d` backend and a proper C test suite for Plot3D.
-  The user writes these on the C side, in `reference/starlink-ast`.
-  Stages that compare against C wait for them.
-- WebGL rendering of the recorded scene.
-  The scene is designed so that WebGL, or CARTA, can consume it later without changes to Plot3D.
+- A WebGL view of the recorded scene.
+  It comes after this ticket, as its own design; "The WebGL follow-on" below fixes only what this work leaves for it.
 - Issue #12's JavaScript API, including a JavaScript-supplied `Grf3d`.
 - The C-ABI side: `astPlot3D`, the link-time `astG3D*` symbols, and a `CGrf3d` adapter in `starlink-ast-capi`.
+  `starlink-ast-capi` has no `astPlot` yet either.
 - PLplot, PGPLOT or VTK backends.
 - Stroke-font (Hershey) text projected through the camera, as `grf3d_pgplot.c` draws it.
   It can be added later as an option of the projector without changing anything else.
+- `testplotcopy.c`, which checks the graphics context and needs the C API.
+- A plain Frame (one that is not a CmpFrame, Region or FrameSet) acting as a Mapping.
+  C accepts one in a Mapping slot; the port keeps refusing it (below).
 
 ## Anti-goals
 
@@ -50,145 +56,306 @@ So the crate also renders 3D grids itself: to SVG, in the egui demo, and in the 
 - Collapsing Plot3D's overrides of Plot's methods into a central `match` (CLAUDE.md, "Before porting a class"; hazard H1).
 - A GUI or font crate becoming a dependency of `starlink-ast`.
 - Text placement that differs from C because the trait or a backend changed precision: `grf3d.h` is `float` throughout, as `grf.h` is.
+- A tolerance in the comparison of call logs or Native dumps.
+  Both are byte for byte; only the SVG comparison has a stated tolerance, for a stated reason.
+- A Plot3D method that exists only to report that C refuses it.
 
-## Background: how C builds Plot3D
+## Background
 
-`plot3d.c` (8.6k lines) is a Plot subclass.
+### How C builds Plot3D
+
+`plot3d.c` (8.8k lines) is a Plot subclass.
 It holds three ordinary 2D Plots, one per face of the 3D box (`plotxy`, `plotxz`, `plotyz`).
-On each it registers its own 2D graphics functions (`Plot3DAttr`, `Plot3DCap`, `Plot3DFlush`, `Plot3DLine`, `Plot3DMark`, `Plot3DQch`, `Plot3DScales`, `Plot3DText`, `Plot3DTxExt`; `plot3d.c:5521`), which turn each 2D call on a face into a 3D `astG3D*` call on that face's plane, with the plane carried in the Grf context KeyMap.
-Plot attributes set on the Plot3D are forwarded to the three inner Plots by macros (`plot3d.c:632` onward), and a per-axis attribute for axis 1, 2 or 3 is forwarded to the two inner Plots that have that axis, at the right inner axis index.
+On each it registers its own 2D graphics functions (`Plot3DAttr`, `Plot3DCap`, `Plot3DFlush`, `Plot3DLine`, `Plot3DMark`, `Plot3DQch`, `Plot3DScales`, `Plot3DText`, `Plot3DTxExt`), which turn each 2D call on a face into a 3D `astG3D*` call on that face's plane, with the plane carried in the Grf context KeyMap.
+Plot attributes set on the Plot3D are forwarded to the three inner Plots by macros, and a per-axis attribute for axis 1, 2 or 3 is forwarded to the two inner Plots that have that axis, at the right inner axis index.
 
-Its vtab overrides of Plot are `Grid`, `Text`, `SetTickValues`, `PolyCurve`, `Border`, `BoundingBox`, `GetGrfContext`, `GrfPop`, `GrfPush`, `GrfSet`, `GridLine`, `Mark`, `Curve`, `GenCurve` and `Clip` (`plot3d.c:3841`).
-Of these, `BoundingBox`, `Clip`, `Curve`, `GenCurve`, `GridLine`, `PolyCurve` and the four Grf-registration methods report an error on a Plot3D (the class prologue, "Functions").
+Its vtab overrides of Plot are `Grid`, `Text`, `SetTickValues`, `PolyCurve`, `Border`, `BoundingBox`, `GetGrfContext`, `GrfPop`, `GrfPush`, `GrfSet`, `GridLine`, `Mark`, `Curve`, `GenCurve` and `Clip`.
+Of these, `BoundingBox`, `Clip`, `Curve`, `GenCurve`, `GridLine`, `PolyCurve`, `SetTickValues` and the four Grf-registration methods report an error on a Plot3D (the class prologue, "Functions"; `plot3d.c:6060` for `SetTickValues`).
+`Grid` itself calls `astSetTickValues` on the inner Plots, so it is Plot's implementation that runs, never Plot3D's.
 It also overrides `Transform`, FrameSet's `SetCurrent`, `ClearCurrent` and `RemoveFrame`, and the attribute and `Equal` methods.
 
-Its Native dump (`plot3d.c:7452` onward) adds `Norm`, `RootCn`, the axis bookkeeping (`AxPlX1` … `AxInZ2`), `BasePl`, the three inner Plots as nested objects `PlotXY`, `PlotXZ` and `PlotYZ`, and `PixFrm`.
+Its Native dump adds `Norm`, `RootCn`, the axis bookkeeping (`AxPlX1` … `AxInZ2`), `BasePl`, the three inner Plots as nested objects `PlotXY`, `PlotXZ` and `PlotYZ`, and `PixFrm`.
 
 `grf3d.h` declares eight functions: `astG3DAttr`, `astG3DCap`, `astG3DFlush`, `astG3DLine`, `astG3DMark`, `astG3DQch`, `astG3DText` and `astG3DTxExt`.
-Text and markers take a reference point, a justification, an up vector and a normal vector defining their plane; `astG3DTxExt` returns the text's 3D bounding box.
-The camera is not part of it: `grf3d_pgplot.c` and `grf3d_plplot.c` each keep their own (`PG3DSetCamera`, `PL3DAutoCamera`, `PL3DRotateEye` and the rest).
-`grf3d_pgplot.c` draws text as Hershey glyph strokes projected through the camera; `grf3d_plplot.c` (2026 port) projects the reference point and text direction and draws 2D text with `plptex`.
+Text and markers take a reference point, a justification, an up vector and a normal vector defining their plane; `astG3DTxExt` returns the text's 3D bounding box and the left end of its baseline.
+The camera is not part of it: `grf3d_pgplot.c` and `grf3d_plplot.c` each keep their own.
+
+### The C oracle
+
+Starlink/ast PR 112 (in the pin since the sync to `4029b011`) added the 3D oracle, planned in `reference/starlink-ast/docs/superpowers/plans/2026-11-22-grf3d-log.md`:
+
+- `src/grf3d_log.c` and `grf3d_log.h`: a `grf3d` backend with no external dependencies that logs every call, one line per call with `grf_log.c`'s number formats, and measures text in the text's own plane with `grf_log.c`'s character model (4 mm times the text `Size`, a 0.6 width factor, descender and padding) converted to world units by one scale, millimeters per world unit (`astGrf3DLogSetScale`, default 200, so a unit cube matches `grf_log.c`'s 200 mm page).
+  The text axes come from the up and normal vectors with no camera (`TextAxes`); a zero normal or an up vector parallel to the normal is `AST__GRFER`.
+  It can also draw an SVG through a camera: `astGrf3DLogSetCamera` (eye, target, up, screen distance; zero for orthographic), `astGrf3DLogFitWindow` (the window the projected box fills, with a 5 per cent margin) and `astGrf3DLogAutoCamera` (a view from slightly off a corner, seven box sizes away, Z up, the screen through the box's center), ported from `grf3d_plplot.c`.
+  Lines and markers are projected point by point and rounded to integer pixels; text is drawn as `grf3d_plplot.c` draws it, as a 2D `<text>` at the projected reference point, rotated to the projected baseline in whole degrees, with the font size `grf_log.c`'s 14 pixels scaled by the projected character height, after `FlipTextAxes` turns text seen from behind or upside down to read normally and swaps the justification to match.
+  Elements are written in call order with no depth sorting.
+- `ast_tester/testgrf3dlog.c`: a unit test of the module, with the exact log line of each function, the `astG3DTxExt` corners for the justifications and vectors it tries, and the camera's projections.
+- `ast_tester/testplot3dlog.c`: builds a Plot3D from a Native dump or a FITS header, checks a checkdump round trip, writes the dump, and performs actions (`grid`, `border`, `outline`, `refused`, `text`, `mark`, `set`, `clear`, `setcurrent`, `clearcurrent`, `removeframe`), each preceded by an `ACTION` line in the log.
+- `ast_tester/fixtures/plot3d/`: 26 cases in `cases.txt`, each with a reference log and dump, and four with a reference SVG at a fixed camera: `test1`; `rootcorner0` to `rootcorner7`; `norm`; `planes`; `ignored`; `ticks`; `ticks_interior`; `cube` (a FrameSet read from `wcsconv/inputs/skyspec3d.head`); `setcurrent`; `removeframe`; `bigbox` (a 0 to 100 box with 2 mm per world unit); `border`; `markers`; `refused`; `outline` (a 3D Box's outline on a Plot3D over a plain Frame); `region_plot` (a Plot3D built over a Box); `svg_ortho`, `svg_persp`, `svg_rootcorner5` and `svg_behind`.
+  The C tests compare the logs and dumps and check only that the SVGs are well formed.
+
+The whole tree is mirrored into `crates/starlink-ast/tests/fixtures/plot3d/` and named in `DIST_MANIFEST`, so every stage's tests run from the published archive.
+
+### C changes since the first draft
+
+Six upstream commits touch what this design ports; the port follows each, and the stage that ports it names it:
+
+- `6d89ba24` and `15e7cb3c` (`plot3d.c`, stage 3): `Grid` draws each inner Plot with `ForceExterior` imposed unless the user set `ForceExterior` on the Plot3D or asked for interior labelling, restoring the Plot's state afterwards, and hands a plane's tick positions to its neighbors only when they lie on the shared edge.
+- `1e43362d` (`plot3d.c`, stage 3): the refused methods name themselves in their error message.
+- `de6e47a3` (`plot3d.c`, stage 1): the loader validates the axis labelling read from a dump (`testloaderhardening` cases 45 to 51).
+- `a2cd817d` and `1e829fb5` (`grf3d_log.c`, stages 2 and 4): a justification string shorter than two characters is padded with `C`, an SVG with no camera draws nothing, and `astGrf3DLogFitWindow` refits the page window after a camera set by hand.
+
+### A CmpFrame as a Mapping
+
+In C every Frame is a Mapping.
+A plain Frame transforms as a UnitMap (`frame.c`, `Transform`); a Region masks points outside itself; a CmpFrame transforms through a parallel CmpMap of its two components, wrapped in PermMaps when its axes are permuted (`cmpframe.c`, `Transform`), so a CmpFrame holding a Region masks through that component.
+`astIsUnitFrame` says whether a Frame is equivalent to a UnitMap, and a CmpFrame is one only if both components are.
+
+FrameSet's `GetMapping` uses this.
+`Span`, at the node a path ends on, includes the node's Frame as a Mapping when it is not a unit Frame.
+`astPlot` stores that Mapping in the Plot's FrameSet, so a Plot whose current Frame is a CmpFrame holding a Region has that CmpFrame in a Mapping slot of its dump.
+Plot3D over a Region produces exactly this: `SplitFrameSet` builds each side plane's current Frame as a CmpFrame of a picked axis of the base Frame and a picked axis of the Region, and the `region_plot` oracle dump holds `Begin CmpFrame` as `MapB` of the side planes' `Map3`.
+The same dump holds Boxes as Mappings inside CmpMaps (from `Frame`'s `MapSplit`, which picks axes from a Frame used as a Mapping) and a `CmpMap` of a `UnitMap` and a 1D `Box` in parallel (from `SplitFrameSet`).
+
+The port today: a Region is a Frame and a Mapping, and a FrameSet is both, but no other Frame is.
+`FrameSet::frame_as_mapping` returns a Region as itself, nothing for a unit Frame, and `AST__INTER` for a CmpFrame holding a Region, which `PLAN.md` records as a port gap.
+The Native reader refuses a CmpFrame in a Mapping slot (`FRAME_IN_MAP_SLOT_DECLINED`, `serialisation/frame_in_map_slot.ast`), the transform oracle lists `region_in_cmpframe.ast` as untransformable, and both rest on the decision of 2026-10-13 in `docs/issues/frame-in-a-mapping-slot.md`, taken when nobody could name a real use for a Frame in a Mapping slot.
+Plot3D over a Region, written by the C library into the oracle, is that use.
 
 ## Approaches considered
+
+### Rendering a 3D grid
 
 1. **A camera inside each visual backend**, as in C's PGPLOT and PLplot backends: an `SvgGrf3d` and an `EguiGrf3d` each projecting as they draw.
    Rejected: two 3D implementations to keep in step, egui cannot skew text so each would draw it differently, and rotating the egui view would mean redrawing the whole grid each frame.
 2. **One projector over the existing 2D backends, drawing as Plot3D draws.**
    One 3D implementation, `SvgGrf` and `EguiGrf` reused unchanged.
    But measurement would have to go through the camera, which makes Plot3D's layout depend on the viewpoint, against the anti-goal.
-3. **Record once, project many times.** *(Chosen by the user.)*
+3. **Record once, project many times.** *(Chosen by the user, 2026-11-22.)*
    Plot3D draws into a recording `Grf3d` that keeps a 3D scene, measuring text in its own plane with no camera, as VTK does.
    A projector then renders that scene through a camera onto any 2D `Grf`.
-   One 3D implementation serves SVG, the web page and egui; egui rotates by re-projecting the scene, not redrawing the grid; and WebGL or CARTA can later consume the same scene.
+   One 3D implementation serves SVG, the web page and egui; egui and the page rotate by re-projecting the scene, not redrawing the grid; and WebGL or CARTA can later consume the same scene.
    Cost, shared with the PLplot backend: text on a face seen obliquely is not foreshortened in the projected views, and the projected text's drawn width follows the 2D backend's font rather than the in-plane measurement.
+
+### How a 3D Plot exposes its drawing methods
+
+1. **Associated types on `Draw`**: the backend (`dyn Grf` or `dyn Grf3d`) and the up vector (`[f32; 2]` or `[f32; 3]`) become associated types, and `Plot3D` implements the one trait, with the methods C refuses returning C's error.
+   Closest to C's single vtab; a breaking change to the trait, and six methods that exist only to fail.
+2. **A sibling trait `Draw3d`.** *(Chosen by the user, 2026-11-29.)*
+   `Plot3D` implements `Draw3d`, with the four methods it draws, over `&mut dyn Grf3d`; `Draw` is unchanged.
+   The refused methods do not exist on `Plot3D`, which is how Rust refuses.
+   C's only generic driver through these seams is `astRegionOutline` reaching `astBorder`, which `Plot3D` gets its own entry point for, so no dispatch is lost.
+   The Plot code has not been released, so no published API changes; the user asked for the Rust-native shape where it is the more obvious one.
+
+### A CmpFrame as a Mapping
+
+1. **`impl Mapping for CmpFrame`.** *(Chosen by the user, 2026-11-29.)*
+   The third Frame that is also a Mapping, after `FrameSet` and the Regions, with C's `Transform`, `Simplify`, `MapSplit` and `RemoveRegions`, and the Native reader accepting a CmpFrame where a Mapping belongs.
+   C's model, with `FrameSet`'s implementation as the template.
+2. **A private wrapper** that `frame_as_mapping` returns and the reader produces, keeping `CmpFrame`'s public surface as it is.
+   The same C behavior behind one more type that every Mapping walker must see through.
+
+### The browser page
+
+1. **The same page, a fixed camera**: the first draft's choice; nothing to turn, so weak for checking by eye.
+2. **The same page, turned by re-projecting.** *(Chosen by the user, 2026-11-29.)*
+   A 3D header builds a Plot3D, the scene is recorded once in WebAssembly, and a mouse drag re-projects it through the Rust camera and projector onto SVG each frame.
+   The C SVGs are 26 to 47 KB, so per-frame replacement is cheap; no WebGL and no new dependency; the same projector the C comparison checks; the same path the egui demo takes.
+   The FITS and Native outputs of a 3D header are unchanged, so one page is natural.
+3. **A new WebGL page** consuming the exported scene: a true 3D view and the shape CARTA will use, but a second renderer that text makes hard, unchecked against C, and Three.js or a lot of hand-written WebGL.
+   Later, as its own design.
 
 ## Design
 
 ### `Grf3d`
 
 A trait in `starlink_ast::grf`, beside `Grf`, with one method per `grf3d.h` function, following the decisions the Plot design made for `Grf` ("A Rust-native trait, wrapped for C later", "Single precision", "The trait follows C's granularity"):
-`f32` for every coordinate, vector and box; attribute values `f64`; the attribute method keeps C's query-and-set contract; slices for coordinate arrays; the existing justification, attribute, primitive and capability enums reused; `AstResult` returns; `cap` a real method.
+
+- `line(&mut self, x: &[f32], y: &[f32], z: &[f32])`;
+- `mark(&mut self, x, y, z, marker: i32, norm: [f32; 3])`;
+- `text(&mut self, text: &str, reference: [f32; 3], just: Justification, up: [f32; 3], norm: [f32; 3])`;
+- `text_extent(…same arguments…) -> AstResult<TextBox3d>`, the four corners anticlockwise from the bottom left and the left end of the baseline;
+- `char_height(&mut self) -> AstResult<f32>`, one value since the axes are equally scaled;
+- `attr`, `cap` (a real method) and `flush` as `Grf` has them, with the existing justification, attribute, primitive and capability enums reused and `AstResult` returns.
+
+`f32` for every coordinate, vector and box; attribute values `f64`; slices for coordinate arrays.
 
 ### `LogGrf3d`
 
-Writes the call log of the C library's 3D logging backend, `grf3d_log.c`, byte for byte.
-Its format is fixed by the user's C implementation, planned in `reference/starlink-ast/docs/superpowers/plans/2026-11-22-grf3d-log.md`, not by this design.
-`grf3d_log.c` also writes optional SVG through a camera ported from `grf3d_plplot.c`; that is a reference picture for the projector (below), not something `LogGrf3d` reproduces.
+A port of `grf3d_log.c`'s logging half, in `starlink_ast::grf` beside `LogGrf`: the same line per call with the same formats (`G3DLine n=%d` and every point at `%.3f`, `G3DMark` with its type and normal, `G3DText`, `G3DTxExt` with the four corners and `bl`, `G3DAttr`, `G3DFlush`, `G3DQch ch=%.6f`), the same attribute defaults and the same error texts, with the scale in millimeters per world unit as a setting (default 200).
+`cap` answers false for every capability, as the C does.
 
-Text is measured as `grf_log.c` measures it, in the text's own plane: `grf_log.c`'s character height (4 mm times the text `Size`), 0.6 width factor, descender and padding, applied along the baseline and up directions in 3D, converted to world units by one scale, millimetres per world unit (default 200, so a unit cube matches `grf_log.c`'s unit page).
-The text axes are built from the up and normal vectors with no camera and no flips; `grf3d_plplot.c`'s `getTextAxes` flips them towards an eye, but its flips leave the text's box unchanged.
-`LogGrf3d` and `SceneGrf3d` share this measurement, one function in Rust, copied operation for operation from `grf3d_log.c`.
+Text is measured as `astG3DTxExt` measures it: `TextAxes` from the up and normal vectors with no camera and no flips, then `grf_log.c`'s box arithmetic along the baseline and up directions, in the same `float`/`double` mix and operation order, converted to world units by the scale.
+`LogGrf3d` and `SceneGrf3d` share this as one function.
+A zero normal, an up vector parallel to the normal, and a short justification string do what `grf3d_log.c` does (`AST__GRFER`, `AST__GRFER`, padding with `C`).
+
+Checked against `testgrf3dlog.c`'s expectations, ported as the stage 2 tests, and against the 26 reference logs through Plot3D in stage 3.
+
+### A CmpFrame as a Mapping (stage 0)
+
+`CmpFrame` implements `Mapping`, as `FrameSet` and the Regions do:
+
+- `nin` and `nout` are its axis count; forward and inverse transformations are the same, as for a Region, and `Invert` is kept as the Regions keep it.
+- `transform_into` is C's `cmpframe.c` `Transform`: a parallel `CmpMap` of the two components as Mappings, wrapped in a `PermMap` and its inverse when the CmpFrame's own axis permutation is not the identity, with C's construction order.
+  A component as a Mapping is: a Region, itself; a CmpFrame, itself; any other Frame, `UnitMap::new(naxes)`, which is what C's `Frame` `Transform` builds.
+- `simplified` is C's `CmpFrame` `Simplify` (`cmpframe.c:9210`), which the existing `simplify_frame` already ports: the components simplified, the CmpFrame rebuilt when either changed.
+- `map_split` is C's `Frame` `MapSplit` (`frame.c:7153`): the picked axes, as a Frame, returned as the Mapping when that Frame is one in the port (a Region or a CmpFrame), and a `UnitMap` of the picked axes otherwise.
+  C returns the picked Frame whatever its class, so a CmpFrame of a SkyFrame and a 1-D Region split on the sky axes gives C a SkyFrame as a Mapping and the port a UnitMap: the same transformation, a different structure, so a Plot3D over such a FrameSet neither writes nor reads C's dump.
+  No oracle case has that shape (`region_plot`'s CmpFrames hold two Boxes, and every Mapping slot in the 27 dumps holds a Mapping, a Box or such a CmpFrame), and Plots are not generally passed between programs, so the user accepted the substitution (2026-11-29); it is recorded as a `PLAN.md` port gap naming the exposing input, and the stage 0 probe's split of that subset is a named exclusion.
+- `mapping_without_regions` is C's `CmpFrame` `RemoveRegions` (`cmpframe.c:7786`).
+- `equal` as a Mapping is the Frame comparison that `CmpFrame` already has.
+- No `map_merge`: C's Frames have none.
+
+`FrameSet::frame_as_mapping` returns a non-unit CmpFrame as itself and the `AST__INTER` path goes; `FrameSet::mapping` then has C's structure for every path.
+The Native reader accepts a `CmpFrame` node where a Mapping belongs, as it accepts a Region there, so `frame_in_map_slot.ast` (a FrameSet with a CmpFrame of two plain Frames in `Map3`) reads, and so does every Plot3D dump.
+A plain Frame in a Mapping slot stays refused, by the same decision as before, narrowed to the classes that are not Mappings in the port.
+
+What this closes, each with its companion test: `FRAME_IN_MAP_SLOT_DECLINED` (`test_frame_in_map_slot.rs`), the `DEFERRED_LOAD`, round-trip and read-warnings entries for that fixture (`PLAN.md` section 6), and the forward entry for `region_in_cmpframe.ast` in `UNTRANSFORMABLE`, whose transform is then compared with C's oracle sections like any other.
+The refusal of a plain Frame is re-pinned by a new fixture from the same probe (`tools/oracle_fixtures/frame_in_map_slot_probe.c`), a FrameSet C writes with a plain Frame in a Mapping slot, and `test_frame_in_map_slot.rs` reads that one instead.
+
+Its oracle is a C probe extending that one: FrameSets whose current Frame is a CmpFrame of a Frame and a Box, of two Boxes, and of a Box and a Frame with the CmpFrame's axes permuted; for each, the dump of `astGetMapping(base, current)`, `astTranN` forward and inverse through it on points inside and outside the Box, the dump after `astSimplify`, `astMapSplit` on each axis subset, and the dump after `astRemoveRegions`.
+The port matches each byte for byte or value for value.
+
+The documentation of the difference from C goes in three places in the same stage: `docs/issues/frame-in-a-mapping-slot.md` gets a revised decision dated 2026-11-29 naming Plot3D over a Region as the use case, and keeps the plain-Frame refusal; the port design spec gets a revision to "Sibling traits, no hierarchy" saying three Frames are also Mappings (`FrameSet`, `Region`, `CmpFrame`) and a plain Frame is not, where C's are all Mappings; and `CmpFrame`'s module documentation states the same for crate users.
+`CHANGELOG.md` records the addition.
 
 ### `Plot3D`
 
 Built as C builds it: a `Plot` part over the 3D FrameSet, holding Plot3D's own attributes (`Norm`, `RootCorner`) and C's bookkeeping, plus three inner `Plot`s, one per face.
-The Plot design's `Draw` trait is the seam C's vtab gives (`2026-10-30-plot-design.md`, "Plot's extension points"): `Plot3D` implements it, overriding `draw_grid`, `draw_border`, `draw_text` and `draw_mark`, and returning C's error from the methods C refuses.
-`Draw` as it stands takes `&mut dyn Grf` and a two-element text up vector, so it gains two associated types: the backend (`dyn Grf` for `Plot`, `dyn Grf3d` for `Plot3D`) and the up vector (`[f32; 2]` and `[f32; 3]`), the way C's one `astText` takes a 2- or 3-element `up` array.
-Callers of `Plot`'s drawing methods are unchanged; the change to the trait gets a `CHANGELOG.md` entry and the bump `cargo semver-checks` asks for.
-`set_tick_values` joins the trait.
-`bounding_box` keeps its 2D return type, since on a `Plot3D` it only reports C's error.
-`Plot3D` has its own region-outline entry point, as that design noted, because the inherent `Plot::draw_region_outline` calls Plot's `draw_border`.
+C builds the Plot part as a dummy 2D Plot and then swaps in the 3D Frames (`astInitPlot3D_`); the Rust construction follows the same steps, and `SplitFrameSet`, `Fset3D`, `CreatePlots`, `SetPlotAttr`, `StoreAxisInfo`, `ChangeRootCorner` and `UpdatePlots` are ported at C's granularity.
 
 Each inner Plot draws through a private adapter that implements `Grf` on top of the caller's `&mut dyn Grf3d` and a face, porting C's `Plot3DLine`, `Plot3DText` and the rest one for one.
 This replaces C's registration of graphics functions and its Grf context KeyMap; nothing about it is public.
 
-`set_tick_values` is ported on `Plot` and overridden on `Plot3D`, as in C.
-
 `Plot3D` implements `Frame` and `Mapping` as `Plot` does, but has no `frameset_mut()` escape hatch: C's `Plot3D` overrides `SetCurrent`, `ClearCurrent` and `RemoveFrame` to keep its inner Plots in step, and a raw FrameSet handle would bypass that.
-C builds the Plot part as a dummy 2D Plot and then swaps in the 3D Frames (`plot3d.c:7870`); the Rust construction follows the same steps.
+Its `transform` is the FrameSet's, not Plot's normalizing and clipping one, as in C.
 
-Native save and load are byte for byte with C, including the nested `PlotXY`, `PlotXZ` and `PlotYZ`.
+Native save and load are byte for byte with C, including the nested `PlotXY`, `PlotXZ` and `PlotYZ`, and the loader validates the axis labelling as `de6e47a3` does.
 The attribute-string layer gains Plot3D: `Norm`, `RootCorner`, axis 3 on per-axis Plot attributes, and the plane suffixes.
 
-### Recorded scene and projector
+Two C defects are baked into the oracle, and the user chose to fix them upstream rather than mirror them (2026-11-29): the four attribute functions send `_XZ` to the YZ Plot and `_YZ` to the XZ Plot (`plot3d.c:2396`, seen in `planes.log`), and `Dump` writes `Norm` with its set flag always zero, so a set `Norm` is never read back (`plot3d.c:7636`; `norm.dump` has no `Norm` card, and `Equal` does not compare `Norm`, so the round trip could not notice).
+The C plan is `reference/starlink-ast/docs/superpowers/plans/2026-11-29-plot3d-oracle-fixes.md`; it also brings the C logging backends' SVG the improvements the Rust `SvgGrf` has: escaped text, an opt-in erase polygon written as `SvgGrf` writes it, and 2D text turned the right way in whole degrees (`grf_log.c` turns it the wrong way in 5-degree steps, which `SvgGrf`'s default mirrors).
+Starlink/ast PR 118 implements that plan, and goes one step further: blanking under text is on by default in both logging backends (`astGrfLogSetSvgErase( 0 )` turns it off), so every 2D and 3D reference SVG gained a polygon before each text and the extra case is `svg_noerase`.
+When the pin moves, `SvgGrf`'s defaults follow the fixed C: text turned the right way in whole degrees, escaped, and drawn over a cleared box, so `SvgOptions::erase_under_text` defaults to on; the twenty 2D reference SVGs and the five 3D ones are re-mirrored; `equal_aspect`'s tenth-of-a-degree angle stays a Rust addition.
+Stage 1 lands after the pin moves to a C with those fixes and the regenerated `planes`, `norm` and `svg_behind` references are mirrored; stage 0 does not wait.
+
+Drawing follows the C at the pin, including `6d89ba24` and `15e7cb3c`: `draw_grid` imposes `ForceExterior` on each inner Plot unless the Plot3D's own `ForceExterior` is set or its `Labelling` is interior, restores the Plot's state afterwards, and hands tick positions between planes only from exterior labels.
+
+### `Draw3d`
+
+A trait in `starlink_ast::plot3d`, beside `Plot3D`, the 3D counterpart of `plot::Draw`:
+
+- `draw_grid(&mut self, grf: &mut dyn Grf3d)`;
+- `draw_border(&mut self, grf) -> AstResult<bool>`;
+- `draw_text(&mut self, grf, text: &str, position: &[f64], up: [f32; 3], just: Justification)`;
+- `draw_mark(&mut self, grf, positions: &PointSet, marker: i32)`.
+
+`Plot` gains a crate-private `set_tick_values(axis, major, minor)`, ported from `plot.c`'s `SetTickValues` with C's meaning of an empty list, which `Plot3D::draw_grid` calls on its inner Plots as `plot3d.c`'s `Grid` does.
+It is not public API: C's `astSetTickValues` is protected, Plot3D is its only caller, and `plot3d.c`'s own `SetTickValues` is one of the refusals.
+`Plot3D` has its own `draw_region_outline`, because C's `astRegionOutline` reaches `astBorder` through the vtab and the inherent `Plot::draw_region_outline` calls Plot's.
+The methods C refuses on a Plot3D (`BoundingBox`, `Clip`, `Curve`, `GenCurve`, `GridLine`, `PolyCurve`, `SetTickValues`) do not exist on `Plot3D`; the `refused` oracle case, whose log is C's error lines, is a named exclusion in the stage 3 comparison with that reason, and the attribute-string layer, which has no drawing methods, is unaffected.
+
+### Recorded scene, camera and projector
 
 `SceneGrf3d` implements `Grf3d` by recording: polylines, markers and text, each text item with its string, reference point, justification, up and normal vectors and the attributes in force (color, width, style, size, font).
 It answers `text_extent` and `char_height` with the measurement `LogGrf3d` uses, so the projected pictures show the layout that was checked against C.
 The recorded scene is public, so a renderer outside the crate (WebGL, CARTA) can walk it.
 Because `starlink-ast` is published, its types are `#[non_exhaustive]` and read through accessors, so fields can be added without a breaking change.
 
-`Camera`: eye, target, up vector and screen distance, perspective or orthographic (screen distance zero), ported from `grf3d_plplot.c`'s camera with its auto-camera (fit the scene into the graphics box) and rotate-eye operations.
+`Camera`: eye, target, up vector and screen distance, perspective or orthographic (screen distance zero), ported from `grf3d_log.c`'s camera: `SetCamera` (the u, v, w axes built from the eye, target and up vector), `transform` (a tangent-plane or orthographic projection, with a point in the eye's plane flagged as unprojectable), `FitWindow` (the window the projected box fills with a 5 per cent margin) and `AutoCamera`.
+The camera mathematics is unit-tested against `testgrf3dlog.c`'s camera expectations.
 
-The projector renders a scene through a camera onto any `&mut dyn Grf`: polylines and markers by projecting their points, text as `grf3d_plplot.c` draws it, at the projected reference point, rotated to the projected baseline, at the projected character height.
-It applies `getTextAxes`' flips at draw time, so text seen from behind or upside down reads normally while keeping its box.
+The projector renders a scene through a camera onto any `&mut dyn Grf`: polylines and markers by projecting their points, text as `grf3d_log.c`'s `SvgText` draws it, at the projected reference point, rotated to the projected baseline, at the projected character height, with `FlipTextAxes`' flips applied at draw time so text seen from behind or upside down reads normally while keeping its box.
 
 **Checked against C's SVG, without being shaped by it.**
-The projector is free to work as suits Rust: walk the scene in any order, sort by depth, batch, vectorise, keep its own float operation order.
+The projector is free to work as suits Rust: walk the scene in any order, sort by depth, batch, vectorize, keep its own float operation order.
 It is not required to match `grf3d_log.c`'s SVG byte for byte, because C draws call by call as it goes and matching that would fix the projector's structure to an implementation detail of the C.
-Instead a comparator parses the C reference SVGs (committed by the C test suite at fixed cameras) and the projector's SVG for the same Plot3D and camera, and matches them element for element, ignoring order: each polyline's points, each marker, and each text's string, anchor, angle and font size.
-Positions may differ by one pixel, the rounding to integer pixels both sides do; angles by the matching amount.
+Instead a comparator parses the four reference SVGs and the projector's SVG for the same Plot3D and camera, and matches them element for element, ignoring order: each polyline's points, each marker, and each text's string, anchor, baseline, angle and font size.
+Positions may differ by one pixel, the rounding to integer pixels both sides do; angles and font sizes by one unit.
 That tolerance is the comparator's documented rule from the start, stated in its source with this reason; a case needing more goes in a named exclusion list with its reason and a companion test that fails when it starts passing (CLAUDE.md, "Comparators and skip modes").
-The camera mathematics is also unit-tested against `grf3d_plplot.c`'s.
 
-All three live in `starlink-ast`, which needs no new dependency for them.
+`grf3d_log.c` rotates text by the projected baseline's angle in whole degrees, where `grf_log.c` turns it the wrong way in 5-degree steps and `SvgGrf`'s default mirrors that.
+The C plan below fixes `grf_log.c`, and stage 4 comes after the pin moves to the fixed C, so `SvgGrf`'s default then writes whole degrees the right way and the stage 4 comparison draws with the default options.
 
-### SVG, egui and the web page
+All of these live in `starlink-ast`, which needs no new dependency for them.
+
+### SVG, egui and the browser page
 
 - SVG: a Plot3D drawn into a `SceneGrf3d`, projected at a fixed camera onto `SvgGrf`.
-- egui demo (`crates/ast-plot-demo`): a 3D mode that records the scene once, re-projects it onto `EguiGrf` each frame, and rotates the camera with the mouse; re-recorded only when an attribute or the case changes.
-- Web plotter (`crates/ast-plotter-wasm`, `web/plotter/`): when the FrameSet read from the header has a 3D base Frame, the binding builds a Plot3D instead of a Plot and returns the SVG of its scene at a fixed camera; the example menu gains at least one 3D header.
+- egui demo (`crates/ast-plot-demo`): a 3D mode that records the scene once, re-projects it onto `EguiGrf` each frame, and turns the camera with the mouse; re-recorded only when an attribute or the case changes.
+  The camera starts at the auto camera and a drag orbits it about the box's center, a wheel changes the eye's distance; the egui demo and the page share this model.
+- Browser plotter (`crates/ast-plotter-wasm`, `web/plotter/`):
+  - When the FrameSet read from the header, after the version character is applied, has a base Frame of three axes, the binding builds a Plot3D instead of a Plot.
+    The plot box comes from `NAXIS1` to `NAXIS3` as the 2D box comes from the first two (100 when absent), the graphics box is the unit cube, and the scale is 200 mm per world unit, so characters are 0.02 of the cube as they are 0.02 of the 2D page.
+  - The binding records the scene once and returns the SVG at the auto camera along with that camera's parameters; a second export re-projects the last recorded scene through a camera the page gives and returns the SVG.
+    The scene lives in the drawing Worker between messages; the page sends one projection request at a time while a drag is in progress and keeps only the latest, and replaces the SVG as it does today.
+    An edit stops the Worker and starts again, as today, so a stale scene cannot outlive its header.
+  - The grid panel gains the camera controls when the grid is 3D: drag to orbit, wheel for distance, a perspective-or-orthographic switch and a reset to the auto camera.
+    The FITS-WCS and Native panels are unchanged.
+  - The example menu gains a spectral cube (`skyspec3d.head`, the oracle's `cube` input).
+  - The 3D path draws with the same `page_look` settings as the 2D path (text over a cleared box, equal aspect, Unicode minus signs).
+  - Checked natively: for the cube example, the binding's SVG at the auto camera equals the projector's SVG of the same Plot3D at the same camera and `SvgGrf` settings, and its FITS-WCS and Native outputs equal the C probe's, which `fits_plotter_probe.c` gains the cube for (its grid output is C's error, since `fplottest.f` draws a 2D Plot; the page's 3D grid is the port's addition).
+    The turning itself is checked by eye.
+
+### The WebGL follow-on
+
+Not designed here.
+What this work leaves it: the public scene types and their accessors, a camera with C's parameters, and the knowledge that text in the scene is a string with a reference point, two in-plane axes and a character height, so a WebGL renderer draws it as a billboard, a texture atlas or an HTML overlay of its choosing.
+A binding export of the scene (JSON or typed arrays) is that design's first task, not this one's.
 
 ## Stages
 
 One ticket, one stacked PR per stage.
+Every stage is gated on the mirrored oracle; none waits on anything outside this repository.
 
-1. **`Plot3D` as an object.** Construction, every attribute with C's defaults, the attribute-string layer, `Transform` and the FrameSet overrides, Native save and load byte for byte with C (pinned by C probes, `plot3d-test1.ast` and `testplot3d`'s checkdump round trip).
-   Needs only the existing C build, so it goes first.
-2. **`Grf3d` and `LogGrf3d`.** Checked against the C 3D logging backend.
-3. **Drawing.** `draw_grid`, `draw_border`, `draw_text`, `draw_mark`, `set_tick_values` on `Plot` and `Plot3D`, and the refused methods; whole call logs checked against C through `LogGrf3d`.
-4. **Scene, camera, projector and SVG.**
-5. **egui 3D mode.**
-6. **Web plotter 3D mode.**
+0. **A CmpFrame as a Mapping.** `impl Mapping for CmpFrame`, `FrameSet::mapping` with C's structure, the Native reader accepting a CmpFrame in a Mapping slot, the four exclusions closed and the plain-Frame refusal re-pinned, the probe, and the three documentation changes.
+   Its own PR, since it changes existing classes.
+1. **`Plot3D` as an object** (after the pin moves to the fixed C). Construction, every attribute with C's defaults, the attribute-string layer, `Transform` and the FrameSet overrides, Native save and load byte for byte (the 27 oracle dumps, `testplot3d.c`'s checkdump test, and construction and attribute probes), the loader validation of `de6e47a3`, and the seven `HARDENING_EXCLUDED` cases, the `testcast.c` and `testcorruptinput.c` Plot3D cases, and the expected-unread list closed.
+2. **`Grf3d` and `LogGrf3d`.** `testgrf3dlog.c`'s expectations ported as tests.
+3. **Drawing.** `Draw3d` on `Plot3D`, the crate-private `set_tick_values` on `Plot`, the private per-face `Grf` adapter, the two `ForceExterior` commits, and the 26 reference logs byte for byte (the `refused` case a named exclusion); `testplot3d.c`'s grid test through `LogGrf3d`.
+4. **Scene, camera, projector and SVG.** The four reference SVGs through the order-free comparator; the camera against `testgrf3dlog.c`.
+5. **egui 3D mode.** Checked by eye.
+6. **Browser plotter 3D mode.** The cube example checked natively as above; the turning by eye.
 
-Stage 4 is checked against C's reference SVGs by the order-free comparator; stages 5 and 6 are checked by eye.
-Stages 2 and 3 do not merge until the user's C oracle exists and they are checked against it.
-Stages 4 to 6 may be built on an unmerged stage 3, but merge after it.
+A later ticket: the WebGL page.
 
 ## Decided by the user
 
-- Plot3D is ported for CARTA (issue #12) and must be checkable by eye without CARTA: SVG, egui and the web page all render it.
-- The C oracle and a proper C test suite are written by the user on the C side.
-- Record once, project many times (approach 3).
-- The web page draws 3D at a fixed viewpoint; WebGL is later.
-- Text is measured as `grf_log.c` measures it, in the text's own plane, by both the C 3D log and the Rust scene recorder.
-- `grf3d_log.c` gets optional SVG through a camera, as `grf_log.c` has; the Rust projector is compared with it, but its performance and structure are not compromised to match the C's implementation details.
+- Plot3D is ported for CARTA (issue #12) and must be checkable by eye without CARTA: SVG, egui and the page all render it (2026-11-22).
+- Record once, project many times (2026-11-22).
+- Text is measured as `grf_log.c` measures it, in the text's own plane, by both the C 3D log and the Rust scene recorder (2026-11-22).
+- The Rust projector is compared with `grf3d_log.c`'s SVG element for element, but its performance and structure are not compromised to match the C's implementation details (2026-11-22).
+- The scope is everything `plot3d.c` does, checked against the mirrored oracle; not the C ABI and not issue #12's API (2026-11-28).
+- The page turns the grid by re-projecting through the Rust projector now; a WebGL page comes later (2026-11-28).
+- A sibling `Draw3d` trait rather than associated types on `Draw`; the Rust-native shape is preferred where it is the more obvious one, and the Plot code has not been released (2026-11-29).
+- `impl Mapping for CmpFrame`, with the difference from C documented (2026-11-29).
+- A plain Frame picked out of a CmpFrame used as a Mapping becomes a UnitMap: C's transformation, not C's dump, acceptable because Plots are not generally passed between programs (2026-11-29).
+- The two Plot3D defects in the oracle are fixed upstream first, together with the SVG improvements, rather than mirrored (2026-11-29).
 
 ## Calls made by Claude, not yet reviewed by the user
 
 - Stroke-font projected text is out of scope, addable later as a projector option.
 - The scene, camera and projector live in `starlink-ast`, not `ast-plugins`.
 - `Plot3D` holds its inner Plots by composition, and the per-face `Grf` adapter is private.
-- The stage order and split above, and that stages checked against the C oracle wait for it before merging.
-- `Draw` gains associated backend and up-vector types rather than `Plot3D` getting a sibling trait.
+- The stage order and split above, with the CmpFrame work as its own stage 0.
 - The scene types are `#[non_exhaustive]` with accessors.
 - No `frameset_mut()` on `Plot3D`.
-- The web page detects 3D from the FrameSet's base Frame having three axes.
+- `Draw3d` lives in `starlink_ast::plot3d` and `Grf3d` in `starlink_ast::grf`.
+- The `refused` oracle case is a named exclusion rather than a test of runtime errors.
+- `set_tick_values` is crate-private on `Plot`, as C's `astSetTickValues` is protected; the first draft had it on the public traits.
+- The page's 3D path uses `page_look`, and its native check compares with the projector at the same settings; no new `SvgOptions` field, since the fixed C makes `SvgGrf`'s default rotation match `grf3d_log.c`'s.
+- A plain Frame in a Mapping slot stays refused, and the refusal is re-pinned by a new C-written fixture.
+- The documentation of the C difference goes in the decision record, the port design spec and `CmpFrame`'s module documentation.
+- The page detects 3D from the base Frame's axis count after the version character is applied, uses the unit cube and 200 mm per world unit, starts at the auto camera, keeps the scene in the Worker, and takes one cube example.
+- The egui demo and the page share the orbit camera model (drag orbits, wheel for distance).
+- The SVG comparator's tolerance is one pixel in position and one unit in angle and font size.
 
 ## Left to the builder
 
 - The comparator's parsing of SVG (no new dependency in `starlink-ast`; a test-only parser of the subset both sides write is enough).
-- What a zero normal vector does in the log and the scene (`grf3d.h` means "towards the camera", which the log does not have): the C plan proposes an error; the Rust side copies whatever `grf3d_log.c` does.
-- The names and fields of the scene types.
-- How the egui demo maps mouse drags onto camera rotations, and its default viewpoint.
-- How Plot's 2D assumptions, if any remain outside the per-axis attribute arrays (already sized three), are generalised for the Plot part of a Plot3D.
-- The 3D examples added to the web page and the egui demo's cases.
+- The names and fields of the scene types, `TextBox3d` and `Camera`.
+- How a drag maps onto azimuth and elevation, the wheel's step, and whether the page's camera is sent as eye, target, up and screen or as orbit parameters.
+- How the page's 3D request is shaped (one call returning the SVG and the camera, or two), provided the scene is recorded once per header.
+- How Plot's 2D assumptions, if any remain outside the per-axis attribute arrays (already sized three), are generalized for the Plot part of a Plot3D.
+- The egui demo's 3D cases, including how a Native input such as `plot3d-test1.ast` becomes a case beside the FITS-header ones.
+- Which inner-Plot state the `ForceExterior` imposition saves and restores, read from `plot3d.c` at the pin.
