@@ -37,6 +37,8 @@ mod test_clear_on_set;
 mod test_cmp_match_end;
 #[path = "../test_cmpframe.rs"]
 mod test_cmpframe;
+#[path = "../test_cmpframe_mapping.rs"]
+mod test_cmpframe_mapping;
 #[path = "../test_convert.rs"]
 mod test_convert;
 #[path = "../test_convert_frameset_oracle.rs"]

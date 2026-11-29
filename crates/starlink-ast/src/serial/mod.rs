@@ -632,6 +632,9 @@ impl MappingToNode for dyn Mapping {
         if let Some(f) = self.as_any().downcast_ref::<Plot>() {
             return Serializable::to_node(f);
         }
+        if let Some(f) = self.as_any().downcast_ref::<CmpFrame>() {
+            return Serializable::to_node(f);
+        }
         // Regions implement Mapping.
         if let Some(r) = self.as_any().downcast_ref::<Circle>() {
             return Serializable::to_node(r);

@@ -85,6 +85,8 @@ pub struct CmpFrame {
     /// "Compound", but C records that they were set, and dumps them.
     system_set: bool,
     align_system_set: bool,
+    /// The flags every Mapping carries, a CmpFrame being one.
+    pub(super) mapping_flags: crate::mappings::MappingFlags,
 }
 
 impl Clone for CmpFrame {
@@ -97,6 +99,7 @@ impl Clone for CmpFrame {
             domain_default: self.domain_default.clone(),
             system_set: self.system_set,
             align_system_set: self.align_system_set,
+            mapping_flags: self.mapping_flags.clone(),
         }
     }
 }
@@ -161,6 +164,7 @@ impl CmpFrame {
             domain_default: std::cell::OnceCell::new(),
             system_set: false,
             align_system_set: false,
+            mapping_flags: crate::mappings::MappingFlags::default(),
         }
     }
 
@@ -1292,7 +1296,16 @@ impl Serializable for CmpFrame {
                 perm: self.perm.clone(),
                 is_frame: true,
                 own_naxes: 0,
-                mapping: None,
+                // The Mapping class's part (mapping.c `Dump`): a CmpFrame
+                // is a Mapping, so a Report set on it is written.
+                mapping: Some(crate::serial::MappingPart::of_frame(
+                    &self.mapping_flags,
+                    naxes,
+                    naxes,
+                    false,
+                    true,
+                    true,
+                )),
             },
         )?;
 
@@ -1374,6 +1387,7 @@ impl Serializable for CmpFrame {
 
         let mut cmp = CmpFrame::within_limit(frame1, frame2);
         cmp.perm = perm.iter().map(|&p| p as usize).collect();
+        cmp.mapping_flags = crate::serial::read_mapping_flags(whole);
 
         // The Frame part's own values: ActUnt, Digits, Domain, Title, ID,
         // Ident, UseDefs and the matching attributes, which the CmpFrame

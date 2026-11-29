@@ -552,6 +552,17 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          the same reason. Gated by round_trip_exclusions_still_fail",
     ),
     (
+        "test_cmpframe_mapping.rs",
+        "SPLIT_DUMP_EXCLUDED",
+        15,
+        "every single-axis split of a Mapping holding a CmpFrame: C's \
+         astPickAxes gives a plain Frame for one axis, a Box's or a FrameSet's \
+         axis included, and \
+         returns it as the Mapping; the port a UnitMap, the design's \
+         substitution. Each must differ from C's dump by exactly that \
+         substitution, gated by excluded_split_dumps_still_differ",
+    ),
+    (
         "test_map_split_oracle.rs",
         "ISSIMP_COMPONENT_EXCLUDED",
         2,

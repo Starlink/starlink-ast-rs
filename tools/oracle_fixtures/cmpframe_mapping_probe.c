@@ -15,6 +15,9 @@
  * the one a default Channel (Comment true, Full 0) writes. astMapSplit is
  * called through the public interface, which counts axes from 1; the axes
  * are printed counted from 0, as the protected astMapSplit takes them.
+ * Each split Mapping C returns also takes the case's four positions:
+ * forward from the positions' coordinates on the split's input axes, and
+ * inverse from the same positions' coordinates on its output axes.
  *
  * Each case also records the CmpFrame itself taking the same four positions
  * forward and inverse, and astRate of the CmpFrame for every pair of axes
@@ -127,19 +130,34 @@ static void points( int naxes, double p[ NPOINT ][ MAXAXES ] ) {
    printf( "        ]" );
 }
 
-/* Transform the points through map, forward or inverse, in [point][axis]
-   order. */
-static void tran( AstMapping *map, int naxes, double in[ NPOINT ][ MAXAXES ],
-                  int forward, double out[ NPOINT ][ MAXAXES ] ) {
+/* Transform the points, with nin coordinates each, through map, forward or
+   inverse, to points with nout coordinates, in [point][axis] order. */
+static void tran_n( AstMapping *map, int nin, double in[ NPOINT ][ MAXAXES ],
+                    int forward, int nout, double out[ NPOINT ][ MAXAXES ] ) {
    double cin[ MAXAXES ][ NPOINT ], cout[ MAXAXES ][ NPOINT ];
    int i, j;
    for( i = 0; i < NPOINT; i++ ) {
-      for( j = 0; j < naxes; j++ ) cin[ j ][ i ] = in[ i ][ j ];
+      for( j = 0; j < nin; j++ ) cin[ j ][ i ] = in[ i ][ j ];
    }
-   astTranN( map, NPOINT, naxes, NPOINT, (const double *) cin, forward, naxes,
+   astTranN( map, NPOINT, nin, NPOINT, (const double *) cin, forward, nout,
              NPOINT, (double *) cout );
    for( i = 0; i < NPOINT; i++ ) {
-      for( j = 0; j < naxes; j++ ) out[ i ][ j ] = cout[ j ][ i ];
+      for( j = 0; j < nout; j++ ) out[ i ][ j ] = cout[ j ][ i ];
+   }
+}
+
+/* Transform the points through map, which has naxes inputs and outputs. */
+static void tran( AstMapping *map, int naxes, double in[ NPOINT ][ MAXAXES ],
+                  int forward, double out[ NPOINT ][ MAXAXES ] ) {
+   tran_n( map, naxes, in, forward, naxes, out );
+}
+
+/* The coordinates of the points on the n 0-based axes given. */
+static void pick( double pts[ NPOINT ][ MAXAXES ], int n, const int *axes,
+                  double out[ NPOINT ][ MAXAXES ] ) {
+   int i, j;
+   for( i = 0; i < NPOINT; i++ ) {
+      for( j = 0; j < n; j++ ) out[ i ][ j ] = pts[ i ][ axes[ j ] ];
    }
 }
 
@@ -152,7 +170,7 @@ static const int subsets3[][ MAXAXES + 1 ] = {
    { 0, 1, 2, -1 },
 };
 
-static void splits( AstMapping *map, int naxes ) {
+static void splits( AstMapping *map, int naxes, double pts[ NPOINT ][ MAXAXES ] ) {
    const int (*subsets)[ MAXAXES + 1 ] = naxes == 3 ? subsets3 : subsets2;
    size_t nsub = naxes == 3 ? sizeof( subsets3 ) / sizeof( subsets3[ 0 ] )
                             : sizeof( subsets2 ) / sizeof( subsets2[ 0 ] );
@@ -170,14 +188,27 @@ static void splits( AstMapping *map, int naxes ) {
       printf( "],\n                out_axes: " );
       if( split ) {
          int nout = astGetI( split, "Nout" );
+         int in0[ MAXAXES ], out0[ MAXAXES ];
+         double p[ NPOINT ][ MAXAXES ], t[ NPOINT ][ MAXAXES ];
+         for( i = 0; i < nin; i++ ) in0[ i ] = in[ i ] - 1;
+         for( i = 0; i < nout; i++ ) out0[ i ] = out[ i ] - 1;
          printf( "Some(&[" );
-         for( i = 0; i < nout; i++ ) printf( "%s%d", i ? ", " : "", out[ i ] - 1 );
+         for( i = 0; i < nout; i++ ) printf( "%s%d", i ? ", " : "", out0[ i ] );
          printf( "]),\n                mapping: Some(" );
          rdump( (AstObject *) split );
-         printf( "),\n" );
+         printf( "),\n                forward: " );
+         pick( pts, nin, in0, p );
+         tran_n( split, nin, p, 1, nout, t );
+         points( nout, t );
+         printf( ",\n                inverse: " );
+         pick( pts, nout, out0, p );
+         tran_n( split, nout, p, 0, nin, t );
+         points( nin, t );
+         printf( ",\n" );
          split = astAnnul( split );
       } else {
-         printf( "None,\n                mapping: None,\n" );
+         printf( "None,\n                mapping: None,\n"
+                 "                forward: &[],\n                inverse: &[],\n" );
       }
       printf( "            },\n" );
    }
@@ -293,7 +324,7 @@ static void print_case( const char *name, AstFrameSet *fs, char *before,
    simp = astAnnul( simp );
 
    printf( ",\n        splits: " );
-   splits( map, naxes );
+   splits( map, naxes, pts );
 
    noreg = astRemoveRegions( map );
    printf( ",\n        without_regions: " );
@@ -368,11 +399,16 @@ int main( void ) {
            "    pub without_regions: &'static str,\n"
            "}\n\n"
            "/// astMapSplit of a case's Mapping on the 0-based inputs `in_axes`:\n"
-           "/// the 0-based outputs and the split Mapping's dump, or `None`.\n"
+           "/// the 0-based outputs and the split Mapping's dump, or `None`, and the\n"
+           "/// split Mapping's transformation of the case's points: forward from\n"
+           "/// their coordinates on `in_axes`, inverse from their coordinates on\n"
+           "/// the outputs, one slice per point; empty when there is no split.\n"
            "pub struct Split {\n"
            "    pub in_axes: &'static [usize],\n"
            "    pub out_axes: Option<&'static [usize]>,\n"
            "    pub mapping: Option<&'static str>,\n"
+           "    pub forward: &'static [&'static [f64]],\n"
+           "    pub inverse: &'static [&'static [f64]],\n"
            "}\n\n"
            "pub const CASES: &[Case] = &[\n" );
 

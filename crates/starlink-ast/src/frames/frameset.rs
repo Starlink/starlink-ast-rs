@@ -1187,7 +1187,8 @@ impl FrameSet {
     /// It includes the masking effect of any Region on the path between the
     /// two Frames, the two Frames themselves included.
     /// For the same Frame at both ends, it is a
-    /// [`UnitMap`](crate::mappings::UnitMap), unless that Frame is a Region.
+    /// [`UnitMap`](crate::mappings::UnitMap), unless that Frame is a Region
+    /// or a CmpFrame holding one, which is then the Mapping.
     /// A Mapping can always be made, but it may not be able to perform the
     /// conversion: [`has_forward`](Mapping::has_forward) and
     /// [`has_inverse`](Mapping::has_inverse) tell.
@@ -1196,10 +1197,6 @@ impl FrameSet {
     ///
     /// - `ErrorCode::Frmin` when `from` or `to` is an index outside 1 to
     ///   [`nframe`](FrameSet::nframe), or is [`FrameRef::AllFrames`].
-    /// - `ErrorCode::Inter` when a Frame on the path is neither equivalent to
-    ///   a UnitMap nor a Region, as a CmpFrame holding a Region is not: the
-    ///   Mapping would be the Frame itself, which this library cannot yet
-    ///   express.
     /// - Passes on the error of composing the Mappings on the path.
     #[doc(alias = "astGetMapping")]
     // C: frameset.c `GetMapping` and `Span` (10263); the same-Frame case is
@@ -1225,9 +1222,7 @@ impl FrameSet {
     }
 
     /// The Mapping the Frame at `node` contributes to a path through it, if
-    /// it is not equivalent to a UnitMap (frameset.c `Span`). A Region is its
-    /// own Mapping; a CmpFrame holding a Region is such a Frame too, and is
-    /// an error (see `frame_as_mapping`).
+    /// it is not equivalent to a UnitMap (frameset.c `Span`).
     fn frame_mapping(&self, node: usize) -> AstResult<Option<DynMapping>> {
         let Some(idx) = self.node_map.iter().position(|&n| n == node) else {
             return Ok(None);
@@ -1236,30 +1231,15 @@ impl FrameSet {
     }
 
     /// The Frame at index `idx` as a Mapping, if it is not equivalent to a
-    /// UnitMap.
-    ///
-    /// A Frame that is neither equivalent to a UnitMap nor a Region (a
-    /// CmpFrame holding a Region) is an error.
+    /// UnitMap: a Region, a CmpFrame and a FrameSet are themselves.
+    // C returns the Frame itself as the Mapping; `frame_as_component_mapping`
+    // says what each Frame class is as a Mapping in this port.
     fn frame_as_mapping(&self, idx: usize) -> AstResult<Option<DynMapping>> {
         let frame = self.frames[idx].as_ref();
         if frame.is_unit_frame() {
             return Ok(None);
         }
-        if let Some(region) = crate::regions::any_as_region(frame.as_any()) {
-            return Ok(Some(region.clone_box()));
-        }
-        // C returns the Frame itself as the Mapping. The port's Frames are
-        // not Mappings, and a UnitMap standing in would give C's values but
-        // not C's structure: C keeps the CmpFrame node inside the composed
-        // path Mapping, which a UnitMap would simplify away. The gap is
-        // reported instead.
-        Err(AstError::new(
-            ErrorCode::Inter,
-            format!(
-                "astGetMapping(FrameSet): a {} that is not equivalent to a UnitMap cannot yet be used as a Mapping.",
-                super::class_name(frame)
-            ),
-        ))
+        Ok(Some(super::frame_as_component_mapping(frame)?))
     }
 
     // ------------------------------------------------------------------ //

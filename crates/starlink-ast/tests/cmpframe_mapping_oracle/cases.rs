@@ -32,11 +32,16 @@ pub struct Case {
 }
 
 /// astMapSplit of a case's Mapping on the 0-based inputs `in_axes`:
-/// the 0-based outputs and the split Mapping's dump, or `None`.
+/// the 0-based outputs and the split Mapping's dump, or `None`, and the
+/// split Mapping's transformation of the case's points: forward from
+/// their coordinates on `in_axes`, inverse from their coordinates on
+/// the outputs, one slice per point; empty when there is no split.
 pub struct Split {
     pub in_axes: &'static [usize],
     pub out_axes: Option<&'static [usize]>,
     pub mapping: Option<&'static str>,
+    pub forward: &'static [&'static [f64]],
+    pub inverse: &'static [&'static [f64]],
 }
 
 pub const CASES: &[Case] = &[
@@ -288,6 +293,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[2.0], &[4.0], &[-2.0], &[1.0]],
+                inverse: &[&[0.5], &[1.0], &[-0.5], &[0.25]],
             },
             Split {
                 in_axes: &[1],
@@ -326,6 +333,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[0.5], &[1.5], &[6.0], &[BAD]],
+                inverse: &[&[0.125], &[0.375], &[1.5], &[BAD]],
             },
             Split {
                 in_axes: &[0, 1],
@@ -380,6 +389,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[2.0, 0.5], &[4.0, 1.5], &[-2.0, 6.0], &[1.0, BAD]],
+                inverse: &[&[0.5, 0.125], &[1.0, 0.375], &[-0.5, 1.5], &[0.25, BAD]],
             },
         ],
         without_regions: " Begin CmpMap 	# Compound Mapping
@@ -683,6 +694,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[0.5], &[1.5], &[6.0], &[BAD]],
+                inverse: &[&[0.125], &[0.375], &[1.5], &[BAD]],
             },
             Split {
                 in_axes: &[1],
@@ -721,6 +734,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[14.0], &[30.0], &[14.0], &[30.0]],
+                inverse: &[&[3.5], &[7.5], &[3.5], &[7.5]],
             },
             Split {
                 in_axes: &[0, 1],
@@ -775,6 +790,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[0.5, 14.0], &[1.5, 30.0], &[6.0, 14.0], &[BAD, 30.0]],
+                inverse: &[&[0.125, 3.5], &[0.375, 7.5], &[1.5, 3.5], &[BAD, 7.5]],
             },
         ],
         without_regions: " Begin CmpMap 	# Compound Mapping
@@ -1048,6 +1065,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[2.0], &[4.0], &[-2.0], &[BAD]],
+                inverse: &[&[0.5], &[1.0], &[-0.5], &[BAD]],
             },
             Split {
                 in_axes: &[1],
@@ -1086,6 +1105,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[0.5], &[1.5], &[6.0], &[0.5]],
+                inverse: &[&[0.125], &[0.375], &[1.5], &[0.125]],
             },
             Split {
                 in_axes: &[0, 1],
@@ -1142,6 +1163,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[2.0, 0.5], &[4.0, 1.5], &[-2.0, 6.0], &[BAD, 0.5]],
+                inverse: &[&[0.5, 0.125], &[1.0, 0.375], &[-0.5, 1.5], &[BAD, 0.125]],
             },
         ],
         without_regions: " Begin CmpMap 	# Compound Mapping
@@ -1479,6 +1502,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[8.0], &[10.0], &[12.0], &[14.0]],
+                inverse: &[&[2.0], &[2.5], &[3.0], &[3.5]],
             },
             Split {
                 in_axes: &[1],
@@ -1517,6 +1542,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[2.0], &[4.0], &[-2.0], &[BAD]],
+                inverse: &[&[0.5], &[1.0], &[-0.5], &[BAD]],
             },
             Split {
                 in_axes: &[2],
@@ -1555,6 +1582,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[0.5], &[1.5], &[6.0], &[0.5]],
+                inverse: &[&[0.125], &[0.375], &[1.5], &[0.125]],
             },
             Split {
                 in_axes: &[0, 1],
@@ -1609,6 +1638,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[8.0, 2.0], &[10.0, 4.0], &[12.0, -2.0], &[14.0, BAD]],
+                inverse: &[&[2.0, 0.5], &[2.5, 1.0], &[3.0, -0.5], &[3.5, BAD]],
             },
             Split {
                 in_axes: &[0, 2],
@@ -1663,6 +1694,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[8.0, 0.5], &[10.0, 1.5], &[12.0, 6.0], &[14.0, 0.5]],
+                inverse: &[&[2.0, 0.125], &[2.5, 0.375], &[3.0, 1.5], &[3.5, 0.125]],
             },
             Split {
                 in_axes: &[1, 2],
@@ -1717,6 +1750,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[2.0, 0.5], &[4.0, 1.5], &[-2.0, 6.0], &[BAD, 0.5]],
+                inverse: &[&[0.5, 0.125], &[1.0, 0.375], &[-0.5, 1.5], &[BAD, 0.125]],
             },
             Split {
                 in_axes: &[0, 1, 2],
@@ -1784,6 +1819,18 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[
+                    &[8.0, 2.0, 0.5],
+                    &[10.0, 4.0, 1.5],
+                    &[12.0, -2.0, 6.0],
+                    &[14.0, BAD, 0.5],
+                ],
+                inverse: &[
+                    &[2.0, 0.5, 0.125],
+                    &[2.5, 1.0, 0.375],
+                    &[3.0, -0.5, 1.5],
+                    &[3.5, BAD, 0.125],
+                ],
             },
         ],
         without_regions: " Begin CmpMap 	# Compound Mapping
@@ -2128,6 +2175,13 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[6.0], &[12.0], &[-6.0], &[3.0]],
+                inverse: &[
+                    &[0.16666666666666666],
+                    &[0.33333333333333331],
+                    &[-0.16666666666666666],
+                    &[0.083333333333333329],
+                ],
             },
             Split {
                 in_axes: &[1],
@@ -2177,6 +2231,13 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[0.60000000000000009], &[1.5], &[27.0], &[BAD]],
+                inverse: &[
+                    &[0.016666666666666666],
+                    &[0.041666666666666664],
+                    &[0.75],
+                    &[BAD],
+                ],
             },
             Split {
                 in_axes: &[0, 1],
@@ -2242,6 +2303,18 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[
+                    &[6.0, 0.60000000000000009],
+                    &[12.0, 1.5],
+                    &[-6.0, 27.0],
+                    &[3.0, BAD],
+                ],
+                inverse: &[
+                    &[0.16666666666666666, 0.016666666666666666],
+                    &[0.33333333333333331, 0.041666666666666664],
+                    &[-0.16666666666666666, 0.75],
+                    &[0.083333333333333329, BAD],
+                ],
             },
         ],
         without_regions: " Begin CmpMap 	# Compound Mapping
@@ -2868,6 +2941,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[2.0], &[4.0], &[-2.0], &[1.0]],
+                inverse: &[&[0.5], &[1.0], &[-0.5], &[0.25]],
             },
             Split {
                 in_axes: &[1],
@@ -2928,6 +3003,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[0.5], &[1.5], &[6.0], &[BAD]],
+                inverse: &[&[0.125], &[0.375], &[1.5], &[BAD]],
             },
             Split {
                 in_axes: &[0, 1],
@@ -3036,6 +3113,8 @@ pub const CASES: &[Case] = &[
  End CmpMap
 ",
                 ),
+                forward: &[&[2.0, 0.5], &[4.0, 1.5], &[-2.0, 6.0], &[1.0, BAD]],
+                inverse: &[&[0.5, 0.125], &[1.0, 0.375], &[-0.5, 1.5], &[0.25, BAD]],
             },
         ],
         without_regions: " Begin ZoomMap 	# Zoom about the origin
