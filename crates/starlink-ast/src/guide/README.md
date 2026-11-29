@@ -5,10 +5,11 @@ It records where the guide in `starlink_ast::guide` came from, so that a later c
 
 ## Source
 
-- SUN/211 version 211.34, from `sun_master.tex` in the `reference/starlink-ast` submodule at commit `c6c60753`.
+- SUN/211 version 211.34, from `sun_master.tex` in the `reference/starlink-ast` submodule at commit `c6c60753`, re-checked at `6691f492` (the v9.6.0 release).
+- Between `c6c60753` and `6691f492` the only changes to `sun_master.tex` were the document date and the release-notes appendix, which lie after the last ported section, so no chapter changed.
 - Only the C edition is ported: text inside `f+` … `f-` blocks is the Fortran edition's and is ignored, as `selectfc` does.
 
-On an upstream sync, `git -C reference/starlink-ast diff c6c60753..<new pin> -- sun_master.tex` shows what changed, and the section table below says where each changed section lives in the guide.
+On an upstream sync, `git -C reference/starlink-ast diff 6691f492..<new pin> -- sun_master.tex` shows what changed, and the section table below says where each changed section lives in the guide.
 
 `sections.tsv` lists the C edition's `\section` and `\subsection` headings (line, level, title) between the Introduction and the Release Notes.
 It was generated with:

@@ -4,9 +4,6 @@
 //! Time a transform: repeat it until a time budget is filled and report the
 //! median and minimum time per point.
 
-//! Time a transform: repeat it until a time budget is filled and report the
-//! median and minimum time per point.
-
 use std::time::{Duration, Instant};
 
 /// Per-point timing of one engine on one case, direction and point count.
@@ -80,26 +77,46 @@ mod tests {
 
     #[test]
     fn measure_reports_per_point_time() {
-        // A sleep stands in for a transform. It takes the same time per call
-        // whatever `npoint` says, so the time per point must scale as
-        // 1/npoint: measuring the same op at 1000 points and at 1 point checks
-        // the division without depending on how far the sleep overshoots,
-        // which on a loaded machine can be tenfold.
+        // A fixed amount of arithmetic stands in for a transform. It costs the
+        // same per call whatever `npoint` says, so the time per point must be
+        // that cost over `reps * npoint`; its fastest run is the cost of the
+        // work itself, which is the same from one measurement to the next. A
+        // sleep is not: its floor on a loaded macOS runner moved from 190 µs
+        // to 916 µs between two measurements 20 ms apart.
+        let work = || {
+            let mut acc = 0u64;
+            for i in 0..20_000u64 {
+                acc = acc
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(std::hint::black_box(i));
+            }
+            std::hint::black_box(acc);
+        };
         let mut f = || -> Result<(), String> {
-            std::thread::sleep(Duration::from_micros(100));
+            work();
             Ok(())
         };
+        // The fastest of some direct calls is what one clean call costs.
+        let direct_ns = (0..50)
+            .map(|_| {
+                let t = Instant::now();
+                work();
+                t.elapsed().as_nanos() as f64
+            })
+            .fold(f64::INFINITY, f64::min);
         let per_point = measure(Duration::from_millis(20), 5, 1000, &mut [&mut f]).unwrap()[0];
         let per_call = measure(Duration::from_millis(20), 5, 1, &mut [&mut f]).unwrap()[0];
         assert!(per_point.samples >= 5 && per_call.samples >= 5);
         assert!(per_point.min_ns_per_point <= per_point.median_ns_per_point);
-        // The sleep never undershoots: 100 µs over 1000 points is 100 ns per point.
-        assert!(per_point.min_ns_per_point >= 100.0, "{per_point:?}");
-        let ratio = per_call.min_ns_per_point / (per_point.min_ns_per_point * 1000.0);
-        assert!(
-            (0.5..=2.0).contains(&ratio),
-            "{per_point:?} {per_call:?} ratio {ratio}"
-        );
+        // A sample's time is spread over `reps` calls and `npoint` points, so
+        // the fastest sample, times the point count, is one call's cost.
+        for (stats, npoint) in [(per_point, 1000.0), (per_call, 1.0)] {
+            let ratio = stats.min_ns_per_point * npoint / direct_ns;
+            assert!(
+                (0.5..=2.0).contains(&ratio),
+                "{stats:?} at {npoint} points against {direct_ns} ns per call: ratio {ratio}"
+            );
+        }
     }
 
     #[test]

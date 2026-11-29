@@ -2038,7 +2038,7 @@ With `WCSAXES` set to 7, 8 and 9 the write takes 0.39 s, 2.9 s and 27.6 s, so ea
 Almost all of the time is in `astMapSplit` on the pixel-to-WCS CmpMap, split once for each output `IsMapLinear` tests.
 Consequence: a header of a few cards makes any program that writes the WCS it reads (a copy, a reprojection) run for minutes or longer.
 The port does the same work, as its `fset_to_store::is_map_linear` and `CmpMap::map_split` follow C, and takes about 9 s for the nine axes; the fuzz target `fitschan_read_write` reached it, and its inputs that take more than ten seconds are not in `tests/regressions/`.
-It is left as C has it until the C library is changed (PLAN.md §2).
+It is left as C has it until the C library is changed (PLAN.md §5).
 
 ### A PolyMap's NiterInverse has no upper limit, so a dump can make its inverse run for hours
 
@@ -2668,8 +2668,8 @@ It did so only for a default Unit; a set Unit was always treated as a units expr
 A SkyFrame, and a CmpFrame, FrameSet or Region holding one, were unaffected: each passes `NormUnit(n)` by name to the SkyFrame's own method.
 Upstream now leaves a set Unit alone when it equals the description the Format produces; `testframe.c` covers four picked axes.
 
-**Rust behavior:** the SkyFrame itself follows the fixed rule (`SkyFrame::norm_unit`, pinned by `tests/test_skyframe_format.rs`). A picked axis does not yet: the port's picked SkyFrame axis is a BasicFrame axis carrying only the Unit string, so with the SkyFrame Format now ported, `Format(1)=bhms` gives a picked axis NormUnit `hh*mm*s`, C's pre-fix answer.
-That is the "SkyAxis picked into a plain Frame" row in `PLAN.md` §2; `picked_sky_axis_keeps_its_norm_unit` in `crates/starlink-ast/tests/test_frame.rs` covers only the default Formats, whose Units contain no spaces.
+**Rust behavior:** the SkyFrame follows the fixed rule (`SkyFrame::norm_unit`, pinned by `tests/test_skyframe_format.rs`), and so does a picked axis: a plain Frame holds a picked SkyFrame axis as a `SkyAxis` with its Unit set as the SkyFrame's SubFrame sets it, so `Format(1)=bhms` gives a picked axis NormUnit `hh mm ss`, C's fixed answer.
+That is the "A SkyAxis picked into a plain Frame is not a SkyAxis" row in `PLAN.md` §2, closed 2026-09-30 and pinned by `crates/starlink-ast/tests/test_picked_skyaxis.rs` from `picked_skyaxis_probe.c`, whose cases include `Format(1)=bhms`; `picked_sky_axis_keeps_its_norm_unit` in `crates/starlink-ast/tests/test_frame.rs` covers the default Formats as well.
 
 ### RESOLVED (upstream 965b7587): `InvertConstants` leaves a constant numerator uninverted, so `"2/m"` converts as `"0.5/m"`
 
