@@ -86,6 +86,25 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          comparison failing if it matches C exactly",
     ),
     (
+        "test_plot3d.rs",
+        "SPHMAP_DRIFT_LICENSED",
+        2,
+        "the cube and cube_perm construction cases, whose points go through the FITS header's sky \
+         projection: values computed through SphMap, whose vectorized sines, cosines and arctangents \
+         are each within 1 ULP of C's, compared within 1 ULP or 2e-14 absolute, the most measured, the \
+         floor for graphics coordinates whose sky rounding the pixel scale magnifies; a case failing if \
+         it matches C exactly",
+    ),
+    (
+        "test_plot3d.rs",
+        "SPHMAP_DRIFT_LICENSED_CHANGES",
+        7,
+        "the changes of the cube whose points drift as the construction cases' do (set_current:3, \
+         clear_current, add_galactic, remove_frame:1, add_perm, add_perm;set_current:3;find_frame:PERM \
+         and set_unit:3:GHz), compared within the same bound; the cube's other changes match C exactly \
+         and are compared exactly; a licensed change failing if it matches C exactly",
+    ),
+    (
         "test_transform_oracle.rs",
         "UNTRANSFORMABLE",
         6,

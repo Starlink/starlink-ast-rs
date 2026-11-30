@@ -302,10 +302,41 @@ fn inner_differences(plot: &Plot, want: &construct::Inner) -> Vec<String> {
     out
 }
 
+/// Construction cases whose current Frame is reached through SphMap, the
+/// cube's sky axes, so that their transformed points carry the last-bit
+/// drift of the port's trigonometric kernels against C's libm, magnified by
+/// the pixel scale on the way back to graphics coordinates; they are
+/// compared within [`MEASURED_BOUND`]. A licensed case whose points
+/// match C exactly fails, so the list cannot go stale.
+const SPHMAP_DRIFT_LICENSED: &[&str] = &["cube", "cube_perm"];
+
+/// Changes of the cube whose points drift likewise, `(id, op)`; the cube's
+/// other changes match C exactly and are compared exactly.
+const SPHMAP_DRIFT_LICENSED_CHANGES: &[(&str, &str)] = &[
+    ("cube", "set_current:3"),
+    ("cube", "clear_current"),
+    ("cube", "add_galactic"),
+    ("cube", "remove_frame:1"),
+    ("cube", "add_perm"),
+    ("cube", "add_perm;set_current:3;find_frame:PERM"),
+    ("cube", "set_unit:3:GHz"),
+];
+
+/// The most a licensed point moved from C on the capture platform
+/// (2026-11-30): 1 ULP on most coordinates, and 4.2e-15 and 1.13e-14 on
+/// the second and third graphics coordinates of the permuted cube's fifth
+/// point, the inverse of sky coordinates whose own rounding the pixel scale
+/// magnifies.
+const MEASURED_BOUND: crate::common::DriftTol = crate::common::DriftTol {
+    ulps: 1,
+    atol: 2.0e-14,
+};
+
 /// How the Plot3D differs from the state the probe recorded: its Frames,
 /// graphics box and pixel Frame, its three Plots, and points transformed
-/// through it.
-fn state_differences(p3d: &Plot3D, case: &construct::Construct) -> Vec<String> {
+/// through it. A `licensed` case's points are compared within
+/// [`MEASURED_BOUND`], and must not match C exactly.
+fn state_differences(p3d: &Plot3D, case: &construct::Construct, licensed: bool) -> Vec<String> {
     let mut failures = Vec::new();
     let fs = Frame::as_frameset(p3d).unwrap();
     let domains: Vec<String> = (1..=fs.nframe())
@@ -342,10 +373,20 @@ fn state_differences(p3d: &Plot3D, case: &construct::Construct) -> Vec<String> {
             failures.push(format!("{plane:?}: {d}"));
         }
     }
+    let eq = |got: &[f64], want: &[f64]| {
+        if licensed {
+            crate::common::sphmap_drift_values_eq(got, want, MEASURED_BOUND)
+        } else {
+            crate::common::c_values_eq(got, want)
+        }
+    };
+    let (mut got_all, mut want_all) = (Vec::new(), Vec::new());
     for (p, g) in case.graphics.iter().enumerate() {
         let fwd = p3d.transform(&PointSet::from_rows([g]), true).unwrap();
         let fwd = fwd.point(0).to_vec();
-        if !crate::common::c_values_eq(&fwd, case.forward[p]) {
+        got_all.extend_from_slice(&fwd);
+        want_all.extend_from_slice(case.forward[p]);
+        if !eq(&fwd, case.forward[p]) {
             failures.push(format!(
                 "point {p}: forward {fwd:?}, C gives {:?}",
                 case.forward[p]
@@ -356,12 +397,19 @@ fn state_differences(p3d: &Plot3D, case: &construct::Construct) -> Vec<String> {
             .transform(&PointSet::from_rows([case.forward[p]]), false)
             .unwrap();
         let back = back.point(0).to_vec();
-        if !crate::common::c_values_eq(&back, &case.inverse[p]) {
+        got_all.extend_from_slice(&back);
+        want_all.extend_from_slice(&case.inverse[p]);
+        if !eq(&back, &case.inverse[p]) {
             failures.push(format!(
                 "point {p}: inverse {back:?}, C gives {:?}",
                 case.inverse[p]
             ));
         }
+    }
+    if licensed && crate::common::matches_c_bits(&got_all, &want_all) {
+        failures.push(
+            "points match C exactly; remove the case from the SphMap drift licence".to_string(),
+        );
     }
     failures
 }
@@ -377,7 +425,7 @@ fn plot3d_construction_matches_the_c_library() {
                 continue;
             }
         };
-        for d in state_differences(&p3d, case) {
+        for d in state_differences(&p3d, case, SPHMAP_DRIFT_LICENSED.contains(&case.id)) {
             failures.push(format!("case {n} ({}) {d}", case.id));
         }
     }
@@ -469,7 +517,8 @@ fn plot3d_frameset_changes_match_the_c_library() {
             failures.push(format!("change {n} ({} {}): {e}", case.id, case.op));
             continue;
         }
-        for d in state_differences(&p3d, &case.state) {
+        let licensed = SPHMAP_DRIFT_LICENSED_CHANGES.contains(&(case.id, case.op));
+        for d in state_differences(&p3d, &case.state, licensed) {
             failures.push(format!("change {n} ({} {}) {d}", case.id, case.op));
         }
     }
