@@ -26,7 +26,7 @@ pub(crate) const DEFAULT_MM_PER_WORLD: f64 = 200.0;
 const DEFAULT_CHR_HT: f64 = 4.0;
 
 // C: vectorProduct (grf3d_log.c:194).
-fn vector_product(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn vector_product(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -34,16 +34,27 @@ fn vector_product(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     ]
 }
 
+// C: dotProduct (grf3d_log.c:201).
+pub(crate) fn dot_product(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// `a` minus `b`.
+// C: vectorSub (grf3d_log.c:206).
+pub(crate) fn vector_sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
 // C: vectorModulus (grf3d_log.c:213), with sqrtf, which `f32::sqrt` matches: both are
 // correctly rounded.
-fn vector_modulus(a: [f32; 3]) -> f32 {
+pub(crate) fn vector_modulus(a: [f32; 3]) -> f32 {
     (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
 }
 
 /// Normalize `a` to unit length, or return false, leaving it alone, when
 /// its length is not above zero.
 // C: vectorNorm (grf3d_log.c:219).
-fn vector_norm(a: &mut [f32; 3]) -> bool {
+pub(crate) fn vector_norm(a: &mut [f32; 3]) -> bool {
     let d = vector_modulus(*a);
     if d > 0.0 {
         a[0] /= d;

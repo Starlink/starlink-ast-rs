@@ -35,12 +35,14 @@
 // `grf_log.c`, which the backends reproduce; `grf3d.h` and `grf3d_log.c`
 // likewise for the 3-D interface.
 
+mod camera;
 mod log;
 mod log3d;
 pub(crate) mod model3d;
 mod page;
 mod svg;
 
+pub use camera::{Camera, Window};
 pub use log::LogGrf;
 pub use log3d::LogGrf3d;
 pub use svg::{SvgGrf, SvgOptions};
