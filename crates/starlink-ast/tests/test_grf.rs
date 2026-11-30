@@ -421,6 +421,40 @@ fn characters_xml_forbids_are_replaced() {
     );
 }
 
+/// `fill_polygon` on `SvgGrf` writes the polygon its text blanking writes,
+/// in black, each corner at the pixel its line points are drawn at with a
+/// space after each pair; fewer than three points draw nothing. `LogGrf`
+/// logs nothing for it, as C's logging module has no polygon call.
+#[test]
+fn svg_fill_polygon_writes_c_s_polygon() {
+    let x = [0.1_f32, 0.9, 0.85, 0.15];
+    let y = [0.2_f32, 0.25, 0.7, 0.8];
+    let mut grf = SvgGrf::new(Vec::new(), SvgOptions::default()).unwrap();
+    grf.fill_polygon(&x, &y).unwrap();
+    grf.fill_polygon(&x[..2], &y[..2]).unwrap();
+    grf.fill_polygon(&[], &[]).unwrap();
+    let err = grf.fill_polygon(&x, &y[..3]).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Grfer);
+    // The pixels a line through the same points is drawn at.
+    grf.line(&x, &y).unwrap();
+    let svg = String::from_utf8(grf.finish().unwrap()).unwrap();
+    let lines: Vec<&str> = svg.lines().collect();
+    assert_eq!(lines.len(), 6, "{svg}");
+    let points = lines[4]
+        .strip_prefix("<polyline fill=\"none\" stroke=\"#ff0000\" stroke-width=\"1\" points=\"")
+        .and_then(|rest| rest.strip_suffix("\"/>"))
+        .unwrap();
+    assert_eq!(points, "72,432 648,405 612,162 108,108 ");
+    assert_eq!(
+        lines[3],
+        format!("<polygon fill=\"black\" points=\"{points}\"/>")
+    );
+
+    let mut log = LogGrf::new(Vec::new());
+    log.fill_polygon(&x, &y).unwrap();
+    assert!(log.finish().unwrap().is_empty());
+}
+
 /// The lines `SvgGrf` writes for one text, between the background and the
 /// closing tag.
 fn drawn(options: SvgOptions, text: &str, x: f32, y: f32, just: &str, up: [f32; 2]) -> Vec<String> {

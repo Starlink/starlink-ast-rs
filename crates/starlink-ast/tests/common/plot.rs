@@ -13,6 +13,7 @@ use starlink_ast::error::AstResult;
 use starlink_ast::fitschan::FitsChan;
 use starlink_ast::frames::{Frame, FrameSet};
 use starlink_ast::plot::{Plot, PlotElement};
+use starlink_ast::plot3d::Plot3D;
 
 /// The FrameSet a FITS header under `tests/fixtures/wcsconv/inputs` reads as.
 pub fn read_head(name: &str) -> FrameSet {
@@ -25,6 +26,25 @@ pub fn read_head(name: &str) -> FrameSet {
         AnyObject::FrameSet(fs) => fs,
         other => panic!("{name}: expected a FrameSet, got {other:?}"),
     }
+}
+
+/// The Plot3D of `fixtures/plot3d/cases.txt`'s `test1` row: the FrameSet of
+/// `programs/testplot3d/plot3d-test1.ast` with its graphics box and base box,
+/// and no attribute settings.
+pub fn plot3d_test1() -> Plot3D {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testplot3d/plot3d-test1.ast");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let frameset = match starlink_ast::from_native_string(&text).unwrap() {
+        AnyObject::FrameSet(fs) => fs,
+        other => panic!("plot3d-test1.ast: expected a FrameSet, got {other:?}"),
+    };
+    Plot3D::new(
+        &frameset,
+        [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        [0.5, 0.5, 0.5, 155.5, 107.5, 1640.5],
+    )
+    .unwrap()
 }
 
 /// An attribute name as C writes it, split into its lower-case name and

@@ -31,6 +31,8 @@
 //! is drawn in a plane given by an up vector and a normal.
 //! [`LogGrf3d`] is its logging backend, which measures text with the same
 //! character model laid along the text plane.
+//! [`SceneGrf3d`] records what is drawn through it as a [`Scene`], which a
+//! renderer can walk afterwards.
 // C: `grf.h`, which the trait mirrors one method per function, and
 // `grf_log.c`, which the backends reproduce; `grf3d.h` and `grf3d_log.c`
 // likewise for the 3-D interface.
@@ -40,11 +42,13 @@ mod log;
 mod log3d;
 pub(crate) mod model3d;
 mod page;
+mod scene;
 mod svg;
 
 pub use camera::{Camera, Window};
 pub use log::LogGrf;
 pub use log3d::LogGrf3d;
+pub use scene::{MarkersItem, PolylineItem, Scene, SceneGrf3d, SceneItem, TextItem};
 pub use svg::{SvgGrf, SvgOptions};
 
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -340,6 +344,21 @@ pub trait Grf {
     /// calls, zero to draw them as ordinary characters.
     /// For the other capabilities `value` is not used.
     fn cap(&mut self, cap: GrfCap, value: i32) -> bool;
+
+    /// Fill the polygon through the points `(x[i], y[i])` with the page
+    /// background, to blank the area under text before it is drawn.
+    ///
+    /// The default does nothing, for a backend that cannot fill; a backend
+    /// may ignore the call.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when `x` and `y` differ in length, or the
+    ///   graphics system fails.
+    fn fill_polygon(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
+        let _ = (x, y);
+        Ok(())
+    }
 
     /// Start buffering output, so that what follows appears at once.
     ///
