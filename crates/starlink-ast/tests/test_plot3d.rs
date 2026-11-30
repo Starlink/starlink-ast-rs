@@ -2056,34 +2056,6 @@ fn apply_string_op(p3d: &mut Plot3D, op: attr_strings::Op) -> Got {
     }
 }
 
-/// The gets whose C value comes from a grid that C draws, invisibly, on the
-/// Plot3D or on an inner Plot through the Plot3D's 3-D graphics: the port
-/// cannot draw a Plot3D yet, and refuses them. Each is in the case
-/// `drawn_defaults`; `plot3d_drawn_defaults_are_refused` checks that the
-/// list is exactly that case's gets C answers with a value.
-#[cfg(feature = "attribute-strings")]
-const DRAWN_DEFAULTS_EXCLUDED: &[&str] = &[
-    "Gap(1)",
-    "Gap",
-    "Grid",
-    "Border",
-    "Labelling",
-    "Edge(1)",
-    "MinTick(3)",
-    "LabelAt(1)",
-    "Centre(2)",
-    "LogGap(1)",
-    "LogLabel(1)",
-    "LogTicks(1)",
-    "TextLab(1)",
-    "LabelUnits(1)",
-    "MajTickLen(1)",
-    "Gap_XY(1)",
-    "Grid_YZ",
-    "MinTick_XZ(1)",
-    "Labelling_XY",
-];
-
 /// The cases whose dump at the end the port does not reproduce, each with
 /// its reason; their operations are still compared.
 /// `plot3d_string_dump_exclusions_still_differ` fails when one matches.
@@ -2095,16 +2067,8 @@ const STRING_DUMP_EXCLUDED: &[(&str, &str)] = &[(
      and the port's grid puts them back (c-library-quirks.md)",
 )];
 
-/// The refusal of a get whose value needs a Plot3D grid.
-#[cfg(feature = "attribute-strings")]
-fn is_drawn_default_refusal(got: &Got) -> bool {
-    matches!(got, Got::Err(ErrorCode::Badat, m)
-        if m.len() == 1 && m[0].contains("Plot3D drawing is not yet ported"))
-}
-
 /// Every operation of the attribute-string cases gives C's outcome, and each
-/// case leaves the Plot3D dumping byte for byte as C's, but for the gets of
-/// `DRAWN_DEFAULTS_EXCLUDED`, which the port refuses.
+/// case leaves the Plot3D dumping byte for byte as C's.
 #[cfg(feature = "attribute-strings")]
 #[test]
 fn plot3d_attribute_strings_match_the_c_library() {
@@ -2115,13 +2079,7 @@ fn plot3d_attribute_strings_match_the_c_library() {
         for (op, want) in case.ops {
             let got = apply_string_op(&mut p3d, *op);
             n += 1;
-            let drawn = case.name == "drawn_defaults"
-                && matches!(op, attr_strings::Op::Get(name) if DRAWN_DEFAULTS_EXCLUDED.contains(name));
-            if drawn {
-                if !is_drawn_default_refusal(&got) {
-                    failures.push(format!("{}: {op:?}: not refused: {got:?}", case.name));
-                }
-            } else if !got.matches(want) {
+            if !got.matches(want) {
                 failures.push(format!(
                     "{}: {op:?}:\n  got {got:?}\n  C   {want:?}",
                     case.name
@@ -2179,39 +2137,6 @@ fn plot3d_unusable_root_corner_strings_match_the_c_library() {
         );
         assert_eq!([err.message()], want.1, "{setting}");
         assert!(err.context().is_empty(), "{setting}: {:?}", err.context());
-    }
-}
-
-/// `DRAWN_DEFAULTS_EXCLUDED` is the gets of the case `drawn_defaults` that C answers
-/// with a value but for `Edge_XZ(2)`, which the XZ Plot has set (its root
-/// corner sets it), so C reads it without drawing and the port gives it.
-#[cfg(feature = "attribute-strings")]
-#[test]
-fn plot3d_drawn_defaults_are_refused() {
-    let case = attr_strings::CASES
-        .iter()
-        .find(|c| c.name == "drawn_defaults")
-        .unwrap();
-    let valued: Vec<&str> = case
-        .ops
-        .iter()
-        .filter_map(|(op, out)| match (op, out) {
-            (attr_strings::Op::Get(name), attr_strings::Out::Value(_)) => Some(*name),
-            _ => None,
-        })
-        .collect();
-    let not_drawn: Vec<&str> = valued
-        .iter()
-        .copied()
-        .filter(|name| !DRAWN_DEFAULTS_EXCLUDED.contains(name))
-        .collect();
-    assert_eq!(not_drawn, ["Edge_XZ(2)"]);
-    assert_eq!(valued.len(), DRAWN_DEFAULTS_EXCLUDED.len() + 1);
-    // Each is refused on a fresh Plot3D as well as in the case's sequence.
-    for name in DRAWN_DEFAULTS_EXCLUDED {
-        let mut p3d = attrs_start(case.object);
-        let got = apply_string_op(&mut p3d, attr_strings::Op::Get(name));
-        assert!(is_drawn_default_refusal(&got), "{name}: {got:?}");
     }
 }
 
@@ -2767,6 +2692,9 @@ fn plot3d_draw_errors_match_the_c_library() {
                 Frame::set_domain(&mut flat, "FLAT").unwrap();
                 p3d.add_frame(FrameRef::Current, Box::new(map), Box::new(flat))
             }
+            // An inner Plot's edge cleared with no update of the Plot3D to
+            // set it again.
+            "grid_after_clear_edge" => p3d.plane_mut(Plane::Xy).clear_edge(1),
             _ => Ok(()),
         };
         let drawn: AstResult<()> = match case.name {
@@ -2775,6 +2703,7 @@ fn plot3d_draw_errors_match_the_c_library() {
             }
             "mark_zero_norm" | "mark_all_bad" => p3d.draw_mark(&mut grf, &positions(), 2),
             "border_2d_current" | "border_edges" => p3d.draw_border(&mut grf).map(|_| ()),
+            "grid_after_clear_edge" => p3d.draw_grid(&mut grf),
             "outline_no_conversion" => {
                 let mut nowhere = BasicFrameBuilder::new(3).build().unwrap();
                 Frame::set_domain(&mut nowhere, "NOWHERE").unwrap();
@@ -2820,7 +2749,7 @@ fn plot3d_draw_errors_match_the_c_library() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(draw::CASES.len(), 7);
+    assert_eq!(draw::CASES.len(), 8);
     for &(name, _) in DRAW_DIVERGENCES {
         assert!(
             draw::CASES.iter().any(|c| c.name == name),

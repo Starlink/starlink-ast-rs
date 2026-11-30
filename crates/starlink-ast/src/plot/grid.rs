@@ -70,39 +70,41 @@ pub struct UsedValues {
 // ulglb, umintk, utxtlb, umjtkln, ugrid, ulbling and uborder, which
 // astInitPlot starts at the attributes' unset values (-1 or AST__BAD), and
 // a grid sets with SetUsed*. A grid records Gap or LogGap, not both, so the
-// other keeps its earlier value.
+// other keeps its earlier value. C's arrays hold three axes, which a
+// Plot3D's Plot part uses, one per world axis, and no grid of the Plot3D
+// records.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UsedState {
-    gap: [f64; 2],
-    log_gap: [f64; 2],
-    centre: [f64; 2],
-    edge: [i32; 2],
-    label_at: [f64; 2],
-    label_units: [i32; 2],
-    log_ticks: [i32; 2],
-    log_label: [i32; 2],
-    min_tick: [i32; 2],
-    text_lab: [i32; 2],
-    maj_tick_len: [f64; 2],
-    grid: i32,
-    labelling: i32,
-    border: i32,
+    pub(crate) gap: [f64; 3],
+    pub(crate) log_gap: [f64; 3],
+    pub(crate) centre: [f64; 3],
+    pub(crate) edge: [i32; 3],
+    pub(crate) label_at: [f64; 3],
+    pub(crate) label_units: [i32; 3],
+    pub(crate) log_ticks: [i32; 3],
+    pub(crate) log_label: [i32; 3],
+    pub(crate) min_tick: [i32; 3],
+    pub(crate) text_lab: [i32; 3],
+    pub(crate) maj_tick_len: [f64; 3],
+    pub(crate) grid: i32,
+    pub(crate) labelling: i32,
+    pub(crate) border: i32,
 }
 
 impl Default for UsedState {
     fn default() -> Self {
         Self {
-            gap: [BAD_VALUE; 2],
-            log_gap: [BAD_VALUE; 2],
-            centre: [BAD_VALUE; 2],
-            edge: [-1; 2],
-            label_at: [BAD_VALUE; 2],
-            label_units: [-1; 2],
-            log_ticks: [-1; 2],
-            log_label: [-1; 2],
-            min_tick: [-1; 2],
-            text_lab: [-1; 2],
-            maj_tick_len: [BAD_VALUE; 2],
+            gap: [BAD_VALUE; 3],
+            log_gap: [BAD_VALUE; 3],
+            centre: [BAD_VALUE; 3],
+            edge: [-1; 3],
+            label_at: [BAD_VALUE; 3],
+            label_units: [-1; 3],
+            log_ticks: [-1; 3],
+            log_label: [-1; 3],
+            min_tick: [-1; 3],
+            text_lab: [-1; 3],
+            maj_tick_len: [BAD_VALUE; 3],
             grid: -1,
             labelling: -1,
             border: -1,
@@ -650,6 +652,18 @@ impl Plot {
             self.draw.boxp_ubnd = self.draw.box_ubnd;
         }
         Ok(())
+    }
+
+    /// The values recorded by an invisible grid drawn through `grf`, as C
+    /// holds them, unset ones included.
+    // C: the astSetInk( this, 0 ); astGrid( this ); astClearInk( this ) of
+    // the GetUsed* functions (plot.c:1272 and 1437), and the u* components
+    // they then read.
+    #[cfg(feature = "attribute-strings")]
+    pub(crate) fn used_state(&mut self, grf: &mut dyn Grf) -> AstResult<UsedState> {
+        self.begin_drawing();
+        self.grid_impl(grf, false)?;
+        Ok(self.used.clone())
     }
 
     /// The values a grid uses for the attributes whose defaults depend on

@@ -32,7 +32,7 @@ use super::{
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::grf::{Grf, LogGrf};
 use crate::mappings::Mapping;
-use crate::plot::{Edge, Labelling, Plot, PlotElement, TextGapType, UsedValues};
+use crate::plot::{Edge, Labelling, Plot, PlotElement, TextGapType, UsedState};
 use crate::plot3d::Plot3D;
 
 /// A Plot setter's or clearer's result, which is `()` for one that cannot
@@ -547,19 +547,33 @@ fn used_axis_index<P: PlotClass>(plot: &P, axis: i32, name: &str) -> AstResult<u
     }
 }
 
-/// The values a grid uses, worked out through `grf` on a copy of the Plot.
+/// The values an invisible grid records, worked out through `grf` on a
+/// copy of the Plot.
 // C's GetUsed* functions run astGrid on the Plot itself. A grid that fails
 // returns before clearing the LogTicks and LogLabel values it set while it
 // worked, and the Plot keeps them; the port's grid puts them back
 // (plot/grid.rs), and a copy leaves the Plot as it was either way.
-fn used(plot: &Plot, grf: &mut dyn Grf) -> AstResult<UsedValues> {
-    plot.clone().used_values(grf)
+fn used(plot: &Plot, grf: &mut dyn Grf) -> AstResult<UsedState> {
+    plot.clone().used_state(grf)
 }
 
-/// Where Plot's `GetAttrib` finds the value a grid uses for an attribute
-/// that is not set, given the attribute's name as the AST documentation
-/// spells it.
-pub(crate) type UsedSource<'a> = dyn FnMut(&str) -> AstResult<UsedValues> + 'a;
+/// Where Plot's `GetAttrib` finds the values an invisible grid records,
+/// read for an attribute that is not set, given the attribute's name as the
+/// AST documentation spells it.
+pub(crate) type UsedSource<'a> = dyn FnMut(&str) -> AstResult<UsedState> + 'a;
+
+/// The name of an edge from its recorded code, `<bad>` for a code that is
+/// no edge, such as the unset value.
+// C: Plot's GetAttrib for Edge(axis), plot.c:16222.
+fn used_edge_name(code: i32) -> &'static str {
+    match code {
+        0 => "left",
+        1 => "top",
+        2 => "right",
+        3 => "bottom",
+        _ => "<bad>",
+    }
+}
 
 /// Plot's `GetAttrib`, with the backend that used values are worked out
 /// through.
@@ -586,21 +600,21 @@ pub(crate) fn plot_get_using<P: PlotClass>(
     match name {
         "tol" => return Ok(fmt_double(plot.tol())),
         "grid" => {
-            return Ok(flag(if plot.test_grid() {
-                plot.grid()
+            return Ok(if plot.test_grid() {
+                flag(plot.grid())
             } else {
-                used("Grid")?.grid
-            }));
+                fmt_int(used("Grid")?.grid)
+            });
         }
         "tickall" => return Ok(flag(plot.tick_all())),
         "forceexterior" => return Ok(flag(plot.force_exterior())),
         "invisible" => return Ok(flag(plot.invisible())),
         "border" => {
-            return Ok(flag(if plot.test_border() {
-                plot.border()
+            return Ok(if plot.test_border() {
+                flag(plot.border())
             } else {
-                used("Border")?.border
-            }));
+                fmt_int(used("Border")?.border)
+            });
         }
         "clipop" => return Ok(flag(plot.clip_op())),
         "clip" => return Ok(fmt_int(plot.clip())),
@@ -609,29 +623,33 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         "escape" => return Ok(flag(plot.escape())),
         "titlegap" => return Ok(fmt_double(plot.title_gap())),
         "labelling" => {
+            // C: any recorded value but 0 reads as interior.
             let l = if plot.test_labelling() {
                 plot.labelling()
+            } else if used("Labelling")?.labelling != 0 {
+                Labelling::Interior
             } else {
-                used("Labelling")?.labelling
+                Labelling::Exterior
             };
             return Ok(l.name().to_string());
         }
         "textgaptype" => return Ok(plot.text_gap_type().name().to_string()),
         _ => {}
     }
-    // Per-axis values a grid chooses when they are not set. C checks the
-    // index in its GetUsed function, which names itself in the error.
+    // Per-axis values a grid chooses when they are not set, each set value
+    // formatted by the first formatter and each recorded one by the second.
+    // C checks the index in its GetUsed function, which names itself in the
+    // error.
     macro_rules! used_axis {
         ($attr:literal, $name:literal, $unindexed:expr, $test:ident, $get:ident, $field:ident,
-         $fmt:expr) => {
+         $fmt:expr, $ufmt:expr) => {
             if let Some(axis) = axis_of($attr, $unindexed) {
                 let axis = used_axis_index(plot, axis, $name)?;
-                let value = if plot.$test(axis)? {
-                    plot.$get(axis)?
+                return Ok(if plot.$test(axis)? {
+                    $fmt(plot.$get(axis)?)
                 } else {
-                    used($name)?.$field[axis - 1]
-                };
-                return Ok($fmt(value));
+                    $ufmt(used($name)?.$field[axis - 1])
+                });
             }
         };
     }
@@ -642,6 +660,7 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_label_at,
         label_at,
         label_at,
+        fmt_double,
         fmt_double
     );
     used_axis!(
@@ -651,9 +670,19 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_tick_centre,
         tick_centre,
         centre,
+        fmt_double,
         fmt_double
     );
-    used_axis!("gap", "Gap", true, test_tick_gap, tick_gap, gap, fmt_double);
+    used_axis!(
+        "gap",
+        "Gap",
+        true,
+        test_tick_gap,
+        tick_gap,
+        gap,
+        fmt_double,
+        fmt_double
+    );
     used_axis!(
         "loggap",
         "LogGap",
@@ -661,6 +690,7 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_log_gap,
         log_gap,
         log_gap,
+        fmt_double,
         fmt_double
     );
     used_axis!(
@@ -670,7 +700,8 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_log_label,
         log_label,
         log_label,
-        flag
+        flag,
+        fmt_int
     );
     used_axis!(
         "logticks",
@@ -679,7 +710,8 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_log_ticks,
         log_ticks,
         log_ticks,
-        flag
+        flag,
+        fmt_int
     );
     used_axis!(
         "mintick",
@@ -688,6 +720,7 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_min_tick,
         min_tick,
         min_tick,
+        fmt_int,
         fmt_int
     );
     used_axis!(
@@ -697,7 +730,8 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_text_lab,
         text_lab,
         text_lab,
-        flag
+        flag,
+        fmt_int
     );
     used_axis!(
         "labelunits",
@@ -706,7 +740,8 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_label_units,
         label_units,
         label_units,
-        flag
+        flag,
+        fmt_int
     );
     used_axis!(
         "majticklen",
@@ -715,11 +750,19 @@ pub(crate) fn plot_get_using<P: PlotClass>(
         test_maj_tick_len,
         maj_tick_len,
         maj_tick_len,
+        fmt_double,
         fmt_double
     );
-    used_axis!("edge", "Edge", false, test_edge, edge, edge, |e: Edge| e
-        .name()
-        .to_string());
+    used_axis!(
+        "edge",
+        "Edge",
+        false,
+        test_edge,
+        edge,
+        edge,
+        |e: Edge| e.name().to_string(),
+        |c: i32| used_edge_name(c).to_string()
+    );
     // Per-axis values that are their own.
     macro_rules! plain_axis {
         ($attr:literal, $get:ident, $fmt:expr) => {

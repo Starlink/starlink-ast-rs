@@ -6,6 +6,8 @@
 // Plot methods a Plot3D overrides to draw; and plot.c RegionOutline
 // (24566), which reaches the Plot3D's overrides through the vtab.
 
+#[cfg(feature = "attribute-strings")]
+use super::MeasuringGrf3d;
 use super::face::PartGrf;
 use super::{Plane, Plot3D};
 use crate::constants::BAD_VALUE;
@@ -14,6 +16,8 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{Frame, FrameRef, FrameSearch};
 use crate::grf::{Grf3d, GrfPrimitive, Justification};
 use crate::mappings::Mapping;
+#[cfg(feature = "attribute-strings")]
+use crate::plot::UsedState;
 use crate::plot::text::chr_len;
 use crate::plot::{Draw, Edge, Labelling, Plot, PlotElement};
 use crate::regions::Region;
@@ -435,8 +439,9 @@ impl Plot3D {
     // ForceExterior test and the inner Plot's Labelling value. C's comment
     // says the inner Plot's ForceExterior is restored even after an error,
     // but its setters do nothing on bad status; the port restores it on
-    // every path (c-library-quirks.md).
-    fn grid_exterior(&mut self, plane: Plane, grf: &mut dyn Grf3d) -> AstResult<()> {
+    // every path (c-library-quirks.md). `ink` is the Ink that C's Plot3D
+    // passes on to every inner Plot (plot3d.c:7448).
+    fn grid_exterior(&mut self, plane: Plane, grf: &mut dyn Grf3d, ink: bool) -> AstResult<()> {
         let forced = !self.plot.test_force_exterior()
             && self.plane(plane).labelling() == Labelling::Exterior;
         let mut face = self.face_grf(plane, grf);
@@ -446,7 +451,8 @@ impl Plot3D {
         if forced {
             plot.set_force_exterior(true);
         }
-        let drawn = plot.draw_grid(&mut face);
+        plot.begin_drawing();
+        let drawn = plot.grid_impl(&mut face, ink);
         if forced {
             if old_set {
                 plot.set_force_exterior(old_value);
@@ -472,6 +478,7 @@ impl Plot3D {
     fn neighbour_grid(
         &mut self,
         grf: &mut dyn Grf3d,
+        ink: bool,
         base: Plane,
         plane: Plane,
         new_gaxis: usize,
@@ -524,14 +531,17 @@ impl Plot3D {
             .transpose()?;
         // The 2-D world axis of the new plane whose ticks these are: the
         // one labelled on its graphics axis new_gaxis (plot3d.c:3705-3714).
-        let mut new_wax2d = edge_world_axis(plot.used_edge(0)?);
+        // An unset edge is found by an invisible grid drawn through the
+        // caller's backend, as C's read through the Plot's callbacks is.
+        let mut face = self.face_grf(plane, grf);
+        let mut new_wax2d = edge_world_axis(self.plane_mut(plane).used_edge_with(0, &mut face)?);
         if new_gaxis == 1 {
             new_wax2d = 1 - new_wax2d;
         }
         if let (Some(maj), Some(min)) = (&wcs_major, &wcs_minor) {
             self.plane_mut(plane).set_tick_values(new_wax2d, maj, min)?;
         }
-        let drawn = self.grid_exterior(plane, grf);
+        let drawn = self.grid_exterior(plane, grf, ink);
         // C's clearing call does nothing once the grid has failed, leaving
         // the values stored; the port clears them on every path
         // (c-library-quirks.md).
@@ -540,10 +550,11 @@ impl Plot3D {
     }
 }
 
-impl Draw3d for Plot3D {
+impl Plot3D {
+    /// The grid on the three faces, drawn if `ink`.
     // C: Grid (plot3d.c:3546). C checks no axis counts and sets no style of
     // its own.
-    fn draw_grid(&mut self, grf: &mut dyn Grf3d) -> AstResult<()> {
+    fn grid_3d(&mut self, grf: &mut dyn Grf3d, ink: bool) -> AstResult<()> {
         let base = Plane::from_code(self.base_plot).ok_or_else(|| {
             AstError::new(
                 ErrorCode::Inter,
@@ -551,7 +562,7 @@ impl Draw3d for Plot3D {
                  error).",
             )
         })?;
-        self.grid_exterior(base, grf)?;
+        self.grid_exterior(base, grf, ink)?;
 
         // The plane that shares the base plane's first graphics axis, and
         // the constant value of the third graphics axis over the base plane
@@ -565,8 +576,9 @@ impl Draw3d for Plot3D {
         };
         // The 2-D world axis labelled on the base plane's graphics axis 0,
         // its bottom or top edge (plot3d.c:3642-3646).
-        let base_wax2d = edge_world_axis(self.plane(base).used_edge(0)?);
-        self.neighbour_grid(grf, base, plane, new_gaxis, base_wax2d, 1, gcon)?;
+        let mut face = self.face_grf(base, grf);
+        let base_wax2d = edge_world_axis(self.plane_mut(base).used_edge_with(0, &mut face)?);
+        self.neighbour_grid(grf, ink, base, plane, new_gaxis, base_wax2d, 1, gcon)?;
 
         // The plane that shares the base plane's second graphics axis, with
         // the same constant value (plot3d.c:3740-3758).
@@ -575,7 +587,28 @@ impl Draw3d for Plot3D {
             Plane::Xz => (Plane::Yz, 1),
             Plane::Yz => (Plane::Xz, 1),
         };
-        self.neighbour_grid(grf, base, plane, new_gaxis, 1 - base_wax2d, 0, gcon)
+        self.neighbour_grid(grf, ink, base, plane, new_gaxis, 1 - base_wax2d, 0, gcon)
+    }
+
+    /// The values the Plot part records, after an invisible grid of a copy
+    /// of the Plot3D measured through [`MeasuringGrf3d`].
+    // C: the GetUsed* functions of a Plot3D (plot.c:1272 and 1437):
+    // astSetInk reaches every inner Plot (plot3d.c:7448), astGrid is the
+    // Plot3D's Grid, and the values read are the Plot part's u* components,
+    // which that grid does not record, so they keep the unset values
+    // astInitPlot gave them. C draws on the Plot3D itself; a copy leaves it
+    // as it was, as for a Plot (attributes/plot.rs).
+    #[cfg(feature = "attribute-strings")]
+    pub(crate) fn used_state(&self) -> AstResult<UsedState> {
+        let mut copy = self.clone();
+        copy.grid_3d(&mut MeasuringGrf3d::new(), false)?;
+        Ok(copy.plot.used.clone())
+    }
+}
+
+impl Draw3d for Plot3D {
+    fn draw_grid(&mut self, grf: &mut dyn Grf3d) -> AstResult<()> {
+        self.grid_3d(grf, true)
     }
 
     // C: Border (plot3d.c:1598).

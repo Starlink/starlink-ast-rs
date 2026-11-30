@@ -50,6 +50,8 @@ mod ticks;
 pub use attrs::{Edge, Labelling, TextGapType};
 pub use draw::Draw;
 pub use elements::PlotElement;
+#[cfg(feature = "attribute-strings")]
+pub(crate) use grid::UsedState;
 pub use grid::UsedValues;
 
 #[cfg(feature = "attribute-strings")]

@@ -1231,15 +1231,23 @@ mod tests {
     }
 
     #[test]
-    fn used_edge_refuses_an_unset_edge() {
+    fn used_edge_with_takes_a_set_edge_without_a_grid() {
         let mut p = plot();
-        let e = p.used_edge(0).unwrap_err();
-        assert_eq!(e.code(), ErrorCode::Inter);
-        assert_eq!(
-            e.message(),
-            "astGrid(Plot3D): Edge(0) of an inner Plot is unset (internal AST programming error)."
-        );
         p.set_edge(2, Edge::Right).unwrap();
-        assert_eq!(p.used_edge(1).unwrap(), Edge::Right);
+        let mut grf = LogGrf::new(Vec::new());
+        assert_eq!(p.used_edge_with(1, &mut grf).unwrap(), Edge::Right);
+        assert!(grf.finish().unwrap().is_empty());
+    }
+
+    #[test]
+    fn used_edge_with_finds_an_unset_edge_by_an_invisible_grid() {
+        let mut p = plot();
+        let expected = p.used_values(&mut LogGrf::new(Vec::new())).unwrap().edge[0];
+        let mut grf = LogGrf::new(Vec::new());
+        assert_eq!(p.used_edge_with(0, &mut grf).unwrap(), expected);
+        let log = String::from_utf8(grf.finish().unwrap()).unwrap();
+        assert!(!log.is_empty());
+        assert!(!log.contains("GLine") && !log.contains("GText"));
+        assert!(!p.test_edge(1).unwrap());
     }
 }

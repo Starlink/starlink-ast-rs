@@ -14,20 +14,22 @@
 //! Plots up to date once, after the last of them, rather than after each.
 //!
 //! The attributes whose defaults a Plot works out by drawing a grid (Gap,
-//! Grid, Labelling, Edge and the rest) cannot be got from a Plot3D, or from
-//! one of its planes, while they are not set: drawing a Plot3D is not yet
-//! ported, and a 2-D grid's value would be wrong.
+//! Grid, Labelling, Edge and the rest) are got, while they are not set, from
+//! a grid worked out without drawing, measuring text at 200 mm per world
+//! unit: through a plane suffix, the grid of that plane's Plot on its face;
+//! on the Plot3D itself, the grid of the Plot3D, after which the Plot3D's
+//! own values, which that grid leaves unset, are read (`-1`, `<bad>` and
+//! the like).
 // C: plot3d.c SetAttrib, GetAttrib, TestAttrib, ClearAttrib, VSet and Clear,
 // whose parent is Plot.
 
 use super::frameset::{frameset_clear_list, frameset_vset};
-use super::plot::{plot_clear, plot_get_using, plot_set, plot_test};
+use super::plot::{plot_clear, plot_get_using, plot_get_with, plot_set, plot_test};
 use super::{fmt_double, scan_whole, string_value};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::fitschan::chr_match;
 use crate::frames::Frame;
-use crate::plot::UsedValues;
-use crate::plot3d::{Plane, Plot3D, RootCorner};
+use crate::plot3d::{MeasuringGrf3d, Plane, Plot3D, RootCorner};
 
 /// The longest name before a plane suffix, and the longest name passed on,
 /// that a get, test or clear reads: the buffers C reads them into hold 49
@@ -105,23 +107,6 @@ fn without_suffix(setting: &str, spec: &str) -> String {
     format!("{}{}", &setting[..at], &setting[at + pattern.len()..])
 }
 
-/// The error for a get whose value, when not set, is the one a grid would
-/// use, which needs a Plot3D to draw.
-fn drawn_default_refused(attr: &str) -> AstError {
-    AstError::new(
-        ErrorCode::Badat,
-        format!(
-            "astGet(Plot3D): The {attr} attribute is not set, and its default is the value a \
-             grid would use: Plot3D drawing is not yet ported."
-        ),
-    )
-}
-
-/// The refusal as the source of a grid's values.
-fn refuse_used(attr: &str) -> AstResult<UsedValues> {
-    Err(drawn_default_refused(attr))
-}
-
 /// Plot3D's `VSet`: the settings of one string, then the inner Plots
 /// brought up to date once.
 pub(crate) fn plot3d_vset(p3d: &mut Plot3D, assignments: &[String], text: &str) -> AstResult<()> {
@@ -183,15 +168,15 @@ pub(crate) fn plot3d_get(p3d: &Plot3D, name: &str) -> AstResult<String> {
     if let Some((attname, spec, rest)) = name_suffix(name)
         && let Some(plane) = plane_of(spec)
     {
-        // C's inner Plot works a default out by drawing through the
-        // Plot3D's 3-D graphics, which the port cannot yet do.
-        return plot_get_using(
-            p3d.plane(plane),
-            &plane_name(attname, rest),
-            &mut refuse_used,
-        );
+        // C's inner Plot works a default out by an invisible grid drawn
+        // through the Plot3D's face callbacks to the linked 3-D graphics.
+        let mut grf = MeasuringGrf3d::new();
+        let mut face = p3d.face_grf(plane, &mut grf);
+        return plot_get_with(p3d.plane(plane), &plane_name(attname, rest), &mut face);
     }
-    plot_get_using(p3d, name, &mut refuse_used)
+    // C's Plot GetAttrib reads an unset default through GetUsed*, which
+    // draws the Plot3D's grid invisibly and reads the Plot part's values.
+    plot_get_using(p3d, name, &mut |_| p3d.used_state())
 }
 
 /// Plot3D's `TestAttrib`.

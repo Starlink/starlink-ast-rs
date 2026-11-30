@@ -37,7 +37,7 @@
 
 mod log;
 mod log3d;
-mod model3d;
+pub(crate) mod model3d;
 mod page;
 mod svg;
 

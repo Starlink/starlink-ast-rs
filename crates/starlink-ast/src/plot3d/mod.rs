@@ -27,10 +27,10 @@
 //! points exactly as its FrameSet does: unlike a Plot's, its results are not
 //! normalised in the current Frame.
 //!
-//! A Plot3D draws on a 3-D graphics system, a [`Grf3d`](crate::grf::Grf3d),
-//! through [`Draw3d`]: its border on the three faces of the graphics box
-//! that meet at the root corner, each through the face's inner Plot, and
-//! text and markers in the plane its [`norm`](Plot3D::norm) gives.
+//! A Plot3D draws on a 3-D graphics system, a [`Grf3d`], through
+//! [`Draw3d`]: its border on the three faces of the graphics box that meet
+//! at the root corner, each through the face's inner Plot, and text and
+//! markers in the plane its [`norm`](Plot3D::norm) gives.
 //!
 //! Four [`Frame`] methods that return nothing,
 //! [`set_active_unit`](Frame::set_active_unit),
@@ -44,7 +44,13 @@
 //! them is put back before the error is returned, where the C library
 //! leaves it set. Building a Plot3D, or bringing its inner Plots up to date,
 //! makes no graphics calls, where the C library sets and restores styles on
-//! its linked graphics while finding the inner Plots' default edges.
+//! its linked graphics while finding the inner Plots' default edges. Those
+//! edges, and the defaults a grid chooses that the attribute strings give
+//! for attributes not set, are found by grids that draw nothing and measure
+//! text as [`LogGrf3d`](crate::grf::LogGrf3d) does at its default scale of
+//! 200 mm per world unit, whatever graphics the Plot3D is later drawn
+//! through: a default found this way can differ from the one a grid drawn
+//! at another scale uses.
 //!
 //! A Plot3D has every attribute of a Plot, by the same accessors, with the
 //! per-axis ones taking world axes 1 to 3. Setting one sets it on the Plot3D
@@ -121,7 +127,8 @@ use std::str::FromStr;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{BasicFrameBuilder, DynFrame, Frame, FrameRef, FrameSet};
-use crate::grf::{Grf, GrfAttr, GrfCap, GrfPrimitive, Justification, TextBox};
+use crate::grf::model3d::{Attr3d, DEFAULT_MM_PER_WORLD, char_height, text_extent};
+use crate::grf::{Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification, TextBox3d};
 use crate::mappings::{DynMapping, Mapping, PermMap, ViaSimplify, WinMap};
 use crate::plot::Plot;
 
@@ -997,108 +1004,97 @@ impl Plot3D {
     }
 }
 
-/// The 3-D graphics the C library always has linked, answering the calls
-/// an invisible grid makes while no backend is attached, as when a Plot3D
-/// is built or brings its inner Plots up to date: the capabilities and
-/// scales Plot3D answers itself, and the style attributes, which it keeps
-/// per primitive and gives back when asked, as a working backend does.
-///
-/// An invisible grid never draws, so anything that would draw or measure
-/// is an error.
-// C: Plot3DCap (plot3d.c:4488), Plot3DScales (plot3d.c:5001) and
-// Plot3DAttr, which passes the call to astG3DAttr. C linked with the stub
-// grf3d.c refuses that call, so a grid with a style set (Colour(Grid1))
-// fails there; the port follows C linked with a working backend, whose
-// astG3DAttr (grf3d_log.c:678) stores a value per attribute and primitive,
-// starting at 1.0, and returns the old one. Each invisible grid gets fresh
-// values: grf_attrs sets and restores them, so the old values feed only the
-// restore.
-struct InvisibleGraphics3D {
-    /// Style, width, size, font and colour, each for text, lines and
-    /// markers.
-    attrs: [[f64; 3]; 5],
+/// The 3-D graphics a Plot3D measures through when it works out a grid
+/// without drawing, as when it is built, brings its inner Plots up to date
+/// or gives a default that a grid chooses: it keeps the style attributes,
+/// starting at 1, measures text as [`LogGrf3d`](crate::grf::LogGrf3d) does
+/// at its default scale of 200 mm per world unit, and draws nothing.
+// C: the 3-D graphics the C library has linked, grf3d_log.c for the
+// probes the port is checked against, reached through the Plot3D's face
+// callbacks while Ink is 0. Its astG3DAttr (grf3d_log.c:678) stores a value
+// per attribute and primitive, astG3DQch (780) and astG3DTxExt (905)
+// measure text through its text model at its default scale, and astG3DCap
+// (718) reports no capabilities. A grid with Ink 0 draws nothing, so line,
+// mark, text and flush are never called; they do nothing here. Each
+// measurement gets fresh attribute values: grf_attrs sets and restores
+// them, so the old values feed only the restore.
+pub(crate) struct MeasuringGrf3d {
+    attrs: Attr3d,
 }
 
-impl InvisibleGraphics3D {
-    fn new() -> Self {
-        InvisibleGraphics3D {
-            attrs: [[1.0; 3]; 5],
+impl MeasuringGrf3d {
+    pub(crate) fn new() -> Self {
+        MeasuringGrf3d {
+            attrs: Attr3d::new(),
         }
     }
 
-    fn refuse<T>(name: &str) -> AstResult<T> {
-        Err(AstError::new(
-            ErrorCode::Grfer,
-            format!("{name}: No graphics facilities are available."),
-        ))
+    fn text_size(&self) -> f64 {
+        self.attrs.get(GrfAttr::Size, GrfPrimitive::Text)
     }
 }
 
-impl Grf for InvisibleGraphics3D {
-    fn line(&mut self, _x: &[f32], _y: &[f32]) -> AstResult<()> {
-        Self::refuse("astG3DLine")
+impl Grf3d for MeasuringGrf3d {
+    fn line(&mut self, _x: &[f32], _y: &[f32], _z: &[f32]) -> AstResult<()> {
+        Ok(())
     }
 
-    fn mark(&mut self, _x: &[f32], _y: &[f32], _marker: i32) -> AstResult<()> {
-        Self::refuse("astG3DMark")
+    fn mark(
+        &mut self,
+        _x: &[f32],
+        _y: &[f32],
+        _z: &[f32],
+        _marker: i32,
+        _norm: [f32; 3],
+    ) -> AstResult<()> {
+        Ok(())
     }
 
     fn text(
         &mut self,
         _text: &str,
-        _x: f32,
-        _y: f32,
+        _reference: [f32; 3],
         _just: Justification,
-        _up: [f32; 2],
+        _up: [f32; 3],
+        _norm: [f32; 3],
     ) -> AstResult<()> {
-        Self::refuse("astG3DText")
+        Ok(())
     }
 
     fn text_extent(
         &mut self,
-        _text: &str,
-        _x: f32,
-        _y: f32,
-        _just: Justification,
-        _up: [f32; 2],
-    ) -> AstResult<TextBox> {
-        Self::refuse("astG3DTxExt")
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<TextBox3d> {
+        text_extent(
+            "astG3DTxExt",
+            text,
+            reference,
+            just,
+            up,
+            norm,
+            self.text_size(),
+            DEFAULT_MM_PER_WORLD,
+        )
     }
 
-    fn char_height(&mut self) -> AstResult<[f32; 2]> {
-        Self::refuse("astG3DQch")
-    }
-
-    fn scales(&mut self) -> AstResult<[f32; 2]> {
-        Ok([1.0, 1.0])
+    fn char_height(&mut self) -> AstResult<f32> {
+        Ok(char_height(self.text_size(), DEFAULT_MM_PER_WORLD))
     }
 
     fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64> {
-        let a = match attr {
-            GrfAttr::Style => 0,
-            GrfAttr::Width => 1,
-            GrfAttr::Size => 2,
-            GrfAttr::Font => 3,
-            GrfAttr::Colour => 4,
-        };
-        let p = match prim {
-            GrfPrimitive::Text => 0,
-            GrfPrimitive::Line => 1,
-            GrfPrimitive::Mark => 2,
-        };
-        let old = self.attrs[a][p];
-        if let Some(v) = value.filter(|&v| v != BAD_VALUE) {
-            self.attrs[a][p] = v;
-        }
-        Ok(old)
+        Ok(self.attrs.set(attr, value, prim).0)
     }
 
-    fn cap(&mut self, cap: GrfCap, _value: i32) -> bool {
-        matches!(cap, GrfCap::Scales | GrfCap::MJust)
+    fn cap(&mut self, _cap: GrfCap, _value: i32) -> bool {
+        false
     }
 
     fn flush(&mut self) -> AstResult<()> {
-        Self::refuse("astG3DFlush")
+        Ok(())
     }
 }
 

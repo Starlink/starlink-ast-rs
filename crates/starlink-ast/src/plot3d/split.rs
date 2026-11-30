@@ -4,7 +4,7 @@
 //! The FrameSets of a Plot3D's three planes, and the bookkeeping and edge
 //! labelling of the Plots made from them.
 
-use super::{InvisibleGraphics3D, Plane, Plot3D, RootCorner};
+use super::{MeasuringGrf3d, Plane, Plot3D, RootCorner};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{
     CmpFrame, DynFrame, Frame, FrameRef, FrameSet, pick_axes, validate_axis_selection,
@@ -367,6 +367,19 @@ impl Plot3D {
         Ok((plane, self.axis_index[0][axis3d] as usize + 1))
     }
 
+    /// The edge the Plot of `plane` labels its first axis on by default,
+    /// which an invisible grid finds, drawn on the face for the root corner
+    /// `corner`.
+    // C: astSetC( plot, "Edge(1)", astGetC( plot, "Edge(1)" ) ), astGetEdge
+    // and astClearEdge: Plot's GetAttrib gives the default through
+    // GetUsedEdge, which draws the grid with Ink cleared through the face's
+    // Grf callbacks, so the net effect is that default.
+    fn default_edge(&mut self, plane: Plane, corner: RootCorner) -> AstResult<Edge> {
+        let mut grf = MeasuringGrf3d::new();
+        let mut face = self.face_grf_at(plane, corner, &mut grf);
+        Ok(self.plane_mut(plane).used_values(&mut face)?.edge[0])
+    }
+
     /// Move the annotated corner of the graphics box from `old` to `new`:
     /// mirror each inner Plot whose face moves to the other side of the box,
     /// so that it still reads correctly from outside, and set the Edge
@@ -375,8 +388,9 @@ impl Plot3D {
     // C: ChangeRootCorner (plot3d.c:1880). C also stores the constant
     // coordinate of each face and the corner in each Plot's Grf context;
     // the per-face graphics work those out from the graphics box and the
-    // root corner.
+    // root corner, the new one while the default edges are read.
     pub(crate) fn change_root_corner(&mut self, old: RootCorner, new: RootCorner) -> AstResult<()> {
+        let new_corner = new;
         let (old, new) = (old.bits(), new.bits());
 
         // A corner moved along the x axis mirrors the Plot perpendicular to
@@ -411,7 +425,7 @@ impl Plot3D {
         // The world x axis: on the top or bottom edge of the XY Plot as the
         // corner is at the upper or lower y limit, or of the XZ Plot by z.
         let plane = self.axis_plane(0)?;
-        let edge = default_edge(self.plane_mut(plane))?;
+        let edge = self.default_edge(plane, new_corner)?;
         let upper = if plane == Plane::Xy {
             new & 2 != 0
         } else {
@@ -424,7 +438,7 @@ impl Plot3D {
         // corner is at the same or different limits on x and z, or on the
         // top or bottom edge of the YZ Plot by z.
         let plane = self.axis_plane(1)?;
-        let edge = default_edge(self.plane_mut(plane))?;
+        let edge = self.default_edge(plane, new_corner)?;
         if plane == Plane::Xy {
             let axis = if is_lr(edge) { 1 } else { 2 };
             changes.push((plane, axis, if xeqz { Edge::Right } else { Edge::Left }));
@@ -445,7 +459,7 @@ impl Plot3D {
         // corner is at the same or different limits on x and y, or on the
         // right or left edge of the YZ Plot by x and z.
         let plane = self.axis_plane(2)?;
-        let edge = default_edge(self.plane_mut(plane))?;
+        let edge = self.default_edge(plane, new_corner)?;
         let axis = if is_lr(edge) { 1 } else { 2 };
         if plane == Plane::Xz {
             changes.push((plane, axis, if xeqy { Edge::Left } else { Edge::Right }));
@@ -537,13 +551,4 @@ impl Plot3D {
         self.base_plot = split.base_plane.code();
         Ok(())
     }
-}
-
-/// The edge `plot` labels its first axis on by default, which an invisible
-/// grid finds.
-// C: astSetC( plot, "Edge(1)", astGetC( plot, "Edge(1)" ) ), astGetEdge and
-// astClearEdge: Plot's GetAttrib gives the default through GetUsedEdge,
-// which draws the grid with Ink cleared, so the net effect is that default.
-fn default_edge(plot: &mut Plot) -> AstResult<Edge> {
-    Ok(plot.used_values(&mut InvisibleGraphics3D::new())?.edge[0])
 }

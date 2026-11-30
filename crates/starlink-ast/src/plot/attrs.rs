@@ -14,6 +14,7 @@ use super::Plot;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{FrameRef, SkyFrame, SkySystem};
+use crate::grf::Grf;
 use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, MathMap, UnitMap, WinMap};
 
 /// An edge of the plotting area.
@@ -758,22 +759,18 @@ impl Plot {
         let i = self.attr_axis("Get", "Edge", axis)?;
         Ok(self.attrs.edge[i].unwrap_or(if i == 0 { Edge::Bottom } else { Edge::Left }))
     }
-    /// The `Edge` of the 0-based `axis` as set, for Plot3D's grid.
-    ///
-    /// An unset edge is an internal error: Plot3D always sets the edge of
-    /// each inner Plot before it asks.
-    // The C reads Edge with astGetC, which for an unset Edge makes the
-    // grid invisible; the port refuses instead of drawing it unlogged.
-    pub(crate) fn used_edge(&self, axis: usize) -> AstResult<Edge> {
-        self.attrs.edge.get(axis).copied().flatten().ok_or_else(|| {
-            AstError::new(
-                ErrorCode::Inter,
-                format!(
-                    "astGrid(Plot3D): Edge({axis}) of an inner Plot is unset (internal AST \
-                     programming error)."
-                ),
-            )
-        })
+    /// The edge the 0-based `axis` is labelled on by a grid drawn through
+    /// `grf`: its `Edge` where set, else the edge an invisible grid drawn
+    /// through `grf` chooses.
+    // C: astGetC( plot, "Edge(1)" ) in Plot3D's Grid (plot3d.c:3642 and
+    // 3705), which reaches GetUsedEdge (plot.c:16221): an unset Edge runs
+    // the Plot's grid with Ink cleared through its own Grf callbacks.
+    pub(crate) fn used_edge_with(&mut self, axis: usize, grf: &mut dyn Grf) -> AstResult<Edge> {
+        if self.test_edge(axis + 1)? {
+            self.edge(axis + 1)
+        } else {
+            Ok(self.used_values(grf)?.edge[axis])
+        }
     }
     axis_attr_rest!(edge, set_edge, test_edge, clear_edge, edge, Edge, "Edge");
 

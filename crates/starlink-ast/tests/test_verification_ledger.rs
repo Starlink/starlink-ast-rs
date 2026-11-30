@@ -136,16 +136,6 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_plot3d.rs",
-        "DRAWN_DEFAULTS_EXCLUDED",
-        19,
-        "gets of an unset attribute whose default a grid gives (Gap, Grid, Labelling and the \
-         rest), on the Plot3D or through a plane suffix: C draws an invisible grid of the \
-         Plot3D or of an inner Plot through the 3-D graphics, which the port cannot yet do; \
-         each is asserted refused, and plot3d_drawn_defaults_are_refused requires the list to \
-         be the drawn_defaults case's valued gets but Edge_XZ(2). Lifted by Plot3D stage 3",
-    ),
-    (
-        "test_plot3d.rs",
         "LOG_EXCLUDED",
         1,
         "refused, whose C log is the six ERR lines of the Plot methods C refuses on a Plot3D, \

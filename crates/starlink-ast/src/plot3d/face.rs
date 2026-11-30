@@ -36,7 +36,20 @@ impl Plot3D {
     // relied on (c-library-quirks.md, "A Plot3D read from a dump has no
     // graphics box").
     pub(crate) fn face_grf<'a>(&self, plane: Plane, grf: &'a mut dyn Grf3d) -> FaceGrf<'a> {
-        let corner = self.root_corner();
+        self.face_grf_at(plane, self.root_corner(), grf)
+    }
+
+    /// The graphics of the face `plane`'s Plot draws on for the root corner
+    /// `corner`, drawing through `grf`.
+    // C: ChangeRootCorner stores the new corner and its Gcon in each Plot's
+    // Grf context before it reads the Plots' default edges, while the
+    // Plot3D's RootCorner still holds the old corner.
+    pub(crate) fn face_grf_at<'a>(
+        &self,
+        plane: Plane,
+        corner: RootCorner,
+        grf: &'a mut dyn Grf3d,
+    ) -> FaceGrf<'a> {
         let upper = |l: Limit| l == Limit::Upper;
         let gcon = match plane {
             Plane::Yz => self.gbox[if upper(corner.x) { 3 } else { 0 }],
