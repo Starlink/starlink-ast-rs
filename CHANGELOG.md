@@ -26,6 +26,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 - `starlink-ast`: `grf::Orbit`, a viewpoint given by azimuth, elevation, distance and a perspective flag about the center of a box, which turns into a `Camera` looking at the center with +z up (`Orbit::camera`) and is read back from a camera (`Orbit::from_camera`, `Orbit::auto`).
   Its setters clamp the elevation to -89 to 89 degrees and the distance to a small positive minimum, and ignore values that are not finite.
   `Window::scaled` scales a window about its center, which is how an orthographic view zooms.
+  The egui demo (`ast-plot-demo`, not published) draws these 3-D cases and turns them with the mouse through `Orbit`.
 - `starlink-ast`: `plot3d::Draw3d`, implemented by `Plot3D`, which draws the Plot3D's annotated grid, its border, text, markers and region outlines through any `Grf3d`, as the C library's `astGrid`, `astBorder`, `astText`, `astMark` and `astRegionOutline` do.
   Its output through `LogGrf3d` matches the C library's reference logs byte for byte.
 - `starlink-ast`: `grf::Grf3d`, the interface of a 3-D graphics backend, with `TextBox3d` and `LogGrf3d`, the backend that writes the C library's 3-D call log byte for byte.

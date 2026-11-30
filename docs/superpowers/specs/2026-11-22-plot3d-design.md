@@ -2,7 +2,7 @@
 
 Status: approved by the user 2026-11-29.
 Stage 0 (a CmpFrame as a Mapping) done 2026-11-29 on `u/timj/plot3d-0-cmpframe-mapping`, commits `82f7cdf4..HEAD` of that branch.
-Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stage 3 (drawing) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 3: drawing through the faces` up to and including `Record Plot3D stage 3 as done`; stage 4 (scene, camera, projector and SVG) done 2026-11-30 on `u/timj/plot3d`, the commits from `Add the 3-D camera and window ported from the C logging backend` up to and including `Record Plot3D stage 4 as done`; stages 5 and 6 to come.
+Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stage 3 (drawing) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 3: drawing through the faces` up to and including `Record Plot3D stage 3 as done`; stage 4 (scene, camera, projector and SVG) done 2026-11-30 on `u/timj/plot3d`, the commits from `Add the 3-D camera and window ported from the C logging backend` up to and including `Record Plot3D stage 4 as done`; stage 5 (egui 3-D mode) done 2026-11-30 on `u/timj/plot3d`, the commits from `Add an orbit model for the 3-D camera` up to and including `Record Plot3D stage 5 as done`, the by-eye check pending the user's run; stage 6 to come.
 The first draft (2026-11-22) predates the C oracle and the sync to Starlink/ast `4029b011`; this revision replaces it.
 Plans: stage 0 `../plans/2026-11-29-plot3d-stage0-cmpframe-mapping.md`, stage 1 `../plans/2026-11-22-plot3d-stage1-object.md` (revised 2026-11-29); later stages get a plan each as they begin.
 Ticket: not yet created; one ticket, one stacked PR per stage, as the Plot work did.
@@ -319,7 +319,7 @@ Every stage is gated on the mirrored oracle; none waits on anything outside this
 2. **`Grf3d` and `LogGrf3d`** (done 2026-11-30). `testgrf3dlog.c`'s expectations ported as tests, except the three that need the camera and SVG (stage 4) and the short-justification case, which the typed `Justification` cannot express.
 3. **Drawing** (done 2026-11-30). `Draw3d` on `Plot3D`, the crate-private `set_tick_values` on `Plot`, the private per-face `Grf` adapter, the two `ForceExterior` commits, and the 28 reference logs, 27 of them byte for byte (the `refused` case a named exclusion, and the `planes` log's 32 leading construction lines a named divergence); `testplot3d.c`'s grid test through `LogGrf3d`.
 4. **Scene, camera, projector and SVG** (done 2026-11-30). The five reference SVGs through the order-free comparator, polygons included; the camera against `testgrf3dlog.c`.
-5. **egui 3D mode.** Checked by eye.
+5. **egui 3D mode** (done 2026-11-30; the by-eye check is the user's). Checked by eye.
 6. **Browser plotter 3D mode.** The cube example checked natively as above; the turning by eye.
 
 A later ticket: the WebGL page.
@@ -405,6 +405,22 @@ A later ticket: the WebGL page.
   If it is wrong, a backend that sorts for depth would need a scene reordering step the projector does not have.
 - A polyline left with fewer than two projectable points draws nothing, where C writes an empty element.
   If it is wrong, an SVG differs from C's by an empty element, which the comparator would count; no reference SVG has one.
+- The turning of a 3-D view is an `Orbit` in `starlink-ast` (azimuth about +z from +x, elevation above the x-y plane, distance and a perspective flag), shared by the demo and the browser page, with the defaults 0.5 degrees per pixel of drag and elevation clamped to plus or minus 89 degrees.
+  If it is wrong, the browser page inherits the model and its feel, and a different convention changes `Orbit` and both front ends.
+- The auto camera's window is held fixed while orbiting, since refitting it on every frame would rescale the picture with every drag.
+  If it is wrong, the grid's apparent size changes as it turns.
+- The wheel zooms by scaling the window (`Window::scaled`) in both perspective and orthographic views, by a factor of 1.1 per 50 points, with the zoom clamped to 0.2 to 10 times the auto window; the orbit's distance stays the auto distance, so the eye never enters the box, and the "Perspective" switch changes only the screen distance (the auto distance, or zero for orthographic), leaving the zoom alone.
+  If it is wrong, a user cannot move the eye closer for a stronger perspective, which the design never asked for.
+- The 3-D picture keeps the window's aspect ratio: it is drawn in the largest rectangle centered in the panel with the window's width-to-height ratio, and the drag still works over the whole panel.
+  If it is wrong, bands of empty panel border the picture, where filling the panel would stretch the box.
+- Dragging down raises the eye, which is the sign the plan's test pins and a by-eye convention.
+  If it is wrong, one sign in one function flips it.
+- egui's 12-point base font is used against the SVG's 14 pixels, so the demo's 3-D labels are slightly smaller by eye than the reference SVGs'.
+  If it is wrong, labels read small, and the fix is a scale on the font size in the demo's adapter.
+- The unit-square adapter scales points into the unit square but passes the text up vector through unscaled, as the stage 4 ruling decided.
+  If it is wrong, text on a window that is not square leans differently from where a caller expects.
+- The demo's 3-D case list is the oracle's grid-only rows, with their `mm` scale, plus a unit-cube case from the 3-D FITS header, 20 in all.
+  If it is wrong, a case the user wants is missing, and adding one is a row.
 
 ## Left to the builder
 
