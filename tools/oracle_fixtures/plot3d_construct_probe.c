@@ -11,6 +11,12 @@
  * FrameSet's Mapping, without Plot's normalisation). Constructions C
  * rejects are recorded with their status and messages.
  *
+ * Then the FrameSet methods plot3d.c overrides or reaches through its
+ * overrides (SetCurrent, ClearCurrent, RemoveFrame, with UpdatePlots), as
+ * astSetCurrent, astClear( Current ), astAddFrame, astRemoveFrame and
+ * astFindFrame reach them, each on a fresh Plot3D, with the same state
+ * recorded afterwards; and the removal C refuses, with its messages.
+ *
  * The inner Plots and the bookkeeping are not reachable through the public
  * interface, so the probe is built as a class implementation is: astCLASS is
  * defined and the internal headers are included. The library is built with
@@ -51,6 +57,7 @@
 #include "cmpframe.h"
 #include "skyframe.h"
 #include "unitmap.h"
+#include "permmap.h"
 #include "matrixmap.h"
 #include "plot.h"
 #include "plot3d.h"
@@ -211,6 +218,112 @@ static const struct construct_case refusals[] = {
 };
 #define NREFUSAL ( (int)( sizeof( refusals ) / sizeof( refusals[ 0 ] ) ) )
 
+/* A change made to a Plot3D: operations, separated by ";", on the Plot3D a
+   construction case id builds (with the boxes of the first construction
+   case of that id). */
+struct change_case { const char *id; const char *op; };
+static const struct change_case changes[] = {
+   { "test1", "set_current:1" }, { "test1", "set_current:2" },
+   { "test1", "set_current:3" }, { "test1", "set_current:4" },
+   { "test1", "set_current:5" }, { "test1", "clear_current" },
+   { "test1", "add_galactic" }, { "test1", "remove_frame:1" },
+   { "test1", "remove_frame:current" }, { "test1", "find_frame:PIXEL" },
+   { "cube", "set_current:1" }, { "cube", "set_current:2" },
+   { "cube", "set_current:3" }, { "cube", "clear_current" },
+   { "cube", "add_galactic" }, { "cube", "remove_frame:1" },
+   { "cube", "remove_frame:current" }, { "cube", "find_frame:GRID" },
+   { "cube_perm", "set_current:2" }, { "cube_perm", "find_frame:GRID" },
+   { "cube", "add_perm" }, { "cube", "add_perm;set_current:3;find_frame:PERM" },
+   { "cube", "set_unit:3:GHz" },
+};
+#define NCHANGE ( (int)( sizeof( changes ) / sizeof( changes[ 0 ] ) ) )
+
+/* Changes C refuses. */
+static const struct change_case change_refusals[] = {
+   { "test1", "remove_frame:2" }, { "cube", "remove_frame:2" },
+   { "frame4", "remove_frame:2" }, { "cube", "perm_axes:2,1,3" },
+};
+#define NCHANGEREF ( (int)( sizeof( change_refusals ) / sizeof( change_refusals[ 0 ] ) ) )
+
+/* The construction case a change starts from. */
+static const struct construct_case *change_base( const char *id ) {
+   int i;
+   for( i = 0; i < NCASE; i++ ) if( !strcmp( cases[ i ].id, id ) ) return cases + i;
+   fprintf( stderr, "no construction case %s\n", id );
+   exit( 1 );
+}
+
+/* Apply one operation of a change to a Plot3D. */
+static void apply_op( AstPlot3D *p, const char *op ) {
+   if( !strncmp( op, "set_current:", 12 ) ) {
+      astSetCurrent( p, atoi( op + 12 ) );
+   } else if( !strcmp( op, "clear_current" ) ) {
+      astClear( p, "Current" );
+   } else if( !strcmp( op, "add_galactic" ) ) {
+      /* A Galactic sky with a 1-D Frame, joined to the current Frame by a
+         UnitMap, made current. */
+      AstFrame *s = (AstFrame *) astSkyFrame( "System=Galactic", status );
+      AstFrame *f = astFrame( 1, "Domain=EXTRA", status );
+      AstFrame *c = (AstFrame *) astCmpFrame( s, f, "", status );
+      AstMapping *m = (AstMapping *) astUnitMap( 3, "", status );
+      astAddFrame( p, AST__CURRENT, m, c );
+      astSetCurrent( p, astGetNframe( p ) );
+      s = astAnnul( s ); f = astAnnul( f ); c = astAnnul( c ); m = astAnnul( m );
+   } else if( !strcmp( op, "add_perm" ) ) {
+      /* The current Frame's axes in the order 3, 1, 2, joined to it by a
+         PermMap, so that the world axes that depend on two pixel axes are
+         axes 2 and 3. Under astCLASS the permutations are zero-based. */
+      int inperm[ 3 ] = { 1, 2, 0 };
+      int outperm[ 3 ] = { 2, 0, 1 };
+      AstFrame *f = astFrame( 3, "Domain=PERM", status );
+      AstMapping *m = (AstMapping *) astPermMap( 3, inperm, 3, outperm, NULL, "", status );
+      astAddFrame( p, AST__CURRENT, m, f );
+      f = astAnnul( f ); m = astAnnul( m );
+   } else if( !strncmp( op, "perm_axes:", 10 ) ) {
+      /* The current Frame's axes permuted, given as one-based axes; under
+         astCLASS astPermAxes takes them zero-based. */
+      int perm[ 3 ];
+      sscanf( op + 10, "%d,%d,%d", perm, perm + 1, perm + 2 );
+      perm[ 0 ]--; perm[ 1 ]--; perm[ 2 ]--;
+      astPermAxes( p, perm );
+   } else if( !strncmp( op, "set_unit:", 9 ) ) {
+      /* A Frame attribute set as a string, which restores the FrameSet's
+         integrity by remapping the current Frame. */
+      char attr[ 40 ];
+      int axis;
+      const char *unit = strchr( op + 9, ':' ) + 1;
+      axis = atoi( op + 9 );
+      snprintf( attr, sizeof( attr ), "Unit(%d)", axis );
+      astSetC( p, attr, unit );
+   } else if( !strcmp( op, "remove_frame:current" ) ) {
+      astRemoveFrame( p, AST__CURRENT );
+   } else if( !strncmp( op, "remove_frame:", 13 ) ) {
+      astRemoveFrame( p, atoi( op + 13 ) );
+   } else if( !strncmp( op, "find_frame:", 11 ) ) {
+      /* A 3-D Frame with the Domain, which only the Frame of that Domain
+         matches. */
+      AstFrame *t = astFrame( 3, "Domain=%s", status, op + 11 );
+      AstFrameSet *r = astFindFrame( p, t, op + 11 );
+      if( !r ) { fprintf( stderr, "find_frame %s found nothing\n", op + 11 ); exit( 1 ); }
+      r = astAnnul( r );
+      t = astAnnul( t );
+   } else {
+      fprintf( stderr, "unknown change %s\n", op );
+      exit( 1 );
+   }
+}
+
+/* Apply a change's operations to a Plot3D, in turn. */
+static void apply_change( AstPlot3D *p, const char *ops ) {
+   char buf[ 200 ], *op, *next;
+   snprintf( buf, sizeof( buf ), "%s", ops );
+   for( op = buf; op; op = next ) {
+      next = strchr( op, ';' );
+      if( next ) *next++ = 0;
+      apply_op( p, op );
+   }
+}
+
 /* Where along each graphics axis, as a fraction of the box, the five points
    transformed through each Plot3D lie. */
 static const double frac[ 5 ][ 3 ] = {
@@ -244,6 +357,15 @@ static void print_inner( const char *name, AstPlot *plot ) {
    rstr( astGetDomain( cur ) );
    printf( ",\n                current_class: " ); rstr( astGetClass( cur ) );
    printf( ",\n                current_naxes: %d,\n", astGetNaxes( cur ) );
+   printf( "                units: [" ); rstr( astGetUnit( cur, 0 ) );
+   printf( ", " ); rstr( astGetUnit( cur, 1 ) ); printf( "],\n" );
+   {
+      double cx = 0.5*( plot->xlo + plot->xhi ), cy = 0.5*( plot->ylo + plot->yhi );
+      double ox, oy;
+      astTran2( plot, 1, &cx, &cy, 1, &ox, &oy );
+      printf( "                centre: [" ); flit( ox ); printf( ", " ); flit( oy );
+      printf( "],\n" );
+   }
    printf( "                edge: [" );
    for( ax = 0; ax < 2; ax++ ) {
       if( ax ) printf( ", " );
@@ -351,6 +473,9 @@ static const char *code_name( int code ) {
    if( code == AST__NAXIN ) return "Naxin";
    if( code == AST__3DFSET ) return "Threedfset";
    if( code == AST__BADBX ) return "Badbx";
+   if( code == AST__PXFRRM ) return "Pxfrrm";
+   if( code == AST__FRMIN ) return "Frmin";
+   if( code == AST__INTER ) return "Inter";
    fprintf( stderr, "unexpected status %d\n", code );
    exit( 1 );
 }
@@ -378,6 +503,10 @@ int main( void ) {
            "    pub current_domain: &'static str,\n"
            "    pub current_class: &'static str,\n"
            "    pub current_naxes: usize,\n"
+           "    /// The Unit of each axis of the current Frame.\n"
+           "    pub units: [&'static str; 2],\n"
+           "    /// The centre of the graphics box, transformed through the Plot.\n"
+           "    pub centre: [f64; 2],\n"
            "    pub edge: [Option<&'static str>; 2],\n"
            "    pub num_lab: [Option<bool>; 2],\n"
            "    pub text_lab: [Option<bool>; 2],\n"
@@ -425,6 +554,20 @@ int main( void ) {
            "    pub code: &'static str,\n"
            "    pub messages: &'static [&'static str],\n"
            "}\n\n"
+           "/// A Plot3D built by the first construction case of `id`, then\n"
+           "/// changed by `op`, and its state afterwards.\n"
+           "pub struct Change {\n"
+           "    pub id: &'static str,\n"
+           "    pub op: &'static str,\n"
+           "    pub state: Construct,\n"
+           "}\n\n"
+           "/// A change C refuses: its status and messages.\n"
+           "pub struct ChangeRefusal {\n"
+           "    pub id: &'static str,\n"
+           "    pub op: &'static str,\n"
+           "    pub code: &'static str,\n"
+           "    pub messages: &'static [&'static str],\n"
+           "}\n\n"
            "pub const CONSTRUCT_CASES: &[Construct] = &[\n" );
 
    for( i = 0; i < NCASE; i++ ) {
@@ -461,6 +604,46 @@ int main( void ) {
       for( j = 0; j < nmsg; j++ ) { if( j ) printf( ", " ); rstr( msgs[ j ] ); }
       printf( "],\n    },\n" );
       if( p ) p = astAnnul( p );
+      if( obj ) obj = astAnnul( obj );
+   }
+   printf( "];\n\npub const CHANGE_CASES: &[Change] = &[\n" );
+   for( i = 0; i < NCHANGE; i++ ) {
+      const struct construct_case *c = change_base( changes[ i ].id );
+      AstObject *obj = make_frame( c->id );
+      AstPlot3D *p = astPlot3D( obj, c->g, c->b, "", status );
+      nmsg = 0;
+      apply_change( p, changes[ i ].op );
+      if( !astOK ) {
+         fprintf( stderr, "change %d (%s %s) failed: %s\n", i, c->id,
+                  changes[ i ].op, nmsg ? msgs[ 0 ] : "" );
+         return 1;
+      }
+      printf( "    Change {\n        id: " ); rstr( c->id );
+      printf( ",\n        op: " ); rstr( changes[ i ].op ); printf( ",\n        state:\n" );
+      print_construct( c, p );
+      printf( "    },\n" );
+      p = astAnnul( p );
+      if( obj ) obj = astAnnul( obj );
+   }
+   printf( "];\n\npub const CHANGE_REFUSALS: &[ChangeRefusal] = &[\n" );
+   for( i = 0; i < NCHANGEREF; i++ ) {
+      const struct construct_case *c = change_base( change_refusals[ i ].id );
+      AstObject *obj = make_frame( c->id );
+      AstPlot3D *p = astPlot3D( obj, c->g, c->b, "", status );
+      nmsg = 0;
+      apply_change( p, change_refusals[ i ].op );
+      if( astOK ) {
+         fprintf( stderr, "change refusal %d (%s %s) was accepted\n", i, c->id,
+                  change_refusals[ i ].op );
+         return 1;
+      }
+      printf( "    ChangeRefusal {\n        id: " ); rstr( c->id );
+      printf( ",\n        op: " ); rstr( change_refusals[ i ].op );
+      printf( ",\n        code: \"%s\",\n        messages: &[", code_name( *status ) );
+      astClearStatus;
+      for( j = 0; j < nmsg; j++ ) { if( j ) printf( ", " ); rstr( msgs[ j ] ); }
+      printf( "],\n    },\n" );
+      p = astAnnul( p );
       if( obj ) obj = astAnnul( obj );
    }
    printf( "];\n" );

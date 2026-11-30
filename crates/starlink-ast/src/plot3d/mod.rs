@@ -268,6 +268,24 @@ fn is_bad(v: f64) -> bool {
     v == BAD_VALUE || !v.is_finite()
 }
 
+/// A FrameSet holding back its remappings, which it carries out as they are
+/// asked for again once this is dropped, so that a panic in the code
+/// holding them back does not leave them held back.
+struct DeferredRemaps<'a>(&'a mut FrameSet);
+
+impl<'a> DeferredRemaps<'a> {
+    fn start(fs: &'a mut FrameSet) -> Self {
+        fs.defer_remaps();
+        DeferredRemaps(fs)
+    }
+}
+
+impl Drop for DeferredRemaps<'_> {
+    fn drop(&mut self) {
+        self.0.take_deferred_remaps();
+    }
+}
+
 impl Plot3D {
     /// A Plot3D of `frame`, which may be any Frame with at least three axes,
     /// a FrameSet whose base Frame has at least three, a Region, or another
@@ -584,6 +602,198 @@ impl Plot3D {
         self.pix_frame
     }
 
+    /// Select the current Frame, as [`FrameSet::set_current`] does, and
+    /// bring the inner Plots up to date with it.
+    ///
+    /// Each inner Plot then shows the pair of axes of the new current Frame
+    /// for its plane, labelled for the root corner.
+    ///
+    /// # Errors
+    ///
+    /// - As for [`FrameSet::set_current`].
+    /// - `ErrorCode::Threedfset` when the axes of the new current Frame
+    ///   cannot be split into a pair and a single axis that each depend on
+    ///   their own axes of the pixel Frame. The Frame is current all the
+    ///   same, but the inner Plots are left as they were.
+    #[doc(alias = "Current")]
+    // C: SetCurrent (plot3d.c:5878), the FrameSet's then UpdatePlots.
+    pub fn set_current(&mut self, which: FrameRef) -> AstResult<()> {
+        self.plot.set_current(which)?;
+        self.update_plots()
+    }
+
+    /// Clear the Current attribute, as [`FrameSet::clear_current`] does, and
+    /// bring the inner Plots up to date with the new current Frame, the last
+    /// Frame.
+    ///
+    /// # Errors
+    ///
+    /// As for [`set_current`](Plot3D::set_current), on the new current
+    /// Frame.
+    #[doc(alias = "Current")]
+    // C: ClearCurrent (plot3d.c:2424), the FrameSet's then UpdatePlots.
+    pub fn clear_current(&mut self) -> AstResult<()> {
+        self.plot.frameset_mut().clear_current();
+        self.update_plots()
+    }
+
+    /// Select the base Frame, as [`FrameSet::set_base`] does.
+    ///
+    /// The Mapping onto the graphics box stays that of the pixel Frame
+    /// ([`pix_frame`](Plot3D::pix_frame)), and the inner Plots are
+    /// unchanged.
+    ///
+    /// # Errors
+    ///
+    /// As for [`FrameSet::set_base`].
+    #[doc(alias = "Base")]
+    // C: neither Plot3D nor Plot overrides SetBase; this is the FrameSet's,
+    // through the Plot part.
+    pub fn set_base(&mut self, which: FrameRef) -> AstResult<()> {
+        self.plot.set_base(which)
+    }
+
+    /// Add a Frame, as [`FrameSet::add_frame`] does, and bring the inner
+    /// Plots up to date with it as the new current Frame.
+    ///
+    /// Adding axes to every Frame ([`FrameRef::AllFrames`]) leaves the
+    /// current Frame, and the inner Plots, as they were.
+    ///
+    /// # Errors
+    ///
+    /// - As for [`FrameSet::add_frame`].
+    /// - As for [`set_current`](Plot3D::set_current), on the new Frame,
+    ///   which is added all the same.
+    #[doc(alias = "astAddFrame")]
+    // C: neither Plot3D nor Plot overrides AddFrame. The FrameSet's makes the
+    // new Frame current with astSetCurrent through the vtab, which is
+    // Plot3D's SetCurrent and so runs UpdatePlots; appending axes to every
+    // Frame (AppendAxes) does not.
+    pub fn add_frame(
+        &mut self,
+        anchor: FrameRef,
+        map: DynMapping,
+        new_frame: DynFrame,
+    ) -> AstResult<()> {
+        let appends = matches!(anchor, FrameRef::AllFrames);
+        self.plot.add_frame(anchor, map, new_frame)?;
+        if appends {
+            return Ok(());
+        }
+        self.update_plots()
+    }
+
+    /// Remove a Frame, as [`FrameSet::remove_frame`] does.
+    ///
+    /// The pixel Frame ([`pix_frame`](Plot3D::pix_frame)), which defines the
+    /// Mapping onto the graphics box, cannot be removed; removing a Frame
+    /// before it keeps it on the same Frame. When the Current attribute is
+    /// set and the Frame removed is the current Frame or one before it, the
+    /// inner Plots are brought up to date with the current Frame afterwards,
+    /// as [`set_current`](Plot3D::set_current) does, but before the pixel
+    /// Frame's index moves, as the C library does it: the Plots then split
+    /// the Plot3D as if the pixel Frame were the Frame after it.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Pxfrrm` when the Frame is the pixel Frame.
+    /// - As for [`FrameSet::remove_frame`].
+    /// - As for [`set_current`](Plot3D::set_current), on the new current
+    ///   Frame; the Frame is removed all the same, and the pixel Frame's
+    ///   index is not moved.
+    #[doc(alias = "astRemoveFrame")]
+    // C: RemoveFrame (plot3d.c:5450), then Plot's RemoveFrame (plot.c
+    // 24665), then the FrameSet's (frameset.c:8741), which reselects the
+    // current Frame with astSetCurrent or astClearCurrent through the vtab,
+    // so Plot3D's UpdatePlots runs inside it, before plot3d.c decrements
+    // pix_frame (c-library-quirks.md).
+    pub fn remove_frame(&mut self, which: FrameRef) -> AstResult<()> {
+        let fs = self.plot.frameset();
+        let ifrm = match which {
+            FrameRef::Index(i) => i,
+            FrameRef::Base => fs.base_index(),
+            FrameRef::Current => fs.current_index(),
+            // Not a single Frame: the FrameSet reports it.
+            FrameRef::AllFrames => return self.plot.remove_frame(which),
+        };
+        if ifrm == self.pix_frame {
+            // C prints the index as given, AST__BASE and AST__CURRENT as
+            // their values.
+            let given: i64 = match which {
+                FrameRef::Index(i) => i as i64,
+                FrameRef::Base => 0,
+                _ => -1,
+            };
+            return Err(AstError::new(
+                ErrorCode::Pxfrrm,
+                format!(
+                    "astRemoveFrame(Plot3D): Cannot delete Frame number {given} from the \
+                     supplied Plot3D since it is the Frame that defines the mapping onto the \
+                     graphics plane."
+                ),
+            ));
+        }
+        let reselects = fs.test_current() && ifrm <= fs.current_index();
+        self.plot.remove_frame(which)?;
+        if reselects {
+            self.update_plots()?;
+        }
+        if ifrm < self.pix_frame {
+            self.pix_frame -= 1;
+        }
+        Ok(())
+    }
+
+    /// Make a change `f` to the FrameSet of the Plot part, then carry out
+    /// the remappings of the current Frame it asks for (which keep the
+    /// FrameSet's integrity when a Frame attribute changes, or keep
+    /// coordinates with their axes when the axes are permuted), bringing the
+    /// inner Plots up to date before each remapping as the C library does.
+    ///
+    /// Each remapping first makes its Frame current and then makes the
+    /// current Frame current again, each through
+    /// [`set_current`](Plot3D::set_current), so the inner Plots see the
+    /// changed Frame with the Mapping not yet remapped; then the Frame's
+    /// variant Mappings go, and it is remapped. An error stops the rest, as
+    /// the C library's error status does.
+    // C: RemapFrame (frameset.c:8552): astSetCurrent( this, iframe ),
+    // astClearVariant, astSetCurrent( this, icur ), then the remap; the two
+    // astSetCurrent calls reach plot3d.c SetCurrent and so UpdatePlots. It is
+    // reached from PermAxes (frameset.c:8196) and from RestoreIntegrity
+    // (frameset.c:9499) after a Frame attribute is set.
+    pub(crate) fn with_plot_integrity<T>(
+        &mut self,
+        f: impl FnOnce(&mut FrameSet) -> AstResult<T>,
+    ) -> AstResult<T> {
+        let guard = DeferredRemaps::start(self.plot.frameset_mut());
+        let result = f(&mut *guard.0);
+        let pending = guard.0.take_deferred_remaps();
+        drop(guard);
+        let value = result?;
+        for (idx, map) in pending {
+            let icur = self.plot.frameset().current_index();
+            self.set_current(FrameRef::Index(idx + 1))?;
+            self.plot.frameset_mut().drop_remapped_variants(idx);
+            self.set_current(FrameRef::Index(icur))?;
+            self.plot.frameset_mut().remap_node(idx, map)?;
+        }
+        Ok(value)
+    }
+
+    /// Set or clear a Frame attribute with `f`, as
+    /// [`with_plot_integrity`](Plot3D::with_plot_integrity) does, and then
+    /// bring the inner Plots up to date with the result.
+    // C: an attribute set through the attribute strings reaches plot3d.c
+    // VSet, which runs UpdatePlots after the parent VSet (plot3d.c:7230).
+    pub(crate) fn with_plot_attribute<T>(
+        &mut self,
+        f: impl FnOnce(&mut FrameSet) -> AstResult<T>,
+    ) -> AstResult<T> {
+        let value = self.with_plot_integrity(f)?;
+        self.update_plots()?;
+        Ok(value)
+    }
+
     /// This Plot3D with `frameset` in place of its Plot part's.
     fn with_frameset(&self, frameset: FrameSet) -> Plot3D {
         Plot3D {
@@ -852,6 +1062,106 @@ mod tests {
         }
     }
 
+    /// The bookkeeping the probe records that is not public, and whether it
+    /// differs from the C library's.
+    fn bookkeeping_differences(p3d: &Plot3D, case: &construct_oracle::Construct) -> Option<String> {
+        let got = format!(
+            "{:?}",
+            (
+                p3d.base_plot,
+                p3d.axis_plot,
+                p3d.axis_index,
+                p3d.root_corner.is_some(),
+                p3d.plot.graphics_box(),
+                p3d.plot.test_grf().then(|| p3d.plot.grf()),
+                p3d.norm,
+            )
+        );
+        let want = format!(
+            "{:?}",
+            (
+                case.base_plot,
+                case.axis_plot,
+                case.axis_index,
+                case.root_corner_set,
+                case.part_bounds,
+                case.part_grf,
+                [None::<f64>; 3],
+            )
+        );
+        (got != want).then(|| format!("got {got}, C gives {want}"))
+    }
+
+    /// Apply one of the probe's operations, as `tests/test_plot3d.rs` does.
+    fn apply_op(p3d: &mut Plot3D, op: &str) -> AstResult<()> {
+        use crate::frames::FrameSearch;
+        if let Some(n) = op.strip_prefix("set_current:") {
+            p3d.set_current(FrameRef::Index(n.parse().unwrap()))
+        } else if op == "clear_current" {
+            p3d.clear_current()
+        } else if op == "add_galactic" {
+            let sky = CmpFrame::new(
+                Box::new(crate::frames::SkyFrame::new(
+                    crate::frames::SkySystem::Galactic,
+                )),
+                Box::new(basic(1, "EXTRA")),
+            )
+            .unwrap();
+            p3d.add_frame(
+                FrameRef::Current,
+                Box::new(UnitMap::new(3).unwrap()),
+                Box::new(sky),
+            )?;
+            let nframe = p3d.plot.frameset().nframe();
+            p3d.set_current(FrameRef::Index(nframe))
+        } else if op == "add_perm" {
+            let perm = crate::mappings::PermMap::new(&[2, 3, 1], &[3, 1, 2], &[]).unwrap();
+            p3d.add_frame(
+                FrameRef::Current,
+                Box::new(perm),
+                Box::new(basic(3, "PERM")),
+            )
+        } else if let Some(perm) = op.strip_prefix("perm_axes:") {
+            let perm: Vec<usize> = perm.split(',').map(|a| a.parse().unwrap()).collect();
+            Frame::perm_axes(p3d, &perm)
+        } else if let Some(rest) = op.strip_prefix("set_unit:") {
+            // A Frame attribute set, which keeps the FrameSet's integrity by
+            // remapping the current Frame.
+            let (axis, unit) = rest.split_once(':').unwrap();
+            Frame::set_unit(p3d, axis.parse().unwrap(), unit)
+        } else if op == "remove_frame:current" {
+            p3d.remove_frame(FrameRef::Current)
+        } else if let Some(n) = op.strip_prefix("remove_frame:") {
+            p3d.remove_frame(FrameRef::Index(n.parse().unwrap()))
+        } else if let Some(domain) = op.strip_prefix("find_frame:") {
+            p3d.find_frame_template(&basic(3, domain), domain)?.unwrap();
+            Ok(())
+        } else {
+            panic!("unknown operation {op}")
+        }
+    }
+
+    #[test]
+    fn plot3d_change_bookkeeping_matches_the_c_library() {
+        let mut failures = Vec::new();
+        for (n, case) in construct_oracle::CHANGE_CASES.iter().enumerate() {
+            let start = construct_oracle::CONSTRUCT_CASES
+                .iter()
+                .find(|c| c.id == case.id)
+                .unwrap();
+            let mut p3d =
+                Plot3D::new(frame(start.id).as_ref(), start.graphbox, start.basebox).unwrap();
+            case.op
+                .split(';')
+                .try_for_each(|op| apply_op(&mut p3d, op))
+                .unwrap();
+            if let Some(d) = bookkeeping_differences(&p3d, &case.state) {
+                failures.push(format!("change {n} ({} {}): {d}", case.id, case.op));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
     #[test]
     fn plot3d_bookkeeping_matches_the_c_library() {
         let mut failures = Vec::new();
@@ -862,37 +1172,12 @@ mod tests {
                 Plot3D::new(frame(case.id).as_ref(), case.graphbox, case.basebox)
             }
             .unwrap();
-            let got = format!(
-                "{:?}",
-                (
-                    p3d.base_plot,
-                    p3d.axis_plot,
-                    p3d.axis_index,
-                    p3d.root_corner.is_some(),
-                    p3d.plot.graphics_box(),
-                    p3d.plot.test_grf().then(|| p3d.plot.grf()),
-                    p3d.norm,
-                )
-            );
-            let want = format!(
-                "{:?}",
-                (
-                    case.base_plot,
-                    case.axis_plot,
-                    case.axis_index,
-                    case.root_corner_set,
-                    case.part_bounds,
-                    case.part_grf,
-                    [None::<f64>; 3],
-                )
-            );
-            if got != want {
-                failures.push(format!("case {n} ({}): got {got}, C gives {want}", case.id));
+            if let Some(d) = bookkeeping_differences(&p3d, case) {
+                failures.push(format!("case {n} ({}): {d}", case.id));
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
-
     #[test]
     fn root_corner_letters_round_trip() {
         for bits in 0..8 {

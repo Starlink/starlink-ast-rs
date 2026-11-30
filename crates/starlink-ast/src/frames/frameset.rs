@@ -233,6 +233,14 @@ pub struct FrameSet {
     /// when this is true, as C's `GetBase`/`GetCurrent` exchange its stored
     /// `base`/`current`; a dump writes the stored ones.
     inverted: bool,
+    /// While a class built on this FrameSet makes a change, the remappings
+    /// the change asks for, each a 0-based Frame index and its Mapping, left
+    /// for that class to carry out; `None` the rest of the time.
+    // C: RemapFrame calls astSetCurrent through the vtab twice before it
+    // remaps (frameset.c:8664, :8672), which a Plot3D overrides to update its
+    // inner Plots; the class makes those calls itself and then remaps
+    // (`Plot3D::with_plot_integrity`).
+    deferred_remaps: Option<Vec<(usize, DynMapping)>>,
 }
 
 impl Clone for FrameSet {
@@ -262,6 +270,7 @@ impl Clone for FrameSet {
             mapping_flags: self.mapping_flags.clone(),
             use_defs: self.use_defs,
             inverted: self.inverted,
+            deferred_remaps: None,
         }
     }
 }
@@ -336,6 +345,11 @@ impl FrameSet {
         if let Some(old) = base.as_frameset_mut() {
             return Self::taking_frames_of(old);
         }
+        // A class built on a FrameSet that gives no mutable access to it
+        // (a Plot3D) gives copies of its Frames.
+        if let Some(old) = base.as_frameset() {
+            return Self::taking_frames_of(&mut old.clone());
+        }
         Self {
             frames: vec![base],
             edges: Vec::new(),
@@ -352,6 +366,7 @@ impl FrameSet {
             mapping_flags: crate::mappings::MappingFlags::default(),
             use_defs: None,
             inverted: false,
+            deferred_remaps: None,
         }
     }
 
@@ -378,6 +393,7 @@ impl FrameSet {
             mapping_flags,
             use_defs: None,
             inverted: old.inverted,
+            deferred_remaps: None,
         }
     }
 
@@ -982,6 +998,10 @@ impl FrameSet {
     // `tidy_nodes` then collapses any node left redundant.
     pub fn remap_frame(&mut self, which: FrameRef, map: DynMapping) -> AstResult<()> {
         let idx = self.resolve(which)?;
+        if let Some(pending) = &mut self.deferred_remaps {
+            pending.push((idx, map));
+            return Ok(());
+        }
         // C clears the Variant of the Frame before remapping it, since its
         // variant Mappings are stored against the node it leaves; a Frame
         // that only mirrors another's variants keeps the mirror
@@ -990,9 +1010,31 @@ impl FrameSet {
         self.remap_node(idx, map)
     }
 
+    /// Leave the remappings asked for from now on to the caller, which
+    /// takes them with [`take_deferred_remaps`](FrameSet::take_deferred_remaps)
+    /// and carries each out with
+    /// [`drop_remapped_variants`](FrameSet::drop_remapped_variants) and
+    /// [`remap_node`](FrameSet::remap_node), as `remap_frame` would.
+    pub(crate) fn defer_remaps(&mut self) {
+        self.deferred_remaps = Some(Vec::new());
+    }
+
+    /// The remappings asked for since
+    /// [`defer_remaps`](FrameSet::defer_remaps), after which remappings are
+    /// carried out again as they are asked for.
+    pub(crate) fn take_deferred_remaps(&mut self) -> Vec<(usize, DynMapping)> {
+        self.deferred_remaps.take().unwrap_or_default()
+    }
+
+    /// Remove the variant Mappings of the Frame at 0-based `idx`, as
+    /// remapping it does first.
+    pub(crate) fn drop_remapped_variants(&mut self, idx: usize) {
+        self.frame_variants[idx] = None;
+    }
+
     /// Move the Frame at 0-based `idx` to a new node linked to its old one
     /// by `map`, keeping its variant Mappings.
-    fn remap_node(&mut self, idx: usize, map: DynMapping) -> AstResult<()> {
+    pub(crate) fn remap_node(&mut self, idx: usize, map: DynMapping) -> AstResult<()> {
         let old_node = self.node_map[idx];
 
         // Validate map dimensions match the frame's axis count.
@@ -3291,6 +3333,7 @@ impl Serializable for FrameSet {
             use_defs: object
                 .get("UseDfs")
                 .map(|_| object.get_int("UseDfs", 1) != 0),
+            deferred_remaps: None,
         })
     }
 }

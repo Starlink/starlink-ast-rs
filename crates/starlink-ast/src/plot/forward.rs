@@ -502,6 +502,12 @@ impl Frame for Plot {
     fn as_frameset_mut(&mut self) -> Option<&mut FrameSet> {
         Some(&mut self.frameset)
     }
+    fn select_current_frame(&mut self, iframe: usize) -> AstResult<()> {
+        Frame::select_current_frame(&mut self.frameset, iframe)
+    }
+    fn select_base_frame(&mut self, iframe: usize) -> AstResult<()> {
+        Frame::select_base_frame(&mut self.frameset, iframe)
+    }
     fn gap(&self, axis: usize, gap: f64) -> AstResult<(f64, Option<i32>)> {
         Frame::gap(&self.frameset, axis, gap)
     }

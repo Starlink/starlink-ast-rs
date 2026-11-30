@@ -62,7 +62,10 @@ OWN_MAPPING = {
 # Methods a Plot3D implements itself, with the body each gets; plot3d/mod.rs
 # holds the helpers they call. Transform is not among them: a Plot3D
 # transforms as its FrameSet does (plot3d.c Transform). Its attribute strings
-# are those of its Plot part.
+# are those of its Plot part. It gives no mutable FrameSet, and a search that
+# selects one of its Frames does so through its own set_current and set_base,
+# as frameset.c's FindFrame and ConvertX reach plot3d.c's SetCurrent through
+# the vtab, so that the inner Plots follow the current Frame.
 OWN_FRAME_3D = {
     "snapshot": "self.plot3d_snapshot()",
     "equal": "self.frame_equal(other)",
@@ -70,7 +73,9 @@ OWN_FRAME_3D = {
     "frame_without_regions": "self.plot3d_frame_without_regions()",
     "simplify_frame": "self.plot3d_simplify_frame()",
     "as_frameset": "Some(self.plot.frameset())",
-    "as_frameset_mut": "Some(self.plot.frameset_mut())",
+    "as_frameset_mut": "None",
+    "select_current_frame": "self.set_current(FrameRef::Index(iframe))",
+    "select_base_frame": "self.set_base(FrameRef::Index(iframe))",
     "attr_class": '"Plot3D"',
     "attr_vset": "Frame::attr_vset(&mut self.plot, assignments, text)",
     "attr_clear_list": "Frame::attr_clear_list(&mut self.plot, names)",
@@ -202,7 +207,7 @@ def methods(body):
         i += 1
 
 
-def forward(trait, name, generics, params, ret, where, targets, body=None):
+def forward(trait, name, generics, params, ret, where, targets, body=None, wrap_mut=None):
     parts = [p.strip() for p in split_top(params) if p.strip()]
     receiver, args = parts[0], parts[1:]
     names = [a.split(":", 1)[0].strip().removeprefix("mut ") for a in args]
@@ -215,6 +220,15 @@ def forward(trait, name, generics, params, ret, where, targets, body=None):
         ]
     else:
         call = f"{trait}::{name}({', '.join([target] + names)})"
+        if wrap_mut and trait == "Frame" and "mut" in receiver and "&" not in ret and "'" not in ret:
+            inner = f"{trait}::{name}({', '.join(['fs'] + names)})"
+            wrap = wrap_mut[1] if is_attribute(name) else wrap_mut[0]
+            if ret.startswith("-> AstResult<") and not names:
+                call = f"{wrap}(<FrameSet as {trait}>::{name})"
+            elif ret.startswith("-> AstResult<"):
+                call = f"{wrap}(|fs| {inner})"
+            elif not ret:
+                call = f"let _ = {wrap}(|fs| {{\n            {inner};\n            Ok(())\n        }});"
         # A forwarded argument is only passed on, so a `mut` binding the
         # trait's default body needed is dropped.
         parts = [receiver] + [a.strip().removeprefix("mut ") for a in args]
@@ -246,9 +260,29 @@ TARGETS = {
         OWN_MAPPING_3D,
         "// traits; do not edit. Every method a Plot3D does not implement\n"
         "// itself does what the FrameSet of its Plot part does, as a C Plot3D\n"
-        "// inherits it.\n",
+        "// inherits it; a Frame method that changes the FrameSet does so\n"
+        "// through `with_plot_integrity`, which keeps the inner Plots in step\n"
+        "// with any remapping of the current Frame.\n",
     ),
 }
+
+# The wrappers each type's changing Frame methods go through, if any: one
+# for a method, and one for setting or clearing an attribute, which in C goes
+# through the attribute strings and so through Plot3D's VSet (plot3d.c VSet,
+# which updates the inner Plots afterwards).
+WRAP_MUT = {
+    "plot": None,
+    "plot3d": ("self.with_plot_integrity", "self.with_plot_attribute"),
+}
+
+# Frame methods named set_ or clear_ that are not attributes of the C
+# attribute strings, but protected methods C calls directly.
+NOT_ATTRIBUTES = {"set_frame_flags", "set_active_unit"}
+
+
+def is_attribute(name):
+    """Whether a Frame method sets or clears an attribute."""
+    return name.startswith(("set_", "clear_")) and name not in NOT_ATTRIBUTES
 
 
 def generate(module):
@@ -276,7 +310,17 @@ def generate(module):
         if "Self: Sized" in where:
             continue
         out.append(
-            forward("Frame", name, generics, params, ret, where, targets, own_frame.get(name))
+            forward(
+                "Frame",
+                name,
+                generics,
+                params,
+                ret,
+                where,
+                targets,
+                own_frame.get(name),
+                WRAP_MUT[module],
+            )
         )
     out.append(f"}}\n\nimpl Mapping for {ty} {{\n")
     for name, generics, params, ret, where in methods(mapping):

@@ -308,6 +308,23 @@ The swap happens only when the Plot found first for an axis is not the one that 
 A Plot3D attribute set for that axis then reaches the wrong axis of the labelling Plot, and a dump records the indices as they are (`AxInY1`).
 The port mirrors this (`Plot3D::store_axis_info` in `crates/starlink-ast/src/plot3d/split.rs`); the fix is `this->axis_index2[ axis3d ] = temp;`.
 
+### Plot3D `RemoveFrame` updates its inner Plots before it moves `pix_frame`
+
+`plot3d.c` `RemoveFrame` (plot3d.c:5450) keeps `pix_frame`, the index of the Frame that maps onto the graphics box, on the same Frame by decrementing it after the parent `RemoveFrame` when a Frame before it goes.
+The FrameSet's `RemoveFrame` (frameset.c:8741), which it reaches through Plot's, ends by calling `astSetCurrent` or `astClearCurrent` when the Current attribute is set and the Frame removed is the current Frame or one before it, and those are Plot3D's overrides, which run `UpdatePlots`.
+`UpdatePlots` therefore runs with the old `pix_frame`, one too large: it makes that index the base Frame of a copy of the FrameSet and then removes the copy's Frame 1, taking it to be the graphics Frame.
+Removing the graphics Frame itself (Frame 1 of a Plot3D built from a FrameSet whose base Frame is its first) hides this, because the copy then loses the pixel Frame instead of the graphics Frame and the split starts from the same Frame either way (`plot3d_construct_probe.c`'s `remove_frame:1` changes, whose inner Plots show the Frame after the pixel Frame).
+Where a Frame other than the graphics Frame comes before the pixel Frame, the split starts one Frame too far on, or, when the pixel Frame was the last Frame, `astSetBase` reports `AST__FRMIN` after the Frame has been removed and `pix_frame` is left pointing past the end (the `frame4` `remove_frame:2` change).
+The port mirrors this (`Plot3D::remove_frame` in `crates/starlink-ast/src/plot3d/mod.rs` runs `update_plots` before it moves `pix_frame`); the fix is to decrement `pix_frame` before calling the parent `RemoveFrame`, restoring it if that fails.
+
+### Plot3D updates its inner Plots before a remapping of its current Frame
+
+The FrameSet's `RemapFrame` (frameset.c:8552) makes the Frame current with `astSetCurrent`, clears its variants and makes the old current Frame current again, all through the vtab, before it remaps the Frame; on a Plot3D each `astSetCurrent` is plot3d.c's `SetCurrent`, which runs `UpdatePlots`.
+`PermAxes` (frameset.c:8196) and `RestoreIntegrity` (frameset.c:9499) permute or change the current Frame first and remap it after, so both `UpdatePlots` calls see the changed Frame with the Mapping not yet changed to match.
+An attribute set through the attribute strings is then put right by the `UpdatePlots` that plot3d.c's `VSet` runs afterwards (`plot3d_construct_probe.c`'s `set_unit:3:GHz` change), but `astPermAxes` has no such call.
+Swapping the sky axes of a spectral cube's Plot3D (`perm_axes:2,1,3`) gives inner Plots whose sky Frame has its axes swapped over unswapped values; the invisible grid that finds each Plot's default Edge then reports `AST__INTER` ("No grid curves can be drawn for axis 1"), which stops the remapping, leaving the Frame permuted and the Mapping as it was.
+The port mirrors this (`Plot3D::with_plot_integrity` in `crates/starlink-ast/src/plot3d/mod.rs`, with `FrameSet` leaving the remapping to it); the fix is for `PermAxes` and `RemapFrame` on a Plot3D to update the inner Plots after the remapping rather than before.
+
 ### Plot `Trans` normalises the caller's input and clips only some output axes
 
 `plot.c` `Trans` (plot.c:28181), the body of a Plot's `Transform`, finds the positions in the clipping Frame by taking a clone of the input PointSet when the clipping Frame is the base Frame (going forward) or the current Frame (going backward), and then normalises them in place, so the caller's input points are changed by the call.

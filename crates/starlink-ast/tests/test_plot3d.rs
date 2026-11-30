@@ -14,7 +14,8 @@
 //! with `astPlot3D` from the Frames that `frame` below builds from the same
 //! ids, and records the FrameSet each is, the three Plots it holds, and
 //! points transformed through it, and the constructions C rejects with their
-//! messages.
+//! messages; then the same state after each of a list of changes to the
+//! Frames of a Plot3D, and the changes C refuses.
 
 // Generated; formatted by its generator rather than rustfmt.
 #[rustfmt::skip]
@@ -27,9 +28,10 @@ use std::path::PathBuf;
 use starlink_ast::coords::PointSet;
 use starlink_ast::error::ErrorCode;
 use starlink_ast::frames::{
-    BasicFrame, BasicFrameBuilder, CmpFrame, Frame, FrameRef, FrameSet, SkyFrame,
+    BasicFrame, BasicFrameBuilder, CmpFrame, Frame, FrameRef, FrameSearch, FrameSet, SkyFrame,
+    SkySystem,
 };
-use starlink_ast::mappings::{Mapping, MatrixMap, UnitMap};
+use starlink_ast::mappings::{Mapping, MatrixMap, PermMap, UnitMap};
 use starlink_ast::plot::{Edge, Plot};
 use starlink_ast::plot3d::{Plane, Plot3D};
 use starlink_ast::regions::BoxRegion;
@@ -217,7 +219,86 @@ fn inner_differences(plot: &Plot, want: &construct::Inner) -> Vec<String> {
     if got != wanted {
         out.push(format!("got {got}\n      C gives {wanted}"));
     }
+    let units = [cur.unit(1).unwrap(), cur.unit(2).unwrap()];
+    if units != want.units {
+        out.push(format!("units {units:?}, C gives {:?}", want.units));
+    }
+    let [xlo, ylo, xhi, yhi] = plot.graphics_box();
+    let centre = plot
+        .transform(
+            &PointSet::from_rows([[0.5 * (xlo + xhi), 0.5 * (ylo + yhi)]]),
+            true,
+        )
+        .unwrap();
+    let centre = centre.point(0).to_vec();
+    if !crate::common::c_values_eq(&centre, &want.centre) {
+        out.push(format!("centre {centre:?}, C gives {:?}", want.centre));
+    }
     out
+}
+
+/// How the Plot3D differs from the state the probe recorded: its Frames,
+/// graphics box and pixel Frame, its three Plots, and points transformed
+/// through it.
+fn state_differences(p3d: &Plot3D, case: &construct::Construct) -> Vec<String> {
+    let mut failures = Vec::new();
+    let fs = Frame::as_frameset(p3d).unwrap();
+    let domains: Vec<String> = (1..=fs.nframe())
+        .map(|i| fs.frame(FrameRef::Index(i)).unwrap().domain().to_string())
+        .collect();
+    let got = format!(
+        "{:?}",
+        (
+            fs.nframe(),
+            fs.base_index(),
+            fs.current_index(),
+            domains,
+            p3d.graphics_box(),
+            p3d.pix_frame(),
+        )
+    );
+    let want = format!(
+        "{:?}",
+        (
+            case.nframe,
+            case.base,
+            case.current,
+            case.domains.to_vec(),
+            case.gbox,
+            case.pix_frame,
+        )
+    );
+    if got != want {
+        failures.push(format!("got {got}, C gives {want}"));
+        return failures;
+    }
+    for (plane, inner) in [Plane::Xy, Plane::Xz, Plane::Yz].iter().zip(&case.planes) {
+        for d in inner_differences(p3d.plane(*plane), inner) {
+            failures.push(format!("{plane:?}: {d}"));
+        }
+    }
+    for (p, g) in case.graphics.iter().enumerate() {
+        let fwd = p3d.transform(&PointSet::from_rows([g]), true).unwrap();
+        let fwd = fwd.point(0).to_vec();
+        if !crate::common::c_values_eq(&fwd, case.forward[p]) {
+            failures.push(format!(
+                "point {p}: forward {fwd:?}, C gives {:?}",
+                case.forward[p]
+            ));
+            continue;
+        }
+        let back = p3d
+            .transform(&PointSet::from_rows([case.forward[p]]), false)
+            .unwrap();
+        let back = back.point(0).to_vec();
+        if !crate::common::c_values_eq(&back, &case.inverse[p]) {
+            failures.push(format!(
+                "point {p}: inverse {back:?}, C gives {:?}",
+                case.inverse[p]
+            ));
+        }
+    }
+    failures
 }
 
 #[test]
@@ -231,64 +312,223 @@ fn plot3d_construction_matches_the_c_library() {
                 continue;
             }
         };
-        let fs = Frame::as_frameset(&p3d).unwrap();
-        let domains: Vec<String> = (1..=fs.nframe())
-            .map(|i| fs.frame(FrameRef::Index(i)).unwrap().domain().to_string())
-            .collect();
-        let got = format!(
-            "{:?}",
-            (
-                fs.nframe(),
-                fs.base_index(),
-                fs.current_index(),
-                domains,
-                p3d.graphics_box(),
-                p3d.pix_frame(),
-            )
-        );
-        let want = format!(
-            "{:?}",
-            (
-                case.nframe,
-                case.base,
-                case.current,
-                case.domains.to_vec(),
-                case.gbox,
-                case.pix_frame,
-            )
-        );
-        if got != want {
-            failures.push(format!("case {n} ({}): got {got}, C gives {want}", case.id));
-            continue;
-        }
-        for (plane, inner) in [Plane::Xy, Plane::Xz, Plane::Yz].iter().zip(&case.planes) {
-            for d in inner_differences(p3d.plane(*plane), inner) {
-                failures.push(format!("case {n} ({}) {plane:?}: {d}", case.id));
-            }
-        }
-        for (p, g) in case.graphics.iter().enumerate() {
-            let fwd = p3d.transform(&PointSet::from_rows([g]), true).unwrap();
-            let fwd = fwd.point(0).to_vec();
-            if !crate::common::c_values_eq(&fwd, case.forward[p]) {
-                failures.push(format!(
-                    "case {n} ({}) point {p}: forward {fwd:?}, C gives {:?}",
-                    case.id, case.forward[p]
-                ));
-                continue;
-            }
-            let back = p3d
-                .transform(&PointSet::from_rows([case.forward[p]]), false)
-                .unwrap();
-            let back = back.point(0).to_vec();
-            if !crate::common::c_values_eq(&back, &case.inverse[p]) {
-                failures.push(format!(
-                    "case {n} ({}) point {p}: inverse {back:?}, C gives {:?}",
-                    case.id, case.inverse[p]
-                ));
-            }
+        for d in state_differences(&p3d, case) {
+            failures.push(format!("case {n} ({}) {d}", case.id));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The Plot3D of the first construction case of `id`, which the changes
+/// start from, as the probe builds it.
+fn change_start(id: &str) -> Plot3D {
+    let case = construct::CONSTRUCT_CASES
+        .iter()
+        .find(|c| c.id == id)
+        .unwrap();
+    build(case.id, case.graphbox, case.basebox).unwrap()
+}
+
+/// Apply one of the probe's operations to a Plot3D.
+fn apply_op(p3d: &mut Plot3D, op: &str) -> starlink_ast::error::AstResult<()> {
+    if let Some(n) = op.strip_prefix("set_current:") {
+        p3d.set_current(FrameRef::Index(n.parse().unwrap()))
+    } else if op == "clear_current" {
+        p3d.clear_current()
+    } else if op == "add_galactic" {
+        // A Galactic sky with a 1-D Frame, joined to the current Frame by a
+        // UnitMap, made current.
+        let sky = CmpFrame::new(
+            Box::new(SkyFrame::new(SkySystem::Galactic)),
+            Box::new(basic(1, "EXTRA")),
+        )
+        .unwrap();
+        p3d.add_frame(
+            FrameRef::Current,
+            Box::new(UnitMap::new(3).unwrap()),
+            Box::new(sky),
+        )?;
+        let nframe = Frame::as_frameset(p3d).unwrap().nframe();
+        p3d.set_current(FrameRef::Index(nframe))
+    } else if op == "add_perm" {
+        // The current Frame's axes in the order 3, 1, 2, joined to it by a
+        // PermMap.
+        let perm = PermMap::new(&[2, 3, 1], &[3, 1, 2], &[]).unwrap();
+        p3d.add_frame(
+            FrameRef::Current,
+            Box::new(perm),
+            Box::new(basic(3, "PERM")),
+        )
+    } else if let Some(perm) = op.strip_prefix("perm_axes:") {
+        let perm: Vec<usize> = perm.split(',').map(|a| a.parse().unwrap()).collect();
+        Frame::perm_axes(p3d, &perm)
+    } else if let Some(rest) = op.strip_prefix("set_unit:") {
+        // A Frame attribute set, which keeps the FrameSet's integrity by
+        // remapping the current Frame.
+        let (axis, unit) = rest.split_once(':').unwrap();
+        Frame::set_unit(p3d, axis.parse().unwrap(), unit)
+    } else if op == "remove_frame:current" {
+        p3d.remove_frame(FrameRef::Current)
+    } else if let Some(n) = op.strip_prefix("remove_frame:") {
+        p3d.remove_frame(FrameRef::Index(n.parse().unwrap()))
+    } else if let Some(domain) = op.strip_prefix("find_frame:") {
+        // A 3-D Frame with the Domain, which only the Frame of that Domain
+        // matches.
+        let template = basic(3, domain);
+        p3d.find_frame_template(&template, domain)?
+            .expect("the Frame of the Domain is found");
+        Ok(())
+    } else {
+        panic!("unknown operation {op}")
+    }
+}
+
+/// Apply a change's operations, separated by `;`, in turn.
+fn apply_change(p3d: &mut Plot3D, ops: &str) -> starlink_ast::error::AstResult<()> {
+    ops.split(';').try_for_each(|op| apply_op(p3d, op))
+}
+
+/// Changing the current Frame of a Plot3D, by selecting it, clearing it,
+/// adding a Frame, removing one or finding one, leaves its inner Plots as C
+/// leaves them: each holds the new current Frame's pair of axes for its
+/// plane, labelled for the root corner. The current Frame may be the
+/// graphics Frame itself, which the Plots cannot show, so they show the last
+/// Frame; it may pair its axes differently, as the pixel Frame of a cube
+/// whose spectral axis comes first does.
+#[test]
+fn plot3d_frameset_changes_match_the_c_library() {
+    let mut failures = Vec::new();
+    for (n, case) in construct::CHANGE_CASES.iter().enumerate() {
+        let mut p3d = change_start(case.id);
+        if let Err(e) = apply_change(&mut p3d, case.op) {
+            failures.push(format!("change {n} ({} {}): {e}", case.id, case.op));
+            continue;
+        }
+        for d in state_differences(&p3d, &case.state) {
+            failures.push(format!("change {n} ({} {}) {d}", case.id, case.op));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    for (id, op) in [("test1", "set_current:1"), ("cube", "set_current:1")] {
+        assert!(
+            construct::CHANGE_CASES
+                .iter()
+                .any(|c| c.id == id && c.op == op),
+            "{id} {op}"
+        );
+    }
+}
+
+/// Permuting the axes of a Plot3D remaps its current Frame, and the inner
+/// Plots are brought up to date before the remapping, as in the C library:
+/// they see the permuted Frame with the Mapping not yet permuted. With the
+/// sky axes of a cube swapped, the Plots' grids then find no curves for the
+/// first axis, the error stops the remapping, and the Plot3D is left with
+/// its axes permuted but its Mapping as it was.
+#[test]
+fn plot3d_permuting_axes_updates_the_plots_before_the_remap() {
+    let r = construct::CHANGE_REFUSALS
+        .iter()
+        .find(|r| r.op.starts_with("perm_axes:"))
+        .unwrap();
+    assert_eq!(r.code, "Inter");
+    let mut p3d = change_start(r.id);
+    let fresh = change_start(r.id);
+    let err = apply_change(&mut p3d, r.op).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Inter, "{err}");
+    assert_eq!(err.message(), r.messages[0]);
+    let point = PointSet::from_rows([[0.25, -0.5, 0.75]]);
+    assert_eq!(
+        p3d.transform(&point, true).unwrap().point(0),
+        fresh.transform(&point, true).unwrap().point(0)
+    );
+    let label = |p: &Plot3D, axis| {
+        Frame::as_frameset(p)
+            .unwrap()
+            .current()
+            .label(axis)
+            .unwrap()
+    };
+    assert_eq!(label(&p3d, 1), label(&fresh, 2));
+    assert_eq!(label(&p3d, 2), label(&fresh, 1));
+}
+
+/// The Frame that defines the Mapping onto the graphics box, the original
+/// base Frame, cannot be removed, and the Plot3D is left as it was.
+#[test]
+fn plot3d_refuses_to_remove_its_pixel_frame() {
+    let mut n = 0;
+    for r in construct::CHANGE_REFUSALS
+        .iter()
+        .filter(|r| r.code == "Pxfrrm")
+    {
+        let mut p3d = change_start(r.id);
+        let before = Frame::as_frameset(&p3d).unwrap().nframe();
+        let err = apply_change(&mut p3d, r.op).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Pxfrrm, "{} {}: {err}", r.id, r.op);
+        assert_eq!(err.message(), r.messages[0], "{} {}", r.id, r.op);
+        assert_eq!(Frame::as_frameset(&p3d).unwrap().nframe(), before);
+        n += 1;
+    }
+    assert_eq!(n, 2);
+}
+
+/// Removing a Frame before the pixel Frame keeps the pixel Frame the same
+/// Frame at its new index, and removing the current Frame leaves the pixel
+/// Frame where it was; either way the pixel Frame still cannot be removed.
+/// The inner Plots follow the removal as C's do, before the index moves.
+#[test]
+fn plot3d_pixel_frame_follows_a_removal() {
+    let mut n = 0;
+    for case in construct::CHANGE_CASES
+        .iter()
+        .filter(|c| c.op.starts_with("remove_frame:"))
+    {
+        let mut p3d = change_start(case.id);
+        let before = p3d.pix_frame();
+        let domain = |p: &Plot3D, i: usize| {
+            let fs = Frame::as_frameset(p).unwrap();
+            fs.frame(FrameRef::Index(i)).unwrap().domain().to_string()
+        };
+        let pix_domain = domain(&p3d, before);
+        apply_change(&mut p3d, case.op).unwrap();
+        let shift = usize::from(case.op == "remove_frame:1");
+        assert_eq!(p3d.pix_frame(), before - shift, "{} {}", case.id, case.op);
+        assert_eq!(
+            p3d.pix_frame(),
+            case.state.pix_frame,
+            "{} {}",
+            case.id,
+            case.op
+        );
+        assert_eq!(domain(&p3d, p3d.pix_frame()), pix_domain);
+        let err = p3d
+            .remove_frame(FrameRef::Index(p3d.pix_frame()))
+            .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Pxfrrm);
+        n += 1;
+    }
+    assert_eq!(n, 4);
+
+    // The inner Plots follow a removal before the pixel Frame's index moves,
+    // as in the C library, so they look for the pixel Frame one place too
+    // far on. Removing the current Frame of a Plot3D whose pixel Frame is
+    // last (that of a 4-D Frame, whose third Frame it is) then fails after
+    // the Frame is gone, and the pixel Frame's index is left as it was.
+    let r = construct::CHANGE_REFUSALS
+        .iter()
+        .find(|r| r.id == "frame4")
+        .unwrap();
+    assert_eq!(r.code, "Frmin");
+    let mut p3d = change_start(r.id);
+    let before = Frame::as_frameset(&p3d).unwrap().nframe();
+    let pix = p3d.pix_frame();
+    let err = apply_change(&mut p3d, r.op).unwrap_err();
+    // The message is the FrameSet's, which words an index out of range in
+    // its own way.
+    assert_eq!(err.code(), ErrorCode::Frmin, "{err}");
+    assert_eq!(Frame::as_frameset(&p3d).unwrap().nframe(), before - 1);
+    assert_eq!(p3d.pix_frame(), pix);
 }
 
 /// The refusal case for `id`, whose code the probe recorded as `code`.

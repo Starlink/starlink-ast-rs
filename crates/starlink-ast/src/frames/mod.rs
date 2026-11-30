@@ -2233,8 +2233,37 @@ pub trait Frame: AsAny + AsDynFrame + Send + fmt::Debug {
     /// that class does itself: removing a Frame of a Plot this way does not
     /// keep its clipping region on the right Frame, which
     /// [`Plot::remove_frame`](crate::plot::Plot::remove_frame) does.
+    /// A [`Plot3D`](crate::plot3d::Plot3D) gives `None`, since its inner
+    /// Plots must follow every change of its current Frame.
     fn as_frameset_mut(&mut self) -> Option<&mut FrameSet> {
         None
+    }
+
+    /// Make Frame `iframe` (1-based) the current Frame, as finding a
+    /// coordinate system in a FrameSet does; for a Frame that is not a
+    /// FrameSet, nothing.
+    ///
+    /// A class built on a FrameSet that keeps other state in step with its
+    /// current Frame does so here too.
+    // C: astSetCurrent, which frameset.c's FindFrame calls through the vtab,
+    // so that a subclass override (plot3d.c SetCurrent) runs.
+    #[doc(hidden)]
+    fn select_current_frame(&mut self, iframe: usize) -> AstResult<()> {
+        match self.as_frameset_mut() {
+            Some(fs) => fs.set_current(FrameRef::Index(iframe)),
+            None => Ok(()),
+        }
+    }
+
+    /// Make Frame `iframe` (1-based) the base Frame, as finding a conversion
+    /// through a FrameSet does; for a Frame that is not a FrameSet, nothing.
+    // C: astSetBase, which frameset.c's ConvertX calls through the vtab.
+    #[doc(hidden)]
+    fn select_base_frame(&mut self, iframe: usize) -> AstResult<()> {
+        match self.as_frameset_mut() {
+            Some(fs) => fs.set_base(FrameRef::Index(iframe)),
+            None => Ok(()),
+        }
     }
 
     /// Choose a "nice" gap between major tick marks on an axis.
@@ -3100,12 +3129,8 @@ pub trait FrameSearch: Frame {
         let Some(route) = find_frame::convert_route(self.as_dyn_frame(), &*to, &domainlist)? else {
             return Ok(None);
         };
-        if let Some(fs) = self.as_frameset_mut() {
-            fs.set_base(FrameRef::Index(route.from_frame))?;
-        }
-        if let Some(fs) = to.as_frameset_mut() {
-            fs.set_base(FrameRef::Index(route.to_frame))?;
-        }
+        self.select_base_frame(route.from_frame)?;
+        to.select_base_frame(route.to_frame)?;
         Ok(Some(route.fs))
     }
 
@@ -3250,9 +3275,7 @@ pub trait FrameSearch: Frame {
         else {
             return Ok(None);
         };
-        if let Some(fs) = self.as_frameset_mut() {
-            fs.set_current(FrameRef::Index(iframe))?;
-        }
+        self.select_current_frame(iframe)?;
         Ok(Some(found))
     }
 }
