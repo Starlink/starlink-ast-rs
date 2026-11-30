@@ -111,13 +111,72 @@ struct SceneKey {
     attr: String,
 }
 
+/// Degrees of azimuth or elevation per pixel of mouse drag.
+const DEGREES_PER_PIXEL: f32 = 0.5;
+/// Points of scroll per 1.1-fold zoom step.
+const POINTS_PER_ZOOM_STEP: f32 = 50.0;
+/// The smallest and largest window, as multiples of the auto window.
+const ZOOM_RANGE: (f32, f32) = (0.2, 10.0);
+
+/// `orbit` after the mouse is dragged by `delta` points: dragging right turns
+/// the azimuth back and dragging down raises the elevation.
+fn orbit_after_drag(orbit: Orbit, delta: egui::Vec2) -> Orbit {
+    orbit
+        .with_azimuth(orbit.azimuth() - DEGREES_PER_PIXEL * delta.x)
+        .with_elevation(orbit.elevation() + DEGREES_PER_PIXEL * delta.y)
+}
+
+/// The window's scale relative to the auto window after `scroll` points of
+/// wheel from the scale `zoom` (positive scroll zooms in).
+///
+/// Each 50 points shrinks the window 1.1-fold about its center, and the
+/// scale stays within `ZOOM_RANGE`.
+/// Perspective and orthographic views zoom alike: the eye never moves, so
+/// the strength of the perspective is the same at every zoom.
+fn zoom(zoom: f32, scroll: f32) -> f32 {
+    (zoom * 1.1f32.powf(-scroll / POINTS_PER_ZOOM_STEP)).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1)
+}
+
+/// The auto view: the orbit a scene was recorded with, at the auto window.
+fn reset(auto: &(Orbit, Window)) -> (Orbit, f32) {
+    (auto.0, 1.0)
+}
+
 /// A recorded scene with the auto camera's orbit and window for the case's
-/// graphics box, and the box's center.
+/// graphics box, the box's center, and the view being shown.
+///
+/// The view's orbit keeps the auto distance; zooming scales the window, by
+/// `zoom` relative to the auto window, the same way in either projection.
 struct Recorded {
     scene: Scene,
+    auto: (Orbit, Window),
     orbit: Orbit,
-    window: Window,
+    zoom: f32,
     center: [f32; 3],
+}
+
+impl Recorded {
+    /// The window the view is seen through: the auto window scaled by the
+    /// zoom.
+    fn window(&self) -> Window {
+        self.auto.1.scaled(self.zoom)
+    }
+
+    /// Zoom by `scroll` points of wheel (positive zooms in).
+    fn scroll(&mut self, scroll: f32) {
+        self.zoom = zoom(self.zoom, scroll);
+    }
+
+    /// Switch between a perspective and an orthographic view, keeping the
+    /// orbit's angles and distance and the zoom.
+    fn set_perspective(&mut self, perspective: bool) {
+        self.orbit = self.orbit.with_perspective(perspective);
+    }
+
+    /// Return to the auto view.
+    fn reset(&mut self) {
+        (self.orbit, self.zoom) = reset(&self.auto);
+    }
 }
 
 /// What a projection of a scene was made for: a change to any of it
@@ -126,7 +185,7 @@ struct Recorded {
 struct ViewKey {
     scene_key: SceneKey,
     orbit: Orbit,
-    window: Window,
+    zoom: f32,
     /// The drawing rectangle, rounded to whole points.
     rect: [i32; 4],
     /// The screen scale, since egui's text layout is only good for the
@@ -148,21 +207,10 @@ struct SceneCache {
 }
 
 impl SceneCache {
-    /// The shapes of 3-D case `case`, number `index` in the list, with the
-    /// attributes `attr`, seen from the auto orbit and drawn to fill `rect`;
-    /// recorded only when the case or attributes change and projected only
-    /// when anything else does.
-    #[allow(clippy::too_many_arguments)]
-    fn shapes(
-        &mut self,
-        ctx: &egui::Context,
-        rect: Rect,
-        index: usize,
-        case: &DemoCase3d,
-        attr: &str,
-        foreground: Color32,
-        background: Color32,
-    ) -> Result<&[Shape], String> {
+    /// Record 3-D case `case`, number `index` in the list, with the
+    /// attributes `attr`, unless that is the scene already held; the view
+    /// starts at the auto orbit.
+    fn record(&mut self, index: usize, case: &DemoCase3d, attr: &str) {
         let scene_key = SceneKey {
             case: index,
             attr: attr.to_owned(),
@@ -175,21 +223,42 @@ impl SceneCache {
                     Orbit::auto(lbnd, ubnd).map_err(|e| e.message().to_owned())?;
                 Ok(Recorded {
                     scene,
+                    auto: (orbit, window),
                     orbit,
-                    window,
+                    zoom: 1.0,
                     center,
                 })
             });
-            self.scene = Some((scene_key.clone(), recorded));
+            self.scene = Some((scene_key, recorded));
         }
-        let Some((_, recorded)) = &self.scene else {
-            unreachable!("a scene was recorded above");
+    }
+
+    /// The recorded scene's view, if the scene recorded.
+    fn recorded_mut(&mut self) -> Option<&mut Recorded> {
+        match &mut self.scene {
+            Some((_, Ok(recorded))) => Some(recorded),
+            _ => None,
+        }
+    }
+
+    /// The shapes of the recorded scene, seen from its current view and
+    /// drawn to fill `rect`; projected only when the view, the rectangle or
+    /// the colors change.
+    fn shapes(
+        &mut self,
+        ctx: &egui::Context,
+        rect: Rect,
+        foreground: Color32,
+        background: Color32,
+    ) -> Result<&[Shape], String> {
+        let Some((scene_key, recorded)) = &self.scene else {
+            return Err("no scene has been recorded".to_owned());
         };
         let recorded = recorded.as_ref().map_err(Clone::clone)?;
         let view_key = ViewKey {
-            scene_key,
+            scene_key: scene_key.clone(),
             orbit: recorded.orbit,
-            window: recorded.window,
+            zoom: recorded.zoom,
             rect: [rect.min.x, rect.min.y, rect.max.x, rect.max.y].map(|v| v.round() as i32),
             pixels_per_point: ctx.pixels_per_point().to_bits(),
             foreground,
@@ -202,7 +271,7 @@ impl SceneCache {
                 rect,
                 &recorded.scene,
                 recorded.orbit,
-                recorded.window,
+                recorded.window(),
                 recorded.center,
                 foreground,
                 background,
@@ -356,14 +425,51 @@ impl eframe::App for DemoApp {
             let visuals = ui.visuals();
             let (foreground, background) = (visuals.text_color(), visuals.panel_fill);
             if let Some(i) = self.selected3d {
-                let case = &self.cases3d[i];
-                match self
-                    .scenes
-                    .shapes(ctx, rect, i, case, &self.applied, foreground, background)
-                {
+                self.scenes.record(i, &self.cases3d[i], &self.applied);
+                let response = ui.allocate_rect(rect, egui::Sense::drag());
+                if let Some(recorded) = self.scenes.recorded_mut() {
+                    let delta = response.drag_delta();
+                    if delta != egui::Vec2::ZERO {
+                        recorded.orbit = orbit_after_drag(recorded.orbit, delta);
+                    }
+                    if response.hovered() {
+                        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+                        if scroll != 0.0 {
+                            recorded.scroll(scroll);
+                        }
+                    }
+                }
+                match self.scenes.shapes(ctx, rect, foreground, background) {
                     Ok(shapes) => ui.painter().extend(shapes.iter().cloned()),
                     Err(message) => {
-                        ui.colored_label(ui.visuals().error_fg_color, message);
+                        // The drag allocation moved the cursor past the
+                        // rect, so the message is placed inside it.
+                        let text = egui::RichText::new(message).color(ui.visuals().error_fg_color);
+                        ui.put(rect, egui::Label::new(text));
+                    }
+                }
+                // The view's controls are drawn after the scene, so they
+                // are painted over it. A change they make is projected on
+                // the next frame.
+                if let Some(recorded) = self.scenes.recorded_mut() {
+                    let mut changed = false;
+                    let mut perspective = recorded.orbit.is_perspective();
+                    let corner = ui.max_rect().min + egui::vec2(8.0, 8.0);
+                    let area = Rect::from_min_size(corner, egui::vec2(160.0, 24.0));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.button("Reset view").clicked() {
+                                recorded.reset();
+                                changed = true;
+                            }
+                            if ui.checkbox(&mut perspective, "Perspective").changed() {
+                                recorded.set_perspective(perspective);
+                                changed = true;
+                            }
+                        });
+                    });
+                    if changed {
+                        ctx.request_repaint();
                     }
                 }
                 return;
@@ -527,21 +633,158 @@ mod tests {
         let mut cache = SceneCache::default();
         for size in [egui::vec2(600.0, 400.0), egui::vec2(800.0, 500.0)] {
             let rect = Rect::from_min_size(Pos2::ZERO, size);
+            cache.record(0, &case, case.attr);
             let ok = run(|ctx| {
                 cache
-                    .shapes(
-                        ctx,
-                        rect,
-                        0,
-                        &case,
-                        case.attr,
-                        Color32::WHITE,
-                        Color32::BLACK,
-                    )
+                    .shapes(ctx, rect, Color32::WHITE, Color32::BLACK)
                     .is_ok()
             });
             assert!(ok);
         }
         assert_eq!((cache.recordings, cache.projections), (1, 2));
+    }
+
+    fn auto_view() -> (Orbit, Window) {
+        let (lbnd, ubnd) = gbox_corners(&test1());
+        let (orbit, window, _) = Orbit::auto(lbnd, ubnd).unwrap();
+        (orbit, window)
+    }
+
+    #[test]
+    fn drag_turns_the_orbit() {
+        let (orbit, _) = auto_view();
+        let turned = orbit_after_drag(orbit, egui::vec2(100.0, 40.0));
+        assert!((turned.azimuth() - (orbit.azimuth() - 50.0)).abs() < 1e-4);
+        assert!((turned.elevation() - (orbit.elevation() + 20.0)).abs() < 1e-4);
+    }
+
+    fn recorded_test1() -> SceneCache {
+        let case = test1();
+        let mut cache = SceneCache::default();
+        cache.record(0, &case, case.attr);
+        cache
+    }
+
+    #[test]
+    fn wheel_scales_the_window_in_both_modes() {
+        let mut cache = recorded_test1();
+        let recorded = cache.recorded_mut().unwrap();
+        let (auto_orbit, auto_window) = recorded.auto;
+        let width = |w: Window| w.x2() - w.x1();
+        for perspective in [true, false] {
+            recorded.reset();
+            recorded.set_perspective(perspective);
+            // Scrolling up by 50 points shrinks the window 1.1-fold, in
+            // either mode, and the eye stays at the auto distance.
+            recorded.scroll(50.0);
+            assert!((recorded.zoom - 1.0 / 1.1).abs() < 1e-6, "{perspective}");
+            assert_eq!(recorded.window(), auto_window.scaled(recorded.zoom));
+            assert!(width(recorded.window()) < width(auto_window));
+            assert_eq!(recorded.orbit.distance(), auto_orbit.distance());
+            // The scale is clamped to [0.2, 10] of the auto window in
+            // either mode.
+            recorded.scroll(1e5);
+            assert_eq!(recorded.zoom, 0.2, "{perspective}");
+            recorded.scroll(-1e5);
+            assert_eq!(recorded.zoom, 10.0, "{perspective}");
+            assert_eq!(recorded.orbit.distance(), auto_orbit.distance());
+        }
+        // Switching the projection leaves the zoom alone.
+        recorded.reset();
+        recorded.scroll(120.0);
+        let zoom = recorded.zoom;
+        recorded.set_perspective(false);
+        assert_eq!(recorded.zoom, zoom);
+        recorded.set_perspective(true);
+        assert_eq!(recorded.zoom, zoom);
+    }
+
+    #[test]
+    fn reset_restores_the_auto_view() {
+        let mut cache = recorded_test1();
+        let recorded = cache.recorded_mut().unwrap();
+        let auto = recorded.auto;
+        recorded.orbit = orbit_after_drag(recorded.orbit, egui::vec2(30.0, -10.0));
+        recorded.set_perspective(false);
+        recorded.scroll(120.0);
+        assert_ne!((recorded.orbit, recorded.zoom), (auto.0, 1.0));
+        recorded.reset();
+        assert_eq!((recorded.orbit, recorded.zoom), (auto.0, 1.0));
+        let mut fresh = recorded_test1();
+        assert_eq!(recorded.window(), fresh.recorded_mut().unwrap().window());
+    }
+
+    #[test]
+    fn a_long_vertical_drag_stops_at_the_elevation_limit() {
+        let (orbit, _) = auto_view();
+        let up = orbit_after_drag(orbit, egui::vec2(0.0, 1000.0));
+        assert_eq!(up.elevation(), 89.0);
+        let down = orbit_after_drag(orbit, egui::vec2(0.0, -1000.0));
+        assert_eq!(down.elevation(), -89.0);
+    }
+
+    #[test]
+    fn a_bad_3d_attribute_shows_its_error_in_the_rect() {
+        let mut app = DemoApp {
+            selected3d: Some(0),
+            applied: "nosuch=1".to_owned(),
+            ..DemoApp::default()
+        };
+        let ctx = egui::Context::default();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(800.0, 600.0))),
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| {
+            eframe::App::update(&mut app, ctx, &mut eframe::Frame::_new_kittest());
+        });
+        let mut found = None;
+        for clipped in &output.shapes {
+            if let Shape::Text(t) = &clipped.shape
+                && t.galley.text().contains("nosuch")
+            {
+                found = Some(t.pos);
+            }
+        }
+        let pos = found.expect("the error text is drawn");
+        assert!(pos.y < 400.0, "{pos:?}");
+    }
+
+    #[test]
+    fn the_view_controls_are_painted_over_the_scene() {
+        let index = cases3d().iter().position(|c| c.name == "test1").unwrap();
+        let mut app = DemoApp {
+            selected3d: Some(index),
+            ..DemoApp::default()
+        };
+        app.reset_attributes();
+        let ctx = egui::Context::default();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(800.0, 600.0))),
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| {
+            eframe::App::update(&mut app, ctx, &mut eframe::Frame::_new_kittest());
+        });
+        let scene = match &app.scenes.view {
+            Some((_, Ok(shapes))) => shapes.clone(),
+            _ => panic!("the scene is projected"),
+        };
+        let last_scene = output
+            .shapes
+            .iter()
+            .rposition(|c| c.shape == *scene.last().unwrap())
+            .expect("the scene is painted");
+        for label in ["Reset view", "Perspective"] {
+            let at = output
+                .shapes
+                .iter()
+                .position(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == label))
+                .unwrap_or_else(|| panic!("{label} is painted"));
+            assert!(
+                at > last_scene,
+                "{label} at {at}, scene ends at {last_scene}"
+            );
+        }
     }
 }
