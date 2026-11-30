@@ -23,7 +23,7 @@ pub(crate) const DEFAULT_MM_PER_WORLD: f64 = 200.0;
 
 /// The character height, in mm, at a text size of 1.
 // C: DEFAULT_CHR_HT (grf3d_log.c:73).
-const DEFAULT_CHR_HT: f64 = 4.0;
+pub(crate) const DEFAULT_CHR_HT: f64 = 4.0;
 
 // C: vectorProduct (grf3d_log.c:194).
 pub(crate) fn vector_product(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {

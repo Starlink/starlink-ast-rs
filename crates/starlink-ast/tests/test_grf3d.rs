@@ -27,7 +27,17 @@
 //! camera from behind and the window kept after a camera set by hand.
 //! C reads these as pixel positions on a 720 x 540 SVG page; `svg_px`
 //! reproduces that page's arithmetic so the assertions read as C's do.
-//! C's SVG drawing tests wait for the projector.
+//!
+//! The projector tests port the SVG drawing expectations of `test_svg`:
+//! each text is recorded as a one-item scene and projected through the
+//! orthographic or perspective camera C's test sets onto an `SvgGrf`, and
+//! the SVG lines are read as C reads them (the anchor, baseline, rotation,
+//! font size and position of the text, the escaping, the blanking polygon,
+//! and nothing drawn for a text in the eye's plane, a box corner there, or an
+//! empty text). C's `test_svg_no_camera` is not ported: the projector always
+//! has a camera, so there is no drawing without one to check.
+//! `comparator_accepts_one_pixel_and_rejects_two` checks the comparator the
+//! Plot3D tests read the reference SVGs with.
 //!
 //! The scene tests check `SceneGrf3d` against the same C module: a Plot3D's
 //! grid drawn through it records one item per drawing call of the stage 3
@@ -50,8 +60,8 @@ use cases::{Call, Expected};
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::error::ErrorCode;
 use starlink_ast::grf::{
-    Camera, Grf3d, GrfAttr, GrfCap, GrfPrimitive, HJust, Justification, LogGrf3d, SceneGrf3d,
-    SceneItem, TextBox3d, VJust, Window,
+    Camera, Grf3d, GrfAttr, GrfCap, GrfPrimitive, HJust, Justification, LogGrf3d, ProjectOptions,
+    Scene, SceneGrf3d, SceneItem, SvgGrf, SvgOptions, TextBox3d, VJust, Window, project_scene,
 };
 use starlink_ast::plot3d::Draw3d;
 
@@ -969,4 +979,394 @@ fn scene_drops_empty_text() {
     assert!(grf.scene().is_empty());
     grf.text("a", ORIGIN, bl, UP, NORM).unwrap();
     assert_eq!(grf.scene().len(), 1);
+}
+
+// The projector. C's `test_svg` draws each text through `grf3d_log.c` onto
+// its SVG page with the camera set; here each text is recorded as a
+// one-item scene and projected onto an `SvgGrf` with its own text blanking
+// off, and the SVG lines after the header are read as C reads them.
+
+/// The orthographic camera on the z axis and the window C's `test_svg`
+/// refits for it over the cube before its text tests.
+fn text_camera() -> (Camera, Window) {
+    let camera = Camera::new(Z_EYE, ORIGIN, UP, 0.0).unwrap();
+    let window = Window::fit(&camera, CUBE_LBND, CUBE_UBND).unwrap();
+    (camera, window)
+}
+
+/// The SVG elements drawn for `scene` through `camera` and `window` on a
+/// 720 x 540 page, blanking under text when `erase`: one line each, the
+/// header and the closing tag removed.
+fn projected(scene: &Scene, camera: &Camera, window: &Window, erase: bool) -> Vec<String> {
+    let mut svg_options = SvgOptions::default();
+    svg_options.erase_under_text = false;
+    let mut svg = SvgGrf::new(Vec::new(), svg_options).unwrap();
+    let mut options = ProjectOptions::default();
+    options.erase = erase;
+    project_scene(scene, camera, window, &mut svg, &options).unwrap();
+    let text = String::from_utf8(svg.finish().unwrap()).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.last(), Some(&"</svg>"));
+    lines[3..lines.len() - 1]
+        .iter()
+        .map(|l| l.to_string())
+        .collect()
+}
+
+/// A scene of one text, recorded at the scale `mm` (200 if `None`) and the
+/// text size `size` (1 if `None`).
+fn text_scene(
+    text: &str,
+    reference: [f32; 3],
+    j: &str,
+    up: [f32; 3],
+    norm: [f32; 3],
+    mm: Option<f64>,
+    size: Option<f64>,
+) -> Scene {
+    let mut grf = SceneGrf3d::new();
+    if let Some(mm) = mm {
+        grf.set_scale(mm);
+    }
+    if let Some(size) = size {
+        grf.attr(GrfAttr::Size, Some(size), GrfPrimitive::Text)
+            .unwrap();
+    }
+    let j = Justification::from_code(j).unwrap();
+    grf.text(text, reference, j, up, norm).unwrap();
+    grf.finish()
+}
+
+/// The single text element C's test reads for one text facing the
+/// orthographic camera.
+fn one_text(text: &str, reference: [f32; 3], j: &str, up: [f32; 3], norm: [f32; 3]) -> String {
+    let (camera, window) = text_camera();
+    let scene = text_scene(text, reference, j, up, norm, None, None);
+    let lines = projected(&scene, &camera, &window, false);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("<text "), "{}", lines[0]);
+    lines[0].clone()
+}
+
+/// The integer value of the attribute `name` of an SVG element, as C's
+/// `svg_attr` reads it.
+fn svg_attr(line: &str, name: &str) -> i32 {
+    let key = format!(" {name}=\"");
+    let start = line
+        .find(&key)
+        .unwrap_or_else(|| panic!("{name} in {line}"))
+        + key.len();
+    let end = start + line[start..].find('"').unwrap();
+    line[start..end].parse().unwrap()
+}
+
+#[test]
+fn text_at_the_origin_draws_unrotated_start_alphabetic() {
+    let (camera, window) = text_camera();
+    let (cx0, cy0) = px(&camera, &window, ORIGIN);
+    let line = one_text("ab", ORIGIN, "BL", UP, NORM);
+    assert!(line.contains("text-anchor=\"start\""), "{line}");
+    assert!(line.contains("dominant-baseline=\"alphabetic\""), "{line}");
+    assert!(!line.contains("rotate("), "{line}");
+    assert!(line.ends_with(">ab</text>"), "{line}");
+    assert!(svg_attr(&line, "font-size") > 0, "{line}");
+    assert_eq!((svg_attr(&line, "x"), svg_attr(&line, "y")), (cx0, cy0));
+}
+
+#[test]
+fn text_with_x_up_rotates_90() {
+    let line = one_text("ab", ORIGIN, "BL", [1.0, 0.0, 0.0], NORM);
+    assert!(line.contains("rotate(90,"), "{line}");
+}
+
+#[test]
+fn text_seen_from_behind_anchors_at_the_end() {
+    let line = one_text("ab", ORIGIN, "BL", UP, [0.0, 0.0, -1.0]);
+    assert!(line.contains("text-anchor=\"end\""), "{line}");
+    assert!(line.contains("dominant-baseline=\"alphabetic\""), "{line}");
+    assert!(!line.contains("rotate("), "{line}");
+}
+
+/// Upside down, both justifications swap, the vertical one asymmetrically:
+/// the baseline and the bottom become the top, the top becomes the
+/// bottom, which is drawn on the alphabetic baseline, and the middle stays.
+#[test]
+fn upside_down_text_swaps_justification_as_c_does() {
+    let down = [0.0, -1.0, 0.0];
+    for (j, anchor, baseline) in [
+        ("BL", "end", "hanging"),
+        ("ML", "end", "hanging"),
+        ("TL", "end", "alphabetic"),
+        ("CR", "start", "central"),
+        ("BC", "middle", "hanging"),
+    ] {
+        let line = one_text("ab", ORIGIN, j, down, NORM);
+        assert!(
+            line.contains(&format!("text-anchor=\"{anchor}\"")),
+            "{j}: {line}"
+        );
+        assert!(
+            line.contains(&format!("dominant-baseline=\"{baseline}\"")),
+            "{j}: {line}"
+        );
+        assert!(!line.contains("rotate("), "{j}: {line}");
+    }
+}
+
+#[test]
+fn text_is_escaped() {
+    let line = one_text("a<b & \"c\">d", [0.5, 0.5, 0.5], "BL", UP, NORM);
+    assert!(
+        line.ends_with(">a&lt;b &amp; &quot;c&quot;&gt;d</text>"),
+        "{line}"
+    );
+}
+
+/// With blanking on, the text is preceded by a polygon whose corners are
+/// the text's box, as `text_extent` measures it, projected in that order.
+#[test]
+fn erase_polygon_is_the_projected_text_box() {
+    let (camera, window) = text_camera();
+    let bl = just(VJust::Baseline, HJust::Left);
+    let tbox = extent(&mut LogGrf3d::new(Vec::new()), ORIGIN, bl, UP, NORM);
+    let corners: Vec<String> = (0..4)
+        .map(|i| {
+            let (x, y) = px(&camera, &window, [tbox.x[i], tbox.y[i], tbox.z[i]]);
+            format!("{x},{y} ")
+        })
+        .collect();
+    let want = format!("<polygon fill=\"black\" points=\"{}\"/>", corners.concat());
+    let scene = text_scene("ab", ORIGIN, "BL", UP, NORM, None, None);
+    let lines = projected(&scene, &camera, &window, true);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0], want);
+    assert!(lines[1].ends_with(">ab</text>"), "{}", lines[1]);
+    // Blanking off draws the text alone.
+    let lines = projected(&scene, &camera, &window, false);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("<text "), "{}", lines[0]);
+}
+
+/// Through a perspective camera, a text whose reference point is in the
+/// eye's plane draws nothing, blanked or not.
+#[test]
+fn text_in_the_eye_plane_draws_nothing() {
+    let (_, window) = text_camera();
+    let camera = Camera::new(Z_EYE, ORIGIN, UP, 10.0).unwrap();
+    let scene = text_scene("ab", Z_EYE, "BL", UP, NORM, None, None);
+    for erase in [true, false] {
+        assert!(projected(&scene, &camera, &window, erase).is_empty());
+    }
+}
+
+/// A text that can be projected but whose box has a corner in the eye's
+/// plane is drawn without blanking and not at all with it. At 0.5 mm per
+/// world unit and a text size of 1.25 the box of a centred text with up
+/// vector +z reaches exactly z = 10, the eye's z.
+#[test]
+fn text_with_an_unprojectable_box_corner_draws_nothing() {
+    let (_, window) = text_camera();
+    let camera = Camera::new(Z_EYE, ORIGIN, UP, 10.0).unwrap();
+    let reference = [0.0, 0.0, 5.0];
+    let zup = [0.0, 0.0, 1.0];
+    let xnorm = [1.0, 0.0, 0.0];
+    let mut log = LogGrf3d::new(Vec::new());
+    log.set_scale(0.5);
+    log.attr(GrfAttr::Size, Some(1.25), GrfPrimitive::Text)
+        .unwrap();
+    let cc = just(VJust::Centre, HJust::Centre);
+    let tbox = log.text_extent("ab", reference, cc, zup, xnorm).unwrap();
+    assert_eq!((tbox.z[2], tbox.z[3]), (10.0, 10.0));
+    let scene = text_scene("ab", reference, "CC", zup, xnorm, Some(0.5), Some(1.25));
+    let lines = projected(&scene, &camera, &window, false);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("<text "), "{}", lines[0]);
+    assert!(projected(&scene, &camera, &window, true).is_empty());
+}
+
+/// A text seen edge-on, its up vector along the line of sight, has no
+/// projected height; C writes it at font size 1, not the default 14.
+#[test]
+fn edge_on_text_has_font_size_1() {
+    let line = one_text("ab", ORIGIN, "BL", [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    assert_eq!(svg_attr(&line, "font-size"), 1, "{line}");
+}
+
+#[test]
+fn empty_text_draws_nothing() {
+    let (camera, window) = text_camera();
+    let scene = text_scene("", ORIGIN, "BL", UP, NORM, None, None);
+    for erase in [true, false] {
+        assert!(projected(&scene, &camera, &window, erase).is_empty());
+    }
+}
+
+/// A text whose up vector and normal do not define a plane is the error
+/// C reports, and draws nothing.
+#[test]
+fn text_with_no_plane_is_an_error() {
+    let (camera, window) = text_camera();
+    let scene = text_scene("ab", ORIGIN, "BL", NORM, NORM, None, None);
+    let mut svg_options = SvgOptions::default();
+    svg_options.erase_under_text = false;
+    let mut svg = SvgGrf::new(Vec::new(), svg_options).unwrap();
+    let err = project_scene(
+        &scene,
+        &camera,
+        &window,
+        &mut svg,
+        &ProjectOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Grfer);
+    let text = String::from_utf8(svg.finish().unwrap()).unwrap();
+    assert_eq!(text.lines().count(), 4, "{text}");
+}
+
+/// Markers draw one circle per point the camera can project, in the
+/// marker colour, and polylines drop the points it cannot.
+#[test]
+fn markers_and_lines_drop_unprojectable_points() {
+    let (_, window) = text_camera();
+    let camera = Camera::new(Z_EYE, ORIGIN, UP, 10.0).unwrap();
+    let mut grf = SceneGrf3d::new();
+    grf.attr(GrfAttr::Colour, Some(3.0), GrfPrimitive::Mark)
+        .unwrap();
+    grf.mark(
+        &[0.0, 1.0, 0.5],
+        &[0.0, 0.0, 0.0],
+        &[0.0, 10.0, 0.0],
+        1,
+        NORM,
+    )
+    .unwrap();
+    grf.attr(GrfAttr::Width, Some(2.0), GrfPrimitive::Line)
+        .unwrap();
+    grf.line(&[0.0, 1.0, 0.5], &[0.0, 0.0, 0.0], &[0.0, 10.0, 0.0])
+        .unwrap();
+    let scene = grf.finish();
+    let p0 = px(&camera, &window, ORIGIN);
+    let p2 = px(&camera, &window, [0.5, 0.0, 0.0]);
+    let lines = projected(&scene, &camera, &window, true);
+    assert_eq!(
+        lines,
+        [
+            format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"2\" fill=\"#00ff00\"/>",
+                p0.0, p0.1
+            ),
+            format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"2\" fill=\"#00ff00\"/>",
+                p2.0, p2.1
+            ),
+            format!(
+                "<polyline fill=\"none\" stroke=\"#ff0000\" stroke-width=\"2\" \
+                 points=\"{},{} {},{} \"/>",
+                p0.0, p0.1, p2.0, p2.1
+            ),
+        ]
+    );
+}
+
+/// The comparator of the reference SVGs accepts elements one pixel, one
+/// degree or one font size unit apart, and rejects two, a changed string,
+/// anchor or baseline, and an element missing or extra on either side.
+#[test]
+fn comparator_accepts_one_pixel_and_rejects_two() {
+    use crate::common::svg_elements::{differences, parse};
+    const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+        <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"540\" \
+        viewBox=\"0 0 720 540\">\n\
+        <rect width=\"100%\" height=\"100%\" fill=\"black\"/>\n";
+    let line = |pts: &str| {
+        format!(
+            "<polyline fill=\"none\" stroke=\"#ff0000\" stroke-width=\"1\" points=\"{pts}\"/>\n"
+        )
+    };
+    let text = |x: i32, fs: i32, angle: i32, anchor: &str, baseline: &str, s: &str| {
+        let rotate = if angle == 0 {
+            String::new()
+        } else {
+            format!(" transform=\"rotate({angle},{x},20)\"")
+        };
+        format!(
+            "<text x=\"{x}\" y=\"20\" font-family=\"sans-serif\" font-size=\"{fs}\" \
+             fill=\"#ff0000\" text-anchor=\"{anchor}\" dominant-baseline=\"{baseline}\"\
+             {rotate}>{s}</text>\n"
+        )
+    };
+    let poly = |pts: &str| format!("<polygon fill=\"black\" points=\"{pts}\"/>\n");
+    let circle = |x: i32| format!("<circle cx=\"{x}\" cy=\"5\" r=\"2\" fill=\"#ff0000\"/>\n");
+    let svg = |els: &[String]| format!("{HEAD}{}</svg>\n", els.concat());
+
+    let want = svg(&[
+        line("10,10 20,20 "),
+        poly("1,1 5,1 5,4 1,4 "),
+        text(30, 5, -25, "start", "central", "ab"),
+        circle(7),
+    ]);
+    assert_eq!(parse(&want).len(), 4);
+    assert!(differences(&want, &want).is_empty());
+
+    // One unit everywhere, in another order: accepted.
+    let near = svg(&[
+        circle(8),
+        text(31, 6, -24, "start", "central", "ab"),
+        poly("2,0 5,1 4,4 1,5 "),
+        line("11,9 20,21 "),
+    ]);
+    assert!(
+        differences(&near, &want).is_empty(),
+        "{:?}",
+        differences(&near, &want)
+    );
+
+    // Two units anywhere, or any changed string: rejected.
+    let base = || {
+        vec![
+            line("10,10 20,20 "),
+            poly("1,1 5,1 5,4 1,4 "),
+            text(30, 5, -25, "start", "central", "ab"),
+            circle(7),
+        ]
+    };
+    let mut variants = Vec::new();
+    for (i, el) in [
+        line("12,10 20,20 "),
+        line("10,10 20,22 "),
+        line("10,10 20,20 21,21 "),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        variants.push((format!("line {i}"), 0, el));
+    }
+    variants.push(("polygon".into(), 1, poly("1,1 5,1 5,4 1,6 ")));
+    for (what, el) in [
+        ("x", text(32, 5, -25, "start", "central", "ab")),
+        ("font size", text(30, 7, -25, "start", "central", "ab")),
+        ("angle", text(30, 5, -23, "start", "central", "ab")),
+        ("no angle", text(30, 5, 0, "start", "central", "ab")),
+        ("anchor", text(30, 5, -25, "end", "central", "ab")),
+        ("baseline", text(30, 5, -25, "start", "alphabetic", "ab")),
+        ("string", text(30, 5, -25, "start", "central", "ac")),
+    ] {
+        variants.push((what.to_string(), 2, el));
+    }
+    variants.push(("circle".into(), 3, circle(9)));
+    for (what, index, el) in variants {
+        let mut els = base();
+        els[index] = el;
+        let diffs = differences(&svg(&els), &want);
+        // The changed element is unmatched on both sides.
+        assert_eq!(diffs.len(), 2, "{what}: {diffs:?}");
+    }
+
+    // A missing element and an extra one: rejected.
+    let mut els = base();
+    els.pop();
+    assert_eq!(differences(&svg(&els), &want).len(), 1);
+    let mut els = base();
+    els.push(circle(100));
+    assert_eq!(differences(&svg(&els), &want).len(), 1);
 }

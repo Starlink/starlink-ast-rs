@@ -143,6 +143,14 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_plot3d.rs",
+        "SVG_EXCLUDED",
+        0,
+        "empty: every cases.txt row with a camera projects its recorded scene onto an SvgGrf \
+         matching C's SVG element for element (positions within one pixel, angles and font \
+         sizes within one unit); svg_exclusions_still_differ fails when a listed row matches",
+    ),
+    (
+        "test_plot3d.rs",
         "CONSTRUCTION_LOG_DIVERGENCES",
         1,
         "planes: the 32 G3DAttr lines C logs before any action, because its construction runs \

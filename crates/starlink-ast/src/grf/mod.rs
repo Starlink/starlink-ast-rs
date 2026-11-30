@@ -32,7 +32,8 @@
 //! [`LogGrf3d`] is its logging backend, which measures text with the same
 //! character model laid along the text plane.
 //! [`SceneGrf3d`] records what is drawn through it as a [`Scene`], which a
-//! renderer can walk afterwards.
+//! renderer can walk afterwards; [`project_scene`] draws a scene through a
+//! [`Camera`] onto any [`Grf`].
 // C: `grf.h`, which the trait mirrors one method per function, and
 // `grf_log.c`, which the backends reproduce; `grf3d.h` and `grf3d_log.c`
 // likewise for the 3-D interface.
@@ -42,12 +43,14 @@ mod log;
 mod log3d;
 pub(crate) mod model3d;
 mod page;
+mod project;
 mod scene;
 mod svg;
 
 pub use camera::{Camera, Window};
 pub use log::LogGrf;
 pub use log3d::LogGrf3d;
+pub use project::{ProjectOptions, project_scene};
 pub use scene::{MarkersItem, PolylineItem, Scene, SceneGrf3d, SceneItem, TextItem};
 pub use svg::{SvgGrf, SvgOptions};
 
@@ -264,8 +267,12 @@ pub trait Grf {
     fn mark(&mut self, x: &[f32], y: &[f32], marker: i32) -> AstResult<()>;
 
     /// Draw `text` at the reference point `(x, y)`, justified as `just`
-    /// about it, with its up direction along `up`, a vector in graphics
-    /// coordinates.
+    /// about it, with its up direction along `up`.
+    ///
+    /// `up` is a direction, not a displacement in graphics units: a backend
+    /// reads its angle as drawn on the page (as `atan2(up[0], up[1])`, clockwise
+    /// from straight up, with no correction for the aspect ratio of the
+    /// graphics coordinates), so an adapter that rescales points must pass `up` through unscaled.
     ///
     /// # Errors
     ///
@@ -285,6 +292,8 @@ pub trait Grf {
     /// draw the text in, without drawing it.
     ///
     /// The box of empty text has every corner at zero.
+    /// `up` is a direction whose angle a backend reads as drawn on the page,
+    /// as for [`text`](Grf::text).
     ///
     /// # Errors
     ///
