@@ -2,7 +2,7 @@
 
 Status: approved by the user 2026-11-29.
 Stage 0 (a CmpFrame as a Mapping) done 2026-11-29 on `u/timj/plot3d-0-cmpframe-mapping`, commits `82f7cdf4..HEAD` of that branch.
-Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stages 3 to 6 to come.
+Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stage 3 (drawing) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 3: drawing through the faces` up to and including `Record Plot3D stage 3 as done`; stages 4 to 6 to come.
 The first draft (2026-11-22) predates the C oracle and the sync to Starlink/ast `4029b011`; this revision replaces it.
 Plans: stage 0 `../plans/2026-11-29-plot3d-stage0-cmpframe-mapping.md`, stage 1 `../plans/2026-11-22-plot3d-stage1-object.md` (revised 2026-11-29); later stages get a plan each as they begin.
 Ticket: not yet created; one ticket, one stacked PR per stage, as the Plot work did.
@@ -192,7 +192,7 @@ Text is measured as `astG3DTxExt` measures it: `TextAxes` from the up and normal
 A zero normal and an up vector parallel to the normal do what `grf3d_log.c` does (`AST__GRFER` for each).
 The typed `Justification` cannot carry a short, empty or missing justification, so that part of C's behavior does not arise; `VJust::Bottom` (C's `M`) is logged `M` and measured as `C`, as C does.
 
-Checked against `testgrf3dlog.c`'s expectations, ported as the stage 2 tests, and against the 26 reference logs through Plot3D in stage 3.
+Checked against `testgrf3dlog.c`'s expectations, ported as the stage 2 tests, and against the 28 reference logs through Plot3D in stage 3 (27 compared, `refused` the named exclusion).
 
 ### A CmpFrame as a Mapping (stage 0)
 
@@ -317,7 +317,7 @@ Every stage is gated on the mirrored oracle; none waits on anything outside this
    Its own PR, since it changes existing classes.
 1. **`Plot3D` as an object** (after the pin moves to the fixed C; done 2026-11-29). Construction, every attribute with C's defaults, the attribute-string layer, `Transform` and the FrameSet overrides, Native save and load byte for byte (the 27 oracle dumps, `testplot3d.c`'s checkdump test, and construction and attribute probes), the loader validation of `de6e47a3`, and the seven `HARDENING_EXCLUDED` cases, the `testcast.c` and `testcorruptinput.c` Plot3D cases, and the expected-unread list closed.
 2. **`Grf3d` and `LogGrf3d`** (done 2026-11-30). `testgrf3dlog.c`'s expectations ported as tests, except the three that need the camera and SVG (stage 4) and the short-justification case, which the typed `Justification` cannot express.
-3. **Drawing.** `Draw3d` on `Plot3D`, the crate-private `set_tick_values` on `Plot`, the private per-face `Grf` adapter, the two `ForceExterior` commits, and the 26 reference logs byte for byte (the `refused` case a named exclusion); `testplot3d.c`'s grid test through `LogGrf3d`.
+3. **Drawing** (done 2026-11-30). `Draw3d` on `Plot3D`, the crate-private `set_tick_values` on `Plot`, the private per-face `Grf` adapter, the two `ForceExterior` commits, and the 28 reference logs, 27 of them byte for byte (the `refused` case a named exclusion, and the `planes` log's 32 leading construction lines a named divergence); `testplot3d.c`'s grid test through `LogGrf3d`.
 4. **Scene, camera, projector and SVG.** The four reference SVGs through the order-free comparator; the camera against `testgrf3dlog.c`.
 5. **egui 3D mode.** Checked by eye.
 6. **Browser plotter 3D mode.** The cube example checked natively as above; the turning by eye.
@@ -372,6 +372,22 @@ A later ticket: the WebGL page.
 - Four `Frame` methods that return nothing, `set_active_unit`, `store_use_defs`, `set_frame_flags` and `apply_axis_overlay` in `plot3d/forward.rs`, still bring the inner Plots up to date after their change, as C does, but drop the error of doing so, since their trait signatures return `()`; the `plot3d` module documentation says so.
   If it is wrong, the cost is a stale inner Plot after a failed update through one of those four methods with no error visible, and the fix is fallible signatures on four trait methods.
 - The `Grf3d` methods carry no `#[doc(alias)]`, as `Grf`'s do not, because the C-docs gate requires a ledger row for every alias and the graphics interface has no rows (its C functions carry no documentation headers).
+- A single recorded tick counts as increasing in `extend_ticks`, where C reads past the tick.
+  If it is wrong, a plane with one tick is extended where C's behavior is undefined, so a grid could differ from C's in that case.
+- Tick values handed to a neighboring plane are cleared after the plane's grid fails or not, and the inner Plot's `ForceExterior` is restored on the error path too, where C's status convention skips both (`docs/issues/c-library-quirks.md`).
+  If it is wrong, a Plot3D whose grid failed differs from C's in the stored tick values and the `ForceExterior` card of a later dump.
+- `draw_grid` reads each inner Plot's `Edge(1)` through `Plot::used_edge_with`, which gives the set value, else the edge an invisible grid of that Plot finds when drawn on its face through the caller's backend, as C's `astGetC( plot, "Edge(1)" )` does through the Plot's registered graphics; the backend therefore logs that grid's measurement calls (`G3DTxExt`, `G3DQch`, and `G3DAttr` when a style is set), as C's does, and the draw probe's `grid_after_clear_edge` case pins the whole log.
+  If it is wrong, the cost is an unlogged or extra measurement line in a grid drawn after an inner Plot's edge was cleared through `plane_mut`.
+- The Plot part's attribute-only graphics adapter refuses every other graphics call.
+  If it is wrong, a path that should draw through it fails with an error where C draws.
+- `draw_border` draws nothing after an error, where C draws the three box edges from the corner opposite `LLL`, whatever the root corner (`c-library-quirks.md`; `DRAW_DIVERGENCES` records it).
+  If it is wrong, a program that relied on C's edges after an error gets none, which is unlikely since the error is reported.
+- `draw_text` and `draw_mark` restore their style on every path, where C leaves it set after an error.
+  If it is wrong, a program that relied on the leftover style gets the backend's previous one.
+- Construction makes no graphics calls, where C's construction sets and restores styles on its linked backend while finding the inner Plots' default edges, so the `planes` log's 32 leading `G3DAttr` lines are dropped as `CONSTRUCTION_LOG_DIVERGENCES` (counted in `PLAN.md` section 6).
+  If it is wrong, a construction-time call that affected the drawing would go unseen, though the set-and-restore pairs cannot.
+- `draw_text` refuses a position shorter than the current Frame's axes with `AST__NCPIN`, where C reads past the end.
+  If it is wrong, a short position that C tolerates by reading garbage gets an error.
 
 ## Left to the builder
 

@@ -30,6 +30,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot3D's loader takes `PixFrm` unchecked](#plot3ds-loader-takes-pixfrm-unchecked)
 - [Plot3D `Border` draws the far edges of the box after an error](#plot3d-border-draws-the-far-edges-of-the-box-after-an-error)
 - [A grid that fails leaves tick values stored on a Plot3D's inner Plot](#a-grid-that-fails-leaves-tick-values-stored-on-a-plot3ds-inner-plot)
+- [A Plot3D answers its unset grid-drawn attributes with the unset values](#a-plot3d-answers-its-unset-grid-drawn-attributes-with-the-unset-values)
 - [`astGrfAttrs` leaves its nesting level raised after an error](#astgrfattrs-leaves-its-nesting-level-raised-after-an-error)
 - [Plot `Trans` normalises the caller's input and clips only some output axes](#plot-trans-normalises-the-callers-input-and-clips-only-some-output-axes)
 - [Plot `Fpoly` marks polyline 0 drawn instead of the one it starts from](#plot-fpoly-marks-polyline-0-drawn-instead-of-the-one-it-starts-from)
@@ -361,6 +362,7 @@ Nothing in a dump's text or `astEqual` shows it, so no probe can record a value;
 The port cannot mirror uninitialised memory, and recovers the box from the inner Plots instead (`graphics_box_of` in `crates/starlink-ast/src/plot3d/serial.rs`): `CreatePlots` gives the XY Plot the box's x and y ranges and the XZ Plot its x and z ranges, each Plot keeps its bounds in increasing order with a flag for an axis given reversed, and `Mirror` toggles only that flag, the XY Plot's x flag once for each change of root corner between the lower and upper z limits.
 `plot3d_graphics_box_survives_a_dump` checks the box read back for each of the eight root corners and for boxes given with their corners swapped.
 The fix upstream is to write the six values in `Dump` and read them in the loader, or to recover them from the inner Plots' graphics boxes and the root corner as the port does.
+The loader also leaves each face's `Gcon` at the lower face while the loaded `RootCorner` may name an upper one, until something runs `UpdatePlots`; the port's derivation of the face constant from the box and the root corner avoids that.
 
 ### Plot3D's loader takes `PixFrm` unchecked
 
@@ -386,6 +388,16 @@ When the plane's grid fails, that clearing call returns at once on the bad statu
 `GridExterior` (plot3d.c:2921) likewise sets the inner Plot's `ForceExterior` before the grid and puts back its previous value or unset state afterwards, and its comment says the restore happens "even if an error occurred"; but `astSetForceExterior` and `astClearForceExterior` return at once on the bad status, so after a failed grid the inner Plot keeps `ForceExterior` set where it was unset or had another value.
 The port does not mirror either: `Draw3d::draw_grid` (`neighbour_grid` and `grid_exterior` in `crates/starlink-ast/src/plot3d/draw.rs`) clears the tick values and restores `ForceExterior` whether or not the grid drew, and returns the grid's error; `tick_values_are_cleared_after_a_failed_grid` in `crates/starlink-ast/tests/test_plot3d.rs` checks that no inner Plot's dump has tick values after a grid that fails on its second plane.
 The fix upstream is to make the restore and the clearing call inside an `astErrorBegin`/`astErrorEnd` bracket (error.h), which clears the status for them and puts it back.
+
+### A Plot3D answers its unset grid-drawn attributes with the unset values
+
+Reading an unset attribute whose default a grid works out (`Edge(1)`, `Labelling`, `Gap(1)`, `Grid`, `MinTick(3)` and the rest) as a string on a Plot3D, with no plane suffix, goes through Plot's `GetAttrib` (plot.c:15528) to the `GetUsed*` functions its `MAKE_GET2` and `MAKE_GET3` macros make (plot.c:1417 and :1242).
+Each clears `Ink`, calls `astGrid` and then reads the used value the grid recorded on the Plot part (`ugap`, `uedge`, `ulbling` and the rest).
+On a Plot3D, `astGrid` is the Plot3D's own `Grid` (plot3d.c:3546), which draws the three inner Plots and never records the used values on the Plot part, so the values read are the ones `astInitPlot` left there: the unset values (plot.c:31250).
+So C answers `<bad>` for `Edge(1)`, `-1.7976931348623157e+308` (`AST__BAD`) for `Gap(1)`, `-1` for `Grid`, and `interior` for `Labelling`, because the unset `-1` is non-zero, on a Plot3D whose grid is labelled round its edges, rather than what the grid drew.
+The port mirrors this: the Plot3D's string get (`crates/starlink-ast/src/attributes/plot3d.rs`, the fallback to `Plot3D::used_state`) draws the grid of a copy of the Plot3D invisibly and reads the Plot part's recorded values (`used_state` in `crates/starlink-ast/src/plot3d/draw.rs`), which that grid leaves unset as C's does.
+The unsuffixed gets of the `drawn_defaults` case of `plot3d_attribute_strings_match_the_c_library` (`crates/starlink-ast/tests/test_plot3d.rs`, from `tools/oracle_fixtures/plot3d_attr_strings_probe.c`) pin it, beside the suffixed gets, which answer through an inner Plot what that Plot's grid drew.
+The fix upstream would be for `plot3d.c`'s `Grid` to record the base Plot's used values on the Plot part, or for the Plot3D's `GetAttrib` (plot3d.c:3341) to answer those names through the inner Plot that labels the axis.
 
 ### `astGrfAttrs` leaves its nesting level raised after an error
 

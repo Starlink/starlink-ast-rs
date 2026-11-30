@@ -9,7 +9,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
-- `starlink-ast`: `Plot3D`, a FrameSet that annotates a 3-D coordinate system on a 3-D graphics device through three inner 2-D Plots, one for each plane of its graphics box (`Plot3D::plane`); it is not yet drawn.
+- `starlink-ast`: `Plot3D`, a FrameSet that annotates a 3-D coordinate system on a 3-D graphics device through three inner 2-D Plots, one for each plane of its graphics box (`Plot3D::plane`), drawn through `plot3d::Draw3d`.
   It is constructed as the C library's `astPlot3D` builds it, from a Frame, FrameSet, Region or Plot3D.
   It has every Plot attribute with the C library's defaults, by the Plot accessor's name (per-axis ones on axes 1 to 3): each is passed on to the inner Plots the C library passes it to, and an axis with no value of its own reads it from the inner Plot that labels the axis, while `Edge`, `LabelAt`, `Centre`, `DrawTitle`, `TitleGap`, `TextGapType` and `Grf` are kept to the Plot3D.
   Its setters and clearers return the errors of bringing the inner Plots up to date.
@@ -20,6 +20,8 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   Each string of settings or of names to clear brings the inner Plots up to date once, and a get of an unset attribute whose default comes from drawing a grid (`Gap`, `Grid`, `Labelling` and the rest) is refused until Plot3D drawing is ported.
   A Plot or FrameSet is not cast into the class of a Plot3D, as in the C library.
   A Region used as a Mapping splits as the C library's Frame does, by picking its axes, and picking axes of a Box, Interval, PointList or NullRegion sets the picked Frame's `ActiveUnit` as the C library does.
+- `starlink-ast`: `plot3d::Draw3d`, implemented by `Plot3D`, which draws the Plot3D's annotated grid, its border, text, markers and region outlines through any `Grf3d`, as the C library's `astGrid`, `astBorder`, `astText`, `astMark` and `astRegionOutline` do.
+  Its output through `LogGrf3d` matches the C library's reference logs byte for byte.
 - `starlink-ast`: `grf::Grf3d`, the interface of a 3-D graphics backend, with `TextBox3d` and `LogGrf3d`, the backend that writes the C library's 3-D call log byte for byte.
   `Grf3d` takes the typed `Justification`, so the justification strings the C library tolerates (empty, one character, `NULL`) cannot reach a backend.
 - `starlink-ast`: `CmpFrame` implements `Mapping`, as the C library's does: it transforms as the parallel `CmpMap` of its components, in which a Region component masks points outside itself, a FrameSet component applies its Mapping from its base to its current Frame, and any other Frame is a `UnitMap`, so a CmpFrame of plain Frames is the identity; its `rate` is the C library's numerical estimate, and a `Report` set on it is written and read in its dump. A FrameSet's Mapping through such a Frame, a Frame attribute set through a FrameSet or Plot whose current Frame is one, and a Native dump holding a CmpFrame where a Mapping belongs now read, write and transform as the C library's; a plain Frame is still not a Mapping, and a dump holding one in a Mapping slot is still refused.

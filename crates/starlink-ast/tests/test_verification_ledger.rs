@@ -163,6 +163,16 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_plot3d.rs",
+        "DRAW_DIVERGENCES",
+        1,
+        "border_2d_current: C reports the 2-D current Frame and goes on to draw the box's three \
+         edges, because its backend call ignores the bad status, where the port draws nothing \
+         after an error (c-library-quirks.md); the case's status and messages are still \
+         compared and the port must log nothing; plot3d_draw_errors_match_the_c_library fails \
+         when C's log for it is empty",
+    ),
+    (
+        "test_plot3d.rs",
         "STRING_DUMP_EXCLUDED",
         1,
         "update_fails: the dump after the invisible grid that brings an inner Plot up to date \
@@ -860,6 +870,7 @@ fn no_relaxation_hides_outside_the_ledger() {
         "DRIFT",
         "DECLINED",
         "UNTRANSFORMABLE",
+        "DIVERGENCES",
     ];
     let mut unlisted = Vec::new();
     for (path, file) in scanned_test_files() {
