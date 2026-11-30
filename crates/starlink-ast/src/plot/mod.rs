@@ -231,8 +231,16 @@ impl Plot {
     #[doc(alias = "astPlot")]
     // C: astInitPlot_ (plot.c:30676).
     pub fn new(frame: &dyn Frame, graphbox: [f32; 4], basebox: [f64; 4]) -> AstResult<Self> {
-        let (fset, mess) = if let Some(plot) = frame.as_any().downcast_ref::<Plot>() {
-            let mut fs = FrameSet::new(Box::new(plot.frameset.clone()));
+        // C's astIsAPlot is true of a Plot3D, which is a Plot in C.
+        let plot_frameset = match frame.as_any().downcast_ref::<Plot>() {
+            Some(plot) => Some(&plot.frameset),
+            None => frame
+                .as_any()
+                .downcast_ref::<crate::plot3d::Plot3D>()
+                .and_then(|p| Frame::as_frameset(p)),
+        };
+        let (fset, mess) = if let Some(plot_frameset) = plot_frameset {
+            let mut fs = FrameSet::new(Box::new(plot_frameset.clone()));
             // C walks astGetFrame( fset, i ) for i from 0, which is the
             // base Frame, to one less than the number of Frames, so the
             // last Frame is never examined (c-library-quirks.md).
@@ -450,11 +458,36 @@ impl Plot {
     }
 
     /// This Plot with `frameset` in place of its own.
-    fn with_frameset(&self, frameset: FrameSet) -> Plot {
+    pub(crate) fn with_frameset(&self, frameset: FrameSet) -> Plot {
         Plot {
             frameset,
             ..self.clone()
         }
+    }
+
+    /// Reverse the sense of graphics axis `axis` (0 for x, 1 for y), as a
+    /// Plot pasted on the opposite face of a Plot3D's graphics box is seen
+    /// from outside the box.
+    ///
+    /// # Errors
+    ///
+    /// `ErrorCode::Inter` when `axis` is neither 0 nor 1.
+    // C: Mirror (plot.c:22982), a protected method taking a 0-based axis.
+    pub(crate) fn mirror(&mut self, axis: usize) -> AstResult<()> {
+        match axis {
+            0 => self.xrev = !self.xrev,
+            1 => self.yrev = !self.yrev,
+            _ => {
+                return Err(AstError::new(
+                    ErrorCode::Inter,
+                    format!(
+                        "astMirror(Plot): Illegal axis index ({axis}) supplied (internal AST \
+                         programming error)."
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Transform points through the Plot: through its FrameSet, then, going
@@ -646,6 +679,19 @@ impl Plot {
             Some(fs) => Box::new(self.with_frameset(fs.clone())),
             None => map,
         }
+    }
+
+    // frameset.c `Cast`, which Plot inherits: a Plot is a Plot and a
+    // FrameSet, so it is copied into either, and cast into any other class
+    // by casting its current Frame.
+    pub(crate) fn plot_cast(&self, other: &dyn Frame) -> AstResult<Option<DynFrame>> {
+        if other.as_any().is::<Plot>() {
+            return Ok(Some(Box::new(self.clone())));
+        }
+        if other.as_frameset().is_some() {
+            return Ok(Some(Box::new(self.frameset.clone())));
+        }
+        Frame::cast(&self.frameset, other)
     }
 
     pub(crate) fn plot_snapshot(&self) -> DynFrame {

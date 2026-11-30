@@ -4184,3 +4184,48 @@ fn a_region_compares_as_a_frame_as_it_does_as_a_mapping() {
     }
     assert!(!Frame::equal(&b1, &frame()));
 }
+
+/// The lines of a Native dump from `start` (an exact line) through the first
+/// line equal to `end` after it.
+fn dump_section(dump: &str, start: &str, end: &str) -> String {
+    let lines: Vec<&str> = dump.lines().collect();
+    let from = lines
+        .iter()
+        .position(|l| *l == start)
+        .unwrap_or_else(|| panic!("{start:?} not found"));
+    let to = from
+        + lines[from..]
+            .iter()
+            .position(|l| *l == end)
+            .unwrap_or_else(|| panic!("{end:?} not found after {start:?}"));
+    lines[from + 1..=to].join("\n") + "\n"
+}
+
+/// Picking axes of a Box gives a Box whose Frames carry the ActiveUnit flag
+/// C's astPickAxes sets on a picked Frame, so its dump writes `ActUnt = 0`
+/// on the Box and on its Frame.
+///
+/// The C value is the `Frm2` of the XY Plot in the mirrored
+/// `fixtures/plot3d/expected/region_plot.dump`, which C's Plot3D builds by
+/// picking axes 1 and 2 of the Box in `plot3d/inputs/box3d.ast`. That dump
+/// was written by astToString, which `to_native_string` is, so the section is
+/// compared byte for byte with nothing normalized.
+#[test]
+fn picking_axes_of_a_box_sets_active_unit_as_c_does() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let input = std::fs::read_to_string(fixtures.join("plot3d/inputs/box3d.ast")).unwrap();
+    let AnyObject::BoxRegion(b) = starlink_ast::from_native_string(&input).unwrap() else {
+        panic!("box3d.ast is not a Box");
+    };
+    let PickedAxes::Region(picked) = pick_axes_region(&b, &[0, 1]).unwrap() else {
+        panic!("picking two axes of a Box gives a Frame");
+    };
+    let picked = picked.as_any().downcast_ref::<BoxRegion>().unwrap();
+    let got = picked.to_native_string().unwrap();
+    assert!(got.contains(" ActUnt = 0\n"), "{got}");
+
+    let c = std::fs::read_to_string(fixtures.join("plot3d/expected/region_plot.dump")).unwrap();
+    let xy = dump_section(&c, " PlotXY =", " End Plot");
+    let want = dump_section(&xy, " Frm2 =", " End Box");
+    assert_eq!(got, want);
+}

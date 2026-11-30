@@ -2317,6 +2317,7 @@ impl Mapping for Polygon {
     }
 
     region_mapping_ident!();
+    region_mapping_map_split!();
 
     // C's `Frame` overrides `astDoNotSimplify` to zero (frame.c:3511-3554): a
     // set `Ident` is a user label on a coordinate system, not a request to keep

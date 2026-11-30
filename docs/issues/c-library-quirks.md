@@ -23,6 +23,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot's per-axis attributes read past their arrays for a fourth input](#plots-per-axis-attributes-read-past-their-arrays-for-a-fourth-input)
 - [Plot `Dump` writes Gap and LogGap with the set flag left by the Centre loop](#plot-dump-writes-gap-and-loggap-with-the-set-flag-left-by-the-centre-loop)
 - [A Plot built from a Plot never checks its last Frame's Domain](#a-plot-built-from-a-plot-never-checks-its-last-frames-domain)
+- [Plot3D `StoreAxisInfo` swaps the labelling Plots but not their axis indices](#plot3d-storeaxisinfo-swaps-the-labelling-plots-but-not-their-axis-indices)
 - [Plot `Trans` normalises the caller's input and clips only some output axes](#plot-trans-normalises-the-callers-input-and-clips-only-some-output-axes)
 - [Plot `Fpoly` marks polyline 0 drawn instead of the one it starts from](#plot-fpoly-marks-polyline-0-drawn-instead-of-the-one-it-starts-from)
 - [Plot's bounding boxes start their upper bounds at `FLT_MIN`](#plots-bounding-boxes-start-their-upper-bounds-at-flt_min)
@@ -297,6 +298,15 @@ The fix is `set = 1;` inside each `if( astTestGap( this, axis ) )` and `if( astT
 Frame indices are 1-based and 0 is `AST__BASE`, so the loop visits the base Frame and then Frames 1 to Nframe-1: the last Frame is never examined.
 A Plot whose last Frame has the Domain `GRAPHICS` (for instance a Plot to which a graphics Frame was added) keeps that Domain in the new Plot.
 The port mirrors the loop (`Plot::new` in `crates/starlink-ast/src/plot/mod.rs`); the fix is `i = 1; i <= astGetNframe( fset )`.
+`plot3d.c` `astInitPlot3D_` (plot3d.c:8002) has the same loop for a Plot3D built from a Plot3D, which the port mirrors in `Plot3D::new` (`crates/starlink-ast/src/plot3d/mod.rs`); the fix is the same.
+
+### Plot3D `StoreAxisInfo` swaps the labelling Plots but not their axis indices
+
+`plot3d.c` `StoreAxisInfo` (plot3d.c:6491) records, for each 3-D axis, the two inner Plots that have it (`axis_plot1`, `axis_plot2`) and the axis it is in each (`axis_index1`, `axis_index2`), and then makes the Plot that labels the axis the first of the pair.
+Where it swaps them, it swaps `axis_plot1` and `axis_plot2` but writes `axis_index1 = axis_index2; axis_index1 = temp;`, so the indices stay where they were: the labelling Plot is paired with the other Plot's axis index.
+The swap happens only when the Plot found first for an axis is not the one that labels it, as for a cube whose spectral axis comes first: `plot3d_construct_probe.c`'s `cube_perm` case has axis 2 labelled by the YZ Plot with the XY Plot's index, 1, where its own is 0.
+A Plot3D attribute set for that axis then reaches the wrong axis of the labelling Plot, and a dump records the indices as they are (`AxInY1`).
+The port mirrors this (`Plot3D::store_axis_info` in `crates/starlink-ast/src/plot3d/split.rs`); the fix is `this->axis_index2[ axis3d ] = temp;`.
 
 ### Plot `Trans` normalises the caller's input and clips only some output axes
 

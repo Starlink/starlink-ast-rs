@@ -1,0 +1,910 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+//! Plot3Ds: FrameSets that annotate a 3-D coordinate system on a 3-D
+//! graphics device.
+//!
+//! A [`Plot3D`] joins a 3-D graphics coordinate system to the coordinate
+//! systems of a Frame or FrameSet with three axes, as a [`Plot`] joins a 2-D
+//! one to a 2-D Frame. Its base Frame has the Domain `GRAPHICS` and three
+//! axes, mapped linearly onto a box in the base Frame of the Frame or
+//! FrameSet it was built from, and its current Frame is that FrameSet's
+//! current Frame.
+//!
+//! Inside it are three ordinary 2-D Plots, one for each pair of graphics
+//! axes, each drawn on a face of the graphics box: the XY Plot on a face of
+//! constant z, the XZ Plot on one of constant y and the YZ Plot on one of
+//! constant x. Each 3-D world axis is shared by two of them, and one of the
+//! two is chosen to label it. [`Plot3D::plane`] and [`Plot3D::plane_mut`]
+//! reach each Plot.
+//!
+//! The Frame or FrameSet must have world axes that can be split into a pair
+//! that depends only on two of the base Frame's axes and a third that
+//! depends only on the remaining one, as a spectral cube's sky and spectral
+//! axes do.
+//!
+//! A Plot3D is a FrameSet in every respect, as a Plot is, but it transforms
+//! points exactly as its FrameSet does: unlike a Plot's, its results are not
+//! normalised in the current Frame.
+// C: plot3d.c. Classification of astInitPlot3DVtab (CLAUDE.md, "Before
+// porting a class"):
+//
+// - Architecture, ported in a later stage at C's granularity as Plot3D's
+//   drawing seam: the Plot overrides Grid, Text, Border and Mark.
+// - Refused: PolyCurve, BoundingBox, GridLine, Curve, GenCurve, Clip and
+//   SetTickValues report an error on a C Plot3D. They do not exist on the
+//   Rust Plot3D at all.
+// - C-ABI or graphics routing: GrfSet, GrfPush, GrfPop, GetGrfContext,
+//   ManageLock, the Plot3D* grf callbacks registered on each inner Plot
+//   (Plot3DAttr, Plot3DCap, Plot3DFlush, Plot3DLine, Plot3DMark, Plot3DQch,
+//   Plot3DScales, Plot3DText, Plot3DTxExt) with Set3DGrf, which registers
+//   them and stores the plane, the constant coordinate (Gcon) and the
+//   RootCorner in each Plot's Grf context KeyMap, and Attr3D, registered on
+//   the Plot part. They are replaced by a private per-face Grf adapter, which
+//   works out the plane and the constant coordinate from the graphics box
+//   and the root corner.
+// - Architecture, ported here: the Mapping Transform override (the
+//   FrameSet's Mapping, with no normalisation or clipping). The FrameSet
+//   overrides SetCurrent, ClearCurrent and RemoveFrame, which keep the inner
+//   Plots in step, are architecture of the same stage.
+// - Ceremony: Equal, Cast, GetObjSize, Clear, VSet, the string
+//   Get/Set/Test/ClearAttrib dispatch, and the per-attribute accessors that
+//   replace Plot's (MinTick ... Size, RootCorner, Norm), which become typed
+//   accessors; Copy, Delete, Dump and the loader, which become Clone, Drop and
+//   the Native serialization.
+
+mod forward;
+mod split;
+
+use std::fmt;
+use std::str::FromStr;
+
+use crate::constants::BAD_VALUE;
+use crate::error::{AstError, AstResult, ErrorCode};
+use crate::frames::{BasicFrameBuilder, DynFrame, Frame, FrameRef, FrameSet};
+use crate::grf::{Grf, GrfAttr, GrfCap, GrfPrimitive, Justification, TextBox};
+use crate::mappings::{DynMapping, Mapping, PermMap, ViaSimplify, WinMap};
+use crate::plot::Plot;
+
+/// One of the three planes of a Plot3D's graphics box, each spanned by two
+/// graphics axes and drawn by one of its inner Plots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Plane {
+    /// The plane of the x and y graphics axes, drawn on a face of constant z.
+    Xy,
+    /// The plane of the x and z graphics axes, drawn on a face of constant y.
+    Xz,
+    /// The plane of the y and z graphics axes, drawn on a face of constant x.
+    Yz,
+}
+
+impl Plane {
+    /// C's identifier for the plane, which a dump records.
+    // C: the XY, XZ and YZ macros (plot3d.c:193).
+    pub(crate) fn code(self) -> i32 {
+        match self {
+            Plane::Xy => 1,
+            Plane::Xz => 2,
+            Plane::Yz => 3,
+        }
+    }
+
+    /// The plane C's identifier names.
+    pub(crate) fn from_code(code: i32) -> Option<Plane> {
+        match code {
+            1 => Some(Plane::Xy),
+            2 => Some(Plane::Xz),
+            3 => Some(Plane::Yz),
+            _ => None,
+        }
+    }
+}
+
+/// Which end of a graphics axis a [`RootCorner`] is at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Limit {
+    /// The lower limit of the axis.
+    Lower,
+    /// The upper limit of the axis.
+    Upper,
+}
+
+/// The corner of a Plot3D's graphics box at which the three annotated edges
+/// meet: the limit of the box at that corner on each graphics axis.
+///
+/// It is written as three letters, `L` for the lower limit and `U` for the
+/// upper, for the x, y and z axes in turn: `"LLL"` is the corner at the
+/// lower limit of every axis, and `"ULU"` the corner at the upper x and z
+/// limits and the lower y limit.
+///
+/// # Examples
+///
+/// ```
+/// use starlink_ast::plot3d::{Limit, RootCorner};
+///
+/// let corner: RootCorner = "ulu".parse().unwrap();
+/// assert_eq!(corner.y, Limit::Lower);
+/// assert_eq!(corner.to_string(), "ULU");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RootCorner {
+    /// The corner's limit on the x axis.
+    pub x: Limit,
+    /// The corner's limit on the y axis.
+    pub y: Limit,
+    /// The corner's limit on the z axis.
+    pub z: Limit,
+}
+
+impl RootCorner {
+    /// The corner at the lower limit of every axis.
+    pub const LLL: RootCorner = RootCorner {
+        x: Limit::Lower,
+        y: Limit::Lower,
+        z: Limit::Lower,
+    };
+
+    /// The corner's three letters.
+    // C: RootCornerString (plot3d.c:5601).
+    pub fn letters(&self) -> &'static str {
+        const LETTERS: [&str; 8] = ["LLL", "ULL", "LUL", "UUL", "LLU", "ULU", "LUU", "UUU"];
+        LETTERS[self.bits() as usize]
+    }
+
+    /// C's integer form: bit 0 set for the upper x limit, bit 1 for the
+    /// upper y limit and bit 2 for the upper z limit.
+    pub(crate) fn bits(&self) -> i32 {
+        let bit = |l: Limit, b: i32| if l == Limit::Upper { b } else { 0 };
+        bit(self.x, 1) | bit(self.y, 2) | bit(self.z, 4)
+    }
+
+    /// The corner C's integer form names, if it is 0 to 7.
+    pub(crate) fn from_bits(bits: i32) -> Option<RootCorner> {
+        if !(0..=7).contains(&bits) {
+            return None;
+        }
+        let limit = |b: i32| {
+            if bits & b != 0 {
+                Limit::Upper
+            } else {
+                Limit::Lower
+            }
+        };
+        Some(RootCorner {
+            x: limit(1),
+            y: limit(2),
+            z: limit(4),
+        })
+    }
+}
+
+impl fmt::Display for RootCorner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.letters())
+    }
+}
+
+impl FromStr for RootCorner {
+    type Err = AstError;
+
+    /// Read a corner from its three letters, in either case.
+    ///
+    /// # Errors
+    ///
+    /// `ErrorCode::Attin` when the text is not one of the eight corners.
+    // C: RootCornerInt (plot3d.c:5526), which compares with astChrMatch.
+    fn from_str(s: &str) -> AstResult<RootCorner> {
+        (0..8)
+            .filter_map(RootCorner::from_bits)
+            .find(|c| s.eq_ignore_ascii_case(c.letters()))
+            .ok_or_else(|| {
+                AstError::new(
+                    ErrorCode::Attin,
+                    format!("astSetRootCorner(Plot3D): Unknown RootCorner value \"{s}\"."),
+                )
+            })
+    }
+}
+
+/// A FrameSet whose base Frame is a 3-D graphics coordinate system, with a
+/// 2-D Plot for each plane of its graphics box.
+///
+/// See the [module documentation](self).
+///
+/// # Examples
+///
+/// ```
+/// use starlink_ast::frames::{BasicFrameBuilder, Frame};
+/// use starlink_ast::mappings::Mapping;
+/// use starlink_ast::plot3d::{Plane, Plot3D};
+///
+/// // A 3-D Frame drawn in the graphics box 0 to 1 on each axis, with the
+/// // corners of the box at (0, 0, 0) and (10, 20, 30).
+/// let cube = BasicFrameBuilder::new(3).build().unwrap();
+/// let p3d = Plot3D::new(&cube, [0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 10.0, 20.0, 30.0])
+///     .unwrap();
+/// assert_eq!(Frame::as_frameset(&p3d).unwrap().nframe(), 2);
+/// assert_eq!(p3d.plane(Plane::Xz).frameset().nframe(), 3);
+/// let out = p3d
+///     .transform(&starlink_ast::coords::PointSet::from_rows([[0.5, 0.5, 0.5]]), true)
+///     .unwrap();
+/// assert_eq!(out.point(0), &[5.0, 10.0, 15.0]);
+/// ```
+#[derive(Debug, Clone)]
+pub struct Plot3D {
+    /// The Plot part: a Plot whose FrameSet holds the 3-D graphics Frame and
+    /// the Frames of the FrameSet the Plot3D was built from.
+    plot: Plot,
+    /// The Plot drawn on a face of constant z.
+    plot_xy: Plot,
+    /// The Plot drawn on a face of constant y.
+    plot_xz: Plot,
+    /// The Plot drawn on a face of constant x.
+    plot_yz: Plot,
+    /// The index of the original base Frame of the FrameSet.
+    pix_frame: usize,
+    /// C's identifier of the Plane spanned by two connected world axes.
+    base_plot: i32,
+    /// For each world axis, the identifier of the Plane of the Plot that
+    /// labels it (`[0]`) and of the other Plot that has it (`[1]`).
+    // C: axis_plot1 and axis_plot2, kept as C's integers because a dump
+    // records them.
+    axis_plot: [[i32; 3]; 2],
+    /// The 0-based index of each world axis within the Plots of
+    /// `axis_plot`.
+    // C: axis_index1 and axis_index2.
+    axis_index: [[i32; 3]; 2],
+    /// The RootCorner attribute, if set.
+    root_corner: Option<RootCorner>,
+    /// The Norm attribute, each component if set.
+    norm: [Option<f64>; 3],
+    /// The graphics box: lower x, y and z, then upper x, y and z.
+    gbox: [f64; 6],
+}
+
+/// Whether a value is bad as C's `astISBAD` tests it: the bad value or not
+/// finite.
+fn is_bad(v: f64) -> bool {
+    v == BAD_VALUE || !v.is_finite()
+}
+
+impl Plot3D {
+    /// A Plot3D of `frame`, which may be any Frame with at least three axes,
+    /// a FrameSet whose base Frame has at least three, a Region, or another
+    /// Plot3D.
+    ///
+    /// `graphbox` is the plotting volume in graphics coordinates, as `[x1,
+    /// y1, z1, x2, y2, z2]`, two opposite corners of a box. `basebox` gives
+    /// the coordinates in the base Frame of `frame` (the Frame itself, for a
+    /// Frame) that those two corners have, so that the graphics box maps
+    /// linearly onto that box.
+    ///
+    /// A base Frame with more than three axes is reduced to its first three,
+    /// the others being taken as zero. A Plot3D built from a Plot3D keeps
+    /// its Frames, the old graphics Frame among them, and clears the Domain
+    /// of Frames whose Domain was `GRAPHICS`.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Naxin` when the base Frame has fewer than three axes.
+    /// - `ErrorCode::Badbx` when a corner of the graphics box is bad or not
+    ///   finite, the graphics box has no extent on an axis, or a corner of
+    ///   the base box is bad or not finite.
+    /// - `ErrorCode::Threedfset` when the world axes cannot be split into a
+    ///   pair and a single axis that each depend on their own base Frame
+    ///   axes.
+    #[doc(alias = "astPlot3D")]
+    // C: astInitPlot3D_ (plot3d.c:7867).
+    pub fn new(frame: &dyn Frame, graphbox: [f32; 6], basebox: [f64; 6]) -> AstResult<Self> {
+        let (fset, mess) = if let Some(p3d) = frame.as_any().downcast_ref::<Plot3D>() {
+            // C: astFrameSet of the Plot3D, then astCopy of that FrameSet.
+            let mut fs = FrameSet::new(Box::new(p3d.plot.frameset().clone()));
+            // C walks astGetFrame( fset, i ) for i from 0, which is the base
+            // Frame, to one less than the number of Frames, so the last Frame
+            // is never examined, as astInitPlot_ does (c-library-quirks.md).
+            let base = fs.base_index();
+            let indices = std::iter::once(base).chain(1..fs.nframe());
+            for i in indices {
+                let f = fs.frame_mut(FrameRef::Index(i))?;
+                if f.domain() == "GRAPHICS" {
+                    f.clear_domain()?;
+                }
+            }
+            (fs, "base Frame of the supplied Plot3D")
+        } else if let Some(fs) = frame.as_frameset() {
+            (
+                split::fset_3d(fs.clone())?,
+                "base Frame of the supplied FrameSet",
+            )
+        } else {
+            (
+                split::fset_3d(FrameSet::new(frame.snapshot()))?,
+                "supplied Frame",
+            )
+        };
+        let class = match frame.as_frameset() {
+            Some(_) if frame.as_any().is::<Plot>() => "Plot",
+            _ => "FrameSet",
+        };
+        Self::construct(fset, mess, class, graphbox, basebox)
+    }
+
+    /// A Plot3D of a default 3-D Frame, as [`new`](Plot3D::new) with no
+    /// Frame.
+    ///
+    /// # Errors
+    ///
+    /// As for [`new`](Plot3D::new).
+    // C: astInitPlot3D_ with a NULL Frame.
+    pub fn default_frame(graphbox: [f32; 6], basebox: [f64; 6]) -> AstResult<Self> {
+        let frame = BasicFrameBuilder::new(3).build()?;
+        Self::construct(
+            FrameSet::new(Box::new(frame)),
+            "default 3-d Frame",
+            "FrameSet",
+            graphbox,
+            basebox,
+        )
+    }
+
+    /// The Plot3D C's constructor gives: initialised, then given its
+    /// attribute settings with `astVSet`, which a Plot3D overrides to bring
+    /// its inner Plots up to date afterwards. With no settings, that is all
+    /// it does.
+    // C: astPlot3D_ (plot3d.c:7734) and VSet (plot3d.c:7230).
+    fn construct(
+        fset: FrameSet,
+        mess: &str,
+        class: &str,
+        graphbox: [f32; 6],
+        basebox: [f64; 6],
+    ) -> AstResult<Self> {
+        let mut new = Self::init(fset, mess, class, graphbox, basebox)?;
+        new.update_plots()?;
+        Ok(new)
+    }
+
+    /// The rest of `astInitPlot3D_`, once the FrameSet to annotate is known.
+    /// `class` is the class of that FrameSet, which an error names.
+    fn init(
+        mut fset: FrameSet,
+        mess: &str,
+        class: &str,
+        graphbox: [f32; 6],
+        basebox: [f64; 6],
+    ) -> AstResult<Self> {
+        // C reports each fault it finds and carries on, testing the zero
+        // size only if nothing is wrong so far; its status is the last error
+        // reported. The port returns that status with the first message.
+        let mut faults: Vec<(ErrorCode, String)> = Vec::new();
+        let naxes = fset.base().naxes();
+        if naxes != 3 {
+            faults.push((
+                ErrorCode::Naxin,
+                format!(
+                    "astInitPlot3D(Plot3D): Number of axes ({naxes}) in the {mess} is invalid - \
+                     this number should be 3."
+                ),
+            ));
+        }
+        let g = graphbox;
+        if g.iter().any(|&v| is_bad(f64::from(v))) {
+            faults.push((
+                ErrorCode::Badbx,
+                "astInitPlot3D(Plot3D): The plotting volume has undefined limits in the \
+                 graphics world coordinate system."
+                    .to_string(),
+            ));
+        }
+        if faults.is_empty() && (g[3] == g[0] || g[4] == g[1] || g[5] == g[2]) {
+            faults.push((
+                ErrorCode::Badbx,
+                "astInitPlot3D(Plot3D): The plotting volume has zero size in the graphics \
+                 world coordinate system."
+                    .to_string(),
+            ));
+        }
+        if basebox.iter().any(|&v| is_bad(v)) {
+            faults.push((
+                ErrorCode::Badbx,
+                "astInitPlot3D(Plot3D): The limits of the Plot3D are undefined or bad.".to_string(),
+            ));
+        }
+        if let Some((code, _)) = faults.last() {
+            let mut err = AstError::new(*code, faults[0].1.clone());
+            for (_, message) in &faults[1..] {
+                err = err.with_context(message.clone());
+            }
+            return Err(err);
+        }
+
+        // The Frame that describes the graphics world coordinate system.
+        let mut graphicsframe = BasicFrameBuilder::new(3).build()?;
+        graphicsframe.set_domain("GRAPHICS");
+        graphicsframe.set_title("Graphical Coordinates");
+
+        // The Plot part starts as a 2-D Plot of a default Frame, with dummy
+        // boxes, as C initialises the parent class.
+        let mut plot = Plot::default_frame([0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0])?;
+
+        // Remove every Frame but the base (2-D graphics) Frame, by removing
+        // the first Frame repeatedly and stepping past the base Frame when
+        // it reaches index 1.
+        let nfrm = plot.frameset().nframe();
+        let mut i = 1;
+        for _ in 0..nfrm {
+            if i > 1 || plot.frameset().base_index() != 1 {
+                plot.remove_frame(FrameRef::Index(i))?;
+            } else {
+                i = 2;
+            }
+        }
+
+        // Add the 3-D graphics Frame, joined to the 2-D one by a PermMap,
+        // and remove the 2-D one, leaving the 3-D graphics Frame alone at
+        // index 1.
+        let map = PermMap::with_null_perms(2, None, 3, None, &[])?;
+        plot.add_frame(FrameRef::Index(1), Box::new(map), Box::new(graphicsframe))?;
+        plot.remove_frame(FrameRef::Index(1))?;
+
+        // The current (physical) and base (pixel) Frames of the FrameSet,
+        // and its base Frame made current for the while.
+        let bi = fset.base_index();
+        let ci = fset.current_index();
+        fset.set_current(FrameRef::Index(bi))?;
+
+        let gbox = graphbox.map(f64::from);
+
+        // The base Frame of the FrameSet is mapped linearly onto the
+        // graphics Frame, the base box onto the graphics box.
+        let map = WinMap::from_corners(&gbox[0..3], &gbox[3..6], &basebox[0..3], &basebox[3..6])?;
+        plot.add_frame(FrameRef::Index(1), Box::new(map), Box::new(fset.clone()))?;
+        plot.set_current(FrameRef::Index(ci + 1))?;
+        let pix_frame = bi + 1;
+        fset.set_current(FrameRef::Index(ci))?;
+
+        // The inner Plots start as C's null pointers do, standing for
+        // nothing: create_plots replaces each.
+        let placeholder = plot.clone();
+        let mut new = Plot3D {
+            plot,
+            plot_xy: placeholder.clone(),
+            plot_xz: placeholder.clone(),
+            plot_yz: placeholder,
+            pix_frame,
+            base_plot: 0,
+            axis_plot: [[0; 3]; 2],
+            axis_index: [[0; 3]; 2],
+            root_corner: None,
+            norm: [None; 3],
+            gbox,
+        };
+        new.create_plots(&fset, class, graphbox, basebox)?;
+
+        // The Plot part's graphics go through the Plot3D's: C registers
+        // Attr3D and sets Grf. Set3DGrf's registrations on the inner Plots
+        // are made by the per-face adapter when drawing.
+        new.plot.set_grf(true);
+
+        // Each inner Plot labels its edges for the default root corner, at
+        // the lower limit of every axis.
+        new.change_root_corner(RootCorner::LLL, RootCorner::LLL)?;
+        Ok(new)
+    }
+
+    /// Split the FrameSet into the three 2-D FrameSets of the planes of the
+    /// graphics box and make a Plot of each, set up to label the axes it is
+    /// chosen to label, assuming the default root corner.
+    ///
+    /// Each Plot has three Frames: the 2-D graphics Frame (the base Frame),
+    /// a Frame of two of the axes of the FrameSet's base Frame, and the
+    /// current Frame, of two of the axes of its current Frame.
+    // C: CreatePlots (plot3d.c:2514).
+    fn create_plots(
+        &mut self,
+        fset: &FrameSet,
+        class: &str,
+        gbox: [f32; 6],
+        bbox: [f64; 6],
+    ) -> AstResult<()> {
+        let split = split::split_frameset(fset, class)?;
+        let [fsetxy, fsetxz, fsetyz] = &split.fsets;
+
+        // Each Plot is pasted on its face so that, seen from outside the
+        // graphics box, its first axis increases left to right and its
+        // second bottom to top: the first pair of each box is the Plot's
+        // lower left corner and the second its upper right.
+        let graphbox2d = [gbox[3], gbox[1], gbox[0], gbox[4]];
+        let basebox2d = [bbox[3], bbox[1], bbox[0], bbox[4]];
+        self.plot_xy = Plot::new(fsetxy, graphbox2d, basebox2d)?;
+        split::set_plot_attr(&mut self.plot_xy, Plane::Xy, split.label[0])?;
+
+        let graphbox2d = [gbox[0], gbox[2], gbox[3], gbox[5]];
+        let basebox2d = [bbox[0], bbox[2], bbox[3], bbox[5]];
+        self.plot_xz = Plot::new(fsetxz, graphbox2d, basebox2d)?;
+        split::set_plot_attr(&mut self.plot_xz, Plane::Xz, split.label[1])?;
+
+        let graphbox2d = [gbox[4], gbox[2], gbox[1], gbox[5]];
+        let basebox2d = [bbox[4], bbox[2], bbox[1], bbox[5]];
+        self.plot_yz = Plot::new(fsetyz, graphbox2d, basebox2d)?;
+        split::set_plot_attr(&mut self.plot_yz, Plane::Yz, split.label[2])?;
+
+        // Which two Plots have each world axis, at which of their axes.
+        self.store_axis_info(split.label, split.wcs);
+
+        // The Plot that spans two connected world axes.
+        self.base_plot = split.base_plane.code();
+        Ok(())
+    }
+
+    /// The inner Plot of `plane`.
+    pub fn plane(&self, plane: Plane) -> &Plot {
+        match plane {
+            Plane::Xy => &self.plot_xy,
+            Plane::Xz => &self.plot_xz,
+            Plane::Yz => &self.plot_yz,
+        }
+    }
+
+    /// The inner Plot of `plane`, mutably.
+    ///
+    /// Attributes set on it apply to that Plot alone, as an attribute name
+    /// with a plane suffix (`Colour_XY`) does in the C library.
+    ///
+    /// An attribute set through it bypasses nothing that a plane suffix
+    /// does not also bypass, but a change made through the returned Plot is
+    /// not followed by the update a Plot3D's own setters run: the Plot3D's
+    /// Plot part and its record of which inner Plot shows each axis are not
+    /// worked out again from it. The Plot's Frames and Mappings, which that
+    /// update builds and expects to find, should be left as they are.
+    pub fn plane_mut(&mut self, plane: Plane) -> &mut Plot {
+        match plane {
+            Plane::Xy => &mut self.plot_xy,
+            Plane::Xz => &mut self.plot_xz,
+            Plane::Yz => &mut self.plot_yz,
+        }
+    }
+
+    /// The RootCorner attribute: its value if set, else the corner at the
+    /// lower limit of every axis.
+    // C: GetRootCorner, astMAKE_GET with -1 for unset reading as 0.
+    pub(crate) fn root_corner_value(&self) -> RootCorner {
+        self.root_corner.unwrap_or(RootCorner::LLL)
+    }
+
+    /// The graphics box, as `[x1, y1, z1, x2, y2, z2]`, the two corners it
+    /// was given.
+    pub fn graphics_box(&self) -> [f64; 6] {
+        self.gbox
+    }
+
+    /// The index in the Plot3D of the base Frame of the Frame or FrameSet it
+    /// was built from.
+    pub fn pix_frame(&self) -> usize {
+        self.pix_frame
+    }
+
+    /// This Plot3D with `frameset` in place of its Plot part's.
+    fn with_frameset(&self, frameset: FrameSet) -> Plot3D {
+        Plot3D {
+            plot: self.plot.with_frameset(frameset),
+            ..self.clone()
+        }
+    }
+}
+
+// The Frame and Mapping methods that differ from a FrameSet's. The rest are
+// generated into forward.rs.
+impl Plot3D {
+    // C: Equal (plot3d.c:2836): Plot's, then the inner Plots and Norm.
+    fn equal_plot3d(&self, other: &Plot3D) -> bool {
+        Frame::equal(&self.plot, &other.plot)
+            && Frame::equal(&self.plot_xz, &other.plot_xz)
+            && Frame::equal(&self.plot_yz, &other.plot_yz)
+            && Frame::equal(&self.plot_xy, &other.plot_xy)
+            && self.norm == other.norm
+    }
+
+    pub(crate) fn frame_equal(&self, other: &dyn Frame) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Plot3D>()
+            .is_some_and(|o| self.equal_plot3d(o))
+    }
+
+    pub(crate) fn mapping_equal(&self, other: &dyn Mapping) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Plot3D>()
+            .is_some_and(|o| self.equal_plot3d(o))
+    }
+
+    /// A FrameSet result from the inner FrameSet as a Plot3D, as C's
+    /// FrameSet methods, which copy `this`, give a Plot3D.
+    fn rewrap_frame(&self, frame: DynFrame) -> DynFrame {
+        match frame.as_any().downcast_ref::<FrameSet>() {
+            Some(fs) => Box::new(self.with_frameset(fs.clone())),
+            None => frame,
+        }
+    }
+
+    fn rewrap_mapping(&self, map: DynMapping) -> DynMapping {
+        match map.as_any().downcast_ref::<FrameSet>() {
+            Some(fs) => Box::new(self.with_frameset(fs.clone())),
+            None => map,
+        }
+    }
+
+    // C: Cast (plot3d.c:1790): a Plot3D is copied into a Plot3D, gives its
+    // XY Plot as a Plot, and is cast into any other class as Plot casts its
+    // Plot part.
+    pub(crate) fn plot3d_cast(&self, other: &dyn Frame) -> AstResult<Option<DynFrame>> {
+        if other.as_any().is::<Plot3D>() {
+            return Ok(Some(Box::new(self.clone())));
+        }
+        if other.as_any().is::<Plot>() {
+            return Ok(Some(Box::new(self.plot_xy.clone())));
+        }
+        if other.as_frameset().is_some() {
+            return Ok(Some(Box::new(self.plot.frameset().clone())));
+        }
+        Frame::cast(self.plot.frameset(), other)
+    }
+
+    pub(crate) fn plot3d_snapshot(&self) -> DynFrame {
+        Box::new(self.clone())
+    }
+
+    pub(crate) fn plot3d_frame_without_regions(&self) -> Option<DynFrame> {
+        Frame::frame_without_regions(self.plot.frameset()).map(|f| self.rewrap_frame(f))
+    }
+
+    pub(crate) fn plot3d_simplify_frame(&self) -> AstResult<Option<DynFrame>> {
+        Ok(Frame::simplify_frame(self.plot.frameset())?.map(|f| self.rewrap_frame(f)))
+    }
+
+    pub(crate) fn plot3d_simplified(&self, gate: ViaSimplify) -> AstResult<(DynMapping, bool)> {
+        let (map, changed) = Mapping::simplified(self.plot.frameset(), gate)?;
+        Ok((self.rewrap_mapping(map), changed))
+    }
+
+    pub(crate) fn plot3d_mapping_without_regions(&self) -> Option<DynMapping> {
+        Mapping::mapping_without_regions(self.plot.frameset()).map(|m| self.rewrap_mapping(m))
+    }
+}
+
+/// What the graphics of a face of a Plot3D answer while no 3-D graphics are
+/// attached, as when a Plot3D is built: the capabilities and scales Plot3D
+/// answers itself, and an error for anything that would reach the 3-D
+/// graphics.
+///
+/// The invisible grids that find the inner Plots' default edges during
+/// construction ask only for those, as C's do of its stub 3-D graphics.
+// C: Plot3DCap (plot3d.c:4488) and Plot3DScales (plot3d.c:5001), over the
+// grf3d.c stub, whose astG3DCap answers 0 and whose other functions report
+// that there are no graphics.
+struct NoGraphics3D;
+
+impl NoGraphics3D {
+    fn refuse<T>(name: &str) -> AstResult<T> {
+        Err(AstError::new(
+            ErrorCode::Grfer,
+            format!("{name}: No graphics facilities are available."),
+        ))
+    }
+}
+
+impl Grf for NoGraphics3D {
+    fn line(&mut self, _x: &[f32], _y: &[f32]) -> AstResult<()> {
+        Self::refuse("astG3DLine")
+    }
+
+    fn mark(&mut self, _x: &[f32], _y: &[f32], _marker: i32) -> AstResult<()> {
+        Self::refuse("astG3DMark")
+    }
+
+    fn text(
+        &mut self,
+        _text: &str,
+        _x: f32,
+        _y: f32,
+        _just: Justification,
+        _up: [f32; 2],
+    ) -> AstResult<()> {
+        Self::refuse("astG3DText")
+    }
+
+    fn text_extent(
+        &mut self,
+        _text: &str,
+        _x: f32,
+        _y: f32,
+        _just: Justification,
+        _up: [f32; 2],
+    ) -> AstResult<TextBox> {
+        Self::refuse("astG3DTxExt")
+    }
+
+    fn char_height(&mut self) -> AstResult<[f32; 2]> {
+        Self::refuse("astG3DQch")
+    }
+
+    fn scales(&mut self) -> AstResult<[f32; 2]> {
+        Ok([1.0, 1.0])
+    }
+
+    fn attr(&mut self, _attr: GrfAttr, _value: Option<f64>, _prim: GrfPrimitive) -> AstResult<f64> {
+        Self::refuse("astG3DAttr")
+    }
+
+    fn cap(&mut self, cap: GrfCap, _value: i32) -> bool {
+        matches!(cap, GrfCap::Scales | GrfCap::MJust)
+    }
+
+    fn flush(&mut self) -> AstResult<()> {
+        Self::refuse("astG3DFlush")
+    }
+}
+
+// Generated by tools/oracle_fixtures/plot3d_construct_probe.c.
+#[cfg(test)]
+#[allow(dead_code)]
+#[rustfmt::skip]
+#[path = "../../tests/plot3d_construct_oracle/cases.rs"]
+mod construct_oracle;
+
+/// The state a Plot3D keeps that its public interface does not show,
+/// checked against C's for the probe's constructions; the integration tests
+/// in `tests/test_plot3d.rs` check the rest.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frames::CmpFrame;
+    use crate::mappings::{MatrixMap, UnitMap};
+
+    fn fixture(name: &str) -> String {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(name),
+        )
+        .unwrap()
+    }
+
+    fn read_ast(name: &str) -> DynFrame {
+        crate::from_native_string(&fixture(name))
+            .unwrap()
+            .into_frame()
+            .unwrap()
+    }
+
+    fn read_head(name: &str) -> FrameSet {
+        use crate::channel::Channel;
+        let mut fc = crate::fitschan::FitsChan::from_header(&fixture(name)).unwrap();
+        match fc.read().unwrap().unwrap() {
+            crate::AnyObject::FrameSet(fs) => fs,
+            _ => panic!("{name} is not a FrameSet"),
+        }
+    }
+
+    fn basic(naxes: usize, domain: &str) -> crate::frames::BasicFrame {
+        let mut f = BasicFrameBuilder::new(naxes).build().unwrap();
+        if !domain.is_empty() {
+            f.set_domain(domain);
+        }
+        f
+    }
+
+    /// The Frame a case id names, as the probe builds it.
+    fn frame(id: &str) -> DynFrame {
+        match id {
+            "frame3" => Box::new(basic(3, "CUBE")),
+            "frame4" => Box::new(basic(4, "HYPER")),
+            "frame2" => Box::new(basic(2, "")),
+            "test1" => read_ast("programs/testplot3d/plot3d-test1.ast"),
+            "cube" => Box::new(read_head("wcsconv/inputs/skyspec3d.head")),
+            "cube_perm" => {
+                let mut fs = read_head("wcsconv/inputs/skyspec3d.head");
+                let ci = fs.current_index();
+                fs.set_current(FrameRef::Index(fs.base_index())).unwrap();
+                fs.perm_axes(&[3, 1, 2]).unwrap();
+                fs.set_current(FrameRef::Index(ci)).unwrap();
+                fs.perm_axes(&[3, 1, 2]).unwrap();
+                Box::new(fs)
+            }
+            "skywrap" => {
+                let sky_extra = CmpFrame::new(
+                    Box::new(crate::frames::SkyFrame::unset_system()),
+                    Box::new(basic(1, "EXTRA")),
+                )
+                .unwrap();
+                let mut fs = FrameSet::new(Box::new(basic(3, "PIX")));
+                fs.add_frame(
+                    FrameRef::Base,
+                    Box::new(UnitMap::new(3).unwrap()),
+                    Box::new(sky_extra),
+                )
+                .unwrap();
+                Box::new(fs)
+            }
+            "matrix" => {
+                let m = MatrixMap::new(ndarray::array![
+                    [1.0, 0.5, 0.25],
+                    [0.5, 1.0, 0.5],
+                    [0.25, 0.5, 1.0]
+                ])
+                .unwrap();
+                let mut fs = FrameSet::new(Box::new(basic(3, "PIX")));
+                fs.add_frame(FrameRef::Base, Box::new(m), Box::new(basic(3, "WORLD")))
+                    .unwrap();
+                Box::new(fs)
+            }
+            "plot3d_of_plot3d" => Box::new(
+                Plot3D::new(
+                    read_ast("programs/testplot3d/plot3d-test1.ast").as_ref(),
+                    [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+                    [0.5, 0.5, 0.5, 155.5, 107.5, 1640.5],
+                )
+                .unwrap(),
+            ),
+            "region" => read_ast("plot3d/inputs/box3d.ast"),
+            _ => panic!("unknown frame id {id}"),
+        }
+    }
+
+    #[test]
+    fn plot3d_bookkeeping_matches_the_c_library() {
+        let mut failures = Vec::new();
+        for (n, case) in construct_oracle::CONSTRUCT_CASES.iter().enumerate() {
+            let p3d = if case.id == "null" {
+                Plot3D::default_frame(case.graphbox, case.basebox)
+            } else {
+                Plot3D::new(frame(case.id).as_ref(), case.graphbox, case.basebox)
+            }
+            .unwrap();
+            let got = format!(
+                "{:?}",
+                (
+                    p3d.base_plot,
+                    p3d.axis_plot,
+                    p3d.axis_index,
+                    p3d.root_corner.is_some(),
+                    p3d.plot.graphics_box(),
+                    p3d.plot.test_grf().then(|| p3d.plot.grf()),
+                    p3d.norm,
+                )
+            );
+            let want = format!(
+                "{:?}",
+                (
+                    case.base_plot,
+                    case.axis_plot,
+                    case.axis_index,
+                    case.root_corner_set,
+                    case.part_bounds,
+                    case.part_grf,
+                    [None::<f64>; 3],
+                )
+            );
+            if got != want {
+                failures.push(format!("case {n} ({}): got {got}, C gives {want}", case.id));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn root_corner_letters_round_trip() {
+        for bits in 0..8 {
+            let corner = RootCorner::from_bits(bits).unwrap();
+            assert_eq!(corner.bits(), bits);
+            let parsed: RootCorner = corner.letters().to_lowercase().parse().unwrap();
+            assert_eq!(parsed, corner);
+        }
+        assert_eq!(RootCorner::from_bits(8), None);
+        assert_eq!(
+            "LLX".parse::<RootCorner>().unwrap_err().code(),
+            ErrorCode::Attin
+        );
+    }
+}

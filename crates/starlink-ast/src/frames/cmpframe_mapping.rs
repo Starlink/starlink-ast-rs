@@ -29,7 +29,7 @@ use crate::mappings::{
 use super::{CmpFrame, Frame};
 
 /// `frame` as a Mapping, as it transforms inside a CmpFrame or on a path
-/// through a FrameSet: a Region, a CmpFrame and a FrameSet (a Plot included)
+/// through a FrameSet: a Region, a CmpFrame and a FrameSet (a Plot or Plot3D included)
 /// are themselves, and any other Frame is a UnitMap with its number of axes.
 // C: a Frame is a Mapping in C. A FrameSet's `Transform` applies its
 // base-to-current Mapping (frameset.c:11328), and a plain Frame's applies
@@ -43,6 +43,9 @@ pub(crate) fn frame_as_component_mapping(frame: &dyn Frame) -> AstResult<DynMapp
     }
     if let Some(plot) = frame.as_any().downcast_ref::<crate::plot::Plot>() {
         return Ok(Box::new(plot.clone()));
+    }
+    if let Some(p3d) = frame.as_any().downcast_ref::<crate::plot3d::Plot3D>() {
+        return Ok(Box::new(p3d.clone()));
     }
     if let Some(fs) = frame.as_frameset() {
         return Ok(Box::new(fs.clone()));

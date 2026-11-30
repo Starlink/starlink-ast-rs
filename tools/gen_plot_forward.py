@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
 # Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Generate crates/starlink-ast/src/plot/forward.rs.
+"""Generate crates/starlink-ast/src/plot/forward.rs and plot3d/forward.rs.
 
 A Plot is a FrameSet in the C library, so every Frame and Mapping method of
 a Plot does what the FrameSet's does, except the few that C's Plot class
-overrides and those that copy or compare the object itself. This script
-reads the `Frame` and `Mapping` trait definitions and writes a forwarding
-method to the Plot's FrameSet for every trait method not in OWN_FRAME or
-OWN_MAPPING, which `plot/mod.rs` implements by hand, or in INHERIT_MAPPING,
-which keep the trait's default body.
+overrides and those that copy or compare the object itself. A Plot3D is a
+Plot in the C library, and does what the FrameSet of its Plot part does in
+the same way; its Transform is the FrameSet's, not Plot's. This script reads
+the `Frame` and `Mapping` trait definitions and writes a forwarding method to
+the FrameSet for every trait method not in OWN_FRAME or OWN_MAPPING (and
+their Plot3D counterparts), which `plot/mod.rs` and `plot3d/mod.rs`
+implement by hand, or in INHERIT_MAPPING, which keep the trait's default
+body.
 
 Rerun it whenever either trait gains, loses or changes a method:
 
     python3 tools/gen_plot_forward.py
 
-`plot_forwards_the_frameset_methods_c_inherits` in tests/test_plot.rs fails
-when the generated file is out of date.
+`plot_forwards_the_frameset_methods_c_inherits` in tests/test_plot.rs and
+`plot3d_forwards_the_frameset_methods_c_inherits` in tests/test_plot3d.rs
+fail when a generated file is out of date.
 """
 
 import pathlib
@@ -32,6 +36,7 @@ CRATE = ROOT / "crates" / "starlink-ast" / "src"
 OWN_FRAME = {
     "snapshot": "self.plot_snapshot()",
     "equal": "self.frame_equal(other)",
+    "cast": "self.plot_cast(other)",
     "frame_without_regions": "self.plot_frame_without_regions()",
     "simplify_frame": "self.plot_simplify_frame()",
     "as_frameset": "Some(&self.frameset)",
@@ -52,6 +57,34 @@ OWN_MAPPING = {
     "simplified": "self.plot_simplified(gate)",
     "mapping_without_regions": "self.plot_mapping_without_regions()",
     "as_frameset": "Some(&self.frameset)",
+}
+
+# Methods a Plot3D implements itself, with the body each gets; plot3d/mod.rs
+# holds the helpers they call. Transform is not among them: a Plot3D
+# transforms as its FrameSet does (plot3d.c Transform). Its attribute strings
+# are those of its Plot part.
+OWN_FRAME_3D = {
+    "snapshot": "self.plot3d_snapshot()",
+    "equal": "self.frame_equal(other)",
+    "cast": "self.plot3d_cast(other)",
+    "frame_without_regions": "self.plot3d_frame_without_regions()",
+    "simplify_frame": "self.plot3d_simplify_frame()",
+    "as_frameset": "Some(self.plot.frameset())",
+    "as_frameset_mut": "Some(self.plot.frameset_mut())",
+    "attr_class": '"Plot3D"',
+    "attr_vset": "Frame::attr_vset(&mut self.plot, assignments, text)",
+    "attr_clear_list": "Frame::attr_clear_list(&mut self.plot, names)",
+    "attr_set": "Frame::attr_set(&mut self.plot, setting)",
+    "attr_get": "Frame::attr_get(&self.plot, name)",
+    "attr_test": "Frame::attr_test(&self.plot, name)",
+    "attr_clear": "Frame::attr_clear(&mut self.plot, name)",
+}
+OWN_MAPPING_3D = {
+    "clone_box": "Box::new(self.clone())",
+    "equal": "self.mapping_equal(other)",
+    "simplified": "self.plot3d_simplified(gate)",
+    "mapping_without_regions": "self.plot3d_mapping_without_regions()",
+    "as_frameset": "Some(self.plot.frameset())",
 }
 
 # The hidden Frame methods of the attribute-string layer, which exist only
@@ -169,11 +202,11 @@ def methods(body):
         i += 1
 
 
-def forward(trait, name, generics, params, ret, where, body=None):
+def forward(trait, name, generics, params, ret, where, targets, body=None):
     parts = [p.strip() for p in split_top(params) if p.strip()]
     receiver, args = parts[0], parts[1:]
     names = [a.split(":", 1)[0].strip().removeprefix("mut ") for a in args]
-    target = "&mut self.frameset" if "mut" in receiver else "&self.frameset"
+    target = targets[1] if "mut" in receiver else targets[0]
     if body is not None:
         # The trait may name an argument with a leading underscore.
         call = body
@@ -194,7 +227,32 @@ def forward(trait, name, generics, params, ret, where, body=None):
     return f"{gate}    {sig} {{\n        {call}\n    }}\n"
 
 
-def generate():
+# What each generated file is for: the type, the module it is in, the
+# FrameSet it forwards to (shared and mutable), its own methods, and a note
+# on what it is.
+TARGETS = {
+    "plot": (
+        "Plot",
+        ("&self.frameset", "&mut self.frameset"),
+        OWN_FRAME,
+        OWN_MAPPING,
+        "// traits; do not edit. Every method a Plot does not implement itself\n"
+        "// does what its FrameSet's does, as a C Plot inherits it.\n",
+    ),
+    "plot3d": (
+        "Plot3D",
+        ("self.plot.frameset()", "self.plot.frameset_mut()"),
+        OWN_FRAME_3D,
+        OWN_MAPPING_3D,
+        "// traits; do not edit. Every method a Plot3D does not implement\n"
+        "// itself does what the FrameSet of its Plot part does, as a C Plot3D\n"
+        "// inherits it.\n",
+    ),
+}
+
+
+def generate(module):
+    ty, targets, own_frame, own_mapping, note = TARGETS[module]
     frame = trait_body(CRATE / "frames" / "mod.rs", "pub trait Frame: ")
     mapping = trait_body(CRATE / "mappings" / "mod.rs", "pub trait Mapping: ")
     out = [
@@ -202,28 +260,31 @@ def generate():
         "// SPDX-License-Identifier: LGPL-3.0-or-later\n",
         "\n",
         "// Generated by tools/gen_plot_forward.py from the Frame and Mapping\n",
-        "// traits; do not edit. Every method a Plot does not implement itself\n",
-        "// does what its FrameSet's does, as a C Plot inherits it.\n",
+        note,
         "\n",
         "#![allow(unused_imports)]\n",
         "\n",
-        "use super::Plot;\n",
+        f"use super::{ty};\n",
         "use crate::coords::{PointSet, Points, PointsMut};\n",
         "use crate::error::AstResult;\n",
         "use crate::frames::*;\n",
         "use crate::mappings::*;\n",
         "\n",
-        "impl Frame for Plot {\n",
+        f"impl Frame for {ty} {{\n",
     ]
     for name, generics, params, ret, where in methods(frame):
         if "Self: Sized" in where:
             continue
-        out.append(forward("Frame", name, generics, params, ret, where, OWN_FRAME.get(name)))
-    out.append("}\n\nimpl Mapping for Plot {\n")
+        out.append(
+            forward("Frame", name, generics, params, ret, where, targets, own_frame.get(name))
+        )
+    out.append(f"}}\n\nimpl Mapping for {ty} {{\n")
     for name, generics, params, ret, where in methods(mapping):
         if "Self: Sized" in where or name in INHERIT_MAPPING:
             continue
-        out.append(forward("Mapping", name, generics, params, ret, where, OWN_MAPPING.get(name)))
+        out.append(
+            forward("Mapping", name, generics, params, ret, where, targets, own_mapping.get(name))
+        )
     out.append("}\n")
     return "".join(out)
 
@@ -240,11 +301,15 @@ def formatted(text):
 
 
 def main():
-    path = CRATE / "plot" / "forward.rs"
-    text = formatted(generate())
-    if "--check" in sys.argv:
-        sys.exit(0 if path.read_text() == text else 1)
-    path.write_text(text)
+    stale = False
+    for module in TARGETS:
+        path = CRATE / module / "forward.rs"
+        text = formatted(generate(module))
+        if "--check" in sys.argv:
+            stale = stale or path.read_text() != text
+        else:
+            path.write_text(text)
+    sys.exit(1 if stale else 0)
 
 
 if __name__ == "__main__":

@@ -825,6 +825,8 @@ pub(crate) fn frame_class_name(frame: &dyn Frame) -> &'static str {
         "FrameSet"
     } else if any.is::<crate::plot::Plot>() {
         "Plot"
+    } else if any.is::<crate::plot3d::Plot3D>() {
+        "Plot3D"
     } else {
         "Frame"
     }

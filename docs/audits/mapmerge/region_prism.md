@@ -16,7 +16,7 @@ Prism to a single Region or a simpler Prism, and only then calls the parent Regi
 simplify. `GetDefUnc` (`prism.c:1279-1308 (fn GetDefUnc)`) builds a Prism from the
 two components' uncertainties.
 
-The Rust bodies are `prism.rs:1255-1472 (fn simplified)` and
+The Rust bodies are `prism.rs:1256-1473 (fn simplified)` and
 `prism.rs:943-952 (fn get_def_unc)`.
 
 Prism has no `MapMerge` of its own; it takes the Region base implementation.
@@ -26,39 +26,39 @@ Prism has no `MapMerge` of its own; it takes the Region base implementation.
 | 1 | `Simplify`: initialize the returned pointer | prism.c:3344-3346 (fn Simplify) | -- | ceremony | n/a: the Rust returns `AstResult<(DynMapping, bool)>`, so there is no pointer to pre-set |
 | 2 | Check the global error status and bail out | prism.c:3347-3349 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Get a pointer to the Region structure | prism.c:3350-3352 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 4 | Get the two component Regions and the Prism's Negated flag | prism.c:3353-3355 (fn Simplify) | prism.rs:1261-1263 (fn simplified) | architecture | ported |
-| 5 | Get the parent FrameSet's current Frame and its base-to-current Mapping, since the components describe areas in that FrameSet's base Frame | prism.c:3356-3362 (fn Simplify) | prism.rs:1266-1270 (fn simplified) | architecture | ported |
-| 6 | Combine the two Regions into a parallel CmpMap, using the fact that a Region is a Mapping, and simplify it so the per-class `astMapMerge` methods decide whether they combine | prism.c:3363-3370 (fn Simplify) | prism.rs:1275-1280 (fn simplified) | architecture | ported |
+| 4 | Get the two component Regions and the Prism's Negated flag | prism.c:3353-3355 (fn Simplify) | prism.rs:1262-1264 (fn simplified) | architecture | ported |
+| 5 | Get the parent FrameSet's current Frame and its base-to-current Mapping, since the components describe areas in that FrameSet's base Frame | prism.c:3356-3362 (fn Simplify) | prism.rs:1267-1271 (fn simplified) | architecture | ported |
+| 6 | Combine the two Regions into a parallel CmpMap, using the fact that a Region is a Mapping, and simplify it so the per-class `astMapMerge` methods decide whether they combine | prism.c:3363-3370 (fn Simplify) | prism.rs:1276-1281 (fn simplified) | architecture | ported |
 | 7 | Initially assume no new Region can be formed from the simplified CmpMap | prism.c:3371-3374 (fn Simplify) | prism.rs:1295 (fn simplified) | architecture | ported |
-| 8 | If the result is a Region, use it | prism.c:3375-3378 (fn Simplify) | prism.rs:1287-1288 (fn simplified) | architecture | ported |
-| 9 | If it is a parallel CmpMap whose two components are Regions differing from the originals, form a new Prism from them | prism.c:3379-3390 (fn Simplify) | prism.rs:1292-1311 (fn simplified) | architecture | ported |
+| 8 | If the result is a Region, use it | prism.c:3375-3378 (fn Simplify) | prism.rs:1288-1289 (fn simplified) | architecture | ported |
+| 9 | If it is a parallel CmpMap whose two components are Regions differing from the originals, form a new Prism from them | prism.c:3379-3390 (fn Simplify) | prism.rs:1293-1312 (fn simplified) | architecture | ported |
 | 10 | Free resources | prism.c:3391-3397 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 11 | If that produced a simplified Region, map it into the parent's current Frame and simplify it | prism.c:3398-3405 (fn Simplify) | prism.rs:1316-1322 (fn simplified) | architecture | ported |
-| 12 | If it did not, try a different approach | prism.c:3406-3408 (fn Simplify) | prism.rs:1323 (fn simplified) | architecture | ported |
-| 13 | Get the number of axes in each component Region | prism.c:3409-3412 (fn Simplify) | prism.rs:1327-1328 (fn simplified) | architecture | ported |
-| 14 | Use `astMapSplit` to see whether the first component's axes correspond to a distinct set of current-Frame axes | prism.c:3413-3427 (fn Simplify) | prism.rs:1333-1334 (fn simplified) | architecture | ported |
-| 15 | Do the same for the second component | prism.c:3428-3437 (fn Simplify) | prism.rs:1335-1336 (fn simplified) | architecture | ported |
-| 16 | Assume for the moment that the components cannot be simplified, in which case a clone of the supplied Prism is the answer | prism.c:3438-3441 (fn Simplify) | prism.rs:1340 (fn simplified) | architecture | ported |
-| 17 | Determine the number of outputs from those two Mappings, counting a missing Mapping as none | prism.c:3442-3453 (fn Simplify) | prism.rs:1342-1343 (fn simplified),1327-1334 (fn simplified) | architecture | ported |
-| 18 | Determine the number of axes in the Prism's current Frame | prism.c:3454-3456 (fn Simplify) | prism.rs:1344 (fn simplified) | architecture | ported |
-| 19 | If the second component contributes no axes to the Prism, drop it: pick the first component's subspace Frame, remap and simplify the component into it, negate it if the Prism was negated, and restore the axis order | prism.c:3457-3473 (fn Simplify) | prism.rs:1357-1375 (fn simplified) | architecture | ported |
-| 20 | If the first component contributes none, drop that one the same way instead | prism.c:3474-3490 (fn Simplify) | prism.rs:1376-1392 (fn simplified) | architecture | ported |
-| 21 | If both components correspond to a distinct subspace of the current Frame, try expressing each within the current Frame | prism.c:3491-3495 (fn Simplify) | prism.rs:1393 (fn simplified) | architecture | ported |
-| 22 | Create a Frame for the subspace matching the first component's axes | prism.c:3496-3499 (fn Simplify) | prism.rs:1397-1398 (fn simplified) | architecture | ported |
-| 23 | Remap the first component so that it represents an area in that subspace | prism.c:3500-3503 (fn Simplify) | prism.rs:1399 (fn simplified) | architecture | ported |
-| 24 | Attempt to simplify the remapped Region | prism.c:3504-3506 (fn Simplify) | prism.rs:1400 (fn simplified) | architecture | ported |
-| 25 | Do the same for the second component Region | prism.c:3507-3512 (fn Simplify) | prism.rs:1402-1405 (fn simplified) | architecture | ported |
-| 26 | If either component simplified, create a new Prism from the two results | prism.c:3513-3518 (fn Simplify) | prism.rs:1410-1418 (fn simplified) | architecture | ported |
-| 27 | Give the new Prism the original's Negated attribute | prism.c:3519-3521 (fn Simplify) | prism.rs:1420-1422 (fn simplified) | architecture | ported |
-| 28 | Give it the original current Frame's axis order | prism.c:3522-3532 (fn Simplify) | prism.rs:1425-1432 (fn simplified) | architecture | ported |
+| 11 | If that produced a simplified Region, map it into the parent's current Frame and simplify it | prism.c:3398-3405 (fn Simplify) | prism.rs:1317-1323 (fn simplified) | architecture | ported |
+| 12 | If it did not, try a different approach | prism.c:3406-3408 (fn Simplify) | prism.rs:1324 (fn simplified) | architecture | ported |
+| 13 | Get the number of axes in each component Region | prism.c:3409-3412 (fn Simplify) | prism.rs:1328-1329 (fn simplified) | architecture | ported |
+| 14 | Use `astMapSplit` to see whether the first component's axes correspond to a distinct set of current-Frame axes | prism.c:3413-3427 (fn Simplify) | prism.rs:1334-1335 (fn simplified) | architecture | ported |
+| 15 | Do the same for the second component | prism.c:3428-3437 (fn Simplify) | prism.rs:1336-1337 (fn simplified) | architecture | ported |
+| 16 | Assume for the moment that the components cannot be simplified, in which case a clone of the supplied Prism is the answer | prism.c:3438-3441 (fn Simplify) | prism.rs:1341 (fn simplified) | architecture | ported |
+| 17 | Determine the number of outputs from those two Mappings, counting a missing Mapping as none | prism.c:3442-3453 (fn Simplify) | prism.rs:1343-1344 (fn simplified),1328-1335 (fn simplified) | architecture | ported |
+| 18 | Determine the number of axes in the Prism's current Frame | prism.c:3454-3456 (fn Simplify) | prism.rs:1345 (fn simplified) | architecture | ported |
+| 19 | If the second component contributes no axes to the Prism, drop it: pick the first component's subspace Frame, remap and simplify the component into it, negate it if the Prism was negated, and restore the axis order | prism.c:3457-3473 (fn Simplify) | prism.rs:1358-1376 (fn simplified) | architecture | ported |
+| 20 | If the first component contributes none, drop that one the same way instead | prism.c:3474-3490 (fn Simplify) | prism.rs:1377-1393 (fn simplified) | architecture | ported |
+| 21 | If both components correspond to a distinct subspace of the current Frame, try expressing each within the current Frame | prism.c:3491-3495 (fn Simplify) | prism.rs:1394 (fn simplified) | architecture | ported |
+| 22 | Create a Frame for the subspace matching the first component's axes | prism.c:3496-3499 (fn Simplify) | prism.rs:1398-1399 (fn simplified) | architecture | ported |
+| 23 | Remap the first component so that it represents an area in that subspace | prism.c:3500-3503 (fn Simplify) | prism.rs:1400 (fn simplified) | architecture | ported |
+| 24 | Attempt to simplify the remapped Region | prism.c:3504-3506 (fn Simplify) | prism.rs:1401 (fn simplified) | architecture | ported |
+| 25 | Do the same for the second component Region | prism.c:3507-3512 (fn Simplify) | prism.rs:1403-1406 (fn simplified) | architecture | ported |
+| 26 | If either component simplified, create a new Prism from the two results | prism.c:3513-3518 (fn Simplify) | prism.rs:1411-1419 (fn simplified) | architecture | ported |
+| 27 | Give the new Prism the original's Negated attribute | prism.c:3519-3521 (fn Simplify) | prism.rs:1421-1423 (fn simplified) | architecture | ported |
+| 28 | Give it the original current Frame's axis order | prism.c:3522-3532 (fn Simplify) | prism.rs:1426-1433 (fn simplified) | architecture | ported |
 | 29 | Free resources | prism.c:3533-3541 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 30 | Free resources | prism.c:3542-3548 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 31 | Pass any uncertainty stored explicitly on the supplied Prism on to the new Region | prism.c:3549-3557 (fn Simplify) | prism.rs:1446-1448 (fn simplified) | architecture | ported |
-| 32 | Only now invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | prism.c:3558-3563 (fn Simplify) | prism.rs:1449-1452 (fn simplified) | architecture | ported |
+| 31 | Pass any uncertainty stored explicitly on the supplied Prism on to the new Region | prism.c:3549-3557 (fn Simplify) | prism.rs:1447-1449 (fn simplified) | architecture | ported |
+| 32 | Only now invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | prism.c:3558-3563 (fn Simplify) | prism.rs:1450-1453 (fn simplified) | architecture | ported |
 | 33 | Free resources | prism.c:3564-3569 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 34 | If anything simplified, copy the supplied Region's attributes onto the result and return it | prism.c:3570-3573 (fn Simplify) | prism.rs:1462-1465 (fn simplified) | architecture | ported |
+| 34 | If anything simplified, copy the supplied Region's attributes onto the result and return it | prism.c:3570-3573 (fn Simplify) | prism.rs:1463-1466 (fn simplified) | architecture | ported |
 | 35 | Annul the returned Mapping if an error occurred | prism.c:3574-3576 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, and owned values are dropped |
-| 36 | Return the result | prism.c:3577-3579 (fn Simplify) | prism.rs:1467 (fn simplified) | architecture | ported |
+| 36 | Return the result | prism.c:3577-3579 (fn Simplify) | prism.rs:1468 (fn simplified) | architecture | ported |
 | 37 | `GetDefUnc`: initialize the returned pointer | prism.c:1279-1281 (fn GetDefUnc) | -- | ceremony | n/a: the Rust returns `AstResult<DynRegion>`, so there is no pointer to pre-set |
 | 38 | Check the global error status and bail out | prism.c:1282-1284 (fn GetDefUnc) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 39 | Get a pointer to the Prism structure | prism.c:1285-1287 (fn GetDefUnc) | -- | ceremony | n/a: the Rust method already has `&self` |
@@ -82,7 +82,7 @@ reachable from a parallel CmpMap's own merge.
 The second approach turns on whether each component's axes reach a *distinct* set
 of current-Frame axes, which is exactly what `astMapSplit` answers and nothing
 else does. The port calls `Mapping::map_split`
-(`prism.rs:1333-1336 (fn simplified)`), the trait method every class implements at C's
+(`prism.rs:1334-1337 (fn simplified)`), the trait method every class implements at C's
 granularity, rather than re-deriving the answer from the Mapping's class. A
 component whose split fails contributes zero outputs (row 17), which is how the
 `naxout1 == naxt && naxout2 == 0` tests in rows 19 and 20 can fire at all.
@@ -94,7 +94,7 @@ first contributes nothing, then both split successfully. The order matters,
 because a component that splits to zero outputs also satisfies `nmap1 && nmap2`
 when its split succeeded with no outputs, and the earlier arms must claim it
 first. The port keeps the chain and its order
-(`prism.rs:1357 (fn simplified)`, `prism.rs:1376 (fn simplified)`, `prism.rs:1393 (fn simplified)`), and the final
+(`prism.rs:1358 (fn simplified)`, `prism.rs:1377 (fn simplified)`, `prism.rs:1394 (fn simplified)`), and the final
 `else` is absent in both: with none of the three matching, `new` keeps the clone
 row 16 assigned.
 
@@ -103,7 +103,7 @@ row 16 assigned.
 Every other Region calls the parent Region simplify first. Prism calls it *last*,
 on whatever Region the component work produced, because the components' own
 simplification changes which FrameSet the parent would be simplifying. The port
-keeps that ordering (`prism.rs:1449-1452 (fn simplified)`); calling the parent first
+keeps that ordering (`prism.rs:1450-1453 (fn simplified)`); calling the parent first
 would simplify a FrameSet that is about to be replaced.
 
 The C split path always leaves `new` non-NULL, since row 16 assigns a clone of the
@@ -115,10 +115,10 @@ single comparison sufficient.
 
 C passes `unc = 0` at `prism.c:3572 (fn Simplify)`, unlike Box which passes 1: the
 uncertainty was dealt with explicitly at row 31, so the overlay must not overwrite
-it. The port passes the same flag (`prism.rs:1464 (fn simplified)`).
+it. The port passes the same flag (`prism.rs:1465 (fn simplified)`).
 
 Prism keeps no `simpler` flag: C decides both the overlay and whether anything
 reduced from the single test `result != this_mapping`
 (`prism.c:3571 (fn Simplify)`). Owned values make that a structural comparison
-(`prism.rs:1462 (fn simplified)`) rather than a pointer test, which is stricter — a
+(`prism.rs:1463 (fn simplified)`) rather than a pointer test, which is stricter — a
 rebuilt but identical Prism reports no change where C would report one.

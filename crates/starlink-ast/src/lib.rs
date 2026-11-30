@@ -64,6 +64,7 @@ pub(crate) mod math;
 pub(crate) mod object_id;
 pub(crate) mod pal;
 pub mod plot;
+pub mod plot3d;
 pub mod prelude;
 pub mod regions;
 pub(crate) mod serial;
