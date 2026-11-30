@@ -112,7 +112,7 @@ A plain Frame transforms as a UnitMap (`frame.c`, `Transform`); a Region masks p
 `astIsUnitFrame` says whether a Frame is equivalent to a UnitMap, and a CmpFrame is one only if both components are.
 
 FrameSet's `GetMapping` uses this.
-`Span`, at the node a path ends on, includes the node's Frame as a Mapping when it is not a unit Frame.
+`Span` includes, at every node on a path, the node's Frame as a Mapping when it is not a unit Frame, before the edge to the next node and at the node the path ends on.
 `astPlot` stores that Mapping in the Plot's FrameSet, so a Plot whose current Frame is a CmpFrame holding a Region has that CmpFrame in a Mapping slot of its dump.
 Plot3D over a Region produces exactly this: `SplitFrameSet` builds each side plane's current Frame as a CmpFrame of a picked axis of the base Frame and a picked axis of the Region, and the `region_plot` oracle dump holds `Begin CmpFrame` as `MapB` of the side planes' `Map3`.
 The same dump holds Boxes as Mappings inside CmpMaps (from `Frame`'s `MapSplit`, which picks axes from a Frame used as a Mapping) and a `CmpMap` of a `UnitMap` and a 1D `Box` in parallel (from `SplitFrameSet`).
