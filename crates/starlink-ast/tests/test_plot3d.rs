@@ -2424,36 +2424,44 @@ fn first_log_difference(got: &str, want: &str) -> String {
 
 /// The rows whose logs are not compared, each with why.
 #[cfg(feature = "attribute-strings")]
-const LOG_EXCLUDED: &[(&str, &str)] = &[
-    (
-        "refused",
-        "C's log is the six ERR lines of the refused methods, which do not exist on Plot3D",
-    ),
-    ("test1", "draw_grid lands in stage 3 Task 3"),
-    ("rootcorner0", "draw_grid lands in stage 3 Task 3"),
-    ("rootcorner1", "draw_grid lands in stage 3 Task 3"),
-    ("rootcorner2", "draw_grid lands in stage 3 Task 3"),
-    ("rootcorner3", "draw_grid lands in stage 3 Task 3"),
-    ("rootcorner4", "draw_grid lands in stage 3 Task 3"),
-    ("rootcorner5", "draw_grid lands in stage 3 Task 3"),
-    ("rootcorner6", "draw_grid lands in stage 3 Task 3"),
-    ("rootcorner7", "draw_grid lands in stage 3 Task 3"),
-    ("planes", "draw_grid lands in stage 3 Task 3"),
-    ("ignored", "draw_grid lands in stage 3 Task 3"),
-    ("ticks", "draw_grid lands in stage 3 Task 3"),
-    ("ticks_interior", "draw_grid lands in stage 3 Task 3"),
-    ("cube", "draw_grid lands in stage 3 Task 3"),
-    ("setcurrent", "draw_grid lands in stage 3 Task 3"),
-    ("removeframe", "draw_grid lands in stage 3 Task 3"),
-    ("bigbox", "draw_grid lands in stage 3 Task 3"),
-    ("svg_ortho", "draw_grid lands in stage 3 Task 3"),
-    ("svg_persp", "draw_grid lands in stage 3 Task 3"),
-    ("svg_rootcorner5", "draw_grid lands in stage 3 Task 3"),
-    ("svg_behind", "draw_grid lands in stage 3 Task 3"),
-    ("svg_noerase", "draw_grid lands in stage 3 Task 3"),
-];
+const LOG_EXCLUDED: &[(&str, &str)] = &[(
+    "refused",
+    "C's log is the six ERR lines of the refused methods, which do not exist on Plot3D",
+)];
 
-/// Each row's call log is C's, byte for byte, but for the named exclusions.
+/// Rows whose C log opens with lines written while the Plot3D was built,
+/// before any action, each with how many and why. Only those leading lines
+/// are dropped; the rest of the row's log is compared.
+#[cfg(feature = "attribute-strings")]
+const CONSTRUCTION_LOG_DIVERGENCES: &[(&str, usize, &str)] = &[(
+    "planes",
+    32,
+    "C's construction runs its invisible grids through the linked backend, so applying \
+     Width_XZ=2 logs a G3DAttr set and restore per grid before any action; the port's \
+     construction has no backend",
+)];
+
+/// `log` without its first `n` lines, each of which must be a `G3DAttr`
+/// line.
+#[cfg(feature = "attribute-strings")]
+fn without_construction_lines<'a>(name: &str, log: &'a str, n: usize) -> &'a str {
+    let mut rest = log;
+    for i in 0..n {
+        let (line, tail) = rest
+            .split_once('\n')
+            .unwrap_or_else(|| panic!("{name}: C's log has fewer than {n} lines"));
+        assert!(
+            line.starts_with("G3DAttr "),
+            "{name}: C's line {} is {line:?}, not a G3DAttr line",
+            i + 1
+        );
+        rest = tail;
+    }
+    rest
+}
+
+/// Each row's call log is C's, byte for byte, but for the named exclusions
+/// and the leading construction lines of the named divergences.
 #[cfg(feature = "attribute-strings")]
 #[test]
 fn plot3d_logs_match_the_c_library() {
@@ -2473,17 +2481,67 @@ fn plot3d_logs_match_the_c_library() {
         }
         compared += 1;
         let got = row_log(case);
-        let want = expected_log(&case.name);
+        let full = expected_log(&case.name);
+        let mut want = full.as_str();
+        if let Some(&(_, n, _)) = CONSTRUCTION_LOG_DIVERGENCES
+            .iter()
+            .find(|d| d.0 == case.name)
+        {
+            want = without_construction_lines(&case.name, want, n);
+            assert!(
+                got.starts_with("ACTION "),
+                "{}: the port's log does not start with an ACTION line",
+                case.name
+            );
+        }
         if got != want {
             failures.push(format!(
                 "{}: {}",
                 case.name,
-                first_log_difference(&got, &want)
+                first_log_difference(&got, want)
             ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert_eq!(compared, cases.len() - LOG_EXCLUDED.len());
+}
+
+/// Each row named in `CONSTRUCTION_LOG_DIVERGENCES` still has exactly that
+/// many `G3DAttr` lines in C's log before its first `ACTION` line, and every
+/// other row's C log starts with an `ACTION` line.
+#[cfg(feature = "attribute-strings")]
+#[test]
+fn construction_divergences_still_hold() {
+    let cases = oracle_cases();
+    for &(name, _, _) in CONSTRUCTION_LOG_DIVERGENCES {
+        assert!(
+            cases.iter().any(|c| c.name == name),
+            "{name} is listed but is not a row"
+        );
+    }
+    for case in &cases {
+        let log = expected_log(&case.name);
+        let before: Vec<&str> = log
+            .lines()
+            .take_while(|l| !l.starts_with("ACTION "))
+            .collect();
+        let listed = CONSTRUCTION_LOG_DIVERGENCES
+            .iter()
+            .find(|d| d.0 == case.name)
+            .map_or(0, |d| d.1);
+        assert_eq!(
+            before.len(),
+            listed,
+            "{}: C's log has {} lines before its first ACTION line",
+            case.name,
+            before.len()
+        );
+        assert!(
+            before.iter().all(|l| l.starts_with("G3DAttr ")),
+            "{}: a line before the first ACTION line is not a G3DAttr line",
+            case.name
+        );
+    }
 }
 
 /// Each excluded row's log still differs from C's, so that an exclusion is
@@ -2498,6 +2556,155 @@ fn excluded_logs_still_differ() {
             row_log(case),
             expected_log(name),
             "{name} now matches ({reason}); remove its exclusion"
+        );
+    }
+}
+
+/// A Plot3D's grid draws through the 3-D graphics without an error.
+// C: ast_tester/testplot3d.c test 2, which draws through PLplot with a
+// camera; the port draws through the logging graphics instead.
+#[test]
+fn plot3d_grid_draws_without_error() {
+    use starlink_ast::plot3d::Draw3d;
+    let mut p3d = draw_probe_plot3d();
+    let mut grf = starlink_ast::grf::LogGrf3d::new(std::io::sink());
+    p3d.draw_grid(&mut grf).unwrap();
+    grf.finish().unwrap();
+}
+
+/// 3-D graphics that log through `LogGrf3d` and fail to draw the first line
+/// off the face of the first line drawn, the face whose constant coordinate
+/// is -1 on the first axis, of z, y and x, that it holds.
+struct FailOnSecondFace {
+    inner: starlink_ast::grf::LogGrf3d<std::io::Sink>,
+    face: Option<usize>,
+    failed: bool,
+}
+
+impl FailOnSecondFace {
+    fn on_face(axis: usize, xyz: [&[f32]; 3]) -> bool {
+        xyz[axis].iter().all(|&v| v == -1.0)
+    }
+}
+
+impl starlink_ast::grf::Grf3d for FailOnSecondFace {
+    fn line(&mut self, x: &[f32], y: &[f32], z: &[f32]) -> AstResult<()> {
+        let xyz = [x, y, z];
+        let face = *self.face.get_or_insert_with(|| {
+            [2, 1, 0]
+                .into_iter()
+                .find(|&a| Self::on_face(a, xyz))
+                .expect("the first line lies on a face")
+        });
+        if !Self::on_face(face, xyz) {
+            self.failed = true;
+            return Err(starlink_ast::error::AstError::new(
+                ErrorCode::Grfer,
+                "a line on the second face",
+            ));
+        }
+        self.inner.line(x, y, z)
+    }
+
+    fn mark(
+        &mut self,
+        x: &[f32],
+        y: &[f32],
+        z: &[f32],
+        marker: i32,
+        norm: [f32; 3],
+    ) -> AstResult<()> {
+        self.inner.mark(x, y, z, marker, norm)
+    }
+
+    fn text(
+        &mut self,
+        text: &str,
+        reference: [f32; 3],
+        just: starlink_ast::grf::Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<()> {
+        self.inner.text(text, reference, just, up, norm)
+    }
+
+    fn text_extent(
+        &mut self,
+        text: &str,
+        reference: [f32; 3],
+        just: starlink_ast::grf::Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<starlink_ast::grf::TextBox3d> {
+        self.inner.text_extent(text, reference, just, up, norm)
+    }
+
+    fn char_height(&mut self) -> AstResult<f32> {
+        self.inner.char_height()
+    }
+
+    fn attr(
+        &mut self,
+        attr: starlink_ast::grf::GrfAttr,
+        value: Option<f64>,
+        prim: starlink_ast::grf::GrfPrimitive,
+    ) -> AstResult<f64> {
+        self.inner.attr(attr, value, prim)
+    }
+
+    fn cap(&mut self, cap: starlink_ast::grf::GrfCap, value: i32) -> bool {
+        self.inner.cap(cap, value)
+    }
+}
+
+/// A grid that fails on the second plane it draws leaves no tick values
+/// stored on any inner Plot, though the base plane's ticks were handed to
+/// that plane before its grid.
+#[test]
+fn tick_values_are_cleared_after_a_failed_grid() {
+    use starlink_ast::plot3d::Draw3d;
+    let mut p3d = draw_probe_plot3d();
+    let mut grf = FailOnSecondFace {
+        inner: starlink_ast::grf::LogGrf3d::new(std::io::sink()),
+        face: None,
+        failed: false,
+    };
+    assert!(p3d.draw_grid(&mut grf).is_err());
+    assert!(grf.failed, "the grid failed before the second plane");
+    for plane in [Plane::Xy, Plane::Xz, Plane::Yz] {
+        let dump = p3d.plane(plane).to_native_string().unwrap();
+        assert!(
+            !dump.contains("NMjTk"),
+            "{plane:?} keeps tick values:\n{dump}"
+        );
+    }
+}
+
+/// A grid that fails on the second plane it draws leaves each inner Plot's
+/// ForceExterior as it was before the grid, though the failing plane's grid
+/// had set it to label round the edges.
+#[test]
+fn force_exterior_is_restored_after_a_failed_grid() {
+    use starlink_ast::plot3d::Draw3d;
+    let mut p3d = draw_probe_plot3d();
+    assert!(!p3d.test_force_exterior());
+    let planes = [Plane::Xy, Plane::Xz, Plane::Yz];
+    for plane in planes {
+        assert!(!p3d.plane(plane).test_force_exterior());
+        // Each plane is labelled round its edges, so its grid forces that.
+        assert_eq!(p3d.plane(plane).labelling(), Labelling::Exterior);
+    }
+    let mut grf = FailOnSecondFace {
+        inner: starlink_ast::grf::LogGrf3d::new(std::io::sink()),
+        face: None,
+        failed: false,
+    };
+    assert!(p3d.draw_grid(&mut grf).is_err());
+    assert!(grf.failed, "the grid failed before the second plane");
+    for plane in planes {
+        assert!(
+            !p3d.plane(plane).test_force_exterior(),
+            "{plane:?} keeps the ForceExterior its grid set"
         );
     }
 }

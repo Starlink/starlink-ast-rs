@@ -764,7 +764,6 @@ impl Plot {
     /// each inner Plot before it asks.
     // The C reads Edge with astGetC, which for an unset Edge makes the
     // grid invisible; the port refuses instead of drawing it unlogged.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for Plot3D's grid"))]
     pub(crate) fn used_edge(&self, axis: usize) -> AstResult<Edge> {
         self.attrs.edge.get(axis).copied().flatten().ok_or_else(|| {
             AstError::new(

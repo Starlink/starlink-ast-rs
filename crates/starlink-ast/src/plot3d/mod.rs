@@ -42,7 +42,9 @@
 //!
 //! When drawing text or markers fails, the graphics style the Plot3D set for
 //! them is put back before the error is returned, where the C library
-//! leaves it set.
+//! leaves it set. Building a Plot3D, or bringing its inner Plots up to date,
+//! makes no graphics calls, where the C library sets and restores styles on
+//! its linked graphics while finding the inner Plots' default edges.
 //!
 //! A Plot3D has every attribute of a Plot, by the same accessors, with the
 //! per-axis ones taking world axes 1 to 3. Setting one sets it on the Plot3D

@@ -147,11 +147,19 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_plot3d.rs",
         "LOG_EXCLUDED",
-        23,
+        1,
         "refused, whose C log is the six ERR lines of the Plot methods C refuses on a Plot3D, \
-         which do not exist on Plot3D; and the 22 rows of fixtures/plot3d whose actions draw a \
-         grid, until Plot3D's draw_grid is ported; excluded_logs_still_differ fails when a \
-         listed row matches",
+         which do not exist on Plot3D; excluded_logs_still_differ fails when it matches",
+    ),
+    (
+        "test_plot3d.rs",
+        "CONSTRUCTION_LOG_DIVERGENCES",
+        1,
+        "planes: the 32 G3DAttr lines C logs before any action, because its construction runs \
+         its invisible grids through the linked backend and the port's has none; only those \
+         lines are dropped, each asserted a G3DAttr line, and the rest of the row is compared; \
+         construction_divergences_still_hold pins the count and that every other row starts \
+         with ACTION",
     ),
     (
         "test_plot3d.rs",

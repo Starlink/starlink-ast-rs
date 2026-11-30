@@ -1102,7 +1102,6 @@ impl Plot {
     /// 0-based `axis`, each list sorted with bad values last.
     /// An empty `major` clears both lists, whatever `minor` holds.
     // C: SetTickValues (plot.c:25605).
-    #[cfg_attr(not(test), expect(dead_code, reason = "for Plot3D's grid"))]
     pub(crate) fn set_tick_values(
         &mut self,
         axis: usize,
@@ -1139,7 +1138,6 @@ impl Plot {
     /// or `None` if it drew none.
     // C: GetDrawnTicks (plot.c:16250); C returns a PointSet aliasing the
     // Plot's own arrays.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for Plot3D's grid"))]
     pub(crate) fn drawn_ticks(
         &self,
         axis: usize,

@@ -15,7 +15,7 @@ use crate::frames::{Frame, FrameRef, FrameSearch};
 use crate::grf::{Grf3d, GrfPrimitive, Justification};
 use crate::mappings::Mapping;
 use crate::plot::text::chr_len;
-use crate::plot::{Draw, PlotElement};
+use crate::plot::{Draw, Edge, Labelling, Plot, PlotElement};
 use crate::regions::Region;
 
 use super::Limit;
@@ -30,12 +30,20 @@ pub trait Draw3d {
     /// Draw a grid annotating the Plot3D's three world axes on the faces
     /// of its graphics box that meet at the [root corner](Plot3D::root_corner).
     ///
+    /// The grid of the face that shows two world axes is drawn first, as
+    /// its inner Plot's [`draw_grid`](crate::plot::Draw::draw_grid) draws
+    /// it; each of the two other faces then draws its grid with its ticks
+    /// at the positions the first face drew along the edge they share, so
+    /// that the grid lines meet across the edge. Ticks the first face drew
+    /// inside its plotting area are not handed on, and the face beside it
+    /// then finds its own. Each face is labelled round its edges, unless the
+    /// Plot3D's [`force_exterior`](Plot3D::force_exterior) has been given a
+    /// value or the face's Plot labels inside its plotting area.
+    ///
     /// # Errors
     ///
-    /// - `ErrorCode::Inter`: drawing the grid is not yet available, and
-    ///   nothing is drawn.
     /// - Any error from drawing the inner Plots' grids, or that the backend
-    ///   reports.
+    ///   reports; the grid stops at the face that fails.
     #[doc(alias = "astGrid")]
     fn draw_grid(&mut self, grf: &mut dyn Grf3d) -> AstResult<()>;
 
@@ -313,12 +321,261 @@ impl Plot3D {
     }
 }
 
+/// The 2-D world axis an inner Plot labels on its graphics axis 0, from
+/// the edge on which it labels its first world axis.
+// C: the strcmp of astGetC( plot, "Edge(1)" ) with "bottom" and "top"
+// (plot3d.c:3642-3646).
+fn edge_world_axis(edge: Edge) -> usize {
+    if matches!(edge, Edge::Bottom | Edge::Top) {
+        0
+    } else {
+        1
+    }
+}
+
+/// One coordinate, 0 or 1, of a 2-D position.
+fn coord(p: (f64, f64), axis: usize) -> f64 {
+    if axis == 0 { p.0 } else { p.1 }
+}
+
+/// Whether every good position of `ticks` has the same value on the 2-D
+/// graphics axis `axis`, as ticks along an edge perpendicular to it do; true
+/// when fewer than two are good.
+// C: TicksOnEdge (plot3d.c:2988).
+fn ticks_on_edge(ticks: &[(f64, f64)], axis: usize) -> bool {
+    let mut first = None;
+    for &p in ticks {
+        let v = coord(p, axis);
+        if v == BAD_VALUE {
+            continue;
+        }
+        match first {
+            None => first = Some(v),
+            // C's tolerance (plot3d.c:3052).
+            Some(f) if (v - f).abs() > 1.0E-6 * (1.0 + f64::abs(f)) => return false,
+            Some(_) => {}
+        }
+    }
+    true
+}
+
+/// `ticks`, graphics positions of the ticks `plot` drew along one edge,
+/// with a tick added before the first and after the last, each outside the
+/// plotting area, so that the curves of the other axis drawn from them span
+/// the whole plot.
+// C: ExtendTicks (plot3d.c:3062).
+fn extend_ticks(plot: &Plot, ticks: &[(f64, f64)]) -> AstResult<Vec<(f64, f64)>> {
+    // The axis that varies along the ticks is the one with the larger
+    // range of good values. C reports each axis with no good value and goes
+    // on; the port returns the reports together.
+    let mut range = [0.0; 2];
+    let mut error: Option<AstError> = None;
+    for (axis, r) in range.iter_mut().enumerate() {
+        let (mut lo, mut hi) = (f64::MAX, -f64::MAX);
+        for &p in ticks {
+            let v = coord(p, axis);
+            if v != BAD_VALUE {
+                hi = hi.max(v);
+                lo = lo.min(v);
+            }
+        }
+        if lo != f64::MAX {
+            *r = hi - lo;
+        } else {
+            // The text, typos included, is C's.
+            let msg = format!(
+                "ExtendTicks{{Plot3D): no good ticks on axis {axis} (internal AST prgramming \
+                 error)."
+            );
+            error = Some(match error {
+                None => AstError::new(ErrorCode::Inter, msg),
+                Some(e) => e.with_context(msg),
+            });
+        }
+    }
+    if let Some(e) = error {
+        return Err(e);
+    }
+    let axis = if range[0] > range[1] { 0 } else { 1 };
+    let [xlo, xhi, ylo, yhi] = plot.graphics_bounds();
+    let (lo, hi) = if axis == 0 { (xlo, xhi) } else { (ylo, yhi) };
+    // C's margin (plot3d.c:3188).
+    let delta = 0.2 * (hi - lo);
+    // C compares the first two ticks (plot3d.c:3190); with one tick it reads
+    // the value after it in its tick buffer, whatever that holds. The port
+    // takes a single tick as increasing.
+    let increasing = ticks.len() < 2 || coord(ticks[0], axis) < coord(ticks[1], axis);
+    let (start, end) = if increasing {
+        (lo - delta, hi + delta)
+    } else {
+        (hi + delta, lo - delta)
+    };
+    let other = 1 - axis;
+    let point = |a: f64, b: f64| if axis == 0 { (a, b) } else { (b, a) };
+    let mut out = Vec::with_capacity(ticks.len() + 2);
+    out.push(point(start, coord(ticks[0], other)));
+    out.extend_from_slice(ticks);
+    out.push(point(end, coord(ticks[ticks.len() - 1], other)));
+    Ok(out)
+}
+
+/// The world coordinates, on the 2-D world axis `axis`, of the graphics
+/// positions `ticks` of `plot`.
+// C: astTransform( plot, ticks, 1, NULL ), the Plot's own Mapping.
+fn world_ticks(plot: &Plot, ticks: &[(f64, f64)], axis: usize) -> AstResult<Vec<f64>> {
+    let graph = PointSet::from_rows(ticks.iter().map(|&(a, b)| [a, b]));
+    Ok(Mapping::transform(plot, &graph, true)?.axis(axis).to_vec())
+}
+
+impl Plot3D {
+    /// Draw the grid of `plane`'s inner Plot on its face, labelled round
+    /// its edges unless the Plot3D's `force_exterior` is set or the Plot
+    /// labels inside the plotting area.
+    // C: GridExterior (plot3d.c:2921). The decision reads the Plot3D's own
+    // ForceExterior test and the inner Plot's Labelling value. C's comment
+    // says the inner Plot's ForceExterior is restored even after an error,
+    // but its setters do nothing on bad status; the port restores it on
+    // every path (c-library-quirks.md).
+    fn grid_exterior(&mut self, plane: Plane, grf: &mut dyn Grf3d) -> AstResult<()> {
+        let forced = !self.plot.test_force_exterior()
+            && self.plane(plane).labelling() == Labelling::Exterior;
+        let mut face = self.face_grf(plane, grf);
+        let plot = self.plane_mut(plane);
+        let old_set = plot.test_force_exterior();
+        let old_value = plot.force_exterior();
+        if forced {
+            plot.set_force_exterior(true);
+        }
+        let drawn = plot.draw_grid(&mut face);
+        if forced {
+            if old_set {
+                plot.set_force_exterior(old_value);
+            } else {
+                plot.clear_force_exterior();
+            }
+        }
+        drawn
+    }
+
+    /// Draw the grid of `plane`, a plane that shares one graphics axis with
+    /// the base plane, after handing it the ticks the base plane drew on
+    /// its 2-D world axis `base_wax2d` along that shared edge.
+    ///
+    /// `edge_axis` is the base plane's graphics axis that is constant along
+    /// the shared edge, `new_gaxis` the graphics axis of `plane` along it,
+    /// and `gcon` the constant value of the third graphics axis over the
+    /// base plane.
+    // C: the two blocks of Grid that follow the base plane's grid
+    // (plot3d.c:3640-3734 with edge_axis 1, and 3756-3846 with edge_axis 0),
+    // which differ only in the base plane's axis that is constant.
+    #[allow(clippy::too_many_arguments)]
+    fn neighbour_grid(
+        &mut self,
+        grf: &mut dyn Grf3d,
+        base: Plane,
+        plane: Plane,
+        new_gaxis: usize,
+        base_wax2d: usize,
+        edge_axis: usize,
+        gcon: f64,
+    ) -> AstResult<()> {
+        let baseplot = self.plane(base);
+        // The major ticks are handed on only if they lie on the shared edge;
+        // ticks drawn inside the base plane are not, and the plane then finds
+        // its own.
+        let major = baseplot
+            .drawn_ticks(base_wax2d, true)?
+            .filter(|t| ticks_on_edge(t, edge_axis));
+        let mut major = match major {
+            Some(t) => Some(extend_ticks(baseplot, &t)?),
+            None => None,
+        };
+        let mut minor = baseplot.drawn_ticks(base_wax2d, false)?;
+
+        // The constant coordinate of the ticks becomes the new plane's
+        // (plot3d.c:3685-3688 and 3797-3800).
+        if let (Some(maj), Some(min)) = (major.as_mut(), minor.as_mut()) {
+            for p in maj.iter_mut().chain(min.iter_mut()) {
+                if edge_axis == 1 {
+                    p.1 = gcon;
+                } else {
+                    p.0 = gcon;
+                }
+            }
+        }
+        // C: astPermPoints when new_gaxis != 0 (first block) or != 1
+        // (second block).
+        if new_gaxis != 1 - edge_axis {
+            for list in [major.as_mut(), minor.as_mut()].into_iter().flatten() {
+                for p in list.iter_mut() {
+                    *p = (p.1, p.0);
+                }
+            }
+        }
+
+        let plot = self.plane(plane);
+        let wcs_major = major
+            .as_deref()
+            .map(|t| world_ticks(plot, t, new_gaxis))
+            .transpose()?;
+        let wcs_minor = minor
+            .as_deref()
+            .map(|t| world_ticks(plot, t, new_gaxis))
+            .transpose()?;
+        // The 2-D world axis of the new plane whose ticks these are: the
+        // one labelled on its graphics axis new_gaxis (plot3d.c:3705-3714).
+        let mut new_wax2d = edge_world_axis(plot.used_edge(0)?);
+        if new_gaxis == 1 {
+            new_wax2d = 1 - new_wax2d;
+        }
+        if let (Some(maj), Some(min)) = (&wcs_major, &wcs_minor) {
+            self.plane_mut(plane).set_tick_values(new_wax2d, maj, min)?;
+        }
+        let drawn = self.grid_exterior(plane, grf);
+        // C's clearing call does nothing once the grid has failed, leaving
+        // the values stored; the port clears them on every path
+        // (c-library-quirks.md).
+        let cleared = self.plane_mut(plane).set_tick_values(new_wax2d, &[], &[]);
+        drawn.and(cleared)
+    }
+}
+
 impl Draw3d for Plot3D {
-    fn draw_grid(&mut self, _grf: &mut dyn Grf3d) -> AstResult<()> {
-        Err(AstError::new(
-            ErrorCode::Inter,
-            "astGrid(Plot3D): drawing the grid is not yet ported.",
-        ))
+    // C: Grid (plot3d.c:3546). C checks no axis counts and sets no style of
+    // its own.
+    fn draw_grid(&mut self, grf: &mut dyn Grf3d) -> AstResult<()> {
+        let base = Plane::from_code(self.base_plot).ok_or_else(|| {
+            AstError::new(
+                ErrorCode::Inter,
+                "astGrid(Plot3D): The Plot3D has no base plane (internal AST programming \
+                 error).",
+            )
+        })?;
+        self.grid_exterior(base, grf)?;
+
+        // The plane that shares the base plane's first graphics axis, and
+        // the constant value of the third graphics axis over the base plane
+        // (plot3d.c:3620-3635).
+        let corner = self.root_corner();
+        let upper = |l: Limit| l == Limit::Upper;
+        let (plane, new_gaxis, gcon) = match base {
+            Plane::Xy => (Plane::Xz, 0, self.gbox[if upper(corner.z) { 5 } else { 2 }]),
+            Plane::Xz => (Plane::Xy, 0, self.gbox[if upper(corner.y) { 4 } else { 1 }]),
+            Plane::Yz => (Plane::Xy, 1, self.gbox[if upper(corner.x) { 3 } else { 0 }]),
+        };
+        // The 2-D world axis labelled on the base plane's graphics axis 0,
+        // its bottom or top edge (plot3d.c:3642-3646).
+        let base_wax2d = edge_world_axis(self.plane(base).used_edge(0)?);
+        self.neighbour_grid(grf, base, plane, new_gaxis, base_wax2d, 1, gcon)?;
+
+        // The plane that shares the base plane's second graphics axis, with
+        // the same constant value (plot3d.c:3740-3758).
+        let (plane, new_gaxis) = match base {
+            Plane::Xy => (Plane::Yz, 0),
+            Plane::Xz => (Plane::Yz, 1),
+            Plane::Yz => (Plane::Xz, 1),
+        };
+        self.neighbour_grid(grf, base, plane, new_gaxis, 1 - base_wax2d, 0, gcon)
     }
 
     // C: Border (plot3d.c:1598).

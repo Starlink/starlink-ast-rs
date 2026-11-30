@@ -29,6 +29,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A Plot3D read from a dump has no graphics box](#a-plot3d-read-from-a-dump-has-no-graphics-box)
 - [Plot3D's loader takes `PixFrm` unchecked](#plot3ds-loader-takes-pixfrm-unchecked)
 - [Plot3D `Border` draws the far edges of the box after an error](#plot3d-border-draws-the-far-edges-of-the-box-after-an-error)
+- [A grid that fails leaves tick values stored on a Plot3D's inner Plot](#a-grid-that-fails-leaves-tick-values-stored-on-a-plot3ds-inner-plot)
 - [`astGrfAttrs` leaves its nesting level raised after an error](#astgrfattrs-leaves-its-nesting-level-raised-after-an-error)
 - [Plot `Trans` normalises the caller's input and clips only some output axes](#plot-trans-normalises-the-callers-input-and-clips-only-some-output-axes)
 - [Plot `Fpoly` marks polyline 0 drawn instead of the one it starts from](#plot-fpoly-marks-polyline-0-drawn-instead-of-the-one-it-starts-from)
@@ -377,6 +378,14 @@ On the bad status the inner `astBorder` calls return zero at once, which reads a
 `plot3d_draw_probe.c`'s `border_2d_current` case, a Plot3D whose current Frame is a 2-D Frame added with a `PermMap`, logs the three `G3DLine` calls after the error.
 The port does not mirror this: `Draw3d::draw_border` (`crates/starlink-ast/src/plot3d/draw.rs`) returns the error having drawn nothing, and `plot3d_draw_errors_match_the_c_library` lists the case in `DRAW_DIVERGENCES`, comparing its status and message with C's and requiring the port's log to be empty and C's not.
 The fix upstream is to return after any error is reported.
+
+### A grid that fails leaves tick values stored on a Plot3D's inner Plot
+
+`plot3d.c` `Grid` (plot3d.c:3546) hands the tick positions the base plane drew to each neighbouring plane by storing them in that plane's Plot with `astSetTickValues` (plot3d.c:3719 and :3831), draws the plane's grid with `GridExterior`, and then clears them with a second `astSetTickValues` call given no values (plot3d.c:3728 and :3840).
+When the plane's grid fails, that clearing call returns at once on the bad status (plot.c:25655), so the values stay stored on the inner Plot: its next grid draws at them rather than at values of its own, and its dump writes them (`NMjTk1`, `MjTk1_1` and the rest, plot.c:30547).
+`GridExterior` (plot3d.c:2921) likewise sets the inner Plot's `ForceExterior` before the grid and puts back its previous value or unset state afterwards, and its comment says the restore happens "even if an error occurred"; but `astSetForceExterior` and `astClearForceExterior` return at once on the bad status, so after a failed grid the inner Plot keeps `ForceExterior` set where it was unset or had another value.
+The port does not mirror either: `Draw3d::draw_grid` (`neighbour_grid` and `grid_exterior` in `crates/starlink-ast/src/plot3d/draw.rs`) clears the tick values and restores `ForceExterior` whether or not the grid drew, and returns the grid's error; `tick_values_are_cleared_after_a_failed_grid` in `crates/starlink-ast/tests/test_plot3d.rs` checks that no inner Plot's dump has tick values after a grid that fails on its second plane.
+The fix upstream is to make the restore and the clearing call inside an `astErrorBegin`/`astErrorEnd` bracket (error.h), which clears the status for them and puts it back.
 
 ### `astGrfAttrs` leaves its nesting level raised after an error
 
