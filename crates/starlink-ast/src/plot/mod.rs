@@ -381,6 +381,13 @@ impl Plot {
         [self.xlo, self.ylo, self.xhi, self.yhi]
     }
 
+    /// The graphics box as `[xlo, xhi, ylo, yhi]`, increasing, as stored;
+    /// the reversed flags are kept apart.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for Plot3D's grid"))]
+    pub(crate) fn graphics_bounds(&self) -> [f64; 4] {
+        [self.xlo, self.xhi, self.ylo, self.yhi]
+    }
+
     /// Whether the graphics box was given with its x and y axes reversed.
     pub fn reversed(&self) -> [bool; 2] {
         [self.xrev, self.yrev]

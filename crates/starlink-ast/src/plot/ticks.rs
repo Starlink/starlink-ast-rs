@@ -1096,3 +1096,152 @@ fn too_small(j: usize) -> AstError {
         ),
     )
 }
+
+impl Plot {
+    /// Store the major and minor tick values the next grid draws on the
+    /// 0-based `axis`, each list sorted with bad values last.
+    /// An empty `major` clears both lists, whatever `minor` holds.
+    // C: SetTickValues (plot.c:25605).
+    #[cfg_attr(not(test), expect(dead_code, reason = "for Plot3D's grid"))]
+    pub(crate) fn set_tick_values(
+        &mut self,
+        axis: usize,
+        major: &[f64],
+        minor: &[f64],
+    ) -> AstResult<()> {
+        let nin = Mapping::nin(self);
+        if axis >= nin {
+            // The typo in the text is C's.
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                format!(
+                    "astSetTickValues(Plot): Supplied \"axis\" value is {axis} - should in the \
+                     range 0 to {} (internal AST programming error).",
+                    nin as i64 - 1
+                ),
+            ));
+        }
+        let values = &mut self.tick_values[axis];
+        if major.is_empty() {
+            values.major.clear();
+            values.minor.clear();
+        } else {
+            values.major = major.to_vec();
+            values.major.sort_by(compared);
+            values.minor = minor.to_vec();
+            values.minor.sort_by(compared);
+        }
+        Ok(())
+    }
+
+    /// A copy of the graphics positions of the major or minor ticks the
+    /// last grid drew on the 0-based `axis` (0 or 1), in the order drawn,
+    /// or `None` if it drew none.
+    // C: GetDrawnTicks (plot.c:16250); C returns a PointSet aliasing the
+    // Plot's own arrays.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for Plot3D's grid"))]
+    pub(crate) fn drawn_ticks(
+        &self,
+        axis: usize,
+        major: bool,
+    ) -> AstResult<Option<Vec<(f64, f64)>>> {
+        if axis > 1 {
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                format!(
+                    "astGetDrawnTicks(Plot): Supplied \"axis\" value is {axis} - should 0 or 1 \
+                     (internal AST programming error)."
+                ),
+            ));
+        }
+        let ticks = &self.draw.ticks;
+        let list = if major {
+            &ticks.major[axis]
+        } else {
+            &ticks.minor[axis]
+        };
+        Ok((!list.is_empty()).then(|| list.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grf::LogGrf;
+    use crate::plot::{Draw, Edge};
+
+    fn plot() -> Plot {
+        Plot::default_frame([0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]).unwrap()
+    }
+
+    #[test]
+    fn set_tick_values_sorts_with_bad_values_last() {
+        let mut p = plot();
+        p.set_tick_values(0, &[3.0, BAD_VALUE, 1.0], &[2.5, 0.5])
+            .unwrap();
+        assert_eq!(p.tick_values[0].major, [1.0, 3.0, BAD_VALUE]);
+        assert_eq!(p.tick_values[0].minor, [0.5, 2.5]);
+    }
+
+    #[test]
+    fn set_tick_values_with_no_major_clears_both() {
+        let mut p = plot();
+        p.set_tick_values(1, &[1.0], &[0.5]).unwrap();
+        p.set_tick_values(1, &[], &[0.5]).unwrap();
+        assert!(p.tick_values[1].major.is_empty());
+        assert!(p.tick_values[1].minor.is_empty());
+    }
+
+    #[test]
+    fn set_tick_values_refuses_an_axis_beyond_nin() {
+        let e = plot().set_tick_values(2, &[1.0], &[]).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Inter);
+        assert_eq!(
+            e.message(),
+            "astSetTickValues(Plot): Supplied \"axis\" value is 2 - should in the range 0 to 1 \
+             (internal AST programming error)."
+        );
+    }
+
+    #[test]
+    fn drawn_ticks_is_none_before_a_grid_and_a_copy_after() {
+        let mut p = plot();
+        assert_eq!(p.drawn_ticks(0, true).unwrap(), None);
+        p.draw_grid(&mut LogGrf::new(Vec::new())).unwrap();
+        for axis in 0..2 {
+            let mut v = p.drawn_ticks(axis, true).unwrap().expect("ticks drawn");
+            assert_eq!(v, p.draw.ticks.major[axis]);
+            v.push((9.0, 9.0));
+            assert_ne!(v, p.draw.ticks.major[axis]);
+        }
+    }
+
+    #[test]
+    fn drawn_ticks_refuses_axis_2() {
+        let e = plot().drawn_ticks(2, false).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Inter);
+        assert!(
+            e.message()
+                .starts_with("astGetDrawnTicks(Plot): Supplied \"axis\" value is 2 ")
+        );
+    }
+
+    #[test]
+    fn graphics_bounds_are_the_stored_bounds() {
+        let p = Plot::default_frame([1.0, 3.0, 0.0, 2.0], [0.0, 0.0, 1.0, 1.0]).unwrap();
+        assert_eq!(p.graphics_bounds(), [0.0, 1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn used_edge_refuses_an_unset_edge() {
+        let mut p = plot();
+        let e = p.used_edge(0).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Inter);
+        assert_eq!(
+            e.message(),
+            "astGrid(Plot3D): Edge(0) of an inner Plot is unset (internal AST programming error)."
+        );
+        p.set_edge(2, Edge::Right).unwrap();
+        assert_eq!(p.used_edge(1).unwrap(), Edge::Right);
+    }
+}

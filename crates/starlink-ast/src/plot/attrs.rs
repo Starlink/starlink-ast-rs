@@ -758,6 +758,24 @@ impl Plot {
         let i = self.attr_axis("Get", "Edge", axis)?;
         Ok(self.attrs.edge[i].unwrap_or(if i == 0 { Edge::Bottom } else { Edge::Left }))
     }
+    /// The `Edge` of the 0-based `axis` as set, for Plot3D's grid.
+    ///
+    /// An unset edge is an internal error: Plot3D always sets the edge of
+    /// each inner Plot before it asks.
+    // The C reads Edge with astGetC, which for an unset Edge makes the
+    // grid invisible; the port refuses instead of drawing it unlogged.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for Plot3D's grid"))]
+    pub(crate) fn used_edge(&self, axis: usize) -> AstResult<Edge> {
+        self.attrs.edge.get(axis).copied().flatten().ok_or_else(|| {
+            AstError::new(
+                ErrorCode::Inter,
+                format!(
+                    "astGrid(Plot3D): Edge({axis}) of an inner Plot is unset (internal AST \
+                     programming error)."
+                ),
+            )
+        })
+    }
     axis_attr_rest!(edge, set_edge, test_edge, clear_edge, edge, Edge, "Edge");
 
     /// The gap between an axis's descriptive label and the edge of the
