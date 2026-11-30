@@ -81,6 +81,8 @@ mod test_frameset_repair;
 mod test_frameset_variants;
 #[path = "../test_grf.rs"]
 mod test_grf;
+#[path = "../test_grf3d.rs"]
+mod test_grf3d;
 #[path = "../test_grid.rs"]
 mod test_grid;
 #[path = "../test_ident.rs"]
