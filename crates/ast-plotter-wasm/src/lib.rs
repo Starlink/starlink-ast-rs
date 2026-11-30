@@ -356,6 +356,78 @@ pub fn project_svg(
     String::from_utf8(bytes).map_err(|e| e.to_string())
 }
 
+/// The 3-D scene of the last plot, which [`Kept::project`] draws again from
+/// another viewpoint.
+///
+/// The browser binding keeps one, set from every plot's result, so that a
+/// drag re-projects the scene without reading the header again.
+#[derive(Debug, Clone, Default)]
+pub struct Kept(Option<Scene3d>);
+
+impl Kept {
+    /// Keeps the scene of `result`, or none when `result` has no 3-D scene.
+    pub fn set(&mut self, result: &PlotResult) {
+        self.0.clone_from(&result.scene);
+    }
+
+    /// The kept scene seen from the orbit at `azimuth` and `elevation`, in
+    /// degrees, at the automatic orbit's distance, through the automatic
+    /// window scaled by `zoom`, perspective or orthographic, as an SVG
+    /// document of at most `width` by `height` pixels.
+    ///
+    /// The elevation is clamped to -89 to 89 and `zoom` to [`MIN_ZOOM`] to
+    /// [`MAX_ZOOM`]; an angle that is not finite keeps the automatic orbit's,
+    /// and a zoom that is not finite counts as 1. `page_look` draws minus
+    /// signs as U+2212.
+    ///
+    /// # Errors
+    ///
+    /// "no 3-D scene has been plotted" when no scene is kept, or the errors
+    /// of [`project_svg`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn project(
+        &self,
+        azimuth: f64,
+        elevation: f64,
+        zoom: f64,
+        perspective: bool,
+        width: f64,
+        height: f64,
+        page_look: bool,
+    ) -> Result<String, String> {
+        let scene3d = self
+            .0
+            .as_ref()
+            .ok_or_else(|| "no 3-D scene has been plotted".to_string())?;
+        let orbit = scene3d
+            .auto
+            .with_azimuth(azimuth as f32)
+            .with_elevation(elevation as f32)
+            .with_perspective(perspective);
+        project_svg(scene3d, &orbit, zoom as f32, width, height, page_look)
+    }
+
+    /// The automatic orbit of the kept scene as `[azimuth, elevation, zoom,
+    /// perspective]`: the angles in degrees, a zoom of 1 and perspective as
+    /// 1 or 0; none when no scene is kept.
+    pub fn orbit_params(&self) -> Option<[f64; 4]> {
+        self.0.as_ref().map(auto_orbit_params)
+    }
+}
+
+/// The automatic orbit of `scene3d` as `[azimuth, elevation, zoom,
+/// perspective]`: the angles in degrees, a zoom of 1 and perspective as 1 or
+/// 0, the arguments of [`Kept::project`] that draw the scene as [`plot`] did.
+pub fn auto_orbit_params(scene3d: &Scene3d) -> [f64; 4] {
+    let auto = &scene3d.auto;
+    [
+        f64::from(auto.azimuth()),
+        f64::from(auto.elevation()),
+        1.0,
+        if auto.is_perspective() { 1.0 } else { 0.0 },
+    ]
+}
+
 /// The grid of a 3-D coordinate system: a Plot3D over the unit cube with
 /// the plot box of the pixels, recorded, and the cube's automatic camera.
 fn record_3d(request: &PlotRequest, frame: &dyn Frame, dims: [i32; 3]) -> Result<Scene3d, String> {

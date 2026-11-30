@@ -14,7 +14,9 @@
 
 use std::path::{Path, PathBuf};
 
-use ast_plotter::{Example, PlotRequest, PlotResult, Scene3d, parse_examples, plot, project_svg};
+use ast_plotter::{
+    Example, Kept, PlotRequest, PlotResult, Scene3d, parse_examples, plot, project_svg,
+};
 use starlink_ast::FitsChan;
 use starlink_ast::channel::Channel;
 use starlink_ast::grf::{
@@ -459,4 +461,88 @@ fn the_page_draws_minus_signs_as_minus_signs() {
     let svg = plot(&req).svg.unwrap();
     assert!(svg.contains(">-30</text>"), "{svg}");
     assert!(!svg.contains('\u{2212}'), "{svg}");
+}
+
+/// A kept scene, as the browser binding keeps the last plot's.
+fn kept_cube() -> Kept {
+    let mut kept = Kept::default();
+    kept.set(&cube());
+    kept
+}
+
+#[test]
+fn project_after_a_2d_plot_is_an_error() {
+    let mut kept = kept_cube();
+    assert!(kept.orbit_params().is_some());
+    assert!(
+        kept.project(30.0, 20.0, 1.0, true, 600.0, 600.0, true)
+            .is_ok()
+    );
+    let e = example("AITOFF");
+    let result = plot(&request(&e.header, &e.settings, "", e.version));
+    assert!(result.svg.is_ok(), "{:?}", result.svg);
+    kept.set(&result);
+    assert_eq!(kept.orbit_params(), None);
+    assert_eq!(
+        kept.project(30.0, 20.0, 1.0, true, 600.0, 600.0, true),
+        Err("no 3-D scene has been plotted".to_string())
+    );
+    assert_eq!(
+        Kept::default().project(30.0, 20.0, 1.0, true, 600.0, 600.0, true),
+        Err("no 3-D scene has been plotted".to_string())
+    );
+}
+
+#[test]
+fn project_clamps_the_orbit() {
+    let kept = kept_cube();
+    let at = |elevation: f64, zoom: f64| {
+        kept.project(30.0, elevation, zoom, true, 600.0, 600.0, true)
+            .unwrap()
+    };
+    assert_eq!(at(95.0, 1.0), at(89.0, 1.0));
+    assert_eq!(at(-95.0, 1.0), at(-89.0, 1.0));
+    assert_ne!(at(80.0, 1.0), at(89.0, 1.0));
+    assert_eq!(at(20.0, 0.0), at(20.0, 0.2));
+    assert_eq!(at(20.0, 100.0), at(20.0, 10.0));
+    assert_eq!(at(20.0, f64::NAN), at(20.0, 1.0));
+    assert_eq!(at(20.0, f64::INFINITY), at(20.0, 1.0));
+}
+
+#[test]
+fn project_at_the_auto_orbit_equals_the_plot_svg() {
+    let kept = kept_cube();
+    let result = cube();
+    let auto = result.scene.as_ref().unwrap().auto;
+    let [azimuth, elevation, zoom, perspective] = kept.orbit_params().unwrap();
+    assert_eq!(
+        [azimuth, elevation, zoom, perspective],
+        [
+            f64::from(auto.azimuth()),
+            f64::from(auto.elevation()),
+            1.0,
+            if auto.is_perspective() { 1.0 } else { 0.0 }
+        ]
+    );
+    let svg = kept.project(
+        azimuth,
+        elevation,
+        zoom,
+        perspective != 0.0,
+        600.0,
+        600.0,
+        true,
+    );
+    assert_eq!(svg, result.svg);
+}
+
+#[test]
+fn project_uses_zoom_and_perspective() {
+    let kept = kept_cube();
+    let at = |zoom: f64, perspective: bool| {
+        kept.project(30.0, 20.0, zoom, perspective, 600.0, 600.0, true)
+            .unwrap()
+    };
+    assert_ne!(at(2.0, true), at(1.0, true));
+    assert_ne!(at(1.0, false), at(1.0, true));
 }
