@@ -17,6 +17,9 @@
 // Every example, and the date axis, must draw as the page draws them, and
 // after a panic traps an instance a new one must draw again, made as the
 // page makes it: the glue evaluated afresh on the module already compiled.
+// The cube example must draw a 3-D grid with its viewpoint, which `project`
+// messages then draw again from other viewpoints, each reply carrying its own
+// request's id; after a 2-D plot a `project` message is an error.
 
 import { readFileSync } from 'node:fs';
 
@@ -53,38 +56,84 @@ function startWorker() {
   };
   plotterWorker(scope, makeWasmBindgen);
   scope.onmessage({ data: { module } });
-  return (args) =>
+  return (request) =>
     new Promise((resolve) => {
       const id = ++nextId;
       pending.set(id, resolve);
-      scope.onmessage({ data: { id, args } });
+      scope.onmessage({ data: { id, ...request } });
     });
 }
 
-async function check(draw, name, header, settings, version) {
-  const reply = await draw([header, settings, '', 600, 600, version, true]);
+function isSvg(text) {
+  return typeof text === 'string' && text.startsWith('<?xml') && text.trimEnd().endsWith('</svg>');
+}
+
+// Plots a header as the page does, returning the reply when its grid is an
+// SVG document and null otherwise.
+async function check(send, name, header, settings, version) {
+  const reply = await send({ args: [header, settings, '', 600, 600, version, true] });
   if (reply.internal !== undefined) {
     fail(`${name}: internal error ${reply.internal}`);
   } else if (reply.svgError !== undefined) {
     fail(`${name}: ${reply.svgError}`);
-  } else if (!reply.svg.startsWith('<?xml') || !reply.svg.trimEnd().endsWith('</svg>')) {
+  } else if (!isSvg(reply.svg)) {
     fail(`${name}: not an SVG document`);
   } else {
     console.log(`ok ${name} (${reply.svg.length} bytes of SVG)`);
-    return reply.svg;
+    return reply;
   }
-  return '';
+  return null;
+}
+
+// Projects the kept scene as the page does.
+function project(send, azimuth, elevation, zoom, perspective) {
+  return send({ project: [azimuth, elevation, zoom, perspective, 600, 600, true] });
 }
 
 const examples = JSON.parse(readFileSync(examplesPath, 'utf8'));
-if (examples.length !== 8) fail(`expected 8 examples, found ${examples.length}`);
+if (examples.length !== 9) fail(`expected 9 examples, found ${examples.length}`);
 
-const draw = startWorker();
+const send = startWorker();
 for (const example of examples) {
-  await check(draw, example.name, example.header, example.settings, example.version);
+  const reply = await check(send, example.name, example.header, example.settings, example.version);
+  if (reply === null) continue;
+  const cube = example.name === 'CUBE';
+  if (reply.is3d !== cube) fail(`${example.name}: is3d is ${reply.is3d}`);
+  if (reply.orbit.length !== (cube ? 4 : 0)) fail(`${example.name}: orbit is [${reply.orbit}]`);
 }
-const dateSvg = await check(draw, 'date axis', readFileSync(datePath, 'utf8'), '', ' ');
-if (dateSvg && !/>\d{4}-\d\d-\d\d</.test(dateSvg)) fail('date axis: no date label');
+
+// The scene kept is the last plot's. Two requests sent together reply each
+// with its own id, as the page needs to drop the reply to a request it has
+// superseded.
+const cube = examples.find((example) => example.name === 'CUBE');
+if (cube === undefined) fail('no CUBE example');
+else await check(send, 'CUBE again, to project', cube.header, cube.settings, cube.version);
+const [first, second] = await Promise.all([
+  project(send, 30, 20, 1.5, true),
+  project(send, -60, 45, 0.5, false),
+]);
+for (const [name, reply] of [
+  ['project (30, 20, 1.5, perspective)', first],
+  ['project (-60, 45, 0.5, orthographic)', second],
+]) {
+  if (reply.internal !== undefined) fail(`${name}: internal error ${reply.internal}`);
+  else if (reply.error !== undefined) fail(`${name}: ${reply.error}`);
+  else if (!isSvg(reply.svg)) fail(`${name}: not an SVG document`);
+  else console.log(`ok ${name} (${reply.svg.length} bytes of SVG)`);
+}
+if (first.id === second.id) fail('two project requests replied with the same id');
+if (first.svg !== undefined && first.svg === second.svg) fail('two viewpoints drew the same SVG');
+
+const date = await check(send, 'date axis', readFileSync(datePath, 'utf8'), '', ' ');
+if (date !== null && !/>\d{4}-\d\d-\d\d</.test(date.svg)) fail('date axis: no date label');
+
+// The date axis is a 2-D plot, which leaves no scene to project.
+const after2d = await project(send, 0, 30, 1, true);
+if (after2d.error === undefined || after2d.svg !== undefined) {
+  fail(`project after a 2-D plot: expected an error, got ${after2d.internal ?? 'an SVG'}`);
+} else {
+  console.log(`ok project after a 2-D plot is an error (${after2d.error})`);
+}
 
 const trapped = makeWasmBindgen();
 await trapped({ module_or_path: module });

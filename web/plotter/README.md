@@ -7,7 +7,8 @@ The work is `crates/ast-plotter-wasm`, which follows `fplottest.f`, the Fortran 
 
 ```shell
 tools/build_plotter.sh --smoke   # every example and a date axis drawn in Node through the page's
-                                 # worker code, and a new instance after a trap
+                                 # worker code, the cube projected again from other viewpoints,
+                                 # and a new instance after a trap
 tools/build_plotter.sh           # writes target/plotter/fits-plotter.html
 ```
 
@@ -23,9 +24,27 @@ The page is one file holding the HTML, the CSS, the JavaScript, the examples and
 - `worker.js`: the drawing Worker's code, which the smoke test also runs.
 - `plotter.js`: filling the inputs from an example, redrawing 400 ms after the last edit, and showing each output or the error that replaced it.
   It draws in a Worker (`worker.js`), so the page stays responsive: an edit stops a draw still running, and a draw that takes longer than 20 s is stopped and reported (a very small `Tol` or a very large `MinTick` can make a grid take minutes, in the C library too).
-- `examples.txt`: the eight examples of the CGI page, read by the build, by `crates/ast-plotter-wasm`'s tests and by `tools/oracle_fixtures/fits_plotter_probe.c`, which runs `fplottest.f`'s steps on the C library to make those tests' fixtures.
+  For a 3-D grid it also shows the camera controls and asks the Worker to project the grid again as they change.
+- `examples.txt`: nine examples, the eight of the CGI page and `CUBE`, a 3-D header; read by the build, by `crates/ast-plotter-wasm`'s tests and by `tools/oracle_fixtures/fits_plotter_probe.c`, which runs `fplottest.f`'s steps on the C library to make those tests' fixtures.
+
+## 3-D headers
+
+When the header's current Frame has three axes, as for the `CUBE` example, the page draws a 3-D grid (a `Plot3D`).
+The WebAssembly keeps the 3-D scene the grid was drawn from, so turning the grid projects that scene again from the new viewpoint without reading the header again.
+
+Camera controls show above a 3-D grid, and only there:
+
+- drag on the grid to turn it: moving right lowers the azimuth by half a degree per pixel, and moving down raises the eye by half a degree per pixel, up to 89 degrees above or below;
+- the mouse wheel zooms, scrolling up zooming in, by a factor of 1.1 for every 50 units of `deltaY` (so a trackpad's small deltas zoom smoothly), from 0.2 to 10 times the first view;
+- **Perspective** switches between a perspective and an orthographic view;
+- **Reset view**, or a double-click on the grid, returns to the viewpoint the grid was first drawn from.
+
+The SVG keeps the aspect ratio of the projected view: it is the largest box of that aspect ratio within the width and height asked for, so the grid is letterboxed rather than stretched.
+The FITS-WCS and Native outputs are those of the header, as for a 2-D one.
+
+The C library has no SVG of a 3-D grid to compare with: its 2-D plot refuses the cube's 3-D Frame, so the cube's fixture holds that error, and the tests compare the cube's SVG with the Rust projector's own drawing at the first viewpoint.
 
 ## How it is checked
 
-`crates/ast-plotter-wasm`'s tests compare its three outputs with the C library's, byte for byte, for the eight examples and eight other cases, except seven outputs that show port defects, named in `PLOTTER_EXCLUDED` with their reasons; the page draws with two `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, and an equal-aspect square with text sized to it).
+`crates/ast-plotter-wasm`'s tests compare its three outputs with the C library's, byte for byte, for the nine examples and nine other cases, except seven outputs that show port defects, named in `PLOTTER_EXCLUDED` with their reasons, and the cube's SVG, compared with the projector's as above; the page draws with two `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, and an equal-aspect square with text sized to it).
 The page itself is checked by eye.

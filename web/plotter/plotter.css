@@ -93,6 +93,32 @@ textarea:focus, input:focus, select:focus {
 
 .output.grid { display: flex; justify-content: center; }
 .output.grid img { display: block; max-width: 100%; height: auto; }
+/* A 3-D grid: the container takes the drag, not the page's scrolling. */
+.output.grid.orbit { cursor: grab; touch-action: none; user-select: none; }
+.output.grid.orbit:active { cursor: grabbing; }
+
+.camera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+}
+.camera[hidden] { display: none; }
+.camera button {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.camera button:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.camera .check { display: inline-flex; align-items: center; gap: 6px; }
+.camera .check input { width: auto; margin: 0; }
+.camera .hint { color: var(--muted); }
 
 .output.error {
   white-space: pre-wrap;
