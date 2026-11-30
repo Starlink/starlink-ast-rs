@@ -23,6 +23,9 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 - `starlink-ast`: `grf::Camera` and `grf::Window`, the 3-D camera, orthographic or perspective, ported from the C logging backend, and the window it projects into, as separate values.
   `Scene`, `SceneItem` and `SceneGrf3d` record what a `Plot3D` draws through a `Grf3d`, and `project_scene` with `ProjectOptions` draws a recorded scene through a camera onto any 2-D `Grf`, in the order recorded, matching the C library's SVG element for element.
   `Grf::fill_polygon` is added to the 2-D backend trait with a default that does nothing, and `SvgGrf` writes it as a polygon.
+- `starlink-ast`: `grf::Orbit`, a viewpoint given by azimuth, elevation, distance and a perspective flag about the center of a box, which turns into a `Camera` looking at the center with +z up (`Orbit::camera`) and is read back from a camera (`Orbit::from_camera`, `Orbit::auto`).
+  Its setters clamp the elevation to -89 to 89 degrees and the distance to a small positive minimum, and ignore values that are not finite.
+  `Window::scaled` scales a window about its center, which is how an orthographic view zooms.
 - `starlink-ast`: `plot3d::Draw3d`, implemented by `Plot3D`, which draws the Plot3D's annotated grid, its border, text, markers and region outlines through any `Grf3d`, as the C library's `astGrid`, `astBorder`, `astText`, `astMark` and `astRegionOutline` do.
   Its output through `LogGrf3d` matches the C library's reference logs byte for byte.
 - `starlink-ast`: `grf::Grf3d`, the interface of a 3-D graphics backend, with `TextBox3d` and `LogGrf3d`, the backend that writes the C library's 3-D call log byte for byte.

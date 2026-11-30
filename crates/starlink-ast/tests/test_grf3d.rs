@@ -60,8 +60,9 @@ use cases::{Call, Expected};
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::error::ErrorCode;
 use starlink_ast::grf::{
-    Camera, Grf3d, GrfAttr, GrfCap, GrfPrimitive, HJust, Justification, LogGrf3d, ProjectOptions,
-    Scene, SceneGrf3d, SceneItem, SvgGrf, SvgOptions, TextBox3d, VJust, Window, project_scene,
+    Camera, Grf3d, GrfAttr, GrfCap, GrfPrimitive, HJust, Justification, LogGrf3d, Orbit,
+    ProjectOptions, Scene, SceneGrf3d, SceneItem, SvgGrf, SvgOptions, TextBox3d, VJust, Window,
+    project_scene,
 };
 use starlink_ast::plot3d::Draw3d;
 
@@ -1369,4 +1370,88 @@ fn comparator_accepts_one_pixel_and_rejects_two() {
     let mut els = base();
     els.push(circle(100));
     assert_eq!(differences(&svg(&els), &want).len(), 1);
+}
+
+#[test]
+fn orbit_round_trips_the_auto_camera() {
+    let (camera, window) = Camera::auto(CUBE_LBND, CUBE_UBND).unwrap();
+    let (orbit, orbit_window, center) = Orbit::auto(CUBE_LBND, CUBE_UBND).unwrap();
+    let want_az = 3.5f32.atan2(4.9).to_degrees();
+    assert!(
+        (orbit.azimuth() - want_az).abs() < 1e-3,
+        "{}",
+        orbit.azimuth()
+    );
+    assert!((orbit.azimuth() - 35.54).abs() < 1e-2);
+    let want_el = (3.5f32 / 48.51f32.sqrt()).asin().to_degrees();
+    assert!(
+        (orbit.elevation() - want_el).abs() < 1e-3,
+        "{}",
+        orbit.elevation()
+    );
+    assert!((orbit.elevation() - 30.2).abs() < 0.05);
+    assert!(
+        (orbit.distance() - 6.965).abs() < 1e-3,
+        "{}",
+        orbit.distance()
+    );
+    assert!(orbit.is_perspective());
+    assert_eq!(orbit_window, window);
+    assert_eq!(center, [0.0; 3]);
+    let rebuilt = orbit.camera(center).unwrap();
+    for (got, want) in rebuilt.eye().iter().zip(camera.eye()) {
+        assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+    }
+    assert!((rebuilt.screen_distance() - camera.screen_distance()).abs() < 1e-5);
+}
+
+#[test]
+fn orbit_clamps_elevation() {
+    let (orbit, _, center) = Orbit::auto(CUBE_LBND, CUBE_UBND).unwrap();
+    let high = orbit.with_elevation(95.0);
+    assert_eq!(high.elevation(), 89.0);
+    assert!(high.camera(center).is_ok());
+    assert_eq!(orbit.with_elevation(-95.0).elevation(), -89.0);
+}
+
+#[test]
+fn orbit_clamps_distance() {
+    let (orbit, _, _) = Orbit::auto(CUBE_LBND, CUBE_UBND).unwrap();
+    assert!(orbit.with_distance(0.0).distance() > 0.0);
+    assert!(orbit.with_distance(-3.0).distance() > 0.0);
+}
+
+#[test]
+fn orbit_setters_ignore_non_finite_values() {
+    let (orbit, _, center) = Orbit::auto(CUBE_LBND, CUBE_UBND).unwrap();
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(orbit.with_azimuth(bad), orbit, "azimuth {bad}");
+        assert_eq!(orbit.with_elevation(bad), orbit, "elevation {bad}");
+        assert_eq!(orbit.with_distance(bad), orbit, "distance {bad}");
+        assert!(orbit.with_azimuth(bad).camera(center).is_ok());
+        assert!(orbit.with_elevation(bad).camera(center).is_ok());
+        assert!(orbit.with_distance(bad).camera(center).is_ok());
+    }
+}
+
+#[test]
+fn orthographic_zoom_scales_the_window() {
+    let (_, window) = Camera::auto(CUBE_LBND, CUBE_UBND).unwrap();
+    let zoomed = window.scaled(2.0);
+    let (cx, cy) = (
+        0.5 * (window.x1() + window.x2()),
+        0.5 * (window.y1() + window.y2()),
+    );
+    near(0.5 * (zoomed.x1() + zoomed.x2()), cx, "center x");
+    near(0.5 * (zoomed.y1() + zoomed.y2()), cy, "center y");
+    near(
+        zoomed.x2() - zoomed.x1(),
+        2.0 * (window.x2() - window.x1()),
+        "width",
+    );
+    near(
+        zoomed.y2() - zoomed.y1(),
+        2.0 * (window.y2() - window.y1()),
+        "height",
+    );
 }

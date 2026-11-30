@@ -312,6 +312,26 @@ impl Window {
         }
     }
 
+    /// The window with each range multiplied by `factor` about its own
+    /// center, so a factor above one shows more of the screen and a factor
+    /// below one shows less.
+    ///
+    /// This is how an orthographic view zooms, since the distance of an
+    /// orthographic camera does not change its picture.
+    #[must_use]
+    pub fn scaled(&self, factor: f32) -> Window {
+        let cx = 0.5 * (self.x1 + self.x2);
+        let cy = 0.5 * (self.y1 + self.y2);
+        let hx = 0.5 * factor * (self.x2 - self.x1);
+        let hy = 0.5 * factor * (self.y2 - self.y1);
+        Window {
+            x1: cx - hx,
+            x2: cx + hx,
+            y1: cy - hy,
+            y2: cy + hy,
+        }
+    }
+
     /// The screen coordinate at the left edge of the page.
     pub fn x1(&self) -> f32 {
         self.x1
@@ -330,5 +350,155 @@ impl Window {
     /// The screen coordinate at the top edge of the page.
     pub fn y2(&self) -> f32 {
         self.y2
+    }
+}
+
+/// The smallest distance an [`Orbit`] keeps from its center.
+const MIN_ORBIT_DISTANCE: f32 = 1.0e-3;
+
+/// The largest elevation, in degrees, an [`Orbit`] allows: at 90 degrees the
+/// line of sight is parallel to the vertical axis and the camera has no up
+/// direction.
+const MAX_ORBIT_ELEVATION: f32 = 89.0;
+
+/// A viewpoint described by its angles and distance about the center of a
+/// box, which turns into a [`Camera`] looking at that center with the world's
+/// +z axis up.
+///
+/// The azimuth is in degrees about +z, measured from +x towards +y; the
+/// elevation is in degrees above the x-y plane.
+/// A perspective orbit projects onto a screen as far from the eye as the
+/// center is; an orthographic one has a screen distance of zero.
+///
+/// This is a convenience model for interactive viewers, computed in `f32`
+/// with the standard library's trigonometry, not a port of anything in the C
+/// library.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Orbit {
+    azimuth: f32,
+    elevation: f32,
+    distance: f32,
+    perspective: bool,
+}
+
+impl Orbit {
+    /// The orbit of the camera [`Camera::auto`] chooses for the box from
+    /// `lbnd` to `ubnd`, with the window it fits and the center of the box.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Camera::auto`].
+    pub fn auto(lbnd: [f32; 3], ubnd: [f32; 3]) -> AstResult<(Orbit, Window, [f32; 3])> {
+        let (camera, window) = Camera::auto(lbnd, ubnd)?;
+        let center = [
+            0.5 * (lbnd[0] + ubnd[0]),
+            0.5 * (lbnd[1] + ubnd[1]),
+            0.5 * (lbnd[2] + ubnd[2]),
+        ];
+        Ok((Orbit::from_camera(&camera, center), window, center))
+    }
+
+    /// The orbit about `center` that puts the eye where `camera`'s is.
+    ///
+    /// The camera's up direction and target are not part of an orbit; the
+    /// orbit is perspective when the camera's screen distance is not zero.
+    /// Angles and distance are clamped as the setters clamp them.
+    pub fn from_camera(camera: &Camera, center: [f32; 3]) -> Orbit {
+        let eye = camera.eye();
+        let d = [eye[0] - center[0], eye[1] - center[1], eye[2] - center[2]];
+        let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        let elevation = if distance > 0.0 {
+            (d[2] / distance).clamp(-1.0, 1.0).asin().to_degrees()
+        } else {
+            0.0
+        };
+        Orbit {
+            azimuth: d[1].atan2(d[0]).to_degrees(),
+            elevation: 0.0,
+            distance: MIN_ORBIT_DISTANCE,
+            perspective: camera.screen_distance() != 0.0,
+        }
+        .with_elevation(elevation)
+        .with_distance(distance)
+    }
+
+    /// The camera at this orbit's position looking at `center` with +z up.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Camera::new`]; none arise for an orbit built through
+    /// its setters about a finite `center`, since the setters keep the angles
+    /// and distance finite and the elevation off the vertical.
+    pub fn camera(&self, center: [f32; 3]) -> AstResult<Camera> {
+        let (sin_az, cos_az) = self.azimuth.to_radians().sin_cos();
+        let (sin_el, cos_el) = self.elevation.to_radians().sin_cos();
+        let eye = [
+            center[0] + self.distance * cos_el * cos_az,
+            center[1] + self.distance * cos_el * sin_az,
+            center[2] + self.distance * sin_el,
+        ];
+        let screen = if self.perspective { self.distance } else { 0.0 };
+        Camera::new(eye, center, [0.0, 0.0, 1.0], screen)
+    }
+
+    /// The azimuth in degrees.
+    pub fn azimuth(&self) -> f32 {
+        self.azimuth
+    }
+
+    /// The elevation in degrees, within -89 to 89.
+    pub fn elevation(&self) -> f32 {
+        self.elevation
+    }
+
+    /// The distance from the center, always positive.
+    pub fn distance(&self) -> f32 {
+        self.distance
+    }
+
+    /// Whether the orbit's camera is a perspective one.
+    pub fn is_perspective(&self) -> bool {
+        self.perspective
+    }
+
+    /// The orbit with azimuth `degrees`, kept as given when it is finite:
+    /// the azimuth is an angle, so any finite value is a valid viewpoint.
+    /// A value that is not finite leaves the azimuth unchanged.
+    #[must_use]
+    pub fn with_azimuth(mut self, degrees: f32) -> Orbit {
+        if degrees.is_finite() {
+            self.azimuth = degrees;
+        }
+        self
+    }
+
+    /// The orbit with elevation `degrees`, clamped to -89 to 89 so the line
+    /// of sight is never parallel to the vertical axis.
+    /// A value that is not finite leaves the elevation unchanged.
+    #[must_use]
+    pub fn with_elevation(mut self, degrees: f32) -> Orbit {
+        if degrees.is_finite() {
+            self.elevation = degrees.clamp(-MAX_ORBIT_ELEVATION, MAX_ORBIT_ELEVATION);
+        }
+        self
+    }
+
+    /// The orbit with distance `distance`, raised to a small positive
+    /// minimum when it is smaller.
+    /// A value that is not finite leaves the distance unchanged.
+    #[must_use]
+    pub fn with_distance(mut self, distance: f32) -> Orbit {
+        if distance.is_finite() {
+            self.distance = distance.max(MIN_ORBIT_DISTANCE);
+        }
+        self
+    }
+
+    /// The orbit, perspective or orthographic.
+    #[must_use]
+    pub fn with_perspective(mut self, perspective: bool) -> Orbit {
+        self.perspective = perspective;
+        self
     }
 }
