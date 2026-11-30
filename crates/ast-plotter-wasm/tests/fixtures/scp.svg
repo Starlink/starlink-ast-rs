@@ -100,22 +100,40 @@
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="385,200 385,196 385,193 385,189 385,185 385,181 385,177 385,173 385,170 385,166 385,162 385,158 385,154 385,150 385,147 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="385,147 385,143 385,139 385,135 385,131 385,128 385,124 385,120 385,116 385,112 385,108 385,105 385,101 385,97 385,93 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="385,93 385,89 385,85 385,82 384,78 384,74 384,70 384,66 384,62 384,59 384,55 384,51 384,47 384,45 "/>
-<text x="387" y="517" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(0,387,517)">12</text>
-<text x="464" y="495" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(30,464,495)">14</text>
-<text x="521" y="438" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(60,521,438)">16</text>
-<text x="542" y="360" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,542,360)">18</text>
-<text x="520" y="282" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-60,520,282)">20</text>
-<text x="463" y="226" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-30,463,226)">22</text>
-<text x="385" y="205" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(0,385,205)">0</text>
-<text x="307" y="227" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(30,307,227)">2</text>
-<text x="251" y="284" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(60,251,284)">4</text>
-<text x="230" y="362" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,230,362)">6</text>
-<text x="251" y="440" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-60,251,440)">8</text>
-<text x="309" y="496" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-30,309,496)">10</text>
-<text x="381" y="361" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,381,361)">-90:00</text>
-<text x="381" y="307" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,381,307)">59</text>
-<text x="380" y="254" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,380,254)">58</text>
-<text x="380" y="147" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,380,147)">56</text>
-<text x="379" y="93" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,379,93)">-89:55</text>
+<polygon fill="black" points="378,519 395,519 395,505 378,505 "/>
+<text x="387" y="517" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">12</text>
+<polygon fill="black" points="458,502 473,493 466,481 451,489 "/>
+<text x="464" y="495" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-30,464,495)">14</text>
+<polygon fill="black" points="519,447 527,432 515,425 507,439 "/>
+<text x="521" y="438" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-60,521,438)">16</text>
+<polygon fill="black" points="544,369 544,352 530,352 530,369 "/>
+<text x="542" y="360" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,542,360)">18</text>
+<polygon fill="black" points="504,282 512,297 525,290 516,275 "/>
+<text x="520" y="282" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(60,520,282)">20</text>
+<polygon fill="black" points="449,234 463,242 470,230 456,222 "/>
+<text x="463" y="226" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(30,463,226)">22</text>
+<polygon fill="black" points="380,220 390,220 390,205 380,205 "/>
+<text x="385" y="205" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">0</text>
+<polygon fill="black" points="310,242 319,237 311,224 303,229 "/>
+<text x="307" y="227" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-30,307,227)">2</text>
+<polygon fill="black" points="261,295 265,287 253,280 248,288 "/>
+<text x="251" y="284" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-60,251,284)">4</text>
+<polygon fill="black" points="228,357 228,367 242,367 242,357 "/>
+<text x="230" y="362" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,230,362)">6</text>
+<polygon fill="black" points="247,437 252,445 264,438 259,429 "/>
+<text x="251" y="440" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(60,251,440)">8</text>
+<polygon fill="black" points="300,494 315,502 322,490 307,482 "/>
+<text x="309" y="496" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(30,309,496)">10</text>
+<polygon fill="black" points="383,384 383,338 369,338 369,384 "/>
+<text x="381" y="361" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,381,361)">-90:00</text>
+<polygon fill="black" points="383,316 383,299 368,299 369,316 "/>
+<text x="381" y="307" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,381,307)">59</text>
+<polygon fill="black" points="383,262 383,245 368,246 368,262 "/>
+<text x="380" y="254" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,380,254)">58</text>
+<polygon fill="black" points="382,155 382,138 368,138 368,155 "/>
+<text x="380" y="147" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,380,147)">56</text>
+<polygon fill="black" points="382,116 382,70 367,70 368,116 "/>
+<text x="379" y="93" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,379,93)">-89:55</text>
+<polygon fill="black" points="50,20 550,20 550,5 50,5 "/>
 <text x="300" y="17" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">FK5 equatorial coordinates; mean equinox J2000.0; gnomonic projection</text>
 </svg>

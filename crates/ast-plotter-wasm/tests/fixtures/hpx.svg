@@ -93,33 +93,62 @@
 <polyline fill="none" stroke="#ffff00" stroke-width="3" points="78,330 77,326 77,322 76,319 76,315 75,311 75,308 74,304 73,300 73,296 72,293 72,289 71,285 71,282 70,278 "/>
 <polyline fill="none" stroke="#ffff00" stroke-width="3" points="70,278 69,274 69,271 68,267 68,264 67,260 66,257 66,253 65,250 64,247 63,244 63,241 62,238 61,235 60,232 "/>
 <polyline fill="none" stroke="#ffff00" stroke-width="3" points="60,232 61,229 61,227 62,224 62,221 63,218 64,216 64,213 65,210 66,207 66,204 67,201 68,199 69,196 69,193 "/>
-<text x="344" y="275" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-15,344,275)">180</text>
-<text x="359" y="276" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-15,359,276)">o</text>
-<text x="274" y="272" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(5,274,272)">225</text>
-<text x="289" y="269" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(5,289,269)">o</text>
-<text x="207" y="288" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(15,207,288)">270</text>
-<text x="221" y="282" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(15,221,282)">o</text>
-<text x="144" y="314" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(20,144,314)">315</text>
-<text x="157" y="307" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(20,157,307)">o</text>
-<text x="76" y="335" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(10,76,335)">0</text>
-<text x="83" y="332" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(10,83,332)">o</text>
-<text x="543" y="338" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-5,543,338)">45</text>
-<text x="555" y="337" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-5,555,337)">o</text>
-<text x="474" y="321" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-20,474,321)">90</text>
-<text x="485" y="324" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-20,485,324)">o</text>
-<text x="410" y="295" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-25,410,295)">135</text>
-<text x="424" y="299" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-25,424,299)">o</text>
-<text x="261" y="413" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(25,261,413)">-90</text>
-<text x="273" y="404" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(25,273,404)">o</text>
-<text x="102" y="412" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-60,102,412)">-60</text>
-<text x="111" y="424" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-60,111,424)">o</text>
-<text x="84" y="373" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-65,84,373)">-30</text>
-<text x="92" y="386" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-65,92,386)">o</text>
-<text x="65" y="276" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-80,65,276)">30</text>
-<text x="68" y="287" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-80,68,287)">o</text>
-<text x="56" y="235" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(85,56,235)">60</text>
-<text x="50" y="224" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(85,50,224)">o</text>
-<text x="65" y="195" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(75,65,195)">90</text>
-<text x="61" y="183" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(75,61,183)">o</text>
+<polygon fill="black" points="330,287 353,291 356,277 332,273 "/>
+<text x="344" y="275" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(11,344,275)">180</text>
+<polygon fill="black" points="355,284 360,285 362,277 356,276 "/>
+<text x="359" y="276" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(11,359,276)">o</text>
+<polygon fill="black" points="264,288 288,285 286,271 263,273 "/>
+<text x="274" y="272" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-6,274,272)">225</text>
+<polygon fill="black" points="287,278 293,278 292,269 286,270 "/>
+<text x="289" y="269" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-6,289,269)">o</text>
+<polygon fill="black" points="201,306 224,298 219,284 196,293 "/>
+<text x="207" y="288" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-20,207,288)">270</text>
+<polygon fill="black" points="221,291 227,289 224,281 218,283 "/>
+<text x="221" y="282" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-20,221,282)">o</text>
+<polygon fill="black" points="138,332 160,323 155,310 133,319 "/>
+<text x="144" y="314" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-22,144,314)">315</text>
+<polygon fill="black" points="157,317 163,314 160,306 154,309 "/>
+<text x="157" y="307" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-22,157,307)">o</text>
+<polygon fill="black" points="74,350 84,348 81,334 71,336 "/>
+<text x="76" y="335" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-11,76,335)">0</text>
+<polygon fill="black" points="82,341 88,340 86,332 81,333 "/>
+<text x="83" y="332" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-11,83,332)">o</text>
+<polygon fill="black" points="534,352 551,353 552,339 535,337 "/>
+<text x="543" y="338" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(5,543,338)">45</text>
+<polygon fill="black" points="551,346 557,346 558,338 552,337 "/>
+<text x="555" y="337" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(5,555,337)">o</text>
+<polygon fill="black" points="461,332 477,338 482,324 466,318 "/>
+<text x="474" y="321" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(19,474,321)">90</text>
+<polygon fill="black" points="480,331 485,333 488,324 482,323 "/>
+<text x="485" y="324" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(19,485,324)">o</text>
+<polygon fill="black" points="393,304 415,313 421,300 399,291 "/>
+<text x="410" y="295" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(22,410,295)">135</text>
+<polygon fill="black" points="418,306 424,308 427,300 421,298 "/>
+<text x="424" y="299" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(22,424,299)">o</text>
+<polygon fill="black" points="258,431 278,419 271,407 250,418 "/>
+<text x="261" y="413" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-29,261,413)">-90</text>
+<polygon fill="black" points="275,413 280,410 276,402 271,405 "/>
+<text x="273" y="404" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(-29,273,404)">o</text>
+<polygon fill="black" points="84,408 96,429 108,422 97,401 "/>
+<text x="102" y="412" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(61,102,412)">-60</text>
+<polygon fill="black" points="102,426 105,431 112,427 110,422 "/>
+<text x="111" y="424" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(61,111,424)">o</text>
+<polygon fill="black" points="66,369 76,390 89,384 79,362 "/>
+<text x="84" y="373" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(63,84,373)">-30</text>
+<polygon fill="black" points="83,387 86,392 93,388 91,383 "/>
+<text x="92" y="386" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(63,92,386)">o</text>
+<polygon fill="black" points="49,270 52,286 66,284 63,268 "/>
+<text x="65" y="276" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(81,65,276)">30</text>
+<polygon fill="black" points="59,285 60,291 68,290 67,284 "/>
+<text x="68" y="287" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging" transform="rotate(81,68,287)">o</text>
+<polygon fill="black" points="59,243 59,227 45,226 44,243 "/>
+<text x="56" y="235" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-89,56,235)">60</text>
+<polygon fill="black" points="52,226 52,221 43,221 43,226 "/>
+<text x="50" y="224" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-89,50,224)">o</text>
+<polygon fill="black" points="65,204 69,188 55,184 51,201 "/>
+<text x="65" y="195" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-77,65,195)">90</text>
+<polygon fill="black" points="62,186 63,180 55,179 54,184 "/>
+<text x="61" y="183" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-77,61,183)">o</text>
+<polygon fill="black" points="115,154 485,154 485,140 115,140 "/>
 <text x="300" y="152" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">IAU (1958) galactic coordinates; HEALPix projection</text>
 </svg>

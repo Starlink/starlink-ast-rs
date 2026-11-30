@@ -235,7 +235,9 @@ pub trait Grf {
     ///
     /// # Errors
     ///
-    /// - `ErrorCode::Grfer` when the graphics system fails.
+    /// - `ErrorCode::Grfer` when the graphics system fails, or when `up` has
+    ///   zero length and the backend needs its direction, as `SvgGrf` does
+    ///   while blanking under text.
     fn text(
         &mut self,
         text: &str,

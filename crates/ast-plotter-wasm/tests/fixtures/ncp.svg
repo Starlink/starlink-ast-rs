@@ -81,16 +81,28 @@
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="570,76 567,78 570,76 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="570,39 567,41 570,39 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="30,570 69,570 107,570 146,570 184,570 223,570 261,570 300,570 339,570 377,570 416,570 454,570 493,570 531,570 570,570 570,531 570,493 570,454 570,416 570,377 570,339 570,300 570,261 570,223 570,184 570,146 570,107 570,69 570,30 531,30 493,30 454,30 416,30 377,30 339,30 300,30 261,30 223,30 184,30 146,30 107,30 69,30 30,30 30,69 30,107 30,146 30,184 30,223 30,261 30,300 30,339 30,377 30,416 30,454 30,493 30,531 30,570 "/>
+<polygon fill="black" points="49,590 66,590 66,575 49,575 "/>
 <text x="58" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">52</text>
+<polygon fill="black" points="127,590 166,590 166,575 127,575 "/>
 <text x="146" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">21:50</text>
+<polygon fill="black" points="227,590 244,590 244,575 227,575 "/>
 <text x="236" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">48</text>
+<polygon fill="black" points="317,590 334,590 334,575 317,575 "/>
 <text x="326" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">46</text>
+<polygon fill="black" points="408,590 425,590 425,575 408,575 "/>
 <text x="417" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">44</text>
+<polygon fill="black" points="500,590 517,590 517,575 500,575 "/>
 <text x="508" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">42</text>
+<polygon fill="black" points="-14,506 25,506 25,492 -14,492 "/>
 <text x="25" y="498" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">66:00</text>
+<polygon fill="black" points="8,291 25,291 25,277 8,277 "/>
 <text x="25" y="283" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">30</text>
+<polygon fill="black" points="-14,74 25,74 25,59 -14,59 "/>
 <text x="25" y="65" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">67:00</text>
+<polygon fill="black" points="245,610 355,610 355,595 245,595 "/>
 <text x="300" y="595" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">Right ascension</text>
-<text x="-22" y="300" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,-22,300)">Declination</text>
+<polygon fill="black" points="-19,341 -19,259 -34,259 -34,341 "/>
+<text x="-22" y="300" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,-22,300)">Declination</text>
+<polygon fill="black" points="36,3 564,3 564,-11 36,-11 "/>
 <text x="300" y="1" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">FK5 equatorial coordinates; mean equinox J2000.0; orthographic projection</text>
 </svg>
