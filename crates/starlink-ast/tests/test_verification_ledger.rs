@@ -135,6 +135,25 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "empty: every plot3d_native_oracle Plot3D dumps as C does at Full -1, 0 and 1",
     ),
     (
+        "test_plot3d.rs",
+        "DRAWN_DEFAULTS_EXCLUDED",
+        19,
+        "gets of an unset attribute whose default a grid gives (Gap, Grid, Labelling and the \
+         rest), on the Plot3D or through a plane suffix: C draws an invisible grid of the \
+         Plot3D or of an inner Plot through the 3-D graphics, which the port cannot yet do; \
+         each is asserted refused, and plot3d_drawn_defaults_are_refused requires the list to \
+         be the drawn_defaults case's valued gets but Edge_XZ(2). Lifted by Plot3D stage 3",
+    ),
+    (
+        "test_plot3d.rs",
+        "STRING_DUMP_EXCLUDED",
+        1,
+        "update_fails: the dump after the invisible grid that brings an inner Plot up to date \
+         fails; C's grid returns before clearing the LogTicks and LogLabel it set, the port's \
+         puts them back (c-library-quirks.md); the case's operations are still compared, and \
+         plot3d_string_dump_exclusions_still_differ fails when the dumps match",
+    ),
+    (
         "test_fitschan_sipok_oracle.rs",
         "EXCLUDED",
         0,

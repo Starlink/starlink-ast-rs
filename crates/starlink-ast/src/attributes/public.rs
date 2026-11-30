@@ -28,8 +28,8 @@ use crate::frames::Frame;
 /// Values may hold any Unicode text, such as accented labels and titles;
 /// the C library, written before Unicode, handles them byte by byte.
 ///
-/// It is implemented for `Plot`, `FrameSet` and every Frame, including a
-/// `dyn Frame`, and for `FitsChan`.
+/// It is implemented for `Plot`, `Plot3D`, `FrameSet` and every Frame,
+/// including a `dyn Frame`, and for `FitsChan`.
 /// The classes whose attributes can be reached are listed in the
 /// [module documentation](crate::attributes); on any other the methods fail with
 /// [`ErrorCode::Badat`](crate::error::ErrorCode::Badat).

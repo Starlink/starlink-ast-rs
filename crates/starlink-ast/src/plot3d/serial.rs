@@ -287,6 +287,7 @@ impl Serializable for Plot3D {
             root_corner,
             norm,
             gbox,
+            defer_update: false,
         };
         new.copy_plot_attrs()?;
         Ok(new)

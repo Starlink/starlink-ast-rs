@@ -276,7 +276,7 @@ impl FromStr for RootCorner {
 ///     .unwrap();
 /// assert_eq!(out.point(0), &[5.0, 10.0, 15.0]);
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Plot3D {
     /// The Plot part: a Plot whose FrameSet holds the 3-D graphics Frame and
     /// the Frames of the FrameSet the Plot3D was built from.
@@ -306,6 +306,34 @@ pub struct Plot3D {
     norm: [Option<f64>; 3],
     /// The graphics box: lower x, y and z, then upper x, y and z.
     gbox: [f64; 6],
+    /// Whether the attribute setters and clearers leave bringing the inner
+    /// Plots up to date to their caller, as while a string of settings or of
+    /// names to clear is applied, after which the Plots are brought up to
+    /// date once.
+    // C: plot3d.c VSet and Clear run UpdatePlots once, after the parent's
+    // VSet or Clear has applied every setting; its accessors do not.
+    defer_update: bool,
+}
+
+// A copy starts with its inner-Plot updates running: `defer_update` belongs
+// to a string of settings being applied to the original, not to the value.
+impl Clone for Plot3D {
+    fn clone(&self) -> Self {
+        Plot3D {
+            plot: self.plot.clone(),
+            plot_xy: self.plot_xy.clone(),
+            plot_xz: self.plot_xz.clone(),
+            plot_yz: self.plot_yz.clone(),
+            pix_frame: self.pix_frame,
+            base_plot: self.base_plot,
+            axis_plot: self.axis_plot,
+            axis_index: self.axis_index,
+            root_corner: self.root_corner,
+            norm: self.norm,
+            gbox: self.gbox,
+            defer_update: false,
+        }
+    }
 }
 
 /// Whether a value is bad as C's `astISBAD` tests it: the bad value or not
@@ -542,6 +570,7 @@ impl Plot3D {
             root_corner: None,
             norm: [None; 3],
             gbox,
+            defer_update: false,
         };
         new.create_plots(&fset, class, graphbox, basebox)?;
 
@@ -842,6 +871,30 @@ impl Plot3D {
             plot: self.plot.with_frameset(frameset),
             ..self.clone()
         }
+    }
+}
+
+// The FrameSet part as the attribute strings reach it. Selecting or clearing
+// the current Frame, and remapping it to keep the FrameSet's integrity, go
+// through the Plot3D's own methods, which bring the inner Plots up to date as
+// C's SetCurrent and ClearCurrent do (frameset.c reaches both through the
+// virtual function table, RemapFrame twice before it remaps).
+#[cfg(feature = "attribute-strings")]
+impl crate::attributes::frameset::FrameSetClass for Plot3D {
+    fn fs(&self) -> &FrameSet {
+        self.plot.frameset()
+    }
+    fn fs_mut(&mut self) -> &mut FrameSet {
+        self.plot.frameset_mut()
+    }
+    fn select_current(&mut self, which: FrameRef) -> AstResult<()> {
+        self.set_current(which)
+    }
+    fn unselect_current(&mut self) -> AstResult<()> {
+        self.clear_current()
+    }
+    fn remap_current(&mut self, map: DynMapping) -> AstResult<()> {
+        self.with_plot_integrity(|fs| fs.remap_frame(FrameRef::Current, map))
     }
 }
 

@@ -59,20 +59,67 @@ impl Done for AstResult<()> {
     }
 }
 
+/// A Plot3D whose setters and clearers leave its inner Plots as they are,
+/// until this is dropped, which puts back the setting it had before, so that
+/// a panic while a string is applied does not leave the updates held back.
+#[cfg(feature = "attribute-strings")]
+struct DeferredUpdate<'a> {
+    p3d: &'a mut Plot3D,
+    outer: bool,
+}
+
+#[cfg(feature = "attribute-strings")]
+impl<'a> DeferredUpdate<'a> {
+    fn start(p3d: &'a mut Plot3D) -> Self {
+        let outer = std::mem::replace(&mut p3d.defer_update, true);
+        DeferredUpdate { p3d, outer }
+    }
+}
+
+#[cfg(feature = "attribute-strings")]
+impl Drop for DeferredUpdate<'_> {
+    fn drop(&mut self) {
+        self.p3d.defer_update = self.outer;
+    }
+}
+
 impl Plot3D {
     /// Make an attribute change `f`, then, if it succeeds, bring the inner
     /// Plots up to date. Unlike [`with_plot_attribute`](Plot3D::with_plot_attribute),
     /// which also remaps the current Frame to keep the FrameSet's integrity
     /// after a Frame attribute changes, it has no remapping step, since a
     /// Plot attribute touches no Frame.
+    ///
+    /// While a string of settings or of names to clear is being applied,
+    /// the update is left to the end of the string.
     // C: plot3d.c VSet (plot3d.c:7230) and Clear (plot3d.c:2267).
     fn with_inner_plot_update<T>(
         &mut self,
         f: impl FnOnce(&mut Self) -> AstResult<T>,
     ) -> AstResult<T> {
         let value = f(self)?;
-        self.update_plots()?;
+        if !self.defer_update {
+            self.update_plots()?;
+        }
         Ok(value)
+    }
+
+    /// Apply `f`, a string of settings or of names to clear, with each
+    /// attribute change leaving the inner Plots as they are, and then, if
+    /// it succeeds, bring them up to date once.
+    // C: plot3d.c VSet and Clear: the parent's, then UpdatePlots, which does
+    // nothing once the status is bad.
+    #[cfg(feature = "attribute-strings")]
+    pub(crate) fn with_one_update(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> AstResult<()>,
+    ) -> AstResult<()> {
+        let result = {
+            let guard = DeferredUpdate::start(self);
+            f(&mut *guard.p3d)
+        };
+        result?;
+        self.update_plots()
     }
 
     /// The 0-based index of a 1-based axis of a per-axis Plot attribute,
@@ -713,7 +760,7 @@ impl Plot3D {
     /// The 0-based index of a 1-based axis of Norm.
     // C: the axis check of MAKE_GET3 and the other Norm macros
     // (plot3d.c:273 onwards).
-    fn norm_axis(op: &str, axis: usize) -> AstResult<usize> {
+    pub(crate) fn norm_axis(op: &str, axis: i64) -> AstResult<usize> {
         if !(1..=3).contains(&axis) {
             return Err(AstError::new(
                 ErrorCode::Axiin,
@@ -723,7 +770,7 @@ impl Plot3D {
                 ),
             ));
         }
-        Ok(axis - 1)
+        Ok(axis as usize - 1)
     }
 
     /// One component of the Norm attribute: together, the three components
@@ -743,7 +790,7 @@ impl Plot3D {
     /// - `ErrorCode::Axiin` when `axis` is not 1, 2 or 3.
     #[doc(alias = "Norm")]
     pub fn norm(&self, axis: usize) -> AstResult<f64> {
-        let i = Self::norm_axis("Get", axis)?;
+        let i = Self::norm_axis("Get", i64::try_from(axis).unwrap_or(i64::MAX))?;
         Ok(self.norm[i].unwrap_or(1.0))
     }
 
@@ -756,7 +803,7 @@ impl Plot3D {
     /// - Any error from bringing the inner Plots up to date.
     pub fn set_norm(&mut self, axis: usize, value: f64) -> AstResult<()> {
         self.with_inner_plot_update(|p| {
-            let i = Self::norm_axis("Set", axis)?;
+            let i = Self::norm_axis("Set", i64::try_from(axis).unwrap_or(i64::MAX))?;
             p.norm[i] = (value != BAD_VALUE).then_some(value);
             Ok(())
         })
@@ -768,7 +815,7 @@ impl Plot3D {
     ///
     /// - `ErrorCode::Axiin` when `axis` is not 1, 2 or 3.
     pub fn test_norm(&self, axis: usize) -> AstResult<bool> {
-        let i = Self::norm_axis("Test", axis)?;
+        let i = Self::norm_axis("Test", i64::try_from(axis).unwrap_or(i64::MAX))?;
         Ok(self.norm[i].is_some())
     }
 
@@ -780,7 +827,7 @@ impl Plot3D {
     /// - Any error from bringing the inner Plots up to date.
     pub fn clear_norm(&mut self, axis: usize) -> AstResult<()> {
         self.with_inner_plot_update(|p| {
-            let i = Self::norm_axis("Clear", axis)?;
+            let i = Self::norm_axis("Clear", i64::try_from(axis).unwrap_or(i64::MAX))?;
             p.norm[i] = None;
             Ok(())
         })

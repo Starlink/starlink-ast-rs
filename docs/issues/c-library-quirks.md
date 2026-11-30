@@ -25,6 +25,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A Plot built from a Plot never checks its last Frame's Domain](#a-plot-built-from-a-plot-never-checks-its-last-frames-domain)
 - [Plot3D `StoreAxisInfo` swaps the labelling Plots but not their axis indices](#plot3d-storeaxisinfo-swaps-the-labelling-plots-but-not-their-axis-indices)
 - [Plot3D reports an unusable RootCorner from one character before the setting](#plot3d-reports-an-unusable-rootcorner-from-one-character-before-the-setting)
+- [A Plot3D plane suffix is removed from the end of the whole setting](#a-plot3d-plane-suffix-is-removed-from-the-end-of-the-whole-setting)
 - [A Plot3D read from a dump has no graphics box](#a-plot3d-read-from-a-dump-has-no-graphics-box)
 - [Plot3D's loader takes `PixFrm` unchecked](#plot3ds-loader-takes-pixfrm-unchecked)
 - [`astGrfAttrs` leaves its nesting level raised after an error](#astgrfattrs-leaves-its-nesting-level-raised-after-an-error)
@@ -333,11 +334,22 @@ The port mirrors this (`Plot3D::with_plot_integrity` in `crates/starlink-ast/src
 
 `plot3d.c` `SetAttrib` (plot3d.c:5832) finds the value of a `RootCorner` setting at offset `ival` and then reuses `ival` for the result of `RootCornerInt`, which is -1 for a value that is not one of the eight corners.
 Its error "Unusable value \"%s\" given for attribute RootCorner." then prints the string at `setting + ival`, one character before the setting, rather than the value.
-Object's `VSet` splits the `astSet` string in place, turning each separating comma into a NUL, so what C prints depends on where the setting is:
-- when the RootCorner setting is first in the string, C reads the byte before the buffer, outside it, and prints whatever is there followed by the whole setting, which no probe can capture;
-- when it follows another setting, the byte before it is the NUL that ended that setting, so C prints `""` (`plot3d_attrs_probe.c`'s `set:RootCorner:after:XYZ` case, `astSet( p3d, "Norm(1)=2,RootCorner=XYZ" )`).
+Object's `VSet` splits the `astSet` string in place, in a buffer from `astMalloc`, turning each separating comma into a NUL, so the byte before a setting is never part of its value:
+- when the RootCorner setting follows another setting, the byte before it is the NUL that ended that setting;
+- when it is first in the string, the byte before it is the last byte of AST's `Memory` header in front of the buffer (`memory.h`), the top byte of its `size` field, which is 0 on a little-endian host for any buffer smaller than 2^56 bytes.
+
+C's text is therefore deterministic but wrong: it prints `""` in every position (`plot3d_attrs_probe.c`'s `set:RootCorner:after:XYZ` case, `astSet( p3d, "Norm(1)=2,RootCorner=XYZ" )`, and `plot3d_attr_strings_probe.c`'s `rootcorner` case, which sets `RootCorner=XYZ` both alone and after `Norm(1)=2`).
 
 The port's `RootCorner::from_str` gives the value (`astSetAttrib(Plot3D): Unusable value "XYZ" given for attribute RootCorner.`), which `plot3d_norm_and_root_corner_match_the_c_library` checks differs from C's message in the quoted value only; the fix is to keep the offset in its own variable.
+The port's attribute strings (`attributes/plot3d.rs`) mirror C's message, `""`, wherever the setting is in the string; the `rootcorner` case of `tools/oracle_fixtures/plot3d_attr_strings_probe.c` records it for an unusable letter, alone and after another setting, a value with a leading space, and an empty value, and `plot3d_unusable_root_corner_strings_match_the_c_library` checks the first two.
+
+### A Plot3D plane suffix is removed from the end of the whole setting
+
+`plot3d.c` `SetAttrib` finds a plane suffix in a setting such as `Title_XY=a` with `astSscanf( setting, "%*[a-z]_%9[xyz]%n", ... )`, and removes it with `astChrSub( setting, ".*(_xy).*", ... )` before passing the setting to the inner Plot.
+The template's leading `.*` is greedy, so the text removed is the last `_xy` in the whole setting, value included: `astSet( p3d, "Title_XY=a_xy" )` gives the XY Plot `title_xy=a`, which it rejects (`astSet: The attribute setting "title_xy=a" is invalid for a Frame.`), while `Title_XY=a_XY` sets the Title `a_XY`, the value keeping its case.
+A get, test or clear has no value and copies the name before the suffix and the text after it, so it is not affected.
+Oracle-verified, by the `suffixes` case of `tools/oracle_fixtures/plot3d_attr_strings_probe.c`.
+The port mirrors it (`without_suffix` in `crates/starlink-ast/src/attributes/plot3d.rs`); the fix is to remove the suffix at the offset the scan found it, as the other three functions do.
 
 ### A Plot3D read from a dump has no graphics box
 
@@ -2032,6 +2044,7 @@ The port's attribute-string layer leaves `Centre` out of Plot's test arms to mat
 A get of a used value runs such a grid, so after `astSet( plot, "Gap=0" )` a get of `Grid` fails with `AST__PLFMT` and the Plot's dump then shows `LgTck1`, `LgTck2`, `LgLbl1` and `LgLbl2` as set.
 Oracle-verified, by the `plot_gap0` case of `tools/oracle_fixtures/attr_strings_probe.c`.
 The port's grid puts the Plot's attributes back after an error (`Plot::grid_impl`), and a get works the grid out on a copy, so the dump is unchanged; the case's dump is in `DUMP_EXCLUDED` in `crates/starlink-ast/tests/test_attr_strings.rs`.
+A Plot3D's inner Plots are left the same way when the invisible grid that brings one up to date after a setting fails: after `astSet( plot3d, "Gap=200" )` on a Plot3D of a sky cube, whose grids then find no curves to draw, the inner Plot's dump shows `LgTck1`, `LgTck2`, `LgLbl1` and `LgLbl2` from then on (the `update_fails` case of `tools/oracle_fixtures/plot3d_attr_strings_probe.c`); the port's inner Plots do not, and the case's dump is in `STRING_DUMP_EXCLUDED` in `crates/starlink-ast/tests/test_plot3d.rs`.
 
 ### A shortened declination label drops its sign
 

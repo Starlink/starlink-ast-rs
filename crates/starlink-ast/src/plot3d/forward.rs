@@ -407,27 +407,27 @@ impl Frame for Plot3D {
     }
     #[cfg(feature = "attribute-strings")]
     fn attr_vset(&mut self, assignments: &[String], text: &str) -> AstResult<()> {
-        Frame::attr_vset(&mut self.plot, assignments, text)
+        crate::attributes::plot3d::plot3d_vset(self, assignments, text)
     }
     #[cfg(feature = "attribute-strings")]
     fn attr_set(&mut self, setting: &str) -> AstResult<()> {
-        Frame::attr_set(&mut self.plot, setting)
+        crate::attributes::plot3d::plot3d_set(self, setting)
     }
     #[cfg(feature = "attribute-strings")]
     fn attr_get(&self, name: &str) -> AstResult<String> {
-        Frame::attr_get(&self.plot, name)
+        crate::attributes::plot3d::plot3d_get(self, name)
     }
     #[cfg(feature = "attribute-strings")]
     fn attr_test(&self, name: &str) -> AstResult<bool> {
-        Frame::attr_test(&self.plot, name)
+        crate::attributes::plot3d::plot3d_test(self, name)
     }
     #[cfg(feature = "attribute-strings")]
     fn attr_clear_list(&mut self, names: &str) -> AstResult<()> {
-        Frame::attr_clear_list(&mut self.plot, names)
+        crate::attributes::plot3d::plot3d_clear_list(self, names)
     }
     #[cfg(feature = "attribute-strings")]
     fn attr_clear(&mut self, name: &str) -> AstResult<()> {
-        Frame::attr_clear(&mut self.plot, name)
+        crate::attributes::plot3d::plot3d_clear(self, name)
     }
     fn internal_unit(&self, axis: usize) -> AstResult<String> {
         Frame::internal_unit(self.plot.frameset(), axis)

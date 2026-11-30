@@ -81,6 +81,7 @@ norm_points_probe	make	tools	-	-	crates/starlink-ast/tests/norm_points_oracle/ca
 object_id_probe	make	tools	-	-	crates/starlink-ast/tests/object_id_oracle/cases.rs	-
 overlay_probe	make	tools	-	-	crates/starlink-ast/tests/overlay_oracle/cases.rs	-
 picked_skyaxis_probe	make	tools	-	-	crates/starlink-ast/tests/picked_skyaxis_oracle/cases.rs	-
+plot3d_attr_strings_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_attr_strings_oracle/cases.rs	-
 plot3d_attrs_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_attrs_oracle/cases.rs	-
 plot3d_construct_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_construct_oracle/cases.rs	-
 plot3d_native_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_native_oracle/cases.rs	-
