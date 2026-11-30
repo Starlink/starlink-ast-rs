@@ -515,3 +515,29 @@ fn a_cmpframe_is_equal_to_itself_as_a_mapping() {
         }
     }
 }
+
+/// A CmpFrame in a Mapping slot of a FrameSet's description (the form
+/// `frame_in_map_slot_probe.c` writes) reads, writes back byte for byte,
+/// and transforms as the ZoomMap before it followed by the identity.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn a_cmpframe_in_a_mapping_slot_round_trips() {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/serialisation/frame_in_map_slot.ast"
+    ))
+    .expect("the fixture is present");
+    let obj = from_native_string(&text)
+        .unwrap_or_else(|e| panic!("a CmpFrame in a Mapping slot does not read: {e}"));
+    assert_eq!(native_dump(&obj).expect("the FrameSet writes"), text);
+    let AnyObject::FrameSet(fs) = obj else {
+        panic!("the dump is not a FrameSet");
+    };
+    let map = fs
+        .mapping(FrameRef::Base, FrameRef::Current)
+        .expect("a Mapping from base to current");
+    let out = map
+        .transform(&PointSet::from_rows([[1.0, 3.0]]), true)
+        .expect("the Mapping transforms");
+    assert_eq!(out.point(0).to_vec(), [2.0, 6.0]);
+}

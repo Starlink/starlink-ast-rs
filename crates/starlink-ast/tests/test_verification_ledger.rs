@@ -88,12 +88,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_transform_oracle.rs",
         "UNTRANSFORMABLE",
-        11,
+        6,
         "fixtures that load as a bare Frame, which has no transform in the \
          port; each records whether C's outputs equal its inputs per direction, \
-         and the gates check that against the oracle. region_in_cmpframe's \
-         forward direction is C masking points through a Region, which the \
-         port does not reproduce (PLAN.md 9.6)",
+         and the gates check that against the oracle",
     ),
     (
         "test_fitschan_cursor_oracle.rs",
@@ -121,14 +119,14 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_fixture_read_warnings_oracle.rs",
         "EXCLUDED",
-        1,
-        "frame_in_map_slot.ast: a CmpFrame in a Mapping slot, refused by design",
+        0,
+        "empty: every native fixture reads and dumps as C does",
     ),
     (
         "test_fixture_full_dump_oracle.rs",
         "EXCLUDED",
-        1,
-        "frame_in_map_slot.ast: a CmpFrame in a Mapping slot, refused by design",
+        0,
+        "empty: every native fixture reads and dumps as C does",
     ),
     (
         "test_fitschan_sipok_oracle.rs",
@@ -515,12 +513,11 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_transform_oracle.rs",
         "DEFERRED_LOAD",
-        1,
-        "a fixture the reader cannot build, so the oracle's sections for it \
-         cannot be checked: a Frame in a Mapping slot, which the Mapping \
-         loader refuses. Not a tolerance. Gated by \
-         deferred_fixtures_still_fail_to_load, which fails when it starts \
-         loading",
+        0,
+        "empty: every fixture the oracle names loads. The table survives so \
+         a fixture the reader cannot build has a home. Gated by \
+         deferred_fixtures_still_fail_to_load, which fails when an entry \
+         starts loading",
     ),
     (
         "test_simplify_regression.rs",
@@ -545,11 +542,9 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_serialisation.rs",
         "ROUND_TRIP_EXCLUDED",
-        3,
-        "one port gap: a Frame in a Mapping slot, which the Mapping loader has \
-         no case for; and two historical MocChan dumps whose MocEnc comment \
-         the writer replaces, kept out of upstream's roundtrip family for \
-         the same reason. Gated by round_trip_exclusions_still_fail",
+        2,
+        "two historical MocChan dumps whose MocEnc comment the writer \
+         replaces, kept out of upstream's roundtrip family for the same reason. Gated by round_trip_exclusions_still_fail",
     ),
     (
         "test_cmpframe_mapping.rs",

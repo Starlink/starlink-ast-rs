@@ -462,7 +462,7 @@ mod loader_tests {
     /// carried into the report so the skip does not have to be re-derived.
     #[test]
     fn bare_frame_is_untransformable_and_says_why() {
-        match load_fixture("wcsconv/inputs/specflux.ast").expect("loads") {
+        match load_fixture("plot3d/inputs/frame3d.ast").expect("loads") {
             Transformable(_) => panic!("a bare Frame has no transform in the Rust port"),
             Untransformable(reason) => {
                 assert!(reason.contains("bare Frame"), "reason names the case");
@@ -1654,20 +1654,7 @@ fn slamap_sections_match_oracle() {
 /// not match the oracle.
 const UNTRANSFORMABLE: &[(&str, (bool, bool), &str)] = &[
     ("serialisation/basicframe.ast", (true, true), "a Frame"),
-    (
-        "serialisation/cmpframe.ast",
-        (true, true),
-        "a CmpFrame of two Frames",
-    ),
     ("serialisation/jan-dsb.ast", (true, true), "a DSBSpecFrame"),
-    (
-        "serialisation/region_in_cmpframe.ast",
-        (false, true),
-        "a CmpFrame whose first component is a Box; C's CmpFrame forward \
-         Transform applies the Region (cmpframe.c:9920-9922), so points \
-         outside it are bad, and the port, where a Frame is not a Mapping, \
-         has no transform for it (PLAN.md 9.6)",
-    ),
     ("serialisation/skyframe.ast", (true, true), "a SkyFrame"),
     (
         "serialisation/skyframe_galactic.ast",
@@ -1676,17 +1663,6 @@ const UNTRANSFORMABLE: &[(&str, (bool, bool), &str)] = &[
     ),
     ("serialisation/specframe.ast", (true, true), "a SpecFrame"),
     ("serialisation/timeframe.ast", (true, true), "a TimeFrame"),
-    (
-        "wcsconv/framesets/specflux-head.ast",
-        (true, true),
-        "a CmpFrame",
-    ),
-    (
-        "wcsconv/framesets/timeplot-head.ast",
-        (true, true),
-        "a CmpFrame",
-    ),
-    ("wcsconv/inputs/specflux.ast", (true, true), "a CmpFrame"),
 ];
 
 /// What a gate saw over the sections it covers, beyond pass and fail.
@@ -1871,12 +1847,11 @@ const SIMPLIFY_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 
 /// Simplify-corpus sections the gate compares, exactly, so that a rename,
 /// deletion or addition of a fixture fails it. Of the 2265 sections, 277 are
-/// `.head` and 136 are SlaMap, leaving 1852; the gate leaves out the 2
-/// sections of the one `DEFERRED_LOAD` fixture and the 22 of the
+/// `.head` and 136 are SlaMap, leaving 1852; the gate leaves out the 12 of the
 /// `UNTRANSFORMABLE` ones. The round-trip and equivalence counts after it are
 /// the checks those sections run, which depend on the oracle's section order.
-const SIMPLIFY_SECTION_FLOOR: usize = 1828;
-const SIMPLIFY_RTRIP_CHECKS: usize = 162;
+const SIMPLIFY_SECTION_FLOOR: usize = 1840;
+const SIMPLIFY_RTRIP_CHECKS: usize = 168;
 const SIMPLIFY_EQUIV_CHECKS: usize = 305;
 
 /// Is this oracle section part of the simplify corpus (a `simplify/`
@@ -1896,15 +1871,10 @@ fn is_simplify_section(relpath: &str) -> bool {
 /// port as a property of both repositories. Every entry was checked against the
 /// fixture's own contents, not inferred from its name.
 ///
-/// `frame_in_map_slot.ast` is not an unported class but a deliberate refusal: C
-/// accepts a Frame in any Mapping slot because `Frame::Transform` goes through
-/// `astUnitMap(astGetNaxes(this))`, and this port makes Region the only Frame that
-/// is also a Mapping. `test_frame_in_map_slot.rs` pins that, and the decision
-/// to keep it is in `docs/issues/frame-in-a-mapping-slot.md`.
-const DEFERRED_LOAD: &[(&str, &str)] = &[(
-    "serialisation/frame_in_map_slot.ast",
-    "CmpFrame in a Map<n> slot, refused",
-)];
+/// Empty: every fixture the oracle names loads. The table survives so a
+/// fixture the reader cannot build has a home, and
+/// `deferred_fixtures_still_fail_to_load` fails when an entry starts loading.
+const DEFERRED_LOAD: &[(&str, &str)] = &[];
 
 fn is_deferred_class_fixture(relpath: &str) -> bool {
     DEFERRED_LOAD.iter().any(|(f, _)| *f == relpath)

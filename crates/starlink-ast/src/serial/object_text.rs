@@ -382,9 +382,8 @@ mod tests {
             plot3d_dumps,
             "unread Plot3D dumps: {plot3d:?}; when a Plot3D dump becomes readable, remove the expected-unread partition for plot3d/expected/"
         );
-        // A Frame in a Mapping slot is refused by decision
-        // (docs/issues/frame-in-a-mapping-slot.md); any other dump must read.
-        assert_eq!(unread, ["serialisation/frame_in_map_slot.ast"]);
+        // Every dump outside the Plot3D partition must read.
+        assert!(unread.is_empty(), "unread dumps: {unread:?}");
         for (what, obj) in objects_without_a_fixture() {
             check_names(&obj, what);
             seen.insert(obj.variant_name());

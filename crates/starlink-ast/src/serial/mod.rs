@@ -507,6 +507,7 @@ fn mapping_from_node_inner(node: &Node) -> AstResult<DynMapping> {
         "SelectorMap" => boxed_mapping::<SelectorMap>(node),
         "SwitchMap" => boxed_mapping::<SwitchMap>(node),
         "FrameSet" => boxed_mapping::<FrameSet>(node),
+        "CmpFrame" => boxed_mapping::<CmpFrame>(node),
         "Plot" => boxed_mapping::<Plot>(node),
         // Regions implement Mapping.
         "Circle" => boxed_mapping::<Circle>(node),
@@ -2719,6 +2720,7 @@ impl AnyObject {
             AnyObject::SelectorMap(m) => Some(m),
             AnyObject::SwitchMap(m) => Some(m),
             AnyObject::FrameSet(f) => Some(f),
+            AnyObject::CmpFrame(f) => Some(f),
             AnyObject::Plot(f) => Some(f.as_ref()),
             // Regions implement Mapping.
             AnyObject::Circle(r) => Some(r),
@@ -2742,7 +2744,6 @@ impl AnyObject {
             | AnyObject::TimeFrame(_)
             | AnyObject::FluxFrame(_)
             | AnyObject::SpecFluxFrame(_)
-            | AnyObject::CmpFrame(_)
             | AnyObject::KeyMap(_)
             | AnyObject::Table(_)
             | AnyObject::FitsTable(_)
@@ -2858,6 +2859,7 @@ impl AnyObject {
             AnyObject::SelectorMap(m) => Some(Box::new(m)),
             AnyObject::SwitchMap(m) => Some(Box::new(m)),
             AnyObject::FrameSet(f) => Some(Box::new(f)),
+            AnyObject::CmpFrame(f) => Some(Box::new(f)),
             AnyObject::Plot(f) => Some(f),
             // Regions implement Mapping.
             AnyObject::Circle(r) => Some(Box::new(r)),
@@ -2881,7 +2883,6 @@ impl AnyObject {
             | AnyObject::TimeFrame(_)
             | AnyObject::FluxFrame(_)
             | AnyObject::SpecFluxFrame(_)
-            | AnyObject::CmpFrame(_)
             | AnyObject::KeyMap(_)
             | AnyObject::Table(_)
             | AnyObject::FitsTable(_)

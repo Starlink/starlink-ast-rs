@@ -20,10 +20,7 @@ pub enum Loaded {
 
 /// Fixtures the port refuses to load, with the reason; mirrors
 /// `DEFERRED_LOAD` in `crates/starlink-ast/tests/test_transform_oracle.rs`.
-pub const DEFERRED_LOAD: &[(&str, &str)] = &[(
-    "serialisation/frame_in_map_slot.ast",
-    "CmpFrame in a Map<n> slot, refused",
-)];
+pub const DEFERRED_LOAD: &[(&str, &str)] = &[];
 
 /// Load the fixture `relpath` under `root`: `.head` through a `FitsChan`,
 /// everything else as Native text with the corpus's IntraMap transformations
