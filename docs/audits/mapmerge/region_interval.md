@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/interval.c
 Rust: crates/starlink-ast/src/regions/interval.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 6691f492
+Citations: verified against pin d471b8a1
 Extension points: classified
 
 Uncited C steps:

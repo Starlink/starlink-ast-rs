@@ -262,9 +262,12 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          library: SOLAR's FITS-WCS write puts PV2_1B after the CDELTs, not over \
          the card the read used (3 cases); SOLAR's heliographic rotation \
          MatrixMap has an inverse 1 to 2 ULP from C's (3 cases); COBE's reference \
-         is a macOS capture from before the d471b8a1 pin, which on Linux differs \
-         in curve geometry and lacks C's blanking polygons and whole-degree \
-         rotations, until it is recaptured on macOS. exclusions_still_differ fails when one matches C",
+         is a macOS capture: on Linux the port matches C's output at both pins, \
+         but 12 polylines and 2 labels differ from the capture (whether from the \
+         port's arithmetic or C's platform dependence is not established), and \
+         it predates PR 118's blanking polygons and whole-degree rotations; \
+         recapture on macOS with fits_plotter_probe and re-examine. \
+         exclusions_still_differ fails when one matches C",
     ),
     (
         "test_grf.rs",

@@ -248,6 +248,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream 86601275): `astReadDateTime` tests ERFA's status against SLALIB's codes](#resolved-upstream-86601275-astreaddatetime-tests-erfas-status-against-slalibs-codes)
 - [RESOLVED (upstream 49e2c58c): SkyAxis `AxisFields` dereferences a null pointer when a separator is missing](#resolved-upstream-49e2c58c-skyaxis-axisfields-dereferences-a-null-pointer-when-a-separator-is-missing)
 - [RESOLVED (upstream 3a32fec8): `AxisFields` reads past the end of a value with leading spaces](#resolved-upstream-3a32fec8-axisfields-reads-past-the-end-of-a-value-with-leading-spaces)
+- [RESOLVED (upstream 3e403b61): `grf_log.c` wrote text into its SVG unescaped](#resolved-upstream-3e403b61-grf_logc-wrote-text-into-its-svg-unescaped)
+- [RESOLVED (upstream a3c31b42): `grf_log.c` turned SVG text the wrong way](#resolved-upstream-a3c31b42-grf_logc-turned-svg-text-the-wrong-way)
 - [PolyMap's linear `MapMerge` reduction changed a ChebyMap's transformation](#polymaps-linear-mapmerge-reduction-changed-a-chebymaps-transformation)
 - [`Box::Simplify`'s slice test assigns `isNull` rather than accumulating it, so the last constant-fed input decides](#boxsimplifys-slice-test-assigns-isnull-rather-than-accumulating-it-so-the-last-constant-fed-input-decides)
 - [`Polygon::Simplify`'s bad-vertex guard tests axis 1 only](#polygonsimplifys-bad-vertex-guard-tests-axis-1-only)
@@ -1935,21 +1937,6 @@ The port's attribute-string layer leaves `Centre` out of Plot's test arms to mat
 A get of a used value runs such a grid, so after `astSet( plot, "Gap=0" )` a get of `Grid` fails with `AST__PLFMT` and the Plot's dump then shows `LgTck1`, `LgTck2`, `LgLbl1` and `LgLbl2` as set.
 Oracle-verified, by the `plot_gap0` case of `tools/oracle_fixtures/attr_strings_probe.c`.
 The port's grid puts the Plot's attributes back after an error (`Plot::grid_impl`), and a get works the grid out on a copy, so the dump is unchanged; the case's dump is in `DUMP_EXCLUDED` in `crates/starlink-ast/tests/test_attr_strings.rs`.
-
-### `grf_log.c` writes text into its SVG unescaped
-
-`astGText` in `grf_log.c` writes the text it is given between `<text>` and `</text>` as it is, so a label or title holding `<`, `&` or `>` (`Title=Flux < 1`, `Label(1)=Q & U`) makes the SVG it writes invalid XML, which a browser refuses to show.
-Oracle-verified: `tools/oracle_fixtures/grf_log_probe.c` draws `a<b & "c"` and C's SVG holds it raw.
-The port's `SvgGrf` escapes `&`, `<`, `>` and `"`; the one oracle line that differs is `XML_ESCAPE_EXCLUDED` in `crates/starlink-ast/tests/test_grf.rs`.
-Control characters are written raw too, and XML allows none but tab, newline and carriage return, even as a character reference, so `Title=x` followed by U+0001 also makes the SVG invalid (read from source); the port draws each such character, and U+FFFE and U+FFFF, as U+FFFD (`characters_xml_forbids_are_replaced` in `test_grf.rs`).
-
-### `grf_log.c` turns SVG text the wrong way
-
-`astGText` in `grf_log.c` writes `rotate(angle)` with `angle = -atan2( upx, upy )`, the up vector's turn from upright measured anticlockwise with y upwards, as graphics coordinates have it.
-SVG's y runs downwards and its `rotate` turns clockwise on the screen, so every label turns the opposite way to its up vector: a label meant to read upwards along a vertical axis reads downwards, and one tilted 65 degrees one way is drawn tilted 65 degrees the other.
-The angle is also stepped to 5 degrees and worked out in graphics coordinates, not pixels, so on an image that is not square a label leans by a different angle from the curve it labels.
-Oracle-verified: `crates/ast-plotter-wasm/tests/fixtures/aitoff.svg`, written by `tools/oracle_fixtures/fits_plotter_probe.c`, draws the right ascension labels 3 and 6, whose text boxes lean about 65 degrees clockwise, with `rotate(-65,…)`.
-The logging backend's SVG is a record of the calls rather than a drawing, so the port's default `SvgGrf` mirrors it byte for byte; with `SvgOptions::equal_aspect`, which draws on a square as PGPLOT does, the port turns text the way its up vector points, at its exact angle (`equal_aspect_turns_text_the_way_its_up_vector_points` in `crates/starlink-ast/tests/test_grf.rs`).
 
 ### A shortened declination label drops its sign
 
@@ -5834,3 +5821,25 @@ The fix is `p = str + len` before the trailing-space loop.
 The port does not mirror the read: `axis::plain_axis_fields` returns the field from the first to the last non-blank character, and `FIELDS_EXCLUDED` in `crates/starlink-ast/tests/test_plot_frame_methods.rs` names the C cases it differs on.
 
 Upstream `3a32fec8` finds the end of the field from its start, giving one field of 2 characters at offset 2, which the port always gave; `FIELDS_EXCLUDED` in `test_plot_frame_methods.rs` is empty since the probe was regenerated at the pin.
+
+### RESOLVED (upstream 3e403b61): `grf_log.c` wrote text into its SVG unescaped
+
+`astGText` in `grf_log.c` wrote the text it was given between `<text>` and `</text>` as it was, so a label or title holding `<`, `&` or `>` (`Title=Flux < 1`, `Label(1)=Q & U`) made the SVG it wrote invalid XML, which a browser refuses to show.
+Oracle-verified: `tools/oracle_fixtures/grf_log_probe.c` draws `a<b & "c"` and C's SVG held it raw.
+The port's `SvgGrf` escaped `&`, `<`, `>` and `"`, and the one oracle line that differed was `XML_ESCAPE_EXCLUDED` in `crates/starlink-ast/tests/test_grf.rs`.
+
+Upstream `3e403b61` (Starlink/ast PR 118, in the pin from `d471b8a1`) escapes the text it writes, so C now writes `a&lt;b &amp; &quot;c&quot;`, which the port already did.
+`XML_ESCAPE_EXCLUDED` and its companion are gone and the escaped line compares whole (`text_is_escaped_for_xml` in `test_grf.rs`).
+C writes control characters as given, and XML allows none but tab, newline and carriage return, even as a character reference, so `Title=x` followed by U+0001 still makes C's SVG invalid; the port draws each such character, and U+FFFE and U+FFFF, as U+FFFD (`characters_xml_forbids_are_replaced` in `test_grf.rs`).
+
+### RESOLVED (upstream a3c31b42): `grf_log.c` turned SVG text the wrong way
+
+`astGText` in `grf_log.c` wrote `rotate(angle)` with `angle = -atan2( upx, upy )`, the up vector's turn from upright measured anticlockwise with y upwards, as graphics coordinates have it.
+SVG's y runs downwards and its `rotate` turns clockwise on the screen, so every label turned the opposite way to its up vector: a label meant to read upwards along a vertical axis read downwards, and one tilted 65 degrees one way was drawn tilted 65 degrees the other.
+The angle was also stepped to 5 degrees and worked out in graphics coordinates, not pixels, so on an image that is not square a label leaned by a different angle from the curve it labeled.
+Oracle-verified: `crates/ast-plotter-wasm/tests/fixtures/aitoff.svg`, written by `tools/oracle_fixtures/fits_plotter_probe.c`, drew the right ascension labels 3 and 6, whose text boxes lean about 65 degrees clockwise, with `rotate(-65,…)`.
+The logging backend's SVG is a record of the calls rather than a drawing, so the port's default `SvgGrf` mirrored it byte for byte; with `SvgOptions::equal_aspect` the port turned text the way its up vector points, at its exact angle.
+
+Upstream `a3c31b42` (Starlink/ast PR 118, in the pin from `d471b8a1`) writes `rotate(angle)` with `angle = (int) round( atan2( upx, upy ) * R2D )`, so text turns the way its up vector points, in whole degrees, and the 5-degree steps are gone too; no `transform` is written when the angle is 0.
+The port's default `SvgGrf` follows (`text_turns_the_way_its_up_vector_points` in `crates/starlink-ast/tests/test_grf.rs`).
+The angle is still worked out in graphics coordinates, not pixels, so on an image that is not square a label leans by a different angle from the curve it labels; `SvgOptions::equal_aspect` keeps its own tenth-of-a-degree angle and square geometry, a Rust addition (`equal_aspect_turns_text_the_way_its_up_vector_points`).
