@@ -51,6 +51,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [LutMap's inverse interleaves each point's bisection with the rest of its work](#lutmaps-inverse-interleaves-each-points-bisection-with-the-rest-of-its-work)
 - [SplineMap's `Dbvalu` loops to the spline order at run time](#splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
 - [SwitchMap converts its selector to `int` without a range check](#switchmap-converts-its-selector-to-int-without-a-range-check)
+- [RemoveRegions replaces a FrameSet component by a UnitMap, discarding its Mapping](#removeregions-replaces-a-frameset-component-by-a-unitmap-discarding-its-mapping)
+- [A split of a CmpFrame drops what its FrameSet and Region components do](#a-split-of-a-cmpframe-drops-what-its-frameset-and-region-components-do)
 - [Moc converts transformed grid bounds to `AstDim` without a range check](#moc-converts-transformed-grid-bounds-to-astdim-without-a-range-check)
 - [A Moc made with MinOrder equal to MaxOrder drops a cell whose center is inside a Region but whose corners are not](#a-moc-made-with-minorder-equal-to-maxorder-drops-a-cell-whose-center-is-inside-a-region-but-whose-corners-are-not)
 - [A Moc of a Region covering nearly the whole sky is empty at low orders](#a-moc-of-a-region-covering-nearly-the-whole-sky-is-empty-at-low-orders)
@@ -638,6 +640,33 @@ Consequence: on common hardware the conversion saturates or gives `INT_MIN`, the
 
 The port (`route_index` in `crates/starlink-ast/src/mappings/switchmap.rs`) compares the rounded value with 1 and the number of routes as a `double` before converting, so such a selector selects no route by definition; `a_selector_value_beyond_any_integer_selects_no_route` in `tests/test_switchmap.rs` pins it.
 A C fix: test `round( sel )` against 1 and `nroute` before the cast.
+
+### RemoveRegions replaces a FrameSet component by a UnitMap, discarding its Mapping
+
+C location: the `astIsAFrame` test after `astRemoveRegions` in each container's `RemoveRegions`: `cmpmap.c` (lines 3552 and 3561) and `tranmap.c` (lines 1371 and 1380), which test both components once either changed, the unchanged one included; `ratemap.c` (line 1058), `switchmap.c` (lines 1324, 1337 and 1352) and `frameset.c` (line 9037), which test the components that changed.
+
+Each replaces a component that is a Frame by `astUnitMap( astGetNin( map ) )`.
+C's comment at `cmpmap.c:3546` says what the test is for: a Region's `astRemoveRegions` returns its Frame, which is not wanted as a Mapping.
+`astIsAFrame` is also true for a FrameSet, which is a Frame whose transformation is its Mapping from its base to its current Frame, and for a CmpFrame, so such a component is replaced by a UnitMap even when it holds no Region, and its Mapping is lost.
+
+Oracle-verified by `FRAMESET_IN_TRANMAP` in `tools/oracle_fixtures/cmpframe_mapping_probe.c`: a TranMap whose forward transformation is a FrameSet holding a ZoomMap (factor 2) and whose inverse is a 1-D Box comes back from `astRemoveRegions` as a UnitMap, so its forward transformation no longer doubles.
+A CmpMap built by `astCmpMap` cannot show it, since the constructor stores a FrameSet's Mapping in place of the FrameSet (`cmpmap.c` `astInitCmpMap`, line 4948; `FRAMESET_IN_CMPMAP` in the same probe); one read from a dump, whose loader keeps a FrameSet component as it is, can.
+
+The port mirrors it: `frame_as_unit_map` and `is_a_frame` in `crates/starlink-ast/src/mappings/mod.rs`, used by the same containers; `removing_regions_replaces_a_frameset_component_as_the_c_library_does` in `tests/test_cmpframe_mapping.rs` pins it.
+A C fix: replace a component by a UnitMap only when it is neither a FrameSet nor a CmpFrame holding one, whose transformations are not the identity.
+
+### A split of a CmpFrame drops what its FrameSet and Region components do
+
+C location: `frame.c` `MapSplit` (line 7153), which a CmpFrame inherits: the split Mapping is `astPickAxes` of the CmpFrame on the selected axes, through `cmpframe.c` `SubFrame` (line 9431), which picks each component's axes as Frames.
+
+A FrameSet or a Region component gives a plain Frame for its picked axes, and C returns the Frame, or a CmpFrame of such Frames, as the split Mapping.
+The split therefore transforms as the identity on those axes, where the CmpFrame applies the FrameSet's Mapping and masks points outside the Region.
+A split on every axis gives a CmpFrame of two plain Frames, so even it drops the Box's mask.
+
+Oracle-verified by the `frameset_box` case of `tools/oracle_fixtures/cmpframe_mapping_probe.c`: the FrameSet's Mapping doubles the first axis inside the CmpFrame, so the base-to-current Mapping takes 1 to 4, while its split on that axis takes 1 to 2, and its split on both axes passes a point outside the Box unmasked (as do the full splits of the other cases).
+
+The port mirrors it: `map_split_zero_based` in `crates/starlink-ast/src/frames/cmpframe_mapping.rs` picks the axes as C does, and `map_split_matches_the_c_library` in `tests/test_cmpframe_mapping.rs` compares the values bit for bit.
+A C fix would split the CmpFrame as the CmpMap its `Transform` builds.
 
 ### Moc converts transformed grid bounds to `AstDim` without a range check
 

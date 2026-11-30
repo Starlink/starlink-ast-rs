@@ -2,6 +2,17 @@
 
 ## Revision history
 
+- **2026-11-29 (rev 45)**: `CmpFrame` implements `Mapping`, so three Frames are
+  also Mappings: `FrameSet`, the Regions and `CmpFrame`, the last because a
+  CmpFrame can hold a Region and Plot3D over a Region stores one in a Mapping
+  slot.
+  A plain Frame is not a Mapping, where C's Frames all are, and a dump holding
+  one in a Mapping slot is still refused.
+  Where C uses a Frame as a Mapping, a Region, a CmpFrame and a FrameSet are
+  themselves and a plain Frame is the `UnitMap` of its axes it transforms as,
+  as a CmpFrame component and as the picked Frame of a split; that is the one
+  difference from C in what the port computes, and it shows only in a dump
+  (`docs/issues/frame-in-a-mapping-slot.md`, stage 0 of the Plot3D port).
 - **2026-11-23 (rev 44)**: "NaN accepted on input, `BAD_VALUE` always on
   output" is the rule for transforms. Frame geometry (`distance`, `angle`,
   `offset`, `resolve` and the like) tests a coordinate for `BAD_VALUE`
@@ -734,6 +745,11 @@ Notes:
   (Mapping) and a coordinate-system descriptor (Frame), and that
   combination is load-bearing for the region-integrity feature
   (changing the coordinate system auto-transforms the defining points).
+  Three Frames are also Mappings *(rev 45)*: `FrameSet` (with `Plot`), the
+  Regions and `CmpFrame`, the last because a CmpFrame can hold a Region; a
+  plain Frame is not, where all of C's Frames are, and the port uses the
+  `UnitMap` of its axes where C uses a plain Frame as a Mapping
+  (`docs/issues/frame-in-a-mapping-slot.md`).
 - `Frame::simplify_frame` is C's inherited `Simplify` slot at Frame level
   *(rev 9)*, returning `None` where C returns the pointer it was given.
 - `Frame::snapshot` / `Frame::map_from` are the primitives used by

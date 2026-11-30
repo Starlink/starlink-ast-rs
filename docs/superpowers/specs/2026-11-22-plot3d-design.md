@@ -195,11 +195,12 @@ Checked against `testgrf3dlog.c`'s expectations, ported as the stage 2 tests, an
 
 `CmpFrame` implements `Mapping`, as `FrameSet` and the Regions do:
 
-- `nin` and `nout` are its axis count; forward and inverse transformations are the same, as for a Region, and `Invert` is kept as the Regions keep it.
+- `nin` and `nout` are its axis count; it has no direction of its own, as a Region has none, and `Invert` is kept as the Regions keep it; its inverse applies each component's inverse, which differs from the forward transformation only for a FrameSet component.
 - `transform_into` is C's `cmpframe.c` `Transform`: a parallel `CmpMap` of the two components as Mappings, wrapped in a `PermMap` and its inverse when the CmpFrame's own axis permutation is not the identity, with C's construction order.
-  A component as a Mapping is: a Region, itself; a CmpFrame, itself; any other Frame, `UnitMap::new(naxes)`, which is what C's `Frame` `Transform` builds.
+  A component as a Mapping is: a Region, itself; a CmpFrame, itself; a FrameSet (a Plot included), itself, which transforms as its Mapping from its base to its current Frame as C's `FrameSet` `Transform` does; any other Frame, `UnitMap::new(naxes)`, which is what C's `Frame` `Transform` builds.
+- `rate` is C's generic numerical `Rate` (`mapping.c`), the port's `numeric_rate`: neither `frame.c` nor `cmpframe.c` installs one.
 - `simplified` is C's `CmpFrame` `Simplify` (`cmpframe.c:9210`), which the existing `simplify_frame` already ports: the components simplified, the CmpFrame rebuilt when either changed.
-- `map_split` is C's `Frame` `MapSplit` (`frame.c:7153`): the picked axes, as a Frame, returned as the Mapping when that Frame is one in the port (a Region or a CmpFrame), and a `UnitMap` of the picked axes otherwise.
+- `map_split` is C's `Frame` `MapSplit` (`frame.c:7153`): the picked axes, as a Frame, returned as the Mapping when that Frame is one in the port (a Region, a CmpFrame or a FrameSet), and a `UnitMap` of the picked axes otherwise.
   C returns the picked Frame whatever its class, so a CmpFrame of a SkyFrame and a 1-D Region split on the sky axes gives C a SkyFrame as a Mapping and the port a UnitMap: the same transformation, a different structure, so a Plot3D over such a FrameSet neither writes nor reads C's dump.
   No oracle case has that shape (`region_plot`'s CmpFrames hold two Boxes, and every Mapping slot in the 27 dumps holds a Mapping, a Box or such a CmpFrame), and Plots are not generally passed between programs, so the user accepted the substitution (2026-11-29); it is recorded as a `PLAN.md` port gap naming the exposing input, and the stage 0 probe's split of that subset is a named exclusion.
 - `mapping_without_regions` is C's `CmpFrame` `RemoveRegions` (`cmpframe.c:7786`).

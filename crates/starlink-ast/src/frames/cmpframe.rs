@@ -51,8 +51,10 @@ use super::{AxisKind, DynFrame, Frame};
 ///   CmpFrame template match any target made of a subset of its axes; set
 ///   both to the number of axes to match only Frames of that size.
 ///
-/// A CmpFrame is not a [`Mapping`](crate::mappings::Mapping), so a Region
-/// inside it masks nothing.
+/// A CmpFrame is also a [`Mapping`](crate::mappings::Mapping), as in the C
+/// library: it transforms as a `UnitMap` unless it holds a Region, which masks
+/// the points outside itself.
+/// A plain Frame is not a Mapping in this port, where C's is.
 ///
 /// # Examples
 ///
