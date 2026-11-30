@@ -30,11 +30,13 @@ const PV_IN_PLACE: &str = "C's FITS-WCS write puts PV2_1B over the card the read
 const ROTATION_INVERSE: &str = "the heliographic 3x3 rotation MatrixMap: C's inverse \
     values IM0, IM6 and IM8 differ from the forward matrix's transpose by 1 to 2 ULP, \
     the port's are the transpose exactly";
-const COBE_CURVE: &str = "COBE's grid on this case's plot box, pixels 0.5 to 300.5: 12 \
-    polylines and 2 labels differ from C's, closed parallels starting at other points \
-    around their circles and some tick marks drawn differently; the grid tests' COBE \
-    case, with nearly the same settings on the plot box 10 -10 300 280, matches C's \
-    call log";
+const COBE_CURVE: &str = "on Linux the port matches C's output for this case at both \
+    6691f492 and d471b8a1, but against this macOS capture 12 polylines and 2 labels \
+    differ (closed parallels start at other points around their circles, and some tick \
+    marks are drawn differently); whether that comes from the port's arithmetic or from \
+    C's platform dependence is not established; the file also predates PR 118's blanking \
+    polygons and whole-degree rotations; recapture it on macOS with fits_plotter_probe \
+    and re-examine";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

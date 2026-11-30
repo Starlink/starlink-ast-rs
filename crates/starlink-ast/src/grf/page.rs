@@ -38,7 +38,7 @@ pub(crate) enum TextMetrics {
 ///
 /// With [`TextMetrics::Fixed`] each character of the text is 0.6 times the
 /// height wide, an accented one as wide as any other.
-// C: grf_log.c:231, `strlen( text ) * chr_ht * 0.6`, which counts bytes, the
+// C: grf_log.c:265, `strlen( text ) * chr_ht * 0.6`, which counts bytes, the
 // same for ASCII text; C predates Unicode, so the port counts characters.
 pub(crate) fn text_width_mm(text: &str, chr_ht: f64, metrics: TextMetrics) -> f32 {
     match metrics {
@@ -156,7 +156,7 @@ impl VirtualPage {
 
     /// Query and set an attribute, returning its previous value and
     /// whether a value was set. A value of `BAD_VALUE` queries, as C's does.
-    // C: astGAttr (grf_log.c:364).
+    // C: astGAttr (grf_log.c:433).
     pub(crate) fn attr(
         &mut self,
         attr: GrfAttr,
@@ -173,7 +173,7 @@ impl VirtualPage {
     }
 
     /// The scales from graphics coordinates to mm on the page.
-    // C: astGScales (grf_log.c:161).
+    // C: astGScales (grf_log.c:199).
     pub(crate) fn scales(&self) -> [f32; 2] {
         [
             (self.page_mm / (WORLD_X_MAX - WORLD_X_MIN)) as f32,
@@ -183,7 +183,7 @@ impl VirtualPage {
 
     /// The character height in mm: the default height times the text
     /// size, a size at or below zero counting as 1.
-    // C: ChrHtMM (grf_log.c:152).
+    // C: ChrHtMM (grf_log.c:183).
     fn chr_ht_mm(&self) -> f64 {
         let mut scale = self.size[GrfPrimitive::Text as usize];
         if scale <= 0.0 {
@@ -193,7 +193,7 @@ impl VirtualPage {
     }
 
     /// The character height in graphics coordinates, `[chv, chh]`.
-    // C: astGQch (grf_log.c:169), after its call of astGScales.
+    // C: astGQch (grf_log.c:206), after its call of astGScales.
     pub(crate) fn char_height(&self) -> [f32; 2] {
         let [alpha, beta] = self.scales();
         let ht = self.chr_ht_mm();
@@ -212,7 +212,7 @@ impl VirtualPage {
 
     /// The box `text` would occupy, or `None` for empty text, whose box is
     /// all zeros and for which C does not consult the scales.
-    // C: astGTxExt (grf_log.c:183), after its call of astGScales.
+    // C: astGTxExt (grf_log.c:306), after its call of astGScales.
     pub(crate) fn text_extent(
         &self,
         text: &str,
@@ -224,6 +224,23 @@ impl VirtualPage {
         if text.is_empty() {
             return Ok(None);
         }
+        self.text_box("astGTxExt", text, x, y, just, up).map(Some)
+    }
+
+    /// The box `text` occupies drawn at `(x, y)` with justification `just`
+    /// and up vector `up`: its four corners anticlockwise from the bottom
+    /// left of the text. A zero-length up vector is an error whose message
+    /// names `caller`.
+    // C: TextBox (grf_log.c:225), which astGTxExt and astGText share.
+    pub(crate) fn text_box(
+        &self,
+        caller: &str,
+        text: &str,
+        x: f32,
+        y: f32,
+        just: Justification,
+        up: [f32; 2],
+    ) -> AstResult<TextBox> {
         // C accepts only T, C and B vertically, and takes anything else,
         // such as M, as C.
         let vertical = match just.vertical {
@@ -248,7 +265,7 @@ impl VirtualPage {
         } else {
             return Err(AstError::new(
                 ErrorCode::Grfer,
-                "astGTxExt: Zero length up-vector supplied.",
+                format!("{caller}: Zero length up-vector supplied."),
             ));
         }
         let vx = uy;
@@ -282,7 +299,7 @@ impl VirtualPage {
         let udx = (half_h_mm * ux) / alpha;
         let udy = (half_h_mm * uy) / beta;
 
-        Ok(Some(TextBox {
+        Ok(TextBox {
             x: [
                 xc - vdx - udx,
                 xc + vdx - udx,
@@ -295,7 +312,7 @@ impl VirtualPage {
                 yc + vdy + udy,
                 yc - vdy + udy,
             ],
-        }))
+        })
     }
 }
 

@@ -156,6 +156,9 @@ static const struct call calls[] = {
    /* Text holding characters that XML and the log quote, written raw. */
    TU( "a<b & \"c\"", 0.5f, 0.9f, "CC", 0.0f, 1.0f ),
    TX( "a<b & \"c\"", 0.5f, 0.9f, "CC", 0.0f, 1.0f ),
+   /* Text whose box crosses the left and the top edges of the page. */
+   TU( "Edge", 0.0f, 0.5f, "CR", 0.0f, 1.0f ),
+   TU( "Edge", 0.5f, 1.0f, "BL", 0.0f, 1.0f ),
    /* Capabilities, buffering, flushing. */
    { CAP, NULL, 0, 0, NULL, 0, 0, NOANG, 0, {0}, {0}, GRF__ESC, 0.0, 1 },
    { CAP, NULL, 0, 0, NULL, 0, 0, NOANG, 0, {0}, {0}, GRF__MJUST, 0.0, 0 },

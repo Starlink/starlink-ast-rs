@@ -147,17 +147,29 @@ GTxExt "Label" x=0.500 y=0.504 just=BR box=(0.436,0.500)-(0.500,0.500)-(0.500,0.
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
+<polygon fill="black" points="360,283 406,283 406,270 360,270 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="hanging">Label</text>
+<polygon fill="black" points="337,283 383,283 383,270 337,270 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">Label</text>
+<polygon fill="black" points="314,283 360,283 360,270 314,270 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">Label</text>
+<polygon fill="black" points="360,278 406,278 406,265 360,265 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="central">Label</text>
+<polygon fill="black" points="337,278 383,278 383,265 337,265 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">Label</text>
+<polygon fill="black" points="314,278 360,278 360,265 314,265 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">Label</text>
+<polygon fill="black" points="360,272 406,272 406,259 360,259 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">Label</text>
+<polygon fill="black" points="337,272 383,272 383,259 337,259 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">Label</text>
+<polygon fill="black" points="314,272 360,272 360,259 314,259 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="alphabetic">Label</text>
+<polygon fill="black" points="360,270 406,270 406,257 360,257 "/>
 <text x="360" y="268" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">Label</text>
+<polygon fill="black" points="337,270 383,270 383,257 337,257 "/>
 <text x="360" y="268" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">Label</text>
+<polygon fill="black" points="314,270 360,270 360,257 314,257 "/>
 <text x="360" y="268" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="alphabetic">Label</text>
 </svg>
 "##),
@@ -228,11 +240,17 @@ GTxExt "trailing" x=0.260 y=0.740 just=CL box=(0.260,0.726)-(0.360,0.726)-(0.360
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
-<text x="245" y="356" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-90,245,356)">Up text</text>
-<text x="245" y="184" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(-45,245,184)">Up text</text>
-<text x="475" y="356" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(90,475,356)">Up text</text>
-<text x="475" y="186" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-180,475,186)">Up text</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="alphabetic" transform="rotate(-10,360,270)">Up text</text>
+<polygon fill="black" points="235,333 235,380 252,380 252,333 "/>
+<text x="245" y="356" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(90,245,356)">Up text</text>
+<polygon fill="black" points="243,185 288,219 300,210 255,176 "/>
+<text x="245" y="184" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(45,245,184)">Up text</text>
+<polygon fill="black" points="492,404 492,356 475,356 475,404 "/>
+<text x="475" y="356" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(-90,475,356)">Up text</text>
+<polygon fill="black" points="507,184 444,184 444,197 507,197 "/>
+<text x="475" y="186" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(180,475,186)">Up text</text>
+<polygon fill="black" points="297,265 360,272 362,259 299,252 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="alphabetic" transform="rotate(9,360,270)">Up text</text>
+<polygon fill="black" points="187,148 259,148 259,135 187,135 "/>
 <text x="187" y="140" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="central">trailing</text>
 </svg>
 "##),
@@ -739,45 +757,85 @@ GTxExt "lead%" x=0.420 y=0.820 just=BL box=(0.420,0.816)-(0.484,0.816)-(0.484,0.
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
+<polygon fill="black" points="187,402 199,402 199,389 187,389 "/>
 <text x="187" y="400" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">x</text>
+<polygon fill="black" points="199,396 210,396 210,383 199,383 "/>
 <text x="199" y="394" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">2</text>
+<polygon fill="black" points="210,402 222,402 222,389 210,389 "/>
 <text x="210" y="400" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">y</text>
+<polygon fill="black" points="153,362 164,362 164,349 153,349 "/>
 <text x="164" y="354" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">H</text>
+<polygon fill="black" points="164,366 176,366 176,353 164,353 "/>
 <text x="176" y="359" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">2</text>
+<polygon fill="black" points="176,362 187,362 187,349 176,349 "/>
 <text x="187" y="354" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">O</text>
+<polygon fill="black" points="169,326 181,326 181,313 169,313 "/>
 <text x="175" y="313" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">a</text>
+<polygon fill="black" points="185,326 197,326 197,313 185,313 "/>
 <text x="191" y="313" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">b</text>
+<polygon fill="black" points="194,326 205,326 205,313 194,313 "/>
 <text x="199" y="313" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">c</text>
+<polygon fill="black" points="143,270 186,270 186,251 143,251 "/>
 <text x="164" y="267" font-family="sans-serif" font-size="21" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">Big</text>
+<polygon fill="black" points="186,269 232,269 232,256 186,256 "/>
 <text x="209" y="267" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">small</text>
+<polygon fill="black" points="187,229 225,229 225,216 187,216 "/>
 <text x="187" y="227" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">wide</text>
+<polygon fill="black" points="225,229 262,229 262,216 225,216 "/>
 <text x="225" y="227" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">thin</text>
+<polygon fill="black" points="187,186 225,186 225,173 187,173 "/>
 <text x="187" y="184" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">font</text>
+<polygon fill="black" points="225,186 262,186 262,173 225,173 "/>
 <text x="225" y="184" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">back</text>
+<polygon fill="black" points="154,148 183,148 183,135 154,135 "/>
 <text x="168" y="140" font-family="sans-serif" font-size="14" fill="#00ff00" text-anchor="middle" dominant-baseline="central">red</text>
+<polygon fill="black" points="183,148 220,148 220,135 183,135 "/>
 <text x="202" y="140" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">back</text>
+<polygon fill="black" points="130,110 150,110 150,97 130,97 "/>
 <text x="150" y="97" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">st</text>
+<polygon fill="black" points="150,110 187,110 187,97 150,97 "/>
 <text x="187" y="97" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">back</text>
+<polygon fill="black" points="418,402 438,402 438,389 418,389 "/>
 <text x="418" y="400" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">ab</text>
+<polygon fill="black" points="438,402 458,402 458,389 438,389 "/>
 <text x="438" y="400" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">cd</text>
+<polygon fill="black" points="438,402 458,402 458,389 438,389 "/>
 <text x="438" y="400" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">ef</text>
+<polygon fill="black" points="389,358 409,358 409,349 389,349 "/>
 <text x="399" y="353" font-family="sans-serif" font-size="10" fill="#ff0000" text-anchor="middle" dominant-baseline="central">sup</text>
+<polygon fill="black" points="409,366 446,366 446,353 409,353 "/>
 <text x="428" y="358" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">base</text>
+<polygon fill="black" points="340,315 360,315 360,302 340,302 "/>
 <text x="360" y="313" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="alphabetic">50</text>
+<polygon fill="black" points="360,315 372,315 372,302 360,302 "/>
 <text x="372" y="313" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="alphabetic">%</text>
+<polygon fill="black" points="372,315 418,315 418,302 372,302 "/>
 <text x="418" y="313" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="alphabetic"> done</text>
+<polygon fill="black" points="418,272 472,272 472,259 418,259 "/>
 <text x="418" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">%q odd</text>
+<polygon fill="black" points="418,232 456,232 456,223 418,223 "/>
 <text x="418" y="227" font-family="sans-serif" font-size="10" fill="#ff0000" text-anchor="start" dominant-baseline="central"> trick</text>
+<polygon fill="black" points="418,186 446,186 446,173 418,173 "/>
 <text x="418" y="184" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">neg</text>
+<polygon fill="black" points="418,153 498,153 498,140 418,140 "/>
 <text x="418" y="140" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="hanging">pop empty</text>
+<polygon fill="black" points="340,105 386,105 386,92 340,92 "/>
 <text x="363" y="97" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">12%^h</text>
+<polygon fill="black" points="386,105 432,105 432,92 386,92 "/>
 <text x="409" y="97" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">34%^m</text>
+<polygon fill="black" points="432,105 495,105 495,92 432,92 "/>
 <text x="464" y="97" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">56.7%^s</text>
+<polygon fill="black" points="302,445 323,445 323,432 302,432 "/>
 <text x="302" y="443" font-family="sans-serif" font-size="14" fill="#7fffd4" text-anchor="start" dominant-baseline="alphabetic">in</text>
+<polygon fill="black" points="323,445 351,445 351,432 323,432 "/>
 <text x="323" y="443" font-family="sans-serif" font-size="14" fill="#ffff00" text-anchor="start" dominant-baseline="alphabetic">mid</text>
+<polygon fill="black" points="351,445 380,445 380,432 351,432 "/>
 <text x="351" y="443" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">out</text>
+<polygon fill="black" points="284,283 321,283 321,270 284,270 "/>
 <text x="302" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">deep</text>
+<polygon fill="black" points="302,185 346,185 346,175 302,175 "/>
 <text x="302" y="184" font-family="sans-serif" font-size="11" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">spaced</text>
+<polygon fill="black" points="302,99 348,99 348,86 302,86 "/>
 <text x="302" y="97" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">lead%</text>
 </svg>
 "##),
@@ -920,15 +978,25 @@ GAttr STYLE=1.0000 prim=TEXT
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
+<polygon fill="black" points="340,407 360,407 360,394 340,394 "/>
 <text x="350" y="400" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">ab</text>
+<polygon fill="black" points="360,407 380,407 380,394 360,394 "/>
 <text x="370" y="400" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">cd</text>
+<polygon fill="black" points="360,407 380,407 380,394 360,394 "/>
 <text x="370" y="400" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">ef</text>
+<polygon fill="black" points="285,326 323,326 323,313 285,313 "/>
 <text x="323" y="313" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">wide</text>
+<polygon fill="black" points="323,326 360,326 360,313 323,313 "/>
 <text x="360" y="313" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">text</text>
+<polygon fill="black" points="323,329 334,329 334,316 323,316 "/>
 <text x="334" y="316" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">x</text>
-<text x="362" y="225" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-45,362,225)">mark</text>
-<text x="360" y="218" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-45,360,218)">up</text>
+<polygon fill="black" points="347,217 373,237 385,228 359,208 "/>
+<text x="362" y="225" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(45,362,225)">mark</text>
+<polygon fill="black" points="351,214 365,225 377,215 363,205 "/>
+<text x="360" y="218" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(45,360,218)">up</text>
+<polygon fill="black" points="360,148 415,148 415,135 360,135 "/>
 <text x="360" y="140" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="central">a%sh+b</text>
+<polygon fill="black" points="415,148 426,148 426,135 415,135 "/>
 <text x="415" y="140" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="central">c</text>
 </svg>
 "##),
@@ -1042,16 +1110,26 @@ GAttr STYLE=1.0000 prim=TEXT
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
-<text x="334" y="258" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(-45,334,258)">x</text>
-<text x="347" y="260" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(-45,347,260)">2</text>
-<text x="350" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(-45,350,270)">y</text>
-<text x="351" y="277" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(-45,351,277)">s</text>
-<text x="351" y="279" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,351,279)">H</text>
-<text x="357" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,357,270)">2</text>
-<text x="351" y="261" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,351,261)">O</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(-180,360,270)">ab</text>
-<text x="340" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(-180,340,270)">cd</text>
-<text x="340" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(-180,340,270)">ef</text>
+<polygon fill="black" points="313,261 322,267 334,258 326,252 "/>
+<text x="334" y="258" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(45,334,258)">x</text>
+<polygon fill="black" points="327,263 335,269 347,260 339,254 "/>
+<text x="347" y="260" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(45,347,260)">2</text>
+<polygon fill="black" points="330,273 338,279 350,270 342,264 "/>
+<text x="350" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(45,350,270)">y</text>
+<polygon fill="black" points="339,279 344,282 351,277 346,273 "/>
+<text x="351" y="277" font-family="sans-serif" font-size="8" fill="#ff0000" text-anchor="end" dominant-baseline="hanging" transform="rotate(45,351,277)">s</text>
+<polygon fill="black" points="354,283 354,274 337,274 337,283 "/>
+<text x="351" y="279" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,351,279)">H</text>
+<polygon fill="black" points="360,274 360,266 343,266 343,274 "/>
+<text x="357" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,357,270)">2</text>
+<polygon fill="black" points="354,266 354,257 337,257 337,266 "/>
+<text x="351" y="261" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,351,261)">O</text>
+<polygon fill="black" points="360,268 340,268 340,281 360,281 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(180,360,270)">ab</text>
+<polygon fill="black" points="340,268 320,268 320,281 340,281 "/>
+<text x="340" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(180,340,270)">cd</text>
+<polygon fill="black" points="340,268 320,268 320,281 340,281 "/>
+<text x="340" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(180,340,270)">ef</text>
 </svg>
 "##),
     },
@@ -1083,7 +1161,9 @@ GTxExt "50%% done" x=0.340 y=0.580 just=CC box=(0.284,0.566)-(0.396,0.566)-(0.39
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
+<polygon fill="black" points="245,359 343,359 343,346 245,346 "/>
 <text x="245" y="356" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">x%^50+2%^+y</text>
+<polygon fill="black" points="204,234 285,234 285,221 204,221 "/>
 <text x="245" y="227" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">50%% done</text>
 </svg>
 "##),
@@ -1157,8 +1237,11 @@ GAttr COLOUR=1.0000 prim=TEXT
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
+<polygon fill="black" points="319,281 401,281 401,262 319,262 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="21" fill="#7fffd4" text-anchor="middle" dominant-baseline="central">Styled</text>
+<polygon fill="black" points="360,409 388,409 388,400 360,400 "/>
 <text x="360" y="400" font-family="sans-serif" font-size="11" fill="#7fffd4" text-anchor="start" dominant-baseline="hanging">half</text>
+<polygon fill="black" points="388,409 416,409 416,400 388,400 "/>
 <text x="388" y="400" font-family="sans-serif" font-size="11" fill="#7fffd4" text-anchor="start" dominant-baseline="hanging">norm</text>
 </svg>
 "##),
@@ -1226,11 +1309,16 @@ GTxExt "Side" x=0.320 y=0.392 just=BC box=(0.316,0.418)-(0.316,0.366)-(0.340,0.3
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
+<polygon fill="black" points="360,272 432,272 432,259 360,259 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">Reversed</text>
+<polygon fill="black" points="487,191 498,191 498,178 487,178 "/>
 <text x="498" y="178" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">x</text>
+<polygon fill="black" points="475,197 487,197 487,184 475,184 "/>
 <text x="487" y="184" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">2</text>
+<polygon fill="black" points="464,191 475,191 475,178 464,178 "/>
 <text x="475" y="178" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="hanging">y</text>
-<text x="230" y="328" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,230,328)">Side</text>
+<polygon fill="black" points="228,314 228,342 245,342 245,314 "/>
+<text x="230" y="328" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,230,328)">Side</text>
 </svg>
 "##),
     },
@@ -1271,8 +1359,11 @@ GTxExt "Outside" x=0.559 y=0.582 just=CC box=(0.515,0.568)-(0.603,0.568)-(0.603,
         svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
+<polygon fill="black" points="49,259 121,259 121,246 49,246 "/>
 <text x="85" y="251" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">Galactic</text>
-<text x="478" y="160" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(-45,478,160)">Pole</text>
+<polygon fill="black" points="475,162 502,182 514,173 488,153 "/>
+<text x="478" y="160" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(45,478,160)">Pole</text>
+<polygon fill="black" points="371,233 434,233 434,220 371,220 "/>
 <text x="402" y="226" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">Outside</text>
 </svg>
 "##),

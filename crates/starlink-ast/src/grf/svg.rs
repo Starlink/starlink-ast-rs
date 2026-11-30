@@ -13,7 +13,7 @@ use super::{
 use crate::error::AstResult;
 
 /// Radians to degrees, as the C library writes the constant.
-// C: grf_log.c:66.
+// C: grf_log.c:75.
 #[allow(clippy::excessive_precision)]
 const R2D: f64 = 57.29577951308232;
 
@@ -49,8 +49,10 @@ pub struct SvgOptions {
     pub height: u32,
     /// Fill each text's box with the background before drawing the text,
     /// so lines drawn earlier stop short of labels, as the C library's
-    /// PGPLOT and PLplot backends draw them. The default is `false`, as the
-    /// C library's logging backend draws.
+    /// PGPLOT and PLplot backends draw them. The default is `true`, as the
+    /// C library's logging backend draws; set it to `false` to draw text over
+    /// whatever is there. While it is on, drawing text with a zero-length up
+    /// vector is an error, since the text's box cannot be found.
     pub erase_under_text: bool,
     /// Draw as PGPLOT draws after `PGWNAD(0, 1, 0, 1)` on its default
     /// viewport, rather than stretching graphics coordinates 0 to 1 over the
@@ -59,11 +61,11 @@ pub struct SvgOptions {
     /// for a Plot's labels outside its graphics box, and text and markers are
     /// drawn at the size a Plot lays them out for, characters 1/40 of the
     /// image's shorter side high at a text size of 1. Text turns the way its
-    /// up vector points, at its exact angle, rather than the other way in
-    /// 5-degree steps, and is drawn in Helvetica, or Arial or Liberation
-    /// Sans, and measured with their widths, so the pieces of a label a Plot
-    /// lays out side by side sit as close as their letters. The default is `false`, as the C library's logging
-    /// backend draws.
+    /// up vector points to a tenth of a degree, rather than in whole degrees,
+    /// and is drawn in Helvetica, or Arial or Liberation Sans, and measured
+    /// with their widths, so the pieces of a label a Plot lays out side by
+    /// side sit as close as their letters. The default is `false`, as the C
+    /// library's logging backend draws.
     pub equal_aspect: bool,
     /// Tell a Plot that this backend draws any Unicode character, through
     /// [`GrfCap::Unicode`], so that it draws the minus sign of a negative
@@ -77,7 +79,7 @@ impl Default for SvgOptions {
         Self {
             width: 720,
             height: 540,
-            erase_under_text: false,
+            erase_under_text: true,
             equal_aspect: false,
             unicode: false,
         }
@@ -91,11 +93,12 @@ impl Default for SvgOptions {
 /// indexes in PLplot's 16-colour map (any other index draws in red),
 /// markers as small filled circles of every type, and text in a
 /// sans-serif font 14 pixels high at a text size of 1.
-/// Text is turned as the C library's logging backend turns it, the
-/// opposite way to its up vector, by a multiple of 5 degrees: an up vector
-/// 94 degrees anticlockwise from upright turns it 90 degrees clockwise, and
-/// one 12 degrees clockwise turns it 15 anticlockwise.
-/// [`SvgOptions::equal_aspect`] turns text the way its up vector points.
+/// Text is turned the way its up vector points, to the nearest whole degree,
+/// as the C library's logging backend turns it: an up vector pointing left
+/// reads upwards, and one 12.4 degrees clockwise from upright turns the text
+/// 12 degrees clockwise.
+/// By default the box of each text is first filled with the background, as
+/// [`SvgOptions::erase_under_text`] describes.
 /// Line styles and fonts are not drawn.
 /// Queries are answered from the page described in the [module
 /// documentation](super), so a Plot lays out its drawing for a 200 mm
@@ -171,7 +174,7 @@ impl<W: Write> SvgGrf<W> {
     ///
     /// - `ErrorCode::Grfer` when `out` cannot be written, or a page
     ///   dimension does not fit in an `i32`.
-    // C: astGrfLogInit and astGrfLogSetSvg (grf_log.c:93, :105).
+    // C: astGrfLogInit and astGrfLogSetSvg (grf_log.c:103, :116).
     pub fn new(mut out: W, options: SvgOptions) -> AstResult<Self> {
         let to_i32 = |v: u32| {
             i32::try_from(v).map_err(|_| {
@@ -218,7 +221,7 @@ impl<W: Write> SvgGrf<W> {
     /// # Errors
     ///
     /// - `ErrorCode::Grfer` when the writer cannot be written or flushed.
-    // C: astGrfLogClose (grf_log.c:120).
+    // C: astGrfLogClose (grf_log.c:135).
     pub fn finish(mut self) -> AstResult<W> {
         self.out.write_all(b"</svg>\n").map_err(io_error)?;
         self.out.flush().map_err(io_error)?;
@@ -226,7 +229,7 @@ impl<W: Write> SvgGrf<W> {
     }
 
     /// The pixel column of graphics x coordinate `wx`.
-    // C: SvgX (grf_log.c:131), `(int) round( wx * (float)svg_w )`.
+    // C: SvgX (grf_log.c:146), `(int) round( wx * (float)svg_w )`.
     fn svg_x(&self, wx: f32) -> i32 {
         match self.square {
             Some(sq) => f64::from(sq.x0 + wx * sq.side).round() as i32,
@@ -235,7 +238,7 @@ impl<W: Write> SvgGrf<W> {
     }
 
     /// The pixel row of graphics y coordinate `wy`.
-    // C: SvgY (grf_log.c:135).
+    // C: SvgY (grf_log.c:150).
     fn svg_y(&self, wy: f32) -> i32 {
         match self.square {
             Some(sq) => f64::from(sq.y0 + sq.side - wy * sq.side).round() as i32,
@@ -253,7 +256,7 @@ impl<W: Write> SvgGrf<W> {
     }
 
     /// The colour a primitive is drawn in.
-    // C: SvgColour (grf_log.c:139).
+    // C: SvgColour (grf_log.c:154).
     fn colour(&self, prim: GrfPrimitive) -> &'static str {
         let idx = self.page.get(GrfAttr::Colour, prim).round() as i32;
         usize::try_from(idx)
@@ -264,7 +267,7 @@ impl<W: Write> SvgGrf<W> {
     }
 
     /// The font size of text, in pixels.
-    // C: SvgFontSize (grf_log.c:145).
+    // C: SvgFontSize (grf_log.c:160).
     fn font_size(&self) -> i32 {
         let mut scale = self.page.get(GrfAttr::Size, GrfPrimitive::Text);
         if scale <= 0.0 {
@@ -279,7 +282,7 @@ impl<W: Write> SvgGrf<W> {
 }
 
 impl<W: Write> Grf for SvgGrf<W> {
-    // C: the SVG half of astGLine (grf_log.c:334).
+    // C: the SVG half of astGLine (grf_log.c:396).
     fn line(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
         check_points("line", x, y)?;
         if x.len() > 1 {
@@ -301,7 +304,7 @@ impl<W: Write> Grf for SvgGrf<W> {
         Ok(())
     }
 
-    // C: the SVG half of astGMark (grf_log.c:353); every marker type is a
+    // C: the SVG half of astGMark (grf_log.c:418); every marker type is a
     // circle.
     fn mark(&mut self, x: &[f32], y: &[f32], _marker: i32) -> AstResult<()> {
         check_points("mark", x, y)?;
@@ -319,10 +322,12 @@ impl<W: Write> Grf for SvgGrf<W> {
         self.write(&svg)
     }
 
-    // C: the SVG half of astGText (grf_log.c:291). The angle is truncated
-    // towards zero to a multiple of 5 degrees, and a negative angle whose
-    // own truncation differs from that is moved 5 degrees further, so -12
-    // draws at -15 and -10.5 at -10.
+    // C: the SVG half of astGText (grf_log.c:333). The angle is
+    // atan2(upx, upy) in degrees, clockwise as SVG turns on a page whose y
+    // axis points down, rounded half away from zero to whole degrees, and
+    // a text turned by 0 degrees has no transform. With erase_under_text the
+    // box is TextBox's, from the page scales, so a zero-length up vector is
+    // an error, and its corners go through svg_x and svg_y.
     fn text(
         &mut self,
         text: &str,
@@ -334,9 +339,8 @@ impl<W: Write> Grf for SvgGrf<W> {
         if text.is_empty() {
             return Ok(());
         }
-        if self.erase_under_text
-            && let Some(tbox) = self.page.text_extent(text, x, y, just, up)?
-        {
+        if self.erase_under_text {
+            let tbox = self.page.text_box("astGText", text, x, y, just, up)?;
             let mut poly = String::from("<polygon fill=\"black\" points=\"");
             for i in 0..4 {
                 poly.push_str(&format!(
@@ -349,7 +353,7 @@ impl<W: Write> Grf for SvgGrf<W> {
             self.write(&poly)?;
         }
         let (sx, sy) = (self.svg_x(x), self.svg_y(y));
-        let angle = -crate::math::atan2(f64::from(up[0]), f64::from(up[1])) * R2D;
+        let angle = crate::math::atan2(f64::from(up[0]), f64::from(up[1])) * R2D;
         let anchor = match just.horizontal {
             HJust::Left => "start",
             HJust::Right => "end",
@@ -372,20 +376,15 @@ impl<W: Write> Grf for SvgGrf<W> {
             self.font_size(),
             self.colour(GrfPrimitive::Text)
         );
-        if angle.abs() > 0.01 {
-            // `angle` is anticlockwise with y upwards, and SVG turns
-            // clockwise with y downwards, so C's SVG turns text the wrong
-            // way. Drawing as PGPLOT does, the text turns the right way, at
-            // the angle its extent was laid out at, to a tenth of a degree.
-            let rotate = if self.square.is_some() {
-                format!("{}", (-angle * 10.0).round() / 10.0)
-            } else {
-                let mut iangle = (angle / 5.0) as i32 * 5;
-                if angle < 0.0 && iangle != angle as i32 {
-                    iangle -= 5;
-                }
-                iangle.to_string()
-            };
+        // Drawing as PGPLOT does, the text turns at the angle its extent was
+        // laid out at, to a tenth of a degree.
+        let rotate = if self.square.is_some() {
+            (angle.abs() > 0.01).then(|| format!("{}", (angle * 10.0).round() / 10.0))
+        } else {
+            let iangle = angle.round() as i32;
+            (iangle != 0).then(|| iangle.to_string())
+        };
+        if let Some(rotate) = rotate {
             svg.push_str(&format!(" transform=\"rotate({rotate},{sx},{sy})\""));
         }
         svg.push_str(&format!(">{}</text>\n", xml_escape(text)));
@@ -431,8 +430,9 @@ impl<W: Write> Grf for SvgGrf<W> {
 }
 
 /// Text with the characters XML gives a meaning escaped.
-// C: grf_log.c writes text as given, so a label holding `<` or `&` makes its
-// SVG invalid (c-library-quirks.md).
+// C: SvgEscaped (grf_log.c:169), which escapes the same four characters. C
+// writes the characters an XML document cannot hold as given; they are
+// replaced here so the SVG stays well formed.
 fn xml_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {

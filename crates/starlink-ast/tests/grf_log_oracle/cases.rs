@@ -119,6 +119,8 @@ pub const CALLS: &[(Call, Expected)] = &[
     (Call::Attr("Size", Some(1.25), "Text"), Expected::Previous(2.2999999999999998)),
     (Call::Text("a<b & \"c\"", 0.5, 0.899999976, "CC", [0.0, 1.0]), Expected::Done),
     (Call::TxExt("a<b & \"c\"", 0.5, 0.899999976, "CC", [0.0, 1.0]), Expected::Box(&[0.430000007, 0.569999993, 0.569999993, 0.430000007], &[0.882499993, 0.882499993, 0.912499964, 0.912499964])),
+    (Call::Text("Edge", 0.0, 0.5, "CR", [0.0, 1.0]), Expected::Done),
+    (Call::Text("Edge", 0.5, 1.0, "BL", [0.0, 1.0]), Expected::Done),
     (Call::Cap("Escapes", 1), Expected::Cap(false)),
     (Call::Cap("MJust", 0), Expected::Cap(false)),
     (Call::Cap("Scales", 0), Expected::Cap(true)),
@@ -228,6 +230,8 @@ GAttr SIZE=1.2500 prim=TEXT
 GText "a<b & "c"" x=0.500 y=0.900 just=CC up=(0.000,1.000)
 GScales alpha=200.000 beta=200.000
 GTxExt "a<b & "c"" x=0.500 y=0.900 just=CC box=(0.430,0.882)-(0.570,0.882)-(0.570,0.912)-(0.430,0.912)
+GText "Edge" x=0.000 y=0.500 just=CR up=(0.000,1.000)
+GText "Edge" x=0.500 y=1.000 just=BL up=(0.000,1.000)
 GFlush
 "##;
 
@@ -235,22 +239,39 @@ GFlush
 pub const SVG: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
 <rect width="100%" height="100%" fill="black"/>
+<polygon fill="black" points="72,67 144,67 144,54 72,54 "/>
 <text x="72" y="54" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="hanging">Top left</text>
+<polygon fill="black" points="333,278 387,278 387,265 333,265 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">Centre</text>
+<polygon fill="black" points="541,488 648,488 648,475 541,475 "/>
 <text x="648" y="486" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="alphabetic">Bottom right</text>
+<polygon fill="black" points="324,440 396,440 396,427 324,427 "/>
 <text x="360" y="432" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">Baseline</text>
+<polygon fill="black" points="350,278 370,278 370,265 350,265 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">a0</text>
+<polygon fill="black" points="328,278 392,278 392,265 328,265 "/>
 <text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">a-0.005</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-5,360,270)">a-2.5</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-10,360,270)">a-7.5</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-10,360,270)">a-10</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-10,360,270)">a-10.5</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-15,360,270)">a-12</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(90,360,270)">a92.3</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(180,360,270)">a180</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(0,360,270)">a3</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(90,360,270)">a94</text>
-<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-95,360,270)">a-94</text>
+<polygon fill="black" points="337,277 383,278 383,265 337,264 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(2,360,270)">a-2.5</text>
+<polygon fill="black" points="336,275 382,280 384,267 338,262 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(7,360,270)">a-7.5</text>
+<polygon fill="black" points="340,275 377,280 380,267 343,262 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(10,360,270)">a-10</text>
+<polygon fill="black" points="331,274 385,281 388,268 334,261 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(10,360,270)">a-10.5</text>
+<polygon fill="black" points="340,274 376,280 380,268 343,262 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(12,360,270)">a-12</text>
+<polygon fill="black" points="371,287 369,252 352,253 354,287 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-92,360,270)">a92.3</text>
+<polygon fill="black" points="379,262 341,262 341,275 379,275 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-180,360,270)">a180</text>
+<polygon fill="black" points="350,278 371,277 370,264 350,265 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-3,360,270)">a3</text>
+<polygon fill="black" points="371,280 369,259 352,260 354,281 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(-94,360,270)">a94</text>
+<polygon fill="black" points="351,255 349,283 366,284 368,256 "/>
+<text x="360" y="270" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central" transform="rotate(94,360,270)">a-94</text>
+<polygon fill="black" points="180,137 200,137 200,124 180,124 "/>
 <text x="180" y="135" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">°</text>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="72,432 648,108 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="72,486 648,486 360,54 72,486 "/>
@@ -260,13 +281,21 @@ pub const SVG: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
 <circle cx="288" cy="270" r="2" fill="#ff0000"/>
 <circle cx="432" cy="162" r="2" fill="#ff0000"/>
 <polyline fill="none" stroke="#00ff00" stroke-width="3" points="216,378 504,378 "/>
+<polygon fill="black" points="324,224 396,224 396,211 324,211 "/>
 <text x="360" y="216" font-family="sans-serif" font-size="14" fill="#ffffff" text-anchor="middle" dominant-baseline="central">Coloured</text>
 <circle cx="360" cy="270" r="2" fill="#00ff00"/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="216,324 504,324 "/>
+<polygon fill="black" points="328,170 392,170 392,157 328,157 "/>
 <text x="360" y="162" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="central">Default</text>
+<polygon fill="black" points="307,125 413,125 413,96 307,96 "/>
 <text x="360" y="108" font-family="sans-serif" font-size="32" fill="#ff0000" text-anchor="middle" dominant-baseline="central">Large</text>
 <polyline fill="none" stroke="#000000" stroke-width="3" points="216,270 504,270 "/>
 <circle cx="180" cy="405" r="2" fill="#00ff00"/>
-<text x="360" y="54" font-family="sans-serif" font-size="18" fill="#ff0000" text-anchor="middle" dominant-baseline="central">a<b & "c"</text>
+<polygon fill="black" points="310,63 410,63 410,47 310,47 "/>
+<text x="360" y="54" font-family="sans-serif" font-size="18" fill="#ff0000" text-anchor="middle" dominant-baseline="central">a&lt;b &amp; &quot;c&quot;</text>
+<polygon fill="black" points="-47,279 0,279 0,263 -47,263 "/>
+<text x="0" y="270" font-family="sans-serif" font-size="18" fill="#ff0000" text-anchor="end" dominant-baseline="central">Edge</text>
+<polygon fill="black" points="360,3 407,3 407,-14 360,-14 "/>
+<text x="360" y="0" font-family="sans-serif" font-size="18" fill="#ff0000" text-anchor="start" dominant-baseline="alphabetic">Edge</text>
 </svg>
 "##;

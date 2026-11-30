@@ -8,6 +8,13 @@
 //! a fixed sequence of calls covering every function and attribute of the
 //! C graphics interface, and records what each call returned, the call log
 //! and the SVG. Each backend replays the same sequence here.
+//!
+//! The SVG tests after the replay are ported from
+//! `ast_tester/testgrflog.c`: the escaped text, the rotation each up vector
+//! gives, and the box blanked under each text. C's module writes its call
+//! log and its SVG together, and its test checks that blanking adds nothing
+//! to the log; the port's `LogGrf` and `SvgGrf` are separate backends, so
+//! there is no shared log to check.
 
 // Generated; formatted by its generator rather than rustfmt.
 #[rustfmt::skip]
@@ -55,9 +62,10 @@ fn bits(v: &[f32]) -> Vec<u32> {
 
 /// Calls whose result differs from C's by design, each with its reason:
 /// text that is not ASCII, which C, written before Unicode, measures by
-/// bytes and the port by characters. They are left out of the comparison,
-/// with the log lines they write, and `text_width_exclusions_still_differ`
-/// fails when one matches C again.
+/// bytes and the port by characters. A text extent is left out of the
+/// comparison with the log line it writes, and a drawn text keeps its log
+/// line and `<text>` line but loses the box blanked under it, and
+/// `text_width_exclusions_still_differ` fails when one matches C again.
 const TEXT_WIDTH_EXCLUDED: &[(usize, &str)] = &[
     (
         26,
@@ -67,72 +75,48 @@ const TEXT_WIDTH_EXCLUDED: &[(usize, &str)] = &[
         28,
         "the extent of \"-30°\": C counts the degree sign's two bytes as two characters",
     ),
+    (
+        47,
+        "the box blanked under \"°\": C counts its two UTF-8 bytes as two characters",
+    ),
 ];
 
-/// Calls whose SVG differs from C's by design: text holding characters XML
-/// gives a meaning, which C's `grf_log.c` writes as given, making its SVG
-/// invalid, and the port escapes. Their `<text>` lines are left out of the
-/// SVG comparison, and `xml_escape_exclusions_still_differ` fails when one
-/// matches C again.
-const XML_ESCAPE_EXCLUDED: &[(usize, &str)] = &[(
-    84,
-    "the text a<b & \"c\", which C writes into its SVG unescaped",
-)];
-
-/// The text drawn by an excluded `Text` call.
-fn escaped_call_text(i: usize) -> &'static str {
-    match cases::CALLS[i].0 {
-        Call::Text(t, ..) => t,
-        ref other => panic!("call {i} is not a text: {other:?}"),
-    }
-}
-
-/// An SVG with the `<text>` lines of the XML-escape exclusions removed, as
-/// C writes them and as the port does.
-fn without_escaped(svg: &str) -> String {
-    svg.lines()
-        .filter(|l| {
-            !XML_ESCAPE_EXCLUDED.iter().any(|&(i, _)| {
-                let t = escaped_call_text(i);
-                let escaped = t
-                    .replace('&', "&amp;")
-                    .replace('<', "&lt;")
-                    .replace('>', "&gt;")
-                    .replace('"', "&quot;");
-                l.ends_with(&format!(">{t}</text>")) || l.ends_with(&format!(">{escaped}</text>"))
-            })
+/// Whether a line is one an excluded call writes: the log line of a text
+/// extent, or the polygon blanking the box of a drawn text, which is the line
+/// before that text's `<text>` line.
+fn is_excluded_line(line: &str, next: Option<&str>) -> bool {
+    TEXT_WIDTH_EXCLUDED
+        .iter()
+        .any(|&(i, _)| match cases::CALLS[i].0 {
+            Call::TxExt(t, ..) => line.starts_with(&format!("GTxExt \"{t}\"")),
+            Call::Text(t, ..) => {
+                line.starts_with("<polygon ")
+                    && next.is_some_and(|n| {
+                        n.starts_with("<text ") && n.ends_with(&format!(">{t}</text>"))
+                    })
+            }
+            ref other => panic!("call {i} is not a text or a text extent: {other:?}"),
         })
-        .map(|l| format!("{l}\n"))
-        .collect()
-}
-
-/// The text of an excluded call.
-fn excluded_text(i: usize) -> &'static str {
-    match cases::CALLS[i].0 {
-        Call::TxExt(t, ..) => t,
-        ref other => panic!("call {i} is not a text extent: {other:?}"),
-    }
 }
 
 /// A log or SVG with the lines of the excluded calls removed.
 fn without_excluded(text: &str) -> String {
-    text.lines()
-        .filter(|l| {
-            !TEXT_WIDTH_EXCLUDED
-                .iter()
-                .any(|&(i, _)| l.starts_with(&format!("GTxExt \"{}\"", excluded_text(i))))
-        })
-        .map(|l| format!("{l}\n"))
+    let lines: Vec<&str> = text.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter(|&(k, l)| !is_excluded_line(l, lines.get(k + 1).copied()))
+        .map(|(_, l)| format!("{l}\n"))
         .collect()
 }
 
 /// Replay the probe's calls through `grf`, checking each return.
 fn replay(grf: &mut dyn Grf) {
     for (i, (call, want)) in cases::CALLS.iter().enumerate() {
-        if TEXT_WIDTH_EXCLUDED.iter().any(|&(x, _)| x == i) {
-            if let Call::TxExt(t, x, y, j, up) = call {
-                let _ = grf.text_extent(t, *x, *y, Justification::from_code(j).unwrap(), *up);
-            }
+        if TEXT_WIDTH_EXCLUDED.iter().any(|&(x, _)| x == i)
+            && let Call::TxExt(t, x, y, j, up) = call
+        {
+            let _ = grf.text_extent(t, *x, *y, Justification::from_code(j).unwrap(), *up);
             continue;
         }
         let what = format!("call {i}: {call:?}");
@@ -211,40 +195,50 @@ fn svg_grf_matches_the_c_library() {
     replay(&mut grf);
     let svg = String::from_utf8(grf.finish().unwrap()).unwrap();
     assert_lines_eq(
-        &without_escaped(&without_excluded(&svg)),
-        &without_escaped(&without_excluded(cases::SVG)),
+        &without_excluded(&svg),
+        &without_excluded(cases::SVG),
         "svg",
     );
 }
 
 #[test]
-fn xml_escape_exclusions_still_differ() {
-    for &(i, reason) in XML_ESCAPE_EXCLUDED {
-        let (Call::Text(t, x, y, j, up), _) = &cases::CALLS[i] else {
-            panic!("call {i} is not a text");
-        };
-        let mut grf = SvgGrf::new(Vec::new(), SvgOptions::default()).unwrap();
-        grf.text(t, *x, *y, Justification::from_code(j).unwrap(), *up)
-            .unwrap();
-        let svg = String::from_utf8(grf.finish().unwrap()).unwrap();
-        assert!(
-            !svg.contains(&format!(">{t}</text>")),
-            "call {i} now writes the text as C does ({reason})"
-        );
-    }
-}
-
-#[test]
 fn text_width_exclusions_still_differ() {
     for &(i, reason) in TEXT_WIDTH_EXCLUDED {
-        let (Call::TxExt(t, x, y, j, up), Expected::Box(bx, _)) = &cases::CALLS[i] else {
-            panic!("call {i} is not a text extent with a box");
-        };
-        let mut grf = LogGrf::new(Vec::new());
-        let got = grf
-            .text_extent(t, *x, *y, Justification::from_code(j).unwrap(), *up)
-            .unwrap();
-        assert_ne!(bits(&got.x), bits(bx), "call {i} now matches C ({reason})");
+        match &cases::CALLS[i] {
+            (Call::TxExt(t, x, y, j, up), Expected::Box(bx, _)) => {
+                let mut grf = LogGrf::new(Vec::new());
+                let got = grf
+                    .text_extent(t, *x, *y, Justification::from_code(j).unwrap(), *up)
+                    .unwrap();
+                assert_ne!(bits(&got.x), bits(bx), "call {i} now matches C ({reason})");
+            }
+            (Call::Text(t, x, y, j, up), Expected::Done) => {
+                let polygon_before_text = |svg: &str| {
+                    let lines: Vec<&str> = svg.lines().collect();
+                    let k = lines
+                        .iter()
+                        .position(|l| {
+                            l.starts_with("<text ") && l.ends_with(&format!(">{t}</text>"))
+                        })
+                        .unwrap_or_else(|| panic!("call {i}: no <text> line for {t:?}"));
+                    assert!(
+                        k > 0 && lines[k - 1].starts_with("<polygon "),
+                        "call {i}: {svg}"
+                    );
+                    lines[k - 1].to_string()
+                };
+                let mut grf = SvgGrf::new(Vec::new(), SvgOptions::default()).unwrap();
+                grf.text(t, *x, *y, Justification::from_code(j).unwrap(), *up)
+                    .unwrap();
+                let svg = String::from_utf8(grf.finish().unwrap()).unwrap();
+                assert_ne!(
+                    polygon_before_text(&svg),
+                    polygon_before_text(cases::SVG),
+                    "call {i} now matches C ({reason})"
+                );
+            }
+            other => panic!("call {i} is not a text or a text extent: {other:?}"),
+        }
     }
 }
 
@@ -393,6 +387,22 @@ fn text_is_escaped_for_xml() {
         svg.contains(">a&lt;b &amp; &quot;c&quot; &gt; d</text>"),
         "{svg}"
     );
+    // C: testgrflog.c, test_svg_text_escaped.
+    let lines = drawn(
+        SvgOptions::default(),
+        "a<b & \"c\">d",
+        0.5,
+        0.5,
+        "CC",
+        [0.0, 1.0],
+    );
+    assert!(
+        lines
+            .last()
+            .unwrap()
+            .ends_with(">a&lt;b &amp; &quot;c&quot;&gt;d</text>"),
+        "{lines:?}"
+    );
 }
 
 /// Characters XML does not allow in a document (the C0 controls but tab,
@@ -411,31 +421,139 @@ fn characters_xml_forbids_are_replaced() {
     );
 }
 
-/// With erase_under_text, each text's box is filled with the background
-/// before the text is drawn.
-#[test]
-fn erase_under_text_fills_the_text_box() {
-    let mut options = SvgOptions::default();
-    options.erase_under_text = true;
+/// The lines `SvgGrf` writes for one text, between the background and the
+/// closing tag.
+fn drawn(options: SvgOptions, text: &str, x: f32, y: f32, just: &str, up: [f32; 2]) -> Vec<String> {
     let mut grf = SvgGrf::new(Vec::new(), options).unwrap();
-    let bl = Justification::from_code("BL").unwrap();
-    let tbox = grf
-        .text_extent("Label", 0.25, 0.75, bl, [0.0, 1.0])
+    grf.text(text, x, y, Justification::from_code(just).unwrap(), up)
         .unwrap();
-    grf.text("Label", 0.25, 0.75, bl, [0.0, 1.0]).unwrap();
     let svg = String::from_utf8(grf.finish().unwrap()).unwrap();
+    let lines: Vec<String> = svg.lines().map(str::to_string).collect();
+    assert!(lines.len() >= 4, "{svg}");
+    assert_eq!(
+        lines[2],
+        "<rect width=\"100%\" height=\"100%\" fill=\"black\"/>"
+    );
+    assert_eq!(lines[lines.len() - 1], "</svg>");
+    lines[3..lines.len() - 1].to_vec()
+}
+
+/// `SvgOptions` with `erase_under_text` off.
+fn no_erase() -> SvgOptions {
+    let mut options = SvgOptions::default();
+    options.erase_under_text = false;
+    options
+}
+
+/// The polygon blanking a box, its corners in the order `text_extent` gives
+/// them, as pixels of the default 720 by 540 page.
+fn blanking_polygon(text: &str, x: f32, y: f32, just: &str, up: [f32; 2]) -> String {
+    let mut grf = SvgGrf::new(Vec::new(), SvgOptions::default()).unwrap();
+    let tbox = grf
+        .text_extent(text, x, y, Justification::from_code(just).unwrap(), up)
+        .unwrap();
+    // C: page_x and page_y of testgrflog.c, `(int) round( wx * (float) SVG_W )`.
     let px = |x: f32| f64::from(x * 720.0f32).round() as i32;
     let py = |y: f32| f64::from(540.0f32 - y * 540.0f32).round() as i32;
     let points: String = (0..4)
         .map(|i| format!("{},{} ", px(tbox.x[i]), py(tbox.y[i])))
         .collect();
-    let polygon = format!("<polygon fill=\"black\" points=\"{points}\"/>\n<text");
-    assert!(svg.contains(&polygon), "{polygon}\n{svg}");
-    // Without the setting there is none.
+    format!("<polygon fill=\"black\" points=\"{points}\"/>")
+}
+
+/// By default, as C's logging backend and its PGPLOT backend draw, each text
+/// first blanks its box: a black polygon whose corners are those
+/// `text_extent` gives for the same text, in that order, in pixels. An empty
+/// text writes nothing, and with `erase_under_text` off there is no polygon.
+// C: testgrflog.c, test_svg_erase_default and test_svg_erase.
+#[test]
+fn erase_under_text_fills_the_text_box() {
+    assert!(SvgOptions::default().erase_under_text);
+    let lines = drawn(SvgOptions::default(), "ab", 0.5, 0.5, "BL", [0.0, 1.0]);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0], blanking_polygon("ab", 0.5, 0.5, "BL", [0.0, 1.0]));
+    assert!(
+        lines[1].starts_with("<text ") && lines[1].ends_with(">ab</text>"),
+        "{lines:?}"
+    );
+    let lines = drawn(SvgOptions::default(), "Label", 0.25, 0.75, "BL", [0.0, 1.0]);
+    assert_eq!(
+        lines[0],
+        blanking_polygon("Label", 0.25, 0.75, "BL", [0.0, 1.0])
+    );
+    // An empty text writes nothing.
+    assert!(drawn(SvgOptions::default(), "", 0.5, 0.5, "BL", [0.0, 1.0]).is_empty());
+    // With erase_under_text off there is no polygon.
+    let lines = drawn(no_erase(), "ab", 0.5, 0.5, "BL", [0.0, 1.0]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("<text "), "{lines:?}");
+}
+
+/// A text whose box crosses the left edge of the page blanks a polygon
+/// whose corners off the page are negative pixels, each rounded half away
+/// from zero as C's `round` rounds. The probe draws two such texts, so
+/// `svg_grf_matches_the_c_library` compares their polygons with C's.
+#[test]
+fn a_box_crossing_the_page_edge_rounds_as_c_does() {
+    let c_lines: Vec<&str> = cases::SVG.lines().collect();
+    let c_polygons: Vec<&str> = c_lines
+        .windows(2)
+        .filter(|w| w[1].ends_with(">Edge</text>"))
+        .map(|w| w[0])
+        .collect();
+    assert_eq!(c_polygons.len(), 2, "{c_polygons:?}");
+    assert!(c_polygons[0].contains("points=\"-"), "{}", c_polygons[0]);
+    assert!(c_polygons[1].contains(",-"), "{}", c_polygons[1]);
+    let lines = drawn(SvgOptions::default(), "Edge", 0.0, 0.5, "CR", [0.0, 1.0]);
+    let want = blanking_polygon("Edge", 0.0, 0.5, "CR", [0.0, 1.0]);
+    assert_eq!(lines[0], want);
+    assert!(want.contains("points=\"-"), "{want}");
+    // Drawn above the top edge, its rows are negative.
+    let lines = drawn(SvgOptions::default(), "Edge", 0.5, 1.0, "BL", [0.0, 1.0]);
+    let want = blanking_polygon("Edge", 0.5, 1.0, "BL", [0.0, 1.0]);
+    assert_eq!(lines[0], want);
+    assert!(want.contains(",-"), "{want}");
+}
+
+/// While blanking, a zero-length up vector is an error, since the box cannot
+/// be found; without blanking the text is drawn unturned.
+#[test]
+fn a_zero_up_vector_is_an_error_while_blanking() {
     let mut grf = SvgGrf::new(Vec::new(), SvgOptions::default()).unwrap();
-    grf.text("Label", 0.25, 0.75, bl, [0.0, 1.0]).unwrap();
-    let svg = String::from_utf8(grf.finish().unwrap()).unwrap();
-    assert!(!svg.contains("<polygon"), "{svg}");
+    let cc = Justification::from_code("CC").unwrap();
+    let err = grf.text("ab", 0.5, 0.5, cc, [0.0, 0.0]).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Grfer);
+    assert!(
+        err.to_string()
+            .contains("astGText: Zero length up-vector supplied."),
+        "{err}"
+    );
+    let lines = drawn(no_erase(), "ab", 0.5, 0.5, "CC", [0.0, 0.0]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(!lines[0].contains("transform"), "{lines:?}");
+}
+
+/// Text turns clockwise on the page by the angle of its up vector from
+/// upright, clockwise, in whole degrees: an up vector pointing left reads
+/// upwards, a quarter turn anticlockwise on the screen.
+// C: testgrflog.c, test_svg_text_rotation.
+#[test]
+fn text_turns_the_way_its_up_vector_points() {
+    let text_line = |up: [f32; 2]| {
+        let lines = drawn(SvgOptions::default(), "ab", 0.5, 0.5, "CC", up);
+        lines.last().unwrap().clone()
+    };
+    let line = text_line([0.0, 1.0]);
+    assert!(!line.contains("transform"), "{line}");
+    for (up, rotate) in [
+        ([-1.0, 0.0], " transform=\"rotate(-90,"),
+        ([1.0, 0.0], "rotate(90,"),
+        ([0.5, 0.866], "rotate(30,"),
+        ([-0.0349, 0.9994], "rotate(-2,"),
+    ] {
+        let line = text_line(up);
+        assert!(line.contains(rotate), "up {up:?}: {line}");
+    }
 }
 
 /// With equal_aspect, graphics coordinates 0 to 1 span the square PGPLOT's
@@ -458,10 +576,10 @@ fn equal_aspect_draws_on_the_centred_square() {
     assert!(svg.contains("font-size=\"15\""), "{svg}");
 }
 
-/// With equal_aspect text turns the way its up vector points, at the exact
-/// angle, so it sits in the box its extent gives: an up vector pointing left
-/// reads upwards, a quarter turn anticlockwise on the screen. Without it the
-/// SVG turns text the other way, by C's 5-degree steps, as C's logging
+/// With equal_aspect text turns the way its up vector points to a tenth of
+/// a degree, so it sits in the box its extent gives: an up vector pointing
+/// left reads upwards, a quarter turn anticlockwise on the screen. Without
+/// it the SVG turns text the same way in whole degrees, as C's logging
 /// backend writes it.
 #[test]
 fn equal_aspect_turns_text_the_way_its_up_vector_points() {
@@ -479,13 +597,13 @@ fn equal_aspect_turns_text_the_way_its_up_vector_points() {
     let svg = draw(true, left);
     assert!(svg.contains("transform=\"rotate(-90,300,300)\""), "{svg}");
     let svg = draw(false, left);
-    assert!(svg.contains("transform=\"rotate(90,300,300)\""), "{svg}");
-    // 32 degrees anticlockwise: C's SVG steps it to 30, the other way.
-    let (s, c) = 32f32.to_radians().sin_cos();
+    assert!(svg.contains("transform=\"rotate(-90,300,300)\""), "{svg}");
+    // 32.4 degrees anticlockwise: C's SVG rounds it to whole degrees.
+    let (s, c) = 32.4f32.to_radians().sin_cos();
     let svg = draw(true, [-s, c]);
-    assert!(svg.contains("transform=\"rotate(-32,300,300)\""), "{svg}");
+    assert!(svg.contains("transform=\"rotate(-32.4,300,300)\""), "{svg}");
     let svg = draw(false, [-s, c]);
-    assert!(svg.contains("transform=\"rotate(30,300,300)\""), "{svg}");
+    assert!(svg.contains("transform=\"rotate(-32,300,300)\""), "{svg}");
 }
 
 /// With equal_aspect text is measured with Helvetica's widths, as wide as the

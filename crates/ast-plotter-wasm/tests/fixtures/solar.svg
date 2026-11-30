@@ -158,21 +158,38 @@
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="570,47 566,47 570,47 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="570,33 566,33 570,33 "/>
 <polyline fill="none" stroke="#ff0000" stroke-width="1" points="30,570 69,570 107,570 146,570 184,570 223,570 261,570 300,570 339,570 377,570 416,570 454,570 493,570 531,570 570,570 570,531 570,493 570,454 570,416 570,377 570,339 570,300 570,261 570,223 570,184 570,146 570,107 570,69 570,30 531,30 493,30 454,30 416,30 377,30 339,30 300,30 261,30 223,30 184,30 146,30 107,30 69,30 30,30 30,69 30,107 30,146 30,184 30,223 30,261 30,300 30,339 30,377 30,416 30,454 30,493 30,531 30,570 "/>
+<polygon fill="black" points="73,590 105,590 105,575 73,575 "/>
 <text x="89" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">-1.5</text>
+<polygon fill="black" points="151,590 168,590 168,575 151,575 "/>
 <text x="159" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">-1</text>
+<polygon fill="black" points="214,590 245,590 245,575 214,575 "/>
 <text x="230" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">-0.5</text>
+<polygon fill="black" points="295,590 305,590 305,575 295,575 "/>
 <text x="300" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">0</text>
+<polygon fill="black" points="358,590 382,590 382,575 358,575 "/>
 <text x="370" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">0.5</text>
+<polygon fill="black" points="436,590 445,590 445,575 436,575 "/>
 <text x="441" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">1</text>
+<polygon fill="black" points="499,590 523,590 523,575 499,575 "/>
 <text x="511" y="575" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">1.5</text>
+<polygon fill="black" points="-7,519 25,519 25,505 -7,505 "/>
 <text x="25" y="511" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">-1.5</text>
+<polygon fill="black" points="8,449 25,449 25,435 8,435 "/>
 <text x="25" y="441" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">-1</text>
+<polygon fill="black" points="-7,379 25,379 25,364 -7,364 "/>
 <text x="25" y="370" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">-0.5</text>
+<polygon fill="black" points="15,308 25,308 25,294 15,294 "/>
 <text x="25" y="300" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">0</text>
+<polygon fill="black" points="1,238 25,238 25,224 1,224 "/>
 <text x="25" y="230" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">0.5</text>
+<polygon fill="black" points="15,168 25,168 25,153 15,153 "/>
 <text x="25" y="159" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">1</text>
+<polygon fill="black" points="1,97 25,97 25,83 1,83 "/>
 <text x="25" y="89" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="end" dominant-baseline="central">1.5</text>
+<polygon fill="black" points="252,610 348,610 348,595 252,595 "/>
 <text x="300" y="595" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="hanging">SOLX (solRad)</text>
-<text x="-14" y="300" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(90,-14,300)">SOLY (solRad)</text>
+<polygon fill="black" points="-12,348 -12,252 -26,252 -26,348 "/>
+<text x="-14" y="300" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic" transform="rotate(-90,-14,300)">SOLY (solRad)</text>
+<polygon fill="black" points="223,3 377,3 377,-11 223,-11 "/>
 <text x="300" y="1" font-family="sans-serif" font-size="14" fill="#ff0000" text-anchor="middle" dominant-baseline="alphabetic">2-d coordinate system</text>
 </svg>
