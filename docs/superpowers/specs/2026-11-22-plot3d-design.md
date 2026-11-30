@@ -2,7 +2,7 @@
 
 Status: approved by the user 2026-11-29.
 Stage 0 (a CmpFrame as a Mapping) done 2026-11-29 on `u/timj/plot3d-0-cmpframe-mapping`, commits `82f7cdf4..HEAD` of that branch.
-Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stages 2 to 6 to come.
+Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stages 3 to 6 to come.
 The first draft (2026-11-22) predates the C oracle and the sync to Starlink/ast `4029b011`; this revision replaces it.
 Plans: stage 0 `../plans/2026-11-29-plot3d-stage0-cmpframe-mapping.md`, stage 1 `../plans/2026-11-22-plot3d-stage1-object.md` (revised 2026-11-29); later stages get a plan each as they begin.
 Ticket: not yet created; one ticket, one stacked PR per stage, as the Plot work did.
@@ -189,7 +189,8 @@ A port of `grf3d_log.c`'s logging half, in `starlink_ast::grf` beside `LogGrf`: 
 
 Text is measured as `astG3DTxExt` measures it: `TextAxes` from the up and normal vectors with no camera and no flips, then `grf_log.c`'s box arithmetic along the baseline and up directions, in the same `float`/`double` mix and operation order, converted to world units by the scale.
 `LogGrf3d` and `SceneGrf3d` share this as one function.
-A zero normal, an up vector parallel to the normal, and a short justification string do what `grf3d_log.c` does (`AST__GRFER`, `AST__GRFER`, padding with `C`).
+A zero normal and an up vector parallel to the normal do what `grf3d_log.c` does (`AST__GRFER` for each).
+The typed `Justification` cannot carry a short, empty or missing justification, so that part of C's behavior does not arise; `VJust::Bottom` (C's `M`) is logged `M` and measured as `C`, as C does.
 
 Checked against `testgrf3dlog.c`'s expectations, ported as the stage 2 tests, and against the 26 reference logs through Plot3D in stage 3.
 
@@ -315,7 +316,7 @@ Every stage is gated on the mirrored oracle; none waits on anything outside this
 0. **A CmpFrame as a Mapping.** `impl Mapping for CmpFrame`, `FrameSet::mapping` with C's structure, the Native reader accepting a CmpFrame in a Mapping slot, the four exclusions closed and the plain-Frame refusal re-pinned, the probe, and the three documentation changes.
    Its own PR, since it changes existing classes.
 1. **`Plot3D` as an object** (after the pin moves to the fixed C; done 2026-11-29). Construction, every attribute with C's defaults, the attribute-string layer, `Transform` and the FrameSet overrides, Native save and load byte for byte (the 27 oracle dumps, `testplot3d.c`'s checkdump test, and construction and attribute probes), the loader validation of `de6e47a3`, and the seven `HARDENING_EXCLUDED` cases, the `testcast.c` and `testcorruptinput.c` Plot3D cases, and the expected-unread list closed.
-2. **`Grf3d` and `LogGrf3d`.** `testgrf3dlog.c`'s expectations ported as tests.
+2. **`Grf3d` and `LogGrf3d`** (done 2026-11-30). `testgrf3dlog.c`'s expectations ported as tests, except the three that need the camera and SVG (stage 4) and the short-justification case, which the typed `Justification` cannot express.
 3. **Drawing.** `Draw3d` on `Plot3D`, the crate-private `set_tick_values` on `Plot`, the private per-face `Grf` adapter, the two `ForceExterior` commits, and the 26 reference logs byte for byte (the `refused` case a named exclusion); `testplot3d.c`'s grid test through `LogGrf3d`.
 4. **Scene, camera, projector and SVG.** The four reference SVGs through the order-free comparator; the camera against `testgrf3dlog.c`.
 5. **egui 3D mode.** Checked by eye.
@@ -353,6 +354,7 @@ A later ticket: the WebGL page.
 - The page detects 3D from the base Frame's axis count after the version character is applied, uses the unit cube and 200 mm per world unit, starts at the auto camera, keeps the scene in the Worker, and takes one cube example.
 - The egui demo and the page share the orbit camera model (drag orbits, wheel for distance).
 - The SVG comparator's tolerance is one pixel in position and one unit in angle and font size.
+- The typed `Justification` of `Grf3d` cannot carry a short, empty or missing justification, so `LogGrf3d` has no counterpart of C's padding with `C`; if wrong, C's `test_short_just` is not ported and a C-ABI shim passing raw strings would need its own padding.
 - `Plot3D`'s Plot attribute setters and clearers are fallible, returning the errors of bringing the inner Plots up to date rather than swallowing them; and the invisible grids that bring them up to date draw through a private stand-in for the 3-D graphics C always has linked, which answers style attributes as `grf3d_log.c` does, so that setting a grid line style succeeds as it does in C linked with any working 3-D backend, and the Plot3D oracles link `grf3d_log` (the `grf3dlog-ownerr` probe recipe) rather than the stub `grf3d`, which refuses the call.
 - A Plot3D read from a dump recovers its graphics box from the corners of its XY and XZ Plots, correcting for the mirroring its root corner has applied, where C's loader leaves the box uninitialized because the dump does not hold it (`docs/issues/c-library-quirks.md`, "A Plot3D read from a dump has no graphics box", proposes the upstream fix).
 - The loader refuses a dump whose `PixFrm` names no Frame with `AST__LDERR` and the message of a range check proposed upstream, where C reads the index unchecked (`c-library-quirks.md`, "Plot3D's loader takes `PixFrm` unchecked").
@@ -369,6 +371,7 @@ A later ticket: the WebGL page.
   If it is wrong, the typed message is one string to change.
 - Four `Frame` methods that return nothing, `set_active_unit`, `store_use_defs`, `set_frame_flags` and `apply_axis_overlay` in `plot3d/forward.rs`, still bring the inner Plots up to date after their change, as C does, but drop the error of doing so, since their trait signatures return `()`; the `plot3d` module documentation says so.
   If it is wrong, the cost is a stale inner Plot after a failed update through one of those four methods with no error visible, and the fix is fallible signatures on four trait methods.
+- The `Grf3d` methods carry no `#[doc(alias)]`, as `Grf`'s do not, because the C-docs gate requires a ledger row for every alias and the graphics interface has no rows (its C functions carry no documentation headers).
 
 ## Left to the builder
 
