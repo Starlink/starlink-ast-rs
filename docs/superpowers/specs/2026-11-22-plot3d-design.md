@@ -2,7 +2,7 @@
 
 Status: approved by the user 2026-11-29.
 Stage 0 (a CmpFrame as a Mapping) done 2026-11-29 on `u/timj/plot3d-0-cmpframe-mapping`, commits `82f7cdf4..HEAD` of that branch.
-Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stage 3 (drawing) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 3: drawing through the faces` up to and including `Record Plot3D stage 3 as done`; stage 4 (scene, camera, projector and SVG) done 2026-11-30 on `u/timj/plot3d`, the commits from `Add the 3-D camera and window ported from the C logging backend` up to and including `Record Plot3D stage 4 as done`; stage 5 (egui 3-D mode) done 2026-11-30 on `u/timj/plot3d`, the commits from `Add an orbit model for the 3-D camera` up to and including `Record Plot3D stage 5 as done`, the by-eye check pending the user's run; stage 6 to come.
+Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stage 3 (drawing) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 3: drawing through the faces` up to and including `Record Plot3D stage 3 as done`; stage 4 (scene, camera, projector and SVG) done 2026-11-30 on `u/timj/plot3d`, the commits from `Add the 3-D camera and window ported from the C logging backend` up to and including `Record Plot3D stage 4 as done`; stage 5 (egui 3-D mode) done 2026-11-30 on `u/timj/plot3d`, the commits from `Add an orbit model for the 3-D camera` up to and including `Record Plot3D stage 5 as done`, the by-eye check pending the user's run; stage 6 (browser plotter 3-D mode) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plot a 3-D FITS header as a Plot3D in the browser binding` up to and including `Record Plot3D stage 6 as done`, the by-eye check of the turning and the smoke test pending the user's run, so all six stages are done and the WebGL page remains.
 The first draft (2026-11-22) predates the C oracle and the sync to Starlink/ast `4029b011`; this revision replaces it.
 Plans: stage 0 `../plans/2026-11-29-plot3d-stage0-cmpframe-mapping.md`, stage 1 `../plans/2026-11-22-plot3d-stage1-object.md` (revised 2026-11-29); later stages get a plan each as they begin.
 Ticket: not yet created; one ticket, one stacked PR per stage, as the Plot work did.
@@ -288,14 +288,14 @@ All of these live in `starlink-ast`, which needs no new dependency for them.
 
 - SVG: a Plot3D drawn into a `SceneGrf3d`, projected at a fixed camera onto `SvgGrf`.
 - egui demo (`crates/ast-plot-demo`): a 3D mode that records the scene once, re-projects it onto `EguiGrf` each frame, and turns the camera with the mouse; re-recorded only when an attribute or the case changes.
-  The camera starts at the auto camera and a drag orbits it about the box's center, a wheel changes the eye's distance; the egui demo and the page share this model.
+  The camera starts at the auto camera and a drag orbits it about the box's center, a wheel zooms the window; the egui demo and the page share this model.
 - Browser plotter (`crates/ast-plotter-wasm`, `web/plotter/`):
-  - When the FrameSet read from the header, after the version character is applied, has a base Frame of three axes, the binding builds a Plot3D instead of a Plot.
+  - When the FrameSet read from the header, after the version character is applied, has a selected (current) Frame of three axes, the binding builds a Plot3D instead of a Plot.
     The plot box comes from `NAXIS1` to `NAXIS3` as the 2D box comes from the first two (100 when absent), the graphics box is the unit cube, and the scale is 200 mm per world unit, so characters are 0.02 of the cube as they are 0.02 of the 2D page.
   - The binding records the scene once and returns the SVG at the auto camera along with that camera's parameters; a second export re-projects the last recorded scene through a camera the page gives and returns the SVG.
     The scene lives in the drawing Worker between messages; the page sends one projection request at a time while a drag is in progress and keeps only the latest, and replaces the SVG as it does today.
-    An edit stops the Worker and starts again, as today, so a stale scene cannot outlive its header.
-  - The grid panel gains the camera controls when the grid is 3D: drag to orbit, wheel for distance, a perspective-or-orthographic switch and a reset to the auto camera.
+    A redraw stops the Worker and starts again, as today, so a stale scene cannot outlive its header.
+  - The grid panel gains the camera controls when the grid is 3D: drag to orbit, wheel to zoom, a perspective-or-orthographic switch and a reset to the auto camera.
     The FITS-WCS and Native panels are unchanged.
   - The example menu gains a spectral cube (`skyspec3d.head`, the oracle's `cube` input).
   - The 3D path draws with the same `page_look` settings as the 2D path (text over a cleared box, equal aspect, Unicode minus signs).
@@ -320,7 +320,7 @@ Every stage is gated on the mirrored oracle; none waits on anything outside this
 3. **Drawing** (done 2026-11-30). `Draw3d` on `Plot3D`, the crate-private `set_tick_values` on `Plot`, the private per-face `Grf` adapter, the two `ForceExterior` commits, and the 28 reference logs, 27 of them byte for byte (the `refused` case a named exclusion, and the `planes` log's 32 leading construction lines a named divergence); `testplot3d.c`'s grid test through `LogGrf3d`.
 4. **Scene, camera, projector and SVG** (done 2026-11-30). The five reference SVGs through the order-free comparator, polygons included; the camera against `testgrf3dlog.c`.
 5. **egui 3D mode** (done 2026-11-30; the by-eye check is the user's). Checked by eye.
-6. **Browser plotter 3D mode.** The cube example checked natively as above; the turning by eye.
+6. **Browser plotter 3D mode** (done 2026-11-30; the by-eye check and the smoke test are the user's). The cube example checked natively as above; the turning by eye.
 
 A later ticket: the WebGL page.
 
@@ -351,8 +351,8 @@ A later ticket: the WebGL page.
 - The page's 3D path uses `page_look`, and its native check compares with the projector at the same settings; no new `SvgOptions` field, since the fixed C makes `SvgGrf`'s default rotation match `grf3d_log.c`'s.
 - A plain Frame in a Mapping slot stays refused, and the refusal is re-pinned by a new C-written fixture.
 - The documentation of the C difference goes in the decision record, the port design spec and `CmpFrame`'s module documentation.
-- The page detects 3D from the base Frame's axis count after the version character is applied, uses the unit cube and 200 mm per world unit, starts at the auto camera, keeps the scene in the Worker, and takes one cube example.
-- The egui demo and the page share the orbit camera model (drag orbits, wheel for distance).
+- The page detects 3D from the selected (current) Frame's axis count after the version character is applied, uses the unit cube and 200 mm per world unit, starts at the auto camera, keeps the scene in the Worker, and takes one cube example.
+- The egui demo and the page share the orbit camera model (drag orbits, wheel zooms the window).
 - The SVG comparator's tolerance is one pixel in position and one unit in angle and font size.
 - The typed `Justification` of `Grf3d` cannot carry a short, empty or missing justification, so `LogGrf3d` has no counterpart of C's padding with `C`; if wrong, C's `test_short_just` is not ported and a C-ABI shim passing raw strings would need its own padding.
 - `Plot3D`'s Plot attribute setters and clearers are fallible, returning the errors of bringing the inner Plots up to date rather than swallowing them; and the invisible grids that bring them up to date draw through each face's adapter over a crate-private measuring backend standing in for the 3-D graphics C always has linked, `MeasuringGrf3d`, which answers style attributes and measures text as `grf3d_log.c` does, so that setting a grid line style succeeds as it does in C linked with any working 3-D backend, and the Plot3D oracles link `grf3d_log` (the `grf3dlog-ownerr` probe recipe) rather than the stub `grf3d`, which refuses the call.
@@ -415,6 +415,22 @@ A later ticket: the WebGL page.
   If it is wrong, bands of empty panel border the picture, where filling the panel would stretch the box.
 - Dragging down raises the eye, which is the sign the plan's test pins and a by-eye convention.
   If it is wrong, one sign in one function flips it.
+- The browser binding's orbit parameters on the wire are `(azimuth, elevation, zoom, perspective)`, with `zoom` a window scale factor, not an eye and a target.
+  If it is wrong, a page that wants to place the eye exactly needs the wire format widened, and the binding and the page change together.
+- The browser binding takes one `plot` request, which records the scene, and later `project` requests that re-project it, the scene being kept in a wasm-side thread-local, which is lost when the Worker is terminated, so a redraw replots.
+  If it is wrong, a second recording per turn would be needed, or a scene export the design defers.
+- The page's drag turns 0.5 degrees per pixel and the wheel zooms by 1.1 per notch, clamped to 0.2 to 10, with at most one projection in flight and the latest view held back until its reply.
+  If it is wrong, the feel is off or a slow projection lags the drag, and the numbers are constants in `plotter.js`.
+- Pointer handling is on the grid's container over the `<img>`, not on the image.
+  If it is wrong, a drag that starts on the margin or leaves the image is lost, and the listeners move.
+- The cube example is the unit cube with its base box from `NAXIS`, not the oracle row's -1 to 1 box.
+  If it is wrong, the cube's grid differs from the C row's, and the example's header changes.
+- The 3-D path in the binding uses its own `SvgOptions`, with no equal-aspect mapping and blanking off, and the SVG is letterboxed to the window's aspect.
+  If it is wrong, text is blanked or stretched differently from the page's 2-D grids, and the options are one struct.
+- The premise that C's 2-D `astPlot` refuses a 3-axis Frame is wrong: it draws the Frame's first two axes (`Fset2D`), so the C probe's `cube.svg` is a real RA and Dec grid, and the port's 3-D SVG is not compared with it (`NOT_COMPARED`, with a companion test that the C SVG is a 2-D grid).
+  If it is wrong, the cube's SVG has no C comparison, which the follow-ups in `PLAN.md` close with a unit-cube row upstream.
+- The smoke test checks that concurrent projections reply with their own ids; the stale-reply drop and the turning are checked by eye, since the drop lives in `plotter.js`, which Node does not run.
+  If it is wrong, a regression in the page's id check reaches the user before a test.
 - egui's 12-point base font is used against the SVG's 14 pixels, so the demo's 3-D labels are slightly smaller by eye than the reference SVGs'.
   If it is wrong, labels read small, and the fix is a scale on the font size in the demo's adapter.
 - The unit-square adapter scales points into the unit square but passes the text up vector through unscaled, as the stage 4 ruling decided.

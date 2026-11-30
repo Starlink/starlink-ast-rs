@@ -42,9 +42,10 @@ Camera controls show above a 3-D grid, and only there:
 The SVG keeps the aspect ratio of the projected view: it is the largest box of that aspect ratio within the width and height asked for, so the grid is letterboxed rather than stretched.
 The FITS-WCS and Native outputs are those of the header, as for a 2-D one.
 
-The C library has no SVG of a 3-D grid to compare with: its 2-D plot refuses the cube's 3-D Frame, so the cube's fixture holds that error, and the tests compare the cube's SVG with the Rust projector's own drawing at the first viewpoint.
+The C library's 2-D plot draws only the first two axes of the cube's 3-D Frame, so the cube's fixture is an ordinary 2-D grid that the port's 3-D SVG is not compared with; the tests compare the cube's SVG with the Rust projector's own drawing at the first viewpoint.
 
 ## How it is checked
 
 `crates/ast-plotter-wasm`'s tests compare its three outputs with the C library's, byte for byte, for the nine examples and nine other cases, except seven outputs that show port defects, named in `PLOTTER_EXCLUDED` with their reasons, and the cube's SVG, compared with the projector's as above; the page draws with two `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, and an equal-aspect square with text sized to it).
 The page itself is checked by eye.
+The smoke test and the page need Node, rustup and the pinned `wasm-bindgen-cli`, so they are run by hand; CI builds the WebAssembly and runs the native tests only, and the turning of a 3-D grid is checked by eye.
