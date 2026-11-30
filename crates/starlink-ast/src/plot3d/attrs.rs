@@ -26,7 +26,7 @@ use super::{Plane, Plot3D, RootCorner};
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::Mapping;
-use crate::plot::elements::grf_item;
+use crate::plot::elements::{NPID, grf_item};
 use crate::plot::{Edge, Labelling, Plot, PlotElement, TextGapType};
 
 const PLANES: [Plane; 3] = [Plane::Xy, Plane::Xz, Plane::Yz];
@@ -140,6 +140,97 @@ impl Plot3D {
         let (plane, axis2d) = self.axis_plot(i)?;
         Ok(self.plane(plane).attrs.log_plot[axis2d - 1].unwrap_or(0))
     }
+
+    /// Set or clear a per-axis attribute with `f` on the Plot part and on
+    /// the inner Plots `which` names, without bringing the inner Plots up
+    /// to date: C's MAKE_SET or MAKE_CLEAR function itself.
+    fn forward_axis(
+        &mut self,
+        op: &str,
+        name: &str,
+        which: Which,
+        axis: usize,
+        f: impl Fn(&mut Plot, usize) -> AstResult<()>,
+    ) -> AstResult<()> {
+        self.plot_axis(op, name, axis)?;
+        f(&mut self.plot, axis)?;
+        for (plane, axis2d) in self.axis_targets(which, axis - 1)? {
+            f(self.plane_mut(plane), axis2d)?;
+        }
+        Ok(())
+    }
+
+    /// Set or clear an attribute that is not per-axis or per-element with
+    /// `f` on the Plot part and, if `forward`, on each inner Plot, without
+    /// bringing the inner Plots up to date.
+    fn forward_scalar(
+        &mut self,
+        forward: bool,
+        f: impl Fn(&mut Plot) -> AstResult<()>,
+    ) -> AstResult<()> {
+        f(&mut self.plot)?;
+        if forward {
+            for plane in PLANES {
+                f(self.plane_mut(plane))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Set or clear an element style with `f` for an element, or for each
+    /// member of a group, on the Plot part and on the inner Plots each
+    /// single element goes to, without bringing the inner Plots up to date.
+    fn forward_style(
+        &mut self,
+        element: PlotElement,
+        f: impl Fn(&mut Plot, PlotElement) -> AstResult<()>,
+    ) -> AstResult<()> {
+        for id in element.members(Mapping::nin(&self.plot)) {
+            let single = PlotElement::ALL[id];
+            f(&mut self.plot, single)?;
+            for (plane, e) in self.element_targets(single)? {
+                f(self.plane_mut(plane), e)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Set LogPlot as [`set_log_plot`](Plot3D::set_log_plot) does, without
+    /// bringing the inner Plots up to date.
+    fn forward_log_plot(&mut self, axis: usize, value: bool) -> AstResult<()> {
+        let i = Plot::log_plot_axis_in("Plot3D", "Set", axis)?;
+        let oldval = self.log_plot_value(axis)?;
+        if value != (oldval != 0) {
+            if self.plot.toggle_log_lin(axis, oldval != 0)? {
+                self.plot.attrs.log_plot[i] = Some(i32::from(oldval == 0));
+            }
+        } else {
+            self.plot.attrs.log_plot[i] = Some(oldval);
+        }
+        for (plane, axis2d) in self.axis_targets(Which::Both, i)? {
+            self.plane_mut(plane).set_log_plot(axis2d, value)?;
+        }
+        Ok(())
+    }
+
+    /// Set again, on the Plot part and the inner Plots it forwards to, each
+    /// Plot attribute the Plot part has set, as a Plot3D read from a dump
+    /// does once its inner Plots are read, so that they hold the Plot3D's
+    /// values. The inner Plots are not brought up to date afterwards.
+    // C: the two COPY_ATTR lists at the end of astLoadPlot3D_, in their
+    // order. C also copies Ink, which a dump does not hold.
+    pub(super) fn copy_plot_attrs(&mut self) -> AstResult<()> {
+        self.copy_axis_attrs_before_log_plot()?;
+        for axis in 1..=3 {
+            if self.test_log_plot(axis)? {
+                let value = self.log_plot(axis)?;
+                self.forward_log_plot(axis, value)?;
+            }
+        }
+        self.copy_axis_attrs_after_log_plot()?;
+        self.copy_style_attrs()?;
+        self.copy_scalar_attrs()
+    }
 }
 
 /// The accessors of a per-axis Plot attribute that goes to the Plot part
@@ -170,12 +261,7 @@ macro_rules! forwarded_axis_attr {
         #[doc = "- Any error from bringing the inner Plots up to date."]
         pub fn $set(&mut self, axis: usize, value: $ty) -> AstResult<()> {
             self.with_inner_plot_update(|p| {
-                p.plot_axis("Set", $name, axis)?;
-                p.plot.$set(axis, value)?;
-                for (plane, axis2d) in p.axis_targets(Which::$which, axis - 1)? {
-                    p.plane_mut(plane).$set(axis2d, value)?;
-                }
-                Ok(())
+                p.forward_axis("Set", $name, Which::$which, axis, |pl, a| pl.$set(a, value))
             })
         }
 
@@ -197,13 +283,33 @@ macro_rules! forwarded_axis_attr {
         #[doc = "- Any error from bringing the inner Plots up to date."]
         pub fn $clear(&mut self, axis: usize) -> AstResult<()> {
             self.with_inner_plot_update(|p| {
-                p.plot_axis("Clear", $name, axis)?;
-                p.plot.$clear(axis)?;
-                for (plane, axis2d) in p.axis_targets(Which::$which, axis - 1)? {
-                    p.plane_mut(plane).$clear(axis2d)?;
-                }
-                Ok(())
+                p.forward_axis("Clear", $name, Which::$which, axis, |pl, a| pl.$clear(a))
             })
+        }
+    };
+}
+
+/// The forwarded per-axis Plot attributes of `forwarded_axis_attr`, with a
+/// function `$copy` that sets each again for each axis the Plot part has it
+/// set on, as a Plot3D read from a dump does.
+macro_rules! forwarded_axis_attrs {
+    ($copy:ident; $(($get:ident, $set:ident, $test:ident, $clear:ident, $ty:ty, $name:literal, $which:ident)),* $(,)?) => {
+        impl Plot3D {
+            $(forwarded_axis_attr!($get, $set, $test, $clear, $ty, $name, $which);)*
+
+            fn $copy(&mut self) -> AstResult<()> {
+                $(
+                    for axis in 1..=3 {
+                        if self.$test(axis)? {
+                            let value = self.$get(axis)?;
+                            self.forward_axis("Set", $name, Which::$which, axis, |pl, a| {
+                                pl.$set(a, value)
+                            })?;
+                        }
+                    }
+                )*
+                Ok(())
+            }
         }
     };
 }
@@ -288,15 +394,7 @@ macro_rules! scalar_attr {
         #[doc = concat!("- As for [`Plot::", stringify!($set), "`].")]
         #[doc = "- Any error from bringing the inner Plots up to date."]
         pub fn $set(&mut self, value: $ty) -> AstResult<()> {
-            self.with_inner_plot_update(|p| {
-                p.plot.$set(value).done()?;
-                if $forward {
-                    for plane in PLANES {
-                        p.plane_mut(plane).$set(value).done()?;
-                    }
-                }
-                Ok(())
-            })
+            self.with_inner_plot_update(|p| p.forward_scalar($forward, |pl| pl.$set(value).done()))
         }
 
         #[doc = concat!("Whether [`", stringify!($get), "`](Plot3D::", stringify!($get), ") is set on the Plot3D.")]
@@ -311,14 +409,32 @@ macro_rules! scalar_attr {
         #[doc = "- Any error from bringing the inner Plots up to date."]
         pub fn $clear(&mut self) -> AstResult<()> {
             self.with_inner_plot_update(|p| {
-                p.plot.$clear();
-                if $forward {
-                    for plane in PLANES {
-                        p.plane_mut(plane).$clear();
-                    }
-                }
-                Ok(())
+                p.forward_scalar($forward, |pl| {
+                    pl.$clear();
+                    Ok(())
+                })
             })
+        }
+    };
+}
+
+/// The Plot attributes of `scalar_attr` that a Plot3D forwards to its inner
+/// Plots, with a function `$copy` that sets each again if the Plot part has
+/// it set, as a Plot3D read from a dump does.
+macro_rules! forwarded_scalar_attrs {
+    ($copy:ident; $(($get:ident, $set:ident, $test:ident, $clear:ident, $ty:ty)),* $(,)?) => {
+        impl Plot3D {
+            $(scalar_attr!($get, $set, $test, $clear, $ty, true, "set and cleared on the Plot3D and on each of its inner Plots.");)*
+
+            fn $copy(&mut self) -> AstResult<()> {
+                $(
+                    if self.$test() {
+                        let value = self.$get();
+                        self.forward_scalar(true, |pl| pl.$set(value).done())?;
+                    }
+                )*
+                Ok(())
+            }
         }
     };
 }
@@ -345,14 +461,7 @@ macro_rules! style_attr {
         #[doc = "- Any error from bringing the inner Plots up to date."]
         pub fn $set(&mut self, element: PlotElement, value: $ty) -> AstResult<()> {
             self.with_inner_plot_update(|p| {
-                for id in element.members(Mapping::nin(&p.plot)) {
-                    let single = PlotElement::ALL[id];
-                    p.plot.$set(single, value).done()?;
-                    for (plane, e) in p.element_targets(single)? {
-                        p.plane_mut(plane).$set(e, value).done()?;
-                    }
-                }
-                Ok(())
+                p.forward_style(element, |pl, e| pl.$set(e, value).done())
             })
         }
 
@@ -369,39 +478,62 @@ macro_rules! style_attr {
         #[doc = "- Any error from bringing the inner Plots up to date."]
         pub fn $clear(&mut self, element: PlotElement) -> AstResult<()> {
             self.with_inner_plot_update(|p| {
-                for id in element.members(Mapping::nin(&p.plot)) {
-                    let single = PlotElement::ALL[id];
-                    p.plot.$clear(single);
-                    for (plane, e) in p.element_targets(single)? {
-                        p.plane_mut(plane).$clear(e);
-                    }
-                }
-                Ok(())
+                p.forward_style(element, |pl, e| {
+                    pl.$clear(e);
+                    Ok(())
+                })
             })
         }
     };
 }
 
+/// The element styles of `style_attr`, with a function `$copy` that sets
+/// each again for each single element the Plot part has it set for, as a
+/// Plot3D read from a dump does.
+macro_rules! style_attrs {
+    ($copy:ident; $(($get:ident, $set:ident, $test:ident, $clear:ident, $ty:ty)),* $(,)?) => {
+        impl Plot3D {
+            $(style_attr!($get, $set, $test, $clear, $ty);)*
+
+            fn $copy(&mut self) -> AstResult<()> {
+                $(
+                    for &element in &PlotElement::ALL[..NPID] {
+                        if self.plot.$test(element) {
+                            let value = self.plot.$get(element);
+                            self.forward_style(element, |pl, e| pl.$set(e, value).done())?;
+                        }
+                    }
+                )*
+                Ok(())
+            }
+        }
+    };
+}
+
 // The per-axis Plot attributes C forwards, each with C's whichplots: 0 is
-// Both, 1 is Labelling (plot3d.c:7422). LogPlot's setter and clearer are
-// written out below.
-#[rustfmt::skip]
-impl Plot3D {
-    forwarded_axis_attr!(min_tick, set_min_tick, test_min_tick, clear_min_tick, i32, "MinTick", Both);
-    forwarded_axis_attr!(abbreviate, set_abbreviate, test_abbreviate, clear_abbreviate, bool, "Abbrev", Labelling);
-    forwarded_axis_attr!(tick_gap, set_tick_gap, test_tick_gap, clear_tick_gap, f64, "Gap", Labelling);
-    forwarded_axis_attr!(log_gap, set_log_gap, test_log_gap, clear_log_gap, f64, "LogGap", Labelling);
-    forwarded_axis_attr!(log_ticks, set_log_ticks, test_log_ticks, clear_log_ticks, bool, "LogTicks", Both);
-    forwarded_axis_attr!(log_label, set_log_label, test_log_label, clear_log_label, bool, "LogLabel", Labelling);
-    forwarded_axis_attr!(label_up, set_label_up, test_label_up, clear_label_up, bool, "LabelUp", Labelling);
-    forwarded_axis_attr!(draw_axes, set_draw_axes, test_draw_axes, clear_draw_axes, bool, "DrawAxes", Both);
-    forwarded_axis_attr!(label_units, set_label_units, test_label_units, clear_label_units, bool, "LabelUnits", Labelling);
-    forwarded_axis_attr!(min_tick_len, set_min_tick_len, test_min_tick_len, clear_min_tick_len, f64, "MinTickLen", Both);
-    forwarded_axis_attr!(maj_tick_len, set_maj_tick_len, test_maj_tick_len, clear_maj_tick_len, f64, "MajTickLen", Both);
-    forwarded_axis_attr!(num_lab, set_num_lab, test_num_lab, clear_num_lab, bool, "NumLab", Labelling);
-    forwarded_axis_attr!(num_lab_gap, set_num_lab_gap, test_num_lab_gap, clear_num_lab_gap, f64, "NumLabGap", Labelling);
-    forwarded_axis_attr!(text_lab, set_text_lab, test_text_lab, clear_text_lab, bool, "TextLab", Labelling);
-    forwarded_axis_attr!(text_lab_gap, set_text_lab_gap, test_text_lab_gap, clear_text_lab_gap, f64, "TextLabGap", Labelling);
+// Both, 1 is Labelling (plot3d.c:7422), in two lists either side of LogPlot,
+// whose setter and clearer are written out below, so that a Plot3D read
+// from a dump sets them again in C's order.
+forwarded_axis_attrs! {
+    copy_axis_attrs_before_log_plot;
+    (min_tick, set_min_tick, test_min_tick, clear_min_tick, i32, "MinTick", Both),
+    (abbreviate, set_abbreviate, test_abbreviate, clear_abbreviate, bool, "Abbrev", Labelling),
+    (tick_gap, set_tick_gap, test_tick_gap, clear_tick_gap, f64, "Gap", Labelling),
+    (log_gap, set_log_gap, test_log_gap, clear_log_gap, f64, "LogGap", Labelling),
+}
+forwarded_axis_attrs! {
+    copy_axis_attrs_after_log_plot;
+    (log_ticks, set_log_ticks, test_log_ticks, clear_log_ticks, bool, "LogTicks", Both),
+    (log_label, set_log_label, test_log_label, clear_log_label, bool, "LogLabel", Labelling),
+    (label_up, set_label_up, test_label_up, clear_label_up, bool, "LabelUp", Labelling),
+    (draw_axes, set_draw_axes, test_draw_axes, clear_draw_axes, bool, "DrawAxes", Both),
+    (label_units, set_label_units, test_label_units, clear_label_units, bool, "LabelUnits", Labelling),
+    (min_tick_len, set_min_tick_len, test_min_tick_len, clear_min_tick_len, f64, "MinTickLen", Both),
+    (maj_tick_len, set_maj_tick_len, test_maj_tick_len, clear_maj_tick_len, f64, "MajTickLen", Both),
+    (num_lab, set_num_lab, test_num_lab, clear_num_lab, bool, "NumLab", Labelling),
+    (num_lab_gap, set_num_lab_gap, test_num_lab_gap, clear_num_lab_gap, f64, "NumLabGap", Labelling),
+    (text_lab, set_text_lab, test_text_lab, clear_text_lab, bool, "TextLab", Labelling),
+    (text_lab_gap, set_text_lab_gap, test_text_lab_gap, clear_text_lab_gap, f64, "TextLabGap", Labelling),
 }
 
 // The per-axis Plot attributes C does not forward.
@@ -412,34 +544,39 @@ impl Plot3D {
     own_axis_attr!(tick_centre, set_tick_centre, test_tick_centre, clear_tick_centre, f64, "Centre");
 }
 
-// The Plot attributes that are not per-axis or per-element: the first ten
-// C forwards to all three Plots (plot3d.c:7448), the rest it does not.
+// The Plot attributes that are not per-axis or per-element: the ten C
+// forwards to all three Plots (plot3d.c:7448), in its order, and the rest,
+// which it does not.
+forwarded_scalar_attrs! {
+    copy_scalar_attrs;
+    (tol, set_tol, test_tol, clear_tol, f64),
+    (invisible, set_invisible, test_invisible, clear_invisible, bool),
+    (tick_all, set_tick_all, test_tick_all, clear_tick_all, bool),
+    (force_exterior, set_force_exterior, test_force_exterior, clear_force_exterior, bool),
+    (border, set_border, test_border, clear_border, bool),
+    (clip, set_clip, test_clip, clear_clip, i32),
+    (clip_op, set_clip_op, test_clip_op, clear_clip_op, bool),
+    (escape, set_escape, test_escape, clear_escape, bool),
+    (grid, set_grid, test_grid, clear_grid, bool),
+    (labelling, set_labelling, test_labelling, clear_labelling, Labelling),
+}
 #[rustfmt::skip]
 impl Plot3D {
-    scalar_attr!(tol, set_tol, test_tol, clear_tol, f64, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(invisible, set_invisible, test_invisible, clear_invisible, bool, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(tick_all, set_tick_all, test_tick_all, clear_tick_all, bool, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(force_exterior, set_force_exterior, test_force_exterior, clear_force_exterior, bool, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(border, set_border, test_border, clear_border, bool, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(clip, set_clip, test_clip, clear_clip, i32, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(clip_op, set_clip_op, test_clip_op, clear_clip_op, bool, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(escape, set_escape, test_escape, clear_escape, bool, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(grid, set_grid, test_grid, clear_grid, bool, true, "set and cleared on the Plot3D and on each of its inner Plots.");
-    scalar_attr!(labelling, set_labelling, test_labelling, clear_labelling, Labelling, true, "set and cleared on the Plot3D and on each of its inner Plots.");
     scalar_attr!(draw_title, set_draw_title, test_draw_title, clear_draw_title, bool, false, "which the Plot3D keeps to itself: its inner Plots have their own.");
     scalar_attr!(title_gap, set_title_gap, test_title_gap, clear_title_gap, f64, false, "which the Plot3D keeps to itself: its inner Plots have their own.");
     scalar_attr!(text_gap_type, set_text_gap_type, test_text_gap_type, clear_text_gap_type, TextGapType, false, "which the Plot3D keeps to itself: its inner Plots have their own.");
     scalar_attr!(grf, set_grf, test_grf, clear_grf, bool, false, "which the Plot3D keeps to itself: its inner Plots have their own.");
 }
 
-// The element styles (plot3d.c:7470).
-#[rustfmt::skip]
-impl Plot3D {
-    style_attr!(style, set_style, test_style, clear_style, i32);
-    style_attr!(font, set_font, test_font, clear_font, i32);
-    style_attr!(colour, set_colour, test_colour, clear_colour, i32);
-    style_attr!(width, set_width, test_width, clear_width, f64);
-    style_attr!(size, set_size, test_size, clear_size, f64);
+// The element styles (plot3d.c:7470), in the order C sets them again on a
+// Plot3D read from a dump.
+style_attrs! {
+    copy_style_attrs;
+    (style, set_style, test_style, clear_style, i32),
+    (font, set_font, test_font, clear_font, i32),
+    (colour, set_colour, test_colour, clear_colour, i32),
+    (width, set_width, test_width, clear_width, f64),
+    (size, set_size, test_size, clear_size, f64),
 }
 
 impl Plot3D {
@@ -471,21 +608,7 @@ impl Plot3D {
     // through Plot3D's getter, and toggling the Plot part's dummy plot box,
     // which spans zero and so never toggles.
     pub fn set_log_plot(&mut self, axis: usize, value: bool) -> AstResult<()> {
-        self.with_inner_plot_update(|p| {
-            let i = Plot::log_plot_axis_in("Plot3D", "Set", axis)?;
-            let oldval = p.log_plot_value(axis)?;
-            if value != (oldval != 0) {
-                if p.plot.toggle_log_lin(axis, oldval != 0)? {
-                    p.plot.attrs.log_plot[i] = Some(i32::from(oldval == 0));
-                }
-            } else {
-                p.plot.attrs.log_plot[i] = Some(oldval);
-            }
-            for (plane, axis2d) in p.axis_targets(Which::Both, i)? {
-                p.plane_mut(plane).set_log_plot(axis2d, value)?;
-            }
-            Ok(())
-        })
+        self.with_inner_plot_update(|p| p.forward_log_plot(axis, value))
     }
 
     /// Whether [`log_plot`](Plot3D::log_plot) is set on the Plot3D.
@@ -661,5 +784,51 @@ impl Plot3D {
             p.norm[i] = None;
             Ok(())
         })
+    }
+}
+
+// A Plot3D's dump writes its Plot part with the values its own getters give.
+impl crate::plot::serial::DumpedAxisValues for Plot3D {
+    fn min_tick(&self, axis: usize) -> AstResult<i32> {
+        Plot3D::min_tick(self, axis)
+    }
+    fn abbreviate(&self, axis: usize) -> AstResult<bool> {
+        Plot3D::abbreviate(self, axis)
+    }
+    fn log_plot(&self, axis: usize) -> AstResult<i32> {
+        self.log_plot_value(axis)
+    }
+    fn log_ticks(&self, axis: usize) -> AstResult<bool> {
+        Plot3D::log_ticks(self, axis)
+    }
+    fn log_label(&self, axis: usize) -> AstResult<bool> {
+        Plot3D::log_label(self, axis)
+    }
+    fn label_up(&self, axis: usize) -> AstResult<bool> {
+        Plot3D::label_up(self, axis)
+    }
+    fn draw_axes(&self, axis: usize) -> AstResult<bool> {
+        Plot3D::draw_axes(self, axis)
+    }
+    fn label_units(&self, axis: usize) -> AstResult<bool> {
+        Plot3D::label_units(self, axis)
+    }
+    fn min_tick_len(&self, axis: usize) -> AstResult<f64> {
+        Plot3D::min_tick_len(self, axis)
+    }
+    fn maj_tick_len(&self, axis: usize) -> AstResult<f64> {
+        Plot3D::maj_tick_len(self, axis)
+    }
+    fn num_lab(&self, axis: usize) -> AstResult<bool> {
+        Plot3D::num_lab(self, axis)
+    }
+    fn num_lab_gap(&self, axis: usize) -> AstResult<f64> {
+        Plot3D::num_lab_gap(self, axis)
+    }
+    fn text_lab(&self, axis: usize) -> AstResult<bool> {
+        Plot3D::text_lab(self, axis)
+    }
+    fn text_lab_gap(&self, axis: usize) -> AstResult<f64> {
+        Plot3D::text_lab_gap(self, axis)
     }
 }

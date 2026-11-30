@@ -43,20 +43,11 @@ mod cases;
 use cases::CASES;
 
 /// The cases the port does not yet match, each with the reason.
-const HARDENING_EXCLUDED: &[(&str, usize, &str)] = &[
-    (
-        "testcorruptinput",
-        71,
-        "the port has no PointSet object to load; the dump is refused as an unknown class (PLAN.md section 1)",
-    ),
-    ("testloaderhardening", 45, "Plot3D is not ported"),
-    ("testloaderhardening", 46, "Plot3D is not ported"),
-    ("testloaderhardening", 47, "Plot3D is not ported"),
-    ("testloaderhardening", 48, "Plot3D is not ported"),
-    ("testloaderhardening", 49, "Plot3D is not ported"),
-    ("testloaderhardening", 50, "Plot3D is not ported"),
-    ("testloaderhardening", 51, "Plot3D is not ported"),
-];
+const HARDENING_EXCLUDED: &[(&str, usize, &str)] = &[(
+    "testcorruptinput",
+    71,
+    "the port has no PointSet object to load; the dump is refused as an unknown class (PLAN.md section 1)",
+)];
 
 /// Cases whose first message C cuts to fit its 1023-character buffer, which
 /// the port does not mirror: the port's message must begin with C's and go

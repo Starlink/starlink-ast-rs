@@ -129,6 +129,12 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "empty: every native fixture reads and dumps as C does",
     ),
     (
+        "test_plot3d.rs",
+        "NATIVE_DUMP_EXCLUDED",
+        0,
+        "empty: every plot3d_native_oracle Plot3D dumps as C does at Full -1, 0 and 1",
+    ),
+    (
         "test_fitschan_sipok_oracle.rs",
         "EXCLUDED",
         0,
@@ -200,7 +206,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_hardening_oracle.rs",
         "HARDENING_EXCLUDED",
-        8,
+        1,
         "corrupt dumps of the C hardening tests that the port refuses or loads \
          otherwise than the C library, each naming the stage 5 task and upstream \
          commit that fixes it, or why it stays; \

@@ -11,6 +11,11 @@
  * FrameSet's Mapping, without Plot's normalisation). Constructions C
  * rejects are recorded with their status and messages.
  *
+ * Then a Plot3D read from a dump that C wrote with Tol set and that was
+ * edited to leave Tol out of the inner Plots, with the Tol each inner Plot
+ * then has: astLoadPlot3D_ sets each Plot attribute the Plot part has set
+ * again, which passes it on to the inner Plots (its COPY_ATTR lists).
+ *
  * Then the FrameSet methods plot3d.c overrides or reaches through its
  * overrides (SetCurrent, ClearCurrent, RemoveFrame, with UpdatePlots), as
  * astSetCurrent, astClear( Current ), astAddFrame, astRemoveFrame and
@@ -51,6 +56,7 @@
 #include <string.h>
 #include "ast_err.h"
 #define astCLASS plot3d_construct_probe
+#include "memory.h"
 #include "object.h"
 #include "channel.h"
 #include "fitschan.h"
@@ -471,6 +477,44 @@ static void print_construct( const struct construct_case *c, AstPlot3D *p ) {
    free( out );
 }
 
+/* The dump of the test1 Plot3D with Tol=0.05 set, with the Tol card of
+   each inner Plot taken out: every " Tol = " line but the first, which is
+   the Plot part's. Exits if there are not three to take out. */
+static char *copy_attr_dump( void ) {
+   AstObject *obj = make_frame( "test1" );
+   AstPlot3D *p = astPlot3D( obj, test1_g, test1_b, "", status );
+   char *text, *out, *line, *next, *o;
+   int seen = 0;
+   astSet( p, "Tol=0.05", status );
+   text = astToString( p );
+   out = malloc( strlen( text ) + 1 );
+   o = out;
+   for( line = text; *line; line = next ) {
+      next = strchr( line, '\n' );
+      next = next ? next + 1 : line + strlen( line );
+      if( !strncmp( line, " Tol = ", 7 ) && seen++ ) continue;
+      memcpy( o, line, next - line );
+      o += next - line;
+   }
+   *o = 0;
+   if( seen != 4 ) {
+      fprintf( stderr, "copy_attr: %d Tol cards, not 4\n", seen );
+      exit( 1 );
+   }
+   text = astFree( text );
+   p = astAnnul( p );
+   obj = astAnnul( obj );
+   return out;
+}
+
+static void print_tol( AstPlot *plot ) {
+   if( astTestTol( plot ) ) {
+      printf( "Some(" ); flit( astGetTol( plot ) ); printf( ")" );
+   } else {
+      printf( "None" );
+   }
+}
+
 static const char *code_name( int code ) {
    if( code == AST__NAXIN ) return "Naxin";
    if( code == AST__3DFSET ) return "Threedfset";
@@ -570,6 +614,14 @@ int main( void ) {
            "    pub code: &'static str,\n"
            "    pub messages: &'static [&'static str],\n"
            "}\n\n"
+           "/// A Plot3D read from a C dump edited as `copy_attr_dump` in the\n"
+           "/// probe edits it, and the Tol of its Plot part and of its XY, XZ\n"
+           "/// and YZ Plots, `None` where it is unset.\n"
+           "pub struct CopyAttr {\n"
+           "    pub dump: &'static str,\n"
+           "    pub part_tol: Option<f64>,\n"
+           "    pub tol: [Option<f64>; 3],\n"
+           "}\n\n"
            "pub const CONSTRUCT_CASES: &[Construct] = &[\n" );
 
    for( i = 0; i < NCASE; i++ ) {
@@ -608,7 +660,21 @@ int main( void ) {
       if( p ) p = astAnnul( p );
       if( obj ) obj = astAnnul( obj );
    }
-   printf( "];\n\npub const CHANGE_CASES: &[Change] = &[\n" );
+   {
+      char *d = copy_attr_dump();
+      AstPlot3D *p = (AstPlot3D *) astFromString( d );
+      if( !astOK || !p ) { fprintf( stderr, "copy_attr: the dump did not load\n" ); return 1; }
+      printf( "];\n\npub const COPY_ATTR: CopyAttr = CopyAttr {\n    dump: " );
+      rstr( d );
+      printf( ",\n    part_tol: " ); print_tol( (AstPlot *) p );
+      printf( ",\n    tol: [" );
+      print_tol( p->plotxy ); printf( ", " );
+      print_tol( p->plotxz ); printf( ", " );
+      print_tol( p->plotyz ); printf( "],\n};\n" );
+      p = astAnnul( p );
+      free( d );
+   }
+   printf( "\npub const CHANGE_CASES: &[Change] = &[\n" );
    for( i = 0; i < NCHANGE; i++ ) {
       const struct construct_case *c = change_base( changes[ i ].id );
       AstObject *obj = make_frame( c->id );

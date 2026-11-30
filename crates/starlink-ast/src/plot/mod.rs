@@ -43,7 +43,7 @@ mod forward;
 mod grid;
 mod labels;
 mod sample;
-mod serial;
+pub(crate) mod serial;
 pub(crate) mod text;
 mod ticks;
 
@@ -682,11 +682,14 @@ impl Plot {
     }
 
     // frameset.c `Cast`, which Plot inherits: a Plot is a Plot and a
-    // FrameSet, so it is copied into either, and cast into any other class
-    // by casting its current Frame.
+    // FrameSet, so it is copied into either, is not a Plot3D, and is cast
+    // into any other class by casting its current Frame.
     pub(crate) fn plot_cast(&self, other: &dyn Frame) -> AstResult<Option<DynFrame>> {
         if other.as_any().is::<Plot>() {
             return Ok(Some(Box::new(self.clone())));
+        }
+        if other.as_any().is::<crate::plot3d::Plot3D>() {
+            return Ok(None);
         }
         if other.as_frameset().is_some() {
             return Ok(Some(Box::new(self.frameset.clone())));

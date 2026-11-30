@@ -93,6 +93,7 @@
 
 mod attrs;
 mod forward;
+mod serial;
 mod split;
 
 use std::fmt;
@@ -630,6 +631,9 @@ impl Plot3D {
 
     /// The graphics box, as `[x1, y1, z1, x2, y2, z2]`, the two corners it
     /// was given.
+    ///
+    /// A Native dump does not hold the box: a Plot3D read from one gives
+    /// the box its inner Plots were built with, which is the same.
     pub fn graphics_box(&self) -> [f64; 6] {
         self.gbox
     }

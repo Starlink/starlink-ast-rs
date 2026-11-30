@@ -1967,11 +1967,12 @@ macro_rules! frameset_attr {
 
 impl Frame for FrameSet {
     // frameset.c `Cast`: into a FrameSet class only if this is one of that
-    // class (so not into a Plot), and into any other class by casting the
-    // current Frame.
+    // class (so not into a Plot or Plot3D), and into any other class by
+    // casting the current Frame.
     fn cast(&self, other: &dyn Frame) -> AstResult<Option<DynFrame>> {
         if other.as_frameset().is_some() {
-            let is_plot = other.as_any().is::<crate::plot::Plot>();
+            let any = other.as_any();
+            let is_plot = any.is::<crate::plot::Plot>() || any.is::<crate::plot3d::Plot3D>();
             return Ok((!is_plot).then(|| self.snapshot()));
         }
         self.current().cast(other)

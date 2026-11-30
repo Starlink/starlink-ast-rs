@@ -7,7 +7,8 @@
 //! Ported from `reference/starlink-ast/ast_tester/testcast.c`.
 //! Divergences from the C:
 //!
-//! - The Plot3D cases are left out, as Plot3D is not ported.
+//! - "a FrameSet into a Plot3D" is added: the C test casts a FrameSet into a
+//!   Plot but not into a Plot3D.
 //! - C reads the class of the cast Frame from its Class attribute; here it is
 //!   found with `downcast_ref`.
 
@@ -18,6 +19,7 @@ use starlink_ast::frames::{
     SpecFrame,
 };
 use starlink_ast::plot::Plot;
+use starlink_ast::plot3d::Plot3D;
 use starlink_ast::regions::{
     BoxRegionBuilder, Circle, CircleBuilder, StcObsDataLocation, StcObsDataLocationBuilder,
     StcSearchLocationBuilder,
@@ -168,6 +170,12 @@ fn casts() {
         .unwrap();
     let fset = FrameSet::new(Box::new(frame_a.clone()));
     let plot = Plot::new(&frame_a, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]).unwrap();
+    let plot3d = Plot3D::new(
+        &frame(3, ""),
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    )
+    .unwrap();
 
     // A Frame cannot be cast into a class that it is not an instance of.
     check_no_cast(
@@ -188,6 +196,8 @@ fn casts() {
         &spec_flux(""),
     );
     check_no_cast("a FrameSet into a Plot", &fset, &plot);
+    check_no_cast("a Plot into a Plot3D", &plot, &plot3d);
+    check_no_cast("a FrameSet into a Plot3D", &fset, &plot3d);
     check_no_cast(
         "a Circle into a SkyFrame",
         &circle,
@@ -210,6 +220,7 @@ fn casts() {
         &cmp_abc(),
     );
     check_cast::<FrameSet>("a Plot into a FrameSet", &plot, &fset);
+    check_cast::<FrameSet>("a Plot3D into a FrameSet", &plot3d, &fset);
     check_cast::<BasicFrame>("a Circle into a Frame", &circle, &frame_a);
     check_cast::<SkyFrame>(
         "a sky Circle into a SkyFrame",

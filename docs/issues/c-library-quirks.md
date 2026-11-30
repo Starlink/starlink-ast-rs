@@ -25,6 +25,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A Plot built from a Plot never checks its last Frame's Domain](#a-plot-built-from-a-plot-never-checks-its-last-frames-domain)
 - [Plot3D `StoreAxisInfo` swaps the labelling Plots but not their axis indices](#plot3d-storeaxisinfo-swaps-the-labelling-plots-but-not-their-axis-indices)
 - [Plot3D reports an unusable RootCorner from one character before the setting](#plot3d-reports-an-unusable-rootcorner-from-one-character-before-the-setting)
+- [A Plot3D read from a dump has no graphics box](#a-plot3d-read-from-a-dump-has-no-graphics-box)
+- [Plot3D's loader takes `PixFrm` unchecked](#plot3ds-loader-takes-pixfrm-unchecked)
 - [`astGrfAttrs` leaves its nesting level raised after an error](#astgrfattrs-leaves-its-nesting-level-raised-after-an-error)
 - [Plot `Trans` normalises the caller's input and clips only some output axes](#plot-trans-normalises-the-callers-input-and-clips-only-some-output-axes)
 - [Plot `Fpoly` marks polyline 0 drawn instead of the one it starts from](#plot-fpoly-marks-polyline-0-drawn-instead-of-the-one-it-starts-from)
@@ -336,6 +338,23 @@ Object's `VSet` splits the `astSet` string in place, turning each separating com
 - when it follows another setting, the byte before it is the NUL that ended that setting, so C prints `""` (`plot3d_attrs_probe.c`'s `set:RootCorner:after:XYZ` case, `astSet( p3d, "Norm(1)=2,RootCorner=XYZ" )`).
 
 The port's `RootCorner::from_str` gives the value (`astSetAttrib(Plot3D): Unusable value "XYZ" given for attribute RootCorner.`), which `plot3d_norm_and_root_corner_match_the_c_library` checks differs from C's message in the quoted value only; the fix is to keep the offset in its own variable.
+
+### A Plot3D read from a dump has no graphics box
+
+`plot3d.c` keeps the graphics box a Plot3D was built with in `gbox`, which `Set3DGrf` and `ChangeRootCorner` store as the constant coordinate of each inner Plot's face (`Gcon` in its Grf context KeyMap) and which `Border` and `Grid` (plot3d.c:3624) read; the inner Plots draw through their `Gcon`.
+`Dump` (plot3d.c:7587) does not write it and `astLoadPlot3D_` (plot3d.c:8204) does not set it, so a Plot3D read from a dump has whatever the memory `astMalloc` gave held, and its `Set3DGrf` calls at the end of the loader store those bytes as each face's `Gcon`.
+Nothing in a dump's text or `astEqual` shows it, so no probe can record a value; the effect is that drawing a Plot3D read from a dump puts each face at an arbitrary coordinate.
+The port cannot mirror uninitialised memory, and recovers the box from the inner Plots instead (`graphics_box_of` in `crates/starlink-ast/src/plot3d/serial.rs`): `CreatePlots` gives the XY Plot the box's x and y ranges and the XZ Plot its x and z ranges, each Plot keeps its bounds in increasing order with a flag for an axis given reversed, and `Mirror` toggles only that flag, the XY Plot's x flag once for each change of root corner between the lower and upper z limits.
+`plot3d_graphics_box_survives_a_dump` checks the box read back for each of the eight root corners and for boxes given with their corners swapped.
+The fix upstream is to write the six values in `Dump` and read them in the loader, or to recover them from the inner Plots' graphics boxes and the root corner as the port does.
+
+### Plot3D's loader takes `PixFrm` unchecked
+
+`astLoadPlot3D_` (plot3d.c:8450) reads `PixFrm`, the index of the Frame that defines the mapping onto the graphics box, with `AST__NOFRAME` as its default and no check, though upstream `de6e47a3` added checks of the axis labelling, the base Plot and the inner Plots beside it.
+Nothing C writes holds another value: the constructor sets it to a Frame of the Plot3D (plot3d.c:8142), and `RemoveFrame` refuses to remove that Frame and otherwise keeps the index on it.
+A hand-made dump with no `PixFrm`, or one naming no Frame, loads, and fails only when the index is used: `UpdatePlots` makes it the base Frame of a copy of the FrameSet, which `astSetBase` refuses, on the next `astSetCurrent`, `astClear( Current )`, attribute setting or `astRemoveFrame` that reaches it.
+The port keeps the index as a Frame index and refuses such a dump with `AST__LDERR`: "astLoad(Plot3D): Corrupt Plot3D specifies an invalid pixel Frame index (N)." (`Plot3D::from_node` in `crates/starlink-ast/src/plot3d/serial.rs`), so it does not mirror this.
+The fix upstream is a check in `astLoadPlot3D_` like `de6e47a3`'s: `if( astOK && ( new->pix_frame < 1 || new->pix_frame > astGetNframe( new ) ) ) astError( AST__LDERR, "astLoad(Plot3D): Corrupt Plot3D specifies an invalid pixel Frame index (%d).", status, new->pix_frame );`, whose message the port's already is.
 
 ### `astGrfAttrs` leaves its nesting level raised after an error
 

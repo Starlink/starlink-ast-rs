@@ -25,6 +25,7 @@ use crate::mappings::{
 };
 use crate::mappings::{IntraMap, IntraRegistry};
 use crate::plot::Plot;
+use crate::plot3d::Plot3D;
 use crate::regions::data::{RegionData, check_fill_factor};
 use crate::regions::{
     BoxRegion, Circle, CmpOperator, CmpRegion, CmpRegionBuilder, DynRegion, Ellipse, Interval, Moc,
@@ -509,6 +510,7 @@ fn mapping_from_node_inner(node: &Node) -> AstResult<DynMapping> {
         "FrameSet" => boxed_mapping::<FrameSet>(node),
         "CmpFrame" => boxed_mapping::<CmpFrame>(node),
         "Plot" => boxed_mapping::<Plot>(node),
+        "Plot3D" => boxed_mapping::<Plot3D>(node),
         // Regions implement Mapping.
         "Circle" => boxed_mapping::<Circle>(node),
         "Box" => boxed_mapping::<BoxRegion>(node),
@@ -633,6 +635,9 @@ impl MappingToNode for dyn Mapping {
         if let Some(f) = self.as_any().downcast_ref::<Plot>() {
             return Serializable::to_node(f);
         }
+        if let Some(f) = self.as_any().downcast_ref::<Plot3D>() {
+            return Serializable::to_node(f);
+        }
         if let Some(f) = self.as_any().downcast_ref::<CmpFrame>() {
             return Serializable::to_node(f);
         }
@@ -728,6 +733,9 @@ impl FrameToNode for dyn Frame {
         if let Some(f) = self.as_any().downcast_ref::<Plot>() {
             return Serializable::to_node(f);
         }
+        if let Some(f) = self.as_any().downcast_ref::<Plot3D>() {
+            return Serializable::to_node(f);
+        }
         // Regions implement Frame.
         if let Some(r) = self.as_any().downcast_ref::<Circle>() {
             return Serializable::to_node(r);
@@ -803,6 +811,7 @@ pub(crate) fn frame_class_name(frame: &dyn std::any::Any) -> &'static str {
         SpecFluxFrame,
         FrameSet,
         Plot,
+        Plot3D,
         Circle,
         BoxRegion,
         Ellipse,
@@ -838,6 +847,7 @@ fn frame_from_node_inner(node: &Node) -> AstResult<DynFrame> {
         "CmpFrame" => boxed_frame::<CmpFrame>(node),
         "FrameSet" => boxed_frame::<FrameSet>(node),
         "Plot" => boxed_frame::<Plot>(node),
+        "Plot3D" => boxed_frame::<Plot3D>(node),
         // Regions implement Frame.
         "Circle" => boxed_frame::<Circle>(node),
         "Box" => boxed_frame::<BoxRegion>(node),
@@ -2466,6 +2476,8 @@ pub enum AnyObject {
     FrameSet(FrameSet),
     /// A [`Plot`] (FrameSet for drawing coordinate grids).
     Plot(Box<Plot>),
+    /// A [`Plot3D`] (FrameSet for drawing 3-D coordinate grids).
+    Plot3D(Box<Plot3D>),
     /// A [`Circle`] (circular / spherical-cap region).
     Circle(Circle),
     /// A [`BoxRegion`] (axis-aligned box region).
@@ -2632,6 +2644,9 @@ impl AnyObject {
         if let Some(x) = m.as_any().downcast_ref::<Plot>() {
             return Some(AnyObject::Plot(Box::new(wrapped(x))));
         }
+        if let Some(x) = m.as_any().downcast_ref::<Plot3D>() {
+            return Some(AnyObject::Plot3D(Box::new(wrapped(x))));
+        }
         if let Some(x) = m.as_any().downcast_ref::<Circle>() {
             return Some(AnyObject::Circle(wrapped(x)));
         }
@@ -2722,6 +2737,7 @@ impl AnyObject {
             AnyObject::FrameSet(f) => Some(f),
             AnyObject::CmpFrame(f) => Some(f),
             AnyObject::Plot(f) => Some(f.as_ref()),
+            AnyObject::Plot3D(f) => Some(f.as_ref()),
             // Regions implement Mapping.
             AnyObject::Circle(r) => Some(r),
             AnyObject::BoxRegion(r) => Some(r),
@@ -2774,6 +2790,7 @@ impl AnyObject {
             AnyObject::CmpFrame(f) => Some(f),
             AnyObject::FrameSet(f) => Some(f),
             AnyObject::Plot(f) => Some(f.as_ref()),
+            AnyObject::Plot3D(f) => Some(f.as_ref()),
             // Regions implement Frame.
             AnyObject::Circle(r) => Some(r),
             AnyObject::BoxRegion(r) => Some(r),
@@ -2861,6 +2878,7 @@ impl AnyObject {
             AnyObject::FrameSet(f) => Some(Box::new(f)),
             AnyObject::CmpFrame(f) => Some(Box::new(f)),
             AnyObject::Plot(f) => Some(f),
+            AnyObject::Plot3D(f) => Some(f),
             // Regions implement Mapping.
             AnyObject::Circle(r) => Some(Box::new(r)),
             AnyObject::BoxRegion(r) => Some(Box::new(r)),
@@ -2906,6 +2924,7 @@ impl AnyObject {
             AnyObject::CmpFrame(f) => Some(Box::new(f)),
             AnyObject::FrameSet(f) => Some(Box::new(f)),
             AnyObject::Plot(f) => Some(f),
+            AnyObject::Plot3D(f) => Some(f),
             // Regions implement Frame.
             AnyObject::Circle(r) => Some(Box::new(r)),
             AnyObject::BoxRegion(r) => Some(Box::new(r)),
@@ -3187,6 +3206,7 @@ fn any_object_from_node_inner(node: &Node) -> AstResult<AnyObject> {
         "CmpFrame" => wrapped::<CmpFrame>(node, AnyObject::CmpFrame),
         "FrameSet" => wrapped::<FrameSet>(node, AnyObject::FrameSet),
         "Plot" => wrapped::<Plot>(node, |v| AnyObject::Plot(Box::new(v))),
+        "Plot3D" => wrapped::<Plot3D>(node, |v| AnyObject::Plot3D(Box::new(v))),
         // Regions.
         "Circle" => wrapped::<Circle>(node, AnyObject::Circle),
         "Box" => wrapped::<BoxRegion>(node, AnyObject::BoxRegion),
@@ -3286,6 +3306,7 @@ pub(crate) fn any_object_to_node(obj: &AnyObject) -> AstResult<Node> {
         AnyObject::CmpFrame(f) => Serializable::to_node(f),
         AnyObject::FrameSet(f) => Serializable::to_node(f),
         AnyObject::Plot(f) => Serializable::to_node(f.as_ref()),
+        AnyObject::Plot3D(f) => Serializable::to_node(f.as_ref()),
         // Regions.
         AnyObject::Circle(r) => Serializable::to_node(r),
         AnyObject::BoxRegion(r) => Serializable::to_node(r),
