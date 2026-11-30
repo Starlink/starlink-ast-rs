@@ -20,6 +20,9 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   Each string of settings or of names to clear brings the inner Plots up to date once, and a get of an unset attribute whose default comes from drawing a grid (`Gap`, `Grid`, `Labelling` and the rest) gives the C library's value, worked out by a grid that draws nothing and measures text at 200 mm per world unit, as `LogGrf3d` does by default.
   A Plot or FrameSet is not cast into the class of a Plot3D, as in the C library.
   A Region used as a Mapping splits as the C library's Frame does, by picking its axes, and picking axes of a Box, Interval, PointList or NullRegion sets the picked Frame's `ActiveUnit` as the C library does.
+- `starlink-ast`: `grf::Camera` and `grf::Window`, the 3-D camera, orthographic or perspective, ported from the C logging backend, and the window it projects into, as separate values.
+  `Scene`, `SceneItem` and `SceneGrf3d` record what a `Plot3D` draws through a `Grf3d`, and `project_scene` with `ProjectOptions` draws a recorded scene through a camera onto any 2-D `Grf`, in the order recorded, matching the C library's SVG element for element.
+  `Grf::fill_polygon` is added to the 2-D backend trait with a default that does nothing, and `SvgGrf` writes it as a polygon.
 - `starlink-ast`: `plot3d::Draw3d`, implemented by `Plot3D`, which draws the Plot3D's annotated grid, its border, text, markers and region outlines through any `Grf3d`, as the C library's `astGrid`, `astBorder`, `astText`, `astMark` and `astRegionOutline` do.
   Its output through `LogGrf3d` matches the C library's reference logs byte for byte.
 - `starlink-ast`: `grf::Grf3d`, the interface of a 3-D graphics backend, with `TextBox3d` and `LogGrf3d`, the backend that writes the C library's 3-D call log byte for byte.

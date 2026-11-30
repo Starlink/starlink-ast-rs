@@ -2,7 +2,7 @@
 
 Status: approved by the user 2026-11-29.
 Stage 0 (a CmpFrame as a Mapping) done 2026-11-29 on `u/timj/plot3d-0-cmpframe-mapping`, commits `82f7cdf4..HEAD` of that branch.
-Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stage 3 (drawing) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 3: drawing through the faces` up to and including `Record Plot3D stage 3 as done`; stages 4 to 6 to come.
+Stage 1 (`Plot3D` as an object) done 2026-11-29 on `u/timj/plot3d`, the commits after `2aa49531` up to and including `Record Plot3D stage 1 as done`; stage 2 (`Grf3d` and `LogGrf3d`) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 2: the Grf3d trait and LogGrf3d` up to and including `Record Plot3D stage 2 as done`; stage 3 (drawing) done 2026-11-30 on `u/timj/plot3d`, the commits from `Plan Plot3D stage 3: drawing through the faces` up to and including `Record Plot3D stage 3 as done`; stage 4 (scene, camera, projector and SVG) done 2026-11-30 on `u/timj/plot3d`, the commits from `Add the 3-D camera and window ported from the C logging backend` up to and including `Record Plot3D stage 4 as done`; stages 5 and 6 to come.
 The first draft (2026-11-22) predates the C oracle and the sync to Starlink/ast `4029b011`; this revision replaces it.
 Plans: stage 0 `../plans/2026-11-29-plot3d-stage0-cmpframe-mapping.md`, stage 1 `../plans/2026-11-22-plot3d-stage1-object.md` (revised 2026-11-29); later stages get a plan each as they begin.
 Ticket: not yet created; one ticket, one stacked PR per stage, as the Plot work did.
@@ -31,7 +31,7 @@ So the crate also renders 3D grids itself: to SVG, in the egui demo, and in the 
 - SVG output of a 3D grid at a fixed viewpoint.
 - A 3D mode in the egui demo, with the view rotated by the mouse.
 - A 3D mode in the browser plotter page (`web/plotter/`, `crates/ast-plotter-wasm`): given a FITS header whose FrameSet is 3D, it draws a Plot3D and turns it as the mouse drags, by re-projecting the recorded scene.
-- Every output checked against the C oracle in `fixtures/plot3d/`: the 27 Native dumps byte for byte, the 26 call logs byte for byte, and the four fixed-camera SVGs element for element.
+- Every output checked against the C oracle in `fixtures/plot3d/`: the 28 Native dumps byte for byte, the 28 call logs byte for byte, and the five fixed-camera SVGs element for element.
 - Plot3D's attributes through the attribute-string layer (`starlink_ast::attributes`), including `Norm`, `RootCorner`, axis 3 and the `_XY`, `_XZ` and `_YZ` plane suffixes, because the page and issue #12's JavaScript API set Plot options as strings.
 - The Plot3D parts of the C tests already ported land with their stage: the seven `testloaderhardening` cases in `HARDENING_EXCLUDED`, the Plot3D cases of `testcast.c` and `testcorruptinput.c`, the 27 dumps `every_class_name_matches_the_class_its_dump_names` lists as expected-unread, and `testplot3d.c`'s two tests through `LogGrf3d`.
 
@@ -93,7 +93,7 @@ Starlink/ast PR 112 (in the pin since the sync to `4029b011`) added the 3D oracl
   Elements are written in call order with no depth sorting.
 - `ast_tester/testgrf3dlog.c`: a unit test of the module, with the exact log line of each function, the `astG3DTxExt` corners for the justifications and vectors it tries, and the camera's projections.
 - `ast_tester/testplot3dlog.c`: builds a Plot3D from a Native dump or a FITS header, checks a checkdump round trip, writes the dump, and performs actions (`grid`, `border`, `outline`, `refused`, `text`, `mark`, `set`, `clear`, `setcurrent`, `clearcurrent`, `removeframe`), each preceded by an `ACTION` line in the log.
-- `ast_tester/fixtures/plot3d/`: 26 cases in `cases.txt`, each with a reference log and dump, and four with a reference SVG at a fixed camera: `test1`; `rootcorner0` to `rootcorner7`; `norm`; `planes`; `ignored`; `ticks`; `ticks_interior`; `cube` (a FrameSet read from `wcsconv/inputs/skyspec3d.head`); `setcurrent`; `removeframe`; `bigbox` (a 0 to 100 box with 2 mm per world unit); `border`; `markers`; `refused`; `outline` (a 3D Box's outline on a Plot3D over a plain Frame); `region_plot` (a Plot3D built over a Box); `svg_ortho`, `svg_persp`, `svg_rootcorner5` and `svg_behind`.
+- `ast_tester/fixtures/plot3d/`: 28 cases in `cases.txt`, each with a reference log and dump, and five with a reference SVG at a fixed camera: `test1`; `rootcorner0` to `rootcorner7`; `norm`; `planes`; `ignored`; `ticks`; `ticks_interior`; `cube` (a FrameSet read from `wcsconv/inputs/skyspec3d.head`); `setcurrent`; `removeframe`; `bigbox` (a 0 to 100 box with 2 mm per world unit); `border`; `markers`; `refused`; `outline` (a 3D Box's outline on a Plot3D over a plain Frame); `region_plot` (a Plot3D built over a Box); `svg_ortho`, `svg_persp`, `svg_noerase`, `svg_rootcorner5` and `svg_behind`.
   The C tests compare the logs and dumps and check only that the SVGs are well formed.
 
 The whole tree is mirrored into `crates/starlink-ast/tests/fixtures/plot3d/` and named in `DIST_MANIFEST`, so every stage's tests run from the published archive.
@@ -275,7 +275,7 @@ The projector renders a scene through a camera onto any `&mut dyn Grf`: polyline
 **Checked against C's SVG, without being shaped by it.**
 The projector is free to work as suits Rust: walk the scene in any order, sort by depth, batch, vectorize, keep its own float operation order.
 It is not required to match `grf3d_log.c`'s SVG byte for byte, because C draws call by call as it goes and matching that would fix the projector's structure to an implementation detail of the C.
-Instead a comparator parses the four reference SVGs and the projector's SVG for the same Plot3D and camera, and matches them element for element, ignoring order: each polyline's points, each marker, and each text's string, anchor, baseline, angle and font size.
+Instead a comparator parses the five reference SVGs and the projector's SVG for the same Plot3D and camera, and matches them element for element, ignoring order: each polyline's points, each marker, and each text's string, anchor, baseline, angle and font size.
 Positions may differ by one pixel, the rounding to integer pixels both sides do; angles and font sizes by one unit.
 That tolerance is the comparator's documented rule from the start, stated in its source with this reason; a case needing more goes in a named exclusion list with its reason and a companion test that fails when it starts passing (CLAUDE.md, "Comparators and skip modes").
 
@@ -318,7 +318,7 @@ Every stage is gated on the mirrored oracle; none waits on anything outside this
 1. **`Plot3D` as an object** (after the pin moves to the fixed C; done 2026-11-29). Construction, every attribute with C's defaults, the attribute-string layer, `Transform` and the FrameSet overrides, Native save and load byte for byte (the 27 oracle dumps, `testplot3d.c`'s checkdump test, and construction and attribute probes), the loader validation of `de6e47a3`, and the seven `HARDENING_EXCLUDED` cases, the `testcast.c` and `testcorruptinput.c` Plot3D cases, and the expected-unread list closed.
 2. **`Grf3d` and `LogGrf3d`** (done 2026-11-30). `testgrf3dlog.c`'s expectations ported as tests, except the three that need the camera and SVG (stage 4) and the short-justification case, which the typed `Justification` cannot express.
 3. **Drawing** (done 2026-11-30). `Draw3d` on `Plot3D`, the crate-private `set_tick_values` on `Plot`, the private per-face `Grf` adapter, the two `ForceExterior` commits, and the 28 reference logs, 27 of them byte for byte (the `refused` case a named exclusion, and the `planes` log's 32 leading construction lines a named divergence); `testplot3d.c`'s grid test through `LogGrf3d`.
-4. **Scene, camera, projector and SVG.** The four reference SVGs through the order-free comparator; the camera against `testgrf3dlog.c`.
+4. **Scene, camera, projector and SVG** (done 2026-11-30). The five reference SVGs through the order-free comparator, polygons included; the camera against `testgrf3dlog.c`.
 5. **egui 3D mode.** Checked by eye.
 6. **Browser plotter 3D mode.** The cube example checked natively as above; the turning by eye.
 
@@ -389,6 +389,22 @@ A later ticket: the WebGL page.
   If it is wrong, a construction-time call that affected the drawing would go unseen, though the set-and-restore pairs cannot.
 - `draw_text` refuses a position shorter than the current Frame's axes with `AST__NCPIN`, where C reads past the end.
   If it is wrong, a short position that C tolerates by reading garbage gets an error.
+- `Grf::fill_polygon` is added to the 2-D backend trait, additive with a default no-op, and the SVG comparator compares polygons.
+  If it is wrong, a third-party `Grf` that wants filled polygons must override a method it did not know about, and a polygon difference from C's SVG would pass unseen if the comparator stopped comparing them.
+- The projector requires the 2-D backend's own text blanking to be off.
+  If it is wrong, a backend that blanks under text itself draws a page-model box that does not match C's projected box, so its text would blank the wrong area.
+- `VJust::Bottom` (C's `M`) is handed to the 2-D backend as the alphabetic baseline, as C's 3-D text draws it.
+  If it is wrong, projected text with that justification sits a descender's height off where a caller expects the bottom of the box.
+- The text `Size` is handed over as `proj_px / nominal_px`, raised so the backend's font size is at least 1, where C computes `(14 * proj) / nominal`.
+  If it is wrong, a font size can differ from C's in its last bit at a `.5` boundary, which is within the comparator's one-unit rule.
+- `test_svg_no_camera` is not ported, since the port's projector always has a camera.
+  If it is wrong, the case where C writes no camera-dependent SVG has no counterpart test.
+- `Window` is separate state from `Camera`.
+  If it is wrong, a caller that expects one object to carry both must hold two, and the fix is a combining wrapper.
+- The projector renders the scene in recorded order, which the design gives for free and which matches C's adjacency.
+  If it is wrong, a backend that sorts for depth would need a scene reordering step the projector does not have.
+- A polyline left with fewer than two projectable points draws nothing, where C writes an empty element.
+  If it is wrong, an SVG differs from C's by an empty element, which the comparator would count; no reference SVG has one.
 
 ## Left to the builder
 
