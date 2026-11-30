@@ -9,6 +9,14 @@
  * same, and the others return no split. Each split is recorded by its
  * output indices and the dump of the split Mapping.
  *
+ * Three CmpMaps exercise MapSplit0's decomposition (cmpmap.c): an inverted
+ * series CmpMap of three Mappings, the last a MatrixMap that swaps and
+ * scales the axes, split on each axis and on both; a series
+ * CmpMap whose second component is a series CmpMap with Ident set, which
+ * astDoNotSimplify keeps as one listed Mapping that is split itself; and a
+ * nested parallel CmpMap of three 1-D Mappings split on unsorted inputs,
+ * for which a PermMap reorders the split's inputs.
+ *
  * Prints Rust source for crates/starlink-ast/tests/map_split_oracle/cases.rs:
  *
  *   ./map_split_probe > ../../crates/starlink-ast/tests/map_split_oracle/cases.rs
@@ -150,6 +158,33 @@ int main( void ) {
    all( "cmpmap_parallel", (AstMapping *) astCmpMap( astZoomMap( 1, 2.0, " " ),
                                                      astShiftMap( 2, shift, " " ),
                                                      0, " " ), 3 );
+
+   {
+      int one[] = { 1 }, two[] = { 2 }, both[] = { 1, 2 }, unsorted[] = { 3, 1 };
+      double ina1[] = { 0.0 }, inb1[] = { 1.0 }, outa1[] = { 1.0 }, outb1[] = { 3.0 };
+      double swap[] = { 0.0, 2.0, 3.0, 0.0 };
+      AstMapping *inner;
+
+      m = (AstMapping *) astCmpMap( astCmpMap( astZoomMap( 2, 2.0, " " ),
+                                               astShiftMap( 2, shift, " " ), 1, " " ),
+                                    astMatrixMap( 2, 2, 0, swap, " " ), 1, " " );
+      astInvert( m );
+      emit( "cmpmap_series_inverted_1", m, 1, one );
+      emit( "cmpmap_series_inverted_2", m, 1, two );
+      emit( "cmpmap_series_inverted_12", m, 2, both );
+
+      inner = (AstMapping *) astCmpMap( astShiftMap( 2, shift, " " ),
+                                        astMatrixMap( 2, 2, 0, swap, " " ), 1,
+                                        "Ident=nested" );
+      m = (AstMapping *) astCmpMap( astZoomMap( 2, 2.0, " " ), inner, 1, " " );
+      emit( "cmpmap_series_ident_1", m, 1, one );
+
+      m = (AstMapping *) astCmpMap( astCmpMap( astZoomMap( 1, 2.0, " " ),
+                                               astShiftMap( 1, shift, " " ), 0, " " ),
+                                    astWinMap( 1, ina1, inb1, outa1, outb1, " " ),
+                                    0, " " );
+      emit( "cmpmap_nested_parallel_31", m, 2, unsorted );
+   }
 
    printf( "];\n" );
    return status;

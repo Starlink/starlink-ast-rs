@@ -18,9 +18,9 @@
 //!   whole, so `long_default_text` checks that C's cut text is a prefix of the
 //!   port's and, for a Domain, that it is not cut at 100 characters
 //!   (`docs/issues/c-library-quirks.md`).
-//! - `attributes` (C's `test_attributes`) leaves out its Prism and Plot3D
-//!   cases: a Prism is a Region, which the attribute-strings layer does not
-//!   yet support (`PLAN.md` section 1), and Plot3D is not ported.
+//! - `attributes` (C's `test_attributes`) leaves out its Prism cases: a Prism
+//!   is a Region, which the attribute-strings layer does not yet support
+//!   (`PLAN.md` section 1).
 //! - `fits_digits` (C's `test_documents`) ports only its FitsChan parts; there
 //!   is no StcsChan, XmlChan or YamlChan.
 //! - The "six nested logs" FluxFrame Unit of C's `test_long_text` is not ported
@@ -448,8 +448,44 @@ fn attributes() {
     let setting = format!("{name}=1");
     let mut cmp = cmp();
     let mut fs = FrameSet::new(Box::new(cmpframe_copy(&cmp)));
+    let mut plot = starlink_ast::plot3d::Plot3D::default_frame(
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    )
+    .unwrap();
     check_badat("a CmpFrame", &mut cmp, &name, &setting);
     check_badat("a FrameSet", &mut fs, &name, &setting);
+    check_badat("a Plot3D", &mut plot, &name, &setting);
+
+    // A Plot3D attribute can name one of its three planes, and both the
+    // name and the plane were copied into short buffers.
+    let badat = |what: &str, r: AstResult<()>| {
+        assert_eq!(r.expect_err(what).code(), ErrorCode::Badat, "{what}");
+    };
+    let name = format!("{}_xy", "x".repeat(300));
+    badat("clearing a Plot3D plane", plot.clear_attributes(&name));
+    badat(
+        "getting a Plot3D plane",
+        plot.get_attribute(&name).map(|_| ()),
+    );
+    badat(
+        "testing a Plot3D plane",
+        plot.test_attribute(&name).map(|_| ()),
+    );
+    let name = "colour_xyzxyzxyzxyzxyzxyzxyzxyzxyzxyz";
+    badat("clearing a Plot3D plane", plot.clear_attributes(name));
+    badat(
+        "getting a Plot3D plane",
+        plot.get_attribute(name).map(|_| ()),
+    );
+    badat(
+        "testing a Plot3D plane",
+        plot.test_attribute(name).map(|_| ()),
+    );
+    badat(
+        "setting a Plot3D plane",
+        plot.set_attributes(&format!("{name}=1")),
+    );
 }
 
 #[cfg(feature = "attribute-strings")]

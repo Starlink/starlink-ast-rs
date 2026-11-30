@@ -86,14 +86,31 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          comparison failing if it matches C exactly",
     ),
     (
+        "test_plot3d.rs",
+        "SPHMAP_DRIFT_LICENSED",
+        2,
+        "the cube and cube_perm construction cases, whose points go through the FITS header's sky \
+         projection: values computed through SphMap, whose vectorized sines, cosines and arctangents \
+         are each within 1 ULP of C's, compared within 1 ULP or 2e-14 absolute, the most measured, the \
+         floor for graphics coordinates whose sky rounding the pixel scale magnifies; a case failing if \
+         it matches C exactly",
+    ),
+    (
+        "test_plot3d.rs",
+        "SPHMAP_DRIFT_LICENSED_CHANGES",
+        7,
+        "the changes of the cube whose points drift as the construction cases' do (set_current:3, \
+         clear_current, add_galactic, remove_frame:1, add_perm, add_perm;set_current:3;find_frame:PERM \
+         and set_unit:3:GHz), compared within the same bound; the cube's other changes match C exactly \
+         and are compared exactly; a licensed change failing if it matches C exactly",
+    ),
+    (
         "test_transform_oracle.rs",
         "UNTRANSFORMABLE",
-        11,
+        6,
         "fixtures that load as a bare Frame, which has no transform in the \
          port; each records whether C's outputs equal its inputs per direction, \
-         and the gates check that against the oracle. region_in_cmpframe's \
-         forward direction is C masking points through a Region, which the \
-         port does not reproduce (PLAN.md 9.6)",
+         and the gates check that against the oracle",
     ),
     (
         "test_fitschan_cursor_oracle.rs",
@@ -121,14 +138,64 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_fixture_read_warnings_oracle.rs",
         "EXCLUDED",
-        1,
-        "frame_in_map_slot.ast: a CmpFrame in a Mapping slot, refused by design",
+        0,
+        "empty: every native fixture reads and dumps as C does",
     ),
     (
         "test_fixture_full_dump_oracle.rs",
         "EXCLUDED",
+        0,
+        "empty: every native fixture reads and dumps as C does",
+    ),
+    (
+        "test_plot3d.rs",
+        "NATIVE_DUMP_EXCLUDED",
+        0,
+        "empty: every plot3d_native_oracle Plot3D dumps as C does at Full -1, 0 and 1",
+    ),
+    (
+        "test_plot3d.rs",
+        "LOG_EXCLUDED",
         1,
-        "frame_in_map_slot.ast: a CmpFrame in a Mapping slot, refused by design",
+        "refused, whose C log is the six ERR lines of the Plot methods C refuses on a Plot3D, \
+         which do not exist on Plot3D; excluded_logs_still_differ fails when it matches",
+    ),
+    (
+        "test_plot3d.rs",
+        "SVG_EXCLUDED",
+        0,
+        "empty: every cases.txt row with a camera projects its recorded scene onto an SvgGrf \
+         matching C's SVG element for element (positions within one pixel, angles and font \
+         sizes within one unit); svg_exclusions_still_differ fails when a listed row matches",
+    ),
+    (
+        "test_plot3d.rs",
+        "CONSTRUCTION_LOG_DIVERGENCES",
+        1,
+        "planes: the 32 G3DAttr lines C logs before any action, because its construction runs \
+         its invisible grids through the linked backend and the port's has none; only those \
+         lines are dropped, each asserted a G3DAttr line, and the rest of the row is compared; \
+         construction_divergences_still_hold pins the count and that every other row starts \
+         with ACTION",
+    ),
+    (
+        "test_plot3d.rs",
+        "DRAW_DIVERGENCES",
+        1,
+        "border_2d_current: C reports the 2-D current Frame and goes on to draw the box's three \
+         edges, because its backend call ignores the bad status, where the port draws nothing \
+         after an error (c-library-quirks.md); the case's status and messages are still \
+         compared and the port must log nothing; plot3d_draw_errors_match_the_c_library fails \
+         when C's log for it is empty",
+    ),
+    (
+        "test_plot3d.rs",
+        "STRING_DUMP_EXCLUDED",
+        1,
+        "update_fails: the dump after the invisible grid that brings an inner Plot up to date \
+         fails; C's grid returns before clearing the LogTicks and LogLabel it set, the port's \
+         puts them back (c-library-quirks.md); the case's operations are still compared, and \
+         plot3d_string_dump_exclusions_still_differ fails when the dumps match",
     ),
     (
         "test_fitschan_sipok_oracle.rs",
@@ -202,7 +269,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_hardening_oracle.rs",
         "HARDENING_EXCLUDED",
-        8,
+        1,
         "corrupt dumps of the C hardening tests that the port refuses or loads \
          otherwise than the C library, each naming the stage 5 task and upstream \
          commit that fixes it, or why it stays; \
@@ -500,9 +567,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "test_frame_in_map_slot.rs",
         "FRAME_IN_MAP_SLOT_DECLINED",
         1,
-        "one C-written dump the reader refuses: a bare Frame in a Map<n> slot. \
-         Declined by decision (2026-10-13): a Frame does not act as a Mapping \
-         in this port. Question, decision and artifact in \
+        "one C-written dump the reader refuses, embedded in the CmpFrame \
+         Mapping oracle cases: a plain Frame in a Map<n> slot. Declined by \
+         decision (2026-10-13, revised 2026-11-29): a CmpFrame is a Mapping, \
+         a plain Frame is not. Question, decision and artifact in \
          docs/issues/frame-in-a-mapping-slot.md",
     ),
     (
@@ -515,12 +583,11 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_transform_oracle.rs",
         "DEFERRED_LOAD",
-        1,
-        "a fixture the reader cannot build, so the oracle's sections for it \
-         cannot be checked: a Frame in a Mapping slot, which the Mapping \
-         loader refuses. Not a tolerance. Gated by \
-         deferred_fixtures_still_fail_to_load, which fails when it starts \
-         loading",
+        0,
+        "empty: every fixture the oracle names loads. The table survives so \
+         a fixture the reader cannot build has a home. Gated by \
+         deferred_fixtures_still_fail_to_load, which fails when an entry \
+         starts loading",
     ),
     (
         "test_simplify_regression.rs",
@@ -545,11 +612,20 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_serialisation.rs",
         "ROUND_TRIP_EXCLUDED",
-        3,
-        "one port gap: a Frame in a Mapping slot, which the Mapping loader has \
-         no case for; and two historical MocChan dumps whose MocEnc comment \
-         the writer replaces, kept out of upstream's roundtrip family for \
-         the same reason. Gated by round_trip_exclusions_still_fail",
+        2,
+        "two historical MocChan dumps whose MocEnc comment the writer \
+         replaces, kept out of upstream's roundtrip family for the same reason. Gated by round_trip_exclusions_still_fail",
+    ),
+    (
+        "test_cmpframe_mapping.rs",
+        "SPLIT_DUMP_EXCLUDED",
+        15,
+        "every single-axis split of a Mapping holding a CmpFrame: C's \
+         astPickAxes gives a plain Frame for one axis, a Box's or a FrameSet's \
+         axis included, and \
+         returns it as the Mapping; the port a UnitMap, the design's \
+         substitution. Each must differ from C's dump by exactly that \
+         substitution, gated by excluded_split_dumps_still_differ",
     ),
     (
         "test_map_split_oracle.rs",
@@ -811,6 +887,7 @@ fn no_relaxation_hides_outside_the_ledger() {
         "DRIFT",
         "DECLINED",
         "UNTRANSFORMABLE",
+        "DIVERGENCES",
     ];
     let mut unlisted = Vec::new();
     for (path, file) in scanned_test_files() {

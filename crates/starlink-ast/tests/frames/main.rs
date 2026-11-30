@@ -37,6 +37,8 @@ mod test_clear_on_set;
 mod test_cmp_match_end;
 #[path = "../test_cmpframe.rs"]
 mod test_cmpframe;
+#[path = "../test_cmpframe_mapping.rs"]
+mod test_cmpframe_mapping;
 #[path = "../test_convert.rs"]
 mod test_convert;
 #[path = "../test_convert_frameset_oracle.rs"]
@@ -79,6 +81,8 @@ mod test_frameset_repair;
 mod test_frameset_variants;
 #[path = "../test_grf.rs"]
 mod test_grf;
+#[path = "../test_grf3d.rs"]
+mod test_grf3d;
 #[path = "../test_grid.rs"]
 mod test_grid;
 #[path = "../test_ident.rs"]
@@ -99,6 +103,8 @@ mod test_overlay;
 mod test_picked_skyaxis;
 #[path = "../test_plot.rs"]
 mod test_plot;
+#[path = "../test_plot3d.rs"]
+mod test_plot3d;
 #[path = "../test_plot_draw.rs"]
 mod test_plot_draw;
 #[path = "../test_plot_frame_methods.rs"]

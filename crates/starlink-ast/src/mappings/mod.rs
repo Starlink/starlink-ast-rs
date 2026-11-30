@@ -1372,6 +1372,30 @@ pub(crate) fn substitute_nan_to_bad_in_place(pts: &mut PointSet) {
     }
 }
 
+/// Whether `map` is also a Frame: a CmpFrame, a FrameSet (or a class built
+/// on one) or a Region.
+// C: `astIsAFrame`, which the Mappings that hold other Mappings test on what
+// `astRemoveRegions` returns for each component.
+pub(crate) fn is_a_frame(map: &dyn Mapping) -> bool {
+    map.as_any().is::<crate::frames::CmpFrame>()
+        || map.as_frameset().is_some()
+        || crate::regions::as_region(map).is_some()
+}
+
+/// `map`, or a UnitMap with its number of inputs when `map` is also a Frame:
+/// what a Mapping holding other Mappings puts in place of a component whose
+/// Regions were removed.
+// C: the `astIsAFrame` test after `astRemoveRegions` in cmpmap.c, tranmap.c,
+// switchmap.c, ratemap.c and frameset.c `RemoveRegions`, which replaces the
+// Frame with `astUnitMap( astGetNin( map ) )`.
+pub(crate) fn frame_as_unit_map(map: DynMapping) -> DynMapping {
+    if is_a_frame(map.as_ref()) {
+        Box::new(UnitMap::within_limit(map.nin()))
+    } else {
+        map
+    }
+}
+
 /// The checks C's public `astRate` makes before any class finds a rate
 /// (mapping.c `astRate_`): `ax1` must name an output and `ax2` an input,
 /// both 1-based, or it is `AST__AXIIN`. `at` must also hold a value for every

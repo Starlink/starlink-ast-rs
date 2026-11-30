@@ -439,17 +439,8 @@ impl Frame for Plot {
     ) -> AstResult<Option<find_frame::MatchResult>> {
         Frame::match_template(&self.frameset, target, match_sub)
     }
-    // frameset.c `Cast`, which Plot inherits: a Plot is a Plot and a
-    // FrameSet, so it is copied into either, and cast into any other class
-    // by casting its current Frame.
     fn cast(&self, other: &dyn Frame) -> AstResult<Option<DynFrame>> {
-        if other.as_any().is::<super::Plot>() {
-            return Ok(Some(Box::new(self.clone())));
-        }
-        if other.as_frameset().is_some() {
-            return Ok(Some(Box::new(self.frameset.clone())));
-        }
-        Frame::cast(&self.frameset, other)
+        self.plot_cast(other)
     }
     fn sub_frame(
         &self,
@@ -511,6 +502,12 @@ impl Frame for Plot {
     fn as_frameset_mut(&mut self) -> Option<&mut FrameSet> {
         Some(&mut self.frameset)
     }
+    fn select_current_frame(&mut self, iframe: usize) -> AstResult<()> {
+        Frame::select_current_frame(&mut self.frameset, iframe)
+    }
+    fn select_base_frame(&mut self, iframe: usize) -> AstResult<()> {
+        Frame::select_base_frame(&mut self.frameset, iframe)
+    }
     fn gap(&self, axis: usize, gap: f64) -> AstResult<(f64, Option<i32>)> {
         Frame::gap(&self.frameset, axis, gap)
     }
@@ -522,9 +519,6 @@ impl Frame for Plot {
     }
     fn minus_signs(&self, axis: usize, fmt: &str, text: &str) -> AstResult<Vec<usize>> {
         Frame::minus_signs(&self.frameset, axis, fmt, text)
-    }
-    fn axis_minus_signs(&self, axis: usize, fmt: &str, text: &str) -> AstResult<Vec<usize>> {
-        Frame::axis_minus_signs(&self.frameset, axis, fmt, text)
     }
     fn fields(&self, axis: usize, fmt: &str, text: &str, maxfld: usize) -> AstResult<FieldSplit> {
         Frame::fields(&self.frameset, axis, fmt, text, maxfld)
@@ -543,6 +537,9 @@ impl Frame for Plot {
         str2: &str,
     ) -> AstResult<usize> {
         Frame::axis_abbrev(&self.frameset, _axis, _fmt, str1, str2)
+    }
+    fn axis_minus_signs(&self, _axis: usize, fmt: &str, text: &str) -> AstResult<Vec<usize>> {
+        Frame::axis_minus_signs(&self.frameset, _axis, fmt, text)
     }
     fn axis_fields(
         &self,

@@ -57,6 +57,8 @@ const PGPLOT_COLOURS: [Color32; 14] = [
 /// egui's fonts are ready.
 pub struct EguiGrf {
     ctx: egui::Context,
+    /// Whether text first paints the background over its box.
+    erase_under_text: bool,
     /// The screen position of graphics coordinates (0, 0).
     origin: Pos2,
     foreground: Color32,
@@ -111,12 +113,19 @@ impl EguiGrf {
     pub fn new(ctx: &egui::Context, rect: Rect, foreground: Color32, background: Color32) -> Self {
         Self {
             ctx: ctx.clone(),
+            erase_under_text: true,
             origin: rect.left_bottom(),
             foreground,
             background,
             shapes: Vec::new(),
             attrs: [[1.0; 5]; 3],
         }
+    }
+
+    /// Whether text paints the background over its box before the text.
+    /// On by default; switch it off when the caller blanks under text itself.
+    pub fn set_erase_under_text(&mut self, on: bool) {
+        self.erase_under_text = on;
     }
 
     /// The shapes drawn so far, in screen coordinates.
@@ -285,12 +294,14 @@ impl Grf for EguiGrf {
             // Erase what is under the text's box first, as the C library's
             // PGPLOT and PLplot backends do, so that grid lines stop short
             // of the labels drawn across them.
-            let corners = (0..4).map(|i| self.to_screen(tb.x[i], tb.y[i])).collect();
-            self.shapes.push(Shape::convex_polygon(
-                corners,
-                self.background,
-                Stroke::NONE,
-            ));
+            if self.erase_under_text {
+                let corners = (0..4).map(|i| self.to_screen(tb.x[i], tb.y[i])).collect();
+                self.shapes.push(Shape::convex_polygon(
+                    corners,
+                    self.background,
+                    Stroke::NONE,
+                ));
+            }
             let pos = self.to_screen(tb.x[3], tb.y[3]);
             // egui turns text clockwise on a screen whose y runs down.
             let angle = (-d.y).atan2(d.x);
@@ -298,6 +309,18 @@ impl Grf for EguiGrf {
             self.shapes
                 .push(TextShape::new(pos, galley, colour).with_angle(angle).into());
         }
+        Ok(())
+    }
+
+    fn fill_polygon(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
+        check_lengths(x, y)?;
+        let points = x
+            .iter()
+            .zip(y)
+            .map(|(&x, &y)| self.to_screen(x, y))
+            .collect();
+        self.shapes
+            .push(Shape::convex_polygon(points, self.background, Stroke::NONE));
         Ok(())
     }
 
@@ -340,6 +363,107 @@ impl Grf for EguiGrf {
     fn cap(&mut self, cap: GrfCap, _value: i32) -> bool {
         // egui lays out and draws any Unicode text with its own fonts.
         matches!(cap, GrfCap::Scales | GrfCap::Unicode)
+    }
+}
+
+/// A [`Grf`] over an [`EguiGrf`] that takes graphics coordinates in the unit
+/// square and scales them to the backend's `width` by `height` points.
+///
+/// The text up vector is passed through unchanged: it is a direction in
+/// page pixels whose angle the backend reads on the page, so scaling it
+/// would turn text wrongly in a rectangle that is not square.
+pub struct UnitGrf<'a> {
+    /// The backend drawn into.
+    pub inner: &'a mut EguiGrf,
+    /// The width, in points, of the unit square's x extent.
+    pub width: f32,
+    /// The height, in points, of the unit square's y extent.
+    pub height: f32,
+}
+
+impl<'a> UnitGrf<'a> {
+    /// An adapter over `inner` mapping the unit square to `width` by `height` points.
+    pub fn new(inner: &'a mut EguiGrf, width: f32, height: f32) -> Self {
+        Self {
+            inner,
+            width,
+            height,
+        }
+    }
+
+    fn scale(&self, v: &[f32], by: f32) -> Vec<f32> {
+        v.iter().map(|&v| v * by).collect()
+    }
+
+    fn unscale_box(&self, tb: TextBox) -> TextBox {
+        TextBox {
+            x: tb.x.map(|v| v / self.width),
+            y: tb.y.map(|v| v / self.height),
+        }
+    }
+}
+
+impl Grf for UnitGrf<'_> {
+    fn line(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
+        let (x, y) = (self.scale(x, self.width), self.scale(y, self.height));
+        self.inner.line(&x, &y)
+    }
+
+    fn mark(&mut self, x: &[f32], y: &[f32], marker: i32) -> AstResult<()> {
+        let (x, y) = (self.scale(x, self.width), self.scale(y, self.height));
+        self.inner.mark(&x, &y, marker)
+    }
+
+    fn text(
+        &mut self,
+        text: &str,
+        x: f32,
+        y: f32,
+        just: Justification,
+        up: [f32; 2],
+    ) -> AstResult<()> {
+        self.inner
+            .text(text, x * self.width, y * self.height, just, up)
+    }
+
+    fn text_extent(
+        &mut self,
+        text: &str,
+        x: f32,
+        y: f32,
+        just: Justification,
+        up: [f32; 2],
+    ) -> AstResult<TextBox> {
+        let tb = self
+            .inner
+            .text_extent(text, x * self.width, y * self.height, just, up)?;
+        Ok(self.unscale_box(tb))
+    }
+
+    fn fill_polygon(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
+        let (x, y) = (self.scale(x, self.width), self.scale(y, self.height));
+        self.inner.fill_polygon(&x, &y)
+    }
+
+    fn char_height(&mut self) -> AstResult<[f32; 2]> {
+        let [w, h] = self.inner.char_height()?;
+        Ok([w / self.width, h / self.height])
+    }
+
+    fn scales(&mut self) -> AstResult<[f32; 2]> {
+        self.inner.scales()
+    }
+
+    fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64> {
+        self.inner.attr(attr, value, prim)
+    }
+
+    fn cap(&mut self, cap: GrfCap, value: i32) -> bool {
+        self.inner.cap(cap, value)
+    }
+
+    fn flush(&mut self) -> AstResult<()> {
+        self.inner.flush()
     }
 }
 
@@ -571,5 +695,129 @@ mod tests {
                 c.name
             );
         }
+    }
+
+    fn convex_points(s: &Shape) -> Option<(Vec<Pos2>, Color32)> {
+        match s {
+            Shape::Path(p) => match p.fill {
+                c if c != Color32::TRANSPARENT => Some((p.points.clone(), c)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn fill_polygon_paints_a_background_polygon() {
+        let shapes = with_grf(1.0, |mut g| {
+            g.fill_polygon(&[10.0, 50.0, 50.0], &[20.0, 20.0, 60.0])
+                .unwrap();
+            g.into_shapes()
+        });
+        assert_eq!(shapes.len(), 1);
+        let (points, colour) = convex_points(&shapes[0]).expect("a filled path");
+        assert_eq!(colour, Color32::BLACK);
+        assert_eq!(
+            points,
+            vec![
+                Pos2::new(10.0, 580.0),
+                Pos2::new(50.0, 580.0),
+                Pos2::new(50.0, 540.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn blanking_can_be_switched_off() {
+        let count = |erase: bool| {
+            with_grf(1.0, |mut g| {
+                g.set_erase_under_text(erase);
+                g.text(
+                    "abc",
+                    100.0,
+                    100.0,
+                    just(VJust::Bottom, HJust::Left),
+                    [0.0, 1.0],
+                )
+                .unwrap();
+                g.into_shapes()
+            })
+        };
+        let on = count(true);
+        assert_eq!(on.len(), 2);
+        assert!(convex_points(&on[0]).is_some());
+        let off = count(false);
+        assert_eq!(off.len(), 1);
+        assert!(matches!(off[0], Shape::Text(_)));
+    }
+
+    #[test]
+    fn unit_grf_scales_to_the_rect() {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), egui::Vec2::new(200.0, 100.0));
+        let mut input = RawInput {
+            screen_rect: Some(SCREEN),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(input.viewport_id)
+            .or_default()
+            .native_pixels_per_point = Some(1.0);
+        let _ = ctx.run(input, |ctx| {
+            let mut inner = EguiGrf::new(ctx, rect, Color32::WHITE, Color32::BLACK);
+            let (tb, tb_inner, ch);
+            {
+                let mut u = UnitGrf::new(&mut inner, 200.0, 100.0);
+                u.mark(&[0.5], &[0.5], 1).unwrap();
+                let j = just(VJust::Centre, HJust::Centre);
+                tb = u.text_extent("abc", 0.5, 0.5, j, [0.0, 1.0]).unwrap();
+                ch = u.char_height().unwrap();
+            }
+            tb_inner = inner
+                .text_extent(
+                    "abc",
+                    100.0,
+                    50.0,
+                    just(VJust::Centre, HJust::Centre),
+                    [0.0, 1.0],
+                )
+                .unwrap();
+            for i in 0..4 {
+                assert!((tb.x[i] * 200.0 - tb_inner.x[i]).abs() < 1e-3);
+                assert!((tb.y[i] * 100.0 - tb_inner.y[i]).abs() < 1e-3);
+            }
+            let h = inner.char_height().unwrap();
+            assert!((ch[0] * 200.0 - h[0]).abs() < 1e-3);
+            assert!((ch[1] * 100.0 - h[1]).abs() < 1e-3);
+            // The text box is centered on the unit square's center.
+            let (mx, my) = mean(&tb);
+            assert!((mx - 0.5).abs() < 1e-4 && (my - 0.5).abs() < 1e-4);
+            let shapes = inner.into_shapes();
+            match &shapes[0] {
+                Shape::Circle(c) => assert_eq!(c.center, Pos2::new(110.0, 70.0)),
+                other => panic!("{other:?}"),
+            }
+        });
+    }
+
+    #[test]
+    fn unit_grf_passes_the_up_vector_unscaled() {
+        let angle = |shapes: Vec<Shape>| match shapes.last() {
+            Some(Shape::Text(t)) => t.angle,
+            other => panic!("{other:?}"),
+        };
+        let j = just(VJust::Bottom, HJust::Left);
+        let direct = with_grf(1.0, |mut g| {
+            g.text("abc", 100.0, 50.0, j, [-3.0, 4.0]).unwrap();
+            angle(g.into_shapes())
+        });
+        let unit = with_grf(1.0, |mut g| {
+            UnitGrf::new(&mut g, 200.0, 100.0)
+                .text("abc", 0.5, 0.5, j, [-3.0, 4.0])
+                .unwrap();
+            angle(g.into_shapes())
+        });
+        assert!((direct - unit).abs() < 1e-6, "{direct} {unit}");
     }
 }

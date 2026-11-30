@@ -25,14 +25,33 @@
 //! Both model the same page: graphics coordinates from 0 to 1 on each axis
 //! of a page 200 mm square, with characters 4 mm high at a text size of 1
 //! and each character of text 0.6 times its height wide.
+//!
+//! A Plot3D draws through a [`Grf3d`], the same interface in three
+//! dimensions: coordinates are in the 3-D world coordinate system, and text
+//! is drawn in a plane given by an up vector and a normal.
+//! [`LogGrf3d`] is its logging backend, which measures text with the same
+//! character model laid along the text plane.
+//! [`SceneGrf3d`] records what is drawn through it as a [`Scene`], which a
+//! renderer can walk afterwards; [`project_scene`] draws a scene through a
+//! [`Camera`] onto any [`Grf`].
 // C: `grf.h`, which the trait mirrors one method per function, and
-// `grf_log.c`, which the backends reproduce.
+// `grf_log.c`, which the backends reproduce; `grf3d.h` and `grf3d_log.c`
+// likewise for the 3-D interface.
 
+mod camera;
 mod log;
+mod log3d;
+pub(crate) mod model3d;
 mod page;
+mod project;
+mod scene;
 mod svg;
 
+pub use camera::{Camera, Orbit, Window, legible_scale};
 pub use log::LogGrf;
+pub use log3d::LogGrf3d;
+pub use project::{ProjectOptions, project_scene};
+pub use scene::{MarkersItem, PolylineItem, Scene, SceneGrf3d, SceneItem, TextItem};
 pub use svg::{SvgGrf, SvgOptions};
 
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -194,6 +213,24 @@ pub struct TextBox {
     pub y: [f32; 4],
 }
 
+/// The corners of the box that text occupies in 3-D world coordinates, and
+/// the left end of its baseline.
+///
+/// `(x[i], y[i], z[i])` is the bottom left corner of the text for `i` 0,
+/// then bottom right, top right and top left: anticlockwise as seen from the
+/// front of the text plane, the side its normal points to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextBox3d {
+    /// The x coordinates of the corners.
+    pub x: [f32; 4],
+    /// The y coordinates of the corners.
+    pub y: [f32; 4],
+    /// The z coordinates of the corners.
+    pub z: [f32; 4],
+    /// The left end of the text's baseline, `[x, y, z]`.
+    pub baseline: [f32; 3],
+}
+
 /// A graphics backend, through which a Plot draws.
 ///
 /// Each method corresponds to one function of the C library's graphics
@@ -230,8 +267,12 @@ pub trait Grf {
     fn mark(&mut self, x: &[f32], y: &[f32], marker: i32) -> AstResult<()>;
 
     /// Draw `text` at the reference point `(x, y)`, justified as `just`
-    /// about it, with its up direction along `up`, a vector in graphics
-    /// coordinates.
+    /// about it, with its up direction along `up`.
+    ///
+    /// `up` is a direction, not a displacement in graphics units: a backend
+    /// reads its angle as drawn on the page (as `atan2(up[0], up[1])`, clockwise
+    /// from straight up, with no correction for the aspect ratio of the
+    /// graphics coordinates), so an adapter that rescales points must pass `up` through unscaled.
     ///
     /// # Errors
     ///
@@ -251,6 +292,8 @@ pub trait Grf {
     /// draw the text in, without drawing it.
     ///
     /// The box of empty text has every corner at zero.
+    /// `up` is a direction whose angle a backend reads as drawn on the page,
+    /// as for [`text`](Grf::text).
     ///
     /// # Errors
     ///
@@ -311,6 +354,21 @@ pub trait Grf {
     /// For the other capabilities `value` is not used.
     fn cap(&mut self, cap: GrfCap, value: i32) -> bool;
 
+    /// Fill the polygon through the points `(x[i], y[i])` with the page
+    /// background, to blank the area under text before it is drawn.
+    ///
+    /// The default does nothing, for a backend that cannot fill; a backend
+    /// may ignore the call.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when `x` and `y` differ in length, or the
+    ///   graphics system fails.
+    fn fill_polygon(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
+        let _ = (x, y);
+        Ok(())
+    }
+
     /// Start buffering output, so that what follows appears at once.
     ///
     /// The default does nothing, for a backend with no buffering.
@@ -346,6 +404,125 @@ pub trait Grf {
     }
 }
 
+/// A 3-D graphics backend, through which a Plot3D draws.
+///
+/// Each method corresponds to one function of the C library's 3-D graphics
+/// interface, as [`Grf`]'s do in two dimensions, and shares `Grf`'s
+/// justification, attribute, primitive and capability types.
+///
+/// Coordinates are in the 3-D world coordinate system, as `f32`, the same
+/// units on every axis.
+/// Text lies in a plane through its reference point: `norm` is the normal
+/// to the plane, pointing to the side the text is read from, and `up` gives
+/// the text's up direction, which is its projection onto the plane.
+/// Neither need be a unit vector, but the normal must not be zero and the
+/// up vector must not be parallel to it.
+/// The text's baseline runs along `up` × `norm`.
+///
+/// A backend holds its own style state, set through [`attr`](Grf3d::attr),
+/// as a [`Grf`] does.
+/// Methods return an error for a failure of the graphics system, which the
+/// Plot3D passes on.
+pub trait Grf3d {
+    /// Draw a polyline through the points `(x[i], y[i], z[i])`.
+    ///
+    /// Nothing is drawn for fewer than two points.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when `x`, `y` and `z` differ in length, or the
+    ///   graphics system fails.
+    fn line(&mut self, x: &[f32], y: &[f32], z: &[f32]) -> AstResult<()>;
+
+    /// Draw a marker of type `marker` at each point `(x[i], y[i], z[i])`,
+    /// in the plane through the point with normal `norm`.
+    ///
+    /// The marker types are the backend's own, conventionally PGPLOT's.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when `x`, `y` and `z` differ in length, or the
+    ///   graphics system fails.
+    fn mark(
+        &mut self,
+        x: &[f32],
+        y: &[f32],
+        z: &[f32],
+        marker: i32,
+        norm: [f32; 3],
+    ) -> AstResult<()>;
+
+    /// Draw `text` at the point `reference`, justified as `just` about it,
+    /// in the plane given by `up` and `norm`.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when the graphics system fails, or when `up` and
+    ///   `norm` do not define a plane and the backend needs it.
+    fn text(
+        &mut self,
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<()>;
+
+    /// The box that [`text`](Grf3d::text) with the same arguments would
+    /// draw the text in, without drawing it.
+    ///
+    /// The box of empty text has every corner and its baseline at zero.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when `norm` has zero length, `up` has zero
+    ///   length or is parallel to `norm`, or the graphics system fails.
+    fn text_extent(
+        &mut self,
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<TextBox3d>;
+
+    /// The height of text in world coordinates, one value since every
+    /// axis has the same units.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when the graphics system fails.
+    fn char_height(&mut self) -> AstResult<f32>;
+
+    /// Query and set the attribute `attr` of the primitive `prim`.
+    ///
+    /// Returns the value the attribute had, and sets it to `value` unless
+    /// `value` is `None` or `BAD_VALUE`, so one call can both query and set.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when the graphics system fails.
+    fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64>;
+
+    /// Whether the backend has the capability `cap`.
+    ///
+    /// `value` instructs a backend that has [`GrfCap::Escapes`] as it does
+    /// for [`Grf::cap`], and is otherwise not used.
+    fn cap(&mut self, cap: GrfCap, value: i32) -> bool;
+
+    /// Bring the output up to date.
+    ///
+    /// The default does nothing, for a backend whose output is always up to
+    /// date.
+    ///
+    /// # Errors
+    ///
+    /// - `ErrorCode::Grfer` when the graphics system fails.
+    fn flush(&mut self) -> AstResult<()> {
+        Ok(())
+    }
+}
+
 /// An I/O error from a backend's output, as a graphics error.
 pub(crate) fn io_error(err: std::io::Error) -> AstError {
     AstError::new(
@@ -365,6 +542,22 @@ pub(crate) fn check_points(method: &str, x: &[f32], y: &[f32]) -> AstResult<()> 
             "{method}: {} x values were given with {} y values.",
             x.len(),
             y.len()
+        ),
+    ))
+}
+
+/// Check that a 3-D point list has as many x values as y and z values.
+pub(crate) fn check_points3(method: &str, x: &[f32], y: &[f32], z: &[f32]) -> AstResult<()> {
+    if x.len() == y.len() && x.len() == z.len() {
+        return Ok(());
+    }
+    Err(AstError::new(
+        ErrorCode::Grfer,
+        format!(
+            "{method}: {} x values were given with {} y values and {} z values.",
+            x.len(),
+            y.len(),
+            z.len()
         ),
     ))
 }

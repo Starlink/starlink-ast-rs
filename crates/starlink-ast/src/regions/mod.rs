@@ -2255,12 +2255,12 @@ pub enum PickedAxes {
 pub fn pick_axes_region(region: &dyn Region, axes: &[usize]) -> AstResult<PickedAxes> {
     use crate::frames::FrameRef;
 
-    // Pick the required axes from the current Frame. The C code passes the
-    // axis list straight to astPickAxes (frame.c) which uses zero-based
-    // indices; pick_axes_snapshot takes i32 with -1 meaning "default axis".
+    // Pick the required axes from the current Frame with astPickAxes
+    // (frame.c), whose SubFrame overlays the Frame's attributes, ActiveUnit
+    // among them, onto the picked Frame.
     let cfrm = region.get_region_frame();
-    let target: Vec<i32> = axes.iter().map(|&a| a as i32).collect();
-    let picked_frame = cfrm.pick_axes_snapshot(&target)?;
+    let one_based: Vec<usize> = axes.iter().map(|&a| a + 1).collect();
+    let (picked_frame, _) = crate::frames::pick_axes(cfrm.as_ref(), &one_based)?;
 
     // No default axes are supported for the Region path (C returns a basic
     // Frame if any default axes were requested). We only reach here with

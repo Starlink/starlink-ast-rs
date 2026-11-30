@@ -475,11 +475,12 @@ fn region_components_compare_by_component() {
     assert!(Frame::equal(&plain(), &plain()));
 }
 
-/// The C library returns a CmpFrame holding a Region as the Mapping between
-/// that Frame and itself; the port's Frames are not Mappings, so it reports
-/// the gap instead of guessing a UnitMap.
+/// A CmpFrame holding a Region is the Mapping between that Frame and itself,
+/// as in the C library: positions outside the Region are bad on its axes.
 #[test]
-fn a_frameset_cannot_yet_map_through_a_cmpframe_holding_a_region() {
+fn a_frameset_maps_through_a_cmpframe_holding_a_region() {
+    use starlink_ast::constants::BAD_VALUE;
+    use starlink_ast::coords::PointSet;
     use starlink_ast::frames::{Frame, FrameRef, FrameSet};
     use starlink_ast::regions::BoxRegionBuilder;
 
@@ -489,13 +490,15 @@ fn a_frameset_cannot_yet_map_through_a_cmpframe_holding_a_region() {
         .build()
         .unwrap();
     let cf = CmpFrame::new(Box::new(bx), Box::new(pixel())).unwrap();
-    let fs = FrameSet::new(Box::new(cf));
-    let err = fs.mapping(FrameRef::Base, FrameRef::Current).unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Inter);
+    let mut fs = FrameSet::new(Box::new(cf));
+    let map = fs.mapping(FrameRef::Base, FrameRef::Current).unwrap();
+    let pts = PointSet::from_rows([[100.0, 5.0], [130.0, 5.0]]);
+    let out = map.transform(&pts, true).unwrap();
+    assert_eq!(out.point(0).to_vec(), vec![100.0, 5.0]);
+    assert_eq!(out.point(1).to_vec(), vec![BAD_VALUE, 5.0]);
 
     // A Frame attribute set through the FrameSet re-fuses its Mappings,
     // which asks for the same Mapping.
-    let mut fs = fs;
-    let err = Frame::set_title(&mut fs, "x").unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Inter);
+    Frame::set_title(&mut fs, "x").unwrap();
+    assert_eq!(fs.title().unwrap(), "x");
 }

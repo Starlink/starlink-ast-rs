@@ -3776,11 +3776,14 @@ impl FitsChan {
                 Ok(1)
             }
             _ => {
-                // Only a FrameSet (a Plot is one in C) is written in a
-                // foreign encoding; any other object writes nothing and the
-                // write returns 0 without an error. Mirrors C `Write`: "Only
-                // proceed if the supplied object is a FrameSet".
-                if !matches!(obj, AnyObject::FrameSet(_) | AnyObject::Plot(_)) {
+                // Only a FrameSet (a Plot or Plot3D is one in C) is written
+                // in a foreign encoding; any other object writes nothing and
+                // the write returns 0 without an error. Mirrors C `Write`:
+                // "Only proceed if the supplied object is a FrameSet".
+                if !matches!(
+                    obj,
+                    AnyObject::FrameSet(_) | AnyObject::Plot(_) | AnyObject::Plot3D(_)
+                ) {
                     return Ok(0);
                 }
                 // For all FITS-WCS encodings, preserve the relative position

@@ -685,7 +685,7 @@ fn cmpframe_same() {
         Box::new(BasicFrameBuilder::new(1).build().unwrap()),
     )
     .unwrap();
-    assert!(a.equal(&b));
+    assert!(Frame::equal(&a, &b));
 }
 
 #[test]
@@ -702,7 +702,7 @@ fn cmpframe_different_child() {
         Box::new(BasicFrameBuilder::new(1).build().unwrap()),
     )
     .unwrap();
-    assert!(!a.equal(&b));
+    assert!(!Frame::equal(&a, &b));
 }
 
 // =========================================================================

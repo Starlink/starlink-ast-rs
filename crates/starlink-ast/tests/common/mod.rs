@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 pub mod plot;
+pub mod svg_elements;
 
 /// Compare two native (`.ast`) serializations: byte-equal, except that a
 /// number may differ in value by up to `max_ulps` ULP. This absorbs the

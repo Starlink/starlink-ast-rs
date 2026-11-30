@@ -1188,16 +1188,6 @@ fn lines_numerically_equivalent(got: &str, want: &str) -> bool {
 /// shrinks only by deliberate edit and `round_trip_exclusions_still_fail` can
 /// check every entry still applies.
 const ROUND_TRIP_EXCLUDED: &[(&str, &str)] = &[
-    // A FrameSet holding a CmpFrame where a Mapping belongs. C accepts it
-    // because astLoadFrameSet reads that slot with astRead and a Frame is a
-    // Mapping; the port's Mapping loader dispatches on the class name and has
-    // no Frame case, by decision: a Frame does not act as a Mapping in this
-    // port (docs/issues/frame-in-a-mapping-slot.md).
-    // `tools/oracle_fixtures/frame_in_map_slot_probe.c` is the oracle.
-    (
-        "frame_in_map_slot.ast",
-        "a Frame in a Mapping slot, declined by decision",
-    ),
     // MocChan dumps written by C master at 3dc9d49a, kept with their original
     // `# Format` comments: the current writer explains the reversed MocEnc
     // name instead, so the dump is not byte-identical. Upstream excludes

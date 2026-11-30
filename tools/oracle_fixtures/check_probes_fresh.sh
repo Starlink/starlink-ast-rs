@@ -67,7 +67,8 @@ trap 'rm -rf "$scratch"' EXIT
 # not make.  Linking an executable against libast.so on Linux resolves the
 # library's own undefined symbols, so the PAL, cminpack and Grf stub
 # libraries must be on the line; a probe that compiles grf_log.c supplies
-# the 2-D Grf itself and names only the 3-D stubs.  The error library
+# the 2-D Grf itself and names only the 3-D stubs, and one that compiles
+# grf3d_log.c names only the 2-D stubs.  The error library
 # defines astPutErr, which nothing in the probe calls directly, so the
 # linker must be told to load all of it.  macOS's libast.dylib records its
 # own libyaml dependency, which need not be on the linker's search path, so
@@ -94,11 +95,24 @@ build_probe() {
             "$here/$probe.c" ../src/grf_log.c \
             -L. "${astlibs[@]}" -last_grf3d "${errlib[@]}" "${yaml[@]}" -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
+    grf3dlog)
+        # As grflog, compiling the logging 3-D graphics in and naming the 2-D stubs.
+        (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
+            "$here/$probe.c" ../src/grf3d_log.c \
+            -L. "${astlibs[@]}" -last_grf_2.0 -last_grf_3.2 -last_grf_5.6 "${errlib[@]}" \
+            "${yaml[@]}" -lm -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     grflog-ownerr)
         # The probe defines its own astPutErr, so the error library is not loaded.
         (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
             "$here/$probe.c" ../src/grf_log.c \
             -L. "${astlibs[@]}" -last_grf3d "${yaml[@]}" -lm \
+            -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
+    grf3dlog-ownerr)
+        # As grflog-ownerr, with the logging 3-D graphics in place of the stub, so that
+        # a Plot3D's invisible grids are answered as by a working 3-D backend.
+        (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
+            "$here/$probe.c" ../src/grf_log.c \
+            -L. "${astlibs[@]}" -last_grf3d_log "${yaml[@]}" -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     plain)
         (cd "$ref/build" && cc "$here/$probe.c" -I. \

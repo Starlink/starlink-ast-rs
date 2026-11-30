@@ -198,7 +198,7 @@ fn object(name: &str) -> AnyObject {
         "cmpframe" => {
             let mut f = CmpFrame::new(Box::new(frame(1, Some("a"))), Box::new(frame(1, Some("b"))))
                 .unwrap();
-            f.set_id("c").unwrap();
+            Frame::set_id(&mut f, "c").unwrap();
             AnyObject::CmpFrame(f)
         }
         "tranmap" => {

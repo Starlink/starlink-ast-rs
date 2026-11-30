@@ -23,6 +23,15 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot's per-axis attributes read past their arrays for a fourth input](#plots-per-axis-attributes-read-past-their-arrays-for-a-fourth-input)
 - [Plot `Dump` writes Gap and LogGap with the set flag left by the Centre loop](#plot-dump-writes-gap-and-loggap-with-the-set-flag-left-by-the-centre-loop)
 - [A Plot built from a Plot never checks its last Frame's Domain](#a-plot-built-from-a-plot-never-checks-its-last-frames-domain)
+- [Plot3D `StoreAxisInfo` swaps the labelling Plots but not their axis indices](#plot3d-storeaxisinfo-swaps-the-labelling-plots-but-not-their-axis-indices)
+- [Plot3D reports an unusable RootCorner from one character before the setting](#plot3d-reports-an-unusable-rootcorner-from-one-character-before-the-setting)
+- [A Plot3D plane suffix is removed from the end of the whole setting](#a-plot3d-plane-suffix-is-removed-from-the-end-of-the-whole-setting)
+- [A Plot3D read from a dump has no graphics box](#a-plot3d-read-from-a-dump-has-no-graphics-box)
+- [Plot3D's loader takes `PixFrm` unchecked](#plot3ds-loader-takes-pixfrm-unchecked)
+- [Plot3D `Border` draws the far edges of the box after an error](#plot3d-border-draws-the-far-edges-of-the-box-after-an-error)
+- [A grid that fails leaves tick values stored on a Plot3D's inner Plot](#a-grid-that-fails-leaves-tick-values-stored-on-a-plot3ds-inner-plot)
+- [A Plot3D answers its unset grid-drawn attributes with the unset values](#a-plot3d-answers-its-unset-grid-drawn-attributes-with-the-unset-values)
+- [`astGrfAttrs` leaves its nesting level raised after an error](#astgrfattrs-leaves-its-nesting-level-raised-after-an-error)
 - [Plot `Trans` normalises the caller's input and clips only some output axes](#plot-trans-normalises-the-callers-input-and-clips-only-some-output-axes)
 - [Plot `Fpoly` marks polyline 0 drawn instead of the one it starts from](#plot-fpoly-marks-polyline-0-drawn-instead-of-the-one-it-starts-from)
 - [Plot's bounding boxes start their upper bounds at `FLT_MIN`](#plots-bounding-boxes-start-their-upper-bounds-at-flt_min)
@@ -51,6 +60,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [LutMap's inverse interleaves each point's bisection with the rest of its work](#lutmaps-inverse-interleaves-each-points-bisection-with-the-rest-of-its-work)
 - [SplineMap's `Dbvalu` loops to the spline order at run time](#splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
 - [SwitchMap converts its selector to `int` without a range check](#switchmap-converts-its-selector-to-int-without-a-range-check)
+- [RemoveRegions replaces a FrameSet component by a UnitMap, discarding its Mapping](#removeregions-replaces-a-frameset-component-by-a-unitmap-discarding-its-mapping)
+- [A split of a CmpFrame drops what its FrameSet and Region components do](#a-split-of-a-cmpframe-drops-what-its-frameset-and-region-components-do)
 - [Moc converts transformed grid bounds to `AstDim` without a range check](#moc-converts-transformed-grid-bounds-to-astdim-without-a-range-check)
 - [A Moc made with MinOrder equal to MaxOrder drops a cell whose center is inside a Region but whose corners are not](#a-moc-made-with-minorder-equal-to-maxorder-drops-a-cell-whose-center-is-inside-a-region-but-whose-corners-are-not)
 - [A Moc of a Region covering nearly the whole sky is empty at low orders](#a-moc-of-a-region-covering-nearly-the-whole-sky-is-empty-at-low-orders)
@@ -295,6 +306,106 @@ The fix is `set = 1;` inside each `if( astTestGap( this, axis ) )` and `if( astT
 Frame indices are 1-based and 0 is `AST__BASE`, so the loop visits the base Frame and then Frames 1 to Nframe-1: the last Frame is never examined.
 A Plot whose last Frame has the Domain `GRAPHICS` (for instance a Plot to which a graphics Frame was added) keeps that Domain in the new Plot.
 The port mirrors the loop (`Plot::new` in `crates/starlink-ast/src/plot/mod.rs`); the fix is `i = 1; i <= astGetNframe( fset )`.
+`plot3d.c` `astInitPlot3D_` (plot3d.c:8002) has the same loop for a Plot3D built from a Plot3D, which the port mirrors in `Plot3D::new` (`crates/starlink-ast/src/plot3d/mod.rs`); the fix is the same.
+
+### Plot3D `StoreAxisInfo` swaps the labelling Plots but not their axis indices
+
+`plot3d.c` `StoreAxisInfo` (plot3d.c:6491) records, for each 3-D axis, the two inner Plots that have it (`axis_plot1`, `axis_plot2`) and the axis it is in each (`axis_index1`, `axis_index2`), and then makes the Plot that labels the axis the first of the pair.
+Where it swaps them, it swaps `axis_plot1` and `axis_plot2` but writes `axis_index1 = axis_index2; axis_index1 = temp;`, so the indices stay where they were: the labelling Plot is paired with the other Plot's axis index.
+The swap happens only when the Plot found first for an axis is not the one that labels it, as for a cube whose spectral axis comes first: `plot3d_construct_probe.c`'s `cube_perm` case has axis 2 labelled by the YZ Plot with the XY Plot's index, 1, where its own is 0.
+A Plot3D attribute set for that axis then reaches the wrong axis of the labelling Plot, and a dump records the indices as they are (`AxInY1`).
+The port mirrors this (`Plot3D::store_axis_info` in `crates/starlink-ast/src/plot3d/split.rs`); the fix is `this->axis_index2[ axis3d ] = temp;`.
+
+### Plot3D `RemoveFrame` updates its inner Plots before it moves `pix_frame`
+
+`plot3d.c` `RemoveFrame` (plot3d.c:5450) keeps `pix_frame`, the index of the Frame that maps onto the graphics box, on the same Frame by decrementing it after the parent `RemoveFrame` when a Frame before it goes.
+The FrameSet's `RemoveFrame` (frameset.c:8741), which it reaches through Plot's, ends by calling `astSetCurrent` or `astClearCurrent` when the Current attribute is set and the Frame removed is the current Frame or one before it, and those are Plot3D's overrides, which run `UpdatePlots`.
+`UpdatePlots` therefore runs with the old `pix_frame`, one too large: it makes that index the base Frame of a copy of the FrameSet and then removes the copy's Frame 1, taking it to be the graphics Frame.
+Removing the graphics Frame itself (Frame 1 of a Plot3D built from a FrameSet whose base Frame is its first) hides this, because the copy then loses the pixel Frame instead of the graphics Frame and the split starts from the same Frame either way (`plot3d_construct_probe.c`'s `remove_frame:1` changes, whose inner Plots show the Frame after the pixel Frame).
+Where a Frame other than the graphics Frame comes before the pixel Frame, the split starts one Frame too far on, or, when the pixel Frame was the last Frame, `astSetBase` reports `AST__FRMIN` after the Frame has been removed and `pix_frame` is left pointing past the end (the `frame4` `remove_frame:2` change).
+The port mirrors this (`Plot3D::remove_frame` in `crates/starlink-ast/src/plot3d/mod.rs` runs `update_plots` before it moves `pix_frame`); the fix is to decrement `pix_frame` before calling the parent `RemoveFrame`, restoring it if that fails.
+
+### Plot3D updates its inner Plots before a remapping of its current Frame
+
+The FrameSet's `RemapFrame` (frameset.c:8552) makes the Frame current with `astSetCurrent`, clears its variants and makes the old current Frame current again, all through the vtab, before it remaps the Frame; on a Plot3D each `astSetCurrent` is plot3d.c's `SetCurrent`, which runs `UpdatePlots`.
+`PermAxes` (frameset.c:8196) and `RestoreIntegrity` (frameset.c:9499) permute or change the current Frame first and remap it after, so both `UpdatePlots` calls see the changed Frame with the Mapping not yet changed to match.
+An attribute set through the attribute strings is then put right by the `UpdatePlots` that plot3d.c's `VSet` runs afterwards (`plot3d_construct_probe.c`'s `set_unit:3:GHz` change), but `astPermAxes` has no such call.
+Swapping the sky axes of a spectral cube's Plot3D (`perm_axes:2,1,3`) gives inner Plots whose sky Frame has its axes swapped over unswapped values; the invisible grid that finds each Plot's default Edge then reports `AST__INTER` ("No grid curves can be drawn for axis 1"), which stops the remapping, leaving the Frame permuted and the Mapping as it was.
+The port mirrors this (`Plot3D::with_plot_integrity` in `crates/starlink-ast/src/plot3d/mod.rs`, with `FrameSet` leaving the remapping to it); the fix is for `PermAxes` and `RemapFrame` on a Plot3D to update the inner Plots after the remapping rather than before.
+
+### Plot3D reports an unusable RootCorner from one character before the setting
+
+`plot3d.c` `SetAttrib` (plot3d.c:5832) finds the value of a `RootCorner` setting at offset `ival` and then reuses `ival` for the result of `RootCornerInt`, which is -1 for a value that is not one of the eight corners.
+Its error "Unusable value \"%s\" given for attribute RootCorner." then prints the string at `setting + ival`, one character before the setting, rather than the value.
+Object's `VSet` splits the `astSet` string in place, in a buffer from `astMalloc`, turning each separating comma into a NUL, so the byte before a setting is never part of its value:
+- when the RootCorner setting follows another setting, the byte before it is the NUL that ended that setting;
+- when it is first in the string, the byte before it is the last byte of AST's `Memory` header in front of the buffer (`memory.h`), the top byte of its `size` field, which is 0 on a little-endian host for any buffer smaller than 2^56 bytes.
+
+C's text is therefore deterministic but wrong: it prints `""` in every position (`plot3d_attrs_probe.c`'s `set:RootCorner:after:XYZ` case, `astSet( p3d, "Norm(1)=2,RootCorner=XYZ" )`, and `plot3d_attr_strings_probe.c`'s `rootcorner` case, which sets `RootCorner=XYZ` both alone and after `Norm(1)=2`).
+
+The port's `RootCorner::from_str` gives the value (`astSetAttrib(Plot3D): Unusable value "XYZ" given for attribute RootCorner.`), which `plot3d_norm_and_root_corner_match_the_c_library` checks differs from C's message in the quoted value only; the fix is to keep the offset in its own variable.
+The port's attribute strings (`attributes/plot3d.rs`) mirror C's message, `""`, wherever the setting is in the string; the `rootcorner` case of `tools/oracle_fixtures/plot3d_attr_strings_probe.c` records it for an unusable letter, alone and after another setting, a value with a leading space, and an empty value, and `plot3d_unusable_root_corner_strings_match_the_c_library` checks the first two.
+
+### A Plot3D plane suffix is removed from the end of the whole setting
+
+`plot3d.c` `SetAttrib` finds a plane suffix in a setting such as `Title_XY=a` with `astSscanf( setting, "%*[a-z]_%9[xyz]%n", ... )`, and removes it with `astChrSub( setting, ".*(_xy).*", ... )` before passing the setting to the inner Plot.
+The template's leading `.*` is greedy, so the text removed is the last `_xy` in the whole setting, value included: `astSet( p3d, "Title_XY=a_xy" )` gives the XY Plot `title_xy=a`, which it rejects (`astSet: The attribute setting "title_xy=a" is invalid for a Frame.`), while `Title_XY=a_XY` sets the Title `a_XY`, the value keeping its case.
+A get, test or clear has no value and copies the name before the suffix and the text after it, so it is not affected.
+Oracle-verified, by the `suffixes` case of `tools/oracle_fixtures/plot3d_attr_strings_probe.c`.
+The port mirrors it (`without_suffix` in `crates/starlink-ast/src/attributes/plot3d.rs`); the fix is to remove the suffix at the offset the scan found it, as the other three functions do.
+
+### A Plot3D read from a dump has no graphics box
+
+`plot3d.c` keeps the graphics box a Plot3D was built with in `gbox`, which `Set3DGrf` and `ChangeRootCorner` store as the constant coordinate of each inner Plot's face (`Gcon` in its Grf context KeyMap) and which `Border` and `Grid` (plot3d.c:3624) read; the inner Plots draw through their `Gcon`.
+`Dump` (plot3d.c:7587) does not write it and `astLoadPlot3D_` (plot3d.c:8204) does not set it, so a Plot3D read from a dump has whatever the memory `astMalloc` gave held, and its `Set3DGrf` calls at the end of the loader store those bytes as each face's `Gcon`.
+Nothing in a dump's text or `astEqual` shows it, so no probe can record a value; the effect is that drawing a Plot3D read from a dump puts each face at an arbitrary coordinate.
+The port cannot mirror uninitialised memory, and recovers the box from the inner Plots instead (`graphics_box_of` in `crates/starlink-ast/src/plot3d/serial.rs`): `CreatePlots` gives the XY Plot the box's x and y ranges and the XZ Plot its x and z ranges, each Plot keeps its bounds in increasing order with a flag for an axis given reversed, and `Mirror` toggles only that flag, the XY Plot's x flag once for each change of root corner between the lower and upper z limits.
+`plot3d_graphics_box_survives_a_dump` checks the box read back for each of the eight root corners and for boxes given with their corners swapped.
+The fix upstream is to write the six values in `Dump` and read them in the loader, or to recover them from the inner Plots' graphics boxes and the root corner as the port does.
+The loader also leaves each face's `Gcon` at the lower face while the loaded `RootCorner` may name an upper one, until something runs `UpdatePlots`; the port's derivation of the face constant from the box and the root corner avoids that.
+
+### Plot3D's loader takes `PixFrm` unchecked
+
+`astLoadPlot3D_` (plot3d.c:8450) reads `PixFrm`, the index of the Frame that defines the mapping onto the graphics box, with `AST__NOFRAME` as its default and no check, though upstream `de6e47a3` added checks of the axis labelling, the base Plot and the inner Plots beside it.
+Nothing C writes holds another value: the constructor sets it to a Frame of the Plot3D (plot3d.c:8142), and `RemoveFrame` refuses to remove that Frame and otherwise keeps the index on it.
+A hand-made dump with no `PixFrm`, or one naming no Frame, loads, and fails only when the index is used: `UpdatePlots` makes it the base Frame of a copy of the FrameSet, which `astSetBase` refuses, on the next `astSetCurrent`, `astClear( Current )`, attribute setting or `astRemoveFrame` that reaches it.
+The port keeps the index as a Frame index and refuses such a dump with `AST__LDERR`: "astLoad(Plot3D): Corrupt Plot3D specifies an invalid pixel Frame index (N)." (`Plot3D::from_node` in `crates/starlink-ast/src/plot3d/serial.rs`), so it does not mirror this.
+The fix upstream is a check in `astLoadPlot3D_` like `de6e47a3`'s: `if( astOK && ( new->pix_frame < 1 || new->pix_frame > astGetNframe( new ) ) ) astError( AST__LDERR, "astLoad(Plot3D): Corrupt Plot3D specifies an invalid pixel Frame index (%d).", status, new->pix_frame );`, whose message the port's already is.
+
+### Plot3D `Border` draws the far edges of the box after an error
+
+`plot3d.c` `Border` (plot3d.c:1685) reports `AST__NAXIN` when the base Frame or the current Frame of the Plot3D has other than three axes, and goes on; it goes on likewise after an inner `astBorder` or a style setting fails.
+On the bad status the inner `astBorder` calls return zero at once, which reads as "no bad positions met", so `Border` goes on to draw the three edges of the graphics box.
+`astGetRootCorner` returns 0 on the bad status (plot3d.c:7359), so the edges are those that meet at the corner opposite `LLL`, whatever the root corner; `astGrfAttrs` returns at once, so they are drawn with no style set; and `astG3DLine` is the graphics module's own function, which does not test the status, so they are drawn.
+`plot3d_draw_probe.c`'s `border_2d_current` case, a Plot3D whose current Frame is a 2-D Frame added with a `PermMap`, logs the three `G3DLine` calls after the error.
+The port does not mirror this: `Draw3d::draw_border` (`crates/starlink-ast/src/plot3d/draw.rs`) returns the error having drawn nothing, and `plot3d_draw_errors_match_the_c_library` lists the case in `DRAW_DIVERGENCES`, comparing its status and message with C's and requiring the port's log to be empty and C's not.
+The fix upstream is to return after any error is reported.
+
+### A grid that fails leaves tick values stored on a Plot3D's inner Plot
+
+`plot3d.c` `Grid` (plot3d.c:3546) hands the tick positions the base plane drew to each neighbouring plane by storing them in that plane's Plot with `astSetTickValues` (plot3d.c:3719 and :3831), draws the plane's grid with `GridExterior`, and then clears them with a second `astSetTickValues` call given no values (plot3d.c:3728 and :3840).
+When the plane's grid fails, that clearing call returns at once on the bad status (plot.c:25655), so the values stay stored on the inner Plot: its next grid draws at them rather than at values of its own, and its dump writes them (`NMjTk1`, `MjTk1_1` and the rest, plot.c:30547).
+`GridExterior` (plot3d.c:2921) likewise sets the inner Plot's `ForceExterior` before the grid and puts back its previous value or unset state afterwards, and its comment says the restore happens "even if an error occurred"; but `astSetForceExterior` and `astClearForceExterior` return at once on the bad status, so after a failed grid the inner Plot keeps `ForceExterior` set where it was unset or had another value.
+The port does not mirror either: `Draw3d::draw_grid` (`neighbour_grid` and `grid_exterior` in `crates/starlink-ast/src/plot3d/draw.rs`) clears the tick values and restores `ForceExterior` whether or not the grid drew, and returns the grid's error; `tick_values_are_cleared_after_a_failed_grid` in `crates/starlink-ast/tests/test_plot3d.rs` checks that no inner Plot's dump has tick values after a grid that fails on its second plane.
+The fix upstream is to make the restore and the clearing call inside an `astErrorBegin`/`astErrorEnd` bracket (error.h), which clears the status for them and puts it back.
+
+### A Plot3D answers its unset grid-drawn attributes with the unset values
+
+Reading an unset attribute whose default a grid works out (`Edge(1)`, `Labelling`, `Gap(1)`, `Grid`, `MinTick(3)` and the rest) as a string on a Plot3D, with no plane suffix, goes through Plot's `GetAttrib` (plot.c:15528) to the `GetUsed*` functions its `MAKE_GET2` and `MAKE_GET3` macros make (plot.c:1417 and :1242).
+Each clears `Ink`, calls `astGrid` and then reads the used value the grid recorded on the Plot part (`ugap`, `uedge`, `ulbling` and the rest).
+On a Plot3D, `astGrid` is the Plot3D's own `Grid` (plot3d.c:3546), which draws the three inner Plots and never records the used values on the Plot part, so the values read are the ones `astInitPlot` left there: the unset values (plot.c:31250).
+So C answers `<bad>` for `Edge(1)`, `-1.7976931348623157e+308` (`AST__BAD`) for `Gap(1)`, `-1` for `Grid`, and `interior` for `Labelling`, because the unset `-1` is non-zero, on a Plot3D whose grid is labelled round its edges, rather than what the grid drew.
+The port mirrors this: the Plot3D's string get (`crates/starlink-ast/src/attributes/plot3d.rs`, the fallback to `Plot3D::used_state`) draws the grid of a copy of the Plot3D invisibly and reads the Plot part's recorded values (`used_state` in `crates/starlink-ast/src/plot3d/draw.rs`), which that grid leaves unset as C's does.
+The unsuffixed gets of the `drawn_defaults` case of `plot3d_attribute_strings_match_the_c_library` (`crates/starlink-ast/tests/test_plot3d.rs`, from `tools/oracle_fixtures/plot3d_attr_strings_probe.c`) pin it, beside the suffixed gets, which answer through an inner Plot what that Plot's grid drew.
+The fix upstream would be for `plot3d.c`'s `Grid` to record the base Plot's used values on the Plot part, or for the Plot3D's `GetAttrib` (plot3d.c:3341) to answer those names through the inner Plot that labels the axis.
+
+### `astGrfAttrs` leaves its nesting level raised after an error
+
+`plot.c` `astGrfAttrs_` (plot.c:19050) counts how deeply style settings are nested in the global `grfattrs_nesting`, raising it when a drawing establishes an element's styles and lowering it when the drawing puts the old ones back, and passes styles to the graphics only at level one.
+When an error stops a drawing while its styles are set, the call that would lower the level returns at once on the bad status, so the level stays raised for the rest of the thread: no later drawing, on any Plot, passes its styles to the graphics again.
+For example, with the stub 3-D graphics library linked, setting `Style(Grid1)` on a Plot3D makes the invisible grids of its `UpdatePlots` pass the grid line style to `astG3DAttr`, which refuses it with `AST__GRFER`; after that first error no style setting on any Plot3D in the thread reports one.
+The port keeps the level in each Plot's drawing state and starts every drawing at level zero (`Plot::begin_drawing` in `crates/starlink-ast/src/plot/draw.rs`), so it does not mirror this.
+The fix is to lower the level before the status check.
 
 ### Plot `Trans` normalises the caller's input and clips only some output axes
 
@@ -638,6 +749,33 @@ Consequence: on common hardware the conversion saturates or gives `INT_MIN`, the
 
 The port (`route_index` in `crates/starlink-ast/src/mappings/switchmap.rs`) compares the rounded value with 1 and the number of routes as a `double` before converting, so such a selector selects no route by definition; `a_selector_value_beyond_any_integer_selects_no_route` in `tests/test_switchmap.rs` pins it.
 A C fix: test `round( sel )` against 1 and `nroute` before the cast.
+
+### RemoveRegions replaces a FrameSet component by a UnitMap, discarding its Mapping
+
+C location: the `astIsAFrame` test after `astRemoveRegions` in each container's `RemoveRegions`: `cmpmap.c` (lines 3552 and 3561) and `tranmap.c` (lines 1371 and 1380), which test both components once either changed, the unchanged one included; `ratemap.c` (line 1058), `switchmap.c` (lines 1324, 1337 and 1352) and `frameset.c` (line 9037), which test the components that changed.
+
+Each replaces a component that is a Frame by `astUnitMap( astGetNin( map ) )`.
+C's comment at `cmpmap.c:3546` says what the test is for: a Region's `astRemoveRegions` returns its Frame, which is not wanted as a Mapping.
+`astIsAFrame` is also true for a FrameSet, which is a Frame whose transformation is its Mapping from its base to its current Frame, and for a CmpFrame, so such a component is replaced by a UnitMap even when it holds no Region, and its Mapping is lost.
+
+Oracle-verified by `FRAMESET_IN_TRANMAP` in `tools/oracle_fixtures/cmpframe_mapping_probe.c`: a TranMap whose forward transformation is a FrameSet holding a ZoomMap (factor 2) and whose inverse is a 1-D Box comes back from `astRemoveRegions` as a UnitMap, so its forward transformation no longer doubles.
+A CmpMap built by `astCmpMap` cannot show it, since the constructor stores a FrameSet's Mapping in place of the FrameSet (`cmpmap.c` `astInitCmpMap`, line 4948; `FRAMESET_IN_CMPMAP` in the same probe); one read from a dump, whose loader keeps a FrameSet component as it is, can.
+
+The port mirrors it: `frame_as_unit_map` and `is_a_frame` in `crates/starlink-ast/src/mappings/mod.rs`, used by the same containers; `removing_regions_replaces_a_frameset_component_as_the_c_library_does` in `tests/test_cmpframe_mapping.rs` pins it.
+A C fix: replace a component by a UnitMap only when it is neither a FrameSet nor a CmpFrame holding one, whose transformations are not the identity.
+
+### A split of a CmpFrame drops what its FrameSet and Region components do
+
+C location: `frame.c` `MapSplit` (line 7153), which a CmpFrame inherits: the split Mapping is `astPickAxes` of the CmpFrame on the selected axes, through `cmpframe.c` `SubFrame` (line 9431), which picks each component's axes as Frames.
+
+A FrameSet or a Region component gives a plain Frame for its picked axes, and C returns the Frame, or a CmpFrame of such Frames, as the split Mapping.
+The split therefore transforms as the identity on those axes, where the CmpFrame applies the FrameSet's Mapping and masks points outside the Region.
+A split on every axis gives a CmpFrame of two plain Frames, so even it drops the Box's mask.
+
+Oracle-verified by the `frameset_box` case of `tools/oracle_fixtures/cmpframe_mapping_probe.c`: the FrameSet's Mapping doubles the first axis inside the CmpFrame, so the base-to-current Mapping takes 1 to 4, while its split on that axis takes 1 to 2, and its split on both axes passes a point outside the Box unmasked (as do the full splits of the other cases).
+
+The port mirrors it: `map_split_zero_based` in `crates/starlink-ast/src/frames/cmpframe_mapping.rs` picks the axes as C does, and `map_split_matches_the_c_library` in `tests/test_cmpframe_mapping.rs` compares the values bit for bit.
+A C fix would split the CmpFrame as the CmpMap its `Transform` builds.
 
 ### Moc converts transformed grid bounds to `AstDim` without a range check
 
@@ -1937,6 +2075,7 @@ The port's attribute-string layer leaves `Centre` out of Plot's test arms to mat
 A get of a used value runs such a grid, so after `astSet( plot, "Gap=0" )` a get of `Grid` fails with `AST__PLFMT` and the Plot's dump then shows `LgTck1`, `LgTck2`, `LgLbl1` and `LgLbl2` as set.
 Oracle-verified, by the `plot_gap0` case of `tools/oracle_fixtures/attr_strings_probe.c`.
 The port's grid puts the Plot's attributes back after an error (`Plot::grid_impl`), and a get works the grid out on a copy, so the dump is unchanged; the case's dump is in `DUMP_EXCLUDED` in `crates/starlink-ast/tests/test_attr_strings.rs`.
+A Plot3D's inner Plots are left the same way when the invisible grid that brings one up to date after a setting fails: after `astSet( plot3d, "Gap=200" )` on a Plot3D of a sky cube, whose grids then find no curves to draw, the inner Plot's dump shows `LgTck1`, `LgTck2`, `LgLbl1` and `LgLbl2` from then on (the `update_fails` case of `tools/oracle_fixtures/plot3d_attr_strings_probe.c`); the port's inner Plots do not, and the case's dump is in `STRING_DUMP_EXCLUDED` in `crates/starlink-ast/tests/test_plot3d.rs`.
 
 ### A shortened declination label drops its sign
 

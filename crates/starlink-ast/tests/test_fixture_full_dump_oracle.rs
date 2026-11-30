@@ -31,11 +31,7 @@ use std::path::{Path, PathBuf};
 use starlink_ast::{Channel, NativeChannel, StringSource};
 
 /// Fixtures whose Full = 1 text differs from C's, with the reason.
-const EXCLUDED: &[(&str, &str)] = &[(
-    "./serialisation/frame_in_map_slot.ast",
-    "a CmpFrame in a Mapping slot, which the port refuses by design \
-     (test_frame_in_map_slot.rs)",
-)];
+const EXCLUDED: &[(&str, &str)] = &[];
 
 fn excluded(file: &str) -> bool {
     EXCLUDED.iter().any(|(f, _)| *f == file)

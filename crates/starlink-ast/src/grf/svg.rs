@@ -99,6 +99,7 @@ impl Default for SvgOptions {
 /// 12 degrees clockwise.
 /// By default the box of each text is first filled with the background, as
 /// [`SvgOptions::erase_under_text`] describes.
+/// [`fill_polygon`](Grf::fill_polygon) fills with the black background.
 /// Line styles and fonts are not drawn.
 /// Queries are answered from the page described in the [module
 /// documentation](super), so a Plot lays out its drawing for a 200 mm
@@ -320,6 +321,21 @@ impl<W: Write> Grf for SvgGrf<W> {
             ));
         }
         self.write(&svg)
+    }
+
+    // C: the blanked text box of SvgText (grf3d_log.c:607), written as the
+    // text blanking below writes its polygon.
+    fn fill_polygon(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
+        check_points("fill_polygon", x, y)?;
+        if x.len() < 3 {
+            return Ok(());
+        }
+        let mut poly = String::from("<polygon fill=\"black\" points=\"");
+        for (&px, &py) in x.iter().zip(y) {
+            poly.push_str(&format!("{},{} ", self.svg_x(px), self.svg_y(py)));
+        }
+        poly.push_str("\"/>\n");
+        self.write(&poly)
     }
 
     // C: the SVG half of astGText (grf_log.c:333). The angle is

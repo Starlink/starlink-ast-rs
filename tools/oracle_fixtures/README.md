@@ -185,7 +185,7 @@ About 140 `crates/starlink-ast/tests/*_oracle/cases.rs` files are printed by the
 Each probe prints `SAME`, `DIFFERS <n> lines`, `KNOWN <reason>`, `FIXED` or `FAILED <why>`, and `DIFFERS`, `FIXED` and `FAILED` exit non-zero.
 A probe whose output matches only after `rustfmt` is `SAME`, since `cargo fmt` reformats the generated files it is not told to skip, and the `DIFFERS` count is against whichever of the two forms is nearer the committed file.
 A named probe that `probes.tsv` does not list is `FAILED`; `test_probes_table` keeps the table listing every generated file.
-The compiler lines name the libraries `ast_link` lists, less `libast_pass2`, which the cmake build does not make: PAL, cminpack, the Grf stubs (only the 3-D stubs for a probe that compiles `grf_log.c`), the error library and, except on macOS, libyaml.
+The compiler lines name the libraries `ast_link` lists, less `libast_pass2`, which the cmake build does not make: PAL, cminpack, the Grf stubs (only the 3-D stubs for a probe that compiles `grf_log.c`, and only the 2-D stubs for one that compiles `grf3d_log.c`), the error library and, except on macOS, libyaml.
 An executable linked against `libast.so` on Linux must resolve the library's own undefined symbols, which is why `-last` alone links on macOS and not there.
 The error library is loaded whole, with `-force_load` on macOS and `--whole-archive` elsewhere, since nothing in a probe calls `astPutErr` directly; the probe headers give the macOS spelling.
 

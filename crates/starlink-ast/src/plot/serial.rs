@@ -100,12 +100,94 @@ fn per_axis<T: Copy>(
     Ok(out)
 }
 
+/// The value a Plot's dump writes for each per-axis Plot attribute that a
+/// Plot3D gives from its inner Plots: a Plot's own value, or its default
+/// when unset, for a Plot, and what a Plot3D's getter gives for its Plot
+/// part, since C's dump reads an unset value through the class's getter.
+// C: plot.c Dump, `set ? GetX( this, axis ) : astGetX( this, axis )`, and the
+// sixteen getters plot3d.c overrides (SET_PLOT_ACCESSORS, plot3d.c:3981);
+// Gap and LogGap are written only when set, so their getters do not matter.
+pub(crate) trait DumpedAxisValues {
+    fn min_tick(&self, axis: usize) -> AstResult<i32>;
+    fn abbreviate(&self, axis: usize) -> AstResult<bool>;
+    /// The integer C holds.
+    fn log_plot(&self, axis: usize) -> AstResult<i32>;
+    fn log_ticks(&self, axis: usize) -> AstResult<bool>;
+    fn log_label(&self, axis: usize) -> AstResult<bool>;
+    fn label_up(&self, axis: usize) -> AstResult<bool>;
+    fn draw_axes(&self, axis: usize) -> AstResult<bool>;
+    fn label_units(&self, axis: usize) -> AstResult<bool>;
+    fn min_tick_len(&self, axis: usize) -> AstResult<f64>;
+    fn maj_tick_len(&self, axis: usize) -> AstResult<f64>;
+    fn num_lab(&self, axis: usize) -> AstResult<bool>;
+    fn num_lab_gap(&self, axis: usize) -> AstResult<f64>;
+    fn text_lab(&self, axis: usize) -> AstResult<bool>;
+    fn text_lab_gap(&self, axis: usize) -> AstResult<f64>;
+}
+
+impl DumpedAxisValues for Plot {
+    fn min_tick(&self, axis: usize) -> AstResult<i32> {
+        Plot::min_tick(self, axis)
+    }
+    fn abbreviate(&self, axis: usize) -> AstResult<bool> {
+        Plot::abbreviate(self, axis)
+    }
+    fn log_plot(&self, axis: usize) -> AstResult<i32> {
+        Ok(self.attrs.log_plot[axis - 1].unwrap_or(0))
+    }
+    fn log_ticks(&self, axis: usize) -> AstResult<bool> {
+        Plot::log_ticks(self, axis)
+    }
+    fn log_label(&self, axis: usize) -> AstResult<bool> {
+        Plot::log_label(self, axis)
+    }
+    fn label_up(&self, axis: usize) -> AstResult<bool> {
+        Plot::label_up(self, axis)
+    }
+    fn draw_axes(&self, axis: usize) -> AstResult<bool> {
+        Plot::draw_axes(self, axis)
+    }
+    fn label_units(&self, axis: usize) -> AstResult<bool> {
+        Plot::label_units(self, axis)
+    }
+    fn min_tick_len(&self, axis: usize) -> AstResult<f64> {
+        Plot::min_tick_len(self, axis)
+    }
+    fn maj_tick_len(&self, axis: usize) -> AstResult<f64> {
+        Plot::maj_tick_len(self, axis)
+    }
+    fn num_lab(&self, axis: usize) -> AstResult<bool> {
+        Plot::num_lab(self, axis)
+    }
+    fn num_lab_gap(&self, axis: usize) -> AstResult<f64> {
+        Plot::num_lab_gap(self, axis)
+    }
+    fn text_lab(&self, axis: usize) -> AstResult<bool> {
+        Plot::text_lab(self, axis)
+    }
+    fn text_lab_gap(&self, axis: usize) -> AstResult<f64> {
+        Plot::text_lab_gap(self, axis)
+    }
+}
+
 impl Serializable for Plot {
     fn class_name(&self) -> &'static str {
         "Plot"
     }
 
     fn to_node(&self) -> AstResult<Node> {
+        self.dump_node(self)
+    }
+
+    fn from_node(node: &Node) -> AstResult<Self> {
+        Plot::load_node(node)
+    }
+}
+
+impl Plot {
+    /// The Plot's description, with the values of the per-axis attributes
+    /// `values` gives.
+    pub(crate) fn dump_node(&self, values: &dyn DumpedAxisValues) -> AstResult<Node> {
         let mut node = Serializable::to_node(&self.frameset)?;
         node.class = "Plot".to_string();
         node.class_comment = Some("Provide facilities for 2D graphical output".to_string());
@@ -192,7 +274,7 @@ impl Serializable for Plot {
                 &format!("DrwAxs{axis}"),
                 a.draw_axes[axis - 1].is_some(),
                 false,
-                i64::from(self.draw_axes(axis)?),
+                i64::from(values.draw_axes(axis)?),
                 "Draw axis through ticks?",
             );
         }
@@ -201,7 +283,7 @@ impl Serializable for Plot {
                 &format!("Abbrv{axis}"),
                 a.abbrev[axis - 1].is_some(),
                 false,
-                i64::from(self.abbreviate(axis)?),
+                i64::from(values.abbreviate(axis)?),
                 "Abbreviate numerical axis labels?",
             );
         }
@@ -267,7 +349,7 @@ impl Serializable for Plot {
             }
         }
         for axis in 1..=nax {
-            let value = self.num_lab_gap(axis)?;
+            let value = values.num_lab_gap(axis)?;
             if value != BAD_VALUE {
                 node.write_double(
                     &format!("NmGap{axis}"),
@@ -279,7 +361,7 @@ impl Serializable for Plot {
             }
         }
         for axis in 1..=nax {
-            let value = self.text_lab_gap(axis)?;
+            let value = values.text_lab_gap(axis)?;
             if value != BAD_VALUE {
                 node.write_double(
                     &format!("TxGap{axis}"),
@@ -290,7 +372,7 @@ impl Serializable for Plot {
                 );
             }
         }
-        type AxisFlag = fn(&Plot, usize) -> AstResult<i64>;
+        type AxisFlag = fn(&dyn DumpedAxisValues, usize) -> AstResult<i64>;
         // Key, whether each axis is set, value written, helpful, comment.
         type AxisFlagItem<'a> = (&'a str, [bool; 3], AxisFlag, bool, &'a str);
         let set = |field: &[Option<bool>; 3]| field.map(|v| v.is_some());
@@ -306,7 +388,7 @@ impl Serializable for Plot {
                 "LgPlt",
                 a.log_plot.map(|v| v.is_some()),
                 // C writes the integer it holds.
-                |p, axis| Ok(p.attrs.log_plot[axis - 1].map_or(0, i64::from)),
+                |p, axis| p.log_plot(axis).map(i64::from),
                 true,
                 "Map plot axis logarithmically?",
             ),
@@ -338,7 +420,7 @@ impl Serializable for Plot {
                     &format!("{key}{axis}"),
                     set[axis - 1],
                     helpful,
-                    get(self, axis)?,
+                    get(values, axis)?,
                     comment,
                 );
             }
@@ -348,7 +430,7 @@ impl Serializable for Plot {
                 &format!("MnTks{axis}"),
                 a.min_tick[axis - 1].is_some(),
                 false,
-                i64::from(self.min_tick(axis)?),
+                i64::from(values.min_tick(axis)?),
                 "No. of sub-divisions between major tick marks",
             );
         }
@@ -357,7 +439,7 @@ impl Serializable for Plot {
                 &format!("TxLbl{axis}"),
                 a.text_lab[axis - 1].is_some(),
                 false,
-                i64::from(self.text_lab(axis)?),
+                i64::from(values.text_lab(axis)?),
                 "Draw textual label?",
             );
         }
@@ -366,7 +448,7 @@ impl Serializable for Plot {
                 &format!("LbUnt{axis}"),
                 a.label_units[axis - 1].is_some(),
                 false,
-                i64::from(self.label_units(axis)?),
+                i64::from(values.label_units(axis)?),
                 "Add units to axis label?",
             );
         }
@@ -422,7 +504,7 @@ impl Serializable for Plot {
             );
         }
         for axis in 1..=nax {
-            let value = self.maj_tick_len(axis)?;
+            let value = values.maj_tick_len(axis)?;
             if value != BAD_VALUE {
                 node.write_double(
                     &format!("MjTkLn{axis}"),
@@ -434,7 +516,7 @@ impl Serializable for Plot {
             }
         }
         for axis in 1..=nax {
-            let value = self.min_tick_len(axis)?;
+            let value = values.min_tick_len(axis)?;
             if value != BAD_VALUE {
                 node.write_double(
                     &format!("MnTkLn{axis}"),
@@ -569,7 +651,8 @@ impl Serializable for Plot {
         Ok(node)
     }
 
-    fn from_node(node: &Node) -> AstResult<Self> {
+    /// A Plot read from its description.
+    fn load_node(node: &Node) -> AstResult<Self> {
         // Each class's items come from its own part of the description, as
         // C's loaders read them through astReadClassData (channel.c).
         let frameset = FrameSet::from_node(node)?;

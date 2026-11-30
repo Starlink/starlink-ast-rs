@@ -145,6 +145,12 @@ It needs rustup's `wasm32-unknown-unknown` target and a `wasm-bindgen-cli` match
 The binding's outputs for the same inputs must match byte for byte; a case that cannot goes in a named exclusion list with its reason and a companion test that fails when it starts matching (CLAUDE.md, "Comparators and skip modes").
 CI builds the binding for `wasm32-unknown-unknown` and runs its native tests; the page itself is checked by eye.
 
+**3-D headers.** A header whose base Frame has three axes, after the version character is applied, is drawn as a `Plot3D` over the unit cube (the plot box from `NAXIS1` to `NAXIS3`, 200 mm per world unit) instead of a `Plot`; a header with `NAXIS = 3` whose WCS has two axes stays 2-D.
+`plot` records the scene once and returns the SVG at the auto orbit with its parameters; `project` re-projects the kept scene at an orbit `(azimuth, elevation, zoom, perspective)` and returns the SVG, and is an error after a 2-D plot.
+The page turns the grid by dragging, zooms with the wheel, and has Perspective and Reset view controls, with at most one projection in flight.
+Natively the binding's 3-D outputs are checked against the projector and its FITS and Native outputs against the C probe; the cube's SVG is not compared with C's, whose 2-D `astPlot` draws a 3-axis Frame's first two axes (`docs/superpowers/specs/2026-11-22-plot3d-design.md`).
+The turning, the stale-reply drop and the smoke test are checked by the user.
+
 ## Decided by the user
 
 - A single page, client-side only, opened by double-clicking one HTML file; serving it over HTTP or hosting it can come later.

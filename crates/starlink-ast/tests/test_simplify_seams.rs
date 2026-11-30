@@ -3,7 +3,7 @@
 
 //! Which classes may implement the per-class simplify seam.
 //!
-//! C overrides the `Simplify` vtab slot in 11 of this port's classes. For every
+//! C overrides the `Simplify` vtab slot in 12 of this port's classes. For every
 //! other class all reduction lives in `MapMerge`, and the base `Simplify`
 //! (`mapping.c:16752`) reaches it by nominating the Mapping in a list of one
 //! (`mapping.c:16871-16883`).
@@ -21,9 +21,11 @@ use std::path::{Path, PathBuf};
 /// `grep -l 'static AstMapping \*Simplify' reference/starlink-ast/src/*.c`
 /// returns `box circle cmpframe cmpmap cmpregion ellipse frameset interval
 /// mapping nullregion pointlist polygon prism region stc`. `mapping` is the base
-/// every other class inherits, and `cmpframe` has no port counterpart.
+/// every other class inherits, and `cmpframe`'s Mapping methods are in their
+/// own file.
 const C_SIMPLIFY_CLASSES: &[&str] = &[
     "mappings/cmpmap.rs",
+    "frames/cmpframe_mapping.rs",
     "frames/frameset.rs",
     "regions/box_region.rs",
     "regions/circle.rs",

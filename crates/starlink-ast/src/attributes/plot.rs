@@ -18,10 +18,13 @@
 //! [`Plot::get_attribute_with_grf`] gets them through another backend.
 //!
 //! Any other name goes to the Plot as a FrameSet.
+//!
+//! A Plot3D's names that are a Plot's come here too, and reach the Plot3D's
+//! own accessors, which pass each setting on to its inner Plots.
 // C: plot.c SetAttrib, GetAttrib, TestAttrib and ClearAttrib, whose parent is
 // FrameSet; the GetUsed* functions run astGrid with Ink cleared.
 
-use super::frameset::{frameset_clear, frameset_get, frameset_set, frameset_test};
+use super::frameset::{FrameSetClass, frameset_clear, frameset_get, frameset_set, frameset_test};
 use super::{
     axis_double_value, axis_int_value, axis_name, double_value, fmt_double, fmt_int, int_value,
     keyword_value, scan_whole,
@@ -29,7 +32,168 @@ use super::{
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::grf::{Grf, LogGrf};
 use crate::mappings::Mapping;
-use crate::plot::{Edge, Labelling, Plot, PlotElement, TextGapType, UsedValues};
+use crate::plot::{Edge, Labelling, Plot, PlotElement, TextGapType, UsedState};
+use crate::plot3d::Plot3D;
+
+/// A Plot setter's or clearer's result, which is `()` for one that cannot
+/// fail.
+trait Done {
+    fn done(self) -> AstResult<()>;
+}
+
+impl Done for () {
+    fn done(self) -> AstResult<()> {
+        Ok(())
+    }
+}
+
+impl Done for AstResult<()> {
+    fn done(self) -> AstResult<()> {
+        self
+    }
+}
+
+/// The accessors of a class that is a Plot, as the attribute functions of
+/// this file reach them: a Plot's own, or a Plot3D's, which pass a setting
+/// on to its inner Plots and read a per-axis value it does not have from the
+/// inner Plot that labels the axis. Each setter and clearer reports through
+/// a result, whether or not the class's can fail.
+// C: plot.c's SetAttrib and the rest call each accessor through the object's
+// virtual function table, so a Plot3D's string reaches its own accessors.
+macro_rules! plot_class {
+    (
+        scalars: [$(($sg:ident, $ss:ident, $st:ident, $sc:ident, $sty:ty)),* $(,)?],
+        axes: [$(($ag:ident, $as:ident, $at:ident, $ac:ident, $aty:ty)),* $(,)?],
+        styles: [$(($eg:ident, $es:ident, $et:ident, $ec:ident, $ety:ty)),* $(,)?] $(,)?
+    ) => {
+        pub(crate) trait PlotClass: FrameSetClass + Mapping {
+            $(
+                fn $sg(&self) -> $sty;
+                fn $ss(&mut self, value: $sty) -> AstResult<()>;
+                fn $st(&self) -> bool;
+                fn $sc(&mut self) -> AstResult<()>;
+            )*
+            $(
+                fn $ag(&self, axis: usize) -> AstResult<$aty>;
+                fn $as(&mut self, axis: usize, value: $aty) -> AstResult<()>;
+                fn $at(&self, axis: usize) -> AstResult<bool>;
+                fn $ac(&mut self, axis: usize) -> AstResult<()>;
+            )*
+            $(
+                fn $eg(&self, element: PlotElement) -> $ety;
+                fn $es(&mut self, element: PlotElement, value: $ety) -> AstResult<()>;
+                fn $et(&self, element: PlotElement) -> bool;
+                fn $ec(&mut self, element: PlotElement) -> AstResult<()>;
+            )*
+        }
+
+        plot_class!(@impl Plot;
+            [$(($sg, $ss, $st, $sc, $sty)),*]
+            [$(($ag, $as, $at, $ac, $aty)),*]
+            [$(($eg, $es, $et, $ec, $ety)),*]);
+        plot_class!(@impl Plot3D;
+            [$(($sg, $ss, $st, $sc, $sty)),*]
+            [$(($ag, $as, $at, $ac, $aty)),*]
+            [$(($eg, $es, $et, $ec, $ety)),*]);
+    };
+    (@impl $class:ident;
+        [$(($sg:ident, $ss:ident, $st:ident, $sc:ident, $sty:ty)),*]
+        [$(($ag:ident, $as:ident, $at:ident, $ac:ident, $aty:ty)),*]
+        [$(($eg:ident, $es:ident, $et:ident, $ec:ident, $ety:ty)),*]
+    ) => {
+        impl PlotClass for $class {
+            $(
+                fn $sg(&self) -> $sty {
+                    $class::$sg(self)
+                }
+                fn $ss(&mut self, value: $sty) -> AstResult<()> {
+                    $class::$ss(self, value).done()
+                }
+                fn $st(&self) -> bool {
+                    $class::$st(self)
+                }
+                fn $sc(&mut self) -> AstResult<()> {
+                    $class::$sc(self).done()
+                }
+            )*
+            $(
+                fn $ag(&self, axis: usize) -> AstResult<$aty> {
+                    $class::$ag(self, axis)
+                }
+                fn $as(&mut self, axis: usize, value: $aty) -> AstResult<()> {
+                    $class::$as(self, axis, value)
+                }
+                fn $at(&self, axis: usize) -> AstResult<bool> {
+                    $class::$at(self, axis)
+                }
+                fn $ac(&mut self, axis: usize) -> AstResult<()> {
+                    $class::$ac(self, axis).done()
+                }
+            )*
+            $(
+                fn $eg(&self, element: PlotElement) -> $ety {
+                    $class::$eg(self, element)
+                }
+                fn $es(&mut self, element: PlotElement, value: $ety) -> AstResult<()> {
+                    $class::$es(self, element, value).done()
+                }
+                fn $et(&self, element: PlotElement) -> bool {
+                    $class::$et(self, element)
+                }
+                fn $ec(&mut self, element: PlotElement) -> AstResult<()> {
+                    $class::$ec(self, element).done()
+                }
+            )*
+        }
+    };
+}
+
+plot_class! {
+    scalars: [
+        (tol, set_tol, test_tol, clear_tol, f64),
+        (grid, set_grid, test_grid, clear_grid, bool),
+        (tick_all, set_tick_all, test_tick_all, clear_tick_all, bool),
+        (force_exterior, set_force_exterior, test_force_exterior, clear_force_exterior, bool),
+        (invisible, set_invisible, test_invisible, clear_invisible, bool),
+        (border, set_border, test_border, clear_border, bool),
+        (clip_op, set_clip_op, test_clip_op, clear_clip_op, bool),
+        (draw_title, set_draw_title, test_draw_title, clear_draw_title, bool),
+        (escape, set_escape, test_escape, clear_escape, bool),
+        (clip, set_clip, test_clip, clear_clip, i32),
+        (grf, set_grf, test_grf, clear_grf, bool),
+        (title_gap, set_title_gap, test_title_gap, clear_title_gap, f64),
+        (labelling, set_labelling, test_labelling, clear_labelling, Labelling),
+        (text_gap_type, set_text_gap_type, test_text_gap_type, clear_text_gap_type, TextGapType),
+    ],
+    axes: [
+        (draw_axes, set_draw_axes, test_draw_axes, clear_draw_axes, bool),
+        (abbreviate, set_abbreviate, test_abbreviate, clear_abbreviate, bool),
+        (label_up, set_label_up, test_label_up, clear_label_up, bool),
+        (log_plot, set_log_plot, test_log_plot, clear_log_plot, bool),
+        (log_ticks, set_log_ticks, test_log_ticks, clear_log_ticks, bool),
+        (log_label, set_log_label, test_log_label, clear_log_label, bool),
+        (num_lab, set_num_lab, test_num_lab, clear_num_lab, bool),
+        (min_tick, set_min_tick, test_min_tick, clear_min_tick, i32),
+        (text_lab, set_text_lab, test_text_lab, clear_text_lab, bool),
+        (label_units, set_label_units, test_label_units, clear_label_units, bool),
+        (label_at, set_label_at, test_label_at, clear_label_at, f64),
+        (tick_centre, set_tick_centre, test_tick_centre, clear_tick_centre, f64),
+        (tick_gap, set_tick_gap, test_tick_gap, clear_tick_gap, f64),
+        (log_gap, set_log_gap, test_log_gap, clear_log_gap, f64),
+        (num_lab_gap, set_num_lab_gap, test_num_lab_gap, clear_num_lab_gap, f64),
+        (text_lab_gap, set_text_lab_gap, test_text_lab_gap, clear_text_lab_gap, f64),
+        (maj_tick_len, set_maj_tick_len, test_maj_tick_len, clear_maj_tick_len, f64),
+        (min_tick_len, set_min_tick_len, test_min_tick_len, clear_min_tick_len, f64),
+        (edge, set_edge, test_edge, clear_edge, Edge),
+    ],
+    styles: [
+        (style, set_style, test_style, clear_style, i32),
+        (font, set_font, test_font, clear_font, i32),
+        (colour, set_colour, test_colour, clear_colour, i32),
+        (width, set_width, test_width, clear_width, f64),
+        (size, set_size, test_size, clear_size, f64),
+    ],
+}
 
 /// The names of the graphical elements, in the order of [`PlotElement`].
 // C: GrfLabels (plot.c).
@@ -134,18 +298,22 @@ impl StyleAttr {
         }
     }
 
-    fn set(self, plot: &mut Plot, element: PlotElement, value: f64) -> AstResult<()> {
+    fn set<P: PlotClass + ?Sized>(
+        self,
+        plot: &mut P,
+        element: PlotElement,
+        value: f64,
+    ) -> AstResult<()> {
         match self {
             StyleAttr::Style => plot.set_style(element, value as i32),
             StyleAttr::Font => plot.set_font(element, value as i32),
             StyleAttr::Colour => plot.set_colour(element, value as i32),
-            StyleAttr::Width => return plot.set_width(element, value),
-            StyleAttr::Size => return plot.set_size(element, value),
+            StyleAttr::Width => plot.set_width(element, value),
+            StyleAttr::Size => plot.set_size(element, value),
         }
-        Ok(())
     }
 
-    fn get(self, plot: &Plot, element: PlotElement) -> String {
+    fn get<P: PlotClass + ?Sized>(self, plot: &P, element: PlotElement) -> String {
         match self {
             StyleAttr::Style => fmt_int(plot.style(element)),
             StyleAttr::Font => fmt_int(plot.font(element)),
@@ -155,7 +323,7 @@ impl StyleAttr {
         }
     }
 
-    fn test(self, plot: &Plot, element: PlotElement) -> bool {
+    fn test<P: PlotClass + ?Sized>(self, plot: &P, element: PlotElement) -> bool {
         match self {
             StyleAttr::Style => plot.test_style(element),
             StyleAttr::Font => plot.test_font(element),
@@ -165,7 +333,7 @@ impl StyleAttr {
         }
     }
 
-    fn clear(self, plot: &mut Plot, element: PlotElement) {
+    fn clear<P: PlotClass + ?Sized>(self, plot: &mut P, element: PlotElement) -> AstResult<()> {
         match self {
             StyleAttr::Style => plot.clear_style(element),
             StyleAttr::Font => plot.clear_font(element),
@@ -181,9 +349,10 @@ fn single_elements() -> &'static [PlotElement] {
     &PlotElement::ALL[..20]
 }
 
-/// The element a label names, by FullForm over C's element names.
-fn element(label: &str, text: &str, method: &str) -> AstResult<PlotElement> {
-    full_form(GRF_LABELS, label, text, method, "Plot").map(|i| PlotElement::ALL[i])
+/// The element a label names, by FullForm over C's element names, for an
+/// object of class `class`.
+fn element(label: &str, text: &str, method: &str, class: &str) -> AstResult<PlotElement> {
+    full_form(GRF_LABELS, label, text, method, class).map(|i| PlotElement::ALL[i])
 }
 
 /// The style attribute and element label of a name of the form
@@ -196,16 +365,16 @@ fn style_name(name: &str) -> Option<(StyleAttr, &str)> {
 }
 
 /// The per-axis attributes a setting without an index sets on every axis.
-type AxisSetter<T> = fn(&mut Plot, usize, T) -> AstResult<()>;
+type AxisSetter<P, T> = fn(&mut P, usize, T) -> AstResult<()>;
 /// A setter of a flag of the Plot as a whole.
-type FlagSetter = fn(&mut Plot, bool);
+type FlagSetter<P> = fn(&mut P, bool) -> AstResult<()>;
 /// A test of an attribute of the Plot as a whole.
-type FlagTest = fn(&Plot) -> bool;
+type FlagTest<P> = fn(&P) -> bool;
 /// A clear of an attribute of the Plot as a whole.
-type Clearer = fn(&mut Plot);
+type Clearer<P> = fn(&mut P) -> AstResult<()>;
 
 /// The integer per-axis attributes, by name.
-fn int_axis_setter(name: &str) -> Option<AxisSetter<i32>> {
+fn int_axis_setter<P: PlotClass>(name: &str) -> Option<AxisSetter<P, i32>> {
     Some(match name {
         "drawaxes" => |p, a, v| p.set_draw_axes(a, v != 0),
         "abbrev" => |p, a, v| p.set_abbreviate(a, v != 0),
@@ -223,16 +392,16 @@ fn int_axis_setter(name: &str) -> Option<AxisSetter<i32>> {
 
 /// The floating point per-axis attributes, by name. LabelAt and Centre
 /// take an index always.
-fn double_axis_setter(name: &str) -> Option<(AxisSetter<f64>, bool)> {
+fn double_axis_setter<P: PlotClass>(name: &str) -> Option<(AxisSetter<P, f64>, bool)> {
     Some(match name {
-        "labelat" => (|p: &mut Plot, a, v| p.set_label_at(a, v), false),
-        "centre" => (|p: &mut Plot, a, v| p.set_tick_centre(a, v), false),
-        "gap" => (|p: &mut Plot, a, v| p.set_tick_gap(a, v), true),
-        "loggap" => (|p: &mut Plot, a, v| p.set_log_gap(a, v), true),
-        "numlabgap" => (|p: &mut Plot, a, v| p.set_num_lab_gap(a, v), true),
-        "textlabgap" => (|p: &mut Plot, a, v| p.set_text_lab_gap(a, v), true),
-        "majticklen" => (|p: &mut Plot, a, v| p.set_maj_tick_len(a, v), true),
-        "minticklen" => (|p: &mut Plot, a, v| p.set_min_tick_len(a, v), true),
+        "labelat" => (|p: &mut P, a, v| p.set_label_at(a, v), false),
+        "centre" => (|p: &mut P, a, v| p.set_tick_centre(a, v), false),
+        "gap" => (|p: &mut P, a, v| p.set_tick_gap(a, v), true),
+        "loggap" => (|p: &mut P, a, v| p.set_log_gap(a, v), true),
+        "numlabgap" => (|p: &mut P, a, v| p.set_num_lab_gap(a, v), true),
+        "textlabgap" => (|p: &mut P, a, v| p.set_text_lab_gap(a, v), true),
+        "majticklen" => (|p: &mut P, a, v| p.set_maj_tick_len(a, v), true),
+        "minticklen" => (|p: &mut P, a, v| p.set_min_tick_len(a, v), true),
         _ => return None,
     })
 }
@@ -263,41 +432,39 @@ const DOUBLE_AXIS: [&str; 8] = [
 ];
 
 /// The number of axes an unindexed setting is applied to.
-fn nax(plot: &Plot) -> usize {
+fn nax<P: PlotClass>(plot: &P) -> usize {
     Mapping::nin(plot)
 }
 
 /// Plot's `SetAttrib`.
-pub(crate) fn plot_set(plot: &mut Plot, setting: &str) -> AstResult<()> {
+pub(crate) fn plot_set<P: PlotClass>(plot: &mut P, setting: &str) -> AstResult<()> {
+    let class = plot.attr_class();
     if let Some(v) = double_value(setting, "tol") {
-        plot.set_tol(v);
-        return Ok(());
+        return plot.set_tol(v);
     }
-    let flags: [(&str, FlagSetter); 8] = [
-        ("grid", Plot::set_grid),
-        ("tickall", Plot::set_tick_all),
-        ("forceexterior", Plot::set_force_exterior),
-        ("invisible", Plot::set_invisible),
-        ("border", Plot::set_border),
-        ("clipop", Plot::set_clip_op),
-        ("drawtitle", Plot::set_draw_title),
-        ("escape", Plot::set_escape),
+    let flags: [(&str, FlagSetter<P>); 8] = [
+        ("grid", P::set_grid),
+        ("tickall", P::set_tick_all),
+        ("forceexterior", P::set_force_exterior),
+        ("invisible", P::set_invisible),
+        ("border", P::set_border),
+        ("clipop", P::set_clip_op),
+        ("drawtitle", P::set_draw_title),
+        ("escape", P::set_escape),
     ];
     for (name, set) in flags {
         if let Some(v) = int_value(setting, name) {
-            set(plot, v != 0);
-            return Ok(());
+            return set(plot, v != 0);
         }
     }
     if let Some(v) = int_value(setting, "clip") {
         return plot.set_clip(v);
     }
     if let Some(v) = int_value(setting, "grf") {
-        plot.set_grf(v != 0);
-        return Ok(());
+        return plot.set_grf(v != 0);
     }
     for name in INT_AXIS {
-        let set = int_axis_setter(name).expect("a named setter");
+        let set = int_axis_setter::<P>(name).expect("a named setter");
         if let Some(v) = int_value(setting, name) {
             for axis in 1..=nax(plot) {
                 set(plot, axis, v)?;
@@ -311,11 +478,11 @@ pub(crate) fn plot_set(plot: &mut Plot, setting: &str) -> AstResult<()> {
     if let Some(scan) = scan_whole(setting, "edge(%d)= %n%*s %n", 1) {
         let value = &setting[scan.count(1)..];
         let edge = [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom]
-            [full_form("left right top bottom", value, setting, "astSet", "Plot")?];
+            [full_form("left right top bottom", value, setting, "astSet", class)?];
         return plot.set_edge(usize::try_from(scan.int(0)).unwrap_or(0), edge);
     }
     for name in DOUBLE_AXIS {
-        let (set, unindexed) = double_axis_setter(name).expect("a named setter");
+        let (set, unindexed) = double_axis_setter::<P>(name).expect("a named setter");
         if unindexed && let Some(v) = double_value(setting, name) {
             for axis in 1..=nax(plot) {
                 set(plot, axis, v)?;
@@ -341,7 +508,7 @@ pub(crate) fn plot_set(plot: &mut Plot, setting: &str) -> AstResult<()> {
         }
         let conv = if attr.is_int() { "%d" } else { "%lg" };
         if let Some(scan) = scan_whole(setting, &format!("{name}(%20[^()])= {conv} %n"), 2) {
-            let element = element(scan.text(0), quoted, "astSet")?;
+            let element = element(scan.text(0), quoted, "astSet", class)?;
             let v = if attr.is_int() {
                 f64::from(scan.int(1))
             } else {
@@ -351,49 +518,76 @@ pub(crate) fn plot_set(plot: &mut Plot, setting: &str) -> AstResult<()> {
         }
     }
     if let Some(v) = double_value(setting, "titlegap") {
-        plot.set_title_gap(v);
-        return Ok(());
+        return plot.set_title_gap(v);
     }
     if let Some(v) = keyword_value(setting, "labelling") {
-        let i = full_form("exterior interior", v, setting, "astSet", "Plot")?;
-        plot.set_labelling([Labelling::Exterior, Labelling::Interior][i]);
-        return Ok(());
+        let i = full_form("exterior interior", v, setting, "astSet", class)?;
+        return plot.set_labelling([Labelling::Exterior, Labelling::Interior][i]);
     }
     if let Some(v) = keyword_value(setting, "textgaptype") {
-        let i = full_form("box plot", v, setting, "astSet", "Plot")?;
-        plot.set_text_gap_type([TextGapType::Box, TextGapType::Plot][i]);
-        return Ok(());
+        let i = full_form("box plot", v, setting, "astSet", class)?;
+        return plot.set_text_gap_type([TextGapType::Box, TextGapType::Plot][i]);
     }
     frameset_set(plot, setting)
 }
 
 /// A 1-based axis index checked as C's GetUsed functions check it.
-fn used_axis_index(plot: &Plot, axis: i32, name: &str) -> AstResult<usize> {
+fn used_axis_index<P: PlotClass>(plot: &P, axis: i32, name: &str) -> AstResult<usize> {
     let nin = nax(plot).min(3);
     match usize::try_from(axis) {
         Ok(a) if a >= 1 && a <= nin => Ok(a),
         _ => Err(AstError::new(
             ErrorCode::Axiin,
             format!(
-                "astGetUsed{name}(Plot): Index ({axis}) is invalid for attribute {name} - it \
-                 should be in the range 1 to {nin}."
+                "astGetUsed{name}({}): Index ({axis}) is invalid for attribute {name} - it \
+                 should be in the range 1 to {nin}.",
+                plot.attr_class()
             ),
         )),
     }
 }
 
-/// The values a grid uses, worked out through `grf` on a copy of the Plot.
+/// The values an invisible grid records, worked out through `grf` on a
+/// copy of the Plot.
 // C's GetUsed* functions run astGrid on the Plot itself. A grid that fails
 // returns before clearing the LogTicks and LogLabel values it set while it
 // worked, and the Plot keeps them; the port's grid puts them back
 // (plot/grid.rs), and a copy leaves the Plot as it was either way.
-fn used(plot: &Plot, grf: &mut dyn Grf) -> AstResult<UsedValues> {
-    plot.clone().used_values(grf)
+fn used(plot: &Plot, grf: &mut dyn Grf) -> AstResult<UsedState> {
+    plot.clone().used_state(grf)
+}
+
+/// Where Plot's `GetAttrib` finds the values an invisible grid records,
+/// read for an attribute that is not set, given the attribute's name as the
+/// AST documentation spells it.
+pub(crate) type UsedSource<'a> = dyn FnMut(&str) -> AstResult<UsedState> + 'a;
+
+/// The name of an edge from its recorded code, `<bad>` for a code that is
+/// no edge, such as the unset value.
+// C: Plot's GetAttrib for Edge(axis), plot.c:16222.
+fn used_edge_name(code: i32) -> &'static str {
+    match code {
+        0 => "left",
+        1 => "top",
+        2 => "right",
+        3 => "bottom",
+        _ => "<bad>",
+    }
 }
 
 /// Plot's `GetAttrib`, with the backend that used values are worked out
 /// through.
 pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstResult<String> {
+    plot_get_using(plot, name, &mut |_| used(plot, grf))
+}
+
+/// Plot's `GetAttrib`, with `used` giving the values a grid uses.
+pub(crate) fn plot_get_using<P: PlotClass>(
+    plot: &P,
+    name: &str,
+    used: &mut UsedSource<'_>,
+) -> AstResult<String> {
+    let class = plot.attr_class();
     let flag = |v: bool| fmt_int(i32::from(v));
     // An axis named by an index, or axis 1 for the unindexed form of a
     // per-axis attribute.
@@ -406,21 +600,21 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
     match name {
         "tol" => return Ok(fmt_double(plot.tol())),
         "grid" => {
-            return Ok(flag(if plot.test_grid() {
-                plot.grid()
+            return Ok(if plot.test_grid() {
+                flag(plot.grid())
             } else {
-                used(plot, grf)?.grid
-            }));
+                fmt_int(used("Grid")?.grid)
+            });
         }
         "tickall" => return Ok(flag(plot.tick_all())),
         "forceexterior" => return Ok(flag(plot.force_exterior())),
         "invisible" => return Ok(flag(plot.invisible())),
         "border" => {
-            return Ok(flag(if plot.test_border() {
-                plot.border()
+            return Ok(if plot.test_border() {
+                flag(plot.border())
             } else {
-                used(plot, grf)?.border
-            }));
+                fmt_int(used("Border")?.border)
+            });
         }
         "clipop" => return Ok(flag(plot.clip_op())),
         "clip" => return Ok(fmt_int(plot.clip())),
@@ -429,29 +623,33 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         "escape" => return Ok(flag(plot.escape())),
         "titlegap" => return Ok(fmt_double(plot.title_gap())),
         "labelling" => {
+            // C: any recorded value but 0 reads as interior.
             let l = if plot.test_labelling() {
                 plot.labelling()
+            } else if used("Labelling")?.labelling != 0 {
+                Labelling::Interior
             } else {
-                used(plot, grf)?.labelling
+                Labelling::Exterior
             };
             return Ok(l.name().to_string());
         }
         "textgaptype" => return Ok(plot.text_gap_type().name().to_string()),
         _ => {}
     }
-    // Per-axis values a grid chooses when they are not set. C checks the
-    // index in its GetUsed function, which names itself in the error.
+    // Per-axis values a grid chooses when they are not set, each set value
+    // formatted by the first formatter and each recorded one by the second.
+    // C checks the index in its GetUsed function, which names itself in the
+    // error.
     macro_rules! used_axis {
         ($attr:literal, $name:literal, $unindexed:expr, $test:ident, $get:ident, $field:ident,
-         $fmt:expr) => {
+         $fmt:expr, $ufmt:expr) => {
             if let Some(axis) = axis_of($attr, $unindexed) {
                 let axis = used_axis_index(plot, axis, $name)?;
-                let value = if plot.$test(axis)? {
-                    plot.$get(axis)?
+                return Ok(if plot.$test(axis)? {
+                    $fmt(plot.$get(axis)?)
                 } else {
-                    used(plot, grf)?.$field[axis - 1]
-                };
-                return Ok($fmt(value));
+                    $ufmt(used($name)?.$field[axis - 1])
+                });
             }
         };
     }
@@ -462,6 +660,7 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_label_at,
         label_at,
         label_at,
+        fmt_double,
         fmt_double
     );
     used_axis!(
@@ -471,9 +670,19 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_tick_centre,
         tick_centre,
         centre,
+        fmt_double,
         fmt_double
     );
-    used_axis!("gap", "Gap", true, test_tick_gap, tick_gap, gap, fmt_double);
+    used_axis!(
+        "gap",
+        "Gap",
+        true,
+        test_tick_gap,
+        tick_gap,
+        gap,
+        fmt_double,
+        fmt_double
+    );
     used_axis!(
         "loggap",
         "LogGap",
@@ -481,6 +690,7 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_log_gap,
         log_gap,
         log_gap,
+        fmt_double,
         fmt_double
     );
     used_axis!(
@@ -490,7 +700,8 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_log_label,
         log_label,
         log_label,
-        flag
+        flag,
+        fmt_int
     );
     used_axis!(
         "logticks",
@@ -499,7 +710,8 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_log_ticks,
         log_ticks,
         log_ticks,
-        flag
+        flag,
+        fmt_int
     );
     used_axis!(
         "mintick",
@@ -508,6 +720,7 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_min_tick,
         min_tick,
         min_tick,
+        fmt_int,
         fmt_int
     );
     used_axis!(
@@ -517,7 +730,8 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_text_lab,
         text_lab,
         text_lab,
-        flag
+        flag,
+        fmt_int
     );
     used_axis!(
         "labelunits",
@@ -526,7 +740,8 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_label_units,
         label_units,
         label_units,
-        flag
+        flag,
+        fmt_int
     );
     used_axis!(
         "majticklen",
@@ -535,11 +750,19 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         test_maj_tick_len,
         maj_tick_len,
         maj_tick_len,
+        fmt_double,
         fmt_double
     );
-    used_axis!("edge", "Edge", false, test_edge, edge, edge, |e: Edge| e
-        .name()
-        .to_string());
+    used_axis!(
+        "edge",
+        "Edge",
+        false,
+        test_edge,
+        edge,
+        edge,
+        |e: Edge| e.name().to_string(),
+        |c: i32| used_edge_name(c).to_string()
+    );
     // Per-axis values that are their own.
     macro_rules! plain_axis {
         ($attr:literal, $get:ident, $fmt:expr) => {
@@ -560,7 +783,7 @@ pub(crate) fn plot_get_with(plot: &Plot, name: &str, grf: &mut dyn Grf) -> AstRe
         return Ok(attr.get(plot, attr.default_element()));
     }
     if let Some((attr, label)) = style_name(name) {
-        return Ok(attr.get(plot, element(label, name, "astGet")?));
+        return Ok(attr.get(plot, element(label, name, "astGet", class)?));
     }
     frameset_get(plot, name)
 }
@@ -572,48 +795,48 @@ pub(crate) fn plot_get(plot: &Plot, name: &str) -> AstResult<String> {
 }
 
 /// Plot's `TestAttrib`.
-pub(crate) fn plot_test(plot: &Plot, name: &str) -> AstResult<bool> {
-    let simple: [(&str, FlagTest); 14] = [
-        ("tol", Plot::test_tol),
-        ("grid", Plot::test_grid),
-        ("tickall", Plot::test_tick_all),
-        ("forceexterior", Plot::test_force_exterior),
-        ("invisible", Plot::test_invisible),
-        ("border", Plot::test_border),
-        ("clipop", Plot::test_clip_op),
-        ("clip", Plot::test_clip),
-        ("grf", Plot::test_grf),
-        ("drawtitle", Plot::test_draw_title),
-        ("escape", Plot::test_escape),
-        ("titlegap", Plot::test_title_gap),
-        ("labelling", Plot::test_labelling),
-        ("textgaptype", Plot::test_text_gap_type),
+pub(crate) fn plot_test<P: PlotClass>(plot: &P, name: &str) -> AstResult<bool> {
+    let simple: [(&str, FlagTest<P>); 14] = [
+        ("tol", P::test_tol),
+        ("grid", P::test_grid),
+        ("tickall", P::test_tick_all),
+        ("forceexterior", P::test_force_exterior),
+        ("invisible", P::test_invisible),
+        ("border", P::test_border),
+        ("clipop", P::test_clip_op),
+        ("clip", P::test_clip),
+        ("grf", P::test_grf),
+        ("drawtitle", P::test_draw_title),
+        ("escape", P::test_escape),
+        ("titlegap", P::test_title_gap),
+        ("labelling", P::test_labelling),
+        ("textgaptype", P::test_text_gap_type),
     ];
     if let Some((_, test)) = simple.iter().find(|(n, _)| *n == name) {
         return Ok(test(plot));
     }
-    type AxisTest = fn(&Plot, usize) -> AstResult<bool>;
+    type AxisTest<P> = fn(&P, usize) -> AstResult<bool>;
     // C's TestAttrib has no arm for Centre, which goes on to the FrameSet
     // (c-library-quirks.md).
-    let axes: [(&str, AxisTest, bool); 18] = [
-        ("drawaxes", Plot::test_draw_axes, true),
-        ("abbrev", Plot::test_abbreviate, true),
-        ("edge", Plot::test_edge, false),
-        ("labelat", Plot::test_label_at, false),
-        ("gap", Plot::test_tick_gap, true),
-        ("loggap", Plot::test_log_gap, true),
-        ("numlabgap", Plot::test_num_lab_gap, true),
-        ("textlabgap", Plot::test_text_lab_gap, true),
-        ("labelup", Plot::test_label_up, true),
-        ("logplot", Plot::test_log_plot, true),
-        ("logticks", Plot::test_log_ticks, true),
-        ("loglabel", Plot::test_log_label, true),
-        ("numlab", Plot::test_num_lab, true),
-        ("mintick", Plot::test_min_tick, true),
-        ("textlab", Plot::test_text_lab, true),
-        ("labelunits", Plot::test_label_units, true),
-        ("majticklen", Plot::test_maj_tick_len, true),
-        ("minticklen", Plot::test_min_tick_len, true),
+    let axes: [(&str, AxisTest<P>, bool); 18] = [
+        ("drawaxes", P::test_draw_axes, true),
+        ("abbrev", P::test_abbreviate, true),
+        ("edge", P::test_edge, false),
+        ("labelat", P::test_label_at, false),
+        ("gap", P::test_tick_gap, true),
+        ("loggap", P::test_log_gap, true),
+        ("numlabgap", P::test_num_lab_gap, true),
+        ("textlabgap", P::test_text_lab_gap, true),
+        ("labelup", P::test_label_up, true),
+        ("logplot", P::test_log_plot, true),
+        ("logticks", P::test_log_ticks, true),
+        ("loglabel", P::test_log_label, true),
+        ("numlab", P::test_num_lab, true),
+        ("mintick", P::test_min_tick, true),
+        ("textlab", P::test_text_lab, true),
+        ("labelunits", P::test_label_units, true),
+        ("majticklen", P::test_maj_tick_len, true),
+        ("minticklen", P::test_min_tick_len, true),
     ];
     for (attr, test, unindexed) in axes {
         if unindexed && name == attr {
@@ -627,54 +850,53 @@ pub(crate) fn plot_test(plot: &Plot, name: &str) -> AstResult<bool> {
         return Ok(attr.test(plot, attr.default_element()));
     }
     if let Some((attr, label)) = style_name(name) {
-        return Ok(attr.test(plot, element(label, name, "astTest")?));
+        return Ok(attr.test(plot, element(label, name, "astTest", plot.attr_class())?));
     }
     frameset_test(plot, name)
 }
 
 /// Plot's `ClearAttrib`.
-pub(crate) fn plot_clear(plot: &mut Plot, name: &str) -> AstResult<()> {
-    let simple: [(&str, Clearer); 14] = [
-        ("tol", Plot::clear_tol),
-        ("grid", Plot::clear_grid),
-        ("tickall", Plot::clear_tick_all),
-        ("forceexterior", Plot::clear_force_exterior),
-        ("invisible", Plot::clear_invisible),
-        ("border", Plot::clear_border),
-        ("clipop", Plot::clear_clip_op),
-        ("clip", Plot::clear_clip),
-        ("grf", Plot::clear_grf),
-        ("drawtitle", Plot::clear_draw_title),
-        ("escape", Plot::clear_escape),
-        ("titlegap", Plot::clear_title_gap),
-        ("labelling", Plot::clear_labelling),
-        ("textgaptype", Plot::clear_text_gap_type),
+pub(crate) fn plot_clear<P: PlotClass>(plot: &mut P, name: &str) -> AstResult<()> {
+    let simple: [(&str, Clearer<P>); 14] = [
+        ("tol", P::clear_tol),
+        ("grid", P::clear_grid),
+        ("tickall", P::clear_tick_all),
+        ("forceexterior", P::clear_force_exterior),
+        ("invisible", P::clear_invisible),
+        ("border", P::clear_border),
+        ("clipop", P::clear_clip_op),
+        ("clip", P::clear_clip),
+        ("grf", P::clear_grf),
+        ("drawtitle", P::clear_draw_title),
+        ("escape", P::clear_escape),
+        ("titlegap", P::clear_title_gap),
+        ("labelling", P::clear_labelling),
+        ("textgaptype", P::clear_text_gap_type),
     ];
     if let Some((_, clear)) = simple.iter().find(|(n, _)| *n == name) {
-        clear(plot);
-        return Ok(());
+        return clear(plot);
     }
-    type AxisClear = fn(&mut Plot, usize) -> AstResult<()>;
-    let axes: [(&str, AxisClear, bool); 19] = [
-        ("drawaxes", Plot::clear_draw_axes, true),
-        ("abbrev", Plot::clear_abbreviate, true),
-        ("edge", Plot::clear_edge, false),
-        ("labelat", Plot::clear_label_at, false),
-        ("centre", Plot::clear_tick_centre, false),
-        ("gap", Plot::clear_tick_gap, true),
-        ("loggap", Plot::clear_log_gap, true),
-        ("numlabgap", Plot::clear_num_lab_gap, true),
-        ("textlabgap", Plot::clear_text_lab_gap, true),
-        ("labelup", Plot::clear_label_up, true),
-        ("logplot", Plot::clear_log_plot, true),
-        ("logticks", Plot::clear_log_ticks, true),
-        ("loglabel", Plot::clear_log_label, true),
-        ("numlab", Plot::clear_num_lab, true),
-        ("mintick", Plot::clear_min_tick, true),
-        ("textlab", Plot::clear_text_lab, true),
-        ("labelunits", Plot::clear_label_units, true),
-        ("majticklen", Plot::clear_maj_tick_len, true),
-        ("minticklen", Plot::clear_min_tick_len, true),
+    type AxisClear<P> = fn(&mut P, usize) -> AstResult<()>;
+    let axes: [(&str, AxisClear<P>, bool); 19] = [
+        ("drawaxes", P::clear_draw_axes, true),
+        ("abbrev", P::clear_abbreviate, true),
+        ("edge", P::clear_edge, false),
+        ("labelat", P::clear_label_at, false),
+        ("centre", P::clear_tick_centre, false),
+        ("gap", P::clear_tick_gap, true),
+        ("loggap", P::clear_log_gap, true),
+        ("numlabgap", P::clear_num_lab_gap, true),
+        ("textlabgap", P::clear_text_lab_gap, true),
+        ("labelup", P::clear_label_up, true),
+        ("logplot", P::clear_log_plot, true),
+        ("logticks", P::clear_log_ticks, true),
+        ("loglabel", P::clear_log_label, true),
+        ("numlab", P::clear_num_lab, true),
+        ("mintick", P::clear_min_tick, true),
+        ("textlab", P::clear_text_lab, true),
+        ("labelunits", P::clear_label_units, true),
+        ("majticklen", P::clear_maj_tick_len, true),
+        ("minticklen", P::clear_min_tick_len, true),
     ];
     for (attr, clear, unindexed) in axes {
         if unindexed && name == attr {
@@ -689,13 +911,13 @@ pub(crate) fn plot_clear(plot: &mut Plot, name: &str) -> AstResult<()> {
     }
     if let Some((attr, _)) = StyleAttr::from_name(name) {
         for &element in single_elements() {
-            attr.clear(plot, element);
+            attr.clear(plot, element)?;
         }
         return Ok(());
     }
     if let Some((attr, label)) = style_name(name) {
-        attr.clear(plot, element(label, name, "astClear")?);
-        return Ok(());
+        let element = element(label, name, "astClear", plot.attr_class())?;
+        return attr.clear(plot, element);
     }
     frameset_clear(plot, name)
 }

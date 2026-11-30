@@ -13,8 +13,12 @@
 //! strings the C library accepts, and gives the same values and the same
 //! errors.
 //!
-//! It covers `Plot`, `FrameSet`, the Frame classes `BasicFrame`, `SkyFrame`,
-//! `SpecFrame`, `DSBSpecFrame`, `TimeFrame` and `CmpFrame`, and `FitsChan`.
+//! It covers `Plot`, `Plot3D`, `FrameSet`, the Frame classes `BasicFrame`,
+//! `SkyFrame`, `SpecFrame`, `DSBSpecFrame`, `TimeFrame` and `CmpFrame`, and
+//! `FitsChan`. A Plot3D also takes a Plot attribute name with a plane suffix,
+//! `_XY`, `_XZ` or `_YZ` (`Grid_XY`, `Colour_YZ(Axes)`), which reaches the
+//! inner Plot of that plane alone; the suffix may name its axes in either
+//! order.
 //! Used on any other class it fails with an error saying that the class is
 //! not yet supported.
 // Without the feature only FitsChan's chain uses these helpers.
@@ -55,6 +59,8 @@ pub(crate) mod mapping;
 pub(crate) mod object;
 #[cfg(feature = "attribute-strings")]
 pub(crate) mod plot;
+#[cfg(feature = "attribute-strings")]
+pub(crate) mod plot3d;
 #[cfg(feature = "attribute-strings")]
 mod public;
 #[cfg(feature = "attribute-strings")]

@@ -1432,6 +1432,29 @@ macro_rules! region_frame_attrs {
     };
 }
 
+/// A Region's split as a Mapping: the Region of the axes picked, or the
+/// picked axes of its current Frame where its class cannot form one, as a
+/// Mapping whose outputs are the inputs given.
+// C: frame.c `MapSplit` (7153), which region.c inherits: astPickAxes of the
+// Region (region.c `PickAxes`) is the Mapping. A picked Frame that is not a
+// Mapping in the port is a UnitMap of its axes, as for a CmpFrame.
+macro_rules! region_mapping_map_split {
+    () => {
+        fn map_split_zero_based(
+            &self,
+            in_axes: &[usize],
+        ) -> $crate::error::AstResult<Option<(Vec<usize>, $crate::mappings::DynMapping)>> {
+            let axes: Vec<i32> = in_axes.iter().map(|&a| a as i32).collect();
+            $crate::frames::validate_axis_selection(self, &axes, "astPickAxes")?;
+            let picked = $crate::frames::Frame::pick_axes_snapshot(self, &axes)?;
+            Ok(Some((
+                in_axes.to_vec(),
+                $crate::frames::frame_as_component_mapping(picked.as_ref())?,
+            )))
+        }
+    };
+}
+
 /// The Mapping-side Ident of a Region, the same value as its Frame side.
 macro_rules! region_mapping_ident {
     () => {

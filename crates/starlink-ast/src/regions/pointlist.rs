@@ -605,8 +605,10 @@ impl Region for PointList {
         // PointList spanned by the selected base-Frame axes by slicing each
         // point's coordinates to those axes.
         let bfrm = self.data.frameset.base();
-        let target: Vec<i32> = axes.iter().map(|&a| a as i32).collect();
-        let frm = bfrm.pick_axes_snapshot(&target)?;
+        // C: astPickAxes, whose SubFrame overlays the Frame's attributes,
+        // ActiveUnit among them, onto the picked Frame.
+        let one_based: Vec<usize> = axes.iter().map(|&a| a + 1).collect();
+        let (frm, _) = crate::frames::pick_axes(bfrm, &one_based)?;
 
         let new_points: Vec<Vec<f64>> = self
             .data
@@ -897,6 +899,7 @@ impl Mapping for PointList {
     }
 
     region_mapping_ident!();
+    region_mapping_map_split!();
 
     // C's `Frame` overrides `astDoNotSimplify` to zero (frame.c:3511-3554): a
     // set `Ident` is a user label on a coordinate system, not a request to keep

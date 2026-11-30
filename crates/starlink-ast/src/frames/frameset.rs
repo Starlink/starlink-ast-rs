@@ -233,6 +233,14 @@ pub struct FrameSet {
     /// when this is true, as C's `GetBase`/`GetCurrent` exchange its stored
     /// `base`/`current`; a dump writes the stored ones.
     inverted: bool,
+    /// While a class built on this FrameSet makes a change, the remappings
+    /// the change asks for, each a 0-based Frame index and its Mapping, left
+    /// for that class to carry out; `None` the rest of the time.
+    // C: RemapFrame calls astSetCurrent through the vtab twice before it
+    // remaps (frameset.c:8664, :8672), which a Plot3D overrides to update its
+    // inner Plots; the class makes those calls itself and then remaps
+    // (`Plot3D::with_plot_integrity`).
+    deferred_remaps: Option<Vec<(usize, DynMapping)>>,
 }
 
 impl Clone for FrameSet {
@@ -262,6 +270,7 @@ impl Clone for FrameSet {
             mapping_flags: self.mapping_flags.clone(),
             use_defs: self.use_defs,
             inverted: self.inverted,
+            deferred_remaps: None,
         }
     }
 }
@@ -288,7 +297,13 @@ impl FrameSet {
         let maps: Vec<Option<DynMapping>> = self
             .edges
             .iter()
-            .map(|e| e.mapping.mapping_without_regions())
+            // A changed Mapping that is a Frame becomes a UnitMap
+            // (frameset.c `RemoveRegions`).
+            .map(|e| {
+                e.mapping
+                    .mapping_without_regions()
+                    .map(crate::mappings::frame_as_unit_map)
+            })
             .collect();
         let frames: Vec<Option<DynFrame>> = self
             .frames
@@ -330,6 +345,11 @@ impl FrameSet {
         if let Some(old) = base.as_frameset_mut() {
             return Self::taking_frames_of(old);
         }
+        // A class built on a FrameSet that gives no mutable access to it
+        // (a Plot3D) gives copies of its Frames.
+        if let Some(old) = base.as_frameset() {
+            return Self::taking_frames_of(&mut old.clone());
+        }
         Self {
             frames: vec![base],
             edges: Vec::new(),
@@ -346,6 +366,7 @@ impl FrameSet {
             mapping_flags: crate::mappings::MappingFlags::default(),
             use_defs: None,
             inverted: false,
+            deferred_remaps: None,
         }
     }
 
@@ -372,6 +393,7 @@ impl FrameSet {
             mapping_flags,
             use_defs: None,
             inverted: old.inverted,
+            deferred_remaps: None,
         }
     }
 
@@ -976,6 +998,10 @@ impl FrameSet {
     // `tidy_nodes` then collapses any node left redundant.
     pub fn remap_frame(&mut self, which: FrameRef, map: DynMapping) -> AstResult<()> {
         let idx = self.resolve(which)?;
+        if let Some(pending) = &mut self.deferred_remaps {
+            pending.push((idx, map));
+            return Ok(());
+        }
         // C clears the Variant of the Frame before remapping it, since its
         // variant Mappings are stored against the node it leaves; a Frame
         // that only mirrors another's variants keeps the mirror
@@ -984,9 +1010,31 @@ impl FrameSet {
         self.remap_node(idx, map)
     }
 
+    /// Leave the remappings asked for from now on to the caller, which
+    /// takes them with [`take_deferred_remaps`](FrameSet::take_deferred_remaps)
+    /// and carries each out with
+    /// [`drop_remapped_variants`](FrameSet::drop_remapped_variants) and
+    /// [`remap_node`](FrameSet::remap_node), as `remap_frame` would.
+    pub(crate) fn defer_remaps(&mut self) {
+        self.deferred_remaps = Some(Vec::new());
+    }
+
+    /// The remappings asked for since
+    /// [`defer_remaps`](FrameSet::defer_remaps), after which remappings are
+    /// carried out again as they are asked for.
+    pub(crate) fn take_deferred_remaps(&mut self) -> Vec<(usize, DynMapping)> {
+        self.deferred_remaps.take().unwrap_or_default()
+    }
+
+    /// Remove the variant Mappings of the Frame at 0-based `idx`, as
+    /// remapping it does first.
+    pub(crate) fn drop_remapped_variants(&mut self, idx: usize) {
+        self.frame_variants[idx] = None;
+    }
+
     /// Move the Frame at 0-based `idx` to a new node linked to its old one
     /// by `map`, keeping its variant Mappings.
-    fn remap_node(&mut self, idx: usize, map: DynMapping) -> AstResult<()> {
+    pub(crate) fn remap_node(&mut self, idx: usize, map: DynMapping) -> AstResult<()> {
         let old_node = self.node_map[idx];
 
         // Validate map dimensions match the frame's axis count.
@@ -1181,7 +1229,8 @@ impl FrameSet {
     /// It includes the masking effect of any Region on the path between the
     /// two Frames, the two Frames themselves included.
     /// For the same Frame at both ends, it is a
-    /// [`UnitMap`](crate::mappings::UnitMap), unless that Frame is a Region.
+    /// [`UnitMap`](crate::mappings::UnitMap), unless that Frame is a Region
+    /// or a CmpFrame holding one, which is then the Mapping.
     /// A Mapping can always be made, but it may not be able to perform the
     /// conversion: [`has_forward`](Mapping::has_forward) and
     /// [`has_inverse`](Mapping::has_inverse) tell.
@@ -1190,10 +1239,6 @@ impl FrameSet {
     ///
     /// - `ErrorCode::Frmin` when `from` or `to` is an index outside 1 to
     ///   [`nframe`](FrameSet::nframe), or is [`FrameRef::AllFrames`].
-    /// - `ErrorCode::Inter` when a Frame on the path is neither equivalent to
-    ///   a UnitMap nor a Region, as a CmpFrame holding a Region is not: the
-    ///   Mapping would be the Frame itself, which this library cannot yet
-    ///   express.
     /// - Passes on the error of composing the Mappings on the path.
     #[doc(alias = "astGetMapping")]
     // C: frameset.c `GetMapping` and `Span` (10263); the same-Frame case is
@@ -1219,9 +1264,7 @@ impl FrameSet {
     }
 
     /// The Mapping the Frame at `node` contributes to a path through it, if
-    /// it is not equivalent to a UnitMap (frameset.c `Span`). A Region is its
-    /// own Mapping; a CmpFrame holding a Region is such a Frame too, and is
-    /// an error (see `frame_as_mapping`).
+    /// it is not equivalent to a UnitMap (frameset.c `Span`).
     fn frame_mapping(&self, node: usize) -> AstResult<Option<DynMapping>> {
         let Some(idx) = self.node_map.iter().position(|&n| n == node) else {
             return Ok(None);
@@ -1230,30 +1273,15 @@ impl FrameSet {
     }
 
     /// The Frame at index `idx` as a Mapping, if it is not equivalent to a
-    /// UnitMap.
-    ///
-    /// A Frame that is neither equivalent to a UnitMap nor a Region (a
-    /// CmpFrame holding a Region) is an error.
+    /// UnitMap: a Region, a CmpFrame and a FrameSet are themselves.
+    // C returns the Frame itself as the Mapping; `frame_as_component_mapping`
+    // says what each Frame class is as a Mapping in this port.
     fn frame_as_mapping(&self, idx: usize) -> AstResult<Option<DynMapping>> {
         let frame = self.frames[idx].as_ref();
         if frame.is_unit_frame() {
             return Ok(None);
         }
-        if let Some(region) = crate::regions::any_as_region(frame.as_any()) {
-            return Ok(Some(region.clone_box()));
-        }
-        // C returns the Frame itself as the Mapping. The port's Frames are
-        // not Mappings, and a UnitMap standing in would give C's values but
-        // not C's structure: C keeps the CmpFrame node inside the composed
-        // path Mapping, which a UnitMap would simplify away. The gap is
-        // reported instead.
-        Err(AstError::new(
-            ErrorCode::Inter,
-            format!(
-                "astGetMapping(FrameSet): a {} that is not equivalent to a UnitMap cannot yet be used as a Mapping.",
-                super::class_name(frame)
-            ),
-        ))
+        Ok(Some(super::frame_as_component_mapping(frame)?))
     }
 
     // ------------------------------------------------------------------ //
@@ -1939,11 +1967,12 @@ macro_rules! frameset_attr {
 
 impl Frame for FrameSet {
     // frameset.c `Cast`: into a FrameSet class only if this is one of that
-    // class (so not into a Plot), and into any other class by casting the
-    // current Frame.
+    // class (so not into a Plot or Plot3D), and into any other class by
+    // casting the current Frame.
     fn cast(&self, other: &dyn Frame) -> AstResult<Option<DynFrame>> {
         if other.as_frameset().is_some() {
-            let is_plot = other.as_any().is::<crate::plot::Plot>();
+            let any = other.as_any();
+            let is_plot = any.is::<crate::plot::Plot>() || any.is::<crate::plot3d::Plot3D>();
             return Ok((!is_plot).then(|| self.snapshot()));
         }
         self.current().cast(other)
@@ -3305,6 +3334,7 @@ impl Serializable for FrameSet {
             use_defs: object
                 .get("UseDfs")
                 .map(|_| object.get_int("UseDfs", 1) != 0),
+            deferred_remaps: None,
         })
     }
 }

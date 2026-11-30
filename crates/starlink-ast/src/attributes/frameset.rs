@@ -34,13 +34,37 @@ use crate::fitschan::chr_match;
 use crate::frames::{DynFrame, Frame, FrameRef, FrameSet};
 use crate::mappings::{Mapping, UnitMap};
 
-/// A class that is a FrameSet: the FrameSet itself, and a Plot, which holds
-/// one. Errors name the object's own class.
+/// A class that is a FrameSet: the FrameSet itself, and a Plot or Plot3D,
+/// which holds one. Errors name the object's own class.
+///
+/// The methods with defaults are the FrameSet methods a subclass can
+/// override, which the attribute functions reach through the object as C
+/// reaches them through its virtual function table: a Plot3D brings its
+/// inner Plots up to date whenever its current Frame is selected.
 pub(crate) trait FrameSetClass: Frame {
     /// The FrameSet part of the object.
     fn fs(&self) -> &FrameSet;
     /// The FrameSet part of the object, for changing.
     fn fs_mut(&mut self) -> &mut FrameSet;
+
+    /// Select the current Frame.
+    // C: astSetCurrent.
+    fn select_current(&mut self, which: FrameRef) -> AstResult<()> {
+        self.fs_mut().set_current(which)
+    }
+
+    /// Clear the Current attribute.
+    // C: astClearCurrent.
+    fn unselect_current(&mut self) -> AstResult<()> {
+        self.fs_mut().clear_current();
+        Ok(())
+    }
+
+    /// Remap the current Frame with `map`.
+    // C: astRemapFrame( this, AST__CURRENT, map ).
+    fn remap_current(&mut self, map: crate::mappings::DynMapping) -> AstResult<()> {
+        self.fs_mut().remap_frame(FrameRef::Current, map)
+    }
 }
 
 impl FrameSetClass for FrameSet {
@@ -121,7 +145,7 @@ fn restore_integrity<F: FrameSetClass + ?Sized>(obj: &mut F) -> AstResult<()> {
     if map.as_ref().as_any().is::<UnitMap>() {
         return Ok(());
     }
-    obj.fs_mut().remap_frame(FrameRef::Current, map)
+    obj.remap_current(map)
 }
 
 /// Run `work`, a string of settings or a list of names to clear, as one
@@ -268,10 +292,10 @@ const READ_ONLY: [&str; 9] = [
 /// restored first and recorded afresh after.
 fn change_current<F: FrameSetClass + ?Sized>(
     obj: &mut F,
-    change: impl FnOnce(&mut FrameSet) -> AstResult<()>,
+    change: impl FnOnce(&mut F) -> AstResult<()>,
 ) -> AstResult<()> {
     restore_integrity(obj)?;
-    change(obj.fs_mut())?;
+    change(obj)?;
     record_integrity(obj);
     Ok(())
 }
@@ -294,7 +318,7 @@ pub(crate) fn frameset_set<F: FrameSetClass + ?Sized>(obj: &mut F, setting: &str
         }
     } else if let Some(v) = int_value(setting, "current") {
         let which = frame_ref(obj, v, "astSetCurrent")?;
-        change_current(obj, |fs| fs.set_current(which))
+        change_current(obj, |o| o.select_current(which))
     } else if let Some(v) = keyword_value(setting, "current") {
         let found = frame_by_word(
             obj,
@@ -304,7 +328,7 @@ pub(crate) fn frameset_set<F: FrameSetClass + ?Sized>(obj: &mut F, setting: &str
             "Current",
         )?;
         match found {
-            Some(which) => change_current(obj, |fs| fs.set_current(which)),
+            Some(which) => change_current(obj, |o| o.select_current(which)),
             None => Ok(()),
         }
     } else if let Some(v) = string_value(setting, "id") {
@@ -312,8 +336,8 @@ pub(crate) fn frameset_set<F: FrameSetClass + ?Sized>(obj: &mut F, setting: &str
     } else if let Some(v) = string_value(setting, "ident") {
         obj.set_ident(v)
     } else if let Some(v) = int_value(setting, "invert") {
-        change_current(obj, |fs| {
-            Mapping::set_invert(fs, v != 0);
+        change_current(obj, |o| {
+            Mapping::set_invert(o.fs_mut(), v != 0);
             Ok(())
         })
     } else if let Some(v) = int_value(setting, "report") {
@@ -377,16 +401,13 @@ pub(crate) fn frameset_clear<F: FrameSetClass + ?Sized>(obj: &mut F, name: &str)
     match name {
         "base" => obj.fs_mut().clear_base(),
         "current" => {
-            return change_current(obj, |fs| {
-                fs.clear_current();
-                Ok(())
-            });
+            return change_current(obj, |o| o.unselect_current());
         }
         "id" => return obj.clear_id(),
         "ident" => return obj.clear_ident(),
         "invert" => {
-            return change_current(obj, |fs| {
-                Mapping::clear_invert(fs);
+            return change_current(obj, |o| {
+                Mapping::clear_invert(o.fs_mut());
                 Ok(())
             });
         }

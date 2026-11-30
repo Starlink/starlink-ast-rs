@@ -1575,8 +1575,10 @@ impl Region for Interval {
         // spanned by the selected base-Frame axes by slicing the lbnd/ubnd
         // defining points to those axes.
         let bfrm = self.data.frameset.base();
-        let target: Vec<i32> = axes.iter().map(|&a| a as i32).collect();
-        let frm = bfrm.pick_axes_snapshot(&target)?;
+        // C: astPickAxes, whose SubFrame overlays the Frame's attributes,
+        // ActiveUnit among them, onto the picked Frame.
+        let one_based: Vec<usize> = axes.iter().map(|&a| a + 1).collect();
+        let (frm, _) = crate::frames::pick_axes(bfrm, &one_based)?;
 
         let lbnd: Vec<f64> = axes.iter().map(|&a| self.data.points[0][a]).collect();
         let ubnd: Vec<f64> = axes.iter().map(|&a| self.data.points[1][a]).collect();
@@ -1920,6 +1922,7 @@ impl Mapping for Interval {
     }
 
     region_mapping_ident!();
+    region_mapping_map_split!();
 
     // C's `Frame` overrides `astDoNotSimplify` to zero (frame.c:3511-3554): a
     // set `Ident` is a user label on a coordinate system, not a request to keep

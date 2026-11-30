@@ -21,10 +21,10 @@ Region simplify, then works through four ways of re-expressing the Box: an
 explicit PermMap axis swap, a best-fitting Box in the current Frame, a Polygon
 for the 2-D case, and a split into a Prism.
 
-`BoxRegion::map_merge` (`box_region.rs:2070 (fn map_merge)`) delegates to
+`BoxRegion::map_merge` (`box_region.rs:2073 (fn map_merge)`) delegates to
 `simplify::region_map_merge` (`mappings/simplify.rs:1794-1858 (fn region_map_merge)`);
-`BoxRegion::region_merge` is `box_region.rs:1590-1766 (fn region_merge)` and
-`BoxRegion::simplified` is `box_region.rs:1937-2033 (fn simplified)`. The four
+`BoxRegion::region_merge` is `box_region.rs:1592-1768 (fn region_merge)` and
+`BoxRegion::simplified` is `box_region.rs:1940-2036 (fn simplified)`. The four
 merge helpers shared with `Interval`, `NullRegion` and `PointList` live in
 `merge_util.rs:68-85 (fn apply_merge_scaling_to)`,
 `merge_util.rs:142-191 (fn finish_region_merge)`,
@@ -53,54 +53,54 @@ merge helpers shared with `Interval`, `NullRegion` and `PointList` live in
 | 18 | Return the result | box.c:1632-1634 (fn MapMerge) | mappings/simplify.rs:1858 (fn region_map_merge) | architecture | ported |
 | 19 | `MergeBox`: initialize the returned pointer and the working arrays | box.c:1718-1720 (fn MergeBox) | -- | ceremony | n/a: the Rust returns `Option<DynMapping>`, so "no merge" is `None` |
 | 20 | Check the local error status and bail out | box.c:1721-1723 (fn MergeBox) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 21 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | box.c:1724-1730 (fn MergeBox) | box_region.rs:1599-1603 (fn region_merge) | architecture | ported |
-| 22 | Get the Negated attributes of the two Regions | box.c:1731-1734 (fn MergeBox) | box_region.rs:1605 (fn region_merge) | architecture | ported |
-| 23 | Get the number of axes in the two supplied Regions | box.c:1735-1738 (fn MergeBox) | box_region.rs:1606-1607 (fn region_merge) | architecture | ported |
-| 24 | Get the number of axes the combination will have | box.c:1739-1742 (fn MergeBox) | box_region.rs:1612 (fn region_merge) | architecture | ported |
-| 25 | Get the base Frames from the two Region FrameSets | box.c:1743-1747 (fn MergeBox) | box_region.rs:1682-1685 (fn region_merge) | architecture | ported |
-| 26 | Combine them into a single CmpFrame, in the requested order, for use in creating any new Region | box.c:1748-1753 (fn MergeBox) | box_region.rs:1686-1690 (fn region_merge) | architecture | ported |
+| 21 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | box.c:1724-1730 (fn MergeBox) | box_region.rs:1601-1605 (fn region_merge) | architecture | ported |
+| 22 | Get the Negated attributes of the two Regions | box.c:1731-1734 (fn MergeBox) | box_region.rs:1607 (fn region_merge) | architecture | ported |
+| 23 | Get the number of axes in the two supplied Regions | box.c:1735-1738 (fn MergeBox) | box_region.rs:1608-1609 (fn region_merge) | architecture | ported |
+| 24 | Get the number of axes the combination will have | box.c:1739-1742 (fn MergeBox) | box_region.rs:1614 (fn region_merge) | architecture | ported |
+| 25 | Get the base Frames from the two Region FrameSets | box.c:1743-1747 (fn MergeBox) | box_region.rs:1684-1687 (fn region_merge) | architecture | ported |
+| 26 | Combine them into a single CmpFrame, in the requested order, for use in creating any new Region | box.c:1748-1753 (fn MergeBox) | box_region.rs:1688-1692 (fn region_merge) | architecture | ported |
 | 27 | Annul the two base Frame pointers | box.c:1754-1756 (fn MergeBox) | -- | ceremony | n/a: owned values are dropped |
 | 28 | Indicate we do not yet have a merged Region | box.c:1757-1759 (fn MergeBox) | -- | ceremony | n/a: the Rust builds an `Option<MergedRegion>`, so "no merge yet" is the `None` any arm can return |
-| 29 | First attempt to merge with another Box, giving a Box, which needs both Boxes un-negated | box.c:1760-1763 (fn MergeBox) | box_region.rs:1623-1625 (fn region_merge) | architecture | ported |
+| 29 | First attempt to merge with another Box, giving a Box, which needs both Boxes un-negated | box.c:1760-1763 (fn MergeBox) | box_region.rs:1625-1627 (fn region_merge) | architecture | ported |
 | 30 | Allocate memory to store the center and corner of the returned Box | box.c:1764-1767 (fn MergeBox) | -- | ceremony | n/a: a `Vec` grows as the values are appended |
-| 31 | Copy the centers and corners from the two supplied Boxes into those arrays, in the requested order | box.c:1768-1777 (fn MergeBox) | box_region.rs:1628-1629 (fn region_merge),1614-1625 (fn region_merge) | architecture | ported |
+| 31 | Copy the centers and corners from the two supplied Boxes into those arrays, in the requested order | box.c:1768-1777 (fn MergeBox) | box_region.rs:1630-1631 (fn region_merge),1616-1627 (fn region_merge) | architecture | ported |
 | 32 | Create the new Box, initially with no uncertainty | box.c:1778-1781 (fn MergeBox) | merge_util.rs:168-172 (fn finish_region_merge) | architecture | ported |
 | 33 | Free the center and corner arrays | box.c:1782-1785 (fn MergeBox) | -- | ceremony | n/a: owned values are dropped |
-| 34 | Now attempt to merge with an Interval, giving an Interval, which needs both Regions un-negated | box.c:1786-1789 (fn MergeBox) | box_region.rs:1632-1634 (fn region_merge) | architecture | ported |
+| 34 | Now attempt to merge with an Interval, giving an Interval, which needs both Regions un-negated | box.c:1786-1789 (fn MergeBox) | box_region.rs:1634-1636 (fn region_merge) | architecture | ported |
 | 35 | Allocate memory to store the bounds of the returned Interval | box.c:1790-1793 (fn MergeBox) | -- | ceremony | n/a: a `Vec` grows as the bounds are appended |
-| 36 | Copy the center and corner from the supplied Box into its part of those arrays | box.c:1794-1804 (fn MergeBox) | box_region.rs:1637 (fn region_merge) | architecture | ported |
+| 36 | Copy the center and corner from the supplied Box into its part of those arrays | box.c:1794-1804 (fn MergeBox) | box_region.rs:1639 (fn region_merge) | architecture | ported |
 | 37 | Convert those center and corner positions into upper and lower bounds, swapping any pair the conversion inverts | box.c:1805-1816 (fn MergeBox) | box_region.rs:656-676 (fn bounds) | architecture | ported |
-| 38 | Get the bounds from the Interval and add them into those arrays | box.c:1817-1823 (fn MergeBox) | box_region.rs:1638-1639 (fn region_merge) | architecture | ported |
+| 38 | Get the bounds from the Interval and add them into those arrays | box.c:1817-1823 (fn MergeBox) | box_region.rs:1640-1641 (fn region_merge) | architecture | ported |
 | 39 | Create the new Interval, initially with no uncertainty | box.c:1824-1827 (fn MergeBox) | merge_util.rs:163-167 (fn finish_region_merge) | architecture | ported |
 | 40 | Free the bounds arrays | box.c:1828-1831 (fn MergeBox) | -- | ceremony | n/a: owned values are dropped |
-| 41 | Now attempt to merge with a NullRegion, giving an Interval; the NullRegion must be negated and the Box must not | box.c:1832-1835 (fn MergeBox) | box_region.rs:1642-1645 (fn region_merge) | architecture | ported |
+| 41 | Now attempt to merge with a NullRegion, giving an Interval; the NullRegion must be negated and the Box must not | box.c:1832-1835 (fn MergeBox) | box_region.rs:1644-1647 (fn region_merge) | architecture | ported |
 | 42 | Allocate memory to store the bounds of the returned Interval | box.c:1836-1839 (fn MergeBox) | -- | ceremony | n/a: a `Vec` grows as the bounds are appended |
-| 43 | Copy the center and corner from the supplied Box into its part of those arrays | box.c:1840-1850 (fn MergeBox) | box_region.rs:1648 (fn region_merge) | architecture | ported |
+| 43 | Copy the center and corner from the supplied Box into its part of those arrays | box.c:1840-1850 (fn MergeBox) | box_region.rs:1650 (fn region_merge) | architecture | ported |
 | 44 | Convert those center and corner positions into upper and lower bounds | box.c:1851-1861 (fn MergeBox) | box_region.rs:656-676 (fn bounds) | architecture | ported |
-| 45 | Fill the NullRegion's axes with bad values to mark them unbounded | box.c:1862-1874 (fn MergeBox) | box_region.rs:1649-1651 (fn region_merge) | architecture | ported |
+| 45 | Fill the NullRegion's axes with bad values to mark them unbounded | box.c:1862-1874 (fn MergeBox) | box_region.rs:1651-1653 (fn region_merge) | architecture | ported |
 | 46 | Create the new Interval, initially with no uncertainty | box.c:1875-1879 (fn MergeBox) | merge_util.rs:163-167 (fn finish_region_merge) | architecture | ported |
 | 47 | Free the bounds arrays | box.c:1880-1883 (fn MergeBox) | -- | ceremony | n/a: owned values are dropped |
-| 48 | Now attempt to merge with a PointList, giving a PointList, which needs both Regions un-negated | box.c:1884-1887 (fn MergeBox) | box_region.rs:1654-1658 (fn region_merge) | architecture | ported |
-| 49 | The Box must have zero width on every axis; get its center and corner | box.c:1888-1893 (fn MergeBox) | box_region.rs:1661 (fn region_merge) | architecture | ported |
+| 48 | Now attempt to merge with a PointList, giving a PointList, which needs both Regions un-negated | box.c:1884-1887 (fn MergeBox) | box_region.rs:1656-1660 (fn region_merge) | architecture | ported |
+| 49 | The Box must have zero width on every axis; get its center and corner | box.c:1888-1893 (fn MergeBox) | box_region.rs:1663 (fn region_merge) | architecture | ported |
 | 50 | Get the size of the Box's base-Frame uncertainty region | box.c:1894-1899 (fn MergeBox) | merge_util.rs:246-266 (fn region_is_point) | architecture | ported |
 | 51 | Refuse the merge unless every axis width is below a quarter of the uncertainty on that axis | box.c:1900-1912 (fn MergeBox) | merge_util.rs:268-272 (fn region_is_point) | architecture | ported |
-| 52 | Go on to create a new PointList only if the Box is a point | box.c:1913-1915 (fn MergeBox) | box_region.rs:1662-1664 (fn region_merge) | architecture | ported |
-| 53 | Get a PointSet holding the supplied PointList's axis values, its point count and pointers to its arrays | box.c:1916-1922 (fn MergeBox) | box_region.rs:1650-1653 (fn region_merge) | architecture | ported |
+| 52 | Go on to create a new PointList only if the Box is a point | box.c:1913-1915 (fn MergeBox) | box_region.rs:1664-1666 (fn region_merge) | architecture | ported |
+| 53 | Get a PointSet holding the supplied PointList's axis values, its point count and pointers to its arrays | box.c:1916-1922 (fn MergeBox) | box_region.rs:1652-1655 (fn region_merge) | architecture | ported |
 | 54 | Create a new PointSet with room for the same points but the extra axes, and get pointers to its arrays | box.c:1923-1927 (fn MergeBox) | -- | ceremony | n/a: the merged points are a `Vec<Vec<f64>>` built one point at a time, so there is no PointSet to size in advance |
-| 55 | Copy the PointList axis values into the new PointSet, in the requested order | box.c:1928-1937 (fn MergeBox) | box_region.rs:1669 (fn region_merge),1614-1625 (fn region_merge) | architecture | ported |
-| 56 | Add the axis values the Box center defines to every point | box.c:1938-1943 (fn MergeBox) | box_region.rs:1608 (fn region_merge),1673 (fn region_merge) | architecture | ported |
+| 55 | Copy the PointList axis values into the new PointSet, in the requested order | box.c:1928-1937 (fn MergeBox) | box_region.rs:1671 (fn region_merge),1616-1627 (fn region_merge) | architecture | ported |
+| 56 | Add the axis values the Box center defines to every point | box.c:1938-1943 (fn MergeBox) | box_region.rs:1610 (fn region_merge),1675 (fn region_merge) | architecture | ported |
 | 57 | Create the new PointList, initially with no uncertainty | box.c:1944-1948 (fn MergeBox) | merge_util.rs:173-177 (fn finish_region_merge) | architecture | ported |
 | 58 | Free the two PointSets, the center, corner and bounds arrays and the uncertainty | box.c:1949-1961 (fn MergeBox) | -- | ceremony | n/a: owned values are dropped |
 | 59 | If a new Region was created above, propagate the supplied Region's remaining attributes to it | box.c:1962-1966 (fn MergeBox) | merge_util.rs:151-160 (fn finish_region_merge) | architecture | ported |
 | 60 | Ensure the Negated attribute the constructors set is not the one the overlay left | box.c:1967-1971 (fn MergeBox) | merge_util.rs:158 (fn finish_region_merge) | architecture | ported |
 | 61 | Assign the new Region an uncertainty only when both supplied Regions have one | box.c:1972-1975 (fn MergeBox) | merge_util.rs:301-303 (fn combine_uncertainties) | architecture | ported |
-| 62 | Get the base-Frame uncertainties from the two supplied Regions | box.c:1976-1979 (fn MergeBox) | box_region.rs:1724-1728 (fn region_merge) | architecture | ported |
+| 62 | Get the base-Frame uncertainties from the two supplied Regions | box.c:1976-1979 (fn MergeBox) | box_region.rs:1726-1730 (fn region_merge) | architecture | ported |
 | 63 | Combine them into a single Prism, in the correct order | box.c:1980-1986 (fn MergeBox) | merge_util.rs:304 (fn combine_uncertainties),306 (fn combine_uncertainties) | architecture | ported |
 | 64 | Attempt to simplify the Prism | box.c:1987-1989 (fn MergeBox) | merge_util.rs:304 (fn combine_uncertainties) | architecture | ported |
 | 65 | Use the simplified Prism as the uncertainty for the returned Region | box.c:1990-1992 (fn MergeBox) | merge_util.rs:180-182 (fn finish_region_merge) | architecture | ported |
 | 66 | Free the uncertainty resources | box.c:1993-1999 (fn MergeBox) | -- | ceremony | n/a: owned values are dropped |
-| 67 | Get the current Frames from the two Region FrameSets and combine them into one CmpFrame | box.c:2000-2010 (fn MergeBox) | box_region.rs:1692-1699 (fn region_merge) | architecture | ported |
-| 68 | Get the two base-to-current Mappings and combine them into one parallel CmpMap connecting the two combined Frames | box.c:2011-2024 (fn MergeBox) | box_region.rs:1701-1723 (fn region_merge) | architecture | ported |
+| 67 | Get the current Frames from the two Region FrameSets and combine them into one CmpFrame | box.c:2000-2010 (fn MergeBox) | box_region.rs:1694-1701 (fn region_merge) | architecture | ported |
+| 68 | Get the two base-to-current Mappings and combine them into one parallel CmpMap connecting the two combined Frames | box.c:2011-2024 (fn MergeBox) | box_region.rs:1703-1725 (fn region_merge) | architecture | ported |
 | 69 | Map the new Region into the new current Frame | box.c:2025-2027 (fn MergeBox) | merge_util.rs:181 (fn finish_region_merge) | architecture | ported |
 | 70 | The result's FillFactor is the product of the two supplied FillFactors | box.c:2028-2034 (fn MergeBox) | merge_util.rs:72-74 (fn apply_merge_scaling_to) | architecture | ported |
 | 71 | Scale the result's MeshSize only when either supplied MeshSize was set | box.c:2035-2042 (fn MergeBox) | merge_util.rs:76 (fn apply_merge_scaling_to) | architecture | ported |
@@ -114,18 +114,18 @@ merge helpers shared with `Interval`, `NullRegion` and `PointList` live in
 | 79 | `Simplify`: initialize the returned pointer and the working pointers | box.c:3673-3675 (fn Simplify) | -- | ceremony | n/a: the Rust returns `AstResult<(DynMapping, bool)>`, so "no change" is the `false` flag |
 | 80 | Check the global error status and bail out | box.c:3676-3678 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 81 | Obtain a pointer to the Region structure | box.c:3679-3681 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 82 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | box.c:3682-3685 (fn Simplify) | box_region.rs:1938 (fn simplified) | architecture | ported |
-| 83 | Note whether that simplified anything, by pointer inequality | box.c:3686-3690 (fn Simplify) | box_region.rs:1939 (fn simplified) | architecture | ported |
-| 84 | Get the Mapping from base to current Frame | box.c:3691-3693 (fn Simplify) | box_region.rs:1950-1954 (fn simplified) | architecture | ported |
-| 85 | Get that Mapping's input and output counts | box.c:3694-3697 (fn Simplify) | box_region.rs:2007 (fn simplified) | architecture | ported |
-| 86 | If the Mapping is a PermMap, swap the Box axes explicitly rather than fitting through a mesh | box.c:3698-3702 (fn Simplify) | box_region.rs:1962 (fn simplified) | architecture | ported |
+| 82 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | box.c:3682-3685 (fn Simplify) | box_region.rs:1941 (fn simplified) | architecture | ported |
+| 83 | Note whether that simplified anything, by pointer inequality | box.c:3686-3690 (fn Simplify) | box_region.rs:1942 (fn simplified) | architecture | ported |
+| 84 | Get the Mapping from base to current Frame | box.c:3691-3693 (fn Simplify) | box_region.rs:1953-1957 (fn simplified) | architecture | ported |
+| 85 | Get that Mapping's input and output counts | box.c:3694-3697 (fn Simplify) | box_region.rs:2010 (fn simplified) | architecture | ported |
+| 86 | If the Mapping is a PermMap, swap the Box axes explicitly rather than fitting through a mesh | box.c:3698-3702 (fn Simplify) | box_region.rs:1965 (fn simplified) | architecture | ported |
 | 87 | See whether the new Box is Negated and Closed | box.c:3703-3706 (fn Simplify) | box_region.rs:542-543 (fn simplify_over_permmap) | architecture | ported |
 | 88 | Get a pointer to the Box structure | box.c:3707-3709 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
 | 89 | Ensure the cached center and extent are up to date | box.c:3710-3712 (fn Simplify) | box_region.rs:544 (fn simplify_over_permmap) | ceremony | ported |
 | 90 | Get the input and output permutation arrays and the constants from the PermMap | box.c:3713-3718 (fn Simplify) | box_region.rs:548-550 (fn simplify_over_permmap) | architecture | ported |
 | 91 | Allocate memory to hold the current-Frame axis bounds, unset | box.c:3719-3723 (fn Simplify) | box_region.rs:552-553 (fn simplify_over_permmap) | architecture | ported |
 | 92 | Check the pointers can be used safely | box.c:3724-3726 (fn Simplify) | -- | ceremony | n/a: `Vec` allocation either succeeds or aborts, so there is no pointer to test |
-| 93 | Set the flags saying the Box simplifies and gives neither a NullRegion nor an Interval | box.c:3727-3732 (fn Simplify) | box_region.rs:554-555 (fn simplify_over_permmap),1975 (fn simplified) | architecture | ported |
+| 93 | Set the flags saying the Box simplifies and gives neither a NullRegion nor an Interval | box.c:3727-3732 (fn Simplify) | box_region.rs:554-555 (fn simplify_over_permmap),1978 (fn simplified) | architecture | ported |
 | 94 | Check each output, which is an axis of the current Frame | box.c:3733-3736 (fn Simplify) | box_region.rs:562 (fn simplify_over_permmap) | architecture | ported |
 | 95 | Find the input feeding that output under the forward transformation | box.c:3737-3740 (fn Simplify) | box_region.rs:563 (fn simplify_over_permmap) | architecture | ported |
 | 96 | An output fed a constant gets both limits equal to that constant | box.c:3741-3746 (fn Simplify) | box_region.rs:564-569 (fn simplify_over_permmap) | architecture | ported |
@@ -147,16 +147,16 @@ merge helpers shared with `Interval`, `NullRegion` and `PointList` live in
 | 112 | Negate the new Region if the original Box was negated | box.c:3841-3843 (fn Simplify) | box_region.rs:639-641 (fn simplify_over_permmap) | architecture | ported |
 | 113 | Free the uncertainty and Frame pointers | box.c:3844-3850 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 114 | Free the permutation arrays, the constants and the bounds arrays | box.c:3851-3857 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 115 | If the Mapping is neither a PermMap nor a UnitMap, try re-defining the Box within its current Frame, testing the result by transforming its boundary | box.c:3858-3864 (fn Simplify) | box_region.rs:1983 (fn simplified) | architecture | ported |
-| 116 | Get a pointer to the current Frame | box.c:3865-3867 (fn Simplify) | box_region.rs:1993 (fn simplified) | architecture | ported |
-| 117 | Get a mesh of points covering the Box in its current Frame | box.c:3868-3870 (fn Simplify) | box_region.rs:1989-1991 (fn simplified) | architecture | ported |
-| 118 | Get the Region describing the positional uncertainty in the current Frame | box.c:3871-3874 (fn Simplify) | box_region.rs:1992 (fn simplified) | architecture | ported |
-| 119 | Find the best-fitting current-Frame Box through those points | box.c:3875-3878 (fn Simplify) | box_region.rs:1994 (fn simplified),761 (fn best_box) | architecture | ported |
-| 120 | See whether every mesh point falls on that Box's boundary, to within the uncertainty | box.c:3879-3882 (fn Simplify) | box_region.rs:1995-1998 (fn simplified) | architecture | ported |
-| 121 | If so, check the converse, transforming the fitted Box's own mesh into the original base Frame for `astRegPins` | box.c:3883-3890 (fn Simplify) | box_region.rs:2000-2003 (fn simplified) | architecture | ported |
-| 122 | If so, use the new Box in place of the original | box.c:3891-3896 (fn Simplify) | box_region.rs:2004-2005 (fn simplified) | architecture | ported |
+| 115 | If the Mapping is neither a PermMap nor a UnitMap, try re-defining the Box within its current Frame, testing the result by transforming its boundary | box.c:3858-3864 (fn Simplify) | box_region.rs:1986 (fn simplified) | architecture | ported |
+| 116 | Get a pointer to the current Frame | box.c:3865-3867 (fn Simplify) | box_region.rs:1996 (fn simplified) | architecture | ported |
+| 117 | Get a mesh of points covering the Box in its current Frame | box.c:3868-3870 (fn Simplify) | box_region.rs:1992-1994 (fn simplified) | architecture | ported |
+| 118 | Get the Region describing the positional uncertainty in the current Frame | box.c:3871-3874 (fn Simplify) | box_region.rs:1995 (fn simplified) | architecture | ported |
+| 119 | Find the best-fitting current-Frame Box through those points | box.c:3875-3878 (fn Simplify) | box_region.rs:1997 (fn simplified),761 (fn best_box) | architecture | ported |
+| 120 | See whether every mesh point falls on that Box's boundary, to within the uncertainty | box.c:3879-3882 (fn Simplify) | box_region.rs:1998-2001 (fn simplified) | architecture | ported |
+| 121 | If so, check the converse, transforming the fitted Box's own mesh into the original base Frame for `astRegPins` | box.c:3883-3890 (fn Simplify) | box_region.rs:2003-2006 (fn simplified) | architecture | ported |
+| 122 | If so, use the new Box in place of the original | box.c:3891-3896 (fn Simplify) | box_region.rs:2007-2008 (fn simplified) | architecture | ported |
 | 123 | Free the fitted Box's mesh | box.c:3897-3899 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 124 | Otherwise, for a 2-D Box, see whether a Polygon represents it accurately | box.c:3900-3904 (fn Simplify) | box_region.rs:2007 (fn simplified) | architecture | ported |
+| 124 | Otherwise, for a 2-D Box, see whether a Polygon represents it accurately | box.c:3900-3904 (fn Simplify) | box_region.rs:2010 (fn simplified) | architecture | ported |
 | 125 | Create a PointSet holding the base-Frame axis values at the four corners of the Box | box.c:3905-3909 (fn Simplify) | -- | ceremony | n/a: the four corners are a fixed-size array rebuilt per winding at box_region.rs:472-486 (fn convert_to_polygon), so there is no PointSet to allocate up front |
 | 126 | Get the Box structure and refresh its cached center and extent | box.c:3910-3912 (fn Simplify) | box_region.rs:438-441 (fn convert_to_polygon) | architecture | ported |
 | 127 | For a SkyFrame, transform the Box center into the current Frame to test the winding against | box.c:3913-3921 (fn Simplify) | box_region.rs:435 (fn convert_to_polygon),453-459 (fn convert_to_polygon) | architecture | ported |
@@ -170,15 +170,15 @@ merge helpers shared with `Interval`, `NullRegion` and `PointList` live in
 | 135 | Free the rejected Polygon and its transformed corners | box.c:3985-3988 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 136 | Free the SkyFrame center-probe PointSets | box.c:3989-3994 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 137 | See whether every point of the Box mesh falls on the Polygon's boundary, to within the uncertainty | box.c:3995-4000 (fn Simplify) | box_region.rs:521 (fn convert_to_polygon) | architecture | ported |
-| 138 | If so, use the new Polygon in place of the original Box | box.c:4001-4006 (fn Simplify) | box_region.rs:522-525 (fn convert_to_polygon),2010-2013 (fn simplified) | architecture | ported |
+| 138 | If so, use the new Polygon in place of the original Box | box.c:4001-4006 (fn Simplify) | box_region.rs:522-525 (fn convert_to_polygon),2013-2016 (fn simplified) | architecture | ported |
 | 139 | Free the Polygon and the corner PointSet | box.c:4007-4013 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 140 | Failing everything so far, split the Box across two axis subsets and join the two simplified halves into a Prism | box.c:4014-4022 (fn Simplify) | box_region.rs:2019 (fn simplified),328 (fn convert_to_prism) | architecture | ported |
-| 141 | Adopt the Prism if it is not a clone of the Box, and annul it otherwise | box.c:4023-4031 (fn Simplify) | box_region.rs:2019-2021 (fn simplified),417 (fn convert_to_prism) | architecture | ported |
+| 140 | Failing everything so far, split the Box across two axis subsets and join the two simplified halves into a Prism | box.c:4014-4022 (fn Simplify) | box_region.rs:2022 (fn simplified),328 (fn convert_to_prism) | architecture | ported |
+| 141 | Adopt the Prism if it is not a clone of the Box, and annul it otherwise | box.c:4023-4031 (fn Simplify) | box_region.rs:2022-2024 (fn simplified),417 (fn convert_to_prism) | architecture | ported |
 | 142 | Free the Frame, mesh, uncertainty, fitted Box and the base-to-current Mapping | box.c:4032-4040 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 143 | If anything simplified, overlay the supplied Region's attributes onto the result and return it | box.c:4041-4048 (fn Simplify) | box_region.rs:2030-2032 (fn simplified) | architecture | ported |
-| 144 | Otherwise annul the working Region and return a clone of the supplied pointer | box.c:4049-4053 (fn Simplify) | box_region.rs:2033-2035 (fn simplified) | architecture | ported |
+| 143 | If anything simplified, overlay the supplied Region's attributes onto the result and return it | box.c:4041-4048 (fn Simplify) | box_region.rs:2033-2035 (fn simplified) | architecture | ported |
+| 144 | Otherwise annul the working Region and return a clone of the supplied pointer | box.c:4049-4053 (fn Simplify) | box_region.rs:2036-2038 (fn simplified) | architecture | ported |
 | 145 | Annul the returned pointer if an error occurred | box.c:4054-4056 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, and owned values are dropped |
-| 146 | Return the result | box.c:4057-4059 (fn Simplify) | box_region.rs:2032 (fn simplified),2035 (fn simplified) | architecture | ported |
+| 146 | Return the result | box.c:4057-4059 (fn Simplify) | box_region.rs:2035 (fn simplified),2038 (fn simplified) | architecture | ported |
 
 ## Row 1 — the merged-pair index starts at zero
 
@@ -239,7 +239,7 @@ NullRegion. A permutation that is not bi-directional refuses the simplification
 altogether, and because C clears `simpler` at `box.c:4049 (fn Simplify)` rather than
 merely declining to improve on it, that refusal discards the parent Region
 simplification with it. The port clears the same flag at
-`box_region.rs:1973 (fn simplified)`.
+`box_region.rs:1976 (fn simplified)`.
 
 One representational difference. The port stores the public 1-based permutation
 form, where `+j` names axis `j`, `0` names `AST__BAD` and `-j` names
@@ -275,14 +275,14 @@ point lies on the fitted Box's boundary, then check the converse by transforming
 the fitted Box's own mesh back into the base Frame
 (`box.c:3883-3890 (fn Simplify)`).
 The port does the same, with no other route: `best_box`, the forward `reg_pins`
-and the inverse mesh check (`box_region.rs:1994-2003 (fn simplified)`).
+and the inverse mesh check (`box_region.rs:1997-2006 (fn simplified)`).
 C tries the Polygon only in the `else` of the forward test
 (`box.c:3900-3904 (fn Simplify)`), so a fitted Box that passes the forward test and
 fails the converse goes on to the Prism split without trying a Polygon; the
-port's `else if` keeps that (`box_region.rs:2007 (fn simplified)`).
+port's `else if` keeps that (`box_region.rs:2010 (fn simplified)`).
 The Prism split that follows is tried only when nothing has simplified, the
 parent's FrameSet and uncertainty simplification included, as C's `simpler`
-says (`box_region.rs:2019 (fn simplified)`).
+says (`box_region.rs:2022 (fn simplified)`).
 
 ## Rows 125 to 139 — the two windings are exhaustive
 
@@ -306,7 +306,7 @@ C's `astConvertToPrism` attempt is guarded by `if( !simpler )`
 (`box.c:4020 (fn Simplify)`) at the same nesting level as the best-fit and Polygon
 attempts, inside the "neither PermMap nor UnitMap" branch that the brace at
 `box.c:4037 (fn Simplify)` closes.
-The port has the same guard at the same level (`box_region.rs:2019 (fn simplified)`).
+The port has the same guard at the same level (`box_region.rs:2022 (fn simplified)`).
 `simpler` includes the parent's simplification, so a Box whose FrameSet or
 uncertainty simplified is not split.
 
@@ -314,7 +314,7 @@ uncertainty simplified is not split.
 
 `astRegOverlay` at `box.c:4045 (fn Simplify)` is called with `unc = 1`, which clears
 the result's uncertainty where the supplied Region had none. The port passes the
-same flag (`box_region.rs:2022-2024 (fn simplified)`), so a Box fitted through a mesh
+same flag (`box_region.rs:2025-2027 (fn simplified)`), so a Box fitted through a mesh
 derived from a *default* uncertainty does not come back carrying that uncertainty
 as an explicit one. Without it, simplifying a Box would set an attribute the
 original did not have, and the difference would show in the dump.
