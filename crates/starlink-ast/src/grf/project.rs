@@ -13,6 +13,9 @@
 //! baseline and as high as its projected character height, with its
 //! justification adjusted so that text seen from behind or upside down reads
 //! normally from the camera while keeping its place on the screen.
+//! For a view a user turns, text can instead be drawn screen-aligned, at the
+//! size it would have facing the camera at its depth, so that it stays
+//! readable when its face is seen edge on.
 // C: the SVG halves of astG3DLine, astG3DMark and astG3DText in
 // grf3d_log.c (astG3DLine 738-752, astG3DMark 765-774, SvgText 564-655 and
 // FlipTextAxes 505-561), drawn through a Grf rather than written as SVG.
@@ -64,7 +67,30 @@ pub struct ProjectOptions {
     /// through [`Grf::fill_polygon`] before drawing the text, so lines drawn
     /// earlier stop short of labels. A text whose box the camera cannot
     /// project in full is then not drawn at all. The default is `true`.
+    /// Ignored when `screen_aligned_text` is set.
     pub erase: bool,
+    /// Draw each text at the size it would have facing the camera at its
+    /// depth, rather than at its projected character height, for views a
+    /// user turns, in which a text whose face is seen edge on would otherwise
+    /// shrink to a pixel.
+    /// The character height is measured along the camera's up direction
+    /// from the text's reference point, so the text keeps the size the plot
+    /// laid it out at when seen face on, and scales with the graphics as the
+    /// camera moves closer or further away.
+    /// The text is still turned to its projected baseline, flipped and
+    /// justified to read normally from the camera, and not drawn when the
+    /// camera cannot project its reference point, one character height up it
+    /// or along the camera's up direction, or one world unit along its
+    /// baseline; no box is projected, so a box corner the camera cannot
+    /// project does not stop it being drawn.
+    /// The projector then draws no box under the text, whatever `erase`
+    /// says, so blanking is left to the backend's own: an
+    /// [`SvgGrf`](super::SvgGrf) is built with
+    /// [`SvgOptions::erase_under_text`](super::SvgOptions::erase_under_text)
+    /// `true` in this mode.
+    /// The default is `false`, drawing text in its own plane as seen by the
+    /// camera.
+    pub screen_aligned_text: bool,
 }
 
 impl Default for ProjectOptions {
@@ -74,6 +100,7 @@ impl Default for ProjectOptions {
             page_width: 720,
             page_height: 540,
             erase: true,
+            screen_aligned_text: false,
         }
     }
 }
@@ -97,11 +124,18 @@ impl Default for ProjectOptions {
 /// text seen upside down is turned half a turn, each with its justification
 /// changed to keep its place on the screen.
 /// A text the camera cannot project at its reference point, one character
-/// height up it or one world unit along its baseline is not drawn.
+/// height up it or one world unit along its baseline is not drawn, nor, with
+/// `options.screen_aligned_text`, one character height along the camera's up
+/// direction from it.
 ///
 /// The up vector handed to [`Grf::text`] is in page pixels, a direction
 /// whose angle the backend reads on the page; a backend or adapter must pass
 /// it through unscaled.
+///
+/// With `options.screen_aligned_text` the character height is taken along
+/// the camera's up direction instead, the size the text would have facing
+/// the camera at its depth, and no box is filled under it, the rest as
+/// above.
 ///
 /// The font-size clamp and the pixel offsets assume the backend's page is
 /// `options.page_width` by `options.page_height` pixels, with no equal-aspect
@@ -112,7 +146,7 @@ impl Default for ProjectOptions {
 /// that turned off, since its box would be found on the page rather than as
 /// the camera sees it: an [`SvgGrf`](super::SvgGrf) is built with
 /// [`SvgOptions::erase_under_text`](super::SvgOptions::erase_under_text)
-/// `false`.
+/// `false`, unless the text is screen-aligned.
 ///
 /// # Errors
 ///
@@ -299,7 +333,7 @@ impl Projector<'_> {
         // The box blanked first is the text's own, unflipped: the same
         // physical box. One corner the camera cannot project and nothing is
         // drawn.
-        if self.options.erase {
+        if self.options.erase && !self.options.screen_aligned_text {
             let tbox = text_box(
                 "astG3DText",
                 item.text(),
@@ -329,8 +363,24 @@ impl Projector<'_> {
 
         // The size: the projected character height relative to that of a
         // default character on the 200 mm page at this page height, at least
-        // one pixel.
-        let (dxpx, dypx) = self.pixel_offset(s0, s2);
+        // one pixel. Screen-aligned, the character height is taken along the
+        // camera's up axis instead, the height the text would have facing
+        // the camera at its depth.
+        let s_height = if self.options.screen_aligned_text {
+            let v = self.camera.up();
+            let p3 = [
+                reference[0] + v[0] * ch,
+                reference[1] + v[1] * ch,
+                reference[2] + v[2] * ch,
+            ];
+            let Some(s3) = self.camera.project(p3) else {
+                return Ok(());
+            };
+            s3
+        } else {
+            s2
+        };
+        let (dxpx, dypx) = self.pixel_offset(s0, s_height);
         let proj_px = (dxpx * dxpx + dypx * dypx).sqrt();
         let nominal_px = (DEFAULT_CHR_HT / PAGE_HEIGHT_MM) as f32 * self.options.page_height as f32;
         // C computes the size as `(14.0 * proj) / nominal`; the backend is

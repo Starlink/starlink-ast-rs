@@ -62,7 +62,7 @@ use starlink_ast::error::ErrorCode;
 use starlink_ast::grf::{
     Camera, Grf3d, GrfAttr, GrfCap, GrfPrimitive, HJust, Justification, LogGrf3d, Orbit,
     ProjectOptions, Scene, SceneGrf3d, SceneItem, SvgGrf, SvgOptions, TextBox3d, VJust, Window,
-    project_scene,
+    legible_scale, project_scene,
 };
 use starlink_ast::plot3d::Draw3d;
 
@@ -1014,6 +1014,33 @@ fn projected(scene: &Scene, camera: &Camera, window: &Window, erase: bool) -> Ve
         .collect()
 }
 
+/// The SVG elements drawn for `scene` as [`projected`] draws them, with the
+/// projector's text drawn screen-aligned when `screen_aligned` and the
+/// `SvgGrf`'s own text blanking on when `svg_erase`.
+fn projected_with(
+    scene: &Scene,
+    camera: &Camera,
+    window: &Window,
+    erase: bool,
+    screen_aligned: bool,
+    svg_erase: bool,
+) -> Vec<String> {
+    let mut svg_options = SvgOptions::default();
+    svg_options.erase_under_text = svg_erase;
+    let mut svg = SvgGrf::new(Vec::new(), svg_options).unwrap();
+    let mut options = ProjectOptions::default();
+    options.erase = erase;
+    options.screen_aligned_text = screen_aligned;
+    project_scene(scene, camera, window, &mut svg, &options).unwrap();
+    let text = String::from_utf8(svg.finish().unwrap()).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.last(), Some(&"</svg>"));
+    lines[3..lines.len() - 1]
+        .iter()
+        .map(|l| l.to_string())
+        .collect()
+}
+
 /// A scene of one text, recorded at the scale `mm` (200 if `None`) and the
 /// text size `size` (1 if `None`).
 fn text_scene(
@@ -1193,6 +1220,94 @@ fn edge_on_text_has_font_size_1() {
     assert_eq!(svg_attr(&line, "font-size"), 1, "{line}");
 }
 
+/// The text of an SVG element with the attribute `name` and its value
+/// removed.
+fn without_attr(line: &str, name: &str) -> String {
+    let key = format!(" {name}=\"");
+    let start = line
+        .find(&key)
+        .unwrap_or_else(|| panic!("{name} in {line}"));
+    let end = start + key.len() + line[start + key.len()..].find('"').unwrap() + 1;
+    format!("{}{}", &line[..start], &line[end..])
+}
+
+/// Screen-aligned, the edge-on text C draws at font size 1 is drawn at the
+/// size the same text has face on at the same depth, at the same place,
+/// angle and justification.
+#[test]
+fn screen_aligned_text_keeps_the_font_size_edge_on() {
+    let (camera, window) = text_camera();
+    let edge_on = text_scene(
+        "ab",
+        ORIGIN,
+        "BL",
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+        None,
+        None,
+    );
+    let face_on = text_scene("ab", ORIGIN, "BL", UP, NORM, None, None);
+    let flat = projected_with(&edge_on, &camera, &window, false, false, false);
+    let aligned = projected_with(&edge_on, &camera, &window, false, true, false);
+    let facing = projected_with(&face_on, &camera, &window, false, false, false);
+    assert_eq!(
+        (flat.len(), aligned.len(), facing.len()),
+        (1, 1, 1),
+        "{flat:?} {aligned:?} {facing:?}"
+    );
+    let (flat, aligned, facing) = (&flat[0], &aligned[0], &facing[0]);
+    assert_eq!(svg_attr(flat, "font-size"), 1, "{flat}");
+    assert!(svg_attr(facing, "font-size") > 1, "{facing}");
+    assert_eq!(
+        svg_attr(aligned, "font-size"),
+        svg_attr(facing, "font-size"),
+        "{aligned} {facing}"
+    );
+    for name in ["x", "y"] {
+        assert_eq!(svg_attr(flat, name), svg_attr(aligned, name), "{name}");
+    }
+    // Everything else, the rotation, anchor and baseline included, is the
+    // same.
+    assert!(flat.contains("rotate("), "{flat}");
+    assert_eq!(
+        without_attr(flat, "font-size"),
+        without_attr(aligned, "font-size")
+    );
+}
+
+/// Screen-aligned, a text recorded at text size 2 is drawn at twice the
+/// font size of one recorded at the default size.
+/// Face on, a character of size 1 has a font size of `2800 / (mm × h)`
+/// for a window `h` world units high, so at `280 / h` mm per world unit it
+/// is 10 and neither size rounds.
+#[test]
+fn screen_aligned_text_keeps_the_recorded_size() {
+    let (camera, window) = text_camera();
+    let mm = 280.0 / f64::from(window.y2() - window.y1());
+    let font = |size: Option<f64>| {
+        let scene = text_scene("ab", ORIGIN, "BL", UP, NORM, Some(mm), size);
+        let lines = projected_with(&scene, &camera, &window, false, true, false);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        svg_attr(&lines[0], "font-size")
+    };
+    assert_eq!((font(None), font(Some(2.0))), (10, 20));
+}
+
+/// Screen-aligned, the projector draws no box under the text even with
+/// `erase`, and the backend's own blanking draws one.
+#[test]
+fn screen_aligned_text_draws_no_polygon() {
+    let (camera, window) = text_camera();
+    let scene = text_scene("ab", ORIGIN, "BL", UP, NORM, None, None);
+    let lines = projected_with(&scene, &camera, &window, true, true, false);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("<text "), "{}", lines[0]);
+    let lines = projected_with(&scene, &camera, &window, true, true, true);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].starts_with("<polygon "), "{}", lines[0]);
+    assert!(lines[1].starts_with("<text "), "{}", lines[1]);
+}
+
 #[test]
 fn empty_text_draws_nothing() {
     let (camera, window) = text_camera();
@@ -1370,6 +1485,15 @@ fn comparator_accepts_one_pixel_and_rejects_two() {
     let mut els = base();
     els.push(circle(100));
     assert_eq!(differences(&svg(&els), &want).len(), 1);
+}
+
+/// A character of text size 1, 4 mm high, is a fiftieth of a window two
+/// world units high at 100 mm per world unit.
+#[test]
+fn legible_scale_makes_a_character_a_fiftieth_of_the_window() {
+    let window = Window::default().scaled(2.0);
+    assert_eq!(window.y2() - window.y1(), 2.0);
+    assert_eq!(legible_scale(&window), 100.0);
 }
 
 #[test]

@@ -18,7 +18,7 @@
 // `double` an `f64`, in C's order of operations, with C's implicit
 // conversions written as casts.
 
-use super::model3d::{dot_product, vector_norm, vector_product, vector_sub};
+use super::model3d::{DEFAULT_CHR_HT, dot_product, vector_norm, vector_product, vector_sub};
 use crate::error::{AstError, AstResult, ErrorCode};
 
 /// A camera projecting 3-D world coordinates onto a 2-D screen.
@@ -360,6 +360,31 @@ const MIN_ORBIT_DISTANCE: f32 = 1.0e-3;
 /// line of sight is parallel to the vertical axis and the camera has no up
 /// direction.
 const MAX_ORBIT_ELEVATION: f32 = 89.0;
+
+/// The fraction of the window's height a character of text size 1 takes at
+/// [`legible_scale`]: that of the projector's nominal character, 4 mm on a
+/// 200 mm page.
+const LEGIBLE_CHARACTER_FRACTION: f64 = 0.02;
+
+/// The scale, in millimeters per world unit, at which a character of text
+/// size 1 is a fiftieth of the height of `window`, for recording a scene
+/// shown in an interactive view.
+///
+/// A [`SceneGrf3d`](super::SceneGrf3d) records at 200 mm per world unit by
+/// default, the scale of the C library's reference output, at which text on
+/// a plot a few world units across is a few pixels high.
+/// At this scale a character seen face on through `window`, at the depth of
+/// the camera's target, is the projector's nominal size, text size 1, so the
+/// backend draws it at its own nominal font, as it draws a 2-D plot's text,
+/// and text drawn with
+/// [`ProjectOptions::screen_aligned_text`](super::ProjectOptions::screen_aligned_text)
+/// is legible and fits the layout the plot made for it.
+///
+/// This is a convenience for interactive viewers, not a port of anything in
+/// the C library.
+pub fn legible_scale(window: &Window) -> f64 {
+    DEFAULT_CHR_HT / (LEGIBLE_CHARACTER_FRACTION * f64::from(window.y2() - window.y1()))
+}
 
 /// A viewpoint described by its angles and distance about the center of a
 /// box, which turns into a [`Camera`] looking at that center with the world's

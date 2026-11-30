@@ -47,7 +47,7 @@ mod project;
 mod scene;
 mod svg;
 
-pub use camera::{Camera, Orbit, Window};
+pub use camera::{Camera, Orbit, Window, legible_scale};
 pub use log::LogGrf;
 pub use log3d::LogGrf3d;
 pub use project::{ProjectOptions, project_scene};
