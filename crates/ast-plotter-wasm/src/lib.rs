@@ -24,7 +24,8 @@ use starlink_ast::attributes::Attributes;
 use starlink_ast::error::AstError;
 use starlink_ast::frames::{Frame, FrameRef};
 use starlink_ast::grf::{
-    Orbit, ProjectOptions, Scene, SceneGrf3d, SvgGrf, SvgOptions, Window, project_scene,
+    Orbit, ProjectOptions, Scene, SceneGrf3d, SvgGrf, SvgOptions, Window, legible_scale,
+    project_scene,
 };
 use starlink_ast::plot::{Draw, Plot};
 use starlink_ast::plot3d::{Draw3d, Plot3D};
@@ -315,6 +316,9 @@ fn letterbox(window: &Window, width: u32, height: u32) -> (u32, u32) {
 /// The document is the largest box of the window's aspect ratio that fits
 /// in `width` by `height` pixels, so the view is not stretched. `unicode`
 /// draws minus signs as U+2212, as the page shows them.
+/// Text is drawn screen-aligned, at the size it would have facing the
+/// camera at its depth, over a box cleared on the page, so labels stay
+/// readable however the view is turned.
 ///
 /// # Errors
 ///
@@ -339,13 +343,14 @@ pub fn project_svg(
     let mut svg = SvgOptions::default();
     svg.width = box_w;
     svg.height = box_h;
-    svg.erase_under_text = false;
+    svg.erase_under_text = true;
     svg.equal_aspect = false;
     svg.unicode = page_look;
     let mut project = ProjectOptions::default();
     project.page_width = box_w;
     project.page_height = box_h;
-    project.erase = true;
+    project.erase = false;
+    project.screen_aligned_text = true;
     let run = || -> Result<Vec<u8>, AstError> {
         let camera = orbit.camera(scene3d.center)?;
         let mut grf = SvgGrf::new(Vec::new(), svg)?;
@@ -429,7 +434,8 @@ pub fn auto_orbit_params(scene3d: &Scene3d) -> [f64; 4] {
 }
 
 /// The grid of a 3-D coordinate system: a Plot3D over the unit cube with
-/// the plot box of the pixels, recorded, and the cube's automatic camera.
+/// the plot box of the pixels, recorded at the legible scale of the cube's
+/// automatic window, and the cube's automatic camera.
 fn record_3d(request: &PlotRequest, frame: &dyn Frame, dims: [i32; 3]) -> Result<Scene3d, String> {
     let [n1, n2, n3] = dims.map(|n| f64::from(n) + 0.5);
     let pbox = [0.5, 0.5, 0.5, n1, n2, n3];
@@ -438,10 +444,11 @@ fn record_3d(request: &PlotRequest, frame: &dyn Frame, dims: [i32; 3]) -> Result
     let run = || -> Result<Scene3d, AstError> {
         let mut plot = Plot3D::new(frame, gbox, pbox)?;
         plot.set_attributes(&request.plot_settings)?;
+        let (auto, window, center) = Orbit::auto(lbnd, ubnd)?;
         let mut grf = SceneGrf3d::new();
+        grf.set_scale(legible_scale(&window));
         plot.draw_grid(&mut grf)?;
         let scene = grf.finish();
-        let (auto, window, center) = Orbit::auto(lbnd, ubnd)?;
         Ok(Scene3d {
             scene,
             window,

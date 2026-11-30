@@ -20,7 +20,8 @@ use ast_plotter::{
 use starlink_ast::FitsChan;
 use starlink_ast::channel::Channel;
 use starlink_ast::grf::{
-    Camera, Orbit, ProjectOptions, SceneGrf3d, SvgGrf, SvgOptions, Window, project_scene,
+    Camera, Orbit, ProjectOptions, SceneGrf3d, SvgGrf, SvgOptions, Window, legible_scale,
+    project_scene,
 };
 use starlink_ast::plot3d::{Draw3d, Plot3D};
 
@@ -325,6 +326,42 @@ fn cube_is_3d_and_renders_at_the_auto_camera() {
     // The label of the third, spectral, axis, which a 2-D plot of the first
     // two axes does not draw.
     assert!(svg.contains(">Frequency (Hz)</text>"), "{svg}");
+    // Text is drawn screen-aligned at the size it has facing the camera at
+    // its depth, recorded at a legible scale, so every string is at least
+    // 10 pixels whichever way its face is turned.
+    let texts: Vec<&str> = svg.lines().filter(|l| l.starts_with("<text")).collect();
+    assert!(!texts.is_empty(), "{svg}");
+    for line in &texts {
+        assert!(font_size(line) >= 10, "{line}");
+    }
+    // The cube sets no text size, so seen orthographically, where the size
+    // a text has facing the camera does not depend on its depth, its labels
+    // on faces turned every way are drawn at one size, within the rounding
+    // of the backend's whole pixels: a character a fiftieth of the window
+    // high is the projector's nominal size, drawn at the backend's nominal
+    // 14 pixels.
+    let scene3d = result.scene.as_ref().unwrap();
+    let orthographic = scene3d.auto.with_perspective(false);
+    let svg = project_svg(scene3d, &orthographic, 1.0, 600.0, 600.0, true).unwrap();
+    let sizes: Vec<u32> = svg
+        .lines()
+        .filter(|l| l.starts_with("<text"))
+        .map(font_size)
+        .collect();
+    assert!(sizes.len() > 2, "{svg}");
+    let (min, max) = (sizes.iter().min().unwrap(), sizes.iter().max().unwrap());
+    assert!(max - min <= 1, "{sizes:?}");
+}
+
+/// The `font-size` of the SVG `<text>` element `line`.
+fn font_size(line: &str) -> u32 {
+    let key = " font-size=\"";
+    let start = line
+        .find(key)
+        .unwrap_or_else(|| panic!("font-size in {line}"))
+        + key.len();
+    let end = start + line[start..].find('"').unwrap();
+    line[start..end].parse().unwrap()
 }
 
 /// C's `svg` for the cube is a 2-D grid of its first two axes, which the
@@ -342,9 +379,10 @@ fn the_cubes_c_svg_is_a_2d_grid() {
 
 /// The binding's drawing of the cube equals the projector's, for a Plot3D,
 /// scene and camera built here from the header: the plot box of the pixels
-/// in the unit cube, recorded at the default scale and seen by the cube's
+/// in the unit cube, recorded at the legible scale of its automatic window
+/// and seen by the cube's
 /// automatic camera on the largest page of its window's aspect within 600 by
-/// 600 pixels.
+/// 600 pixels, with text screen-aligned over a box the page clears.
 #[test]
 fn cube_svg_equals_the_projectors() {
     let e = example("CUBE");
@@ -359,10 +397,11 @@ fn cube_svg_equals_the_projectors() {
         [0.5, 0.5, 0.5, 100.5, 100.5, 100.5],
     )
     .unwrap();
+    let (orbit, window, center) = Orbit::auto([0.0; 3], [1.0; 3]).unwrap();
     let mut recorder = SceneGrf3d::new();
+    recorder.set_scale(legible_scale(&window));
     plot3d.draw_grid(&mut recorder).unwrap();
     let scene = recorder.finish();
-    let (orbit, window, center) = Orbit::auto([0.0; 3], [1.0; 3]).unwrap();
     let camera = orbit.camera(center).unwrap();
     let aspect = (window.x2() - window.x1()) / (window.y2() - window.y1());
     let (width, height) = if aspect < 1.0 {
@@ -373,13 +412,14 @@ fn cube_svg_equals_the_projectors() {
     let mut svg_options = SvgOptions::default();
     svg_options.width = width;
     svg_options.height = height;
-    svg_options.erase_under_text = false;
+    svg_options.erase_under_text = true;
     svg_options.equal_aspect = false;
     svg_options.unicode = true;
     let mut options = ProjectOptions::default();
     options.page_width = width;
     options.page_height = height;
-    options.erase = true;
+    options.erase = false;
+    options.screen_aligned_text = true;
     let mut grf = SvgGrf::new(Vec::new(), svg_options).unwrap();
     project_scene(&scene, &camera, &window, &mut grf, &options).unwrap();
     let expected = String::from_utf8(grf.finish().unwrap()).unwrap();

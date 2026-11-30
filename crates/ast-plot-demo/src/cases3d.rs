@@ -158,18 +158,17 @@ pub fn build_plot3d(case: &DemoCase3d, attr: &str) -> Result<Plot3D, String> {
 }
 
 /// The scene of the grid of `case` with the attributes `attr`, recorded at
-/// the case's scale, or the default scale when it gives none.
+/// the case's scale, or at `default_mm` millimeters per world unit when it
+/// gives none.
 ///
 /// # Errors
 ///
 /// The errors of [`build_plot3d`], and a message when the grid cannot be
 /// drawn.
-pub fn record_scene(case: &DemoCase3d, attr: &str) -> Result<Scene, String> {
+pub fn record_scene(case: &DemoCase3d, attr: &str, default_mm: f64) -> Result<Scene, String> {
     let mut plot = build_plot3d(case, attr)?;
     let mut grf = SceneGrf3d::new();
-    if let Some(mm) = case.mm {
-        grf.set_scale(mm);
-    }
+    grf.set_scale(case.mm.unwrap_or(default_mm));
     plot.draw_grid(&mut grf)
         .map_err(|e| e.message().to_owned())?;
     Ok(grf.finish())
@@ -231,7 +230,9 @@ mod tests {
     #[test]
     fn a_3d_case_records_a_scene() {
         let test1 = *cases3d().iter().find(|c| c.name == "test1").unwrap();
-        let scene = record_scene(&test1, test1.attr).unwrap();
+        // The scale of the C library's reference log, whose lines are
+        // counted.
+        let scene = record_scene(&test1, test1.attr, 200.0).unwrap();
         let lines = scene
             .items()
             .iter()

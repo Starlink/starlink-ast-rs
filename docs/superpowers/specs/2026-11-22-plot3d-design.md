@@ -291,7 +291,7 @@ All of these live in `starlink-ast`, which needs no new dependency for them.
   The camera starts at the auto camera and a drag orbits it about the box's center, a wheel zooms the window; the egui demo and the page share this model.
 - Browser plotter (`crates/ast-plotter-wasm`, `web/plotter/`):
   - When the FrameSet read from the header, after the version character is applied, has a selected (current) Frame of three axes, the binding builds a Plot3D instead of a Plot.
-    The plot box comes from `NAXIS1` to `NAXIS3` as the 2D box comes from the first two (100 when absent), the graphics box is the unit cube, and the scale is 200 mm per world unit, so characters are 0.02 of the cube as they are 0.02 of the 2D page.
+    The plot box comes from `NAXIS1` to `NAXIS3` as the 2D box comes from the first two (100 when absent), the graphics box is the unit cube, and the scene is recorded at `grf::legible_scale` of the auto camera's window (see the screen-aligned text bullet below for why).
   - The binding records the scene once and returns the SVG at the auto camera along with that camera's parameters; a second export re-projects the last recorded scene through a camera the page gives and returns the SVG.
     The scene lives in the drawing Worker between messages; the page sends one projection request at a time while a drag is in progress and keeps only the latest, and replaces the SVG as it does today.
     A redraw stops the Worker and starts again, as today, so a stale scene cannot outlive its header.
@@ -299,6 +299,9 @@ All of these live in `starlink-ast`, which needs no new dependency for them.
     The FITS-WCS and Native panels are unchanged.
   - The example menu gains a spectral cube (`skyspec3d.head`, the oracle's `cube` input).
   - The 3D path draws with the same `page_look` settings as the 2D path (text over a cleared box, equal aspect, Unicode minus signs).
+  - The page and the egui demo draw text screen-aligned (`ProjectOptions::screen_aligned_text`): each string at the size it would have facing the camera at its depth (its character height measured along the camera's up axis from its reference point), turned to its projected baseline and flipped as C flips it, over a box the backend clears, where the SVG compared with the oracle keeps C's text in the plane of its face; the demo's "Flat text" switch turns its mode off.
+    The size is the one the inner Plots laid the text out for, so text neither collapses edge on nor overflows its gaps, and it scales with the grid as the view zooms.
+    Both record the scene at `grf::legible_scale` of the auto camera's window, at which a character is a fiftieth of the window high, the projector's nominal character (text size 1, 4 mm on its 200 mm page), so the 2-D backend draws text facing the camera at the target's depth at its own nominal font, as it draws a 2-D plot's text, rather than at the oracle's 200 mm per world unit; the demo's rows that give an `mm` scale keep it.
   - Checked natively: for the cube example, the binding's SVG at the auto camera equals the projector's SVG of the same Plot3D at the same camera and `SvgGrf` settings, and its FITS-WCS and Native outputs equal the C probe's, which `fits_plotter_probe.c` gains the cube for (its grid output is C's error, since `fplottest.f` draws a 2D Plot; the page's 3D grid is the port's addition).
     The turning itself is checked by eye.
 
@@ -336,6 +339,7 @@ A later ticket: the WebGL page.
 - `impl Mapping for CmpFrame`, with the difference from C documented (2026-11-29).
 - A plain Frame picked out of a CmpFrame used as a Mapping becomes a UnitMap: C's transformation, not C's dump, acceptable because Plots are not generally passed between programs (2026-11-29).
 - The two Plot3D defects in the oracle are fixed upstream first, together with the SVG improvements, rather than mirrored (2026-11-29).
+- The interactive views, the browser page and the egui demo, draw text screen-aligned, at the recorded text size at the backend's nominal scale, a deliberate departure from C's in-plane text, because in a turned view a title on a face seen edge on shrinks to a pixel and vanishes; the comparison with the oracle keeps C's model (2026-11-30).
 
 ## Calls made by Claude, not yet reviewed by the user
 
@@ -351,7 +355,7 @@ A later ticket: the WebGL page.
 - The page's 3D path uses `page_look`, and its native check compares with the projector at the same settings; no new `SvgOptions` field, since the fixed C makes `SvgGrf`'s default rotation match `grf3d_log.c`'s.
 - A plain Frame in a Mapping slot stays refused, and the refusal is re-pinned by a new C-written fixture.
 - The documentation of the C difference goes in the decision record, the port design spec and `CmpFrame`'s module documentation.
-- The page detects 3D from the selected (current) Frame's axis count after the version character is applied, uses the unit cube and 200 mm per world unit, starts at the auto camera, keeps the scene in the Worker, and takes one cube example.
+- The page detects 3D from the selected (current) Frame's axis count after the version character is applied, uses the unit cube and records at `grf::legible_scale` of the auto window, starts at the auto camera, keeps the scene in the Worker, and takes one cube example.
 - The egui demo and the page share the orbit camera model (drag orbits, wheel zooms the window).
 - The SVG comparator's tolerance is one pixel in position and one unit in angle and font size.
 - The typed `Justification` of `Grf3d` cannot carry a short, empty or missing justification, so `LogGrf3d` has no counterpart of C's padding with `C`; if wrong, C's `test_short_just` is not ported and a C-ABI shim passing raw strings would need its own padding.
@@ -391,7 +395,7 @@ A later ticket: the WebGL page.
   If it is wrong, a short position that C tolerates by reading garbage gets an error.
 - `Grf::fill_polygon` is added to the 2-D backend trait, additive with a default no-op, and the SVG comparator compares polygons.
   If it is wrong, a third-party `Grf` that wants filled polygons must override a method it did not know about, and a polygon difference from C's SVG would pass unseen if the comparator stopped comparing them.
-- The projector requires the 2-D backend's own text blanking to be off.
+- The projector requires the 2-D backend's own text blanking to be off, except with screen-aligned text, where it draws no box of its own and the backend's blanking is wanted.
   If it is wrong, a backend that blanks under text itself draws a page-model box that does not match C's projected box, so its text would blank the wrong area.
 - `VJust::Bottom` (C's `M`) is handed to the 2-D backend as the alphabetic baseline, as C's 3-D text draws it.
   If it is wrong, projected text with that justification sits a descender's height off where a caller expects the bottom of the box.
@@ -425,7 +429,7 @@ A later ticket: the WebGL page.
   If it is wrong, a drag that starts on the margin or leaves the image is lost, and the listeners move.
 - The cube example is the unit cube with its base box from `NAXIS`, not the oracle row's -1 to 1 box.
   If it is wrong, the cube's grid differs from the C row's, and the example's header changes.
-- The 3-D path in the binding uses its own `SvgOptions`, with no equal-aspect mapping and blanking off, and the SVG is letterboxed to the window's aspect.
+- The 3-D path in the binding uses its own `SvgOptions`, with no equal-aspect mapping and the backend's own blanking under its screen-aligned text, and the SVG is letterboxed to the window's aspect.
   If it is wrong, text is blanked or stretched differently from the page's 2-D grids, and the options are one struct.
 - The premise that C's 2-D `astPlot` refuses a 3-axis Frame is wrong: it draws the Frame's first two axes (`Fset2D`), so the C probe's `cube.svg` is a real RA and Dec grid, and the port's 3-D SVG is not compared with it (`NOT_COMPARED`, with a companion test that the C SVG is a 2-D grid).
   If it is wrong, the cube's SVG has no C comparison, which the follow-ups in `PLAN.md` close with a unit-cube row upstream.

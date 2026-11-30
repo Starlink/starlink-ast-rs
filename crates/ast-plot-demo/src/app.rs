@@ -5,7 +5,7 @@
 //! case's grid, drawn to fill the rest of the window.
 
 use eframe::egui::{self, CentralPanel, Color32, ComboBox, Rect, Shape, TextEdit, TopBottomPanel};
-use starlink_ast::grf::{Orbit, ProjectOptions, Scene, Window, project_scene};
+use starlink_ast::grf::{Orbit, ProjectOptions, Scene, Window, legible_scale, project_scene};
 use starlink_ast::plot::Draw;
 
 use crate::cases::{DemoCase, build_plot, cases, graphics_box, plot_box};
@@ -67,8 +67,11 @@ pub fn drawing_rect(rect: Rect, window: &Window) -> Rect {
 /// aspect ratio, with color index 1 `foreground` and color index 0
 /// `background`.
 ///
-/// The projector blanks the box under each text itself, as the camera sees
-/// it, so the backend's own blanking is off.
+/// With `flat_text` each text is drawn screen-aligned, at the size it would
+/// have facing the camera at its depth whichever way its face is turned, and
+/// the backend blanks under it; otherwise it is drawn in its face's plane as the C library's
+/// SVG draws it, with the projector blanking the box under it as the camera
+/// sees it and the backend's own blanking off.
 ///
 /// # Errors
 ///
@@ -84,18 +87,20 @@ pub fn draw_scene(
     center: [f32; 3],
     foreground: Color32,
     background: Color32,
+    flat_text: bool,
 ) -> Result<Vec<Shape>, String> {
     if rect.width() < MIN_SIDE || rect.height() < MIN_SIDE {
         return Err("The window is too small to draw in.".to_owned());
     }
     let area = drawing_rect(rect, &window);
     let mut grf = EguiGrf::new(ctx, area, foreground, background);
-    grf.set_erase_under_text(false);
+    grf.set_erase_under_text(flat_text);
     let mut unit = UnitGrf::new(&mut grf, area.width(), area.height());
     let mut options = ProjectOptions::default();
     options.page_width = area.width() as u32;
     options.page_height = area.height() as u32;
-    options.erase = true;
+    options.erase = !flat_text;
+    options.screen_aligned_text = flat_text;
     orbit
         .camera(center)
         .and_then(|camera| project_scene(scene, &camera, &window, &mut unit, &options))
@@ -193,23 +198,40 @@ struct ViewKey {
     pixels_per_point: u32,
     foreground: Color32,
     background: Color32,
+    flat_text: bool,
 }
 
 /// The last recorded scene and the last projection of it.
-#[derive(Default)]
 struct SceneCache {
     scene: Option<(SceneKey, Result<Recorded, String>)>,
     view: Option<(ViewKey, Result<Vec<Shape>, String>)>,
+    /// Whether text is drawn screen-aligned (see [`draw_scene`]), for every
+    /// case; on by default.
+    flat_text: bool,
     /// How many scenes have been recorded.
     recordings: usize,
     /// How many projections have been made.
     projections: usize,
 }
 
+impl Default for SceneCache {
+    fn default() -> Self {
+        Self {
+            scene: None,
+            view: None,
+            flat_text: true,
+            recordings: 0,
+            projections: 0,
+        }
+    }
+}
+
 impl SceneCache {
     /// Record 3-D case `case`, number `index` in the list, with the
     /// attributes `attr`, unless that is the scene already held; the view
     /// starts at the auto orbit.
+    /// A case that gives no scale is recorded at the legible scale of the
+    /// auto orbit's window, so its text is legible and fits its layout.
     fn record(&mut self, index: usize, case: &DemoCase3d, attr: &str) {
         let scene_key = SceneKey {
             case: index,
@@ -217,18 +239,19 @@ impl SceneCache {
         };
         if self.scene.as_ref().is_none_or(|(k, _)| *k != scene_key) {
             self.recordings += 1;
-            let recorded = record_scene(case, attr).and_then(|scene| {
-                let (lbnd, ubnd) = gbox_corners(case);
-                let (orbit, window, center) =
-                    Orbit::auto(lbnd, ubnd).map_err(|e| e.message().to_owned())?;
-                Ok(Recorded {
-                    scene,
-                    auto: (orbit, window),
-                    orbit,
-                    zoom: 1.0,
-                    center,
-                })
-            });
+            let (lbnd, ubnd) = gbox_corners(case);
+            let recorded = Orbit::auto(lbnd, ubnd)
+                .map_err(|e| e.message().to_owned())
+                .and_then(|(orbit, window, center)| {
+                    let scene = record_scene(case, attr, legible_scale(&window))?;
+                    Ok(Recorded {
+                        scene,
+                        auto: (orbit, window),
+                        orbit,
+                        zoom: 1.0,
+                        center,
+                    })
+                });
             self.scene = Some((scene_key, recorded));
         }
     }
@@ -242,8 +265,8 @@ impl SceneCache {
     }
 
     /// The shapes of the recorded scene, seen from its current view and
-    /// drawn to fill `rect`; projected only when the view, the rectangle or
-    /// the colors change.
+    /// drawn to fill `rect`; projected only when the view, the rectangle,
+    /// the colors or the text mode change.
     fn shapes(
         &mut self,
         ctx: &egui::Context,
@@ -263,6 +286,7 @@ impl SceneCache {
             pixels_per_point: ctx.pixels_per_point().to_bits(),
             foreground,
             background,
+            flat_text: self.flat_text,
         };
         if self.view.as_ref().is_none_or(|(k, _)| *k != view_key) {
             self.projections += 1;
@@ -275,6 +299,7 @@ impl SceneCache {
                 recorded.center,
                 foreground,
                 background,
+                self.flat_text,
             );
             self.view = Some((view_key, shapes));
         }
@@ -451,11 +476,12 @@ impl eframe::App for DemoApp {
                 // The view's controls are drawn after the scene, so they
                 // are painted over it. A change they make is projected on
                 // the next frame.
+                let mut flat_text = self.scenes.flat_text;
                 if let Some(recorded) = self.scenes.recorded_mut() {
                     let mut changed = false;
                     let mut perspective = recorded.orbit.is_perspective();
                     let corner = ui.max_rect().min + egui::vec2(8.0, 8.0);
-                    let area = Rect::from_min_size(corner, egui::vec2(160.0, 24.0));
+                    let area = Rect::from_min_size(corner, egui::vec2(260.0, 24.0));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                         ui.horizontal(|ui| {
                             if ui.button("Reset view").clicked() {
@@ -466,12 +492,16 @@ impl eframe::App for DemoApp {
                                 recorded.set_perspective(perspective);
                                 changed = true;
                             }
+                            if ui.checkbox(&mut flat_text, "Flat text").changed() {
+                                changed = true;
+                            }
                         });
                     });
                     if changed {
                         ctx.request_repaint();
                     }
                 }
+                self.scenes.flat_text = flat_text;
                 return;
             }
             let key = DrawingKey::new(
@@ -586,9 +616,9 @@ mod tests {
     #[test]
     fn projecting_a_scene_gives_shapes() {
         let case = test1();
-        let scene = record_scene(&case, case.attr).unwrap();
         let (lbnd, ubnd) = gbox_corners(&case);
         let (orbit, window, center) = Orbit::auto(lbnd, ubnd).unwrap();
+        let scene = record_scene(&case, case.attr, legible_scale(&window)).unwrap();
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0));
         let shapes = run(|ctx| {
             draw_scene(
@@ -600,10 +630,112 @@ mod tests {
                 center,
                 Color32::WHITE,
                 Color32::BLACK,
+                true,
             )
         })
         .unwrap();
         assert!(!shapes.is_empty());
+    }
+
+    /// The font sizes of the text shapes in `shapes`.
+    fn font_sizes(shapes: &[Shape]) -> Vec<f32> {
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text(t) => Some(t.galley.job.sections[0].format.font_id.size),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Seen from the horizon along the x axis, faces are edge on: drawn in
+    /// their planes their labels shrink to a pixel or two, and flat they keep
+    /// the size they have facing the camera.
+    /// At the legible scale a character of text size 1 is a fiftieth of the
+    /// window high, the nominal font at the center's depth, and perspective
+    /// changes that by under a fifth across the box, so every flat label is
+    /// within a fifth of the nominal font.
+    #[test]
+    fn flat_text_keeps_labels_readable_edge_on() {
+        let case = test1();
+        let (lbnd, ubnd) = gbox_corners(&case);
+        let (orbit, window, center) = Orbit::auto(lbnd, ubnd).unwrap();
+        let scene = record_scene(&case, case.attr, legible_scale(&window)).unwrap();
+        let orbit = orbit.with_azimuth(0.0).with_elevation(0.0);
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0));
+        let draw = |flat_text| {
+            run(|ctx| {
+                draw_scene(
+                    ctx,
+                    rect,
+                    &scene,
+                    orbit,
+                    window,
+                    center,
+                    Color32::WHITE,
+                    Color32::BLACK,
+                    flat_text,
+                )
+            })
+            .unwrap()
+        };
+        let in_plane = font_sizes(&draw(false));
+        let flat = font_sizes(&draw(true));
+        assert_eq!(in_plane.len(), flat.len());
+        assert!(!flat.is_empty());
+        let smallest = in_plane.iter().copied().fold(f32::INFINITY, f32::min);
+        assert!(smallest < 2.0, "{in_plane:?}");
+        let nominal = crate::grf::BASE_FONT_SIZE;
+        assert!(
+            flat.iter()
+                .all(|&s| (0.8 * nominal..=1.2 * nominal).contains(&s)),
+            "{flat:?}"
+        );
+    }
+
+    /// A case row that gives an `mm` scale is recorded at it, and one that
+    /// gives none at the legible scale of its auto window.
+    #[test]
+    fn a_case_is_recorded_at_its_own_scale_or_the_legible_one() {
+        let cases = cases3d();
+        let (index, bigbox) = cases
+            .iter()
+            .enumerate()
+            .find(|(_, c)| c.name == "bigbox")
+            .unwrap();
+        let (cube_index, cube) = (cases.len() - 1, cases.last().unwrap());
+        assert_eq!(cube.mm, None);
+        let mut cache = SceneCache::default();
+        cache.record(index, bigbox, bigbox.attr);
+        let scale = cache.recorded_mut().unwrap().scene.mm_per_world();
+        assert_eq!(Some(scale), bigbox.mm);
+        cache.record(cube_index, cube, cube.attr);
+        let (lbnd, ubnd) = gbox_corners(cube);
+        let (_, window, _) = Orbit::auto(lbnd, ubnd).unwrap();
+        let scale = cache.recorded_mut().unwrap().scene.mm_per_world();
+        assert_eq!(scale, legible_scale(&window));
+        assert_ne!(scale, 200.0);
+    }
+
+    /// The text mode is part of the view: switching it projects again
+    /// without recording again.
+    #[test]
+    fn switching_flat_text_reprojects() {
+        let case = test1();
+        let mut cache = SceneCache::default();
+        assert!(cache.flat_text);
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0));
+        for flat_text in [true, false, false] {
+            cache.flat_text = flat_text;
+            cache.record(0, &case, case.attr);
+            let ok = run(|ctx| {
+                cache
+                    .shapes(ctx, rect, Color32::WHITE, Color32::BLACK)
+                    .is_ok()
+            });
+            assert!(ok);
+        }
+        assert_eq!((cache.recordings, cache.projections), (1, 2));
     }
 
     #[test]
@@ -775,7 +907,7 @@ mod tests {
             .iter()
             .rposition(|c| c.shape == *scene.last().unwrap())
             .expect("the scene is painted");
-        for label in ["Reset view", "Perspective"] {
+        for label in ["Reset view", "Perspective", "Flat text"] {
             let at = output
                 .shapes
                 .iter()

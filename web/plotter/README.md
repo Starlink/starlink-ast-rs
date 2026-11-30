@@ -40,6 +40,8 @@ Camera controls show above a 3-D grid, and only there:
 - **Reset view**, or a double-click on the grid, returns to the viewpoint the grid was first drawn from.
 
 The SVG keeps the aspect ratio of the projected view: it is the largest box of that aspect ratio within the width and height asked for, so the grid is letterboxed rather than stretched.
+Text is drawn screen-aligned, every label facing the viewer at the size it would have facing the camera at its depth, so that it stays readable however the grid is turned and fits the gap the grid left for it, unlike the oracle's reference SVGs, whose text lies in the plane of its face.
+The grid is recorded at `starlink_ast::grf::legible_scale` of the automatic window, at which a character is a fiftieth of the window high, so text facing the viewer is drawn at the page's normal font size, rather than at the oracle's 200 mm per world unit, at which it is a few pixels high.
 The FITS-WCS and Native outputs are those of the header, as for a 2-D one.
 
 The C library's 2-D plot draws only the first two axes of the cube's 3-D Frame, so the cube's fixture is an ordinary 2-D grid that the port's 3-D SVG is not compared with; the tests compare the cube's SVG with the Rust projector's own drawing at the first viewpoint.
