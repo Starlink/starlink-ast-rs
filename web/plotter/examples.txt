@@ -1,9 +1,13 @@
-# The eight examples of the AST FITS plotter CGI page
-# (https://starlink.eao.hawaii.edu/cgi-bin/ast/fits-plotter, loadExample),
-# copied verbatim on 2026-11-21. Read by tools/oracle_fixtures/fits_plotter_probe.c,
-# the ast-plotter-wasm tests and tools/build_plotter.sh.
-# A block is "== NAME", "-- settings: <Plot settings>", "-- version: <character>",
-# then the header lines, up to the next "== " line.
+# The plotter page's nine examples: the eight of the AST FITS plotter CGI
+# page (https://starlink.eao.hawaii.edu/cgi-bin/ast/fits-plotter,
+# loadExample), copied verbatim on 2026-11-21, and CUBE, a 3-D header that
+# is not from that page, the cards of
+# crates/starlink-ast/tests/fixtures/wcsconv/inputs/skyspec3d.head.
+# Read by tools/oracle_fixtures/fits_plotter_probe.c, the ast-plotter-wasm
+# tests and tools/build_plotter.sh.
+# A block is "== NAME", "-- settings: <Plot settings>",
+# "-- version: <character>", then the header lines, up to the next "== "
+# line.
 == AITOFF
 -- settings: System=ICRS, Grid=1, Tickall=0, Border=1
 -- version:
@@ -160,3 +164,30 @@ CRVAL2  =        .66115555E+02
 CRPIX2  =        .12900000E+03
 CDELT2  =        .55555496E-02
 CROTA2  =        30.000000E+00
+== CUBE
+-- settings:
+-- version:
+SIMPLE  =                    T / Fits standard
+BITPIX  =                  -32 / Bits per pixel
+NAXIS   =                    3 / Number of dimensions
+NAXIS1  =                  100 / length of data axis 1
+NAXIS2  =                  100 / length of data axis 2
+NAXIS3  =                  100 / Spectral axis
+CTYPE1  = 'RA---TAN'           / Celestial longitude
+CTYPE2  = 'DEC--TAN'           / Celestial latitude
+CTYPE3  = 'FREQ    '           / Frequency
+CRVAL1  =              180.000 / Reference RA (deg)
+CRVAL2  =               45.000 / Reference Dec (deg)
+CRVAL3  =          1.4204e+009 / Reference frequency (Hz)
+CRPIX1  =               50.000 / Reference pixel
+CRPIX2  =               50.000 / Reference pixel
+CRPIX3  =               50.000 / Reference pixel
+CDELT1  =              -0.0100 / Pixel size (deg)
+CDELT2  =               0.0100 / Pixel size (deg)
+CDELT3  =            1.000e+06 / Channel width (Hz)
+CUNIT3  = 'Hz      '           / Frequency units
+RADESYS = 'FK5     '           / Reference frame
+EQUINOX =               2000.0 / Equinox
+RESTFRQ =          1.4204e+009 / [Hz] Rest frequency
+SPECSYS = 'BARYCENT'           / Barycentric
+END

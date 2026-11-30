@@ -27,7 +27,8 @@
  *
  *   cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
  *      ../../../tools/oracle_fixtures/fits_plotter_probe.c ../src/grf_log.c \
- *      -L. -last -lm -Wl,-rpath,$PWD \
+ *      -L. -last -last_pal -last_cminpack -last_grf3d -lyaml -lm \
+ *      -Wl,-rpath,$PWD -Wl,--disable-new-dtags \
  *      -o ../../../tools/oracle_fixtures/fits_plotter_probe
  *   ../../../tools/oracle_fixtures/fits_plotter_probe \
  *      ../../../web/plotter/examples.txt \
