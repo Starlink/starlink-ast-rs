@@ -107,14 +107,9 @@ settled cases.
 
 **If there is a real use case:** implement `Mapping` for `CmpFrame` — one
 class, not seven.
-`Transform` follows `cmpframe.c:9975-10018`, using each Region component
-directly and `UnitMap::new(naxes)` for a non-Region component; `Simplify`
-follows `cmpframe.c:8963`.
-Substituting a `UnitMap` is faithful rather than a shortcut, because it is the
-object C constructs at `frame.c:11806`, and the downcast that distinguishes the
-cases is already in the tree (`regions::any_as_region`,
-`crates/starlink-ast/src/regions/mod.rs:1340`, already applied to a Frame at
-`crates/starlink-ast/src/regions/data.rs:145`).
+`Transform` follows `cmpframe.c:10145-10286`, taking a Region, a CmpFrame or a FrameSet (a Plot included) component as itself and `UnitMap::new(naxes)` for a plain Frame component; `Simplify` follows `cmpframe.c:9210`.
+For a plain Frame the `UnitMap` is the object C's Frame transforms through (`frame.c:11975`), so the values are C's; the dumps differ where C keeps the plain Frame itself as a Mapping, which shows in a split on one axis (the revised decision above).
+The downcast that distinguishes a Region is already in the tree (`regions::any_as_region`, `crates/starlink-ast/src/regions/mod.rs:1340`, already applied to a Frame at `crates/starlink-ast/src/regions/data.rs:145`).
 One further both-traits class alongside `FrameSet` and the nine Regions sits
 inside the existing design; the port design spec's note under "Sibling traits, no hierarchy" and its revision history (rev 45) record it.
 
