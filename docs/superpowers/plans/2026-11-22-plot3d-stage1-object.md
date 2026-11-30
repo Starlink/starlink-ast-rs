@@ -16,7 +16,7 @@ Plot attributes set on a Plot3D are stored on its Plot part and forwarded to the
 
 ## Global Constraints
 
-- Branch `u/timj/plot3d-1-object`, stacked on `u/timj/plot3d-0-cmpframe-mapping`; one PR.
+- Branch `u/timj/plot3d`, which carries stage 0 and, by the user's decision of 2026-11-29, every later stage of this port; one PR per stage is replaced by one branch reviewed stage by stage.
 - Precondition: the `reference/starlink-ast` pin has moved to a commit holding Starlink/ast PR 118, and `fixtures/plot3d/` is re-mirrored (`planes`, `norm`, `svg_behind` and the new `svg_noerase` references), so the port follows the fixed suffix routing and `Norm` dump; the pin move is its own PR under `PLAN.md` section 8's protocol and is not part of this one.
 - Before writing Rust, classify every `astInitPlot3DVtab` entry (CLAUDE.md "Before porting a class") in the `plot3d` module doc, C names in `//` comments: `Grid`, `Text`, `Border`, `Mark` are architecture for stage 3; `PolyCurve`, `BoundingBox`, `GridLine`, `Curve`, `GenCurve`, `Clip`, `SetTickValues` are the refusals, which do not exist on `Plot3D` (spec, "`Draw3d`"); `GrfSet`, `GrfPush`, `GrfPop`, `GetGrfContext`, `ManageLock`, the `Plot3D*` grf callbacks and `Attr3D` are C-ABI or graphics routing, replaced in stage 3 by the private per-face `Grf` adapter; `Transform`, `SetCurrent`, `ClearCurrent`, `RemoveFrame` are architecture ported here; `Equal`, `Cast`, `GetObjSize`, `Clear`, `VSet` and the string `Get/Set/Test/ClearAttrib` are ceremony.
 - No drawing and no `Draw3d` in this stage; no change to the `Draw` trait.
