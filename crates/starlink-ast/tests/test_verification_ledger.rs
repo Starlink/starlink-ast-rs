@@ -498,9 +498,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "test_frame_in_map_slot.rs",
         "FRAME_IN_MAP_SLOT_DECLINED",
         1,
-        "one C-written dump the reader refuses: a bare Frame in a Map<n> slot. \
-         Declined by decision (2026-10-13): a Frame does not act as a Mapping \
-         in this port. Question, decision and artifact in \
+        "one C-written dump the reader refuses, embedded in the CmpFrame \
+         Mapping oracle cases: a plain Frame in a Map<n> slot. Declined by \
+         decision (2026-10-13, revised 2026-11-29): a CmpFrame is a Mapping, \
+         a plain Frame is not. Question, decision and artifact in \
          docs/issues/frame-in-a-mapping-slot.md",
     ),
     (

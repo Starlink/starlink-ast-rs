@@ -19,11 +19,11 @@
 
 use crate::common::native_dump;
 // Generated; formatted by its generator rather than rustfmt.
-// The plain-Frame dump it also holds is not read here.
+// The plain-Frame dump it also holds is read by `test_frame_in_map_slot`.
 #[allow(dead_code)]
 #[rustfmt::skip]
 #[path = "cmpframe_mapping_oracle/cases.rs"]
-mod cases;
+pub(crate) mod cases;
 
 use cases::{CASES, Case, Split};
 use starlink_ast::coords::PointSet;

@@ -243,7 +243,7 @@ list as empty, so a ledger row for one would have passed at any size.
 | `-TAB` write (`test_fitschan_tab_write_oracle.rs`) | 12 | 0 | `TAB_WRITE_EXCLUDED` — empty: `sparse`, its one entry, matches C since the fixes recorded in the §5 `sparse.ast` row. The table survives so a newly diagnosed difference has a home, and `excluded_cases_still_differ` fails when an entry matches |
 | FITS encodings (`test_fitschan_encodings_oracle.rs`) | 2 | 0 | `VALUES_LICENSED` — empty: `tan_offset_origin` and `tan_offset_pole` match C since MatrixMap products are formed in C's order (the §5 row). The table survives so a newly diagnosed difference has a home, and `licensed_values_still_differ` fails when an entry matches |
 | hand-written Frame descriptions (`test_frame_load.rs`) | 17 | 0 | `FRAME_LOAD_EXCLUDED` — empty: a SkyFrame with no `Ax` objects now holds the plain Axis objects C gives it. `excluded_descriptions_still_differ` fails if an entry is added that matches |
-| Frame in a Mapping slot (`test_frame_in_map_slot.rs`) | 1 | 1 | `FRAME_IN_MAP_SLOT_DECLINED` — one C-written dump the reader refuses, a bare Frame in a `Map<n>` slot, declined by decision on 2026-10-13; question, decision and artifact in `docs/issues/frame-in-a-mapping-slot.md` (§9.6). The exclusion carries the reason string, and two companion tests keep the refusal narrow: the settled Region-in-`CmpMap` and Region-in-`CmpFrame` nestings must keep reading |
+| Frame in a Mapping slot (`test_frame_in_map_slot.rs`) | 1 | 1 | `FRAME_IN_MAP_SLOT_DECLINED` — one C-written dump the reader refuses, a plain Frame in a `Map<n>` slot (`PLAIN_FRAME_IN_MAP_SLOT`, embedded in the CmpFrame-as-Mapping oracle cases), declined by decision on 2026-10-13 and revised 2026-11-29; question, decision and artifact in `docs/issues/frame-in-a-mapping-slot.md` (§9.6). The exclusion carries the reason string, and three companion tests keep the refusal narrow: the settled Region-in-`CmpMap` and Region-in-`CmpFrame` nestings and a CmpFrame in a `Map<n>` slot must keep reading |
 | C documentation audit (`test_c_docs_audit.rs`) | 0 modules | 0 | `C_CITATIONS_UNCLEANED` — empty: no top-level module's rendered rustdoc cites C source files or internal C names, and `rendered_docs_carry_no_c_references` fails for any module that gains one. The table survives so a module whose clean-up has to wait has a home, and `a_clean_module_cannot_stay_listed` fails when a listed module is clean |
 | C documentation audit | 0 rows | 0 | `UNREVIEWED_ROWS` — ledger rows not yet reviewed, pinned by its own test rather than counted by the ledger. The review is complete: every row is reviewed, and the count may never rise |
 | user guide (`test_guide.rs`) | 220 sections | 0 | `GUIDE_SECTIONS_PENDING` — SUN/211 sections not yet ported into `starlink_ast::guide`, pinned by its own test rather than counted by the ledger. The guide is complete: every section of SUN/211 211.34 (submodule `c6c60753`) is ported, merged or dropped with a reason in `crates/starlink-ast/src/guide/README.md`, and the count may never rise |
@@ -727,7 +727,7 @@ pin.
 | testfitschan.c | crates/starlink-ast/tests/test_fitschan*.rs | ported apart from 994-998 — `testgrismorder`, added upstream at `f6762005`, is in `test_fitschan_wcs_write.rs` (2026-08-20); the `905`-`912` SIP-validation cases, added upstream at `c384289f` and `121d12d2`, are in the same file (2026-09-24); the rest is spread across the seven `test_fitschan_*` files. `testtabspectrum` (`testfitschan.c:256`, added upstream at `39def937`), `checktab` and `checktab2` are in `test_fitschan_tab.rs` (2026-10-13), using `purge_wcs` as C uses `astPurgeWCS`; `test_fitsrounding` is `test_fitschan.rs::fits_rounding_formats_found_cards` (2026-10-13), so every helper function is ported. The inline checks in `main()` that no other test made are in `test_fitschan_c_inline.rs` (2026-10-14), apart from 994-998, which go through C's string attribute path and belong to `starlink-ast-capi`; see [`docs/issues/testfitschan-coverage.md`](docs/issues/testfitschan-coverage.md). Porting them fixed the FITS-WCS writer's `-X2P` choice, which tested an unsimplified pixel-to-X Mapping |
 | testimmutable.c | (deferred) | tests `AST__IMMUT`, which guards a change made to a Mapping whose reference count exceeds one. Owned values, deep `Clone` and single-owner `Box` make that condition unconstructible in `starlink-ast`; the guard belongs to `starlink-ast-capi`, which restores sharing at the handle boundary and is unstarted (§7) |
 | gen_simplify_fixtures / check_simplify | crates/starlink-ast/tests/test_simplify_regression.rs | ported; 481 of the 498 rows in the shared manifest against the pinned oracle's `.map` / `.simp` dumps, plus `test_serialisation`'s 823-file round trip over the same corpus. The 17 rows not run are named, all of them in `DEFERRED` (unported class), each with a companion test that fails when it starts working; `C_DEFECT_EXCLUDED` is empty. `gen_simplify_fixtures` itself stays in C: it writes the references |
-| (no C ancestor) | crates/starlink-ast/tests/test_frame_in_map_slot.rs | added 2026-09-03; pins the reader's refusal of a C-written bare Frame in a `Map<n>` slot, with the settled Region nestings as controls (§9.6) |
+| (no C ancestor) | crates/starlink-ast/tests/test_frame_in_map_slot.rs | added 2026-09-03; pins the reader's refusal of a C-written plain Frame in a `Map<n>` slot, with the settled Region nestings and a CmpFrame in a slot as controls (§9.6) |
 | roundtrip.c | crates/starlink-ast/tests/test_serialisation.rs | ported 2026-09-04 as three sweeps covering the same file set upstream's `roundtrip_*` ctests glob: `simplify/*.{map,simp}`, `serialisation/*.ast`, `programs/**/*.ast` and `wcsconv/framesets/*.ast`. `wcsconv/` itself is excluded on both sides: its references are FITS-encoded, so reading one back needs a FitsChan and the encoding it was written with, which the wcsconv harness already does |
 | testissimp.c | crates/starlink-ast/tests/test_clear_on_set.rs | ported 2026-09-04. Upstream built `testissimp.c` to cover the clear-on-set rule across all ten affected classes rather than the four the fixture corpus happens to reach; the Rust file already had a case per setter, and `load_preserves_the_record_for_every_clear_on_set_class` is the read-back half. Upstream needs `astCLASS` for `PermMap`'s `PermSplit` and `WcsMap`'s `FITSProj` / `LonCheck`, which are absent from those classes' `SetAttrib`; the port exposes all three as typed setters, so no equivalent is needed |
 | compare_dumps.c | (not ported) | the comparator upstream's fixture-driven ctests use: token-wise with a 4-ULP budget and an `--astequal` mode. `tests/common/mod.rs` is the Rust equivalent and predates it (`native_strings_equivalent`, `native_strings_astequal`, `ast_equal_close`); the two were reconciled during the sync, which is where C's missing `1e-12` absolute floor and the port's invented `astEQUAL` tolerance were both found |
@@ -855,12 +855,12 @@ The two oracle trees are now byte-identical, which is what
 fixtures, and holds the same 1631 simplify sections, 353 frameset sections and
 277 header sections this tree does.
 
-### 9.6 A bare Frame where a Mapping is expected — DECIDED 2026-10-13, not supported
+### 9.6 A bare Frame where a Mapping is expected — DECIDED 2026-10-13, revised 2026-11-29: a CmpFrame is a Mapping; a plain Frame is not
 
 C accepts a Frame in any Mapping slot, because `Frame::Transform`
 (`frame.c:11739`) transforms through a UnitMap (`frame.c:11806`).
-This port makes Region the only Frame that is also a Mapping, so a `Map<n>` slot
-holding `Begin Frame` or `Begin CmpFrame` is refused.
+The 2026-10-13 decision made Region the only Frame that is also a Mapping, so a `Map<n>` slot
+holding `Begin Frame` or `Begin CmpFrame` was refused.
 
 The maintainers decided that a Frame does not act as a Mapping in this port:
 nobody could name a real-world use, so C's acceptance is taken as a side effect
@@ -868,36 +868,36 @@ of making Frame a Mapping to support Region.
 The question, its C citations, the cost of each answer and the decision are in
 [`docs/issues/frame-in-a-mapping-slot.md`](docs/issues/frame-in-a-mapping-slot.md).
 
-The artifact is `crates/starlink-ast/tests/fixtures/frame_in_map_slot.ast`, a dump
-the C library wrote, reproducible with
-`tools/oracle_fixtures/frame_in_map_slot_probe.c`.
+Revised 2026-11-29: a CmpFrame is a Mapping, because Plot3D over a Region needs one
+(`fixtures/plot3d/expected/region_plot.dump` is the use).
+A plain Frame is not, and stays refused.
+The refusal is pinned by `PLAIN_FRAME_IN_MAP_SLOT` in
+`crates/starlink-ast/tests/cmpframe_mapping_oracle/cases.rs`, a dump the C library wrote,
+reproducible with `tools/oracle_fixtures/cmpframe_mapping_probe.c`.
+The earlier artifact, `crates/starlink-ast/tests/fixtures/serialisation/frame_in_map_slot.ast`
+(a CmpFrame in a slot, written by `tools/oracle_fixtures/frame_in_map_slot_probe.c`), now reads and is a control.
 `crates/starlink-ast/tests/test_frame_in_map_slot.rs` pins the refusal and keeps it
-narrow: the 33 Region-in-`CmpMap` nestings in the fixture corpus and the
-Region-in-`CmpFrame` dump the same probe wrote must keep reading, so the gap
+narrow: the 33 Region-in-`CmpMap` nestings in the fixture corpus, the
+Region-in-`CmpFrame` dump the same probe wrote and the CmpFrame in a slot must keep reading, so the gap
 cannot be closed by refusing Frames in Mapping slots wholesale.
 
-`C_SIMPLIFY_SEAMS` records `cmpframe.c` as
-`declined: docs/issues/frame-in-a-mapping-slot.md`, and requires that document
-to state the question, record the decision and name the fixture;
-`FRAME_IN_MAP_SLOT_DECLINED` counts the one fixture in §6.
+`FRAME_IN_MAP_SLOT_DECLINED` counts the one dump in §6.
 
-`CmpFrame::Simplify` (`cmpframe.c:8963-9050`, installed at `:4745`) is the seam
-the decision governs. It calls `astSimplify` on each component Frame and, if
-either returned a different object and both are still Frames, returns a copy of
-the CmpFrame holding the simplified components.
-`crates/starlink-ast/src/frames/cmpframe.rs` has no counterpart and cannot have one
-while `CmpFrame` is not a `Mapping`, because the operation C spells
-`astSimplify( cmpframe )` is not expressible through the Rust API.
-Reachability is narrow but real: only `region.c`, `frameset.c`, `stc.c` and
+`CmpFrame::Simplify` (`cmpframe.c:8963-9050`, installed at `:4745`) calls
+`astSimplify` on each component Frame and, if either returned a different object
+and both are still Frames, returns a copy of the CmpFrame holding the simplified
+components.
+As decided on 2026-10-13 the port had no counterpart, because a `CmpFrame` was
+not a `Mapping` and the operation C spells `astSimplify( cmpframe )` was not
+expressible through the Rust API.
+Since the 2026-11-29 revision a CmpFrame is a `Mapping`, and
+`CmpFrame::simplified` in `crates/starlink-ast/src/frames/cmpframe_mapping.rs`
+ports the seam; `C_SIMPLIFY_SEAMS` records `cmpframe.c` against its checklist,
+`docs/audits/mapmerge/frame_cmpframe_mapping.md`, rather than as declined.
+Reachability remains narrow: only `region.c`, `frameset.c`, `stc.c` and
 `cmpframe.c` override the Frame-level `Simplify` slot, so simplifying a component
 Frame changes something only when that component is a Region, a FrameSet, an Stc
 or a nested CmpFrame containing one.
-Nothing inside AST reaches the body except itself — `astSimplify` is applied to a
-Frame-typed argument only at `cmpframe.c:9019-9020`, and `FrameSet::Simplify`
-reduces the inter-node Mappings without touching the Frames
-(`frameset.c:10195`) — so the entry point is a caller's own `astSimplify` on a
-CmpFrame, which is why no fixture in the corpus exercises it and no result in the
-corpus is wrong because of it.
 
 What made this invisible is worth more than the gap itself: `audit_universe` in
 `test_mapmerge_audit.rs` was derived from the Rust module tree, so a C seam with

@@ -274,10 +274,7 @@ fn no_checklist_is_orphaned() {
 const C_SIMPLIFY_SEAMS: &[(&str, &str)] = &[
     ("box.c", "region_box_region"),
     ("circle.c", "region_circle"),
-    (
-        "cmpframe.c",
-        "declined: docs/issues/frame-in-a-mapping-slot.md",
-    ),
+    ("cmpframe.c", "frame_cmpframe_mapping"),
     ("cmpmap.c", "cmpmap"),
     ("cmpregion.c", "region_cmpregion"),
     ("dssmap.c", "dssmap"),
