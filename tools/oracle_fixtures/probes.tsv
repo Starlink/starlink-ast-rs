@@ -85,6 +85,7 @@ picked_skyaxis_probe	make	tools	-	-	crates/starlink-ast/tests/picked_skyaxis_ora
 plot3d_attr_strings_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_attr_strings_oracle/cases.rs	-
 plot3d_attrs_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_attrs_oracle/cases.rs	-
 plot3d_construct_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_construct_oracle/cases.rs	-
+plot3d_draw_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_draw_oracle/cases.rs	-
 plot3d_native_probe	grf3dlog-ownerr	fixtures	-	-	crates/starlink-ast/tests/plot3d_native_oracle/cases.rs	-
 plot_attrs_probe	fast	build	-	-	crates/starlink-ast/tests/plot_attrs_oracle/cases.rs	-
 plot_border_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_border_oracle/cases.rs	-

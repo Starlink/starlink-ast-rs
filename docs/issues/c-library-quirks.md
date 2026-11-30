@@ -28,6 +28,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A Plot3D plane suffix is removed from the end of the whole setting](#a-plot3d-plane-suffix-is-removed-from-the-end-of-the-whole-setting)
 - [A Plot3D read from a dump has no graphics box](#a-plot3d-read-from-a-dump-has-no-graphics-box)
 - [Plot3D's loader takes `PixFrm` unchecked](#plot3ds-loader-takes-pixfrm-unchecked)
+- [Plot3D `Border` draws the far edges of the box after an error](#plot3d-border-draws-the-far-edges-of-the-box-after-an-error)
 - [`astGrfAttrs` leaves its nesting level raised after an error](#astgrfattrs-leaves-its-nesting-level-raised-after-an-error)
 - [Plot `Trans` normalises the caller's input and clips only some output axes](#plot-trans-normalises-the-callers-input-and-clips-only-some-output-axes)
 - [Plot `Fpoly` marks polyline 0 drawn instead of the one it starts from](#plot-fpoly-marks-polyline-0-drawn-instead-of-the-one-it-starts-from)
@@ -367,6 +368,15 @@ Nothing C writes holds another value: the constructor sets it to a Frame of the 
 A hand-made dump with no `PixFrm`, or one naming no Frame, loads, and fails only when the index is used: `UpdatePlots` makes it the base Frame of a copy of the FrameSet, which `astSetBase` refuses, on the next `astSetCurrent`, `astClear( Current )`, attribute setting or `astRemoveFrame` that reaches it.
 The port keeps the index as a Frame index and refuses such a dump with `AST__LDERR`: "astLoad(Plot3D): Corrupt Plot3D specifies an invalid pixel Frame index (N)." (`Plot3D::from_node` in `crates/starlink-ast/src/plot3d/serial.rs`), so it does not mirror this.
 The fix upstream is a check in `astLoadPlot3D_` like `de6e47a3`'s: `if( astOK && ( new->pix_frame < 1 || new->pix_frame > astGetNframe( new ) ) ) astError( AST__LDERR, "astLoad(Plot3D): Corrupt Plot3D specifies an invalid pixel Frame index (%d).", status, new->pix_frame );`, whose message the port's already is.
+
+### Plot3D `Border` draws the far edges of the box after an error
+
+`plot3d.c` `Border` (plot3d.c:1685) reports `AST__NAXIN` when the base Frame or the current Frame of the Plot3D has other than three axes, and goes on; it goes on likewise after an inner `astBorder` or a style setting fails.
+On the bad status the inner `astBorder` calls return zero at once, which reads as "no bad positions met", so `Border` goes on to draw the three edges of the graphics box.
+`astGetRootCorner` returns 0 on the bad status (plot3d.c:7359), so the edges are those that meet at the corner opposite `LLL`, whatever the root corner; `astGrfAttrs` returns at once, so they are drawn with no style set; and `astG3DLine` is the graphics module's own function, which does not test the status, so they are drawn.
+`plot3d_draw_probe.c`'s `border_2d_current` case, a Plot3D whose current Frame is a 2-D Frame added with a `PermMap`, logs the three `G3DLine` calls after the error.
+The port does not mirror this: `Draw3d::draw_border` (`crates/starlink-ast/src/plot3d/draw.rs`) returns the error having drawn nothing, and `plot3d_draw_errors_match_the_c_library` lists the case in `DRAW_DIVERGENCES`, comparing its status and message with C's and requiring the port's log to be empty and C's not.
+The fix upstream is to return after any error is reported.
 
 ### `astGrfAttrs` leaves its nesting level raised after an error
 

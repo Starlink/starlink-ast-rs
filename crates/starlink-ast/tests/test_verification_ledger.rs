@@ -146,6 +146,15 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_plot3d.rs",
+        "LOG_EXCLUDED",
+        23,
+        "refused, whose C log is the six ERR lines of the Plot methods C refuses on a Plot3D, \
+         which do not exist on Plot3D; and the 22 rows of fixtures/plot3d whose actions draw a \
+         grid, until Plot3D's draw_grid is ported; excluded_logs_still_differ fails when a \
+         listed row matches",
+    ),
+    (
+        "test_plot3d.rs",
         "STRING_DUMP_EXCLUDED",
         1,
         "update_fails: the dump after the invisible grid that brings an inner Plot up to date \

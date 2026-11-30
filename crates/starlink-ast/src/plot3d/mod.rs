@@ -27,6 +27,11 @@
 //! points exactly as its FrameSet does: unlike a Plot's, its results are not
 //! normalised in the current Frame.
 //!
+//! A Plot3D draws on a 3-D graphics system, a [`Grf3d`](crate::grf::Grf3d),
+//! through [`Draw3d`]: its border on the three faces of the graphics box
+//! that meet at the root corner, each through the face's inner Plot, and
+//! text and markers in the plane its [`norm`](Plot3D::norm) gives.
+//!
 //! Four [`Frame`] methods that return nothing,
 //! [`set_active_unit`](Frame::set_active_unit),
 //! [`store_use_defs`](Frame::store_use_defs), `set_frame_flags` and
@@ -34,6 +39,10 @@
 //! as the Plot3D's other setters do, but have no way to report an error in
 //! doing so: such an error is dropped, and the inner Plots may be left as
 //! they were before the change.
+//!
+//! When drawing text or markers fails, the graphics style the Plot3D set for
+//! them is put back before the error is returned, where the C library
+//! leaves it set.
 //!
 //! A Plot3D has every attribute of a Plot, by the same accessors, with the
 //! per-axis ones taking world axes 1 to 3. Setting one sets it on the Plot3D
@@ -67,8 +76,11 @@
 // C: plot3d.c. Classification of astInitPlot3DVtab (CLAUDE.md, "Before
 // porting a class"):
 //
-// - Architecture, ported in a later stage at C's granularity as Plot3D's
-//   drawing seam: the Plot overrides Grid, Text, Border and Mark.
+// - Architecture, Plot3D's drawing seam, at C's granularity in draw.rs:
+//   the Plot overrides Border, Text and Mark, ported there as Draw3d's
+//   draw_border, draw_text and draw_mark, and Grid, ported as draw_grid.
+//   Plot's RegionOutline, which reaches these overrides through the vtab,
+//   is Plot3D's own draw_region_outline.
 // - Refused: PolyCurve, BoundingBox, GridLine, Curve, GenCurve, Clip and
 //   SetTickValues report an error on a C Plot3D. They do not exist on the
 //   Rust Plot3D at all.
@@ -78,9 +90,10 @@
 //   Plot3DScales, Plot3DText, Plot3DTxExt) with Set3DGrf, which registers
 //   them and stores the plane, the constant coordinate (Gcon) and the
 //   RootCorner in each Plot's Grf context KeyMap, and Attr3D, registered on
-//   the Plot part. They are replaced by a private per-face Grf adapter, which
-//   works out the plane and the constant coordinate from the graphics box
-//   and the root corner.
+//   the Plot part. They are replaced by face.rs's FaceGrf, a per-face Grf
+//   adapter, which works out the plane and the constant coordinate from the
+//   graphics box and the root corner, and PartGrf, the Plot part's, which
+//   passes on style attributes alone.
 // - Architecture, ported here: the Mapping Transform override (the
 //   FrameSet's Mapping, with no normalisation or clipping). The FrameSet
 //   overrides SetCurrent, ClearCurrent and RemoveFrame, which keep the inner
@@ -92,9 +105,13 @@
 //   the Native serialization.
 
 mod attrs;
+mod draw;
+mod face;
 mod forward;
 mod serial;
 mod split;
+
+pub use draw::Draw3d;
 
 use std::fmt;
 use std::str::FromStr;

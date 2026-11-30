@@ -387,7 +387,7 @@ attribute	Colour	plot.c	Plot::colour		yes	Per element: takes a PlotElement, grou
 attribute	Width	plot.c	Plot::width		yes	Per element: takes a PlotElement, groups resolved as C's string interface resolves them
 attribute	Size	plot.c	Plot::size		yes	Per element: takes a PlotElement, groups resolved as C's string interface resolves them
 function	astBBuf	plot.c		not-ported	yes
-function	astBorder	plot.c	Draw::draw_border		yes
+function	astBorder	plot.c	Draw::draw_border;Draw3d::draw_border		yes
 function	astBoundingBox	plot.c	Draw::bounding_box		yes
 function	astClip	plot.c	Draw::set_clip_region;Draw::clear_clip_region		yes	clear_clip_region is astClip with AST__NOFRAME
 function	astCurve	plot.c	Draw::draw_curve		yes
@@ -397,13 +397,13 @@ function	astGenCurve	plot.c	Draw::draw_gen_curve		yes
 function	astGrfPop	plot.c		not-ported	yes
 function	astGrfPush	plot.c		not-ported	yes
 function	astGrfSet	plot.c		not-ported	yes
-function	astGrid	plot.c	Draw::draw_grid		yes
+function	astGrid	plot.c	Draw::draw_grid;Draw3d::draw_grid		yes
 function	astGridLine	plot.c	Draw::draw_grid_line		yes
-function	astMark	plot.c	Draw::draw_mark		yes
+function	astMark	plot.c	Draw::draw_mark;Draw3d::draw_mark		yes
 function	astPolyCurve	plot.c	Draw::draw_poly_curve		yes
-function	astRegionOutline	plot.c	Plot::draw_region_outline		yes
+function	astRegionOutline	plot.c	Plot::draw_region_outline;Plot3D::draw_region_outline		yes
 function	astStripEscapes	plot.c		not-ported	yes
-function	astText	plot.c	Draw::draw_text		yes
+function	astText	plot.c	Draw::draw_text;Draw3d::draw_text		yes
 function	astPlot	plot.c	Plot::new		yes	A NULL Frame is Plot::default_frame
 class	Plot3D	plot3d.c	Plot3D		yes	Drawing arrives in a later stage (2026-11-22-plot3d-design.md)
 attribute	RootCorner	plot3d.c	Plot3D::root_corner		yes	A RootCorner value, parsed from its three letters
