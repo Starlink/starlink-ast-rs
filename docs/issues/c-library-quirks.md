@@ -24,6 +24,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot `Dump` writes Gap and LogGap with the set flag left by the Centre loop](#plot-dump-writes-gap-and-loggap-with-the-set-flag-left-by-the-centre-loop)
 - [A Plot built from a Plot never checks its last Frame's Domain](#a-plot-built-from-a-plot-never-checks-its-last-frames-domain)
 - [Plot3D `StoreAxisInfo` swaps the labelling Plots but not their axis indices](#plot3d-storeaxisinfo-swaps-the-labelling-plots-but-not-their-axis-indices)
+- [Plot3D reports an unusable RootCorner from one character before the setting](#plot3d-reports-an-unusable-rootcorner-from-one-character-before-the-setting)
+- [`astGrfAttrs` leaves its nesting level raised after an error](#astgrfattrs-leaves-its-nesting-level-raised-after-an-error)
 - [Plot `Trans` normalises the caller's input and clips only some output axes](#plot-trans-normalises-the-callers-input-and-clips-only-some-output-axes)
 - [Plot `Fpoly` marks polyline 0 drawn instead of the one it starts from](#plot-fpoly-marks-polyline-0-drawn-instead-of-the-one-it-starts-from)
 - [Plot's bounding boxes start their upper bounds at `FLT_MIN`](#plots-bounding-boxes-start-their-upper-bounds-at-flt_min)
@@ -324,6 +326,24 @@ The FrameSet's `RemapFrame` (frameset.c:8552) makes the Frame current with `astS
 An attribute set through the attribute strings is then put right by the `UpdatePlots` that plot3d.c's `VSet` runs afterwards (`plot3d_construct_probe.c`'s `set_unit:3:GHz` change), but `astPermAxes` has no such call.
 Swapping the sky axes of a spectral cube's Plot3D (`perm_axes:2,1,3`) gives inner Plots whose sky Frame has its axes swapped over unswapped values; the invisible grid that finds each Plot's default Edge then reports `AST__INTER` ("No grid curves can be drawn for axis 1"), which stops the remapping, leaving the Frame permuted and the Mapping as it was.
 The port mirrors this (`Plot3D::with_plot_integrity` in `crates/starlink-ast/src/plot3d/mod.rs`, with `FrameSet` leaving the remapping to it); the fix is for `PermAxes` and `RemapFrame` on a Plot3D to update the inner Plots after the remapping rather than before.
+
+### Plot3D reports an unusable RootCorner from one character before the setting
+
+`plot3d.c` `SetAttrib` (plot3d.c:5832) finds the value of a `RootCorner` setting at offset `ival` and then reuses `ival` for the result of `RootCornerInt`, which is -1 for a value that is not one of the eight corners.
+Its error "Unusable value \"%s\" given for attribute RootCorner." then prints the string at `setting + ival`, one character before the setting, rather than the value.
+Object's `VSet` splits the `astSet` string in place, turning each separating comma into a NUL, so what C prints depends on where the setting is:
+- when the RootCorner setting is first in the string, C reads the byte before the buffer, outside it, and prints whatever is there followed by the whole setting, which no probe can capture;
+- when it follows another setting, the byte before it is the NUL that ended that setting, so C prints `""` (`plot3d_attrs_probe.c`'s `set:RootCorner:after:XYZ` case, `astSet( p3d, "Norm(1)=2,RootCorner=XYZ" )`).
+
+The port's `RootCorner::from_str` gives the value (`astSetAttrib(Plot3D): Unusable value "XYZ" given for attribute RootCorner.`), which `plot3d_norm_and_root_corner_match_the_c_library` checks differs from C's message in the quoted value only; the fix is to keep the offset in its own variable.
+
+### `astGrfAttrs` leaves its nesting level raised after an error
+
+`plot.c` `astGrfAttrs_` (plot.c:19050) counts how deeply style settings are nested in the global `grfattrs_nesting`, raising it when a drawing establishes an element's styles and lowering it when the drawing puts the old ones back, and passes styles to the graphics only at level one.
+When an error stops a drawing while its styles are set, the call that would lower the level returns at once on the bad status, so the level stays raised for the rest of the thread: no later drawing, on any Plot, passes its styles to the graphics again.
+For example, with the stub 3-D graphics library linked, setting `Style(Grid1)` on a Plot3D makes the invisible grids of its `UpdatePlots` pass the grid line style to `astG3DAttr`, which refuses it with `AST__GRFER`; after that first error no style setting on any Plot3D in the thread reports one.
+The port keeps the level in each Plot's drawing state and starts every drawing at level zero (`Plot::begin_drawing` in `crates/starlink-ast/src/plot/draw.rs`), so it does not mirror this.
+The fix is to lower the level before the status check.
 
 ### Plot `Trans` normalises the caller's input and clips only some output axes
 

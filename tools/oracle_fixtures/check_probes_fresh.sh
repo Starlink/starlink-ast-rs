@@ -100,6 +100,13 @@ build_probe() {
             "$here/$probe.c" ../src/grf_log.c \
             -L. "${astlibs[@]}" -last_grf3d "${yaml[@]}" -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
+    grf3dlog-ownerr)
+        # As grflog-ownerr, with the logging 3-D graphics in place of the stub, so that
+        # a Plot3D's invisible grids are answered as by a working 3-D backend.
+        (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
+            "$here/$probe.c" ../src/grf_log.c \
+            -L. "${astlibs[@]}" -last_grf3d_log "${yaml[@]}" -lm \
+            -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     plain)
         (cd "$ref/build" && cc "$here/$probe.c" -I. \
             -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" "${yaml[@]}" -lm \

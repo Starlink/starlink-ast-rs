@@ -26,6 +26,44 @@
 //! A Plot3D is a FrameSet in every respect, as a Plot is, but it transforms
 //! points exactly as its FrameSet does: unlike a Plot's, its results are not
 //! normalised in the current Frame.
+//!
+//! Four [`Frame`] methods that return nothing,
+//! [`set_active_unit`](Frame::set_active_unit),
+//! [`store_use_defs`](Frame::store_use_defs), `set_frame_flags` and
+//! `apply_axis_overlay`, bring the inner Plots up to date after their change
+//! as the Plot3D's other setters do, but have no way to report an error in
+//! doing so: such an error is dropped, and the inner Plots may be left as
+//! they were before the change.
+//!
+//! A Plot3D has every attribute of a Plot, by the same accessors, with the
+//! per-axis ones taking world axes 1 to 3. Setting one sets it on the Plot3D
+//! and on the inner Plots that draw what it controls: a per-axis attribute
+//! on the two Plots that show the axis, or on the one that labels it, an
+//! element style on the elements of the same axis in the Plots that show it,
+//! and the others on all three. A per-axis attribute the Plot3D has no value
+//! for reads as the labelling Plot's. Edge, LabelAt, Centre, DrawTitle,
+//! TitleGap, TextGapType and Grf stay with the Plot3D. Its own attributes
+//! are [`RootCorner`](Plot3D::root_corner), the corner of the graphics box
+//! at which the annotated edges meet, and [`Norm`](Plot3D::norm), the normal
+//! of the plane text and markers are drawn on.
+//!
+//! ```
+//! use starlink_ast::frames::BasicFrameBuilder;
+//! use starlink_ast::plot3d::{Plane, Plot3D, RootCorner};
+//!
+//! let cube = BasicFrameBuilder::new(3).build().unwrap();
+//! let mut p3d =
+//!     Plot3D::new(&cube, [0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 10.0, 20.0, 30.0])
+//!         .unwrap();
+//! // World axis 3 is shown by the XZ and YZ Plots, as their axis 2.
+//! p3d.set_min_tick(3, 5).unwrap();
+//! assert_eq!(p3d.plane(Plane::Xz).min_tick(2).unwrap(), 5);
+//! assert_eq!(p3d.plane(Plane::Yz).min_tick(2).unwrap(), 5);
+//! assert_eq!(p3d.plane(Plane::Xy).min_tick(2).unwrap(), 1);
+//! p3d.set_root_corner("ULU".parse::<RootCorner>().unwrap()).unwrap();
+//! assert_eq!(p3d.root_corner().to_string(), "ULU");
+//! assert_eq!(p3d.norm(3).unwrap(), 1.0);
+//! ```
 // C: plot3d.c. Classification of astInitPlot3DVtab (CLAUDE.md, "Before
 // porting a class"):
 //
@@ -53,6 +91,7 @@
 //   accessors; Copy, Delete, Dump and the loader, which become Clone, Drop and
 //   the Native serialization.
 
+mod attrs;
 mod forward;
 mod split;
 
@@ -192,7 +231,10 @@ impl FromStr for RootCorner {
     /// # Errors
     ///
     /// `ErrorCode::Attin` when the text is not one of the eight corners.
-    // C: RootCornerInt (plot3d.c:5526), which compares with astChrMatch.
+    // C: RootCornerInt (plot3d.c:5526), which compares with astChrMatch, and
+    // the error SetAttrib (plot3d.c:5836) reports for a value it does not
+    // know. C prints that value from one character before the setting
+    // (c-library-quirks.md); the port gives the value.
     fn from_str(s: &str) -> AstResult<RootCorner> {
         (0..8)
             .filter_map(RootCorner::from_bits)
@@ -200,7 +242,10 @@ impl FromStr for RootCorner {
             .ok_or_else(|| {
                 AstError::new(
                     ErrorCode::Attin,
-                    format!("astSetRootCorner(Plot3D): Unknown RootCorner value \"{s}\"."),
+                    format!(
+                        "astSetAttrib(Plot3D): Unusable value \"{s}\" given for attribute \
+                         RootCorner."
+                    ),
                 )
             })
     }
@@ -583,13 +628,6 @@ impl Plot3D {
         }
     }
 
-    /// The RootCorner attribute: its value if set, else the corner at the
-    /// lower limit of every axis.
-    // C: GetRootCorner, astMAKE_GET with -1 for unset reading as 0.
-    pub(crate) fn root_corner_value(&self) -> RootCorner {
-        self.root_corner.unwrap_or(RootCorner::LLL)
-    }
-
     /// The graphics box, as `[x1, y1, z1, x2, y2, z2]`, the two corners it
     /// was given.
     pub fn graphics_box(&self) -> [f64; 6] {
@@ -883,19 +921,35 @@ impl Plot3D {
     }
 }
 
-/// What the graphics of a face of a Plot3D answer while no 3-D graphics are
-/// attached, as when a Plot3D is built: the capabilities and scales Plot3D
-/// answers itself, and an error for anything that would reach the 3-D
-/// graphics.
+/// The 3-D graphics the C library always has linked, answering the calls
+/// an invisible grid makes while no backend is attached, as when a Plot3D
+/// is built or brings its inner Plots up to date: the capabilities and
+/// scales Plot3D answers itself, and the style attributes, which it keeps
+/// per primitive and gives back when asked, as a working backend does.
 ///
-/// The invisible grids that find the inner Plots' default edges during
-/// construction ask only for those, as C's do of its stub 3-D graphics.
-// C: Plot3DCap (plot3d.c:4488) and Plot3DScales (plot3d.c:5001), over the
-// grf3d.c stub, whose astG3DCap answers 0 and whose other functions report
-// that there are no graphics.
-struct NoGraphics3D;
+/// An invisible grid never draws, so anything that would draw or measure
+/// is an error.
+// C: Plot3DCap (plot3d.c:4488), Plot3DScales (plot3d.c:5001) and
+// Plot3DAttr, which passes the call to astG3DAttr. C linked with the stub
+// grf3d.c refuses that call, so a grid with a style set (Colour(Grid1))
+// fails there; the port follows C linked with a working backend, whose
+// astG3DAttr (grf3d_log.c:678) stores a value per attribute and primitive,
+// starting at 1.0, and returns the old one. Each invisible grid gets fresh
+// values: grf_attrs sets and restores them, so the old values feed only the
+// restore.
+struct InvisibleGraphics3D {
+    /// Style, width, size, font and colour, each for text, lines and
+    /// markers.
+    attrs: [[f64; 3]; 5],
+}
 
-impl NoGraphics3D {
+impl InvisibleGraphics3D {
+    fn new() -> Self {
+        InvisibleGraphics3D {
+            attrs: [[1.0; 3]; 5],
+        }
+    }
+
     fn refuse<T>(name: &str) -> AstResult<T> {
         Err(AstError::new(
             ErrorCode::Grfer,
@@ -904,7 +958,7 @@ impl NoGraphics3D {
     }
 }
 
-impl Grf for NoGraphics3D {
+impl Grf for InvisibleGraphics3D {
     fn line(&mut self, _x: &[f32], _y: &[f32]) -> AstResult<()> {
         Self::refuse("astG3DLine")
     }
@@ -943,8 +997,24 @@ impl Grf for NoGraphics3D {
         Ok([1.0, 1.0])
     }
 
-    fn attr(&mut self, _attr: GrfAttr, _value: Option<f64>, _prim: GrfPrimitive) -> AstResult<f64> {
-        Self::refuse("astG3DAttr")
+    fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64> {
+        let a = match attr {
+            GrfAttr::Style => 0,
+            GrfAttr::Width => 1,
+            GrfAttr::Size => 2,
+            GrfAttr::Font => 3,
+            GrfAttr::Colour => 4,
+        };
+        let p = match prim {
+            GrfPrimitive::Text => 0,
+            GrfPrimitive::Line => 1,
+            GrfPrimitive::Mark => 2,
+        };
+        let old = self.attrs[a][p];
+        if let Some(v) = value.filter(|&v| v != BAD_VALUE) {
+            self.attrs[a][p] = v;
+        }
+        Ok(old)
     }
 
     fn cap(&mut self, cap: GrfCap, _value: i32) -> bool {

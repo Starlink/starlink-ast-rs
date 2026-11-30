@@ -231,6 +231,7 @@ This replaces C's registration of graphics functions and its Grf context KeyMap;
 
 `Plot3D` implements `Frame` and `Mapping` as `Plot` does, but has no `frameset_mut()` escape hatch: C's `Plot3D` overrides `SetCurrent`, `ClearCurrent` and `RemoveFrame` to keep its inner Plots in step, and a raw FrameSet handle would bypass that.
 Its `transform` is the FrameSet's, not Plot's normalizing and clipping one, as in C.
+`Plot3D` has each Plot attribute accessor by Plot's name, but its setters and clearers return `AstResult<()>` even where Plot's return `()`, because each brings the inner Plots up to date, as C's `VSet` and `Clear` run `UpdatePlots` and report its errors through the status.
 
 Native save and load are byte for byte with C, including the nested `PlotXY`, `PlotXZ` and `PlotYZ`, and the loader validates the axis labelling as `de6e47a3` does.
 The attribute-string layer gains Plot3D: `Norm`, `RootCorner`, axis 3 on per-axis Plot attributes, and the plane suffixes.
@@ -351,6 +352,7 @@ A later ticket: the WebGL page.
 - The page detects 3D from the base Frame's axis count after the version character is applied, uses the unit cube and 200 mm per world unit, starts at the auto camera, keeps the scene in the Worker, and takes one cube example.
 - The egui demo and the page share the orbit camera model (drag orbits, wheel for distance).
 - The SVG comparator's tolerance is one pixel in position and one unit in angle and font size.
+- `Plot3D`'s Plot attribute setters and clearers are fallible, returning the errors of bringing the inner Plots up to date rather than swallowing them; and the invisible grids that bring them up to date draw through a private stand-in for the 3-D graphics C always has linked, which answers style attributes as `grf3d_log.c` does, so that setting a grid line style succeeds as it does in C linked with any working 3-D backend, and the Plot3D oracles link `grf3d_log` (the `grf3dlog-ownerr` probe recipe) rather than the stub `grf3d`, which refuses the call.
 
 ## Left to the builder
 

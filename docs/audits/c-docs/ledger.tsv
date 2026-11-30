@@ -405,9 +405,9 @@ function	astRegionOutline	plot.c	Plot::draw_region_outline		yes
 function	astStripEscapes	plot.c		not-ported	yes
 function	astText	plot.c	Draw::draw_text		yes
 function	astPlot	plot.c	Plot::new		yes	A NULL Frame is Plot::default_frame
-class	Plot3D	plot3d.c	Plot3D		yes	Attributes, Native and drawing arrive in later stages (2026-11-22-plot3d-design.md)
-attribute	RootCorner	plot3d.c		not-ported	yes
-attribute	Norm	plot3d.c		not-ported	yes
+class	Plot3D	plot3d.c	Plot3D		yes	Native and drawing arrive in later stages (2026-11-22-plot3d-design.md)
+attribute	RootCorner	plot3d.c	Plot3D::root_corner		yes	A RootCorner value, parsed from its three letters
+attribute	Norm	plot3d.c	Plot3D::norm		yes	One component per axis 1 to 3; the attribute string Norm with no axis, which tests or clears all three, has no typed form
 function	astPlot3D	plot3d.c	Plot3D::new		yes	A NULL Frame is Plot3D::default_frame
 class	PointList	pointlist.c	PointList		yes
 attribute	ListSize	pointlist.c	PointList::list_size		yes

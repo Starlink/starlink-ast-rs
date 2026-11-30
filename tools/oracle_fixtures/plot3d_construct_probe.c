@@ -31,16 +31,18 @@
  *
  *   cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
  *      ../../../tools/oracle_fixtures/plot3d_construct_probe.c ../src/grf_log.c \
- *      -L. -last -last_pal -last_cminpack -last_grf3d -lm -Wl,-rpath,$PWD \
+ *      -L. -last -last_pal -last_cminpack -last_grf3d_log -lm -Wl,-rpath,$PWD \
  *      -o ../../../tools/oracle_fixtures/plot3d_construct_probe
  *   cd ../../../crates/starlink-ast/tests/fixtures && \
  *      ../../../../tools/oracle_fixtures/plot3d_construct_probe \
  *      > ../plot3d_construct_oracle/cases.rs
  *
- * The stub 3D graphics library is enough: nothing is drawn, and the
- * invisible grids ChangeRootCorner runs to find each inner Plot's default
- * Edge ask the graphics only for capabilities and scales, which Plot3D
- * answers itself.
+ * The probe links the logging 3D graphics library, with no log open, as a
+ * working 3D backend: nothing is drawn, and the invisible grids
+ * ChangeRootCorner runs to find each inner Plot's default Edge ask the
+ * graphics only for capabilities and scales, which Plot3D answers itself,
+ * and for the style attributes of any element whose style is set, which the
+ * stub library would refuse.
  */
 #define THREAD_SAFE
 #include <math.h>

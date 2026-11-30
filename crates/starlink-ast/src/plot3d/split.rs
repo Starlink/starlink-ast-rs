@@ -4,7 +4,7 @@
 //! The FrameSets of a Plot3D's three planes, and the bookkeeping and edge
 //! labelling of the Plots made from them.
 
-use super::{NoGraphics3D, Plane, Plot3D, RootCorner};
+use super::{InvisibleGraphics3D, Plane, Plot3D, RootCorner};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{
     CmpFrame, DynFrame, Frame, FrameRef, FrameSet, pick_axes, validate_axis_selection,
@@ -342,11 +342,20 @@ impl Plot3D {
     /// # Errors
     ///
     /// `ErrorCode::Inter` when the bookkeeping names no Plot.
-    // C: AxisPlot (plot3d.c:1538), which also returns the axis index; the
-    // callers here use only the Plot.
     fn axis_plane(&self, axis3d: usize) -> AstResult<Plane> {
+        Ok(self.axis_plot(axis3d)?.0)
+    }
+
+    /// The plane of the Plot that labels world axis `axis3d` (0-based), and
+    /// the 1-based axis of that Plot the bookkeeping gives for it.
+    ///
+    /// # Errors
+    ///
+    /// `ErrorCode::Inter` when the bookkeeping names no Plot.
+    // C: AxisPlot (plot3d.c:1538).
+    pub(super) fn axis_plot(&self, axis3d: usize) -> AstResult<(Plane, usize)> {
         let code = self.axis_plot[0][axis3d];
-        Plane::from_code(code).ok_or_else(|| {
+        let plane = Plane::from_code(code).ok_or_else(|| {
             AstError::new(
                 ErrorCode::Inter,
                 format!(
@@ -354,7 +363,8 @@ impl Plot3D {
                      error)."
                 ),
             )
-        })
+        })?;
+        Ok((plane, self.axis_index[0][axis3d] as usize + 1))
     }
 
     /// Move the annotated corner of the graphics box from `old` to `new`:
@@ -522,7 +532,7 @@ impl Plot3D {
         }
 
         self.store_axis_info(split.label, split.wcs);
-        let rootcorner = self.root_corner_value();
+        let rootcorner = self.root_corner();
         self.change_root_corner(rootcorner, rootcorner)?;
         self.base_plot = split.base_plane.code();
         Ok(())
@@ -535,5 +545,5 @@ impl Plot3D {
 // astClearEdge: Plot's GetAttrib gives the default through GetUsedEdge,
 // which draws the grid with Ink cleared, so the net effect is that default.
 fn default_edge(plot: &mut Plot) -> AstResult<Edge> {
-    Ok(plot.used_values(&mut NoGraphics3D)?.edge[0])
+    Ok(plot.used_values(&mut InvisibleGraphics3D::new())?.edge[0])
 }

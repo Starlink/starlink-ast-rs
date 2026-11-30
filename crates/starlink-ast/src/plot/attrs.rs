@@ -200,12 +200,24 @@ impl Plot {
     // of three, reading past them for a fourth axis of a Plot with more
     // inputs (c-library-quirks.md); the port stops at three.
     fn attr_axis(&self, op: &str, name: &str, axis: usize) -> AstResult<usize> {
+        self.attr_axis_in("Plot", op, name, axis)
+    }
+
+    /// As `attr_axis`, for an object of class `class` (a Plot3D, whose Plot
+    /// part this is), which the message names.
+    pub(crate) fn attr_axis_in(
+        &self,
+        class: &str,
+        op: &str,
+        name: &str,
+        axis: usize,
+    ) -> AstResult<usize> {
         let nin = Mapping::nin(self).min(3);
         if axis < 1 || axis > nin {
             return Err(AstError::new(
                 ErrorCode::Axiin,
                 format!(
-                    "ast{op}{name}(Plot): Index ({axis}) is invalid for attribute {name} - it \
+                    "ast{op}{name}({class}): Index ({axis}) is invalid for attribute {name} - it \
                      should be in the range 1 to {nin}."
                 ),
             ));
@@ -967,12 +979,18 @@ impl Plot {
     /// The 0-based index of an axis of LogPlot, which C checks against 2
     /// rather than the number of inputs.
     fn log_plot_axis(&self, op: &str, axis: usize) -> AstResult<usize> {
+        Self::log_plot_axis_in("Plot", op, axis)
+    }
+
+    /// As `log_plot_axis`, for an object of class `class`, which the
+    /// message names.
+    pub(crate) fn log_plot_axis_in(class: &str, op: &str, axis: usize) -> AstResult<usize> {
         if !(1..=2).contains(&axis) {
             return Err(AstError::new(
                 ErrorCode::Axiin,
                 format!(
-                    "ast{op}LogPlot(Plot): Index ({axis}) is invalid for attribute LogPlot - it \
-                     should be in the range 1 to 2."
+                    "ast{op}LogPlot({class}): Index ({axis}) is invalid for attribute LogPlot - \
+                     it should be in the range 1 to 2."
                 ),
             ));
         }
@@ -983,7 +1001,7 @@ impl Plot {
     /// the plot box if `islog`, or logarithmically if not. Returns whether
     /// it could: not when the plot box's range on the axis includes zero.
     // C: ToggleLogLin (plot.c:29493).
-    fn toggle_log_lin(&mut self, axis: usize, islog: bool) -> AstResult<bool> {
+    pub(crate) fn toggle_log_lin(&mut self, axis: usize, islog: bool) -> AstResult<bool> {
         let [xlo, ylo, xhi, yhi] = self.graphics_box();
         let [xrev, yrev] = self.reversed();
         let bbox = self.plot_box();

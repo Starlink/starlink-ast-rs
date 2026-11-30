@@ -123,7 +123,7 @@ impl PlotElement {
     /// The single elements this element stands for in a Plot with `nax`
     /// axes: itself, or a group's members on axes 1 to `nax`.
     // C: IdFind (plot.c:19545).
-    fn members(self, nax: usize) -> Vec<usize> {
+    pub(crate) fn members(self, nax: usize) -> Vec<usize> {
         let first = match self {
             PlotElement::Axes => PlotElement::Axis1,
             PlotElement::NumLab => PlotElement::NumLab1,

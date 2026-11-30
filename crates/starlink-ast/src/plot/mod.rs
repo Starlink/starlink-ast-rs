@@ -38,7 +38,7 @@ mod axes;
 mod border;
 mod curve;
 mod draw;
-mod elements;
+pub(crate) mod elements;
 mod forward;
 mod grid;
 mod labels;
