@@ -2,6 +2,9 @@
 
 ## Revision history
 
+- **2026-12-01 (rev 46)**: status notes on delivery steps 6a and 10, both
+  done; [`docs/reports/2026-12-01-port-progress-report.md`](../../reports/2026-12-01-port-progress-report.md)
+  is the current statement of where the port stands against this design.
 - **2026-11-29 (rev 45)**: `CmpFrame` implements `Mapping`, so three Frames are
   also Mappings: `FrameSet`, the Regions and `CmpFrame`, the last because a
   CmpFrame can hold a Region and Plot3D over a Region stores one in a Mapping
@@ -1632,8 +1635,10 @@ progress the same way it tracks today's Fortran → C migrations.
     against the old C `wcslib` implementation; once green,
     `crates/starlink-ast/vendor/wcslib/` is deleted from the repo and the `cc`-driven
     `wcslib` build is removed from `starlink-ast`'s `build.rs`.
-    *Status: not started; deferred to a ticket after the parity work
-    merges (`PLAN.md`).*
+    *Status: done (DM-56839, merged 2026-11-11): every projection and TPN's
+    polynomial, and the PAL and ERFA routines the crate calls, are Rust, bit
+    for bit the C's results; the vendored C is deleted and `starlink-ast`
+    compiles no C.*
 7. `SkyFrame`, `SpecFrame`, `TimeFrame`, `FluxFrame`, `SpecFluxFrame`.
    Oracle benchmarks for per-time-slice attribute mutation go green
    here.
@@ -1645,7 +1650,9 @@ progress the same way it tracks today's Fortran → C migrations.
 9. Regions (including region integrity).
 10. `Plot` / `Plot3D`, with the logging and SVG backends in
     `starlink-ast` and backends that need other crates in `ast-plugins`.
-    *Status: not started.*
+    *Status: `Plot` and `Plot3D` done (merged 2026-11-22 and 2026-11-30),
+    with the logging and SVG backends in `starlink_ast::grf`; `ast-plugins` is
+    still a stub, the PGPLOT and PLplot backends being unported.*
 11. **Tier-1 completeness gate.** Confirms every C test program in
     `ast_tester/` has a green Rust counterpart and every reference
     fixture has landed under `crates/starlink-ast/tests/fixtures/`. By
