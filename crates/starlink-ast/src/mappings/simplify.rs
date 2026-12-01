@@ -17,6 +17,7 @@
 //!    from the flat list.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -49,7 +50,12 @@ thread_local! {
     /// Mapping against every entry with `astEqual` (cmpmap.c:3487-3491),
     /// returning it unchanged on a match. That is how a Mapping whose
     /// simplification would recurse onto itself terminates.
-    static SIMPLIFY_STACK: RefCell<Vec<DynMapping>> = const { RefCell::new(Vec::new()) };
+    ///
+    /// The entries are shared so that [`SimplifyGuard::enter`] can compare
+    /// against a snapshot of the stack with no borrow held: the comparison
+    /// runs library code that can reach the simplifier, and so this stack,
+    /// again.
+    static SIMPLIFY_STACK: RefCell<Vec<Rc<dyn Mapping>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// RAII guard over [`SIMPLIFY_STACK`], pushing the Mapping being simplified for
@@ -60,20 +66,29 @@ impl SimplifyGuard {
     /// Attempt to enter simplification for `mapping`, returning `None` when an
     /// equal Mapping is already being simplified further up this thread's stack.
     fn enter(mapping: &dyn Mapping) -> Option<Self> {
-        let cycle = SIMPLIFY_STACK.with(|s| s.borrow().iter().any(|m| mapping.equal(m.as_ref())));
-        if cycle {
+        // `equal` runs library code: a CmpMap flattens both operands, a
+        // CmpFrame converts between its Frames and simplifies the result, and
+        // a trace event dumps the Mapping it describes, which for a TimeFrame
+        // finds its default Epoch through a Mapping the simplifier is asked to
+        // simplify. Any of these reaches this guard again, so the comparison
+        // is made against a snapshot of the stack with no borrow held, and the
+        // entry is cloned before the borrow for the push is taken.
+        let stack: Vec<Rc<dyn Mapping>> = SIMPLIFY_STACK.with(|s| s.borrow().clone());
+        if stack.iter().any(|m| mapping.equal(m.as_ref())) {
             return None;
         }
-        SIMPLIFY_STACK.with(|s| s.borrow_mut().push(mapping.clone_box()));
+        let entry: Rc<dyn Mapping> = Rc::from(mapping.clone_box());
+        SIMPLIFY_STACK.with(|s| s.borrow_mut().push(entry));
         Some(SimplifyGuard)
     }
 }
 
 impl Drop for SimplifyGuard {
     fn drop(&mut self) {
-        SIMPLIFY_STACK.with(|s| {
-            s.borrow_mut().pop();
-        });
+        // The entry is dropped after the borrow is released, since dropping a
+        // Mapping may run library code as well.
+        let popped = SIMPLIFY_STACK.with(|s| s.borrow_mut().pop());
+        drop(popped);
     }
 }
 

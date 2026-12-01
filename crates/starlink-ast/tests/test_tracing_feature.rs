@@ -196,3 +196,28 @@ fn errors_raised_from_inside_the_library_are_traced() {
         "a library-raised error should emit an event"
     );
 }
+
+/// The simplifier's trace events describe the Mappings they see, which can
+/// run the library itself: a TimeFrame's default Epoch, written when the
+/// Frame is dumped, is found through a Mapping the simplifier is asked to
+/// simplify. With a subscriber taking every event, simplifying a Prism of
+/// Intervals whose Frame holds a TimeFrame therefore re-enters the
+/// simplifier from inside its own recursion guard, which must allow it.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn simplifying_with_every_event_taken_re_enters_the_simplifier_safely() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/simplify/cap_interval_01.map");
+    let text = std::fs::read_to_string(path).unwrap();
+    let map = starlink_ast::from_native_string(&text)
+        .unwrap()
+        .into_mapping()
+        .unwrap();
+    let recorder = capture(|| {
+        map.simplify().unwrap();
+    });
+    assert!(
+        recorder.event_count() > 0,
+        "the simplifier emitted no trace events"
+    );
+}
