@@ -152,9 +152,7 @@ pub(crate) mod trace {
                 "CmpMap[parallel]".into()
             };
         }
-        crate::AnyObject::from_mapping(m)
-            .and_then(|obj| crate::serial::any_object_to_node(&obj).ok())
-            .map_or_else(|| "?".into(), |node| node.class)
+        crate::serial::mapping_class_name(m).into()
     }
 
     /// A merge list as `[ Class(eff[,s]/oN) ... ]`: each entry's class, the

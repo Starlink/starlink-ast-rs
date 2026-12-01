@@ -786,6 +786,74 @@ impl FrameToNode for dyn Frame {
     }
 }
 
+/// The C class name of a Mapping, as the `Begin` line of its dump gives it,
+/// without the dump: the trace of the simplifier names every Mapping it
+/// lists, and a dump runs the library (a Frame's default Epoch, written as a
+/// year, is found through a Mapping the simplifier is asked to simplify). A
+/// class the serialiser does not know is a plain "Mapping".
+#[cfg(feature = "tracing")]
+pub(crate) fn mapping_class_name(mapping: &dyn Mapping) -> &'static str {
+    let any = mapping.as_any();
+    macro_rules! name_of {
+        ($($class:ty),* $(,)?) => {
+            $(
+                if let Some(m) = any.downcast_ref::<$class>() {
+                    return Serializable::class_name(m);
+                }
+            )*
+        };
+    }
+    name_of!(
+        UnitMap,
+        ZoomMap,
+        ShiftMap,
+        MatrixMap,
+        PermMap,
+        WinMap,
+        LutMap,
+        PolyMap,
+        ChebyMap,
+        CmpMap,
+        WcsMap,
+        SlaMap,
+        SpecMap,
+        TimeMap,
+        PcdMap,
+        GrismMap,
+        SphMap,
+        UnitNormMap,
+        XphMap,
+        IntraMap,
+        TranMap,
+        RateMap,
+        MathMap,
+        SplineMap,
+        DssMap,
+        NormMap,
+        SelectorMap,
+        SwitchMap,
+        FrameSet,
+        CmpFrame,
+        Plot,
+        Plot3D,
+        Circle,
+        BoxRegion,
+        Ellipse,
+        Polygon,
+        Interval,
+        NullRegion,
+        CmpRegion,
+        PointList,
+        Prism,
+        Moc,
+        StcResourceProfile,
+        StcSearchLocation,
+        StcCatalogEntryLocation,
+        StcObsDataLocation,
+    );
+    "Mapping"
+}
+
 /// The C class name of a Frame, as the `Begin` line of its dump gives it,
 /// from the Frame as [`AsAny`](crate::mappings::AsAny) gives it.
 /// A class the serialiser does not know is a plain "Frame".

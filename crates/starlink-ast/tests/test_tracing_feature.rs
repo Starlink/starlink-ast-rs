@@ -43,6 +43,17 @@ impl Recorder {
         self.errors.load(Ordering::Relaxed)
     }
 
+    /// How many recorded fields are `name` with the value `value`: the
+    /// number of events with that message, for `name` of `message`.
+    fn count(&self, name: &str, value: &str) -> usize {
+        self.fields
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, v)| k == name && v == value)
+            .count()
+    }
+
     fn field(&self, name: &str) -> Option<String> {
         self.fields
             .lock()
@@ -220,4 +231,52 @@ fn simplifying_with_every_event_taken_re_enters_the_simplifier_safely() {
         recorder.event_count() > 0,
         "the simplifier emitted no trace events"
     );
+}
+
+/// A trace event describes the Mapping it sees without running the library:
+/// naming the class of a Region must not dump it, which writes its Frame's
+/// Epoch as a year through PAL's `epj` and, for a TimeFrame on the TCB scale,
+/// first finds the default Epoch through a Mapping the simplifier is asked to
+/// simplify. Nothing else in simplifying a series CmpMap of such an Interval
+/// and a UnitMap calls `epj`, so with the `call-counts` feature the count of
+/// that call says whether the Interval was dumped. (Events raised while an
+/// event's fields are evaluated reach only the global dispatcher, so the
+/// nested simplification cannot be seen in the recorder itself.)
+#[test]
+fn describing_a_mapping_for_the_trace_does_not_run_the_simplifier() {
+    use starlink_ast::frames::{TimeFrame, TimeScale, TimeSystem};
+    use starlink_ast::mappings::{CmpMap, Composition, Mapping, UnitMap};
+    use starlink_ast::regions::IntervalBuilder;
+    let mut time = TimeFrame::new(TimeSystem::Mjd);
+    time.set_time_origin(51544.0);
+    time.set_timescale(TimeScale::Tcb).unwrap();
+    let interval = IntervalBuilder::new(time, vec![0.0], vec![1.0])
+        .unwrap()
+        .build()
+        .unwrap();
+    let cmp: Box<dyn Mapping> = Box::new(
+        CmpMap::new(
+            Box::new(interval),
+            Box::new(UnitMap::new(1).unwrap()),
+            Composition::Series,
+        )
+        .unwrap(),
+    );
+    #[cfg(feature = "call-counts")]
+    starlink_ast::call_counts::reset();
+    let recorder = capture(|| {
+        cmp.simplify().unwrap();
+    });
+    assert!(
+        recorder.count("class", "Interval") > 0,
+        "the Interval was not traced"
+    );
+    #[cfg(feature = "call-counts")]
+    {
+        let counts = starlink_ast::call_counts::snapshot();
+        assert!(
+            !counts.contains_key("astPalEpj"),
+            "describing the Interval for the trace dumped it: {counts:?}"
+        );
+    }
 }
