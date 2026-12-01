@@ -159,25 +159,64 @@ pub fn testgrid_gbox(pbox: [f64; 4]) -> [f32; 4] {
     gbox
 }
 
-/// The Plot of a grid test case, as `testgrid.c` builds it: the header read
-/// through a FitsChan with the case's attributes, a Plot of it titled
-/// "A FITS test", and the case's attributes set.
-pub fn testgrid_plot(case: &GridCase) -> Plot {
+/// The graphics box `testgridgap.c` uses for a plot box: 0.1 to 0.9, shrunk
+/// on one axis to keep the plot box's aspect ratio, the shrunk bounds
+/// computed in double precision and then rounded to single, with no guard
+/// on the aspect ratio.
+pub fn testgridgap_gbox(pbox: [f64; 4]) -> [f32; 4] {
+    let asp = (pbox[3] - pbox[1]) / (pbox[2] - pbox[0]);
+    if asp > 1.0 {
+        [(0.5 - 0.4 / asp) as f32, 0.1, (0.5 + 0.4 / asp) as f32, 0.9]
+    } else {
+        [0.1, (0.5 - 0.4 * asp) as f32, 0.9, (0.5 + 0.4 * asp) as f32]
+    }
+}
+
+/// The Plot of a FITS header under `tests/fixtures`: the header read
+/// through a FitsChan with the attributes `fattr`, a Plot of it titled
+/// "A FITS test" on the graphics box `gbox` gives for the plot box, and the
+/// attributes `attr` set. The plot box is `pbox`, or the header's pixel
+/// grid.
+pub fn fixture_plot_boxed(
+    head: &str,
+    attr: &str,
+    fattr: &str,
+    pbox: Option<[f64; 4]>,
+    gbox: fn([f64; 4]) -> [f32; 4],
+) -> Plot {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/wcsconv/inputs")
-        .join(&case.head);
-    let text = std::fs::read_to_string(&path).unwrap();
+        .join("tests/fixtures")
+        .join(head);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut fc = FitsChan::from_header(&text).unwrap();
-    fc.set_attributes(&case.fattr).unwrap();
+    fc.set_attributes(fattr).unwrap();
     // The Native encoding can hold any Frame, which astPlot takes as it
     // takes a FrameSet.
     let object = fc.read().unwrap().unwrap();
     let frame = object.as_frame().expect("a Frame or FrameSet");
-    let pbox = case.pbox.unwrap_or_else(|| naxis_box(&text));
-    let mut plot = Plot::new(frame, testgrid_gbox(pbox), pbox).unwrap();
+    let pbox = pbox.unwrap_or_else(|| naxis_box(&text));
+    let mut plot = Plot::new(frame, gbox(pbox), pbox).unwrap();
     plot.set_title("A FITS test").unwrap();
-    apply_settings(&mut plot, &case.attr).unwrap();
+    apply_settings(&mut plot, attr).unwrap();
     plot
+}
+
+/// The Plot of a FITS header under `tests/fixtures`, as `testgrid.c` builds
+/// it: on the graphics box `testgrid_gbox` gives for the plot box.
+pub fn fixture_plot(head: &str, attr: &str, fattr: &str, pbox: Option<[f64; 4]>) -> Plot {
+    fixture_plot_boxed(head, attr, fattr, pbox, testgrid_gbox)
+}
+
+/// The Plot of a grid test case, as `testgrid.c` builds it: the header read
+/// through a FitsChan with the case's attributes, a Plot of it titled
+/// "A FITS test", and the case's attributes set.
+pub fn testgrid_plot(case: &GridCase) -> Plot {
+    fixture_plot(
+        &format!("wcsconv/inputs/{}", case.head),
+        &case.attr,
+        &case.fattr,
+        case.pbox,
+    )
 }
 
 /// The 64-bit FNV-1a hash of a text, which the drawing probes record for
@@ -186,6 +225,83 @@ pub fn fnv1a(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     })
+}
+
+/// A backend that keeps the vertices of every polyline drawn, as a Line
+/// function registered with C's `astGrfSet` receives them, and otherwise
+/// does what `LogGrf` does.
+pub struct RecordingGrf {
+    pub inner: starlink_ast::grf::LogGrf<Vec<u8>>,
+    /// Each polyline's vertices in graphics coordinates, in drawing order.
+    pub polylines: Vec<Vec<(f64, f64)>>,
+}
+
+impl RecordingGrf {
+    /// A recording backend with nothing drawn yet.
+    pub fn new() -> Self {
+        RecordingGrf {
+            inner: starlink_ast::grf::LogGrf::new(Vec::new()),
+            polylines: Vec::new(),
+        }
+    }
+}
+
+impl Default for RecordingGrf {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl starlink_ast::grf::Grf for RecordingGrf {
+    fn line(&mut self, x: &[f32], y: &[f32]) -> starlink_ast::error::AstResult<()> {
+        self.polylines.push(
+            x.iter()
+                .zip(y)
+                .map(|(&px, &py)| (f64::from(px), f64::from(py)))
+                .collect(),
+        );
+        self.inner.line(x, y)
+    }
+    fn mark(&mut self, x: &[f32], y: &[f32], m: i32) -> starlink_ast::error::AstResult<()> {
+        self.inner.mark(x, y, m)
+    }
+    fn text(
+        &mut self,
+        t: &str,
+        x: f32,
+        y: f32,
+        j: starlink_ast::grf::Justification,
+        up: [f32; 2],
+    ) -> starlink_ast::error::AstResult<()> {
+        self.inner.text(t, x, y, j, up)
+    }
+    fn text_extent(
+        &mut self,
+        t: &str,
+        x: f32,
+        y: f32,
+        j: starlink_ast::grf::Justification,
+        up: [f32; 2],
+    ) -> starlink_ast::error::AstResult<starlink_ast::grf::TextBox> {
+        self.inner.text_extent(t, x, y, j, up)
+    }
+    fn char_height(&mut self) -> starlink_ast::error::AstResult<[f32; 2]> {
+        self.inner.char_height()
+    }
+    fn scales(&mut self) -> starlink_ast::error::AstResult<[f32; 2]> {
+        self.inner.scales()
+    }
+    fn attr(
+        &mut self,
+        a: starlink_ast::grf::GrfAttr,
+        v: Option<f64>,
+        p: starlink_ast::grf::GrfPrimitive,
+    ) -> starlink_ast::error::AstResult<f64> {
+        self.inner.attr(a, v, p)
+    }
+    fn cap(&mut self, c: starlink_ast::grf::GrfCap, v: i32) -> bool {
+        self.inner.cap(c, v)
+    }
 }
 
 /// A backend that reports a failure from its `n`th polyline on.
