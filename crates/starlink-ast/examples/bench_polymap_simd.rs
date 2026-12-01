@@ -109,13 +109,20 @@ fn main() {
         "/tests/fixtures/wcsconv/inputs/lsst.ast"
     ))
     .expect("lsst.ast");
-    let fset = from_native_string(&text)
-        .expect("parse")
-        .into_mapping()
-        .expect("not a Mapping");
+    // A FrameSet simplifies to a FrameSet, as in the C library, so its
+    // base-to-current Mapping is taken first.
+    let starlink_ast::AnyObject::FrameSet(fset) = from_native_string(&text).expect("parse") else {
+        panic!("lsst.ast is not a FrameSet");
+    };
+    let fset = fset
+        .mapping(
+            starlink_ast::frames::FrameRef::Base,
+            starlink_ast::frames::FrameRef::Current,
+        )
+        .expect("base to current");
     let simplified = fset.simplify().expect("simplify");
     let map = find_polymap(simplified.as_ref())
-        .expect("no PolyMap in simplified LSST FrameSet")
+        .expect("no PolyMap in the simplified LSST Mapping")
         .clone();
 
     println!("Extracted PolyMap: nin={}, nout={}", map.nin(), map.nout());
