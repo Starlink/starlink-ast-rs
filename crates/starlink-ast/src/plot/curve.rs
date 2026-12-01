@@ -135,6 +135,45 @@ pub(crate) enum CurveMap {
     User { umap: DynMapping, map: DynMapping },
 }
 
+/// Whether the chord from `(xa, ya)` to `(xb, yb)` is a fair drawing of the
+/// curve whose point midway in parameter between those ends is `(px, py)`:
+/// that point must project on to the middle part of the chord, between
+/// `1/(1+scerr)` and `scerr/(1+scerr)` of the way along it, and lie within
+/// `sqrt(limit2)` of it. The curve on either side of a gap in the mapping
+/// stops at one side and resumes at the other, so its midpoint in parameter
+/// projects on to one end of a chord across the gap rather than its middle,
+/// which is what the first condition detects. A chord of zero length is
+/// always acceptable.
+// C: CrvChordCheck (plot.c:7646).
+#[allow(clippy::too_many_arguments)]
+fn crv_chord_check(
+    xa: f64,
+    ya: f64,
+    xb: f64,
+    yb: f64,
+    px: f64,
+    py: f64,
+    limit2: f64,
+    scerr: f64,
+) -> bool {
+    let dx = xb - xa;
+    let dy = yb - ya;
+    let len2 = dx * dx + dy * dy;
+    if len2 <= 0.0 {
+        return true;
+    }
+    // Where the point projects on to the line of the chord, as a fraction of
+    // the way from the start to the end: it must fall in the middle part.
+    let t = ((px - xa) * dx + (py - ya) * dy) / len2;
+    if t * (1.0 + scerr) < 1.0 || (1.0 - t) * (1.0 + scerr) < 1.0 {
+        return false;
+    }
+    // It must also lie within the tolerance of the chord.
+    let qx = xa + t * dx;
+    let qy = ya + t * dy;
+    (px - qx) * (px - qx) + (py - qy) * (py - qy) <= limit2
+}
+
 /// The state the tracer keeps while drawing one curve.
 // C: the Crv_* globals.
 pub(crate) struct Crv {
@@ -587,7 +626,7 @@ impl Plot {
     /// Draw the curve through the graphics positions `(x[i], y[i])` at the
     /// distances `d[i]` along it, drawing each segment straight where the
     /// curve is smooth enough there, and subdividing the others.
-    // C: Crv (plot.c:7607). The CRV_TRACE and CRV_MARK debugging blocks are
+    // C: Crv (plot.c:7731). The CRV_TRACE and CRV_MARK debugging blocks are
     // not ported.
     #[allow(clippy::too_many_arguments)]
     fn crv(
@@ -690,7 +729,9 @@ impl Plot {
                 let dl = sqrt(dl2[i]);
                 let vx = dx[i] / dl;
                 let vy = dy[i] / dl;
-                if totlen != BAD_VALUE && totlen < crv.limit {
+                // A short curve is drawn as one line, unless the segment
+                // itself is long, as one that crosses a gap in the sky is.
+                if totlen != BAD_VALUE && totlen < crv.limit && dl2[i] < crv.limit {
                     seg_ok[i] = true;
                 } else if vxl != BAD_VALUE {
                     let cosang = vxl * vx + vyl * vy;
@@ -720,6 +761,49 @@ impl Plot {
                 vxl = BAD_VALUE;
                 vyl = BAD_VALUE;
                 dll = BAD_VALUE;
+            }
+        }
+        // The tests above accept a segment on the evidence of its neighbours
+        // alone, so a chord across a gap in the mapping that matches them in
+        // length and direction is accepted too. Check every accepted segment
+        // long enough for such a chord to be out by more than the tolerance:
+        // map the curve at the segment's parameter midpoint and require that
+        // point to lie within the tolerance of the chord and near its middle.
+        // A segment that fails is treated like one that failed the angle test.
+        let mut midi = [0usize; CRV_NSEG];
+        let mut midd = [0.0; CRV_NSEG];
+        let mut nmid = 0;
+        for i in 0..CRV_NSEG {
+            if seg_ok[i] && dl2[i] > 4.0 * crv.limit {
+                midi[nmid] = i;
+                midd[nmid] = 0.5 * (d[i] + d[i + 1]);
+                nmid += 1;
+            }
+        }
+        if nmid > 0 {
+            let mut midx = [0.0; CRV_NSEG];
+            let mut midy = [0.0; CRV_NSEG];
+            self.curve_map(map, &midd[..nmid], &mut midx[..nmid], &mut midy[..nmid])?;
+            for j in 0..nmid {
+                let i = midi[j];
+                if midx[j] == BAD_VALUE
+                    || midy[j] == BAD_VALUE
+                    || !crv_chord_check(
+                        x[i],
+                        y[i],
+                        x[i + 1],
+                        y[i + 1],
+                        midx[j],
+                        midy[j],
+                        crv.limit,
+                        crv.scerr,
+                    )
+                {
+                    seg_ok[i] = false;
+                    if i > 0 {
+                        seg_ok[i - 1] = false;
+                    }
+                }
             }
         }
         // No isolated segment is drawn straight.
@@ -797,7 +881,7 @@ impl Plot {
     /// Draw the part of the straight line from `(xa, ya)` to `(xb, yb)`
     /// inside the plotting area, recording breaks where the curve starts
     /// again after a gap.
-    // C: CrvLine (plot.c:8318).
+    // C: CrvLine (plot.c:8482).
     fn crv_line(&mut self, crv: &mut Crv, xa: f64, ya: f64, xb: f64, yb: f64) -> AstResult<()> {
         let mut dx = xb - xa;
         let mut dy = yb - ya;

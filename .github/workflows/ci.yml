@@ -58,6 +58,9 @@ jobs:
         # --no-fail-fast so one run reports every failing test binary: a
         # platform-specific failure in an early binary would otherwise hide
         # whatever the later ones would have said on that platform.
+        # test_gridgeom's 146-row gate costs about two CPU-minutes in a debug
+        # build and runs across every core inside one test: 32 s on four
+        # cores, 64 s on two.
         run: cargo test -p starlink-ast --no-fail-fast
 
       - name: Benchmark harness tests

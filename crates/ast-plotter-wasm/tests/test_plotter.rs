@@ -35,7 +35,6 @@ const PLOTTER_EXCLUDED: &[(&str, &str, &str)] = &[
     ("solar", "ast", ROTATION_INVERSE),
     ("solar_version_a", "ast", ROTATION_INVERSE),
     ("solar_version_pixel", "ast", ROTATION_INVERSE),
-    ("cobe", "svg", COBE_CURVE),
 ];
 
 const PV_IN_PLACE: &str = "C's FITS-WCS write puts PV2_1B over the card the read used, \
@@ -51,13 +50,6 @@ const NOT_COMPARED: &[(&str, &str, &str)] = &[("cube", "svg", CUBE_IS_3D)];
 const CUBE_IS_3D: &str = "the probe draws the cube with C's 2-D Plot, which plots the \
     first two axes of a Frame of three; the port draws it as a Plot3D, compared with the \
     projector by cube_svg_equals_the_projectors";
-const COBE_CURVE: &str = "on Linux the port matches C's output for this case at both \
-    6691f492 and d471b8a1, but against this macOS capture 12 polylines and 2 labels \
-    differ (closed parallels start at other points around their circles, and some tick \
-    marks are drawn differently); whether that comes from the port's arithmetic or from \
-    C's platform dependence is not established; the file also predates PR 118's blanking \
-    polygons and whole-degree rotations; recapture it on macOS with fits_plotter_probe \
-    and re-examine";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

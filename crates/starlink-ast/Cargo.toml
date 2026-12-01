@@ -44,6 +44,8 @@ include = [
     "/tests/fixtures/serialisation/c_dssmap.ast",
     "/tests/fixtures/plot/cases.txt",
     "/tests/fixtures/plot/expected/*.svg",
+    "/tests/fixtures/plot/geometry.txt",
+    "/tests/fixtures/plot/proj/*.head",
     "/tests/fixtures/plot3d/cases.txt",
     "/tests/fixtures/plot3d/inputs/*.ast",
     "/tests/fixtures/plot3d/expected/*",
@@ -119,6 +121,10 @@ required-features = ["call-counts"]
 [[example]]
 name = "bench_polymap_simd"
 required-features = ["simd-eval"]
+
+[[example]]
+name = "header_probe"
+required-features = ["attribute-strings"]
 
 [[test]]
 name = "mappings"

@@ -157,13 +157,25 @@ fn grid_rejects_a_plot_that_is_not_two_dimensional() {
 /// test fails when one starts to match.
 const GRID_LOG_EXCLUDED: &[(&str, &str)] = &[];
 
-/// Cases whose labels are not compared with the reference SVG, as C's own
-/// test leaves them out (`skip_text_compare` in cases.txt).
-const GRID_LABELS_EXCLUDED: &[(&str, &str)] = &[(
-    "cobe",
-    "the degree symbol lands on a half-pixel boundary, so its rounded position in the \
-     reference SVG depends on whether the C build fused multiply-adds",
-)];
+/// Cases whose labels are compared with the reference SVG only on Linux,
+/// where the references were drawn, as C's own test leaves them out
+/// altogether (`skip_text_compare` in cases.txt): each has a label tie that
+/// macOS and Linux break differently. `excluded_grid_labels_match_c_on_linux`
+/// compares them on Linux, so an exclusion here stands for the other
+/// platforms, not for a difference in the port.
+const GRID_LABELS_EXCLUDED: &[(&str, &str)] = &[
+    (
+        "cobe",
+        "its degree-symbol labels land on a half-pixel boundary that the two hosts round \
+         differently (Starlink/ast 56048a41 regenerated the reference on one host)",
+    ),
+    (
+        "hpxsky-gal",
+        "the bottom edge meets the sky only at the tips of the four southern facets, where \
+         every meridian of a facet meets, so which one is labelled there is a tie that macOS \
+         and Linux break differently (cases.txt)",
+    ),
+];
 
 /// The call log of the grid of a cases.txt case, with `extra` attributes.
 fn grid_log(name: &str, extra: &str) -> String {
@@ -305,18 +317,32 @@ fn grid_labels_match_the_c_references() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// An exclusion mirrors C's own skip: a case C compares is compared here.
 #[test]
-fn excluded_grid_labels_still_differ() {
-    for &(name, reason) in GRID_LABELS_EXCLUDED {
+fn excluded_grid_labels_are_skipped_by_c() {
+    for &(name, _) in GRID_LABELS_EXCLUDED {
         let case = grid_cases().into_iter().find(|c| c.name == name).unwrap();
         assert!(
             case.skip_text_compare,
             "{name} is excluded but C compares it"
         );
+    }
+}
+
+/// On the platform the references were drawn on, the excluded cases match
+/// them too.
+#[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "the references were drawn on Linux and these label ties are platform-dependent"
+)]
+fn excluded_grid_labels_match_c_on_linux() {
+    for &(name, reason) in GRID_LABELS_EXCLUDED {
+        let case = grid_cases().into_iter().find(|c| c.name == name).unwrap();
         let (got, want) = labels_of(&case);
-        assert_ne!(
+        assert_eq!(
             got, want,
-            "{name} now matches ({reason}); remove its exclusion"
+            "{name} differs from the reference on Linux ({reason})"
         );
     }
 }

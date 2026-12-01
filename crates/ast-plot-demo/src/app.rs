@@ -593,7 +593,7 @@ mod tests {
         mine.name = "mine";
         mine.attr = "Grid=1";
         let app = DemoApp::with_case(Some(mine));
-        assert_eq!(app.cases.len(), 21);
+        assert_eq!(app.cases.len(), cases().len() + 1);
         assert_eq!(app.cases[0].name, "mine");
         assert_eq!(app.selected, 0);
         assert_eq!(
