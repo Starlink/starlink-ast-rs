@@ -428,6 +428,17 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          excluded_grid_labels_are_skipped_by_c keeps it to cases C skips",
     ),
     (
+        "test_gridgeom.rs",
+        "GRIDGEOM_EXCLUDED_OFF_LINUX",
+        6,
+        "the six oblique sweep rows with a Galactic grid (cyp, mer, cop, cod, \
+         coo, hpx) whose grid aborts with Cvbrk on macOS: the Galactic meridian \
+         through the reference point lies on the native seam and Apple's libm \
+         rounds the rotated y-component to alternating signs; gated on Linux by \
+         excluded_geometry_rows_pass_on_linux and off Linux by \
+         excluded_geometry_rows_still_fail_off_linux",
+    ),
+    (
         "test_simplify_regression.rs",
         "ABANDONED_PROBE_STAMP_LICENSED",
         5,
