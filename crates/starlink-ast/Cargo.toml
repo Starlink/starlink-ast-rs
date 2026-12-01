@@ -122,6 +122,10 @@ required-features = ["call-counts"]
 name = "bench_polymap_simd"
 required-features = ["simd-eval"]
 
+[[example]]
+name = "header_probe"
+required-features = ["attribute-strings"]
+
 [[test]]
 name = "mappings"
 path = "tests/mappings/main.rs"
