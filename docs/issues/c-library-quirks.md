@@ -495,7 +495,7 @@ The fix is to test the CmpRegion's Negated too, or to negate each part.
 
 ### A curve clipped into arcs shorter than Crv's sample spacing is not drawn
 
-`plot.c` `Crv` (plot.c:8051) subdivides the segments it cannot draw straight only when `nlong > nshort`, and it counts only segments whose two ends are both good.
+`plot.c` `Crv` (plot.c:8225) subdivides the segments it cannot draw straight only when `nlong > nshort`, and it counts only segments whose two ends are both good.
 When a clip box cuts a curve into pieces each shorter than the spacing of Crv's first samples (a fifteenth of the curve), no segment has two good ends, both counts are zero, and nothing is drawn, though parts of the curve lie inside the box.
 A Region outline drawn with `astRegionOutline` on a Plot with a clip box from 0.3 to 0.7 in graphics coordinates, or from 2.5 to 7.5 in the current Frame, cutting a circle of radius 3 into four short arcs, draws nothing; a slightly larger box draws the clipped arcs.
 The port mirrors this (`Plot::crv` in `crates/starlink-ast/src/plot/curve.rs`), pinned by the `frame_outline_clipped` and `frame_outline_short_arcs` cases of `tools/oracle_fixtures/plot_methods_probe.c`.
