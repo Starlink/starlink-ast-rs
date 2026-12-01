@@ -18,10 +18,14 @@ use crate::settings::apply_settings;
 const CASES: &str = include_str!("../../starlink-ast/tests/fixtures/plot/cases.txt");
 
 /// The FITS headers the cases name, by file name.
-const HEADERS: [(&str, &str); 20] = [
+const HEADERS: [(&str, &str); 23] = [
     (
         "aitoff.head",
         include_str!("../../starlink-ast/tests/fixtures/wcsconv/inputs/aitoff.head"),
+    ),
+    (
+        "ait-wholesky.head",
+        include_str!("../../starlink-ast/tests/fixtures/wcsconv/inputs/ait-wholesky.head"),
     ),
     (
         "car1.head",
@@ -54,6 +58,14 @@ const HEADERS: [(&str, &str); 20] = [
     (
         "hpx.head",
         include_str!("../../starlink-ast/tests/fixtures/wcsconv/inputs/hpx.head"),
+    ),
+    (
+        "hpx-wholesky.head",
+        include_str!("../../starlink-ast/tests/fixtures/wcsconv/inputs/hpx-wholesky.head"),
+    ),
+    (
+        "hpx-chipass.head",
+        include_str!("../../starlink-ast/tests/fixtures/wcsconv/inputs/hpx-chipass.head"),
     ),
     (
         "origin.head",
@@ -244,9 +256,14 @@ mod tests {
     #[test]
     fn every_case_has_its_header() {
         let cases = cases();
-        assert_eq!(cases.len(), 20);
+        assert_eq!(cases.len(), 24);
         for c in &cases {
-            assert_eq!(c.head, format!("{}.head", c.name));
+            assert!(
+                HEADERS.iter().any(|(name, _)| *name == c.head),
+                "{}: {} is not built in",
+                c.name,
+                c.head
+            );
             assert!(!c.header.is_empty(), "{}", c.name);
         }
     }
