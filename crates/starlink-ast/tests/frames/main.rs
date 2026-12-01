@@ -87,6 +87,8 @@ mod test_grf3d;
 mod test_grid;
 #[path = "../test_gridgap.rs"]
 mod test_gridgap;
+#[path = "../test_gridgeom.rs"]
+mod test_gridgeom;
 #[path = "../test_ident.rs"]
 mod test_ident;
 #[path = "../test_line_geometry.rs"]

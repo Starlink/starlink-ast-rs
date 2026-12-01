@@ -121,6 +121,66 @@ pub fn grid_cases() -> Vec<GridCase> {
         .collect()
 }
 
+/// Which checks may fail a row of `fixtures/plot/geometry.txt`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// Check A or check B failing fails the row.
+    Gate,
+    /// Only check A fails the row; check B is reported.
+    Residual,
+    /// Nothing fails the row; for a row with a known, open defect.
+    Report,
+}
+
+/// One row of `fixtures/plot/geometry.txt`, the grid geometry test cases.
+#[derive(Debug, Clone)]
+pub struct GeometryRow {
+    pub name: String,
+    /// The header's path under `fixtures`.
+    pub head: String,
+    /// Plot attributes, as C's `astSet` takes them.
+    pub attr: String,
+    /// FitsChan attributes for reading the header.
+    pub fattr: String,
+    /// The plot box, or `None` for the header's pixel grid.
+    pub pbox: Option<[f64; 4]>,
+    /// Which checks may fail the row.
+    pub level: Level,
+}
+
+/// The grid geometry test cases of `fixtures/plot/geometry.txt`.
+pub fn geometry_rows() -> Vec<GeometryRow> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plot/geometry.txt");
+    let text = std::fs::read_to_string(path).unwrap();
+    text.lines()
+        .filter(|l| !l.starts_with('#') && l.contains('|'))
+        .map(|l| {
+            let f: Vec<&str> = l.split('|').map(str::trim).collect();
+            let pbox = (!f[4].is_empty()).then(|| {
+                let v: Vec<f64> = f[4]
+                    .split_whitespace()
+                    .map(|x| x.parse().unwrap())
+                    .collect();
+                [v[0], v[1], v[2], v[3]]
+            });
+            let level = match f[5] {
+                "gate" => Level::Gate,
+                "residual" => Level::Residual,
+                "report" => Level::Report,
+                other => panic!("{}: level {other:?}", f[0]),
+            };
+            GeometryRow {
+                name: f[0].to_string(),
+                head: f[1].to_string(),
+                attr: f[2].to_string(),
+                fattr: f[3].to_string(),
+                pbox,
+                level,
+            }
+        })
+        .collect()
+}
+
 /// The plot box `testgrid.c` uses for a header when none is given: its
 /// pixel grid, from `NAXIS1` and `NAXIS2`, each 100 if absent.
 fn naxis_box(text: &str) -> [f64; 4] {
