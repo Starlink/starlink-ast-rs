@@ -43,6 +43,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [CmpRegion `RegSplit` maps an unsplit CmpRegion into its own Frame again](#cmpregion-regsplit-maps-an-unsplit-cmpregion-into-its-own-frame-again)
 - [CmpRegion `RegSplit` ignores the CmpRegion's own Negated](#cmpregion-regsplit-ignores-the-cmpregions-own-negated)
 - [A curve clipped into arcs shorter than Crv's sample spacing is not drawn](#a-curve-clipped-into-arcs-shorter-than-crvs-sample-spacing-is-not-drawn)
+- [A grid line on a projection's seam can exceed Crv's break limit, depending on the platform's arithmetic](#a-grid-line-on-a-projections-seam-can-exceed-crvs-break-limit-depending-on-the-platforms-arithmetic)
 - [`astRegionOutline` leaves the Plot's Base set](#astregionoutline-leaves-the-plots-base-set)
 - [Plot's major tick search overflows `int` for a zero or tiny Gap](#plots-major-tick-search-overflows-int-for-a-zero-or-tiny-gap)
 - [TimeFrame `Gap` divides a sub-second gap by 86400 where it should multiply](#timeframe-gap-divides-a-sub-second-gap-by-86400-where-it-should-multiply)
@@ -500,6 +501,20 @@ When a clip box cuts a curve into pieces each shorter than the spacing of Crv's 
 A Region outline drawn with `astRegionOutline` on a Plot with a clip box from 0.3 to 0.7 in graphics coordinates, or from 2.5 to 7.5 in the current Frame, cutting a circle of radius 3 into four short arcs, draws nothing; a slightly larger box draws the clipped arcs.
 The port mirrors this (`Plot::crv` in `crates/starlink-ast/src/plot/curve.rs`), pinned by the `frame_outline_clipped` and `frame_outline_short_arcs` cases of `tools/oracle_fixtures/plot_methods_probe.c`.
 The fix is to subdivide a segment with one good end even when no segment has two.
+
+### A grid line on a projection's seam can exceed Crv's break limit, depending on the platform's arithmetic
+
+`plot.c` `Crv` (plot.c:7731) draws a curve as the straight segments between its samples, subdividing where neighbouring segments disagree and recording a break wherever the curve resumes after a gap, up to `AST__PLOT_CRV_MXBRK` (1000) breaks, beyond which `astGrid` fails with `AST__CVBRK`.
+A grid line that lies exactly on the native seam of a projection, native longitude 180, has no side: for every point of it the native longitude is `atan2` of a rotated direction cosine whose exact value is zero, so which edge of the map the point lands on is the sign of a rounding residual.
+The Galactic meridian through the reference point of an oblique header does this.
+On `plot/proj/cyp-oblique.head` (`CRVAL` Galactic 120, 45) with `System=Galactic`, the meridian at longitude 120 maps to the left edge for one range of latitude, the right edge for the next and the left again before its other half, through the pole, settles at the centre; `Crv` draws it in a few pieces.
+How many pieces depends on the arithmetic: with glibc on x86 the sign changes a few times along the curve, and the port's call log is byte for byte C's; with Apple's libm and no fused multiply-adds the sign alternates densely and the port's `Crv` runs past the limit on six of the sweep's rows (`cyp`, `mer`, `cop`, `cod`, `coo` and `hpx`, oblique, Galactic grid).
+The residual is at the level of the last bit of the products: for that header the celestial to native matrix (`astMtrRot` three times from `CRVAL` and `LONPOLE`, as `WcsNative` builds it) has `IM3 = -0.86602540378443871`, `IM4 = -0.49999999999999978` and `IM5 = 0`, so the native y of a point on the meridian is `IM3 * cos(lat) * cos(120) + IM4 * cos(lat) * sin(120)`, two products that cancel but for their roundings, and `atan2` of that against a negative x gives plus or minus 180 by their sign, or by the sign of a zero.
+Recomputing it in double precision with glibc's sine and cosine gives a mix of exact zeros and signs of either kind along the curve; with `IM4` exactly `-0.5` it is negative throughout.
+Whether a platform draws the curve in a few pieces or hundreds is therefore chance in the last bit of the matrix elements and the trigonometry, not a property of the projection.
+C passes those rows on macOS in the CMake CI, where clang fuses the products, and `docs/superpowers/specs/2026-11-28-grid-geometry-test-design.md` records that the sweep's rows were promoted to `gate` after passing on "the FMA build", so the test's independence of platform rests on contraction: a C build on arm64 with `-ffp-contract=off` would meet the same limit.
+The port mirrors `Crv` (`Plot::crv` in `crates/starlink-ast/src/plot/curve.rs`) and gates the six rows on Linux only (`GRIDGEOM_EXCLUDED_OFF_LINUX` in `crates/starlink-ast/tests/test_gridgeom.rs`, with companions on both platforms), and its `PLAN.md` carries the OPEN row.
+The fix belongs in the library, not in a build flag: either `Crv` learns that a segment whose two ends lie on opposite edges of the projection is a seam crossing rather than a break to count (the curve is legitimately drawn at both edges), or the celestial to native rotation chooses a side for a point whose rotated y component is within rounding of zero, so that a curve on the seam is drawn on one edge whatever the arithmetic.
 
 ### `astRegionOutline` leaves the Plot's Base set
 
