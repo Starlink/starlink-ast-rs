@@ -1341,3 +1341,117 @@ fn excluded_geometry_rows_pass_on_linux() {
         );
     }
 }
+
+/// The seam defect reproduced on every platform: the oblique CYP header's
+/// FrameSet aborts its Galactic grid with too many breaks when its
+/// celestial-to-native rotation matrix holds the elements a macOS build of
+/// the port computes, and draws it with the elements a Linux build computes
+/// (five of the nine differ by a few ULP). Everything after the matrix is
+/// platform independent, so both matrices are written into the dump
+/// explicitly and the two results hold wherever the test runs. It passes
+/// while the defect stands; it fails once a curve on the seam is drawn
+/// whatever the matrix, which is when `GRIDGEOM_EXCLUDED_OFF_LINUX` goes.
+#[test]
+fn the_seam_abort_reproduces_with_the_macos_rotation_matrix() {
+    use starlink_ast::attributes::Attributes;
+    use starlink_ast::channel::Channel;
+    use starlink_ast::fitschan::FitsChan;
+    use starlink_ast::{AnyObject, from_native_string};
+    // The forward elements M0..M8 and the inverse IM0..IM8, as each platform's
+    // libm gives them for CRVAL (120, 45) and the default LONPOLE.
+    const LINUX: [&str; 18] = [
+        "-0.35355339059327362",
+        "-0.86602540378443871",
+        "0.35355339059327356",
+        "0.61237243569579458",
+        "-0.49999999999999978",
+        "-0.61237243569579447",
+        "0.70710678118654746",
+        "0",
+        "0.70710678118654757",
+        "-0.35355339059327362",
+        "0.61237243569579458",
+        "0.70710678118654746",
+        "-0.86602540378443871",
+        "-0.49999999999999978",
+        "0",
+        "0.35355339059327356",
+        "-0.61237243569579447",
+        "0.70710678118654757",
+    ];
+    const MACOS: [&str; 18] = [
+        "-0.35355339059327373",
+        "-0.86602540378443871",
+        "0.35355339059327362",
+        "0.61237243569579469",
+        "-0.49999999999999983",
+        "-0.61237243569579447",
+        "0.70710678118654746",
+        "0",
+        "0.70710678118654768",
+        "-0.35355339059327373",
+        "0.61237243569579469",
+        "0.70710678118654746",
+        "-0.86602540378443871",
+        "-0.49999999999999983",
+        "0",
+        "0.35355339059327362",
+        "-0.61237243569579447",
+        "0.70710678118654768",
+    ];
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/plot/proj/cyp-oblique.head");
+    let text = std::fs::read_to_string(path).unwrap();
+    let AnyObject::FrameSet(mut fs) = FitsChan::from_header(&text)
+        .unwrap()
+        .read()
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("a FrameSet")
+    };
+    fs.set_attributes("System=Galactic").unwrap();
+    let dump = fs.to_native_string().unwrap();
+    let with_matrix = |elements: &[&str; 18]| {
+        let mut out = String::new();
+        let mut substituted = 0;
+        for line in dump.lines() {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            let swapped = (0..18).find_map(|k| {
+                let key = if k < 9 {
+                    format!("M{k} = ")
+                } else {
+                    format!("IM{} = ", k - 9)
+                };
+                line.trim_start()
+                    .starts_with(&key)
+                    .then(|| format!("{indent}{key}{}", elements[k]))
+            });
+            if swapped.is_some() {
+                substituted += 1;
+            }
+            out.push_str(&swapped.unwrap_or_else(|| line.to_string()));
+            out.push('\n');
+        }
+        assert_eq!(substituted, 18, "every matrix element is substituted");
+        out
+    };
+    let draw = |text: &str| {
+        let AnyObject::FrameSet(fs) = from_native_string(text).unwrap() else {
+            panic!("a FrameSet")
+        };
+        let pbox = [0.5, 0.5, 800.5, 400.5];
+        let mut plot = Plot::new(&fs, crate::common::plot::testgrid_gbox(pbox), pbox).unwrap();
+        apply_settings(&mut plot, "Grid=1,System=Galactic,Border=0").unwrap();
+        plot.draw_grid(&mut RecordingGrf::new())
+    };
+    assert!(
+        draw(&with_matrix(&LINUX)).is_ok(),
+        "the Linux matrix draws the grid"
+    );
+    let err = draw(&with_matrix(&MACOS)).expect_err("the macOS matrix aborts the grid");
+    assert!(
+        err.message().contains("breaks"),
+        "the macOS matrix fails for another reason: {err}"
+    );
+}
