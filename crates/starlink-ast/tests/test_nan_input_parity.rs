@@ -10,19 +10,28 @@
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
-use starlink_ast::from_native_string;
+use starlink_ast::frames::FrameRef;
 use starlink_ast::mappings::polymap_simd::{SimdPath, find_polymap};
 use starlink_ast::mappings::{Mapping, PolyMap};
+use starlink_ast::{AnyObject, from_native_string};
 
+/// The PolyMap of the LSST FrameSet: its base-to-current Mapping,
+/// simplified. A FrameSet simplifies to a FrameSet, as in the C library,
+/// so the Mapping is taken first.
 fn load_lsst_polymap() -> PolyMap {
     let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/wcsconv/inputs/lsst.ast"
     ))
     .expect("lsst.ast");
-    let fset = from_native_string(&text).unwrap().into_mapping().unwrap();
-    let simp = fset.simplify().unwrap();
-    find_polymap(simp.as_ref()).unwrap().clone()
+    let AnyObject::FrameSet(fset) = from_native_string(&text).unwrap() else {
+        panic!("lsst.ast is not a FrameSet");
+    };
+    let map = fset.mapping(FrameRef::Base, FrameRef::Current).unwrap();
+    let simp = map.simplify().unwrap();
+    find_polymap(simp.as_ref())
+        .expect("PolyMap not found in the simplified LSST Mapping")
+        .clone()
 }
 
 #[test]

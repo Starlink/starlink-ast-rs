@@ -612,6 +612,7 @@ fn linear_guess_2d_soa(
 /// flag — once every lane in a chunk passes the convergence test (or has
 /// gone NaN, which we treat as "done with no answer"), we skip that chunk on
 /// subsequent iterations. The outer loop early-exits once every chunk is done.
+#[allow(clippy::too_many_arguments)]
 fn nr_inverse_2d_soa(
     out0: &[&PolyTerm],
     out1: &[&PolyTerm],
@@ -641,8 +642,8 @@ fn nr_inverse_2d_soa(
     for _iter in 0..max_iter {
         let mut any_active = false;
 
-        for ck in 0..chunks {
-            if chunk_done[ck] {
+        for (ck, done) in chunk_done.iter_mut().enumerate() {
+            if *done {
                 continue;
             }
             any_active = true;
@@ -746,7 +747,7 @@ fn nr_inverse_2d_soa(
             // Reduce mask to "all 4 lanes done?" (wide masks use the
             // all-bits-set / zero convention).
             let arr = done_mask.to_array();
-            chunk_done[ck] = arr.iter().all(|&v| v.to_bits() != 0);
+            *done = arr.iter().all(|&v| v.to_bits() != 0);
 
             xresult[base..base + LANES].copy_from_slice(&x_new.to_array());
             yresult[base..base + LANES].copy_from_slice(&y_new.to_array());

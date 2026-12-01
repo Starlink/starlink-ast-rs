@@ -786,47 +786,67 @@ impl FrameToNode for dyn Frame {
     }
 }
 
+/// Every class the serialiser dumps and loads as an object of its own,
+/// listed once. The callback receives four groups: the Mapping classes, the
+/// Frame classes that are not Mappings, the Frames that are Mappings too
+/// (CmpFrame, FrameSet and the Regions), and the two of those that
+/// [`AnyObject`] boxes (Plot and Plot3D). [`mapping_class_name`],
+/// [`frame_class_name`] and [`AnyObject::from_mapping`] expand from this
+/// list, so a class cannot be in one of them and not another, and
+/// `class_lists::the_class_lookups_name_every_object_the_fixtures_dump`
+/// holds the list to what the fixtures dump.
+macro_rules! for_each_class {
+    ($callback:ident) => {
+        $callback! {
+            mapping: [
+                UnitMap, ZoomMap, ShiftMap, MatrixMap, PermMap, WinMap, LutMap, PolyMap, ChebyMap,
+                CmpMap, WcsMap, SlaMap, SpecMap, TimeMap, PcdMap, GrismMap, SphMap, UnitNormMap,
+                XphMap, IntraMap, TranMap, RateMap, MathMap, SplineMap, DssMap, NormMap,
+                SelectorMap, SwitchMap
+            ],
+            frame: [BasicFrame, SkyFrame, DSBSpecFrame, SpecFrame, TimeFrame, FluxFrame, SpecFluxFrame],
+            both: [
+                CmpFrame, FrameSet, Circle, BoxRegion, Ellipse, Polygon, Interval, NullRegion,
+                CmpRegion, PointList, Prism, Moc, StcResourceProfile, StcSearchLocation,
+                StcCatalogEntryLocation, StcObsDataLocation
+            ],
+            boxed: [Plot, Plot3D],
+        }
+    };
+}
+
+/// The C class name of a Mapping, as the `Begin` line of its dump gives it,
+/// without the dump: the trace of the simplifier names every Mapping it
+/// lists, and a dump runs the library (a Frame's default Epoch, written as a
+/// year, is found through a Mapping the simplifier is asked to simplify). A
+/// class the serialiser does not know is a plain "Mapping".
+#[cfg_attr(not(feature = "tracing"), allow(dead_code))]
+pub(crate) fn mapping_class_name(mapping: &dyn Mapping) -> &'static str {
+    let any = mapping.as_any();
+    macro_rules! name_of {
+        (mapping: [$($m:ident),*], frame: [$($f:ident),*], both: [$($b:ident),*], boxed: [$($x:ident),*],) => {
+            $(if let Some(v) = any.downcast_ref::<$m>() { return Serializable::class_name(v); })*
+            $(if let Some(v) = any.downcast_ref::<$b>() { return Serializable::class_name(v); })*
+            $(if let Some(v) = any.downcast_ref::<$x>() { return Serializable::class_name(v); })*
+        };
+    }
+    for_each_class!(name_of);
+    "Mapping"
+}
+
 /// The C class name of a Frame, as the `Begin` line of its dump gives it,
 /// from the Frame as [`AsAny`](crate::mappings::AsAny) gives it.
 /// A class the serialiser does not know is a plain "Frame".
-#[cfg(feature = "attribute-strings")]
+#[cfg_attr(not(feature = "attribute-strings"), allow(dead_code))]
 pub(crate) fn frame_class_name(frame: &dyn std::any::Any) -> &'static str {
     macro_rules! name_of {
-        ($($class:ty),* $(,)?) => {
-            $(
-                if let Some(f) = frame.downcast_ref::<$class>() {
-                    return Serializable::class_name(f);
-                }
-            )*
+        (mapping: [$($m:ident),*], frame: [$($f:ident),*], both: [$($b:ident),*], boxed: [$($x:ident),*],) => {
+            $(if let Some(v) = frame.downcast_ref::<$f>() { return Serializable::class_name(v); })*
+            $(if let Some(v) = frame.downcast_ref::<$b>() { return Serializable::class_name(v); })*
+            $(if let Some(v) = frame.downcast_ref::<$x>() { return Serializable::class_name(v); })*
         };
     }
-    name_of!(
-        BasicFrame,
-        CmpFrame,
-        SkyFrame,
-        DSBSpecFrame,
-        SpecFrame,
-        TimeFrame,
-        FluxFrame,
-        SpecFluxFrame,
-        FrameSet,
-        Plot,
-        Plot3D,
-        Circle,
-        BoxRegion,
-        Ellipse,
-        Polygon,
-        Interval,
-        NullRegion,
-        CmpRegion,
-        PointList,
-        Prism,
-        Moc,
-        StcResourceProfile,
-        StcSearchLocation,
-        StcCatalogEntryLocation,
-        StcObsDataLocation,
-    );
+    for_each_class!(name_of);
     "Frame"
 }
 
@@ -2554,141 +2574,15 @@ impl AnyObject {
             copy.set_report_attr(x.report_attr());
             copy
         }
-        if let Some(x) = m.as_any().downcast_ref::<UnitMap>() {
-            return Some(AnyObject::UnitMap(wrapped(x)));
+        let any = m.as_any();
+        macro_rules! convert {
+            (mapping: [$($m:ident),*], frame: [$($f:ident),*], both: [$($b:ident),*], boxed: [$($x:ident),*],) => {
+                $(if let Some(v) = any.downcast_ref::<$m>() { return Some(AnyObject::$m(wrapped(v))); })*
+                $(if let Some(v) = any.downcast_ref::<$b>() { return Some(AnyObject::$b(wrapped(v))); })*
+                $(if let Some(v) = any.downcast_ref::<$x>() { return Some(AnyObject::$x(Box::new(wrapped(v)))); })*
+            };
         }
-        if let Some(x) = m.as_any().downcast_ref::<ZoomMap>() {
-            return Some(AnyObject::ZoomMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<ShiftMap>() {
-            return Some(AnyObject::ShiftMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<MatrixMap>() {
-            return Some(AnyObject::MatrixMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<PermMap>() {
-            return Some(AnyObject::PermMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<WinMap>() {
-            return Some(AnyObject::WinMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<LutMap>() {
-            return Some(AnyObject::LutMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<PolyMap>() {
-            return Some(AnyObject::PolyMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<ChebyMap>() {
-            return Some(AnyObject::ChebyMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<CmpMap>() {
-            return Some(AnyObject::CmpMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<WcsMap>() {
-            return Some(AnyObject::WcsMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<SlaMap>() {
-            return Some(AnyObject::SlaMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<SpecMap>() {
-            return Some(AnyObject::SpecMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<TimeMap>() {
-            return Some(AnyObject::TimeMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<PcdMap>() {
-            return Some(AnyObject::PcdMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<GrismMap>() {
-            return Some(AnyObject::GrismMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<SphMap>() {
-            return Some(AnyObject::SphMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<UnitNormMap>() {
-            return Some(AnyObject::UnitNormMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<XphMap>() {
-            return Some(AnyObject::XphMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<IntraMap>() {
-            return Some(AnyObject::IntraMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<TranMap>() {
-            return Some(AnyObject::TranMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<RateMap>() {
-            return Some(AnyObject::RateMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<MathMap>() {
-            return Some(AnyObject::MathMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<SplineMap>() {
-            return Some(AnyObject::SplineMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<DssMap>() {
-            return Some(AnyObject::DssMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<NormMap>() {
-            return Some(AnyObject::NormMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<SelectorMap>() {
-            return Some(AnyObject::SelectorMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<SwitchMap>() {
-            return Some(AnyObject::SwitchMap(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<FrameSet>() {
-            return Some(AnyObject::FrameSet(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<Plot>() {
-            return Some(AnyObject::Plot(Box::new(wrapped(x))));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<Plot3D>() {
-            return Some(AnyObject::Plot3D(Box::new(wrapped(x))));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<Circle>() {
-            return Some(AnyObject::Circle(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<BoxRegion>() {
-            return Some(AnyObject::BoxRegion(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<Ellipse>() {
-            return Some(AnyObject::Ellipse(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<Polygon>() {
-            return Some(AnyObject::Polygon(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<Interval>() {
-            return Some(AnyObject::Interval(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<NullRegion>() {
-            return Some(AnyObject::NullRegion(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<CmpRegion>() {
-            return Some(AnyObject::CmpRegion(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<PointList>() {
-            return Some(AnyObject::PointList(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<Prism>() {
-            return Some(AnyObject::Prism(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<Moc>() {
-            return Some(AnyObject::Moc(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<StcResourceProfile>() {
-            return Some(AnyObject::StcResourceProfile(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<StcSearchLocation>() {
-            return Some(AnyObject::StcSearchLocation(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<StcCatalogEntryLocation>() {
-            return Some(AnyObject::StcCatalogEntryLocation(wrapped(x)));
-        }
-        if let Some(x) = m.as_any().downcast_ref::<StcObsDataLocation>() {
-            return Some(AnyObject::StcObsDataLocation(wrapped(x)));
-        }
+        for_each_class!(convert);
         None
     }
 
@@ -3377,4 +3271,128 @@ pub fn from_native_string_with(s: &str, registry: &IntraRegistry) -> AstResult<A
     let mut ch = NativeChannel::from_string_with(s, registry.clone());
     ch.read()?
         .ok_or_else(|| AstError::new(ErrorCode::Rderr, "no object found in input"))
+}
+
+#[cfg(test)]
+mod class_lists {
+    use super::{
+        AnyObject, Node, NodeValue, any_object_from_node, any_object_to_node, frame_class_name,
+        mapping_class_name,
+    };
+    use std::path::PathBuf;
+
+    /// Every object node of a dump, depth first.
+    fn walk(node: &Node, f: &mut dyn FnMut(&Node)) {
+        f(node);
+        for item in &node.items {
+            if let NodeValue::Object(child) = &item.value {
+                walk(child, f);
+            }
+        }
+    }
+
+    /// The class lookups are built from one list, and this holds them to the
+    /// dumps: for every object any fixture dumps, `mapping_class_name` and
+    /// `AnyObject::from_mapping` name a Mapping, and `frame_class_name` a
+    /// Frame, as the object's own `Begin` line does. A class missing from the
+    /// list fails here on the first fixture that holds one.
+    #[test]
+    #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+    fn the_class_lookups_name_every_object_the_fixtures_dump() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut files: Vec<PathBuf> = vec![
+            root.join("frameset_of_inverted_frameset.native"),
+            root.join("specfluxframe_swapped.native"),
+        ];
+        for (dir, exts) in [
+            ("simplify", &["map", "simp"][..]),
+            ("serialisation", &["ast"]),
+            ("wcsconv/framesets", &["ast"]),
+            ("wcsconv/inputs", &["ast"]),
+            ("plot3d/inputs", &["ast"]),
+            ("plot3d/expected", &["dump"]),
+        ] {
+            let mut found: Vec<PathBuf> = std::fs::read_dir(root.join(dir))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|e| exts.iter().any(|x| *x == e)))
+                .collect();
+            found.sort();
+            files.extend(found);
+        }
+        let mut checked = 0usize;
+        let mut intramap = 0usize;
+        let mut failures = Vec::new();
+        for path in &files {
+            let text = std::fs::read_to_string(path).unwrap();
+            let name = path.strip_prefix(&root).unwrap().display().to_string();
+            let obj = match super::from_native_string(&text) {
+                Ok(obj) => obj,
+                Err(e) => {
+                    // An IntraMap loads only with its transformation registered.
+                    assert!(text.contains("Begin IntraMap"), "{name}: {e}");
+                    intramap += 1;
+                    continue;
+                }
+            };
+            let dump = any_object_to_node(&obj).unwrap();
+            walk(&dump, &mut |node| {
+                let Ok(child) = any_object_from_node(node) else {
+                    return;
+                };
+                if let Some(m) = child.as_mapping() {
+                    checked += 1;
+                    let got = mapping_class_name(m);
+                    if got != node.class {
+                        failures.push(format!(
+                            "{name}: mapping_class_name gives {got} for {}",
+                            node.class
+                        ));
+                    }
+                    match AnyObject::from_mapping(m) {
+                        None => failures.push(format!(
+                            "{name}: from_mapping gives None for {}",
+                            node.class
+                        )),
+                        Some(back) => {
+                            let got = any_object_to_node(&back).unwrap().class;
+                            if got != node.class {
+                                failures.push(format!(
+                                    "{name}: from_mapping gives {got} for {}",
+                                    node.class
+                                ));
+                            }
+                        }
+                    }
+                }
+                if let Some(f) = child.as_frame() {
+                    checked += 1;
+                    let got = frame_class_name(f.as_any());
+                    if got != node.class {
+                        failures.push(format!(
+                            "{name}: frame_class_name gives {got} for {}",
+                            node.class
+                        ));
+                    }
+                }
+            });
+        }
+        failures.sort();
+        failures.dedup();
+        assert!(
+            failures.is_empty(),
+            "{} lookups disagree with the dump:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+        assert!(
+            checked > 5000,
+            "only {checked} objects checked over {} files",
+            files.len()
+        );
+        assert!(
+            intramap > 0,
+            "no IntraMap fixture was skipped, so the skip above is dead"
+        );
+    }
 }

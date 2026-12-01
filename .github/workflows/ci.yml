@@ -63,6 +63,16 @@ jobs:
         # cores, 64 s on two.
         run: cargo test -p starlink-ast --no-fail-fast
 
+      - name: Test with every feature
+        # The feature-gated code and its tests compile only here: simd-eval's
+        # PolyMap kernels, the tracing of errors and of the simplifier, the
+        # call counts and the attribute-strings layer, all on at once. Nine
+        # tests failed for weeks in this configuration while nothing ran it.
+        # Ubuntu only, to bound the matrix's cost: none of the features holds
+        # platform-specific code.
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test -p starlink-ast --all-features --no-fail-fast
+
       - name: Benchmark harness tests
         # Rust engine only: needs neither the submodule nor a C build.
         run: cargo test -p ast-bench
@@ -74,6 +84,12 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --workspace -- -D warnings
+
+      - name: Clippy with every feature and target
+        # The feature-gated library code, the examples behind features and
+        # every test, which the step above does not compile.
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       # starlink-ast as crates.io users build it: ast-plot-demo turns the
       # attribute-strings feature on, and the workspace build above unifies
