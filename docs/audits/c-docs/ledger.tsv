@@ -349,9 +349,9 @@ attribute	PcdCen	pcdmap.c	PcdMap::pcdcen		yes	The getter returns both axes; C's 
 function	astPcdMap	pcdmap.c	PcdMap::new		yes	The options string is replaced by the typed setters
 class	PermMap	permmap.c	PermMap		yes
 function	astPermMap	permmap.c	PermMap::new;PermMap::with_null_perms		yes
-class	Plot	plot.c	Plot		yes	Drawing methods arrive in later stages (2026-10-30-plot-design.md)
+class	Plot	plot.c	Plot		yes	Drawing is the Draw trait (draw_grid, draw_border, draw_curve, draw_poly_curve, draw_gen_curve, draw_grid_line, draw_mark, draw_text, set_clip_region, bounding_box) and Plot::draw_region_outline; each drawing method takes the Grf backend to draw through, in place of C's linked or registered graphics functions
 attribute	Tol	plot.c	Plot::tol		yes
-attribute	Grid	plot.c	Plot::grid		yes	Until grids are drawn, unset values read as the fixed default rather than the value a grid would use
+attribute	Grid	plot.c	Plot::grid		yes	An unset value reads as false, as C's astGetGrid does; the value a grid used, which C's attribute string gives after a grid is drawn, is Plot::used_values
 attribute	Invisible	plot.c	Plot::invisible		yes
 attribute	TickAll	plot.c	Plot::tick_all		yes
 attribute	Border	plot.c	Plot::border		yes
@@ -405,7 +405,7 @@ function	astRegionOutline	plot.c	Plot::draw_region_outline;Plot3D::draw_region_o
 function	astStripEscapes	plot.c		not-ported	yes
 function	astText	plot.c	Draw::draw_text;Draw3d::draw_text		yes
 function	astPlot	plot.c	Plot::new		yes	A NULL Frame is Plot::default_frame
-class	Plot3D	plot3d.c	Plot3D		yes	Drawing arrives in a later stage (2026-11-22-plot3d-design.md)
+class	Plot3D	plot3d.c	Plot3D		yes	Drawing is the Draw3d trait (draw_grid, draw_border, draw_text, draw_mark) and Plot3D::draw_region_outline, each taking the Grf3d backend to draw through; the Plot methods C's Plot3D refuses (clipping, curves, grid lines, the Grf stack) have no Plot3D counterpart
 attribute	RootCorner	plot3d.c	Plot3D::root_corner		yes	A RootCorner value, parsed from its three letters
 attribute	Norm	plot3d.c	Plot3D::norm		yes	One component per axis 1 to 3; the attribute string Norm with no axis, which tests or clears all three, has no typed form
 function	astPlot3D	plot3d.c	Plot3D::new		yes	A NULL Frame is Plot3D::default_frame
