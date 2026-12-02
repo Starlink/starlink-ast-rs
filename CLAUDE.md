@@ -481,6 +481,9 @@ The C ABI is **frozen**. Existing applications must keep linking.
   [`docs/reports/2026-08-19-spec-conformance-review.md`](docs/reports/2026-08-19-spec-conformance-review.md),
   with a companion progress report beside it. Consult it before concluding that
   a divergence you have found is new.
+  [`docs/reports/2026-12-01-port-progress-report.md`](docs/reports/2026-12-01-port-progress-report.md)
+  is the most recent statement of where the whole port stands and what remains,
+  measured against the tree and the C reference on its date.
   [`docs/reports/2026-09-03-simplify-parity-final.md`](docs/reports/2026-09-03-simplify-parity-final.md)
   is the matching statement for the simplifier: what byte-equality against the C
   oracle covers today, every relaxation transcribed from the executable ledger,
