@@ -16,5 +16,6 @@
 - [Storing AST Objects in FITS Headers (FitsChans)](crate::guide::fitschans)
 - [Using Foreign FITS Encodings](crate::guide::foreign_fits)
 - [Creating Your Own Private Mappings (IntraMaps)](crate::guide::intramaps)
+- [Producing Graphical Output (Plots)](crate::guide::plots)
 - [FITS-WCS Coverage](crate::guide::fits_wcs)
 - [Using AST from Cargo](crate::guide::cargo)

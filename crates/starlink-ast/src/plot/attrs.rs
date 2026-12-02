@@ -333,7 +333,60 @@ impl Plot {
     );
     /// Whether escape sequences in text change its appearance, rather than being drawn as text.
     ///
+    /// This attribute controls the appearance of text strings and numerical
+    /// labels drawn by [`draw_grid`](crate::plot::Draw::draw_grid) and
+    /// [`draw_text`](crate::plot::Draw::draw_text), by determining whether
+    /// any escape sequences contained within the strings are used to
+    /// control the appearance of the text, or are printed literally. A
+    /// Plot3D interprets escape sequences only in the text its grid draws.
+    ///
     /// The default is `true`.
+    ///
+    /// # Escape sequences
+    ///
+    /// Escape sequences are introduced into the text string by a percent
+    /// character, `%`. Any unrecognized, illegal or incomplete escape
+    /// sequences are printed literally. The following escape sequences are
+    /// recognized, where `...` represents a string of one or more decimal
+    /// digits:
+    ///
+    /// - `%%`: print a literal `%` character.
+    /// - `%^...+`: draw subsequent characters as super-scripts. The digits
+    ///   give the distance from the base-line of normal text to the
+    ///   base-line of the super-script text, scaled so that a value of 100
+    ///   corresponds to the height of normal text.
+    /// - `%^+`: draw subsequent characters with the normal base-line.
+    /// - `%v...+`: draw subsequent characters as sub-scripts. The digits give
+    ///   the distance from the base-line of normal text to the base-line of
+    ///   the sub-script text, scaled so that a value of 100 corresponds to
+    ///   the height of normal text.
+    /// - `%v+`: draw subsequent characters with the normal base-line
+    ///   (equivalent to `%^+`).
+    /// - `%>...+`: leave a gap before drawing subsequent characters. The
+    ///   digits give the size of the gap, scaled so that a value of 100
+    ///   corresponds to the height of normal text.
+    /// - `%<...+`: move backwards before drawing subsequent characters. The
+    ///   digits give the size of the movement, scaled so that a value of 100
+    ///   corresponds to the height of normal text.
+    /// - `%s...+`: change the Size attribute for subsequent characters. The
+    ///   digits give the new Size as a fraction of the normal Size, scaled so
+    ///   that a value of 100 corresponds to 1.0.
+    /// - `%s+`: reset the Size attribute to its normal value.
+    /// - `%w...+`: change the Width attribute for subsequent characters. The
+    ///   digits give the new Width as a fraction of the normal Width, scaled
+    ///   so that a value of 100 corresponds to 1.0.
+    /// - `%w+`: reset the Width attribute to its normal value.
+    /// - `%f...+`: change the Font attribute for subsequent characters. The
+    ///   digits give the new Font value.
+    /// - `%f+`: reset the Font attribute to its normal value.
+    /// - `%c...+`: change the Colour attribute for subsequent characters.
+    ///   The digits give the new Colour value.
+    /// - `%c+`: reset the Colour attribute to its normal value.
+    /// - `%t...+`: change the Style attribute for subsequent characters. The
+    ///   digits give the new Style value.
+    /// - `%t+`: reset the Style attribute to its normal value.
+    /// - `%h+`: remember the current horizontal position (see `%g+`).
+    /// - `%g+`: go to the horizontal position of the previous `%h+`, if any.
     #[doc(alias = "Escape")]
     pub fn escape(&self) -> bool {
         self.attrs.escape.unwrap_or(true)

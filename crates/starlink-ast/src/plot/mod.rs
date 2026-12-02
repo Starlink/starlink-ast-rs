@@ -17,6 +17,27 @@
 //! Two things differ: transforming points from graphics coordinates gives
 //! values normalised in the current Frame, and a Plot can carry a clipping
 //! region, outside which transformed points are bad.
+//!
+//! Because the Mapping between physical and graphics coordinates may often
+//! be non-linear, or even discontinuous, most plotting does not result in
+//! simple straight lines. The basic plotting element is therefore not a
+//! straight line but a geodesic curve ([`Draw::draw_curve`],
+//! [`Draw::draw_gen_curve`] and [`Draw::draw_poly_curve`]). A Plot also
+//! draws markers ([`Draw::draw_mark`]), text ([`Draw::draw_text`]) and grid
+//! lines ([`Draw::draw_grid_line`]), curvilinear axes with optional
+//! coordinate grids ([`Draw::draw_grid`]), a border round the regions of
+//! the plotting area that hold valid physical coordinates
+//! ([`Draw::draw_border`]) and the outline of a Region
+//! ([`Plot::draw_region_outline`]). The Plot's attributes give precise
+//! control over the appearance of what these methods draw. Each drawing
+//! method takes the graphics backend to draw through, so a Plot holds how
+//! its graphics look and not where they go.
+//!
+//! Different physical coordinate systems may be plotted in, the graphics
+//! coordinate system itself among them, by selecting different Frames as
+//! the Plot's current Frame. A clipping region ([`Draw::set_clip_region`])
+//! limits the extent of any plotting, and may be given in any of the Frames
+//! of the Plot, not necessarily the one being plotted in.
 // C: plot.c. Classification of astInitPlotVtab (CLAUDE.md, "Before porting a
 // class"):
 //

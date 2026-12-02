@@ -29,6 +29,7 @@ conda create -y -p <scratch>/poppler -c conda-forge poppler
 <scratch>/poppler/bin/pdftocairo -svg reference/starlink-ast/sun211_figures/<name>.pdf crates/starlink-ast/src/guide/figures/<name>.svg
 ```
 
+`gridplot.svg` and `overgrid.svg` are converted from the color PDFs; SUN/211 prints the black-and-white `gridplot_bw.pdf` and `overgrid_bw.pdf`, in which the grid plot is a raster image.
 A chapter refers to a figure with an ordinary Markdown image, `![caption](figures/<name>.svg)`.
 The build script copies each chapter into `$OUT_DIR/guide/` with every such link replaced by a `data:` URI holding the SVG, and the chapter's module documentation is that copy, so the figures travel inside the rendered pages.
 
@@ -56,7 +57,7 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 482 | &nbsp;&nbsp;Representing Coordinate Systems | guide::concepts#representing-coordinate-systems |
 | 573 | &nbsp;&nbsp;Networks of Coordinate Systems | guide::concepts#networks-of-coordinate-systems |
 | 619 | &nbsp;&nbsp;Input/Output Facilities | guide::concepts#inputoutput-facilities |
-| 681 | &nbsp;&nbsp;Producing Graphical Output | dropped: Plot is not ported |
+| 681 | &nbsp;&nbsp;Producing Graphical Output | guide::concepts#producing-graphical-output |
 | 750 | How To... | guide::howto |
 | 767 | &nbsp;&nbsp;... Obtain and Install AST | merged into guide::cargo |
 | 777 | &nbsp;&nbsp;... Structure an AST Program | guide::howto#-structure-an-ast-program |
@@ -73,9 +74,9 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 1565 | &nbsp;&nbsp;... Create a New WCS Calibration | guide::howto#-create-a-new-wcs-calibration |
 | 1668 | &nbsp;&nbsp;... Modify a WCS Calibration | guide::howto#-modify-a-wcs-calibration |
 | 1882 | &nbsp;&nbsp;... Write a Modified WCS Calibration to a Dataset | guide::howto#-write-a-modified-wcs-calibration-to-a-dataset |
-| 2138 | &nbsp;&nbsp;... Display a Graphical Coordinate Grid | dropped: Plot is not ported |
-| 2409 | &nbsp;&nbsp;... Switch to Plot a Different Celestial Coordinate Grid | dropped: Plot is not ported |
-| 2466 | &nbsp;&nbsp;... Give a User Control Over the Appearance of a Plot | dropped: Plot is not ported |
+| 2138 | &nbsp;&nbsp;... Display a Graphical Coordinate Grid | guide::howto#-display-a-graphical-coordinate-grid |
+| 2409 | &nbsp;&nbsp;... Switch to Plot a Different Celestial Coordinate Grid | guide::howto#-switch-to-plot-a-different-celestial-coordinate-grid |
+| 2466 | &nbsp;&nbsp;... Give a User Control Over the Appearance of a Plot | guide::howto#-give-a-user-control-over-the-appearance-of-a-plot |
 | 2587 | An AST Object Primer | guide::objects |
 | 2631 | &nbsp;&nbsp;AST Objects | guide::objects#ast-objects |
 | 2648 | &nbsp;&nbsp;Object Creation and Pointers | guide::objects#object-creation |
@@ -234,22 +235,22 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 16351 | &nbsp;&nbsp;Simplifying IntraMaps | guide::intramaps#simplifying-intramaps |
 | 16598 | &nbsp;&nbsp;Writing and Reading IntraMaps | guide::intramaps#writing-and-reading-intramaps |
 | 16674 | &nbsp;&nbsp;Managing Transformation Functions in Libraries | guide::intramaps#managing-transformations-in-libraries |
-| 16797 | Producing Graphical Output (Plots) | dropped: Plot is not ported |
-| 16805 | &nbsp;&nbsp;The Plot Model | dropped: Plot is not ported |
-| 16848 | &nbsp;&nbsp;Plotting Symbols | dropped: Plot is not ported |
-| 16911 | &nbsp;&nbsp;Plotting Geodesic Curves | dropped: Plot is not ported |
-| 17030 | &nbsp;&nbsp;Plotting Curves Parallel to Axes | dropped: Plot is not ported |
-| 17098 | &nbsp;&nbsp;Plotting Generalized Curves | dropped: Plot is not ported |
-| 17134 | &nbsp;&nbsp;Clipping | dropped: Plot is not ported |
-| 17210 | &nbsp;&nbsp;Using a Plot as a Mapping | dropped: Plot is not ported |
-| 17265 | &nbsp;&nbsp;Using a Plot as a Frame | dropped: Plot is not ported |
-| 17293 | &nbsp;&nbsp;Regions of Valid Physical Coordinates | dropped: Plot is not ported |
-| 17317 | &nbsp;&nbsp;Plotting Borders | dropped: Plot is not ported |
-| 17389 | &nbsp;&nbsp;Plotting Text | dropped: Plot is not ported |
-| 17466 | &nbsp;&nbsp;Plotting a Grid | dropped: Plot is not ported |
-| 17507 | &nbsp;&nbsp;Controlling the Appearance of Sub-strings | dropped: Plot is not ported |
-| 17547 | &nbsp;&nbsp;Producing Logarithmic Axes | dropped: Plot is not ported |
-| 17596 | &nbsp;&nbsp;Choosing a Graphics Package | dropped: Plot is not ported |
+| 16797 | Producing Graphical Output (Plots) | guide::plots |
+| 16805 | &nbsp;&nbsp;The Plot Model | guide::plots#the-plot-model |
+| 16848 | &nbsp;&nbsp;Plotting Symbols | guide::plots#plotting-symbols |
+| 16911 | &nbsp;&nbsp;Plotting Geodesic Curves | guide::plots#plotting-geodesic-curves |
+| 17030 | &nbsp;&nbsp;Plotting Curves Parallel to Axes | guide::plots#plotting-curves-parallel-to-axes |
+| 17098 | &nbsp;&nbsp;Plotting Generalized Curves | guide::plots#plotting-generalized-curves |
+| 17134 | &nbsp;&nbsp;Clipping | guide::plots#clipping |
+| 17210 | &nbsp;&nbsp;Using a Plot as a Mapping | guide::plots#using-a-plot-as-a-mapping |
+| 17265 | &nbsp;&nbsp;Using a Plot as a Frame | guide::plots#using-a-plot-as-a-frame |
+| 17293 | &nbsp;&nbsp;Regions of Valid Physical Coordinates | guide::plots#regions-of-valid-physical-coordinates |
+| 17317 | &nbsp;&nbsp;Plotting Borders | guide::plots#plotting-borders |
+| 17389 | &nbsp;&nbsp;Plotting Text | guide::plots#plotting-text |
+| 17466 | &nbsp;&nbsp;Plotting a Grid | guide::plots#plotting-a-grid |
+| 17507 | &nbsp;&nbsp;Controlling the Appearance of Sub-strings | guide::plots#controlling-the-appearance-of-sub-strings |
+| 17547 | &nbsp;&nbsp;Producing Logarithmic Axes | guide::plots#producing-logarithmic-axes |
+| 17596 | &nbsp;&nbsp;Choosing a Graphics Package | guide::plots#choosing-a-graphics-package |
 | 17652 | Compiling and Linking Software that Uses AST | guide::cargo |
 | 17663 | &nbsp;&nbsp;Accessing the "ast.h" Header File | dropped: C build mechanics; see guide::cargo |
 | 17750 | &nbsp;&nbsp;Linking with AST Facilities | dropped: C build mechanics; see guide::cargo |
@@ -275,7 +276,7 @@ A writer with 10% or more of the counted lines is credited, the larger share as 
 |---|---|---|---|
 | intro | 97–285 | Rodney Warren-Smith | David Berry |
 | concepts | 286–749 | Rodney Warren-Smith | David Berry |
-| howto | 750–2137 | Rodney Warren-Smith | David Berry |
+| howto | 750–2586 | Rodney Warren-Smith | David Berry |
 | objects | 2587–4386 | Rodney Warren-Smith | |
 | mappings | 4387–5054 | Rodney Warren-Smith | |
 | cmpmaps | 5055–5564 | Rodney Warren-Smith | |
@@ -291,4 +292,5 @@ A writer with 10% or more of the counted lines is credited, the larger share as 
 | fitschans | 13269–14474 | Rodney Warren-Smith | David Berry |
 | foreign_fits | 14475–15288 | Rodney Warren-Smith | David Berry |
 | intramaps | 15438–16796 | Rodney Warren-Smith | |
+| plots | 16797–17651 | Rodney Warren-Smith | David Berry |
 | fits_wcs | 18055–18621 | David Berry | |
