@@ -610,3 +610,244 @@ For an overview of how to propagate WCS information through data processing step
 For more information about writing WCS information to FitsChans, see [Writing Native Objects to a FitsChan](crate::guide::fitschans#writing-native-objects-to-a-fitschan) and [Writing Foreign WCS Information to a FITS Header](crate::guide::foreign_fits#writing-foreign-wcs-information-to-a-fits-header).
 For information about the options for encoding WCS information in FITS header cards, see [The Native FITS Encoding](crate::guide::fitschans#the-native-fits-encoding), [The Foreign FITS Encodings](crate::guide::foreign_fits#the-foreign-fits-encodings), and the [`Encoding`](crate::Encoding) type.
 For a complete understanding of FitsChans and their use with FITS header cards, you should read [Storing AST Objects in FITS Headers](crate::guide::fitschans) and [Using Foreign FITS Encodings](crate::guide::foreign_fits).
+
+## … Display a Graphical Coordinate Grid
+
+A common requirement when displaying image data is to plot an associated coordinate grid (*e.g.* the figure below) over the displayed image.
+
+![An example of a displayed image with a coordinate grid plotted over it.](figures/overgrid.svg)
+
+The use of AST in such circumstances is independent of the underlying graphics system, so starting up the graphics system, setting up a coordinate system, displaying the image, and closing down afterwards can all be done using the graphics functions you would normally use.
+AST itself draws through an implementation of the [`Grf`](crate::grf::Grf) trait for that graphics system ([Choosing a Graphics Package](crate::guide::plots#choosing-a-graphics-package)).
+
+However, displaying an image at a precise location can be a little fiddly with some graphics systems, and obviously the grid drawn by AST will not be accurately registered with the image unless this is done correctly.
+In the following template, we therefore illustrate both steps, using the [`SvgGrf`](crate::grf::SvgGrf) backend that comes with the library as the graphics system; the stages that depend on your own graphics system are shown as comments.
+Plotting a coordinate grid with AST then becomes a relatively minor part of what is almost a complete graphics program.
+
+Once again, we assume that `wcsinfo`, a suitable FrameSet associated with the image, has already been obtained ([… Read a WCS Calibration from a Dataset](#-read-a-wcs-calibration-from-a-dataset)).
+
+```rust
+use starlink_ast::grf::{SvgGrf, SvgOptions};
+use starlink_ast::plot::{Draw, Plot, PlotElement};
+# use starlink_ast::frames::FrameSet;
+# use starlink_ast::FitsChan;
+# use starlink_ast::channel::Channel;
+# let header: String = [
+#     "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'",
+#     "CRPIX1  = 100.5", "CRPIX2  = 98.4",
+#     "CRVAL1  = 165.04167", "CRVAL2  = -23.433889",
+#     "CD1_1   = -0.0003333333", "CD2_2   = 0.0003333333",
+# ].iter().map(|c| format!("{c:80}")).collect();
+# let mut fitschan = FitsChan::new()?;
+# fitschan.put_cards(&header)?;
+# let wcsinfo = FrameSet::try_from(fitschan.read()?.unwrap())?;
+
+// Access the image data, which we assume has dimension sizes "nx" and
+// "ny".
+// <this stage depends on your data system, so is not shown>
+# let (nx, ny) = (200_usize, 200_usize);
+
+// Open the graphics system. Here the SVG backend draws into memory; a
+// backend for a display device would open the device instead.
+let mut grf = SvgGrf::new(Vec::new(), SvgOptions::default())?;
+
+// Obtain the extent of the plotting area in graphics coordinates. From
+// this, derive the display scale in graphics units per pixel so that the
+// image will fit within the display area.
+let (x1, x2, y1, y2) = (0.0_f32, 1.0, 0.0, 1.0);
+let xscale = (x2 - x1) / nx as f32;
+let yscale = (y2 - y1) / ny as f32;
+let scale = xscale.min(yscale);
+
+// Calculate the extent of the area in graphics units that the image will
+// occupy, so as to centre it within the display area.
+let xleft = 0.5 * (x1 + x2 - nx as f32 * scale);
+let xright = 0.5 * (x1 + x2 + nx as f32 * scale);
+let ybottom = 0.5 * (y1 + y2 - ny as f32 * scale);
+let ytop = 0.5 * (y1 + y2 + ny as f32 * scale);
+
+// Display the image data as a grey scale map in this area.
+// <this stage depends on your graphics system, so is not shown>
+
+// BEGINNING OF AST BIT
+// ====================
+// Store the locations of the bottom left and top right corners of the
+// region used to display the image, in graphics coordinates.
+let gbox = [xleft, ybottom, xright, ytop];
+
+// Similarly, store the locations of the image's bottom left and top
+// right corners, in pixel coordinates -- with the first pixel centred
+// at (1,1).
+let pbox = [0.5, 0.5, nx as f64 + 0.5, ny as f64 + 0.5];
+
+// Create a Plot, based on the FrameSet associated with the image. This
+// attaches the Plot to the graphics surface so that it matches the
+// displayed image. Specify that a complete set of grid lines should be
+// drawn (rather than just coordinate axes).
+let mut plot = Plot::new(&wcsinfo, gbox, pbox)?;
+plot.set_grid(true);
+
+// Optionally, we can now set other Plot attributes to control the
+// appearance of the grid. The values assigned here use the colour/font
+// indices defined by the underlying graphics system.
+plot.set_colour(PlotElement::Grid, 2);
+plot.set_font(PlotElement::TextLab, 3);
+
+// Use the Plot to draw the coordinate grid.
+plot.draw_grid(&mut grf)?;
+
+// <maybe some more AST graphics here>
+
+// END OF AST BIT
+// ==============
+
+// Close down the graphics system, which here yields the finished SVG.
+let svg = grf.finish()?;
+# assert!(String::from_utf8(svg).unwrap().contains("<svg"));
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+Note that once you have set up a Plot which is aligned with a displayed image, you may also use it to generate further graphical output of your own, specified in the image's world coordinate system (such as markers to represent astronomical objects, annotation, *etc.*).
+There is also a range of Plot attributes which gives control over most aspects of the output's appearance.
+For details of the facilities available, see [Producing Graphical Output](crate::guide::plots) and the [`Plot`](crate::plot::Plot) type.
+
+## … Switch to Plot a Different Celestial Coordinate Grid
+
+Once you have set up a Plot to draw a coordinate grid ([… Display a Graphical Coordinate Grid](#-display-a-graphical-coordinate-grid)), it is a simple matter to change things so that the grid represents a different celestial coordinate system.
+For example, after creating the Plot, you could change the System of its current Frame, as you would for any FrameSet ([Higher Level Operations on FrameSets](crate::guide::frameset_ops)):
+
+```rust
+use starlink_ast::frames::{SkyFrame, SkySystem};
+# use starlink_ast::frames::FrameSet;
+# use starlink_ast::plot::Plot;
+# use starlink_ast::FitsChan;
+# use starlink_ast::channel::Channel;
+# let header: String = [
+#     "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'",
+#     "CRPIX1  = 100.5", "CRPIX2  = 98.4",
+#     "CRVAL1  = 165.04167", "CRVAL2  = -23.433889",
+#     "CD1_1   = -0.0003333333", "CD2_2   = 0.0003333333",
+# ].iter().map(|c| format!("{c:80}")).collect();
+# let mut fitschan = FitsChan::new()?;
+# fitschan.put_cards(&header)?;
+# let wcsinfo = FrameSet::try_from(fitschan.read()?.unwrap())?;
+# let mut plot = Plot::new(&wcsinfo, [0.1, 0.1, 0.9, 0.9], [0.5, 0.5, 200.5, 200.5])?;
+plot.frameset_mut().with_integrity(|frame| {
+    let skyframe = frame.as_any_mut().downcast_mut::<SkyFrame>().expect("a SkyFrame");
+    skyframe.set_system(SkySystem::Galactic);
+    Ok(())
+})?;
+# use starlink_ast::frames::Frame;
+# assert_eq!(plot.label(1)?, "Galactic longitude");
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+or:
+
+```rust
+use starlink_ast::frames::{SkyFrame, SkySystem};
+# use starlink_ast::frames::FrameSet;
+# use starlink_ast::plot::Plot;
+# use starlink_ast::FitsChan;
+# use starlink_ast::channel::Channel;
+# let header: String = [
+#     "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'",
+#     "CRPIX1  = 100.5", "CRPIX2  = 98.4",
+#     "CRVAL1  = 165.04167", "CRVAL2  = -23.433889",
+#     "CD1_1   = -0.0003333333", "CD2_2   = 0.0003333333",
+# ].iter().map(|c| format!("{c:80}")).collect();
+# let mut fitschan = FitsChan::new()?;
+# fitschan.put_cards(&header)?;
+# let wcsinfo = FrameSet::try_from(fitschan.read()?.unwrap())?;
+# let mut plot = Plot::new(&wcsinfo, [0.1, 0.1, 0.9, 0.9], [0.5, 0.5, 200.5, 200.5])?;
+plot.frameset_mut().with_integrity(|frame| {
+    let skyframe = frame.as_any_mut().downcast_mut::<SkyFrame>().expect("a SkyFrame");
+    skyframe.set_system(SkySystem::Fk5);
+    skyframe.set_equinox_year(2010.0);
+    Ok(())
+})?;
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+and any axes and/or grid drawn subsequently would represent the new celestial coordinate system you specified.
+Note, however, that this will only work if the original grid represented celestial coordinates of some kind (see [… Test if a WCS is a Celestial Coordinate System](#-test-if-a-wcs-is-a-celestial-coordinate-system) for how to determine if this is the case; the methods applied to a FrameSet may be used equally well with a Plot).
+If it did not, the current Frame is not a SkyFrame and the downcast fails.
+
+For more information about the celestial coordinate systems available, see [`SkySystem`](crate::frames::SkySystem) and the Equinox and Epoch attributes of [`SkyFrame`](crate::frames::SkyFrame).
+
+## … Give a User Control Over the Appearance of a Plot
+
+The idea of using a Plot's attributes to control the appearance of the graphical output it produces ([… Display a Graphical Coordinate Grid](#-display-a-graphical-coordinate-grid) and [… Switch to Plot a Different Celestial Coordinate Grid](#-switch-to-plot-a-different-celestial-coordinate-grid)) can easily be extended to allow the user of a program complete control over such matters.
+
+The typed setters of [`Plot`](crate::plot::Plot) are the everyday way of setting its attributes.
+For a program that takes its settings as text, the crate's `attribute-strings` feature adds the `Attributes` trait, which sets and reads attributes by the names and values the C library's attribute strings use, and is implemented for every Frame, Plots included.
+For instance, if the file `plot.config` contains a series of plotting options in the form of Plot attribute assignments (see below for an example), then we could create a Plot and implement these assignments before producing the graphical output as follows:
+
+```rust
+# #[cfg(feature = "attribute-strings")] {
+use starlink_ast::attributes::Attributes;
+use starlink_ast::frames::FrameRef;
+use starlink_ast::plot::{Draw, Plot};
+# use starlink_ast::frames::FrameSet;
+# use starlink_ast::grf::LogGrf;
+# use starlink_ast::FitsChan;
+# use starlink_ast::channel::Channel;
+# let header: String = [
+#     "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'",
+#     "CRPIX1  = 100.5", "CRPIX2  = 98.4",
+#     "CRVAL1  = 165.04167", "CRVAL2  = -23.433889",
+#     "CD1_1   = -0.0003333333", "CD2_2   = 0.0003333333",
+# ].iter().map(|c| format!("{c:80}")).collect();
+# let mut fitschan = FitsChan::new()?;
+# fitschan.put_cards(&header)?;
+# let wcsinfo = FrameSet::try_from(fitschan.read()?.unwrap())?;
+# let (gbox, pbox) = ([0.1_f32, 0.1, 0.9, 0.9], [0.5, 0.5, 200.5, 200.5]);
+# let mut grf = LogGrf::new(std::io::sink());
+
+// Create a Plot and define the default appearance of the graphical
+// output it will produce.
+let mut plot = Plot::new(&wcsinfo, gbox, pbox)?;
+plot.set_attributes("Grid=1, Colour(grid)=2, Font(textlab)=3")?;
+
+// Obtain the value of any Plot attributes we want to preserve.
+let base = plot.frameset().base_index();
+
+// Open the plot configuration file, if it exists. Read each line of
+// text and use it to set new Plot attribute values.
+if let Ok(config) = std::fs::read_to_string("plot.config") {
+    for line in config.lines() {
+        plot.set_attributes(line)?;
+    }
+}
+# for line in "System=Galactic, Equinox = 2001\nBorder = 1, Colour( border ) = 1\nColour( grid ) = 2\nDrawAxes = 1\nColour( axes ) = 3\nDigits = 8\nLabelling = Interior".lines() {
+#     plot.set_attributes(line)?;
+# }
+
+// Restore any attribute values we are preserving.
+plot.set_base(FrameRef::Index(base))?;
+
+// Produce the graphical output (e.g.).
+plot.draw_grid(&mut grf)?;
+# assert_eq!(plot.get_attribute("System")?, "GALACTIC");
+# }
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+Notice that we take care that the Plot's Base attribute is preserved so that the user cannot change it.
+This is because graphical output will not be produced successfully if the base Frame does not describe the plotting surface to which we attached the Plot when we created it.
+
+The arrangement shown above allows the contents of the `plot.config` file to control most aspects of the graphical output produced (including the coordinate system used; the color, line style, thickness and font used for each component; the positioning of axes and tick marks; the precision, format and positioning of labels; *etc.*) *via* assignments of the form:
+
+```text
+System=Galactic, Equinox = 2001
+Border = 1, Colour( border ) = 1
+Colour( grid ) = 2
+DrawAxes = 1
+Colour( axes ) = 3
+Digits = 8
+Labelling = Interior
+```
+
+For a more sophisticated interface, you could obviously perform pre-processing on this input, for example, to translate words like "red", "green" and "blue" into color indices, to permit comments and blank lines, *etc.*
+
+For a full list of the attributes that may be used to control the appearance of graphical output, see the [`Plot`](crate::plot::Plot) type, whose accessors describe each attribute.

@@ -41,6 +41,7 @@ chapter!(channels);
 chapter!(fitschans);
 chapter!(foreign_fits);
 chapter!(intramaps);
+chapter!(plots);
 chapter!(fits_wcs);
 
 chapter!(cargo);

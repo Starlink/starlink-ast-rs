@@ -9,6 +9,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: the guide's chapter Producing Graphical Output (Plots), ported from SUN/211 now that Plot and Plot3D exist, with the graphics overview in the concepts chapter and the three plotting How To recipes (display a graphical coordinate grid, switch to a different celestial coordinate grid, give a user control over the appearance of a Plot), each example a doctest drawing through `LogGrf` or `SvgGrf`.
 - `starlink-ast`: `Plot3D`, a FrameSet that annotates a 3-D coordinate system on a 3-D graphics device through three inner 2-D Plots, one for each plane of its graphics box (`Plot3D::plane`), drawn through `plot3d::Draw3d`.
   It is constructed as the C library's `astPlot3D` builds it, from a Frame, FrameSet, Region or Plot3D.
   It has every Plot attribute with the C library's defaults, by the Plot accessor's name (per-axis ones on axes 1 to 3): each is passed on to the inner Plots the C library passes it to, and an axis with no value of its own reads it from the inner Plot that labels the axis, while `Edge`, `LabelAt`, `Centre`, `DrawTitle`, `TitleGap`, `TextGapType` and `Grf` are kept to the Plot3D.

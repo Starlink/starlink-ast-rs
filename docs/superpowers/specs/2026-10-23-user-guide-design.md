@@ -1,6 +1,6 @@
 # User guide from SUN/211: design
 
-**Status:** implemented, 2026-10-23.
+**Status:** implemented, 2026-10-23; revised 2026-12-01, when the Plots chapter was ported after Plot and Plot3D landed.
 **Scope:** the narrative chapters of SUN/211 (`reference/starlink-ast/sun_master.tex`), ported into `starlink-ast`'s rustdoc as the `starlink_ast::guide` module, with Rust examples as doctests and links to the Rust API.
 
 ## Context
@@ -70,7 +70,7 @@ In SUN/211's order:
 | Storing AST Objects as XML (XmlChan) | dropped |
 | Reading and writing STC-S descriptions (StcsChans) | dropped |
 | Creating Your Own Private Mappings (IntraMaps) | ported, around the Rust `IntraTransform` and `Channel::register_intra` |
-| Producing Graphical Output (Plots) | dropped |
+| Producing Graphical Output (Plots) | ported on 2026-12-01, once Plot and Plot3D existed; the graphics overview and the three plotting How To recipes with it |
 | Compiling and Linking Software that Uses AST | replaced by a short section on adding `starlink-ast` with Cargo |
 | The AST Class Hierarchy | dropped (rustdoc) |
 | AST Function / Routine / Attribute / Class Descriptions | dropped (rustdoc) |
@@ -79,7 +79,7 @@ In SUN/211's order:
 | FITS-WCS Coverage | ported; rustdoc has no equivalent |
 | Release Notes | dropped |
 
-Within the ported chapters, passages, examples and cross-references about XmlChan, StcsChan, YamlChan and Plot are removed, and the surrounding text is joined up so it still reads.
+Within the ported chapters, passages, examples and cross-references about XmlChan, StcsChan and YamlChan are removed, and the surrounding text is joined up so it still reads.
 If a dropped class is only mentioned in passing (for example in a list of Channel classes), the mention is removed rather than flagged as unported.
 
 ## Rewriting rules
@@ -147,7 +147,7 @@ C function names may appear only in the introduction and where a difference from
 The SUN/211 figures are PDFs in `reference/starlink-ast/sun211_figures/`.
 Those for kept chapters (mapping, series, parallel, complex, frames, cmpframe, frameset, simpexamp, dsbspec1–3, fsexample, fsconvert, fsalign, fsremap, fsmerge) are converted to SVG and committed under `crates/starlink-ast/src/guide/figures/`, and referred to from the chapter Markdown as ordinary images, `![caption](figures/<name>.svg)`.
 The build script replaces each such link with a `data:` URI holding the SVG, so the figures render without the submodule and without hosting, and the ids inside one SVG cannot collide with another's.
-The front-page and Plot figures are dropped.
+The front-page figures are dropped; the two Plot figures (gridplot, overgrid) were converted when the Plots chapter was ported.
 If a converted figure shows C-only content (C function names in a box, for example), it is redrawn or dropped rather than shipped wrong.
 
 ## Copyright

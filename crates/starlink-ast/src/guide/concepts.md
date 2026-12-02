@@ -158,3 +158,31 @@ It also allows the information to be encoded in the FITS cards in a number of wa
 
 **Further reading:** For a more complete description of Channels see [Saving and Restoring Objects](crate::guide::channels) and for FitsChans see [Storing AST Objects in FITS Headers](crate::guide::fitschans) and [Using Foreign FITS Encodings](crate::guide::foreign_fits).
 Also see the [`Encoding`](crate::Encoding) type.
+
+## Producing Graphical Output
+
+Two dimensional graphical output is supported by a specialized form of FrameSet called a [`Plot`](crate::plot::Plot), whose base Frame corresponds with the native coordinates of the underlying graphics system.
+Plotting operations are specified in *physical coordinates* which correspond with the Plot's current Frame.
+Typically, this might be a celestial coordinate system.
+
+Three dimensional plotting is also supported, via the [`Plot3D`](crate::plot3d::Plot3D) class, a 3-D form of Plot.
+
+Operations, such as drawing lines, are automatically transformed from physical to graphical coordinates before plotting, using an adaptive algorithm which ensures smooth curves (because the transformation is usually non-linear).
+"Missing" coordinates (*e.g.* graphical coordinates which do not project on to the celestial sphere), discontinuities and generalized clipping are all consistently handled.
+It is possible, for example, to plot in equatorial coordinates and clip in galactic coordinates.
+The usual plotting operations are provided (text, markers), but a geodesic curve replaces the primitive straight line element.
+There is also a separate method for drawing axis lines, since these are normally not geodesics.
+
+In addition to drawing coordinate grids over an area of the sky, another common use of the Plot class is to produce line plots such as flux against wavelength, displacement against time, *etc.*
+For these situations the current Frame of the Plot would be a compound Frame (CmpFrame) containing a pair of 1-dimensional Frames, the first representing the X axis quantity (wavelength, time, etc), and the second representing the Y axis quantity (flux, displacement, etc).
+The Plot class includes an option for axes to be plotted logarithmically.
+
+Perhaps the most useful graphics method available is for drawing fully annotated coordinate grids (*e.g.* the figure below).
+
+![A labelled coordinate grid for an all-sky zenithal equal area projection in ecliptic coordinates. This was composed and drawn via a Plot using a single method call.](figures/gridplot.svg)
+
+This uses a general algorithm which does not depend on knowledge of the coordinates being represented, so can also handle programmer-defined coordinate systems.
+Grids for all-sky projections, including polar regions, can be drawn and most aspects of the output (color, line style, *etc.*) can be adjusted by setting appropriate Plot attributes.
+
+**Further reading:** For a more complete description of Plots and how to produce graphical output, see [Producing Graphical Output](crate::guide::plots).
+Also see the [`Plot`](crate::plot::Plot) type.
