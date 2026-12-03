@@ -22,6 +22,23 @@ identifies its fixture unambiguously even where two directories hold a file of
 the same name — `car1.head` through `car5.head` exist under both
 `wcsconv/inputs/` and `programs/joye_car_headers/`.
 
+### The `# axes:` line
+
+A forward section whose fixture loads as a FrameSet is followed at once by a
+comment describing its output axes, one entry per axis:
+
+    # axes: lon|rad lat|rad spec|Hz
+
+The kind is `lon` or `lat` for a SkyFrame axis, `lonoff` or `latoff` when that
+SkyFrame reports offsets from a reference point (`SkyRefIs` other than
+`Ignored`), `spec`, `dsb`, `time` or `flux` from the Domain of the axis picked
+on its own, and `other` for anything else.  The unit is `rad` for sky axes, since
+that is what the values are, otherwise the Frame's `Unit(i)` with any space
+written as `_`, or `-` when it is empty.  Every reader of these files skips lines
+beginning with `#`, so the line costs them nothing; `ast_tester/wcsdiff.py` reads
+it to put wcslib's values into AST's units before comparing them.  Bare Mapping
+fixtures have no Frame and no line.
+
 ### Fixtures with no section
 
 A fixture absent from an oracle is silently untested, so every absence is
@@ -40,10 +57,26 @@ inverse transformation.  These nine have neither, so there is nothing to record:
     simplify/selectormap_inverse_cancel.map
     simplify/selectormap_inverse_cancel_tail.map
 
+Two FITS-header fixtures are dumps of a bare CmpFrame, carrying no Mapping, so
+they have no section in `headers.oracle` either:
+
+    wcsconv/inputs/specflux.head
+    wcsconv/inputs/timeplot.head
+
 Nothing else is skipped.  The generator used to skip any fixture containing an
 IntraMap, because such a fixture names a private transformation function that has
 to be registered before its dump can be read; it now makes the same four
 registrations `simplify.c` does, so those ten fixtures are covered.
+
+The accounting is enforced: each `transform_oracle_*` ctest runs
+`check_transform_oracle` with `--corpus` options naming the directories and
+suffixes its oracle was generated from (`simplify:.map` and `simplify:.simp`,
+`:.head`, `:.ast`), and fails with `NOSECTION <fixture>` for any fixture there
+that has a transform but no section.  Adding a fixture therefore means
+regenerating its oracle, or splicing in the new sections if a wholesale
+regeneration would churn values with another host's rounding.  The scan reads
+the source fixture tree (`--corpus-root`), not the build directory's copy,
+which can hold stale files from an earlier checkout.
 
 ### Sampling domain
 

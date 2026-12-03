@@ -52,6 +52,7 @@ include = [
     "/tests/fixtures/wcsconv/inputs/**",
     "/tests/fixtures/oracle/headers.oracle",
     "/tests/fixtures/oracle/transform_oracle_overrides.txt",
+    "/tests/fixtures/oracle/wcsdiff-expected.txt",
     "/tests/fixtures/oracle/README.md",
     "/tests/fixtures/simplify/cases.txt",
     "/tests/fixtures/wcsconv/cases.txt",

@@ -368,7 +368,7 @@ mod parse_tests {
             let text = std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
             total += parse_oracle(&text).expect("committed oracle parses").len();
         }
-        assert_eq!(total, 2265);
+        assert_eq!(total, 2473);
     }
 }
 
@@ -700,8 +700,8 @@ mod override_tests {
         );
         let o = parse_overrides(&std::fs::read_to_string(path).unwrap());
 
-        // Three overrides, each pinned with its reason. An allowlist rather than
-        // an emptiness assertion, so a fourth cannot appear unnoticed, and rather
+        // Every override pinned with its reason. An allowlist rather than an
+        // emptiness assertion, so a new one cannot appear unnoticed, and rather
         // than no assertion at all, which would let any switch-off through.
         //
         // tnx-cheb has no inverse: its TNX Chebyshev distortion builds a ChebyMap,
@@ -709,6 +709,15 @@ mod override_tests {
         // and the round-trip cannot be asserted. It appears twice because an
         // override is keyed on the relpath and the same object is reached both as
         // the header and as its dump under wcsconv/framesets/.
+        //
+        // The two CSC sweep headers: wcslib's quadrilateralized spherical cube is
+        // a single-precision polynomial fit in both directions, so
+        // inverse(forward(P)) lands about 3e-4 deg from forward(P). The pixel
+        // tolerance absorbs that, but the sweep image spans 360 deg in x, wider
+        // than the quad-cube's canonical plane, so for pixels in the duplicated
+        // part the inverse returns the canonical preimage 800 px away, and that
+        // preimage forward-maps 3e-4 deg from the original sky, which the alias
+        // test cannot absorb. The golden checks still pin both directions.
         let mut rtrip_off: Vec<&str> = o
             .rtrip
             .iter()
@@ -719,6 +728,8 @@ mod override_tests {
         assert_eq!(
             rtrip_off,
             vec![
+                "plot/proj/csc-oblique.head",
+                "plot/proj/csc.head",
                 "wcsconv/framesets/tnx-cheb-head.ast",
                 "wcsconv/inputs/tnx-cheb.head",
             ],
@@ -738,16 +749,32 @@ mod override_tests {
         // range "zero" and "mid" coincide). Only those rows are skipped: the
         // rest of the inverse section, and the whole forward section, stay
         // pinned.
-        let golden: Vec<&str> = o.golden.keys().map(String::as_str).collect();
+        //
+        // The CSC sweep headers' inverse row 19: the same single-precision
+        // polynomials make axis 0 of that row depend on multiply-add contraction
+        // (25.971496582031193 px unfused, on the host that generated the section,
+        // against 25.971472740173311 px fused), 2.4e-5 px apart and ten times the
+        // golden tolerance. Only that row is left uncompared in each section.
+        let mut golden: Vec<&str> = o.golden.keys().map(String::as_str).collect();
+        golden.sort_unstable();
         assert_eq!(
             golden,
-            vec!["simplify/neg_unitnormmap_inv_fwd_diffcentre.map"],
+            vec![
+                "plot/proj/csc-oblique.head",
+                "plot/proj/csc.head",
+                "simplify/neg_unitnormmap_inv_fwd_diffcentre.map",
+            ],
             "unexpected golden override"
         );
         let unm = "simplify/neg_unitnormmap_inv_fwd_diffcentre.map";
         assert!(!o.golden_off(unm, false) && !o.golden_off(unm, true));
         assert_eq!(o.golden_skip_rows(unm, false), 0b1100);
         assert_eq!(o.golden_skip_rows(unm, true), 0);
+        for csc in ["plot/proj/csc.head", "plot/proj/csc-oblique.head"] {
+            assert!(!o.golden_off(csc, false) && !o.golden_off(csc, true));
+            assert_eq!(o.golden_skip_rows(csc, false), 1 << 19);
+            assert_eq!(o.golden_skip_rows(csc, true), 0);
+        }
 
         // The parser still works, so a future entry would take effect.
         let probe =
@@ -927,6 +954,19 @@ const RTRIP_REFERENCE_GAPS_LICENSED: &[(&str, &[usize])] = &[
     // same sky.
     ("wcsconv/inputs/tsc.head", &[10]),
     ("wcsconv/framesets/tsc-head.ast", &[10]),
+    // The six quad-cube sweep headers under plot/proj/ are the same alias three
+    // times over: 800 px at 0.45 deg/px span 360 deg, wider than the quad-cube's
+    // canonical plane, so for the pixels in the duplicated part (rows 10, 16 and
+    // 22 of the sample) the recorded inverse is the canonical preimage 800 px
+    // away. For CSC the whole round-trip check is off in
+    // transform_oracle_overrides.txt as well, since its single-precision
+    // polynomial puts that preimage 3e-4 deg from the original sky.
+    ("plot/proj/csc.head", &[10, 16, 22]),
+    ("plot/proj/csc-oblique.head", &[10, 16, 22]),
+    ("plot/proj/qsc.head", &[10, 16, 22]),
+    ("plot/proj/qsc-oblique.head", &[10, 16, 22]),
+    ("plot/proj/tsc.head", &[10, 16, 22]),
+    ("plot/proj/tsc-oblique.head", &[10, 16, 22]),
     // total_hi row 3: an all-sky CAR header whose corner pixel does not recover.
     ("programs/joye_car_headers/total_hi.head", &[3]),
 ];
@@ -1357,7 +1397,7 @@ mod driver_tests {
             &std::fs::read_to_string(format!("{dir}/transform_oracle_overrides.txt")).unwrap(),
         );
         let reports = run_oracle(&oracle, &ov);
-        assert_eq!(reports.len(), 353, "framesets.oracle has 353 sections");
+        assert_eq!(reports.len(), 357, "framesets.oracle has 357 sections");
     }
 }
 
@@ -1663,6 +1703,7 @@ const UNTRANSFORMABLE: &[(&str, (bool, bool), &str)] = &[
     ),
     ("serialisation/specframe.ast", (true, true), "a SpecFrame"),
     ("serialisation/timeframe.ast", (true, true), "a TimeFrame"),
+    ("plot3d/inputs/frame3d.ast", (true, true), "a Frame"),
 ];
 
 /// What a gate saw over the sections it covers, beyond pass and fail.
@@ -1744,8 +1785,8 @@ const HEAD_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// `.head` sections the gate compares, exactly, so that a rename, deletion or
 /// addition of a fixture fails it; then the round-trip and equivalence checks
 /// those sections run.
-const HEAD_SECTION_FLOOR: usize = 277;
-const HEAD_RTRIP_CHECKS: usize = 137;
+const HEAD_SECTION_FLOOR: usize = 405;
+const HEAD_RTRIP_CHECKS: usize = 199;
 const HEAD_EQUIV_CHECKS: usize = 0;
 
 /// Is this oracle section a `.head` FITS-read fixture?
@@ -1850,9 +1891,9 @@ const SIMPLIFY_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// `.head` and 136 are SlaMap, leaving 1852; the gate leaves out the 12 of the
 /// `UNTRANSFORMABLE` ones. The round-trip and equivalence counts after it are
 /// the checks those sections run, which depend on the oracle's section order.
-const SIMPLIFY_SECTION_FLOOR: usize = 1840;
-const SIMPLIFY_RTRIP_CHECKS: usize = 168;
-const SIMPLIFY_EQUIV_CHECKS: usize = 305;
+const SIMPLIFY_SECTION_FLOOR: usize = 1918;
+const SIMPLIFY_RTRIP_CHECKS: usize = 169;
+const SIMPLIFY_EQUIV_CHECKS: usize = 324;
 
 /// Is this oracle section part of the simplify corpus (a `simplify/`
 /// relpath or a top-level `.ast`/`.map`/`.simp` fixture)? This is everything
@@ -2027,7 +2068,191 @@ fn every_oracle_section_is_gated() {
         ungated.is_empty(),
         "oracle sections covered by no gate:\n{ungated:?}",
     );
-    assert_eq!(total, 2265, "gates must span every section");
+    assert_eq!(total, 2473, "gates must span every section");
+}
+
+/// Fixtures the generator scans that have no oracle section, each with its
+/// reason, as `fixtures/oracle/README.md` accounts for them: the simplify
+/// fixtures with no transform in either direction, the two headers that are
+/// dumps of a bare CmpFrame carrying no Mapping, and the dumps that are not
+/// Mappings at all. An allowlist rather than a count, so a fixture that gains
+/// or loses its section is named.
+const NO_SECTION: &[(&str, &str)] = &[
+    (
+        "simplify/cap_matrixmap_04.map",
+        "no transform in either direction",
+    ),
+    (
+        "simplify/cap_specmap_02.map",
+        "no transform in either direction",
+    ),
+    (
+        "simplify/cap_specmap_02.simp",
+        "no transform in either direction",
+    ),
+    (
+        "simplify/neg_ratemap_different_inner.map",
+        "no transform in either direction",
+    ),
+    (
+        "simplify/neg_ratemap_diff_indices.map",
+        "no transform in either direction",
+    ),
+    (
+        "simplify/neg_ratemap_diff_inner.map",
+        "no transform in either direction",
+    ),
+    (
+        "simplify/ratemap_inverse_cancel.map",
+        "no transform in either direction",
+    ),
+    (
+        "simplify/selectormap_inverse_cancel.map",
+        "no transform in either direction",
+    ),
+    (
+        "simplify/selectormap_inverse_cancel_tail.map",
+        "no transform in either direction",
+    ),
+    (
+        "wcsconv/inputs/specflux.head",
+        "reads as a bare CmpFrame, which C's loader takes from a header only as a FrameSet",
+    ),
+    (
+        "wcsconv/inputs/timeplot.head",
+        "reads as a bare CmpFrame, which C's loader takes from a header only as a FrameSet",
+    ),
+    (
+        "programs/teststcschan/stcschan-test1-doc3-props.ast",
+        "a KeyMap",
+    ),
+    (
+        "programs/testmocchan/backcompat_json.ast",
+        "a MocChan, not a Mapping",
+    ),
+    (
+        "programs/testmocchan/backcompat_string.ast",
+        "a MocChan, not a Mapping",
+    ),
+];
+
+/// Every fixture the generator scans has a section unless `NO_SECTION` accounts
+/// for it: the port of `check_transform_oracle.c`'s `--corpus` scan
+/// (`check_coverage`), which loads each uncovered fixture and fails with
+/// `NOSECTION` when it has a forward or inverse transform, because
+/// `gen_transform_oracle` writes a section for every such fixture and one with
+/// none means the oracle predates the fixture. The scan is the generator's:
+/// `simplify/` for `.map` and `.simp`, and the whole tree for `.head` and
+/// `.ast`. C passes over a fixture that does not load or has no transform;
+/// this test also requires each such absence to be listed, so the accounting
+/// the README keeps is checked rather than described.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn every_transformable_fixture_has_a_section() {
+    const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let mut covered = std::collections::BTreeSet::new();
+    for name in [
+        "simplify_fixtures.oracle",
+        "headers.oracle",
+        "framesets.oracle",
+    ] {
+        let text =
+            std::fs::read_to_string(format!("{ROOT}/oracle/{name}")).expect("oracle present");
+        for s in parse_oracle(&text).expect("oracle parses") {
+            covered.insert(s.relpath);
+        }
+    }
+
+    fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("fixture directory readable") {
+            let path = entry.expect("directory entry").path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(std::path::Path::new(ROOT), &mut files);
+    files.sort();
+
+    let in_scan = |rel: &str| {
+        (rel.starts_with("simplify/") && (rel.ends_with(".map") || rel.ends_with(".simp")))
+            || rel.ends_with(".head")
+            || rel.ends_with(".ast")
+    };
+    // C's rule: a fixture that does not load, or loads as something with no
+    // transform in either direction, is rightly absent. C's loader
+    // (`oracle_load_mapping`, `transform_oracle_util.c`) takes a header only
+    // when it reads as a FrameSet, and a dump as a FrameSet or a Mapping, so a
+    // header that reads as a bare Frame does not load there.
+    let has_transform = |rel: &str| match load_fixture(rel) {
+        Ok(Transformable(loaded)) => {
+            if rel.ends_with(".head") && !loaded.is_frameset {
+                return false;
+            }
+            let map = loaded
+                .obj
+                .as_mapping()
+                .expect("a Transformable fixture holds a Mapping");
+            map.has_forward() || map.has_inverse()
+        }
+        Ok(Untransformable(_)) | Err(_) => false,
+    };
+
+    let mut scanned = 0usize;
+    let mut unaccounted = Vec::new();
+    for path in &files {
+        let rel = path
+            .strip_prefix(ROOT)
+            .expect("under the fixture root")
+            .to_string_lossy()
+            .into_owned();
+        if !in_scan(&rel) {
+            continue;
+        }
+        scanned += 1;
+        if covered.contains(&rel) || NO_SECTION.iter().any(|(p, _)| *p == rel) {
+            continue;
+        }
+        unaccounted.push(if has_transform(&rel) {
+            format!("NOSECTION {rel} (fixture has a transform but no section)")
+        } else {
+            format!("{rel} has no section and is not accounted for in NO_SECTION")
+        });
+    }
+    assert!(
+        unaccounted.is_empty(),
+        "fixtures outside the oracle:\n{}",
+        unaccounted.join("\n")
+    );
+    let covered_in_scan = covered.iter().filter(|r| in_scan(r)).count();
+    assert_eq!(
+        scanned,
+        covered_in_scan + NO_SECTION.len(),
+        "the scan found {scanned} fixtures, not the {covered_in_scan} with sections plus the {} \
+         accounted for without one",
+        NO_SECTION.len()
+    );
+
+    let mut stale = Vec::new();
+    for (rel, reason) in NO_SECTION {
+        if resolve_fixture(rel).is_none() {
+            stale.push(format!("{rel}: no such fixture ({reason})"));
+        } else if covered.contains(*rel) {
+            stale.push(format!("{rel}: now has a section ({reason})"));
+        } else if has_transform(rel) {
+            stale.push(format!(
+                "{rel}: has a transform in the port, so C should record a section ({reason})"
+            ));
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "NO_SECTION entries to remove or revisit:\n{}",
+        stale.join("\n")
+    );
 }
 
 /// The set of rows where C's own recorded inverse does not recover the pixel is

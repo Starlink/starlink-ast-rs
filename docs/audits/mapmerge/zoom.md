@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/zoommap.c
 Rust: crates/starlink-ast/src/mappings/zoom.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 51123135
+Citations: verified against pin 37f52a20
 Extension points: classified
 
 Uncited C steps:
