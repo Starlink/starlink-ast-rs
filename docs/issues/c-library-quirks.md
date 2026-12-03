@@ -155,6 +155,11 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A QV card with a string value crashes SpecTrans](#a-qv-card-with-a-string-value-crashes-spectrans)
 - [An IsA or End item written as an Object value crashes the reader](#an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
 - [A StcsChan dump with a set StcsCoords or StcsProps cannot be read back](#a-stcschan-dump-with-a-set-stcscoords-or-stcsprops-cannot-be-read-back)
+- [A StcsChan loader stores `StcsLen` without clamping it](#a-stcschan-loader-stores-stcslen-without-clamping-it)
+- [The STC-S tokenizer splits only one parenthesis off a word](#the-stc-s-tokenizer-splits-only-one-parenthesis-off-a-word)
+- [A STC-S description starting with a `Time` sub-phrase crashes the reader](#a-stc-s-description-starting-with-a-time-sub-phrase-crashes-the-reader)
+- [The StcsChan test compares the PROPS KeyMap with a fixture it does not match](#the-stcschan-test-compares-the-props-keymap-with-a-fixture-it-does-not-match)
+- [An STC-S space Error range of fewer than two values per axis is averaged with unset memory](#an-stc-s-space-error-range-of-fewer-than-two-values-per-axis-is-averaged-with-unset-memory)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2227,7 +2232,7 @@ A C fix: test that the value is not NULL before taking `isa` or `end` as a keywo
 
 ### A StcsChan dump with a set StcsCoords or StcsProps cannot be read back
 
-C location: `channel.c` (`ReadNextData`, the "Cannot interpret the input data" error) and `stcschan.c` `Dump` (stcschan.c:8049-8074).
+C location: `channel.c:2199` (`ReadNextData`, the `NAME_MAX` match and the "Cannot interpret the input data" error) and `stcschan.c` `Dump` (stcschan.c:8049-8074).
 
 The Native reader matches a value name of at most eight characters (`%*8[^ \t=]`).
 `Dump` writes `StcsCoords` (ten characters) and `StcsProps` (nine), so a StcsChan dump with either attribute set reports `AST__BADIN` when read back, and a StcsChan with either set cannot be saved and restored.
@@ -2237,7 +2242,50 @@ Oracle-verified: `stcschan_set` in `tools/oracle_fixtures/channel_dump_probe.c`.
 The port mirrors it, since its Native parser has the same eight-character limit (`unreadable_dumps_match_c` in `crates/starlink-ast/tests/test_channel_dump_oracle.rs`).
 The fix is to write names of at most eight characters, such as `StcsCrd` and `StcsPrp`, with the loader reading the same.
 
-Separately, `astLoadStcsChan` stores `StcsLen` as read instead of through `SetStcsLength`, so a negative `StcsLen` in a dump survives a load although the setter would clamp it to zero (`stcschan_negative_len`); the port stores it as read.
+### A StcsChan loader stores `StcsLen` without clamping it
+
+C location: `stcschan.c` `astLoadStcsChan` (stcschan.c:8857).
+
+`astLoadStcsChan` stores `StcsLen` as read instead of through `SetStcsLength`, so a negative `StcsLen` in a dump survives a load although the setter would clamp it to zero.
+Oracle-verified: `stcschan_negative_len` in `tools/oracle_fixtures/channel_dump_probe.c`.
+The port stores it as read.
+A C fix: pass the value read to `SetStcsLength` when it is set, as the loader does for the other three attributes.
+
+### The STC-S tokenizer splits only one parenthesis off a word
+
+C location: `stcschan.c` `GetNextWord` (stcschan.c:1398-1409).
+
+A word of two or more characters that ends with a parenthesis loses that one parenthesis, which is returned as the next word, and the shortened word is not examined again.
+So `6))` is read as `6)` then `)`, and a description must separate doubled closing parentheses, as in `6) )`, for the number to be read.
+The port mirrors it (`crates/starlink-ast/src/channel/stcschan/words.rs`).
+A C fix: strip parentheses from the end of a word in a loop, counting the ones to return.
+
+### A STC-S description starting with a `Time` sub-phrase crashes the reader
+
+C location: `stcschan.c` `ReadProps` (stcschan.c:3715-3716).
+
+The `timeid = TIME_ID;` that should follow `look_for = TIME_SCALE;` is inside the comment that starts on the same line, so after the identifier `Time` no time sub-phrase is recorded and no KeyMap is made for its properties.
+The next property is stored in the KeyMap pointer, still NULL, and `astMapPut0C` segfaults; `Time TT MJD 50000` read through `astRead` does this (an oracle probe on Linux x86_64, at upstream 37f52a20).
+The port reads the sub-phrase as the comment intends, as `read_props` in `crates/starlink-ast/src/channel/stcschan/read.rs` sets the time identifier for `Time` too.
+A C fix: move `timeid = TIME_ID;` out of the comment.
+
+### The StcsChan test compares the PROPS KeyMap with a fixture it does not match
+
+C location: `ast_tester/teststcschan.c` `test1` (the `stcschan-test1-doc3-props.ast` comparison) and `object.c` `Equal`.
+
+A KeyMap does not override `astEqual`, whose Object version compares only the class and structure size, so the test passes for any KeyMap.
+The fixture differs from what `astRead` returns for `doc3`: it has none of the numeric `D*` and `MJD*` entries, nor the KeyError the space sub-phrase is left with, and its `ID` and `REFPOS` words are normalized (`TimeInterval`, `GEOCENTER`) where `astRead` keeps them as written (`TimeInterVal`, `GEoCENTER`).
+The port's test makes the same class check and asserts the entries an oracle probe showed C returns (`doc3_props_keymap_is_the_keymap_c_reads` in `crates/starlink-ast/tests/test_stcschan.rs`).
+A C fix: regenerate the fixture from `astRead` and compare it as text, since `astEqual` cannot compare KeyMaps.
+
+### An STC-S space Error range of fewer than two values per axis is averaged with unset memory
+
+C location: `stcschan.c` `Read` (stcschan.c:3068-3076).
+
+A space sub-phrase whose `Error` has more values than axes is taken as a range, and each axis's error is the mean of its value and the value `naxes` places later.
+With more values than axes but fewer than twice as many, as in `Circle ICRS 10 20 1 Error 0.1 0.2 0.3`, the later value of the last axes is an element of the local `vals` array that was never set, so the uncertainty depends on whatever the stack held.
+The port gives such an axis the one value it has (`space_regions` in `crates/starlink-ast/src/channel/stcschan/read.rs`); the warnings and the class of the Region are those of C (`an_error_range_is_replaced_by_its_mid_value` in `crates/starlink-ast/tests/test_stcschan.rs`).
+A C fix: report an error unless the number of values is one, `naxes` or `2*naxes`, or replicate the last upper value as the branch below it does for the lower ones.
 
 ## Addressed here, and not going upstream
 
