@@ -98,6 +98,16 @@ const DEFAULT_STCS_LENGTH: i32 = 70;
 /// [`with_string_sink`](Self::with_string_sink) read from and write to a
 /// string, and [`from_file`](Self::from_file) and [`to_file`](Self::to_file)
 /// read from and write to a file.
+///
+/// A description that nests compound regions (`Union`, `Intersection`,
+/// `Difference` and `Not`) more than
+/// [`MAX_STCS_NESTING`](crate::constants::MAX_STCS_NESTING) deep fails to
+/// read with [`ErrorCode::Badin`].
+///
+/// A StcsChan is saved in the Native encoding with its attributes, as any
+/// Object is; but a dump with `StcsCoords` or `StcsProps` set cannot be
+/// read back, as the names they are saved under are longer than the Native
+/// reader accepts, in the C library as here.
 // C: the StcsChan class (stcschan.c).
 #[derive(Debug, Clone)]
 pub struct StcsChan {

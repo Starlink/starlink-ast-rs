@@ -562,7 +562,7 @@ AST supports a subset of the STC-S specification, allowing an STC-S description 
 For further details, see the full description of the [`StcsChan`](crate::channel::stcschan) module.
 
 A StcsChan is used like any other Channel.
-Here a description of a time interval, a circle on the sky, a spectral position and a range of redshifts is read from a string, which by default gives the Region the description covers, and the Region is then written out again as STC-S:
+Here a description of a time interval, a circle on the sky, a spectral position and a range of velocities in the redshift sub-phrase is read from a string, which by default gives the Region the description covers, and the Region is then written out again as STC-S:
 
 ```rust
 use starlink_ast::{Channel, StcsChan};
@@ -605,10 +605,10 @@ assert_eq!(
 # Ok::<(), starlink_ast::error::AstError>(())
 ```
 
-The Region read is a Prism that joins the Region of each sub-phrase, here a range of times, a Circle on the sky, a single frequency and a range of velocities, each in a Frame of its own kind, and it can be used like any other Region.
+The Region read is a Prism that joins the Region of each sub-phrase, here a range of times, a Circle on the sky, a single frequency and the range of velocities in the redshift sub-phrase, each in a Frame of its own kind, and it can be used like any other Region.
 AST represents only topocentric time and sky frames, so the reference positions of those two sub-phrases are replaced, and the read reports each replacement as a warning, which [`warning_texts`](crate::Channel::warning_texts) lists and [`warnings`](crate::Channel::warnings) returns as a KeyMap.
 The write describes the Region alone, so the positions, resolutions and sizes of the original description are not in its output, while the errors are, as the uncertainties of the Regions.
 To keep them, set the [StcsCoords](crate::StcsChan::set_stcs_coords) and [StcsProps](crate::StcsChan::set_stcs_props) attributes before the read, which then returns a KeyMap holding the Region, the positions and the properties, and write that KeyMap.
 
 By default the description is written as a single line, which ends in a space.
-Setting the Channel's [Indent](crate::ChannelConfig::set_indent) attribute to a non-zero value lays it out over lines of at most [StcsLength](crate::StcsChan::set_stcs_length) characters instead, each sub-phrase starting a new line.
+Setting the Channel's [Indent](crate::ChannelConfig::set_indent) attribute to a non-zero value lays it out over lines of [StcsLength](crate::StcsChan::set_stcs_length) characters instead, where the values allow it, each sub-phrase starting a new line.
