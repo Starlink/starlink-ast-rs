@@ -251,6 +251,22 @@ mod tests {
     }
 
     #[test]
+    fn lone_closing_parenthesis_is_returned_unchanged() {
+        assert_eq!(words("Circle 1 ) 2"), ["Circle", "1", ")", "2"]);
+    }
+
+    #[test]
+    fn fragment_quotes_a_split_word_unsplit() {
+        let base = ChannelBase::with_string_source("Union (Circle 1");
+        let mut con = WordContext::new();
+        assert_eq!(con.next_word(&base).unwrap().as_deref(), Some("Union"));
+        assert_eq!(con.next_word(&base).unwrap().as_deref(), Some("("));
+        assert_eq!(con.fragment(), "Union (Circle");
+        assert_eq!(con.next_word(&base).unwrap().as_deref(), Some("Circle"));
+        assert_eq!(con.fragment(), "Union (Circle");
+    }
+
+    #[test]
     fn over_long_word_is_ast_bgwrd() {
         let long = "a".repeat(51);
         let base = ChannelBase::with_string_source(&long);
@@ -314,5 +330,27 @@ mod tests {
                 .to_string()
                 + "..."
         );
+    }
+
+    #[test]
+    fn fragment_of_exactly_fifty_bytes_is_not_cut() {
+        // Five words of nine characters, each followed by a space, fill the
+        // buffer to exactly 50 bytes.
+        let text = "aaaaaaaaa bbbbbbbbb ccccccccc ddddddddd eeeeeeeee";
+        let base = ChannelBase::with_string_source(text);
+        let mut con = WordContext::new();
+        for _ in 0..5 {
+            con.next_word(&base).unwrap();
+        }
+        assert_eq!(con.fragment(), text);
+
+        // One more character makes 51, which is cut.
+        let text = "aaaaaaaaa bbbbbbbbb ccccccccc ddddddddd eeeeeeeeee";
+        let base = ChannelBase::with_string_source(text);
+        let mut con = WordContext::new();
+        for _ in 0..5 {
+            con.next_word(&base).unwrap();
+        }
+        assert_eq!(con.fragment(), text[..50].to_string() + "...");
     }
 }
