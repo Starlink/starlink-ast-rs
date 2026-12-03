@@ -1,8 +1,8 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! The first pass of the STC-S reader: the words of a description become a
-//! KeyMap of properties.
+//! The STC-S reader, in two passes: the words of a description become a
+//! KeyMap of properties, and the properties become Regions.
 //!
 //! [`read_props`] walks the words with a state machine whose state names
 //! the item looked for next.
@@ -28,9 +28,20 @@
 //! with the same entries in the same order.
 //! A KeyMap is stored only when the reading succeeds, as C deletes the
 //! whole result on an error.
+//!
+//! [`read`] then makes the Frame of each sub-phrase, and from its properties
+//! a Region enclosing it and a PointList of its coordinate, and combines
+//! those of the sub-phrases into Prisms.
+//! A KeyMap C reads through a pointer it shares with the result is used in
+//! place here: the space sub-phrase's, whose KeyError [`make_space_region`]
+//! sets and clears, is reached with `KeyMap::object_mut`, so the returned
+//! properties show the change as C's do; the others are only read, and are
+//! copied out.
 
-// C: stcschan.c `ReadProps` (3547-4847), `ReadSpaceArgs` (4848-5352) and
-// `SpaceId` (5749-5833).
+// C: stcschan.c `ReadProps` (3547-4847), `ReadSpaceArgs` (4848-5352),
+// `SpaceId` (5749-5833), `Read` (2559-3546), `MakeSpaceRegion` (1997-2354),
+// `BoxCorners` (552-700), `SetUnc` (5450-5560) and `SinglePointList`
+// (5561-5637).
 
 use super::super::base::ChannelBase;
 use super::StcsChan;
@@ -39,8 +50,17 @@ use crate::attributes::sscanf;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::fitschan::chr_match;
-use crate::frames::{Frame, TimeFrame, TimeSystem};
+use crate::frames::find_frame;
+use crate::frames::{
+    BasicFrame, BasicFrameBuilder, Frame, SkyFrame, SkySystem, SpecFrame, SpecSystem, StdOfRest,
+    TimeFrame, TimeScale, TimeSystem,
+};
 use crate::keymap::KeyMap;
+use crate::mappings::Mapping;
+use crate::regions::{
+    BoxRegionBuilder, CircleBuilder, CmpOperator, CmpRegionBuilder, DynRegion, EllipseBuilder,
+    IntervalBuilder, NullRegionBuilder, PointListBuilder, PolygonBuilder, PrismBuilder, Region,
+};
 use crate::serial::AnyObject;
 
 /// The most numeric values read for an `Error`, `Resolution`, `Size` or
@@ -1412,6 +1432,1232 @@ fn read_axes(
     }
     prop.pop();
     Ok(prop)
+}
+
+/// One degree in radians, C's `AST__DD2R`.
+const DD2R: f64 = std::f64::consts::PI / 180.0;
+
+/// The enclosure and coordinate Regions of one sub-phrase.
+#[derive(Default)]
+struct SubPhrase {
+    /// The Region enclosing the coordinates, if any.
+    enc: Option<DynRegion>,
+    /// The PointList of the coordinate value, if any.
+    co: Option<DynRegion>,
+}
+
+/// The space Frame of a space sub-phrase, whose class the flavor decides.
+// One is made for each read, so the size of the variants does not matter.
+#[allow(clippy::large_enum_variant)]
+enum SpaceFrame {
+    Sky(SkyFrame),
+    Basic(BasicFrame),
+}
+
+impl SpaceFrame {
+    fn frame(&self) -> &dyn Frame {
+        match self {
+            SpaceFrame::Sky(f) => f,
+            SpaceFrame::Basic(f) => f,
+        }
+    }
+
+    fn frame_mut(&mut self) -> &mut dyn Frame {
+        match self {
+            SpaceFrame::Sky(f) => f,
+            SpaceFrame::Basic(f) => f,
+        }
+    }
+}
+
+/// The KeyMap of sub-phrase properties stored under `key` in `full`, if
+/// any.
+fn sub_props(full: &KeyMap, key: &str) -> AstResult<Option<KeyMap>> {
+    Ok(match full.get_0a(key)? {
+        Some(Some(AnyObject::KeyMap(km))) => Some(*km),
+        _ => None,
+    })
+}
+
+/// The values of the vector `key` in `props`, no more than `mxval` of them,
+/// as C's `astMapGet1D` returns them, or `None` if there is no such entry.
+fn get_1d(props: &KeyMap, key: &str, mxval: usize) -> AstResult<Option<Vec<f64>>> {
+    Ok(props.get_1d(key)?.map(|mut v| {
+        v.truncate(mxval);
+        v
+    }))
+}
+
+/// The value of `key` in `props`, which `read_props` always stores with
+/// the property it was read with.
+// C reads such values with no check (`hilim` is left as it was when the
+// entry is missing); `read_props` stores HILIMIT whenever it stores
+// LOLIMIT, so no value is ever missing.
+fn stored_d(props: &KeyMap, key: &str) -> AstResult<f64> {
+    props.get_0d(key)?.ok_or_else(|| {
+        AstError::new(
+            ErrorCode::Inter,
+            format!(
+                "astRead(StcsChan): No {key} value in the STC-S properties \
+                 (internal AST programming error)."
+            ),
+        )
+    })
+}
+
+/// A Region as an [`AnyObject`].
+fn region_object(region: &dyn Mapping) -> AstResult<AnyObject> {
+    AnyObject::from_mapping(region).ok_or_else(|| {
+        AstError::new(
+            ErrorCode::Inter,
+            "astRead(StcsChan): The Region read has no Object class \
+             (internal AST programming error).",
+        )
+    })
+}
+
+/// Reads the STC-S description from `chan`'s source, returning what the
+/// StcsArea, StcsCoords and StcsProps attributes select.
+///
+/// The AstroCoordsArea is a Region and the AstroCoords a PointList, each
+/// the Prism of the Regions of the sub-phrases the description has,
+/// simplified; the properties are the KeyMap of [`read_props`].
+/// One of the three is returned on its own, and two or three in a KeyMap
+/// under the keys `AREA`, `COORDS` and `PROPS`.
+/// `None` is returned when the one selected is not in the description, as
+/// when the source holds no description.
+///
+/// # Errors
+///
+/// - The errors of [`read_props`].
+/// - [`ErrorCode::Badin`] for a property AST cannot represent, such as an
+///   unknown time scale or unsupported units.
+/// - [`ErrorCode::Attin`] when none of the three attributes is set, which
+///   is reported after the description is read.
+/// - With Strict set, [`ErrorCode::Badin`] in place of the first warning.
+// C: stcschan.c `Read` (2559-3546).
+pub(super) fn read(chan: &mut StcsChan) -> AstResult<Option<AnyObject>> {
+    let mut epoch = BAD_VALUE;
+    let mut use_co = true;
+    let mut use_enc = false;
+
+    // C 2659: the properties of the description.
+    let full_props = read_props(chan);
+    chan.base.take_read_error()?;
+    let mut full_props = full_props?;
+
+    // C 2664: the time sub-phrase.
+    let mut time = SubPhrase::default();
+    if let Some(props) = sub_props(&full_props, "TIME_PROPS")? {
+        time = time_regions(chan, &props, &mut epoch, &mut use_co, &mut use_enc)?;
+    }
+
+    // C 2878: the space sub-phrase. Its KeyMap is used in place, as C's
+    // `MakeSpaceRegion` leaves its KeyError set to zero.
+    let mut space = SubPhrase::default();
+    if let Some(AnyObject::KeyMap(props)) = full_props.object_mut("SPACE_PROPS") {
+        space = space_regions(chan, props, epoch, &mut use_co, &mut use_enc)?;
+    }
+
+    // C 3093: a velocity sub-phrase is not supported.
+    if full_props.get_0a("VELOCITY_PROPS")?.is_some() {
+        chan.add_warning(
+            1,
+            "Ignoring a velocity sub-phrase found in an STC-S description.",
+            "astRead",
+        )?;
+    }
+
+    // C 3104: the spectral sub-phrase.
+    let mut spec = SubPhrase::default();
+    if let Some(props) = sub_props(&full_props, "SPECTRAL_PROPS")? {
+        spec = spectral_regions(chan, &props, epoch, &mut use_co, &mut use_enc)?;
+    }
+
+    // C 3243: the redshift sub-phrase.
+    let mut red = SubPhrase::default();
+    if let Some(props) = sub_props(&full_props, "REDSHIFT_PROPS")? {
+        red = redshift_regions(chan, &props, epoch, &mut use_co, &mut use_enc)?;
+    }
+
+    // C 3417: the full position, from the positions of the sub-phrases.
+    let full_co = if use_co {
+        combine([&time.co, &space.co, &spec.co, &red.co])?
+    } else {
+        None
+    };
+
+    // C 3463: the full enclosure, from the enclosures of the sub-phrases.
+    let full_enc = if use_enc {
+        combine([&time.enc, &space.enc, &spec.enc, &red.enc])?
+    } else {
+        None
+    };
+
+    // C 3501: what is to be returned.
+    let want_enc = chan.stcs_area();
+    let want_co = chan.stcs_coords();
+    let want_props = chan.stcs_props();
+    let nwant = usize::from(want_enc) + usize::from(want_co) + usize::from(want_props);
+
+    if nwant == 1 {
+        if want_enc && let Some(enc) = full_enc {
+            Ok(Some(enc))
+        } else if want_co && let Some(co) = full_co {
+            Ok(Some(co))
+        } else if want_props {
+            Ok(Some(AnyObject::KeyMap(Box::new(full_props))))
+        } else {
+            Ok(None)
+        }
+    } else if nwant > 1 {
+        let mut new = KeyMap::new();
+        if want_enc && let Some(enc) = full_enc {
+            new.put_0a("AREA", enc, None)?;
+        }
+        if want_co && let Some(co) = full_co {
+            new.put_0a("COORDS", co, None)?;
+        }
+        if want_props {
+            new.put_0a("PROPS", AnyObject::KeyMap(Box::new(full_props)), None)?;
+        }
+        Ok(Some(AnyObject::KeyMap(Box::new(new))))
+    } else {
+        Err(AstError::new(
+            ErrorCode::Attin,
+            "astRead(StcsChan): The StcsArea, StcsCoords and StcsProps attributes \
+             indicate that nothing is to be returned (possible programming error).",
+        ))
+    }
+}
+
+/// The Prism of the Regions present in `regions`, in order, simplified, or
+/// `None` if none is present.
+// C: Read 3418-3456 and 3464-3496, which differ only in the Regions.
+fn combine(regions: [&Option<DynRegion>; 4]) -> AstResult<Option<AnyObject>> {
+    let mut new: Option<DynRegion> = None;
+    for region in regions.into_iter().flatten() {
+        new = Some(match new {
+            Some(prev) => Box::new(PrismBuilder::from_dyn(prev, region.clone_region())?.build()?),
+            None => region.clone_region(),
+        });
+    }
+    match new {
+        Some(new) => {
+            let simplified = (new.as_ref() as &dyn Mapping).simplify()?;
+            Ok(Some(region_object(simplified.as_ref())?))
+        }
+        None => Ok(None),
+    }
+}
+
+/// The Regions of the time sub-phrase with properties `props`.
+///
+/// Sets `epoch` to the earliest time the sub-phrase gives, in TDB.
+// C: Read 2664-2876.
+fn time_regions(
+    chan: &mut StcsChan,
+    props: &KeyMap,
+    epoch: &mut f64,
+    use_co: &mut bool,
+    use_enc: &mut bool,
+) -> AstResult<SubPhrase> {
+    let mut start = BAD_VALUE;
+    let mut stop = BAD_VALUE;
+    let mut time = BAD_VALUE;
+
+    // C 2670: the default TimeFrame.
+    let mut timefrm = TimeFrame::new(TimeSystem::Mjd);
+    timefrm.clear_system()?;
+
+    // C 2674: the time scale.
+    let mut ts: Option<TimeScale> = None;
+    let mut new_ts: Option<&str> = None;
+    let mut level = 3;
+
+    let tscale = props.get_0c("TIMESCALE")?;
+    if let Some(cval) = tscale.as_deref() {
+        if chr_match(cval, "TT") {
+            ts = Some(TimeScale::Tt);
+        } else if chr_match(cval, "TDT") || chr_match(cval, "ET") {
+            ts = Some(TimeScale::Tt);
+            new_ts = Some("TT");
+        } else if chr_match(cval, "TAI") {
+            ts = Some(TimeScale::Tai);
+        } else if chr_match(cval, "IAT") {
+            ts = Some(TimeScale::Tai);
+            new_ts = Some("TAI");
+        } else if chr_match(cval, "UTC") {
+            ts = Some(TimeScale::Utc);
+        } else if chr_match(cval, "TEB") {
+            ts = Some(TimeScale::Tdb);
+            new_ts = Some("TDB");
+            level = 1;
+        } else if chr_match(cval, "TDB") {
+            ts = Some(TimeScale::Tdb);
+        } else if chr_match(cval, "TCG") {
+            ts = Some(TimeScale::Tcg);
+        } else if chr_match(cval, "TCB") {
+            ts = Some(TimeScale::Tcb);
+        } else if chr_match(cval, "LST") {
+            ts = Some(TimeScale::Lmst);
+        } else if chr_match(cval, "nil") {
+            chan.add_warning(2, "Time scale defaulting to 'TAI'.", "astRead")?;
+        } else {
+            return Err(badin(format!(
+                "astRead(StcsChan): Unknown time scale '{cval}'."
+            )));
+        }
+    } else {
+        chan.add_warning(2, "Time scale defaulting to 'TAI'.", "astRead")?;
+    }
+
+    // C 2738: a substituted time scale.
+    if let (Some(new_ts), Some(cval)) = (new_ts, tscale.as_deref()) {
+        chan.add_warning(
+            level,
+            &format!(
+                "AST does not support the '{cval}' time scale. The '{new_ts}' timescale \
+                 is being used instead."
+            ),
+            "astRead",
+        )?;
+    }
+
+    // C 2746.
+    if let Some(ts) = ts {
+        timefrm.set_timescale(ts)?;
+    }
+
+    // C 2751: only a topocentric reference position is supported.
+    let refpos = props
+        .get_0c("REFPOS")?
+        .unwrap_or_else(|| "UNKNOWNRefPos".to_string());
+    if !chr_match(&refpos, "TOPOCENTER") {
+        chan.add_warning(
+            1,
+            &format!(
+                "AST only supports topocentric time frames, so 'TOPOCENTER' will be \
+                 used in place of '{refpos}'."
+            ),
+            "astRead",
+        )?;
+    }
+
+    // C 2768: the times, as MJDs.
+    if let Some(v) = props.get_0d("MJDSTART")? {
+        start = v;
+    }
+    if let Some(v) = props.get_0d("MJDTIME")? {
+        time = v;
+    }
+    if let Some(v) = props.get_0d("MJDSTOP")? {
+        stop = v;
+    }
+
+    // C 2775: the earliest time is the TimeOrigin and the Epoch.
+    let mut time_origin = start;
+    if time_origin == BAD_VALUE {
+        time_origin = time;
+    }
+    if time_origin == BAD_VALUE {
+        time_origin = stop;
+    }
+    *epoch = time_origin;
+
+    // C 2783.
+    if time_origin != BAD_VALUE {
+        timefrm.set_time_origin(time_origin);
+        if start != BAD_VALUE {
+            start -= time_origin;
+        }
+        if stop != BAD_VALUE {
+            stop -= time_origin;
+        }
+        if time != BAD_VALUE {
+            time -= time_origin;
+        }
+    }
+
+    // C 2791: the epoch in TDB.
+    if *epoch != BAD_VALUE && ts != Some(TimeScale::Tdb) {
+        let mut tf1 = timefrm.clone();
+        tf1.set_timescale(TimeScale::Tdb)?;
+        let fs = find_frame::convert(&timefrm, &tf1, &[])?.ok_or_else(|| {
+            AstError::new(
+                ErrorCode::Inter,
+                "astRead(StcsChan): Cannot convert the time frame to TDB \
+                 (internal AST programming error).",
+            )
+        })?;
+        *epoch = fs.tran1(&[*epoch], true)?[0];
+    }
+
+    // C 2801.
+    if *epoch != BAD_VALUE {
+        timefrm.set_epoch_mjd(*epoch);
+    }
+
+    // C 2804: the enclosure.
+    let mut enc: Option<DynRegion> = None;
+    if start != BAD_VALUE || stop != BAD_VALUE {
+        enc = Some(Box::new(
+            IntervalBuilder::new(timefrm.clone(), vec![start], vec![stop])?.build()?,
+        ));
+        *use_enc = true;
+    }
+
+    // C 2812: the coordinate.
+    let mut co: Option<DynRegion> = None;
+    if time != BAD_VALUE {
+        co = Some(single_point_list(&timefrm, &[time], None)?);
+    } else {
+        *use_co = false;
+    }
+
+    // C 2824: a coordinate stands in for a missing enclosure.
+    if enc.is_none()
+        && let Some(co) = &co
+    {
+        enc = Some(co.copy_region());
+    }
+
+    // C 2827: the filling factor.
+    if let Some(enc) = enc.as_mut()
+        && let Some(fill) = props.get_0d("FILLFACTOR")?
+    {
+        enc.set_fill_factor(fill)?;
+    }
+
+    // C 2833: the scale from the units of the errors to days.
+    let scale = if let Some(cval) = props.get_0c("UNIT")? {
+        match cval.as_str() {
+            "s" => 1.0 / 86400.0,
+            "d" => 1.0,
+            "a" | "yr" => 365.25,
+            "cy" => 36525.0,
+            _ => {
+                return Err(badin(format!(
+                    "astRead(StcsChan): Unsupported units ({cval}) for the time axis \
+                     within an STC-S description."
+                )));
+            }
+        }
+    } else {
+        1.0 / 86400.0
+    };
+
+    // C 2860: the uncertainty.
+    if let Some(mut vals) = get_1d(props, "DERROR", 2)? {
+        if vals.len() > 1 {
+            add_error_range_warning(chan, "time")?;
+            vals[0] = 0.5 * (vals[0] + vals[1]);
+        }
+        set_unc(
+            enc.as_mut(),
+            co.as_mut(),
+            &timefrm,
+            false,
+            scale,
+            &mut vals,
+            1,
+        )?;
+    }
+
+    Ok(SubPhrase { enc, co })
+}
+
+/// Warns that an error range in the `what` sub-phrase is replaced by its
+/// mid value.
+// C: the four warnings of Read at 2862, 3070, 3223 and 3402.
+fn add_error_range_warning(chan: &mut StcsChan, what: &str) -> AstResult<()> {
+    chan.add_warning(
+        1,
+        &format!(
+            "An STC-S {what} sub-phrase contains an Error range. AST does not support \
+             error ranges so the mid value will be used as the error."
+        ),
+        "astRead",
+    )
+}
+
+/// The Regions of the space sub-phrase with properties `props`, in a
+/// Frame with Epoch `epoch` if that is not [`BAD_VALUE`].
+// C: Read 2878-3089.
+fn space_regions(
+    chan: &mut StcsChan,
+    props: &mut KeyMap,
+    epoch: f64,
+    use_co: &mut bool,
+    use_enc: &mut bool,
+) -> AstResult<SubPhrase> {
+    // C 2884: the flavor decides the class of Frame.
+    let mut is_skyframe = false;
+    let mut spacefrm = if let Some(cval) = props.get_0c("FLAVOUR")? {
+        if chr_match(&cval, "SPHER2") {
+            is_skyframe = true;
+            SpaceFrame::Sky(SkyFrame::new(SkySystem::Icrs))
+        } else if chr_match(&cval, "CART1") {
+            SpaceFrame::Basic(BasicFrameBuilder::new(1).build()?)
+        } else if chr_match(&cval, "CART2") {
+            SpaceFrame::Basic(BasicFrameBuilder::new(2).build()?)
+        } else if chr_match(&cval, "CART3") {
+            SpaceFrame::Basic(BasicFrameBuilder::new(3).build()?)
+        } else {
+            return Err(badin(format!(
+                "astRead(StcsChan): Unsupported space 'Flavor' ({cval}) found in STC-S \
+                 description."
+            )));
+        }
+    } else {
+        is_skyframe = true;
+        SpaceFrame::Sky(SkyFrame::new(SkySystem::Icrs))
+    };
+
+    // C 2913: the frame.
+    let sys;
+    let cval = if let Some(cval) = props.get_0c("FRAME")? {
+        if chr_match(&cval, "ICRS") {
+            sys = SkySystem::Icrs;
+        } else if chr_match(&cval, "FK5") {
+            sys = SkySystem::Fk5;
+        } else if chr_match(&cval, "FK4") {
+            sys = SkySystem::Fk4;
+        } else if chr_match(&cval, "J2000") {
+            sys = SkySystem::Fk5;
+        } else if chr_match(&cval, "B1950") {
+            sys = SkySystem::Fk4;
+        } else if chr_match(&cval, "ECLIPTIC") {
+            sys = SkySystem::Ecliptic;
+        } else if chr_match(&cval, "GALACTIC") || chr_match(&cval, "GALACTIC_II") {
+            sys = SkySystem::Galactic;
+        } else if chr_match(&cval, "SUPER_GALACTIC") {
+            sys = SkySystem::Supergalactic;
+        } else if chr_match(&cval, "UNKNOWNFrame") {
+            sys = SkySystem::Unknown;
+        } else {
+            sys = SkySystem::Unknown;
+            chan.add_warning(
+                1,
+                &format!(
+                    "'UNKNOWNFrame' being used in place of unsupported frame '{cval}' in \
+                     an STC-S description."
+                ),
+                "astRead",
+            )?;
+        }
+        cval
+    } else {
+        sys = SkySystem::Unknown;
+        chan.add_warning(
+            1,
+            "Space frame defaulting to 'UNKNOWNFrame' in an STC-S description.",
+            "astRead",
+        )?;
+        "UNKNOWNFrame".to_string()
+    };
+
+    // C 2960: the System of a SkyFrame, the Domain of a basic Frame.
+    match &mut spacefrm {
+        SpaceFrame::Sky(f) => f.set_system(sys),
+        SpaceFrame::Basic(f) => f.set_domain(&cval),
+    }
+
+    // C 2969.
+    if epoch != BAD_VALUE {
+        spacefrm.frame_mut().set_epoch_mjd(epoch)?;
+    }
+
+    // C 2974: only a topocentric reference position is supported for a
+    // SkyFrame.
+    let refpos = props
+        .get_0c("REFPOS")?
+        .unwrap_or_else(|| "UNKNOWNRefPos".to_string());
+    if is_skyframe && !chr_match(&refpos, "TOPOCENTER") {
+        chan.add_warning(
+            1,
+            &format!(
+                "AST only supports topocentric sky frames, so 'TOPOCENTER' will be used \
+                 in place of '{refpos}'."
+            ),
+            "astRead",
+        )?;
+    }
+
+    // C 2981.
+    let naxes = spacefrm.frame().naxes();
+
+    // C 2984: the units.
+    let cval = match props.get_0c("UNIT")? {
+        Some(cval) => cval,
+        None if is_skyframe => "deg".to_string(),
+        None => "m".to_string(),
+    };
+
+    // C 2994: a SkyFrame uses radians.
+    let scale;
+    if is_skyframe {
+        scale = match cval.as_str() {
+            "deg" | "deg deg" => DD2R,
+            "arcmin" | "arcmin arcmin" => DD2R / 60.0,
+            "arcsec" | "arcsec arcsec" => DD2R / 3600.0,
+            _ => {
+                return Err(badin(format!(
+                    "astRead(StcsChan): Unsupported units ({cval}) for a spherical \
+                     co-ordinate system within an STC-S description."
+                )));
+            }
+        };
+
+    // C 3015: a basic Frame takes the units as given, one word per axis,
+    // the last repeated for any axes left.
+    } else {
+        scale = 1.0;
+        let frm = spacefrm.frame_mut();
+        frm.set_active_unit(true);
+        let words: Vec<&str> = cval.split_whitespace().collect();
+        for iaxis in 0..naxes {
+            if let Some(word) = words.get(iaxis).or(words.last()) {
+                frm.set_unit(iaxis + 1, word)?;
+            }
+        }
+    }
+
+    // C 3042: the enclosure.
+    let mut enc = make_space_region(props, spacefrm.frame(), scale)?;
+    if enc.is_some() {
+        *use_enc = true;
+    }
+
+    // C 3048: the coordinate.
+    let mut co: Option<DynRegion> = None;
+    if let Some(mut vals) = get_1d(props, "DPOSITION", naxes)? {
+        for v in &mut vals {
+            *v *= scale;
+        }
+        co = Some(single_point_list(spacefrm.frame(), &vals, None)?);
+    } else {
+        *use_co = false;
+    }
+
+    // C 3060.
+    if enc.is_none()
+        && let Some(co) = &co
+    {
+        enc = Some(co.copy_region());
+    }
+
+    // C 3063.
+    if let Some(enc) = enc.as_mut()
+        && let Some(fill) = props.get_0d("FILLFACTOR")?
+    {
+        enc.set_fill_factor(fill)?;
+    }
+
+    // C 3068: the uncertainty.
+    if let Some(mut vals) = get_1d(props, "DERROR", 2 * naxes)? {
+        let nval = vals.len();
+        if nval > naxes {
+            add_error_range_warning(chan, "space")?;
+            // With fewer than 2*naxes values C averages with elements of its
+            // buffer that were never set (stcschan.c:3075); an axis without
+            // an upper value here keeps its lower one.
+            for iaxis in 0..naxes {
+                if let Some(&hi) = vals.get(iaxis + naxes) {
+                    vals[iaxis] = 0.5 * (vals[iaxis] + hi);
+                }
+            }
+        } else {
+            vals.resize(naxes, vals[nval - 1]);
+        }
+        set_unc(
+            enc.as_mut(),
+            co.as_mut(),
+            spacefrm.frame(),
+            is_skyframe,
+            scale,
+            &mut vals,
+            naxes,
+        )?;
+    }
+
+    Ok(SubPhrase { enc, co })
+}
+
+/// The standard of rest a spectral or redshift reference position names, or
+/// `None` with a warning for one AST does not support, `what` naming the
+/// sub-phrase in the warning.
+// C: the REFPOS tests of Read at 3115 and 3253, which differ only in the
+// sub-phrase named.
+fn std_of_rest(chan: &mut StcsChan, props: &KeyMap, what: &str) -> AstResult<Option<StdOfRest>> {
+    let Some(cval) = props.get_0c("REFPOS")? else {
+        let label = if what == "spectral" {
+            "Spectral"
+        } else {
+            "Redshift"
+        };
+        chan.add_warning(
+            2,
+            &format!(
+                "{label} reference position defaulting to 'HELIOCENTER' in an STC-S \
+                 description."
+            ),
+            "astRead",
+        )?;
+        return Ok(None);
+    };
+    Ok(if chr_match(&cval, "GEOCENTER") {
+        Some(StdOfRest::Geocentric)
+    } else if chr_match(&cval, "BARYCENTER") {
+        Some(StdOfRest::Barycentric)
+    } else if chr_match(&cval, "HELIOCENTER") {
+        Some(StdOfRest::Heliocentric)
+    } else if chr_match(&cval, "TOPOCENTER") {
+        Some(StdOfRest::Topocentric)
+    } else if chr_match(&cval, "LSR") || chr_match(&cval, "LSRK") {
+        Some(StdOfRest::Lsrk)
+    } else if chr_match(&cval, "LSRD") {
+        Some(StdOfRest::Lsrd)
+    } else if chr_match(&cval, "GALACTIC_CENTER") {
+        Some(StdOfRest::Galactic)
+    } else {
+        chan.add_warning(
+            1,
+            &format!(
+                "Using 'HELIOCENTER' in place of unsupported {what} reference position \
+                 '{cval}' found in an STC-S description."
+            ),
+            "astRead",
+        )?;
+        None
+    })
+}
+
+/// The enclosure, coordinate, filling factor and uncertainty of a spectral
+/// or redshift sub-phrase in `frm`, whose coordinate value is under
+/// `value_key`; `what` names the sub-phrase in the warning for an error
+/// range.
+// C: Read 3191-3238 (spectral) and 3360-3410 (redshift), which differ only
+// in the Frame, the key and the sub-phrase named.
+fn spectral_axis_regions(
+    chan: &mut StcsChan,
+    props: &KeyMap,
+    frm: &SpecFrame,
+    value_key: &str,
+    what: &str,
+    use_co: &mut bool,
+    use_enc: &mut bool,
+) -> AstResult<SubPhrase> {
+    // The enclosure.
+    let mut enc: Option<DynRegion> = None;
+    if let Some(lolim) = props.get_0d("LOLIMIT")? {
+        let hilim = stored_d(props, "HILIMIT")?;
+        enc = Some(Box::new(
+            IntervalBuilder::new(frm.clone(), vec![lolim], vec![hilim])?.build()?,
+        ));
+        *use_enc = true;
+    }
+
+    // The coordinate.
+    let mut co: Option<DynRegion> = None;
+    if let Some(value) = props.get_0d(value_key)? {
+        co = Some(single_point_list(frm, &[value], None)?);
+    } else {
+        *use_co = false;
+    }
+
+    // A coordinate stands in for a missing enclosure.
+    if enc.is_none()
+        && let Some(co) = &co
+    {
+        enc = Some(co.copy_region());
+    }
+
+    // The filling factor.
+    if let Some(enc) = enc.as_mut()
+        && let Some(fill) = props.get_0d("FILLFACTOR")?
+    {
+        enc.set_fill_factor(fill)?;
+    }
+
+    // The uncertainty.
+    if let Some(mut vals) = get_1d(props, "DERROR", 2)? {
+        if vals.len() > 1 {
+            add_error_range_warning(chan, what)?;
+            vals[0] = 0.5 * (vals[0] + vals[1]);
+        }
+        set_unc(enc.as_mut(), co.as_mut(), frm, false, 1.0, &mut vals, 1)?;
+    }
+
+    Ok(SubPhrase { enc, co })
+}
+
+/// The Regions of the spectral sub-phrase with properties `props`, in a
+/// Frame with Epoch `epoch` if that is not [`BAD_VALUE`].
+// C: Read 3104-3239.
+fn spectral_regions(
+    chan: &mut StcsChan,
+    props: &KeyMap,
+    epoch: f64,
+    use_co: &mut bool,
+    use_enc: &mut bool,
+) -> AstResult<SubPhrase> {
+    // C 3110: the default SpecFrame.
+    let mut specfrm = SpecFrame::new(SpecSystem::Wavelen);
+    specfrm.clear_system()?;
+
+    // C 3114: the standard of rest.
+    if let Some(sor) = std_of_rest(chan, props, "spectral")? {
+        specfrm.set_std_of_rest(sor)?;
+    }
+
+    // C 3155: the units, which decide the System.
+    let cval = props.get_0c("UNIT")?.unwrap_or_else(|| "Hz".to_string());
+    match cval.as_str() {
+        "Hz" | "MHz" | "GHz" => specfrm.set_system(SpecSystem::Freq)?,
+        "m" | "mm" | "um" | "nm" | "Angstrom" => specfrm.set_system(SpecSystem::Wavelen)?,
+        "eV" | "keV" | "MeV" => specfrm.set_system(SpecSystem::Energy)?,
+        _ => {
+            return Err(badin(format!(
+                "astRead(StcsChan): Unsupported spectral units ({cval}) found within an \
+                 STC-S description."
+            )));
+        }
+    }
+
+    // C 3181.
+    specfrm.set_unit(1, &cval)?;
+
+    // C 3184.
+    if epoch != BAD_VALUE {
+        specfrm.set_epoch_mjd(epoch);
+    }
+
+    spectral_axis_regions(
+        chan, props, &specfrm, "SPECTRAL", "spectral", use_co, use_enc,
+    )
+}
+
+/// The Regions of the redshift sub-phrase with properties `props`, in a
+/// Frame with Epoch `epoch` if that is not [`BAD_VALUE`].
+// C: Read 3243-3411.
+fn redshift_regions(
+    chan: &mut StcsChan,
+    props: &KeyMap,
+    epoch: f64,
+    use_co: &mut bool,
+    use_enc: &mut bool,
+) -> AstResult<SubPhrase> {
+    // C 3248: the default SpecFrame, with Domain REDSHIFT.
+    let mut redfrm = SpecFrame::new(SpecSystem::Wavelen);
+    redfrm.clear_system()?;
+    redfrm.set_domain("REDSHIFT");
+
+    // C 3252: the standard of rest.
+    if let Some(sor) = std_of_rest(chan, props, "redshift")? {
+        redfrm.set_std_of_rest(sor)?;
+    }
+
+    // C 3294: the redshift type.
+    let rtype = props
+        .get_0c("TYPE")?
+        .unwrap_or_else(|| "REDSHIFT".to_string());
+    let velocity = chr_match(&rtype, "VELOCITY");
+
+    // C 3299: the velocity definition gives the System; AST supports only an
+    // optical redshift.
+    if let Some(cval) = props.get_0c("DOPPLERDEF")? {
+        if chr_match(&cval, "OPTICAL") {
+            if velocity {
+                redfrm.set_system(SpecSystem::Voptical)?;
+            } else {
+                redfrm.set_system(SpecSystem::Redshift)?;
+            }
+        } else if chr_match(&cval, "RADIO") {
+            if velocity {
+                redfrm.set_system(SpecSystem::Vradio)?;
+            } else {
+                redfrm.set_system(SpecSystem::Redshift)?;
+                chan.add_warning(
+                    1,
+                    "STC-S RADIO redshift not supported. Assuming OPTICAL redshift instead.",
+                    "astRead",
+                )?;
+            }
+        } else if chr_match(&cval, "RELATIVISTIC") {
+            if velocity {
+                redfrm.set_system(SpecSystem::Vrel)?;
+            } else {
+                redfrm.set_system(SpecSystem::Redshift)?;
+                chan.add_warning(
+                    1,
+                    "STC-S RELATIVISTIC redshift not supported. Assuming OPTICAL redshift \
+                     instead.",
+                    "astRead",
+                )?;
+            }
+        } else if velocity {
+            redfrm.set_system(SpecSystem::Voptical)?;
+            chan.add_warning(
+                1,
+                "Doppler velocity definition defaulting to 'OPTICAL' in an STC-S \
+                 description.",
+                "astRead",
+            )?;
+        } else {
+            redfrm.set_system(SpecSystem::Redshift)?;
+        }
+    }
+
+    // C 3342: the units, used only for a velocity.
+    let unit = props.get_0c("UNIT")?;
+    if velocity {
+        redfrm.set_unit(1, unit.as_deref().unwrap_or("km/s"))?;
+    } else if let Some(cval) = unit {
+        chan.add_warning(
+            1,
+            &format!("Ignoring units ({cval}) specified for REDSHIFT in an STC-S description."),
+            "astRead",
+        )?;
+    }
+
+    // C 3357.
+    if epoch != BAD_VALUE {
+        redfrm.set_epoch_mjd(epoch);
+    }
+
+    spectral_axis_regions(
+        chan, props, &redfrm, "REDSHIFT", "redshift", use_co, use_enc,
+    )
+}
+
+/// The Region the properties `props` of a space sub-phrase describe, in
+/// `frm`, each axis value scaled by `scale` into the units of the Frame,
+/// or `None` if the sub-phrase has no region.
+///
+/// KeyError is set in `props`, and the KeyMaps of its argument regions,
+/// while the Region is made, so that a missing property is an error, and
+/// cleared after.
+///
+/// # Errors
+///
+/// - [`ErrorCode::Mpker`] for a missing property.
+/// - [`ErrorCode::Inter`] for a Convex, which AST does not support.
+/// - The errors of making the Regions.
+// C: stcschan.c `MakeSpaceRegion` (1997-2354).
+pub(super) fn make_space_region(
+    props: &mut KeyMap,
+    frm: &dyn Frame,
+    scale: f64,
+) -> AstResult<Option<DynRegion>> {
+    // C 2074: an error for a missing entry.
+    props.set_key_error(true);
+    let result = make_space_region_keyed(props, frm, scale);
+    // C 2349: C's `astSetKeyError( props, 0 )` is reached with an error
+    // set too, where it does nothing.
+    if result.is_ok() {
+        props.set_key_error(false);
+    }
+    result
+}
+
+/// [`make_space_region`] with KeyError set in `props`.
+fn make_space_region_keyed(
+    props: &mut KeyMap,
+    frm: &dyn Frame,
+    scale: f64,
+) -> AstResult<Option<DynRegion>> {
+    // C 2078.
+    let id = props.get_0c("ID")?.unwrap_or_default();
+    let spaceid = space_id(&id);
+
+    // C 2082.
+    let naxes = frm.naxes();
+    let scaled = |v: Vec<f64>| -> Vec<f64> { v.into_iter().map(|x| x * scale).collect() };
+    let vec_of = |props: &KeyMap, key: &str| -> AstResult<Vec<f64>> {
+        Ok(get_1d(props, key, naxes)?.unwrap_or_default())
+    };
+
+    let result: Option<DynRegion> = match spaceid {
+        // C 2087.
+        Some(SpaceId::PositionInterval) => {
+            let vec1 = scaled(vec_of(props, "DLOLIMIT")?);
+            let vec2 = scaled(vec_of(props, "DHILIMIT")?);
+            Some(Box::new(
+                BoxRegionBuilder::from_dyn_bounds(frm.snapshot(), &vec1, &vec2)?.build()?,
+            ))
+        }
+
+        // C 2098.
+        Some(SpaceId::AllSky) => {
+            let mut reg = NullRegionBuilder::from_dyn(frm.snapshot()).build()?;
+            reg.set_negated(true);
+            Some(Box::new(reg))
+        }
+
+        // C 2101.
+        Some(SpaceId::Circle) => {
+            let vec1 = scaled(vec_of(props, "DCENTRE")?);
+            let val1 = stored_d(props, "RADIUS")? * scale;
+            Some(Box::new(
+                CircleBuilder::from_dyn(frm.snapshot(), vec1)?
+                    .radius(val1)
+                    .build()?,
+            ))
+        }
+
+        // C 2109.
+        Some(SpaceId::Ellipse) => {
+            let vec1 = scaled(vec_of(props, "DCENTRE")?);
+            let val1 = stored_d(props, "RADIUS1")?;
+            let val2 = stored_d(props, "RADIUS2")?;
+            let mut val3 = stored_d(props, "POSANGLE")?;
+            let vec2 = [val1 * scale, val2 * scale];
+            if !frm.as_any().is::<SkyFrame>() {
+                val3 = 90.0 - val3;
+            }
+            val3 *= DD2R;
+            Some(Box::new(
+                EllipseBuilder::from_dyn(frm.snapshot(), vec1, vec2, val3)?.build()?,
+            ))
+        }
+
+        // C 2123.
+        Some(SpaceId::Box) => {
+            let vec1 = scaled(vec_of(props, "DCENTRE")?);
+            let vec2 = scaled(vec_of(props, "DBSIZE")?);
+            // `box_corners` refuses a Frame that is not 2-dimensional before
+            // it reads these, as C's does.
+            let pair = |v: &[f64]| {
+                [
+                    v.first().copied().unwrap_or(BAD_VALUE),
+                    v.get(1).copied().unwrap_or(BAD_VALUE),
+                ]
+            };
+            let vertices = box_corners(frm, &pair(&vec1), &pair(&vec2))?;
+            Some(Box::new(
+                PolygonBuilder::from_dyn(
+                    frm.snapshot(),
+                    vertices.into_iter().map(Vec::from).collect(),
+                )?
+                .build()?,
+            ))
+        }
+
+        // C 2137: the STC-S vertices are given point by point.
+        Some(SpaceId::Polygon) => {
+            let nval = props.map_length("DVERTICES")?;
+            let temp = get_1d(props, "DVERTICES", nval)?.unwrap_or_default();
+            let nvert = temp.len() / naxes;
+            let vertices = (0..nvert)
+                .map(|ivert| {
+                    (0..naxes)
+                        .map(|iaxis| temp[ivert * naxes + iaxis] * scale)
+                        .collect()
+                })
+                .collect();
+            Some(Box::new(
+                PolygonBuilder::from_dyn(frm.snapshot(), vertices)?.build()?,
+            ))
+        }
+
+        // C 2161.
+        Some(SpaceId::Position) => {
+            let vec1 = scaled(vec_of(props, "DPOSITION")?);
+            Some(single_point_list(frm, &vec1, None)?)
+        }
+
+        // C 2166.
+        Some(SpaceId::Convex) => {
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                "astRead(StcsChan): No support for Convex in MakeSpaceRegion (internal AST \
+                 programming error).",
+            ));
+        }
+
+        // C 2172: a compound region, its argument regions in the KeyMaps
+        // REGION1, REGION2, ....
+        Some(
+            spaceid @ (SpaceId::Union | SpaceId::Intersection | SpaceId::Difference | SpaceId::Not),
+        ) => {
+            let nreg = props.get_0i("NREG")?.unwrap_or(0);
+            let oper = match spaceid {
+                SpaceId::Union => CmpOperator::Or,
+                SpaceId::Intersection => CmpOperator::And,
+                _ => CmpOperator::Xor,
+            };
+
+            let mut result: Option<DynRegion> = None;
+            for ireg in 0..nreg {
+                let key = format!("REGION{}", ireg + 1);
+                // C 2199: the KeyMap is used in place, as C's is shared.
+                let reg = match props.object_mut(&key) {
+                    Some(AnyObject::KeyMap(reg_props)) => make_space_region(reg_props, frm, scale)?,
+                    _ => {
+                        // C's astMapGet0A reports a missing entry, as
+                        // KeyError is set.
+                        props.get_0a(&key)?;
+                        None
+                    }
+                };
+
+                // C 2208: a Not negates its argument; the others combine the
+                // arguments in turn into CmpRegions.
+                if spaceid == SpaceId::Not {
+                    result = reg.map(|mut reg| {
+                        reg.negate();
+                        reg
+                    });
+                } else if ireg == 0 {
+                    result = reg;
+                } else if let (Some(prev), Some(reg)) = (result.take(), reg) {
+                    result = Some(Box::new(
+                        CmpRegionBuilder::from_dyn(prev, reg, oper)?.build()?,
+                    ));
+                }
+            }
+            result
+        }
+
+        None => None,
+    };
+
+    Ok(result)
+}
+
+/// The corners of the Box with centre `centre` and sides `bsize` in the
+/// 2-dimensional `frm`, anti-clockwise in a SkyFrame or a basic Frame.
+///
+/// The sides are geodesics: the first pair cross the centre at right
+/// angles to the first axis, the second pair parallel to it.
+///
+/// # Errors
+///
+/// [`ErrorCode::Badin`] if `frm` is not 2-dimensional.
+// C: stcschan.c `BoxCorners` (552-700), whose array of the four first-axis
+// values then the four second-axis values is here the four corners.
+pub(super) fn box_corners(
+    frm: &dyn Frame,
+    centre: &[f64; 2],
+    bsize: &[f64; 2],
+) -> AstResult<[[f64; 2]; 4]> {
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    // C 616: a 2-dimensional Frame.
+    if frm.naxes() != 2 {
+        return Err(badin(format!(
+            "astRead(StcsChan): Supplied space frame has {} axes.",
+            frm.naxes()
+        ))
+        .with_context(
+            "astRead(StcsChan): Can only use STC Box regions with 2-dimensional space \
+             frames.",
+        ));
+    }
+
+    // C 632: two points on each edge, offsetting from the centre by half the
+    // box width or height, then turning by 90 degrees.
+    let (rv1, pa) = frm.offset2(centre, FRAC_PI_2, bsize[0] / 2.0)?;
+    let (rv2, _) = frm.offset2(&rv1, pa + FRAC_PI_2, bsize[1] / 2.0)?;
+
+    let (lv1, pa) = frm.offset2(centre, -FRAC_PI_2, bsize[0] / 2.0)?;
+    let (lv2, _) = frm.offset2(&lv1, pa + FRAC_PI_2, bsize[1] / 2.0)?;
+
+    let (th1, pa) = frm.offset2(centre, 0.0, bsize[1] / 2.0)?;
+    let (th2, _) = frm.offset2(&th1, pa + FRAC_PI_2, bsize[0] / 2.0)?;
+
+    let (bh1, pa) = frm.offset2(centre, PI, bsize[1] / 2.0)?;
+    let (bh2, _) = frm.offset2(&bh1, pa + FRAC_PI_2, bsize[0] / 2.0)?;
+
+    // C 660: the corners, where the edges cross.
+    let tlc = frm.intersect(&lv1, &lv2, &th1, &th2)?;
+    let trc = frm.intersect(&rv1, &rv2, &th1, &th2)?;
+    let blc = frm.intersect(&lv1, &lv2, &bh1, &bh2)?;
+    let brc = frm.intersect(&rv1, &rv2, &bh1, &bh2)?;
+
+    // C 678: anti-clockwise in either kind of Frame.
+    let corner = |c: &[f64]| [c[0], c[1]];
+    Ok(if frm.as_any().is::<SkyFrame>() {
+        [corner(&tlc), corner(&trc), corner(&brc), corner(&blc)]
+    } else {
+        [corner(&blc), corner(&brc), corner(&trc), corner(&tlc)]
+    })
+}
+
+/// Stores a Box uncertainty in `reg1` and `reg2`, those that are given,
+/// with half-widths the first `nax` values of `error`, each scaled by
+/// `scale`, centred at a representative point of the Region.
+///
+/// In a SkyFrame (`is_skyframe`) the first error value is an arc-distance,
+/// converted to the longitude increment it spans at that point.
+/// Nothing is done if the first error value is [`BAD_VALUE`], or no Region
+/// is given.
+/// `error` is left holding the corner of the Box.
+// C: stcschan.c `SetUnc` (5450-5560).
+fn set_unc(
+    reg1: Option<&mut DynRegion>,
+    reg2: Option<&mut DynRegion>,
+    frm: &dyn Frame,
+    is_skyframe: bool,
+    scale: f64,
+    error: &mut [f64],
+    nax: usize,
+) -> AstResult<()> {
+    // C 5517.
+    if error[0] == BAD_VALUE {
+        return Ok(());
+    }
+    let Some(first) = reg1.as_deref().or(reg2.as_deref()) else {
+        return Ok(());
+    };
+
+    // C 5522: a representative position, half way along the diagonal of
+    // the bounding box.
+    let (lbnd, ubnd) = first.region_base_box()?;
+    let dist = frm.distance(&lbnd, &ubnd)?;
+    let spos1 = frm.offset(&lbnd, &ubnd, dist / 2.0)?;
+
+    // C 5534.
+    for e in error.iter_mut().take(nax) {
+        *e *= scale;
+    }
+
+    // C 5540: the longitude increment of the arc-distance error.
+    if is_skyframe {
+        let (spos2, _) = frm.offset2(&spos1, std::f64::consts::FRAC_PI_2, error[0])?;
+        error[0] = frm.ax_distance(1, spos1[0], spos2[0])?;
+        if error[0] != BAD_VALUE {
+            error[0] = error[0].abs();
+        }
+    }
+
+    // C 5555: the corner of the Box.
+    for (e, s) in error.iter_mut().zip(&spos1).take(nax) {
+        *e += s;
+    }
+
+    // C 5561.
+    let unc = BoxRegionBuilder::from_dyn(frm.snapshot(), spos1, error[..nax].to_vec())?.build()?;
+    if let Some(reg1) = reg1 {
+        reg1.set_uncertainty(Box::new(unc.clone()))?;
+    }
+    if let Some(reg2) = reg2 {
+        reg2.set_uncertainty(Box::new(unc))?;
+    }
+    Ok(())
+}
+
+/// A PointList holding the single point `pos` in `frm`, with uncertainty
+/// `unc` if given.
+// C: stcschan.c `SinglePointList` (5561-5637).
+fn single_point_list(frm: &dyn Frame, pos: &[f64], unc: Option<DynRegion>) -> AstResult<DynRegion> {
+    let nax = frm.naxes();
+    let mut builder = PointListBuilder::from_dyn(frm.snapshot(), vec![pos[..nax].to_vec()])?;
+    if let Some(unc) = unc {
+        builder = builder.uncertainty(unc);
+    }
+    Ok(Box::new(builder.build()?))
 }
 
 #[cfg(test)]

@@ -39,8 +39,6 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
 use crate::serial::{AnyObject, Node, Serializable};
 
-// `read_props` has no caller until the second pass of the reader lands.
-#[allow(dead_code)]
 mod read;
 mod words;
 
@@ -373,15 +371,70 @@ impl StcsChan {
     pub fn clear_stcs_length(&mut self) {
         self.stcs_length = None;
     }
+
+    /// Keeps the warning `msg` of a condition of importance `level`, if the
+    /// ReportLevel is at least `level`.
+    ///
+    /// With Strict set, the condition is instead the error
+    /// [`ErrorCode::Badin`], its message naming `method`.
+    // C: channel.c `AddWarning` (channel.c:492).
+    fn add_warning(&mut self, level: i32, msg: &str, method: &str) -> AstResult<()> {
+        if self.base.config.report_level() >= level {
+            if self.base.config.strict() {
+                return Err(AstError::new(
+                    ErrorCode::Badin,
+                    format!("{method}(StcsChan): {msg}"),
+                ));
+            }
+            self.base.warnings.push(msg.to_string());
+        }
+        Ok(())
+    }
 }
 
 impl Channel for StcsChan {
-    /// Always fails with [`ErrorCode::Inter`]: reading is not available.
+    /// Read the next STC-S description from the source.
+    ///
+    /// The result is what the [StcsArea](StcsChan::stcs_area),
+    /// [StcsCoords](StcsChan::stcs_coords) and
+    /// [StcsProps](StcsChan::stcs_props) attributes select: the Region of
+    /// the AstroCoordsArea, the PointList of the AstroCoords, or the KeyMap
+    /// of properties.
+    /// The Region and the PointList are each the Prism of the Regions of the
+    /// sub-phrases the description has, in the order time, space, spectral,
+    /// redshift, simplified.
+    /// When one of the three is selected it is returned on its own, or
+    /// `None` if the description does not have it, as when the source is
+    /// exhausted.
+    /// When two or three are selected they are returned in a KeyMap, under
+    /// the keys `AREA`, `COORDS` and `PROPS`, each present only if the
+    /// description has it.
+    ///
+    /// The properties KeyMap holds a KeyMap for each sub-phrase, under
+    /// `TIME_PROPS`, `SPACE_PROPS`, `VELOCITY_PROPS`, `SPECTRAL_PROPS` and
+    /// `REDSHIFT_PROPS`, with each property as written, and the numeric
+    /// properties a second time as numbers, under the property name
+    /// prefixed with `D` (for the times, `MJDSTART`, `MJDSTOP` and
+    /// `MJDTIME`).
+    ///
+    /// A property AST cannot represent exactly, such as a velocity
+    /// sub-phrase or a reference position other than the topocenter for a
+    /// time or sky frame, is replaced or ignored with a warning; see
+    /// [`warnings`](Channel::warnings).
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorCode::Badin`] for a description that is not valid STC-S, or
+    ///   that AST cannot represent, such as one with an unknown time scale
+    ///   or units AST does not support, and with Strict set for the first
+    ///   condition that would be a warning.
+    /// - [`ErrorCode::Bgwrd`] for a word that is too long.
+    /// - [`ErrorCode::Attin`] when none of StcsArea, StcsCoords and
+    ///   StcsProps is set, reported after the description is read.
+    // C: stcschan.c `Read`; channel.c `astRead_` clears the warnings first.
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
-        Err(AstError::new(
-            ErrorCode::Inter,
-            "astRead(StcsChan): not yet ported",
-        ))
+        self.base.warnings.clear();
+        read::read(self)
     }
 
     /// Always fails with [`ErrorCode::Inter`]: writing is not available.

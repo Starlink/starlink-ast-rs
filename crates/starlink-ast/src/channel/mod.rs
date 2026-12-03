@@ -232,6 +232,8 @@ impl ChannelConfig {
     /// and no `ASTWARN` cards or warnings are stored for it.
     /// A FitsChan with Clean set, or a ReportLevel below 1, reports no
     /// conditions this way.
+    /// A [`StcsChan`] read with Strict set fails with [`ErrorCode::Badin`]
+    /// at the first condition its ReportLevel selects.
     /// A [`MocChan`] reports no conditions.
     ///
     /// [`FitsChan`]: crate::fitschan::FitsChan
@@ -310,6 +312,8 @@ impl ChannelConfig {
     /// The NativeChannel and the [`FitsChan`] report every condition they
     /// meet at level 1, so 1, 2 and 3 select the same conditions; a
     /// [`MocChan`] reports none.
+    /// A [`StcsChan`] reading a description reports a property it replaces
+    /// or ignores at level 1, and a default it assumes at level 2.
     /// A FitsChan's conditions are those its
     /// [Warnings](crate::fitschan::FitsChan::warning_conditions) attribute
     /// selects; with ReportLevel 0 their `ASTWARN` cards are still stored.

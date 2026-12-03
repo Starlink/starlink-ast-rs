@@ -114,6 +114,12 @@ impl BoxRegionBuilder {
     /// - [`ErrorCode::Badin`] if a value is [`BAD_VALUE`] or NaN.
     #[doc(alias = "astBox")]
     pub fn new(frame: impl Frame + 'static, centre: Vec<f64>, corner: Vec<f64>) -> AstResult<Self> {
+        Self::from_dyn(Box::new(frame), centre, corner)
+    }
+
+    /// [`new`](Self::new) for a Frame already boxed.
+    // C: `astBox( frame, 0, centre, corner, ... )` takes any Frame.
+    pub(crate) fn from_dyn(frame: DynFrame, centre: Vec<f64>, corner: Vec<f64>) -> AstResult<Self> {
         let naxes = frame.naxes();
         if centre.len() != naxes {
             return Err(AstError::new(
@@ -137,7 +143,7 @@ impl BoxRegionBuilder {
         }
         check_box_points(&centre, &corner)?;
         Ok(BoxRegionBuilder {
-            frame: Box::new(frame),
+            frame,
             centre,
             corner,
             uncertainty: None,

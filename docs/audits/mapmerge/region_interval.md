@@ -91,7 +91,7 @@ lives once.
 | 51 | Allocate memory to store the bounds of the returned Interval | interval.c:1416-1419 (fn MergeInterval) | -- | ceremony | n/a: a `Vec` grows as the bounds are appended |
 | 52 | Get the bounds from the Interval into its part of those arrays | interval.c:1420-1426 (fn MergeInterval) | interval.rs:1657-1658 (fn region_merge) | architecture | ported |
 | 53 | Copy the center and corner from the supplied Box into the other part | interval.c:1427-1437 (fn MergeInterval) | interval.rs:1656 (fn region_merge) | architecture | ported |
-| 54 | Convert those center and corner positions into upper and lower bounds, swapping any pair the conversion inverts | interval.c:1438-1449 (fn MergeInterval) | box_region.rs:974 (fn reg_base_box) | architecture | ported |
+| 54 | Convert those center and corner positions into upper and lower bounds, swapping any pair the conversion inverts | interval.c:1438-1449 (fn MergeInterval) | box_region.rs:980 (fn reg_base_box) | architecture | ported |
 | 55 | Create the new Interval, initially with no uncertainty | interval.c:1450-1453 (fn MergeInterval) | merge_util.rs:163-167 (fn finish_region_merge) | architecture | ported |
 | 56 | Free the bounds arrays | interval.c:1454-1457 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
 | 57 | Now attempt to merge with a NullRegion, giving an Interval; the NullRegion must be negated and the Interval must not | interval.c:1458-1461 (fn MergeInterval) | interval.rs:1661-1665 (fn region_merge) | architecture | ported |
