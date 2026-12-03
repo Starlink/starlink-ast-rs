@@ -1336,6 +1336,10 @@ fn read_region_before_unc(whole: &Node) -> AstResult<RegionBeforeUnc> {
     let frame_part = whole.section("Frame");
     crate::frames::frame_attrs::load_frame_axes(&frame_part, class)?;
     crate::frames::frame_attrs::read_system_item(&frame_part, "System", "System", |_| None::<()>)?;
+    // astLoadFrame stores an ActUnt value in the Region's own Frame part,
+    // where nothing reads it: a Region's ActiveUnit is that of its
+    // encapsulated Frame, which carries its own ActUnt (frame.c:15571).
+    let _ = frame_part.get_int("ActUnt", 0);
     let negated = node.get_int("Negate", 0) != 0;
     // C reads Negate and Adapt with a default of the unset sentinel, so each
     // is set only when the dump has an uncommented line for it

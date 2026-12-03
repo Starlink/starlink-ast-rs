@@ -17,8 +17,10 @@
 //! - that the object read with all three attributes set is written, at
 //!   Indent 0 and StcsLength 70, Indent 1 and StcsLength 20 and, for a row
 //!   with `indent`, Indent 1 and StcsLength 70, as the text in its `.out`,
-//!   `.out-20` and `.out-indent` files, compared by `corpus_text_eq`, and
-//!   that the `.out` text reads back to an object written as the same text;
+//!   `.out-20` and `.out-indent` files, compared by `corpus_text_eq`, with
+//!   the warnings in its `.write-warnings` file or, without one, none, and
+//!   that each of those texts reads back to an object written as the `.out`
+//!   text;
 //! - for a document in `WRITES_NOTHING_EXCLUDED`, that the write still writes nothing,
 //!   as C's does, and for one in `READ_BACK_EXCLUDED`, that its `.out` text
 //!   still fails to read, as C's does;
@@ -56,7 +58,7 @@ use starlink_ast::error::{AstError, ErrorCode};
 use starlink_ast::regions::{CmpOperator, Moc, Region};
 use starlink_ast::{AnyObject, Channel, StcsChan};
 
-use super::common::{c_text_eq, native_dump};
+use super::common::{native_dump, within_libm_rounding};
 use super::test_stcschan::read_doc;
 
 /// The documents whose Moc disagrees with the CDS MOC away from the
@@ -87,6 +89,11 @@ const CDS_MOC_EXCLUDED: &[(&str, &str)] = &[
 /// The `delta_depth` the CDS MOC is made with: the shapes are rasterized
 /// at two orders deeper than the MOC's order.
 const CDS_DELTA_DEPTH: u8 = 2;
+
+/// The order a `moc=-` document is offered to the CDS crate at, to check
+/// that the crate refuses it; the crate refuses a document for what it
+/// holds, at any order.
+const REFUSAL_ORDER: u8 = 8;
 
 /// One row of `corpus.txt`.
 #[derive(Debug)]
@@ -241,13 +248,13 @@ fn area_of(name: &str, text: &str) -> AnyObject {
 /// a cell between the points tested in it (the PositionInterval documents
 /// lose cells two and three cells inside their corners), so the comparison
 /// would test the search rather than the Region.
-fn ast_moc(region: &dyn Region, order: u8) -> (RangeMOC<u64, Hpx<u64>>, usize) {
+fn ast_moc(name: &str, region: &dyn Region, order: u8) -> (RangeMOC<u64, Hpx<u64>>, usize) {
     let mut moc = Moc::new();
     moc.set_max_order(i32::from(order))
         .expect("MaxOrder is valid");
     moc.set_min_order(i32::from(order));
     moc.add_region(CmpOperator::Or, region)
-        .expect("the Region makes a Moc");
+        .unwrap_or_else(|e| panic!("{name}: the Region makes no Moc: {e}"));
     let n = moc.moc_length().expect("the Moc has a length");
     let cells: Vec<(u8, u64)> = (0..n)
         .map(|i| {
@@ -301,7 +308,7 @@ fn compare(name: &str, order: u8) -> Comparison {
     let text = text_of(name);
     let cds = cds_moc(name, &text, order);
     let area = area_of(name, &text);
-    let (ast, ast_length) = ast_moc(area.as_region().expect("a Region"), order);
+    let (ast, ast_length) = ast_moc(name, area.as_region().expect("a Region"), order);
     let ring = cds.external_border().or(&cds.internal_border());
     Comparison {
         ast,
@@ -313,6 +320,8 @@ fn compare(name: &str, order: u8) -> Comparison {
 
 /// Whether the `stc-s` crate parses `text` wholly.
 fn stc_s_parses(text: &str) -> bool {
+    // The trim removes the newline ending the file, which the crate's
+    // grammar does not allow, not anything of the description.
     matches!(
         stc_s::Stc::parse::<nom::error::VerboseError<&str>>(text.trim()),
         Ok((rem, _)) if rem.is_empty()
@@ -324,17 +333,39 @@ fn read_file(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// Whether the dump `got` matches the expected dump `want`.
+/// Whether the text `got` matches the expected text `want`.
 ///
 /// The corpus was captured on Linux x86_64, where the text must be
 /// identical.
-/// On any other platform a numeric token may also differ within libm
-/// rounding, every other token being compared exactly, as
-/// [`c_text_eq`] compares off its own capture platform.
-/// The project's other golden files are captured on macOS; recapturing this
-/// corpus there would bring it to that convention.
+/// On any other platform the two texts must have the same lines, and each
+/// line the same tokens separated by single spaces, so that the white space,
+/// trailing spaces included, is compared exactly; a token that parses as a
+/// number may differ from the expected one within libm rounding
+/// ([`within_libm_rounding`]), and every other token must be identical.
 fn corpus_text_eq(got: &str, want: &str) -> bool {
-    got == want || (!cfg!(all(target_os = "linux", target_arch = "x86_64")) && c_text_eq(got, want))
+    got == want
+        || (!cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            && tokens_within_libm_rounding(got, want))
+}
+
+/// Whether `got` and `want` have the same lines and the same space-separated
+/// tokens, numeric tokens agreeing within libm rounding and every other
+/// token identical.
+fn tokens_within_libm_rounding(got: &str, want: &str) -> bool {
+    let (g, w): (Vec<&str>, Vec<&str>) = (got.split('\n').collect(), want.split('\n').collect());
+    g.len() == w.len()
+        && g.iter().zip(&w).all(|(gl, wl)| {
+            let (gt, wt): (Vec<&str>, Vec<&str>) =
+                (gl.split(' ').collect(), wl.split(' ').collect());
+            gt.len() == wt.len()
+                && gt.iter().zip(&wt).all(|(a, b)| {
+                    a == b
+                        || matches!(
+                            (a.parse::<f64>(), b.parse::<f64>()),
+                            (Ok(x), Ok(y)) if within_libm_rounding(x, y)
+                        )
+                })
+        })
 }
 
 /// Assert [`corpus_text_eq`], reporting both texts and `what` on failure.
@@ -424,14 +455,10 @@ fn written(name: &str, obj: &AnyObject, variant: &WriteVariant) -> Written {
 
 /// The documents that read but write nothing, as in C, each with a
 /// diagnosis; their `.out` files are empty, and they are not read back.
-const WRITES_NOTHING_EXCLUDED: &[(&str, &str, &[&str])] = &[(
+const WRITES_NOTHING_EXCLUDED: &[(&str, &str)] = &[(
     "timeinterval-allsky",
     "AllSky after a time sub-phrase reads as an Interval whose sky axes are unbounded, \
      which C cannot write as a PositionInterval, so it writes nothing",
-    &[
-        "Spatial axis 1 has an undefined lower limit.",
-        "Spatial axis 1 has an undefined upper limit.",
-    ],
 )];
 
 /// The documents whose `.out` file the reader rejects, as C's does, each
@@ -450,7 +477,7 @@ const READ_BACK_EXCLUDED: &[(&str, &str)] = &[(
 
 /// Whether document `name` is in [`WRITES_NOTHING_EXCLUDED`].
 fn writes_nothing(name: &str) -> bool {
-    WRITES_NOTHING_EXCLUDED.iter().any(|(n, _, _)| *n == name)
+    WRITES_NOTHING_EXCLUDED.iter().any(|(n, _)| *n == name)
 }
 
 /// The expectation extensions.
@@ -463,7 +490,39 @@ const EXTENSIONS: &[&str] = &[
     "out",
     "out-20",
     "out-indent",
+    "write-warnings",
 ];
+
+/// The warnings every write of document `name` gives: those in its
+/// `.write-warnings` file, one per line, or none when it has no such file.
+fn write_warnings(name: &str) -> String {
+    let path = file(name, "write-warnings");
+    if path.exists() {
+        read_file(&path)
+    } else {
+        String::new()
+    }
+}
+
+#[test]
+fn the_comparison_off_linux_x86_64_keeps_white_space_exact() {
+    let want = "Circle ICRS 10 20 0.1 \n X = 5.3329504944839485e-05\n";
+    let next = f64::from_bits(5.3329504944839485e-05_f64.to_bits() + 1);
+    assert!(tokens_within_libm_rounding(want, want));
+    assert!(tokens_within_libm_rounding(
+        &want.replace("5.3329504944839485e-05", &format!("{next:e}")),
+        want
+    ));
+    for other in [
+        "Circle ICRS 10 20 0.1\n X = 5.3329504944839485e-05\n",
+        "Circle  ICRS 10 20 0.1 \n X = 5.3329504944839485e-05\n",
+        "Circle ICRS 10 20 0.1 \n X = 5.3329504944839485e-05",
+        "Circle FK5 10 20 0.1 \n X = 5.3329504944839485e-05\n",
+        "Circle ICRS 10 20 0.11 \n X = 5.3329504944839485e-05\n",
+    ] {
+        assert!(!tokens_within_libm_rounding(other, want), "{other:?}");
+    }
+}
 
 #[test]
 fn every_document_is_indexed_and_every_row_has_a_document() {
@@ -505,6 +564,9 @@ fn every_document_is_indexed_and_every_row_has_a_document() {
             }
             for variant in write_variants(doc) {
                 expected.insert(format!("{name}.{}", variant.ext));
+            }
+            if !write_warnings(name).is_empty() {
+                expected.insert(format!("{name}.write-warnings"));
             }
         }
         if doc.moc_order.is_some() {
@@ -583,17 +645,12 @@ fn every_document_writes_as_its_out_files() {
                 "{name}: writing {} wrote {} objects",
                 variant.ext, w.count
             );
-            // A document in WRITES_NOTHING_EXCLUDED has its warnings checked
-            // by documents_that_write_nothing_still_do; C writes every other
-            // document without a warning.
-            if !writes_nothing(name) {
-                assert!(
-                    w.warnings.is_empty(),
-                    "{name}: writing {} gave warnings: {:?}",
-                    variant.ext,
-                    w.warnings
-                );
-            }
+            assert_eq!(
+                warnings_text(&w.warnings),
+                write_warnings(name),
+                "{name}: writing {} gave other warnings than {name}.write-warnings",
+                variant.ext
+            );
             assert_corpus_text(
                 &w.text,
                 &read_file(&file(name, variant.ext)),
@@ -611,7 +668,7 @@ fn every_document_writes_as_its_out_files() {
 #[test]
 fn documents_that_write_nothing_still_do() {
     let docs = documents();
-    for (name, why, warnings) in WRITES_NOTHING_EXCLUDED {
+    for (name, why) in WRITES_NOTHING_EXCLUDED {
         let doc = docs.iter().find(|d| d.name == *name).unwrap_or_else(|| {
             panic!("{name} is in WRITES_NOTHING_EXCLUDED but not in corpus.txt")
         });
@@ -623,11 +680,6 @@ fn documents_that_write_nothing_still_do() {
                 "{name} now writes; remove it from WRITES_NOTHING_EXCLUDED ({why})"
             );
             assert_eq!(w.text, "", "{name}: writing {} wrote text", variant.ext);
-            assert_eq!(
-                w.warnings, *warnings,
-                "{name}: writing {} gave other warnings",
-                variant.ext
-            );
         }
     }
 }
@@ -639,7 +691,9 @@ fn every_written_document_reads_back_and_writes_the_same_text() {
     // as TOPOCENTER), which the properties KeyMap then records and which set
     // attributes that were defaulted (such as a TimeFrame's TimeScale).
     // So the check is that the written text is a fixed point: read back and
-    // written again, it is the same text.
+    // written again, it is the same text. The `.out-20` and `.out-indent`
+    // texts, whose items break across lines, read back to an object written
+    // as the same `.out` text.
     let mut read_back = 0;
     for doc in documents() {
         let name = &doc.name;
@@ -650,18 +704,25 @@ fn every_written_document_reads_back_and_writes_the_same_text() {
             continue;
         }
         let out = read_file(&file(name, "out"));
-        let obj = read_all(&format!("{name}.out"), &out);
-        let again = written(name, &obj, &WRITE_VARIANTS[0]);
-        assert_eq!(
-            again.count, 1,
-            "{name}: {name}.out read back writes nothing"
-        );
-        assert_corpus_text(
-            &again.text,
-            &out,
-            &format!("{name}: {name}.out read back is written as other text"),
-        );
-        read_back += 1;
+        for variant in write_variants(&doc) {
+            let text = read_file(&file(name, variant.ext));
+            let obj = read_all(&format!("{name}.{}", variant.ext), &text);
+            let again = written(name, &obj, &WRITE_VARIANTS[0]);
+            assert_eq!(
+                again.count, 1,
+                "{name}: {name}.{} read back writes nothing",
+                variant.ext
+            );
+            assert_corpus_text(
+                &again.text,
+                &out,
+                &format!(
+                    "{name}: {name}.{} read back is written as other text than {name}.out",
+                    variant.ext
+                ),
+            );
+            read_back += 1;
+        }
     }
     assert!(read_back > 0, "no document was read back");
 }
@@ -691,7 +752,8 @@ fn every_moc_document_agrees_with_cds_up_to_the_boundary_ring() {
             // A document with no MOC is one the port cannot read or the CDS
             // crate refuses, so that every document both read is compared.
             assert!(
-                file(name, "error").exists() || stcs2moc(8, Some(CDS_DELTA_DEPTH), &text).is_err(),
+                file(name, "error").exists()
+                    || stcs2moc(REFUSAL_ORDER, Some(CDS_DELTA_DEPTH), &text).is_err(),
                 "{name}: moc=- but the CDS crate makes a MOC of it"
             );
             continue;
@@ -802,9 +864,20 @@ fn write_expectations() {
                 .and_then(|()| fs::write(file(name, "warnings"), warnings_text(&warnings)))
                 .and_then(|()| {
                     let obj = read_all(name, &text);
-                    write_variants(&doc).into_iter().try_for_each(|variant| {
-                        fs::write(file(name, variant.ext), written(name, &obj, variant).text)
-                    })
+                    let mut warnings = None;
+                    write_variants(&doc)
+                        .into_iter()
+                        .try_for_each(|variant| {
+                            let w = written(name, &obj, variant);
+                            warnings.get_or_insert(warnings_text(&w.warnings));
+                            fs::write(file(name, variant.ext), w.text)
+                        })
+                        .and_then(|()| match warnings {
+                            Some(warnings) if !warnings.is_empty() => {
+                                fs::write(file(name, "write-warnings"), warnings)
+                            }
+                            _ => Ok(()),
+                        })
                 }),
         }
         .expect("the expectation is writable");
