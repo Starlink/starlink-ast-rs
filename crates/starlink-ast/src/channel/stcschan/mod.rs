@@ -19,7 +19,32 @@
 //! A write takes one Region, PointList or KeyMap of properties and writes it
 //! as a description.
 //!
-//! A Convex Region cannot be written, since STC-S has no such shape.
+//! The properties KeyMap a read returns holds each property as the words of
+//! the description, and most numeric properties a second time as numbers,
+//! under the property's name with a `D` prefix (`DCENTRE`, `DLOLIMIT`,
+//! `DERROR`, ...) and, for the times, `MJDSTART`, `MJDSTOP` and `MJDTIME`.
+//! These numeric entries are kept in the KeyMap, as the C library keeps
+//! them; a write takes the words and not the numbers.
+//!
+//! A write puts a space after each value, as the C library does, so a
+//! description written on one line (`Indent` zero, the default) ends in a
+//! space; laid out over several lines, a line ends in a space unless the
+//! value that ends it fills it to `StcsLength`.
+//! A program comparing the text line for line has to expect the space.
+//!
+//! # What is not supported
+//!
+//! The STC-S space sub-phrase `Convex` is the one shape of the language that
+//! is not supported, as AST has no Region for it: reading a description with
+//! a Convex fails with [`ErrorCode::Badin`], and writing a properties KeyMap
+//! whose space sub-phrase is a Convex fails with [`ErrorCode::Inter`].
+//! Other parts of the language that AST cannot represent are replaced with a
+//! warning (see [`warnings`](Channel::warnings)): a reference position other
+//! than the topocenter in a time or space sub-phrase by the topocenter, a
+//! space frame or a spectral reference position AST does not have by one it
+//! has, and an error range by its mid value.
+//! Others, such as several intervals within one interval sub-phrase or the
+//! `LOCAL` time scale, make a read fail with [`ErrorCode::Badin`].
 //!
 //! # See also
 //!
@@ -27,6 +52,16 @@
 
 // C: stcschan.c. The attribute defaults and the clamp of a negative
 // StcsLength to zero are stcschan.c:7790-7981.
+//
+// Convex is the one algorithm of the language C leaves unwritten, and so
+// the port: ReadSpaceArgs refuses it (stcschan.c:5207-5211, AST__BADIN),
+// and MakeSpaceRegion (stcschan.c:2166-2168) and PutRegionProps
+// (stcschan.c:2469-2471) report AST__INTER for it. The class description
+// lists what is not supported (stcschan.c:85-112).
+// The D* entries are made by ReadProps and ReadSpaceArgs and never removed;
+// WriteProps writes only the string properties, through AddItem
+// (stcschan.c:415). The trailing space is AddItem's, added "if there is
+// room" (stcschan.c:534-537).
 
 use std::io;
 use std::path::Path;

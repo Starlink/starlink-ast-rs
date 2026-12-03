@@ -2284,9 +2284,9 @@ The STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/time-identifi
 C location: `ast_tester/teststcschan.c` `test1` (the `stcschan-test1-doc3-props.ast` comparison) and `object.c` `Equal`.
 
 A KeyMap does not override `astEqual`, whose Object version compares only the class and structure size, so the test passes for any KeyMap.
-The fixture differs from what `astRead` returns for `doc3`: it has none of the numeric `D*` and `MJD*` entries, nor the KeyError the space sub-phrase is left with, and its `ID` and `REFPOS` words are normalized (`TimeInterval`, `GEOCENTER`) where `astRead` keeps them as written (`TimeInterVal`, `GEoCENTER`).
-The port's test makes the same class check and asserts the entries an oracle probe showed C returns (`doc3_props_keymap_is_the_keymap_c_reads` in `crates/starlink-ast/tests/test_stcschan.rs`).
-A C fix: regenerate the fixture from `astRead` and compare it as text, since `astEqual` cannot compare KeyMaps.
+At upstream 37f52a20 the fixture differed from what `astRead` returns for `doc3`: it had none of the numeric `D*` and `MJD*` entries, nor the KeyError the space sub-phrase is left with, and its `ID` and `REFPOS` words were normalized (`TimeInterval`, `GEOCENTER`) where `astRead` keeps them as written (`TimeInterVal`, `GEoCENTER`).
+On `u/timj/stcs-corpus` (`f4957c34`), waiting to go upstream, the fixture is regenerated from `astRead` and `teststcschan.c` compares the KeyMap's dump with it as text.
+The port's test, `doc3_props_keymap_is_the_keymap_c_reads` in `crates/starlink-ast/tests/test_stcschan.rs`, compares the KeyMap's Native dump with the mirrored regenerated fixture byte for byte, and also asserts the entries an oracle probe showed C returns: the words as written, the `MJD*` and `D*` numbers, and the KeyError the space sub-phrase is left with.
 
 ### An STC-S space Error range of fewer than two values per axis is averaged with unset memory
 

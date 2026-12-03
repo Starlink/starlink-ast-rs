@@ -553,3 +553,62 @@ There is generally no need to retain comments.
 Other possibilities, such as inter-process and network communication, could also be implemented *via* sources and sinks in basically the same way.
 
 For text held in memory, [`NativeChannel::from_string`](crate::NativeChannel::from_string) and [`NativeChannel::with_string_sink`](crate::NativeChannel::with_string_sink) read from and write to a string, and [`from_native_string`](crate::from_native_string) reads one Object from a string directly.
+
+## Reading and writing STC-S descriptions (StcsChans)
+
+The [`StcsChan`](crate::StcsChan) provides facilities for reading and writing IVOA "STC-S" descriptions.
+STC-S (see <http://www.ivoa.net/Documents/latest/STC-S.html>) is a linear string syntax that allows simple specification of the STC metadata describing a region in an astronomical coordinate system.
+AST supports a subset of the STC-S specification, allowing an STC-S description of a region within an AST-supported astronomical coordinate system to be converted into an equivalent AST Region object, and vice-versa.
+For further details, see the full description of the [`StcsChan`](crate::channel::stcschan) module.
+
+A StcsChan is used like any other Channel.
+Here a description of a time interval, a circle on the sky, a spectral position and a range of redshifts is read from a string, which by default gives the Region the description covers, and the Region is then written out again as STC-S:
+
+```rust
+use starlink_ast::{Channel, StcsChan};
+
+let text = "\
+TimeInterval TT GEOCENTER
+1996-01-01T00:00:00 1996-01-01T00:30:00
+Time MJD 50814.0 Error 1.2
+Resolution 0.8 PixSize 1024.0
+Circle ICRS GEOCENTER 179.0 -11.5 0.5
+Position 179.0 -11.5 Error 0.000889
+Resolution 0.001778 Size 0.000333 0.000278
+PixSize 0.000083 0.000083
+Spectral BARYCENTER 1420.4 unit MHz
+Resolution 10.0
+RedshiftInterval BARYCENTER VELOCITY OPTICAL
+200.0 2300.0 Redshift 300.0
+Resolution 0.7 PixSize 0.3
+";
+
+let mut input = StcsChan::from_string(text);
+let region = input.read()?.expect("the description covers a Region");
+assert_eq!(
+    input.warning_texts(),
+    [
+        "AST only supports topocentric time frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.",
+        "AST only supports topocentric sky frames, so 'TOPOCENTER' will be used in place of 'GEOCENTER'.",
+    ]
+);
+
+let mut output = StcsChan::with_string_sink();
+assert_eq!(output.write(&region)?, 1);
+assert_eq!(
+    output.into_string(),
+    "TimeInterval TT TOPOCENTER 1996-01-01T00:00:00.0 1996-01-01T00:30:00.0 Error 1.2 \
+     Circle ICRS TOPOCENTER 179 -11.5 0.5 Error 0.000889 0.0008890014 \
+     Spectral BARYCENTER 1420.4 unit MHz \
+     RedshiftInterval BARYCENTER VELOCITY OPTICAL 200 2300 \n"
+);
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+The Region read is a Prism that joins the Region of each sub-phrase, here a range of times, a Circle on the sky, a single frequency and a range of velocities, each in a Frame of its own kind, and it can be used like any other Region.
+AST represents only topocentric time and sky frames, so the reference positions of those two sub-phrases are replaced, and the read reports each replacement as a warning, which [`warning_texts`](crate::Channel::warning_texts) lists and [`warnings`](crate::Channel::warnings) returns as a KeyMap.
+The write describes the Region alone, so the positions, resolutions and sizes of the original description are not in its output, while the errors are, as the uncertainties of the Regions.
+To keep them, set the [StcsCoords](crate::StcsChan::set_stcs_coords) and [StcsProps](crate::StcsChan::set_stcs_props) attributes before the read, which then returns a KeyMap holding the Region, the positions and the properties, and write that KeyMap.
+
+By default the description is written as a single line, which ends in a space.
+Setting the Channel's [Indent](crate::ChannelConfig::set_indent) attribute to a non-zero value lays it out over lines of at most [StcsLength](crate::StcsChan::set_stcs_length) characters instead, each sub-phrase starting a new line.

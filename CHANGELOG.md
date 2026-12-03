@@ -9,6 +9,14 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: `StcsChan`, a Channel that reads and writes IVOA STC-S descriptions, ported from the C library's StcsChan.
+  A read gives the Region a description covers, the PointList of its positions or the KeyMap of its properties, as the `StcsArea`, `StcsCoords` and `StcsProps` attributes select, or a KeyMap holding each of those selected, with the C library's warnings for what AST cannot represent exactly.
+  A write takes a Region, or a KeyMap as a read returns one, and writes it as one line or, with `Indent` set, over lines of at most `StcsLength` characters, as the C library writes it byte for byte.
+  A StcsChan is saved and loaded in the Native encoding as the C library writes and reads it (`AnyObject::StcsChan`).
+  Where the C library crashes, reads memory it never set, or changes the caller's objects, the port does what the C source intends and leaves the caller's objects alone; each such difference is recorded in `docs/issues/c-library-quirks.md`.
+  The guide's section Reading and writing STC-S descriptions (StcsChans) is ported from SUN/211, with an example that reads a description and writes its Region back.
+- `starlink-ast`: the STC-S corpus, `tests/fixtures/stcs/`, 27 documents, each read through a StcsChan and, where it reads, written and read back, and compared with expectation files of text, dumps and warnings that the C library reproduces once its fix for a description starting with a `Time` sub-phrase is in; each document is also checked against the IVOA grammar with the CDS `stc-s` crate and, where the CDS `moc` crate makes a MOC from the same text, its Region compared with that MOC.
+- `starlink-ast`: the examples `stcschan_demo1` to `stcschan_demo5`, ported from the C library's five StcsChan demonstration programs: testing a position against a description, describing the region a FITS-WCS header covers, drawing a description over a coordinate grid as SVG, testing two descriptions for overlap, and converting a description into the coordinate system of another.
 - `starlink-ast`: the guide's chapter Producing Graphical Output (Plots), ported from SUN/211 now that Plot and Plot3D exist, with the graphics overview in the concepts chapter and the three plotting How To recipes (display a graphical coordinate grid, switch to a different celestial coordinate grid, give a user control over the appearance of a Plot), each example a doctest drawing through `LogGrf` or `SvgGrf`.
   The `plot` module documentation describes the drawing methods as the C library's class description does, and `Plot::escape` lists the escape sequences.
 - `starlink-ast`: `Plot3D`, a FrameSet that annotates a 3-D coordinate system on a 3-D graphics device through three inner 2-D Plots, one for each plane of its graphics box (`Plot3D::plane`), drawn through `plot3d::Draw3d`.

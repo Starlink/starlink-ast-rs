@@ -519,12 +519,29 @@ pub trait Channel {
     ///   [Warnings](crate::fitschan::FitsChan::warning_conditions) attribute
     ///   names.
     /// - A [`MocChan`] issues no warnings.
+    /// - A [`StcsChan`] warns, when reading, of what AST cannot represent
+    ///   exactly and replaces or ignores: a reference position other than
+    ///   the topocenter for a time or sky frame, an unsupported time scale,
+    ///   space frame or spectral reference position, an error range, a
+    ///   velocity sub-phrase, units given for a redshift, an unsupported
+    ///   redshift Doppler definition, and
+    ///   a missing time scale, space frame, reference position or Doppler
+    ///   definition, each with the default used.
+    ///   When writing, it warns of an object it cannot write (one that is not
+    ///   a Region or KeyMap, a KeyMap with nothing to write, or a Region STC-S
+    ///   has no shape for, such as a NullRegion that is not negated), of a
+    ///   Region whose limits, center, radius or other values are undefined,
+    ///   of axes it cannot classify or has too many of, and of systems, time
+    ///   scales, units and properties STC-S does not support.
     ///
     /// The keys are `Warning_1`, `Warning_2`, ... in the order the warnings
     /// were issued, and each value is the text of one warning.
     /// A new KeyMap is made at each call.
     ///
     /// [`FitsChan`]: crate::fitschan::FitsChan
+    // StcsChan's warnings are the astAddWarning calls of stcschan.c's
+    // reader (ReadProps, Read and their helpers) and writer (Write,
+    // WriteRegion, GetRegionProps), ported in stcschan/read.rs and write.rs.
     #[doc(alias = "astWarnings")]
     fn warnings(&self) -> Option<KeyMap> {
         let texts = self.warning_texts();

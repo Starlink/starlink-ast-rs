@@ -221,7 +221,7 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 15104 | &nbsp;&nbsp;Writing Foreign WCS Information to a FITS Header | guide::foreign_fits#writing-foreign-wcs-information-to-a-fits-header |
 | 15289 | Storing AST Objects as XML (XmlChan) | dropped: XmlChan is not ported |
 | 15402 | &nbsp;&nbsp;Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions | dropped: XmlChan is not ported |
-| 15424 | Reading and writing STC-S descriptions (StcsChans) | dropped: StcsChan is not ported |
+| 15424 | Reading and writing STC-S descriptions (StcsChans) | guide::channels#reading-and-writing-stc-s-descriptions-stcschans |
 | 15438 | Creating Your Own Private Mappings (IntraMaps) | guide::intramaps |
 | 15440 | &nbsp;&nbsp;The Need for Extensibility | guide::intramaps#the-need-for-extensibility |
 | 15467 | &nbsp;&nbsp;The IntraMap Model | guide::intramaps#the-intramap-model |
@@ -288,7 +288,7 @@ A writer with 10% or more of the counted lines is credited, the larger share as 
 | conversions | 9385–10181 | Rodney Warren-Smith | David Berry |
 | framesets | 10182–10913 | Rodney Warren-Smith | |
 | frameset_ops | 10914–12011 | Rodney Warren-Smith | |
-| channels | 12012–13268 | Rodney Warren-Smith | David Berry |
+| channels | 12012–13268, 15424–15437 | Rodney Warren-Smith | David Berry |
 | fitschans | 13269–14474 | Rodney Warren-Smith | David Berry |
 | foreign_fits | 14475–15288 | Rodney Warren-Smith | David Berry |
 | intramaps | 15438–16796 | Rodney Warren-Smith | |
