@@ -1491,8 +1491,11 @@ fn get_1d(props: &KeyMap, key: &str, mxval: usize) -> AstResult<Option<Vec<f64>>
 /// The value of `key` in `props`, which `read_props` always stores with
 /// the property it was read with.
 // C reads such values with no check (`hilim` is left as it was when the
-// entry is missing); `read_props` stores HILIMIT whenever it stores
-// LOLIMIT, so no value is ever missing.
+// entry is missing). `read_props` stores HILIMIT whenever it stores
+// LOLIMIT. `make_space_region` also reads RADIUS, RADIUS1, RADIUS2 and
+// POSANGLE through it, with KeyError set on `props`, so a missing value
+// there is the KeyMap's `AST__MPKER` error before this function sees it.
+// So the error below is never reached.
 fn stored_d(props: &KeyMap, key: &str) -> AstResult<f64> {
     props.get_0d(key)?.ok_or_else(|| {
         AstError::new(
@@ -1519,13 +1522,14 @@ fn region_object(region: &dyn Mapping) -> AstResult<AnyObject> {
 /// Reads the STC-S description from `chan`'s source, returning what the
 /// StcsArea, StcsCoords and StcsProps attributes select.
 ///
-/// The AstroCoordsArea is a Region and the AstroCoords a PointList, each
-/// the Prism of the Regions of the sub-phrases the description has,
-/// simplified; the properties are the KeyMap of [`read_props`].
+/// The AstroCoordsArea is a Region and the AstroCoords a PointList, or,
+/// when several sub-phrases have them, the Prism of those of the
+/// sub-phrases, simplified; the properties are the KeyMap of [`read_props`].
 /// One of the three is returned on its own, and two or three in a KeyMap
 /// under the keys `AREA`, `COORDS` and `PROPS`.
 /// `None` is returned when the one selected is not in the description, as
-/// when the source holds no description.
+/// when the source holds no description; the properties alone are always
+/// returned, as an empty KeyMap when the source holds no description.
 ///
 /// # Errors
 ///
@@ -2068,6 +2072,8 @@ fn space_regions(
                 }
             }
         } else {
+            // `get_1d` returns at least one value: `read_value_list` refuses
+            // an empty list, so `nval - 1` cannot underflow.
             vals.resize(naxes, vals[nval - 1]);
         }
         set_unc(
@@ -2653,6 +2659,9 @@ fn set_unc(
 // C: stcschan.c `SinglePointList` (5561-5637).
 fn single_point_list(frm: &dyn Frame, pos: &[f64], unc: Option<DynRegion>) -> AstResult<DynRegion> {
     let nax = frm.naxes();
+    // Every caller passes one value per axis of `frm` (the spatial ones the
+    // `naxes` DPOSITION values `read_props` always stores), so the slice
+    // cannot panic.
     let mut builder = PointListBuilder::from_dyn(frm.snapshot(), vec![pos[..nax].to_vec()])?;
     if let Some(unc) = unc {
         builder = builder.uncertainty(unc);

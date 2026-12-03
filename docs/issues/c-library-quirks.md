@@ -157,7 +157,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A StcsChan dump with a set StcsCoords or StcsProps cannot be read back](#a-stcschan-dump-with-a-set-stcscoords-or-stcsprops-cannot-be-read-back)
 - [A StcsChan loader stores `StcsLen` without clamping it](#a-stcschan-loader-stores-stcslen-without-clamping-it)
 - [The STC-S tokenizer splits only one parenthesis off a word](#the-stc-s-tokenizer-splits-only-one-parenthesis-off-a-word)
-- [A STC-S description starting with a `Time` sub-phrase crashes the reader](#a-stc-s-description-starting-with-a-time-sub-phrase-crashes-the-reader)
+- [An STC-S description starting with a `Time` sub-phrase crashes the reader](#an-stc-s-description-starting-with-a-time-sub-phrase-crashes-the-reader)
 - [The StcsChan test compares the PROPS KeyMap with a fixture it does not match](#the-stcschan-test-compares-the-props-keymap-with-a-fixture-it-does-not-match)
 - [An STC-S space Error range of fewer than two values per axis is averaged with unset memory](#an-stc-s-space-error-range-of-fewer-than-two-values-per-axis-is-averaged-with-unset-memory)
 
@@ -2232,7 +2232,7 @@ A C fix: test that the value is not NULL before taking `isa` or `end` as a keywo
 
 ### A StcsChan dump with a set StcsCoords or StcsProps cannot be read back
 
-C location: `channel.c:2199` (`ReadNextData`, the `NAME_MAX` match and the "Cannot interpret the input data" error) and `stcschan.c` `Dump` (stcschan.c:8049-8074).
+C location: `channel.c` `GetNextData` (the `MAX_NAME "8"` limit at channel.c:150, used in the name matches at channel.c:1200 and channel.c:1231, and the "Cannot interpret the input data" error at channel.c:1302) and `stcschan.c` `Dump` (stcschan.c:8049-8074).
 
 The Native reader matches a value name of at most eight characters (`%*8[^ \t=]`).
 `Dump` writes `StcsCoords` (ten characters) and `StcsProps` (nine), so a StcsChan dump with either attribute set reports `AST__BADIN` when read back, and a StcsChan with either set cannot be saved and restored.
@@ -2260,7 +2260,7 @@ So `6))` is read as `6)` then `)`, and a description must separate doubled closi
 The port mirrors it (`crates/starlink-ast/src/channel/stcschan/words.rs`).
 A C fix: strip parentheses from the end of a word in a loop, counting the ones to return.
 
-### A STC-S description starting with a `Time` sub-phrase crashes the reader
+### An STC-S description starting with a `Time` sub-phrase crashes the reader
 
 C location: `stcschan.c` `ReadProps` (stcschan.c:3715-3716).
 

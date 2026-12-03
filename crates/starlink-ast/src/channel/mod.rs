@@ -313,7 +313,9 @@ impl ChannelConfig {
     /// meet at level 1, so 1, 2 and 3 select the same conditions; a
     /// [`MocChan`] reports none.
     /// A [`StcsChan`] reading a description reports a property it replaces
-    /// or ignores at level 1, and a default it assumes at level 2.
+    /// or ignores at level 1, a default it assumes at level 2, and the
+    /// replacement of the time scales `TDT`, `ET` and `IAT` by their
+    /// synonyms `TT` and `TAI` at level 3.
     /// A FitsChan's conditions are those its
     /// [Warnings](crate::fitschan::FitsChan::warning_conditions) attribute
     /// selects; with ReportLevel 0 their `ASTWARN` cards are still stored.

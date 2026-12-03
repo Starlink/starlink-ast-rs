@@ -400,12 +400,13 @@ impl Channel for StcsChan {
     /// [StcsProps](StcsChan::stcs_props) attributes select: the Region of
     /// the AstroCoordsArea, the PointList of the AstroCoords, or the KeyMap
     /// of properties.
-    /// The Region and the PointList are each the Prism of the Regions of the
-    /// sub-phrases the description has, in the order time, space, spectral,
-    /// redshift, simplified.
+    /// When several sub-phrases have them, the Region and the coordinates
+    /// are each the Prism of those of the sub-phrases, in the order time,
+    /// space, spectral, redshift, simplified.
     /// When one of the three is selected it is returned on its own, or
     /// `None` if the description does not have it, as when the source is
-    /// exhausted.
+    /// exhausted; the properties are always returned, as an empty KeyMap
+    /// when the source is exhausted.
     /// When two or three are selected they are returned in a KeyMap, under
     /// the keys `AREA`, `COORDS` and `PROPS`, each present only if the
     /// description has it.
