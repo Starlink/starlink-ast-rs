@@ -323,6 +323,7 @@ impl Region for DummyRegion {
     fn region_frameset_mut(&mut self) -> &mut starlink_ast::frames::FrameSet {
         panic!("not implemented")
     }
+    fn invalidate_region_cache(&self) {}
     fn reg_perm_axes(&mut self, _perm: &[usize]) -> AstResult<()> {
         Err(AstError::new(ErrorCode::Nodef, "not implemented"))
     }

@@ -163,6 +163,10 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A Moc of a Region covering the whole sky is empty](#a-moc-of-a-region-covering-the-whole-sky-is-empty)
 - [An STC-S value written for the last of several words takes the format of the first](#an-stc-s-value-written-for-the-last-of-several-words-takes-the-format-of-the-first)
 - [An STC-S write of a properties KeyMap clears KeyError in the caller's space sub-phrase KeyMap](#an-stc-s-write-of-a-properties-keymap-clears-keyerror-in-the-callers-space-sub-phrase-keymap)
+- [An STC-S write of a KeyMap changes the properties KeyMap it is given](#an-stc-s-write-of-a-keymap-changes-the-properties-keymap-it-is-given)
+- [An STC-S write of a time in a TimeFrame with a set Format ignores its TimeOrigin](#an-stc-s-write-of-a-time-in-a-timeframe-with-a-set-format-ignores-its-timeorigin)
+- [STC-S units that name no spectral or redshift system leave the System of another sub-phrase](#stc-s-units-that-name-no-spectral-or-redshift-system-leave-the-system-of-another-sub-phrase)
+- [An StcsChan write of an object it cannot write returns 1](#an-stcschan-write-of-an-object-it-cannot-write-returns-1)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2324,6 +2328,47 @@ The time, spectral and redshift sub-phrase KeyMaps are not touched.
 The difference is observable only through the caller's own KeyMap after a write; the text written is the same.
 The port does not mirror it: `write_props` in `crates/starlink-ast/src/channel/stcschan/write.rs` reads each sub-phrase KeyMap as an owned copy, and `put_region_props` sets and clears KeyError on that copy, so the caller's KeyMap is unchanged.
 A C fix: have `WriteProps` pass `PutRegionProps` a deep copy (`astCopy`) of the space sub-phrase KeyMap, since restoring the attribute through the recursive `astSetKeyError` would not restore the values the nested KeyMaps had.
+
+### An STC-S write of a KeyMap changes the properties KeyMap it is given
+
+C location: `stcschan.c` `Write` (stcschan.c:6169 and stcschan.c:6185) and `WriteRegion` (stcschan.c:6753, 6933, 7290 and 7504), at upstream 37f52a20.
+
+When the Object written is a KeyMap, `Write` takes the KeyMap stored under `PROPS` (`props = (AstKeyMap *) obj`, the pointer `astMapGet0A` returns) or, when the KeyMap holds sub-phrase keys, the caller's KeyMap itself (`props = astClone( object )`), and `WriteRegion` stores in it, and in the sub-phrase KeyMaps it holds (`spprops = (AstKeyMap *) obj`), every property it finds for the Regions: after `astWrite` the caller's KeyMap has the new `ID`, `FRAME`, `CENTRE` and other values, and lacks the default values `MapPut0C` and `MapPut0D` remove.
+A Region read with StcsArea, StcsCoords and StcsProps all set and written back therefore leaves the properties KeyMap of the read describing the Regions as the write found them.
+The port does not mirror it: `write` in `crates/starlink-ast/src/channel/stcschan/write.rs` gathers the properties in a copy of the properties KeyMap, so the KeyMap given to a write is unchanged.
+The text written is the same.
+A C fix: have `Write` take `astCopy` of the properties KeyMap.
+
+### An STC-S write of a time in a TimeFrame with a set Format ignores its TimeOrigin
+
+C location: `stcschan.c` `StoreTimeProp` (stcschan.c:5893, 5953 and 5956) and `region.c` `RegFrame` (region.c:4296), at upstream 37f52a20.
+
+When the TimeFrame of a time sub-phrase has its Format set, `StoreTimeProp` formats the time with that TimeFrame itself (`fmtfrm = astClone( frm )`), and `frm` is the Region's own current Frame (`astRegFrame` returns a clone of the pointer, not a copy).
+Its `astClearTimeOrigin( fmtfrm )` therefore clears the TimeOrigin of the Frame the time is given in as well, `astConvert( frm, fmtfrm, "" )` is then a UnitMap, and the time, an offset from the TimeOrigin, is formatted as if it were an absolute time.
+A time Interval from 0.5 to 1 day after MJD 50000 in a TimeFrame with Format `iso.0T` is written as `TimeInterval TT TOPOCENTER 1858-11-17T12:00:00 1858-11-18T00:00:00`, where the same Interval without a Format is written as `1995-10-10T12:00:32.2 1995-10-11T00:00:32.2` (an oracle probe at the pin).
+The port does not mirror it: `store_time_prop` in `crates/starlink-ast/src/channel/stcschan/write.rs` formats with a copy of the TimeFrame whose TimeOrigin is cleared, so the times are absolute, `1995-10-10T12:00:32 1995-10-11T00:00:32`, which `a_time_with_a_format_is_written_as_an_absolute_time` in `crates/starlink-ast/tests/test_stcschan.rs` checks.
+A C fix: take `astCopy( frm )` in place of `astClone( frm )`.
+
+### STC-S units that name no spectral or redshift system leave the System of another sub-phrase
+
+C location: `stcschan.c` `WriteRegion` (stcschan.c:6579, 7375 and 7576), at upstream 37f52a20.
+
+When a spectral or redshift sub-phrase of the properties KeyMap has a Resolution, PixSize or Size, `WriteRegion` converts the Region to the system its Unit, or its Type and DopplerDef, give.
+For units that give none, such as `Unit furlong`, it adds a warning and leaves `sys` as it was: `AST__BADSYSTEM` (stcschan.c:6579) if the description has no space sub-phrase, and otherwise the sky or Frame System the space sub-phrase stored in the same variable.
+It then passes that value to `astSetSystem` on the spectral Region (stcschan.c:7375, and stcschan.c:7576 for redshift), which is not a spectral system.
+The write returns 0 because of the warning, but what the call does to the Region, or whether it reports an error, depends on the other sub-phrase.
+The port does not mirror it: `write_region` in `crates/starlink-ast/src/channel/stcschan/write.rs` holds the system as an `Option` and reports `AST__INTER` when it has to set one it does not have.
+No fixture reaches this.
+A C fix: return before the conversion when the units name no system.
+
+### An StcsChan write of an object it cannot write returns 1
+
+C location: `stcschan.c` `Write` (stcschan.c:6245 and stcschan.c:6256), at upstream 37f52a20.
+
+For an Object that is neither a Region nor a KeyMap, and for a KeyMap holding nothing it can write, `Write` adds a warning but then sets `ret` to 1, as there are no COORDS to describe, and writes the empty properties KeyMap, which writes nothing.
+So `astWrite` returns 1 for a SkyFrame or an empty KeyMap, though nothing was written, while it returns 0 for a Region it cannot describe (an oracle probe at the pin).
+The port mirrors it: `write` in `crates/starlink-ast/src/channel/stcschan/write.rs` returns 1, which the `writing` tests in `crates/starlink-ast/tests/test_stcschan.rs` check.
+A C fix: set `ret` to 0 with each of the three warnings.
 
 ## Addressed here, and not going upstream
 

@@ -15,7 +15,10 @@
 //!   `REFPOS` words are normalized).
 //!   The comparison here is the same class check, together with the entries
 //!   the C library was seen to return for `doc3`.
-//! - The writing halves of `test1` and `test3` are not here yet.
+//! - Each write goes through its own channel too, made by [`write_obj`] with
+//!   the Indent and StcsLength C's channel has at that point.
+//! - C's sink strips trailing blanks from each line before comparing it, so
+//!   [`write_obj`] does the same.
 
 use starlink_ast::error::AstResult;
 use starlink_ast::{AnyObject, Channel, StcsChan};
@@ -37,6 +40,31 @@ pub(crate) fn read_doc(
     let result = chan.read();
     let warnings = chan.warning_texts().to_vec();
     (result, warnings)
+}
+
+/// Write `obj` through a StcsChan with ReportLevel 3, as the C test makes
+/// its channel, and the given Indent and StcsLength, returning what the write
+/// gave, the lines written with trailing blanks removed, as the C test's sink
+/// removes them, and the warnings the write left.
+pub(crate) fn write_obj(
+    obj: &AnyObject,
+    indent: i32,
+    stcs_length: Option<i32>,
+) -> (AstResult<usize>, Vec<String>, Vec<String>) {
+    let mut chan = StcsChan::with_string_sink();
+    chan.config_mut().set_report_level(3);
+    chan.config_mut().set_indent(indent);
+    if let Some(len) = stcs_length {
+        chan.set_stcs_length(len);
+    }
+    let result = chan.write(obj);
+    let warnings = chan.warning_texts().to_vec();
+    let lines = chan
+        .into_string()
+        .lines()
+        .map(|line| line.trim_end_matches(' ').to_owned())
+        .collect();
+    (result, lines, warnings)
 }
 
 /// The C test's `assertd`: `val` and `sb` agree to a relative 0.5e-8.
@@ -95,8 +123,6 @@ Resolution 0.8 PixSize 1024.0\n\
 Spectral barycenter 1420.4 UNIT MHz\n\
 Resolution 10.0";
 
-// C reads doc5 only to write it back, which these tests do not do yet.
-#[allow(dead_code)]
 const DOC5: &str = "tIMEiNTERVAL tt geocenter\n\
 1996-01-01T00:00:00 1996-01-01T00:30:00\n\
 Time MJD 50814.0 Error 1.2\n\
@@ -232,9 +258,11 @@ mod attributes {
     }
 }
 
-// C: teststcschan.c `test1`, its reading.
+// C: teststcschan.c `test1`.
 mod test1 {
-    use super::{DOC1, DOC2, DOC3, DOC4, DOC6, asserta, assertd, read_doc, read_fixture};
+    use super::{
+        DOC1, DOC2, DOC3, DOC4, DOC5, DOC6, asserta, assertd, read_doc, read_fixture, write_obj,
+    };
     use starlink_ast::AnyObject;
     use starlink_ast::constants::BAD_VALUE;
     use starlink_ast::error::ErrorCode;
@@ -370,6 +398,39 @@ mod test1 {
     }
 
     #[test]
+    fn doc5_writes_back_as_the_eighteen_lines_at_indent_one() {
+        // C reads doc5 with StcsArea, StcsCoords and StcsProps all set, and
+        // writes the KeyMap it reads back with Indent 1.
+        let (result, _) = read_doc(DOC5, true, true, true);
+        let obj = result.unwrap().expect("doc5 reads an object");
+        let (nobj, lines, _) = write_obj(&obj, 1, None);
+        assert_eq!(nobj.unwrap(), 1, "N obj");
+        assert_eq!(
+            lines,
+            [
+                "TimeInterval TT geocenter 1996-01-01T00:00:00 1996-01-01T00:30:00",
+                "   Time MJD 50814.0 Error 1.2 Resolution 0.8 PixSize 1024.0",
+                "Union ICRS GEOCENTER (",
+                "      Circle 180 10 20",
+                "      Circle 190 10 20",
+                "      Intersection (",
+                "         Circle 120 -10 20",
+                "         Difference (",
+                "            Circle 130 -10 20",
+                "            Circle 115 -10 10",
+                "         )",
+                "      )",
+                "   )",
+                "   Position 179.0 -11.5 Error 0.000889 0.000889 Resolution 0.001778",
+                "   Size 0.000333 0.000278 PixSize 0.000083 0.000083",
+                "Spectral BARYCENTER 1420.4 unit MHz Resolution 10.0",
+                "RedshiftInterval BARYCENTER VELOCITY OPTICAL 200 2300 Redshift 300",
+                "   Resolution 0.7 PixSize 0.3",
+            ]
+        );
+    }
+
+    #[test]
     fn doc6_union_bounds_and_inclusion() {
         let (result, _) = read_doc(DOC6, true, false, false);
         let obj = result.unwrap().expect("doc6 reads an object");
@@ -404,13 +465,98 @@ mod test1 {
     }
 }
 
-// C: teststcschan.c `test3`, its reading.
+// C: teststcschan.c `test2`.
+mod test2 {
+    use super::{DOC3, read_doc, write_obj};
+    use starlink_ast::AnyObject;
+    use starlink_ast::frames::{SkyFrame, SkySystem};
+    use starlink_ast::regions::{CircleBuilder, EllipseBuilder};
+
+    #[test]
+    fn ellipse_splits_at_stcs_length_sixty() {
+        let sf = SkyFrame::new(SkySystem::Icrs);
+        let unc = CircleBuilder::new(sf.clone(), vec![0.0, 1.3])
+            .unwrap()
+            .radius(0.01)
+            .build()
+            .unwrap();
+        let reg = EllipseBuilder::new(sf, vec![1.3, 0.5], [0.3, 0.1], 1.0)
+            .unwrap()
+            .uncertainty(Box::new(unc))
+            .build()
+            .unwrap();
+        let (nobj, lines, _) = write_obj(&AnyObject::Ellipse(reg), 1, Some(60));
+        assert_eq!(nobj.unwrap(), 1, "N obj");
+        assert_eq!(
+            lines,
+            [
+                "Ellipse ICRS TOPOCENTER 74.48451 28.64789 17.18873 5.729578",
+                "   57.29578 Error 0.5729514 0.5726735",
+            ]
+        );
+    }
+
+    #[test]
+    fn doc3_with_coords_and_props_writes_nine_lines() {
+        let (result, _) = read_doc(DOC3, true, true, true);
+        let obj = result.unwrap().expect("No object read from doc 3");
+        let (nobj, lines, _) = write_obj(&obj, 1, Some(60));
+        assert_eq!(nobj.unwrap(), 1, "N obj 2");
+        assert_eq!(
+            lines,
+            [
+                "TimeInterval TT GEoCENTER 1996-01-01T00:00:00",
+                "   1996-01-01T00:30:00 Time MJD 50814.0 Error 1.2",
+                "   Resolution 0.8 PixSize 1024.0",
+                "Circle ICRS GEOCENTER 179.0 -11.5 0.5 Position 179.0 -11.5",
+                "   Error 0.000889 0.000889 Resolution 0.001778 Size 0.000333",
+                "   0.000278 PixSize 0.000083 0.000083",
+                "Spectral BARYCENTER 1420.4 unit MHz Resolution 10.0",
+                "RedshiftInterval BARYCENTER VELOCITY OPTICAL 200 2300",
+                "   Redshift 300 Resolution 0.7 PixSize 0.3",
+            ]
+        );
+    }
+}
+
+// C: teststcschan.c `test3`.
 mod test3 {
     use super::{
         DD2R, DOC8, DOC9, DOC10, DOC11, DOC12, DOC13, DOC14, DOC15, DOC16, assertd, read_doc,
+        write_obj,
     };
     use starlink_ast::AnyObject;
+    use starlink_ast::constants::BAD_VALUE;
     use starlink_ast::error::ErrorCode;
+    use starlink_ast::frames::{SkyFrame, SkySystem};
+    use starlink_ast::regions::{
+        BoxRegionBuilder, CircleBuilder, CmpOperator, CmpRegionBuilder, IntervalBuilder,
+        NullRegionBuilder, Region,
+    };
+
+    fn icrs() -> SkyFrame {
+        SkyFrame::new(SkySystem::Icrs)
+    }
+
+    /// A Circle of radius 1 degree centred on (10, 20) degrees.
+    fn circle() -> starlink_ast::regions::Circle {
+        CircleBuilder::new(icrs(), vec![10.0 * DD2R, 20.0 * DD2R])
+            .unwrap()
+            .radius(DD2R)
+            .build()
+            .unwrap()
+    }
+
+    fn negated_null_region() -> starlink_ast::regions::NullRegion {
+        let mut nr = NullRegionBuilder::new(icrs()).build().unwrap();
+        nr.set_negated(true);
+        nr
+    }
+
+    /// The text the C test's `buff_to_doc` makes of the lines written.
+    fn as_doc(lines: &[String]) -> String {
+        lines.join("\n")
+    }
 
     /// The C test's `read_doc`: the read must succeed and give an object.
     fn read_ok(text: &str, what: &str) -> AnyObject {
@@ -510,6 +656,284 @@ mod test3 {
     #[test]
     fn doc16_timeinterval_then_allsky() {
         read_ok(DOC16, "a TimeInterval over the whole sky");
+    }
+
+    #[test]
+    fn box_and_interval_write_as_position_interval() {
+        let p1 = [10.0 * DD2R, 20.0 * DD2R];
+        let p2 = [30.0 * DD2R, 40.0 * DD2R];
+        let bx = BoxRegionBuilder::from_bounds(icrs(), &p1, &p2)
+            .unwrap()
+            .build()
+            .unwrap();
+        let interval = IntervalBuilder::new(icrs(), p1.to_vec(), p2.to_vec())
+            .unwrap()
+            .build()
+            .unwrap();
+        for (what, obj) in [
+            ("Box", AnyObject::BoxRegion(bx)),
+            ("Interval", AnyObject::Interval(interval)),
+        ] {
+            let (nobj, lines, _) = write_obj(&obj, 0, None);
+            assert_eq!(nobj.unwrap(), 1, "{what} N obj");
+            assert_eq!(
+                lines,
+                ["PositionInterval ICRS TOPOCENTER 10 20 30 40"],
+                "{what} line 1"
+            );
+            let back = read_ok(&as_doc(&lines), &format!("the STC-S written for a {what}"));
+            assert!(matches!(back, AnyObject::BoxRegion(_)), "{what}");
+            assert_bounds(&back, &format!("{what} round trip"));
+        }
+    }
+
+    #[test]
+    fn negated_null_region_writes_as_allsky_without_warnings() {
+        let obj = read_ok(DOC10, "AllSky");
+        let (nobj, lines, warnings) = write_obj(&obj, 0, None);
+        assert_eq!(nobj.unwrap(), 1, "AllSky N obj");
+        assert_eq!(lines, ["AllSky ICRS TOPOCENTER"], "AllSky line 1");
+        assert!(warnings.is_empty(), "AllSky write has no warnings");
+
+        let obj = AnyObject::NullRegion(negated_null_region());
+        let (nobj, lines, _) = write_obj(&obj, 0, None);
+        assert_eq!(nobj.unwrap(), 1, "Negated NullRegion N obj");
+        assert_eq!(
+            lines,
+            ["AllSky ICRS TOPOCENTER"],
+            "Negated NullRegion line 1"
+        );
+    }
+
+    #[test]
+    fn allsky_fillfactor_is_written() {
+        let obj = read_ok(DOC11, "AllSky with a fill factor");
+        let (nobj, lines, _) = write_obj(&obj, 0, None);
+        assert_eq!(nobj.unwrap(), 1, "AllSky fillfactor N obj");
+        assert!(
+            lines.join(" ").contains("AllSky fillfactor 0.5 ICRS"),
+            "AllSky fillfactor written: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn union_with_allsky_round_trips() {
+        // astRead simplifies the Union of doc12 to the whole sky.
+        let obj = read_ok(DOC12, "a Union containing AllSky");
+        assert!(matches!(obj, AnyObject::NullRegion(_)));
+        assert!(obj.as_region().unwrap().is_negated());
+
+        // The writer does not simplify a Union built directly, so its
+        // all-sky component is written inside it.
+        let cmp = CmpRegionBuilder::new(negated_null_region(), circle(), CmpOperator::Or)
+            .unwrap()
+            .build()
+            .unwrap();
+        let (nobj, lines, _) = write_obj(&AnyObject::CmpRegion(cmp), 0, None);
+        assert_eq!(nobj.unwrap(), 1, "Union AllSky N obj");
+        let joined = lines.join(" ");
+        assert!(lines[0].starts_with("Union "), "{lines:?}");
+        assert!(joined.contains("AllSky"), "{lines:?}");
+        assert!(joined.contains("Circle 10 20 1"), "{lines:?}");
+    }
+
+    #[test]
+    fn negated_circle_writes_through_not() {
+        let mut circle = circle();
+        circle.set_negated(true);
+        let (nobj, lines, _) = write_obj(&AnyObject::Circle(circle), 0, None);
+        assert_eq!(nobj.unwrap(), 1, "Not Circle N obj");
+        assert!(lines[0].starts_with("Not "), "{lines:?}");
+        assert!(lines.join(" ").contains("Circle 10 20 1"), "{lines:?}");
+    }
+
+    #[test]
+    fn plain_null_region_is_refused_with_the_c_warning() {
+        let nr = NullRegionBuilder::new(icrs()).build().unwrap();
+        let (nobj, lines, warnings) = write_obj(&AnyObject::NullRegion(nr), 0, None);
+        assert_eq!(nobj.unwrap(), 0, "NullRegion N obj");
+        assert!(lines.is_empty(), "{lines:?}");
+        assert_eq!(
+            warnings,
+            [
+                "The supplied NullRegion cannot be written out since STC-S does not support \
+              NullRegion regions."
+            ]
+        );
+    }
+
+    #[test]
+    fn undefined_first_axis_is_refused_naming_the_lower_limit() {
+        let interval = IntervalBuilder::new(
+            icrs(),
+            vec![BAD_VALUE, 20.0 * DD2R],
+            vec![30.0 * DD2R, 40.0 * DD2R],
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let (nobj, _, warnings) = write_obj(&AnyObject::Interval(interval), 0, None);
+        assert_eq!(nobj.unwrap(), 0, "Undefined limit N obj");
+        assert!(
+            warnings.iter().any(|w| w.contains("undefined lower limit")),
+            "Undefined limit warning: {warnings:?}"
+        );
+
+        let obj = read_ok(DOC16, "a TimeInterval over the whole sky");
+        let (nobj, _, warnings) = write_obj(&obj, 0, None);
+        assert_eq!(nobj.unwrap(), 0, "All-sky TimeInterval N obj");
+        assert!(
+            warnings.iter().any(|w| w.contains("undefined lower limit")),
+            "All-sky TimeInterval warning: {warnings:?}"
+        );
+    }
+}
+
+// The rules of `astWrite` for what it accepts and what it leaves unchanged.
+// C's `Write` adds a warning for an object it cannot write but still writes
+// the properties it has, which are none, and returns 1, as an oracle probe of
+// the C library confirms; only a Region it cannot describe gives 0.
+mod writing {
+    use super::{DD2R, write_obj};
+    use starlink_ast::AnyObject;
+    use starlink_ast::frames::{Frame, SkyFrame, SkySystem, TimeFrame, TimeScale, TimeSystem};
+    use starlink_ast::keymap::KeyMap;
+    use starlink_ast::regions::{CircleBuilder, EllipseBuilder, IntervalBuilder, Region};
+
+    #[test]
+    fn a_frame_is_refused_with_a_warning() {
+        let obj = AnyObject::SkyFrame(SkyFrame::new(SkySystem::Icrs));
+        let (nobj, lines, warnings) = write_obj(&obj, 0, None);
+        assert_eq!(nobj.unwrap(), 1);
+        assert!(lines.is_empty(), "{lines:?}");
+        assert_eq!(
+            warnings,
+            [
+                "Failed to write out a SkyFrame through a StcsChan. The StcsChan class cannot \
+              be used to write out a SkyFrame."
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_keymap_is_refused_with_a_warning() {
+        let obj = AnyObject::KeyMap(Box::new(KeyMap::new()));
+        let (nobj, lines, warnings) = write_obj(&obj, 0, None);
+        assert_eq!(nobj.unwrap(), 1);
+        assert!(lines.is_empty(), "{lines:?}");
+        assert_eq!(
+            warnings,
+            [
+                "The supplied KeyMap does not contains anything that can be written out \
+              through a StcsChan."
+            ]
+        );
+    }
+
+    #[test]
+    fn a_keymap_entry_of_the_wrong_class_is_named_in_a_warning() {
+        let mut km = KeyMap::new();
+        km.put_0a(
+            "AREA",
+            AnyObject::SkyFrame(SkyFrame::new(SkySystem::Icrs)),
+            None,
+        )
+        .unwrap();
+        let (nobj, lines, warnings) = write_obj(&AnyObject::KeyMap(Box::new(km)), 0, None);
+        assert_eq!(nobj.unwrap(), 1);
+        assert!(lines.is_empty(), "{lines:?}");
+        assert_eq!(
+            warnings,
+            [
+                "The supplied KeyMap contains a SkyFrame called 'AREA'. But 'AREA' should be \
+                 a Region (programming error).",
+                "The supplied KeyMap does not contains anything that can be written out \
+                 through a StcsChan.",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_huge_ellipse_angle_is_written_in_range() {
+        let ellipse = EllipseBuilder::new(
+            SkyFrame::new(SkySystem::Icrs),
+            vec![1.3, 0.5],
+            [0.3, 0.1],
+            1.0e12 * DD2R,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let (nobj, lines, _) = write_obj(&AnyObject::Ellipse(ellipse), 0, None);
+        assert_eq!(nobj.unwrap(), 1);
+        let words: Vec<&str> = lines[0].split_whitespace().collect();
+        let angle: f64 = words[7].parse().unwrap();
+        assert!((0.0..360.0).contains(&angle), "{lines:?}");
+        // What the C library writes for the same Ellipse.
+        assert_eq!(
+            lines,
+            ["Ellipse ICRS TOPOCENTER 74.48451 28.64789 17.18873 5.729578 279.9999"]
+        );
+    }
+
+    /// A time Interval from 0.5 to 1 day after a TimeOrigin of MJD 50000,
+    /// in a TimeFrame with the given Format.
+    fn time_interval(format: Option<&str>) -> AnyObject {
+        let mut tf = TimeFrame::new(TimeSystem::Mjd);
+        tf.set_time_origin(50000.0);
+        tf.set_timescale(TimeScale::Tt).unwrap();
+        if let Some(format) = format {
+            tf.set_format_str(1, format).unwrap();
+        }
+        AnyObject::Interval(
+            IntervalBuilder::new(tf, vec![0.5], vec![1.0])
+                .unwrap()
+                .build()
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_time_interval_is_written_as_absolute_times() {
+        // What the C library writes.
+        let (nobj, lines, _) = write_obj(&time_interval(None), 0, None);
+        assert_eq!(nobj.unwrap(), 1);
+        assert_eq!(
+            lines,
+            ["TimeInterval TT TOPOCENTER 1995-10-10T12:00:32.2 1995-10-11T00:00:32.2"]
+        );
+    }
+
+    #[test]
+    fn a_time_with_a_format_is_written_as_an_absolute_time() {
+        // The times C writes without the Format, to the second. C writes
+        // "1858-11-17T12:00:00 1858-11-18T00:00:00", the offsets from the
+        // TimeOrigin formatted as MJDs (docs/issues/c-library-quirks.md).
+        let (nobj, lines, _) = write_obj(&time_interval(Some("iso.0T")), 0, None);
+        assert_eq!(nobj.unwrap(), 1);
+        assert_eq!(
+            lines,
+            ["TimeInterval TT TOPOCENTER 1995-10-10T12:00:32 1995-10-11T00:00:32"]
+        );
+    }
+
+    // C and the port agree: C negates the copy its axis selection makes, not
+    // the Region it is given.
+    #[test]
+    fn the_region_is_unchanged_after_writing() {
+        let mut circle = CircleBuilder::new(SkyFrame::new(SkySystem::Icrs), vec![0.1, 0.2])
+            .unwrap()
+            .radius(0.01)
+            .build()
+            .unwrap();
+        circle.set_negated(true);
+        let obj = AnyObject::Circle(circle);
+        let before = obj.to_native_string().unwrap();
+        let (nobj, lines, _) = write_obj(&obj, 0, None);
+        assert_eq!(nobj.unwrap(), 1);
+        assert!(lines[0].starts_with("Not "), "{lines:?}");
+        assert!(obj.as_region().unwrap().is_negated());
+        assert_eq!(obj.to_native_string().unwrap(), before);
     }
 }
 

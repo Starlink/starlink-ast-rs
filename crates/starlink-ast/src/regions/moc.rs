@@ -4086,6 +4086,10 @@ impl Region for Moc {
         &mut self.data.frameset
     }
 
+    fn invalidate_region_cache(&self) {
+        self.data.invalidate_cache();
+    }
+
     fn reg_frame_attrib<'a>(
         &mut self,
         setting: &super::FrameSetting<'a>,

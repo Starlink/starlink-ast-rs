@@ -41,8 +41,6 @@ use crate::serial::{AnyObject, Node, Serializable};
 
 mod read;
 mod words;
-// Reached only from its unit tests until `Channel::write` calls it.
-#[cfg_attr(not(test), allow(dead_code))]
 mod write;
 
 /// The default `StcsArea`.
@@ -441,12 +439,36 @@ impl Channel for StcsChan {
         read::read(self)
     }
 
-    /// Always fails with [`ErrorCode::Inter`]: writing is not available.
-    fn write(&mut self, _obj: &AnyObject) -> AstResult<usize> {
-        Err(AstError::new(
-            ErrorCode::Inter,
-            "astWrite(StcsChan): not yet ported",
-        ))
+    /// Write `obj` to the sink as an STC-S description.
+    ///
+    /// `obj` is a Region, or a KeyMap holding a Region under `AREA`, a
+    /// Region of positions under `COORDS` and a KeyMap of properties under
+    /// `PROPS`, as a read with all of StcsArea, StcsCoords and StcsProps
+    /// set returns, or a KeyMap of properties as a read returns them.
+    /// The properties fill in what the Regions do not give, such as the
+    /// resolution, and set how the values are formatted.
+    /// When [`Indent`](ChannelConfig::indent) is not zero the description is
+    /// laid out over lines of at most [StcsLength](StcsChan::stcs_length)
+    /// characters, each sub-phrase starting a new line; otherwise it is one
+    /// line.
+    ///
+    /// Returns 1, or 0 for a Region STC-S cannot describe, such as a
+    /// NullRegion that is not negated, a Convex or a Region whose shape
+    /// changes in the Frame it represents; a warning says why (see
+    /// [`warnings`](Channel::warnings)).
+    /// An object that is neither a Region nor a KeyMap, or a KeyMap with
+    /// nothing to write, adds a warning, writes nothing and returns 1.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorCode::Badin`] with Strict set, for the first condition that
+    ///   would be a warning.
+    /// - Those of finding the properties of the Regions and of writing to
+    ///   the sink.
+    // C: stcschan.c `Write`; channel.c `astWrite_` clears the warnings first.
+    fn write(&mut self, obj: &AnyObject) -> AstResult<usize> {
+        self.base.warnings.clear();
+        write::write(self, obj)
     }
 
     fn register_intra(&mut self, transform: Arc<dyn IntraTransform>) -> AstResult<()> {
