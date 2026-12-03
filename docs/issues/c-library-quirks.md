@@ -167,6 +167,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [An STC-S write of a time in a TimeFrame with a set Format ignores its TimeOrigin](#an-stc-s-write-of-a-time-in-a-timeframe-with-a-set-format-ignores-its-timeorigin)
 - [STC-S units that name no spectral or redshift system leave the System of another sub-phrase](#stc-s-units-that-name-no-spectral-or-redshift-system-leave-the-system-of-another-sub-phrase)
 - [An StcsChan write of an object it cannot write returns 1](#an-stcschan-write-of-an-object-it-cannot-write-returns-1)
+- [An STC-S Position sub-phrase is written with its position twice](#an-stc-s-position-sub-phrase-is-written-with-its-position-twice)
+- [An STC-S AllSky after a time sub-phrase reads to a Region that cannot be written](#an-stc-s-allsky-after-a-time-sub-phrase-reads-to-a-region-that-cannot-be-written)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2369,6 +2371,26 @@ For an Object that is neither a Region nor a KeyMap, and for a KeyMap holding no
 So `astWrite` returns 1 for a SkyFrame or an empty KeyMap, though nothing was written, while it returns 0 for a Region it cannot describe (an oracle probe at the pin).
 The port mirrors it: `write` in `crates/starlink-ast/src/channel/stcschan/write.rs` returns 1, which the `writing` tests in `crates/starlink-ast/tests/test_stcschan.rs` check.
 A C fix: set `ret` to 0 with each of the three warnings.
+
+### An STC-S Position sub-phrase is written with its position twice
+
+C location: `stcschan.c` `GetRegionProps` (stcschan.c:1800), `PutRegionProps` (stcschan.c:2473-2474) and `WriteProps` (stcschan.c:6387-6388), at upstream 37f52a20.
+
+For a PointList, `GetRegionProps` stores the point as the `POSITION` item of the space sub-phrase KeyMap, and `PutRegionProps` writes it as the shape's arguments.
+`WriteProps` then writes the `POSITION` item again, as the sub-phrase's Position property, with no `Position` prefix because the identifier is `Position`.
+So `Position ICRS 10 20` is written as `Position ICRS TOPOCENTER 10 20 10 20`, which the reader rejects with `AST__BADIN` ("Unsupported or irrelevant word '10'"), and no PointList written by a StcsChan can be read back (an oracle probe at the pin).
+The port mirrors it: `write_props` in `crates/starlink-ast/src/channel/stcschan/write.rs` writes what C writes, and the STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/position.stcs` holds it, in `READ_BACK_EXCLUDED` in `crates/starlink-ast/tests/test_stcschan_corpus.rs`.
+A C fix: skip the Position property in `WriteProps` when the identifier is `Position`.
+
+### An STC-S AllSky after a time sub-phrase reads to a Region that cannot be written
+
+C location: `stcschan.c` `GetRegionProps` (stcschan.c:1590-1640), at upstream 37f52a20.
+
+`TimeInterval TT 1996-01-01T00:00:00 1996-01-01T00:30:00 AllSky ICRS` reads to an Interval whose sky axes are unbounded.
+`GetRegionProps` describes an Interval as a PositionInterval, which needs bounds, so it adds the warnings "Spatial axis 1 has an undefined lower limit." and "Spatial axis 1 has an undefined upper limit.", writes nothing and returns 0 (an oracle probe at the pin).
+So C cannot write back what it read.
+The port mirrors it, and the STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/timeinterval-allsky.stcs` holds it, in `WRITES_NOTHING_EXCLUDED` in `crates/starlink-ast/tests/test_stcschan_corpus.rs`; its `.out` files are empty.
+A C fix: write an Interval whose space axes are all unbounded as `AllSky`.
 
 ## Addressed here, and not going upstream
 

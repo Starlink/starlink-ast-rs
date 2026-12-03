@@ -631,6 +631,26 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          compared. Gated by excluded_documents_still_disagree",
     ),
     (
+        "test_stcschan_corpus.rs",
+        "WRITES_NOTHING_EXCLUDED",
+        1,
+        "timeinterval-allsky: AllSky after a time sub-phrase reads as an \
+         Interval whose sky axes are unbounded, which C cannot write as a \
+         PositionInterval, so it writes nothing, with two warnings \
+         (c-library-quirks.md). Its .out files are empty and are still \
+         compared, and it is not read back. Gated by \
+         documents_that_write_nothing_still_do",
+    ),
+    (
+        "test_stcschan_corpus.rs",
+        "READ_BACK_EXCLUDED",
+        1,
+        "position: C writes a Position sub-phrase with its position twice, \
+         which its reader rejects (c-library-quirks.md); the port writes what \
+         C writes. Its .out files are still compared; only the read-back is \
+         left out. Gated by documents_whose_out_file_cannot_be_read_still_cannot",
+    ),
+    (
         "test_serialisation.rs",
         "ROUND_TRIP_EXCLUDED",
         2,

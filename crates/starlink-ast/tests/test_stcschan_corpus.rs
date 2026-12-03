@@ -14,6 +14,14 @@
 //!   are compared by `corpus_text_eq`, exactly on Linux x86_64, where the
 //!   corpus was captured, and elsewhere with numeric tokens within libm
 //!   rounding, and the warnings exactly;
+//! - that the object read with all three attributes set is written, at
+//!   Indent 0 and StcsLength 70, Indent 1 and StcsLength 20 and, for a row
+//!   with `indent`, Indent 1 and StcsLength 70, as the text in its `.out`,
+//!   `.out-20` and `.out-indent` files, compared by `corpus_text_eq`, and
+//!   that the `.out` text reads back to an object written as the same text;
+//! - for a document in `WRITES_NOTHING_EXCLUDED`, that the write still writes nothing,
+//!   as C's does, and for one in `READ_BACK_EXCLUDED`, that its `.out` text
+//!   still fails to read, as C's does;
 //! - for a row with `moc=<order>`, that the Moc of the Region it reads with
 //!   StcsArea alone has the cells of the MOC the CDS `moc` crate makes from
 //!   it, except within one cell of the CDS MOC's boundary, where the two
@@ -44,9 +52,9 @@ use std::path::{Path, PathBuf};
 use moc::deser::stcs::stcs2moc;
 use moc::moc::range::RangeMOC;
 use moc::qty::Hpx;
-use starlink_ast::AnyObject;
 use starlink_ast::error::{AstError, ErrorCode};
 use starlink_ast::regions::{CmpOperator, Moc, Region};
+use starlink_ast::{AnyObject, Channel, StcsChan};
 
 use super::common::{c_text_eq, native_dump};
 use super::test_stcschan::read_doc;
@@ -89,8 +97,8 @@ struct Document {
     moc_order: Option<u8>,
     /// Whether the `stc-s` crate parses the document.
     stcs_crate: bool,
-    /// Whether the document is written with Indent set (the writing tests).
-    #[allow(dead_code)]
+    /// Whether the document is also written with Indent set at the default
+    /// StcsLength, as `<name>.out-indent`.
     indent: bool,
 }
 
@@ -338,8 +346,124 @@ fn assert_corpus_text(got: &str, want: &str, what: &str) {
     );
 }
 
+/// One way of writing a document: the extension of its expectation file,
+/// and the Indent and StcsLength it is written with.
+struct WriteVariant {
+    ext: &'static str,
+    indent: i32,
+    stcs_length: i32,
+}
+
+/// The variants every document that reads is written in.
+///
+/// StcsLength is ignored when Indent is zero, as in C, so the short-line
+/// variant is written with Indent set.
+const WRITE_VARIANTS: &[WriteVariant] = &[
+    WriteVariant {
+        ext: "out",
+        indent: 0,
+        stcs_length: 70,
+    },
+    WriteVariant {
+        ext: "out-20",
+        indent: 1,
+        stcs_length: 20,
+    },
+];
+
+/// The variant written for a row that says `indent`.
+const INDENT_VARIANT: WriteVariant = WriteVariant {
+    ext: "out-indent",
+    indent: 1,
+    stcs_length: 70,
+};
+
+/// The variants document `doc` is written in.
+fn write_variants(doc: &Document) -> Vec<&'static WriteVariant> {
+    let mut variants: Vec<&WriteVariant> = WRITE_VARIANTS.iter().collect();
+    if doc.indent {
+        variants.push(&INDENT_VARIANT);
+    }
+    variants
+}
+
+/// The object document `name` reads to with StcsArea, StcsCoords and
+/// StcsProps all set.
+fn read_all(name: &str, text: &str) -> AnyObject {
+    match read_doc(text, true, true, true).0 {
+        Ok(Some(obj)) => obj,
+        other => panic!("{name}: reading the document gave {other:?}"),
+    }
+}
+
+/// What writing an object through a StcsChan gave: the number of objects
+/// written, the text and the warnings.
+struct Written {
+    count: usize,
+    text: String,
+    warnings: Vec<String>,
+}
+
+/// Write `obj` through a StcsChan with `variant`'s Indent and StcsLength, at
+/// ReportLevel 3.
+fn written(name: &str, obj: &AnyObject, variant: &WriteVariant) -> Written {
+    let mut chan = StcsChan::with_string_sink();
+    chan.config_mut().set_report_level(3);
+    chan.config_mut().set_indent(variant.indent);
+    chan.set_stcs_length(variant.stcs_length);
+    let count = chan
+        .write(obj)
+        .unwrap_or_else(|e| panic!("{name}: writing {}: {e}", variant.ext));
+    let warnings = chan.warning_texts().to_vec();
+    Written {
+        count,
+        text: chan.into_string(),
+        warnings,
+    }
+}
+
+/// The documents that read but write nothing, as in C, each with a
+/// diagnosis; their `.out` files are empty, and they are not read back.
+const WRITES_NOTHING_EXCLUDED: &[(&str, &str, &[&str])] = &[(
+    "timeinterval-allsky",
+    "AllSky after a time sub-phrase reads as an Interval whose sky axes are unbounded, \
+     which C cannot write as a PositionInterval, so it writes nothing",
+    &[
+        "Spatial axis 1 has an undefined lower limit.",
+        "Spatial axis 1 has an undefined upper limit.",
+    ],
+)];
+
+/// The documents whose `.out` file the reader rejects, as C's does, each
+/// with a diagnosis.
+///
+/// C writes the position of a Position sub-phrase twice, once for the shape
+/// and once as the Position property (stcschan.c:2474 and stcschan.c:6388,
+/// at 37f52a20),
+/// and the reader takes the second as a word it does not know
+/// (c-library-quirks.md, "An STC-S Position sub-phrase is written with its
+/// position twice"); the port writes what C writes.
+const READ_BACK_EXCLUDED: &[(&str, &str)] = &[(
+    "position",
+    "a Position sub-phrase is written with its position twice, which the reader rejects",
+)];
+
+/// Whether document `name` is in [`WRITES_NOTHING_EXCLUDED`].
+fn writes_nothing(name: &str) -> bool {
+    WRITES_NOTHING_EXCLUDED.iter().any(|(n, _, _)| *n == name)
+}
+
 /// The expectation extensions.
-const EXTENSIONS: &[&str] = &["error", "native", "props.native", "warnings", "moc"];
+const EXTENSIONS: &[&str] = &[
+    "error",
+    "native",
+    "props.native",
+    "warnings",
+    "moc",
+    "out",
+    "out-20",
+    "out-indent",
+];
 
 #[test]
 fn every_document_is_indexed_and_every_row_has_a_document() {
@@ -378,6 +502,9 @@ fn every_document_is_indexed_and_every_row_has_a_document() {
         } else {
             for ext in ["native", "props.native", "warnings"] {
                 expected.insert(format!("{name}.{ext}"));
+            }
+            for variant in write_variants(doc) {
+                expected.insert(format!("{name}.{}", variant.ext));
             }
         }
         if doc.moc_order.is_some() {
@@ -435,6 +562,121 @@ fn every_document_reads_as_its_expectation() {
                     "{name}: the warnings differ"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn every_document_writes_as_its_out_files() {
+    let mut written_count = 0;
+    for doc in documents() {
+        let name = &doc.name;
+        if file(name, "error").exists() {
+            continue;
+        }
+        let obj = read_all(name, &text_of(name));
+        let want_count = usize::from(!writes_nothing(name));
+        for variant in write_variants(&doc) {
+            let w = written(name, &obj, variant);
+            assert_eq!(
+                w.count, want_count,
+                "{name}: writing {} wrote {} objects",
+                variant.ext, w.count
+            );
+            // A document in WRITES_NOTHING_EXCLUDED has its warnings checked
+            // by documents_that_write_nothing_still_do; C writes every other
+            // document without a warning.
+            if !writes_nothing(name) {
+                assert!(
+                    w.warnings.is_empty(),
+                    "{name}: writing {} gave warnings: {:?}",
+                    variant.ext,
+                    w.warnings
+                );
+            }
+            assert_corpus_text(
+                &w.text,
+                &read_file(&file(name, variant.ext)),
+                &format!(
+                    "{name}: the text written differs from {name}.{}",
+                    variant.ext
+                ),
+            );
+            written_count += 1;
+        }
+    }
+    assert!(written_count > 0, "no document was written");
+}
+
+#[test]
+fn documents_that_write_nothing_still_do() {
+    let docs = documents();
+    for (name, why, warnings) in WRITES_NOTHING_EXCLUDED {
+        let doc = docs.iter().find(|d| d.name == *name).unwrap_or_else(|| {
+            panic!("{name} is in WRITES_NOTHING_EXCLUDED but not in corpus.txt")
+        });
+        let obj = read_all(name, &text_of(name));
+        for variant in write_variants(doc) {
+            let w = written(name, &obj, variant);
+            assert_eq!(
+                w.count, 0,
+                "{name} now writes; remove it from WRITES_NOTHING_EXCLUDED ({why})"
+            );
+            assert_eq!(w.text, "", "{name}: writing {} wrote text", variant.ext);
+            assert_eq!(
+                w.warnings, *warnings,
+                "{name}: writing {} gave other warnings",
+                variant.ext
+            );
+        }
+    }
+}
+
+#[test]
+fn every_written_document_reads_back_and_writes_the_same_text() {
+    // The dump of what `.out` reads back to is not `.native`, in C as here:
+    // the written text holds the words the writer supplies by default (such
+    // as TOPOCENTER), which the properties KeyMap then records and which set
+    // attributes that were defaulted (such as a TimeFrame's TimeScale).
+    // So the check is that the written text is a fixed point: read back and
+    // written again, it is the same text.
+    let mut read_back = 0;
+    for doc in documents() {
+        let name = &doc.name;
+        if file(name, "error").exists()
+            || writes_nothing(name)
+            || READ_BACK_EXCLUDED.iter().any(|(n, _)| n == name)
+        {
+            continue;
+        }
+        let out = read_file(&file(name, "out"));
+        let obj = read_all(&format!("{name}.out"), &out);
+        let again = written(name, &obj, &WRITE_VARIANTS[0]);
+        assert_eq!(
+            again.count, 1,
+            "{name}: {name}.out read back writes nothing"
+        );
+        assert_corpus_text(
+            &again.text,
+            &out,
+            &format!("{name}: {name}.out read back is written as other text"),
+        );
+        read_back += 1;
+    }
+    assert!(read_back > 0, "no document was read back");
+}
+
+#[test]
+fn documents_whose_out_file_cannot_be_read_still_cannot() {
+    for (name, why) in READ_BACK_EXCLUDED {
+        let out = read_file(&file(name, "out"));
+        match read_doc(&out, true, true, true).0 {
+            Err(e) => assert_eq!(
+                e.code(),
+                ErrorCode::Badin,
+                "{name}: {name}.out fails to read with another error: {e}"
+            ),
+            Ok(_) => panic!("{name}.out now reads; remove it from READ_BACK_EXCLUDED ({why})"),
         }
     }
 }
@@ -557,7 +799,13 @@ fn write_expectations() {
                 warnings,
             } => fs::write(file(name, "native"), native)
                 .and_then(|()| fs::write(file(name, "props.native"), props))
-                .and_then(|()| fs::write(file(name, "warnings"), warnings_text(&warnings))),
+                .and_then(|()| fs::write(file(name, "warnings"), warnings_text(&warnings)))
+                .and_then(|()| {
+                    let obj = read_all(name, &text);
+                    write_variants(&doc).into_iter().try_for_each(|variant| {
+                        fs::write(file(name, variant.ext), written(name, &obj, variant).text)
+                    })
+                }),
         }
         .expect("the expectation is writable");
         if let Some(order) = doc.moc_order {
