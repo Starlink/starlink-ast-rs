@@ -210,7 +210,7 @@ impl WordContext {
 }
 
 /// C's `isspace` for the bytes of a line.
-fn is_space(b: u8) -> bool {
+pub(super) fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 

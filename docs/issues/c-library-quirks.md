@@ -161,6 +161,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The StcsChan test compares the PROPS KeyMap with a fixture it does not match](#the-stcschan-test-compares-the-props-keymap-with-a-fixture-it-does-not-match)
 - [An STC-S space Error range of fewer than two values per axis is averaged with unset memory](#an-stc-s-space-error-range-of-fewer-than-two-values-per-axis-is-averaged-with-unset-memory)
 - [A Moc of a Region covering the whole sky is empty](#a-moc-of-a-region-covering-the-whole-sky-is-empty)
+- [An STC-S value written for the last of several words takes the format of the first](#an-stc-s-value-written-for-the-last-of-several-words-takes-the-format-of-the-first)
+- [An STC-S write of a properties KeyMap clears KeyError in the caller's space sub-phrase KeyMap](#an-stc-s-write-of-a-properties-keymap-clears-keyerror-in-the-callers-space-sub-phrase-keymap)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2299,6 +2301,29 @@ A negated Circle, by contrast, gives the cells outside the Circle.
 The port's Moc gives the same empty Moc, as its `add_region` follows C's.
 `CDS_MOC_EXCLUDED` in `crates/starlink-ast/tests/test_stcschan_corpus.rs` holds the four corpus documents for which the CDS `moc` crate gives the whole sky; `excluded_documents_still_disagree` fails when one starts agreeing.
 A C fix is not worked out; one approach is to add the whole sky for a Region whose sky part is unbounded (`astGetBounded` false) before the search for cells starts.
+
+### An STC-S value written for the last of several words takes the format of the first
+
+C location: `stcschan.c` `GetFmt` (stcschan.c:1191-1195).
+
+`GetFmt` chooses the format for the `i`th word of a property by counting the digits of each word up to that one.
+When the word just counted is the last word of the property, the loop goes back to the first word's counts, which the comment intends for an `i` past the end but which also happens when the `i`th word is the last.
+So the last of several words is always written with the first word's format: for `CENTRE` `10.25 -3e2 7.125` the third value takes `%.2f` from `10.25`, and for `10.25 -3e2` the second takes `%.2f` where its own word gives `%.1g`.
+The port mirrors it (`get_fmt` in `crates/starlink-ast/src/channel/stcschan/write.rs`).
+A C fix: go back to the first word's counts only when the end is reached before word `i`, as in `if( *p == 0 && j < i )`.
+
+### An STC-S write of a properties KeyMap clears KeyError in the caller's space sub-phrase KeyMap
+
+C location: `stcschan.c` `Write` (stcschan.c:6185), `PutRegionProps` (stcschan.c:2435 and stcschan.c:2553), and `keymap.c` `ConvertValue` (keymap.c:2363) and `SetKeyError` (keymap.c:9580-9651), at upstream 37f52a20.
+
+When the Object written is a KeyMap holding any of the sub-phrase keys, `Write` takes it as the properties with `props = astClone( object )`, a second pointer to the caller's own KeyMap rather than a copy.
+`WriteProps` reads `SPACE_PROPS` from it with `astMapGet0A`, which returns `astClone` of the stored pointer, so the KeyMap it passes to `PutRegionProps` is the one inside the caller's KeyMap.
+`PutRegionProps` calls `astSetKeyError( km, 1 )` on entry and `astSetKeyError( km, 0 )` on return, and `SetKeyError` sets the attribute in every KeyMap held in `km` at any depth.
+So after `astWrite` the caller's stored `SPACE_PROPS`, and each `REGION<n>` KeyMap within it, has KeyError set to false, whatever it was before; a KeyMap that had KeyError set now reads a missing key as absent instead of reporting `AST__MPKER`, and `astTest` reports the attribute set.
+The time, spectral and redshift sub-phrase KeyMaps are not touched.
+The difference is observable only through the caller's own KeyMap after a write; the text written is the same.
+The port does not mirror it: `write_props` in `crates/starlink-ast/src/channel/stcschan/write.rs` reads each sub-phrase KeyMap as an owned copy, and `put_region_props` sets and clears KeyError on that copy, so the caller's KeyMap is unchanged.
+A C fix: have `WriteProps` pass `PutRegionProps` a deep copy (`astCopy`) of the space sub-phrase KeyMap, since restoring the attribute through the recursive `astSetKeyError` would not restore the values the nested KeyMaps had.
 
 ## Addressed here, and not going upstream
 

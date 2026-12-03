@@ -41,6 +41,9 @@ use crate::serial::{AnyObject, Node, Serializable};
 
 mod read;
 mod words;
+// Reached only from its unit tests until `Channel::write` calls it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod write;
 
 /// The default `StcsArea`.
 const DEFAULT_STCS_AREA: bool = true;
