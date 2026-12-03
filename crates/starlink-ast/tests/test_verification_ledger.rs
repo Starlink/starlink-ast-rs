@@ -621,6 +621,16 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          excluded_descriptions_still_differ",
     ),
     (
+        "test_stcschan_corpus.rs",
+        "CDS_MOC_EXCLUDED",
+        4,
+        "allsky, allsky-fillfactor, union-allsky and timeinterval-allsky: \
+         Regions covering the whole sky, of which C's astAddRegion (and so \
+         the port's) makes an empty Moc where the CDS moc crate gives the \
+         whole sky (c-library-quirks.md). Their .moc files are still \
+         compared. Gated by excluded_documents_still_disagree",
+    ),
+    (
         "test_serialisation.rs",
         "ROUND_TRIP_EXCLUDED",
         2,

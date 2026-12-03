@@ -202,18 +202,24 @@ Cargo compiles the examples under `cargo test` but does not run them, and there 
 ### Tests and gates
 
 1. `tests/test_stcschan.rs`, ported from `teststcschan.c` (`test1`, `test2`, `test3`) with the documents in the source, in the `regions` area program beside `test_mocchan.rs`; `PLAN.md`'s tracker row for `teststcschan.c` flips to ported.
-2. The corpus, `tests/fixtures/stcs/` in the shared fixture tree (`ast_tester/fixtures/stcs/` upstream), one document per `<name>.stcs` file beside the files the port and C are both held to:
-   - `<name>.ast`, the Native dump of the Region read with StcsArea alone, compared as text under the tier-2 convention (byte-exact except that a numeric token may differ in its last bits, through `tests/common`'s `ulp_close` and the drift-tolerant comparison beside it, since the dumps hold values that pass through libm: the Epoch of a time scale conversion, Box corners from `offset2` and `intersect` on a SkyFrame, uncertainty Boxes from `distance`, `offset` and `ax_distance`) and by `Region` equality after loading, as `teststcschan.c` compares with `astEqual`;
-   - `<name>.props.ast`, the Native dump of the properties KeyMap read with StcsProps alone, compared the same way;
+2. The corpus, `tests/fixtures/stcs/` in the shared fixture tree (`ast_tester/fixtures/stcs/` upstream), one document per `<name>.stcs` file beside the files the port and C are both held to, indexed by `corpus.txt`, one row per document (`<name> moc=<order>|moc=- stcs=yes|no [indent]`):
+   - `<name>.native`, the Native dump of what the document reads to with StcsArea, StcsCoords and StcsProps all set, so a KeyMap holding `AREA`, `COORDS` and `PROPS` where the document has them and the coordinates are checked along with the area, compared as text by the corpus test's `corpus_text_eq`: the files are captured on Linux x86_64, where they are byte for byte the C library's dumps and the comparison is exact, and elsewhere a numeric token may differ within libm rounding (through `tests/common`'s `c_text_eq`) and every other token is exact, since the dumps hold values that pass through libm: the Epoch of a time scale conversion, Box corners from `offset2` and `intersect` on a SkyFrame, uncertainty Boxes from `distance`, `offset` and `ax_distance`; the project's other golden files are captured on macOS, and recapturing the corpus there would bring it to that convention;
+   - `<name>.props.native`, the Native dump of the properties KeyMap read with StcsProps alone, compared the same way;
    - `<name>.warnings`, the warnings at ReportLevel 3, one per line, byte for byte;
-   - `<name>.out`, the STC-S text written back from the Region read with StcsArea, StcsCoords and StcsProps all set, at StcsLength 70 and Indent 0, line for line including the trailing space `AddItem` leaves, with `<name>.out-60`, `<name>.out-20` and `<name>.out-indent` where a document exercises line splitting or nesting;
-   - `<name>.error`, for a document the reader rejects, the error code's name and its message;
-   - `<name>.moc`, for a document the CDS `moc` crate accepts (a spatial region in ICRS, Spher2 and degrees), the MOC that crate builds from the document's text with `from_stcs` at the order named on the file's first line, in its ASCII serialization.
-   `tests/test_stcschan_corpus.rs` walks the directory, so a document with a missing expectation file fails rather than being skipped, and checks every file.
-   For each `.moc` it also regenerates the file with the crate and requires byte identity, so an upgrade of the crate that changes its rasterization is seen, and it builds the port's `Moc` at the same order from the spatial Region the port reads and checks that every cell on which the two MOCs disagree lies in the one-cell boundary ring of the CDS MOC (its external and internal borders at that order, which the `moc` crate computes; the builder confirms the names).
+   - `<name>.out`, the STC-S text written back from the object read with StcsArea, StcsCoords and StcsProps all set, at StcsLength 70 and Indent 0, line for line including the trailing space `AddItem` leaves, with `<name>.out-20` and, for a row marked `indent`, `<name>.out-indent` (stage 2);
+   - `<name>.error`, for a document the reader rejects, in place of the three reading files: the C name of the error code on its first line and the message on its second;
+   - `<name>.moc`, for a row with `moc=<order>`, the MOC the CDS `moc` crate's `stcs2moc` builds from the document's text at that order, in its ASCII serialization and nothing else, so Aladin and MOCPy read it.
+   The dumps are `.native` rather than `.ast` because `every_transformable_fixture_has_a_section` in `test_transform_oracle.rs` takes every `.ast` file under the fixture tree for a transform fixture that needs an oracle section; these are reading expectations, not transform fixtures.
+   `tests/test_stcschan_corpus.rs` checks that the documents on disk and the rows of `corpus.txt` are the same set and that each document has exactly its expectation files, so a document with a missing expectation file fails rather than being skipped, and checks every file.
+   Its ignored `write_expectations` test, run with `STCS_CORPUS_WRITE=1`, writes every expectation file from the port and the CDS crate.
+   For each `.moc` it also regenerates the MOC with the crate and requires the same text, so an upgrade of the crate that changes its rasterization is seen, and it builds the port's `Moc` at the same order from the Region the port reads with StcsArea alone and checks that every cell on which the two MOCs disagree lies in the one-cell boundary ring of the CDS MOC (the union of its `external_border` and `internal_border` at that order).
+   The port's `Moc` is made with MinOrder equal to MaxOrder, so that every cell at the order is tested at its center; with the default MinOrder the search starts at cells large enough to miss a Region smaller than a cell, or a corner that enters a cell between the points tested in it, and the comparison would test the search rather than the Region.
    That rule is what lets two correct rasterizers of one shape differ: only where a cell straddles the edge.
-   A document whose shape AST and CDS define differently, so that the rule cannot hold, goes in `CDS_MOC_EXCLUDED` with the reason (a `Box` is the expected case: AST builds its corners with `offset2` and great circles from the centre, CDS by its own construction), with a companion test that fails when an excluded document starts agreeing.
-   The `stc-s` crate must parse every document the reader accepts that is within the IVOA grammar; a document AST accepts beyond the grammar (the `TDT`, `ET`, `IAT` and `TEB` time scales, say) is marked in the corpus as such and not parsed with it.
+   A row has `moc=-` when the port rejects the document or the CDS crate refuses it, and the test checks that one of the two holds, so that every document both read is compared: the crate reads only the space sub-phrase, only in ICRS and degrees, refuses a simple Position and a Convex, and at version 0.19.3 refuses every Box, as its `visit_box` reads the first `BSIZE` value for both sizes and so never finds the semi-minor axis shorter than the semi-major one.
+   A document whose cells AST and CDS make differently, so that the rule cannot hold, goes in `CDS_MOC_EXCLUDED` with the reason, with a companion test that fails when an excluded document starts agreeing.
+   The Box was the expected case; as the crate refuses every Box no document with one is compared, and the PositionInterval documents, which AST reads as Boxes, agree within the ring.
+   The documents in the list are those whose Region covers the whole sky, of which the C library makes an empty Moc (`docs/issues/c-library-quirks.md`).
+   The `stc-s` crate must parse a document exactly when its row says `stcs=yes`; a document outside the IVOA grammar (one the reader rejects for a stray word, or one using the `TDT`, `ET`, `IAT` and `TEB` time scales AST accepts beyond it) has `stcs=no`, with the grammar point named in the row's comment.
    The corpus starts with the six `teststcschan.c` documents, `test3`'s nine, `stcs-ex1.txt`, and the compound region of Figure 1 of Berry and Draper's 2010 ADASS paper (ASP Conference Series 434, 213), the example that started this work:
 
    ```text
@@ -232,9 +238,10 @@ Cargo compiles the examples under `cargo test` but does not run them, and there 
    )
    ```
 
-   (AST warns that `GEOCENTER` becomes `TOPOCENTER`; the CDS crate reads `Difference` as a symmetric difference, which coincides with AST's set difference here because the second Circle lies within the first; the `Box` is the reason this document is expected to need `CDS_MOC_EXCLUDED`, and the same compound without the Box is a second document that is not.)
+   (AST warns that `GEOCENTER` becomes `TOPOCENTER`; the CDS crate reads `Difference` as a symmetric difference, as AST does; the CDS crate refuses the `Box`, so this document has `moc=-`, and the same compound without the Box is a second document that is compared.)
    It grows with documents the builder writes to reach every shape, every sub-phrase, every time scale and reference position word, `fillfactor` and `unit`, `Not`, nested compounds, and each warning and error path the C reader and writer have.
-   The same files go to C with a C test program, `ast_tester/check_stcs_corpus.c`, that reads each document and compares the text written back, loads the `.ast` dumps and compares with `astEqual`, and compares the warnings and the error, run under ctest; the corpus is finished only when that program passes against the C at the pin (item 5).
+   One of them, `time-identifier`, starts its time sub-phrase with `Time`, which crashes the C library at the pin (`stcschan.c:3715` has `timeid = TIME_ID;` inside a comment); its three expectation files were written by the port and checked byte for byte against the C library built with that line moved out of the comment, and the one-line fix goes upstream with the corpus (stage 3), before which `check_stcs_corpus.c` cannot pass on it.
+   The same files go to C with a C test program, `ast_tester/check_stcs_corpus.c`, that reads each document and compares the text written back, compares the `.native` dumps as text, and compares the warnings and the error, run under ctest; the corpus is finished only when that program passes against the C at the pin (item 5).
    There is no probe and no generated `cases.rs`: the corpus's expectations are authored by the port and validated by the CDS crates and by C, instead of captured from C.
 3. The Digits=300 write from `testcorruptinput.c`'s `test_documents` joins `test_corruptinput.rs`, whose module docs are updated.
 4. The Channel dump oracle gains StcsChan (above).
@@ -256,7 +263,7 @@ Cargo compiles the examples under `cargo test` but does not run them, and there 
 ## Stages
 
 0. **Sync** (`u/timj/sync-c-37f52a20`, done 2026-12-02): the pin moved from `51123135` to `37f52a20` under the upstream sync protocol, recorded in `PLAN.md` §8.
-1. **Read** (`u/timj/stcschan-1-read`): the type, attributes, `default_indent`, `Serializable`, `AnyObject` variant, the tokenizer, `ReadProps`, `Read`, and the result rules; `test1`'s and `test3`'s reading checks; the corpus directory with its first documents, their `.ast`, `.props.ast`, `.warnings`, `.error` and `.moc` files, the corpus test's reading checks and the CDS validation.
+1. **Read** (`u/timj/stcschan-1-read`): the type, attributes, `default_indent`, `Serializable`, `AnyObject` variant, the tokenizer, `ReadProps`, `Read`, and the result rules; `test1`'s and `test3`'s reading checks; the corpus directory with its first documents, their `.native`, `.props.native`, `.warnings`, `.error` and `.moc` files, the corpus test's reading checks and the CDS validation.
 2. **Write** (`u/timj/stcschan-2-write`): `Write` and its helpers with the two fixes; `test1`'s writing checks, `test2`, `test3`'s writing checks, the corpus's `.out` files and their checks, the Digits=300 check, the dump oracle cases.
 3. **Demos, the C side and documentation** (`u/timj/stcschan-3-demos`): the five examples and their tests; `check_stcs_corpus.c` and the fixtures upstream, run against C there, then the pin move and mirror; the guide section, ledger, CHANGELOG and PLAN.
 
@@ -282,8 +289,10 @@ Each stage ends with the gates of "Tests and gates" item 7 green and the corpus 
 - Attribute strings for the four attributes are a non-goal here, kept with MocChan's in a `PLAN.md` §1 row.
 - The test file sits in the `regions` area program, where `test_mocchan.rs` is.
 - The corpus layout: one directory, `fixtures/stcs/`, with the document and its expectation files under one name, rather than a manifest with inline expectations; a missing expectation file fails the test.
-- The CDS comparison rule: the port's and the CDS MOC at one order may disagree only within the CDS MOC's one-cell boundary ring, with `CDS_MOC_EXCLUDED` for shapes the two libraries define differently; order 8 unless a document's size asks for another, recorded on the `.moc` file's first line.
+- The CDS comparison rule: the port's and the CDS MOC at one order may disagree only within the CDS MOC's one-cell boundary ring, with `CDS_MOC_EXCLUDED` for documents the two libraries rasterize differently; order 8 unless a document's size asks for another, recorded in the document's `corpus.txt` row so that the `.moc` file is pure MOC text.
+- The port's `Moc` in that comparison is made with MinOrder equal to MaxOrder, so the comparison tests the Region and not the search's default starting order.
 - The `.moc` files are committed and regenerated by the test, so a change in the CDS crate's rasterization is a test failure and not silent drift.
+- The reading expectations are `.native` files holding the read with all three attributes set, rather than `.ast` files holding the Region alone, so that the coordinates are checked and the transform oracle's coverage test does not take them for transform fixtures.
 - No C probe and no `cases.rs` for StcsChan: the corpus expectations are authored here and checked by C upstream.
 - The C test program is a new `check_stcs_corpus.c` rather than more documents in `teststcschan.c`, so that it can walk the fixture directory.
 - Three stages with the branch names above.
@@ -297,7 +306,7 @@ Each stage ends with the gates of "Tests and gates" item 7 green and the corpus 
 - The order in which the C helpers are ported within each stage, and the names and signatures of the private items.
 - Whether the module is one file or split as suggested.
 - The exact set of corpus documents beyond those named, as long as every warning and error path in `stcschan.c`'s reader and writer is reached by at least one and every shape has a `.moc` or a `CDS_MOC_EXCLUDED` reason.
-- The expectation file formats' details (the `.error` line, the `.moc` first line), kept the same on both sides.
+- The expectation file formats' details (the `.error` lines, the `corpus.txt` fields), kept the same on both sides.
 - Which `.head` fixtures the demos' tests use.
 - The wording of the module docs and the guide section, within the documentation rules of CLAUDE.md.
 

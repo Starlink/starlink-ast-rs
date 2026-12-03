@@ -120,3 +120,5 @@ mod test_regions;
 mod test_regions_c;
 #[path = "../test_stcschan.rs"]
 mod test_stcschan;
+#[path = "../test_stcschan_corpus.rs"]
+mod test_stcschan_corpus;

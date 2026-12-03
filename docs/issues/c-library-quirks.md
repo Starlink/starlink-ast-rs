@@ -160,6 +160,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [An STC-S description starting with a `Time` sub-phrase crashes the reader](#an-stc-s-description-starting-with-a-time-sub-phrase-crashes-the-reader)
 - [The StcsChan test compares the PROPS KeyMap with a fixture it does not match](#the-stcschan-test-compares-the-props-keymap-with-a-fixture-it-does-not-match)
 - [An STC-S space Error range of fewer than two values per axis is averaged with unset memory](#an-stc-s-space-error-range-of-fewer-than-two-values-per-axis-is-averaged-with-unset-memory)
+- [A Moc of a Region covering the whole sky is empty](#a-moc-of-a-region-covering-the-whole-sky-is-empty)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2268,6 +2269,7 @@ The `timeid = TIME_ID;` that should follow `look_for = TIME_SCALE;` is inside th
 The next property is stored in the KeyMap pointer, still NULL, and `astMapPut0C` segfaults; `Time TT MJD 50000` read through `astRead` does this (an oracle probe on Linux x86_64, at upstream 37f52a20).
 The port reads the sub-phrase as the comment intends, as `read_props` in `crates/starlink-ast/src/channel/stcschan/read.rs` sets the time identifier for `Time` too.
 A C fix: move `timeid = TIME_ID;` out of the comment.
+The STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/time-identifier.stcs` (`Time TT MJD 50000.0`) holds it: its three expectation files were written by the port and are byte for byte what the C library at 37f52a20 gives with that fix applied (an oracle probe on Linux x86_64); the fix goes upstream with the corpus.
 
 ### The StcsChan test compares the PROPS KeyMap with a fixture it does not match
 
@@ -2286,6 +2288,17 @@ A space sub-phrase whose `Error` has more values than axes is taken as a range, 
 With more values than axes but fewer than twice as many, as in `Circle ICRS 10 20 1 Error 0.1 0.2 0.3`, the later value of the last axes is an element of the local `vals` array that was never set, so the uncertainty depends on whatever the stack held.
 The port gives such an axis the one value it has (`space_regions` in `crates/starlink-ast/src/channel/stcschan/read.rs`); the warnings and the class of the Region are those of C (`an_error_range_is_replaced_by_its_mid_value` in `crates/starlink-ast/tests/test_stcschan.rs`).
 A C fix: report an error unless the number of values is one, `naxes` or `2*naxes`, or replicate the last upper value as the branch below it does for the lower ones.
+
+### A Moc of a Region covering the whole sky is empty
+
+C location: `moc.c` `AddRegion` (moc.c:2464); where the cells are lost has not been traced.
+
+`astAddRegion` of a Region that covers the whole sky adds no cells.
+At MaxOrder 8, with MinOrder unset or 8, the negated NullRegion that `AllSky ICRS` reads to, the one `Union ICRS ( AllSky Circle 10 20 1 )` simplifies to, and the Interval with unbounded sky axes that `TimeInterval TT 1996-01-01T00:00:00 1996-01-01T00:30:00 AllSky ICRS` reads to each give a Moc with a MocLength of 0, where the whole sky is 12 cells at order 0 (an oracle probe reading the documents through `astStcsChan` on Linux x86_64, at upstream 37f52a20).
+A negated Circle, by contrast, gives the cells outside the Circle.
+The port's Moc gives the same empty Moc, as its `add_region` follows C's.
+`CDS_MOC_EXCLUDED` in `crates/starlink-ast/tests/test_stcschan_corpus.rs` holds the four corpus documents for which the CDS `moc` crate gives the whole sky; `excluded_documents_still_disagree` fails when one starts agreeing.
+A C fix is not worked out; one approach is to add the whole sky for a Region whose sky part is unbounded (`astGetBounded` false) before the search for cells starts.
 
 ## Addressed here, and not going upstream
 
