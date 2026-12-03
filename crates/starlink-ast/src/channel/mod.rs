@@ -14,6 +14,7 @@ pub(crate) mod base;
 pub mod mocchan;
 pub mod native;
 pub mod source_sink;
+pub mod stcschan;
 
 use std::sync::Arc;
 
@@ -25,6 +26,7 @@ use crate::serial::AnyObject;
 pub use mocchan::{MocChan, MocFormat};
 pub use native::NativeChannel;
 pub use source_sink::{FileSink, FileSource, StringSink, StringSource};
+pub use stcschan::StcsChan;
 
 /// The attributes every Channel has, which control how objects are read
 /// and written.
@@ -83,7 +85,6 @@ impl Default for ChannelConfig {
 
 impl ChannelConfig {
     /// The attributes of an StcsChan, whose `Indent` defaults to 0.
-    #[allow(dead_code)]
     pub(crate) fn stcschan() -> Self {
         Self {
             default_indent: 0,
@@ -551,6 +552,7 @@ mod config_tests {
     #[test]
     fn indent_defaults_to_three_for_a_channel() {
         assert_eq!(ChannelConfig::default().indent(), 3);
+        assert_eq!(ChannelConfig::fitschan().indent(), 3);
         assert!(!ChannelConfig::default().test_indent());
     }
 

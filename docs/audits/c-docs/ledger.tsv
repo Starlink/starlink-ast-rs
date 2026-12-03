@@ -519,12 +519,12 @@ class	StcObsDataLocation	stcobsdatalocation.c	StcObsDataLocation		yes	a type ali
 function	astStcObsDataLocation	stcobsdatalocation.c	StcBuilder::new		yes	one generic builder for the four classes, through StcObsDataLocationBuilder; the header describes the class as StcResourceProfile's does (c-library-quirks.md)
 class	StcResourceProfile	stcresourceprofile.c	StcResourceProfile		yes	a type alias of Stc
 function	astStcResourceProfile	stcresourceprofile.c	StcBuilder::new		yes	one generic builder for the four classes, through StcResourceProfileBuilder; the AstroCoords KeyMaps are given with coords
-class	StcsChan	stcschan.c		not-ported	yes
-attribute	StcsArea	stcschan.c		not-ported	yes
-attribute	StcsCoords	stcschan.c		not-ported	yes
-attribute	StcsProps	stcschan.c		not-ported	yes
-attribute	StcsLength	stcschan.c		not-ported	yes
-function	astStcsChan	stcschan.c		not-ported	yes
+class	StcsChan	stcschan.c	StcsChan		yes
+attribute	StcsArea	stcschan.c	StcsChan::stcs_area		yes
+attribute	StcsCoords	stcschan.c	StcsChan::stcs_coords		yes
+attribute	StcsProps	stcschan.c	StcsChan::stcs_props		yes
+attribute	StcsLength	stcschan.c	StcsChan::stcs_length		yes
+function	astStcsChan	stcschan.c	StcsChan::new		yes
 class	StcSearchLocation	stcsearchlocation.c	StcSearchLocation		yes	a type alias of Stc
 function	astStcSearchLocation	stcsearchlocation.c	StcBuilder::new		yes	one generic builder for the four classes, through StcSearchLocationBuilder; the AstroCoords KeyMaps are given with coords
 class	SwitchMap	switchmap.c	SwitchMap		yes

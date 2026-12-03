@@ -118,3 +118,5 @@ mod test_regionlogic;
 mod test_regions;
 #[path = "../test_regions_c.rs"]
 mod test_regions_c;
+#[path = "../test_stcschan.rs"]
+mod test_stcschan;

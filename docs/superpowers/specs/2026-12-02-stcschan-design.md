@@ -147,7 +147,7 @@ None sets StcsCoords or StcsProps.
 
 `crates/starlink-ast/src/channel/stcschan.rs`, with submodules if the builder finds the file unwieldy (`stcschan/words.rs` for the tokenizer, `stcschan/read.rs`, `stcschan/write.rs`), all private.
 `pub struct StcsChan` is re-exported from `starlink_ast::channel` and the crate root, as `MocChan` is.
-It is `Debug` and `Default` and not `Clone` (the port design: a half-read Channel is not cloned).
+It is `Debug`, `Clone` and `Default`; `AnyObject` derives `Clone`, so every variant must.
 
 Constructors and plumbing as `MocChan`'s: `new`, `from_string`, `with_string_sink`, `from_file`, `to_file`, `into_string`, `set_source`, `set_sink`, SourceFile, SinkFile, Ident and Id.
 
@@ -287,7 +287,6 @@ Each stage ends with the gates of "Tests and gates" item 7 green and the corpus 
 - No C probe and no `cases.rs` for StcsChan: the corpus expectations are authored here and checked by C upstream.
 - The C test program is a new `check_stcs_corpus.c` rather than more documents in `teststcschan.c`, so that it can walk the fixture directory.
 - Three stages with the branch names above.
-- `StcsChan` is not `Clone`, following the port design's statement about stateful I/O classes; `MocChan` derives `Clone` today, which is a small existing divergence from the design, noted and left alone.
 - A write does not change the caller's objects.
   C's `Write` holds the `PROPS` KeyMap (or the KeyMap that is itself the properties) by shared pointer and `WriteRegion` writes `ID`, `REFPOS`, `UNIT`, `TIMESCALE`, `FRAME`, `FLAVOUR`, `ERROR`, `DERROR` and the fill factor into the caller's nested KeyMaps as it goes, and `GetRegionProps` negates the caller's Region in place and back; a second `astWrite` of the same KeyMap in C sees the first write's additions.
   `Channel::write` takes `&AnyObject`, so the port works on copies.
