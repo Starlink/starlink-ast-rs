@@ -58,7 +58,8 @@ fn main() {
 
 /// Run the demonstration on `args`, the command-line arguments after the
 /// program name, returning the text it displays and the exit status: 1
-/// after the usage message, a file that cannot be opened or read as a FrameSet, or a missing NAXIS keyword, as the C program exits, and 0 otherwise.
+/// after the usage message, a file that cannot be opened or read as a FrameSet,
+/// or a missing NAXIS keyword, as the C program exits, and 0 otherwise.
 ///
 /// # Errors
 ///

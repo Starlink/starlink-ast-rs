@@ -78,7 +78,8 @@ fn main() {
 
 /// Run the demonstration on `args`, the command-line arguments after the
 /// program name, returning the text it displays and the exit status: 1
-/// after anything that stops it before the drawing is done, as the C program exits, and 0 otherwise.
+/// after anything that stops it before the drawing is done, as the C program
+/// exits, and 0 otherwise.
 ///
 /// # Errors
 ///
@@ -136,7 +137,12 @@ pub fn run(args: &[String]) -> AstResult<(String, i32)> {
     // if the FITS WCS covers the entire sky, giving the corners of the
     // pixel grid invalid sky positions; the overlap test is then left out.
     match pixbox.map_region(&fset, &fset) {
-        Err(_) => out.push_str("\nContinuing, but omitting overlap test...\n\n"),
+        Err(e) => {
+            // C's error handler reports the error on standard error before
+            // the program clears the status and carries on.
+            eprintln!("{e}");
+            out.push_str("\nContinuing, but omitting overlap test...\n\n");
+        }
         Ok(wcsbox) => {
             // Say whether the FITS grid overlaps the Region read from the
             // STC-S description.
