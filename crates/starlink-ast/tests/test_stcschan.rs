@@ -997,6 +997,132 @@ mod reading {
     }
 }
 
+// Descriptions on which the C library crashes, where the port reports an
+// error or goes on reading; they cannot be corpus documents while C crashes
+// on them (docs/reports/2026-12-02-stcschan-c-defects.md).
+mod c_crashes {
+    use super::read_doc;
+    use starlink_ast::AnyObject;
+    use starlink_ast::error::ErrorCode;
+
+    // C reads the word after `unit` as NULL, since a redshift sub-phrase
+    // ends the text, and compares it with the units it supports, which
+    // crashes; the port reports the NULL word as C's message would show it.
+    #[test]
+    fn a_redshift_unit_at_the_end_of_the_text_is_an_error() {
+        let (result, _) = read_doc("RedshiftInterval 1 2 unit", true, false, false);
+        let err = result.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Badin);
+        assert_eq!(
+            err.message(),
+            "astRead(StcsChan): Unsupported units ((null)) for the redshift sub-phrase \
+             within an STC-S description: 'RedshiftInterval 1 2 unit'."
+        );
+    }
+
+    // C reports the error, then crashes in Read on most runs, depending on
+    // where the address space is laid out.
+    #[test]
+    fn a_three_dimensional_spherical_flavor_is_an_error() {
+        for (text, flavor) in [
+            ("Circle ICRS SPHER3 10 20 30 1", "SPHER3"),
+            ("Circle ICRS UNITSPHER 10 20 1", "UNITSPHER"),
+        ] {
+            let (result, _) = read_doc(text, true, true, true);
+            let err = result.unwrap_err();
+            assert_eq!(err.code(), ErrorCode::Badin, "{text}");
+            assert_eq!(
+                err.message(),
+                format!(
+                    "astRead(StcsChan): Unsupported space 'Flavor' ({flavor}) found in STC-S \
+                     description."
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    // C reads the word after VELOCITY as NULL and matches it against
+    // OPTICAL, which crashes; the port stores no Doppler definition and
+    // reads on.
+    #[test]
+    fn a_redshift_type_at_the_end_of_the_text_reads_without_a_doppler_definition() {
+        let (result, _) = read_doc("Redshift VELOCITY", false, false, true);
+        let Ok(Some(AnyObject::KeyMap(km))) = result else {
+            panic!("the properties are not a KeyMap: {result:?}");
+        };
+        let Some(Some(AnyObject::KeyMap(red))) = km.get_0a("REDSHIFT_PROPS").unwrap() else {
+            panic!("no REDSHIFT_PROPS");
+        };
+        assert_eq!(red.get_0c("TYPE").unwrap().as_deref(), Some("VELOCITY"));
+        assert!(!red.map_has_key("DOPPLERDEF").unwrap());
+    }
+}
+
+// A redshift sub-phrase of type REDSHIFT, the type the reader defaults to,
+// fails to write in C as here, with C's message: C's writer asks for a
+// unit of km/s on its SpecFrame (docs/reports/2026-12-02-stcschan-c-defects.md).
+mod redshift_writes {
+    use super::{read_doc, write_obj};
+    use starlink_ast::error::ErrorCode;
+
+    #[test]
+    fn a_redshift_of_type_redshift_cannot_be_written() {
+        let obj = read_doc("Redshift TOPOCENTER 0.5", true, true, true)
+            .0
+            .unwrap()
+            .unwrap();
+        let (result, lines, _) = write_obj(&obj, 0, None);
+        let err = result.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Badun);
+        assert_eq!(
+            err.message(),
+            "astMatch(SpecFrame): Inappropriate units (km/s) specified for a wavelength axis."
+        );
+        assert!(lines.is_empty(), "{lines:?}");
+    }
+
+    // With a Resolution the writer takes the missing Type to be VELOCITY,
+    // where the reader took it to be REDSHIFT, and writes the redshift 0.5
+    // as an optical velocity; the text is C's.
+    #[test]
+    fn a_redshift_with_a_resolution_is_written_as_a_velocity() {
+        let obj = read_doc("Redshift TOPOCENTER 0.5 Resolution 0.1", true, true, true)
+            .0
+            .unwrap()
+            .unwrap();
+        let (result, lines, _) = write_obj(&obj, 0, None);
+        assert_eq!(result.unwrap(), 1);
+        assert_eq!(
+            lines,
+            ["Redshift TOPOCENTER VELOCITY OPTICAL -299787.45800039015 Resolution 0.1"]
+        );
+    }
+}
+
+// A JD or MJD time is written with as many decimal places as it was read
+// with; one read without a decimal point is written with a "%d" format,
+// for which the Axis formatter casts the value to an integer, in C as here.
+// The corpus document `time-jd` has C's evidence for both.
+mod jd_and_mjd_times {
+    use super::{read_doc, write_obj};
+
+    #[test]
+    fn a_jd_or_mjd_time_is_written_with_its_decimal_places() {
+        for text in [
+            "Time TT TOPOCENTER JD 2450000",
+            "Time TT TOPOCENTER MJD 50000",
+            "Time TT TOPOCENTER JD 2450000.25",
+            "Time TT TOPOCENTER MJD 50000.125",
+        ] {
+            let obj = read_doc(text, true, true, true).0.unwrap().unwrap();
+            let (result, lines, _) = write_obj(&obj, 0, None);
+            assert_eq!(result.unwrap(), 1, "{text}");
+            assert_eq!(lines, [text], "{text}");
+        }
+    }
+}
+
 // Reads whose results were taken from the C library, by an oracle probe of
 // `astRead` on the same text with the same attributes.
 mod oracle {

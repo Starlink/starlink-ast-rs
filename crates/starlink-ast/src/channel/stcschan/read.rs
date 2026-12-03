@@ -47,7 +47,7 @@ use super::super::base::ChannelBase;
 use super::StcsChan;
 use super::words::WordContext;
 use crate::attributes::sscanf;
-use crate::constants::BAD_VALUE;
+use crate::constants::{BAD_VALUE, MAX_STCS_NESTING};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::fitschan::chr_match;
 use crate::frames::find_frame;
@@ -172,10 +172,9 @@ enum LookFor {
     Limits,
     PixSize,
     Position,
-    // C declares POSITION_INTERVAL but never assigns it to look_for; a
-    // PositionInterval is read by `read_space_args`.
-    #[allow(dead_code)]
-    PositionInterval,
+    // C also declares POSITION_INTERVAL here, after POSITION, but never
+    // assigns it to look_for (a PositionInterval is read by
+    // `read_space_args`), so its state is not ported.
     RedshiftIdentifier,
     RedSpecLabel,
     RedSpecValue,
@@ -642,16 +641,24 @@ pub(super) fn read_props(chan: &mut StcsChan) -> AstResult<KeyMap> {
                 if new_word {
                     word = con.next_word(base)?;
                 }
-                let space = spaceid.expect("a flavour is looked for only in a space sub-phrase");
+                // A flavour is looked for only in a space sub-phrase.
+                let Some(space) = spaceid else {
+                    return Err(AstError::new(
+                        ErrorCode::Inter,
+                        "astRead(StcsChan): A space flavour was looked for outside a space \
+                         sub-phrase (internal AST programming error).",
+                    ));
+                };
                 // The context is not yet done, so `word` is not `None`.
-                word = read_space_args(
+                word = Some(read_space_args(
                     base,
                     word.unwrap_or_default(),
                     space,
                     naxes,
                     &mut con,
                     &mut props,
-                )?;
+                    0,
+                )?);
                 new_word = false;
 
                 if spaceid == Some(SpaceId::Position) {
@@ -953,20 +960,9 @@ pub(super) fn read_props(chan: &mut StcsChan) -> AstResult<KeyMap> {
                 } else {
                     break;
                 }
-            }
-
-            // C 4815: C has no state for POSITION_INTERVAL, so it falls to
-            // the report of an unknown look_for value.
-            LookFor::PositionInterval => {
-                return Err(AstError::new(
-                    ErrorCode::Inter,
-                    format!(
-                        "astRead(StcsChan): Illegal look_for value ({}) encountered \
-                         (internal AST programming error).",
-                        look_for as i32
-                    ),
-                ));
-            }
+            } // C 4815: C's report of an unknown look_for value is reached
+              // only by POSITION_INTERVAL, which is never assigned, so the
+              // match here is exhaustive.
         }
 
         // C 4823.
@@ -1103,22 +1099,45 @@ fn read_value_list(
 /// holding their `ID` and arguments, stored under `REGION1`, `REGION2`, ...;
 /// their number is stored under `NREG`.
 ///
+/// `depth` is the number of compound regions the region is an argument of.
+///
 /// Returns the first word after the arguments.
 ///
 /// # Errors
 ///
 /// [`ErrorCode::Badin`] for an argument that is not what the region needs,
-/// a Convex region, or a compound region with the wrong number of argument
-/// regions.
-// C: stcschan.c `ReadSpaceArgs`.
+/// a Convex region, a compound region with the wrong number of argument
+/// regions, or compound regions nested more than [`MAX_STCS_NESTING`] deep.
+// C: stcschan.c `ReadSpaceArgs`. C's one function is split in two here, so
+// that the frame the recursion through compound regions repeats holds only
+// the compound region's state; the order of the reads is C's.
 pub(super) fn read_space_args(
-    base: &mut ChannelBase,
+    base: &ChannelBase,
     word: String,
     spaceid: SpaceId,
     naxes: usize,
     con: &mut WordContext,
     props: &mut KeyMap,
-) -> AstResult<Option<String>> {
+    depth: usize,
+) -> AstResult<String> {
+    match spaceid {
+        SpaceId::Union | SpaceId::Intersection | SpaceId::Difference | SpaceId::Not => {
+            read_compound_args(base, word, spaceid, naxes, con, props, depth)
+        }
+        _ => read_shape_args(base, word, spaceid, naxes, con, props),
+    }
+}
+
+/// [`read_space_args`] for a region that is not compound.
+#[inline(never)]
+fn read_shape_args(
+    base: &ChannelBase,
+    word: String,
+    spaceid: SpaceId,
+    naxes: usize,
+    con: &mut WordContext,
+    props: &mut KeyMap,
+) -> AstResult<String> {
     let mut word = word;
     let mut vals = [0.0; 6];
 
@@ -1312,87 +1331,167 @@ pub(super) fn read_space_args(
         }
 
         SpaceId::Union | SpaceId::Intersection | SpaceId::Difference | SpaceId::Not => {
-            // C 5245: the argument list is enclosed in parentheses.
-            if !word.starts_with('(') {
-                return Err(badin(format!(
-                    "astRead(StcsChan): Expected an opening parenthesis but found '{word}' \
-                     in an STC-S description: '{}'.",
-                    con.fragment()
-                )));
-            }
+            // Dispatched to `read_compound_args` by `read_space_args`.
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                "astRead(StcsChan): A compound region was read as a shape (internal AST \
+                 programming error).",
+            ));
+        }
+    }
+
+    Ok(word)
+}
+
+/// The errors of [`read_compound_args`], kept out of its frame, which the
+/// recursion through nested compound regions repeats.
+enum CompoundError {
+    /// Compound regions nested too deep.
+    TooDeep,
+    /// No opening parenthesis.
+    NoOpening,
+    /// A word that is neither a region nor a closing parenthesis.
+    NotARegion,
+    /// The wrong number of argument regions.
+    Count(i32),
+}
+
+/// The error `kind` for compound region `spaceid` at `word`.
+#[cold]
+#[inline(never)]
+fn compound_error(
+    kind: CompoundError,
+    spaceid: SpaceId,
+    word: &str,
+    con: &WordContext,
+) -> AstError {
+    let fragment = con.fragment();
+    badin(match kind {
+        // A port-only limit: C's ReadSpaceArgs recurses without one.
+        CompoundError::TooDeep => format!(
+            "astRead(StcsChan): Compound regions nested more than {MAX_STCS_NESTING} deep \
+             cannot be read from an STC-S description: '{fragment}'."
+        ),
+        CompoundError::NoOpening => format!(
+            "astRead(StcsChan): Expected an opening parenthesis but found '{word}' in an \
+             STC-S description: '{fragment}'."
+        ),
+        CompoundError::NotARegion => format!(
+            "astRead(StcsChan): Expected a CoordinateArea or a closing parenthesis but \
+             found '{word}' in an STC-S description: '{fragment}'."
+        ),
+        CompoundError::Count(nreg) => match spaceid {
+            SpaceId::Union => format!(
+                "astRead(StcsChan): Less than two CoordinateAreas found within a 'Union' \
+                 element in an STC-S description: '{fragment}'."
+            ),
+            SpaceId::Intersection => format!(
+                "astRead(StcsChan): Less than two CoordinateAreas found within an \
+                 'Intersection' element in an STC-S description: '{fragment}'."
+            ),
+            SpaceId::Difference => format!(
+                "astRead(StcsChan): {nreg} CoordinateArea(s) found within a 'Difference' \
+                 element in an STC-S description: '{fragment}'."
+            ),
+            _ => format!(
+                "astRead(StcsChan): {nreg} CoordinateAreas found within a 'Not' element in \
+                 an STC-S description: '{fragment}'."
+            ),
+        },
+    })
+}
+
+/// [`read_space_args`] for a compound region, whose argument regions are
+/// read by calling it again.
+// C: the Union, Intersection, Difference and Not case of ReadSpaceArgs
+// (5245-5340).
+fn read_compound_args(
+    base: &ChannelBase,
+    word: String,
+    spaceid: SpaceId,
+    naxes: usize,
+    con: &mut WordContext,
+    props: &mut KeyMap,
+    depth: usize,
+) -> AstResult<String> {
+    let mut word = word;
+    if depth >= MAX_STCS_NESTING {
+        return Err(compound_error(CompoundError::TooDeep, spaceid, &word, con));
+    }
+
+    // C 5245: the argument list is enclosed in parentheses.
+    if !word.starts_with('(') {
+        return Err(compound_error(
+            CompoundError::NoOpening,
+            spaceid,
+            &word,
+            con,
+        ));
+    }
+    word.remove(0);
+    if word.is_empty() {
+        word = next_space_word(con, base)?;
+    }
+
+    let mut nreg: i32 = 0;
+    loop {
+        // C 5261: a closing parenthesis ends the list.
+        if word.starts_with(')') {
             word.remove(0);
             if word.is_empty() {
                 word = next_space_word(con, base)?;
             }
-
-            let mut nreg: i32 = 0;
-            loop {
-                // C 5261: a closing parenthesis ends the list.
-                if word.starts_with(')') {
-                    word.remove(0);
-                    if word.is_empty() {
-                        word = next_space_word(con, base)?;
-                    }
-                    break;
-                }
-
-                let Some(new_spaceid) = space_id(&word) else {
-                    return Err(badin(format!(
-                        "astRead(StcsChan): Expected a CoordinateArea or a closing \
-                         parenthesis but found '{word}' in an STC-S description: '{}'.",
-                        con.fragment()
-                    )));
-                };
-
-                let mut new_props = KeyMap::new();
-                new_props.put_0c("ID", &word, None)?;
-                nreg += 1;
-                let key = format!("REGION{nreg}");
-
-                word = next_space_word(con, base)?;
-                word = read_space_args(base, word, new_spaceid, naxes, con, &mut new_props)?
-                    .unwrap_or_default();
-                props.put_0a(&key, AnyObject::KeyMap(Box::new(new_props)), None)?;
-            }
-
-            props.put_0i("NREG", nreg, None)?;
-
-            // C 5305.
-            match spaceid {
-                SpaceId::Union if nreg < 2 => {
-                    return Err(badin(format!(
-                        "astRead(StcsChan): Less than two CoordinateAreas found within a \
-                         'Union' element in an STC-S description: '{}'.",
-                        con.fragment()
-                    )));
-                }
-                SpaceId::Intersection if nreg < 2 => {
-                    return Err(badin(format!(
-                        "astRead(StcsChan): Less than two CoordinateAreas found within an \
-                         'Intersection' element in an STC-S description: '{}'.",
-                        con.fragment()
-                    )));
-                }
-                SpaceId::Difference if nreg != 2 => {
-                    return Err(badin(format!(
-                        "astRead(StcsChan): {nreg} CoordinateArea(s) found within a \
-                         'Difference' element in an STC-S description: '{}'.",
-                        con.fragment()
-                    )));
-                }
-                SpaceId::Not if nreg != 1 => {
-                    return Err(badin(format!(
-                        "astRead(StcsChan): {nreg} CoordinateAreas found within a 'Not' \
-                         element in an STC-S description: '{}'.",
-                        con.fragment()
-                    )));
-                }
-                _ => {}
-            }
+            break;
         }
+
+        let Some(new_spaceid) = space_id(&word) else {
+            return Err(compound_error(
+                CompoundError::NotARegion,
+                spaceid,
+                &word,
+                con,
+            ));
+        };
+
+        let mut new_props = KeyMap::new();
+        new_props.put_0c("ID", &word, None)?;
+        nreg += 1;
+
+        word = next_space_word(con, base)?;
+        word = read_space_args(
+            base,
+            word,
+            new_spaceid,
+            naxes,
+            con,
+            &mut new_props,
+            depth + 1,
+        )?;
+        props.put_0a(
+            &format!("REGION{nreg}"),
+            AnyObject::KeyMap(Box::new(new_props)),
+            None,
+        )?;
     }
 
-    Ok(Some(word))
+    props.put_0i("NREG", nreg, None)?;
+
+    // C 5305.
+    let bad_count = match spaceid {
+        SpaceId::Union | SpaceId::Intersection => nreg < 2,
+        SpaceId::Difference => nreg != 2,
+        _ => nreg != 1,
+    };
+    if bad_count {
+        return Err(compound_error(
+            CompoundError::Count(nreg),
+            spaceid,
+            &word,
+            con,
+        ));
+    }
+
+    Ok(word)
 }
 
 /// The next word of a spatial region's arguments.
@@ -2368,6 +2467,8 @@ pub(super) fn make_space_region(
 }
 
 /// [`make_space_region`] with KeyError set in `props`.
+// C's one function is split in three here, so that the frame the recursion
+// through compound regions repeats holds only the compound region's state.
 fn make_space_region_keyed(
     props: &mut KeyMap,
     frm: &dyn Frame,
@@ -2375,8 +2476,22 @@ fn make_space_region_keyed(
 ) -> AstResult<Option<DynRegion>> {
     // C 2078.
     let id = props.get_0c("ID")?.unwrap_or_default();
-    let spaceid = space_id(&id);
+    match space_id(&id) {
+        Some(
+            spaceid @ (SpaceId::Union | SpaceId::Intersection | SpaceId::Difference | SpaceId::Not),
+        ) => make_compound_region(props, frm, scale, spaceid),
+        spaceid => make_shape_region(props, frm, scale, spaceid),
+    }
+}
 
+/// [`make_space_region_keyed`] for a region that is not compound.
+#[inline(never)]
+fn make_shape_region(
+    props: &mut KeyMap,
+    frm: &dyn Frame,
+    scale: f64,
+    spaceid: Option<SpaceId>,
+) -> AstResult<Option<DynRegion>> {
     // C 2082.
     let naxes = frm.naxes();
     let scaled = |v: Vec<f64>| -> Vec<f64> { v.into_iter().map(|x| x * scale).collect() };
@@ -2482,53 +2597,85 @@ fn make_space_region_keyed(
             ));
         }
 
-        // C 2172: a compound region, its argument regions in the KeyMaps
-        // REGION1, REGION2, ....
-        Some(
-            spaceid @ (SpaceId::Union | SpaceId::Intersection | SpaceId::Difference | SpaceId::Not),
-        ) => {
-            let nreg = props.get_0i("NREG")?.unwrap_or(0);
-            let oper = match spaceid {
-                SpaceId::Union => CmpOperator::Or,
-                SpaceId::Intersection => CmpOperator::And,
-                _ => CmpOperator::Xor,
-            };
-
-            let mut result: Option<DynRegion> = None;
-            for ireg in 0..nreg {
-                let key = format!("REGION{}", ireg + 1);
-                // C 2199: the KeyMap is used in place, as C's is shared.
-                let reg = match props.object_mut(&key) {
-                    Some(AnyObject::KeyMap(reg_props)) => make_space_region(reg_props, frm, scale)?,
-                    _ => {
-                        // C's astMapGet0A reports a missing entry, as
-                        // KeyError is set.
-                        props.get_0a(&key)?;
-                        None
-                    }
-                };
-
-                // C 2208: a Not negates its argument; the others combine the
-                // arguments in turn into CmpRegions.
-                if spaceid == SpaceId::Not {
-                    result = reg.map(|mut reg| {
-                        reg.negate();
-                        reg
-                    });
-                } else if ireg == 0 {
-                    result = reg;
-                } else if let (Some(prev), Some(reg)) = (result.take(), reg) {
-                    result = Some(Box::new(
-                        CmpRegionBuilder::from_dyn(prev, reg, oper)?.build()?,
-                    ));
-                }
-            }
-            result
+        // Dispatched to `make_compound_region` by `make_space_region_keyed`.
+        Some(SpaceId::Union | SpaceId::Intersection | SpaceId::Difference | SpaceId::Not) => {
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                "astRead(StcsChan): A compound region was made as a shape (internal AST \
+                 programming error).",
+            ));
         }
 
         None => None,
     };
 
+    Ok(result)
+}
+
+/// The error of [`make_compound_region`] for an argument region that is
+/// missing, kept out of its frame.
+// C passes the NULL pointer to astCmpRegion or astNegate, which report it.
+#[cold]
+#[inline(never)]
+fn no_argument_region(key: &str) -> AstError {
+    AstError::new(
+        ErrorCode::Inter,
+        format!(
+            "astRead(StcsChan): The compound region's argument {key} gives no region \
+             (internal AST programming error)."
+        ),
+    )
+}
+
+/// [`make_space_region_keyed`] for a compound region, its argument regions
+/// in the KeyMaps `REGION1`, `REGION2`, ..., each made by calling
+/// [`make_space_region`] again.
+// C: the compound case of MakeSpaceRegion (2172-2240).
+fn make_compound_region(
+    props: &mut KeyMap,
+    frm: &dyn Frame,
+    scale: f64,
+    spaceid: SpaceId,
+) -> AstResult<Option<DynRegion>> {
+    let nreg = props.get_0i("NREG")?.unwrap_or(0);
+    let oper = match spaceid {
+        SpaceId::Union => CmpOperator::Or,
+        SpaceId::Intersection => CmpOperator::And,
+        _ => CmpOperator::Xor,
+    };
+
+    let mut result: Option<DynRegion> = None;
+    for ireg in 0..nreg {
+        let key = format!("REGION{}", ireg + 1);
+        // C 2199: the KeyMap is used in place, as C's is shared.
+        let reg = match props.object_mut(&key) {
+            Some(AnyObject::KeyMap(reg_props)) => make_space_region(reg_props, frm, scale)?,
+            _ => {
+                // C's astMapGet0A reports a missing entry, as KeyError is
+                // set.
+                props.get_0a(&key)?;
+                None
+            }
+        };
+        // An argument whose ID names no region gives none; the reader
+        // stores only IDs it knows, so this is not reached from a document.
+        let Some(mut reg) = reg else {
+            return Err(no_argument_region(&key));
+        };
+
+        // C 2208: a Not negates its argument; the others combine the
+        // arguments in turn into CmpRegions.
+        if spaceid == SpaceId::Not {
+            reg.negate();
+            result = Some(reg);
+        } else if let Some(prev) = result.take() {
+            result = Some(Box::new(
+                CmpRegionBuilder::from_dyn(prev, reg, oper)?.build()?,
+            ));
+        } else {
+            result = Some(reg);
+        }
+    }
     Ok(result)
 }
 

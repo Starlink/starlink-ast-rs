@@ -270,8 +270,9 @@ fn get_key_map(km: &KeyMap, key: &str) -> AstResult<Option<KeyMap>> {
 /// is 0 at the top level.
 /// `line`, `crem` and `linelen` are as for [`add_item`].
 ///
-/// Every property read must be present: `km`, and each KeyMap in it, is
-/// left with [KeyError](KeyMap::key_error) cleared.
+/// Every property read must be present: [KeyError](KeyMap::key_error) is
+/// set in `km`, and each KeyMap in it, for the call, and cleared when it
+/// succeeds.
 ///
 /// # Errors
 ///
@@ -281,7 +282,10 @@ fn get_key_map(km: &KeyMap, key: &str) -> AstResult<Option<KeyMap>> {
 ///   have.
 /// - Those of writing to the sink.
 // C: stcschan.c `PutRegionProps`. C sets KeyError on `km` for the call, so
-// a missing property is an error, and clears it on return.
+// a missing property is an error, and clears it on return; after an error,
+// including the two internal errors below, C's astSetKeyError does nothing
+// as the status is set, so KeyError is left set on every error return here
+// too.
 pub(super) fn put_region_props(
     chan: &mut StcsChan,
     km: &mut KeyMap,
@@ -346,17 +350,19 @@ pub(super) fn put_region_props(
                 indent += 3;
             }
 
-            // C passes `id` on to the argument Regions and overwrites it
-            // with each one's identifier, so an argument without one takes
-            // the identifier last read.
-            let mut id = id.to_owned();
             let nreg = km.get_0i("NREG")?.unwrap_or(0);
             for ireg in 1..=nreg {
                 let key = format!("REGION{ireg}");
-                // With KeyError set a missing REGION<n> is an error, so the
-                // `None` arm is not reached.
+                // KeyError is set, so a missing REGION<n> is an error in
+                // `get_key_map` and the `else` is not reached.
                 let Some(mut reg_props) = get_key_map(km, &key)? else {
-                    continue;
+                    return Err(AstError::new(
+                        ErrorCode::Inter,
+                        format!(
+                            "astWrite(StcsChan): No '{key}' property was found \
+                             (internal AST programming error)."
+                        ),
+                    ));
                 };
 
                 if indent > 0 {
@@ -364,11 +370,13 @@ pub(super) fn put_region_props(
                     *crem -= indent;
                 }
 
+                // KeyError, which `KeyMap::set_key_error` sets in the nested
+                // KeyMaps too, as C's astSetKeyError does, makes an argument
+                // Region without an ID an error here, so the identifier C
+                // passes on is always the argument's own.
                 add_item(chan, &reg_props, "ID", None, line, crem, linelen)?;
-                if let Some(reg_id) = reg_props.get_0c("ID")? {
-                    id = reg_id;
-                }
-                put_region_props(chan, &mut reg_props, &id, indent, line, crem, linelen)?;
+                let reg_id = reg_props.get_0c("ID")?.unwrap_or_default();
+                put_region_props(chan, &mut reg_props, &reg_id, indent, line, crem, linelen)?;
 
                 if indent > 0 {
                     put_line(chan, line)?;
@@ -781,6 +789,8 @@ fn store_time_prop(props: &mut KeyMap, frm: &TimeFrame, key: &str, value: f64) -
                     .count()
             });
 
+            // For the "%d" formats the Axis formatter casts the value to an
+            // integer, as C's AxisFormat does.
             if oldval.starts_with("JD") {
                 fmtfrm.set_system(TimeSystem::Jd)?;
                 if ndp > 0 {
