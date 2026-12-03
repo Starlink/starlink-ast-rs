@@ -368,7 +368,7 @@ mod parse_tests {
             let text = std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
             total += parse_oracle(&text).expect("committed oracle parses").len();
         }
-        assert_eq!(total, 2473);
+        assert_eq!(total, 2475);
     }
 }
 
@@ -1785,8 +1785,8 @@ const HEAD_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// `.head` sections the gate compares, exactly, so that a rename, deletion or
 /// addition of a fixture fails it; then the round-trip and equivalence checks
 /// those sections run.
-const HEAD_SECTION_FLOOR: usize = 405;
-const HEAD_RTRIP_CHECKS: usize = 199;
+const HEAD_SECTION_FLOOR: usize = 407;
+const HEAD_RTRIP_CHECKS: usize = 200;
 const HEAD_EQUIV_CHECKS: usize = 0;
 
 /// Is this oracle section a `.head` FITS-read fixture?
@@ -2068,7 +2068,7 @@ fn every_oracle_section_is_gated() {
         ungated.is_empty(),
         "oracle sections covered by no gate:\n{ungated:?}",
     );
-    assert_eq!(total, 2473, "gates must span every section");
+    assert_eq!(total, 2475, "gates must span every section");
 }
 
 /// Fixtures the generator scans that have no oracle section, each with its

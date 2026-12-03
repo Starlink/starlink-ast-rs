@@ -60,6 +60,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 - `starlink-ast`: the `grf` module: the `Grf` trait, through which a Plot will draw, and `LogGrf`, a backend that logs each drawing call as the C library's logging graphics module does.
 - `starlink-ast`: `SvgGrf`, a `Grf` backend that draws to SVG as the C library's logging graphics module does, with `SvgOptions` for the image size: text turns the way its up vector points, in whole degrees (no `transform` when the angle is 0), is drawn over a blanked box by default, and a zero-length up vector is an error while blanking; the FITS plotter's `page_look: false` output blanks as well.
 - `starlink-ast`: `Frame::gap`, `centre`, `abbrev` and `fields`, which choose tick spacing and split and abbreviate formatted axis values for plot annotation, as the C library's do, with `FieldSplit` to hold the fields of a value.
+- `starlink-ast`: `BoxRegionBuilder::from_dyn` and `BoxRegionBuilder::from_dyn_bounds`, which start a Box in a Frame already boxed, such as a FrameSet's pixel Frame taken with `Frame::snapshot`, as `CircleBuilder::from_dyn` does for a Circle.
 
 ### Changed
 

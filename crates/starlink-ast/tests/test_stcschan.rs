@@ -23,6 +23,24 @@
 use starlink_ast::error::AstResult;
 use starlink_ast::{AnyObject, Channel, StcsChan};
 
+// The five demonstration programs, built here as modules so that `demos`
+// can call their `run` functions; each is also an example program.
+#[allow(dead_code)]
+#[path = "../examples/stcschan_demo1.rs"]
+mod stcschan_demo1;
+#[allow(dead_code)]
+#[path = "../examples/stcschan_demo2.rs"]
+mod stcschan_demo2;
+#[allow(dead_code)]
+#[path = "../examples/stcschan_demo3.rs"]
+mod stcschan_demo3;
+#[allow(dead_code)]
+#[path = "../examples/stcschan_demo4.rs"]
+mod stcschan_demo4;
+#[allow(dead_code)]
+#[path = "../examples/stcschan_demo5.rs"]
+mod stcschan_demo5;
+
 /// Read `text` through a StcsChan with ReportLevel 3, as the C test makes its
 /// channel, and the given StcsArea, StcsCoords and StcsProps, returning what
 /// the read gave and the warnings it left.
@@ -1151,5 +1169,267 @@ mod oracle {
             panic!("two selected do not read as a KeyMap");
         };
         assert!(km.map_has_key("AREA").unwrap() && km.map_has_key("COORDS").unwrap());
+    }
+}
+
+// C: the demonstration programs `src/stcschan-demo1.c` to `-demo5.c`, whose
+// output was captured by building each against `reference/starlink-ast/build`
+// with
+//
+//     gcc src/stcschan-demo<n>.c -o stcschan-demo<n> -I "$R" -L "$R" \
+//         -Wl,-rpath,"$R" -Wl,--disable-new-dtags -last -last_pal \
+//         -last_cminpack -last_err -last_grf3d -last_grf_5.6 -last_grf_3.2 \
+//         -last_grf_2.0 -lyaml -lm
+//
+// (`R` the build directory) and running it with `LD_LIBRARY_PATH` unset, in
+// a directory holding `stcs-ex1.txt`, `stcs-ex2.txt`, `stcs-ex1-field.head`
+// and `tan-pv0.head`.
+// The C programs print the file names they are given, so each expectation
+// has the path the test passes in place of the name C was given.
+mod demos {
+    use super::{stcschan_demo1, stcschan_demo2, stcschan_demo3, stcschan_demo4, stcschan_demo5};
+    use crate::common::svg_elements::{self, Kind};
+
+    /// The path of a file under `tests/fixtures/programs/stcschan-demos/`.
+    fn demo_file(name: &str) -> String {
+        format!(
+            "{}/tests/fixtures/programs/stcschan-demos/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    }
+
+    /// The FITS header the demos that read one are given.
+    fn header() -> String {
+        format!(
+            "{}/tests/fixtures/wcsconv/inputs/tan-pv0.head",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    }
+
+    /// A FITS header whose field, 0.3 degrees square at RA 179, Dec -11.5,
+    /// lies inside the Circle of `stcs-ex1.txt`: `tan-pv0.head` moved there,
+    /// without its PV1_0.
+    fn field_header() -> String {
+        demo_file("stcs-ex1-field.head")
+    }
+
+    /// Run demo 3 on `stcs-ex1.txt` and `head`, returning what it displays,
+    /// its exit status and the elements of the SVG it draws.
+    fn run_demo3(head: &str, svg_name: &str) -> (String, i32, Vec<svg_elements::Element>) {
+        let svg_path = format!("{}/{svg_name}", env!("CARGO_TARGET_TMPDIR"));
+        let (out, status) =
+            stcschan_demo3::run(&args(&[&demo_file("stcs-ex1.txt"), head, &svg_path])).unwrap();
+        let svg = std::fs::read_to_string(&svg_path).unwrap();
+        (out, status, svg_elements::parse(&svg))
+    }
+
+    /// Whether `e` is a line in the style demo 3 draws the Region's outline
+    /// in, Colour(border)=4 and Width(border)=8, as `SvgGrf` writes it:
+    /// colour 4 of PLplot's map and a stroke width of 8.
+    fn is_outline(e: &svg_elements::Element) -> bool {
+        matches!(&e.kind, Kind::Polyline { stroke, width } if stroke == "#7fffd4" && width == "8")
+    }
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The two warnings C gives reading `stcs-ex1.txt` or `stcs-ex2.txt`, here
+    /// `file`, at ReportLevel 3, as the demos display them.
+    fn ex1_warnings(file: &str) -> String {
+        format!(
+            "\nThe following warnings were issued reading file '{file}':\n\
+             \n- AST only supports topocentric time frames, so 'TOPOCENTER' will be \
+             used in place of 'GEOCENTER'.\n\
+             \n- AST only supports topocentric sky frames, so 'TOPOCENTER' will be \
+             used in place of 'GEOCENTER'.\n"
+        )
+    }
+
+    // $ ./stcschan-demo1 stcs-ex1.txt 1996-01-01T00:00:15 11:56:00 -11:30:00 1420.4 1000
+    #[test]
+    fn demo1_reports_the_example_position_inside() {
+        let ex1 = demo_file("stcs-ex1.txt");
+        let (out, status) = stcschan_demo1::run(&args(&[
+            &ex1,
+            "1996-01-01T00:00:15",
+            "11:56:00",
+            "-11:30:00",
+            "1420.4",
+            "1000",
+        ]))
+        .unwrap();
+        assert_eq!(status, 0);
+        let want = format!(
+            "0.000173611 3.12414 -0.200713 1420.4 1000 \n\
+             \nThe position ( MJD=1996-01-01T00:00:15, RA=11:56:00, Dec=-11:30:00, \
+             FREQ=1420.4, VOPT=1000 ) is INSIDE the region read from file '{ex1}'.\n\n\
+             {}",
+            ex1_warnings(&ex1)
+        );
+        assert_eq!(out, want);
+    }
+
+    // $ ./stcschan-demo1 stcs-ex1.txt 1996-01-01T00:00:15 2:00:00 40:00:00 1420.4 1000
+    #[test]
+    fn demo1_reports_a_far_position_outside() {
+        let ex1 = demo_file("stcs-ex1.txt");
+        let (out, status) = stcschan_demo1::run(&args(&[
+            &ex1,
+            "1996-01-01T00:00:15",
+            "2:00:00",
+            "40:00:00",
+            "1420.4",
+            "1000",
+        ]))
+        .unwrap();
+        assert_eq!(status, 0);
+        let want = format!(
+            "0.000173611 0.523599 0.698132 1420.4 1000 \n\
+             \nThe position ( MJD=1996-01-01T00:00:15, RA=2:00:00, Dec=40:00:00, \
+             FREQ=1420.4, VOPT=1000 ) is OUTSIDE the region read from file '{ex1}'.\n\n\
+             {}",
+            ex1_warnings(&ex1)
+        );
+        assert_eq!(out, want);
+    }
+
+    // $ ./stcschan-demo1 stcs-ex1.txt
+    #[test]
+    fn demo1_lists_the_axes_when_no_position_is_given() {
+        let ex1 = demo_file("stcs-ex1.txt");
+        let (out, status) = stcschan_demo1::run(&args(&[&ex1])).unwrap();
+        assert_eq!(status, 1);
+        let want = format!(
+            "The coordinate system read from file '{ex1}' has 5 axes, but 0 axis values \
+             were supplied on the command line. Values are required for the following axes:\n\
+             \x20  Axis 1: Modified Julian Date offset from 1996-01-01  (d)\n\
+             \x20  Axis 2: Right ascension (hh:mm:ss.s)\n\
+             \x20  Axis 3: Declination (ddd:mm:ss)\n\
+             \x20  Axis 4: Frequency (MHz)\n\
+             \x20  Axis 5: Optical velocity (km/s)\n"
+        );
+        assert_eq!(out, want);
+    }
+
+    // $ ./stcschan-demo2 tan-pv0.head
+    #[test]
+    fn demo2_writes_the_header_footprint() {
+        let (out, status) = stcschan_demo2::run(&args(&[&header()])).unwrap();
+        assert_eq!(status, 0);
+        assert_eq!(
+            out,
+            "Polygon J2000 TOPOCENTER -179.7873 45.1498 -179.7884 44.84981 179.7884 \
+             44.84981 179.7873 45.1498 \n"
+        );
+    }
+
+    // $ ./stcschan-demo2 stcs-ex1-field.head
+    #[test]
+    fn demo2_writes_the_field_footprint() {
+        let (out, status) = stcschan_demo2::run(&args(&[&field_header()])).unwrap();
+        assert_eq!(status, 0);
+        assert_eq!(
+            out,
+            "Polygon J2000 TOPOCENTER 179.153 -11.34996 179.1532 -11.64996 178.8468 \
+             -11.64996 178.847 -11.34996 \n"
+        );
+    }
+
+    // $ ./stcschan-demo3 stcs-ex1.txt stcs-ex1-field.head /null
+    // with the PGPLOT calls answered by a stub whose `cpgbeg` opens no device,
+    // so C prints its overlap verdict, draws nothing and exits 1, as it does
+    // when no device opens; the port draws, and exits 0.
+    #[test]
+    fn demo3_outlines_the_region_around_a_field_it_contains() {
+        let (out, status, elements) = run_demo3(&field_header(), "stcschan-demo3-field.svg");
+        assert_eq!(status, 0);
+        assert_eq!(
+            out,
+            "\nThe FITS grid is completely contained within the STC-S AstroCoordsArea\n\n"
+        );
+        let grid = elements
+            .iter()
+            .filter(|e| matches!(e.kind, Kind::Polyline { .. }) && !is_outline(e))
+            .count();
+        assert!(grid > 0, "the SVG has no grid lines");
+        assert!(
+            elements.iter().any(is_outline),
+            "the SVG has no line in the outline's style"
+        );
+    }
+
+    // $ ./stcschan-demo3 stcs-ex1.txt tan-pv0.head /null
+    // with the stub `cpgbeg` as above.
+    #[test]
+    fn demo3_draws_no_outline_for_a_field_it_misses() {
+        let (out, status, elements) = run_demo3(&header(), "stcschan-demo3-far.svg");
+        assert_eq!(status, 0);
+        assert_eq!(
+            out,
+            "\nThere is no overlap between the FITS grid and the STC-S AstroCoordsArea\n\n"
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| matches!(e.kind, Kind::Polyline { .. })),
+            "the SVG has no grid lines"
+        );
+        assert!(
+            !elements.iter().any(is_outline),
+            "the SVG outlines a Region outside the plot"
+        );
+    }
+
+    // $ ./stcschan-demo4-fixed stcs-ex1.txt stcs-ex2.txt
+    // where stcschan-demo4-fixed is stcschan-demo4.c with the warnings test
+    // at line 238 corrected from `!status` to `!*status`:
+    //     if( warnings && !*status && astOK ) {
+    #[test]
+    fn demo4_reports_partial_overlap_of_ex1_and_ex2() {
+        let ex1 = demo_file("stcs-ex1.txt");
+        let ex2 = demo_file("stcs-ex2.txt");
+        let (out, status) = stcschan_demo4::run(&args(&[&ex1, &ex2])).unwrap();
+        assert_eq!(status, 0);
+        let want = format!(
+            "{}{}\n   There is partial overlap between the two Regions.\n\n",
+            ex1_warnings(&ex1),
+            ex1_warnings(&ex2)
+        );
+        assert_eq!(out, want);
+    }
+
+    // $ ./stcschan-demo5-fixed stcs-ex2.txt stcs-ex1.txt
+    // where stcschan-demo5-fixed is stcschan-demo5.c with the warnings test
+    // at line 270 corrected from `!status` to `!*status`:
+    //     if( warnings && !*status && astOK ) {
+    #[test]
+    fn demo5_rewrites_ex2_in_ex1s_system() {
+        let ex1 = demo_file("stcs-ex1.txt");
+        let ex2 = demo_file("stcs-ex2.txt");
+        let (out, status) = stcschan_demo5::run(&args(&[&ex2, &ex1])).unwrap();
+        assert_eq!(status, 0);
+        let want = format!(
+            "{}{}TimeInterval TT TOPOCENTER 1996-01-01T00:00:00.0 1996-01-01T00:30:00.0 \
+             Error 1.2 Circle ICRS TOPOCENTER 179.5 -11.5 0.5 Error 0.000889 0.0008890014 \
+             Spectral BARYCENTER 1420.4 unit MHz RedshiftInterval BARYCENTER VELOCITY \
+             OPTICAL 200 2300 \n",
+            ex1_warnings(&ex2),
+            ex1_warnings(&ex1)
+        );
+        assert_eq!(out, want);
+    }
+
+    // $ ./stcschan-demo4
+    // $ ./stcschan-demo5
+    // C prints its usage line, which names the program, and exits 1.
+    #[test]
+    fn demos_4_and_5_exit_1_without_two_files() {
+        let (out, status) = stcschan_demo4::run(&args(&[])).unwrap();
+        assert_eq!(status, 1);
+        assert_eq!(out, "Usage: stcschan_demo4 <stcs-file1> <stcs-file2> \n");
+        let (out, status) = stcschan_demo5::run(&args(&[])).unwrap();
+        assert_eq!(status, 1);
+        assert_eq!(out, "Usage: stcschan_demo5 <stcs-file1> <stcs-file2> \n");
     }
 }

@@ -117,9 +117,9 @@ impl BoxRegionBuilder {
         Self::from_dyn(Box::new(frame), centre, corner)
     }
 
-    /// [`new`](Self::new) for a Frame already boxed.
+    /// [`new`](Self::new) for a Frame already boxed, such as a [`Frame::snapshot`].
     // C: `astBox( frame, 0, centre, corner, ... )` takes any Frame.
-    pub(crate) fn from_dyn(frame: DynFrame, centre: Vec<f64>, corner: Vec<f64>) -> AstResult<Self> {
+    pub fn from_dyn(frame: DynFrame, centre: Vec<f64>, corner: Vec<f64>) -> AstResult<Self> {
         let naxes = frame.naxes();
         if centre.len() != naxes {
             return Err(AstError::new(
@@ -168,9 +168,9 @@ impl BoxRegionBuilder {
         Self::from_dyn_bounds(Box::new(frame), lbnd, ubnd)
     }
 
-    /// [`from_bounds`](Self::from_bounds) for a Frame already boxed.
+    /// [`from_bounds`](Self::from_bounds) for a Frame already boxed, such as a [`Frame::snapshot`].
     // C: `astBox( frame, 1, lbnd, ubnd, ... )` takes any Frame.
-    pub(crate) fn from_dyn_bounds(frame: DynFrame, lbnd: &[f64], ubnd: &[f64]) -> AstResult<Self> {
+    pub fn from_dyn_bounds(frame: DynFrame, lbnd: &[f64], ubnd: &[f64]) -> AstResult<Self> {
         let naxes = frame.naxes();
         if lbnd.len() != naxes {
             return Err(AstError::new(
