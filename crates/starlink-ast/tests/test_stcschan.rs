@@ -27,6 +27,12 @@ mod attributes {
     }
 
     #[test]
+    fn string_constructors_keep_the_default_indent() {
+        assert_eq!(StcsChan::from_string("").config().indent(), 0);
+        assert_eq!(StcsChan::with_string_sink().config().indent(), 0);
+    }
+
+    #[test]
     fn set_test_clear_cycle() {
         let mut chan = StcsChan::new();
 

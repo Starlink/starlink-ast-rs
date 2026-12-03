@@ -154,6 +154,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The `badmat` warning is never given, as reading a matrix that cannot be inverted fails first](#the-badmat-warning-is-never-given-as-reading-a-matrix-that-cannot-be-inverted-fails-first)
 - [A QV card with a string value crashes SpecTrans](#a-qv-card-with-a-string-value-crashes-spectrans)
 - [An IsA or End item written as an Object value crashes the reader](#an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
+- [A StcsChan dump with a set StcsCoords or StcsProps cannot be read back](#a-stcschan-dump-with-a-set-stcscoords-or-stcsprops-cannot-be-read-back)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2223,6 +2224,20 @@ A line `IsA =` or `End =` in a dump reads as an item named `isa` or `end` whose 
 `ReadClassData` tests the name before the value, takes it for the end of a class's data, and passes the NULL value to `strcmp`, which segfaults (fe26cc9b, macOS arm64; one input of the `native_read` fuzz corpus).
 The port reads the line as the item it is, and the dump then fails with "Unexpected end of input"; `crates/starlink-ast/tests/regressions/native_read/isa-item-given-an-object` and `end-item-given-an-object` hold it.
 A C fix: test that the value is not NULL before taking `isa` or `end` as a keyword, as `GetNextData` makes them only with a class name.
+
+### A StcsChan dump with a set StcsCoords or StcsProps cannot be read back
+
+C location: `channel.c` (`ReadNextData`, the "Cannot interpret the input data" error) and `stcschan.c` `Dump` (stcschan.c:8049-8074).
+
+The Native reader matches a value name of at most eight characters (`%*8[^ \t=]`).
+`Dump` writes `StcsCoords` (ten characters) and `StcsProps` (nine), so a StcsChan dump with either attribute set reports `AST__BADIN` when read back, and a StcsChan with either set cannot be saved and restored.
+`StcsArea` (eight characters) and `StcsLen` read back.
+Oracle-verified: `stcschan_set` in `tools/oracle_fixtures/channel_dump_probe.c`.
+
+The port mirrors it, since its Native parser has the same eight-character limit (`unreadable_dumps_match_c` in `crates/starlink-ast/tests/test_channel_dump_oracle.rs`).
+The fix is to write names of at most eight characters, such as `StcsCrd` and `StcsPrp`, with the loader reading the same.
+
+Separately, `astLoadStcsChan` stores `StcsLen` as read instead of through `SetStcsLength`, so a negative `StcsLen` in a dump survives a load although the setter would clamp it to zero (`stcschan_negative_len`); the port stores it as read.
 
 ## Addressed here, and not going upstream
 

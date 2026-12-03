@@ -37,7 +37,7 @@ use super::source_sink::{FileSink, FileSource};
 use super::{Channel, ChannelConfig, Sink, Source};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
-use crate::serial::AnyObject;
+use crate::serial::{AnyObject, Node, Serializable};
 
 /// The default `StcsArea`.
 const DEFAULT_STCS_AREA: bool = true;
@@ -150,6 +150,126 @@ impl StcsChan {
     /// Set a custom sink for writing.
     pub fn set_sink(&mut self, sink: Box<dyn Sink>) {
         self.base.set_sink(sink);
+    }
+
+    /// The SourceFile attribute: the name of a text file from which the
+    /// StcsChan reads, or `None` when unset.
+    ///
+    /// Default: unset, when the text comes from the [source](Self::set_source),
+    /// or from standard input if there is none.
+    ///
+    /// When it is set, the file is used in place of the source.
+    /// It is opened by the first read after the attribute is set, which
+    /// fails if the file cannot be opened.
+    /// Setting the attribute again or clearing it closes the file.
+    /// A clone does not inherit it.
+    #[doc(alias = "SourceFile")]
+    pub fn source_file(&self) -> Option<&str> {
+        self.base.source_file()
+    }
+
+    /// Set [`source_file`](Self::source_file), closing any file open for the
+    /// last value.
+    pub fn set_source_file(&mut self, source_file: &str) {
+        self.base.set_source_file(source_file);
+    }
+
+    /// Whether [`source_file`](Self::source_file) is set.
+    pub fn test_source_file(&self) -> bool {
+        self.base.source_file().is_some()
+    }
+
+    /// Clear [`source_file`](Self::source_file), closing any file open for it.
+    /// Reads then return to the source, or to standard input if there is
+    /// none.
+    pub fn clear_source_file(&mut self) {
+        self.base.clear_source_file();
+    }
+
+    /// The SinkFile attribute: the name of a text file to which the StcsChan
+    /// writes, or `None` when unset.
+    ///
+    /// Default: unset, when the text goes to the [sink](Self::set_sink), or
+    /// to standard output if there is none.
+    ///
+    /// When it is set, the file is used in place of the sink.
+    /// It is created, replacing any file of that name, by the first write
+    /// after the attribute is set, which fails if it cannot be created.
+    /// Setting the attribute again or clearing it closes the file.
+    /// A clone does not inherit it.
+    #[doc(alias = "SinkFile")]
+    pub fn sink_file(&self) -> Option<&str> {
+        self.base.sink_file()
+    }
+
+    /// Set [`sink_file`](Self::sink_file), closing any file open for the
+    /// last value.
+    pub fn set_sink_file(&mut self, sink_file: &str) {
+        self.base.set_sink_file(sink_file);
+    }
+
+    /// Whether [`sink_file`](Self::sink_file) is set.
+    pub fn test_sink_file(&self) -> bool {
+        self.base.sink_file().is_some()
+    }
+
+    /// Clear [`sink_file`](Self::sink_file), closing any file open for it.
+    /// Writes then return to the sink, or to standard output if there is
+    /// none.
+    pub fn clear_sink_file(&mut self) {
+        self.base.clear_sink_file();
+    }
+
+    /// The Ident attribute: a permanent string identifying this StcsChan.
+    ///
+    /// A clone keeps it, and it is written to and read back from a Native
+    /// dump.
+    /// Default: an empty string.
+    #[doc(alias = "Ident")]
+    pub fn ident(&self) -> &str {
+        self.base.ident.as_deref().unwrap_or("")
+    }
+
+    /// Set [`ident`](Self::ident).
+    pub fn set_ident(&mut self, ident: &str) {
+        self.base.ident = Some(ident.to_string());
+    }
+
+    /// Whether [`ident`](Self::ident) is set.
+    pub fn test_ident(&self) -> bool {
+        self.base.ident.is_some()
+    }
+
+    /// Clear [`ident`](Self::ident).
+    pub fn clear_ident(&mut self) {
+        self.base.ident = None;
+    }
+
+    /// The ID attribute: a string identifying this StcsChan, which the library
+    /// does not use.
+    ///
+    /// It is written to and read back from a Native dump, but unlike
+    /// [`ident`](Self::ident) a clone does not keep it.
+    /// Default: an empty string.
+    // C's `astCopy` does not copy the ID.
+    #[doc(alias = "ID")]
+    pub fn id(&self) -> &str {
+        self.base.id.get()
+    }
+
+    /// Set [`id`](Self::id).
+    pub fn set_id(&mut self, id: &str) {
+        self.base.id.set(id);
+    }
+
+    /// Whether [`id`](Self::id) is set.
+    pub fn test_id(&self) -> bool {
+        self.base.id.test()
+    }
+
+    /// Clear [`id`](Self::id).
+    pub fn clear_id(&mut self) {
+        self.base.id.clear();
     }
 
     /// The `StcsArea` attribute: whether a read returns the Region of the
@@ -281,5 +401,84 @@ impl Channel for StcsChan {
 
     fn config_mut(&mut self) -> &mut ChannelConfig {
         &mut self.base.config
+    }
+}
+
+impl Serializable for StcsChan {
+    fn class_name(&self) -> &'static str {
+        "StcsChan"
+    }
+
+    /// stcschan.c `Dump`, after the Object and Channel parts.
+    fn to_node(&self) -> AstResult<Node> {
+        let mut node = Node::new("StcsChan");
+        node.class_comment = Some("STC-S I/O Channel".to_string());
+        self.base.write_parts(&mut node, false);
+        let area = self.stcs_area();
+        node.write_int(
+            "StcsArea",
+            self.test_stcs_area(),
+            false,
+            i64::from(area),
+            if area {
+                "Read the STC CoordinatesArea component"
+            } else {
+                "Do not read the STC CoordinatesArea component"
+            },
+        );
+        let coords = self.stcs_coords();
+        node.write_int(
+            "StcsCoords",
+            self.test_stcs_coords(),
+            false,
+            i64::from(coords),
+            if coords {
+                "Read the STC Coordinates component"
+            } else {
+                "Do not read the STC Coordinates component"
+            },
+        );
+        let props = self.stcs_props();
+        node.write_int(
+            "StcsProps",
+            self.test_stcs_props(),
+            false,
+            i64::from(props),
+            if props {
+                "Read the STC-S properties"
+            } else {
+                "Do not read the STC-S properties"
+            },
+        );
+        node.write_int(
+            "StcsLen",
+            self.test_stcs_length(),
+            false,
+            i64::from(self.stcs_length()),
+            "STC-S buffer length",
+        );
+        Ok(node)
+    }
+
+    /// stcschan.c `astLoadStcsChan`: the three flags go through their
+    /// setters, but `StcsLen` is stored as read, so a negative value
+    /// survives a load although the setter would make it zero.
+    fn from_node(node: &Node) -> AstResult<Self> {
+        let mut ch = StcsChan::new();
+        (ch.base.id, ch.base.ident) = super::base::read_parts(node, &mut ch.base.config);
+        let part = node.section("StcsChan");
+        if let Some(v) = part.get_int_any_if_set("StcsArea") {
+            ch.set_stcs_area(v != 0);
+        }
+        if let Some(v) = part.get_int_any_if_set("StcsCoords") {
+            ch.set_stcs_coords(v != 0);
+        }
+        if let Some(v) = part.get_int_any_if_set("StcsProps") {
+            ch.set_stcs_props(v != 0);
+        }
+        if let Some(v) = part.get_int_any_if_set("StcsLen") {
+            ch.stcs_length = Some(v as i32);
+        }
+        Ok(ch)
     }
 }
