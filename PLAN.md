@@ -414,6 +414,13 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 
 ## 8. Upstream syncs
 
+### Pending upstream: `u/timj/stcs-corpus` at `f4957c34`
+
+The branch `u/timj/stcs-corpus` in `reference/starlink-ast`, three commits on `37f52a20` with head `f4957c34`, is waiting to be pushed and merged upstream.
+It holds the `stcschan.c` fix for a time sub-phrase starting with `Time`, the `!*status` fix in `stcschan-demo4.c` and `stcschan-demo5.c`, the STC-S corpus `fixtures/stcs/` and the demo inputs `fixtures/programs/stcschan-demos/` mirrored from this repository, the C checker `check_stcs_corpus` with one `stcs_corpus_<name>` ctest per `corpus.txt` row, `teststcschan.c` comparing the regenerated `stcschan-test1-doc3-props.ast` as dump text, and the `headers.oracle` section of `programs/stcschan-demos/stcs-ex1-field.head`.
+The superproject's pin stays at `37f52a20`, so the `fixture-mirror` CI job is red until the branch merges upstream; the pin then moves as a sync under the protocol in `CLAUDE.md`, after which `fixture-mirror` is green again.
+`tools/oracle_fixtures/check_probes_fresh.sh fixture_full_dump_probe` reports SAME at the pinned submodule too, as it dumps this repository's fixture tree (`probes.tsv` runs it in `crates/starlink-ast/tests/fixtures`) and none of those dumps passes through the `stcschan.c` fix.
+
 ### Done: sync to `37f52a20` (Starlink/ast PRs 119, 120 and 122)
 
 The pin moved from `51123135` to `37f52a20` (Starlink/ast PR #119 `oracle-coverage`, PR #120 `wcsdiff` and PR #122 `stcschan-c-fixes`: 31 commits and three merges), in one stage on `u/timj/sync-c-37f52a20`, done 2026-12-02.

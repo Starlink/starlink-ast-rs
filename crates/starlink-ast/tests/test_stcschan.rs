@@ -8,13 +8,11 @@
 //! Divergences from the C test:
 //! - Each document is read through its own channel, made by [`read_doc`],
 //!   where C reuses one channel and its source callback.
-//! - C compares the PROPS KeyMap of `doc3` with
-//!   `stcschan-test1-doc3-props.ast` through `astEqual`, which a KeyMap does
-//!   not override, so C compares only the class: the fixture does not hold
-//!   the KeyMap C reads (it has no `D*` or `MJD*` entries, and its `ID` and
-//!   `REFPOS` words are normalized).
-//!   The comparison here is the same class check, together with the entries
-//!   the C library was seen to return for `doc3`.
+//! - C compares the Native dump of the PROPS KeyMap of `doc3`, read with
+//!   StcsArea, StcsCoords and StcsProps all set, with
+//!   `stcschan-test1-doc3-props.ast` as text; the comparison here dumps the
+//!   KeyMap read with StcsProps alone, which is the same KeyMap, and also
+//!   checks the entries the C library was seen to return for `doc3`.
 //! - Each write goes through its own channel too, made by [`write_obj`] with
 //!   the Indent and StcsLength C's channel has at that point.
 //! - C's sink strips trailing blanks from each line before comparing it, so
@@ -279,7 +277,8 @@ mod attributes {
 // C: teststcschan.c `test1`.
 mod test1 {
     use super::{
-        DOC1, DOC2, DOC3, DOC4, DOC5, DOC6, asserta, assertd, read_doc, read_fixture, write_obj,
+        DOC1, DOC2, DOC3, DOC4, DOC5, DOC6, asserta, assertd, fixture, read_doc, read_fixture,
+        write_obj,
     };
     use starlink_ast::AnyObject;
     use starlink_ast::constants::BAD_VALUE;
@@ -342,11 +341,16 @@ mod test1 {
         let Some(AnyObject::KeyMap(props)) = result.unwrap() else {
             panic!("doc3 PROPS is not a KeyMap");
         };
-        // C's astEqual on a KeyMap compares the class alone.
-        assert!(matches!(
-            read_fixture("stcschan-test1-doc3-props.ast"),
-            AnyObject::KeyMap(_)
-        ));
+        // C's astEqual on a KeyMap compares the class alone, so the dump
+        // text is compared, as C's test compares it.
+        let dump = super::super::common::native_dump(&AnyObject::KeyMap(props.clone()))
+            .expect("the KeyMap dumps");
+        let want = std::fs::read_to_string(fixture("stcschan-test1-doc3-props.ast"))
+            .expect("fixture is readable");
+        assert_eq!(
+            dump, want,
+            "the dump of doc3's PROPS differs from stcschan-test1-doc3-props.ast"
+        );
 
         // What the C library returns for doc3 (an oracle probe of
         // `astRead` with StcsProps alone set): the words as written, the
