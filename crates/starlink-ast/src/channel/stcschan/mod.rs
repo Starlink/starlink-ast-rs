@@ -39,6 +39,10 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
 use crate::serial::{AnyObject, Node, Serializable};
 
+// The reader, which calls the tokenizer, comes after it.
+#[allow(dead_code)]
+mod words;
+
 /// The default `StcsArea`.
 const DEFAULT_STCS_AREA: bool = true;
 /// The default `StcsCoords`.
