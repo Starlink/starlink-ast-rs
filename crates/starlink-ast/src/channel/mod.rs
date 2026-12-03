@@ -46,7 +46,7 @@ pub use source_sink::{FileSink, FileSource, StringSink, StringSource};
 ///   rather than a warning.
 // C: the Channel class's attributes (channel.c). A Channel's dump records
 // only those that are set.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelConfig {
     comment: Option<bool>,
     full: Option<i32>,
@@ -60,9 +60,37 @@ pub struct ChannelConfig {
     /// The class's default `Full`: -1 for a FitsChan (fitschan.c
     /// `GetFull`), 0 otherwise.
     default_full: i32,
+    /// The class's default `Indent`: 0 for an StcsChan (stcschan.c
+    /// `GetIndent`), 3 otherwise.
+    default_indent: i32,
+}
+
+impl Default for ChannelConfig {
+    fn default() -> Self {
+        Self {
+            comment: None,
+            full: None,
+            skip: None,
+            strict: None,
+            indent: None,
+            report_level: None,
+            default_skip: false,
+            default_full: 0,
+            default_indent: 3,
+        }
+    }
 }
 
 impl ChannelConfig {
+    /// The attributes of an StcsChan, whose `Indent` defaults to 0.
+    #[allow(dead_code)]
+    pub(crate) fn stcschan() -> Self {
+        Self {
+            default_indent: 0,
+            ..Self::default()
+        }
+    }
+
     /// The attributes of a FitsChan, whose `Skip` defaults to true and
     /// `Full` to -1.
     pub(crate) fn fitschan() -> Self {
@@ -230,7 +258,7 @@ impl ChannelConfig {
     /// The `Indent` attribute: the number of spaces by which written text
     /// indents each level of nested objects.
     ///
-    /// Default: 3.
+    /// Default: 3 for every channel class except an StcsChan, where it is 0.
     ///
     /// With Indent 0, or a negative Indent, nested objects are not
     /// indented, though every line still starts with one character, a
@@ -241,7 +269,7 @@ impl ChannelConfig {
     /// [`FitsChan`]: crate::fitschan::FitsChan
     #[doc(alias = "Indent")]
     pub fn indent(&self) -> i32 {
-        self.indent.unwrap_or(3)
+        self.indent.unwrap_or(self.default_indent)
     }
 
     /// Set the [Indent](Self::indent) attribute.
@@ -514,4 +542,26 @@ pub trait Channel {
 
     /// The Channel's attributes, to change.
     fn config_mut(&mut self) -> &mut ChannelConfig;
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::ChannelConfig;
+
+    #[test]
+    fn indent_defaults_to_three_for_a_channel() {
+        assert_eq!(ChannelConfig::default().indent(), 3);
+        assert!(!ChannelConfig::default().test_indent());
+    }
+
+    #[test]
+    fn indent_defaults_to_zero_for_an_stcschan() {
+        let mut config = ChannelConfig::stcschan();
+        assert_eq!(config.indent(), 0);
+        assert!(!config.test_indent());
+        config.set_indent(2);
+        assert_eq!(config.indent(), 2);
+        config.clear_indent();
+        assert_eq!(config.indent(), 0);
+    }
 }
