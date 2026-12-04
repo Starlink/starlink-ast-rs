@@ -372,7 +372,9 @@ pub struct MocSettings {
     pub on: bool,
     /// The Moc's MaxOrder.
     pub order: i32,
-    /// Whether MinOrder is set to MaxOrder, so every cell is at one order.
+    /// Whether MinOrder is set to MaxOrder, so the search tests cells down to
+    /// the requested order and a region smaller than a cell at the default
+    /// MinOrder is not missed.
     pub min_equals_max: bool,
     /// Whether the CDS MOC layer is drawn, when [`cds_available`].
     pub cds: bool,
@@ -443,8 +445,7 @@ pub fn status_text(
     elapsed: Duration,
     reason: Option<&str>,
 ) -> String {
-    let mut text =
-        format!("Order {order}: {cells} cells, {filled} filled, {skipped} outlined only");
+    let mut text = format!("Order {order}: {cells} cells, {filled} filled, {skipped} not filled");
     if let (Some(ast), Some(cds)) = (ast_only, cds_only) {
         text.push_str(&format!("; AST only {ast}, CDS only {cds}"));
     }
@@ -1155,7 +1156,7 @@ mod tests {
         );
         assert_eq!(
             s,
-            "Order 8: 1525 cells, 1500 filled, 25 outlined only; AST only 12, CDS only 40; add_region 0.022 s"
+            "Order 8: 1525 cells, 1500 filled, 25 not filled; AST only 12, CDS only 40; add_region 0.022 s"
         );
         let s = status_text(
             8,
@@ -1169,7 +1170,7 @@ mod tests {
         );
         assert_eq!(
             s,
-            "Order 8: 0 cells, 0 filled, 0 outlined only; add_region 0.001 s; 0 cells: the point contains no cell center"
+            "Order 8: 0 cells, 0 filled, 0 not filled; add_region 0.001 s; 0 cells: the point contains no cell center"
         );
     }
 

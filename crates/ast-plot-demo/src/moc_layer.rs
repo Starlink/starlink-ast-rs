@@ -421,6 +421,14 @@ mod tests {
         let d = doc("polygon");
         let built = build_moc(d.region.as_ref(), 8, true).unwrap();
         assert_eq!(empty_reason(d.region.as_ref(), &built.moc).unwrap(), None);
+        // At AST's default MinOrder the search misses a small circle.
+        let d = doc("circle-error-range");
+        let built = build_moc(d.region.as_ref(), 8, false).unwrap();
+        assert_eq!(built.moc.moc_length().unwrap(), 0);
+        assert_eq!(
+            empty_reason(d.region.as_ref(), &built.moc).unwrap(),
+            Some("0 cells: no cell center lies inside the region at this order")
+        );
     }
 
     #[test]

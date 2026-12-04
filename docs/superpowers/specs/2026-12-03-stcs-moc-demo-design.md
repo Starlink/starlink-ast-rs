@@ -67,7 +67,7 @@ The user chose A because the demo has to demonstrate that AST is working properl
 
 ### The library: a cell's boundary
 
-`Moc::cell_boundary(order: i32, npix: i64, points_per_edge: usize) -> AstResult<Vec<[f64; 2]>>`, a public method on `Moc`, returns the ICRS (RA, Dec) in radians of points round the boundary of the nested HEALPix cell `npix` at `order`: the four corners, each followed by `points_per_edge - 1` points evenly spaced along the edge to the next corner in the HPX12 grid, so `4 * points_per_edge` points in all, anticlockwise on the sky, the first being the corner at grid offset (−½, −½) from the cell's center.
+`Moc::cell_boundary(order: i32, npix: i64, points_per_edge: usize) -> AstResult<Vec<[f64; 2]>>`, a public method on `Moc`, returns the ICRS (RA, Dec) in radians of points round the boundary of the nested HEALPix cell `npix` at `order`: the four corners, each followed by `points_per_edge - 1` points evenly spaced along the edge to the next corner in the HPX12 grid, so `4 * points_per_edge` points in all, in cyclic order round the cell, the first being the corner at grid offset (−½, −½) from the cell's center.
 With `points_per_edge` 1 it is the four corners.
 It is computed exactly as the boundary mesh computes corners today: `nested_to_xy` for the cell's grid position, offsets in the HPX12 grid, and the cached grid-to-ICRS mapping of `hpx12_grid_to_icrs(order)`, so a cell's public corners and the corners the boundary mesh uses for the same cell are the same numbers.
 Errors: `order` outside 0..=27, `npix` outside the cell count of that order, or `points_per_edge` 0 give the error `add_cell` gives for the same inputs, or a `Badin`-class error for the zero.
@@ -98,7 +98,8 @@ Reading uses the public API only (`StcsChan::from_string`, `set_stcs_area`, `Cha
 The Plot is built as the 2-D cases build theirs, from a FITS header read through `FitsChan`, so `build_plot`'s path is reused; the header is synthesized from the region:
 
 - `CTYPE` `RA---xxx` and `DEC--xxx` in ICRS (`RADESYS = 'ICRS'`), whatever system the region's frame has: the Plot converts the region to its current Frame when it draws the outline, and the Moc's cells are ICRS already.
-- The projection from the region's extent, taken from `get_region_bounds` on the sky Region: TAN when the larger extent is under 30 degrees, ZEA under 150 degrees, AIT otherwise or when a bound is undefined (AllSky, a negated region).
+- The projection from the region's extent, taken from `get_region_bounds` on the sky Region: TAN when the larger extent is under 30 degrees, ZEA under 150 degrees, AIT otherwise or when a bound is undefined (AllSky).
+  A negated region is drawn by its bounds, which ignore Negated as the C library's do, so `not` is a TAN field around the hole; `empty_reason`'s whole-sky test rests on the same `sky_extent`.
   The thresholds are the builder's to tune; the three projections are the spec's.
 - `CRVAL` at the center of the bounds (the sky's center, RA 0 Dec 0, for AIT with undefined bounds), `CRPIX` at the center of a 1000 by 1000 pixel image, `CDELT` so the extent fills about 80 percent of the image, with AIT given the whole sky.
 - The plot box is the image's pixel grid, as a header case with no box.
@@ -111,7 +112,7 @@ No document in today's group is refused.
 ### The demo: the MOC layers
 
 The AST layer: a `Moc` with `MaxOrder` at the slider's order and `MinOrder` the same (checkbox "MinOrder = MaxOrder", on), `add_region(Or, region)`; then for each `i` in `0..moc_length()`, `get_cell(i)` gives `(order, npix)` and `cell_boundary(order, npix, n)` the boundary, with `n` chosen from the cell's size against the slider's order, `2^(slider order − cell order)` clamped to 2 through 16, so a coarse interior cell gets curved edges and a cell at the slider's order has one point midway along each edge.
-The boundary points are transformed to graphics coordinates through the Plot's FrameSet (current to base, `transform` with `forward = false`) and painted as one egui polygon with a translucent fill and a thin outline (`Shape::convex_polygon` for `n` 1, a closed path otherwise, since a subdivided cell is not convex in general).
+The boundary points are transformed to graphics coordinates through the Plot's FrameSet (current to base, `transform` with `forward = false`) and painted with a translucent fill, an `epaint::Mesh` triangle fan about the mean of the cell's points, since a subdivided cell is not convex in general and epaint fills only convex paths, and a thin closed outline.
 The painting goes through the egui backend's screen mapping: `EguiGrf` gains a public `to_screen` so the polygons land where the Grf's lines do, and the demo pushes the shapes after the Grf's own.
 
 A cell's fill is skipped and counted when any boundary point transforms to `BAD_VALUE` or lies outside the plot box, or when, over the cyclic sequence of its graphics points, two consecutive points differ in x by more than half the plot box's width or in y by more than half its height (a cell split by the projection's seam, as an order-0 cell of an all-sky MOC is under AIT).

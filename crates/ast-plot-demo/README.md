@@ -45,18 +45,19 @@ The right side panel shows the document's STC-S text and the reader's warnings.
 
 The controls are:
 
-- "MOC" draws AST's Moc of the region, cell by cell.
+- "MOC", off at start, draws AST's Moc of the region, cell by cell.
 - "Order" (3 to 12) sets the HEALPix order; the Moc is rebuilt when the slider is released, not while dragging.
-- "MinOrder = MaxOrder", on by default, makes every cell of the Moc the same order; off, AST merges cells into coarser ones, which are drawn subdivided along their edges.
+- "MinOrder = MaxOrder", on by default, makes AST's search test cells down to the requested order, so a region smaller than a cell at the default MinOrder is not missed; off, AST's default MinOrder (MaxOrder minus 5) applies and a small region can give no cells.
+  Either way the normalized Moc merges four full sibling cells into their parent, which is drawn with its edges subdivided.
 - "CDS MOC" overlays the corpus's reference MOC for the document.
   It is enabled only when the corpus has a `.moc` for the document and the order equals its order, 8 today; otherwise it is disabled with a tooltip saying why.
-- "Copy MOC" and "Copy JSON" put the string and the JSON serializations of the AST Moc on the clipboard.
+- "Copy MOC" and "Copy JSON" put the string and the JSON serializations of the AST Moc on the clipboard; they are enabled only while "MOC" is on.
 
-AST's cells are filled translucent green (PGPLOT colour 3) with a thin outline, and the CDS cells translucent magenta.
+AST's cells are filled translucent green (PGPLOT color 3) with a thin outline, and the CDS cells translucent magenta.
 A cell present in only one layer gets a heavier outline in that layer's color.
 A cell whose polygon cannot be filled (a coordinate the projection refuses, a cell reaching off the plot, or one straddling the projection's seam so that two consecutive points of its boundary are more than half the plot apart) is outlined through the Plot instead.
 
-The status line reads like `Order 8: 1525 cells, 1500 filled, 25 outlined only; AST only 12, CDS only 40; add_region 0.022 s`.
+The status line reads like `Order 8: 1525 cells, 1500 filled, 25 not filled; AST only 12, CDS only 40; add_region 0.022 s`.
 The `AST only / CDS only` clause is present when the CDS layer is drawn.
 When the Moc is empty a reason follows: `0 cells: the point contains no cell center` for a point, `0 cells: the C library's Moc of a Region covering the whole sky is empty (Starlink/ast issue 116)` for the whole sky, and otherwise `0 cells: no cell center lies inside the region at this order`.
 A layer the library refuses is left out of the picture and its error is shown under the status line, named `outline`, `AST MOC` or `CDS MOC`.
