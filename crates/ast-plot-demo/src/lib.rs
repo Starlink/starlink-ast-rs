@@ -16,5 +16,6 @@ pub mod cases3d;
 pub mod cases_stcs;
 pub mod cli;
 pub mod grf;
+pub mod moc_layer;
 pub mod settings;
 pub mod sky_plot;

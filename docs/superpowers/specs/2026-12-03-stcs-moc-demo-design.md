@@ -138,7 +138,7 @@ The command line: `ast-plot-demo moc <document> <order>` reads the named corpus 
 In `ast-plot-demo`:
 - The STC-S group lists exactly the expected names (pinned), with `geo-c` asserted absent as the one sky-axis document excluded; every one reads and builds its Plot and grid through `LogGrf`, and the outline or markers and the AST Moc succeed for every one (an empty pinned list of refused documents, with the companion assertion that a refused document is reported, not dropped).
 - `position` draws one marker and no outline, and its AST Moc has 0 cells with the status text above.
-- For each document with `moc=<order>`, the AST layer's polygons at that order number `moc_length()`, fills plus skipped fills, and the CDS layer loads with the cell count the `.moc` file implies; for `allsky` the CDS layer has twelve cells, all outlined through `draw_poly_curve` and none filled under AIT.
+- For each document with `moc=<order>`, the AST layer's polygons at that order number `moc_length()`, fills plus skipped fills, and the CDS layer loads with the cell count the `.moc` file implies; for `allsky` the CDS layer has twelve cells, each with its boundary, some filled and the seam-straddling ones outlined through `draw_poly_curve` instead.
 - The projection choice for three synthetic extents (5, 60 and 200 degrees) and for undefined bounds.
 - The `moc` subcommand on `polygon` at order 8 prints the same text as `get_moc_string(false)` of the Moc built in-process.
 - The existing `fill_polygon` and shape tests of `EguiGrf` keep passing; `to_screen` gets a one-line test.
