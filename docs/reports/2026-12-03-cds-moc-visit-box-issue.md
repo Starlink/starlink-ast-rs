@@ -2,7 +2,7 @@
 
 Issue text for <https://github.com/cds-astro/cds-moc-rust/>, written 2026-12-03.
 The defect is the one recorded in the section "A defect in the CDS `moc` crate" of `2026-12-02-stcschan-c-defects.md`; this file is the same finding in the form of a bug report.
-Everything below the line is the report.
+Everything below the line is the report; the `stc-s` parser point it refers to is in `2026-12-03-cds-stc-s-box-value-count-issue.md`.
 
 ---
 
@@ -88,6 +88,12 @@ The position angle is also taken from the first size, so even with the sizes fix
 
 An STC-S Box has a center and two sizes (`bsize`, one along each axis of the frame) and no position angle; `BoxParams` in `stc-s` 0.1.0 holds exactly `center` and `bsize`.
 `stcs2moc` should build the coverage of that box: the second `bsize` value for the second size, the two sizes mapped to the semi-axes that `box_coverage` takes, and a position angle fixed by the frame axes (0 or 90 degrees according to which size is the larger, which the existing swap at lines 196-199 already arranges once `pa_deg` starts from a constant).
+
+## Also in `visit_box`: the two center messages name an ellipse
+
+Lines 183-188 report a missing center value as "Empty ellipse longitude" and "Empty ellipse latitude".
+They are the messages of `visit_ellipse` (lines 127 and 133) and should say "box".
+They are reachable: the `stc-s` 0.1.0 Box parser accepts any two or more values and splits them in half, so `Box ICRS 10 20 4` arrives as `center = [10]`, `bsize = [20, 4]` and `stcs2moc` reports "Empty ellipse latitude" for a Box (that parser behavior is reported separately to `cds-stc-rust`).
 
 ## Context
 
