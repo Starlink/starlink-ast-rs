@@ -3,7 +3,7 @@
 Found 2026-12-02 and 2026-12-03 while designing and porting the Rust StcsChan, in Starlink/ast's `src/stcschan.c`, its test, its demonstration programs and, for one, `src/moc.c`, with one more in the CDS `moc` Rust crate the port's corpus is checked against.
 Defects 1 to 3 were found in the design, at `5112313575156ef5d89c8321a1d48967f06a02c1` (`v9.6.0-31-g51123135`, 2026-11-30), and are fixed upstream by Starlink/ast PR 122 (`564746e2`, `32a08178`, `fa5833a5`), which is in the port's pin `37f52a20`.
 Defects 4 to 15 were found while porting, and 16 to 18 in the final review of the port, at `37f52a20`, and their line numbers are at that commit.
-Three of them are fixed on the submodule branch `u/timj/stcs-corpus` (head `5fa64ee5`, five commits on `37f52a20`), which is waiting to go upstream; the rest are open.
+Three of them are fixed on the submodule branch `u/timj/stcs-corpus`, which is waiting to go upstream (the port's PLAN.md §8 names its head); the rest are open.
 Defects 1 to 3 were not reached by `ast_tester/teststcschan.c` until PR 122 added the documents that reach them, which is why they had gone unnoticed; 14 is in that test, and 15 in the demonstration programs.
 Each was found by reading the source or by the corpus comparison, and then confirmed by running a C program against a cmake build of the C library on Linux x86_64: Appendix A for 1 to 3, Appendix C for 4 to 14, Appendix E for 15 and Appendix F for 16 to 18, with valgrind's reports in Appendices B, D and F.
 
