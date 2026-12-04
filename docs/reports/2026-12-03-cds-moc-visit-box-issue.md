@@ -1,6 +1,6 @@
 # `stcs2moc` refuses every STC-S Box: `visit_box` reads the first `bsize` value for both sizes
 
-Issue text for <https://github.com/cds-astro/cds-moc-rust/>, written 2026-12-03.
+Issue text for <https://github.com/cds-astro/cds-moc-rust/>, written 2026-12-03 and filed the same day as <https://github.com/cds-astro/cds-moc-rust/issues/19>.
 The defect is the one recorded in the section "A defect in the CDS `moc` crate" of `2026-12-02-stcschan-c-defects.md`; this file is the same finding in the form of a bug report.
 Everything below the line is the report; the `stc-s` parser point it refers to is in `2026-12-03-cds-stc-s-box-value-count-issue.md`.
 

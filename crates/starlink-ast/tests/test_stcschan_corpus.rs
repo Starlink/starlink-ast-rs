@@ -751,6 +751,8 @@ fn every_moc_document_agrees_with_cds_up_to_the_boundary_ring() {
         let Some(order) = doc.moc_order else {
             // A document with no MOC is one the port cannot read or the CDS
             // crate refuses, so that every document both read is compared.
+            // The Box refusal is cds-moc-rust issue 19; once it is fixed, the
+            // Box documents get a `moc=<order>` row and a `.moc` file.
             assert!(
                 file(name, "error").exists()
                     || stcs2moc(REFUSAL_ORDER, Some(CDS_DELTA_DEPTH), &text).is_err(),

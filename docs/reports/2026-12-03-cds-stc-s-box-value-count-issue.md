@@ -1,6 +1,6 @@
 # The Box parser accepts any number of values and splits them in half
 
-Issue text for <https://github.com/cds-astro/cds-stc-rust/>, written 2026-12-03.
+Issue text for <https://github.com/cds-astro/cds-stc-rust/>, written 2026-12-03 and filed the same day as <https://github.com/cds-astro/cds-stc-rust/issues/1>.
 Found with the `stcs2moc` defect reported in `2026-12-03-cds-moc-visit-box-issue.md`.
 Everything below the line is the report.
 
