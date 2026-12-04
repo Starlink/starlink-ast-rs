@@ -162,6 +162,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [An STC-S space Error range of fewer than two values per axis is averaged with unset memory](#an-stc-s-space-error-range-of-fewer-than-two-values-per-axis-is-averaged-with-unset-memory)
 - [A Moc of a Region covering the whole sky is empty](#a-moc-of-a-region-covering-the-whole-sky-is-empty)
 - [An STC-S value written for the last of several words takes the format of the first](#an-stc-s-value-written-for-the-last-of-several-words-takes-the-format-of-the-first)
+- [An STC-S Polygon is written with every vertex in the first vertex's format](#an-stc-s-polygon-is-written-with-every-vertex-in-the-first-vertexs-format)
 - [An STC-S write of a properties KeyMap clears KeyError in the caller's space sub-phrase KeyMap](#an-stc-s-write-of-a-properties-keymap-clears-keyerror-in-the-callers-space-sub-phrase-keymap)
 - [An STC-S write of a KeyMap changes the properties KeyMap it is given](#an-stc-s-write-of-a-keymap-changes-the-properties-keymap-it-is-given)
 - [An STC-S write of a time in a TimeFrame with a set Format ignores its TimeOrigin](#an-stc-s-write-of-a-time-in-a-timeframe-with-a-set-format-ignores-its-timeorigin)
@@ -2327,6 +2328,18 @@ When the word just counted is the last word of the property, the loop goes back 
 So the last of several words is always written with the first word's format: for `CENTRE` `10.25 -3e2 7.125` the third value takes `%.2f` from `10.25`, and for `10.25 -3e2` the second takes `%.2f` where its own word gives `%.1g`.
 The port mirrors it (`get_fmt` in `crates/starlink-ast/src/channel/stcschan/write.rs`).
 A C fix: go back to the first word's counts only when the end is reached before word `i`, as in `if( *p == 0 && j < i )`.
+
+### An STC-S Polygon is written with every vertex in the first vertex's format
+
+C location: `stcschan.c` `GetRegionProps`, Polygon branch (stcschan.c:1730).
+
+The Polygon branch of `GetRegionProps` asks `GetFmt` once, for word 0 of the `VERTICES` property, and formats every vertex coordinate with the format it returns.
+So every value takes the first vertex's longitude format: `Polygon ICRS 10 22.125 11.5 21.25 10.75 20` is written as `Polygon ICRS TOPOCENTER 10 22 12 21 11 20`, and `Polygon ICRS 10.75 22.125 11.5 21.25 10 20` as `Polygon ICRS TOPOCENTER 10.75 22.12 11.50 21.25 10.00 20.00`.
+A Polygon that was not read from STC-S has no `VERTICES` property, so its vertices take the default `%.7g`; read back, that text sets the format from its first word, so a Box in ICRS, which is written as a Polygon, is written again as different text (`7.830413 22.98523 ...`, then `7.830413 22.985230 ...`).
+The port mirrors it (`get_fmt("VERTICES", spprops, 0, defdigs)` in `crates/starlink-ast/src/channel/stcschan/write.rs`).
+For that reason `box-icrs` is read in `tools/oracle_fixtures/stcschan_read_probe.c` but is not a corpus document: its `.out` text reads, and then writes other text, which neither the corpus's fixed-point check nor `READ_BACK_EXCLUDED` describes.
+It is defect 19 of `docs/reports/2026-12-02-stcschan-c-defects.md`.
+A C fix: ask `GetFmt` for word `j*nspace + i` inside the loop over vertices, with the fix of the entry above so that the last word keeps its own format.
 
 ### An STC-S write of a properties KeyMap clears KeyError in the caller's space sub-phrase KeyMap
 

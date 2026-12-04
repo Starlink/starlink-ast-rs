@@ -415,11 +415,11 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 
 ## 8. Upstream syncs
 
-### Pending upstream: `u/timj/stcs-corpus` at `8ce0a8c4`
+### Pending upstream: `u/timj/stcs-corpus` at `f07a7498`
 
-The branch `u/timj/stcs-corpus` in `reference/starlink-ast`, six commits on `37f52a20` with head `8ce0a8c4`, is waiting to be pushed and merged upstream.
+The branch `u/timj/stcs-corpus` in `reference/starlink-ast`, seven commits on `37f52a20` with head `f07a7498`, is waiting to be pushed and merged upstream.
 It holds the `stcschan.c` fix for a time sub-phrase starting with `Time` (`57d97fc0`), the `!*status` fix in `stcschan-demo4.c` and `stcschan-demo5.c` (`665f1823`), the STC-S corpus `fixtures/stcs/` and the demo inputs `fixtures/programs/stcschan-demos/` mirrored from this repository, the C checker `check_stcs_corpus` with one `stcs_corpus_<name>` ctest per `corpus.txt` row, `teststcschan.c` comparing the regenerated `stcschan-test1-doc3-props.ast` as dump text, and the `headers.oracle` section of `programs/stcschan-demos/stcs-ex1-field.head` (`f4957c34`).
-`7bb34419` has the checker compare the warnings of each write with `.write-warnings` and read back every written text, `5fa64ee5` adds the corpus documents of the final review, 54 rows in all, and `8ce0a8c4` copies `docs/reports/2026-12-02-stcschan-c-defects.md` verbatim into the C repository's `docs/issues/`.
+`7bb34419` has the checker compare the warnings of each write with `.write-warnings` and read back every written text, `5fa64ee5` adds the corpus documents of the final review, 54 rows in all, and `8ce0a8c4` and `f07a7498` copy `docs/reports/2026-12-02-stcschan-c-defects.md` verbatim into the C repository's `docs/issues/`, the second with defect 19.
 `teststcschan.c` compares its PROPS dump as text, which is arithmetic-only, so it is expected to be byte-exact on macOS too, which the macOS CI run of the C pull request will confirm.
 The superproject's pin stays at `37f52a20`, so the `fixture-mirror` CI job is red until the branch merges upstream; the pin then moves as a sync under the protocol in `CLAUDE.md`, after which `fixture-mirror` is green again.
 `tools/oracle_fixtures/check_probes_fresh.sh fixture_full_dump_probe` reports SAME at the pinned submodule too, as it dumps this repository's fixture tree (`probes.tsv` runs it in `crates/starlink-ast/tests/fixtures`) and none of those dumps passes through the `stcschan.c` fix.
