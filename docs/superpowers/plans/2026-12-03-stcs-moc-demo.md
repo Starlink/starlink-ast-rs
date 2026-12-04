@@ -25,7 +25,7 @@ Where this plan corrects the spec (four places, named in Tasks 1, 3, 4 and 5), t
 - Prose (`README.md`, `PLAN.md`, `CHANGELOG.md`, the spec) uses one sentence per line and American spelling.
 - `MinOrder` is set equal to `MaxOrder` by default when a Moc is built (spec, Constraints); `set_max_order` fixes the order for the Moc's life, so every order gets a new `Moc`.
 - The demo cannot open a window on the build machine: every test runs headless, drawing through `starlink_ast::grf::LogGrf` or an `egui::Context::default()` pass as the existing tests in `app.rs` do.
-- The branch is `u/timj/stcs-moc-demo`, cut from the head of `u/timj/stcschan-3-demos` (which holds the StcsChan port this demo needs and the design commit `145e7de5`); this plan is its first commit, and it is handed to the user at the end, not merged.
+- The branch is `u/timj/stcschan`, the user's branch for all STC-S work, which holds the StcsChan port this demo needs, the design commit `145e7de5` and this plan; the work is done in this checkout, not a worktree, at the user's direction, and the branch is handed to the user at the end, not merged.
 
 ## Review Focus
 
