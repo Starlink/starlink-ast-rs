@@ -32,6 +32,8 @@ mod test_interval;
 mod test_masking;
 #[path = "../test_moc.rs"]
 mod test_moc;
+#[path = "../test_moc_cell_boundary.rs"]
+mod test_moc_cell_boundary;
 #[path = "../test_moccds.rs"]
 mod test_moccds;
 #[path = "../test_mocchan.rs"]

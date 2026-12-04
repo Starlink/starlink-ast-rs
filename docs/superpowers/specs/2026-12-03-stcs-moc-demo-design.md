@@ -79,9 +79,9 @@ The boundary is in sky coordinates so the caller chooses the subdivision from th
 It is an associated function in behavior (it needs no Moc state), but it lives on `Moc` so the cached mapping can be reused through `&self`; the builder decides whether `&self` or a free function serves better, and the demo calls it with the Moc it draws.
 
 Tests, in `moc.rs` or the regions tests:
-- For a sample of cells at orders 0, 4, 8 and 12 (the first, the last and some middle cells of each facet), every corner from `cell_boundary(.., 1)` matches the corresponding vertex from `cdshealpix::nested::vertices` to within 1e-9 radian, after matching corners by nearest position since the two libraries order vertices differently.
+- For a sample of cells at orders 0, 4, 8 and 12 (the first, the last and some middle cells of each facet), every corner from `cell_boundary(.., 1)` matches the corresponding vertex from `cdshealpix::nested::vertices` to within 1e-4 / 2^order radian of angular separation, the corners sitting a hundred-thousandth of a cell inside the true corners as the mesh's do, after matching corners by nearest position since the two libraries order vertices differently.
 - For the same sample, a one-cell Moc's boundary mesh (`get_region_mesh` as the Region trait exposes it) consists of exactly those four corners.
-- With `points_per_edge` 4, the points between two corners lie on the great-circle-free HPX12 grid edge: transformed back through the grid mapping they are collinear and evenly spaced in grid coordinates.
+- With `points_per_edge` 4, every point matches a point of `cdshealpix::nested::path_along_cell_edge` for the same cell and 4 segments per side to the same tolerance.
 - The error cases.
 
 ### The demo: the case group

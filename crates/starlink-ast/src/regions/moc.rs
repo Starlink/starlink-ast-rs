@@ -1160,6 +1160,99 @@ impl Moc {
         self.with_norm("astGetCell", |norm, _| decode_nuniq(norm[icell as usize]))
     }
 
+    /// The sky boundary of the HEALPix cell `npix` at `order`, as ICRS
+    /// positions in radians.
+    ///
+    /// The result has `4 * points_per_edge` entries of `[ra, dec]`, with RA
+    /// in `[0, 2π)`.
+    /// Entry `k * points_per_edge` is corner `k` of the cell, and the entries
+    /// after it are the points at fractions `j / points_per_edge`, `j` in
+    /// `1..points_per_edge`, of the straight segment in the HPX grid from
+    /// corner `k` to corner `k + 1`, the last edge returning to corner 0.
+    /// The corners lie a hundred-thousandth of a cell inside the true cell
+    /// corners, as those of the boundary mesh do.
+    /// The cell need not belong to the Moc.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorCode::Invar`] if `order` is outside the range 0 to
+    ///   [`MOC_MAX_ORDER`], `npix` is negative or beyond the last cell at
+    ///   `order`, or `points_per_edge` is zero.
+    /// - [`ErrorCode::Inter`] if a point has no sky position.
+    // Mirrors the corner construction and RA normalization of `make_corners`.
+    pub fn cell_boundary(
+        &self,
+        order: i32,
+        npix: i64,
+        points_per_edge: usize,
+    ) -> AstResult<Vec<[f64; 2]>> {
+        if !(0..=MOC_MAX_ORDER).contains(&order) {
+            return Err(AstError::new(
+                ErrorCode::Invar,
+                format!(
+                    "cell_boundary(Moc): Invalid value ({order}) supplied for parameter \
+                     'order' - must be in the range 0 to {MOC_MAX_ORDER}."
+                ),
+            ));
+        }
+        if npix < 0 || npix > max_npix(order) {
+            return Err(AstError::new(
+                ErrorCode::Invar,
+                format!(
+                    "cell_boundary(Moc): Invalid value ({npix}) supplied for parameter 'npix' - \
+                     must be in the range 0 to {}.",
+                    max_npix(order)
+                ),
+            ));
+        }
+        if points_per_edge == 0 {
+            return Err(AstError::new(
+                ErrorCode::Invar,
+                "cell_boundary(Moc): Invalid value (0) supplied for parameter \
+                 'points_per_edge' - must be at least 1.",
+            ));
+        }
+        let (ix, iy) = nested_to_xy(npix, order);
+        let (ix, iy) = (f64::from(ix), f64::from(iy));
+        let corners: Vec<[f64; 2]> = [(-HALF, -HALF), (-HALF, HALF), (HALF, HALF), (HALF, -HALF)]
+            .iter()
+            .map(|&(dx, dy)| [ix + dx, iy + dy])
+            .collect();
+        let n = points_per_edge;
+        let mut grid = PointSet::zeros(4 * n, 2);
+        for k in 0..4 {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            for j in 0..n {
+                let f = j as f64 / n as f64;
+                let mut p = grid.point_mut(k * n + j);
+                p[0] = a[0] + f * (b[0] - a[0]);
+                p[1] = a[1] + f * (b[1] - a[1]);
+            }
+        }
+        let sky = self.cached_mapping(order)?.transform(&grid, false)?;
+        (0..4 * n)
+            .map(|i| {
+                let p = sky.point(i);
+                let (mut ra, dec) = (p[0], p[1]);
+                if is_bad(ra) || is_bad(dec) {
+                    return Err(AstError::new(
+                        ErrorCode::Inter,
+                        "cell_boundary(Moc): Bad sky coords at cell boundary point (internal \
+                         programming error).",
+                    ));
+                }
+                ra = reduce_turns(ra);
+                while ra >= 2.0 * DPI {
+                    ra -= 2.0 * DPI;
+                }
+                while ra < 0.0 {
+                    ra += 2.0 * DPI;
+                }
+                Ok([ra, dec])
+            })
+            .collect()
+    }
+
     /// The ICRS to HPX12 grid Mapping at `order` (moc.c `GetCachedMapping`).
     fn cached_mapping(&self, order: i32) -> AstResult<DynMapping> {
         let o = order as usize;
