@@ -104,7 +104,7 @@ The Plot is built as the 2-D cases build theirs, from a FITS header read through
 - The plot box is the image's pixel grid, as a header case with no box.
 
 Drawing order on each frame: the grid (`draw_grid`), the region outline (`draw_region_outline`, in the Border color the demo's attribute field can change), then the MOC layers.
-A PointList (`position` today) has no outline, so its points are drawn instead, each through `draw_mark` in the same color, with the point's position taken from the Region's own points (`region_points`) in its frame, which `draw_mark` converts to the Plot's current Frame.
+A PointList (`position` today) has no outline, so its points are drawn instead, each through `draw_mark` in the same color, with the point's position taken from the Region's own points (`region_points`) and converted into the Plot's current Frame through `convert_to`, since `draw_mark` takes positions in that Frame.
 Each of the three layers after the grid (outline or markers, AST MOC, CDS MOC) is made separately, and one that the library refuses is left out of the picture with the library's error message in the status area in that layer's color, so a future document AST declines is shown as declined rather than hiding the layer; the grid is always drawn, since the header is the demo's own.
 No document in today's group is refused.
 
