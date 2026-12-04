@@ -13,6 +13,7 @@
 pub mod app;
 pub mod cases;
 pub mod cases3d;
+pub mod cases_stcs;
 pub mod cli;
 pub mod grf;
 pub mod settings;
