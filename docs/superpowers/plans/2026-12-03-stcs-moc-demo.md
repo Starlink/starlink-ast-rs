@@ -346,7 +346,7 @@ pub const MARKER: i32 = 2;
 
 `sky_extent`: `None` when any bound is not finite or the upper Dec bound is below the lower (a negated NullRegion returns inverted bounds; the Interval with unbounded sky axes returns infinities); otherwise, with the upper RA bound raised by 2π when it is below the lower one (a region across RA 0), the center is the midpoint of each axis with RA brought into `[0, 2π)`, and the extent in degrees is the larger of the RA span times the cosine of the center Dec and the Dec span.
 `projection_for`: `None` gives `"AIT"`; under 30 degrees `"TAN"`; under 150 `"ZEA"`; else `"AIT"`.
-`sky_header`: the cards, one per line, `NAXIS1`, `NAXIS2` (1000), `CTYPE1 = 'RA---<proj>'`, `CTYPE2 = 'DEC--<proj>'`, `CRPIX1`, `CRPIX2` (500.5), `CRVAL1`, `CRVAL2` (the center in degrees, 0 and 0 for `None`), `CDELT1 = -s`, `CDELT2 = s`, `RADESYS = 'ICRS'`, where `s = max(extent, MIN_EXTENT_DEG) / 0.8 / 1000` degrees per pixel for TAN and ZEA and `0.36` for AIT (the whole sky across the 1000 pixels). The keyword is padded to 8 characters and followed by `= `, as the fixture headers are written, e.g. `CTYPE1  = 'RA---TAN'`.
+`sky_header`: the cards, one per line, `NAXIS1`, `NAXIS2` (1000), `CTYPE1 = 'RA---<proj>'`, `CTYPE2 = 'DEC--<proj>'`, `CRPIX1`, `CRPIX2` (500.5), `CRVAL1`, `CRVAL2` (the center in degrees, 0 and 0 for `None`), `CDELT1 = -s`, `CDELT2 = s`, `RADESYS = 'ICRS'`, where `s = max(extent, MIN_EXTENT_DEG) / 0.8 / 1000` degrees per pixel for TAN and ZEA and `0.36` for AIT (the whole sky across the 1000 pixels). The keyword is padded to 8 characters and followed by `= `, as the fixture headers are written, e.g. `CTYPE1  = 'RA---TAN'`; numbers are written with Rust's `{}` Display (`0`, `0.36`, `500.5`).
 `build_sky_plot`: `sky_extent(&doc.region)?`, `sky_header`, `plot_from_header(&header, name, "", gbox, SKY_PLOT_BOX, name)`, then `apply_settings(&mut plot, attr)?`.
 `draw_document`: a `PointList` region is drawn with `draw_mark(grf, &positions, MARKER)`, `positions` being `region_points()` converted into the Plot's current Frame through `convert_to` from the region's frame (`get_region_frame()`) to a `snapshot()` of `plot.frameset().frame(FrameRef::Current)?`, with `ErrorCode::Nocnv` when no conversion exists; any other region with `draw_region_outline(grf, region.as_ref())`.
 
@@ -819,7 +819,7 @@ In `cli.rs`'s tests:
 fn the_moc_subcommand_prints_the_string_moc() {
     let out = moc_command(&args(&["moc", "polygon", "8"])).unwrap().unwrap();
     assert_eq!(out, crate::moc_layer::moc_text("polygon", 8).unwrap());
-    assert!(out.starts_with("8/"), "{out}");
+    assert!(out.contains("8/"), "{out}");   // the string MOC lists orders ascending; 8 is its last
 }
 
 #[test]
