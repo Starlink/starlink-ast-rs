@@ -323,6 +323,7 @@ Recorded here so they are not lost; each gets its own design when its turn comes
 - An option to show the first region as a MOC at a chosen order, drawn cell by cell as Aladin draws a MOC.
   The path exists: the spatial Region picked out of the read result, `Moc::set_max_order` and `Moc::add_region`, then `MocChan` for the text and the Moc as a Region for drawing and masking.
   Cell outlines need each cell's corners in sky coordinates, which the Moc's private HPX machinery (`make_corners`) computes for its boundary; exposing cell corners is the one new library piece.
+  That piece exists: `Moc::cell_boundary`, added by the egui demo (2026-12-03-stcs-moc-demo-design.md).
 - Fill through `mask_data` on the plot box, painted on a canvas under the SVG by the page, which handles holes and negation; the outline through `draw_region_outline`.
 - Projection with no header: chosen from the spatial region's bounds (TAN for a small region, ZEA for up to a hemisphere, AIT for AllSky or wider); time, spectral and redshift axes reported as text bounds.
 - The paper of 2010 (Berry and Draper, ASP Conference Series 434, 213) shows the target rendering: the compound STC-S text beside a filled region with holes over an RA and Dec grid.
