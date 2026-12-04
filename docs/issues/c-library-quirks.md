@@ -161,6 +161,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The StcsChan test compares the PROPS KeyMap with a fixture it does not match](#the-stcschan-test-compares-the-props-keymap-with-a-fixture-it-does-not-match)
 - [An STC-S space Error range of fewer than two values per axis is averaged with unset memory](#an-stc-s-space-error-range-of-fewer-than-two-values-per-axis-is-averaged-with-unset-memory)
 - [A Moc of a Region covering the whole sky is empty](#a-moc-of-a-region-covering-the-whole-sky-is-empty)
+- [A Moc of a point Region is empty](#a-moc-of-a-point-region-is-empty)
 - [An STC-S value written for the last of several words takes the format of the first](#an-stc-s-value-written-for-the-last-of-several-words-takes-the-format-of-the-first)
 - [An STC-S Polygon is written with every vertex in the first vertex's format](#an-stc-s-polygon-is-written-with-every-vertex-in-the-first-vertexs-format)
 - [An STC-S write of a properties KeyMap clears KeyError in the caller's space sub-phrase KeyMap](#an-stc-s-write-of-a-properties-keymap-clears-keyerror-in-the-callers-space-sub-phrase-keymap)
@@ -2318,6 +2319,18 @@ The port's Moc gives the same empty Moc, as its `add_region` follows C's.
 `CDS_MOC_EXCLUDED` in `crates/starlink-ast/tests/test_stcschan_corpus.rs` holds the four corpus documents for which the CDS `moc` crate gives the whole sky; `excluded_documents_still_disagree` fails when one starts agreeing.
 A C fix, the one that entry gives: when the ranges to be negated are empty, add the single range from 0 to 12·4^order − 1.
 The early return is reported upstream as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116).
+
+### A Moc of a point Region is empty
+
+C location: `moc.c` `AddRegion`, the search its prologue describes (moc.c:2501-2511) and `PutCell` carries out (moc.c:7227).
+
+`astAddRegion` of a PointList adds no cells.
+The search tests each cell at nine positions, its corners, edge centers and center, and at MaxOrder at its center alone, and admits a cell only when the Region contains a test position; a Region holding a point contains none unless the point falls exactly on one, so `Position ICRS 10 20`, read with StcsArea to a PointList of one point, gives a Moc with a MocLength of 0 at orders 4, 8 and 12 with MinOrder equal to MaxOrder (the port on Linux x86_64; the C path was read from the source and not probed).
+The port's Moc gives the same, as its `add_region` follows C's.
+Aladin and MOCPy (`MOC.from_lonlat`) represent a point by the cell containing it at the MOC's order, which is what a user expects of a MOC of a position, and is the representation a future AST should give.
+The CDS `moc` crate's STC-S reader refuses a bare `Position`, so the corpus row `position` has `moc=-` and the comparison is not made there.
+The egui demo (`crates/ast-plot-demo`) draws a PointList as markers and says in its status line why its Moc is empty.
+A C change, an addition rather than the fix of a defect: in `AddRegion`, when the Region is a PointList, add for each of its points the cell at MaxOrder containing it, as `astAddPixelMask` adds the cells of selected pixels.
 
 ### An STC-S value written for the last of several words takes the format of the first
 
