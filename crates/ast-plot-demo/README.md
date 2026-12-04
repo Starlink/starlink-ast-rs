@@ -54,7 +54,7 @@ The controls are:
 
 AST's cells are filled translucent green (PGPLOT colour 3) with a thin outline, and the CDS cells translucent magenta.
 A cell present in only one layer gets a heavier outline in that layer's color.
-A cell whose polygon cannot be filled (a coordinate the projection refuses, a cell off the plot, or one straddling the projection's seam so that it spans more than half the plot) is outlined through the Plot instead.
+A cell whose polygon cannot be filled (a coordinate the projection refuses, a cell reaching off the plot, or one straddling the projection's seam so that two consecutive points of its boundary are more than half the plot apart) is outlined through the Plot instead.
 
 The status line reads like `Order 8: 1525 cells, 1500 filled, 25 outlined only; AST only 12, CDS only 40; add_region 0.022 s`.
 The `AST only / CDS only` clause is present when the CDS layer is drawn.

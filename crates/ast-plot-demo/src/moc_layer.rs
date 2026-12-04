@@ -56,9 +56,15 @@ pub fn build_moc(region: &dyn Region, order: i32, min_equals_max: bool) -> AstRe
     })
 }
 
-/// The points per cell edge: `2^(slider - cell)`, at least 1 and at most 16.
+/// The points per cell edge: `2^(slider - cell)`, at least 2 and at most 16.
+///
+/// The floor of 2 puts a point midway along every edge, so two consecutive
+/// points of a whole cell are at most half an edge apart; that is what lets
+/// [`cell_polygons`] tell a cell split by the projection's seam, whose
+/// consecutive points can lie on opposite edges of the plot, from a whole
+/// cell that is large on the plot.
 pub fn subdivision(slider_order: i32, cell_order: i32) -> usize {
-    let shift = (slider_order - cell_order).clamp(0, 4);
+    let shift = (slider_order - cell_order).clamp(1, 4);
     1usize << shift
 }
 
@@ -78,9 +84,13 @@ pub struct CellPolygon {
 /// The polygon of every cell of the Moc.
 ///
 /// A cell's fill is skipped (`graphics` is `None`) when any of its points
-/// transforms to a bad value or lies outside the Plot's graphics box, or when
-/// the polygon is wider than half the box or taller than half the box, which
-/// is how a cell split by the projection's seam shows.
+/// transforms to a bad value or lies outside the Plot's graphics box, or when,
+/// going round its points cyclically, two consecutive points differ in x by
+/// more than half the box's width or in y by more than half its height.
+/// That jump is how a cell split by the projection's seam shows: two of its
+/// consecutive points lie on opposite edges of the plot, where the consecutive
+/// points of a whole cell are at most half a cell edge apart, every cell being
+/// drawn with at least two points per edge ([`subdivision`]).
 ///
 /// # Errors
 ///
@@ -107,13 +117,14 @@ pub fn cell_polygons(plot: &Plot, moc: &Moc, slider_order: i32) -> AstResult<Vec
         } else {
             let outside =
                 xs.iter().any(|&x| x < xlo || x > xhi) || ys.iter().any(|&y| y < ylo || y > yhi);
-            let span = |v: &[f64]| {
-                let lo = v.iter().copied().fold(f64::INFINITY, f64::min);
-                let hi = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                hi - lo
+            let max_jump = |v: &[f64]| {
+                v.iter()
+                    .zip(v.iter().cycle().skip(1))
+                    .map(|(a, b)| (b - a).abs())
+                    .fold(0.0, f64::max)
             };
-            let too_big = span(xs) > 0.5 * (xhi - xlo) || span(ys) > 0.5 * (yhi - ylo);
-            if outside || too_big {
+            let seam = max_jump(xs) > 0.5 * (xhi - xlo) || max_jump(ys) > 0.5 * (yhi - ylo);
+            if outside || seam {
                 None
             } else {
                 Some(
@@ -285,10 +296,47 @@ mod tests {
 
     #[test]
     fn subdivision_is_a_power_of_two_capped_at_16() {
-        assert_eq!(subdivision(8, 8), 1);
+        assert_eq!(subdivision(8, 8), 2);
         assert_eq!(subdivision(8, 6), 4);
         assert_eq!(subdivision(8, 0), 16);
-        assert_eq!(subdivision(3, 5), 1);
+        assert_eq!(subdivision(3, 5), 2);
+    }
+
+    #[test]
+    fn every_cell_of_a_small_circle_is_filled() {
+        // A coarse interior cell of a small region can span most of the plot
+        // without straddling a seam; it must still be filled.
+        for name in ["stcs-ex1", "teb-timescale"] {
+            let d = doc(name);
+            let plot = plot_of(&d, name);
+            let moc = build_moc(d.region.as_ref(), 8, true).unwrap().moc;
+            let cells = cell_polygons(&plot, &moc, 8).unwrap();
+            assert!(cells.iter().any(|c| c.order < 8), "{name}");
+            let [bx0, by0, bx1, by1] = plot.graphics_box();
+            for c in &cells {
+                // A boundary cell may reach past the plot box, which skips its
+                // fill by the other rule; every other cell must be filled.
+                let mut pts = PointSet::zeros(c.sky.len(), 2);
+                for (i, p) in c.sky.iter().enumerate() {
+                    pts.set_point(i, p);
+                }
+                let out = plot.frameset().transform(&pts, false).unwrap();
+                let off_box = out
+                    .axis(0)
+                    .iter()
+                    .any(|&x| x < bx0.min(bx1) || x > bx0.max(bx1))
+                    || out
+                        .axis(1)
+                        .iter()
+                        .any(|&y| y < by0.min(by1) || y > by0.max(by1));
+                assert!(
+                    c.graphics.is_some() || (c.order == 8 && off_box),
+                    "{name}: cell {}/{} is not filled",
+                    c.order,
+                    c.npix
+                );
+            }
+        }
     }
 
     #[test]
