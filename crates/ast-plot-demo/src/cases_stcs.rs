@@ -15,7 +15,7 @@ use starlink_ast::{Channel, StcsChan};
 const CORPUS: &str = include_str!("../../starlink-ast/tests/fixtures/stcs/corpus.txt");
 
 /// The STC-S documents, by corpus name.
-const DOCUMENTS: [(&str, &str); 54] = [
+pub(crate) const DOCUMENTS: [(&str, &str); 54] = [
     (
         "adass2010-figure1-nobox",
         include_str!("../../starlink-ast/tests/fixtures/stcs/adass2010-figure1-nobox.stcs"),

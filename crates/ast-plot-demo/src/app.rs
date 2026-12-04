@@ -4,19 +4,34 @@
 //! The demo's window: a case picker and an attribute field above the
 //! case's grid, drawn to fill the rest of the window.
 
-use eframe::egui::{self, CentralPanel, Color32, ComboBox, Rect, Shape, TextEdit, TopBottomPanel};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+use eframe::egui::{
+    self, CentralPanel, Color32, ComboBox, Rect, Shape, Stroke, TextEdit, TopBottomPanel,
+};
+use starlink_ast::error::AstResult;
 use starlink_ast::grf::{Orbit, ProjectOptions, Scene, Window, legible_scale, project_scene};
-use starlink_ast::plot::Draw;
+use starlink_ast::plot::{Draw, Plot};
+use starlink_ast::regions::Region;
 
 use crate::cases::{DemoCase, build_plot, cases, graphics_box, plot_box};
+use crate::cases_stcs::{SkyDocument, StcsCase, read_sky_document, stcs_cases};
 use crate::cases3d::{DemoCase3d, cases3d, record_scene};
 use crate::grf::{EguiGrf, UnitGrf};
+use crate::moc_layer::{
+    MocBuild, build_moc, cell_polygons, cell_shapes, differences, draw_skipped_outlines,
+    empty_reason, read_cds_moc,
+};
+use crate::sky_plot::{SKY_PLOT_BOX, build_sky_plot, draw_document};
 
 /// The smallest drawing rectangle, in points on each side, drawn in.
 const MIN_SIDE: f32 = 100.0;
-/// The height of the case menu's popup, in points: the 3-D group and most
-/// of the 2-D cases without scrolling.
-const COMBO_HEIGHT: f32 = 560.0;
+/// The largest height of the case menu's popup, in points: the 3-D and STC-S
+/// groups without scrolling on a screen tall enough, the popup being no
+/// taller than the screen allows.
+const COMBO_HEIGHT: f32 = 1040.0;
 
 /// The shapes of the grid of `case`, with the attributes `attr`, drawn to
 /// fill `rect`, with color index 1 `foreground` and color index 0 `background`.
@@ -350,6 +365,309 @@ struct Drawing {
     result: Result<Vec<Shape>, String>,
 }
 
+/// What the MOC controls ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct MocSettings {
+    /// Whether the AST MOC layer is drawn.
+    pub on: bool,
+    /// The Moc's MaxOrder.
+    pub order: i32,
+    /// Whether MinOrder is set to MaxOrder, so every cell is at one order.
+    pub min_equals_max: bool,
+    /// Whether the CDS MOC layer is drawn, when [`cds_available`].
+    pub cds: bool,
+}
+
+impl Default for MocSettings {
+    fn default() -> Self {
+        Self {
+            on: false,
+            order: 8,
+            min_equals_max: true,
+            cds: false,
+        }
+    }
+}
+
+/// Whether the CDS overlay can be drawn: the case has a `.moc` and the order is its order.
+pub fn cds_available(case: &StcsCase, order: i32) -> bool {
+    case.cds_moc.is_some() && case.moc_order == Some(order)
+}
+
+/// Mocs built so far, by (case index, order, MinOrder flag), with a count of builds for the tests.
+#[derive(Default)]
+pub struct MocCache {
+    mocs: HashMap<(usize, i32, bool), Rc<MocBuild>>,
+    builds: usize,
+}
+
+impl MocCache {
+    /// The Moc of `region` for `key`, `(case index, order, MinOrder = MaxOrder)`,
+    /// built the first time the key is asked for.
+    ///
+    /// # Errors
+    ///
+    /// Any error building the Moc; a failed build is not kept.
+    pub fn get_or_build(
+        &mut self,
+        key: (usize, i32, bool),
+        region: &dyn Region,
+    ) -> AstResult<Rc<MocBuild>> {
+        if let Some(build) = self.mocs.get(&key) {
+            return Ok(Rc::clone(build));
+        }
+        let build = Rc::new(build_moc(region, key.1, key.2)?);
+        self.builds += 1;
+        self.mocs.insert(key, Rc::clone(&build));
+        Ok(build)
+    }
+
+    /// How many Mocs have been built.
+    pub fn builds(&self) -> usize {
+        self.builds
+    }
+}
+
+/// The status line's text.
+///
+/// The AST-only and CDS-only counts are given only when both are, and
+/// `reason`, why the Moc is empty, goes last.
+#[allow(clippy::too_many_arguments)]
+pub fn status_text(
+    order: i32,
+    cells: usize,
+    filled: usize,
+    skipped: usize,
+    ast_only: Option<usize>,
+    cds_only: Option<usize>,
+    elapsed: Duration,
+    reason: Option<&str>,
+) -> String {
+    let mut text =
+        format!("Order {order}: {cells} cells, {filled} filled, {skipped} outlined only");
+    if let (Some(ast), Some(cds)) = (ast_only, cds_only) {
+        text.push_str(&format!("; AST only {ast}, CDS only {cds}"));
+    }
+    text.push_str(&format!("; add_region {:.3} s", elapsed.as_secs_f64()));
+    if let Some(reason) = reason {
+        text.push_str("; ");
+        text.push_str(reason);
+    }
+    text
+}
+
+/// The fill of the AST MOC layer's cells: PGPLOT color 3's hue, translucent
+/// enough that the grid and the outline show through.
+const AST_FILL: Color32 = Color32::from_rgba_premultiplied(0, 60, 0, 60);
+/// The outline of the AST MOC layer's cells, and of its cells the CDS MOC lacks.
+const AST_LINE: Color32 = Color32::from_rgb(0x00, 0xFF, 0x00);
+/// The fill of the CDS MOC layer's cells: PGPLOT color 6's hue (magenta),
+/// so that a cell in both layers reads as a mixed color.
+const CDS_FILL: Color32 = Color32::from_rgba_premultiplied(60, 0, 60, 60);
+/// The outline of the CDS MOC layer's cells, and of its cells the AST MOC lacks.
+const CDS_LINE: Color32 = Color32::from_rgb(0xFF, 0x00, 0xFF);
+/// The width of a cell's outline, in points.
+const CELL_LINE_WIDTH: f32 = 0.5;
+/// The width of the outline of a cell in only one of the two Mocs, in points.
+const DIFFERENCE_LINE_WIDTH: f32 = 2.5;
+
+/// The picture of an STC-S case and what the status area shows under it.
+pub struct StcsDrawing {
+    /// The grid, the Region and the MOC layers, in drawing order.
+    pub shapes: Vec<Shape>,
+    /// The counts of the AST MOC layer, or empty when it is off or refused.
+    pub status: String,
+    /// The error of each layer the library refused, as `"<layer>: <message>"`.
+    pub errors: Vec<String>,
+}
+
+/// What the AST MOC layer gives the status line and the CDS layer.
+struct AstLayer {
+    build: Rc<MocBuild>,
+    cells: usize,
+    filled: usize,
+    reason: Option<&'static str>,
+}
+
+/// The AST MOC layer: its shapes, and what the status line and the CDS
+/// layer need.
+///
+/// Everything that can fail is computed before anything is drawn, and the
+/// drawing goes into the layer's own `grf`, so a refused layer leaves
+/// nothing behind.
+fn ast_moc_layer(
+    plot: &mut Plot,
+    mut grf: EguiGrf,
+    region: &dyn Region,
+    settings: MocSettings,
+    cache: &mut MocCache,
+    case_index: usize,
+) -> AstResult<(Vec<Shape>, AstLayer)> {
+    let order = settings.order;
+    let build = cache.get_or_build((case_index, order, settings.min_equals_max), region)?;
+    let polygons = cell_polygons(plot, &build.moc, order)?;
+    let reason = empty_reason(region, &build.moc)?;
+    draw_skipped_outlines(plot, &mut grf, &polygons)?;
+    let stroke = Stroke::new(CELL_LINE_WIDTH, AST_LINE);
+    let cells = cell_shapes(&polygons, &|x, y| grf.to_screen(x, y), AST_FILL, stroke);
+    let mut shapes = grf.into_shapes();
+    shapes.extend(cells);
+    let filled = polygons.iter().filter(|c| c.graphics.is_some()).count();
+    let layer = AstLayer {
+        build,
+        cells: polygons.len(),
+        filled,
+        reason,
+    };
+    Ok((shapes, layer))
+}
+
+/// The numbers of cells only in the AST Moc and only in the CDS Moc.
+type DifferenceCounts = (usize, usize);
+
+/// The CDS MOC layer read from `text`, with the cells in only one of it and
+/// `ast`'s Moc outlined more heavily: its shapes, and the counts of cells
+/// only in the AST Moc and only in the CDS Moc when `ast` is given.
+///
+/// Everything that can fail is computed before anything is drawn, and the
+/// drawing goes into the layer's own `grf`, so a refused layer leaves
+/// nothing behind.
+fn cds_moc_layer(
+    plot: &mut Plot,
+    mut grf: EguiGrf,
+    text: &str,
+    order: i32,
+    ast: Option<&AstLayer>,
+) -> AstResult<(Vec<Shape>, Option<DifferenceCounts>)> {
+    let cds = read_cds_moc(text)?;
+    let polygons = cell_polygons(plot, &cds, order)?;
+    let mut only = Vec::new();
+    let mut counts = None;
+    if let Some(ast) = ast {
+        let (ast_only, cds_only) = differences(&ast.build.moc, &cds)?;
+        only.push((cell_polygons(plot, &ast_only, order)?, AST_LINE));
+        only.push((cell_polygons(plot, &cds_only, order)?, CDS_LINE));
+        counts = Some((ast_only.moc_length()?, cds_only.moc_length()?));
+    }
+    draw_skipped_outlines(plot, &mut grf, &polygons)?;
+    let to_screen = |x, y| grf.to_screen(x, y);
+    let stroke = Stroke::new(CELL_LINE_WIDTH, CDS_LINE);
+    let mut cells = cell_shapes(&polygons, &to_screen, CDS_FILL, stroke);
+    for (polygons, line) in &only {
+        let stroke = Stroke::new(DIFFERENCE_LINE_WIDTH, *line);
+        let outlines = cell_shapes(polygons, &to_screen, Color32::TRANSPARENT, stroke);
+        cells.extend(
+            outlines
+                .into_iter()
+                .filter(|s| !matches!(s, Shape::Mesh(_))),
+        );
+    }
+    let mut shapes = grf.into_shapes();
+    shapes.extend(cells);
+    Ok((shapes, counts))
+}
+
+/// The STC-S case `case`, read to `doc`, drawn to fill `rect` with the
+/// attributes `attr` and the MOC layers `settings` ask for, with color index
+/// 1 `foreground` and color index 0 `background`.
+///
+/// The grid is drawn first, then the Region's outline (or its points), then
+/// the AST MOC layer, built through `cache` under `case_index`, and, when
+/// [`cds_available`], the CDS MOC layer with the cells in only one of the two
+/// Mocs outlined more heavily.
+/// A layer the library refuses is left out of the picture entirely and its
+/// error listed in [`StcsDrawing::errors`], and the next layer is still drawn.
+///
+/// # Errors
+///
+/// A message for the user when `rect` is too small to draw in, or the grid
+/// cannot be built or drawn with these attributes.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_stcs_case(
+    ctx: &egui::Context,
+    rect: Rect,
+    case: &StcsCase,
+    doc: &SkyDocument,
+    attr: &str,
+    settings: MocSettings,
+    cache: &mut MocCache,
+    case_index: usize,
+    foreground: Color32,
+    background: Color32,
+) -> Result<StcsDrawing, String> {
+    if rect.width() < MIN_SIDE || rect.height() < MIN_SIDE {
+        return Err("The window is too small to draw in.".to_owned());
+    }
+    let gbox = graphics_box(rect.width(), rect.height(), SKY_PLOT_BOX);
+    // Each layer draws into its own Grf, whose shapes are kept only when the
+    // whole layer succeeds.
+    let new_grf = || EguiGrf::new(ctx, rect, foreground, background);
+    let mut grf = new_grf();
+    let mut plot = build_sky_plot(doc, case.name, attr, gbox)
+        .and_then(|mut plot| plot.draw_grid(&mut grf).map(|()| plot))
+        .map_err(|e| e.message().to_owned())?;
+    let mut shapes = grf.into_shapes();
+    let mut errors = Vec::new();
+    let mut outline = new_grf();
+    match draw_document(&mut plot, &mut outline, doc) {
+        Ok(()) => shapes.extend(outline.into_shapes()),
+        Err(e) => errors.push(format!("outline: {}", e.message())),
+    }
+    let region = doc.region.as_ref();
+    let mut ast = None;
+    let mut counts = None;
+    if settings.on {
+        match ast_moc_layer(&mut plot, new_grf(), region, settings, cache, case_index) {
+            Ok((layer_shapes, layer)) => {
+                shapes.extend(layer_shapes);
+                ast = Some(layer);
+            }
+            Err(e) => errors.push(format!("AST MOC: {}", e.message())),
+        }
+    }
+    if settings.cds
+        && cds_available(case, settings.order)
+        && let Some(text) = case.cds_moc
+    {
+        match cds_moc_layer(&mut plot, new_grf(), text, settings.order, ast.as_ref()) {
+            Ok((layer_shapes, differences)) => {
+                shapes.extend(layer_shapes);
+                counts = differences;
+            }
+            Err(e) => errors.push(format!("CDS MOC: {}", e.message())),
+        }
+    }
+    let status = ast.map_or_else(String::new, |ast| {
+        status_text(
+            settings.order,
+            ast.cells,
+            ast.filled,
+            ast.cells - ast.filled,
+            counts.map(|c| c.0),
+            counts.map(|c| c.1),
+            ast.build.elapsed,
+            ast.reason,
+        )
+    });
+    Ok(StcsDrawing {
+        shapes,
+        status,
+        errors,
+    })
+}
+
+/// What an STC-S drawing was made for: a change to any of it draws again.
+#[derive(Debug, PartialEq)]
+struct StcsDrawingKey {
+    drawing: DrawingKey,
+    moc: MocSettings,
+}
+
+struct CachedStcsDrawing {
+    key: StcsDrawingKey,
+    result: Result<StcsDrawing, String>,
+}
+
 /// The demo application.
 pub struct DemoApp {
     cases: Vec<DemoCase>,
@@ -357,11 +675,23 @@ pub struct DemoApp {
     cases3d: Vec<DemoCase3d>,
     /// The selected 3-D case, drawn in place of the selected 2-D case.
     selected3d: Option<usize>,
+    stcs: Vec<StcsCase>,
+    /// The selected STC-S case, drawn in place of the selected 2-D case;
+    /// at most one of it and `selected3d` is set.
+    selected_stcs: Option<usize>,
+    /// The selected STC-S case's index and document, read when it is selected.
+    stcs_doc: Option<(usize, Rc<SkyDocument>)>,
+    /// What the MOC controls ask for.
+    moc: MocSettings,
+    /// The order slider's value, copied into `moc` when it is not being dragged.
+    order_edit: i32,
+    moc_cache: MocCache,
     /// The attribute field's text, applied on Enter or when it loses focus.
     edit: String,
     /// The attributes the drawing uses.
     applied: String,
     drawing: Option<Drawing>,
+    stcs_drawing: Option<CachedStcsDrawing>,
     scenes: SceneCache,
 }
 
@@ -382,27 +712,157 @@ impl DemoApp {
             selected: 0,
             cases3d: cases3d(),
             selected3d: None,
+            stcs: stcs_cases(),
+            selected_stcs: None,
+            stcs_doc: None,
+            moc: MocSettings::default(),
+            order_edit: MocSettings::default().order,
+            moc_cache: MocCache::default(),
             edit: attr.clone(),
             applied: attr,
             drawing: None,
+            stcs_drawing: None,
             scenes: SceneCache::default(),
         }
     }
 
     fn selected_name(&self) -> &'static str {
-        match self.selected3d {
-            Some(i) => self.cases3d[i].name,
-            None => self.cases[self.selected].name,
+        match (self.selected3d, self.selected_stcs) {
+            (Some(i), _) => self.cases3d[i].name,
+            (None, Some(i)) => self.stcs[i].name,
+            (None, None) => self.cases[self.selected].name,
         }
     }
 
     fn reset_attributes(&mut self) {
-        self.edit = match self.selected3d {
-            Some(i) => self.cases3d[i].attr,
-            None => self.cases[self.selected].attr,
+        self.edit = match (self.selected3d, self.selected_stcs) {
+            (Some(i), _) => self.cases3d[i].attr,
+            // An STC-S case has no attributes of its own.
+            (None, Some(_)) => "",
+            (None, None) => self.cases[self.selected].attr,
         }
         .to_owned();
         self.applied = self.edit.clone();
+    }
+
+    /// Select STC-S case `index`, read its document and reset the attributes.
+    pub fn select_stcs(&mut self, index: usize) {
+        self.selected_stcs = Some(index);
+        self.selected3d = None;
+        if self.stcs_doc.as_ref().is_none_or(|(i, _)| *i != index) {
+            self.stcs_doc = read_sky_document(self.stcs[index].text)
+                .ok()
+                .flatten()
+                .map(|doc| (index, Rc::new(doc)));
+        }
+        self.reset_attributes();
+    }
+
+    /// The MOC controls of the top bar, for STC-S case `index`.
+    fn moc_controls(&mut self, ui: &mut egui::Ui, index: usize) {
+        let case = self.stcs[index];
+        ui.checkbox(&mut self.moc.on, "MOC");
+        let slider = egui::Slider::new(&mut self.order_edit, 3..=12)
+            .integer()
+            .text("Order");
+        // The Moc is built again only when the slider is let go, not at
+        // every order a drag passes through.
+        if !ui.add(slider).dragged() {
+            self.moc.order = self.order_edit;
+        }
+        ui.checkbox(&mut self.moc.min_equals_max, "MinOrder = MaxOrder");
+        let why = match case.moc_order {
+            Some(n) if case.cds_moc.is_some() => format!("The corpus MOC is at order {n}"),
+            _ => "The corpus has no MOC for this document".to_owned(),
+        };
+        ui.add_enabled(
+            cds_available(&case, self.moc.order),
+            egui::Checkbox::new(&mut self.moc.cds, "CDS MOC"),
+        )
+        .on_disabled_hover_text(why);
+        let key = (index, self.moc.order, self.moc.min_equals_max);
+        for (label, json) in [("Copy MOC", false), ("Copy JSON", true)] {
+            if ui
+                .add_enabled(self.moc.on, egui::Button::new(label))
+                .clicked()
+                && let Some((_, doc)) = &self.stcs_doc
+                && let Ok(build) = self.moc_cache.get_or_build(key, doc.region.as_ref())
+                && let Ok(text) = build.moc.get_moc_string(json)
+            {
+                ui.ctx().copy_text(text);
+            }
+        }
+    }
+
+    /// The side panel of STC-S case `index`: its text and the reader's warnings.
+    fn stcs_panel(&self, ctx: &egui::Context, index: usize) {
+        let case = self.stcs[index];
+        egui::SidePanel::right("stcs").show(ctx, |ui| {
+            ui.heading(case.name);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let mut text = case.text;
+                ui.add(
+                    TextEdit::multiline(&mut text)
+                        .code_editor()
+                        .interactive(false)
+                        .desired_width(f32::INFINITY),
+                );
+                if let Some((_, doc)) = &self.stcs_doc
+                    && !doc.warnings.is_empty()
+                {
+                    ui.label("Warnings");
+                    for warning in &doc.warnings {
+                        ui.label(format!("\u{2022} {warning}"));
+                    }
+                }
+            });
+        });
+    }
+
+    /// The STC-S drawing for `rect`, drawn again when its key changes.
+    fn stcs_drawing(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+        rect: Rect,
+        foreground: Color32,
+        background: Color32,
+    ) -> &Result<StcsDrawing, String> {
+        let key = StcsDrawingKey {
+            drawing: DrawingKey::new(
+                index,
+                &self.applied,
+                rect,
+                ctx.pixels_per_point(),
+                foreground,
+                background,
+            ),
+            moc: self.moc,
+        };
+        if self.stcs_drawing.as_ref().is_none_or(|d| d.key != key) {
+            let result = match &self.stcs_doc {
+                Some((i, doc)) if *i == index => draw_stcs_case(
+                    ctx,
+                    rect,
+                    &self.stcs[index],
+                    doc,
+                    &self.applied,
+                    self.moc,
+                    &mut self.moc_cache,
+                    index,
+                    foreground,
+                    background,
+                ),
+                _ => Err(format!("{} has no sky region", self.stcs[index].name)),
+            };
+            self.stcs_drawing = Some(CachedStcsDrawing { key, result });
+            // The status panel was laid out before the picture was drawn, so
+            // the pass is run again to show this drawing's status, and a
+            // frame is asked for in case this pass is the last one egui runs.
+            ctx.request_discard("the STC-S drawing changed");
+            ctx.request_repaint();
+        }
+        &self.stcs_drawing.as_ref().expect("drawn above").result
     }
 }
 
@@ -410,31 +870,55 @@ impl eframe::App for DemoApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         TopBottomPanel::top("controls").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                let before = (self.selected, self.selected3d);
-                // The 3-D group comes first and the popup is tall enough to
-                // show it without scrolling past the twenty 2-D cases.
+                let before = (self.selected, self.selected3d, self.selected_stcs);
+                // The 3-D group comes first, then the STC-S group, and the
+                // popup is tall enough to show both without scrolling.
+                let mut picked_stcs = None;
                 ComboBox::from_label("Case")
                     .selected_text(self.selected_name())
                     .height(COMBO_HEIGHT)
                     .show_ui(ui, |ui| {
                         ui.label("3-D");
                         for (i, case) in self.cases3d.iter().enumerate() {
-                            ui.selectable_value(&mut self.selected3d, Some(i), case.name);
+                            if ui
+                                .selectable_label(self.selected3d == Some(i), case.name)
+                                .clicked()
+                            {
+                                (self.selected3d, self.selected_stcs) = (Some(i), None);
+                            }
+                        }
+                        ui.separator();
+                        ui.label("STC-S");
+                        for (i, case) in self.stcs.iter().enumerate() {
+                            let on = self.selected3d.is_none() && self.selected_stcs == Some(i);
+                            if ui.selectable_label(on, case.name).clicked() {
+                                picked_stcs = Some(i);
+                            }
                         }
                         ui.separator();
                         ui.label("2-D");
                         for (i, case) in self.cases.iter().enumerate() {
-                            let on = self.selected3d.is_none() && self.selected == i;
+                            let on = self.selected3d.is_none()
+                                && self.selected_stcs.is_none()
+                                && self.selected == i;
                             if ui.selectable_label(on, case.name).clicked() {
-                                (self.selected, self.selected3d) = (i, None);
+                                (self.selected, self.selected3d, self.selected_stcs) =
+                                    (i, None, None);
                             }
                         }
                     });
+                if let Some(i) = picked_stcs {
+                    self.select_stcs(i);
+                }
                 // The button is drawn on every frame, so the row keeps its
                 // layout on the frame a new case is picked.
                 let reset = ui.button("Reset").clicked();
-                if (self.selected, self.selected3d) != before || reset {
+                if (self.selected, self.selected3d, self.selected_stcs) != before || reset {
                     self.reset_attributes();
+                }
+                let stcs = self.selected_stcs.filter(|_| self.selected3d.is_none());
+                if let Some(i) = stcs {
+                    self.moc_controls(ui, i);
                 }
                 ui.label("Attributes");
                 let field = TextEdit::singleline(&mut self.edit)
@@ -445,6 +929,22 @@ impl eframe::App for DemoApp {
                 }
             });
         });
+        let stcs = self.selected_stcs.filter(|_| self.selected3d.is_none());
+        if let Some(i) = stcs {
+            // The status of the drawing last made: the drawing is made in the
+            // central panel, which egui lays out after this one.
+            TopBottomPanel::bottom("status").show(ctx, |ui| {
+                if let Some(Ok(drawing)) = self.stcs_drawing.as_ref().map(|d| &d.result) {
+                    if !drawing.status.is_empty() {
+                        ui.label(&drawing.status);
+                    }
+                    for error in &drawing.errors {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                }
+            });
+            self.stcs_panel(ctx, i);
+        }
         CentralPanel::default().show(ctx, |ui| {
             let rect = ui.available_rect_before_wrap();
             let visuals = ui.visuals();
@@ -504,6 +1004,15 @@ impl eframe::App for DemoApp {
                 self.scenes.flat_text = flat_text;
                 return;
             }
+            if let Some(i) = stcs {
+                match self.stcs_drawing(ctx, i, rect, foreground, background) {
+                    Ok(drawing) => ui.painter().extend(drawing.shapes.iter().cloned()),
+                    Err(message) => {
+                        ui.colored_label(ui.visuals().error_fg_color, message);
+                    }
+                }
+                return;
+            }
             let key = DrawingKey::new(
                 self.selected,
                 &self.applied,
@@ -532,9 +1041,12 @@ impl eframe::App for DemoApp {
 mod tests {
     use super::*;
     use crate::cases::cases;
+    use crate::cases_stcs::{SkyDocument, StcsCase, read_sky_document, stcs_case, stcs_cases};
     use crate::cases3d::{DemoCase3d, cases3d, record_scene};
     use eframe::egui::{self, Color32, Pos2, RawInput, Rect, Shape};
     use starlink_ast::grf::{Camera, Orbit};
+    use starlink_ast::{Channel, StcsChan};
+    use std::time::Duration;
 
     fn run<R>(f: impl FnOnce(&egui::Context) -> R) -> R {
         let ctx = egui::Context::default();
@@ -607,6 +1119,205 @@ mod tests {
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
         let shapes = draw(rect, cases()[0].attr).unwrap();
         assert!(!shapes.is_empty());
+    }
+
+    #[test]
+    fn the_cds_layer_is_offered_only_at_its_order() {
+        let polygon = stcs_case("polygon").unwrap();
+        assert!(cds_available(&polygon, 8));
+        assert!(!cds_available(&polygon, 10));
+        assert!(!cds_available(&stcs_case("compound-union").unwrap(), 8));
+    }
+
+    #[test]
+    fn the_moc_is_built_once_per_key() {
+        let d = read_sky_document(stcs_case("polygon").unwrap().text)
+            .unwrap()
+            .unwrap();
+        let mut cache = MocCache::default();
+        for key in [(15, 8, true), (15, 8, true), (15, 6, true), (15, 8, false)] {
+            cache.get_or_build(key, d.region.as_ref()).unwrap();
+        }
+        assert_eq!(cache.builds(), 3);
+    }
+
+    #[test]
+    fn the_status_line_names_every_count() {
+        let s = status_text(
+            8,
+            1525,
+            1500,
+            25,
+            Some(12),
+            Some(40),
+            Duration::from_millis(22),
+            None,
+        );
+        assert_eq!(
+            s,
+            "Order 8: 1525 cells, 1500 filled, 25 outlined only; AST only 12, CDS only 40; add_region 0.022 s"
+        );
+        let s = status_text(
+            8,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Duration::from_millis(1),
+            Some("0 cells: the point contains no cell center"),
+        );
+        assert_eq!(
+            s,
+            "Order 8: 0 cells, 0 filled, 0 outlined only; add_region 0.001 s; 0 cells: the point contains no cell center"
+        );
+    }
+
+    /// The text of every text shape in `output`.
+    fn texts(output: &egui::FullOutput) -> Vec<String> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// One frame of `app` on a 1000 by 700 screen.
+    fn update(app: &mut DemoApp) -> egui::FullOutput {
+        let ctx = egui::Context::default();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(1000.0, 700.0))),
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            eframe::App::update(app, ctx, &mut eframe::Frame::_new_kittest());
+        })
+    }
+
+    #[test]
+    fn an_stcs_case_with_the_moc_on_draws_cells_and_a_status() {
+        let index = stcs_cases()
+            .iter()
+            .position(|c| c.name == "polygon")
+            .unwrap();
+        let mut app = DemoApp::default();
+        app.select_stcs(index);
+        app.moc = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: true,
+        };
+        let output = update(&mut app);
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|c| matches!(c.shape, Shape::Mesh(_))),
+            "no cell is filled"
+        );
+        let texts = texts(&output);
+        assert!(
+            texts.iter().any(|t| t.starts_with("Order 8: 154 cells")),
+            "{texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("Polygon ICRS")),
+            "the STC-S text is shown"
+        );
+    }
+
+    #[test]
+    fn the_position_case_shows_why_its_moc_is_empty() {
+        let index = stcs_cases()
+            .iter()
+            .position(|c| c.name == "position")
+            .unwrap();
+        let mut app = DemoApp::default();
+        app.select_stcs(index);
+        app.moc = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: false,
+        };
+        let texts = texts(&update(&mut app));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("the point contains no cell center")),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_layer_is_reported_not_dropped() {
+        // geo-c reads to a Circle on a SkyFrame with an Unknown system; made into a
+        // SkyDocument by hand, its outline and Moc are refused while its grid is drawn.
+        let text = crate::cases_stcs::DOCUMENTS
+            .iter()
+            .find(|(n, _)| *n == "geo-c")
+            .unwrap()
+            .1;
+        let mut chan = StcsChan::from_string(text);
+        chan.set_stcs_area(true);
+        let obj = chan.read().unwrap().unwrap();
+        let doc = SkyDocument {
+            class: obj.class_name(),
+            region: obj.as_region().unwrap().clone_region(),
+            warnings: Vec::new(),
+        };
+        let case = StcsCase {
+            name: "geo-c",
+            text,
+            moc_order: None,
+            cds_moc: None,
+        };
+        let settings = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: false,
+        };
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let drawing = run(|ctx| {
+            draw_stcs_case(
+                ctx,
+                rect,
+                &case,
+                &doc,
+                "",
+                settings,
+                &mut MocCache::default(),
+                0,
+                Color32::WHITE,
+                Color32::BLACK,
+            )
+        })
+        .unwrap();
+        assert!(!drawing.shapes.is_empty(), "the grid is drawn");
+        // The refused layers leave nothing behind: the picture is the grid alone.
+        let grid = run(|ctx| {
+            let gbox = graphics_box(rect.width(), rect.height(), SKY_PLOT_BOX);
+            let mut grf = EguiGrf::new(ctx, rect, Color32::WHITE, Color32::BLACK);
+            build_sky_plot(&doc, case.name, "", gbox)
+                .unwrap()
+                .draw_grid(&mut grf)
+                .unwrap();
+            grf.into_shapes()
+        });
+        assert_eq!(drawing.shapes.len(), grid.len());
+        assert!(drawing.shapes == grid, "the picture is more than the grid");
+        assert_eq!(drawing.errors.len(), 2, "{:?}", drawing.errors);
+        assert!(
+            drawing.errors[0].starts_with("outline: ")
+                && drawing.errors[1].starts_with("AST MOC: "),
+            "{:?}",
+            drawing.errors
+        );
     }
 
     fn test1() -> DemoCase3d {
