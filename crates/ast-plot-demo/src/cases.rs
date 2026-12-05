@@ -188,6 +188,9 @@ pub fn plot_box(case: &DemoCase) -> [f64; 4] {
     ]
 }
 
+/// The smallest drawing rectangle, in points on each side, drawn in.
+pub const MIN_SIDE: f32 = 100.0;
+
 /// The graphics box for a drawing area `width` by `height`: the area less a
 /// tenth of it on each side, shrunk on one axis to keep the aspect ratio of
 /// `pbox`, and centered.

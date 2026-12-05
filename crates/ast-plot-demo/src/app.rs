@@ -4,30 +4,21 @@
 //! The demo's window: a case picker and an attribute field above the
 //! case's grid, drawn to fill the rest of the window.
 
-use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Duration;
 
-use eframe::egui::{
-    self, CentralPanel, Color32, ComboBox, Rect, Shape, Stroke, TextEdit, TopBottomPanel,
-};
-use starlink_ast::error::AstResult;
+use eframe::egui::{self, CentralPanel, Color32, ComboBox, Rect, Shape, TextEdit, TopBottomPanel};
 use starlink_ast::grf::{Orbit, ProjectOptions, Scene, Window, legible_scale, project_scene};
-use starlink_ast::plot::{Draw, Plot};
-use starlink_ast::regions::Region;
+use starlink_ast::plot::Draw;
 
-use crate::cases::{DemoCase, build_plot, cases, graphics_box, plot_box};
-use crate::cases_stcs::{SkyDocument, StcsCase, read_sky_document, stcs_cases};
+use crate::cases::{DemoCase, MIN_SIDE, build_plot, cases, graphics_box, plot_box};
+use crate::cases_stcs::{StcsCase, read_sky_document, stcs_cases};
 use crate::cases3d::{DemoCase3d, cases3d, record_scene};
 use crate::grf::{EguiGrf, UnitGrf};
-use crate::moc_layer::{
-    MocBuild, build_moc, cell_polygons, cell_shapes, differences, draw_skipped_outlines,
-    empty_reason, read_cds_moc,
+use crate::stcs_view::{
+    DocumentRead, MocCache, MocSettings, StcsCaseDraw, StcsDrawing, cds_available, draw_stcs_case,
+    read_document,
 };
-use crate::sky_plot::{SKY_PLOT_BOX, build_sky_plot, draw_document};
 
-/// The smallest drawing rectangle, in points on each side, drawn in.
-const MIN_SIDE: f32 = 100.0;
 /// The largest height of the case menu's popup, in points: the 3-D and STC-S
 /// groups without scrolling on a screen tall enough, the popup being no
 /// taller than the screen allows.
@@ -365,339 +356,6 @@ struct Drawing {
     result: Result<Vec<Shape>, String>,
 }
 
-/// What the MOC controls ask for.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct MocSettings {
-    /// Whether the AST MOC layer is drawn.
-    pub on: bool,
-    /// The Moc's MaxOrder.
-    pub order: i32,
-    /// Whether MinOrder is set to MaxOrder, so the search tests cells down to
-    /// the requested order and a region smaller than a cell at the default
-    /// MinOrder is not missed.
-    pub min_equals_max: bool,
-    /// Whether the CDS MOC layer is drawn, when [`cds_available`].
-    pub cds: bool,
-}
-
-impl Default for MocSettings {
-    fn default() -> Self {
-        Self {
-            on: false,
-            order: 8,
-            min_equals_max: true,
-            cds: false,
-        }
-    }
-}
-
-/// Whether the CDS overlay can be drawn: the case has a `.moc` and the order is its order.
-pub fn cds_available(case: &StcsCase, order: i32) -> bool {
-    case.cds_moc.is_some() && case.moc_order == Some(order)
-}
-
-/// Mocs built so far, by (case index, order, MinOrder flag), with a count of builds for the tests.
-#[derive(Default)]
-pub struct MocCache {
-    mocs: HashMap<(usize, i32, bool), Rc<MocBuild>>,
-    builds: usize,
-}
-
-impl MocCache {
-    /// The Moc of `region` for `key`, `(case index, order, MinOrder = MaxOrder)`,
-    /// built the first time the key is asked for.
-    ///
-    /// # Errors
-    ///
-    /// Any error building the Moc; a failed build is not kept.
-    pub fn get_or_build(
-        &mut self,
-        key: (usize, i32, bool),
-        region: &dyn Region,
-    ) -> AstResult<Rc<MocBuild>> {
-        if let Some(build) = self.mocs.get(&key) {
-            return Ok(Rc::clone(build));
-        }
-        let build = Rc::new(build_moc(region, key.1, key.2)?);
-        self.builds += 1;
-        self.mocs.insert(key, Rc::clone(&build));
-        Ok(build)
-    }
-
-    /// How many Mocs have been built.
-    pub fn builds(&self) -> usize {
-        self.builds
-    }
-}
-
-/// The cell counts the status line shows.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct StatusCounts {
-    /// The cells of the AST Moc.
-    pub cells: usize,
-    /// The cells whose fill is drawn.
-    pub filled: usize,
-    /// The cells whose fill is skipped.
-    pub skipped: usize,
-    /// The cells only in the AST Moc, when the CDS layer is compared.
-    pub ast_only: Option<usize>,
-    /// The cells only in the CDS Moc, when the CDS layer is compared.
-    pub cds_only: Option<usize>,
-}
-
-/// The status line's text.
-///
-/// The AST-only and CDS-only counts are given only when both are, and
-/// `reason`, why the Moc is empty, goes last.
-pub fn status_text(
-    order: i32,
-    counts: &StatusCounts,
-    elapsed: Duration,
-    reason: Option<&str>,
-) -> String {
-    let StatusCounts {
-        cells,
-        filled,
-        skipped,
-        ast_only,
-        cds_only,
-    } = *counts;
-    let mut text = format!("Order {order}: {cells} cells, {filled} filled, {skipped} not filled");
-    if let (Some(ast), Some(cds)) = (ast_only, cds_only) {
-        text.push_str(&format!("; AST only {ast}, CDS only {cds}"));
-    }
-    text.push_str(&format!("; add_region {:.3} s", elapsed.as_secs_f64()));
-    if let Some(reason) = reason {
-        text.push_str("; ");
-        text.push_str(reason);
-    }
-    text
-}
-
-/// The fill of the AST MOC layer's cells: PGPLOT color 3's hue, translucent
-/// enough that the grid and the outline show through.
-const AST_FILL: Color32 = Color32::from_rgba_premultiplied(0, 60, 0, 60);
-/// The outline of the AST MOC layer's cells, and of its cells the CDS MOC lacks.
-const AST_LINE: Color32 = Color32::from_rgb(0x00, 0xFF, 0x00);
-/// The fill of the CDS MOC layer's cells: PGPLOT color 6's hue (magenta),
-/// so that a cell in both layers reads as a mixed color.
-const CDS_FILL: Color32 = Color32::from_rgba_premultiplied(60, 0, 60, 60);
-/// The outline of the CDS MOC layer's cells, and of its cells the AST MOC lacks.
-const CDS_LINE: Color32 = Color32::from_rgb(0xFF, 0x00, 0xFF);
-/// The width of a cell's outline, in points.
-const CELL_LINE_WIDTH: f32 = 0.5;
-/// The width of the outline of a cell in only one of the two Mocs, in points.
-const DIFFERENCE_LINE_WIDTH: f32 = 2.5;
-
-/// The picture of an STC-S case and what the status area shows under it.
-pub struct StcsDrawing {
-    /// The grid, the Region and the MOC layers, in drawing order.
-    pub shapes: Vec<Shape>,
-    /// The counts of the AST MOC layer, or empty when it is off or refused.
-    pub status: String,
-    /// The error of each layer the library refused, as `"<layer>: <message>"`.
-    pub errors: Vec<String>,
-}
-
-/// What the AST MOC layer gives the status line and the CDS layer.
-struct AstLayer {
-    build: Rc<MocBuild>,
-    cells: usize,
-    filled: usize,
-    reason: Option<&'static str>,
-}
-
-/// The AST MOC layer: its shapes, and what the status line and the CDS
-/// layer need.
-///
-/// Everything that can fail is computed before anything is drawn, and the
-/// drawing goes into the layer's own `grf`, so a refused layer leaves
-/// nothing behind.
-fn ast_moc_layer(
-    plot: &mut Plot,
-    mut grf: EguiGrf,
-    region: &dyn Region,
-    settings: MocSettings,
-    cache: &mut MocCache,
-    case_index: usize,
-) -> AstResult<(Vec<Shape>, AstLayer)> {
-    let order = settings.order;
-    let build = cache.get_or_build((case_index, order, settings.min_equals_max), region)?;
-    let polygons = cell_polygons(plot, &build.moc, order)?;
-    let reason = empty_reason(region, &build.moc)?;
-    draw_skipped_outlines(plot, &mut grf, &polygons)?;
-    let stroke = Stroke::new(CELL_LINE_WIDTH, AST_LINE);
-    let cells = cell_shapes(&polygons, &|x, y| grf.to_screen(x, y), AST_FILL, stroke);
-    let mut shapes = grf.into_shapes();
-    shapes.extend(cells);
-    let filled = polygons.iter().filter(|c| c.graphics.is_some()).count();
-    let layer = AstLayer {
-        build,
-        cells: polygons.len(),
-        filled,
-        reason,
-    };
-    Ok((shapes, layer))
-}
-
-/// The numbers of cells only in the AST Moc and only in the CDS Moc.
-type DifferenceCounts = (usize, usize);
-
-/// The CDS MOC layer read from `text`, with the cells in only one of it and
-/// `ast`'s Moc outlined more heavily: its shapes, and the counts of cells
-/// only in the AST Moc and only in the CDS Moc when `ast` is given.
-///
-/// Everything that can fail is computed before anything is drawn, and the
-/// drawing goes into the layer's own `grf`, so a refused layer leaves
-/// nothing behind.
-fn cds_moc_layer(
-    plot: &mut Plot,
-    mut grf: EguiGrf,
-    text: &str,
-    order: i32,
-    ast: Option<&AstLayer>,
-) -> AstResult<(Vec<Shape>, Option<DifferenceCounts>)> {
-    let cds = read_cds_moc(text)?;
-    let polygons = cell_polygons(plot, &cds, order)?;
-    let mut only = Vec::new();
-    let mut counts = None;
-    if let Some(ast) = ast {
-        let (ast_only, cds_only) = differences(&ast.build.moc, &cds)?;
-        only.push((cell_polygons(plot, &ast_only, order)?, AST_LINE));
-        only.push((cell_polygons(plot, &cds_only, order)?, CDS_LINE));
-        counts = Some((ast_only.moc_length()?, cds_only.moc_length()?));
-    }
-    draw_skipped_outlines(plot, &mut grf, &polygons)?;
-    let to_screen = |x, y| grf.to_screen(x, y);
-    let stroke = Stroke::new(CELL_LINE_WIDTH, CDS_LINE);
-    let mut cells = cell_shapes(&polygons, &to_screen, CDS_FILL, stroke);
-    for (polygons, line) in &only {
-        let stroke = Stroke::new(DIFFERENCE_LINE_WIDTH, *line);
-        let outlines = cell_shapes(polygons, &to_screen, Color32::TRANSPARENT, stroke);
-        cells.extend(
-            outlines
-                .into_iter()
-                .filter(|s| !matches!(s, Shape::Mesh(_))),
-        );
-    }
-    let mut shapes = grf.into_shapes();
-    shapes.extend(cells);
-    Ok((shapes, counts))
-}
-
-/// What one STC-S case is drawn from.
-pub struct StcsCaseDraw<'a> {
-    /// The case.
-    pub case: &'a StcsCase,
-    /// The case's document, read.
-    pub doc: &'a SkyDocument,
-    /// The Plot attributes.
-    pub attr: &'a str,
-    /// The MOC layers asked for.
-    pub settings: MocSettings,
-    /// The case's index in the list, under which its Mocs are cached.
-    pub case_index: usize,
-    /// The color of color index 1.
-    pub foreground: Color32,
-    /// The color of color index 0.
-    pub background: Color32,
-}
-
-/// The STC-S case `input.case`, read to `input.doc`, drawn to fill `rect`
-/// with the attributes `input.attr` and the MOC layers `input.settings` ask
-/// for, with color index 1 `input.foreground` and color index 0
-/// `input.background`.
-///
-/// The grid is drawn first, then the Region's outline (or its points), then
-/// the AST MOC layer, built through `cache` under `input.case_index`, and, when
-/// [`cds_available`], the CDS MOC layer with the cells in only one of the two
-/// Mocs outlined more heavily.
-/// A layer the library refuses is left out of the picture entirely and its
-/// error listed in [`StcsDrawing::errors`], and the next layer is still drawn.
-///
-/// # Errors
-///
-/// A message for the user when `rect` is too small to draw in, or the grid
-/// cannot be built or drawn with these attributes.
-pub fn draw_stcs_case(
-    ctx: &egui::Context,
-    rect: Rect,
-    input: &StcsCaseDraw<'_>,
-    cache: &mut MocCache,
-) -> Result<StcsDrawing, String> {
-    let StcsCaseDraw {
-        case,
-        doc,
-        attr,
-        settings,
-        case_index,
-        foreground,
-        background,
-    } = *input;
-    if rect.width() < MIN_SIDE || rect.height() < MIN_SIDE {
-        return Err("The window is too small to draw in.".to_owned());
-    }
-    let gbox = graphics_box(rect.width(), rect.height(), SKY_PLOT_BOX);
-    // Each layer draws into its own Grf, whose shapes are kept only when the
-    // whole layer succeeds.
-    let new_grf = || EguiGrf::new(ctx, rect, foreground, background);
-    let mut grf = new_grf();
-    let mut plot = build_sky_plot(doc, case.name, attr, gbox)
-        .and_then(|mut plot| plot.draw_grid(&mut grf).map(|()| plot))
-        .map_err(|e| e.message().to_owned())?;
-    let mut shapes = grf.into_shapes();
-    let mut errors = Vec::new();
-    let mut outline = new_grf();
-    match draw_document(&mut plot, &mut outline, doc) {
-        Ok(()) => shapes.extend(outline.into_shapes()),
-        Err(e) => errors.push(format!("outline: {}", e.message())),
-    }
-    let region = doc.region.as_ref();
-    let mut ast = None;
-    let mut counts = None;
-    if settings.on {
-        match ast_moc_layer(&mut plot, new_grf(), region, settings, cache, case_index) {
-            Ok((layer_shapes, layer)) => {
-                shapes.extend(layer_shapes);
-                ast = Some(layer);
-            }
-            Err(e) => errors.push(format!("AST MOC: {}", e.message())),
-        }
-    }
-    if settings.cds
-        && cds_available(case, settings.order)
-        && let Some(text) = case.cds_moc
-    {
-        match cds_moc_layer(&mut plot, new_grf(), text, settings.order, ast.as_ref()) {
-            Ok((layer_shapes, differences)) => {
-                shapes.extend(layer_shapes);
-                counts = differences;
-            }
-            Err(e) => errors.push(format!("CDS MOC: {}", e.message())),
-        }
-    }
-    let status = ast.map_or_else(String::new, |ast| {
-        let status_counts = StatusCounts {
-            cells: ast.cells,
-            filled: ast.filled,
-            skipped: ast.cells - ast.filled,
-            ast_only: counts.map(|c| c.0),
-            cds_only: counts.map(|c| c.1),
-        };
-        status_text(
-            settings.order,
-            &status_counts,
-            ast.build.elapsed,
-            ast.reason,
-        )
-    });
-    Ok(StcsDrawing {
-        shapes,
-        status,
-        errors,
-    })
-}
-
 /// What an STC-S drawing was made for: a change to any of it draws again.
 #[derive(Debug, PartialEq)]
 struct StcsDrawingKey {
@@ -708,21 +366,6 @@ struct StcsDrawingKey {
 struct CachedStcsDrawing {
     key: StcsDrawingKey,
     result: Result<StcsDrawing, String>,
-}
-
-/// What reading an STC-S case's document gave: the document, `None` when it
-/// has no sky region, or the reader's message.
-type DocumentRead = Result<Option<Rc<SkyDocument>>, String>;
-
-/// The document of STC-S case `name` from what reading it gave, or the text
-/// shown in its place: the reader's message when the read failed, or that the
-/// case has no sky region.
-fn read_document<'a>(name: &str, read: &'a DocumentRead) -> Result<&'a SkyDocument, String> {
-    match read {
-        Ok(Some(doc)) => Ok(doc),
-        Ok(None) => Err(format!("{name} has no sky region")),
-        Err(message) => Err(message.clone()),
-    }
 }
 
 /// The demo application.
@@ -1120,24 +763,11 @@ impl eframe::App for DemoApp {
 mod tests {
     use super::*;
     use crate::cases::cases;
-    use crate::cases_stcs::{SkyDocument, StcsCase, read_sky_document, stcs_case, stcs_cases};
+    use crate::cases_stcs::stcs_cases;
     use crate::cases3d::{DemoCase3d, cases3d, record_scene};
+    use crate::test_support::run;
     use eframe::egui::{self, Color32, Pos2, RawInput, Rect, Shape};
     use starlink_ast::grf::{Camera, Orbit};
-    use starlink_ast::{Channel, StcsChan};
-    use std::time::Duration;
-
-    fn run<R>(f: impl FnOnce(&egui::Context) -> R) -> R {
-        let ctx = egui::Context::default();
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(800.0, 600.0))),
-            ..Default::default()
-        };
-        let mut f = Some(f);
-        let mut result = None;
-        let _ = ctx.run(input, |ctx| result = Some((f.take().unwrap())(ctx)));
-        result.unwrap()
-    }
 
     fn draw(rect: Rect, attr: &str) -> Result<Vec<Shape>, String> {
         let case = cases()[0];
@@ -1198,59 +828,6 @@ mod tests {
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
         let shapes = draw(rect, cases()[0].attr).unwrap();
         assert!(!shapes.is_empty());
-    }
-
-    #[test]
-    fn the_cds_layer_is_offered_only_at_its_order() {
-        let polygon = stcs_case("polygon").unwrap();
-        assert!(cds_available(&polygon, 8));
-        assert!(!cds_available(&polygon, 10));
-        assert!(!cds_available(&stcs_case("compound-union").unwrap(), 8));
-    }
-
-    #[test]
-    fn the_moc_is_built_once_per_key() {
-        let d = read_sky_document(stcs_case("polygon").unwrap().text)
-            .unwrap()
-            .unwrap();
-        let mut cache = MocCache::default();
-        for key in [(15, 8, true), (15, 8, true), (15, 6, true), (15, 8, false)] {
-            cache.get_or_build(key, d.region.as_ref()).unwrap();
-        }
-        assert_eq!(cache.builds(), 3);
-    }
-
-    #[test]
-    fn the_status_line_names_every_count() {
-        let counts = StatusCounts {
-            cells: 1525,
-            filled: 1500,
-            skipped: 25,
-            ast_only: Some(12),
-            cds_only: Some(40),
-        };
-        let s = status_text(8, &counts, Duration::from_millis(22), None);
-        assert_eq!(
-            s,
-            "Order 8: 1525 cells, 1500 filled, 25 not filled; AST only 12, CDS only 40; add_region 0.022 s"
-        );
-        let counts = StatusCounts {
-            cells: 0,
-            filled: 0,
-            skipped: 0,
-            ast_only: None,
-            cds_only: None,
-        };
-        let s = status_text(
-            8,
-            &counts,
-            Duration::from_millis(1),
-            Some("0 cells: the point contains no cell center"),
-        );
-        assert_eq!(
-            s,
-            "Order 8: 0 cells, 0 filled, 0 not filled; add_region 0.001 s; 0 cells: the point contains no cell center"
-        );
     }
 
     /// The text of every text shape in `output`.
@@ -1387,69 +964,6 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("the point contains no cell center")),
             "{texts:?}"
-        );
-    }
-
-    #[test]
-    fn a_refused_layer_is_reported_not_dropped() {
-        // geo-c reads to a Circle on a SkyFrame with an Unknown system; made into a
-        // SkyDocument by hand, its outline and Moc are refused while its grid is drawn.
-        let text = crate::cases_stcs::DOCUMENTS
-            .iter()
-            .find(|(n, _)| *n == "geo-c")
-            .unwrap()
-            .1;
-        let mut chan = StcsChan::from_string(text);
-        chan.set_stcs_area(true);
-        let obj = chan.read().unwrap().unwrap();
-        let doc = SkyDocument {
-            class: obj.class_name(),
-            region: obj.as_region().unwrap().clone_region(),
-            warnings: Vec::new(),
-        };
-        let case = StcsCase {
-            name: "geo-c",
-            text,
-            moc_order: None,
-            cds_moc: None,
-        };
-        let settings = MocSettings {
-            on: true,
-            order: 8,
-            min_equals_max: true,
-            cds: false,
-        };
-        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
-        let input = StcsCaseDraw {
-            case: &case,
-            doc: &doc,
-            attr: "",
-            settings,
-            case_index: 0,
-            foreground: Color32::WHITE,
-            background: Color32::BLACK,
-        };
-        let drawing =
-            run(|ctx| draw_stcs_case(ctx, rect, &input, &mut MocCache::default())).unwrap();
-        assert!(!drawing.shapes.is_empty(), "the grid is drawn");
-        // The refused layers leave nothing behind: the picture is the grid alone.
-        let grid = run(|ctx| {
-            let gbox = graphics_box(rect.width(), rect.height(), SKY_PLOT_BOX);
-            let mut grf = EguiGrf::new(ctx, rect, Color32::WHITE, Color32::BLACK);
-            build_sky_plot(&doc, case.name, "", gbox)
-                .unwrap()
-                .draw_grid(&mut grf)
-                .unwrap();
-            grf.into_shapes()
-        });
-        assert_eq!(drawing.shapes.len(), grid.len());
-        assert!(drawing.shapes == grid, "the picture is more than the grid");
-        assert_eq!(drawing.errors.len(), 2, "{:?}", drawing.errors);
-        assert!(
-            drawing.errors[0].starts_with("outline: ")
-                && drawing.errors[1].starts_with("AST MOC: "),
-            "{:?}",
-            drawing.errors
         );
     }
 
