@@ -98,10 +98,15 @@ Reading uses the public API only (`StcsChan::from_string`, `set_stcs_area`, `Cha
 The Plot is built as the 2-D cases build theirs, from a FITS header read through `FitsChan`, so `build_plot`'s path is reused; the header is synthesized from the region:
 
 - `CTYPE` `RA---xxx` and `DEC--xxx` in ICRS (`RADESYS = 'ICRS'`), whatever system the region's frame has: the Plot converts the region to its current Frame when it draws the outline, and the Moc's cells are ICRS already.
-- The projection from the region's extent, taken from `get_region_bounds` on the sky Region: TAN when the larger extent is under 30 degrees, ZEA under 150 degrees, AIT otherwise or when a bound is undefined (AllSky).
-  A negated region is drawn by its bounds, which ignore Negated as the C library's do, so `not` is a TAN field around the hole; `empty_reason`'s whole-sky test rests on the same `sky_extent`.
+- The projection from the region's extent: TAN when the extent is under 30 degrees, ZEA under 150 degrees, AIT otherwise or when the region has no extent.
+  `is_whole_sky` decides from `get_region_bounds` on the sky Region whether it covers the whole sky: fewer than two axes, a bound undefined (AllSky) or the declination bounds inverted; such a region has no extent, and `empty_reason`'s whole-sky test is the same `is_whole_sky`.
+  Otherwise the center is the barycenter on the sphere of the region's boundary mesh (`region_mesh`): the normalized sum of its points' unit vectors.
+  The extent is twice the largest angular distance from that center to a mesh point, so a region over a pole is centered on itself rather than on its bounds, which span every RA.
+  This is the rule CDS uses to frame a MOC, MOCPy's `barycenter` and `largest_distance_from_coo_to_vertices`, built from AST's own mesh.
+  A mesh whose unit vectors sum to almost nothing (a region symmetric about the sphere's center, such as a hemisphere) has no center, and the region has no extent.
+  A negated region is drawn by its mesh, which is its boundary whatever Negated is, so `not` is a TAN field around the hole.
   The thresholds are the builder's to tune; the three projections are the spec's.
-- `CRVAL` at the center of the bounds (the sky's center, RA 0 Dec 0, for AIT with undefined bounds), `CRPIX` at the center of a 1000 by 1000 pixel image, `CDELT` so the extent fills about 80 percent of the image, with AIT given the whole sky.
+- `CRVAL` at the center (the sky's center, RA 0 Dec 0, for AIT with no extent), `CRPIX` at the center of a 1000 by 1000 pixel image, `CDELT` so the extent fills about 80 percent of the image, with AIT given the whole sky.
 - The plot box is the image's pixel grid, as a header case with no box.
 
 Drawing order on each frame: the grid (`draw_grid`), the region outline (`draw_region_outline`, in the Border color the demo's attribute field can change), then the MOC layers.
@@ -143,6 +148,7 @@ In `ast-plot-demo`:
 - `position` draws one marker and no outline, and its AST Moc has 0 cells with the status text above.
 - For each document with `moc=<order>`, the AST layer's polygons at that order number `moc_length()`, fills plus skipped fills, and the CDS layer loads with the cell count the `.moc` file implies; for `allsky` the CDS layer has twelve cells, each with its boundary, some filled and the seam-straddling ones outlined through `draw_poly_curve` instead.
 - The projection choice for three synthetic extents (5, 60 and 200 degrees) and for undefined bounds.
+- The center and extent of `ellipse` (its center and its major-axis diameter), of a 1-degree circle over the pole (its center and its diameter), and of a hemisphere (no center, though not the whole sky).
 - The `moc` subcommand on `polygon` at order 8 prints the same text as `get_moc_string(false)` of the Moc built in-process.
 - The existing `fill_polygon` and shape tests of `EguiGrf` keep passing; `to_screen` gets a one-line test.
 

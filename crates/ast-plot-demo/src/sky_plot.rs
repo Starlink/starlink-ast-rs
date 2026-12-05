@@ -8,6 +8,7 @@
 //! Its projection and scale follow the Region's extent, so that the Region fills most of the image.
 //! A Region with no finite extent is drawn on the whole sky.
 
+use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::error::{AstError, AstResult, ErrorCode};
 use starlink_ast::frames::{FrameRef, FrameSearch};
 use starlink_ast::grf::Grf;
@@ -36,39 +37,92 @@ pub const MARKER: i32 = 2;
 pub struct SkyExtent {
     /// Right ascension in `[0, 2pi)` and declination, in radians.
     pub center: [f64; 2],
-    /// The larger of the region's width on the sky and its height, in degrees.
+    /// Twice the region's largest angular radius about its center, in degrees.
     pub extent_deg: f64,
 }
 
-/// The center and extent of a sky Region from its bounds.
+/// Whether a sky Region covers the whole sky, judged by its bounds.
 ///
-/// A region across RA 0 has its upper RA bound above the lower one by 2pi.
-/// Returns `None` when a bound is not finite (an unbounded axis has the largest finite value of either sign) or the upper declination bound is below the lower, as a region with no bounds on the sky has.
+/// It does when it has fewer than two axes, when a bound is not finite (an unbounded axis has the largest finite value of either sign), or when the upper declination bound is below the lower, as a region with no bounds on the sky has.
 ///
 /// # Errors
 ///
 /// Any error the Region gives for its bounds.
-pub fn sky_extent(region: &dyn Region) -> AstResult<Option<SkyExtent>> {
+pub fn is_whole_sky(region: &dyn Region) -> AstResult<bool> {
     let (lbnd, ubnd) = region.get_region_bounds()?;
     if lbnd.len() < 2 || ubnd.len() < 2 {
-        return Ok(None);
+        return Ok(true);
     }
     let bounded = |v: &f64| v.is_finite() && v.abs() < f64::MAX;
-    if !lbnd[..2].iter().chain(&ubnd[..2]).all(bounded) || ubnd[1] < lbnd[1] {
+    Ok(!lbnd[..2].iter().chain(&ubnd[..2]).all(bounded) || ubnd[1] < lbnd[1])
+}
+
+/// The center and extent of a sky Region from its boundary mesh.
+///
+/// The center is the barycenter on the sphere of the Region's boundary mesh: the normalized sum of the mesh points' unit vectors.
+/// The extent is twice the largest angular distance from that center to a mesh point, so the Region's largest radius about its center fits in half the extent.
+/// This is the rule CDS uses to frame a MOC (the barycenter and the largest distance from it to the vertices), built here from AST's own mesh.
+/// A PointList's mesh is its points.
+///
+/// Returns `None` when [`is_whole_sky`] holds, or when the unit vectors sum to almost nothing, so that the mesh has no center, as for a Region symmetric about the sphere's center such as a hemisphere.
+///
+/// # Errors
+///
+/// Any error the Region gives for its bounds or its mesh.
+pub fn sky_extent(region: &dyn Region) -> AstResult<Option<SkyExtent>> {
+    if is_whole_sky(region)? {
         return Ok(None);
     }
-    let (ra_lo, mut ra_hi) = (lbnd[0], ubnd[0]);
-    if ra_hi < ra_lo {
-        ra_hi += std::f64::consts::TAU;
+    let mesh = region.region_mesh()?;
+    let points: Vec<[f64; 3]> = mesh
+        .axis(0)
+        .iter()
+        .zip(mesh.axis(1))
+        .filter(|&(&ra, &dec)| ra != BAD_VALUE && dec != BAD_VALUE)
+        .map(|(&ra, &dec)| unit_vector(ra, dec))
+        .collect();
+    let sum = points
+        .iter()
+        .fold([0.0; 3], |s, p| [s[0] + p[0], s[1] + p[1], s[2] + p[2]]);
+    let norm = dot(&sum, &sum).sqrt();
+    // A demo-only guard with no C analogue: `sum` is the unnormalized sum of the mesh's unit
+    // vectors, so it scales with the point count, and unit vectors that cancel (a hemisphere,
+    // a great-circle boundary) sum to floating-point residue, about 1e-12 for a 200-point
+    // hemisphere mesh; the floor only catches that residue.
+    if norm < 1e-9 {
+        return Ok(None);
     }
-    let ra = (0.5 * (ra_lo + ra_hi)).rem_euclid(std::f64::consts::TAU);
-    let dec = 0.5 * (lbnd[1] + ubnd[1]);
-    let ra_span = (ra_hi - ra_lo) * dec.cos();
-    let dec_span = ubnd[1] - lbnd[1];
+    let c = [sum[0] / norm, sum[1] / norm, sum[2] / norm];
+    let radius = points
+        .iter()
+        .map(|p| {
+            let x = cross(&c, p);
+            dot(&x, &x).sqrt().atan2(dot(&c, p))
+        })
+        .fold(0.0, f64::max);
+    let ra = c[1].atan2(c[0]).rem_euclid(std::f64::consts::TAU);
+    let dec = c[2].atan2(c[0].hypot(c[1]));
     Ok(Some(SkyExtent {
         center: [ra, dec],
-        extent_deg: ra_span.max(dec_span).to_degrees(),
+        extent_deg: (2.0 * radius).to_degrees(),
     }))
+}
+
+/// The unit vector of the position `(ra, dec)` in radians.
+fn unit_vector(ra: f64, dec: f64) -> [f64; 3] {
+    [dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin()]
+}
+
+fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// The projection code for a Region of the given extent in degrees:
@@ -182,18 +236,25 @@ mod tests {
 
     #[test]
     fn the_extent_of_the_corpus_regions() {
+        // `Ellipse ICRS 10 20 4 2 30`: semi-axes of 4 and 2 degrees about
+        // (10, 20), so the mesh's barycenter is the ellipse's center and its
+        // largest radius the semi-major axis, an extent of the major-axis
+        // diameter, 8 degrees (measured 8.000).
         let e = sky_extent(doc("ellipse").region.as_ref()).unwrap().unwrap();
         assert!(
-            (e.center[0].to_degrees() - 10.0).abs() < 0.05
-                && (e.center[1].to_degrees() - 20.0).abs() < 0.05,
+            (e.center[0].to_degrees() - 10.0).abs() < 0.01
+                && (e.center[1].to_degrees() - 20.0).abs() < 0.01,
             "{:?}",
             e.center
         );
-        assert!((7.0..7.5).contains(&e.extent_deg), "{}", e.extent_deg);
+        assert!((7.95..8.05).contains(&e.extent_deg), "{}", e.extent_deg);
+        // The union of circles spread over 70 degrees of RA: the extent is the
+        // diameter of the smallest circle about the barycenter that holds
+        // every mesh point, wider than the bounds' span (measured 136.99).
         let e = sky_extent(doc("compound-with-time").region.as_ref())
             .unwrap()
             .unwrap();
-        assert!((100.0..110.0).contains(&e.extent_deg), "{}", e.extent_deg);
+        assert!((136.5..137.5).contains(&e.extent_deg), "{}", e.extent_deg);
         assert!(sky_extent(doc("allsky").region.as_ref()).unwrap().is_none());
         assert!(
             sky_extent(doc("timeinterval-allsky").region.as_ref())
@@ -217,6 +278,40 @@ mod tests {
         let ra = e.center[0].to_degrees();
         assert!(!(1.5..=359.5).contains(&ra), "{ra}");
         assert!((5.5..6.5).contains(&e.extent_deg), "{}", e.extent_deg);
+    }
+
+    #[test]
+    fn the_projection_of_the_regions_near_a_switch() {
+        // These measure 145 to 147 degrees, a few degrees below the switch
+        // from ZEA to AIT at 150.
+        for name in [
+            "compound-union",
+            "adass2010-figure1",
+            "adass2010-figure1-nobox",
+        ] {
+            let e = sky_extent(doc(name).region.as_ref()).unwrap().unwrap();
+            assert_eq!(
+                projection_for(Some(e.extent_deg)),
+                "ZEA",
+                "{name}: {}",
+                e.extent_deg
+            );
+        }
+        // These measure 26.7 degrees, the diagonal of a 20-degree box, a few
+        // degrees below the switch from TAN to ZEA at 30.
+        for name in [
+            "two-axis-box",
+            "position-interval",
+            "position-interval-fillfactor",
+        ] {
+            let e = sky_extent(doc(name).region.as_ref()).unwrap().unwrap();
+            assert_eq!(
+                projection_for(Some(e.extent_deg)),
+                "TAN",
+                "{name}: {}",
+                e.extent_deg
+            );
+        }
     }
 
     #[test]
@@ -274,11 +369,31 @@ mod tests {
         .build()
         .unwrap();
         let e = sky_extent(&circle).unwrap().unwrap();
-        // The bounds of a Region over the pole span every RA, so the extent
-        // is the RA span at the middle declination, wider than the diameter.
-        assert!((1.9..30.0).contains(&e.extent_deg), "{}", e.extent_deg);
+        // The bounds of a Region over the pole span every RA, but its mesh
+        // centers it on itself, with its diameter as the extent.
+        let c = unit_vector(30.0_f64.to_radians(), 89.5_f64.to_radians());
+        let x = unit_vector(e.center[0], e.center[1]);
+        let sep = dot(&cross(&c, &x), &cross(&c, &x))
+            .sqrt()
+            .atan2(dot(&c, &x));
+        assert!(sep.to_degrees() < 0.01, "{:?}", e.center);
+        assert!((1.9..2.1).contains(&e.extent_deg), "{}", e.extent_deg);
         let header = sky_header(Some(&e));
         assert!(header.contains("'RA---TAN'"), "{header}");
+    }
+
+    #[test]
+    fn a_hemisphere_has_no_center() {
+        // A Circle of radius 90 degrees about RA 0, Dec 0: its boundary is a
+        // great circle, whose mesh's unit vectors sum to nothing.
+        let hemisphere = CircleBuilder::new(SkyFrame::new(SkySystem::Icrs), vec![0.0, 0.0])
+            .unwrap()
+            .radius(90.0_f64.to_radians())
+            .build()
+            .unwrap();
+        assert!(!is_whole_sky(&hemisphere).unwrap());
+        assert!(sky_extent(&hemisphere).unwrap().is_none());
+        assert!(is_whole_sky(doc("allsky").region.as_ref()).unwrap());
     }
 
     #[test]
@@ -328,7 +443,8 @@ mod tests {
                 let mut grf = SvgGrf::new(Vec::new(), SvgOptions::default()).unwrap();
                 draw_document(&mut plot, &mut grf, &d).unwrap();
                 let text = String::from_utf8(grf.finish().unwrap()).unwrap();
-                // A region with no bounds on the sky covers all of it and has no outline.
+                // A region with no bounds on the sky covers all of it and has no outline;
+                // every other corpus region's mesh has a center.
                 let whole_sky = sky_extent(d.region.as_ref()).unwrap().is_none();
                 assert_eq!(
                     text.contains("<polyline"),

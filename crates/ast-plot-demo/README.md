@@ -39,7 +39,7 @@ The demo cannot be run without a desktop, so the by-eye check of the 3-D mode is
 The "Case" menu also has an "STC-S" heading that lists the documents of the STC-S test corpus that read to a Region on the sky, 25 today.
 `geo-c` reads to a Region whose SkyFrame has an unknown system (an Earth frame) and is left out.
 Documents with no space sub-phrase (pure time, spectral or redshift intervals) are not sky regions and are left out.
-The grid is drawn on a synthesized ICRS sky: TAN below 30 degrees of extent, ZEA below 150, and AIT otherwise and for a region with no finite extent (the whole sky).
+The grid is drawn on a synthesized ICRS sky centered on the barycenter of the region's boundary mesh, its extent twice the mesh's largest distance from that center: TAN below 30 degrees of extent, ZEA below 150, and AIT otherwise, for a region covering the whole sky, and for one whose mesh has no center (a hemisphere).
 The region's outline is drawn through the Plot, and a `position` document (a PointList) is drawn as a marker.
 The right side panel shows the document's STC-S text and the reader's warnings.
 

@@ -27,7 +27,7 @@ use starlink_ast::plot::{Draw, Plot};
 use starlink_ast::regions::{CmpOperator, Moc, PointList, Region};
 
 use crate::cases_stcs::{read_sky_document, stcs_case, stcs_cases};
-use crate::sky_plot::sky_extent;
+use crate::sky_plot::is_whole_sky;
 
 /// A Moc and the time AST took to fill it from the Region.
 pub struct MocBuild {
@@ -272,7 +272,7 @@ pub fn empty_reason(region: &dyn Region, moc: &Moc) -> AstResult<Option<&'static
     }
     Ok(Some(if region.as_any().is::<PointList>() {
         "0 cells: the point contains no cell center"
-    } else if !region.is_bounded()? || sky_extent(region)?.is_none() {
+    } else if !region.is_bounded()? || is_whole_sky(region)? {
         "0 cells: the C library's Moc of a Region covering the whole sky is empty (Starlink/ast issue 116)"
     } else {
         "0 cells: no cell center lies inside the region at this order"
