@@ -76,11 +76,23 @@ fn edge_points_match_cdshealpix_path() {
             let oracle =
                 nested::path_along_cell_edge(order as u8, npix as u64, &Cardinal::S, false, 4);
             assert_eq!(oracle.len(), 16);
+            // Two-sided: every boundary point is within `tolerance(order)` of an
+            // oracle point and every oracle point within it of a boundary point.
             for p in &points {
                 let d = nearest(*p, &oracle);
                 assert!(
                     d <= tolerance(order),
                     "{order}/{npix}: point {p:?} is {d} from the path"
+                );
+            }
+            for &o in &oracle {
+                let d = points
+                    .iter()
+                    .map(|&p| separation(p, o))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(
+                    d <= tolerance(order),
+                    "{order}/{npix}: path point {o:?} is {d} from the boundary"
                 );
             }
         }
@@ -95,6 +107,41 @@ fn corners_are_the_first_point_of_each_edge() {
     assert_eq!(fine.len(), 12);
     for k in 0..4 {
         assert_eq!(fine[3 * k], corners[k]);
+    }
+}
+
+fn sep(a: [f64; 2], b: [f64; 2]) -> f64 {
+    separation(a, (b[0], b[1]))
+}
+
+#[test]
+fn edges_run_between_the_corners_in_order() {
+    // The edges are straight in the HPX grid, not great circles, so an
+    // interior point is tested for lying between the corners it joins, its
+    // distance from the first corner growing along the edge and that from the
+    // second shrinking, rather than against a great-circle midpoint.
+    // Equatorial and polar cells at order 1, and a cell at order 8.
+    for (order, npix) in [(1, 17), (1, 0), (1, 47), (8, 400_000)] {
+        let moc = Moc::new();
+        let corners = moc.cell_boundary(order, npix, 1).unwrap();
+        assert_eq!(corners.len(), 4, "{order}/{npix}");
+        let fine = moc.cell_boundary(order, npix, 4).unwrap();
+        assert_eq!(fine.len(), 16, "{order}/{npix}");
+        for k in 0..4 {
+            assert_eq!(fine[4 * k], corners[k], "{order}/{npix}: corner {k}");
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            let edge = sep(a, b);
+            let mut last = (0.0, edge);
+            for j in 1..4 {
+                let p = fine[4 * k + j];
+                let (from_a, to_b) = (sep(a, p), sep(p, b));
+                assert!(
+                    from_a > last.0 && to_b < last.1 && from_a < edge && to_b < edge,
+                    "{order}/{npix}: edge {k} point {j} {p:?} is not between {a:?} and {b:?}"
+                );
+                last = (from_a, to_b);
+            }
+        }
     }
 }
 

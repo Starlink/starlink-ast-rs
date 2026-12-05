@@ -98,6 +98,12 @@ fn res_to_order(res: f64) -> i32 {
     (0.5 + crate::math::ln(211076.29 / res) / 0.6931472) as i32
 }
 
+/// The four corners of the HPX grid cell at `(ix, iy)`, [`HALF`] of a cell
+/// from its center in each axis, in the order (−,−), (−,+), (+,+), (+,−).
+fn grid_corners(ix: f64, iy: f64) -> [[f64; 2]; 4] {
+    [(-HALF, -HALF), (-HALF, HALF), (HALF, HALF), (HALF, -HALF)].map(|(dx, dy)| [ix + dx, iy + dy])
+}
+
 /// The 1-based grid indices, in an HPX12 projection at `order`, of the cell
 /// with nested index `nested`, or `(-1, -1)` for an index past the twelfth
 /// facet (moc.c `NestedToXy`).
@@ -1179,7 +1185,8 @@ impl Moc {
     ///   [`MOC_MAX_ORDER`], `npix` is negative or beyond the last cell at
     ///   `order`, or `points_per_edge` is zero.
     /// - [`ErrorCode::Inter`] if a point has no sky position.
-    // Mirrors the corner construction and RA normalization of `make_corners`.
+    // Takes its corners from `grid_corners`, as `make_corners` does, and mirrors its RA
+    // normalization.
     pub fn cell_boundary(
         &self,
         order: i32,
@@ -1214,10 +1221,7 @@ impl Moc {
         }
         let (ix, iy) = nested_to_xy(npix, order);
         let (ix, iy) = (f64::from(ix), f64::from(iy));
-        let corners: Vec<[f64; 2]> = [(-HALF, -HALF), (-HALF, HALF), (HALF, HALF), (HALF, -HALF)]
-            .iter()
-            .map(|&(dx, dy)| [ix + dx, iy + dy])
-            .collect();
+        let corners = grid_corners(ix, iy);
         let n = points_per_edge;
         let mut grid = PointSet::zeros(4 * n, 2);
         for k in 0..4 {
@@ -1468,13 +1472,10 @@ impl Mesh<'_> {
         let mut cross = false;
         for (icell, &c) in cell_order.iter().enumerate() {
             let (ix, iy) = (f64::from(self.cells[c].ix), f64::from(self.cells[c].iy));
-            for (k, (dx, dy)) in [(-HALF, -HALF), (-HALF, HALF), (HALF, HALF), (HALF, -HALF)]
-                .into_iter()
-                .enumerate()
-            {
+            for (k, corner) in grid_corners(ix, iy).into_iter().enumerate() {
                 let mut p = grid.point_mut(4 * icell + k);
-                p[0] = ix + dx;
-                p[1] = iy + dy;
+                p[0] = corner[0];
+                p[1] = corner[1];
             }
             let sxy = self.cells[c].ix + self.cells[c].iy;
             if (sxy - s1).abs() <= lim || (sxy - s2).abs() <= lim {
