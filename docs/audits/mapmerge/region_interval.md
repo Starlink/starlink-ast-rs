@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/interval.c
 Rust: crates/starlink-ast/src/regions/interval.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 51123135
+Citations: verified against pin 37f52a20
 Extension points: classified
 
 Uncited C steps:
@@ -23,12 +23,12 @@ neighbor class. `Simplify` (`interval.c:3259-3600 (fn Simplify)`) simplifies the
 equivalent Box where there is one, and otherwise re-defines the Interval within
 its current Frame by way of a fully-bounded Box.
 
-`Interval::get_def_unc` (`interval.rs:1480-1523 (fn get_def_unc)`) is `GetDefUnc`.
-`Interval::map_merge` (`interval.rs:2068-2071 (fn map_merge)`) delegates to
+`Interval::get_def_unc` (`interval.rs:1484-1527 (fn get_def_unc)`) is `GetDefUnc`.
+`Interval::map_merge` (`interval.rs:2072-2075 (fn map_merge)`) delegates to
 `simplify::region_map_merge` (`mappings/simplify.rs:1805-1872 (fn region_map_merge)`),
 which every Region shares. `Interval::region_merge`
-(`interval.rs:1610-1797 (fn region_merge)`) is `MergeInterval`, and
-`Interval::simplified` (`interval.rs:1969-2031 (fn simplified)`) is `Simplify`, with
+(`interval.rs:1614-1801 (fn region_merge)`) is `MergeInterval`, and
+`Interval::simplified` (`interval.rs:1973-2035 (fn simplified)`) is `Simplify`, with
 its unbounded branch in `simplify_remapped`
 (`interval.rs:699-953 (fn simplify_remapped)`).
 
@@ -41,19 +41,19 @@ lives once.
 | 1 | `GetDefUnc`: initialize the returned pointer | interval.c:667-669 (fn GetDefUnc) | -- | ceremony | n/a: the Rust returns `AstResult<DynRegion>`, so there is no sentinel to initialize |
 | 2 | Check the global error status and bail out | interval.c:670-672 (fn GetDefUnc) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Get a pointer to the Interval structure | interval.c:673-675 (fn GetDefUnc) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 4 | If this Interval is equivalent to a Box, return that Box's default uncertainty | interval.c:676-681 (fn GetDefUnc) | interval.rs:1480-1483 (fn get_def_unc) | architecture | ported |
-| 5 | Otherwise use a box covering 1.0E-6 of each axis interval, centered on the origin | interval.c:682-685 (fn GetDefUnc) | interval.rs:1485-1489 (fn get_def_unc) | architecture | ported |
-| 6 | Get a pointer to the base Frame | interval.c:686-688 (fn GetDefUnc) | interval.rs:1490 (fn get_def_unc) | architecture | ported |
-| 7 | Get the number of base Frame axes | interval.c:689-691 (fn GetDefUnc) | interval.rs:1489 (fn get_def_unc) | architecture | ported |
-| 8 | Allocate arrays to hold the bounds of the uncertainty Box | interval.c:692-696 (fn GetDefUnc) | interval.rs:1492-1493 (fn get_def_unc) | ceremony | ported |
-| 9 | Ensure the cached bounds are up to date | interval.c:697-699 (fn GetDefUnc) | interval.rs:1480 (fn get_def_unc) | architecture | ported |
-| 10 | Do each axis in turn | interval.c:700-702 (fn GetDefUnc) | interval.rs:1496 (fn get_def_unc) | architecture | ported |
-| 11 | Where the axis has both limits, use 1.0E-6 of their difference about their mean, falling back to a fraction of the center when that difference is zero | interval.c:703-715 (fn GetDefUnc) | interval.rs:1499-1506 (fn get_def_unc) | architecture | ported |
-| 12 | Otherwise use zero for both bounds | interval.c:716-722 (fn GetDefUnc) | interval.rs:1507-1513 (fn get_def_unc) | architecture | ported |
-| 13 | Create the Box | interval.c:723-726 (fn GetDefUnc) | interval.rs:1516-1518 (fn get_def_unc) | architecture | ported |
+| 4 | If this Interval is equivalent to a Box, return that Box's default uncertainty | interval.c:676-681 (fn GetDefUnc) | interval.rs:1484-1487 (fn get_def_unc) | architecture | ported |
+| 5 | Otherwise use a box covering 1.0E-6 of each axis interval, centered on the origin | interval.c:682-685 (fn GetDefUnc) | interval.rs:1489-1493 (fn get_def_unc) | architecture | ported |
+| 6 | Get a pointer to the base Frame | interval.c:686-688 (fn GetDefUnc) | interval.rs:1494 (fn get_def_unc) | architecture | ported |
+| 7 | Get the number of base Frame axes | interval.c:689-691 (fn GetDefUnc) | interval.rs:1493 (fn get_def_unc) | architecture | ported |
+| 8 | Allocate arrays to hold the bounds of the uncertainty Box | interval.c:692-696 (fn GetDefUnc) | interval.rs:1496-1497 (fn get_def_unc) | ceremony | ported |
+| 9 | Ensure the cached bounds are up to date | interval.c:697-699 (fn GetDefUnc) | interval.rs:1484 (fn get_def_unc) | architecture | ported |
+| 10 | Do each axis in turn | interval.c:700-702 (fn GetDefUnc) | interval.rs:1500 (fn get_def_unc) | architecture | ported |
+| 11 | Where the axis has both limits, use 1.0E-6 of their difference about their mean, falling back to a fraction of the center when that difference is zero | interval.c:703-715 (fn GetDefUnc) | interval.rs:1503-1510 (fn get_def_unc) | architecture | ported |
+| 12 | Otherwise use zero for both bounds | interval.c:716-722 (fn GetDefUnc) | interval.rs:1511-1517 (fn get_def_unc) | architecture | ported |
+| 13 | Create the Box | interval.c:723-726 (fn GetDefUnc) | interval.rs:1520-1522 (fn get_def_unc) | architecture | ported |
 | 14 | Free the bounds arrays and the base Frame | interval.c:727-732 (fn GetDefUnc) | -- | ceremony | n/a: owned values are dropped |
 | 15 | Return NULL if an error occurred | interval.c:733-735 (fn GetDefUnc) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be annulled alongside one |
-| 16 | Return the required pointer | interval.c:736-737 (fn GetDefUnc) | interval.rs:1516 (fn get_def_unc) | architecture | ported |
+| 16 | Return the required pointer | interval.c:736-737 (fn GetDefUnc) | interval.rs:1520 (fn get_def_unc) | architecture | ported |
 | 17 | `MapMerge`: initialize the result and the merged-pair index | interval.c:1166-1169 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
 | 18 | Check the global error status and bail out | interval.c:1170-1172 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 19 | Get a pointer to the Interval | interval.c:1173-1175 (fn MapMerge) | -- | ceremony | n/a: the Rust function already has `this: &dyn Region` |
@@ -74,53 +74,53 @@ lives once.
 | 34 | Return the result | interval.c:1253-1255 (fn MapMerge) | mappings/simplify.rs:1871 (fn region_map_merge) | architecture | ported |
 | 35 | `MergeInterval`: initialize the returned pointer and the bounds arrays | interval.c:1342-1346 (fn MergeInterval) | -- | ceremony | n/a: the Rust returns `Option<DynMapping>`, so "no merge" is `None` |
 | 36 | Check the local error status and bail out | interval.c:1347-1349 (fn MergeInterval) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 37 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | interval.c:1350-1356 (fn MergeInterval) | interval.rs:1615-1619 (fn region_merge) | architecture | ported |
-| 38 | Get the Negated attributes of the two Regions | interval.c:1357-1360 (fn MergeInterval) | interval.rs:1621 (fn region_merge) | architecture | ported |
-| 39 | Get the number of axes in the two supplied Regions | interval.c:1361-1364 (fn MergeInterval) | interval.rs:1622-1623 (fn region_merge) | architecture | ported |
-| 40 | Get the number of axes the combination will have | interval.c:1365-1368 (fn MergeInterval) | interval.rs:1630 (fn region_merge) | architecture | ported |
-| 41 | Get the base Frames from the two Region FrameSets | interval.c:1369-1373 (fn MergeInterval) | interval.rs:1715-1716 (fn region_merge) | architecture | ported |
+| 37 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | interval.c:1350-1356 (fn MergeInterval) | interval.rs:1619-1623 (fn region_merge) | architecture | ported |
+| 38 | Get the Negated attributes of the two Regions | interval.c:1357-1360 (fn MergeInterval) | interval.rs:1625 (fn region_merge) | architecture | ported |
+| 39 | Get the number of axes in the two supplied Regions | interval.c:1361-1364 (fn MergeInterval) | interval.rs:1626-1627 (fn region_merge) | architecture | ported |
+| 40 | Get the number of axes the combination will have | interval.c:1365-1368 (fn MergeInterval) | interval.rs:1634 (fn region_merge) | architecture | ported |
+| 41 | Get the base Frames from the two Region FrameSets | interval.c:1369-1373 (fn MergeInterval) | interval.rs:1719-1720 (fn region_merge) | architecture | ported |
 | 42 | Combine them into a single CmpFrame, in the requested order, for use in creating any new Region | interval.c:1374-1379 (fn MergeInterval) | interval.rs:1715-1719 (fn region_merge) | architecture | ported |
 | 43 | Annul the two base Frame pointers | interval.c:1380-1382 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
 | 44 | Indicate we do not yet have a merged Region | interval.c:1383-1385 (fn MergeInterval) | -- | ceremony | n/a: the Rust builds an `Option<MergedRegion>`, so "no merge yet" is the `None` any arm can return |
-| 45 | First attempt to merge with another Interval, which needs both Intervals un-negated | interval.c:1386-1389 (fn MergeInterval) | interval.rs:1641-1646 (fn region_merge) | architecture | ported |
+| 45 | First attempt to merge with another Interval, which needs both Intervals un-negated | interval.c:1386-1389 (fn MergeInterval) | interval.rs:1645-1650 (fn region_merge) | architecture | ported |
 | 46 | Allocate memory to store the bounds of the returned Interval | interval.c:1390-1393 (fn MergeInterval) | -- | ceremony | n/a: a `Vec` grows as the bounds are appended |
-| 47 | Copy the limits from the two supplied Intervals into those arrays, in the requested order | interval.c:1394-1403 (fn MergeInterval) | interval.rs:1647-1648 (fn region_merge),1324-1335 (fn set_closed) | architecture | ported |
+| 47 | Copy the limits from the two supplied Intervals into those arrays, in the requested order | interval.c:1394-1403 (fn MergeInterval) | interval.rs:1651-1652 (fn region_merge),1324-1335 (fn set_closed) | architecture | ported |
 | 48 | Create the new Interval, initially with no uncertainty | interval.c:1404-1407 (fn MergeInterval) | merge_util.rs:163-167 (fn finish_region_merge) | architecture | ported |
 | 49 | Free the bounds arrays | interval.c:1408-1411 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
-| 50 | Now attempt to merge with a Box, giving an Interval, which needs both Regions un-negated | interval.c:1412-1415 (fn MergeInterval) | interval.rs:1651-1655 (fn region_merge) | architecture | ported |
+| 50 | Now attempt to merge with a Box, giving an Interval, which needs both Regions un-negated | interval.c:1412-1415 (fn MergeInterval) | interval.rs:1655-1659 (fn region_merge) | architecture | ported |
 | 51 | Allocate memory to store the bounds of the returned Interval | interval.c:1416-1419 (fn MergeInterval) | -- | ceremony | n/a: a `Vec` grows as the bounds are appended |
-| 52 | Get the bounds from the Interval into its part of those arrays | interval.c:1420-1426 (fn MergeInterval) | interval.rs:1657-1658 (fn region_merge) | architecture | ported |
-| 53 | Copy the center and corner from the supplied Box into the other part | interval.c:1427-1437 (fn MergeInterval) | interval.rs:1656 (fn region_merge) | architecture | ported |
-| 54 | Convert those center and corner positions into upper and lower bounds, swapping any pair the conversion inverts | interval.c:1438-1449 (fn MergeInterval) | box_region.rs:974 (fn reg_base_box) | architecture | ported |
+| 52 | Get the bounds from the Interval into its part of those arrays | interval.c:1420-1426 (fn MergeInterval) | interval.rs:1661-1662 (fn region_merge) | architecture | ported |
+| 53 | Copy the center and corner from the supplied Box into the other part | interval.c:1427-1437 (fn MergeInterval) | interval.rs:1660 (fn region_merge) | architecture | ported |
+| 54 | Convert those center and corner positions into upper and lower bounds, swapping any pair the conversion inverts | interval.c:1438-1449 (fn MergeInterval) | box_region.rs:980 (fn reg_base_box) | architecture | ported |
 | 55 | Create the new Interval, initially with no uncertainty | interval.c:1450-1453 (fn MergeInterval) | merge_util.rs:163-167 (fn finish_region_merge) | architecture | ported |
 | 56 | Free the bounds arrays | interval.c:1454-1457 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
-| 57 | Now attempt to merge with a NullRegion, giving an Interval; the NullRegion must be negated and the Interval must not | interval.c:1458-1461 (fn MergeInterval) | interval.rs:1661-1665 (fn region_merge) | architecture | ported |
+| 57 | Now attempt to merge with a NullRegion, giving an Interval; the NullRegion must be negated and the Interval must not | interval.c:1458-1461 (fn MergeInterval) | interval.rs:1665-1669 (fn region_merge) | architecture | ported |
 | 58 | Allocate memory to store the bounds of the returned Interval | interval.c:1462-1465 (fn MergeInterval) | -- | ceremony | n/a: a `Vec` grows as the bounds are appended |
-| 59 | Copy the Interval's limits in and store bad values on the NullRegion's axes, marking them unbounded | interval.c:1466-1481 (fn MergeInterval) | interval.rs:1667-1669 (fn region_merge) | architecture | ported |
+| 59 | Copy the Interval's limits in and store bad values on the NullRegion's axes, marking them unbounded | interval.c:1466-1481 (fn MergeInterval) | interval.rs:1671-1673 (fn region_merge) | architecture | ported |
 | 60 | Create the new Interval, initially with no uncertainty | interval.c:1482-1485 (fn MergeInterval) | merge_util.rs:163-167 (fn finish_region_merge) | architecture | ported |
 | 61 | Free the bounds arrays | interval.c:1486-1489 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
-| 62 | Now attempt to merge with a PointList, giving a PointList, which needs both Regions un-negated | interval.c:1490-1493 (fn MergeInterval) | interval.rs:1672-1677 (fn region_merge) | architecture | ported |
-| 63 | Get the Interval's own base bounding box into the two bounds arrays | interval.c:1494-1499 (fn MergeInterval) | interval.rs:1689 (fn region_merge) | architecture | ported |
-| 64 | Get the size of the Interval's base-Frame uncertainty into its own two arrays | interval.c:1500-1505 (fn MergeInterval) | interval.rs:1690-1691 (fn region_merge) | architecture | ported |
-| 65 | Refuse the merge unless the Interval's half-width is under a quarter of the uncertainty width on every axis, replacing the lower bounds with the axis centers as it goes | interval.c:1506-1523 (fn MergeInterval) | interval.rs:1693-1699 (fn region_merge) | architecture | ported |
-| 66 | Go on to create a new PointList only if the Interval is a point | interval.c:1524-1526 (fn MergeInterval) | interval.rs:1696 (fn region_merge) | architecture | ported |
-| 67 | Get a PointSet holding the supplied PointList's axis values, its point count and pointers to its arrays | interval.c:1527-1533 (fn MergeInterval) | interval.rs:1701-1704 (fn region_merge) | architecture | ported |
-| 68 | Create a new PointSet with room for the same points but the extra axes, and get pointers to its arrays | interval.c:1534-1538 (fn MergeInterval) | interval.rs:1634 (fn region_merge) | architecture | ported |
-| 69 | Copy the PointList axis values into the new PointSet, in the requested order | interval.c:1539-1548 (fn MergeInterval) | interval.rs:1633-1643 (fn region_merge),1656 (fn region_merge) | architecture | ported |
-| 70 | Add the axis values the Interval defines to every point | interval.c:1549-1554 (fn MergeInterval) | interval.rs:1698 (fn region_merge),1656 (fn region_merge) | architecture | ported |
+| 62 | Now attempt to merge with a PointList, giving a PointList, which needs both Regions un-negated | interval.c:1490-1493 (fn MergeInterval) | interval.rs:1676-1681 (fn region_merge) | architecture | ported |
+| 63 | Get the Interval's own base bounding box into the two bounds arrays | interval.c:1494-1499 (fn MergeInterval) | interval.rs:1693 (fn region_merge) | architecture | ported |
+| 64 | Get the size of the Interval's base-Frame uncertainty into its own two arrays | interval.c:1500-1505 (fn MergeInterval) | interval.rs:1694-1695 (fn region_merge) | architecture | ported |
+| 65 | Refuse the merge unless the Interval's half-width is under a quarter of the uncertainty width on every axis, replacing the lower bounds with the axis centers as it goes | interval.c:1506-1523 (fn MergeInterval) | interval.rs:1697-1703 (fn region_merge) | architecture | ported |
+| 66 | Go on to create a new PointList only if the Interval is a point | interval.c:1524-1526 (fn MergeInterval) | interval.rs:1700 (fn region_merge) | architecture | ported |
+| 67 | Get a PointSet holding the supplied PointList's axis values, its point count and pointers to its arrays | interval.c:1527-1533 (fn MergeInterval) | interval.rs:1705-1708 (fn region_merge) | architecture | ported |
+| 68 | Create a new PointSet with room for the same points but the extra axes, and get pointers to its arrays | interval.c:1534-1538 (fn MergeInterval) | interval.rs:1638 (fn region_merge) | architecture | ported |
+| 69 | Copy the PointList axis values into the new PointSet, in the requested order | interval.c:1539-1548 (fn MergeInterval) | interval.rs:1637-1647 (fn region_merge),1660 (fn region_merge) | architecture | ported |
+| 70 | Add the axis values the Interval defines to every point | interval.c:1549-1554 (fn MergeInterval) | interval.rs:1702 (fn region_merge),1660 (fn region_merge) | architecture | ported |
 | 71 | Create the new PointList, initially with no uncertainty | interval.c:1555-1559 (fn MergeInterval) | merge_util.rs:173-177 (fn finish_region_merge) | architecture | ported |
 | 72 | Free the two PointSets | interval.c:1560-1564 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
 | 73 | Free the bounds arrays and the uncertainty | interval.c:1565-1572 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
 | 74 | If a new Region was created above, propagate the supplied Region's remaining attributes to it | interval.c:1573-1577 (fn MergeInterval) | merge_util.rs:151-160 (fn finish_region_merge) | architecture | ported |
 | 75 | Ensure the Negated attribute the constructors set is not the one the overlay left | interval.c:1578-1582 (fn MergeInterval) | merge_util.rs:158 (fn finish_region_merge) | architecture | ported |
 | 76 | Assign the new Region an uncertainty only when both supplied Regions have one | interval.c:1583-1586 (fn MergeInterval) | merge_util.rs:301-303 (fn combine_uncertainties) | architecture | ported |
-| 77 | Get the base-Frame uncertainties from the two supplied Regions | interval.c:1587-1590 (fn MergeInterval) | interval.rs:1755-1758 (fn region_merge) | architecture | ported |
+| 77 | Get the base-Frame uncertainties from the two supplied Regions | interval.c:1587-1590 (fn MergeInterval) | interval.rs:1759-1762 (fn region_merge) | architecture | ported |
 | 78 | Combine them into a single Prism, in the correct order | interval.c:1591-1597 (fn MergeInterval) | merge_util.rs:304 (fn combine_uncertainties),306 (fn combine_uncertainties) | architecture | ported |
 | 79 | Attempt to simplify the Prism | interval.c:1598-1600 (fn MergeInterval) | merge_util.rs:304 (fn combine_uncertainties) | architecture | ported |
 | 80 | Use the simplified Prism as the uncertainty for the returned Region | interval.c:1601-1603 (fn MergeInterval) | merge_util.rs:180-182 (fn finish_region_merge) | architecture | ported |
 | 81 | Free the uncertainty resources | interval.c:1604-1610 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
 | 82 | Get the current Frames from the two Region FrameSets and combine them into one CmpFrame | interval.c:1611-1621 (fn MergeInterval) | interval.rs:1722-1728 (fn region_merge) | architecture | ported |
-| 83 | Get the two base-to-current Mappings and combine them into one parallel CmpMap connecting the two combined Frames | interval.c:1622-1635 (fn MergeInterval) | interval.rs:1733-1754 (fn region_merge) | architecture | ported |
+| 83 | Get the two base-to-current Mappings and combine them into one parallel CmpMap connecting the two combined Frames | interval.c:1622-1635 (fn MergeInterval) | interval.rs:1737-1758 (fn region_merge) | architecture | ported |
 | 84 | Map the new Region into the new current Frame | interval.c:1636-1638 (fn MergeInterval) | merge_util.rs:181 (fn finish_region_merge) | architecture | ported |
 | 85 | The result's FillFactor is the product of the two supplied FillFactors, set only when either was set | interval.c:1639-1645 (fn MergeInterval) | merge_util.rs:72-74 (fn apply_merge_scaling_to) | architecture | ported |
 | 86 | Scale the result's MeshSize only when either supplied MeshSize was set | interval.c:1646-1653 (fn MergeInterval) | merge_util.rs:76 (fn apply_merge_scaling_to) | architecture | ported |
@@ -136,11 +136,11 @@ lives once.
 | 96 | Check the global error status and bail out | interval.c:3262-3264 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 97 | Get a pointer to the supplied Region structure | interval.c:3265-3267 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
 | 98 | Get a pointer to the supplied Interval structure | interval.c:3268-3270 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 99 | If this Interval is equivalent to a Box, simplify that Box and return the result | interval.c:3271-3276 (fn Simplify) | interval.rs:1971-1970 (fn simplified) | architecture | ported |
-| 100 | Otherwise use the implementation appropriate for unbounded intervals | interval.c:3277-3280 (fn Simplify) | interval.rs:1969 (fn simplified) | architecture | ported |
-| 101 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | interval.c:3281-3285 (fn Simplify) | interval.rs:1975 (fn simplified) | architecture | ported |
-| 102 | Note whether any simplification took place, from whether the returned pointer changed | interval.c:3286-3290 (fn Simplify) | interval.rs:1989 (fn simplified) | architecture | ported |
-| 103 | Attempt the re-definition only when the base-to-current Mapping is not a UnitMap | interval.c:3291-3295 (fn Simplify) | interval.rs:1991-1996 (fn simplified) | architecture | ported |
+| 99 | If this Interval is equivalent to a Box, simplify that Box and return the result | interval.c:3271-3276 (fn Simplify) | interval.rs:1975-1974 (fn simplified) | architecture | ported |
+| 100 | Otherwise use the implementation appropriate for unbounded intervals | interval.c:3277-3280 (fn Simplify) | interval.rs:1973 (fn simplified) | architecture | ported |
+| 101 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | interval.c:3281-3285 (fn Simplify) | interval.rs:1979 (fn simplified) | architecture | ported |
+| 102 | Note whether any simplification took place, from whether the returned pointer changed | interval.c:3286-3290 (fn Simplify) | interval.rs:1993 (fn simplified) | architecture | ported |
+| 103 | Attempt the re-definition only when the base-to-current Mapping is not a UnitMap | interval.c:3291-3295 (fn Simplify) | interval.rs:1995-2000 (fn simplified) | architecture | ported |
 | 104 | Copy the base-Frame bounds, giving a complete box by replacing any missing limit with an arbitrary non-bad value | interval.c:3296-3310 (fn Simplify) | interval.rs:708-734 (fn simplify_remapped) | architecture | ported |
 | 105 | Ensure a good upper bound on each axis, from the lower bound's sign where there is one | interval.c:3311-3326 (fn Simplify) | interval.rs:714-724 (fn simplify_remapped) | architecture | ported |
 | 106 | Ensure a good lower bound on each axis the same way | interval.c:3327-3341 (fn Simplify) | interval.rs:725-733 (fn simplify_remapped) | architecture | ported |
@@ -167,14 +167,14 @@ lives once.
 | 127 | Free the two PointSets and the simplified bounds arrays | interval.c:3561-3568 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 128 | Free the Frames, the two Boxes, the simplified Region and the bounds arrays | interval.c:3569-3578 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 129 | Free the base-to-current Mapping | interval.c:3579-3581 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 130 | If anything simplified, overlay the supplied Region's attributes onto the result and return it; otherwise return a clone of the supplied pointer | interval.c:3582-3595 (fn Simplify) | interval.rs:2009-2026 (fn simplified) | architecture | ported |
+| 130 | If anything simplified, overlay the supplied Region's attributes onto the result and return it; otherwise return a clone of the supplied pointer | interval.c:3582-3595 (fn Simplify) | interval.rs:2013-2030 (fn simplified) | architecture | ported |
 | 131 | Annul the returned pointer if an error occurred | interval.c:3596-3598 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, and owned values are dropped |
-| 132 | Return the result | interval.c:3599-3600 (fn Simplify) | interval.rs:2023 (fn simplified),1617 (fn region_merge) | architecture | ported |
+| 132 | Return the result | interval.c:3599-3600 (fn Simplify) | interval.rs:2027 (fn simplified),1621 (fn region_merge) | architecture | ported |
 
 ## Rows 11 and 12 — the guard the base class gets wrong
 
 Interval tests `lb != -f64::MAX && ub != f64::MAX`
-(`interval.rs:1499 (fn get_def_unc)`), which is the correct rendering of C's
+(`interval.rs:1503 (fn get_def_unc)`), which is the correct rendering of C's
 `±DBL_MAX` test in both directions. The base-class `default_bounding_box_unc` uses
 `is_bad` instead and so misses the upper case — see PLAN.md §10.12. This class is
 the reference for what that guard should look like.
@@ -182,7 +182,7 @@ the reference for what that guard should look like.
 ## Row 99 — the Box path comes first, and it hands the Box to the simplifier
 
 C dispatches on Box-equivalence before doing any remap work, and the port keeps
-that order (`interval.rs:1971-1970 (fn simplified)`). The condition is C's: every
+that order (`interval.rs:1975-1974 (fn simplified)`). The condition is C's: every
 resolved limit finite, every axis sharing axis 1's included/excluded orientation,
 and axis 1 including rather than excluding its interval. A Negated Interval still
 yields a Box — C negates the Box (`interval.c:540 (fn Cache)`) rather than
@@ -210,7 +210,7 @@ equivalent Box. Three C bodies read them — `Simplify`
 so `Interval::cache` returns the pair of arrays alongside the optional Box and all
 three call sites take it from there. `interval.rs:597-684 (fn cache)` is the only
 copy of the classification, reached from `interval.rs:1207 (fn reg_pins_mask)`,
-`interval.rs:1480 (fn get_def_unc)` and `interval.rs:1971 (fn simplified)`.
+`interval.rs:1484 (fn get_def_unc)` and `interval.rs:1975 (fn simplified)`.
 
 ## Rows 104 to 109 — arbitrary limits, then reined back in
 
@@ -229,7 +229,7 @@ reduces to, and `astRegOverlay` never installs an uncertainty of its own — its
 only uncertainty action is to *clear* one (`region.c:10108 (fn RegOverlay)`) — so a
 Box built without it stays without it. The port passes the same Region
 (`interval.rs:826-832 (fn simplify_remapped)`), read through `get_unc_frm`
-(`regions/mod.rs:1436 (fn get_unc_frm)`), which is `astGetUncFrm`.
+(`regions/mod.rs:1464 (fn get_unc_frm)`), which is `astGetUncFrm`.
 
 ## Rows 113 and 114 — "was it simplified?"
 
@@ -256,7 +256,7 @@ on any axis whose half-width exceeds a quarter of the uncertainty width
 Box's half-width. The axis values the merged PointList receives are the centers
 of the Interval's own axes (`interval.c:1520 (fn MergeInterval)`).
 
-`interval.rs:1689-1699 (fn region_merge)` is that test and those values. Only an
+`interval.rs:1693-1703 (fn region_merge)` is that test and those values. Only an
 unbounded Interval reaches the branch with non-zero width, because a bounded one
 simplifies to a Box first and `MergeBox` merges a Box that is a point, so the arm
 can only ever refuse; a missing limit is stored as `±f64::MAX` and fails any
@@ -273,7 +273,7 @@ Every arm's constructor builds an un-negated Region, and `astRegOverlay` would
 copy the supplied Interval's `Negated` onto it, so C clears it again
 (`interval.c:1581 (fn MergeInterval)`). The port never sets it in the first place:
 `finish_region_merge` takes `negated: false` from the caller
-(`interval.rs:1779 (fn region_merge)`) and applies it with the rest of the overlay
+(`interval.rs:1783 (fn region_merge)`) and applies it with the rest of the overlay
 (`merge_util.rs:158 (fn finish_region_merge)`). The arms that require a negated
 neighbor — the NullRegion arm at `interval.c:1460 (fn MergeInterval)` — encode
 that negation in the bounds they build, not in the result's flag.

@@ -53,6 +53,15 @@ pub const MAX_NATIVE_NESTING: usize = 130;
 /// The C library has no such limit, as its parser does not recurse.
 pub const MAX_EXPRESSION_NESTING: usize = 100;
 
+/// The deepest compound regions (`Union`, `Intersection`, `Difference` and
+/// `Not`) may nest in an STC-S description.
+///
+/// A description that nests them deeper fails to read with
+/// `ErrorCode::Badin`, rather than overflowing the stack of the recursive
+/// reader.
+/// The C library has no such limit.
+pub const MAX_STCS_NESTING: usize = 100;
+
 /// The deepest a units string may nest, counting each parenthesis, function
 /// and operator that splits it.
 ///

@@ -107,9 +107,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_transform_oracle.rs",
         "UNTRANSFORMABLE",
-        6,
+        7,
         "fixtures that load as a bare Frame, which has no transform in the \
-         port; each records whether C's outputs equal its inputs per direction, \
+         port (six serialisation dumps and the 3-D Frame of plot3d/inputs); \
+         each records whether C's outputs equal its inputs per direction, \
          and the gates check that against the oracle",
     ),
     (
@@ -499,11 +500,13 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_transform_oracle.rs",
         "RTRIP_REFERENCE_GAPS_LICENSED",
-        5,
-        "five fixtures, 51 rows, where C's own recorded inverse does not \
+        11,
+        "eleven fixtures, 69 rows, where C's own recorded inverse does not \
          recover the pixel either: tnx-cheb.head and its dump (all 24 rows \
          each -- a ChebyMap has no usable inverse), tsc.head and its dump \
-         (row 10, a 360 deg alias) and total_hi.head (row 3, an all-sky \
+         (row 10, a 360 deg alias), the six quad-cube sweep headers under \
+         plot/proj/ (rows 10, 16 and 22 each, the same alias over an \
+         800 px, 360 deg image) and total_hi.head (row 3, an all-sky \
          corner). \
          Asserted as an exact set against the corpus with no fixture loaded, \
          and reached only after the live result has failed both the direct \
@@ -616,6 +619,36 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "empty: every hand-written Frame description loads as C loads it. \
          The table survives so a newly found difference has a home. Gated by \
          excluded_descriptions_still_differ",
+    ),
+    (
+        "test_stcschan_corpus.rs",
+        "CDS_MOC_EXCLUDED",
+        4,
+        "allsky, allsky-fillfactor, union-allsky and timeinterval-allsky: \
+         Regions covering the whole sky, of which C's astAddRegion (and so \
+         the port's) makes an empty Moc where the CDS moc crate gives the \
+         whole sky (c-library-quirks.md). Their .moc files are still \
+         compared. Gated by excluded_documents_still_disagree",
+    ),
+    (
+        "test_stcschan_corpus.rs",
+        "WRITES_NOTHING_EXCLUDED",
+        1,
+        "timeinterval-allsky: AllSky after a time sub-phrase reads as an \
+         Interval whose sky axes are unbounded, which C cannot write as a \
+         PositionInterval, so it writes nothing, with two warnings \
+         (c-library-quirks.md). Its .out files are empty and are still \
+         compared, and it is not read back. Gated by \
+         documents_that_write_nothing_still_do",
+    ),
+    (
+        "test_stcschan_corpus.rs",
+        "READ_BACK_EXCLUDED",
+        1,
+        "position: C writes a Position sub-phrase with its position twice, \
+         which its reader rejects (c-library-quirks.md); the port writes what \
+         C writes. Its .out files are still compared; only the read-back is \
+         left out. Gated by documents_whose_out_file_cannot_be_read_still_cannot",
     ),
     (
         "test_serialisation.rs",

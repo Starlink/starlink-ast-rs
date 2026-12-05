@@ -154,6 +154,30 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The `badmat` warning is never given, as reading a matrix that cannot be inverted fails first](#the-badmat-warning-is-never-given-as-reading-a-matrix-that-cannot-be-inverted-fails-first)
 - [A QV card with a string value crashes SpecTrans](#a-qv-card-with-a-string-value-crashes-spectrans)
 - [An IsA or End item written as an Object value crashes the reader](#an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
+- [A StcsChan dump with a set StcsCoords or StcsProps cannot be read back](#a-stcschan-dump-with-a-set-stcscoords-or-stcsprops-cannot-be-read-back)
+- [A StcsChan loader stores `StcsLen` without clamping it](#a-stcschan-loader-stores-stcslen-without-clamping-it)
+- [The STC-S tokenizer splits only one parenthesis off a word](#the-stc-s-tokenizer-splits-only-one-parenthesis-off-a-word)
+- [An STC-S description starting with a `Time` sub-phrase crashes the reader](#an-stc-s-description-starting-with-a-time-sub-phrase-crashes-the-reader)
+- [The StcsChan test compares the PROPS KeyMap with a fixture it does not match](#the-stcschan-test-compares-the-props-keymap-with-a-fixture-it-does-not-match)
+- [An STC-S space Error range of fewer than two values per axis is averaged with unset memory](#an-stc-s-space-error-range-of-fewer-than-two-values-per-axis-is-averaged-with-unset-memory)
+- [A Moc of a Region covering the whole sky is empty](#a-moc-of-a-region-covering-the-whole-sky-is-empty)
+- [A Moc of a point Region is empty](#a-moc-of-a-point-region-is-empty)
+- [An STC-S value written for the last of several words takes the format of the first](#an-stc-s-value-written-for-the-last-of-several-words-takes-the-format-of-the-first)
+- [An STC-S Polygon is written with every vertex in the first vertex's format](#an-stc-s-polygon-is-written-with-every-vertex-in-the-first-vertexs-format)
+- [An STC-S write of a properties KeyMap clears KeyError in the caller's space sub-phrase KeyMap](#an-stc-s-write-of-a-properties-keymap-clears-keyerror-in-the-callers-space-sub-phrase-keymap)
+- [An STC-S write of a KeyMap changes the properties KeyMap it is given](#an-stc-s-write-of-a-keymap-changes-the-properties-keymap-it-is-given)
+- [An STC-S write of a time in a TimeFrame with a set Format ignores its TimeOrigin](#an-stc-s-write-of-a-time-in-a-timeframe-with-a-set-format-ignores-its-timeorigin)
+- [STC-S units that name no spectral or redshift system leave the System of another sub-phrase](#stc-s-units-that-name-no-spectral-or-redshift-system-leave-the-system-of-another-sub-phrase)
+- [An StcsChan write of an object it cannot write returns 1](#an-stcschan-write-of-an-object-it-cannot-write-returns-1)
+- [An STC-S Position sub-phrase is written with its position twice](#an-stc-s-position-sub-phrase-is-written-with-its-position-twice)
+- [An STC-S AllSky after a time sub-phrase reads to a Region that cannot be written](#an-stc-s-allsky-after-a-time-sub-phrase-reads-to-a-region-that-cannot-be-written)
+- [An STC-S description nested deep enough crashes the reader](#an-stc-s-description-nested-deep-enough-crashes-the-reader)
+- [Nested Differences in an STC-S description grow threefold per level](#nested-differences-in-an-stc-s-description-grow-threefold-per-level)
+- [STC-S per-axis units are set on a Region axis as the rest of the property](#stc-s-per-axis-units-are-set-on-a-region-axis-as-the-rest-of-the-property)
+- [Words after an STC-S redshift sub-phrase are ignored, and the reader takes one more word from the source](#words-after-an-stc-s-redshift-sub-phrase-are-ignored-and-the-reader-takes-one-more-word-from-the-source)
+- [An STC-S redshift sub-phrase ending at `unit` or at its type crashes the reader](#an-stc-s-redshift-sub-phrase-ending-at-unit-or-at-its-type-crashes-the-reader)
+- [An STC-S `SPHER3` or `UNITSPHER` space flavor crashes the reader after its error](#an-stc-s-spher3-or-unitspher-space-flavor-crashes-the-reader-after-its-error)
+- [An STC-S redshift with no Doppler definition reads to a wavelength axis and cannot be written](#an-stc-s-redshift-with-no-doppler-definition-reads-to-a-wavelength-axis-and-cannot-be-written)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2223,6 +2247,260 @@ A line `IsA =` or `End =` in a dump reads as an item named `isa` or `end` whose 
 `ReadClassData` tests the name before the value, takes it for the end of a class's data, and passes the NULL value to `strcmp`, which segfaults (fe26cc9b, macOS arm64; one input of the `native_read` fuzz corpus).
 The port reads the line as the item it is, and the dump then fails with "Unexpected end of input"; `crates/starlink-ast/tests/regressions/native_read/isa-item-given-an-object` and `end-item-given-an-object` hold it.
 A C fix: test that the value is not NULL before taking `isa` or `end` as a keyword, as `GetNextData` makes them only with a class name.
+
+### A StcsChan dump with a set StcsCoords or StcsProps cannot be read back
+
+C location: `channel.c` `GetNextData` (the `MAX_NAME "8"` limit at channel.c:150, used in the name matches at channel.c:1200 and channel.c:1231, and the "Cannot interpret the input data" error at channel.c:1302) and `stcschan.c` `Dump` (stcschan.c:8049-8074).
+
+The Native reader matches a value name of at most eight characters (`%*8[^ \t=]`).
+`Dump` writes `StcsCoords` (ten characters) and `StcsProps` (nine), so a StcsChan dump with either attribute set reports `AST__BADIN` when read back, and a StcsChan with either set cannot be saved and restored.
+`StcsArea` (eight characters) and `StcsLen` read back.
+Oracle-verified: `stcschan_set` in `tools/oracle_fixtures/channel_dump_probe.c`.
+
+The port mirrors it, since its Native parser has the same eight-character limit (`unreadable_dumps_match_c` in `crates/starlink-ast/tests/test_channel_dump_oracle.rs`).
+The fix is to write names of at most eight characters, such as `StcsCrd` and `StcsPrp`, with the loader reading the same.
+
+### A StcsChan loader stores `StcsLen` without clamping it
+
+C location: `stcschan.c` `astLoadStcsChan` (stcschan.c:8857).
+
+`astLoadStcsChan` stores `StcsLen` as read instead of through `SetStcsLength`, so a negative `StcsLen` in a dump survives a load although the setter would clamp it to zero.
+Oracle-verified: `stcschan_negative_len` in `tools/oracle_fixtures/channel_dump_probe.c`.
+The port stores it as read.
+A C fix: pass the value read to `SetStcsLength` when it is set, as the loader does for the other three attributes.
+
+### The STC-S tokenizer splits only one parenthesis off a word
+
+C location: `stcschan.c` `GetNextWord` (stcschan.c:1398-1409).
+
+A word of two or more characters that ends with a parenthesis loses that one parenthesis, which is returned as the next word, and the shortened word is not examined again.
+So `6))` is read as `6)` then `)`, and a description must separate doubled closing parentheses, as in `6) )`, for the number to be read.
+The port mirrors it (`crates/starlink-ast/src/channel/stcschan/words.rs`).
+A C fix: strip parentheses from the end of a word in a loop, counting the ones to return.
+
+### An STC-S description starting with a `Time` sub-phrase crashes the reader
+
+C location: `stcschan.c` `ReadProps` (stcschan.c:3715-3716).
+
+The `timeid = TIME_ID;` that should follow `look_for = TIME_SCALE;` is inside the comment that starts on the same line, so after the identifier `Time` no time sub-phrase is recorded and no KeyMap is made for its properties.
+The next property is stored in the KeyMap pointer, still NULL, and `astMapPut0C` segfaults; `Time TT MJD 50000` read through `astRead` does this (an oracle probe on Linux x86_64, at upstream 37f52a20).
+The port reads the sub-phrase as the comment intends, as `read_props` in `crates/starlink-ast/src/channel/stcschan/read.rs` sets the time identifier for `Time` too.
+A C fix: move `timeid = TIME_ID;` out of the comment.
+The STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/time-identifier.stcs` (`Time TT MJD 50000.0`) holds it: its three expectation files were written by the port and are byte for byte what the C library at 37f52a20 gives with that fix applied (an oracle probe on Linux x86_64); the fix is `57d97fc0` on `u/timj/stcs-corpus`, which goes upstream with the corpus.
+
+### The StcsChan test compares the PROPS KeyMap with a fixture it does not match
+
+C location: `ast_tester/teststcschan.c` `test1` (the `stcschan-test1-doc3-props.ast` comparison) and `object.c` `Equal`.
+
+A KeyMap does not override `astEqual`, whose Object version compares only the class and structure size, so the test passes for any KeyMap.
+At upstream 37f52a20 the fixture differed from what `astRead` returns for `doc3`: it had none of the numeric `D*` and `MJD*` entries, nor the KeyError the space sub-phrase is left with, and its `ID` and `REFPOS` words were normalized (`TimeInterval`, `GEOCENTER`) where `astRead` keeps them as written (`TimeInterVal`, `GEoCENTER`).
+On `u/timj/stcs-corpus` (`f4957c34`), waiting to go upstream, the fixture is regenerated from `astRead` and `teststcschan.c` compares the KeyMap's dump with it as text.
+The port's test, `doc3_props_keymap_is_the_keymap_c_reads` in `crates/starlink-ast/tests/test_stcschan.rs`, compares the KeyMap's Native dump with the mirrored regenerated fixture byte for byte, and also asserts the entries an oracle probe showed C returns: the words as written, the `MJD*` and `D*` numbers, and the KeyError the space sub-phrase is left with.
+
+### An STC-S space Error range of fewer than two values per axis is averaged with unset memory
+
+C location: `stcschan.c` `Read` (stcschan.c:3068-3076).
+
+A space sub-phrase whose `Error` has more values than axes is taken as a range, and each axis's error is the mean of its value and the value `naxes` places later.
+With more values than axes but fewer than twice as many, as in `Circle ICRS 10 20 1 Error 0.1 0.2 0.3`, the later value of the last axes is an element of the local `vals` array that was never set, so the uncertainty depends on whatever the stack held.
+The port gives such an axis the one value it has (`space_regions` in `crates/starlink-ast/src/channel/stcschan/read.rs`); the warnings and the class of the Region are those of C (`an_error_range_is_replaced_by_its_mid_value` in `crates/starlink-ast/tests/test_stcschan.rs`).
+A C fix: report an error unless the number of values is one, `naxes` or `2*naxes`, or replicate the last upper value as the branch below it does for the lower ones.
+
+### A Moc of a Region covering the whole sky is empty
+
+C location: `moc.c` `AddRegion` (moc.c:2464), the record of `Negated` (moc.c:2688), the `RegionBeyondBox` test (moc.c:2886-2888) and `NegateRanges`' early return (moc.c:6784-6786).
+
+`astAddRegion` of a Region that covers the whole sky adds no cells.
+At MaxOrder 8, with MinOrder unset or 8, the negated NullRegion that `AllSky ICRS` reads to, the one `Union ICRS ( AllSky Circle 10 20 1 )` simplifies to, and the Interval with unbounded sky axes that `TimeInterval TT 1996-01-01T00:00:00 1996-01-01T00:30:00 AllSky ICRS` reads to each give a Moc with a MocLength of 0, where the whole sky is 12 cells at order 0 (an oracle probe reading the documents through `astStcsChan` on Linux x86_64, at upstream 37f52a20).
+A negated Circle, by contrast, gives the cells outside the Circle.
+Reading the source, `AddRegion` records and clears `Negated` for the negated NullRegion, and negates the Interval when `RegionBeyondBox` finds it extends beyond the box round its boundary; the search then finds no cells, and `NegateRanges` returns at once for a Moc with no ranges, so the negation of no cells is no cells.
+That is the early return of the entry "A Moc of a Region covering nearly the whole sky is empty at low orders"; the path was read from the source and not re-probed.
+The port's Moc gives the same empty Moc, as its `add_region` follows C's.
+`CDS_MOC_EXCLUDED` in `crates/starlink-ast/tests/test_stcschan_corpus.rs` holds the four corpus documents for which the CDS `moc` crate gives the whole sky; `excluded_documents_still_disagree` fails when one starts agreeing.
+A C fix, the one that entry gives: when the ranges to be negated are empty, add the single range from 0 to 12·4^order − 1.
+The early return is reported upstream as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116).
+
+### A Moc of a point Region is empty
+
+C location: `moc.c` `AddRegion`, the search its prologue describes (moc.c:2501-2511) and `PutCell` carries out (moc.c:7227).
+
+`astAddRegion` of a PointList adds no cells.
+The search tests each cell at nine positions, its corners, edge centers and center, and at MaxOrder at its center alone, and admits a cell only when the Region contains a test position; a Region holding a point contains none unless the point falls exactly on one, so `Position ICRS 10 20`, read with StcsArea to a PointList of one point, gives a Moc with a MocLength of 0 at orders 4, 8 and 12 with MinOrder equal to MaxOrder (the port on Linux x86_64; the C path was read from the source and not probed).
+The port's Moc gives the same, as its `add_region` follows C's.
+Aladin and MOCPy (`MOC.from_lonlat`) represent a point by the cell containing it at the MOC's order, which is what a user expects of a MOC of a position, and is the representation a future AST should give.
+The CDS `moc` crate's STC-S reader refuses a bare `Position`, so the corpus row `position` has `moc=-` and the comparison is not made there.
+The egui demo (`crates/ast-plot-demo`) draws a PointList as markers and says in its status line why its Moc is empty.
+A C change, an addition rather than the fix of a defect: in `AddRegion`, when the Region is a PointList, add for each of its points the cell at MaxOrder containing it, as `astAddPixelMask` adds the cells of selected pixels.
+
+### An STC-S value written for the last of several words takes the format of the first
+
+C location: `stcschan.c` `GetFmt` (stcschan.c:1191-1195).
+
+`GetFmt` chooses the format for the `i`th word of a property by counting the digits of each word up to that one.
+When the word just counted is the last word of the property, the loop goes back to the first word's counts, which the comment intends for an `i` past the end but which also happens when the `i`th word is the last.
+So the last of several words is always written with the first word's format: for `CENTRE` `10.25 -3e2 7.125` the third value takes `%.2f` from `10.25`, and for `10.25 -3e2` the second takes `%.2f` where its own word gives `%.1g`.
+The port mirrors it (`get_fmt` in `crates/starlink-ast/src/channel/stcschan/write.rs`).
+A C fix: go back to the first word's counts only when the end is reached before word `i`, as in `if( *p == 0 && j < i )`.
+
+### An STC-S Polygon is written with every vertex in the first vertex's format
+
+C location: `stcschan.c` `GetRegionProps`, Polygon branch (stcschan.c:1730).
+
+The Polygon branch of `GetRegionProps` asks `GetFmt` once, for word 0 of the `VERTICES` property, and formats every vertex coordinate with the format it returns.
+So every value takes the first vertex's longitude format: `Polygon ICRS 10 22.125 11.5 21.25 10.75 20` is written as `Polygon ICRS TOPOCENTER 10 22 12 21 11 20`, and `Polygon ICRS 10.75 22.125 11.5 21.25 10 20` as `Polygon ICRS TOPOCENTER 10.75 22.12 11.50 21.25 10.00 20.00`.
+A Polygon that was not read from STC-S has no `VERTICES` property, so its vertices take the default `%.7g`; read back, that text sets the format from its first word, so a Box in ICRS, which is written as a Polygon, is written again as different text (`7.830413 22.98523 ...`, then `7.830413 22.985230 ...`).
+The port mirrors it (`get_fmt("VERTICES", spprops, 0, defdigs)` in `crates/starlink-ast/src/channel/stcschan/write.rs`).
+For that reason `box-icrs` is read in `tools/oracle_fixtures/stcschan_read_probe.c` but is not a corpus document: its `.out` text reads, and then writes other text, which neither the corpus's fixed-point check nor `READ_BACK_EXCLUDED` describes.
+It is defect 19 of `docs/reports/2026-12-02-stcschan-c-defects.md`.
+A C fix: ask `GetFmt` for word `j*nspace + i` inside the loop over vertices, with the fix of the entry above so that the last word keeps its own format.
+
+### An STC-S write of a properties KeyMap clears KeyError in the caller's space sub-phrase KeyMap
+
+C location: `stcschan.c` `Write` (stcschan.c:6185), `PutRegionProps` (stcschan.c:2435 and stcschan.c:2553), and `keymap.c` `ConvertValue` (keymap.c:2363) and `SetKeyError` (keymap.c:9580-9651), at upstream 37f52a20.
+
+When the Object written is a KeyMap holding any of the sub-phrase keys, `Write` takes it as the properties with `props = astClone( object )`, a second pointer to the caller's own KeyMap rather than a copy.
+`WriteProps` reads `SPACE_PROPS` from it with `astMapGet0A`, which returns `astClone` of the stored pointer, so the KeyMap it passes to `PutRegionProps` is the one inside the caller's KeyMap.
+`PutRegionProps` calls `astSetKeyError( km, 1 )` on entry and `astSetKeyError( km, 0 )` on return, and `SetKeyError` sets the attribute in every KeyMap held in `km` at any depth.
+So after `astWrite` the caller's stored `SPACE_PROPS`, and each `REGION<n>` KeyMap within it, has KeyError set to false, whatever it was before; a KeyMap that had KeyError set now reads a missing key as absent instead of reporting `AST__MPKER`, and `astTest` reports the attribute set.
+The time, spectral and redshift sub-phrase KeyMaps are not touched.
+The difference is observable only through the caller's own KeyMap after a write; the text written is the same.
+The port does not mirror it: `write_props` in `crates/starlink-ast/src/channel/stcschan/write.rs` reads each sub-phrase KeyMap as an owned copy, and `put_region_props` sets and clears KeyError on that copy, so the caller's KeyMap is unchanged.
+A C fix: have `WriteProps` pass `PutRegionProps` a deep copy (`astCopy`) of the space sub-phrase KeyMap, since restoring the attribute through the recursive `astSetKeyError` would not restore the values the nested KeyMaps had.
+
+### An STC-S write of a KeyMap changes the properties KeyMap it is given
+
+C location: `stcschan.c` `Write` (stcschan.c:6169 and stcschan.c:6185) and `WriteRegion` (stcschan.c:6753, 6933, 7290 and 7504), at upstream 37f52a20.
+
+When the Object written is a KeyMap, `Write` takes the KeyMap stored under `PROPS` (`props = (AstKeyMap *) obj`, the pointer `astMapGet0A` returns) or, when the KeyMap holds sub-phrase keys, the caller's KeyMap itself (`props = astClone( object )`), and `WriteRegion` stores in it, and in the sub-phrase KeyMaps it holds (`spprops = (AstKeyMap *) obj`), every property it finds for the Regions: after `astWrite` the caller's KeyMap has the new `ID`, `FRAME`, `CENTRE` and other values, and lacks the default values `MapPut0C` and `MapPut0D` remove.
+A Region read with StcsArea, StcsCoords and StcsProps all set and written back therefore leaves the properties KeyMap of the read describing the Regions as the write found them.
+The port does not mirror it: `write` in `crates/starlink-ast/src/channel/stcschan/write.rs` gathers the properties in a copy of the properties KeyMap, so the KeyMap given to a write is unchanged.
+The text written is the same.
+A C fix: have `Write` take `astCopy` of the properties KeyMap.
+
+### An STC-S write of a time in a TimeFrame with a set Format ignores its TimeOrigin
+
+C location: `stcschan.c` `StoreTimeProp` (stcschan.c:5893, 5953 and 5956) and `region.c` `RegFrame` (region.c:4296), at upstream 37f52a20.
+
+When the TimeFrame of a time sub-phrase has its Format set, `StoreTimeProp` formats the time with that TimeFrame itself (`fmtfrm = astClone( frm )`), and `frm` is the Region's own current Frame (`astRegFrame` returns a clone of the pointer, not a copy).
+Its `astClearTimeOrigin( fmtfrm )` therefore clears the TimeOrigin of the Frame the time is given in as well, `astConvert( frm, fmtfrm, "" )` is then a UnitMap, and the time, an offset from the TimeOrigin, is formatted as if it were an absolute time.
+A time Interval from 0.5 to 1 day after MJD 50000 in a TimeFrame with Format `iso.0T` is written as `TimeInterval TT TOPOCENTER 1858-11-17T12:00:00 1858-11-18T00:00:00`, where the same Interval without a Format is written as `1995-10-10T12:00:32.2 1995-10-11T00:00:32.2` (an oracle probe at the pin).
+The port does not mirror it: `store_time_prop` in `crates/starlink-ast/src/channel/stcschan/write.rs` formats with a copy of the TimeFrame whose TimeOrigin is cleared, so the times are absolute, `1995-10-10T12:00:32 1995-10-11T00:00:32`, which `a_time_with_a_format_is_written_as_an_absolute_time` in `crates/starlink-ast/tests/test_stcschan.rs` checks.
+A C fix: take `astCopy( frm )` in place of `astClone( frm )`.
+
+### STC-S units that name no spectral or redshift system leave the System of another sub-phrase
+
+C location: `stcschan.c` `WriteRegion` (stcschan.c:6579, 7375 and 7576), at upstream 37f52a20.
+
+When a spectral or redshift sub-phrase of the properties KeyMap has a Resolution, PixSize or Size, `WriteRegion` converts the Region to the system its Unit, or its Type and DopplerDef, give.
+For units that give none, such as `Unit furlong`, it adds a warning and leaves `sys` as it was: `AST__BADSYSTEM` (stcschan.c:6579) if the description has no space sub-phrase, and otherwise the sky or Frame System the space sub-phrase stored in the same variable.
+It then passes that value to `astSetSystem` on the spectral Region (stcschan.c:7375, and stcschan.c:7576 for redshift), which is not a spectral system.
+The write returns 0 because of the warning, but what the call does to the Region, or whether it reports an error, depends on the other sub-phrase.
+The port does not mirror it: `write_region` in `crates/starlink-ast/src/channel/stcschan/write.rs` holds the system as an `Option` and reports `AST__INTER` when it has to set one it does not have.
+No fixture reaches this.
+A C fix: return before the conversion when the units name no system.
+
+### An StcsChan write of an object it cannot write returns 1
+
+C location: `stcschan.c` `Write` (stcschan.c:6245 and stcschan.c:6256), at upstream 37f52a20.
+
+For an Object that is neither a Region nor a KeyMap, and for a KeyMap holding nothing it can write, `Write` adds a warning but then sets `ret` to 1, as there are no COORDS to describe, and writes the empty properties KeyMap, which writes nothing.
+So `astWrite` returns 1 for a SkyFrame or an empty KeyMap, though nothing was written, while it returns 0 for a Region it cannot describe (an oracle probe at the pin).
+The port mirrors it: `write` in `crates/starlink-ast/src/channel/stcschan/write.rs` returns 1, which the `writing` tests in `crates/starlink-ast/tests/test_stcschan.rs` check.
+A C fix: set `ret` to 0 with each of the three warnings.
+
+### An STC-S Position sub-phrase is written with its position twice
+
+C location: `stcschan.c` `GetRegionProps` (stcschan.c:1800), `PutRegionProps` (stcschan.c:2473-2474) and `WriteProps` (stcschan.c:6387-6388), at upstream 37f52a20.
+
+For a PointList, `GetRegionProps` stores the point as the `POSITION` item of the space sub-phrase KeyMap, and `PutRegionProps` writes it as the shape's arguments.
+`WriteProps` then writes the `POSITION` item again, as the sub-phrase's Position property, with no `Position` prefix because the identifier is `Position`.
+So `Position ICRS 10 20` is written as `Position ICRS TOPOCENTER 10 20 10 20`, which the reader rejects with `AST__BADIN` ("Unsupported or irrelevant word '10'"), and no PointList written by a StcsChan can be read back (an oracle probe at the pin).
+The port mirrors it: `write_props` in `crates/starlink-ast/src/channel/stcschan/write.rs` writes what C writes, and the STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/position.stcs` holds it, in `READ_BACK_EXCLUDED` in `crates/starlink-ast/tests/test_stcschan_corpus.rs`.
+A C fix: skip the Position property in `WriteProps` when the identifier is `Position`.
+
+### An STC-S AllSky after a time sub-phrase reads to a Region that cannot be written
+
+C location: `stcschan.c` `GetRegionProps` (stcschan.c:1590-1640), at upstream 37f52a20.
+
+`TimeInterval TT 1996-01-01T00:00:00 1996-01-01T00:30:00 AllSky ICRS` reads to an Interval whose sky axes are unbounded.
+`GetRegionProps` describes an Interval as a PositionInterval, which needs bounds, so it adds the warnings "Spatial axis 1 has an undefined lower limit." and "Spatial axis 1 has an undefined upper limit.", writes nothing and returns 0 (an oracle probe at the pin).
+So C cannot write back what it read.
+The port mirrors it, and the STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/timeinterval-allsky.stcs` holds it, in `WRITES_NOTHING_EXCLUDED` in `crates/starlink-ast/tests/test_stcschan_corpus.rs`; its `.out` files are empty.
+A C fix: write an Interval whose space axes are all unbounded as `AllSky`.
+
+### An STC-S description nested deep enough crashes the reader
+
+C location: `stcschan.c` `ReadSpaceArgs` (stcschan.c:4848, calling itself at stcschan.c:5293) and `MakeSpaceRegion` (stcschan.c:1997, calling itself at stcschan.c:2197), at upstream 37f52a20.
+
+Reading a compound region (`Union`, `Intersection`, `Difference` or `Not`) recurses: `ReadSpaceArgs` reads each argument region by calling itself, and `MakeSpaceRegion` makes each argument region by calling itself.
+There is no limit on the depth, so a description of `Not` regions nested 100 000 deep, under 700 kB of text, overflows the stack: `astRead` on it ends the process with SIGSEGV on an 8 MiB stack on Linux x86_64, where 10 000 deep reads (an oracle probe reading the documents through `astStcsChan`, at upstream 37f52a20 with the `Time` fix of `u/timj/stcs-corpus`).
+Consequence: a hostile or corrupt description crashes any program that reads it, rather than giving an error.
+The port refuses a description that nests compound regions more than `constants::MAX_STCS_NESTING` (100) deep with `AST__BADIN` "astRead(StcsChan): Compound regions nested more than 100 deep cannot be read from an STC-S description: '…'." (`read_compound_args` in `crates/starlink-ast/src/channel/stcschan/read.rs`); the deepest nesting among the corpus and demonstration documents is 3, in `adass2010-figure1-nobox.stcs`.
+The limit is set so that a description nested to it reads on a 2 MiB stack, the default for a spawned thread, in an unoptimized build: the reader keeps its recursive frames small for that, splitting the compound and the simple shapes into separate functions and the error messages into a cold one.
+So a description nested between 101 and some thousands deep, which C reads, is refused by the port.
+`tests/test_nesting_limits.rs` holds both sides: a description of each compound nested far beyond the limit, and one level beyond it, is refused, and one of `Not`, `Union` and `Intersection` nested to the limit reads on a 2 MiB stack; `Difference` is left out of the second for the reason of the next entry.
+Question for upstream: should `ReadSpaceArgs` refuse nesting past a fixed depth?
+
+### Nested Differences in an STC-S description grow threefold per level
+
+C location: `cmpregion.c` `astCmpRegion` for `AST__XOR` (cmpregion.c:4804-4858), with the copy of each component (cmpregion.c:4186).
+
+A `Difference` reads to a CmpRegion with the `AST__XOR` operator, which C builds as the `AST__OR` of two `AST__AND` CmpRegions, one with each component negated, and which also keeps the two components themselves, so each component is held three times; copying the CmpRegion copies all three (cmpregion.c:4186).
+So each level of nested `Difference` holds about three times the Regions of the level below, and reading `Difference ICRS ( Difference ( … ) Circle 10 20 1 )` takes time and memory that grow threefold per level: 0.08 s at depth 6, 0.85 s at depth 8 and 8.79 s at depth 10 in C (an oracle probe on Linux x86_64, at upstream 37f52a20), and 0.15 s, 1.46 s and 14.05 s in an optimized build of the port.
+The port mirrors it, as its CmpRegion builds an XOR as C's does.
+`an_stcs_description_nested_to_the_limit_reads` in `tests/test_nesting_limits.rs` leaves `Difference` out, as a description of Differences nested to the limit would not finish; the test refusing nesting beyond the limit keeps it, as the reader refuses it before making any Region.
+A C fix is not worked out; building the XOR from shared components rather than copies would make the growth linear.
+
+### STC-S per-axis units are set on a Region axis as the rest of the property
+
+C location: `stcschan.c` `WriteRegion` (stcschan.c:7009-7020), at upstream 37f52a20.
+
+When a space sub-phrase of a basic Frame has a Resolution, PixSize or Size in the properties KeyMap, `WriteRegion` converts a copy of the Region to the units of its `UNIT` property, one word for each axis.
+It does so by passing a pointer into the property to `astSetUnit`, moving it on one word for each axis, so axis 1 is given the whole property and each later axis the rest of it from its own word on: for `unit deg m`, axis 1 is given the unit `deg m` and axis 2 `m`.
+A basic Frame read from STC-S does not set ActiveUnit, so the Unit is changed with no Mapping, and the effect is a wrong unit string on that axis of the copy written; with ActiveUnit set, the conversion to a unit such as `deg m` would fail.
+The port mirrors it (`set_region_unit` in the `retains_units` branch of `write_region` in `crates/starlink-ast/src/channel/stcschan/write.rs`).
+No corpus document reaches it: it needs a per-axis `unit` and a Resolution, read with StcsProps and written back.
+A C fix: copy each word of the property into a buffer of its own before passing it to `astSetUnit`.
+
+### Words after an STC-S redshift sub-phrase are ignored, and the reader takes one more word from the source
+
+C location: `stcschan.c` `ReadProps` (stcschan.c:4794-4813 and stcschan.c:4827-4828), at upstream 37f52a20.
+
+After the properties of the last sub-phrase it finds, `ReadProps` looks for the next sub-phrase in order (space, velocity, spectral, redshift), and after a redshift sub-phrase it leaves its loop, so any words that follow are neither read nor reported.
+It then sets the word context done and calls `GetNextWord` once more, which takes the next word from the source and, when the current line is used up, asks the source for another line; that line is freed with the context.
+So a description followed by more text reads without a warning, and an `astRead` that follows on the same source does not see the line the first one took when its document ended at the end of a line (read from the source; no fixture reaches the second effect).
+The port mirrors both (`read_props` in `crates/starlink-ast/src/channel/stcschan/read.rs`, which leaves its loop after a redshift sub-phrase and calls `next_word` once more after `set_done`).
+A C fix: warn about words left after the last sub-phrase, and free the context without reading a further word.
+
+### An STC-S redshift sub-phrase ending at `unit` or at its type crashes the reader
+
+C location: `stcschan.c` `ReadProps` (stcschan.c:4441 and stcschan.c:4497), at upstream 37f52a20.
+
+When the text ends, `GetNextWord` returns NULL, and two places of `ReadProps` pass that word on without testing it.
+After a redshift `unit`, the test of the unit word against the units each sub-phrase allows calls `strcmp( word, "s" )` (stcschan.c:4497), so `RedshiftInterval 1 2 unit` crashes `astRead` with SIGSEGV.
+After a redshift type, the test for a Doppler definition calls `astChrMatch( word, "OPTICAL" )` (stcschan.c:4441), so `Redshift VELOCITY` crashes in the same way (an oracle probe on Linux x86_64, three runs each, at upstream 37f52a20 with the `Time` fix of `u/timj/stcs-corpus`).
+The port reads both: after `unit` it reports C's message for an unsupported unit with the NULL word shown as `(null)`, as C's message would show it, and after the type it stores no Doppler definition and reads on (`c_crashes` in `crates/starlink-ast/tests/test_stcschan.rs`).
+A C fix: test the word for NULL before comparing it, in both places.
+
+### An STC-S `SPHER3` or `UNITSPHER` space flavor crashes the reader after its error
+
+C location: `stcschan.c` `Read` (stcschan.c:2901-2903, 2606, 3020 and 3033-3035), at upstream 37f52a20.
+
+`Read` reports `AST__BADIN` "Unsupported space 'Flavor' (…) found in STC-S description." for a flavor other than `SPHER2`, `CART1`, `CART2` and `CART3`, and goes on with no Frame.
+With the error status set, `astChrSplit` returns NULL at once without setting the count of words it was given, the local `nword`, which was never initialized (stcschan.c:2606), and the loop that frees the words then reads `words[ iaxis ]` for as many axes as the stack gave `nword`.
+So `Circle ICRS SPHER3 10 20 30 1` and `Circle ICRS UNITSPHER 10 20 1` report the error and then crash with SIGSEGV on some runs, depending on what the stack held (an oracle probe on Linux x86_64: three of six runs of each, at upstream 37f52a20 with the `Time` fix of `u/timj/stcs-corpus`).
+The port reports the error and returns it (`a_three_dimensional_spherical_flavor_is_an_error` in `crates/starlink-ast/tests/test_stcschan.rs`); no corpus document holds it, as C's result is not repeatable.
+A C fix: initialize `nword` to 0, or skip the units when the status is bad.
+
+### An STC-S redshift with no Doppler definition reads to a wavelength axis and cannot be written
+
+C location: `stcschan.c` `Read` (stcschan.c:3295-3340) and `WriteRegion` (stcschan.c:7522 and 7563), at upstream 37f52a20.
+
+The reader takes a redshift sub-phrase with no type to be of type `REDSHIFT` (stcschan.c:3295), but sets the System of its SpecFrame only inside the test for a Doppler definition (stcschan.c:3300-3340), so `Redshift TOPOCENTER 0.5` reads to a SpecFrame left at its default System, wavelength.
+The writer then asks for a unit of `km/s` on that axis (stcschan.c:7563), and the write fails with `AST__BADUN` "astMatch(SpecFrame): Inappropriate units (km/s) specified for a wavelength axis." and "Unable to accommodate the attribute setting "Unit(1)=km/s"." (an oracle probe on Linux x86_64, at upstream 37f52a20 with the `Time` fix of `u/timj/stcs-corpus`).
+With a Resolution, PixSize or Size, the writer instead takes the missing type to be `VELOCITY` (stcschan.c:7522), where the reader took it to be `REDSHIFT`, so `Redshift TOPOCENTER 0.5 Resolution 0.1` is written as `Redshift TOPOCENTER VELOCITY OPTICAL -299787.45800039015 Resolution 0.1`: the wavelength 0.5 as an optical velocity.
+The port mirrors both (`redshift_writes` in `crates/starlink-ast/tests/test_stcschan.rs`); the corpus documents of redshift sub-phrases give a type and a Doppler definition, or the `VELOCITY` type.
+A C fix: set the System to `AST__REDSHIFT` when there is no Doppler definition and the type is `REDSHIFT`, and default the type to `REDSHIFT` in the writer as in the reader.
 
 ## Addressed here, and not going upstream
 

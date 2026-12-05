@@ -114,6 +114,12 @@ impl BoxRegionBuilder {
     /// - [`ErrorCode::Badin`] if a value is [`BAD_VALUE`] or NaN.
     #[doc(alias = "astBox")]
     pub fn new(frame: impl Frame + 'static, centre: Vec<f64>, corner: Vec<f64>) -> AstResult<Self> {
+        Self::from_dyn(Box::new(frame), centre, corner)
+    }
+
+    /// [`new`](Self::new) for a Frame already boxed, such as a [`Frame::snapshot`].
+    // C: `astBox( frame, 0, centre, corner, ... )` takes any Frame.
+    pub fn from_dyn(frame: DynFrame, centre: Vec<f64>, corner: Vec<f64>) -> AstResult<Self> {
         let naxes = frame.naxes();
         if centre.len() != naxes {
             return Err(AstError::new(
@@ -137,7 +143,7 @@ impl BoxRegionBuilder {
         }
         check_box_points(&centre, &corner)?;
         Ok(BoxRegionBuilder {
-            frame: Box::new(frame),
+            frame,
             centre,
             corner,
             uncertainty: None,
@@ -162,9 +168,9 @@ impl BoxRegionBuilder {
         Self::from_dyn_bounds(Box::new(frame), lbnd, ubnd)
     }
 
-    /// [`from_bounds`](Self::from_bounds) for a Frame already boxed.
+    /// [`from_bounds`](Self::from_bounds) for a Frame already boxed, such as a [`Frame::snapshot`].
     // C: `astBox( frame, 1, lbnd, ubnd, ... )` takes any Frame.
-    pub(crate) fn from_dyn_bounds(frame: DynFrame, lbnd: &[f64], ubnd: &[f64]) -> AstResult<Self> {
+    pub fn from_dyn_bounds(frame: DynFrame, lbnd: &[f64], ubnd: &[f64]) -> AstResult<Self> {
         let naxes = frame.naxes();
         if lbnd.len() != naxes {
             return Err(AstError::new(
@@ -1479,6 +1485,10 @@ impl Region for BoxRegion {
     fn region_frameset_mut(&mut self) -> &mut FrameSet {
         self.data.invalidate_cache();
         &mut self.data.frameset
+    }
+
+    fn invalidate_region_cache(&self) {
+        self.data.invalidate_cache();
     }
 
     fn store_uncertainty(&mut self, unc: Option<DynRegion>) {

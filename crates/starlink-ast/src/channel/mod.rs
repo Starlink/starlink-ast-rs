@@ -14,6 +14,7 @@ pub(crate) mod base;
 pub mod mocchan;
 pub mod native;
 pub mod source_sink;
+pub mod stcschan;
 
 use std::sync::Arc;
 
@@ -25,6 +26,7 @@ use crate::serial::AnyObject;
 pub use mocchan::{MocChan, MocFormat};
 pub use native::NativeChannel;
 pub use source_sink::{FileSink, FileSource, StringSink, StringSource};
+pub use stcschan::StcsChan;
 
 /// The attributes every Channel has, which control how objects are read
 /// and written.
@@ -46,7 +48,7 @@ pub use source_sink::{FileSink, FileSource, StringSink, StringSource};
 ///   rather than a warning.
 // C: the Channel class's attributes (channel.c). A Channel's dump records
 // only those that are set.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelConfig {
     comment: Option<bool>,
     full: Option<i32>,
@@ -60,9 +62,36 @@ pub struct ChannelConfig {
     /// The class's default `Full`: -1 for a FitsChan (fitschan.c
     /// `GetFull`), 0 otherwise.
     default_full: i32,
+    /// The class's default `Indent`: 0 for an StcsChan (stcschan.c
+    /// `GetIndent`), 3 otherwise.
+    default_indent: i32,
+}
+
+impl Default for ChannelConfig {
+    fn default() -> Self {
+        Self {
+            comment: None,
+            full: None,
+            skip: None,
+            strict: None,
+            indent: None,
+            report_level: None,
+            default_skip: false,
+            default_full: 0,
+            default_indent: 3,
+        }
+    }
 }
 
 impl ChannelConfig {
+    /// The attributes of an StcsChan, whose `Indent` defaults to 0.
+    pub(crate) fn stcschan() -> Self {
+        Self {
+            default_indent: 0,
+            ..Self::default()
+        }
+    }
+
     /// The attributes of a FitsChan, whose `Skip` defaults to true and
     /// `Full` to -1.
     pub(crate) fn fitschan() -> Self {
@@ -203,6 +232,8 @@ impl ChannelConfig {
     /// and no `ASTWARN` cards or warnings are stored for it.
     /// A FitsChan with Clean set, or a ReportLevel below 1, reports no
     /// conditions this way.
+    /// A [`StcsChan`] read with Strict set fails with [`ErrorCode::Badin`]
+    /// at the first condition its ReportLevel selects.
     /// A [`MocChan`] reports no conditions.
     ///
     /// [`FitsChan`]: crate::fitschan::FitsChan
@@ -230,7 +261,7 @@ impl ChannelConfig {
     /// The `Indent` attribute: the number of spaces by which written text
     /// indents each level of nested objects.
     ///
-    /// Default: 3.
+    /// Default: 3 for every channel class except an StcsChan, where it is 0.
     ///
     /// With Indent 0, or a negative Indent, nested objects are not
     /// indented, though every line still starts with one character, a
@@ -241,7 +272,7 @@ impl ChannelConfig {
     /// [`FitsChan`]: crate::fitschan::FitsChan
     #[doc(alias = "Indent")]
     pub fn indent(&self) -> i32 {
-        self.indent.unwrap_or(3)
+        self.indent.unwrap_or(self.default_indent)
     }
 
     /// Set the [Indent](Self::indent) attribute.
@@ -281,6 +312,10 @@ impl ChannelConfig {
     /// The NativeChannel and the [`FitsChan`] report every condition they
     /// meet at level 1, so 1, 2 and 3 select the same conditions; a
     /// [`MocChan`] reports none.
+    /// A [`StcsChan`] reading a description reports a property it replaces
+    /// or ignores at level 1, a default it assumes at level 2, and the
+    /// replacement of the time scales `TDT`, `ET` and `IAT` by their
+    /// synonyms `TT` and `TAI` at level 3.
     /// A FitsChan's conditions are those its
     /// [Warnings](crate::fitschan::FitsChan::warning_conditions) attribute
     /// selects; with ReportLevel 0 their `ASTWARN` cards are still stored.
@@ -484,12 +519,29 @@ pub trait Channel {
     ///   [Warnings](crate::fitschan::FitsChan::warning_conditions) attribute
     ///   names.
     /// - A [`MocChan`] issues no warnings.
+    /// - A [`StcsChan`] warns, when reading, of what AST cannot represent
+    ///   exactly and replaces or ignores: a reference position other than
+    ///   the topocenter for a time or sky frame, an unsupported time scale,
+    ///   space frame or spectral reference position, an error range, a
+    ///   velocity sub-phrase, units given for a redshift, an unsupported
+    ///   redshift Doppler definition, and
+    ///   a missing time scale, space frame, reference position or Doppler
+    ///   definition, each with the default used.
+    ///   When writing, it warns of an object it cannot write (one that is not
+    ///   a Region or KeyMap, a KeyMap with nothing to write, or a Region STC-S
+    ///   has no shape for, such as a NullRegion that is not negated), of a
+    ///   Region whose limits, center, radius or other values are undefined,
+    ///   of axes it cannot classify or has too many of, and of systems, time
+    ///   scales, units and properties STC-S does not support.
     ///
     /// The keys are `Warning_1`, `Warning_2`, ... in the order the warnings
     /// were issued, and each value is the text of one warning.
     /// A new KeyMap is made at each call.
     ///
     /// [`FitsChan`]: crate::fitschan::FitsChan
+    // StcsChan's warnings are the astAddWarning calls of stcschan.c's
+    // reader (ReadProps, Read and their helpers) and writer (Write,
+    // WriteRegion, GetRegionProps), ported in stcschan/read.rs and write.rs.
     #[doc(alias = "astWarnings")]
     fn warnings(&self) -> Option<KeyMap> {
         let texts = self.warning_texts();
@@ -514,4 +566,27 @@ pub trait Channel {
 
     /// The Channel's attributes, to change.
     fn config_mut(&mut self) -> &mut ChannelConfig;
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::ChannelConfig;
+
+    #[test]
+    fn indent_defaults_to_three_for_a_channel() {
+        assert_eq!(ChannelConfig::default().indent(), 3);
+        assert_eq!(ChannelConfig::fitschan().indent(), 3);
+        assert!(!ChannelConfig::default().test_indent());
+    }
+
+    #[test]
+    fn indent_defaults_to_zero_for_an_stcschan() {
+        let mut config = ChannelConfig::stcschan();
+        assert_eq!(config.indent(), 0);
+        assert!(!config.test_indent());
+        config.set_indent(2);
+        assert_eq!(config.indent(), 2);
+        config.clear_indent();
+        assert_eq!(config.indent(), 0);
+    }
 }

@@ -176,14 +176,7 @@ fn every_guide_link_names_a_declared_chapter() {
 
 #[test]
 fn guide_mentions_no_unported_class() {
-    const UNPORTED: [&str; 6] = [
-        "XmlChan",
-        "XmlChans",
-        "StcsChan",
-        "StcsChans",
-        "YamlChan",
-        "YamlChans",
-    ];
+    const UNPORTED: [&str; 4] = ["XmlChan", "XmlChans", "YamlChan", "YamlChans"];
     // Code blocks show the library's own output, whose comments may name a
     // class that is not ported; only the prose is checked.
     let mut found = Vec::new();

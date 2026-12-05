@@ -916,6 +916,10 @@ impl Region for Circle {
         &mut self.data.frameset
     }
 
+    fn invalidate_region_cache(&self) {
+        self.data.invalidate_cache();
+    }
+
     fn store_uncertainty(&mut self, unc: Option<DynRegion>) {
         self.data.uncertainty = unc;
         self.data.invalidate_cache();

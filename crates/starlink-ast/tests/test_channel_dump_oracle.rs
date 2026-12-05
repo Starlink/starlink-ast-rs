@@ -24,7 +24,7 @@ use crate::common::native_dump;
 mod cases;
 
 use starlink_ast::{
-    AltAxes, AnyObject, Channel, Encoding, FitsChan, MocChan, MocFormat, NativeChannel,
+    AltAxes, AnyObject, Channel, Encoding, FitsChan, MocChan, MocFormat, NativeChannel, StcsChan,
 };
 use starlink_ast::{StringSource, from_native_string};
 
@@ -32,6 +32,12 @@ fn channel(f: impl FnOnce(&mut NativeChannel)) -> AnyObject {
     let mut ch = NativeChannel::new();
     f(&mut ch);
     AnyObject::NativeChannel(Box::new(ch))
+}
+
+fn stcschan(f: impl FnOnce(&mut StcsChan)) -> AnyObject {
+    let mut ch = StcsChan::new();
+    f(&mut ch);
+    AnyObject::StcsChan(Box::new(ch))
 }
 
 fn mocchan(f: impl FnOnce(&mut MocChan)) -> AnyObject {
@@ -81,6 +87,17 @@ fn object(name: &str) -> AnyObject {
             ch.config_mut().set_strict(true);
         }),
         "mocchan_ident" => mocchan(|ch| ch.set_ident("hello")),
+        "stcschan" => stcschan(|_| {}),
+        "stcschan_set" => stcschan(|ch| {
+            ch.set_stcs_area(false);
+            ch.set_stcs_coords(true);
+            ch.set_stcs_props(true);
+            ch.set_stcs_length(40);
+        }),
+        "stcschan_indent" => stcschan(|ch| {
+            ch.config_mut().set_indent(1);
+            ch.set_stcs_length(0);
+        }),
         "fitschan" => fitschan(|_| {}),
         "fitschan_cards" => fitschan(|fc| {
             for card in [
@@ -204,6 +221,18 @@ fn dumps_match_c() {
         let back = from_native_string(&text).unwrap();
         let text = native_dump(&back).unwrap();
         assert_eq!(lines(&text), reread, "{name}: dump read back");
+    }
+}
+
+/// C's loader reads names of at most eight characters, so a dump with a set
+/// `StcsCoords` or `StcsProps` cannot be read back.
+#[test]
+fn unreadable_dumps_match_c() {
+    for &(name, dump, status) in cases::DUMPS_UNREADABLE {
+        let text = native_dump(&object(name)).unwrap();
+        assert_eq!(lines(&text), dump, "{name}: dump");
+        let err = from_native_string(&text).unwrap_err();
+        assert_eq!(err.code() as i32, status, "{name}: {err}");
     }
 }
 

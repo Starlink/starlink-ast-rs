@@ -12,14 +12,42 @@ use crate::cases::DemoCase;
 /// How to run the demo.
 pub const USAGE: &str =
     "Usage: ast-plot-demo [<fits file> [<attrs> [<fattrs> [<xlo> <ylo> <xhi> <yhi>]]]]
+       ast-plot-demo moc <document> <order>
 
   <fits file>  a FITS header to draw, as text with one card per line
   <attrs>      Plot attributes, such as \"Grid=1,Labelling=interior\"
   <fattrs>     FitsChan attributes for reading the header (\"carlin=1\")
   <xlo> ...    the plot box, in the header's base coordinates;
                the header's pixel grid if omitted
+  moc          print the string MOC of the named STC-S corpus document at
+               the HEALPix order, with MinOrder equal to MaxOrder, and exit
 
 With no arguments, the window opens on the built-in grid test cases.";
+
+/// The `moc` subcommand: the string MOC of the named STC-S corpus document
+/// at the given HEALPix order, or `None` when the first argument is not
+/// `moc`.
+///
+/// # Errors
+///
+/// The usage when the argument count is not three or the order is not an
+/// integer; otherwise the library's message for an unknown document or an
+/// order it refuses.
+pub fn moc_command(args: &[String]) -> Option<Result<String, String>> {
+    if args.first().map(String::as_str) != Some("moc") {
+        return None;
+    }
+    let order = match args {
+        [_, _, order] => order.trim().parse::<i32>().ok(),
+        _ => None,
+    };
+    let Some(order) = order else {
+        return Some(Err(format!(
+            "ast-plot-demo: moc takes a document name and an integer order.\n\n{USAGE}"
+        )));
+    };
+    Some(crate::moc_layer::moc_text(&args[1], order))
+}
 
 /// A command-line case lives for the whole run, so its strings are leaked
 /// rather than giving every case owned strings.
@@ -79,6 +107,8 @@ pub fn case_from_args(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cases_stcs::{read_sky_document, stcs_case};
+    use crate::moc_layer::build_moc;
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| (*s).to_owned()).collect()
@@ -134,5 +164,40 @@ mod tests {
             err.contains("gone.head") && err.contains("no such file"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn the_moc_subcommand_prints_the_string_moc() {
+        let out = moc_command(&args(&["moc", "polygon", "8"]))
+            .unwrap()
+            .unwrap();
+        let doc = read_sky_document(stcs_case("polygon").unwrap().text)
+            .unwrap()
+            .unwrap();
+        let expected = build_moc(doc.region.as_ref(), 8, true)
+            .unwrap()
+            .moc
+            .get_moc_string(false)
+            .unwrap();
+        assert_eq!(out, expected);
+        assert!(out.contains("8/"), "{out}");
+    }
+
+    #[test]
+    fn a_bad_moc_command_shows_the_usage() {
+        for a in [&["moc"][..], &["moc", "polygon"], &["moc", "polygon", "x"]] {
+            let err = moc_command(&args(a)).unwrap().unwrap_err();
+            assert!(err.contains(USAGE), "{a:?}: {err}");
+        }
+        let err = moc_command(&args(&["moc", "nosuch", "8"]))
+            .unwrap()
+            .unwrap_err();
+        assert!(err.contains("nosuch"), "{err}");
+    }
+
+    #[test]
+    fn a_header_argument_is_not_the_subcommand() {
+        assert!(moc_command(&args(&["my.head"])).is_none());
+        assert!(moc_command(&[]).is_none());
     }
 }

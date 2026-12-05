@@ -117,6 +117,28 @@ static void dump( const char *name, AstObject *obj ) {
    printf( "]),\n" );
 }
 
+/* Dump `obj` and try to read it back: `(case, dump, status of the read)`.
+   For an object whose dump C cannot read. */
+static void dump_only( const char *name, AstObject *obj ) {
+   AstChannel *ch = astChannel( source, sink, " " );
+   AstObject *back;
+   int i, st;
+   full_dump( name, obj );
+   nline = 0;
+   astWrite( ch, obj );
+   printf( "    (\"%s\", &[", name );
+   for( i = 0; i < nline; i++ ) {
+      printf( "%s", i ? ", " : "" );
+      str( lines[ i ] );
+   }
+   iline = 0;
+   back = astRead( ch );
+   st = astStatus;
+   astClearStatus;
+   if( back ) back = astAnnul( back );
+   printf( "], %d),\n", st );
+}
+
 /* Read `text` and dump the result: `(case, text, dump, status)`. */
 static void load( const char *name, const char **text ) {
    AstChannel *ch = astChannel( source, sink, " " );
@@ -163,6 +185,9 @@ int main( void ) {
          "MocFormat=JSON,MocLineLen=-3,Indent=2,Strict=1" ) );
    dump( "mocchan_ident", (AstObject *) astMocChan( NULL, NULL,
          "Ident=hello" ) );
+   dump( "stcschan", (AstObject *) astStcsChan( NULL, NULL, " " ) );
+   dump( "stcschan_indent", (AstObject *) astStcsChan( NULL, NULL,
+         "Indent=1,StcsLength=0" ) );
    {
       AstFitsChan *fc;
       AstObject *obj;
@@ -218,6 +243,14 @@ int main( void ) {
    }
    printf( "];\n\n" );
 
+   printf( "/// `(case, dump, status of reading the dump back)`: dumps C cannot read.\n" );
+   printf( "pub const DUMPS_UNREADABLE: &[(&str, &[&str], i32)] = &[\n" );
+   /* The loader reads names of at most eight characters, so a set
+      StcsCoords or StcsProps cannot be read back. */
+   dump_only( "stcschan_set", (AstObject *) astStcsChan( NULL, NULL,
+         "StcsArea=0,StcsCoords=1,StcsProps=1,StcsLength=40" ) );
+   printf( "];\n\n" );
+
    printf( "/// `(case, dump read, dump of the object read, status)`.\n" );
    printf( "pub const LOADS: &[(&str, &[&str], &[&str], i32)] = &[\n" );
    {
@@ -232,6 +265,11 @@ int main( void ) {
       load( "mocchan_values", t2 );
       load( "mocchan_bad_enc", t3 );
       load( "mocchan_unknown_enc", t4 );
+      {
+         const char *t4s[] = { " Begin StcsChan", "    StcsLen = -5",
+                               " End StcsChan", NULL };
+         load( "stcschan_negative_len", t4s );
+      }
       {
          const char *t5[] = { " Begin FitsChan", "    Ty1 = \"integer\"", "    Nm1 = \"A\"",
                               "    Dt1 = 3", "    Ty2 = \"Logical\"", "    Dt2 = 1",

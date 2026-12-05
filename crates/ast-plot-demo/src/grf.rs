@@ -133,7 +133,9 @@ impl EguiGrf {
         self.shapes
     }
 
-    fn to_screen(&self, x: f32, y: f32) -> Pos2 {
+    /// The screen position of graphics coordinates `(x, y)`: the origin is
+    /// the drawing rectangle's bottom-left corner and `y` increases upward.
+    pub fn to_screen(&self, x: f32, y: f32) -> Pos2 {
         Pos2::new(self.origin.x + x, self.origin.y - y)
     }
 
@@ -499,6 +501,19 @@ mod tests {
             result = Some((f.take().unwrap())(grf));
         });
         result.unwrap()
+    }
+
+    #[test]
+    fn to_screen_maps_the_origin_to_the_rects_bottom_left() {
+        let rect = Rect::from_min_max(Pos2::new(10.0, 20.0), Pos2::new(110.0, 220.0));
+        let grf = EguiGrf::new(
+            &egui::Context::default(),
+            rect,
+            Color32::WHITE,
+            Color32::BLACK,
+        );
+        assert_eq!(grf.to_screen(0.0, 0.0), Pos2::new(10.0, 220.0));
+        assert_eq!(grf.to_screen(100.0, 200.0), Pos2::new(110.0, 20.0));
     }
 
     fn just(v: VJust, h: HJust) -> Justification {
