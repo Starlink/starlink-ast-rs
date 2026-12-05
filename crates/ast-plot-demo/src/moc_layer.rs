@@ -92,57 +92,87 @@ pub struct CellPolygon {
 /// points of a whole cell are at most half a cell edge apart, every cell being
 /// drawn with at least two points per edge ([`subdivision`]).
 ///
+/// The points of every cell are transformed together in one call, which
+/// derives the Plot's mapping once rather than once per cell.
+///
 /// # Errors
 ///
-/// Any error getting a cell or transforming its points.
+/// Any error getting a cell or transforming the points.
 pub fn cell_polygons(plot: &Plot, moc: &Moc, slider_order: i32) -> AstResult<Vec<CellPolygon>> {
-    let [bx0, by0, bx1, by1] = plot.graphics_box();
-    let (xlo, xhi) = (bx0.min(bx1), bx0.max(bx1));
-    let (ylo, yhi) = (by0.min(by1), by0.max(by1));
     let ncell = moc.moc_length()?;
     let mut cells = Vec::with_capacity(ncell);
     for icell in 0..ncell {
         let (order, npix) = moc.get_cell(icell as i32)?;
         let sky = moc.cell_boundary(order, npix, subdivision(slider_order, order))?;
-        let mut pts = PointSet::zeros(sky.len(), 2);
-        for (i, p) in sky.iter().enumerate() {
-            pts.set_point(i, p);
-        }
-        let out = plot.frameset().transform(&pts, false)?;
-        let xs = out.axis(0);
-        let ys = out.axis(1);
-        let bad = xs.iter().chain(ys).any(|&v| v == BAD_VALUE);
-        let graphics = if bad {
-            None
-        } else {
-            let outside =
-                xs.iter().any(|&x| x < xlo || x > xhi) || ys.iter().any(|&y| y < ylo || y > yhi);
-            let max_jump = |v: &[f64]| {
-                v.iter()
-                    .zip(v.iter().cycle().skip(1))
-                    .map(|(a, b)| (b - a).abs())
-                    .fold(0.0, f64::max)
-            };
-            let seam = max_jump(xs) > 0.5 * (xhi - xlo) || max_jump(ys) > 0.5 * (yhi - ylo);
-            if outside || seam {
-                None
-            } else {
-                Some(
-                    xs.iter()
-                        .zip(ys)
-                        .map(|(&x, &y)| [x as f32, y as f32])
-                        .collect(),
-                )
-            }
-        };
         cells.push(CellPolygon {
             order,
             npix,
             sky,
-            graphics,
+            graphics: None,
         });
     }
+    let npoint: usize = cells.iter().map(|c| c.sky.len()).sum();
+    if npoint == 0 {
+        return Ok(cells);
+    }
+    let mut pts = PointSet::zeros(npoint, 2);
+    for (i, p) in cells.iter().flat_map(|c| &c.sky).enumerate() {
+        pts.set_point(i, p);
+    }
+    let out = plot.frameset().transform(&pts, false)?;
+    let (xs, ys) = (out.axis(0), out.axis(1));
+    let bounds = PlotBounds::of(plot);
+    let mut offset = 0;
+    for cell in &mut cells {
+        let range = offset..offset + cell.sky.len();
+        cell.graphics = bounds.fill(&xs[range.clone()], &ys[range]);
+        offset += cell.sky.len();
+    }
     Ok(cells)
+}
+
+/// The Plot's graphics box, as the lower and upper limits on each axis.
+struct PlotBounds {
+    x: (f64, f64),
+    y: (f64, f64),
+}
+
+impl PlotBounds {
+    fn of(plot: &Plot) -> Self {
+        let [bx0, by0, bx1, by1] = plot.graphics_box();
+        Self {
+            x: (bx0.min(bx1), bx0.max(bx1)),
+            y: (by0.min(by1), by0.max(by1)),
+        }
+    }
+
+    /// The fill polygon of one cell's transformed points `xs` and `ys`, or
+    /// `None` when [`cell_polygons`] skips the cell's fill.
+    fn fill(&self, xs: &[f64], ys: &[f64]) -> Option<Vec<[f32; 2]>> {
+        let ((xlo, xhi), (ylo, yhi)) = (self.x, self.y);
+        if xs.iter().chain(ys).any(|&v| v == BAD_VALUE) {
+            return None;
+        }
+        let outside =
+            xs.iter().any(|&x| x < xlo || x > xhi) || ys.iter().any(|&y| y < ylo || y > yhi);
+        let max_jump = |v: &[f64]| {
+            v.iter()
+                .zip(v.iter().cycle().skip(1))
+                .map(|(a, b)| (b - a).abs())
+                .fold(0.0, f64::max)
+        };
+        let seam = max_jump(xs) > 0.5 * (xhi - xlo) || max_jump(ys) > 0.5 * (yhi - ylo);
+        if outside || seam {
+            None
+        } else {
+            Some(
+                xs.iter()
+                    .zip(ys)
+                    .map(|(&x, &y)| [x as f32, y as f32])
+                    .collect(),
+            )
+        }
+    }
 }
 
 /// The outline of every cell whose fill is skipped, through the Plot.
@@ -491,5 +521,44 @@ mod tests {
         let err = moc_text("nosuch", 8).unwrap_err();
         assert!(err.contains("nosuch") && err.contains("polygon"), "{err}");
         assert!(moc_text("polygon", 99).is_err());
+    }
+    #[test]
+    fn a_batched_cell_equals_its_own_transform() {
+        let d = doc("polygon");
+        let plot = plot_of(&d, "polygon");
+        let moc = build_moc(d.region.as_ref(), 8, true).unwrap().moc;
+        let cells = cell_polygons(&plot, &moc, 8).unwrap();
+        let mut compared = 0;
+        for c in [&cells[0], &cells[cells.len() / 2], &cells[cells.len() - 1]] {
+            let sky = moc
+                .cell_boundary(c.order, c.npix, subdivision(8, c.order))
+                .unwrap();
+            assert_eq!(sky, c.sky);
+            let mut pts = PointSet::zeros(sky.len(), 2);
+            for (i, p) in sky.iter().enumerate() {
+                pts.set_point(i, p);
+            }
+            let out = plot.frameset().transform(&pts, false).unwrap();
+            let alone: Vec<[f32; 2]> = out
+                .axis(0)
+                .iter()
+                .zip(out.axis(1))
+                .map(|(&x, &y)| [x as f32, y as f32])
+                .collect();
+            let bounds = PlotBounds::of(&plot);
+            let fill = bounds.fill(out.axis(0), out.axis(1));
+            assert_eq!(
+                c.graphics.is_some(),
+                fill.is_some(),
+                "{}/{}",
+                c.order,
+                c.npix
+            );
+            if let Some(graphics) = &c.graphics {
+                assert_eq!(*graphics, alone, "{}/{}", c.order, c.npix);
+                compared += 1;
+            }
+        }
+        assert!(compared > 0, "no compared cell is filled");
     }
 }
