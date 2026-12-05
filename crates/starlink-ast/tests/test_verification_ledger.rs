@@ -627,8 +627,17 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "allsky, allsky-fillfactor, union-allsky and timeinterval-allsky: \
          Regions covering the whole sky, of which C's astAddRegion (and so \
          the port's) makes an empty Moc where the CDS moc crate gives the \
-         whole sky (c-library-quirks.md). Their .moc files are still \
-         compared. Gated by excluded_documents_still_disagree",
+         whole sky (c-library-quirks.md). Their .moc and .fullin.moc \
+         files are still compared. Gated by excluded_documents_still_disagree",
+    ),
+    (
+        "test_stcschan_corpus.rs",
+        "CENTER_RULE_EXCLUDED",
+        5,
+        "allsky, allsky-fillfactor, union-allsky and timeinterval-allsky, \
+         whose Moc C makes empty (c-library-quirks.md), and position, a \
+         PointList with no area, whose Moc C makes empty too. Gated by \
+         every_center_rule_exclusion_still_differs",
     ),
     (
         "test_stcschan_corpus.rs",

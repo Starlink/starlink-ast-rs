@@ -31,14 +31,43 @@
 //! A construct the oracle does not model, a frame other than ICRS, a flavor
 //! other than spherical 2-d and a unit other than an angle are errors, so a
 //! document the oracle cannot judge is never compared against a guess.
+//!
+//! [`cds_bracket`] gives the bounds a center-rule Moc lies between: the
+//! cells the CDS crates find fully inside the document's region, each of
+//! whose centers is inside, and the cells they find overlapping it, which
+//! hold every cell whose center is inside.
+//! It walks the document as the `moc` crate's `stcs2moc` does, calling the
+//! same `cdshealpix` coverage functions with the same parameters, and keeps
+//! the flag each cell of the coverage carries, which `stcs2moc` drops.
+//! The overlap set is then `stcs2moc`'s MOC.
+//! The full-in set is sound but not the largest: a Circle's approximate
+//! coverage flags as full a subset of the cells the exact full-in coverage
+//! of the same cone finds.
+//! It shares [`center_rule_cells`]'s frame rule and its unit scaling
+//! through `checked_scale`, and it refuses in addition what the crate's
+//! coverage functions refuse: every Box, longitudes outside a turn,
+//! latitudes beyond a pole, and radius or ellipse values outside the
+//! crate's bounds.
+//! It differs from `stcs2moc` itself in the units and frames it accepts
+//! (it takes arcminutes and arcseconds and refuses an unknown frame, where
+//! `stcs2moc` refuses non-degree units and assumes ICRS for one), so the
+//! bracket test pins its overlap set to `stcs2moc`'s MOC on every
+//! `moc=<order>` row and a mismatch fails there.
 
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::fmt;
 use std::sync::OnceLock;
 
+use cdshealpix::nested::bmoc::BMOC;
+use cdshealpix::nested::{
+    box_coverage, cone_coverage_approx_custom, elliptical_cone_coverage_custom, polygon_coverage,
+    zone_coverage,
+};
 use cdshealpix::sph_geom::Polygon;
 use cdshealpix::sph_geom::coo3d::{Coo3D, LonLat};
+use moc::moc::range::RangeMOC;
+use moc::qty::Hpx;
 use starlink_ast::regions::Moc;
 use stc_s::Stc;
 use stc_s::space::common::region::{
@@ -84,17 +113,21 @@ impl fmt::Display for OracleError {
 
 impl std::error::Error for OracleError {}
 
+/// STC-S document `text` parsed by the `stc-s` crate.
+fn parse(text: &str) -> Result<Stc, OracleError> {
+    // The trim removes the newline ending the file, which the crate's
+    // grammar does not allow.
+    match Stc::parse::<nom::error::VerboseError<&str>>(text.trim()) {
+        Ok(("", stc)) => Ok(stc),
+        Ok((rem, _)) => Err(OracleError::Parse(format!("{rem:?} remains"))),
+        Err(e) => Err(OracleError::Parse(e.to_string())),
+    }
+}
+
 /// The NESTED indices at `order` of the HEALPix cells whose centers the
 /// area of STC-S document `text` contains.
 pub fn center_rule_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError> {
-    // The trim removes the newline ending the file, which the crate's
-    // grammar does not allow.
-    let stc = match Stc::parse::<nom::error::VerboseError<&str>>(text.trim()) {
-        Ok(("", stc)) => stc,
-        Ok((rem, _)) => return Err(OracleError::Parse(format!("{rem:?} remains"))),
-        Err(e) => return Err(OracleError::Parse(e.to_string())),
-    };
-    let StcVisitResult { space, .. } = stc.accept(
+    let StcVisitResult { space, .. } = parse(text)?.accept(
         VoidVisitor,
         CenterRule::new(order),
         VoidVisitor,
@@ -476,5 +509,294 @@ impl SpaceVisitor for CenterRule {
 
     fn visit_difference(self, pred: Pred) -> Result<Self::Value, OracleError> {
         Ok(self.cells(&pred))
+    }
+}
+
+/// A MOC of HEALPix cells, as the `moc` crate holds it.
+pub type HpxMoc = RangeMOC<u64, Hpx<u64>>;
+
+/// The CDS full-in and overlap sets of STC-S document `text` at `order`:
+/// the cells the CDS crates find fully inside the document's region, and
+/// those they find overlapping it.
+pub fn cds_bracket(text: &str, order: u8) -> Result<(HpxMoc, HpxMoc), OracleError> {
+    let StcVisitResult { space, .. } = parse(text)?.accept(
+        VoidVisitor,
+        CdsBracket::new(order),
+        VoidVisitor,
+        VoidVisitor,
+    );
+    let bmoc = space.unwrap_or(Err(OracleError::NoSpace))?;
+    // Each cell of the coverage stands for the cells at `order` it holds.
+    let cells = |full_only: bool| {
+        RangeMOC::from_cells(
+            order,
+            (&bmoc)
+                .into_iter()
+                .filter(|cell| cell.is_full || !full_only)
+                .map(|cell| (cell.depth, cell.hash)),
+            None,
+        )
+    };
+    Ok((cells(true), cells(false)))
+}
+
+/// The visitor that turns a space sub-phrase into the CDS coverage of its
+/// region, as the `moc` crate's `stcs2moc` makes it.
+// It mirrors `Stc2Moc` in moc 0.19.3's `src/deser/stcs.rs`, which is
+// private, so the flags of its coverage cannot be had from the crate.
+pub struct CdsBracket {
+    /// The order of the coverage.
+    depth: u8,
+    /// Radians per unit of the space sub-phrase's values.
+    scale: f64,
+}
+
+/// The order below the coverage's at which a Circle's and an Ellipse's
+/// coverage is computed, the default `stcs2moc` uses.
+const CDS_DELTA_DEPTH: u8 = 2;
+
+impl CdsBracket {
+    /// A visitor for the coverage at `order`.
+    pub fn new(order: u8) -> Self {
+        Self {
+            depth: order,
+            scale: 1.0_f64.to_radians(),
+        }
+    }
+
+    /// A longitude of the space sub-phrase in radians, a full turn taken as
+    /// zero, refused outside a turn.
+    fn lon(&self, v: f64) -> Result<f64, OracleError> {
+        let lon = v * self.scale;
+        let lon = if lon == 2.0 * PI { 0.0 } else { lon };
+        if (0.0..2.0 * PI).contains(&lon) {
+            Ok(lon)
+        } else {
+            Err(OracleError::Unsupported(format!(
+                "the longitude {v}, outside a turn"
+            )))
+        }
+    }
+
+    /// A latitude of the space sub-phrase in radians, refused beyond a pole.
+    fn lat(&self, v: f64) -> Result<f64, OracleError> {
+        let lat = v * self.scale;
+        if (-FRAC_PI_2..=FRAC_PI_2).contains(&lat) {
+            Ok(lat)
+        } else {
+            Err(OracleError::Unsupported(format!(
+                "the latitude {v}, beyond a pole"
+            )))
+        }
+    }
+
+    /// The center of a shape, its first two values, in radians.
+    fn center(&self, shape: &str, pos: &[f64]) -> Result<(f64, f64), OracleError> {
+        match pos {
+            [lon, lat, ..] => Ok((self.lon(*lon)?, self.lat(*lat)?)),
+            _ => Err(OracleError::Unsupported(format!(
+                "a {shape} center of {} values",
+                pos.len()
+            ))),
+        }
+    }
+}
+
+impl CompoundVisitor for CdsBracket {
+    type Value = BMOC;
+    type Error = OracleError;
+
+    fn visit_allsky(&mut self) -> Result<BMOC, OracleError> {
+        Ok(BMOC::new_allsky(self.depth))
+    }
+
+    fn visit_circle(&mut self, circle: &CircleParams) -> Result<BMOC, OracleError> {
+        let (lon, lat) = self.center("Circle", circle.center())?;
+        let r = circle.radius() * self.scale;
+        if r <= 0.0 || r >= PI {
+            return Err(OracleError::Unsupported(format!(
+                "a Circle radius of {}, not between 0 and 180 degrees",
+                circle.radius()
+            )));
+        }
+        Ok(cone_coverage_approx_custom(
+            self.depth,
+            CDS_DELTA_DEPTH,
+            lon,
+            lat,
+            r,
+        ))
+    }
+
+    fn visit_ellipse(&mut self, ellipse: &EllipseParams) -> Result<BMOC, OracleError> {
+        let (lon, lat) = self.center("Ellipse", ellipse.center())?;
+        let a = ellipse.radius_a() * self.scale;
+        let b = ellipse.radius_b() * self.scale;
+        // The position angle is in degrees whatever the unit of the sizes.
+        let pa = ellipse.pos_angle().to_radians();
+        // The crate takes the semi-major axis below a quarter turn, the
+        // semi-minor one shorter than it and the position angle strictly
+        // between 0 and 180 degrees.
+        if a <= 0.0 || a >= FRAC_PI_2 || b <= 0.0 || b >= a || pa <= 0.0 || pa >= PI {
+            return Err(OracleError::Unsupported(format!(
+                "an Ellipse of axes {} and {} at {} degrees, outside the moc crate's bounds",
+                ellipse.radius_a(),
+                ellipse.radius_b(),
+                ellipse.pos_angle()
+            )));
+        }
+        Ok(elliptical_cone_coverage_custom(
+            self.depth,
+            CDS_DELTA_DEPTH,
+            lon,
+            lat,
+            a,
+            b,
+            pa,
+        ))
+    }
+
+    fn visit_box(&mut self, skybox: &BoxParams) -> Result<BMOC, OracleError> {
+        // This is the CDS crate's box, as `stcs2moc` makes it, not the box
+        // bounded by four great circles that the STC-S reader builds.
+        // As moc 0.19.3 does, it takes the first size for both semi-axes
+        // and for the position angle (cds-moc-rust issue 19), so the
+        // semi-minor axis is never shorter than the semi-major one and
+        // every Box is refused.
+        let (lon, lat) = self.center("Box", skybox.center())?;
+        let Some(&first) = skybox.bsize().first() else {
+            return Err(OracleError::Unsupported("a Box with no size".to_string()));
+        };
+        let (mut a_v, mut b_v, mut pa_deg) = (first, first, first);
+        if a_v < b_v {
+            std::mem::swap(&mut a_v, &mut b_v);
+            pa_deg = 90.0 - pa_deg;
+        }
+        let a = a_v * self.scale;
+        let b = b_v * self.scale;
+        let pa = pa_deg.to_radians();
+        if a <= 0.0 || a >= FRAC_PI_2 || b <= 0.0 || b >= a || !(0.0..PI).contains(&pa) {
+            return Err(OracleError::Unsupported(format!(
+                "a Box of semi-axes {a_v} and {b_v} at {pa_deg} degrees, outside the moc crate's bounds"
+            )));
+        }
+        Ok(box_coverage(self.depth, lon, lat, a, b, pa))
+    }
+
+    fn visit_polygon(&mut self, polygon: &PolygonParams) -> Result<BMOC, OracleError> {
+        // A trailing odd value is ignored, as the crate pairs the values.
+        let vertices = polygon
+            .vertices()
+            .chunks_exact(2)
+            .map(|v| Ok((self.lon(v[0])?, self.lat(v[1])?)))
+            .collect::<Result<Vec<(f64, f64)>, OracleError>>()?;
+        Ok(polygon_coverage(self.depth, &vertices, true))
+    }
+
+    fn visit_convex(&mut self, _convex: &ConvexParams) -> Result<BMOC, OracleError> {
+        Err(OracleError::Unsupported("Convex".to_string()))
+    }
+
+    fn visit_not(&mut self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc.not())
+    }
+
+    fn visit_union(&mut self, bmocs: Vec<BMOC>) -> Result<BMOC, OracleError> {
+        bmocs
+            .into_iter()
+            .reduce(|acc, b| acc.or(&b))
+            .ok_or_else(|| OracleError::Unsupported("a Union of no regions".to_string()))
+    }
+
+    fn visit_intersection(&mut self, bmocs: Vec<BMOC>) -> Result<BMOC, OracleError> {
+        bmocs
+            .into_iter()
+            .reduce(|acc, b| acc.and(&b))
+            .ok_or_else(|| OracleError::Unsupported("an Intersection of no regions".to_string()))
+    }
+
+    fn visit_difference(&mut self, a: BMOC, b: BMOC) -> Result<BMOC, OracleError> {
+        // The moc crate takes a Difference for the symmetric difference, as
+        // the STC-S reader does.
+        Ok(a.xor(&b))
+    }
+}
+
+impl SpaceVisitor for CdsBracket {
+    type Value = BMOC;
+    type Error = OracleError;
+    type C = CdsBracket;
+
+    fn new_compound_visitor(
+        &self,
+        pre: &FillFrameRefposFlavor,
+        post: &FromPosToVelocity,
+    ) -> Result<CdsBracket, OracleError> {
+        Ok(CdsBracket {
+            depth: self.depth,
+            scale: checked_scale(pre, post)?,
+        })
+    }
+
+    fn visit_position_simple(self, _position: &Position) -> Result<BMOC, OracleError> {
+        Err(OracleError::NoArea)
+    }
+
+    fn visit_position_interval(mut self, interval: &PositionInterval) -> Result<BMOC, OracleError> {
+        self.scale = checked_scale(&interval.pre, &interval.post)?;
+        // The limits pair into corners, each lower corner followed by its
+        // upper one; a trailing odd value or lone corner is ignored, as the
+        // crate pairs them.
+        let corners = interval
+            .lo_hi_limits
+            .chunks_exact(2)
+            .map(|v| Ok((self.lon(v[0])?, self.lat(v[1])?)))
+            .collect::<Result<Vec<(f64, f64)>, OracleError>>()?;
+        let bmoc = corners
+            .chunks_exact(2)
+            .map(|z| zone_coverage(self.depth, z[0].0, z[0].1, z[1].0, z[1].1))
+            .reduce(|acc, b| acc.or(&b))
+            .unwrap_or_else(|| BMOC::new_empty(self.depth));
+        Ok(bmoc)
+    }
+
+    fn visit_allsky(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_circle(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_ellipse(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_box(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_polygon(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_convex(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_not(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_union(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_intersection(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
+    }
+
+    fn visit_difference(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
+        Ok(bmoc)
     }
 }

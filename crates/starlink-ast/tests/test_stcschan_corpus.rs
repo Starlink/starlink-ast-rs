@@ -25,15 +25,16 @@
 //!   as C's does, and for one in `READ_BACK_EXCLUDED`, that its `.out` text
 //!   still fails to read, as C's does;
 //! - for a row with `moc=<order>`, that the Moc of the Region it reads with
-//!   StcsArea alone has the cells of the MOC the CDS `moc` crate makes from
-//!   it, except within one cell of the CDS MOC's boundary, where the two
-//!   libraries choose cells by different rules (a cell is in the Moc when
-//!   its center is inside the Region, and in the CDS MOC when the Region
-//!   overlaps it): the port's Moc is not empty, lies within the CDS MOC and
-//!   holds every CDS cell away from the boundary, of which there is at least
-//!   one; and that the CDS MOC is its `.moc` file;
+//!   StcsArea alone, at that order with MinOrder equal to MaxOrder, lies
+//!   within the bracket the CDS crates give: it holds every cell the CDS
+//!   crates find fully inside the document's region, in its `.fullin.moc`
+//!   file, and no cell outside the MOC the CDS `moc` crate makes from it,
+//!   in its `.moc` file, both exactly, as a cell is in the Moc when its
+//!   center is inside the Region, and a cell fully inside has its center
+//!   inside, while a cell whose center is inside overlaps the region; and
+//!   that the upper bound of the bracket is the MOC `stcs2moc` makes;
 //! - for a document in `CDS_MOC_EXCLUDED`, that the port's Moc is empty, as
-//!   C's is, and still disagrees with the CDS MOC;
+//!   C's is, and still does not hold the CDS full-in set;
 //! - for a row with `moc=-`, that the port cannot read the document or the
 //!   CDS crate refuses it, so that every document both read is compared;
 //! - for a row with `stcs=yes` whose area is a Region the port makes a Moc
@@ -41,22 +42,32 @@
 //!   `moc=-`, has exactly the cells whose centers the center-rule oracle of
 //!   `common::stcs_oracle` finds inside the document's shapes, and is not
 //!   empty unless the row is in `EMPTY_AT_ORDER`; that a Region the port
-//!   makes no Moc of is one the oracle refuses too; and, for a document in
+//!   makes no Moc of is one the oracle refuses too, for having no space
+//!   sub-phrase or a frame it does not model, and is in `NOT_A_SKY_AREA`; that a row whose area is not a
+//!   Region is in `NOT_A_REGION`; and, for a document in
 //!   `CENTER_RULE_EXCLUDED`, that the port's Moc is still empty, as C's is;
 //! - that the `stc-s` crate parses it, by the IVOA grammar, exactly when its
-//!   row says `stcs=yes`.
+//!   row says `stcs=yes`, for every row whose `stcs` field is not `-`.
 //!
-//! The expectation files are written by the port and the CDS crates, by
-//! `write_expectations`:
+//! The C library writes the expectation files it produces, all but the
+//! `.moc` and `.fullin.moc` files, with `check_stcs_corpus --write`, as the
+//! corpus's `README.md` describes.
+//! The port writes the `.moc` and `.fullin.moc` files from the CDS crates
+//! with `write_expectations`:
 //!
 //! ```text
 //! STCS_CORPUS_WRITE=1 cargo test -p starlink-ast --test regions \
 //!     test_stcschan_corpus::write_expectations -- --ignored
 //! ```
+//!
+//! The port compares the numbers of the dumps with `within_libm_rounding`,
+//! not with the `astEQUAL` rule the C checker uses, until it adopts that
+//! rule.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use moc::deser::stcs::stcs2moc;
 use moc::moc::range::RangeMOC;
@@ -65,12 +76,12 @@ use starlink_ast::error::{AstError, ErrorCode};
 use starlink_ast::regions::{CmpOperator, Moc, Region};
 use starlink_ast::{AnyObject, Channel, StcsChan};
 
-use super::common::stcs_oracle::{OracleError, center_rule_cells, flat_cells};
+use super::common::stcs_oracle::{OracleError, cds_bracket, center_rule_cells, flat_cells};
 use super::common::{native_dump, within_libm_rounding};
 use super::test_stcschan::read_doc;
 
-/// The documents whose Moc disagrees with the CDS MOC away from the
-/// boundary ring, each with a diagnosis.
+/// The documents whose Moc does not hold the CDS full-in set, each with a
+/// diagnosis.
 ///
 /// Each is a Region covering the whole sky, whose Moc the C library makes
 /// empty, as an oracle probe at 37f52a20 shows (c-library-quirks.md, "A Moc
@@ -78,19 +89,19 @@ use super::test_stcschan::read_doc;
 const CDS_MOC_EXCLUDED: &[(&str, &str)] = &[
     (
         "allsky",
-        "AllSky reads as a negated NullRegion, whose Moc C makes empty where the CDS MOC is the whole sky",
+        "AllSky reads as a negated NullRegion; the CDS full-in set is the whole sky where C makes the Moc empty",
     ),
     (
         "allsky-fillfactor",
-        "AllSky reads as a negated NullRegion, whose Moc C makes empty where the CDS MOC is the whole sky",
+        "AllSky reads as a negated NullRegion; the CDS full-in set is the whole sky where C makes the Moc empty",
     ),
     (
         "union-allsky",
-        "the Union simplifies to a negated NullRegion, whose Moc C makes empty where the CDS MOC is the whole sky",
+        "the Union simplifies to a negated NullRegion; the CDS full-in set is the whole sky where C makes the Moc empty",
     ),
     (
         "timeinterval-allsky",
-        "the Interval's sky axes are unbounded, and C makes its Moc empty where the CDS MOC is the whole sky",
+        "the Interval's sky axes are unbounded; the CDS full-in set is the whole sky where C makes the Moc empty",
     ),
 ];
 
@@ -130,6 +141,104 @@ const EMPTY_AT_ORDER: &[(&str, &str)] = &[(
     "a Circle of one arcsecond holds no cell center at order 8",
 )];
 
+/// The `stcs=yes` documents whose area reads to a Region that neither AST nor
+/// the oracle takes for an area of the sky, each with the reason; any other
+/// document AST makes no Moc of fails the comparison.
+const NOT_A_SKY_AREA: &[(&str, &str)] = &[
+    (
+        "time-spectral",
+        "a time interval with spectral coordinates and no space sub-phrase",
+    ),
+    (
+        "spectral-interval",
+        "a spectral interval and no space sub-phrase",
+    ),
+    (
+        "redshift-interval",
+        "an optical velocity interval and no space sub-phrase",
+    ),
+    (
+        "time-jd",
+        "a time interval in Julian dates and no space sub-phrase",
+    ),
+    (
+        "geo-c",
+        "the space sub-phrase is in the GEO_C frame, which the oracle does not model",
+    ),
+    (
+        "redshift-radio",
+        "a radio redshift interval and no space sub-phrase",
+    ),
+    (
+        "redshift-relativistic",
+        "a relativistic redshift interval and no space sub-phrase",
+    ),
+    (
+        "box-cart2-units",
+        "a Box in the CART2 frame, which the oracle does not model as a sky frame",
+    ),
+    (
+        "ellipse-cart2",
+        "an Ellipse in the CART2 frame, which the oracle does not model as a sky frame",
+    ),
+];
+
+/// The `stcs=yes` documents whose area does not read to a Region, each with
+/// the reason; every other `stcs=yes` document must read to one, so that no
+/// row leaves the center-rule comparison unnoticed.
+const NOT_A_REGION: &[(&str, &str)] = &[
+    (
+        "circle-unit-m",
+        "the reader rejects a spherical frame in metres",
+    ),
+    (
+        "position-interval-unit-m",
+        "the reader rejects a spherical frame in metres",
+    ),
+    ("convex", "the reader does not support a Convex"),
+    ("box-cart1", "the reader rejects a space frame of one axis"),
+    (
+        "box-cart3",
+        "the reader rejects a space frame of three axes",
+    ),
+    (
+        "box-missing-bsize",
+        "the reader rejects a Box with one size",
+    ),
+    (
+        "polygon-odd-vertex",
+        "the reader rejects a Polygon with an odd number of values",
+    ),
+    (
+        "ellipse-missing-angle",
+        "the reader rejects an Ellipse with no position angle",
+    ),
+    (
+        "intersection-one-region",
+        "the reader rejects an Intersection of one region",
+    ),
+    (
+        "time-identifier",
+        "a time position alone; with StcsArea alone the read gives no object",
+    ),
+    (
+        "time-error-range",
+        "a time position alone; with StcsArea alone the read gives no object",
+    ),
+    (
+        "spectral-moon",
+        "a spectral position alone; with StcsArea alone the read gives no object",
+    ),
+    (
+        "redshift-error-range",
+        "a redshift position alone; with StcsArea alone the read gives no object",
+    ),
+    (
+        "spectral-error-range",
+        "a spectral position alone; with StcsArea alone the read gives no object",
+    ),
+];
+
 /// The `delta_depth` the CDS MOC is made with: the shapes are rasterized
 /// at two orders deeper than the MOC's order.
 const CDS_DELTA_DEPTH: u8 = 2;
@@ -146,8 +255,9 @@ struct Document {
     name: String,
     /// The order of the MOC compared with the CDS MOC, if one is.
     moc_order: Option<u8>,
-    /// Whether the `stc-s` crate parses the document.
-    stcs_crate: bool,
+    /// Whether the `stc-s` crate parses the document, or `None` for a row
+    /// with `stcs=-`, which the crate has not checked yet.
+    stcs_crate: Option<bool>,
     /// Whether the document is also written with Indent set at the default
     /// StcsLength, as `<name>.out-indent`.
     indent: bool,
@@ -194,8 +304,9 @@ fn documents() -> Vec<Document> {
                 }
             } else if let Some(v) = word.strip_prefix("stcs=") {
                 stcs_crate = Some(match v {
-                    "yes" => true,
-                    "no" => false,
+                    "yes" => Some(true),
+                    "no" => Some(false),
+                    "-" => None,
                     _ => panic!("corpus.txt:{}: bad stcs value {v:?}", lineno + 1),
                 });
             } else if word == "indent" {
@@ -272,17 +383,8 @@ fn reading(name: &str, text: &str) -> Reading {
     }
 }
 
-/// The Region document `name` reads with StcsArea alone.
-fn area_of(name: &str, text: &str) -> AnyObject {
-    let (result, _) = read_doc(text, true, false, false);
-    match result {
-        Ok(Some(obj)) if obj.as_region().is_some() => obj,
-        other => panic!("{name}: reading the area gave {other:?}"),
-    }
-}
-
-/// The Moc the port makes from `region` at `order`, as a CDS MOC, and the
-/// port Moc's MocLength.
+/// The port's Moc of `region` with MinOrder and MaxOrder both `order`, or
+/// the error adding the Region gives.
 ///
 /// MinOrder is set to MaxOrder, so that every cell at `order` is tested and
 /// a cell is in the Moc when its center is inside the Region.
@@ -292,19 +394,6 @@ fn area_of(name: &str, text: &str) -> AnyObject {
 /// a cell between the points tested in it (the PositionInterval documents
 /// lose cells two and three cells inside their corners), so the comparison
 /// would test the search rather than the Region.
-fn ast_moc(name: &str, region: &dyn Region, order: u8) -> (RangeMOC<u64, Hpx<u64>>, usize) {
-    let moc =
-        port_moc(region, order).unwrap_or_else(|e| panic!("{name}: the Region makes no Moc: {e}"));
-    let n = moc.moc_length().expect("the Moc has a length");
-    let cells = flat_cells(&moc, order);
-    (
-        RangeMOC::from_cells(order, cells.into_iter().map(|h| (order, h)), None),
-        n,
-    )
-}
-
-/// The port's Moc of `region` with MinOrder and MaxOrder both `order`, as
-/// [`ast_moc`] makes it, or the error adding the Region gives.
 fn port_moc(region: &dyn Region, order: u8) -> Result<Moc, AstError> {
     let mut moc = Moc::new();
     moc.set_max_order(i32::from(order))
@@ -314,52 +403,93 @@ fn port_moc(region: &dyn Region, order: u8) -> Result<Moc, AstError> {
     Ok(moc)
 }
 
+/// What the port makes of a document's area at one order.
+#[derive(Debug)]
+enum PortCells {
+    /// The area is not a Region, or the document gives an error, with what
+    /// the read gives.
+    NotARegion(String),
+    /// The area is a Region the port makes no Moc of, with the error.
+    NoMoc(String),
+    /// The cells of the port's Moc of the Region, by [`port_moc`].
+    Cells(BTreeSet<u64>),
+}
+
+/// What the port makes of document `name`'s area, read with StcsArea alone,
+/// at `order`.
+///
+/// Each document and order is computed once per process, as making the Moc
+/// is most of the corpus tests' time and several tests need the same cells.
+fn port_cells(name: &str, order: u8) -> &'static PortCells {
+    type Cache = Mutex<HashMap<(String, u8), &'static OnceLock<PortCells>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    // The lock is held only to find the slot, so that two tests needing
+    // different documents make them at once and two needing the same one
+    // make it once.
+    let slot: &'static OnceLock<PortCells> = CACHE
+        .get_or_init(Cache::default)
+        .lock()
+        .expect("the cache lock is not poisoned")
+        .entry((name.to_string(), order))
+        .or_insert_with(|| Box::leak(Box::new(OnceLock::new())));
+    slot.get_or_init(|| {
+        let (result, _) = read_doc(&text_of(name), true, false, false);
+        let area = match result {
+            Ok(Some(obj)) if obj.as_region().is_some() => obj,
+            Ok(Some(obj)) => {
+                let variant = format!("{obj:?}");
+                let variant = variant.split(['(', ' ', '{']).next().unwrap_or("");
+                return PortCells::NotARegion(format!("the read gives a {variant}"));
+            }
+            Ok(None) => return PortCells::NotARegion("the read gives no object".to_string()),
+            Err(e) => return PortCells::NotARegion(format!("the read fails: {e}")),
+        };
+        match port_moc(area.as_region().expect("a Region"), order) {
+            Err(e) => PortCells::NoMoc(e.to_string()),
+            Ok(moc) => PortCells::Cells(flat_cells(&moc, order)),
+        }
+    })
+}
+
+/// The cells of the port's Moc of document `name` at `order`, which must be
+/// a Region the port makes a Moc of.
+fn ast_cells(name: &str, order: u8) -> &'static BTreeSet<u64> {
+    match port_cells(name, order) {
+        PortCells::Cells(cells) => cells,
+        other => panic!("{name}: the port makes no Moc at order {order}: {other:?}"),
+    }
+}
+
 /// The CDS MOC of document `text` at `order`.
 fn cds_moc(name: &str, text: &str, order: u8) -> RangeMOC<u64, Hpx<u64>> {
     stcs2moc(order, Some(CDS_DELTA_DEPTH), text)
         .unwrap_or_else(|e| panic!("{name}: the CDS crate makes no MOC: {e}"))
 }
 
-/// The port's Moc and the CDS MOC of a document at one order.
-struct Comparison {
-    /// The port's Moc.
-    ast: RangeMOC<u64, Hpx<u64>>,
-    /// The MocLength of the port's Moc.
-    ast_length: usize,
-    /// The CDS MOC.
-    cds: RangeMOC<u64, Hpx<u64>>,
-    /// The cells either side of the CDS MOC's boundary.
-    ring: RangeMOC<u64, Hpx<u64>>,
+/// The cells of `moc`, flattened to its depth, `order`.
+fn range_cells(moc: &RangeMOC<u64, Hpx<u64>>, order: u8) -> Vec<u64> {
+    assert_eq!(moc.depth_max(), order, "the MOC is not at order {order}");
+    moc.flatten_to_fixed_depth_cells().collect()
 }
 
-impl Comparison {
-    /// The CDS MOC's cells away from its boundary.
-    fn interior(&self) -> RangeMOC<u64, Hpx<u64>> {
-        self.cds.minus(&self.ring)
-    }
-
-    /// The number of cells away from the ring in which the two differ.
-    fn away(&self) -> u64 {
-        self.ast
-            .xor(&self.cds)
-            .minus(&self.ring)
-            .n_depth_max_cells()
-    }
+/// The port's Moc of document `name` at `order` as a CDS MOC.
+fn ast_range_moc(name: &str, order: u8) -> RangeMOC<u64, Hpx<u64>> {
+    RangeMOC::from_fixed_depth_cells(order, ast_cells(name, order).iter().copied(), None)
 }
 
-/// The port's Moc and the CDS MOC of document `name` at `order`.
-fn compare(name: &str, order: u8) -> Comparison {
-    let text = text_of(name);
-    let cds = cds_moc(name, &text, order);
-    let area = area_of(name, &text);
-    let (ast, ast_length) = ast_moc(name, area.as_region().expect("a Region"), order);
-    let ring = cds.external_border().or(&cds.internal_border());
-    Comparison {
-        ast,
-        ast_length,
-        cds,
-        ring,
-    }
+/// The ASCII form of `moc` as its expectation file holds it.
+fn moc_file_text(moc: &RangeMOC<u64, Hpx<u64>>) -> String {
+    format!("{}\n", moc.to_ascii().expect("the MOC writes").trim_end())
+}
+
+/// The CDS full-in and overlap sets of document `name` at `order`.
+fn bracket(
+    name: &str,
+    text: &str,
+    order: u8,
+) -> (RangeMOC<u64, Hpx<u64>>, RangeMOC<u64, Hpx<u64>>) {
+    cds_bracket(text, order)
+        .unwrap_or_else(|e| panic!("{name}: the CDS bracket cannot be made: {e}"))
 }
 
 /// Whether the `stc-s` crate parses `text` wholly.
@@ -524,18 +654,8 @@ fn writes_nothing(name: &str) -> bool {
     WRITES_NOTHING_EXCLUDED.iter().any(|(n, _)| *n == name)
 }
 
-/// The expectation extensions.
-const EXTENSIONS: &[&str] = &[
-    "error",
-    "native",
-    "props.native",
-    "warnings",
-    "moc",
-    "out",
-    "out-20",
-    "out-indent",
-    "write-warnings",
-];
+/// The extensions of the files `write_expectations` writes.
+const MOC_EXTENSIONS: &[&str] = &["moc", "fullin.moc"];
 
 /// The warnings every write of document `name` gives: those in its
 /// `.write-warnings` file, one per line, or none when it has no such file.
@@ -615,6 +735,7 @@ fn every_document_is_indexed_and_every_row_has_a_document() {
         }
         if doc.moc_order.is_some() {
             expected.insert(format!("{name}.moc"));
+            expected.insert(format!("{name}.fullin.moc"));
         }
     }
     assert_eq!(
@@ -786,8 +907,20 @@ fn documents_whose_out_file_cannot_be_read_still_cannot() {
     }
 }
 
+/// Up to ten cells of `cells` at `order`, each with its center in degrees.
+fn cells_with_centers<'a>(cells: impl Iterator<Item = &'a u64>, order: u8) -> String {
+    cells
+        .take(10)
+        .map(|&h| {
+            let (lon, lat) = cdshealpix::nested::center(order, h);
+            format!("{h} ({:.6}, {:.6})", lon.to_degrees(), lat.to_degrees())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 #[test]
-fn every_moc_document_agrees_with_cds_up_to_the_boundary_ring() {
+fn every_moc_document_lies_within_the_cds_bracket() {
     let mut compared = 0;
     for doc in documents() {
         let name = &doc.name;
@@ -807,39 +940,54 @@ fn every_moc_document_agrees_with_cds_up_to_the_boundary_ring() {
         let cds = cds_moc(name, &text, order);
         assert!(!cds.is_empty(), "{name}: the CDS MOC is empty");
         assert_eq!(
-            cds.to_ascii().expect("the MOC writes").trim_end(),
-            read_file(&file(name, "moc")).trim_end(),
+            moc_file_text(&cds),
+            read_file(&file(name, "moc")),
             "{name}: the CDS MOC differs from {name}.moc"
+        );
+        let (full, overlap) = bracket(name, &text, order);
+        // The overlap set is the MOC `stcs2moc` makes, and so the `.moc`
+        // file, which pins the bracket's visitor to the crate's.
+        let drift = range_cells(&overlap.xor(&cds), order);
+        assert!(
+            drift.is_empty(),
+            "{name} at order {order}: the CDS overlap set differs from the MOC stcs2moc makes in {} cells, so the bracket's visitor has drifted from the moc crate's: [{}]",
+            drift.len(),
+            cells_with_centers(drift.iter(), order),
+        );
+        assert_eq!(
+            moc_file_text(&full),
+            read_file(&file(name, "fullin.moc")),
+            "{name}: the CDS full-in set differs from {name}.fullin.moc"
         );
         if CDS_MOC_EXCLUDED.iter().any(|(n, _)| n == name) {
             continue;
         }
-        let c = compare(name, order);
-        // A cell is in the port's Moc when its center is in the Region, and
-        // in the CDS MOC when the Region overlaps it, so the port's Moc lies
-        // between the CDS MOC's interior and the CDS MOC itself.
-        // The interior must not be empty, so that a shape no larger than the
-        // ring is not compared vacuously.
-        let interior = c.interior();
-        assert!(c.ast_length > 0, "{name}: the port's Moc is empty");
+        let ast = ast_range_moc(name, order);
+        // A cell fully inside the region has its center inside, and a cell
+        // whose center is inside overlaps the region, so the port's Moc,
+        // which holds the cells whose centers are inside, lies between the
+        // two.
+        // The full-in set must not be empty, so that the lower bound is not
+        // vacuous.
         assert!(
-            !interior.is_empty(),
-            "{name}: the CDS MOC has no cells away from its boundary at order {order}"
+            !full.is_empty(),
+            "{name}: the CDS full-in set is empty at order {order}"
         );
-        let outside = c.ast.minus(&c.cds).n_depth_max_cells();
-        assert_eq!(
-            outside, 0,
-            "{name}: {outside} cells of the port's Moc are not in the CDS MOC"
+        let missing = range_cells(&full.minus(&ast), order);
+        assert!(
+            missing.is_empty(),
+            "{name} at order {order}: {} of the {} cells of the CDS full-in set are not in the port's Moc: [{}]",
+            missing.len(),
+            full.n_depth_max_cells(),
+            cells_with_centers(missing.iter(), order),
         );
-        let missing = interior.minus(&c.ast).n_depth_max_cells();
-        assert_eq!(
-            missing, 0,
-            "{name}: {missing} interior cells of the CDS MOC are not in the port's Moc"
-        );
-        let away = c.away();
-        assert_eq!(
-            away, 0,
-            "{name}: {away} cells differ away from the boundary"
+        let outside = range_cells(&ast.minus(&overlap), order);
+        assert!(
+            outside.is_empty(),
+            "{name} at order {order}: {} of the {} cells of the port's Moc are outside the CDS overlap set: [{}]",
+            outside.len(),
+            ast.n_depth_max_cells(),
+            cells_with_centers(outside.iter(), order),
         );
         compared += 1;
     }
@@ -855,28 +1003,16 @@ fn excluded_documents_still_disagree() {
             .find(|d| d.name == *name)
             .and_then(|d| d.moc_order)
             .unwrap_or_else(|| panic!("{name} is excluded but has no moc order in corpus.txt"));
-        let c = compare(name, order);
-        assert_eq!(
-            c.ast_length, 0,
+        assert!(
+            ast_cells(name, order).is_empty(),
             "{name}: the port's Moc is no longer empty, as C's is ({why})"
         );
+        let (full, _) = bracket(name, &text_of(name), order);
         assert!(
-            c.away() > 0,
-            "{name} now agrees with the CDS MOC; remove it from CDS_MOC_EXCLUDED ({why})"
+            !full.minus(&ast_range_moc(name, order)).is_empty(),
+            "{name} now holds the CDS full-in set; remove it from CDS_MOC_EXCLUDED ({why})"
         );
     }
-}
-
-/// Up to ten cells of `cells` at `order`, each with its center in degrees.
-fn cells_with_centers<'a>(cells: impl Iterator<Item = &'a u64>, order: u8) -> String {
-    cells
-        .take(10)
-        .map(|&h| {
-            let (lon, lat) = cdshealpix::nested::center(order, h);
-            format!("{h} ({:.6}, {:.6})", lon.to_degrees(), lat.to_degrees())
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// The order a document's Moc is compared at: its `moc` order, or
@@ -887,75 +1023,107 @@ fn center_rule_order(doc: &Document) -> u8 {
 
 /// What comparing a `stcs=yes` document with the center-rule oracle gives.
 enum CenterRuleRow {
-    /// The area is not a Region, or the document gives an error.
-    NotARegion,
+    /// The area is not a Region, or the document gives an error, with what
+    /// the read gives.
+    NotARegion(String),
     /// AST cannot make a Moc of the Region, and the oracle refuses the
-    /// document, with the oracle's reason: neither takes it for an area of
-    /// the sky.
+    /// document for having no space sub-phrase or a frame it does not
+    /// model, with the oracle's reason: neither takes it for an area of the
+    /// sky.
     AgreedNotASkyArea(OracleError),
-    /// AST's cells and the oracle's.
-    Cells {
-        ast: BTreeSet<u64>,
-        oracle: Result<BTreeSet<u64>, OracleError>,
-    },
+    /// AST's cells, which the caller compares with the oracle's.
+    Cells(&'static BTreeSet<u64>),
 }
 
-/// Read `doc`'s area and make AST's cells and the oracle's at its order.
+impl CenterRuleRow {
+    /// What the row is, for a message.
+    fn outcome(&self) -> String {
+        match self {
+            CenterRuleRow::NotARegion(what) => format!("its area is not a Region: {what}"),
+            CenterRuleRow::AgreedNotASkyArea(e) => {
+                format!("AST makes no Moc of it and the oracle refuses it: {e}")
+            }
+            CenterRuleRow::Cells(ast) => format!("AST's Moc has {} cells", ast.len()),
+        }
+    }
+}
+
+/// Read `doc`'s area and make AST's cells at its order.
 ///
-/// A Region AST cannot make a Moc of must be one the oracle refuses; a
-/// Region AST makes a Moc of but the oracle refuses fails the comparison
-/// unless it is excluded, so the two agree on which documents are areas of
-/// the sky.
+/// A Region AST cannot make a Moc of must be one the oracle refuses for
+/// having no space sub-phrase or a frame it does not model; a Region AST
+/// makes a Moc of but the oracle refuses fails the comparison unless it is
+/// excluded, so the two agree on which documents are areas of the sky.
 fn center_rule_row(doc: &Document) -> CenterRuleRow {
     let name = &doc.name;
-    let text = text_of(name);
     let order = center_rule_order(doc);
-    let (result, _) = read_doc(&text, true, false, false);
-    let area = match result {
-        Ok(Some(obj)) if obj.as_region().is_some() => obj,
-        _ => return CenterRuleRow::NotARegion,
-    };
-    let oracle = center_rule_cells(&text, order);
-    match port_moc(area.as_region().expect("a Region"), order) {
-        Err(ast_err) => match oracle {
-            Err(e) => CenterRuleRow::AgreedNotASkyArea(e),
+    match port_cells(name, order) {
+        PortCells::NotARegion(what) => CenterRuleRow::NotARegion(what.clone()),
+        PortCells::NoMoc(ast_err) => match center_rule_cells(&text_of(name), order) {
+            Err(e @ (OracleError::NoSpace | OracleError::Frame(_))) => {
+                CenterRuleRow::AgreedNotASkyArea(e)
+            }
+            Err(e) => panic!(
+                "{name}: AST makes no Moc of the Region ({ast_err}) and the oracle refuses it for another reason: {e}"
+            ),
             Ok(cells) => panic!(
                 "{name}: AST makes no Moc of the Region ({ast_err}) but the oracle gives {} cells",
                 cells.len()
             ),
         },
-        Ok(moc) => CenterRuleRow::Cells {
-            ast: flat_cells(&moc, order),
-            oracle,
-        },
+        PortCells::Cells(ast) => CenterRuleRow::Cells(ast),
     }
+}
+
+/// The rows the `stc-s` crate parses.
+fn stcs_yes_rows() -> Vec<Document> {
+    documents()
+        .into_iter()
+        .filter(|d| d.stcs_crate == Some(true))
+        .collect()
 }
 
 #[test]
 fn every_sky_region_matches_the_center_rule_oracle() {
-    let mut compared = 0;
-    let mut excluded = Vec::new();
-    let mut not_sky = Vec::new();
-    for doc in documents().iter().filter(|d| d.stcs_crate) {
+    let docs = stcs_yes_rows();
+    let mut compared = Vec::new();
+    let mut outcomes = HashMap::new();
+    let mut with_cells = Vec::new();
+    let mut not_regions = Vec::new();
+    let mut not_sky_areas = Vec::new();
+    for doc in &docs {
         let name = &doc.name;
         let order = center_rule_order(doc);
-        let (ast, oracle) = match center_rule_row(doc) {
-            CenterRuleRow::NotARegion => continue,
-            CenterRuleRow::AgreedNotASkyArea(e) => {
-                not_sky.push(format!("{name}: {e}"));
+        let row = center_rule_row(doc);
+        outcomes.insert(name.clone(), row.outcome());
+        let ast = match row {
+            CenterRuleRow::NotARegion(what) => {
+                assert!(
+                    NOT_A_REGION.iter().any(|(n, _)| n == name),
+                    "{name}: its area is not a Region ({what}), and it is not in NOT_A_REGION"
+                );
+                not_regions.push(name.clone());
                 continue;
             }
-            CenterRuleRow::Cells { ast, oracle } => (ast, oracle),
+            CenterRuleRow::AgreedNotASkyArea(e) => {
+                assert!(
+                    NOT_A_SKY_AREA.iter().any(|(n, _)| n == name),
+                    "{name}: AST makes no Moc of its Region and the oracle refuses it ({e}), and it is not in NOT_A_SKY_AREA"
+                );
+                not_sky_areas.push(name.clone());
+                continue;
+            }
+            CenterRuleRow::Cells(ast) => ast,
         };
+        with_cells.push(name.clone());
         if CENTER_RULE_EXCLUDED.iter().any(|(n, _)| n == name) {
-            excluded.push(name.clone());
             continue;
         }
-        let oracle = oracle.unwrap_or_else(|e| {
+        let oracle = center_rule_cells(&text_of(name), order).unwrap_or_else(|e| {
             panic!("{name}: AST makes a Moc of the Region, but the oracle refuses it: {e}")
         });
         let ast_only: Vec<&u64> = ast.difference(&oracle).collect();
-        let oracle_only: Vec<&u64> = oracle.difference(&ast).collect();
+        let oracle_only: Vec<&u64> = oracle.difference(ast).collect();
         assert!(
             ast_only.is_empty() && oracle_only.is_empty(),
             "{name} at order {order}: AST has {} cells, the oracle {}; {} only in AST's: [{}]; {} only in the oracle's: [{}]",
@@ -978,26 +1146,50 @@ fn every_sky_region_matches_the_center_rule_oracle() {
                 "{name}: the Moc at order {order} is empty, and the oracle agrees; an empty pair compares nothing"
             );
         }
-        compared += 1;
+        compared.push(name.clone());
     }
-    // Every row is compared, excluded by name, or a Region that neither AST
-    // nor the oracle takes for an area of the sky.
-    for (name, why) in CENTER_RULE_EXCLUDED.iter().chain(EMPTY_AT_ORDER) {
+    // Every row is compared, excluded by name, listed as not a Region, or a
+    // Region that neither AST nor the oracle takes for an area of the sky.
+    for (name, why) in CENTER_RULE_EXCLUDED
+        .iter()
+        .chain(EMPTY_AT_ORDER)
+        .chain(NOT_A_REGION)
+        .chain(NOT_A_SKY_AREA)
+    {
         assert!(
-            documents().iter().any(|d| d.name == *name && d.stcs_crate),
+            outcomes.contains_key(*name),
             "{name} is listed ({why}) but is not a stcs=yes row of corpus.txt"
         );
     }
-    for (name, _) in CENTER_RULE_EXCLUDED {
+    for (name, why) in CENTER_RULE_EXCLUDED {
         assert!(
-            excluded.iter().any(|n| n == name),
-            "{name} is in CENTER_RULE_EXCLUDED but AST makes no Moc of it"
+            with_cells.iter().any(|n| n == name),
+            "{name} is in CENTER_RULE_EXCLUDED ({why}) but {}",
+            outcomes[*name]
         );
     }
-    assert!(
-        compared > 0,
-        "no document was compared; not sky areas: {not_sky:?}"
-    );
+    for (name, why) in EMPTY_AT_ORDER {
+        assert!(
+            compared.iter().any(|n| n == name),
+            "{name} is in EMPTY_AT_ORDER ({why}) but was not compared: {}",
+            outcomes[*name]
+        );
+    }
+    for (name, why) in NOT_A_REGION {
+        assert!(
+            not_regions.iter().any(|n| n == name),
+            "{name} is in NOT_A_REGION ({why}) but {}; remove it",
+            outcomes[*name]
+        );
+    }
+    for (name, why) in NOT_A_SKY_AREA {
+        assert!(
+            not_sky_areas.iter().any(|n| n == name),
+            "{name} is in NOT_A_SKY_AREA ({why}) but {}; remove it",
+            outcomes[*name]
+        );
+    }
+    assert!(!compared.is_empty(), "no document was compared");
 }
 
 #[test]
@@ -1008,16 +1200,20 @@ fn every_center_rule_exclusion_still_differs() {
             .iter()
             .find(|d| d.name == *name)
             .unwrap_or_else(|| panic!("{name} is excluded but is not in corpus.txt"));
-        let CenterRuleRow::Cells { ast, oracle } = center_rule_row(doc) else {
-            panic!("{name} is excluded but AST makes no Moc of it ({why})");
+        let row = center_rule_row(doc);
+        let CenterRuleRow::Cells(ast) = row else {
+            panic!(
+                "{name} is in CENTER_RULE_EXCLUDED ({why}) but {}",
+                row.outcome()
+            );
         };
         assert!(
             ast.is_empty(),
             "{name}: the port's Moc is no longer empty, as C's is ({why})"
         );
-        match oracle {
+        match center_rule_cells(&text_of(name), center_rule_order(doc)) {
             Ok(cells) => assert!(
-                cells != ast,
+                cells != *ast,
                 "{name} now matches the center-rule oracle; remove it from CENTER_RULE_EXCLUDED ({why})"
             ),
             // A PointList is the one area the oracle refuses for having
@@ -1034,22 +1230,30 @@ fn every_center_rule_exclusion_still_differs() {
 
 #[test]
 fn every_grammar_document_parses_with_the_stc_s_crate() {
+    let mut checked = 0;
     for doc in documents() {
+        // A row with `stcs=-` is one the crate has not checked yet.
+        let Some(stcs_crate) = doc.stcs_crate else {
+            continue;
+        };
         let parses = stc_s_parses(&text_of(&doc.name));
         assert_eq!(
             parses,
-            doc.stcs_crate,
+            stcs_crate,
             "{}: the stc-s crate {} it, but corpus.txt says stcs={}",
             doc.name,
             if parses { "parses" } else { "does not parse" },
-            if doc.stcs_crate { "yes" } else { "no" }
+            if stcs_crate { "yes" } else { "no" }
         );
+        checked += 1;
     }
+    assert!(checked > 0, "no row was checked");
 }
 
-/// Writes every expectation file from the port and the CDS crates.
+/// Writes the `.moc` and `.fullin.moc` files of every `moc=<order>` row
+/// from the CDS crates.
 #[test]
-#[ignore = "writes the corpus expectations; run with STCS_CORPUS_WRITE=1"]
+#[ignore = "writes the corpus's CDS MOC files; run with STCS_CORPUS_WRITE=1"]
 fn write_expectations() {
     if std::env::var("STCS_CORPUS_WRITE").as_deref() != Ok("1") {
         eprintln!("STCS_CORPUS_WRITE=1 is not set; nothing written");
@@ -1057,47 +1261,21 @@ fn write_expectations() {
     }
     for doc in documents() {
         let name = &doc.name;
-        for ext in EXTENSIONS {
+        for ext in MOC_EXTENSIONS {
             let path = file(name, ext);
             if path.exists() {
-                fs::remove_file(&path).expect("an old expectation is removable");
+                fs::remove_file(&path).expect("an old MOC file is removable");
             }
         }
-        let text = text_of(name);
-        match reading(name, &text) {
-            Reading::Error(err) => fs::write(file(name, "error"), error_text(&err)),
-            Reading::Read {
-                native,
-                props,
-                warnings,
-            } => fs::write(file(name, "native"), native)
-                .and_then(|()| fs::write(file(name, "props.native"), props))
-                .and_then(|()| fs::write(file(name, "warnings"), warnings_text(&warnings)))
-                .and_then(|()| {
-                    let obj = read_all(name, &text);
-                    let mut warnings = None;
-                    write_variants(&doc)
-                        .into_iter()
-                        .try_for_each(|variant| {
-                            let w = written(name, &obj, variant);
-                            warnings.get_or_insert(warnings_text(&w.warnings));
-                            fs::write(file(name, variant.ext), w.text)
-                        })
-                        .and_then(|()| match warnings {
-                            Some(warnings) if !warnings.is_empty() => {
-                                fs::write(file(name, "write-warnings"), warnings)
-                            }
-                            _ => Ok(()),
-                        })
-                }),
-        }
-        .expect("the expectation is writable");
         if let Some(order) = doc.moc_order {
-            let ascii = cds_moc(name, &text, order)
-                .to_ascii()
-                .expect("the MOC writes");
-            fs::write(file(name, "moc"), format!("{}\n", ascii.trim_end()))
-                .expect("the MOC is writable");
+            let text = text_of(name);
+            let (full, _) = bracket(name, &text, order);
+            fs::write(
+                file(name, "moc"),
+                moc_file_text(&cds_moc(name, &text, order)),
+            )
+            .and_then(|()| fs::write(file(name, "fullin.moc"), moc_file_text(&full)))
+            .expect("the MOC files are writable");
         }
     }
 }
