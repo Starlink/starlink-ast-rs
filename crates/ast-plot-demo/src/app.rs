@@ -430,21 +430,38 @@ impl MocCache {
     }
 }
 
+/// The cell counts the status line shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct StatusCounts {
+    /// The cells of the AST Moc.
+    pub cells: usize,
+    /// The cells whose fill is drawn.
+    pub filled: usize,
+    /// The cells whose fill is skipped.
+    pub skipped: usize,
+    /// The cells only in the AST Moc, when the CDS layer is compared.
+    pub ast_only: Option<usize>,
+    /// The cells only in the CDS Moc, when the CDS layer is compared.
+    pub cds_only: Option<usize>,
+}
+
 /// The status line's text.
 ///
 /// The AST-only and CDS-only counts are given only when both are, and
 /// `reason`, why the Moc is empty, goes last.
-#[allow(clippy::too_many_arguments)]
 pub fn status_text(
     order: i32,
-    cells: usize,
-    filled: usize,
-    skipped: usize,
-    ast_only: Option<usize>,
-    cds_only: Option<usize>,
+    counts: &StatusCounts,
     elapsed: Duration,
     reason: Option<&str>,
 ) -> String {
+    let StatusCounts {
+        cells,
+        filled,
+        skipped,
+        ast_only,
+        cds_only,
+    } = *counts;
     let mut text = format!("Order {order}: {cells} cells, {filled} filled, {skipped} not filled");
     if let (Some(ast), Some(cds)) = (ast_only, cds_only) {
         text.push_str(&format!("; AST only {ast}, CDS only {cds}"));
@@ -568,12 +585,31 @@ fn cds_moc_layer(
     Ok((shapes, counts))
 }
 
-/// The STC-S case `case`, read to `doc`, drawn to fill `rect` with the
-/// attributes `attr` and the MOC layers `settings` ask for, with color index
-/// 1 `foreground` and color index 0 `background`.
+/// What one STC-S case is drawn from.
+pub struct StcsCaseDraw<'a> {
+    /// The case.
+    pub case: &'a StcsCase,
+    /// The case's document, read.
+    pub doc: &'a SkyDocument,
+    /// The Plot attributes.
+    pub attr: &'a str,
+    /// The MOC layers asked for.
+    pub settings: MocSettings,
+    /// The case's index in the list, under which its Mocs are cached.
+    pub case_index: usize,
+    /// The color of color index 1.
+    pub foreground: Color32,
+    /// The color of color index 0.
+    pub background: Color32,
+}
+
+/// The STC-S case `input.case`, read to `input.doc`, drawn to fill `rect`
+/// with the attributes `input.attr` and the MOC layers `input.settings` ask
+/// for, with color index 1 `input.foreground` and color index 0
+/// `input.background`.
 ///
 /// The grid is drawn first, then the Region's outline (or its points), then
-/// the AST MOC layer, built through `cache` under `case_index`, and, when
+/// the AST MOC layer, built through `cache` under `input.case_index`, and, when
 /// [`cds_available`], the CDS MOC layer with the cells in only one of the two
 /// Mocs outlined more heavily.
 /// A layer the library refuses is left out of the picture entirely and its
@@ -583,19 +619,21 @@ fn cds_moc_layer(
 ///
 /// A message for the user when `rect` is too small to draw in, or the grid
 /// cannot be built or drawn with these attributes.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_stcs_case(
     ctx: &egui::Context,
     rect: Rect,
-    case: &StcsCase,
-    doc: &SkyDocument,
-    attr: &str,
-    settings: MocSettings,
+    input: &StcsCaseDraw<'_>,
     cache: &mut MocCache,
-    case_index: usize,
-    foreground: Color32,
-    background: Color32,
 ) -> Result<StcsDrawing, String> {
+    let StcsCaseDraw {
+        case,
+        doc,
+        attr,
+        settings,
+        case_index,
+        foreground,
+        background,
+    } = *input;
     if rect.width() < MIN_SIDE || rect.height() < MIN_SIDE {
         return Err("The window is too small to draw in.".to_owned());
     }
@@ -639,13 +677,16 @@ pub fn draw_stcs_case(
         }
     }
     let status = ast.map_or_else(String::new, |ast| {
+        let status_counts = StatusCounts {
+            cells: ast.cells,
+            filled: ast.filled,
+            skipped: ast.cells - ast.filled,
+            ast_only: counts.map(|c| c.0),
+            cds_only: counts.map(|c| c.1),
+        };
         status_text(
             settings.order,
-            ast.cells,
-            ast.filled,
-            ast.cells - ast.filled,
-            counts.map(|c| c.0),
-            counts.map(|c| c.1),
+            &status_counts,
             ast.build.elapsed,
             ast.reason,
         )
@@ -873,18 +914,16 @@ impl DemoApp {
             let result = match &self.stcs_doc {
                 Some((i, read)) if *i == index => read_document(self.stcs[index].name, read)
                     .and_then(|doc| {
-                        draw_stcs_case(
-                            ctx,
-                            rect,
-                            &self.stcs[index],
+                        let input = StcsCaseDraw {
+                            case: &self.stcs[index],
                             doc,
-                            &self.applied,
-                            self.moc,
-                            &mut self.moc_cache,
-                            index,
+                            attr: &self.applied,
+                            settings: self.moc,
+                            case_index: index,
                             foreground,
                             background,
-                        )
+                        };
+                        draw_stcs_case(ctx, rect, &input, &mut self.moc_cache)
                     }),
                 _ => Err(format!("{} has no sky region", self.stcs[index].name)),
             };
@@ -1183,27 +1222,28 @@ mod tests {
 
     #[test]
     fn the_status_line_names_every_count() {
-        let s = status_text(
-            8,
-            1525,
-            1500,
-            25,
-            Some(12),
-            Some(40),
-            Duration::from_millis(22),
-            None,
-        );
+        let counts = StatusCounts {
+            cells: 1525,
+            filled: 1500,
+            skipped: 25,
+            ast_only: Some(12),
+            cds_only: Some(40),
+        };
+        let s = status_text(8, &counts, Duration::from_millis(22), None);
         assert_eq!(
             s,
             "Order 8: 1525 cells, 1500 filled, 25 not filled; AST only 12, CDS only 40; add_region 0.022 s"
         );
+        let counts = StatusCounts {
+            cells: 0,
+            filled: 0,
+            skipped: 0,
+            ast_only: None,
+            cds_only: None,
+        };
         let s = status_text(
             8,
-            0,
-            0,
-            0,
-            None,
-            None,
+            &counts,
             Duration::from_millis(1),
             Some("0 cells: the point contains no cell center"),
         );
@@ -1380,21 +1420,17 @@ mod tests {
             cds: false,
         };
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
-        let drawing = run(|ctx| {
-            draw_stcs_case(
-                ctx,
-                rect,
-                &case,
-                &doc,
-                "",
-                settings,
-                &mut MocCache::default(),
-                0,
-                Color32::WHITE,
-                Color32::BLACK,
-            )
-        })
-        .unwrap();
+        let input = StcsCaseDraw {
+            case: &case,
+            doc: &doc,
+            attr: "",
+            settings,
+            case_index: 0,
+            foreground: Color32::WHITE,
+            background: Color32::BLACK,
+        };
+        let drawing =
+            run(|ctx| draw_stcs_case(ctx, rect, &input, &mut MocCache::default())).unwrap();
         assert!(!drawing.shapes.is_empty(), "the grid is drawn");
         // The refused layers leave nothing behind: the picture is the grid alone.
         let grid = run(|ctx| {
