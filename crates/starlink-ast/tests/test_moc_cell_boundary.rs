@@ -181,3 +181,61 @@ fn cell_boundary_rejects_bad_arguments() {
     }
     assert!(moc.cell_boundary(2, 191, 1).is_ok());
 }
+
+/// The unit vector of the sky position `(lon, lat)` in radians.
+fn unit_vector(lon: f64, lat: f64) -> [f64; 3] {
+    [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()]
+}
+
+/// The angle between two unit vectors, from `atan2(|a x b|, a . b)`, which
+/// does not lose accuracy at small angles.
+fn angle(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let x = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    let cross = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
+    cross.atan2(a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+}
+
+/// The corner of `cell_boundary` that each of cdshealpix's vertices, in its
+/// order south, east, north, west, falls on: ours are west, north, east and
+/// south, cdshealpix's order reversed.
+const SOUTH_EAST_NORTH_WEST_TO_OURS: [usize; 4] = [3, 2, 1, 0];
+
+#[test]
+fn corners_are_west_north_east_south_unlike_cdshealpix() {
+    // Every base cell at order 0, and at orders 1, 3 and 8 four cells in each
+    // facet: the first and last cells of a polar facet touch a pole, and the
+    // equatorial facets 4 to 7 lie on the equator. Positions are compared as
+    // unit vectors, so a corner at a pole matches whatever its RA.
+    let moc = Moc::new();
+    let cells = (0..12).map(|npix| (0, npix)).chain(
+        [1, 3, 8]
+            .into_iter()
+            .flat_map(|o| sample(o).into_iter().map(move |n| (o, n))),
+    );
+    for (order, npix) in cells {
+        let ours: Vec<[f64; 3]> = moc
+            .cell_boundary(order, npix, 1)
+            .unwrap()
+            .iter()
+            .map(|c| unit_vector(c[0], c[1]))
+            .collect();
+        let theirs = nested::vertices(order as u8, npix as u64).map(|(l, b)| unit_vector(l, b));
+        let perm = theirs.map(|v| {
+            (0..4)
+                .min_by(|&a, &b| angle(ours[a], v).total_cmp(&angle(ours[b], v)))
+                .unwrap()
+        });
+        assert_eq!(perm, SOUTH_EAST_NORTH_WEST_TO_OURS, "{order}/{npix}");
+        for (v, &k) in theirs.iter().zip(&perm) {
+            let d = angle(ours[k], *v);
+            assert!(
+                d <= tolerance(order),
+                "{order}/{npix}: corner {k} is {d} from its vertex"
+            );
+        }
+    }
+}

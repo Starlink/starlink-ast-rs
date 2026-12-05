@@ -68,6 +68,7 @@ The user chose A because the demo has to demonstrate that AST is working properl
 ### The library: a cell's boundary
 
 `Moc::cell_boundary(order: i32, npix: i64, points_per_edge: usize) -> AstResult<Vec<[f64; 2]>>`, a public method on `Moc`, returns the ICRS (RA, Dec) in radians of points round the boundary of the nested HEALPix cell `npix` at `order`: the four corners, each followed by `points_per_edge - 1` points evenly spaced along the edge to the next corner in the HPX12 grid, so `4 * points_per_edge` points in all, in cyclic order round the cell, the first being the corner at grid offset (−½, −½) from the cell's center.
+The corners are the cell's west, north, east and south vertices in that order, the reverse of the south, east, north, west order of cdshealpix's `nested::vertices`, which a test pins.
 With `points_per_edge` 1 it is the four corners.
 It is computed exactly as the boundary mesh computes corners today: `nested_to_xy` for the cell's grid position, offsets in the HPX12 grid, and the cached grid-to-ICRS mapping of `hpx12_grid_to_icrs(order)`, so a cell's public corners and the corners the boundary mesh uses for the same cell are the same numbers.
 Errors: `order` outside 0..=27, `npix` outside the cell count of that order, or `points_per_edge` 0 give the error `add_cell` gives for the same inputs, or a `Badin`-class error for the zero.
@@ -80,6 +81,7 @@ It is an associated function in behavior (it needs no Moc state), but it lives o
 
 Tests, in `moc.rs` or the regions tests:
 - For a sample of cells at orders 0, 4, 8 and 12 (the first, the last and some middle cells of each facet), every corner from `cell_boundary(.., 1)` matches the corresponding vertex from `cdshealpix::nested::vertices` to within 1e-4 / 2^order radian of angular separation, the corners sitting a hundred-thousandth of a cell inside the true corners as the mesh's do, after matching corners by nearest position since the two libraries order vertices differently.
+- For every base cell at order 0 and the same kind of sample at orders 1, 3 and 8, the vertex nearest each corner, compared as unit vectors, gives the one fixed order west, north, east, south against cdshealpix's south, east, north, west, each pair within the same tolerance.
 - For the same sample, a one-cell Moc's boundary mesh (`get_region_mesh` as the Region trait exposes it) consists of exactly those four corners.
 - With `points_per_edge` 4, every point matches a point of `cdshealpix::nested::path_along_cell_edge` for the same cell and 4 segments per side to the same tolerance.
 - The error cases.

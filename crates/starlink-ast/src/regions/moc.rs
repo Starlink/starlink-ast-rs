@@ -1175,6 +1175,8 @@ impl Moc {
     /// after it are the points at fractions `j / points_per_edge`, `j` in
     /// `1..points_per_edge`, of the straight segment in the HPX grid from
     /// corner `k` to corner `k + 1`, the last edge returning to corner 0.
+    /// The corners are the cell's west, north, east and south vertices, in
+    /// that order.
     /// The corners lie a hundred-thousandth of a cell inside the true cell
     /// corners, as those of the boundary mesh do.
     /// The cell need not belong to the Moc.
