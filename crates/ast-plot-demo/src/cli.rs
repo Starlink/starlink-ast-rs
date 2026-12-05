@@ -107,6 +107,8 @@ pub fn case_from_args(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cases_stcs::{read_sky_document, stcs_case};
+    use crate::moc_layer::build_moc;
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| (*s).to_owned()).collect()
@@ -169,7 +171,15 @@ mod tests {
         let out = moc_command(&args(&["moc", "polygon", "8"]))
             .unwrap()
             .unwrap();
-        assert_eq!(out, crate::moc_layer::moc_text("polygon", 8).unwrap());
+        let doc = read_sky_document(stcs_case("polygon").unwrap().text)
+            .unwrap()
+            .unwrap();
+        let expected = build_moc(doc.region.as_ref(), 8, true)
+            .unwrap()
+            .moc
+            .get_moc_string(false)
+            .unwrap();
+        assert_eq!(out, expected);
         assert!(out.contains("8/"), "{out}");
     }
 

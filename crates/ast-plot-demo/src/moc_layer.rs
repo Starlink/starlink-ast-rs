@@ -180,9 +180,6 @@ pub fn cell_shapes(
     for cell in cells {
         let Some(gr) = &cell.graphics else { continue };
         let points: Vec<Pos2> = gr.iter().map(|p| to_screen(p[0], p[1])).collect();
-        if points.is_empty() {
-            continue;
-        }
         let n = points.len();
         let sum = points.iter().fold(Pos2::ZERO, |a, p| a + p.to_vec2());
         let center = Pos2::new(sum.x / n as f32, sum.y / n as f32);
@@ -386,7 +383,13 @@ mod tests {
         let mut grf = LogGrf::new(Vec::new());
         draw_skipped_outlines(&mut plot, &mut grf, &cells).unwrap();
         let text = String::from_utf8(grf.finish().unwrap()).unwrap();
-        assert!(text.contains("GLine"));
+        // The Plot breaks a straddling cell's curve at the seam, so each skipped
+        // cell gives at least one open polyline.
+        let lines = text.matches("GLine").count();
+        assert!(
+            lines >= skipped,
+            "{lines} lines for {skipped} skipped cells"
+        );
     }
 
     #[test]

@@ -669,6 +669,21 @@ struct CachedStcsDrawing {
     result: Result<StcsDrawing, String>,
 }
 
+/// What reading an STC-S case's document gave: the document, `None` when it
+/// has no sky region, or the reader's message.
+type DocumentRead = Result<Option<Rc<SkyDocument>>, String>;
+
+/// The document of STC-S case `name` from what reading it gave, or the text
+/// shown in its place: the reader's message when the read failed, or that the
+/// case has no sky region.
+fn read_document<'a>(name: &str, read: &'a DocumentRead) -> Result<&'a SkyDocument, String> {
+    match read {
+        Ok(Some(doc)) => Ok(doc),
+        Ok(None) => Err(format!("{name} has no sky region")),
+        Err(message) => Err(message.clone()),
+    }
+}
+
 /// The demo application.
 pub struct DemoApp {
     cases: Vec<DemoCase>,
@@ -680,8 +695,12 @@ pub struct DemoApp {
     /// The selected STC-S case, drawn in place of the selected 2-D case;
     /// at most one of it and `selected3d` is set.
     selected_stcs: Option<usize>,
-    /// The selected STC-S case's index and document, read when it is selected.
-    stcs_doc: Option<(usize, Rc<SkyDocument>)>,
+    /// The selected STC-S case's index and what reading its document gave,
+    /// read when it is selected.
+    stcs_doc: Option<(usize, DocumentRead)>,
+    /// The error of the last "Copy MOC" or "Copy JSON", until a copy succeeds
+    /// or the selection changes.
+    copy_error: Option<String>,
     /// What the MOC controls ask for.
     moc: MocSettings,
     /// The order slider's value, copied into `moc` when it is not being dragged.
@@ -716,6 +735,7 @@ impl DemoApp {
             stcs: stcs_cases(),
             selected_stcs: None,
             stcs_doc: None,
+            copy_error: None,
             moc: MocSettings::default(),
             order_edit: MocSettings::default().order,
             moc_cache: MocCache::default(),
@@ -751,10 +771,10 @@ impl DemoApp {
         self.selected_stcs = Some(index);
         self.selected3d = None;
         if self.stcs_doc.as_ref().is_none_or(|(i, _)| *i != index) {
-            self.stcs_doc = read_sky_document(self.stcs[index].text)
-                .ok()
-                .flatten()
-                .map(|doc| (index, Rc::new(doc)));
+            let read = read_sky_document(self.stcs[index].text)
+                .map(|doc| doc.map(Rc::new))
+                .map_err(|e| e.message().to_owned());
+            self.stcs_doc = Some((index, read));
         }
         self.reset_attributes();
     }
@@ -776,21 +796,30 @@ impl DemoApp {
             Some(n) if case.cds_moc.is_some() => format!("The corpus MOC is at order {n}"),
             _ => "The corpus has no MOC for this document".to_owned(),
         };
-        ui.add_enabled(
-            cds_available(&case, self.moc.order),
-            egui::Checkbox::new(&mut self.moc.cds, "CDS MOC"),
-        )
-        .on_disabled_hover_text(why);
+        let available = cds_available(&case, self.moc.order);
+        if !available {
+            self.moc.cds = false;
+        }
+        ui.add_enabled(available, egui::Checkbox::new(&mut self.moc.cds, "CDS MOC"))
+            .on_disabled_hover_text(why);
         let key = (index, self.moc.order, self.moc.min_equals_max);
         for (label, json) in [("Copy MOC", false), ("Copy JSON", true)] {
             if ui
                 .add_enabled(self.moc.on, egui::Button::new(label))
                 .clicked()
-                && let Some((_, doc)) = &self.stcs_doc
-                && let Ok(build) = self.moc_cache.get_or_build(key, doc.region.as_ref())
-                && let Ok(text) = build.moc.get_moc_string(json)
+                && let Some((_, Ok(Some(doc)))) = &self.stcs_doc
             {
-                ui.ctx().copy_text(text);
+                let copied = self
+                    .moc_cache
+                    .get_or_build(key, doc.region.as_ref())
+                    .and_then(|build| build.moc.get_moc_string(json));
+                match copied {
+                    Ok(text) => {
+                        ui.ctx().copy_text(text);
+                        self.copy_error = None;
+                    }
+                    Err(e) => self.copy_error = Some(format!("{label}: {}", e.message())),
+                }
             }
         }
     }
@@ -808,7 +837,7 @@ impl DemoApp {
                         .interactive(false)
                         .desired_width(f32::INFINITY),
                 );
-                if let Some((_, doc)) = &self.stcs_doc
+                if let Some((_, Ok(Some(doc)))) = &self.stcs_doc
                     && !doc.warnings.is_empty()
                 {
                     ui.label("Warnings");
@@ -842,18 +871,21 @@ impl DemoApp {
         };
         if self.stcs_drawing.as_ref().is_none_or(|d| d.key != key) {
             let result = match &self.stcs_doc {
-                Some((i, doc)) if *i == index => draw_stcs_case(
-                    ctx,
-                    rect,
-                    &self.stcs[index],
-                    doc,
-                    &self.applied,
-                    self.moc,
-                    &mut self.moc_cache,
-                    index,
-                    foreground,
-                    background,
-                ),
+                Some((i, read)) if *i == index => read_document(self.stcs[index].name, read)
+                    .and_then(|doc| {
+                        draw_stcs_case(
+                            ctx,
+                            rect,
+                            &self.stcs[index],
+                            doc,
+                            &self.applied,
+                            self.moc,
+                            &mut self.moc_cache,
+                            index,
+                            foreground,
+                            background,
+                        )
+                    }),
                 _ => Err(format!("{} has no sky region", self.stcs[index].name)),
             };
             self.stcs_drawing = Some(CachedStcsDrawing { key, result });
@@ -891,7 +923,7 @@ impl eframe::App for DemoApp {
                         ui.separator();
                         ui.label("STC-S");
                         for (i, case) in self.stcs.iter().enumerate() {
-                            let on = self.selected3d.is_none() && self.selected_stcs == Some(i);
+                            let on = self.selected_stcs == Some(i);
                             if ui.selectable_label(on, case.name).clicked() {
                                 picked_stcs = Some(i);
                             }
@@ -914,11 +946,14 @@ impl eframe::App for DemoApp {
                 // The button is drawn on every frame, so the row keeps its
                 // layout on the frame a new case is picked.
                 let reset = ui.button("Reset").clicked();
-                if (self.selected, self.selected3d, self.selected_stcs) != before || reset {
+                let changed = (self.selected, self.selected3d, self.selected_stcs) != before;
+                if changed {
+                    self.copy_error = None;
+                }
+                if changed || reset {
                     self.reset_attributes();
                 }
-                let stcs = self.selected_stcs.filter(|_| self.selected3d.is_none());
-                if let Some(i) = stcs {
+                if let Some(i) = self.selected_stcs {
                     self.moc_controls(ui, i);
                 }
                 ui.label("Attributes");
@@ -930,7 +965,8 @@ impl eframe::App for DemoApp {
                 }
             });
         });
-        let stcs = self.selected_stcs.filter(|_| self.selected3d.is_none());
+        // At most one of `selected3d` and `selected_stcs` is set.
+        let stcs = self.selected_stcs;
         if let Some(i) = stcs {
             // The status of the drawing last made: the drawing is made in the
             // central panel, which egui lays out after this one.
@@ -942,6 +978,9 @@ impl eframe::App for DemoApp {
                     for error in &drawing.errors {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }
+                }
+                if let Some(error) = &self.copy_error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
                 }
             });
             self.stcs_panel(ctx, i);
@@ -1229,6 +1268,63 @@ mod tests {
             texts.iter().any(|t| t.contains("Polygon ICRS")),
             "the STC-S text is shown"
         );
+    }
+
+    fn polygon_app() -> DemoApp {
+        let index = stcs_cases()
+            .iter()
+            .position(|c| c.name == "polygon")
+            .unwrap();
+        let mut app = DemoApp::default();
+        app.select_stcs(index);
+        app
+    }
+
+    #[test]
+    fn a_document_that_fails_to_read_shows_the_reader_message() {
+        let mut app = polygon_app();
+        let index = app.selected_stcs.unwrap();
+        app.stcs_doc = Some((index, Err("the reader's message".to_owned())));
+        let shown = texts(&update(&mut app));
+        assert!(
+            shown.iter().any(|t| t == "the reader's message"),
+            "{shown:?}"
+        );
+        assert!(
+            !shown.iter().any(|t| t.contains("no sky region")),
+            "{shown:?}"
+        );
+        app.stcs_doc = Some((index, Ok(None)));
+        let shown = texts(&update(&mut app));
+        assert!(
+            shown.iter().any(|t| t == "polygon has no sky region"),
+            "{shown:?}"
+        );
+    }
+
+    #[test]
+    fn a_copy_error_is_listed_under_the_picture() {
+        let mut app = polygon_app();
+        app.copy_error = Some("Copy MOC: the copy failed".to_owned());
+        let texts = texts(&update(&mut app));
+        assert!(
+            texts.iter().any(|t| t == "Copy MOC: the copy failed"),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn the_cds_layer_is_unchecked_where_it_is_unavailable() {
+        let mut app = polygon_app();
+        app.moc = MocSettings {
+            on: true,
+            order: 10,
+            min_equals_max: true,
+            cds: true,
+        };
+        app.order_edit = 10;
+        update(&mut app);
+        assert!(!app.moc.cds);
     }
 
     #[test]

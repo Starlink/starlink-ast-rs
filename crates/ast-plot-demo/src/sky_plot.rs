@@ -23,7 +23,7 @@ use crate::settings::apply_settings;
 pub const IMAGE_SIZE: i32 = 1000;
 
 /// The plot box of every sky plot: the image's pixel grid.
-pub const SKY_PLOT_BOX: [f64; 4] = [0.5, 0.5, 1000.5, 1000.5];
+pub const SKY_PLOT_BOX: [f64; 4] = [0.5, 0.5, IMAGE_SIZE as f64 + 0.5, IMAGE_SIZE as f64 + 0.5];
 
 /// An extent below this, in degrees, is drawn at this (circle-arcsec, position).
 pub const MIN_EXTENT_DEG: f64 = 0.1;
@@ -162,9 +162,9 @@ mod tests {
     use super::*;
     use crate::cases::graphics_box;
     use crate::cases_stcs::{read_sky_document, stcs_case, stcs_cases};
-    use starlink_ast::frames::{SkyFrame, SkySystem};
+    use starlink_ast::frames::{BasicFrameBuilder, SkyFrame, SkySystem};
     use starlink_ast::grf::{LogGrf, SvgGrf, SvgOptions};
-    use starlink_ast::regions::CircleBuilder;
+    use starlink_ast::regions::{CircleBuilder, PointListBuilder};
 
     fn doc(name: &str) -> SkyDocument {
         read_sky_document(stcs_case(name).unwrap().text)
@@ -246,6 +246,62 @@ mod tests {
                 && header.contains("CDELT2  = 0.36"),
             "{header}"
         );
+    }
+
+    #[test]
+    fn a_middling_extent_is_zea_at_its_scale() {
+        let header = sky_header(Some(&SkyExtent {
+            center: [0.0, 0.0],
+            extent_deg: 60.0,
+        }));
+        assert!(
+            header.contains("'RA---ZEA'")
+                && header.contains("CDELT1  = -0.075")
+                && header.contains("CDELT2  = 0.075"),
+            "{header}"
+        );
+    }
+
+    #[test]
+    fn a_circle_near_the_pole_is_tan() {
+        // A Circle of radius 1 degree at RA 30, Dec 89.5.
+        let circle = CircleBuilder::new(
+            SkyFrame::new(SkySystem::Icrs),
+            vec![30.0_f64.to_radians(), 89.5_f64.to_radians()],
+        )
+        .unwrap()
+        .radius(1.0_f64.to_radians())
+        .build()
+        .unwrap();
+        let e = sky_extent(&circle).unwrap().unwrap();
+        // The bounds of a Region over the pole span every RA, so the extent
+        // is the RA span at the middle declination, wider than the diameter.
+        assert!((1.9..30.0).contains(&e.extent_deg), "{}", e.extent_deg);
+        let header = sky_header(Some(&e));
+        assert!(header.contains("'RA---TAN'"), "{header}");
+    }
+
+    #[test]
+    fn points_that_do_not_convert_are_an_error() {
+        // A two-axis Frame would match the sky Frame as a template does, so
+        // the points are in three axes, which no conversion takes to two.
+        let points = PointListBuilder::new(
+            BasicFrameBuilder::new(3).build().unwrap(),
+            vec![vec![1.0, 2.0, 3.0]],
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let off_sky = SkyDocument {
+            class: "PointList",
+            region: Box::new(points),
+            warnings: Vec::new(),
+        };
+        let gbox = graphics_box(800.0, 600.0, SKY_PLOT_BOX);
+        let mut plot = build_sky_plot(&doc("position"), "position", "", gbox).unwrap();
+        let mut grf = LogGrf::new(Vec::new());
+        let err = draw_document(&mut plot, &mut grf, &off_sky).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Nocnv, "{err}");
     }
 
     #[test]

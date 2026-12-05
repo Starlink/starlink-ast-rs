@@ -767,7 +767,7 @@ fn a_refused_layer_is_reported_not_dropped() {
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `cargo test -p ast-plot-demo app:: grf::`
+Run: `cargo test -p ast-plot-demo app::` and `cargo test -p ast-plot-demo grf::`
 Expected: compile errors (`MocSettings`, `cds_available`, `select_stcs`, `to_screen` private).
 
 - [ ] **Step 3: Implement the window changes**
