@@ -16,9 +16,9 @@ The cells drawn must therefore be AST's own, from AST's HEALPix machinery, with 
 - An "STC-S" heading in the demo's Case menu listing every corpus document (`crates/starlink-ast/tests/fixtures/stcs/`) that reads to a Region on the sky, by its corpus name.
 - For the chosen document: the STC-S text and the reader's warnings shown beside the picture; a sky grid in a projection chosen from the region's extent; the region's outline drawn through `Plot::draw_region_outline`, or, for a PointList, a marker at each point through `Plot::draw_mark`.
 - A "MOC" toggle that draws AST's `Moc` of the region at an order chosen with a slider, every cell as a filled, outlined quadrilateral, as Aladin draws a MOC.
-- A "CDS MOC" toggle, enabled for a document whose corpus row has `moc=<order>`, that overlays the cells of its `.moc` file at that order in a second color, with cells present in only one of the two MOCs marked, so the comparison Aladin would give is also visible in the window.
+- A "CDS bracket" toggle, enabled for a document whose corpus row has `moc=<order>`, that overlays the cells of its `.fullin.moc` file (filled) and the cells its `.moc` file adds to them (outlined) at that order in a second color, with cells that fall outside the bracket (full-in cells AST lacks, AST cells outside the overlap set) marked, so the comparison Aladin would give is also visible in the window.
 - "Copy MOC" buttons that put the MOC's string serialization, and its JSON one, on the clipboard for pasting into Aladin or MOCPy.
-- A status line: the order, the number of cells (`MocLength`), the number of cells drawn and skipped, the counts of AST-only and CDS-only cells, and the time `add_region` took.
+- A status line: the order, the number of cells (`MocLength`), the number of cells drawn and skipped, the counts of cells below the CDS full-in set and above the CDS overlap set, and the time `add_region` took.
 - A command-line form, `ast-plot-demo moc <document> <order>`, that prints the string MOC and exits, so the same MOC can be produced without a desktop and the headless tests have a path through the program.
 - In the library, one public method giving the sky boundary of a HEALPix cell, its corners and points along its edges, so the demo (and the browser page later) can draw cells from AST's own geometry.
 
@@ -113,7 +113,7 @@ The Plot is built as the 2-D cases build theirs, from a FITS header read through
 
 Drawing order on each frame: the grid (`draw_grid`), the region outline (`draw_region_outline`, in the Border color the demo's attribute field can change), then the MOC layers.
 A PointList (`position` today) has no outline, so its points are drawn instead, each through `draw_mark` in the same color, with the point's position taken from the Region's own points (`region_points`) and converted into the Plot's current Frame through `convert_to`, since `draw_mark` takes positions in that Frame.
-Each of the three layers after the grid (outline or markers, AST MOC, CDS MOC) is made separately, and one that the library refuses is left out of the picture with the library's error message in the status area, named for its layer, so a future document AST declines is shown as declined rather than hiding the layer; the grid is always drawn, since the header is the demo's own.
+Each of the three layers after the grid (outline or markers, AST MOC, CDS bracket) is made separately, and one that the library refuses is left out of the picture with the library's error message in the status area, named for its layer, so a future document AST declines is shown as declined rather than hiding the layer; the grid is always drawn, since the header is the demo's own.
 No document in today's group is refused.
 
 ### The demo: the MOC layers
@@ -127,15 +127,16 @@ A cell straddling the seam always has two consecutive points on opposite edges o
 A known limitation: on an AIT plot a cell straddling the seam above about 61 degrees of declination has a seam gap under half the box and is not detected, under this rule as under a total-span rule; no corpus document shows it, since AST's Moc of the whole-sky documents is empty and their CDS layer is the twelve base cells, whose seam jumps are at declination 41.8 degrees.
 A skipped cell still gets its outline, drawn by the Plot through `draw_poly_curve` over its boundary points, which handles the seam and the curvature as the C library does, so the whole sky reads as twelve outlined cells and the fill shows only where a cell is whole.
 
-The CDS layer: the `.moc` text read through `MocChan::from_string` and `Channel::read` into a `Moc` (checked: the corpus file `adass2010-figure1-nobox.moc` reads to 1583 cells at MaxOrder 8), drawn the same way in a second color, with an alpha low enough that overlap reads as a mixed color.
-Cells in one MOC and not the other are found with the Moc's own set operations: `add_region(CmpOperator::Xor, &cds_moc)` on a clone of the AST Moc gives the cells of the symmetric difference, and `And` with each original says which side each belongs to; they are drawn with a heavier outline.
-The CDS checkbox is disabled, with the reason in its tooltip, for a document with `moc=-` or when the slider's order differs from the row's order, since the `.moc` file holds one order.
+The CDS bracket layer: the `.fullin.moc` and `.moc` texts read through `MocChan::from_string` and `Channel::read` into Mocs (checked: the corpus file `adass2010-figure1-nobox.moc` reads to 1583 cells at MaxOrder 8).
+The full-in cells are drawn the same way as AST's in a second color, with an alpha low enough that overlap reads as a mixed color, and the cells the region only touches (`overlap` minus `fullin`) are outlined without a fill.
+Cells outside the bracket are found with the Moc's own set operations: `add_region(CmpOperator::Xor, ..)` and `And` give the cells of the full-in set that AST's Moc lacks and the cells of AST's Moc that the overlap set lacks; both are drawn with a heavier outline, and both counts are zero for every corpus row whose AST Moc is not empty.
+The checkbox is disabled, with the reason in its tooltip, for a document with `moc=-` or when the slider's order differs from the row's order, since the files hold one order.
 
 The Moc for a (document, order, MinOrder flag) is cached in the app state so moving back to a seen order redraws without recomputing.
 
 ### Controls and export
 
-In the top bar, beside the existing Case menu and attribute field: the "MOC" checkbox, the order slider (3 to 12, recomputed on release), "MinOrder = MaxOrder", "CDS MOC", and two buttons, "Copy MOC" and "Copy JSON", which call `egui::Context::copy_text` with `Moc::get_moc_string(false)` and `get_moc_string(true)`.
+In the top bar, beside the existing Case menu and attribute field: the "MOC" checkbox, the order slider (3 to 12, recomputed on release), "MinOrder = MaxOrder", "CDS bracket", and two buttons, "Copy MOC" and "Copy JSON", which call `egui::Context::copy_text` with `Moc::get_moc_string(false)` and `get_moc_string(true)`.
 The status line under the picture gives the counts and the time named in Goals.
 When the AST Moc has no cells it also says why in a few words: for a PointList, "0 cells: the point contains no cell center", since AST's search admits a cell only when the Region contains a test point of it, so a point region yields no cell, where Aladin and MOCPy give the smallest cell containing the point (recorded in `docs/issues/c-library-quirks.md`); for `AllSky` and the regions that simplify to it, the defect-11 note of Constraints.
 The STC-S text and warnings sit in a side panel, read-only, with the corpus name as its title.
@@ -148,7 +149,7 @@ The command line: `ast-plot-demo moc <document> <order>` reads the named corpus 
 In `ast-plot-demo`:
 - The STC-S group lists exactly the expected names (pinned), with `geo-c` asserted absent as the one sky-axis document excluded; every one reads and builds its Plot and grid through `LogGrf`, and the outline or markers and the AST Moc succeed for every one (an empty pinned list of refused documents, with the companion assertion that a refused document is reported, not dropped).
 - `position` draws one marker and no outline, and its AST Moc has 0 cells with the status text above.
-- For each document with `moc=<order>`, the AST layer's polygons at that order number `moc_length()`, fills plus skipped fills, and the CDS layer loads with the cell count the `.moc` file implies; for `allsky` the CDS layer has twelve cells, each with its boundary, some filled and the seam-straddling ones outlined through `draw_poly_curve` instead.
+- For each document with `moc=<order>`, the AST layer's polygons at that order number `moc_length()`, fills plus skipped fills, and every corpus row's AST Moc lies within the CDS bracket read from its `.moc` and `.fullin.moc` files (the four whole-sky rows by name with their known shape); for `allsky` the CDS overlap layer has twelve cells, each with its boundary, some filled and the seam-straddling ones outlined through `draw_poly_curve` instead.
 - The projection choice for three synthetic extents (5, 60 and 200 degrees) and for undefined bounds.
 - The center and extent of `ellipse` (its center and its major-axis diameter), of a 1-degree circle over the pole (its center and its diameter), and of a hemisphere (no center, though not the whole sky).
 - The `moc` subcommand on `polygon` at order 8 prints the same text as `get_moc_string(false)` of the Moc built in-process.
@@ -156,7 +157,7 @@ In `ast-plot-demo`:
 
 In `starlink-ast`: the `cell_boundary` tests above.
 
-The by-eye check (cells where the outline is, the CDS overlay coincident but for boundary cells, AllSky empty on the AST side) is the user's, as the README's 3-D section already says of that mode; the README's new section says what to look for.
+The by-eye check (cells where the outline is, the CDS bracket enclosing AST's cells, AllSky empty on the AST side) is the user's, as the README's 3-D section already says of that mode; the README's new section says what to look for.
 
 ### Documentation
 

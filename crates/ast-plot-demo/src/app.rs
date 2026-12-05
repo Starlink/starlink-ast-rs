@@ -477,15 +477,20 @@ impl DemoApp {
         }
         ui.checkbox(&mut self.moc.min_equals_max, "MinOrder = MaxOrder");
         let why = match case.moc_order {
-            Some(n) if case.cds_moc.is_some() => format!("The corpus MOC is at order {n}"),
+            Some(n) if case.cds_overlap.is_some() && case.cds_fullin.is_some() => {
+                format!("The corpus MOC is at order {n}")
+            }
             _ => "The corpus has no MOC for this document".to_owned(),
         };
         let available = cds_available(&case, self.moc.order);
         if !available {
             self.moc.cds = false;
         }
-        ui.add_enabled(available, egui::Checkbox::new(&mut self.moc.cds, "CDS MOC"))
-            .on_disabled_hover_text(why);
+        ui.add_enabled(
+            available,
+            egui::Checkbox::new(&mut self.moc.cds, "CDS bracket"),
+        )
+        .on_disabled_hover_text(why);
         let key = (index, self.moc.order, self.moc.min_equals_max);
         for (label, json) in [("Copy MOC", false), ("Copy JSON", true)] {
             if ui
@@ -879,6 +884,12 @@ mod tests {
         let texts = texts(&output);
         assert!(
             texts.iter().any(|t| t.starts_with("Order 8: 154 cells")),
+            "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("CDS bracket: 0 below full-in, 0 above overlap")),
             "{texts:?}"
         );
         assert!(

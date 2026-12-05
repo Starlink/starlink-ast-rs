@@ -49,22 +49,27 @@ The controls are:
 - "Order" (3 to 12) sets the HEALPix order; the Moc is rebuilt when the slider is released, not while dragging.
 - "MinOrder = MaxOrder", on by default, makes AST's search test cells down to the requested order, so a region smaller than a cell at the default MinOrder is not missed; off, AST's default MinOrder (MaxOrder minus 5) applies and a small region can give no cells.
   Either way the normalized Moc merges four full sibling cells into their parent, which is drawn with its edges subdivided.
-- "CDS MOC" overlays the corpus's reference MOC for the document.
-  It is enabled only when the corpus has a `.moc` for the document and the order equals its order, 8 today; otherwise it is disabled with a tooltip saying why.
+- "CDS bracket" overlays the corpus's two reference MOCs for the document, the cells wholly inside the region and the cells the region touches.
+  It is enabled only when the corpus has a `.moc` and a `.fullin.moc` for the document and the order equals their order, 8 today; otherwise it is disabled with a tooltip saying why.
 - "Copy MOC" and "Copy JSON" put the string and the JSON serializations of the AST Moc on the clipboard; they are enabled only while "MOC" is on.
 
-AST's cells are filled translucent green (PGPLOT color 3) with a thin outline, and the CDS cells translucent magenta.
-A cell present in only one layer gets a heavier outline in that layer's color.
+AST's cells are filled translucent green (PGPLOT color 3) with a thin outline.
+The CDS full-in cells are filled translucent magenta, and the cells the region touches without containing (the overlap set minus the full-in set) are outlined in magenta without a fill.
+A full-in cell that AST's Moc lacks gets a heavier magenta outline, and an AST cell outside the overlap set a heavier green one.
 A cell whose polygon cannot be filled (a coordinate the projection refuses, a cell reaching off the plot, or one straddling the projection's seam so that two consecutive points of its boundary are more than half the plot apart) is outlined through the Plot instead.
 
-The status line reads like `Order 8: 1525 cells, 1500 filled, 25 not filled; AST only 12, CDS only 40; add_region 0.022 s`.
-The `AST only / CDS only` clause is present when the CDS layer is drawn.
+The status line reads like `Order 8: 1525 cells, 1500 filled, 25 not filled; CDS bracket: 12 below full-in, 40 above overlap; add_region 0.022 s`.
+The `CDS bracket` clause is present when the CDS bracket is drawn.
 When the Moc is empty a reason follows: `0 cells: the point contains no cell center` for a point, `0 cells: the C library's Moc of a Region covering the whole sky is empty (Starlink/ast issue 116)` for the whole sky, and otherwise `0 cells: no cell center lies inside the region at this order`.
-A layer the library refuses is left out of the picture and its error is shown under the status line, named `outline`, `AST MOC` or `CDS MOC`.
+A layer the library refuses is left out of the picture and its error is shown under the status line, named `outline`, `AST MOC` or `CDS bracket`.
 The empty Moc of a point is recorded in `docs/issues/c-library-quirks.md`.
 
-The corpus's `.moc` files were produced by the CDS `moc` crate, which admits every cell the region overlaps, where AST admits the cells whose centers the region contains.
-The two differ along the boundary, which is what the heavier outlines show.
+The corpus's `.moc` files were produced by the CDS `moc` crate, which admits every cell the region overlaps, and its `.fullin.moc` files hold the cells the region wholly contains.
+AST admits the cells whose centers the region contains, so its Moc lies between the two.
+The status line's counts are the cells of the full-in set that AST's Moc lacks and the cells of AST's Moc outside the overlap set.
+Both are zero for every corpus row whose AST Moc is not empty.
+For the four rows covering the whole sky (`allsky`, `allsky-fillfactor`, `union-allsky` and `timeinterval-allsky`) AST's Moc is empty, so the below-full-in count is the 12 base cells and the above-overlap count is zero.
+The cells between the two sets, outlined without a fill, are where the two rules can differ.
 
 To print a document's string MOC from a shell, for a diff or to paste into Aladin, run `ast-plot-demo moc <document> <order>`.
 It uses MinOrder equal to MaxOrder and exits; an unknown document name lists the 25 names.

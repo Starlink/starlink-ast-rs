@@ -18,8 +18,8 @@ use crate::cases::{MIN_SIDE, graphics_box};
 use crate::cases_stcs::{SkyDocument, StcsCase};
 use crate::grf::EguiGrf;
 use crate::moc_layer::{
-    MocBuild, build_moc, cell_polygons, cell_shapes, differences, draw_skipped_outlines,
-    empty_reason, read_cds_moc,
+    MocBuild, bracket_violations, build_moc, cell_polygons, cell_shapes, draw_skipped_outlines,
+    empty_reason, overlap_only, read_cds_moc,
 };
 use crate::sky_plot::{SKY_PLOT_BOX, build_sky_plot, draw_document};
 
@@ -34,7 +34,7 @@ pub struct MocSettings {
     /// the requested order and a region smaller than a cell at the default
     /// MinOrder is not missed.
     pub min_equals_max: bool,
-    /// Whether the CDS MOC layer is drawn, when [`cds_available`].
+    /// Whether the CDS bracket layer is drawn, when [`cds_available`].
     pub cds: bool,
 }
 
@@ -49,9 +49,9 @@ impl Default for MocSettings {
     }
 }
 
-/// Whether the CDS overlay can be drawn: the case has a `.moc` and the order is its order.
+/// Whether the CDS bracket can be drawn: the case has a `.moc` and a `.fullin.moc` and the order is its order.
 pub fn cds_available(case: &StcsCase, order: i32) -> bool {
-    case.cds_moc.is_some() && case.moc_order == Some(order)
+    case.cds_overlap.is_some() && case.cds_fullin.is_some() && case.moc_order == Some(order)
 }
 
 /// Mocs built so far, by (case index, order, MinOrder flag), with a count of builds for the tests.
@@ -97,15 +97,15 @@ pub struct StatusCounts {
     pub filled: usize,
     /// The cells whose fill is skipped.
     pub skipped: usize,
-    /// The cells only in the AST Moc, when the CDS layer is compared.
-    pub ast_only: Option<usize>,
-    /// The cells only in the CDS Moc, when the CDS layer is compared.
-    pub cds_only: Option<usize>,
+    /// The cells of the CDS full-in set the AST Moc lacks, when the CDS bracket is drawn.
+    pub below_fullin: Option<usize>,
+    /// The cells of the AST Moc the CDS overlap set lacks, when the CDS bracket is drawn.
+    pub above_overlap: Option<usize>,
 }
 
 /// The status line's text.
 ///
-/// The AST-only and CDS-only counts are given only when both are, and
+/// The below-full-in and above-overlap counts are given only when both are, and
 /// `reason`, why the Moc is empty, goes last.
 pub fn status_text(
     order: i32,
@@ -117,12 +117,14 @@ pub fn status_text(
         cells,
         filled,
         skipped,
-        ast_only,
-        cds_only,
+        below_fullin,
+        above_overlap,
     } = *counts;
     let mut text = format!("Order {order}: {cells} cells, {filled} filled, {skipped} not filled");
-    if let (Some(ast), Some(cds)) = (ast_only, cds_only) {
-        text.push_str(&format!("; AST only {ast}, CDS only {cds}"));
+    if let (Some(below), Some(above)) = (below_fullin, above_overlap) {
+        text.push_str(&format!(
+            "; CDS bracket: {below} below full-in, {above} above overlap"
+        ));
     }
     text.push_str(&format!("; add_region {:.3} s", elapsed.as_secs_f64()));
     if let Some(reason) = reason {
@@ -135,16 +137,16 @@ pub fn status_text(
 /// The fill of the AST MOC layer's cells: PGPLOT color 3's hue, translucent
 /// enough that the grid and the outline show through.
 const AST_FILL: Color32 = Color32::from_rgba_premultiplied(0, 60, 0, 60);
-/// The outline of the AST MOC layer's cells, and of its cells the CDS MOC lacks.
+/// The outline of the AST MOC layer's cells, and of its cells outside the CDS overlap set.
 const AST_LINE: Color32 = Color32::from_rgb(0x00, 0xFF, 0x00);
-/// The fill of the CDS MOC layer's cells: PGPLOT color 6's hue (magenta),
+/// The fill of the CDS full-in cells: PGPLOT color 6's hue (magenta),
 /// so that a cell in both layers reads as a mixed color.
 const CDS_FILL: Color32 = Color32::from_rgba_premultiplied(60, 0, 60, 60);
-/// The outline of the CDS MOC layer's cells, and of its cells the AST MOC lacks.
+/// The outline of the CDS bracket's cells, and of its full-in cells the AST MOC lacks.
 const CDS_LINE: Color32 = Color32::from_rgb(0xFF, 0x00, 0xFF);
 /// The width of a cell's outline, in points.
 const CELL_LINE_WIDTH: f32 = 0.5;
-/// The width of the outline of a cell in only one of the two Mocs, in points.
+/// The width of the outline of a cell that violates the bracket, in points.
 const DIFFERENCE_LINE_WIDTH: f32 = 2.5;
 
 /// The picture of an STC-S case and what the status area shows under it.
@@ -198,12 +200,19 @@ fn ast_moc_layer(
     Ok((shapes, layer))
 }
 
-/// The numbers of cells only in the AST Moc and only in the CDS Moc.
-type DifferenceCounts = (usize, usize);
+/// The numbers of cells below the CDS full-in set and above the CDS overlap set.
+type ViolationCounts = (usize, usize);
 
-/// The CDS MOC layer read from `text`, with the cells in only one of it and
-/// `ast`'s Moc outlined more heavily: its shapes, and the counts of cells
-/// only in the AST Moc and only in the CDS Moc when `ast` is given.
+/// The CDS bracket layer read from the full-in and overlap texts: its shapes,
+/// and the counts of cells below the full-in set and above the overlap set
+/// when `ast` is given.
+///
+/// The full-in cells are filled and outlined in the CDS color and the cells
+/// the region touches without containing (`overlap` minus `fullin`) are
+/// outlined only.
+/// A cell of the full-in set that the AST Moc lacks gets a heavier CDS
+/// outline, and a cell of the AST Moc outside the overlap set a heavier AST
+/// outline.
 ///
 /// Everything that can fail is computed before anything is drawn, and the
 /// drawing goes into the layer's own `grf`, so a refused layer leaves
@@ -211,25 +220,35 @@ type DifferenceCounts = (usize, usize);
 fn cds_moc_layer(
     plot: &mut Plot,
     mut grf: EguiGrf,
-    text: &str,
+    texts: (&str, &str),
     order: i32,
     ast: Option<&AstLayer>,
-) -> AstResult<(Vec<Shape>, Option<DifferenceCounts>)> {
-    let cds = read_cds_moc(text)?;
-    let polygons = cell_polygons(plot, &cds, order)?;
-    let mut only = Vec::new();
+) -> AstResult<(Vec<Shape>, Option<ViolationCounts>)> {
+    let (overlap_text, fullin_text) = texts;
+    let overlap = read_cds_moc(overlap_text)?;
+    let fullin = read_cds_moc(fullin_text)?;
+    let fullin_polygons = cell_polygons(plot, &fullin, order)?;
+    let touched_polygons = cell_polygons(plot, &overlap_only(&fullin, &overlap)?, order)?;
+    let mut violations = Vec::new();
     let mut counts = None;
     if let Some(ast) = ast {
-        let (ast_only, cds_only) = differences(&ast.build.moc, &cds)?;
-        only.push((cell_polygons(plot, &ast_only, order)?, AST_LINE));
-        only.push((cell_polygons(plot, &cds_only, order)?, CDS_LINE));
-        counts = Some((ast_only.moc_length()?, cds_only.moc_length()?));
+        let (below, above) = bracket_violations(&ast.build.moc, &fullin, &overlap)?;
+        violations.push((cell_polygons(plot, &below, order)?, CDS_LINE));
+        violations.push((cell_polygons(plot, &above, order)?, AST_LINE));
+        counts = Some((below.moc_length()?, above.moc_length()?));
     }
-    draw_skipped_outlines(plot, &mut grf, &polygons)?;
+    draw_skipped_outlines(plot, &mut grf, &fullin_polygons)?;
+    draw_skipped_outlines(plot, &mut grf, &touched_polygons)?;
     let to_screen = |x, y| grf.to_screen(x, y);
     let stroke = Stroke::new(CELL_LINE_WIDTH, CDS_LINE);
-    let mut cells = cell_shapes(&polygons, &to_screen, CDS_FILL, stroke);
-    for (polygons, line) in &only {
+    let mut cells = cell_shapes(&fullin_polygons, &to_screen, CDS_FILL, stroke);
+    let outlines = cell_shapes(&touched_polygons, &to_screen, Color32::TRANSPARENT, stroke);
+    cells.extend(
+        outlines
+            .into_iter()
+            .filter(|s| !matches!(s, Shape::Mesh(_))),
+    );
+    for (polygons, line) in &violations {
         let stroke = Stroke::new(DIFFERENCE_LINE_WIDTH, *line);
         let outlines = cell_shapes(polygons, &to_screen, Color32::TRANSPARENT, stroke);
         cells.extend(
@@ -268,8 +287,10 @@ pub struct StcsCaseDraw<'a> {
 ///
 /// The grid is drawn first, then the Region's outline (or its points), then
 /// the AST MOC layer, built through `cache` under `input.case_index`, and, when
-/// [`cds_available`], the CDS MOC layer with the cells in only one of the two
-/// Mocs outlined more heavily.
+/// [`cds_available`], the CDS bracket layer: the full-in cells filled, the
+/// cells only the overlap set holds outlined, and the cells that break the
+/// bracket (full-in cells the AST MOC lacks, AST cells outside the overlap
+/// set) marked.
 /// A layer the library refuses is left out of the picture entirely and its
 /// error listed in [`StcsDrawing::errors`], and the next layer is still drawn.
 ///
@@ -324,14 +345,20 @@ pub fn draw_stcs_case(
     }
     if settings.cds
         && cds_available(case, settings.order)
-        && let Some(text) = case.cds_moc
+        && let (Some(overlap), Some(fullin)) = (case.cds_overlap, case.cds_fullin)
     {
-        match cds_moc_layer(&mut plot, new_grf(), text, settings.order, ast.as_ref()) {
-            Ok((layer_shapes, differences)) => {
+        match cds_moc_layer(
+            &mut plot,
+            new_grf(),
+            (overlap, fullin),
+            settings.order,
+            ast.as_ref(),
+        ) {
+            Ok((layer_shapes, violations)) => {
                 shapes.extend(layer_shapes);
-                counts = differences;
+                counts = violations;
             }
-            Err(e) => errors.push(format!("CDS MOC: {}", e.message())),
+            Err(e) => errors.push(format!("CDS bracket: {}", e.message())),
         }
     }
     let status = ast.map_or_else(String::new, |ast| {
@@ -339,8 +366,8 @@ pub fn draw_stcs_case(
             cells: ast.cells,
             filled: ast.filled,
             skipped: ast.cells - ast.filled,
-            ast_only: counts.map(|c| c.0),
-            cds_only: counts.map(|c| c.1),
+            below_fullin: counts.map(|c| c.0),
+            above_overlap: counts.map(|c| c.1),
         };
         status_text(
             settings.order,
@@ -385,6 +412,16 @@ mod tests {
         assert!(cds_available(&polygon, 8));
         assert!(!cds_available(&polygon, 10));
         assert!(!cds_available(&stcs_case("compound-union").unwrap(), 8));
+        let no_fullin = StcsCase {
+            cds_fullin: None,
+            ..polygon
+        };
+        assert!(!cds_available(&no_fullin, 8));
+        let no_overlap = StcsCase {
+            cds_overlap: None,
+            ..polygon
+        };
+        assert!(!cds_available(&no_overlap, 8));
     }
 
     #[test]
@@ -405,20 +442,20 @@ mod tests {
             cells: 1525,
             filled: 1500,
             skipped: 25,
-            ast_only: Some(12),
-            cds_only: Some(40),
+            below_fullin: Some(12),
+            above_overlap: Some(40),
         };
         let s = status_text(8, &counts, Duration::from_millis(22), None);
         assert_eq!(
             s,
-            "Order 8: 1525 cells, 1500 filled, 25 not filled; AST only 12, CDS only 40; add_region 0.022 s"
+            "Order 8: 1525 cells, 1500 filled, 25 not filled; CDS bracket: 12 below full-in, 40 above overlap; add_region 0.022 s"
         );
         let counts = StatusCounts {
             cells: 0,
             filled: 0,
             skipped: 0,
-            ast_only: None,
-            cds_only: None,
+            below_fullin: None,
+            above_overlap: None,
         };
         let s = status_text(
             8,
@@ -453,7 +490,8 @@ mod tests {
             name: "geo-c",
             text,
             moc_order: None,
-            cds_moc: None,
+            cds_overlap: None,
+            cds_fullin: None,
         };
         let settings = MocSettings {
             on: true,

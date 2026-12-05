@@ -243,19 +243,44 @@ pub fn read_cds_moc(text: &str) -> AstResult<Moc> {
         .ok_or_else(|| AstError::new(ErrorCode::Badin, "the MOC text holds no Moc"))
 }
 
-/// The cells in one Moc and not the other: (only in `ast`, only in `cds`).
+/// The cells in one Moc and not the other: (only in `a`, only in `b`).
+fn one_sided(a: &Moc, b: &Moc) -> AstResult<(Moc, Moc)> {
+    let mut xor = a.clone();
+    xor.add_region(CmpOperator::Xor, b)?;
+    // An empty Moc takes the whole of any Region added to it, so an empty
+    // symmetric difference must not be combined again.
+    if xor.moc_length()? == 0 {
+        return Ok((xor.clone(), xor));
+    }
+    let mut only_a = xor.clone();
+    only_a.add_region(CmpOperator::And, a)?;
+    let mut only_b = xor;
+    only_b.add_region(CmpOperator::And, b)?;
+    Ok((only_a, only_b))
+}
+
+/// The cells of `fullin` that `ast` lacks and the cells of `ast` that `overlap` lacks.
+///
+/// `fullin` holds the cells wholly inside a region and `overlap` the cells it
+/// touches, so a Moc following the center rule lies between them and both
+/// results are empty.
 ///
 /// # Errors
 ///
 /// Any error combining the Mocs.
-pub fn differences(ast: &Moc, cds: &Moc) -> AstResult<(Moc, Moc)> {
-    let mut xor = ast.clone();
-    xor.add_region(CmpOperator::Xor, cds)?;
-    let mut ast_only = xor.clone();
-    ast_only.add_region(CmpOperator::And, ast)?;
-    let mut cds_only = xor;
-    cds_only.add_region(CmpOperator::And, cds)?;
-    Ok((ast_only, cds_only))
+pub fn bracket_violations(ast: &Moc, fullin: &Moc, overlap: &Moc) -> AstResult<(Moc, Moc)> {
+    let (below, _) = one_sided(fullin, ast)?;
+    let (above, _) = one_sided(ast, overlap)?;
+    Ok((below, above))
+}
+
+/// The cells of `overlap` that `fullin` lacks: those the region touches without containing.
+///
+/// # Errors
+///
+/// Any error combining the Mocs.
+pub fn overlap_only(fullin: &Moc, overlap: &Moc) -> AstResult<Moc> {
+    Ok(one_sided(overlap, fullin)?.0)
 }
 
 /// Why a Moc has no cells, when it has none.
@@ -403,7 +428,7 @@ mod tests {
         let case = stcs_case("allsky").unwrap();
         let d = read_sky_document(case.text).unwrap().unwrap();
         let mut plot = plot_of(&d, "allsky");
-        let cds = read_cds_moc(case.cds_moc.unwrap()).unwrap();
+        let cds = read_cds_moc(case.cds_overlap.unwrap()).unwrap();
         assert_eq!(cds.moc_length().unwrap(), 12);
         let cells = cell_polygons(&plot, &cds, 8).unwrap();
         assert_eq!(cells.len(), 12);
@@ -428,7 +453,7 @@ mod tests {
         // every cell that transforms badly or lies off the plot is skipped.
         let d = doc("ellipse");
         let plot = plot_of(&d, "ellipse");
-        let cds = read_cds_moc(stcs_case("allsky").unwrap().cds_moc.unwrap()).unwrap();
+        let cds = read_cds_moc(stcs_case("allsky").unwrap().cds_overlap.unwrap()).unwrap();
         let cells = cell_polygons(&plot, &cds, 8).unwrap();
         assert_eq!(cells.len(), 12);
         assert!(cells.iter().all(|c| c.graphics.is_none()));
@@ -464,20 +489,89 @@ mod tests {
         );
     }
 
+    fn moc_of(text: &str) -> Moc {
+        read_cds_moc(text).unwrap()
+    }
+
     #[test]
-    fn differences_are_split_by_side() {
-        let case = stcs_case("adass2010-figure1-nobox").unwrap();
-        let d = read_sky_document(case.text).unwrap().unwrap();
-        let ast = build_moc(d.region.as_ref(), 8, true).unwrap().moc;
-        let cds = read_cds_moc(case.cds_moc.unwrap()).unwrap();
-        let (ast_only, cds_only) = differences(&ast, &cds).unwrap();
-        assert!(ast_only.moc_length().unwrap() + cds_only.moc_length().unwrap() > 0);
-        let mut check = ast_only.clone();
-        check.add_region(CmpOperator::And, &cds).unwrap();
-        assert_eq!(check.moc_length().unwrap(), 0);
-        let mut check = cds_only.clone();
-        check.add_region(CmpOperator::And, &ast).unwrap();
-        assert_eq!(check.moc_length().unwrap(), 0);
+    fn a_moc_inside_the_bracket_has_no_violations() {
+        let ast = moc_of("8/100");
+        let (below, above) =
+            bracket_violations(&ast, &moc_of("8/100"), &moc_of("8/100-102")).unwrap();
+        assert_eq!(below.moc_length().unwrap(), 0);
+        assert_eq!(above.moc_length().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_missing_full_in_cell_is_below_and_a_cell_outside_the_overlap_is_above() {
+        let (below, above) = bracket_violations(
+            &moc_of("8/100 200"),
+            &moc_of("8/100 101"),
+            &moc_of("8/100-102"),
+        )
+        .unwrap();
+        assert_eq!(below.moc_length().unwrap(), 1);
+        assert_eq!(above.moc_length().unwrap(), 1);
+        assert_eq!(below.get_moc_string(false).unwrap().trim(), "8/101");
+        assert_eq!(above.get_moc_string(false).unwrap().trim(), "8/200");
+    }
+
+    #[test]
+    fn the_overlap_only_cells_are_those_the_full_in_set_lacks() {
+        let only = overlap_only(&moc_of("8/100 101"), &moc_of("8/100-102")).unwrap();
+        assert_eq!(only.get_moc_string(false).unwrap().trim(), "8/102");
+    }
+
+    /// The corpus rows whose AST Moc is empty while the CDS full-in set is not, each with the reason.
+    const EMPTY_AST_MOC_ROWS: &[(&str, &str)] = &[
+        (
+            "allsky",
+            "AllSky reads as a negated NullRegion, whose Moc C makes empty",
+        ),
+        (
+            "allsky-fillfactor",
+            "AllSky reads as a negated NullRegion, whose Moc C makes empty",
+        ),
+        (
+            "union-allsky",
+            "the Union simplifies to a negated NullRegion, whose Moc C makes empty",
+        ),
+        (
+            "timeinterval-allsky",
+            "the Interval's sky axes are unbounded, and C makes its Moc empty",
+        ),
+    ];
+
+    #[test]
+    fn every_corpus_moc_lies_within_the_cds_bracket() {
+        let mut checked = 0;
+        for case in stcs_cases() {
+            let (Some(overlap), Some(fullin), Some(order)) =
+                (case.cds_overlap, case.cds_fullin, case.moc_order)
+            else {
+                continue;
+            };
+            let d = read_sky_document(case.text).unwrap().unwrap();
+            let ast = build_moc(d.region.as_ref(), order, true).unwrap().moc;
+            let (below, above) =
+                bracket_violations(&ast, &moc_of(fullin), &moc_of(overlap)).unwrap();
+            let (below, above) = (below.moc_length().unwrap(), above.moc_length().unwrap());
+            if let Some((_, why)) = EMPTY_AST_MOC_ROWS.iter().find(|(n, _)| *n == case.name) {
+                // The AST Moc is empty, so every full-in cell is below it.
+                assert_eq!(ast.moc_length().unwrap(), 0, "{} ({why})", case.name);
+                // The full-in set of each is the twelve base cells.
+                assert_eq!(
+                    (below, above),
+                    (12, 0),
+                    "{} ({why}): {below}, {above}",
+                    case.name
+                );
+            } else {
+                assert_eq!((below, above), (0, 0), "{}", case.name);
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 20);
     }
 
     #[test]

@@ -234,7 +234,7 @@ pub(crate) const DOCUMENTS: [(&str, &str); 54] = [
     ),
 ];
 
-/// The CDS MOC texts, by corpus name.
+/// The CDS overlap MOC texts, by corpus name: the cells the region touches.
 const MOCS: [(&str, &str); 20] = [
     (
         "adass2010-figure1-nobox",
@@ -318,6 +318,92 @@ const MOCS: [(&str, &str); 20] = [
     ),
 ];
 
+/// The CDS full-in MOC texts, by corpus name: the cells wholly inside the region.
+const FULLIN_MOCS: [(&str, &str); 20] = [
+    (
+        "adass2010-figure1-nobox",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/adass2010-figure1-nobox.fullin.moc"),
+    ),
+    (
+        "allsky-fillfactor",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/allsky-fillfactor.fullin.moc"),
+    ),
+    (
+        "allsky",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/allsky.fullin.moc"),
+    ),
+    (
+        "circle-error-range",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/circle-error-range.fullin.moc"),
+    ),
+    (
+        "circle-position-error",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/circle-position-error.fullin.moc"),
+    ),
+    (
+        "compound-with-time",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/compound-with-time.fullin.moc"),
+    ),
+    (
+        "difference",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/difference.fullin.moc"),
+    ),
+    (
+        "ellipse",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/ellipse.fullin.moc"),
+    ),
+    (
+        "intersection-not",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/intersection-not.fullin.moc"),
+    ),
+    (
+        "misspelt-keyword",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/misspelt-keyword.fullin.moc"),
+    ),
+    (
+        "not",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/not.fullin.moc"),
+    ),
+    (
+        "polygon",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/polygon.fullin.moc"),
+    ),
+    (
+        "position-interval-fillfactor",
+        include_str!(
+            "../../starlink-ast/tests/fixtures/stcs/position-interval-fillfactor.fullin.moc"
+        ),
+    ),
+    (
+        "position-interval",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/position-interval.fullin.moc"),
+    ),
+    (
+        "stcs-ex1",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/stcs-ex1.fullin.moc"),
+    ),
+    (
+        "teb-timescale",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/teb-timescale.fullin.moc"),
+    ),
+    (
+        "timeinterval-allsky",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/timeinterval-allsky.fullin.moc"),
+    ),
+    (
+        "two-axis-box",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/two-axis-box.fullin.moc"),
+    ),
+    (
+        "union-allsky",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/union-allsky.fullin.moc"),
+    ),
+    (
+        "velocity-interval",
+        include_str!("../../starlink-ast/tests/fixtures/stcs/velocity-interval.fullin.moc"),
+    ),
+];
+
 /// A corpus document that reads to a Region on the sky.
 #[derive(Debug, Clone, Copy)]
 pub struct StcsCase {
@@ -327,8 +413,10 @@ pub struct StcsCase {
     pub text: &'static str,
     /// The order of the row's `moc=<order>`, or `None` for `moc=-`.
     pub moc_order: Option<i32>,
-    /// The CDS MOC text of the document when `moc_order` is `Some`.
-    pub cds_moc: Option<&'static str>,
+    /// The CDS overlap MOC text of the document (every cell the region touches) when `moc_order` is `Some`.
+    pub cds_overlap: Option<&'static str>,
+    /// The CDS full-in MOC text of the document (every cell wholly inside the region) when `moc_order` is `Some`.
+    pub cds_fullin: Option<&'static str>,
 }
 
 /// What a document reads to: its sky Region and the reader's warnings.
@@ -404,12 +492,14 @@ pub fn stcs_cases() -> Vec<StcsCase> {
         if !matches!(read_sky_document(text), Ok(Some(_))) {
             continue;
         }
-        let cds_moc = moc_order.and_then(|_| lookup(&MOCS, name));
+        let cds_overlap = moc_order.and_then(|_| lookup(&MOCS, name));
+        let cds_fullin = moc_order.and_then(|_| lookup(&FULLIN_MOCS, name));
         cases.push(StcsCase {
             name,
             text,
             moc_order,
-            cds_moc,
+            cds_overlap,
+            cds_fullin,
         });
     }
     cases
@@ -454,6 +544,10 @@ mod tests {
                 MOCS.iter().any(|(n, _)| n == name),
                 "{name}.moc is not built in"
             );
+            assert!(
+                FULLIN_MOCS.iter().any(|(n, _)| n == name),
+                "{name}.fullin.moc is not built in"
+            );
         }
     }
 
@@ -491,7 +585,7 @@ mod tests {
         assert_eq!(names, LISTED);
         let with_moc = stcs_cases()
             .iter()
-            .filter(|c| c.moc_order == Some(8) && c.cds_moc.is_some())
+            .filter(|c| c.moc_order == Some(8) && c.cds_overlap.is_some() && c.cds_fullin.is_some())
             .count();
         assert_eq!(with_moc, 20);
     }
