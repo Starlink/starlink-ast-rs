@@ -36,6 +36,13 @@
 //!   C's is, and still disagrees with the CDS MOC;
 //! - for a row with `moc=-`, that the port cannot read the document or the
 //!   CDS crate refuses it, so that every document both read is compared;
+//! - for a row with `stcs=yes` whose area is a Region the port makes a Moc
+//!   of, that the Moc at the row's order, or at `REFUSAL_ORDER` for
+//!   `moc=-`, has exactly the cells whose centers the center-rule oracle of
+//!   `common::stcs_oracle` finds inside the document's shapes, and is not
+//!   empty unless the row is in `EMPTY_AT_ORDER`; that a Region the port
+//!   makes no Moc of is one the oracle refuses too; and, for a document in
+//!   `CENTER_RULE_EXCLUDED`, that the port's Moc is still empty, as C's is;
 //! - that the `stc-s` crate parses it, by the IVOA grammar, exactly when its
 //!   row says `stcs=yes`.
 //!
@@ -58,6 +65,7 @@ use starlink_ast::error::{AstError, ErrorCode};
 use starlink_ast::regions::{CmpOperator, Moc, Region};
 use starlink_ast::{AnyObject, Channel, StcsChan};
 
+use super::common::stcs_oracle::{OracleError, center_rule_cells, flat_cells};
 use super::common::{native_dump, within_libm_rounding};
 use super::test_stcschan::read_doc;
 
@@ -85,6 +93,42 @@ const CDS_MOC_EXCLUDED: &[(&str, &str)] = &[
         "the Interval's sky axes are unbounded, and C makes its Moc empty where the CDS MOC is the whole sky",
     ),
 ];
+
+/// The documents whose Moc is not the center-rule oracle's cells, each with
+/// a diagnosis.
+///
+/// The AllSky documents are those of `CDS_MOC_EXCLUDED`, whose Moc C makes
+/// empty; the PointList is a Region with no area.
+const CENTER_RULE_EXCLUDED: &[(&str, &str)] = &[
+    (
+        "allsky",
+        "AllSky reads as a negated NullRegion, whose Moc C makes empty",
+    ),
+    (
+        "allsky-fillfactor",
+        "AllSky reads as a negated NullRegion, whose Moc C makes empty",
+    ),
+    (
+        "union-allsky",
+        "the Union simplifies to a negated NullRegion, whose Moc C makes empty",
+    ),
+    (
+        "timeinterval-allsky",
+        "the Interval's sky axes are unbounded, and C makes its Moc empty",
+    ),
+    (
+        "position",
+        "a PointList has no area; C makes its Moc empty where the overlap rule would give the containing cell",
+    ),
+];
+
+/// The compared documents whose Moc at their order has no cells, each with
+/// the reason; every other compared document must have cells, so that an
+/// empty pair cannot pass by accident.
+const EMPTY_AT_ORDER: &[(&str, &str)] = &[(
+    "circle-arcsec",
+    "a Circle of one arcsecond holds no cell center at order 8",
+)];
 
 /// The `delta_depth` the CDS MOC is made with: the shapes are rasterized
 /// at two orders deeper than the MOC's order.
@@ -249,25 +293,25 @@ fn area_of(name: &str, text: &str) -> AnyObject {
 /// lose cells two and three cells inside their corners), so the comparison
 /// would test the search rather than the Region.
 fn ast_moc(name: &str, region: &dyn Region, order: u8) -> (RangeMOC<u64, Hpx<u64>>, usize) {
+    let moc =
+        port_moc(region, order).unwrap_or_else(|e| panic!("{name}: the Region makes no Moc: {e}"));
+    let n = moc.moc_length().expect("the Moc has a length");
+    let cells = flat_cells(&moc, order);
+    (
+        RangeMOC::from_cells(order, cells.into_iter().map(|h| (order, h)), None),
+        n,
+    )
+}
+
+/// The port's Moc of `region` with MinOrder and MaxOrder both `order`, as
+/// [`ast_moc`] makes it, or the error adding the Region gives.
+fn port_moc(region: &dyn Region, order: u8) -> Result<Moc, AstError> {
     let mut moc = Moc::new();
     moc.set_max_order(i32::from(order))
         .expect("MaxOrder is valid");
     moc.set_min_order(i32::from(order));
-    moc.add_region(CmpOperator::Or, region)
-        .unwrap_or_else(|e| panic!("{name}: the Region makes no Moc: {e}"));
-    let n = moc.moc_length().expect("the Moc has a length");
-    let cells: Vec<(u8, u64)> = (0..n)
-        .map(|i| {
-            let (o, npix) = moc
-                .get_cell(i32::try_from(i).expect("cell index fits"))
-                .expect("cell exists");
-            (
-                u8::try_from(o).expect("order fits"),
-                u64::try_from(npix).expect("npix is not negative"),
-            )
-        })
-        .collect();
-    (RangeMOC::from_cells(order, cells.into_iter(), None), n)
+    moc.add_region(CmpOperator::Or, region)?;
+    Ok(moc)
 }
 
 /// The CDS MOC of document `text` at `order`.
@@ -820,6 +864,171 @@ fn excluded_documents_still_disagree() {
             c.away() > 0,
             "{name} now agrees with the CDS MOC; remove it from CDS_MOC_EXCLUDED ({why})"
         );
+    }
+}
+
+/// Up to ten cells of `cells` at `order`, each with its center in degrees.
+fn cells_with_centers<'a>(cells: impl Iterator<Item = &'a u64>, order: u8) -> String {
+    cells
+        .take(10)
+        .map(|&h| {
+            let (lon, lat) = cdshealpix::nested::center(order, h);
+            format!("{h} ({:.6}, {:.6})", lon.to_degrees(), lat.to_degrees())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The order a document's Moc is compared at: its `moc` order, or
+/// `REFUSAL_ORDER` for a `moc=-` row.
+fn center_rule_order(doc: &Document) -> u8 {
+    doc.moc_order.unwrap_or(REFUSAL_ORDER)
+}
+
+/// What comparing a `stcs=yes` document with the center-rule oracle gives.
+enum CenterRuleRow {
+    /// The area is not a Region, or the document gives an error.
+    NotARegion,
+    /// AST cannot make a Moc of the Region, and the oracle refuses the
+    /// document, with the oracle's reason: neither takes it for an area of
+    /// the sky.
+    AgreedNotASkyArea(OracleError),
+    /// AST's cells and the oracle's.
+    Cells {
+        ast: BTreeSet<u64>,
+        oracle: Result<BTreeSet<u64>, OracleError>,
+    },
+}
+
+/// Read `doc`'s area and make AST's cells and the oracle's at its order.
+///
+/// A Region AST cannot make a Moc of must be one the oracle refuses; a
+/// Region AST makes a Moc of but the oracle refuses fails the comparison
+/// unless it is excluded, so the two agree on which documents are areas of
+/// the sky.
+fn center_rule_row(doc: &Document) -> CenterRuleRow {
+    let name = &doc.name;
+    let text = text_of(name);
+    let order = center_rule_order(doc);
+    let (result, _) = read_doc(&text, true, false, false);
+    let area = match result {
+        Ok(Some(obj)) if obj.as_region().is_some() => obj,
+        _ => return CenterRuleRow::NotARegion,
+    };
+    let oracle = center_rule_cells(&text, order);
+    match port_moc(area.as_region().expect("a Region"), order) {
+        Err(ast_err) => match oracle {
+            Err(e) => CenterRuleRow::AgreedNotASkyArea(e),
+            Ok(cells) => panic!(
+                "{name}: AST makes no Moc of the Region ({ast_err}) but the oracle gives {} cells",
+                cells.len()
+            ),
+        },
+        Ok(moc) => CenterRuleRow::Cells {
+            ast: flat_cells(&moc, order),
+            oracle,
+        },
+    }
+}
+
+#[test]
+fn every_sky_region_matches_the_center_rule_oracle() {
+    let mut compared = 0;
+    let mut excluded = Vec::new();
+    let mut not_sky = Vec::new();
+    for doc in documents().iter().filter(|d| d.stcs_crate) {
+        let name = &doc.name;
+        let order = center_rule_order(doc);
+        let (ast, oracle) = match center_rule_row(doc) {
+            CenterRuleRow::NotARegion => continue,
+            CenterRuleRow::AgreedNotASkyArea(e) => {
+                not_sky.push(format!("{name}: {e}"));
+                continue;
+            }
+            CenterRuleRow::Cells { ast, oracle } => (ast, oracle),
+        };
+        if CENTER_RULE_EXCLUDED.iter().any(|(n, _)| n == name) {
+            excluded.push(name.clone());
+            continue;
+        }
+        let oracle = oracle.unwrap_or_else(|e| {
+            panic!("{name}: AST makes a Moc of the Region, but the oracle refuses it: {e}")
+        });
+        let ast_only: Vec<&u64> = ast.difference(&oracle).collect();
+        let oracle_only: Vec<&u64> = oracle.difference(&ast).collect();
+        assert!(
+            ast_only.is_empty() && oracle_only.is_empty(),
+            "{name} at order {order}: AST has {} cells, the oracle {}; {} only in AST's: [{}]; {} only in the oracle's: [{}]",
+            ast.len(),
+            oracle.len(),
+            ast_only.len(),
+            cells_with_centers(ast_only.iter().copied(), order),
+            oracle_only.len(),
+            cells_with_centers(oracle_only.iter().copied(), order),
+        );
+        if EMPTY_AT_ORDER.iter().any(|(n, _)| n == name) {
+            assert!(
+                ast.is_empty(),
+                "{name}: the Moc at order {order} now has {} cells; remove it from EMPTY_AT_ORDER",
+                ast.len()
+            );
+        } else {
+            assert!(
+                !ast.is_empty(),
+                "{name}: the Moc at order {order} is empty, and the oracle agrees; an empty pair compares nothing"
+            );
+        }
+        compared += 1;
+    }
+    // Every row is compared, excluded by name, or a Region that neither AST
+    // nor the oracle takes for an area of the sky.
+    for (name, why) in CENTER_RULE_EXCLUDED.iter().chain(EMPTY_AT_ORDER) {
+        assert!(
+            documents().iter().any(|d| d.name == *name && d.stcs_crate),
+            "{name} is listed ({why}) but is not a stcs=yes row of corpus.txt"
+        );
+    }
+    for (name, _) in CENTER_RULE_EXCLUDED {
+        assert!(
+            excluded.iter().any(|n| n == name),
+            "{name} is in CENTER_RULE_EXCLUDED but AST makes no Moc of it"
+        );
+    }
+    assert!(
+        compared > 0,
+        "no document was compared; not sky areas: {not_sky:?}"
+    );
+}
+
+#[test]
+fn every_center_rule_exclusion_still_differs() {
+    let docs = documents();
+    for (name, why) in CENTER_RULE_EXCLUDED {
+        let doc = docs
+            .iter()
+            .find(|d| d.name == *name)
+            .unwrap_or_else(|| panic!("{name} is excluded but is not in corpus.txt"));
+        let CenterRuleRow::Cells { ast, oracle } = center_rule_row(doc) else {
+            panic!("{name} is excluded but AST makes no Moc of it ({why})");
+        };
+        assert!(
+            ast.is_empty(),
+            "{name}: the port's Moc is no longer empty, as C's is ({why})"
+        );
+        match oracle {
+            Ok(cells) => assert!(
+                cells != ast,
+                "{name} now matches the center-rule oracle; remove it from CENTER_RULE_EXCLUDED ({why})"
+            ),
+            // A PointList is the one area the oracle refuses for having
+            // none.
+            Err(OracleError::NoArea)
+                if matches!(
+                    read_doc(&text_of(name), true, false, false).0,
+                    Ok(Some(AnyObject::PointList(_)))
+                ) => {}
+            Err(e) => panic!("{name}: the oracle refuses it: {e} ({why})"),
+        }
     }
 }
 

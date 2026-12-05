@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 pub mod plot;
+pub mod stcs_oracle;
 pub mod svg_elements;
 
 /// Compare two native (`.ast`) serializations: byte-equal, except that a
