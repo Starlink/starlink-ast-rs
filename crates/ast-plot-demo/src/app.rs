@@ -397,7 +397,7 @@ pub struct DemoApp {
     drawing: Option<Drawing>,
     stcs_drawing: Option<CachedStcsDrawing>,
     scenes: SceneCache,
-    /// The zoom and pan of the STC-S sky picture.
+    /// The zoom and pan of the 2-D picture, an STC-S sky or a Plot grid.
     sky_view: SkyView,
 }
 
@@ -465,6 +465,44 @@ impl DemoApp {
             self.stcs_doc = Some((index, read));
         }
         self.reset_attributes();
+    }
+
+    /// Select 2-D case `index` and reset the attributes.
+    pub fn select_case(&mut self, index: usize) {
+        (self.selected, self.selected3d, self.selected_stcs) = (index, None, None);
+        self.sky_view = SkyView::default();
+        self.reset_attributes();
+    }
+
+    /// The view of the 2-D picture in `rect` after this frame's gestures:
+    /// a double-click resets it, a drag pans it and the wheel zooms it about
+    /// the pointer while the pointer is over the picture.
+    fn sky_gestures(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, rect: Rect) -> SkyView {
+        let before = self.sky_view;
+        let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+        if response.double_clicked() {
+            self.sky_view = SkyView::default();
+        }
+        let delta = response.drag_delta();
+        if delta != egui::Vec2::ZERO {
+            self.sky_view = panned(self.sky_view, delta, rect);
+        }
+        if response.hovered() {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            let pointer = ui.input(|i| i.pointer.hover_pos());
+            if let (true, Some(pointer)) = (scroll != 0.0, pointer) {
+                self.sky_view = zoomed(self.sky_view, scroll, pointer, rect);
+            }
+        }
+        // A panel that shrank leaves the pan beyond its new limit.
+        self.sky_view = panned(self.sky_view, egui::Vec2::ZERO, rect);
+        // The status panel was laid out first and names the zoom to one
+        // decimal, so only a change it would show needs another pass; a pan
+        // never does.
+        if status_with_zoom("", self.sky_view.zoom) != status_with_zoom("", before.zoom) {
+            ctx.request_discard("the sky view's zoom changed");
+        }
+        self.sky_view
     }
 
     /// The MOC controls of the top bar, for STC-S case `index`.
@@ -597,7 +635,7 @@ impl eframe::App for DemoApp {
                 let before = (self.selected, self.selected3d, self.selected_stcs);
                 // The 3-D group comes first, then the STC-S group, and the
                 // popup is tall enough to show both without scrolling.
-                let mut picked_stcs = None;
+                let (mut picked_stcs, mut picked_case) = (None, None);
                 ComboBox::from_label("Case")
                     .selected_text(self.selected_name())
                     .height(COMBO_HEIGHT)
@@ -626,13 +664,15 @@ impl eframe::App for DemoApp {
                                 && self.selected_stcs.is_none()
                                 && self.selected == i;
                             if ui.selectable_label(on, case.name).clicked() {
-                                (self.selected, self.selected3d, self.selected_stcs) =
-                                    (i, None, None);
+                                picked_case = Some(i);
                             }
                         }
                     });
                 if let Some(i) = picked_stcs {
                     self.select_stcs(i);
+                }
+                if let Some(i) = picked_case {
+                    self.select_case(i);
                 }
                 // The button is drawn on every frame, so the row keeps its
                 // layout on the frame a new case is picked.
@@ -676,6 +716,14 @@ impl eframe::App for DemoApp {
                 }
             });
             self.stcs_panel(ctx, i);
+        } else if self.selected3d.is_none() {
+            // A Plot grid has no status of its own; the zoom alone makes one.
+            let status = status_with_zoom("", self.sky_view.zoom);
+            if !status.is_empty() {
+                TopBottomPanel::bottom("status").show(ctx, |ui| {
+                    ui.label(status);
+                });
+            }
         }
         CentralPanel::default().show(ctx, |ui| {
             let rect = ui.available_rect_before_wrap();
@@ -737,42 +785,9 @@ impl eframe::App for DemoApp {
                 return;
             }
             if let Some(i) = stcs {
-                let before = self.sky_view;
-                let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
-                if response.double_clicked() {
-                    self.sky_view = SkyView::default();
-                }
-                let delta = response.drag_delta();
-                if delta != egui::Vec2::ZERO {
-                    self.sky_view = panned(self.sky_view, delta, rect);
-                }
-                if response.hovered() {
-                    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-                    let pointer = ui.input(|i| i.pointer.hover_pos());
-                    if let (true, Some(pointer)) = (scroll != 0.0, pointer) {
-                        self.sky_view = zoomed(self.sky_view, scroll, pointer, rect);
-                    }
-                }
-                // A panel that shrank leaves the pan beyond its new limit.
-                self.sky_view = panned(self.sky_view, egui::Vec2::ZERO, rect);
-                // The status panel was laid out first and names the zoom to
-                // one decimal, so only a change it would show needs another
-                // pass; a pan never does.
-                if status_with_zoom("", self.sky_view.zoom) != status_with_zoom("", before.zoom) {
-                    ctx.request_discard("the sky view's zoom changed");
-                }
-                let view = self.sky_view;
-                let center = rect.center();
+                let view = self.sky_gestures(ctx, ui, rect);
                 match self.stcs_drawing(ctx, i, rect, foreground, background) {
-                    Ok(drawing) => {
-                        let painter = ui.painter().with_clip_rect(rect);
-                        if view == SkyView::default() {
-                            painter.extend(drawing.shapes.iter().cloned());
-                        } else {
-                            painter
-                                .extend(drawing.shapes.iter().map(|s| map_shape(view, center, s)));
-                        }
-                    }
+                    Ok(drawing) => paint_sky(ui, rect, view, &drawing.shapes),
                     Err(message) => {
                         // The allocation moved the cursor past the rect, so
                         // the message is placed inside it.
@@ -782,6 +797,7 @@ impl eframe::App for DemoApp {
                 }
                 return;
             }
+            let view = self.sky_gestures(ctx, ui, rect);
             let key = DrawingKey::new(
                 self.selected,
                 &self.applied,
@@ -796,13 +812,27 @@ impl eframe::App for DemoApp {
                 self.drawing = Some(Drawing { key, result });
             }
             match self.drawing.as_ref().map(|d| &d.result) {
-                Some(Ok(shapes)) => ui.painter().extend(shapes.iter().cloned()),
+                Some(Ok(shapes)) => paint_sky(ui, rect, view, shapes),
                 Some(Err(message)) => {
-                    ui.colored_label(ui.visuals().error_fg_color, message);
+                    // The allocation moved the cursor past the rect, so the
+                    // message is placed inside it.
+                    let text = egui::RichText::new(message).color(ui.visuals().error_fg_color);
+                    ui.put(rect, egui::Label::new(text));
                 }
                 None => {}
             }
         });
+    }
+}
+
+/// Paint `shapes`, drawn for `rect`, through `view`, clipped to `rect`.
+fn paint_sky(ui: &egui::Ui, rect: Rect, view: SkyView, shapes: &[Shape]) {
+    let painter = ui.painter().with_clip_rect(rect);
+    if view == SkyView::default() {
+        painter.extend(shapes.iter().cloned());
+    } else {
+        let center = rect.center();
+        painter.extend(shapes.iter().map(|s| map_shape(view, center, s)));
     }
 }
 
@@ -913,7 +943,6 @@ mod tests {
         // Enough passes for the view to settle: the wheel's smoothing may
         // change it again in the pass that follows a change.
         ctx.options_mut(|o| o.max_passes = 10.try_into().unwrap());
-        let stcs = app.selected_stcs.is_some();
         let mut frame = |events: Vec<egui::Event>| {
             let input = RawInput {
                 screen_rect: Some(screen),
@@ -924,12 +953,12 @@ mod tests {
                 eframe::App::update(app, ctx, &mut eframe::Frame::_new_kittest());
             })
         };
-        // A fresh context draws the STC-S picture in its first pass, which
-        // spends the one extra pass the default allows; the frame under test
-        // then starts with the drawing cached, as in a running window.
-        if stcs {
-            frame(Vec::new());
-        }
+        // A fresh context knows no widgets in its first pass, so nothing can be
+        // hovered, and it draws an STC-S picture in that pass, which spends
+        // the one extra pass the default allows; the frames under test then
+        // start with the widgets known and the drawing cached, as in a
+        // running window.
+        frame(Vec::new());
         let mut output = None;
         for events in frames {
             output = Some(frame(events));
@@ -1096,6 +1125,115 @@ mod tests {
                 .any(|t| t.starts_with("Order 8: 154 cells") && t.ends_with("; zoom 2.0×")),
             "{texts:?}"
         );
+    }
+
+    /// Every point of every path and line segment in `shapes`, in order.
+    fn line_points<'a>(shapes: impl IntoIterator<Item = &'a Shape>) -> Vec<Pos2> {
+        shapes
+            .into_iter()
+            .flat_map(|s| match s {
+                Shape::Path(p) => p.points.clone(),
+                Shape::LineSegment { points, .. } => points.to_vec(),
+                _ => Vec::new(),
+            })
+            .collect()
+    }
+
+    /// The line points of the grid in `output` with their clip rectangle:
+    /// the clip rectangle holding the most path and line-segment points, the
+    /// central panel's, since the bars draw only a few such shapes.
+    fn grid_lines(output: &egui::FullOutput) -> (Vec<Pos2>, Rect) {
+        let mut by_clip: Vec<(Rect, Vec<Pos2>)> = Vec::new();
+        for c in &output.shapes {
+            let points = line_points([&c.shape]);
+            if points.is_empty() {
+                continue;
+            }
+            match by_clip.iter_mut().find(|(r, _)| *r == c.clip_rect) {
+                Some((_, all)) => all.extend(points),
+                None => by_clip.push((c.clip_rect, points)),
+            }
+        }
+        let (clip, points) = by_clip
+            .into_iter()
+            .max_by_key(|(_, p)| p.len())
+            .expect("a grid was drawn");
+        (points, clip)
+    }
+
+    #[test]
+    fn a_zoomed_plot_grid_scales_its_lines_and_shows_the_factor() {
+        let mut app = DemoApp::default();
+        let first = update(&mut app);
+        assert!(!grid_lines(&first).0.is_empty());
+        assert!(
+            !texts(&first).iter().any(|t| t.contains("zoom")),
+            "no status at 1x"
+        );
+        let view = SkyView {
+            zoom: 4.0,
+            pan: Vec2::new(10.0, 0.0),
+        };
+        app.sky_view = view;
+        let output = update(&mut app);
+        let (shown, clip) = grid_lines(&output);
+        // The status strip under the picture shrank the panel, so the grid
+        // was drawn again; the cached drawing is the unmapped picture of
+        // this very frame.
+        let drawn = app.drawing.as_ref().unwrap().result.as_ref().unwrap();
+        let drawn = line_points(drawn.iter());
+        assert!(!drawn.is_empty());
+        assert_eq!(drawn.len(), shown.len());
+        let center = clip.center();
+        for (&p, &q) in drawn.iter().zip(&shown) {
+            let expected = center + view.zoom * (p - center) + view.pan;
+            assert!(
+                (q - expected).length() < 0.01,
+                "{p:?} -> {q:?}, expected {expected:?}"
+            );
+        }
+        assert!(
+            shown.iter().any(|q| !clip.contains(*q)),
+            "the zoomed grid spills past the clip"
+        );
+        assert!(clip.width() < SCREEN.width() && clip.height() < SCREEN.height());
+        let texts = texts(&output);
+        assert!(texts.contains(&"zoom 4.0×".to_owned()), "{texts:?}");
+    }
+
+    #[test]
+    fn a_wheel_zoom_over_a_plot_grid_shows_the_factor_in_the_same_frame() {
+        let mut app = DemoApp::default();
+        let center = SCREEN.center();
+        let events = vec![
+            egui::Event::PointerMoved(center),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, 50.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let output = update_with(&mut app, SCREEN, events);
+        assert!(app.sky_view.zoom > 1.0, "{:?}", app.sky_view);
+        let expected = format!("zoom {:.1}×", app.sky_view.zoom);
+        let texts = texts(&output);
+        assert!(texts.contains(&expected), "{texts:?}");
+    }
+
+    #[test]
+    fn selecting_a_plot_case_resets_the_sky_view() {
+        let mut app = polygon_app();
+        app.sky_view = SkyView {
+            zoom: 3.0,
+            pan: Vec2::new(5.0, -5.0),
+        };
+        app.select_case(1);
+        assert_eq!(app.sky_view, SkyView::default());
+        assert_eq!(
+            (app.selected, app.selected3d, app.selected_stcs),
+            (1, None, None)
+        );
+        assert_eq!(app.edit, app.cases[1].attr);
     }
 
     #[test]

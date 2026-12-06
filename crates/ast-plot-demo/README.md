@@ -6,6 +6,10 @@ Pick one of the grid test cases from the "Case" menu.
 Each is a FITS header, a plot box and some Plot attributes, the same cases `starlink-ast`'s grid tests draw.
 Edit the attributes in the field beside it, in the C library's `astSet` syntax (`Grid=1,Labelling=interior,Colour(axes)=3`), and press Enter to redraw; "Reset" restores the case's own attributes.
 The grid is redrawn to fill the window when it is resized, and follows the light or dark theme.
+Over the picture, the mouse wheel zooms about the pointer, 1.1-fold per 50 points, from 1 to 50 times; dragging pans, no further than the picture's edge; a double-click shows the whole picture again.
+The view keeps through attribute changes and resets when another case is chosen.
+The grid's labels move with the picture rather than being laid out again, so zoomed in they drift off the window with the grid's edges.
+While the factor is not 1 a status line under the picture names it, `zoom 4.0×`.
 
 ```shell
 cargo run -p ast-plot-demo --release
@@ -43,9 +47,7 @@ The grid is drawn on a synthesized ICRS sky centered on the barycenter of the re
 The region's outline is drawn through the Plot, and a `position` document (a PointList) is drawn as a marker.
 The right side panel shows the document's STC-S text and the reader's warnings.
 
-Over the picture, the mouse wheel zooms about the pointer, 1.1-fold per 50 points, from 1 to 50 times; dragging pans, no further than the picture's edge; a double-click shows the whole picture again.
-The view keeps through order, layer and attribute changes and resets when another case is chosen.
-The grid's labels move with the picture rather than being laid out again, so zoomed in they drift off the window with the grid's edges.
+The wheel, drag and double-click gestures of the 2-D cases work here too, and the view keeps through order, layer and attribute changes.
 When the factor is not 1 the status line ends with it, `zoom 4.0×`, and with the MOC off the line shows the factor alone.
 
 The controls are:

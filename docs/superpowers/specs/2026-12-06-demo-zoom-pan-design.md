@@ -12,14 +12,13 @@ The wheel zooms, dragging pans, as in the 3-D view.
 
 ## Goals
 
-- Wheel zoom about the pointer, drag pan and a double-click reset in the 2-D STC-S view, with the 3-D view's step (1.1-fold per 50 points of scroll) and a zoom range of 1 to 50 times.
+- Wheel zoom about the pointer, drag pan and a double-click reset in the 2-D views, the STC-S sky and the plain Plot grids alike, with the 3-D view's step (1.1-fold per 50 points of scroll) and a zoom range of 1 to 50 times.
 - The view survives changes of order, layers and attributes, so a spot can be zoomed into and the order raised to see the smaller cells appear there, and resets when the case changes.
 - Dragging and zooming cost no rebuild of the plot or the Mocs: the shapes drawn for the panel are mapped point by point.
 - The status line names the zoom factor.
 
 ## Non-goals
 
-- Zoom or pan in the plain 2-D cases (the grid demos); they have no small features to inspect.
 - Re-laying out the grid, its ticks or its labels for the visible window; when zoomed in the labels drift off-screen with the grid's edges, and the status line's factor says where the view is.
 - Touch or keyboard gestures.
 
@@ -31,13 +30,14 @@ The wheel zooms, dragging pans, as in the 3-D view.
 
 ## The design
 
-The view state is a zoom factor and a pan offset in panel points, held with the other STC-S view state and reset when an STC-S case is selected.
+The view state is a zoom factor and a pan offset in panel points, one for the 2-D picture whichever kind it is, reset when a case is selected.
 A wheel event over the panel multiplies the factor by 1.1 to the power of the scroll in 50-point units (positive scroll zooms in), clamped to 1 to 50, and adjusts the pan so the sky point under the pointer stays under it.
 A drag adds its delta to the pan; a double-click resets both.
 The pan is clamped so the picture's edge never passes the panel's edge, to `(zoom - 1)` times half the panel size on each axis, which makes the pan 0 when the factor is 1 and keeps the panel from showing only blank.
 The map applied to each shape is `p' = c + zoom * (p - c) + pan` for every position `p`, where `c` is the panel's center; stroke widths, radii and font sizes are untouched, and the painter uses the panel as its clip rectangle.
 The map covers every shape kind the drawing produces: paths and line segments, circles (markers), rectangles, meshes (cell fills) and text (labels).
 The status line gains "; zoom N.N×" when the factor is not 1, the status line's own clause separator; with the MOC off, when the line is otherwise empty, it reads "zoom N.N×" alone.
+A Plot grid case has no status line of its own, so one appears, reading "zoom N.N×", only while the factor is not 1.
 The README's STC-S section describes the gestures beside the existing controls.
 
 ## Tests
