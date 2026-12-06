@@ -2286,7 +2286,8 @@ The `timeid = TIME_ID;` that should follow `look_for = TIME_SCALE;` is inside th
 The next property is stored in the KeyMap pointer, still NULL, and `astMapPut0C` segfaults; `Time TT MJD 50000` read through `astRead` does this (an oracle probe on Linux x86_64, at upstream 37f52a20).
 The port reads the sub-phrase as the comment intends, as `read_props` in `crates/starlink-ast/src/channel/stcschan/read.rs` sets the time identifier for `Time` too.
 A C fix: move `timeid = TIME_ID;` out of the comment.
-The STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/time-identifier.stcs` (`Time TT MJD 50000.0`) holds it: its three expectation files were written by the port and are byte for byte what the C library at 37f52a20 gives with that fix applied (an oracle probe on Linux x86_64); the fix is `57d97fc0` on `u/timj/stcs-corpus`, which goes upstream with the corpus.
+The STC-S corpus document `crates/starlink-ast/tests/fixtures/stcs/time-identifier.stcs` (`Time TT MJD 50000.0`) holds it: its three expectation files were written by the port and are byte for byte what the C library at 37f52a20 gives with that fix applied (an oracle probe on Linux x86_64).
+The fix is `57d97fc0`, merged upstream in Starlink/ast PR 123 (`82aabf65`, 2026-12-05), which the pin now follows; the port's reader was never affected, so nothing in the port changes.
 
 ### The StcsChan test compares the PROPS KeyMap with a fixture it does not match
 

@@ -418,14 +418,33 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 
 ## 8. Upstream syncs
 
-### Pending upstream: `u/timj/stcs-corpus` at `be4ee066`
+### Done: sync to `82aabf65` (Starlink/ast PR 123)
 
-The branch `u/timj/stcs-corpus` in `reference/starlink-ast`, eight commits on `37f52a20` with head `be4ee066`, is waiting to be pushed and merged upstream.
-It holds the `stcschan.c` fix for a time sub-phrase starting with `Time` (`57d97fc0`), the `!*status` fix in `stcschan-demo4.c` and `stcschan-demo5.c` (`665f1823`), the STC-S corpus `fixtures/stcs/` and the demo inputs `fixtures/programs/stcschan-demos/` mirrored from this repository, the C checker `check_stcs_corpus` with one `stcs_corpus_<name>` ctest per `corpus.txt` row, `teststcschan.c` comparing the regenerated `stcschan-test1-doc3-props.ast` as dump text, and the `headers.oracle` section of `programs/stcschan-demos/stcs-ex1-field.head` (`f4957c34`).
-`7bb34419` has the checker compare the warnings of each write with `.write-warnings` and read back every written text, `5fa64ee5` adds the corpus documents of the final review, 54 rows in all, and `8ce0a8c4` and `f07a7498` copy `docs/reports/2026-12-02-stcschan-c-defects.md` verbatim into the C repository's `docs/issues/`, the second with defect 19, and `be4ee066` cites the CDS issues filed for the `moc` and `stc-s` crates in the report and the corpus.
-`teststcschan.c` compares its PROPS dump as text, which is arithmetic-only, so it is expected to be byte-exact on macOS too, which the macOS CI run of the C pull request will confirm.
-The superproject's pin stays at `37f52a20`, so the `fixture-mirror` CI job is red until the branch merges upstream; the pin then moves as a sync under the protocol in `CLAUDE.md`, after which `fixture-mirror` is green again.
-`tools/oracle_fixtures/check_probes_fresh.sh fixture_full_dump_probe` reports SAME at the pinned submodule too, as it dumps this repository's fixture tree (`probes.tsv` runs it in `crates/starlink-ast/tests/fixtures`) and none of those dumps passes through the `stcschan.c` fix.
+The pin moved from `37f52a20` to `82aabf65` (Starlink/ast PR #123 `stcs-corpus`: 19 commits and one merge), in one commit on `u/timj/stcschan`, done 2026-12-05.
+The range holds one library change, the `stcschan.c` fix for a time sub-phrase starting with `Time` (`57d97fc0`), which the port's reader never shared, so no port code changes; otherwise it is the STC-S corpus and its C checker, the `teststcschan.c` PROPS comparison, the two demo programs' `!*status` fix, the C-defects report copied into `docs/issues/`, the `wcsdiff` expectations row for the STC-S demonstration header, and documents.
+No `wcslib/`, `pal/`, `erfa/`, `ast_err.msg` or `sun_master.tex` change, so there is no golden recapture and no guide change, and `c-headers.tsv` is unchanged at the new pin (the `stcschan.c` prologue's history grew; its documented headers did not).
+
+| Commit | Verdict | What changed | What the port did |
+|---|---|---|---|
+| `57d97fc0` `stcschan.c` `ReadProps` | ported (with the class, 2026-12-03) | `timeid = TIME_ID` moves out of the comment it sat in, so a time sub-phrase starting with `Time` is recorded instead of crashing | The port's `read_props` already set the identifier; the quirks entry "An STC-S description starting with a `Time` sub-phrase crashes the reader" now records the fix as merged |
+| `665f1823` `stcschan-demo4.c`, `stcschan-demo5.c` | ported (with the demos, 2026-12-03) | the programs test `!*status` rather than the address of `status`, so the warnings they describe are displayed | The port's demos display the warnings (defect 10 of the report) |
+| `f4957c34` to `61383566`, `56b4b69a`, `e916cb84` the C corpus checker | n/a (C tooling mirroring the port's corpus) | `check_stcs_corpus` with one `stcs_corpus_<name>` ctest per row, a `--write` mode, numeric comparison by `astEQUAL` on every platform, `compare_dumps` selftests, `teststcschan.c` comparing its PROPS dump as text | The port's `test_stcschan_corpus.rs` is the other consumer of the one tree; its comparator is `within_libm_rounding` until it adopts `astEQUAL` (§5) |
+| `5fa64ee5`, `34ecea17`, `a5ae11d7`, `bf4cf033`, `4869c0d6`, `4f4925f3`, `7e6f075a` `fixtures/stcs/` | fixtures | the 54-row corpus, `README.md` and `corpus.txt` with the C library as the source, the `.moc` and `.fullin.moc` files, the CDS issue citations and the center-rule oracle sentence | Already byte for byte the port's tree (`tools/fixtures/check_mirror.sh` matches at the new pin) |
+| `a8173d6c` `wcsdiff-expected.txt` | fixtures | the row for `programs/stcschan-demos/stcs-ex1-field.head` (`AGREE`) | Re-copied into `tests/fixtures/oracle/`; nothing in the port consumes the rows |
+| `8ce0a8c4`, `f07a7498`, `c059e9e4`, `bf4cf033`, `4869c0d6`, the newsfragments, `PLAN.md`, CMake | n/a (documentation and build) | the defects report and its corrections in `docs/issues/`, the upstream design, the fragments, the test wiring | — |
+| `82aabf65` merge | merge | — | — |
+
+What the pin move left stale, each regenerated or left alone:
+
+| Corpus | Case | What changed |
+|---|---|---|
+| Fixtures | `fixtures/oracle/wcsdiff-expected.txt` | Re-copied from the C tree; `tools/fixtures/check_mirror.sh` matches. Closed |
+| Audit citations | the 42 checklists of `docs/audits/mapmerge/` and `REPAIRED` in `test_audit_citations.rs` | Pin line moved to `82aabf65`; `stcschan.c` is not cited there |
+| Docs | `guide/README.md`, `docs/issues/c-library-quirks.md` | The re-check line names `82aabf65` (`sun_master.tex` unchanged since `6691f492`); the `Time` sub-phrase quirk records the fix as merged |
+| Probe oracle | `frame_api_probe`, `plot_frame_methods_probe`, `hardening_probe` | The first two differ between the two captures by clock values only, as at every move; not a move. `hardening_probe` prints the pin in its header comment, so its `cases.rs` is regenerated to name `82aabf65`. No other probe changed: the range's one library change is in `ReadProps`, and `stcschan_read_probe`, the only probe that links StcsChan, is the same at both pins |
+
+Gates, run on this host (Linux x86_64) with `LD_PRELOAD` of the build's `libast_pal.so.9` and `libast_cminpack.so.9` (the `check_corpus_fresh.sh` oracle links the conda environment's copies otherwise and every case reports `STRUCTURAL -1 -1`): the reference library was rebuilt in place with cmake; its `ctest` rows `teststcschan_c`, the 54 `stcs_corpus_*`, `transform_oracle_*` and `keymap_mapsz` pass (64 of 64); `check_corpus_fresh.sh` 109 reproduced and 0 card, numeric or structural drift; `check_simplify_fresh.sh` 513 fresh, 5 numeric (platform drift) and 0 card; `check_c_headers_fresh.sh` passes; the `meta` program passes (146); clippy and fmt are clean.
+`check_probes_fresh.sh --capture` at both pins (151 probes each; the old pin built from a detached worktree with the reference build's options) differs in the two clock probes and the hardening probe's pin line only; against the committed `cases.rs` files, 31 probes report DIFFERS at both pins alike, which is platform drift of captures taken elsewhere, not this move.
 
 ### Done: sync to `37f52a20` (Starlink/ast PRs 119, 120 and 122)
 
