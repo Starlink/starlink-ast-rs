@@ -14,7 +14,7 @@ use crate::cases::{DemoCase, MIN_SIDE, build_plot, cases, graphics_box, plot_box
 use crate::cases_stcs::{StcsCase, read_sky_document, stcs_cases};
 use crate::cases3d::{DemoCase3d, cases3d, record_scene};
 use crate::grf::{EguiGrf, UnitGrf};
-use crate::sky_view;
+use crate::sky_view::{self, SkyView, map_shape, panned, status_with_zoom, zoomed};
 use crate::stcs_view::{
     DocumentRead, MocCache, MocSettings, StcsCaseDraw, StcsDrawing, cds_available, draw_stcs_case,
     read_document,
@@ -397,6 +397,8 @@ pub struct DemoApp {
     drawing: Option<Drawing>,
     stcs_drawing: Option<CachedStcsDrawing>,
     scenes: SceneCache,
+    /// The zoom and pan of the STC-S sky picture.
+    sky_view: SkyView,
 }
 
 impl Default for DemoApp {
@@ -428,6 +430,7 @@ impl DemoApp {
             drawing: None,
             stcs_drawing: None,
             scenes: SceneCache::default(),
+            sky_view: SkyView::default(),
         }
     }
 
@@ -454,6 +457,7 @@ impl DemoApp {
     pub fn select_stcs(&mut self, index: usize) {
         self.selected_stcs = Some(index);
         self.selected3d = None;
+        self.sky_view = SkyView::default();
         if self.stcs_doc.as_ref().is_none_or(|(i, _)| *i != index) {
             let read = read_sky_document(self.stcs[index].text)
                 .map(|doc| doc.map(Rc::new))
@@ -659,8 +663,9 @@ impl eframe::App for DemoApp {
             // central panel, which egui lays out after this one.
             TopBottomPanel::bottom("status").show(ctx, |ui| {
                 if let Some(Ok(drawing)) = self.stcs_drawing.as_ref().map(|d| &d.result) {
-                    if !drawing.status.is_empty() {
-                        ui.label(&drawing.status);
+                    let status = status_with_zoom(&drawing.status, self.sky_view.zoom);
+                    if !status.is_empty() {
+                        ui.label(status);
                     }
                     for error in &drawing.errors {
                         ui.colored_label(ui.visuals().error_fg_color, error);
@@ -732,10 +737,47 @@ impl eframe::App for DemoApp {
                 return;
             }
             if let Some(i) = stcs {
+                let before = self.sky_view;
+                let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+                if response.double_clicked() {
+                    self.sky_view = SkyView::default();
+                }
+                let delta = response.drag_delta();
+                if delta != egui::Vec2::ZERO {
+                    self.sky_view = panned(self.sky_view, delta, rect);
+                }
+                if response.hovered() {
+                    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+                    let pointer = ui.input(|i| i.pointer.hover_pos());
+                    if let (true, Some(pointer)) = (scroll != 0.0, pointer) {
+                        self.sky_view = zoomed(self.sky_view, scroll, pointer, rect);
+                    }
+                }
+                // A panel that shrank leaves the pan beyond its new limit.
+                self.sky_view = panned(self.sky_view, egui::Vec2::ZERO, rect);
+                // The status panel was laid out first and names the zoom to
+                // one decimal, so only a change it would show needs another
+                // pass; a pan never does.
+                if status_with_zoom("", self.sky_view.zoom) != status_with_zoom("", before.zoom) {
+                    ctx.request_discard("the sky view's zoom changed");
+                }
+                let view = self.sky_view;
+                let center = rect.center();
                 match self.stcs_drawing(ctx, i, rect, foreground, background) {
-                    Ok(drawing) => ui.painter().extend(drawing.shapes.iter().cloned()),
+                    Ok(drawing) => {
+                        let painter = ui.painter().with_clip_rect(rect);
+                        if view == SkyView::default() {
+                            painter.extend(drawing.shapes.iter().cloned());
+                        } else {
+                            painter
+                                .extend(drawing.shapes.iter().map(|s| map_shape(view, center, s)));
+                        }
+                    }
                     Err(message) => {
-                        ui.colored_label(ui.visuals().error_fg_color, message);
+                        // The allocation moved the cursor past the rect, so
+                        // the message is placed inside it.
+                        let text = egui::RichText::new(message).color(ui.visuals().error_fg_color);
+                        ui.put(rect, egui::Label::new(text));
                     }
                 }
                 return;
@@ -771,7 +813,7 @@ mod tests {
     use crate::cases_stcs::stcs_cases;
     use crate::cases3d::{DemoCase3d, cases3d, record_scene};
     use crate::test_support::run;
-    use eframe::egui::{self, Color32, Pos2, RawInput, Rect, Shape};
+    use eframe::egui::{self, Color32, Pos2, RawInput, Rect, Shape, Vec2};
     use starlink_ast::grf::{Camera, Orbit};
 
     fn draw(rect: Rect, attr: &str) -> Result<Vec<Shape>, String> {
@@ -847,16 +889,52 @@ mod tests {
             .collect()
     }
 
-    /// One frame of `app` on a 1000 by 700 screen.
+    /// The screen of the frame tests.
+    const SCREEN: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(1000.0, 700.0));
+
+    /// One frame of `app` on the 1000 by 700 screen.
     fn update(app: &mut DemoApp) -> egui::FullOutput {
+        update_with(app, SCREEN, Vec::new())
+    }
+
+    /// One frame of `app` on `screen` with `events` as the input.
+    fn update_with(app: &mut DemoApp, screen: Rect, events: Vec<egui::Event>) -> egui::FullOutput {
+        update_frames(app, screen, vec![events])
+    }
+
+    /// One frame of `app` on `screen` per entry of `frames`, each with that
+    /// entry's events as its input, on one context; the last frame's output.
+    fn update_frames(
+        app: &mut DemoApp,
+        screen: Rect,
+        frames: Vec<Vec<egui::Event>>,
+    ) -> egui::FullOutput {
         let ctx = egui::Context::default();
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(1000.0, 700.0))),
-            ..Default::default()
+        // Enough passes for the view to settle: the wheel's smoothing may
+        // change it again in the pass that follows a change.
+        ctx.options_mut(|o| o.max_passes = 10.try_into().unwrap());
+        let stcs = app.selected_stcs.is_some();
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                eframe::App::update(app, ctx, &mut eframe::Frame::_new_kittest());
+            })
         };
-        ctx.run(input, |ctx| {
-            eframe::App::update(app, ctx, &mut eframe::Frame::_new_kittest());
-        })
+        // A fresh context draws the STC-S picture in its first pass, which
+        // spends the one extra pass the default allows; the frame under test
+        // then starts with the drawing cached, as in a running window.
+        if stcs {
+            frame(Vec::new());
+        }
+        let mut output = None;
+        for events in frames {
+            output = Some(frame(events));
+        }
+        output.expect("at least one frame")
     }
 
     #[test]
@@ -906,6 +984,195 @@ mod tests {
         let mut app = DemoApp::default();
         app.select_stcs(index);
         app
+    }
+
+    /// Every vertex of every mesh in `output`, in order, with the clip
+    /// rectangle of the shape that holds it.
+    fn mesh_vertices(output: &egui::FullOutput) -> Vec<(Pos2, Rect)> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                Shape::Mesh(m) => Some(m.vertices.iter().map(|v| (v.pos, c.clip_rect))),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    #[test]
+    fn selecting_a_case_resets_the_sky_view_and_an_order_change_keeps_it() {
+        let mut app = polygon_app();
+        let index = app.selected_stcs.unwrap();
+        let zoomed_in = SkyView {
+            zoom: 3.0,
+            pan: Vec2::new(5.0, -5.0),
+        };
+        app.sky_view = zoomed_in;
+        app.moc.order = 9;
+        app.order_edit = 9;
+        update(&mut app);
+        assert_eq!(app.sky_view, zoomed_in, "an order change keeps the view");
+        app.select_stcs(index);
+        assert_eq!(
+            app.sky_view,
+            SkyView::default(),
+            "choosing a case resets it"
+        );
+    }
+
+    /// The clip rectangle of the first mesh in `output`: the central panel.
+    fn panel_of(output: &egui::FullOutput) -> Rect {
+        mesh_vertices(output)[0].1
+    }
+
+    #[test]
+    fn a_wheel_zoom_updates_the_status_in_the_same_frame() {
+        let mut app = polygon_app();
+        app.moc = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: false,
+        };
+        let center = panel_of(&update(&mut app)).center();
+        let events = vec![
+            egui::Event::PointerMoved(center),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, 50.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let output = update_with(&mut app, SCREEN, events);
+        assert!(app.sky_view.zoom > 1.0, "{:?}", app.sky_view);
+        let expected = format!("; zoom {:.1}×", app.sky_view.zoom);
+        let texts = texts(&output);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("Order 8: 154 cells") && t.ends_with(&expected)),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn a_drag_pans_in_a_single_pass() {
+        let mut app = polygon_app();
+        app.moc = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: false,
+        };
+        app.sky_view = SkyView {
+            zoom: 2.0,
+            pan: Vec2::ZERO,
+        };
+        let center = panel_of(&update(&mut app)).center();
+        // egui counts a drag from the frame after the press.
+        let press = vec![
+            egui::Event::PointerMoved(center),
+            egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let drag = vec![egui::Event::PointerMoved(center + Vec2::new(30.0, 0.0))];
+        let output = update_frames(&mut app, SCREEN, vec![press, drag]);
+        assert!(
+            (app.sky_view.pan - Vec2::new(30.0, 0.0)).length() < 1e-3,
+            "{:?}",
+            app.sky_view
+        );
+        // The status shows no pan, so the frame needs no second pass.
+        assert_eq!(output.platform_output.num_completed_passes, 1);
+        let texts = texts(&output);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("Order 8: 154 cells") && t.ends_with("; zoom 2.0×")),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn a_shrinking_panel_reclamps_the_pan() {
+        let mut app = polygon_app();
+        app.moc = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: false,
+        };
+        app.sky_view = SkyView {
+            zoom: 2.0,
+            pan: Vec2::new(400.0, 0.0),
+        };
+        update(&mut app);
+        let narrow = Rect::from_min_max(Pos2::ZERO, Pos2::new(500.0, 700.0));
+        let output = update_with(&mut app, narrow, Vec::new());
+        let panel = panel_of(&output);
+        let limit = (2.0 - 1.0) * panel.width() / 2.0;
+        assert!(
+            (app.sky_view.pan.x - limit).abs() < 1e-3,
+            "{:?}",
+            app.sky_view
+        );
+        assert!(app.sky_view.pan.x < 400.0);
+    }
+
+    #[test]
+    fn a_zoomed_sky_view_scales_the_cells_and_names_the_factor() {
+        let mut app = polygon_app();
+        app.moc = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: false,
+        };
+        let plain = mesh_vertices(&update(&mut app));
+        // Zoom 4 so the picture spills well past the panel on every side.
+        let view = SkyView {
+            zoom: 4.0,
+            pan: Vec2::new(10.0, 0.0),
+        };
+        app.sky_view = view;
+        let output = update(&mut app);
+        let zoomed = mesh_vertices(&output);
+        assert!(!plain.is_empty());
+        assert_eq!(plain.len(), zoomed.len());
+        // Solve the panel center from the first pair: p' = c + zoom (p - c) + pan.
+        let (p, _) = plain[0];
+        let (q, clip) = zoomed[0];
+        let center =
+            ((view.zoom * p.to_vec2() + view.pan - q.to_vec2()) / (view.zoom - 1.0)).to_pos2();
+        assert!(SCREEN.contains(center), "{center:?}");
+        for (&(p, _), &(q, c)) in plain.iter().zip(&zoomed) {
+            let expected = center + view.zoom * (p - center) + view.pan;
+            assert!(
+                (q - expected).length() < 0.01,
+                "{p:?} -> {q:?}, expected {expected:?}"
+            );
+            assert_eq!(c, clip, "every cell is clipped to the panel");
+        }
+        assert!(
+            zoomed.iter().any(|(q, c)| !c.contains(*q)),
+            "the zoomed picture spills past the clip"
+        );
+        assert!(
+            clip.width() < 1000.0 && clip.height() < 700.0,
+            "the clip is the panel, not the screen: {clip:?}"
+        );
+        let texts = texts(&output);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("Order 8: 154 cells") && t.ends_with("; zoom 4.0×")),
+            "{texts:?}"
+        );
     }
 
     #[test]
