@@ -194,6 +194,7 @@ pub const NO_MOC: &[(&'static str, i32, &'static str)] = &[ ... ];
 - Standard error carries one tab-separated row per Moc built: `document	order	setting	seconds	moclength	xor`, where `setting` is `default` or `exhaustive`, `seconds` the wall time of `astAddRegion` by `clock_gettime(CLOCK_MONOTONIC)` with six decimals, and `xor` the XOR MocLength on an `exhaustive` row and `-` on a `default` row; standard output and standard error are flushed after each document.
 - The XOR is `checkSameCells`'s: `astCopy` the default Moc and `astAddRegion( copy, AST__XOR, exhaustive )`.
 - A status set by `astAddRegion` is cleared with `astClearStatus` after the `NO_MOC` entry is recorded, so one document cannot stop the rest.
+- Each document's Mocs are built in a forked child process whose rows reach the parent through a pipe, because the library segfaults on `geo-c` (a SkyFrame with System Unknown) at the pin and at the PR head; a child killed by a signal is recorded as `NO_MOC` row `(name, -<signal number>, "signal <N> (<strsignal text>) in astAddRegion at MaxOrder <order>")`, and the `NO_MOC` doc comment says the status is `astStatus`'s code, or minus the signal when the library crashed. The crash is Finding 1 of the report, which this task creates with that section.
 
 - [ ] **Step 1: Write the smoke test** in `test_stcs_moc_oracle.rs`, with the module included as `test_region_moc_add_oracle.rs` includes its own (`#[rustfmt::skip]`, `#[allow(clippy::excessive_precision)]`, `#[path = "stcs_moc_oracle/cases.rs"] mod cases;`)
 
@@ -264,7 +265,7 @@ SKIP=cargo-clippy git commit -m "Capture the PR 124 library's Mocs of the STC-S 
 
 **Files:**
 - Modify: `crates/starlink-ast/tests/test_stcs_moc_oracle.rs`
-- Create: `docs/reports/2026-12-06-moc-boundary-descent-validation.md` (only if a finding appears; otherwise Task 6 creates it)
+- Modify: `docs/reports/2026-12-06-moc-boundary-descent-validation.md` (Task 3 created it with Finding 1; add a section per new finding)
 
 **Interfaces:**
 - Consumes: `cases::{CASES, XORS, NO_MOC, HEAD}`, `c_cells`, `center_rule_cells`, `center_rule_band_cells`, `cds_center_cells`, `cells_with_centers`, `documents`, `text_of`, `NOT_A_REGION`, `NOT_A_SKY_AREA`, `CENTER_RULE_EXCLUDED`, and the port's `StcsChan` read as `test_stcschan.rs`'s `read_doc(text, true, false, false)` does (copy its five lines; `test_stcschan.rs` is not a module of this file).
