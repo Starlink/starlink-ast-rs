@@ -81,8 +81,8 @@ SKIP=cargo-clippy git commit -m "Share the STC-S corpus reader between its tests
 
 **Interfaces:**
 - Consumes: `cds_bracket(text, order) -> Result<(HpxMoc, HpxMoc), OracleError>` (full-in set, overlap set), `range_cells`, `CenterRule` and its `Pred`.
-- Produces: `pub fn center_rule_band_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError>` in `common::stcs_oracle`: the full-in cells of the CDS bracket at `order`, plus every cell of the overlap set that is not fully inside whose center the document's predicate holds; the bracket's error when the moc crate refuses the document.
-- Produces: `pub fn cds_center_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError>` in `common::stcs_oracle`, through a `CdsCenter` visitor built as `CdsBracket` is: a Circle is `cdshealpix::nested::cone_coverage_centers(order, lon, lat, radius)` as a `RangeMOC` through `from_cells`; AllSky the whole sky; Not, Union, Intersection and Difference are `not`, `or`, `and` and `xor` of the `RangeMOC`s; every other shape, and a PositionInterval, is `Err(OracleError::Unsupported("the CDS crates have no center mode for a <shape>"))`; the result is flattened to `order`.
+- Produces: `pub fn center_rule_band_cells(text: &str, order: u8) -> Result<HpxMoc, OracleError>` in `common::stcs_oracle`: the full-in cells of the CDS bracket at `order`, plus every cell of the overlap set that is not fully inside whose center the document's predicate holds, as a range MOC; the band is `overlap.minus(&full)` flattened, never the flattened overlap set (a near-whole-sky document has 201 million cells at order 12); the bracket's error when the moc crate refuses the document. (Ruling after Task 3: Task 2 landed these two functions returning `BTreeSet<u64>`; Task 4 changes them to `HpxMoc` and adapts Task 2's tests, which flatten at order 8 only.)
+- Produces: `pub fn cds_center_cells(text: &str, order: u8) -> Result<HpxMoc, OracleError>` in `common::stcs_oracle`, through a `CdsCenter` visitor built as `CdsBracket` is: a Circle is `cdshealpix::nested::cone_coverage_centers(order, lon, lat, radius)` as a `RangeMOC` through `from_cells`; AllSky the whole sky; Not, Union, Intersection and Difference are `not`, `or`, `and` and `xor` of the `RangeMOC`s; every other shape, and a PositionInterval, is `Err(OracleError::Unsupported("the CDS crates have no center mode for a <shape>"))`; the result is a range MOC at `order`.
 
 - [ ] **Step 1: Write the failing tests** in `test_stcs_moc_oracle.rs` (header comment: the C Moc oracle test, stage 1 of the design; module doc says what the file compares)
 
@@ -268,7 +268,9 @@ SKIP=cargo-clippy git commit -m "Capture the PR 124 library's Mocs of the STC-S 
 - Modify: `docs/reports/2026-12-06-moc-boundary-descent-validation.md` (Task 3 created it with Finding 1; add a section per new finding)
 
 **Interfaces:**
-- Consumes: `cases::{CASES, XORS, NO_MOC, HEAD}`, `c_cells`, `center_rule_cells`, `center_rule_band_cells`, `cds_center_cells`, `cells_with_centers`, `documents`, `text_of`, `NOT_A_REGION`, `NOT_A_SKY_AREA`, `CENTER_RULE_EXCLUDED`, and the port's `StcsChan` read as `test_stcschan.rs`'s `read_doc(text, true, false, false)` does (copy its five lines; `test_stcschan.rs` is not a module of this file).
+- Consumes: `cases::{CASES, XORS, NO_MOC, HEAD}`, `c_moc` (Task 3's reader of a `CASES` row into the port's `Moc`, asserting MocLength), `center_rule_cells`, `center_rule_band_cells`, `cds_center_cells`, `cells_with_centers`, `range_cells`, `HpxMoc`, `documents`, `text_of`, `NOT_A_REGION`, `NOT_A_SKY_AREA`, `CENTER_RULE_EXCLUDED`, and the port's `StcsChan` read as `test_stcschan.rs`'s `read_doc(text, true, false, false)` does (copy its five lines; `test_stcschan.rs` is not a module of this file).
+- Produces, in `common::stcs_oracle`: `pub fn moc_ranges(moc: &Moc, order: u8) -> HpxMoc`, the port's Moc as a range MOC at `order` built with `RangeMOC::from_cells` from its `(order, npix)` cells (`moc.get_cell(i)` for `i` in `0..moc_length`), never by flattening; and the change of `center_rule_band_cells` and `cds_center_cells` to return `HpxMoc` (the band from `overlap.minus(&full)`), with Task 2's tests adapted: at order 8 they compare `range_cells(&moc, 8)` collected into a `BTreeSet` with `center_rule_cells`, and the AllSky test compares with the moc crate's full-domain MOC at order 10 instead of counting cells.
+- Produces, in the test file: `fn c_ranges(case: &cases::Case) -> HpxMoc` (`moc_ranges` of `c_moc(case)`), `fn c_cells(case) -> BTreeSet<u64>` for order 8 only (`range_cells` of `c_ranges`), and `fn differing(a: &HpxMoc, b: &HpxMoc, order: u8) -> (usize, String, String)`: the count of cells in `a.xor(b)` and, for `a.minus(b)` and `b.minus(a)`, up to ten cells with their centers through `cells_with_centers` (take ten from `flatten_to_fixed_depth_cells()` lazily; never flatten a whole MOC at orders 10 or 12).
 - Produces three lists in the test file, each `(name, order, reason)` or `(name, reason)` with a companion assertion:
   - `const NO_BRACKET: &[(&str, &str)]`: documents the moc crate refuses, so that at orders 10 and 12 C's XOR check is their only test; the companion asserts `center_rule_band_cells(text, 10)` is still `Err`.
   - `const EMPTY_AT_ORDER: &[(&str, i32, &str)]`: pairs whose C Moc and oracle set are both empty, so they compare nothing; the companion asserts both are still empty.
@@ -295,19 +297,20 @@ fn every_c_moc_matches_the_center_rule() {
         let (name, order, ..) = *case;
         if listed(CENTER_RULE_EXCLUDED, name) || listed_at(C_FINDINGS, name, order) { continue; }
         let text = text_of(name);
-        let c = c_cells(case);
-        let oracle = if order == 8 {
-            center_rule_cells(&text, 8).unwrap_or_else(|e| panic!("{name}: the oracle refuses it: {e}"))
+        let order_u8 = u8::try_from(order).unwrap();
+        let c = c_ranges(case);
+        let oracle: HpxMoc = if order == 8 {
+            let every = center_rule_cells(&text, 8).unwrap_or_else(|e| panic!("{name}: the oracle refuses it: {e}"));
+            RangeMOC::from_fixed_depth_cells(8, every.into_iter(), None)
         } else if listed(NO_BRACKET, name) {
             continue;
         } else {
-            center_rule_band_cells(&text, u8::try_from(order).unwrap()).unwrap_or_else(|e| panic!("{name} at order {order}: no bracket: {e}; add it to NO_BRACKET"))
+            center_rule_band_cells(&text, order_u8).unwrap_or_else(|e| panic!("{name} at order {order}: no bracket: {e}; add it to NO_BRACKET"))
         };
-        assert!(c == oracle, "{name} at order {order}: C has {} cells, the oracle {}; only in C: [{}]; only in the oracle: [{}]",
-            c.len(), oracle.len(), cells_with_centers(c.difference(&oracle), u8::try_from(order).unwrap()),
-            cells_with_centers(oracle.difference(&c), u8::try_from(order).unwrap()));
+        let (n, c_only, oracle_only) = differing(&c, &oracle, order_u8);
+        assert!(n == 0, "{name} at order {order}: C and the oracle differ in {n} cells; only in C: [{c_only}]; only in the oracle: [{oracle_only}]");
         if listed_at(EMPTY_AT_ORDER, name, order) {
-            assert!(c.is_empty(), "{name} at order {order}: now has {} cells; remove it from EMPTY_AT_ORDER", c.len());
+            assert!(c.is_empty(), "{name} at order {order}: now has cells; remove it from EMPTY_AT_ORDER");
         } else {
             assert!(!c.is_empty(), "{name} at order {order}: both empty, so nothing is compared; list it in EMPTY_AT_ORDER");
         }
@@ -327,10 +330,8 @@ fn every_c_moc_matches_the_cds_center_mode() {
             Ok(cds) => {
                 assert!(covered, "{name}: the CDS center mode covers it; add it to CDS_CENTER_DOCUMENTS");
                 if listed(CENTER_RULE_EXCLUDED, name) || listed_at(C_FINDINGS, name, order) { continue; }
-                let c = c_cells(case);
-                assert!(c == cds, "{name} at order {order}: C has {} cells, the CDS center mode {}; only in C: [{}]; only in CDS: [{}]",
-                    c.len(), cds.len(), cells_with_centers(c.difference(&cds), u8::try_from(order).unwrap()),
-                    cells_with_centers(cds.difference(&c), u8::try_from(order).unwrap()));
+                let (n, c_only, cds_only) = differing(&c_ranges(case), &cds, u8::try_from(order).unwrap());
+                assert!(n == 0, "{name} at order {order}: C and the CDS center mode differ in {n} cells; only in C: [{c_only}]; only in CDS: [{cds_only}]");
             }
         }
     }
@@ -357,12 +358,13 @@ fn every_exclusion_still_holds() {
     // CENTER_RULE_EXCLUDED: C's Moc is empty at every order and the oracle's set is not (or the oracle gives NoArea for position).
     // NO_BRACKET: center_rule_band_cells(text, 10) is Err.
     // EMPTY_AT_ORDER: the C Moc and center_rule_cells (order 8) or center_rule_band_cells are both empty.
-    // C_FINDINGS: c_cells differs from the oracle at that order.
+    // C_FINDINGS: c_ranges differs from the oracle at that order.
     // Every name in the four lists is a document, and NO_BRACKET names are not in CENTER_RULE_EXCLUDED.
 }
 ```
 
 `listed(list, name)` and `listed_at(list, name, order)` are two-line helpers.
+The `#[allow(dead_code, ...)]` on the `cases` include goes once every constant is read.
 
 - [ ] **Step 2: Run and populate the lists**
 
