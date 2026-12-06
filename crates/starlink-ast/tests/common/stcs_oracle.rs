@@ -568,35 +568,45 @@ fn bmoc_moc(bmoc: &BMOC, order: u8, full_only: bool) -> HpxMoc {
 /// The cells at `order` of STC-S document `text` that the CDS bracket
 /// settles as fully inside, with those of its overlap band whose centers
 /// the document's predicate holds.
-/// This is the center rule evaluated at the band's cells alone.
+/// This is the center rule evaluated at the band's cells alone; only the
+/// band, the overlap set less the full-in set, is flattened.
 /// It fails where the bracket does.
-pub fn center_rule_band_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError> {
+pub fn center_rule_band_cells(text: &str, order: u8) -> Result<HpxMoc, OracleError> {
     let (full, overlap) = cds_bracket(text, order)?;
-    let full: BTreeSet<u64> = range_cells(&full, order).into_iter().collect();
-    let band = range_cells(&overlap, order)
-        .into_iter()
-        .filter(|h| !full.contains(h))
-        .collect();
+    let band = range_cells(&overlap.minus(&full), order);
     let StcVisitResult { space, .. } = parse(text)?.accept(
         VoidVisitor,
         CenterRule::among(order, band),
         VoidVisitor,
         VoidVisitor,
     );
-    let mut cells = space.unwrap_or(Err(OracleError::NoSpace))?;
-    cells.extend(full);
-    Ok(cells)
+    let cells = space.unwrap_or(Err(OracleError::NoSpace))?;
+    Ok(RangeMOC::from_fixed_depth_cells(order, cells.into_iter(), None).or(&full))
 }
 
 /// The cells at `order` of STC-S document `text` that the CDS crates
-/// select by cell center, flattened to `order`.
+/// select by cell center.
 /// The CDS crates have a center mode for cones alone, so a document with
 /// any other shape is refused.
-pub fn cds_center_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError> {
+pub fn cds_center_cells(text: &str, order: u8) -> Result<HpxMoc, OracleError> {
     let StcVisitResult { space, .. } =
         parse(text)?.accept(VoidVisitor, CdsCenter::new(order), VoidVisitor, VoidVisitor);
-    let moc = space.unwrap_or(Err(OracleError::NoSpace))?;
-    Ok(range_cells(&moc, order).into_iter().collect())
+    space.unwrap_or(Err(OracleError::NoSpace))
+}
+
+/// The cells of `moc` as a range MOC at `order`, which must be no
+/// shallower than any cell of the Moc.
+pub fn moc_ranges(moc: &Moc, order: u8) -> HpxMoc {
+    let n = moc.moc_length().expect("the Moc has a length");
+    let cells = (0..n).map(|i| {
+        let (o, npix) = moc
+            .get_cell(i32::try_from(i).expect("cell index fits"))
+            .expect("cell exists");
+        let o = u8::try_from(o).expect("order fits in a u8");
+        assert!(o <= order, "a cell at order {o} is deeper than {order}");
+        (o, u64::try_from(npix).expect("npix is not negative"))
+    });
+    RangeMOC::from_cells(order, cells, None)
 }
 
 /// The visitor that turns a space sub-phrase into the CDS coverage of its
