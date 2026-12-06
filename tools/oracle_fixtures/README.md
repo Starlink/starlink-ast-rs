@@ -400,3 +400,18 @@ Calling the class's merge directly skips the dispatcher's `DoNotSimplify` check 
 Both sides are permanent. Add an event to both rather than a temporary print:
 re-adding instrumentation each time a question of this shape came up is what let
 three wrong diagnoses of §10.14 stand.
+
+## Timing Moc construction
+
+`stcs_moc_probe.c` builds a Moc of every STC-S corpus document at orders 8, 10 and 12 with the C library and prints one timing row per Moc to standard error.
+`crates/starlink-ast/examples/stcs_moc_time.rs` prints the same rows for the port's `Moc::add_region`, to standard output, so that the three engines' rows compare.
+Each row is `document`, `order`, `setting` (`default` or `exhaustive`), `seconds` (the wall time of the add alone), `moclength` and `xor` (the Moc length of the default Moc XOR the exhaustive one, `-` on a `default` row).
+
+```shell
+tools/oracle_fixtures/time_stcs_moc.sh <pr-worktree> <out.tsv> [exhaustive-max]
+```
+
+builds the probe against `<pr-worktree>` (engine `c-pr`) and against the reference submodule (`c-pin`), checks that each binary resolves every `libast` to its own `build/` directory, builds the example (`rust`), runs the three from `crates/starlink-ast/tests/fixtures` and writes one table to `<out.tsv>`.
+The table opens with header lines naming the commits, the machine, the load before and after, the compiler and the C build, then one row per engine, document, order and setting.
+The exhaustive maximum defaults to 12 and must be at least 8.
+Both C checkouts must already be built with cmake.

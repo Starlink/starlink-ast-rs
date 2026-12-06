@@ -72,6 +72,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 - `starlink-ast`: `Frame::gap`, `centre`, `abbrev` and `fields`, which choose tick spacing and split and abbreviate formatted axis values for plot annotation, as the C library's do, with `FieldSplit` to hold the fields of a value.
 - `starlink-ast`: `BoxRegionBuilder::from_dyn` and `BoxRegionBuilder::from_dyn_bounds`, which start a Box in a Frame already boxed, such as a FrameSet's pixel Frame taken with `Frame::snapshot`, as `CircleBuilder::from_dyn` does for a Circle.
 - `starlink-ast`: `Moc::cell_boundary`, the ICRS positions of the corners of a HEALPix cell and of points along its edges, from the grid geometry the Moc's boundary mesh uses, so a Moc can be drawn cell by cell.
+- `starlink-ast`: the example `stcs_moc_time`, which times `Moc::add_region` on the STC-S corpus at MaxOrder 8, 10 and 12 at the default MinOrder and with MinOrder equal to MaxOrder, printing the rows `tools/oracle_fixtures/time_stcs_moc.sh` tabulates beside the C library's.
 
 ### Changed
 
