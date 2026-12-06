@@ -14,6 +14,7 @@ use crate::cases::{DemoCase, MIN_SIDE, build_plot, cases, graphics_box, plot_box
 use crate::cases_stcs::{StcsCase, read_sky_document, stcs_cases};
 use crate::cases3d::{DemoCase3d, cases3d, record_scene};
 use crate::grf::{EguiGrf, UnitGrf};
+use crate::sky_view;
 use crate::stcs_view::{
     DocumentRead, MocCache, MocSettings, StcsCaseDraw, StcsDrawing, cds_available, draw_stcs_case,
     read_document,
@@ -124,8 +125,6 @@ struct SceneKey {
 
 /// Degrees of azimuth or elevation per pixel of mouse drag.
 const DEGREES_PER_PIXEL: f32 = 0.5;
-/// Points of scroll per 1.1-fold zoom step.
-const POINTS_PER_ZOOM_STEP: f32 = 50.0;
 /// The smallest and largest window, as multiples of the auto window.
 const ZOOM_RANGE: (f32, f32) = (0.2, 10.0);
 
@@ -145,7 +144,8 @@ fn orbit_after_drag(orbit: Orbit, delta: egui::Vec2) -> Orbit {
 /// Perspective and orthographic views zoom alike: the eye never moves, so
 /// the strength of the perspective is the same at every zoom.
 fn zoom(zoom: f32, scroll: f32) -> f32 {
-    (zoom * 1.1f32.powf(-scroll / POINTS_PER_ZOOM_STEP)).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1)
+    (zoom * sky_view::ZOOM_STEP.powf(-scroll / sky_view::POINTS_PER_ZOOM_STEP))
+        .clamp(ZOOM_RANGE.0, ZOOM_RANGE.1)
 }
 
 /// The auto view: the orbit a scene was recorded with, at the auto window.
