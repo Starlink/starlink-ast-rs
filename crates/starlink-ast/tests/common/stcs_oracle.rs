@@ -15,9 +15,10 @@
 //! Each shape is the one AST's STC-S reader builds:
 //! - a Circle holds the points whose angular distance from its center is at
 //!   most its radius;
-//! - an Ellipse is drawn on the plane tangent to the sphere at its center
-//!   (the orthographic, or SIN, projection), its major axis at the position
-//!   angle east of north;
+//! - an Ellipse holds the points whose offset from its center, resolved
+//!   into the distance along the great circle of its major axis (which
+//!   leaves the center at the position angle east of north) and the
+//!   distance across it, lies within the ellipse of its two semi-axes;
 //! - a Box is bounded by four great circles, each through the point half a
 //!   size from the center along a cardinal bearing and perpendicular to
 //!   that bearing;
@@ -328,29 +329,37 @@ impl CompoundVisitor for CenterRule {
     }
 
     fn visit_ellipse(&mut self, ellipse: &EllipseParams) -> Result<Pred, OracleError> {
+        // AST's Ellipse on a sky frame, as `ellipse.c`'s `Transform` tests it
+        // with `skyframe.c`'s `ResolvePoints`.
         let (lon0, lat0) = self.center("Ellipse", ellipse.center())?;
-        let (sa, sb) = (
-            self.rad(ellipse.radius_a()).sin(),
-            self.rad(ellipse.radius_b()).sin(),
-        );
-        // The position angle is from north through east; the projected
-        // coordinates are rotated so that the major axis lies along the
-        // first.
-        let theta = FRAC_PI_2 - ellipse.pos_angle().to_radians();
-        let (st, ct) = theta.sin_cos();
-        let (slat0, clat0) = lat0.sin_cos();
-        Ok(Box::new(move |lon, lat, _| {
-            let dl = lon - lon0;
-            let (sdl, cdl) = dl.sin_cos();
-            let (sl, cl) = lat.sin_cos();
-            // Only the hemisphere facing the center is projected.
-            if slat0 * sl + clat0 * cl * cdl <= 0.0 {
+        let (a, b) = (self.rad(ellipse.radius_a()), self.rad(ellipse.radius_b()));
+        // The end of the major axis: distance `a` from the center along the
+        // position angle, east of north.
+        let (lon1, lat1) = destination(lon0, lat0, ellipse.pos_angle().to_radians(), a);
+        let v1 = unit(lon0, lat0);
+        let n1 = cross(unit(lon1, lat1), v1);
+        if dot(n1, n1) <= 0.0 {
+            // The major axis has no direction, and no point is resolved.
+            return Ok(Box::new(|_, _, _| false));
+        }
+        // `n1` is the pole of the major axis's great circle, and `v5` the
+        // point on it a quarter turn from the center towards the axis's end.
+        let n1 = normalize(n1);
+        let v5 = cross(v1, n1);
+        Ok(Box::new(move |_, _, p| {
+            let n2 = cross(p, n1);
+            if dot(n2, n2) <= 0.0 {
+                // The point is a pole of the major axis, with no foot on it.
                 return false;
             }
-            let x = cl * sdl;
-            let y = sl * clat0 - cl * slat0 * cdl;
-            let (u, v) = (x * ct + y * st, -x * st + y * ct);
-            (u / sa).powi(2) + (v / sb).powi(2) <= 1.0
+            // `v4` is the foot of the great circle through `p` perpendicular
+            // to the major axis; `px` is the signed distance along the axis
+            // from the center to the foot, and `py` the distance from the
+            // foot to `p`.
+            let v4 = cross(n1, normalize(n2));
+            let px = dot(v4, v5).atan2(dot(v4, v1));
+            let py = dot(p, n1).atan2(dot(p, v4));
+            (px / a).powi(2) + (py / b).powi(2) <= 1.0
         }))
     }
 

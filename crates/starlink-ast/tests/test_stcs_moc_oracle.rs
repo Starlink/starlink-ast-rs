@@ -71,18 +71,11 @@ const EMPTY_AT_ORDER: &[(&str, i32, &str)] = &[
 
 /// The documents and orders at which C disagrees with the oracle, each
 /// naming its finding in `docs/reports/2026-12-06-moc-boundary-descent-validation.md`.
-const C_FINDINGS: &[(&str, i32, &str)] = &[
-    (
-        "geo-c",
-        8,
-        "Finding 1: astAddRegion dereferences a NULL FrameSet for a SkyFrame whose System is Unknown",
-    ),
-    (
-        "ellipse",
-        12,
-        "Finding 2: the oracle's Ellipse is not AST's Ellipse, and C's Moc holds 11 cells whose centers lie between the two",
-    ),
-];
+const C_FINDINGS: &[(&str, i32, &str)] = &[(
+    "geo-c",
+    8,
+    "Finding 1: astAddRegion dereferences a NULL FrameSet for a SkyFrame whose System is Unknown",
+)];
 
 /// The documents the CDS center mode covers: Circles and AllSky alone, and
 /// under Not, Union, Intersection and Difference.
