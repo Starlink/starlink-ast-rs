@@ -65,8 +65,13 @@ fn a_zoom_about_a_point_keeps_it_fixed() {
     assert!((view.zoom - 1.1).abs() < 1e-6);
     assert!(close(view.pan.to_pos2(), Pos2::new(20.0, 15.0)));
     assert!(close(map_pos(view, PANEL.center(), pointer), pointer));
-    let view = zoomed(view, 50.0, Pos2::new(700.0, 500.0), PANEL);
-    assert!(close(map_pos(view, PANEL.center(), Pos2::new(700.0, 500.0)), Pos2::new(700.0, 500.0)));
+    // A second zoom about another pointer holds the picture point that was
+    // under it, which the first zoom had moved.
+    let pointer = Pos2::new(700.0, 500.0);
+    let center = PANEL.center();
+    let under = center + (pointer - center - view.pan) / view.zoom;
+    let view = zoomed(view, 50.0, pointer, PANEL);
+    assert!(close(map_pos(view, center, under), pointer));
 }
 
 #[test]
@@ -136,7 +141,7 @@ Expected: compile error, `sky_view` has no items.
 - [ ] **Step 3: Implement `sky_view.rs`**
 
 Module doc: the view of the STC-S sky picture, zoom about the pointer and pan, applied to painted shapes point by point.
-`zoomed`: the new factor is `(view.zoom * ZOOM_STEP.powf(scroll / POINTS_PER_ZOOM_STEP)).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1)`; the pan that keeps `pointer` fixed is `view.pan + (view.zoom - zoom) * (pointer - panel.center())`; then clamp the pan.
+`zoomed`: the new factor is `(view.zoom * ZOOM_STEP.powf(scroll / POINTS_PER_ZOOM_STEP)).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1)`; the picture point under the pointer is `c + (pointer - c - view.pan) / view.zoom`, and the pan that keeps it under the pointer at the new factor is `offset - (zoom / view.zoom) * (offset - view.pan)` with `offset = pointer - panel.center()`; then clamp the pan.
 `panned`: `view.pan + delta`, clamped.
 The clamp (a private helper) limits each axis of the pan to `±(zoom - 1.0) * panel.size() / 2.0`.
 `map_pos`: `center + view.zoom * (p - center) + view.pan`.
