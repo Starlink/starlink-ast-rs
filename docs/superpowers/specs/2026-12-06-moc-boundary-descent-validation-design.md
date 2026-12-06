@@ -85,8 +85,8 @@ The reference build at the pin stands for master.
 `tools/oracle_fixtures/stcs_moc_probe.c` reads `crates/starlink-ast/tests/fixtures/stcs/corpus.txt`, and for every row whose document reads to a Region through an `StcsChan` with `StcsArea` set (the fourteen rows of `NOT_A_REGION` are skipped by the reader's own answer, not by a list in the probe), builds a Moc at MaxOrder 8, 10 and 12 with MinOrder left at its default, and prints Rust source for `crates/starlink-ast/tests/stcs_moc_oracle/cases.rs`: `(name, order, MinOrder as reported, MocLength, the Moc's cells)`.
 A Region that `astAddRegion` makes no Moc of, the nine `NOT_A_SKY_AREA` rows (CART2 Boxes and Ellipses, time-only and spectral-only documents) and the Earth-frame row `geo-c`, is printed as a row with no cells and the error C reports, so that no row leaves the comparison unnoticed and the Rust test can check that the oracle refuses it too, as the corpus test does.
 The cells are printed as the string MOC `astGetMocString` gives (`8/1-3 9/16-20 ...`), which is small for the AllSky rows and readable for the rest; the Rust test reads it back through the port's `MocChan` and flattens it to the row's order with `common::stcs_oracle::flat_cells`, as the corpus test does for the port's own Mocs.
-It also builds each Moc with MinOrder equal to MaxOrder and prints the two Mocs' XOR length, so the file records C's own exactness claim per row, as `testmoc.c` does case by case.
-The exhaustive setting costs about a minute and a half per document at order 12 in the PR head (its news fragment gives 93 seconds for the headline document), so a full capture takes of the order of an hour; the probe prints each row as it finishes and the plan runs the capture once, in the background, as one step.
+It also builds each Moc with MinOrder equal to MaxOrder at orders 8 and 10 and prints the two Mocs' XOR length, so the file records C's own exactness claim per row, as `testmoc.c` does case by case.
+The exhaustive setting costs about a minute and a half per document at order 12 in the PR head (its news fragment gives 93 seconds for the headline document), an hour over the corpus, which `check_probes_fresh.sh` runs too often to carry; order 12's exhaustive setting is left to the timing script, which runs it once in the background and records its time and its XOR length against the default Moc in the perf table, where the report quotes them.
 Timings go to standard error as a tab-separated table (`name`, `order`, `setting`, seconds), not into the fixture; a small script runs the probe against the PR build and the reference build and writes `docs/perf/<date>-moc-boundary-descent.tsv`.
 The probe gets a `probes.tsv` row whose `known` column says the file was captured at `380ff80f` ahead of the pin.
 The header of the generated file cites `380ff80f`.
@@ -94,7 +94,7 @@ The header of the generated file cites `380ff80f`.
 **The Rust test.**
 A new test in the regions area program, `test_stcs_moc_oracle.rs`, walks `stcs_moc_oracle::CASES` and for each row:
 
-- checks that C's XOR length is zero, so that C's default search agrees with its own exhaustive one, and
+- checks that C's XOR length is zero at orders 8 and 10, so that C's default search agrees with its own exhaustive one, and
 - computes the center-rule set at the row's order and requires it to equal C's cells exactly, printing the differing cells with their centers on failure as the corpus test does.
 
 The center-rule set is computed two ways, by order.
@@ -105,7 +105,7 @@ The rows the moc crate refuses have no bracket (the Box rows of cds-moc-rust iss
 The rows the corpus test already excludes from the center rule keep their exclusions, carried into a `CENTER_RULE_EXCLUDED` list in the new test with the same reasons: the four AllSky rows, whose Moc C leaves empty (upstream issue 116), and `position`, whose point contains no cell center.
 Each excluded row still asserts the property the exclusion names (an empty Moc), and a companion test fails when an excluded row starts agreeing or a bracket-less row gains a bracket.
 A row printed with no cells must be one the oracle refuses too, by the `NOT_A_SKY_AREA` list carried over from the corpus test with its reasons.
-A row whose C cells differ from the center rule is a finding: it goes in the report with the differing cells, and into the exclusion list with the finding's number as its reason only if the user decides the C result should stand.
+A row whose C cells differ from the center rule is a finding: it goes in the report with the differing cells, and into a `C_FINDINGS` list with the finding's number as its reason, whose companion test fails once C agrees, so that the recapture after the upstream fix removes the entry; the oracle and the test are never changed to make it pass.
 The test ignores `stcs_moc_oracle` rows for a `name` the corpus no longer has, as a hard failure, so the generated file cannot go stale silently.
 
 **The report.**
@@ -151,7 +151,7 @@ Stage 2's branch is complete when its tests are green against the head it ports;
 
 ## Tests
 
-Stage 1: `test_stcs_moc_oracle.rs` (C against the center rule, every center at order 8 and the bracket band at 10 and 12, exclusions with companions, no-Moc rows against the oracle's refusals, stale-row failure); the bracket-band oracle against `center_rule_cells` at order 8 for every bracketed row, which is the band oracle's own test; the probe's own XOR check at every order; the timing script's output checked into `docs/perf/`.
+Stage 1: `test_stcs_moc_oracle.rs` (C against the center rule, every center at order 8 and the bracket band at 10 and 12, exclusions with companions, no-Moc rows against the oracle's refusals, stale-row failure); the bracket-band oracle against `center_rule_cells` at order 8 for every bracketed row, which is the band oracle's own test; the probe's own XOR check at orders 8 and 10 and the timing run's at 12; the timing script's output checked into `docs/perf/`.
 Stage 2: the port against `stcs_moc_oracle` (default MinOrder at 8, 10 and 12; exhaustive at 8) and the regenerated `region_moc_add_oracle` bit for bit; the sixteen ported checks; the corpus center-rule test at both MinOrder settings; the whole `starlink-ast` suite green.
 
 ## Left to the builder
