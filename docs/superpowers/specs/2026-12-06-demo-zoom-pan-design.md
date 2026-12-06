@@ -34,10 +34,10 @@ The wheel zooms, dragging pans, as in the 3-D view.
 The view state is a zoom factor and a pan offset in panel points, held with the other STC-S view state and reset when an STC-S case is selected.
 A wheel event over the panel multiplies the factor by 1.1 to the power of the scroll in 50-point units (positive scroll zooms in), clamped to 1 to 50, and adjusts the pan so the sky point under the pointer stays under it.
 A drag adds its delta to the pan; a double-click resets both.
-When the factor is 1 the pan is 0.
+The pan is clamped so the picture's edge never passes the panel's edge, to `(zoom - 1)` times half the panel size on each axis, which makes the pan 0 when the factor is 1 and keeps the panel from showing only blank.
 The map applied to each shape is `p' = c + zoom * (p - c) + pan` for every position `p`, where `c` is the panel's center; stroke widths, radii and font sizes are untouched, and the painter uses the panel as its clip rectangle.
 The map covers every shape kind the drawing produces: paths and line segments, circles (markers), rectangles, meshes (cell fills) and text (labels).
-The status line gains ", zoom N.N×" when the factor is not 1.
+The status line gains "; zoom N.N×" when the factor is not 1, the status line's own clause separator; with the MOC off, when the line is otherwise empty, it reads "zoom N.N×" alone.
 The README's STC-S section describes the gestures beside the existing controls.
 
 ## Tests
