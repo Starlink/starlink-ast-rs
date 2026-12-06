@@ -4,7 +4,7 @@
 
 **Goal:** Hold the Mocs the Starlink/ast pull request 124 C library makes of every STC-S corpus document to the cdshealpix center rule and to C's own exhaustive setting, time the PR head against the pin and the port, and report every disagreement as a numbered finding for the C work.
 
-**Architecture:** A C probe in `tools/oracle_fixtures/` reads the corpus through the PR-head library and prints a generated Rust module of string MOCs, as the other probes do; a Rust test in the regions area program reads those strings back through the port's `MocChan` and compares the cells with the center-rule oracle, exhaustively at order 8 and through the CDS bracket's boundary band at orders 10 and 12.
+**Architecture:** A C probe in `tools/oracle_fixtures/` reads the corpus through the PR-head library and prints a generated Rust module of string MOCs, as the other probes do; a Rust test in the regions area program reads those strings back through the port's `MocChan` and compares the cells with the center-rule oracle, exhaustively at order 8 and through the CDS bracket's boundary band at orders 10 and 12, and with cdshealpix's own cone center mode for the documents made of Circles.
 A timing script runs the probe against the PR build and the pin build and a Rust example against the port, and writes one `docs/perf/` table; a report quotes it and lists the findings.
 
 **Tech Stack:** C against `libast` (cmake builds of the submodule at the pin and at `/lscratch/timj/ast-pr124`), Rust 2024 tests in `starlink-ast`, the `cdshealpix`, `moc` and `stc-s` crates in tests only, bash.
@@ -72,7 +72,7 @@ SKIP=cargo-clippy git commit -m "Share the STC-S corpus reader between its tests
 
 ---
 
-### Task 2: The bracket-band center-rule oracle
+### Task 2: The bracket-band and CDS center-mode oracles
 
 **Files:**
 - Modify: `crates/starlink-ast/tests/common/stcs_oracle.rs`
@@ -82,6 +82,7 @@ SKIP=cargo-clippy git commit -m "Share the STC-S corpus reader between its tests
 **Interfaces:**
 - Consumes: `cds_bracket(text, order) -> Result<(HpxMoc, HpxMoc), OracleError>` (full-in set, overlap set), `range_cells`, `CenterRule` and its `Pred`.
 - Produces: `pub fn center_rule_band_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError>` in `common::stcs_oracle`: the full-in cells of the CDS bracket at `order`, plus every cell of the overlap set that is not fully inside whose center the document's predicate holds; the bracket's error when the moc crate refuses the document.
+- Produces: `pub fn cds_center_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError>` in `common::stcs_oracle`, through a `CdsCenter` visitor built as `CdsBracket` is: a Circle is `cdshealpix::nested::cone_coverage_centers(order, lon, lat, radius)` as a `RangeMOC` through `from_cells`; AllSky the whole sky; Not, Union, Intersection and Difference are `not`, `or`, `and` and `xor` of the `RangeMOC`s; every other shape, and a PositionInterval, is `Err(OracleError::Unsupported("the CDS crates have no center mode for a <shape>"))`; the result is flattened to `order`.
 
 - [ ] **Step 1: Write the failing tests** in `test_stcs_moc_oracle.rs` (header comment: the C Moc oracle test, stage 1 of the design; module doc says what the file compares)
 
@@ -101,6 +102,26 @@ fn the_band_oracle_agrees_with_every_center_at_order_8() {
 }
 
 #[test]
+fn the_cds_center_mode_agrees_with_every_center_at_order_8() {
+    let mut compared = 0;
+    for doc in documents() {
+        let text = text_of(&doc.name);
+        let Ok(cds) = cds_center_cells(&text, 8) else { continue };
+        let every = center_rule_cells(&text, 8).expect("a Circle document has a predicate");
+        assert_eq!(cds, every, "{}: the CDS center mode differs from every center; CDS only: [{}], every only: [{}]",
+            doc.name, cells_with_centers(cds.difference(&every), 8), cells_with_centers(every.difference(&cds), 8));
+        compared += 1;
+    }
+    assert!(compared >= 5, "only {compared} documents are Circles alone");
+}
+
+#[test]
+fn the_cds_center_mode_covers_cones_only() {
+    assert!(matches!(cds_center_cells(&text_of("polygon"), 8), Err(OracleError::Unsupported(_))));
+    assert!(cds_center_cells(&text_of("adass2010-figure1-nobox"), 8).is_ok());
+}
+
+#[test]
 fn the_band_oracle_refuses_what_the_moc_crate_refuses() {
     assert!(matches!(center_rule_band_cells(&text_of("adass2010-figure1"), 10), Err(OracleError::Unsupported(_))));
 }
@@ -114,13 +135,14 @@ fn the_band_oracle_covers_the_sky_for_allsky() {
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `cargo test -p starlink-ast --test regions test_stcs_moc_oracle::`
-Expected: compile error, `center_rule_band_cells` not found.
+Expected: compile error, `center_rule_band_cells` and `cds_center_cells` not found.
 
-- [ ] **Step 3: Implement `center_rule_band_cells`**
+- [ ] **Step 3: Implement `center_rule_band_cells` and `cds_center_cells`**
 
 Give `CenterRule` a private candidate set: every cell at its order (today's behavior, `CenterRule::new`) or a listed `Vec<u64>` whose centers are computed on the fly with `cdshealpix::nested::center`, and make `cells(&self, pred)` iterate whichever it holds.
 `center_rule_band_cells` takes the bracket, lists `range_cells(&overlap, order)` less `range_cells(&full, order)` as candidates, runs the visitor and unions the full-in cells into the result.
 The compound visitor builds predicates only, so `new_compound_visitor` need not carry the candidates.
+`CdsCenter` is a second visitor beside `CdsBracket` with `Value = HpxMoc`; its module comment says cdshealpix offers a center mode for cones alone.
 
 - [ ] **Step 4: Run the tests**
 
@@ -131,7 +153,7 @@ Expected: all pass; the band test compares at least 15 documents.
 
 ```bash
 git add crates/starlink-ast/tests/common/stcs_oracle.rs crates/starlink-ast/tests/test_stcs_moc_oracle.rs crates/starlink-ast/tests/regions/main.rs
-SKIP=cargo-clippy git commit -m "Add a center-rule oracle over the CDS bracket's boundary band"
+SKIP=cargo-clippy git commit -m "Add center-rule oracles over the CDS bracket's band and the cone center mode"
 ```
 
 ---
@@ -245,11 +267,12 @@ SKIP=cargo-clippy git commit -m "Capture the PR 124 library's Mocs of the STC-S 
 - Create: `docs/reports/2026-12-06-moc-boundary-descent-validation.md` (only if a finding appears; otherwise Task 6 creates it)
 
 **Interfaces:**
-- Consumes: `cases::{CASES, XORS, NO_MOC, HEAD}`, `c_cells`, `center_rule_cells`, `center_rule_band_cells`, `cells_with_centers`, `documents`, `text_of`, `NOT_A_REGION`, `NOT_A_SKY_AREA`, `CENTER_RULE_EXCLUDED`, and the port's `StcsChan` read as `test_stcschan.rs`'s `read_doc(text, true, false, false)` does (copy its five lines; `test_stcschan.rs` is not a module of this file).
+- Consumes: `cases::{CASES, XORS, NO_MOC, HEAD}`, `c_cells`, `center_rule_cells`, `center_rule_band_cells`, `cds_center_cells`, `cells_with_centers`, `documents`, `text_of`, `NOT_A_REGION`, `NOT_A_SKY_AREA`, `CENTER_RULE_EXCLUDED`, and the port's `StcsChan` read as `test_stcschan.rs`'s `read_doc(text, true, false, false)` does (copy its five lines; `test_stcschan.rs` is not a module of this file).
 - Produces three lists in the test file, each `(name, order, reason)` or `(name, reason)` with a companion assertion:
   - `const NO_BRACKET: &[(&str, &str)]`: documents the moc crate refuses, so that at orders 10 and 12 C's XOR check is their only test; the companion asserts `center_rule_band_cells(text, 10)` is still `Err`.
   - `const EMPTY_AT_ORDER: &[(&str, i32, &str)]`: pairs whose C Moc and oracle set are both empty, so they compare nothing; the companion asserts both are still empty.
   - `const C_FINDINGS: &[(&str, i32, &str)]`: rows where C disagrees with the oracle, each naming the finding's number in the report; the companion asserts the row still differs, so the fix upstream removes the entry.
+  - `const CDS_CENTER_DOCUMENTS: &[&str]`: the documents cdshealpix's center mode covers, Circles alone under Not, Union, Intersection and Difference; the test asserts `cds_center_cells` succeeds for exactly these.
 
 - [ ] **Step 1: Write the tests**
 
@@ -294,6 +317,25 @@ fn every_c_moc_matches_the_center_rule() {
 }
 
 #[test]
+fn every_c_moc_matches_the_cds_center_mode() {
+    for case in cases::CASES {
+        let (name, order, ..) = *case;
+        let covered = CDS_CENTER_DOCUMENTS.contains(&name);
+        match cds_center_cells(&text_of(name), u8::try_from(order).unwrap()) {
+            Err(e) => assert!(!covered, "{name}: in CDS_CENTER_DOCUMENTS but the CDS center mode refuses it: {e}"),
+            Ok(cds) => {
+                assert!(covered, "{name}: the CDS center mode covers it; add it to CDS_CENTER_DOCUMENTS");
+                if listed(CENTER_RULE_EXCLUDED, name) || listed_at(C_FINDINGS, name, order) { continue; }
+                let c = c_cells(case);
+                assert!(c == cds, "{name} at order {order}: C has {} cells, the CDS center mode {}; only in C: [{}]; only in CDS: [{}]",
+                    c.len(), cds.len(), cells_with_centers(c.difference(&cds), u8::try_from(order).unwrap()),
+                    cells_with_centers(cds.difference(&c), u8::try_from(order).unwrap()));
+            }
+        }
+    }
+}
+
+#[test]
 fn no_moc_rows_are_the_documents_that_are_not_sky_areas() {
     let no_moc: BTreeSet<&str> = cases::NO_MOC.iter().map(|r| r.0).collect();
     let listed: BTreeSet<&str> = NOT_A_SKY_AREA.iter().map(|r| r.0).collect();
@@ -324,7 +366,8 @@ fn every_exclusion_still_holds() {
 - [ ] **Step 2: Run and populate the lists**
 
 Run: `cargo test -p starlink-ast --test regions test_stcs_moc_oracle::`
-Populate `NO_BRACKET` from the band oracle's errors (the Box rows of cds-moc-rust issue 19, the rows whose unit is not degrees, `position`), `EMPTY_AT_ORDER` from the empty pairs (expect `circle-arcsec`), each with its reason.
+Populate `NO_BRACKET` from the band oracle's errors (the Box rows of cds-moc-rust issue 19, the rows whose unit is not degrees, `position`), `EMPTY_AT_ORDER` from the empty pairs (expect `circle-arcsec`), each with its reason, and `CDS_CENTER_DOCUMENTS` from the documents `cds_center_cells` accepts.
+A disagreement with the CDS center mode is a finding like any other.
 A row where C's cells differ from the oracle is a finding: do not change the oracle or the lists to make it pass.
 Write the finding into `docs/reports/2026-12-06-moc-boundary-descent-validation.md` as `### Finding N` with the document, the order, the differing cells with their centers in degrees from the test's message, and which side holds each cell; add the row to `C_FINDINGS` as `(name, order, "finding N")`; report `DONE_WITH_CONCERNS` naming the findings.
 
@@ -397,7 +440,7 @@ The row names the commit, and summarizes: the headline document `adass2010-figur
 
 - [ ] **Step 3: Write the report**
 
-Sections, in order: the question (does PR 124's `astAddRegion` give the center rule?); the method (the probe, the two oracles by order, the XOR check, what is excluded and why, with the lists copied from the test); the result (rows compared per order, findings count); the timing table for the headline document and the geometric means, with a pointer to the perf file; the findings, each `### Finding N` with document, order, cells and centers, which side holds them, and the C reproducer in terms of `astAddRegion` calls; what stage 2 will do; the head validated (`cases::HEAD`) and the date.
+Sections, in order: the question (does PR 124's `astAddRegion` give the center rule?); the method (the probe, the predicate oracle by order, the CDS center mode for the Circle documents, the XOR check, what is excluded and why, with the lists copied from the test); the result (rows compared per order, findings count); the timing table for the headline document and the geometric means, with a pointer to the perf file; the findings, each `### Finding N` with document, order, cells and centers, which side holds them, and the C reproducer in terms of `astAddRegion` calls; what stage 2 will do; the head validated (`cases::HEAD`) and the date.
 One sentence per line.
 
 - [ ] **Step 4: Commit**

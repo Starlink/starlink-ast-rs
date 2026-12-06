@@ -25,6 +25,8 @@ The port's STC-S corpus checks today compare AST's Moc with the center rule only
 - Every corpus sky document's Moc from the PR-head C library, at the default MinOrder and at MaxOrder 8, 10 and 12, equals the center-rule set cell for cell, or the disagreement is reported as a finding for the C pull request with a reproducer.
   The center-rule set comes from cdshealpix: at order 8 from every cell center on the sky, as the corpus test has it today; at orders 10 and 12 from the CDS bracket, whose boundary band is the only place a center test is needed, for the documents the moc crate reads.
   The rows the moc crate refuses are held at orders 10 and 12 to C's own exhaustive setting, which the probe records for every row and order.
+- For the documents made of Circles alone, under Not, Union, Intersection and Difference, C's Moc also equals the CDS center mode at orders 8, 10 and 12: cdshealpix's `cone_coverage_centers`, the cells whose centers the cone holds by CDS's own arithmetic, combined by the moc crate's set operations.
+  cdshealpix has a center mode for cones only, so the other shapes rest on the predicate oracle, whose cone case the CDS center mode checks in turn.
 - Timings of the PR head against master for the corpus at those orders, default and exhaustive, in a table the user can quote in the pull request.
 - Findings reach the C work as they are found: the user relays them to the agent working in the C clone, or that agent is messaged directly once it is listed.
 - The Rust `Moc::add_region` adopts the algorithm, mirroring the C control flow function for function, and is held bit for bit to the PR-head C library's cell lists.
@@ -95,7 +97,8 @@ The header of the generated file cites `380ff80f`.
 A new test in the regions area program, `test_stcs_moc_oracle.rs`, walks `stcs_moc_oracle::CASES` and for each row:
 
 - checks that C's XOR length is zero at orders 8 and 10, so that C's default search agrees with its own exhaustive one, and
-- computes the center-rule set at the row's order and requires it to equal C's cells exactly, printing the differing cells with their centers on failure as the corpus test does.
+- computes the center-rule set at the row's order and requires it to equal C's cells exactly, printing the differing cells with their centers on failure as the corpus test does, and
+- for a document the CDS center mode covers, computes that set with `common::stcs_oracle::cds_center_cells` and requires it to equal C's cells exactly too; the documents it covers are a named list, so a shape that gains a center mode in a later cdshealpix is noticed.
 
 The center-rule set is computed two ways, by order.
 At order 8 it is `common::stcs_oracle::center_rule_cells`, which tests every one of the 786,432 cell centers on the sky, as the corpus test does today.
@@ -151,7 +154,7 @@ Stage 2's branch is complete when its tests are green against the head it ports;
 
 ## Tests
 
-Stage 1: `test_stcs_moc_oracle.rs` (C against the center rule, every center at order 8 and the bracket band at 10 and 12, exclusions with companions, no-Moc rows against the oracle's refusals, stale-row failure); the bracket-band oracle against `center_rule_cells` at order 8 for every bracketed row, which is the band oracle's own test; the probe's own XOR check at orders 8 and 10 and the timing run's at 12; the timing script's output checked into `docs/perf/`.
+Stage 1: `test_stcs_moc_oracle.rs` (C against the center rule, every center at order 8 and the bracket band at 10 and 12, and against the CDS center mode where it applies, exclusions with companions, no-Moc rows against the oracle's refusals, stale-row failure); the bracket-band oracle and the CDS center mode against `center_rule_cells` at order 8 for every row each covers, which is each oracle's own test; the probe's own XOR check at orders 8 and 10 and the timing run's at 12; the timing script's output checked into `docs/perf/`.
 Stage 2: the port against `stcs_moc_oracle` (default MinOrder at 8, 10 and 12; exhaustive at 8) and the regenerated `region_moc_add_oracle` bit for bit; the sixteen ported checks; the corpus center-rule test at both MinOrder settings; the whole `starlink-ast` suite green.
 
 ## Left to the builder
