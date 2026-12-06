@@ -800,3 +800,21 @@ impl SpaceVisitor for CdsBracket {
         Ok(bmoc)
     }
 }
+
+/// Up to ten cells of `cells` at `order`, each with its center in degrees.
+pub fn cells_with_centers<'a>(cells: impl Iterator<Item = &'a u64>, order: u8) -> String {
+    cells
+        .take(10)
+        .map(|&h| {
+            let (lon, lat) = cdshealpix::nested::center(order, h);
+            format!("{h} ({:.6}, {:.6})", lon.to_degrees(), lat.to_degrees())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The cells of `moc`, flattened to its depth, `order`.
+pub fn range_cells(moc: &HpxMoc, order: u8) -> Vec<u64> {
+    assert_eq!(moc.depth_max(), order, "the MOC is not at order {order}");
+    moc.flatten_to_fixed_depth_cells().collect()
+}

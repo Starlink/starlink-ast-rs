@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 pub mod plot;
+pub mod stcs_corpus;
 pub mod stcs_oracle;
 pub mod svg_elements;
 
