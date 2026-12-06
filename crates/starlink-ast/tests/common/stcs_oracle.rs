@@ -61,8 +61,8 @@ use std::sync::OnceLock;
 
 use cdshealpix::nested::bmoc::BMOC;
 use cdshealpix::nested::{
-    box_coverage, cone_coverage_approx_custom, elliptical_cone_coverage_custom, polygon_coverage,
-    zone_coverage,
+    box_coverage, cone_coverage_approx_custom, cone_coverage_centers,
+    elliptical_cone_coverage_custom, polygon_coverage, zone_coverage,
 };
 use cdshealpix::sph_geom::Polygon;
 use cdshealpix::sph_geom::coo3d::{Coo3D, LonLat};
@@ -214,6 +214,9 @@ pub struct CenterRule {
     order: u8,
     /// Radians per unit of the space sub-phrase's values.
     scale: f64,
+    /// The cells whose centers are evaluated: every cell at `order`, or
+    /// the listed ones.
+    candidates: Option<Vec<u64>>,
 }
 
 impl CenterRule {
@@ -222,17 +225,36 @@ impl CenterRule {
         Self {
             order,
             scale: 1.0_f64.to_radians(),
+            candidates: None,
         }
     }
 
-    /// The cells at the visitor's order whose centers `pred` holds.
+    /// A visitor that evaluates only the listed cells at `order`.
+    fn among(order: u8, candidates: Vec<u64>) -> Self {
+        Self {
+            candidates: Some(candidates),
+            ..Self::new(order)
+        }
+    }
+
+    /// The candidate cells whose centers `pred` holds.
     fn cells(&self, pred: &Pred) -> BTreeSet<u64> {
-        centers(self.order)
-            .iter()
-            .zip(0u64..)
-            .filter(|((lon, lat, p), _)| pred(*lon, *lat, *p))
-            .map(|(_, h)| h)
-            .collect()
+        match &self.candidates {
+            None => centers(self.order)
+                .iter()
+                .zip(0u64..)
+                .filter(|((lon, lat, p), _)| pred(*lon, *lat, *p))
+                .map(|(_, h)| h)
+                .collect(),
+            Some(listed) => listed
+                .iter()
+                .copied()
+                .filter(|&h| {
+                    let (lon, lat) = cdshealpix::nested::center(self.order, h);
+                    pred(lon, lat, unit(lon, lat))
+                })
+                .collect(),
+        }
     }
 
     /// A value of the space sub-phrase in radians.
@@ -427,6 +449,7 @@ impl SpaceVisitor for CenterRule {
         Ok(CenterRule {
             order: self.order,
             scale: checked_scale(pre, post)?,
+            candidates: None,
         })
     }
 
@@ -527,17 +550,53 @@ pub fn cds_bracket(text: &str, order: u8) -> Result<(HpxMoc, HpxMoc), OracleErro
     );
     let bmoc = space.unwrap_or(Err(OracleError::NoSpace))?;
     // Each cell of the coverage stands for the cells at `order` it holds.
-    let cells = |full_only: bool| {
-        RangeMOC::from_cells(
-            order,
-            (&bmoc)
-                .into_iter()
-                .filter(|cell| cell.is_full || !full_only)
-                .map(|cell| (cell.depth, cell.hash)),
-            None,
-        )
-    };
-    Ok((cells(true), cells(false)))
+    Ok((bmoc_moc(&bmoc, order, true), bmoc_moc(&bmoc, order, false)))
+}
+
+/// The cells of `bmoc` as a Moc at `order`, the fully inside ones alone
+/// if `full_only`.
+fn bmoc_moc(bmoc: &BMOC, order: u8, full_only: bool) -> HpxMoc {
+    RangeMOC::from_cells(
+        order,
+        bmoc.into_iter()
+            .filter(|cell| cell.is_full || !full_only)
+            .map(|cell| (cell.depth, cell.hash)),
+        None,
+    )
+}
+
+/// The cells at `order` of STC-S document `text` that the CDS bracket
+/// settles as fully inside, with those of its overlap band whose centers
+/// the document's predicate holds.
+/// This is the center rule evaluated at the band's cells alone.
+/// It fails where the bracket does.
+pub fn center_rule_band_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError> {
+    let (full, overlap) = cds_bracket(text, order)?;
+    let full: BTreeSet<u64> = range_cells(&full, order).into_iter().collect();
+    let band = range_cells(&overlap, order)
+        .into_iter()
+        .filter(|h| !full.contains(h))
+        .collect();
+    let StcVisitResult { space, .. } = parse(text)?.accept(
+        VoidVisitor,
+        CenterRule::among(order, band),
+        VoidVisitor,
+        VoidVisitor,
+    );
+    let mut cells = space.unwrap_or(Err(OracleError::NoSpace))?;
+    cells.extend(full);
+    Ok(cells)
+}
+
+/// The cells at `order` of STC-S document `text` that the CDS crates
+/// select by cell center, flattened to `order`.
+/// The CDS crates have a center mode for cones alone, so a document with
+/// any other shape is refused.
+pub fn cds_center_cells(text: &str, order: u8) -> Result<BTreeSet<u64>, OracleError> {
+    let StcVisitResult { space, .. } =
+        parse(text)?.accept(VoidVisitor, CdsCenter::new(order), VoidVisitor, VoidVisitor);
+    let moc = space.unwrap_or(Err(OracleError::NoSpace))?;
+    Ok(range_cells(&moc, order).into_iter().collect())
 }
 
 /// The visitor that turns a space sub-phrase into the CDS coverage of its
@@ -561,6 +620,15 @@ impl CdsBracket {
         Self {
             depth: order,
             scale: 1.0_f64.to_radians(),
+        }
+    }
+
+    /// The same visitor with the values of the space sub-phrase in `scale`
+    /// radians.
+    fn with_scale(&self, scale: f64) -> Self {
+        Self {
+            depth: self.depth,
+            scale,
         }
     }
 
@@ -590,6 +658,20 @@ impl CdsBracket {
         }
     }
 
+    /// The center and radius of a Circle in radians, the radius refused
+    /// unless between 0 and 180 degrees.
+    fn cone(&self, circle: &CircleParams) -> Result<(f64, f64, f64), OracleError> {
+        let (lon, lat) = self.center("Circle", circle.center())?;
+        let r = circle.radius() * self.scale;
+        if r <= 0.0 || r >= PI {
+            return Err(OracleError::Unsupported(format!(
+                "a Circle radius of {}, not between 0 and 180 degrees",
+                circle.radius()
+            )));
+        }
+        Ok((lon, lat, r))
+    }
+
     /// The center of a shape, its first two values, in radians.
     fn center(&self, shape: &str, pos: &[f64]) -> Result<(f64, f64), OracleError> {
         match pos {
@@ -611,14 +693,7 @@ impl CompoundVisitor for CdsBracket {
     }
 
     fn visit_circle(&mut self, circle: &CircleParams) -> Result<BMOC, OracleError> {
-        let (lon, lat) = self.center("Circle", circle.center())?;
-        let r = circle.radius() * self.scale;
-        if r <= 0.0 || r >= PI {
-            return Err(OracleError::Unsupported(format!(
-                "a Circle radius of {}, not between 0 and 180 degrees",
-                circle.radius()
-            )));
-        }
+        let (lon, lat, r) = self.cone(circle)?;
         Ok(cone_coverage_approx_custom(
             self.depth,
             CDS_DELTA_DEPTH,
@@ -798,6 +873,150 @@ impl SpaceVisitor for CdsBracket {
 
     fn visit_difference(self, bmoc: BMOC) -> Result<BMOC, OracleError> {
         Ok(bmoc)
+    }
+}
+
+/// The visitor that turns a space sub-phrase into the Moc of the cells the
+/// CDS crates select by center.
+/// `cdshealpix` has a center mode for cones alone, so a Polygon, an
+/// Ellipse, a Box, a Convex and a PositionInterval are refused.
+pub struct CdsCenter {
+    /// The visitor whose center, radius and scale checks this one shares.
+    bracket: CdsBracket,
+}
+
+impl CdsCenter {
+    /// A visitor for the cells at `order`.
+    pub fn new(order: u8) -> Self {
+        Self {
+            bracket: CdsBracket::new(order),
+        }
+    }
+
+    /// The refusal of a shape that has no center mode.
+    fn refuse(shape: &str) -> OracleError {
+        OracleError::Unsupported(format!("the CDS crates have no center mode for a {shape}"))
+    }
+}
+
+impl CompoundVisitor for CdsCenter {
+    type Value = HpxMoc;
+    type Error = OracleError;
+
+    fn visit_allsky(&mut self) -> Result<HpxMoc, OracleError> {
+        let depth = self.bracket.depth;
+        Ok(bmoc_moc(&BMOC::new_allsky(depth), depth, false))
+    }
+
+    fn visit_circle(&mut self, circle: &CircleParams) -> Result<HpxMoc, OracleError> {
+        let depth = self.bracket.depth;
+        let (lon, lat, r) = self.bracket.cone(circle)?;
+        Ok(bmoc_moc(
+            &cone_coverage_centers(depth, lon, lat, r),
+            depth,
+            false,
+        ))
+    }
+
+    fn visit_ellipse(&mut self, _ellipse: &EllipseParams) -> Result<HpxMoc, OracleError> {
+        Err(Self::refuse("Ellipse"))
+    }
+
+    fn visit_box(&mut self, _skybox: &BoxParams) -> Result<HpxMoc, OracleError> {
+        Err(Self::refuse("Box"))
+    }
+
+    fn visit_polygon(&mut self, _polygon: &PolygonParams) -> Result<HpxMoc, OracleError> {
+        Err(Self::refuse("Polygon"))
+    }
+
+    fn visit_convex(&mut self, _convex: &ConvexParams) -> Result<HpxMoc, OracleError> {
+        Err(Self::refuse("Convex"))
+    }
+
+    fn visit_not(&mut self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc.not())
+    }
+
+    fn visit_union(&mut self, mocs: Vec<HpxMoc>) -> Result<HpxMoc, OracleError> {
+        mocs.into_iter()
+            .reduce(|acc, m| acc.or(&m))
+            .ok_or_else(|| OracleError::Unsupported("a Union of no regions".to_string()))
+    }
+
+    fn visit_intersection(&mut self, mocs: Vec<HpxMoc>) -> Result<HpxMoc, OracleError> {
+        mocs.into_iter()
+            .reduce(|acc, m| acc.and(&m))
+            .ok_or_else(|| OracleError::Unsupported("an Intersection of no regions".to_string()))
+    }
+
+    fn visit_difference(&mut self, a: HpxMoc, b: HpxMoc) -> Result<HpxMoc, OracleError> {
+        // As in the bracket, a Difference is the symmetric difference.
+        Ok(a.xor(&b))
+    }
+}
+
+impl SpaceVisitor for CdsCenter {
+    type Value = HpxMoc;
+    type Error = OracleError;
+    type C = CdsCenter;
+
+    fn new_compound_visitor(
+        &self,
+        pre: &FillFrameRefposFlavor,
+        post: &FromPosToVelocity,
+    ) -> Result<CdsCenter, OracleError> {
+        Ok(CdsCenter {
+            bracket: self.bracket.with_scale(checked_scale(pre, post)?),
+        })
+    }
+
+    fn visit_position_simple(self, _position: &Position) -> Result<HpxMoc, OracleError> {
+        Err(OracleError::NoArea)
+    }
+
+    fn visit_position_interval(self, _interval: &PositionInterval) -> Result<HpxMoc, OracleError> {
+        Err(Self::refuse("PositionInterval"))
+    }
+
+    fn visit_allsky(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_circle(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_ellipse(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_box(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_polygon(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_convex(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_not(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_union(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_intersection(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
+    }
+
+    fn visit_difference(self, moc: HpxMoc) -> Result<HpxMoc, OracleError> {
+        Ok(moc)
     }
 }
 
