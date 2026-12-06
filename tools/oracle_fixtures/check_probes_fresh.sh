@@ -18,7 +18,10 @@
 # A probe counts as SAME if its output, or that output after rustfmt, is
 # the committed file, since cargo fmt reformats the generated files it is
 # not told to skip.  --write replaces each output with what the probe
-# printed instead of comparing; run cargo fmt after it.  --capture writes what each probe prints to <dir>/<probe>
+# printed instead of comparing; run cargo fmt after it.  Without probe
+# names, --write skips a probe whose known entry is set (its capture is of a
+# different library than the pin) and prints "<probe> SKIPPED"; name it to
+# rewrite it.  --capture writes what each probe prints to <dir>/<probe>
 # instead; capturing at two pins and diffing the directories shows what
 # moving the pin changed, apart from any drift the committed files already
 # had (a hand edit, or a probe that prints the time).
@@ -142,6 +145,9 @@ while IFS=$'\t' read -r probe recipe run_dir env stdin output known; do
         wanted=0
         for name in "$@"; do [ "$name" = "$probe" ] && wanted=1; done
         [ $wanted = 1 ] || continue
+    elif [ $write = 1 ] && [ "$known" != "-" ]; then
+        echo "$probe SKIPPED: known entry, name it to rewrite ($known)"
+        continue
     fi
     seen="$seen$probe "
 
