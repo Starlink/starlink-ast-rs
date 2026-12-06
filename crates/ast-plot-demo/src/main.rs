@@ -5,7 +5,7 @@
 //! any; `ast-plot-demo --help` says how.
 
 use ast_plot_demo::app::DemoApp;
-use ast_plot_demo::cli::{USAGE, case_from_args};
+use ast_plot_demo::cli::{USAGE, case_from_args, moc_command};
 use eframe::egui;
 
 fn main() -> eframe::Result {
@@ -13,6 +13,17 @@ fn main() -> eframe::Result {
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
         println!("{USAGE}");
         return Ok(());
+    }
+    match moc_command(&args) {
+        Some(Ok(text)) => {
+            println!("{text}");
+            return Ok(());
+        }
+        Some(Err(message)) => {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        None => {}
     }
     let first = match case_from_args(&args, |path| std::fs::read_to_string(path)) {
         Ok(first) => first,

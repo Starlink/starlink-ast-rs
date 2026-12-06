@@ -137,7 +137,7 @@ mod tests {
             total += parse_oracle(&text).unwrap().len();
         }
         // The total `every_oracle_section_is_gated` asserts in starlink-ast.
-        assert_eq!(total, 2265);
+        assert_eq!(total, 2475);
     }
 
     #[test]

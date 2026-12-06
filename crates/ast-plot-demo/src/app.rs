@@ -4,19 +4,25 @@
 //! The demo's window: a case picker and an attribute field above the
 //! case's grid, drawn to fill the rest of the window.
 
+use std::rc::Rc;
+
 use eframe::egui::{self, CentralPanel, Color32, ComboBox, Rect, Shape, TextEdit, TopBottomPanel};
 use starlink_ast::grf::{Orbit, ProjectOptions, Scene, Window, legible_scale, project_scene};
 use starlink_ast::plot::Draw;
 
-use crate::cases::{DemoCase, build_plot, cases, graphics_box, plot_box};
+use crate::cases::{DemoCase, MIN_SIDE, build_plot, cases, graphics_box, plot_box};
+use crate::cases_stcs::{StcsCase, read_sky_document, stcs_cases};
 use crate::cases3d::{DemoCase3d, cases3d, record_scene};
 use crate::grf::{EguiGrf, UnitGrf};
+use crate::stcs_view::{
+    DocumentRead, MocCache, MocSettings, StcsCaseDraw, StcsDrawing, cds_available, draw_stcs_case,
+    read_document,
+};
 
-/// The smallest drawing rectangle, in points on each side, drawn in.
-const MIN_SIDE: f32 = 100.0;
-/// The height of the case menu's popup, in points: the 3-D group and most
-/// of the 2-D cases without scrolling.
-const COMBO_HEIGHT: f32 = 560.0;
+/// The largest height of the case menu's popup, in points: the 3-D and STC-S
+/// groups without scrolling on a screen tall enough, the popup being no
+/// taller than the screen allows.
+const COMBO_HEIGHT: f32 = 1040.0;
 
 /// The shapes of the grid of `case`, with the attributes `attr`, drawn to
 /// fill `rect`, with color index 1 `foreground` and color index 0 `background`.
@@ -350,6 +356,18 @@ struct Drawing {
     result: Result<Vec<Shape>, String>,
 }
 
+/// What an STC-S drawing was made for: a change to any of it draws again.
+#[derive(Debug, PartialEq)]
+struct StcsDrawingKey {
+    drawing: DrawingKey,
+    moc: MocSettings,
+}
+
+struct CachedStcsDrawing {
+    key: StcsDrawingKey,
+    result: Result<StcsDrawing, String>,
+}
+
 /// The demo application.
 pub struct DemoApp {
     cases: Vec<DemoCase>,
@@ -357,11 +375,27 @@ pub struct DemoApp {
     cases3d: Vec<DemoCase3d>,
     /// The selected 3-D case, drawn in place of the selected 2-D case.
     selected3d: Option<usize>,
+    stcs: Vec<StcsCase>,
+    /// The selected STC-S case, drawn in place of the selected 2-D case;
+    /// at most one of it and `selected3d` is set.
+    selected_stcs: Option<usize>,
+    /// The selected STC-S case's index and what reading its document gave,
+    /// read when it is selected.
+    stcs_doc: Option<(usize, DocumentRead)>,
+    /// The error of the last "Copy MOC" or "Copy JSON", until a copy succeeds
+    /// or the selection changes.
+    copy_error: Option<String>,
+    /// What the MOC controls ask for.
+    moc: MocSettings,
+    /// The order slider's value, copied into `moc` when it is not being dragged.
+    order_edit: i32,
+    moc_cache: MocCache,
     /// The attribute field's text, applied on Enter or when it loses focus.
     edit: String,
     /// The attributes the drawing uses.
     applied: String,
     drawing: Option<Drawing>,
+    stcs_drawing: Option<CachedStcsDrawing>,
     scenes: SceneCache,
 }
 
@@ -382,27 +416,173 @@ impl DemoApp {
             selected: 0,
             cases3d: cases3d(),
             selected3d: None,
+            stcs: stcs_cases(),
+            selected_stcs: None,
+            stcs_doc: None,
+            copy_error: None,
+            moc: MocSettings::default(),
+            order_edit: MocSettings::default().order,
+            moc_cache: MocCache::default(),
             edit: attr.clone(),
             applied: attr,
             drawing: None,
+            stcs_drawing: None,
             scenes: SceneCache::default(),
         }
     }
 
     fn selected_name(&self) -> &'static str {
-        match self.selected3d {
-            Some(i) => self.cases3d[i].name,
-            None => self.cases[self.selected].name,
+        match (self.selected3d, self.selected_stcs) {
+            (Some(i), _) => self.cases3d[i].name,
+            (None, Some(i)) => self.stcs[i].name,
+            (None, None) => self.cases[self.selected].name,
         }
     }
 
     fn reset_attributes(&mut self) {
-        self.edit = match self.selected3d {
-            Some(i) => self.cases3d[i].attr,
-            None => self.cases[self.selected].attr,
+        self.edit = match (self.selected3d, self.selected_stcs) {
+            (Some(i), _) => self.cases3d[i].attr,
+            // An STC-S case has no attributes of its own.
+            (None, Some(_)) => "",
+            (None, None) => self.cases[self.selected].attr,
         }
         .to_owned();
         self.applied = self.edit.clone();
+    }
+
+    /// Select STC-S case `index`, read its document and reset the attributes.
+    pub fn select_stcs(&mut self, index: usize) {
+        self.selected_stcs = Some(index);
+        self.selected3d = None;
+        if self.stcs_doc.as_ref().is_none_or(|(i, _)| *i != index) {
+            let read = read_sky_document(self.stcs[index].text)
+                .map(|doc| doc.map(Rc::new))
+                .map_err(|e| e.message().to_owned());
+            self.stcs_doc = Some((index, read));
+        }
+        self.reset_attributes();
+    }
+
+    /// The MOC controls of the top bar, for STC-S case `index`.
+    fn moc_controls(&mut self, ui: &mut egui::Ui, index: usize) {
+        let case = self.stcs[index];
+        ui.checkbox(&mut self.moc.on, "MOC");
+        let slider = egui::Slider::new(&mut self.order_edit, 3..=12)
+            .integer()
+            .text("Order");
+        // The Moc is built again only when the slider is let go, not at
+        // every order a drag passes through.
+        if !ui.add(slider).dragged() {
+            self.moc.order = self.order_edit;
+        }
+        ui.checkbox(&mut self.moc.min_equals_max, "MinOrder = MaxOrder");
+        let why = match case.moc_order {
+            Some(n) if case.cds_overlap.is_some() && case.cds_fullin.is_some() => {
+                format!("The corpus MOC is at order {n}")
+            }
+            _ => "The corpus has no MOC for this document".to_owned(),
+        };
+        let available = cds_available(&case, self.moc.order);
+        if !available {
+            self.moc.cds = false;
+        }
+        ui.add_enabled(
+            available,
+            egui::Checkbox::new(&mut self.moc.cds, "CDS bracket"),
+        )
+        .on_disabled_hover_text(why);
+        let key = (index, self.moc.order, self.moc.min_equals_max);
+        for (label, json) in [("Copy MOC", false), ("Copy JSON", true)] {
+            if ui
+                .add_enabled(self.moc.on, egui::Button::new(label))
+                .clicked()
+                && let Some((_, Ok(Some(doc)))) = &self.stcs_doc
+            {
+                let copied = self
+                    .moc_cache
+                    .get_or_build(key, doc.region.as_ref())
+                    .and_then(|build| build.moc.get_moc_string(json));
+                match copied {
+                    Ok(text) => {
+                        ui.ctx().copy_text(text);
+                        self.copy_error = None;
+                    }
+                    Err(e) => self.copy_error = Some(format!("{label}: {}", e.message())),
+                }
+            }
+        }
+    }
+
+    /// The side panel of STC-S case `index`: its text and the reader's warnings.
+    fn stcs_panel(&self, ctx: &egui::Context, index: usize) {
+        let case = self.stcs[index];
+        egui::SidePanel::right("stcs").show(ctx, |ui| {
+            ui.heading(case.name);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let mut text = case.text;
+                ui.add(
+                    TextEdit::multiline(&mut text)
+                        .code_editor()
+                        .interactive(false)
+                        .desired_width(f32::INFINITY),
+                );
+                if let Some((_, Ok(Some(doc)))) = &self.stcs_doc
+                    && !doc.warnings.is_empty()
+                {
+                    ui.label("Warnings");
+                    for warning in &doc.warnings {
+                        ui.label(format!("\u{2022} {warning}"));
+                    }
+                }
+            });
+        });
+    }
+
+    /// The STC-S drawing for `rect`, drawn again when its key changes.
+    fn stcs_drawing(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+        rect: Rect,
+        foreground: Color32,
+        background: Color32,
+    ) -> &Result<StcsDrawing, String> {
+        let key = StcsDrawingKey {
+            drawing: DrawingKey::new(
+                index,
+                &self.applied,
+                rect,
+                ctx.pixels_per_point(),
+                foreground,
+                background,
+            ),
+            moc: self.moc,
+        };
+        if self.stcs_drawing.as_ref().is_none_or(|d| d.key != key) {
+            let result = match &self.stcs_doc {
+                Some((i, read)) if *i == index => read_document(self.stcs[index].name, read)
+                    .and_then(|doc| {
+                        let input = StcsCaseDraw {
+                            case: &self.stcs[index],
+                            doc,
+                            attr: &self.applied,
+                            settings: self.moc,
+                            case_index: index,
+                            foreground,
+                            background,
+                        };
+                        draw_stcs_case(ctx, rect, &input, &mut self.moc_cache)
+                    }),
+                _ => Err(format!("{} has no sky region", self.stcs[index].name)),
+            };
+            self.stcs_drawing = Some(CachedStcsDrawing { key, result });
+            // The status panel was laid out before the picture was drawn, so
+            // the pass is run again to show this drawing's status, and a
+            // frame is asked for in case this pass is the last one egui runs.
+            ctx.request_discard("the STC-S drawing changed");
+            ctx.request_repaint();
+        }
+        &self.stcs_drawing.as_ref().expect("drawn above").result
     }
 }
 
@@ -410,31 +590,58 @@ impl eframe::App for DemoApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         TopBottomPanel::top("controls").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                let before = (self.selected, self.selected3d);
-                // The 3-D group comes first and the popup is tall enough to
-                // show it without scrolling past the twenty 2-D cases.
+                let before = (self.selected, self.selected3d, self.selected_stcs);
+                // The 3-D group comes first, then the STC-S group, and the
+                // popup is tall enough to show both without scrolling.
+                let mut picked_stcs = None;
                 ComboBox::from_label("Case")
                     .selected_text(self.selected_name())
                     .height(COMBO_HEIGHT)
                     .show_ui(ui, |ui| {
                         ui.label("3-D");
                         for (i, case) in self.cases3d.iter().enumerate() {
-                            ui.selectable_value(&mut self.selected3d, Some(i), case.name);
+                            if ui
+                                .selectable_label(self.selected3d == Some(i), case.name)
+                                .clicked()
+                            {
+                                (self.selected3d, self.selected_stcs) = (Some(i), None);
+                            }
+                        }
+                        ui.separator();
+                        ui.label("STC-S");
+                        for (i, case) in self.stcs.iter().enumerate() {
+                            let on = self.selected_stcs == Some(i);
+                            if ui.selectable_label(on, case.name).clicked() {
+                                picked_stcs = Some(i);
+                            }
                         }
                         ui.separator();
                         ui.label("2-D");
                         for (i, case) in self.cases.iter().enumerate() {
-                            let on = self.selected3d.is_none() && self.selected == i;
+                            let on = self.selected3d.is_none()
+                                && self.selected_stcs.is_none()
+                                && self.selected == i;
                             if ui.selectable_label(on, case.name).clicked() {
-                                (self.selected, self.selected3d) = (i, None);
+                                (self.selected, self.selected3d, self.selected_stcs) =
+                                    (i, None, None);
                             }
                         }
                     });
+                if let Some(i) = picked_stcs {
+                    self.select_stcs(i);
+                }
                 // The button is drawn on every frame, so the row keeps its
                 // layout on the frame a new case is picked.
                 let reset = ui.button("Reset").clicked();
-                if (self.selected, self.selected3d) != before || reset {
+                let changed = (self.selected, self.selected3d, self.selected_stcs) != before;
+                if changed {
+                    self.copy_error = None;
+                }
+                if changed || reset {
                     self.reset_attributes();
+                }
+                if let Some(i) = self.selected_stcs {
+                    self.moc_controls(ui, i);
                 }
                 ui.label("Attributes");
                 let field = TextEdit::singleline(&mut self.edit)
@@ -445,6 +652,26 @@ impl eframe::App for DemoApp {
                 }
             });
         });
+        // At most one of `selected3d` and `selected_stcs` is set.
+        let stcs = self.selected_stcs;
+        if let Some(i) = stcs {
+            // The status of the drawing last made: the drawing is made in the
+            // central panel, which egui lays out after this one.
+            TopBottomPanel::bottom("status").show(ctx, |ui| {
+                if let Some(Ok(drawing)) = self.stcs_drawing.as_ref().map(|d| &d.result) {
+                    if !drawing.status.is_empty() {
+                        ui.label(&drawing.status);
+                    }
+                    for error in &drawing.errors {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                }
+                if let Some(error) = &self.copy_error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+            });
+            self.stcs_panel(ctx, i);
+        }
         CentralPanel::default().show(ctx, |ui| {
             let rect = ui.available_rect_before_wrap();
             let visuals = ui.visuals();
@@ -504,6 +731,15 @@ impl eframe::App for DemoApp {
                 self.scenes.flat_text = flat_text;
                 return;
             }
+            if let Some(i) = stcs {
+                match self.stcs_drawing(ctx, i, rect, foreground, background) {
+                    Ok(drawing) => ui.painter().extend(drawing.shapes.iter().cloned()),
+                    Err(message) => {
+                        ui.colored_label(ui.visuals().error_fg_color, message);
+                    }
+                }
+                return;
+            }
             let key = DrawingKey::new(
                 self.selected,
                 &self.applied,
@@ -532,21 +768,11 @@ impl eframe::App for DemoApp {
 mod tests {
     use super::*;
     use crate::cases::cases;
+    use crate::cases_stcs::stcs_cases;
     use crate::cases3d::{DemoCase3d, cases3d, record_scene};
+    use crate::test_support::run;
     use eframe::egui::{self, Color32, Pos2, RawInput, Rect, Shape};
     use starlink_ast::grf::{Camera, Orbit};
-
-    fn run<R>(f: impl FnOnce(&egui::Context) -> R) -> R {
-        let ctx = egui::Context::default();
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(800.0, 600.0))),
-            ..Default::default()
-        };
-        let mut f = Some(f);
-        let mut result = None;
-        let _ = ctx.run(input, |ctx| result = Some((f.take().unwrap())(ctx)));
-        result.unwrap()
-    }
 
     fn draw(rect: Rect, attr: &str) -> Result<Vec<Shape>, String> {
         let case = cases()[0];
@@ -607,6 +833,149 @@ mod tests {
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
         let shapes = draw(rect, cases()[0].attr).unwrap();
         assert!(!shapes.is_empty());
+    }
+
+    /// The text of every text shape in `output`.
+    fn texts(output: &egui::FullOutput) -> Vec<String> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// One frame of `app` on a 1000 by 700 screen.
+    fn update(app: &mut DemoApp) -> egui::FullOutput {
+        let ctx = egui::Context::default();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(1000.0, 700.0))),
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            eframe::App::update(app, ctx, &mut eframe::Frame::_new_kittest());
+        })
+    }
+
+    #[test]
+    fn an_stcs_case_with_the_moc_on_draws_cells_and_a_status() {
+        let index = stcs_cases()
+            .iter()
+            .position(|c| c.name == "polygon")
+            .unwrap();
+        let mut app = DemoApp::default();
+        app.select_stcs(index);
+        app.moc = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: true,
+        };
+        let output = update(&mut app);
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|c| matches!(c.shape, Shape::Mesh(_))),
+            "no cell is filled"
+        );
+        let texts = texts(&output);
+        assert!(
+            texts.iter().any(|t| t.starts_with("Order 8: 154 cells")),
+            "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("CDS bracket: 0 below full-in, 0 above overlap")),
+            "{texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("Polygon ICRS")),
+            "the STC-S text is shown"
+        );
+    }
+
+    fn polygon_app() -> DemoApp {
+        let index = stcs_cases()
+            .iter()
+            .position(|c| c.name == "polygon")
+            .unwrap();
+        let mut app = DemoApp::default();
+        app.select_stcs(index);
+        app
+    }
+
+    #[test]
+    fn a_document_that_fails_to_read_shows_the_reader_message() {
+        let mut app = polygon_app();
+        let index = app.selected_stcs.unwrap();
+        app.stcs_doc = Some((index, Err("the reader's message".to_owned())));
+        let shown = texts(&update(&mut app));
+        assert!(
+            shown.iter().any(|t| t == "the reader's message"),
+            "{shown:?}"
+        );
+        assert!(
+            !shown.iter().any(|t| t.contains("no sky region")),
+            "{shown:?}"
+        );
+        app.stcs_doc = Some((index, Ok(None)));
+        let shown = texts(&update(&mut app));
+        assert!(
+            shown.iter().any(|t| t == "polygon has no sky region"),
+            "{shown:?}"
+        );
+    }
+
+    #[test]
+    fn a_copy_error_is_listed_under_the_picture() {
+        let mut app = polygon_app();
+        app.copy_error = Some("Copy MOC: the copy failed".to_owned());
+        let texts = texts(&update(&mut app));
+        assert!(
+            texts.iter().any(|t| t == "Copy MOC: the copy failed"),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn the_cds_layer_is_unchecked_where_it_is_unavailable() {
+        let mut app = polygon_app();
+        app.moc = MocSettings {
+            on: true,
+            order: 10,
+            min_equals_max: true,
+            cds: true,
+        };
+        app.order_edit = 10;
+        update(&mut app);
+        assert!(!app.moc.cds);
+    }
+
+    #[test]
+    fn the_position_case_shows_why_its_moc_is_empty() {
+        let index = stcs_cases()
+            .iter()
+            .position(|c| c.name == "position")
+            .unwrap();
+        let mut app = DemoApp::default();
+        app.select_stcs(index);
+        app.moc = MocSettings {
+            on: true,
+            order: 8,
+            min_equals_max: true,
+            cds: false,
+        };
+        let texts = texts(&update(&mut app));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("the point contains no cell center")),
+            "{texts:?}"
+        );
     }
 
     fn test1() -> DemoCase3d {

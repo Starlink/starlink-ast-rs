@@ -1020,6 +1020,34 @@ pub trait Region: Frame + Mapping + AsDynRegion {
     #[doc(hidden)]
     fn region_frameset_mut(&mut self) -> &mut FrameSet;
 
+    /// Discard the information this Region caches about its geometry, after
+    /// a change to its FrameSet.
+    #[doc(hidden)]
+    fn invalidate_region_cache(&self);
+
+    /// Make the change `f` to the Frame this Region represents, through its
+    /// FrameSet with [`FrameSet::with_integrity`], remapping the Region into
+    /// the changed Frame whatever its Adaptive value.
+    ///
+    /// The [`Frame`] setters of a Region remap it only when it is Adaptive, as
+    /// the public `astSet` does; this is how the library's own code changes a
+    /// Frame attribute of a Region, such as its System or the Unit of an axis.
+    ///
+    /// # Errors
+    ///
+    /// Those of `f` and of the remapping.
+    // C: the region.c setters made by `MAKE_SET`, `MAKE_SET_AXIS` and
+    // `MAKE_SET_SYSTEM`, and `SetUnit`, which the protected
+    // `astSet<Attribute>` functions reach: each sets the attribute on the
+    // FrameSet with the public astSet, so the FrameSet remaps its current
+    // Frame, and none tests Adaptive. No Region class overrides them.
+    #[doc(hidden)]
+    fn remap_frame(&mut self, f: &dyn Fn(&mut dyn Frame) -> AstResult<()>) -> AstResult<()> {
+        self.region_frameset_mut().with_integrity(f)?;
+        self.invalidate_region_cache();
+        Ok(())
+    }
+
     /// C's `astMask<X>` for this Region: region.c `Mask<X>` by default,
     /// which PointList overrides. See [`mask`](crate::regions::mask).
     #[doc(hidden)]

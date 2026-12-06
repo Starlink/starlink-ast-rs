@@ -76,7 +76,9 @@ pub(crate) mod units;
 pub(crate) mod vmath;
 pub(crate) mod wcslib;
 pub use channel::source_sink::{FileSink, FileSource, StringSink, StringSource};
-pub use channel::{Channel, ChannelConfig, MocChan, MocFormat, NativeChannel, Sink, Source};
+pub use channel::{
+    Channel, ChannelConfig, MocChan, MocFormat, NativeChannel, Sink, Source, StcsChan,
+};
 pub use fitschan::{AltAxes, Encoding, FitsChan};
 pub use fitstable::{ColumnData, ColumnNull, FitsTable};
 pub use keymap::{AstType, KeyMap, SortBy};

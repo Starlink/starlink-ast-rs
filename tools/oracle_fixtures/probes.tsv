@@ -153,6 +153,7 @@ specflux_cmp_probe	make	tools	-	-	crates/starlink-ast/tests/specflux_cmp_oracle/
 specflux_primary_probe	make	tools	-	-	crates/starlink-ast/tests/specflux_primary_oracle/cases.rs	-
 specmap_3d_probe	make	tools	-	-	crates/starlink-ast/tests/specmap_3d_oracle/cases.rs	-
 spline_inverse_probe	make	tools	-	-	crates/starlink-ast/tests/spline_inverse_oracle/cases.rs	-
+stcschan_read_probe	make	tools	-	-	crates/starlink-ast/tests/stcschan_read_oracle/cases.rs	-
 system_change_probe	make	tools	-	-	crates/starlink-ast/tests/system_change_oracle/cases.rs	-
 table_probe	make	tools	-	-	crates/starlink-ast/tests/table_oracle/cases.rs	-
 time_convert_probe	make	tools	-	-	crates/starlink-ast/tests/time_convert_oracle/cases.rs	-

@@ -1019,6 +1019,10 @@ impl<K: StcKind> Region for Stc<K> {
         &mut self.data.frameset
     }
 
+    fn invalidate_region_cache(&self) {
+        self.data.invalidate_cache();
+    }
+
     // stc.c `RegSetAttrib` and `RegClearAttrib`: the change is made to the
     // Stc's own Frames, then its base-Frame form to the encapsulated
     // Region, whose current Frame is that base Frame, and, for a setting

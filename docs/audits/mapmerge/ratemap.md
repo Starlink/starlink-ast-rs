@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/ratemap.c
 Rust: crates/starlink-ast/src/mappings/ratemap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 51123135
+Citations: verified against pin 82aabf65
 Extension points: classified
 
 Uncited C steps:

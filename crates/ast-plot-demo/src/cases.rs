@@ -188,6 +188,9 @@ pub fn plot_box(case: &DemoCase) -> [f64; 4] {
     ]
 }
 
+/// The smallest drawing rectangle, in points on each side, drawn in.
+pub const MIN_SIDE: f32 = 100.0;
+
 /// The graphics box for a drawing area `width` by `height`: the area less a
 /// tenth of it on each side, shrunk on one axis to keep the aspect ratio of
 /// `pbox`, and centered.
@@ -221,8 +224,37 @@ pub fn graphics_box(width: f32, height: f32, pbox: [f64; 4]) -> [f32; 4] {
 /// - `ErrorCode::Badin` when the header holds no coordinate system.
 /// - Any error reading the header, building the Plot or applying `attr`.
 pub fn build_plot(case: &DemoCase, attr: &str, gbox: [f32; 4]) -> AstResult<Plot> {
-    let mut fc = FitsChan::from_header(case.header)?;
-    for setting in case.fattr.split(',').filter(|s| !s.is_empty()) {
+    let mut plot = plot_from_header(
+        case.header,
+        case.head,
+        case.fattr,
+        gbox,
+        plot_box(case),
+        "A FITS test",
+    )?;
+    apply_settings(&mut plot, attr)?;
+    Ok(plot)
+}
+
+/// The Plot of the FITS header `header`, named `head` in messages: read
+/// through a FitsChan with the comma-separated settings `fattr`, plotted in
+/// `gbox` over the plot box `pbox`, and titled `title`.
+///
+/// # Errors
+///
+/// - `ErrorCode::Badat` for a FitsChan setting other than `carlin=1`.
+/// - `ErrorCode::Badin` when the header holds no coordinate system.
+/// - Any error reading the header or building the Plot.
+pub fn plot_from_header(
+    header: &str,
+    head: &str,
+    fattr: &str,
+    gbox: [f32; 4],
+    pbox: [f64; 4],
+    title: &str,
+) -> AstResult<Plot> {
+    let mut fc = FitsChan::from_header(header)?;
+    for setting in fattr.split(',').filter(|s| !s.is_empty()) {
         match setting.trim().to_lowercase().as_str() {
             "carlin=1" => fc.set_car_lin(true),
             _ => {
@@ -236,14 +268,13 @@ pub fn build_plot(case: &DemoCase, attr: &str, gbox: [f32; 4]) -> AstResult<Plot
     let no_object = || {
         AstError::new(
             ErrorCode::Badin,
-            format!("{} holds no coordinate system", case.head),
+            format!("{head} holds no coordinate system"),
         )
     };
     let object: AnyObject = fc.read()?.ok_or_else(no_object)?;
     let frame = object.as_frame().ok_or_else(no_object)?;
-    let mut plot = Plot::new(frame, gbox, plot_box(case))?;
-    plot.set_title("A FITS test")?;
-    apply_settings(&mut plot, attr)?;
+    let mut plot = Plot::new(frame, gbox, pbox)?;
+    plot.set_title(title)?;
     Ok(plot)
 }
 

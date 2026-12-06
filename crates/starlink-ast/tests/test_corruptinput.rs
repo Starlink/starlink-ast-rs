@@ -21,8 +21,8 @@
 //! - `attributes` (C's `test_attributes`) leaves out its Prism cases: a Prism
 //!   is a Region, which the attribute-strings layer does not yet support
 //!   (`PLAN.md` section 1).
-//! - `fits_digits` (C's `test_documents`) ports only its FitsChan parts; there
-//!   is no StcsChan, XmlChan or YamlChan.
+//! - `fits_digits` and `stcs_digits` (C's `test_documents`) port its FitsChan
+//!   and StcsChan parts; there is no XmlChan or YamlChan.
 //! - The "six nested logs" FluxFrame Unit of C's `test_long_text` is not ported
 //!   here.
 //! - C's `check_survives`, `check_dateobs` and `check_steps` run on a thread
@@ -36,14 +36,17 @@ use ndarray::Array2;
 use starlink_ast::constants::{BAD_VALUE, MXAXES};
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{
-    BasicFrameBuilder, CmpFrame, DSBSpecFrame, FluxFrame, FluxSystem, Frame, SkyFrame, SpecFrame,
-    SpecSystem, TimeFrame, TimeSystem,
+    BasicFrameBuilder, CmpFrame, DSBSpecFrame, FluxFrame, FluxSystem, Frame, SkyFrame, SkySystem,
+    SpecFrame, SpecSystem, TimeFrame, TimeSystem,
 };
 use starlink_ast::mappings::{
     CmpMap, Composition, Mapping, MathMap, MatrixMap, PermMap, ShiftMap, SplineMap, UnitMap,
     UnitNormMap, WcsMap, WcsProjection, WinMap, ZoomMap,
 };
-use starlink_ast::{AnyObject, AstType, Channel, Encoding, FitsChan, Table, from_native_string};
+use starlink_ast::regions::CircleBuilder;
+use starlink_ast::{
+    AnyObject, AstType, Channel, Encoding, FitsChan, StcsChan, Table, from_native_string,
+};
 
 fn expect<T>(result: AstResult<T>, code: ErrorCode, messages: &[&str]) {
     let Err(err) = result else {
@@ -559,6 +562,22 @@ fn fits_digits() {
             "astFindFits(FitsChan): Cannot encode floating point value 3.33333e-21 into a FITS header card for keyword 'VAL'.",
         ],
     );
+}
+
+/// The positions that define a Region are written as STC-S with the number
+/// of digits its Frame's Digits gives, however many that is.
+#[test]
+fn stcs_digits() {
+    let mut sky = SkyFrame::new(SkySystem::Icrs);
+    sky.set_digits(300).unwrap();
+    let circle = CircleBuilder::new(sky, vec![1.0e-300, 1.0 / 3.0])
+        .unwrap()
+        .radius(1.0e-3)
+        .build()
+        .unwrap();
+    let mut stcs = StcsChan::with_string_sink();
+    assert_eq!(stcs.write(&AnyObject::Circle(circle)).unwrap(), 1);
+    assert!(!stcs.into_string().is_empty());
 }
 
 /// Splitting a Mapping in which two of many axes are coupled.

@@ -13,6 +13,12 @@
 pub mod app;
 pub mod cases;
 pub mod cases3d;
+pub mod cases_stcs;
 pub mod cli;
 pub mod grf;
+pub mod moc_layer;
 pub mod settings;
+pub mod sky_plot;
+pub mod stcs_view;
+#[cfg(test)]
+mod test_support;

@@ -2167,11 +2167,13 @@ impl SpecFrame {
                         } else {
                             (out_unit, result_system)
                         };
+                        // C names the system with SystemLabel, which is
+                        // lowercase; `label` capitalizes it as GetLabel does.
                         return Err(AstError::new(
                             ErrorCode::Badun,
                             format!(
                                 "astMatch(SpecFrame): Inappropriate units ({unit}) specified for a {} axis.",
-                                system.label()
+                                system.label().to_lowercase()
                             ),
                         ));
                     }

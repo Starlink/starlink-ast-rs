@@ -98,6 +98,12 @@ fn res_to_order(res: f64) -> i32 {
     (0.5 + crate::math::ln(211076.29 / res) / 0.6931472) as i32
 }
 
+/// The four corners of the HPX grid cell at `(ix, iy)`, [`HALF`] of a cell
+/// from its center in each axis, in the order (−,−), (−,+), (+,+), (+,−).
+fn grid_corners(ix: f64, iy: f64) -> [[f64; 2]; 4] {
+    [(-HALF, -HALF), (-HALF, HALF), (HALF, HALF), (HALF, -HALF)].map(|(dx, dy)| [ix + dx, iy + dy])
+}
+
 /// The 1-based grid indices, in an HPX12 projection at `order`, of the cell
 /// with nested index `nested`, or `(-1, -1)` for an index past the twelfth
 /// facet (moc.c `NestedToXy`).
@@ -1160,6 +1166,99 @@ impl Moc {
         self.with_norm("astGetCell", |norm, _| decode_nuniq(norm[icell as usize]))
     }
 
+    /// The sky boundary of the HEALPix cell `npix` at `order`, as ICRS
+    /// positions in radians.
+    ///
+    /// The result has `4 * points_per_edge` entries of `[ra, dec]`, with RA
+    /// in `[0, 2π)`.
+    /// Entry `k * points_per_edge` is corner `k` of the cell, and the entries
+    /// after it are the points at fractions `j / points_per_edge`, `j` in
+    /// `1..points_per_edge`, of the straight segment in the HPX grid from
+    /// corner `k` to corner `k + 1`, the last edge returning to corner 0.
+    /// The corners are the cell's west, north, east and south vertices, in
+    /// that order.
+    /// The corners lie a hundred-thousandth of a cell inside the true cell
+    /// corners, as those of the boundary mesh do.
+    /// The cell need not belong to the Moc.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorCode::Invar`] if `order` is outside the range 0 to
+    ///   [`MOC_MAX_ORDER`], `npix` is negative or beyond the last cell at
+    ///   `order`, or `points_per_edge` is zero.
+    /// - [`ErrorCode::Inter`] if a point has no sky position.
+    // Takes its corners from `grid_corners`, as `make_corners` does, and mirrors its RA
+    // normalization.
+    pub fn cell_boundary(
+        &self,
+        order: i32,
+        npix: i64,
+        points_per_edge: usize,
+    ) -> AstResult<Vec<[f64; 2]>> {
+        if !(0..=MOC_MAX_ORDER).contains(&order) {
+            return Err(AstError::new(
+                ErrorCode::Invar,
+                format!(
+                    "cell_boundary(Moc): Invalid value ({order}) supplied for parameter \
+                     'order' - must be in the range 0 to {MOC_MAX_ORDER}."
+                ),
+            ));
+        }
+        if npix < 0 || npix > max_npix(order) {
+            return Err(AstError::new(
+                ErrorCode::Invar,
+                format!(
+                    "cell_boundary(Moc): Invalid value ({npix}) supplied for parameter 'npix' - \
+                     must be in the range 0 to {}.",
+                    max_npix(order)
+                ),
+            ));
+        }
+        if points_per_edge == 0 {
+            return Err(AstError::new(
+                ErrorCode::Invar,
+                "cell_boundary(Moc): Invalid value (0) supplied for parameter \
+                 'points_per_edge' - must be at least 1.",
+            ));
+        }
+        let (ix, iy) = nested_to_xy(npix, order);
+        let (ix, iy) = (f64::from(ix), f64::from(iy));
+        let corners = grid_corners(ix, iy);
+        let n = points_per_edge;
+        let mut grid = PointSet::zeros(4 * n, 2);
+        for k in 0..4 {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            for j in 0..n {
+                let f = j as f64 / n as f64;
+                let mut p = grid.point_mut(k * n + j);
+                p[0] = a[0] + f * (b[0] - a[0]);
+                p[1] = a[1] + f * (b[1] - a[1]);
+            }
+        }
+        let sky = self.cached_mapping(order)?.transform(&grid, false)?;
+        (0..4 * n)
+            .map(|i| {
+                let p = sky.point(i);
+                let (mut ra, dec) = (p[0], p[1]);
+                if is_bad(ra) || is_bad(dec) {
+                    return Err(AstError::new(
+                        ErrorCode::Inter,
+                        "cell_boundary(Moc): Bad sky coords at cell boundary point (internal \
+                         programming error).",
+                    ));
+                }
+                ra = reduce_turns(ra);
+                while ra >= 2.0 * DPI {
+                    ra -= 2.0 * DPI;
+                }
+                while ra < 0.0 {
+                    ra += 2.0 * DPI;
+                }
+                Ok([ra, dec])
+            })
+            .collect()
+    }
+
     /// The ICRS to HPX12 grid Mapping at `order` (moc.c `GetCachedMapping`).
     fn cached_mapping(&self, order: i32) -> AstResult<DynMapping> {
         let o = order as usize;
@@ -1375,13 +1474,10 @@ impl Mesh<'_> {
         let mut cross = false;
         for (icell, &c) in cell_order.iter().enumerate() {
             let (ix, iy) = (f64::from(self.cells[c].ix), f64::from(self.cells[c].iy));
-            for (k, (dx, dy)) in [(-HALF, -HALF), (-HALF, HALF), (HALF, HALF), (HALF, -HALF)]
-                .into_iter()
-                .enumerate()
-            {
+            for (k, corner) in grid_corners(ix, iy).into_iter().enumerate() {
                 let mut p = grid.point_mut(4 * icell + k);
-                p[0] = ix + dx;
-                p[1] = iy + dy;
+                p[0] = corner[0];
+                p[1] = corner[1];
             }
             let sxy = self.cells[c].ix + self.cells[c].iy;
             if (sxy - s1).abs() <= lim || (sxy - s2).abs() <= lim {
@@ -4084,6 +4180,10 @@ impl Region for Moc {
 
     fn region_frameset_mut(&mut self) -> &mut FrameSet {
         &mut self.data.frameset
+    }
+
+    fn invalidate_region_cache(&self) {
+        self.data.invalidate_cache();
     }
 
     fn reg_frame_attrib<'a>(

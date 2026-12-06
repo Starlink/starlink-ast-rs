@@ -82,6 +82,12 @@ impl PointListBuilder {
     // C: astPointSet reports the Nptin, and astInitPointList the Ncpin.
     #[doc(alias = "astPointList")]
     pub fn new(frame: impl Frame + 'static, points: Vec<Vec<f64>>) -> AstResult<Self> {
+        Self::from_dyn(Box::new(frame), points)
+    }
+
+    /// [`new`](Self::new) for a Frame already boxed.
+    // C: `astPointList( frame, pset, unc, ... )` takes any Frame.
+    pub(crate) fn from_dyn(frame: DynFrame, points: Vec<Vec<f64>>) -> AstResult<Self> {
         let nin = frame.naxes();
 
         if points.is_empty() {
@@ -101,12 +107,12 @@ impl PointListBuilder {
             )
             .with_context(format!(
                 "The {} given requires {nin} coordinate value(s) for each input point.",
-                crate::frames::find_frame::frame_class_name(&frame)
+                crate::frames::find_frame::frame_class_name(frame.as_ref())
             )));
         }
 
         Ok(PointListBuilder {
-            frame: Box::new(frame),
+            frame,
             points,
             uncertainty: None,
         })
@@ -576,6 +582,10 @@ impl Region for PointList {
 
     fn region_frameset_mut(&mut self) -> &mut FrameSet {
         &mut self.data.frameset
+    }
+
+    fn invalidate_region_cache(&self) {
+        self.data.invalidate_cache();
     }
 
     fn store_uncertainty(&mut self, unc: Option<DynRegion>) {

@@ -7,7 +7,7 @@ It records where the guide in `starlink_ast::guide` came from, so that a later c
 
 - SUN/211 version 211.34, from `sun_master.tex` in the `reference/starlink-ast` submodule at commit `c6c60753`, re-checked at `6691f492` (the v9.6.0 release), again at `d471b8a1` and again at `51123135`.
 - Between `c6c60753` and `6691f492` the only changes to `sun_master.tex` were the document date and the release-notes appendix, which lie after the last ported section, so no chapter changed.
-- Between `6691f492` and `51123135` `sun_master.tex` did not change.
+- Between `6691f492` and `82aabf65` `sun_master.tex` did not change.
 - Only the C edition is ported: text inside `f+` … `f-` blocks is the Fortran edition's and is ignored, as `selectfc` does.
 
 On an upstream sync, `git -C reference/starlink-ast diff 6691f492..<new pin> -- sun_master.tex` shows what changed, and the section table below says where each changed section lives in the guide.
@@ -221,7 +221,7 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 15104 | &nbsp;&nbsp;Writing Foreign WCS Information to a FITS Header | guide::foreign_fits#writing-foreign-wcs-information-to-a-fits-header |
 | 15289 | Storing AST Objects as XML (XmlChan) | dropped: XmlChan is not ported |
 | 15402 | &nbsp;&nbsp;Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions | dropped: XmlChan is not ported |
-| 15424 | Reading and writing STC-S descriptions (StcsChans) | dropped: StcsChan is not ported |
+| 15424 | Reading and writing STC-S descriptions (StcsChans) | guide::channels#reading-and-writing-stc-s-descriptions-stcschans |
 | 15438 | Creating Your Own Private Mappings (IntraMaps) | guide::intramaps |
 | 15440 | &nbsp;&nbsp;The Need for Extensibility | guide::intramaps#the-need-for-extensibility |
 | 15467 | &nbsp;&nbsp;The IntraMap Model | guide::intramaps#the-intramap-model |
@@ -288,7 +288,7 @@ A writer with 10% or more of the counted lines is credited, the larger share as 
 | conversions | 9385–10181 | Rodney Warren-Smith | David Berry |
 | framesets | 10182–10913 | Rodney Warren-Smith | |
 | frameset_ops | 10914–12011 | Rodney Warren-Smith | |
-| channels | 12012–13268 | Rodney Warren-Smith | David Berry |
+| channels | 12012–13268, 15424–15437 | Rodney Warren-Smith | David Berry |
 | fitschans | 13269–14474 | Rodney Warren-Smith | David Berry |
 | foreign_fits | 14475–15288 | Rodney Warren-Smith | David Berry |
 | intramaps | 15438–16796 | Rodney Warren-Smith | |

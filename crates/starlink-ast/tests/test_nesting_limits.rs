@@ -5,21 +5,24 @@
 //! overflowing the stack.
 //!
 //! The C library's recursive readers have no such limits; a dump, an
-//! expression or a unit string nested deep enough crashes it. Each test runs
+//! expression, a unit string or an STC-S description nested deep enough
+//! crashes it. Each test runs
 //! on a thread with a 2 MiB stack, the default for a spawned thread, so that
 //! a reader that recursed without a limit would crash the test program, and
 //! each checks that input nested exactly to the limit still reads there.
 
 use starlink_ast::AnyObject;
 use starlink_ast::constants::BAD_VALUE;
-use starlink_ast::constants::{MAX_EXPRESSION_NESTING, MAX_NATIVE_NESTING, MAX_UNIT_NESTING};
+use starlink_ast::constants::{
+    MAX_EXPRESSION_NESTING, MAX_NATIVE_NESTING, MAX_STCS_NESTING, MAX_UNIT_NESTING,
+};
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, FluxFrame, Frame};
 use starlink_ast::from_native_string;
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{CmpMap, Composition, MathMap, TranMap, UnitMap};
 use starlink_ast::regions::{CircleBuilder, CmpOperator, CmpRegionBuilder};
-use starlink_ast::{Channel, Encoding, FitsChan};
+use starlink_ast::{Channel, Encoding, FitsChan, StcsChan};
 
 /// Far deeper than any reader's limit.
 const DEEP: usize = 100_000;
@@ -284,4 +287,51 @@ fn a_native_fits_header_nested_to_the_limit_loads() {
         read_header(header),
         Ok(Some(AnyObject::CmpMap(_)))
     ));
+}
+
+/// An STC-S description whose Circle is the argument of `depth` nested
+/// regions of kind `compound`; a Union, an Intersection or a Difference has
+/// a second Circle as its second argument at each level.
+fn nested_stcs(compound: &str, depth: usize) -> String {
+    let circle = "Circle 10 20 1";
+    let close = if compound == "Not" {
+        " )".to_string()
+    } else {
+        format!(" {circle} )")
+    };
+    format!(
+        "{compound} ICRS ( {}{circle}{}",
+        format!("{compound} ( ").repeat(depth - 1),
+        close.repeat(depth)
+    )
+}
+
+/// Read an STC-S description on a 2 MiB stack.
+fn read_stcs(text: String) -> AstResult<Option<AnyObject>> {
+    on_small_stack(move || StcsChan::from_string(&text).read())
+}
+
+#[test]
+fn an_stcs_description_nested_beyond_the_limit_is_refused() {
+    for compound in ["Not", "Union", "Intersection", "Difference"] {
+        let err = read_stcs(nested_stcs(compound, DEEP)).unwrap_err();
+        assert_refused(&err, ErrorCode::Badin, MAX_STCS_NESTING);
+        let err = read_stcs(nested_stcs(compound, MAX_STCS_NESTING + 1)).unwrap_err();
+        assert_refused(&err, ErrorCode::Badin, MAX_STCS_NESTING);
+    }
+}
+
+/// A Difference is not read nested to the limit: each level holds three
+/// copies of the Regions inside it, in C as in the port, so the time and
+/// memory grow threefold for each level (c-library-quirks.md, "Nested
+/// Differences in an STC-S description grow threefold per level").
+#[test]
+fn an_stcs_description_nested_to_the_limit_reads() {
+    for compound in ["Not", "Union", "Intersection"] {
+        let obj = read_stcs(nested_stcs(compound, MAX_STCS_NESTING));
+        assert!(
+            matches!(obj, Ok(Some(ref o)) if o.as_region().is_some()),
+            "{compound}: {obj:?}"
+        );
+    }
 }

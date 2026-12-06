@@ -41,6 +41,7 @@ include = [
     # DIST_MANIFEST, entry for entry.
     "/tests/fixtures/DIST_MANIFEST",
     "/tests/fixtures/programs/**",
+    "/tests/fixtures/stcs/**",
     "/tests/fixtures/serialisation/c_dssmap.ast",
     "/tests/fixtures/plot/cases.txt",
     "/tests/fixtures/plot/expected/*.svg",
@@ -52,6 +53,7 @@ include = [
     "/tests/fixtures/wcsconv/inputs/**",
     "/tests/fixtures/oracle/headers.oracle",
     "/tests/fixtures/oracle/transform_oracle_overrides.txt",
+    "/tests/fixtures/oracle/wcsdiff-expected.txt",
     "/tests/fixtures/oracle/README.md",
     "/tests/fixtures/simplify/cases.txt",
     "/tests/fixtures/wcsconv/cases.txt",
@@ -91,6 +93,13 @@ starlink-ast = { path = ".", features = ["attribute-strings"] }
 # The CDS HEALPix library, the reference the Moc is checked against in
 # `test_moccds.rs`.
 cdshealpix = "0.10.2"
+# The CDS MOC and STC-S crates, which the STC-S corpus is checked against in
+# `test_stcschan_corpus.rs` and `tests/common/stcs_oracle.rs`: `moc` makes a MOC from a document's space
+# sub-phrase and `stc-s` parses the document by the IVOA grammar, with `nom`
+# for its error type.
+moc = "0.19"
+stc-s = "0.1"
+nom = "7"
 
 [features]
 # Opt-in prototypes used for measurement (cross-lane SIMD eval, etc.). Off by
