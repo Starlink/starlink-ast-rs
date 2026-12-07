@@ -284,14 +284,14 @@ function	astAddCell	moc.c	Moc::add_cell		yes
 function	astAddMocData	moc.c	Moc::add_moc_data		yes	data is a slice of i32 or i64, which replaces len, nbyte and the data pointer; the C edition of the header has negate the wrong way round: true combines the cells the data do not hold, as the C code does (c-library-quirks.md)
 function	astAddMocString	moc.c	Moc::add_moc_string		yes	takes a &str ending at its end or first null, which replaces len, and returns the JSON flag; negate as for astAddMocData; cells above maxorder are degraded, as the C code does, not ignored as the header says (c-library-quirks.md)
 function	astAddPixelMask<X>	moc.c	Moc::add_pixel_mask		yes	one function generic over PixelValue for the type codes; bad: Option<T> replaces the AST__USEBAD flag and badval; dims are usize, so the 8-byte interface is the same function; Invar for a zero dimension or an array shorter than dims needs; bounded initial grid when MinOrder is unset (78d4c87a)
-function	astAddRegion	moc.c	Moc::add_region		yes	bounded initial grid when MinOrder is unset (78d4c87a)
+function	astAddRegion	moc.c	Moc::add_region		yes	re-reviewed at 2cdc7ceb: the header describes the boundary descent of Starlink/ast PR 124; the Rust docs describe the boundary descent since the port followed it (PLAN.md section 8, sync to 2cdc7ceb); bounded initial grid when MinOrder is unset (78d4c87a)
 function	astGetCell	moc.c	Moc::get_cell		yes	returns (order, npix)
 function	astGetMocData	moc.c	Moc::get_moc_data		yes	returns MocData, i32 or i64 values by MocType, instead of filling a buffer of mxsize bytes
 function	astGetMocHeader	moc.c	Moc::get_moc_header		yes
 function	astGetMocString	moc.c	Moc::get_moc_string		yes	returns a String instead of filling a buffer and its size; get_moc_text writes it in pieces
 function	astTestCell	moc.c	Moc::test_cell		yes
 attribute	MaxOrder	moc.c	Moc::max_order		yes	the header gives astAddPixelMask<X> a default of cells no larger than the pixels; the code and the astAddPixelMask<X> header use half (c-library-quirks.md)
-attribute	MinOrder	moc.c	Moc::min_order		yes	default MaxOrder-5, as the header says since upstream 78d4c87a
+attribute	MinOrder	moc.c	Moc::min_order		yes	re-reviewed at 2cdc7ceb: the header says MinOrder affects only the time taken since Starlink/ast PR 124; the Rust docs say MinOrder affects only the time taken for a Region since the port followed it (PLAN.md section 8, sync to 2cdc7ceb); default MaxOrder-5, as the header says since upstream 78d4c87a
 attribute	MaxRes	moc.c	Moc::max_res		yes	no test_max_res or clear_max_res: test_max_order and clear_max_order, which C uses for MaxRes too
 attribute	MinRes	moc.c	Moc::min_res		yes	no test_min_res or clear_min_res: test_min_order and clear_min_order, which C uses for MinRes too
 attribute	MocType	moc.c	Moc::moc_type		yes

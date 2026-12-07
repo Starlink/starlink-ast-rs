@@ -23,10 +23,15 @@
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::{Frame, FrameSet, SkyFrame, SkySystem};
-use starlink_ast::mappings::Mapping;
-use starlink_ast::regions::{CircleBuilder, CmpOperator, Moc, MocData, Overlap, PixelOper, Region};
-use starlink_ast::{AnyObject, Channel, FitsChan};
+use starlink_ast::frames::{
+    BasicFrameBuilder, Frame, FrameRef, FrameSearch, FrameSet, SkyFrame, SkySystem,
+};
+use starlink_ast::mappings::{Mapping, ZoomMap};
+use starlink_ast::regions::{
+    BoxRegionBuilder, CircleBuilder, CmpOperator, CmpRegionBuilder, Moc, MocData,
+    NullRegionBuilder, Overlap, PixelOper, PolygonBuilder, Region, StcResourceProfileBuilder,
+};
+use starlink_ast::{AnyObject, Channel, FitsChan, StcsChan};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 const DD2R: f64 = PI / 180.0;
@@ -55,6 +60,38 @@ fn ordered(maxorder: i32, minorder: i32) -> Moc {
 /// `astEqual`: moc.c `Equal`, which is the Mapping-level equality.
 fn equal(a: &Moc, b: &Moc) -> bool {
     Mapping::equal(a, b)
+}
+
+/// testmoc.c `mocOfRegion`: the Moc of `region` at `maxorder`, with
+/// MinOrder `minorder` or, for `None`, unset. MinOrder equal to MaxOrder
+/// tests every cell of the bounding box at its center, and is the oracle
+/// the other searches are compared with.
+fn moc_of_region(region: &dyn Region, maxorder: i32, minorder: Option<i32>) -> Moc {
+    let mut moc = Moc::new();
+    moc.set_max_order(maxorder).unwrap();
+    if let Some(minorder) = minorder {
+        moc.set_min_order(minorder);
+    }
+    moc.add_region(CmpOperator::Or, region).unwrap();
+    moc
+}
+
+/// testmoc.c `checkSameCells`: `a` and `b` hold the same cells. `a` must
+/// not be empty, since the comparison would then prove nothing.
+fn same_cells(a: &Moc, b: &Moc, what: &str) {
+    assert_ne!(
+        a.moc_length().unwrap(),
+        0,
+        "{what}: the first Moc is empty, so the comparison proves nothing"
+    );
+    let mut diff = a.clone();
+    diff.add_region(CmpOperator::Xor, b).unwrap();
+    assert_eq!(
+        diff.moc_length().unwrap(),
+        0,
+        "{what}: the Mocs differ in {} normalised cells",
+        diff.moc_length().unwrap()
+    );
 }
 
 /// `astOverlap`'s integer for an [`Overlap`].
@@ -571,9 +608,9 @@ fn a_large_region_at_high_order_uses_the_complement() {
 /// radius 80 degrees must give the same cells at MaxOrder 10 from the
 /// default initial grid, from a grid at MinOrder 5 and from a grid at order
 /// 9 of about a million cells, tested in many chunks.
-/// The cells may differ where the boundary passes between the test points of
-/// a cell at one starting order but not at another, so a few of the six
-/// thousand cells along the boundary may differ.
+/// The search along the boundary mesh tests the boundary cells at their
+/// centers whatever the starting order, so the three Mocs hold exactly the
+/// same cells.
 /// MinOrder must report its default whatever order the search started at.
 /// In the dev profile this test takes about 28 seconds, nearly all in the
 /// MinOrder 9 search of about a million cells, which in release matches the
@@ -596,24 +633,20 @@ fn the_default_initial_grid_is_bounded() {
     let mut moc3 = ordered(10, 9);
     moc3.add_region(CmpOperator::Or, circ.as_ref()).unwrap();
 
-    // The area of a cell at order 10, in square arc-seconds.
-    let r2d = 180.0 / PI;
-    let cell = 4.0 * PI * r2d * r2d * 3600.0 * 3600.0 / (12.0 * 4.0_f64.powi(10));
-
     let mut diff = moc.clone();
     diff.add_region(CmpOperator::Xor, &moc2).unwrap();
-    let ndiff = diff.moc_area() / cell;
-    assert!(
-        ndiff <= 50.0,
-        "the default initial grid gives {ndiff} cells different from a grid at order 5"
+    assert_eq!(
+        diff.moc_length().unwrap(),
+        0,
+        "the default initial grid gives cells different from a grid at order 5"
     );
 
     let mut diff = moc.clone();
     diff.add_region(CmpOperator::Xor, &moc3).unwrap();
-    let ndiff = diff.moc_area() / cell;
-    assert!(
-        ndiff <= 50.0,
-        "a grid at order 9 gives {ndiff} cells different from the default initial grid"
+    assert_eq!(
+        diff.moc_length().unwrap(),
+        0,
+        "a grid at order 9 gives cells different from the default initial grid"
     );
 
     assert!(
@@ -656,6 +689,404 @@ fn check_oversample_negate() {
     over.add_region(CmpOperator::Or, reg.as_ref()).unwrap();
     let sky = 4.0 * PI * (180.0 * 60.0 / PI).powi(2);
     assert!(over.moc_area() <= sky, "{} > {sky}", over.moc_area());
+}
+
+/// testmoc.c `checkBruteForceCentre`: a MinOrder equal to MaxOrder tests
+/// every cell of the bounding box at its center. A Circle of radius 2
+/// arc-minutes about the middle of the bounding box of one cell at order 8
+/// holds that cell's center and no other, so the Moc is that one cell. The
+/// cell is a diamond in the equatorial zone, symmetric in RA and in
+/// sin(Dec).
+#[test]
+fn check_brute_force_centre() {
+    let npix = 340025;
+    let mut one = Moc::new();
+    one.set_max_order(8).unwrap();
+    one.add_cell(CmpOperator::Or, 8, npix).unwrap();
+    let (lbnd, ubnd) = one.get_region_bounds().unwrap();
+    let centre = [0.5 * (lbnd[0] + ubnd[0]), 0.5 * (lbnd[1] + ubnd[1])];
+
+    let radius = 2.0 * PI / (180.0 * 60.0);
+    let circle = circle(centre[0], centre[1], radius);
+    let moc = moc_of_region(circle.as_ref(), 8, Some(8));
+    assert_eq!(
+        moc.moc_length().unwrap(),
+        1,
+        "the Moc is not the one cell whose center is in the Circle"
+    );
+    assert!(
+        moc.test_cell(8, npix, false).unwrap(),
+        "the cell whose center is in the Circle is missing"
+    );
+}
+
+/// testmoc.c `checkSmallCircleDefault`: a Circle of radius 0.3 degrees at
+/// MaxOrder 8 starts the default search at order 3, whose cells are far
+/// larger than the Circle; the default search finds the cells the oracle
+/// does.
+#[test]
+fn check_small_circle_default() {
+    let circle = circle(30.0 * DD2R, 20.0 * DD2R, 0.3 * DD2R);
+    let moc = moc_of_region(circle.as_ref(), 8, None);
+    let oracle = moc_of_region(circle.as_ref(), 8, Some(8));
+    assert_ne!(
+        moc.moc_length().unwrap(),
+        0,
+        "the default search gives an empty Moc"
+    );
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkUnknownSystemError`: a SkyFrame whose System is Unknown
+/// has no conversion to ICRS, so neither a Region nor a pixel mask in such a
+/// Frame can be added to a Moc. Both report AST__NOCNV and leave the Moc as
+/// it was.
+#[test]
+fn check_unknown_system_error() {
+    let sf = SkyFrame::new(SkySystem::Unknown);
+    let circle = CircleBuilder::new(sf.clone(), vec![0.2, 0.3])
+        .unwrap()
+        .edge_point(vec![0.2, 0.32])
+        .build()
+        .unwrap();
+    let mut moc = Moc::new();
+    moc.set_max_order(8).unwrap();
+    moc.add_cell(CmpOperator::Or, 2, 7).unwrap();
+    let before = moc.clone();
+
+    let err = moc.add_region(CmpOperator::Or, &circle).unwrap_err();
+    assert_eq!(
+        err.code(),
+        ErrorCode::Nocnv,
+        "add_region did not report AST__NOCNV: {err}"
+    );
+    assert!(
+        err.message().contains("(System=Unknown) to ICRS."),
+        "add_region reported an unexpected message: {err}"
+    );
+    assert!(equal(&moc, &before), "add_region changed the Moc");
+
+    let grid = BasicFrameBuilder::new(2).domain("GRID").build().unwrap();
+    let mut wcs = FrameSet::new(Box::new(grid));
+    wcs.add_frame(
+        FrameRef::Base,
+        Box::new(ZoomMap::new(2, 0.001).unwrap()),
+        Box::new(sf),
+    )
+    .unwrap();
+    let data = [1.0_f32; 4];
+    let err = moc
+        .add_pixel_mask(
+            CmpOperator::Or,
+            &wcs,
+            0.0_f32,
+            PixelOper::Gt,
+            None,
+            &data,
+            [2, 2],
+        )
+        .unwrap_err();
+    assert_eq!(
+        err.code(),
+        ErrorCode::Nocnv,
+        "add_pixel_mask did not report AST__NOCNV: {err}"
+    );
+    assert!(
+        err.message().contains("(System=Unknown) to ICRS."),
+        "add_pixel_mask reported an unexpected message: {err}"
+    );
+    assert!(equal(&moc, &before), "add_pixel_mask changed the Moc");
+}
+
+/// The CmpRegion combining `a` and `b` with `op`.
+fn cmp(a: Box<dyn Region>, b: Box<dyn Region>, op: CmpOperator) -> Box<dyn Region> {
+    Box::new(
+        CmpRegionBuilder::from_dyn(a, b, op)
+            .unwrap()
+            .build()
+            .unwrap(),
+    )
+}
+
+/// The Box in an ICRS SkyFrame with center `centre` and corner `corner`.
+fn sky_box(centre: [f64; 2], corner: [f64; 2]) -> Box<dyn Region> {
+    Box::new(
+        BoxRegionBuilder::new(icrs(), centre.to_vec(), corner.to_vec())
+            .unwrap()
+            .build()
+            .unwrap(),
+    )
+}
+
+/// testmoc.c `checkHoleAndIsland`: a hole and an island of radius 0.1
+/// degrees, far smaller than the cells of the default starting grid at
+/// MaxOrder 10, are found by the default search, which gives the oracle's
+/// cells; the Moc, used as a Mapping, maps the hole's center to bad and the
+/// island's center to a good position.
+#[test]
+fn check_hole_and_island() {
+    let c1 = [100.0 * DD2R, -20.0 * DD2R];
+    let c2 = [107.0 * DD2R, -20.0 * DD2R];
+    let (rbig, rsmall) = (5.0 * DD2R, 0.1 * DD2R);
+    let big = circle(c1[0], c1[1], rbig);
+    let mut hole = circle(c1[0], c1[1], rsmall);
+    hole.negate();
+    let island = circle(c2[0], c2[1], rsmall);
+    let cut = cmp(big, hole, CmpOperator::And);
+    let shape = cmp(cut, island, CmpOperator::Or);
+
+    let moc = moc_of_region(shape.as_ref(), 10, None);
+    let oracle = moc_of_region(shape.as_ref(), 10, Some(10));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+
+    let (xout, _) = Mapping::tran2(&moc, &[c1[0], c2[0]], &[c1[1], c2[1]], true).unwrap();
+    assert_eq!(xout[0], BAD_VALUE, "the hole is filled in");
+    assert_ne!(xout[1], BAD_VALUE, "the island is missing");
+}
+
+/// testmoc.c `checkThinPolygon`: a Polygon 2 degrees long and 0.04 degrees
+/// wide, thinner than a cell at MaxOrder 10, is found cell by cell. The
+/// vertices run so that the inside is the strip, which the first assertion
+/// guards; the oracle is not empty and the default search gives its cells.
+#[test]
+fn check_thin_polygon() {
+    let xs = [202.0, 200.0, 200.0, 202.0];
+    let ys = [9.98, 9.98, 10.02, 10.02];
+    let vertices = xs
+        .iter()
+        .zip(&ys)
+        .map(|(&x, &y)| vec![x * DD2R, y * DD2R])
+        .collect();
+    let spike = PolygonBuilder::new(icrs(), vertices)
+        .unwrap()
+        .build()
+        .unwrap();
+    let (xout, _) = Mapping::tran2(&spike, &[201.0 * DD2R], &[10.0 * DD2R], true).unwrap();
+    assert_ne!(xout[0], BAD_VALUE, "the Polygon's inside is not the strip");
+
+    let moc = moc_of_region(&spike, 10, None);
+    let oracle = moc_of_region(&spike, 10, Some(10));
+    assert_ne!(oracle.moc_length().unwrap(), 0, "the oracle finds no cell");
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkCircleOnSeam`: a Circle of radius 10 degrees centered on
+/// RA 0, Dec 0, whose boundary mesh may touch a facet seam of the
+/// projection chosen for the search, gives the oracle's cells at MaxOrder 9.
+#[test]
+fn check_circle_on_seam() {
+    let circle = circle(0.0, 0.0, 10.0 * DD2R);
+    let moc = moc_of_region(circle.as_ref(), 9, None);
+    let oracle = moc_of_region(circle.as_ref(), 9, Some(9));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkNegatedDefault`: a negated Circle gives the oracle's
+/// cells of its complement at MaxOrder 8, and keeps its Negated attribute.
+#[test]
+fn check_negated_default() {
+    let mut circle = circle(250.0 * DD2R, -40.0 * DD2R, 10.0 * DD2R);
+    circle.negate();
+    let moc = moc_of_region(circle.as_ref(), 8, None);
+    let oracle = moc_of_region(circle.as_ref(), 8, Some(8));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+    assert!(
+        circle.is_negated(),
+        "the Region's Negated attribute was cleared"
+    );
+}
+
+/// testmoc.c `checkCallerMeshSize`: a Circle with MeshSize 20 gives the
+/// oracle's cells at MaxOrder 9, and the search leaves the caller's
+/// MeshSize at 20.
+#[test]
+fn check_caller_mesh_size() {
+    let mut circle = circle(300.0 * DD2R, 60.0 * DD2R, 4.0 * DD2R);
+    circle.set_mesh_size(20);
+    let moc = moc_of_region(circle.as_ref(), 9, None);
+    let oracle = moc_of_region(circle.as_ref(), 9, Some(9));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+    assert_eq!(circle.mesh_size(), 20, "the caller's MeshSize was changed");
+}
+
+/// testmoc.c `checkLowOrderDefault`: at MaxOrder 2 the default MinOrder is
+/// 0, so the search starts from the twelve base cells, and a Circle of
+/// radius 40 degrees gives the oracle's cells.
+#[test]
+fn check_low_order_default() {
+    let circle = circle(80.0 * DD2R, 10.0 * DD2R, 40.0 * DD2R);
+    let moc = moc_of_region(circle.as_ref(), 2, None);
+    let oracle = moc_of_region(circle.as_ref(), 2, Some(2));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkNullRegionMoc`: a NullRegion has no usable boundary
+/// mesh, so the search falls back to the nine-point classification and
+/// gives an empty Moc at MaxOrder 6 without error.
+#[test]
+fn check_null_region_moc() {
+    let null = NullRegionBuilder::new(icrs()).build().unwrap();
+    let moc = moc_of_region(&null, 6, None);
+    assert_eq!(
+        moc.moc_length().unwrap(),
+        0,
+        "a NullRegion gives a non-empty Moc"
+    );
+}
+
+/// testmoc.c `checkStcsFigure`: the STC-S document of figure 1 of the ADASS
+/// 2010 paper on the Moc class, read from the corpus with StcsArea set and
+/// StcsCoords and StcsProps clear: a union of Circles, an intersection with
+/// a hole and a notch, and a Box. At MaxOrder 10 the oracle holds at least
+/// 1000 cells and the default search gives them; at MaxOrder 12 the default
+/// search gives the 37009 cells the C oracle gives.
+#[test]
+fn check_stcs_figure() {
+    let text = crate::common::stcs_corpus::text_of("adass2010-figure1");
+    let mut chan = StcsChan::from_string(&text);
+    chan.set_stcs_area(true);
+    chan.set_stcs_coords(false);
+    chan.set_stcs_props(false);
+    let figure = chan
+        .read()
+        .unwrap()
+        .and_then(AnyObject::into_region)
+        .expect("the STC-S document did not read as a Region");
+
+    let moc = moc_of_region(figure.as_ref(), 10, None);
+    let oracle = moc_of_region(figure.as_ref(), 10, Some(10));
+    assert!(
+        oracle.moc_length().unwrap() >= 1000,
+        "the Moc is too small to be a test"
+    );
+    same_cells(
+        &moc,
+        &oracle,
+        "the default search differs from the oracle at MaxOrder 10",
+    );
+
+    let moc = moc_of_region(figure.as_ref(), 12, None);
+    assert_eq!(
+        moc.moc_length().unwrap(),
+        37009,
+        "the default search at MaxOrder 12 does not give the pinned cell count"
+    );
+}
+
+/// testmoc.c `checkCompoundKeepsSmallPiece`: a Box of 3 by 2 degrees
+/// clipped by a Circle of radius 60 degrees keeps only a 2 degree arc of
+/// the Circle's boundary, which must still be sampled at one point per cell
+/// along that arc; the default search gives the oracle's cells.
+#[test]
+fn check_compound_keeps_small_piece() {
+    let circle = circle(180.0 * DD2R, 0.0, 60.0 * DD2R);
+    let b = sky_box([239.5 * DD2R, 0.0], [241.0 * DD2R, 1.0 * DD2R]);
+    let piece = cmp(circle, b, CmpOperator::And);
+    let moc = moc_of_region(piece.as_ref(), 10, None);
+    let oracle = moc_of_region(piece.as_ref(), 10, Some(10));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkCompoundWithMoc`: a Moc of order 7 used as a component
+/// of a CmpRegion, joined to a Circle, has a mesh of its boundary cell
+/// corners at its own order whatever MeshSize says; the default search at
+/// MaxOrder 10 gives the oracle's cells.
+#[test]
+fn check_compound_with_moc() {
+    let c7 = circle(50.0 * DD2R, 40.0 * DD2R, 3.0 * DD2R);
+    let part = moc_of_region(c7.as_ref(), 7, Some(7));
+    let c10 = circle(54.0 * DD2R, 40.0 * DD2R, 2.0 * DD2R);
+    let shape = cmp(Box::new(part), c10, CmpOperator::Or);
+    let moc = moc_of_region(shape.as_ref(), 10, None);
+    let oracle = moc_of_region(shape.as_ref(), 10, Some(10));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkStcCompound`: the clipped Circle of
+/// `check_compound_keeps_small_piece` wrapped in an StcResourceProfile and
+/// joined to a small Circle nearby is still found and sampled densely; the
+/// default search gives the oracle's cells.
+#[test]
+fn check_stc_compound() {
+    let circle1 = circle(180.0 * DD2R, 0.0, 60.0 * DD2R);
+    let b = sky_box([239.5 * DD2R, 0.0], [241.0 * DD2R, 1.0 * DD2R]);
+    let piece = cmp(circle1, b, CmpOperator::And);
+    let stc = StcResourceProfileBuilder::from_dyn(piece).build().unwrap();
+    let small = circle(240.0 * DD2R, 3.0 * DD2R, 0.5 * DD2R);
+    let shape = cmp(Box::new(stc), small, CmpOperator::Or);
+    let moc = moc_of_region(shape.as_ref(), 10, None);
+    let oracle = moc_of_region(shape.as_ref(), 10, Some(10));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkMappedNestedCompound`: a CmpRegion built in FK5 and
+/// mapped into Galactic coordinates, then joined to a Galactic Circle. The
+/// leaves of the mapped CmpRegion are measured through its Mapping, so the
+/// 0.1 degree hole is not filled in and the default search gives the
+/// oracle's cells.
+#[test]
+fn check_mapped_nested_compound() {
+    let mut fk5 = SkyFrame::new(SkySystem::Fk5);
+    let mut gal = SkyFrame::new(SkySystem::Galactic);
+    let c1 = [100.0 * DD2R, -20.0 * DD2R];
+    let (r1, r2, r3) = (5.0 * DD2R, 0.1 * DD2R, 2.0 * DD2R);
+    let fk5_circle = |r: f64| -> Box<dyn Region> {
+        Box::new(
+            CircleBuilder::new(fk5.clone(), c1.to_vec())
+                .unwrap()
+                .radius(r)
+                .build()
+                .unwrap(),
+        )
+    };
+    let disc = fk5_circle(r1);
+    let mut hole = fk5_circle(r2);
+    hole.negate();
+    let piece = cmp(disc, hole, CmpOperator::And);
+    let fs = fk5
+        .convert_to(&mut gal, &[])
+        .unwrap()
+        .expect("no conversion from FK5 to Galactic");
+    let mapped = piece.map_region(&fs, &gal).unwrap();
+    let (gx, gy) = Mapping::tran2(&fs, &[c1[0]], &[c1[1]], true).unwrap();
+    let c3 = [gx[0] + 3.0 * DD2R, gy[0]];
+    let other: Box<dyn Region> = Box::new(
+        CircleBuilder::new(gal.clone(), c3.to_vec())
+            .unwrap()
+            .radius(r3)
+            .build()
+            .unwrap(),
+    );
+    let shape = cmp(mapped, other, CmpOperator::Or);
+    let moc = moc_of_region(shape.as_ref(), 10, None);
+    let oracle = moc_of_region(shape.as_ref(), 10, Some(10));
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkCoarseMeshSizeBox`: a MeshSize of 5 set by the caller on
+/// a Circle of radius 60 degrees does not shrink the bounding box of the
+/// search, so the default and the exhaustive searches at MaxOrder 8 give
+/// the cells the Circle gives with the default MeshSize, and the caller's
+/// MeshSize stays 5.
+#[test]
+fn check_coarse_mesh_size_box() {
+    let circle1 = circle(100.0 * DD2R, -20.0 * DD2R, 60.0 * DD2R);
+    let mut coarse = circle(100.0 * DD2R, -20.0 * DD2R, 60.0 * DD2R);
+    coarse.set_mesh_size(5);
+    let plain = moc_of_region(circle1.as_ref(), 8, None);
+    let moc = moc_of_region(coarse.as_ref(), 8, None);
+    let oracle = moc_of_region(coarse.as_ref(), 8, Some(8));
+    same_cells(
+        &moc,
+        &plain,
+        "the default search with MeshSize 5 differs from the default MeshSize",
+    );
+    same_cells(
+        &oracle,
+        &plain,
+        "the exhaustive search with MeshSize 5 differs from the default MeshSize",
+    );
+    assert_eq!(coarse.mesh_size(), 5, "the caller's MeshSize was changed");
 }
 
 #[test]

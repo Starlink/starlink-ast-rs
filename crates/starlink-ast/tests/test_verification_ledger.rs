@@ -631,7 +631,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          files are still compared. Gated by excluded_documents_still_disagree",
     ),
     (
-        "test_stcschan_corpus.rs",
+        "common/stcs_corpus.rs",
         "CENTER_RULE_EXCLUDED",
         5,
         "allsky, allsky-fillfactor, union-allsky and timeinterval-allsky, \

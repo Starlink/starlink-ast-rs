@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/cmpframe.c
 Rust: crates/starlink-ast/src/frames/cmpframe_mapping.rs
 Audited: 2026-11-29 against pin 6691f492
-Citations: verified against pin 82aabf65
+Citations: verified against pin 2cdc7ceb
 Extension points: classified
 
 Uncited C steps:

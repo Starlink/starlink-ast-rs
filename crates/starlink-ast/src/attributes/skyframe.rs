@@ -22,10 +22,7 @@ use crate::serial::native_write::DBL_DIG;
 /// The name of a sky coordinate system as a get returns it.
 // C: skyframe.c SystemString.
 fn system_name(system: SkySystem) -> &'static str {
-    match system {
-        SkySystem::Unknown => "Unknown",
-        other => other.as_str(),
-    }
+    system.dump_str()
 }
 
 impl FrameClass for SkyFrame {
