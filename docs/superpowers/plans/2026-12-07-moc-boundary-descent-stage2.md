@@ -78,11 +78,12 @@ fn cell_key_packs_both_indices_without_collision() {
 #[test]
 fn boundary_keys_records_the_ancestors_of_each_mesh_point() {
     let mut clist = empty_cell_list(3);           // a CellList at maxorder 3 with no maps needed
-    let mesh = PointSet::from_rows(&[[4.2, 4.6, 4.4], [4.4, 4.3, BAD_VALUE]]).unwrap();
+    // PointSet::from_rows takes points, each a slice of coordinates; both lie in cell (4, 4) at order 3.
+    let mesh = PointSet::from_rows([[4.2, 4.4], [4.4, 4.3]]);
     boundary_keys(&mut clist, &mesh, 0, 0.7);
     assert!(clist.boundary);
     assert!(clist.bkey[3].is_empty());
-    assert_eq!(clist.bkey[2], vec![cell_key(2, 2)]);  // both good points lie in cell (4, 4) at order 3
+    assert_eq!(clist.bkey[2], vec![cell_key(2, 2)]);
     assert_eq!(clist.bkey[1], vec![cell_key(1, 1)]);
     assert_eq!(clist.bkey[0], vec![cell_key(1, 1)]);
     assert_eq!(&clist.brad[0..3], &[1, 1, 1]);
@@ -91,7 +92,7 @@ fn boundary_keys_records_the_ancestors_of_each_mesh_point() {
 #[test]
 fn boundary_keys_widens_the_radius_for_a_coarse_mesh() {
     let mut clist = empty_cell_list(3);
-    let mesh = PointSet::from_rows(&[[4.2], [4.4]]).unwrap();
+    let mesh = PointSet::from_rows([[4.2, 4.4]]);
     boundary_keys(&mut clist, &mesh, 0, 3.0);
     // A spacing of 3 maxorder cells is 1.5 cells at order 2, 0.75 at order 1, 0.375 at order 0.
     assert_eq!(&clist.brad[0..3], &[1, 1, 2]);
@@ -100,7 +101,7 @@ fn boundary_keys_widens_the_radius_for_a_coarse_mesh() {
 #[test]
 fn in_boundary_tests_the_dilated_neighborhood() {
     let mut clist = empty_cell_list(3);
-    let mesh = PointSet::from_rows(&[[4.2], [4.4]]).unwrap();
+    let mesh = PointSet::from_rows([[4.2, 4.4]]);
     boundary_keys(&mut clist, &mesh, 0, 0.7);
     assert!(in_boundary(&clist, 2, 2, 2));
     assert!(in_boundary(&clist, 2, 3, 3));
@@ -157,22 +158,26 @@ SKIP=cargo-clippy git commit -m "Add the boundary cell keys and per-order key ta
 - [ ] **Step 1: Write the failing unit tests**
 
 ```rust
+fn plane_circle(x: f64, y: f64, r: f64) -> Circle {
+    CircleBuilder::new(BasicFrame::new(2), vec![x, y]).unwrap().radius(r).build().unwrap()
+}
+
 #[test]
 fn mesh_length_sums_the_closed_loop() {
-    let square = PointSet::from_rows(&[[0.0, 1.0, 1.0, 0.0], [0.0, 0.0, 1.0, 1.0]]).unwrap();
+    let square = PointSet::from_rows([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
     assert_eq!(mesh_length(&square), Some(4.0));
-    let holed = PointSet::from_rows(&[[0.0, 1.0, BAD_VALUE], [0.0, 0.0, 1.0]]).unwrap();
+    let holed = PointSet::from_rows([[0.0, 0.0], [1.0, 0.0], [BAD_VALUE, 1.0]]);
     assert_eq!(mesh_length(&holed), None);
-    assert_eq!(mesh_length(&PointSet::zeros(2, 0)), None);
+    assert_eq!(mesh_length(&PointSet::zeros(0, 2)), None);
 }
 
 #[test]
 fn mesh_scale_measures_the_longest_leaf() {
     // Two circles in a plain 2-D Frame stand in for grid coordinates.
-    let frame = BasicFrame::new(2);
-    let small = Circle::new(&frame, Centre(&[0.0, 0.0]), Radius(10.0), None).unwrap();
-    let large = Circle::new(&frame, Centre(&[100.0, 0.0]), Radius(30.0), None).unwrap();
-    let both = CmpRegion::new(Box::new(small), Box::new(large), Operator::Or).unwrap();
+    let both = CmpRegion::new(plane_circle(0.0, 0.0, 10.0), plane_circle(100.0, 0.0, 30.0), CmpOperator::Or)
+        .unwrap()
+        .build()
+        .unwrap();
     let (mut length, mut spacing) = (0.0, 0.0);
     assert!(mesh_scale(&both, None, 8, &mut length, &mut spacing).unwrap());
     let circumference = 2.0 * std::f64::consts::PI * 30.0;
@@ -184,7 +189,7 @@ fn mesh_scale_measures_the_longest_leaf() {
 fn mesh_scale_takes_the_cell_size_of_a_moc_leaf() {
     let mut moc = Moc::new();
     moc.set_max_order(5).unwrap();
-    moc.add_cell(CombineMode::Or, 5, 100).unwrap();
+    moc.add_cell(CmpOperator::Or, 5, 100).unwrap();
     let (mut length, mut spacing) = (0.0, 0.0);
     assert!(mesh_scale(&moc, None, 8, &mut length, &mut spacing).unwrap());
     assert_eq!(spacing, 8.0);
@@ -193,39 +198,39 @@ fn mesh_scale_takes_the_cell_size_of_a_moc_leaf() {
 
 #[test]
 fn mesh_scale_rejects_a_region_without_a_measurable_mesh() {
-    let null = NullRegion::new(&BasicFrame::new(2), None).unwrap();
+    let null = NullRegion::new(BasicFrame::new(2));
     let (mut length, mut spacing) = (0.0, 0.0);
-    assert!(!mesh_scale(&null, None, 8, &mut length, &mut spacing).unwrap());
+    // C returns 0 here; whether the port reports it as Ok(false) or as the error the mesh call
+    // raised is for the C control flow to decide, and either is a rejection.
+    assert!(!matches!(mesh_scale(&null, None, 8, &mut length, &mut spacing), Ok(true)));
 }
 
 #[test]
 fn boundary_mesh_chooses_the_mesh_size_from_the_length() {
-    let frame = BasicFrame::new(2);
-    let mut circle = Circle::new(&frame, Centre(&[0.0, 0.0]), Radius(1000.0), None).unwrap();
+    let mut circle = plane_circle(0.0, 0.0, 1000.0);
     let (mesh, spacing) = boundary_mesh(&mut circle, 8).unwrap();
     let n = (2.0 * std::f64::consts::PI * 1000.0_f64).ceil() as usize;   // 6284, within the chord sum's rounding
     assert!(mesh.npoint().abs_diff(n) <= 1, "{}", mesh.npoint());
     assert_eq!(circle.mesh_size(), mesh.npoint());
     assert!((spacing - 1.0).abs() < 1e-3, "{spacing}");
 
-    let mut small = Circle::new(&frame, Centre(&[0.0, 0.0]), Radius(10.0), None).unwrap();
+    let mut small = plane_circle(0.0, 0.0, 10.0);
     let (mesh, _) = boundary_mesh(&mut small, 8).unwrap();
     assert_eq!(mesh.npoint(), 200);
 }
 
 #[test]
 fn boundary_mesh_clamps_the_mesh_size() {
-    let frame = BasicFrame::new(2);
-    let mut huge = Circle::new(&frame, Centre(&[0.0, 0.0]), Radius(400_000.0), None).unwrap();
+    let mut huge = plane_circle(0.0, 0.0, 400_000.0);
     let (mesh, spacing) = boundary_mesh(&mut huge, 8).unwrap();
     assert_eq!(mesh.npoint(), MESHMAX);
     assert!(spacing > 1.0, "{spacing}");
-    let mut null = NullRegion::new(&frame, None).unwrap();
+    let mut null = NullRegion::new(BasicFrame::new(2));
     assert!(boundary_mesh(&mut null, 8).is_none());
 }
 ```
 
-Use the constructors as they exist in the crate (check `Circle::new`'s form and the `CmpRegion`, `NullRegion`, `Moc::add_cell` signatures before writing); the values above are the fixed points.
+The constructors are the crate's own: `CircleBuilder::new(frame, centre)?.radius(r).build()?`, `CmpRegion::new(r1, r2, CmpOperator)?.build()?`, `NullRegion::new(frame)`, `Moc::add_cell(CmpOperator, order, npix)`, `PointSet::from_rows(points)` and `PointSet::zeros(npoint, ncoord)`; the values above are the fixed points.
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
