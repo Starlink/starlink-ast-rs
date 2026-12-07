@@ -4,6 +4,9 @@ Date: 2026-12-06.
 
 Captured from Starlink/ast `380ff80f`, the head of pull request 124, against the pin `82aabf65` (master).
 
+Pull request 124 merged as `2cdc7ceb` on 2026-12-06, with Finding 1 fixed in `c7eb7d9f`, and the pin moved to the merge commit the same day (PLAN.md section 8, sync to `2cdc7ceb`).
+Recaptured at `2cdc7ceb`, every Moc of the probe is the one captured at `380ff80f`; the capture changed in its header and in the `geo-c` row alone, which now reports AST__NOCNV in place of the crash.
+
 ## The question
 
 Pull request 124 rewrites the search `astAddRegion` makes for the HEALPix cells of a Region: it marks the cells the Region's boundary mesh passes through at every order, subdivides only those, and tests one cell center everywhere else.
@@ -242,6 +245,9 @@ This is consistent with the pull request's claim that the old search could miss 
 
 ### Finding 1: astAddRegion dereferences a NULL FrameSet for a SkyFrame whose System is Unknown
 
+Fixed upstream in `c7eb7d9f`, merged in `2cdc7ceb`: `astAddRegion` and `astAddPixelMask<X>` report AST__NOCNV when no Mapping to ICRS can be found.
+At the pin the probe's `NO_MOC` row for `geo-c` carries that status and `C_FINDINGS` in `test_stcs_moc_oracle.rs` is empty.
+
 The corpus document `geo-c` is the single line
 
 ```
@@ -278,8 +284,9 @@ The sixteen new `testmoc.c` checks gain Rust counterparts, and the two fifty-cel
 The port's target is to be within ten percent of C at the default MinOrder, measured on `adass2010-figure1` at orders 8, 10 and 12 with a Release C build and a `--release` Rust build on the same machine; the exhaustive times are recorded beside them but not held to the target, and the report gains the port's times when stage 2 lands.
 Stage 2 also extends the center-rule check in `test_stcschan_corpus.rs` to the default MinOrder.
 After the merge, the `AST_HEAD` value in the `env` column of the `stcs_moc_probe` row (and of the regenerated `region_moc_add_probe` row) is changed to the new pin before the recapture, since `cases::HEAD` prints whatever it says.
+Done on 2026-12-06: the `stcs_moc_probe` row names `AST_HEAD=2cdc7ceb` and has no `known` label; `region_moc_add_probe` was not regenerated, since its capture is the same at both pins, so its row did not change.
 
 ## The head validated
 
 The C library validated is Starlink/ast `380ff80f` (`cases::HEAD` in `crates/starlink-ast/tests/stcs_moc_oracle/cases.rs`), the head of pull request 124 on 2026-12-06, against the pin `82aabf65`.
-When the pull request moves, the capture is recaptured with the one script and this report follows.
+The pin moved to the merge commit `2cdc7ceb` on 2026-12-06 and the capture was recaptured there; `cases::HEAD` now reads `2cdc7ceb`.

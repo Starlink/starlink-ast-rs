@@ -418,6 +418,38 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 
 ## 8. Upstream syncs
 
+### Done: sync to `2cdc7ceb` (Starlink/ast PR 124)
+
+The pin moved from `82aabf65` to `2cdc7ceb` (Starlink/ast PR #124 `moc-boundary-descent`: 14 commits and one merge), in one commit on `u/timj/moc-boundary-descent-validation` (pull request 36), done 2026-12-06.
+The range holds one library change, the boundary descent of `astAddRegion` in `moc.c`, which `docs/reports/2026-12-06-moc-boundary-descent-validation.md` validated against the center-rule oracles at the pull request's head before the merge, with its Finding 1 fix, the AST__NOCNV report when the Region's or the array's sky coordinates cannot reach ICRS (`c7eb7d9f`); otherwise it is `ast_tester/testmoc.c` (sixteen new checks), the upstream design and plan, and three news fragments.
+The port's `Moc::add_region` still has the search the range replaces, so the range turns the mirror of a C quirk into a bug (`docs/issues/c-library-quirks.md`, the entry resolved by `2cdc7ceb`); the port follows in stage 2 of `docs/superpowers/specs/2026-12-06-moc-boundary-descent-validation-design.md`, on the same branch, which also ports the `testmoc.c` checks and regenerates `region_moc_add_oracle`.
+No `wcslib/`, `pal/`, `erfa/`, `ast_err.msg`, `fixtures/` or `sun_master.tex` change, so there is no golden recapture, no fixture copy and no guide change; `c-headers.tsv` changed in the `astAddRegion` and `MinOrder` digests.
+
+| Commit | Verdict | What changed | What the port did |
+|---|---|---|---|
+| `4f08f584`, `e1b93440`, `ded358a1`, `b9d335d9`, `97e9215b`, `164264a8` `moc.c` `AddRegion`, `PutBox`, `PutCell` and the new statics `BoundaryMesh`, `BoundaryKeys`, `InBoundary`, `MeshLength`, `MeshScale`, `UsedChildren`, `CellKey` | to port (stage 2) | the cells that a mesh of the Region's boundary passes through are divided to MaxOrder and every other cell is decided from its center; a MinOrder at or above MaxOrder tests every cell at its center; the nine-point test remains for pixel masks and for Regions with no usable boundary mesh; each component of a compound Region is sampled densely enough and a mapped CmpRegion's leaves are measured through its own Mapping; the bounding box comes from a mesh of at least the default MeshSize | Nothing yet: `Moc::add_region` keeps the nine-point search; `test_stcs_moc_oracle.rs` holds the C Mocs at the pin that the port must then reproduce, and `test_moccds.rs` still counts the old search's misses as explained |
+| `c7eb7d9f` `moc.c` `AddRegion`, `AddPixelMask<X>` | to port (stage 2) | AST__NOCNV ("Cannot find a Mapping from the coordinate system of the supplied Circle (System=Unknown) to ICRS") when `astConvert` finds no Mapping, where `AddRegion` dereferenced NULL and `AddPixelMask<X>` added the cells of the wrong grid | The port already refuses both with AST__NODEF ("cannot be mapped to HEALPix coordinates"); the code and the message follow C's in stage 2 |
+| `ced78812`, `b091161f` the `astAddRegion` and `MinOrder` headers and the news fragments | to port (stage 2) | the headers describe the new search; MinOrder affects only the time taken | The ledger rows of both headers are re-reviewed with a note that the Rust docs describe the port's search until stage 2 updates them |
+| `4f08f584` to `c7eb7d9f` `ast_tester/testmoc.c` | to port (stage 2) | `checkBruteForceCentre`, `checkSmallCircleDefault`, `checkHoleAndIsland`, `checkThinPolygon`, `checkCircleOnSeam`, `checkNegatedDefault`, `checkCallerMeshSize`, `checkCoarseMeshSizeBox`, `checkLowOrderDefault`, `checkNullRegionMoc`, `checkStcsFigure`, `checkCompoundKeepsSmallPiece`, `checkCompoundWithMoc`, `checkStcCompound`, `checkMappedNestedCompound`, `checkUnknownSystemError` | `crates/starlink-ast/tests/test_moc.rs` gains them with the algorithm |
+| `e25071d0`, `30e4a180`, `eace037e`, `8d67c1b1` the upstream design and plan | n/a (documentation) | `docs/superpowers/specs/2026-12-05-moc-boundary-descent-design.md` and its plan, with the port notes | Read for stage 2 |
+| `2cdc7ceb` merge | merge | — | — |
+
+What the pin move left stale, each regenerated or left alone:
+
+| Corpus | Case | What changed |
+|---|---|---|
+| Fixtures | none | The range has no `fixtures/` change; `tools/fixtures/check_mirror.sh` matches at `2cdc7ceb` |
+| Audit citations | `region_moc.md` and `REPAIRED` in `test_audit_citations.rs` | `GetDefUnc` moved by 437 lines (`moc.c:4401` to `moc.c:4838`) with its body unchanged, so its 11 citations shift by 437; the pin line moved to `2cdc7ceb` in the 45 checklists |
+| C docs ledger | `astAddRegion`, `MinOrder` | Digests changed; rows re-reviewed, the Rust docs follow with stage 2 |
+| Docs | `guide/README.md`, `docs/issues/c-library-quirks.md` | The re-check line names `2cdc7ceb` (`sun_master.tex` unchanged since `6691f492`); the MinOrder-equal-to-MaxOrder entry moves to Resolved upstream with the port's mirror named as a bug until stage 2; the nearly-whole-sky entry records that only `NegateRanges`' early return remains (Circle 99 at order 0 is still empty, Circle 1156 at order 1 has its 47 cells); the whole-sky, point and `AstDim` entries are re-cited and the first two re-probed through `stcs_moc_probe` (still empty at `2cdc7ceb`) |
+| Probe oracle | `stcs_moc_probe`, `hardening_probe`, `frame_api_probe`, `plot_frame_methods_probe` | `stcs_moc_probe` recaptured at the pin with `AST_HEAD=2cdc7ceb` and its `known` label removed: every Moc is the one captured at the pull request's head `380ff80f`, and the `geo-c` row reports AST__NOCNV in place of the crash; `hardening_probe`'s pin line; the two clock probes as at every move. `region_moc_add_probe`, `region_moc_probe`, `region_moc_text_probe` and `mocchan_probe` are the same at both pins |
+| Tests | `test_stcs_moc_oracle.rs` | `C_FINDINGS` is empty; `NO_CONVERSION_TO_ICRS` names `geo-c`, whose `NO_MOC` row must carry AST__NOCNV where the others carry AST__NOSKY |
+
+Gates, run on this host (Linux x86_64): the reference library was rebuilt in place with cmake; with `LD_PRELOAD` of the build's `libast_pal.so.9` and `libast_cminpack.so.9` its `ctest` rows `testmoc_c`, `testmoccds`, `testmocchan_c`, `teststcschan_c` and the 54 `stcs_corpus_*` pass (61 of 61); `check_corpus_fresh.sh` 109 reproduced and 0 card, numeric or structural drift; `check_c_headers_fresh.sh` passes after `c-headers.tsv` was regenerated; `tools/fixtures/check_mirror.sh` matches.
+`check_probes_fresh.sh --capture` at both pins (the old pin's capture taken against the build of `82aabf65` before the rebuild, the probes compiled against the new pin's headers, which the range does not change) differs in the two clock probes and `stcs_moc_probe` only; against the committed `cases.rs` files, 31 probes report DIFFERS at both pins alike, which is platform drift of captures taken elsewhere, not this move.
+`moc_sweep_probe.c`, run by hand at the new pin, gives every cell the resolved quirk entry names and leaves Circle 99 at order 0 empty.
+The port's suite, `cargo fmt`, `cargo-clippy --workspace --all-targets -- -D warnings` and `cargo test -p starlink-ast` are green at the sync commit.
+
 ### Done: sync to `82aabf65` (Starlink/ast PR 123)
 
 The pin moved from `37f52a20` to `82aabf65` (Starlink/ast PR #123 `stcs-corpus`: 19 commits and one merge), in one commit on `u/timj/stcschan`, done 2026-12-05.

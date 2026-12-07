@@ -69,12 +69,17 @@ const EMPTY_AT_ORDER: &[(&str, i32, &str)] = &[
     ),
 ];
 
-/// The documents and orders at which C disagrees with the oracle, each
-/// naming its finding in `docs/reports/2026-12-06-moc-boundary-descent-validation.md`.
-const C_FINDINGS: &[(&str, i32, &str)] = &[(
+/// The documents and orders at which C disagrees with the oracle or crashes,
+/// each naming its finding in
+/// `docs/reports/2026-12-06-moc-boundary-descent-validation.md`.
+/// Empty since the pin moved to `2cdc7ceb`, which fixed Finding 1.
+const C_FINDINGS: &[(&str, i32, &str)] = &[];
+
+/// The documents whose sky coordinates C cannot convert to ICRS, so that
+/// `astAddRegion` fails with AST__NOCNV rather than AST__NOSKY, with the reason.
+const NO_CONVERSION_TO_ICRS: &[(&str, &str)] = &[(
     "geo-c",
-    8,
-    "Finding 1: astAddRegion dereferences a NULL FrameSet for a SkyFrame whose System is Unknown",
+    "a Circle in a GEO_C frame, which an StcsChan reads to a SkyFrame whose System is Unknown",
 )];
 
 /// The documents the CDS center mode covers: Circles and AllSky alone, and
@@ -296,13 +301,21 @@ fn no_moc_rows_are_the_documents_that_are_not_sky_areas() {
     );
     for &(name, status, message) in cases::NO_MOC {
         if status >= 0 {
+            let (code, wording) = if listed(NO_CONVERSION_TO_ICRS, name) {
+                (ErrorCode::Nocnv, "to ICRS")
+            } else {
+                (
+                    ErrorCode::Nosky,
+                    "does not contain a pair of celestial coordinate axes",
+                )
+            };
             assert_eq!(
                 u32::try_from(status).unwrap(),
-                ErrorCode::Nosky.as_raw(),
-                "{name}: status {status} is not AST__NOSKY ({message})"
+                code.as_raw(),
+                "{name}: status {status} is not {code:?} ({message})"
             );
             assert!(
-                message.contains("does not contain a pair of celestial coordinate axes"),
+                message.contains(wording),
                 "{name}: status {status}, an unexpected message: {message}"
             );
         } else {
@@ -413,6 +426,12 @@ fn every_exclusion_still_holds() {
         );
     }
 
+    for &(name, why) in NO_CONVERSION_TO_ICRS {
+        assert!(
+            cases::NO_MOC.iter().any(|r| r.0 == name),
+            "{name}: in NO_CONVERSION_TO_ICRS ({why}) but C makes a Moc of it; remove it"
+        );
+    }
     for &(name, order, finding) in C_FINDINGS {
         if let Some(&(_, status, message)) = cases::NO_MOC.iter().find(|r| r.0 == name) {
             assert!(
