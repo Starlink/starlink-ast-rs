@@ -2876,11 +2876,20 @@ impl Moc {
 /// The cells found inside a region of interest at each order, as grid
 /// coordinates in one HPX-like projection, with the Mapping from that
 /// projection to HPX12 at each order (moc.c `CellList`).
+#[cfg_attr(not(test), allow(dead_code))]
 struct CellList {
     maxorder: i32,
     maps: Vec<Option<DynMapping>>,
     ix: Vec<Vec<i64>>,
     iy: Vec<Vec<i64>>,
+    /// Sorted, unique keys of the cells the region boundary passes through,
+    /// indexed by order; empty for orders without a boundary search.
+    bkey: Vec<Vec<i64>>,
+    /// How many cells either side of a stored boundary cell the boundary may
+    /// lie, indexed by order.
+    brad: Vec<i32>,
+    /// Whether `bkey` and `brad` have been filled in.
+    boundary: bool,
 }
 
 /// The positions, in the coordinates of the region of interest, that lie
@@ -3094,6 +3103,82 @@ fn region_beyond_box(
     let sky = map.transform(&pts, true)?;
     let masked = region.transform(&sky, true)?;
     Ok((0..masked.npoint()).any(|i| !is_bad(masked.point(i)[0])))
+}
+
+/// The offset added to each grid index when packing it into a cell key, so
+/// that the packed halves are non-negative.
+// C: moc.c KEYBIAS (354)
+#[cfg_attr(not(test), allow(dead_code))]
+const KEYBIAS: i64 = 1 << 30;
+
+/// Packs the grid indices of a cell into one sortable key.
+// C: moc.c CellKey (3488)
+#[cfg_attr(not(test), allow(dead_code))]
+fn cell_key(ix: i64, iy: i64) -> i64 {
+    ((iy + KEYBIAS) << 32) | (ix + KEYBIAS)
+}
+
+/// The grid index on one axis of the parent of a cell, given the index of
+/// the cell one order finer (children of `ix` are `2*ix - 1 + a`).
+// C: moc.c ParentIndex (7740)
+#[cfg_attr(not(test), allow(dead_code))]
+fn parent_index(g: i64) -> i64 {
+    let h = g + 1;
+    if h >= 0 { h / 2 } else { -((-h + 1) / 2) }
+}
+
+/// Records, for each order from `maxorder - 1` down to `minorder`, the cells
+/// that hold a point of the boundary mesh (given in grid coordinates at
+/// `maxorder`) or are ancestors of such cells, and the dilation radius within
+/// which the boundary may lie. `spacing` is the mean distance between mesh
+/// points in grid units at `maxorder`.
+// C: moc.c BoundaryKeys (3234)
+#[cfg_attr(not(test), allow(dead_code))]
+fn boundary_keys(clist: &mut CellList, mesh: &PointSet, minorder: i32, spacing: f64) {
+    if mesh.npoint() < 1 {
+        return;
+    }
+    let (px, py) = (mesh.axis(0), mesh.axis(1));
+    // A bad or NaN coordinate would saturate the conversion to an integer.
+    // The mesh never holds one, because `boundary_mesh` rejects a mesh with
+    // a bad point before this runs; the C does not check either.
+    let mut src: Vec<i64> = px
+        .iter()
+        .zip(py)
+        .map(|(&x, &y)| cell_key((x + 0.5).floor() as i64, (y + 0.5).floor() as i64))
+        .collect();
+    for order in (minorder..clist.maxorder).rev() {
+        let mut next: Vec<i64> = src
+            .iter()
+            .map(|&k| {
+                let gx = parent_index((k & 0xFFFF_FFFF) - KEYBIAS);
+                let gy = parent_index((k >> 32) - KEYBIAS);
+                cell_key(gx, gy)
+            })
+            .collect();
+        next.sort_unstable();
+        next.dedup();
+        let side = (1_i64 << (clist.maxorder - order)) as f64;
+        clist.brad[order as usize] = ((spacing / side).ceil() as i32).max(1);
+        clist.bkey[order as usize] = next.clone();
+        src = next;
+    }
+    clist.boundary = true;
+}
+
+/// True if the boundary may pass through the cell `(ix, iy)` at `order`:
+/// the cell or one within `brad` cells of it on both axes holds a boundary
+/// mesh point.
+// C: moc.c InBoundary (6140)
+#[cfg_attr(not(test), allow(dead_code))]
+fn in_boundary(clist: &CellList, order: i32, ix: i64, iy: i64) -> bool {
+    let keys = &clist.bkey[order as usize];
+    if keys.is_empty() {
+        return false;
+    }
+    let rad = i64::from(clist.brad[order as usize]);
+    (-rad..=rad)
+        .any(|dy| (-rad..=rad).any(|dx| keys.binary_search(&cell_key(ix + dx, iy + dy)).is_ok()))
 }
 
 /// `v` rounded to a grid index, plus `margin`. C converts with
@@ -3578,6 +3663,9 @@ impl Moc {
                 .collect(),
             ix: vec![Vec::new(); (maxorder + 1) as usize],
             iy: vec![Vec::new(); (maxorder + 1) as usize],
+            bkey: vec![Vec::new(); (maxorder + 1) as usize],
+            brad: vec![0; (maxorder + 1) as usize],
+            boundary: false,
         };
         put_box(
             maps,
@@ -4522,6 +4610,72 @@ impl Mapping for Moc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn empty_cell_list(maxorder: i32) -> CellList {
+        let n = maxorder as usize + 1;
+        CellList {
+            maxorder,
+            maps: Vec::new(),
+            ix: Vec::new(),
+            iy: Vec::new(),
+            bkey: vec![Vec::new(); n],
+            brad: vec![0; n],
+            boundary: false,
+        }
+    }
+
+    #[test]
+    fn parent_index_inverts_the_child_rule() {
+        // A cell (ix, iy) at one order has children 2*ix - 1 + a, a in {0, 1}, at the next.
+        for ix in -4..=4_i64 {
+            for a in 0..2_i64 {
+                assert_eq!(parent_index(2 * ix - 1 + a), ix, "child of {ix}");
+            }
+        }
+    }
+
+    #[test]
+    fn cell_key_packs_both_indices_without_collision() {
+        assert_ne!(cell_key(1, 2), cell_key(2, 1));
+        assert_eq!(cell_key(3, -5), ((-5 + KEYBIAS) << 32) | (3 + KEYBIAS));
+        assert_eq!((cell_key(3, -5) & 0xFFFF_FFFF) - KEYBIAS, 3);
+        assert_eq!((cell_key(3, -5) >> 32) - KEYBIAS, -5);
+    }
+
+    #[test]
+    fn boundary_keys_records_the_ancestors_of_each_mesh_point() {
+        let mut clist = empty_cell_list(3);
+        // Both points lie in cell (4, 4) at order 3.
+        let mesh = PointSet::from_rows([[4.2, 4.4], [4.4, 4.3]]);
+        boundary_keys(&mut clist, &mesh, 0, 0.7);
+        assert!(clist.boundary);
+        assert!(clist.bkey[3].is_empty());
+        assert_eq!(clist.bkey[2], vec![cell_key(2, 2)]);
+        assert_eq!(clist.bkey[1], vec![cell_key(1, 1)]);
+        assert_eq!(clist.bkey[0], vec![cell_key(1, 1)]);
+        assert_eq!(&clist.brad[0..3], &[1, 1, 1]);
+    }
+
+    #[test]
+    fn boundary_keys_widens_the_radius_for_a_coarse_mesh() {
+        let mut clist = empty_cell_list(3);
+        let mesh = PointSet::from_rows([[4.2, 4.4]]);
+        boundary_keys(&mut clist, &mesh, 0, 3.0);
+        // A spacing of 3 maxorder cells is 1.5 cells at order 2, 0.75 at order 1, 0.375 at order 0.
+        assert_eq!(&clist.brad[0..3], &[1, 1, 2]);
+    }
+
+    #[test]
+    fn in_boundary_tests_the_dilated_neighborhood() {
+        let mut clist = empty_cell_list(3);
+        let mesh = PointSet::from_rows([[4.2, 4.4]]);
+        boundary_keys(&mut clist, &mesh, 0, 0.7);
+        assert!(in_boundary(&clist, 2, 2, 2));
+        assert!(in_boundary(&clist, 2, 3, 3));
+        assert!(in_boundary(&clist, 2, 1, 1));
+        assert!(!in_boundary(&clist, 2, 4, 4));
+        assert!(!in_boundary(&clist, 3, 4, 4));
+    }
 
     #[test]
     fn bounds_beyond_any_grid_index_are_an_error() {
