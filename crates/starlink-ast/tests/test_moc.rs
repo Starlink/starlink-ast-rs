@@ -760,6 +760,10 @@ fn check_unknown_system_error() {
         ErrorCode::Nocnv,
         "add_region did not report AST__NOCNV: {err}"
     );
+    assert!(
+        err.message().contains("(System=Unknown) to ICRS."),
+        "add_region reported an unexpected message: {err}"
+    );
     assert!(equal(&moc, &before), "add_region changed the Moc");
 
     let grid = BasicFrameBuilder::new(2).domain("GRID").build().unwrap();
@@ -786,6 +790,10 @@ fn check_unknown_system_error() {
         err.code(),
         ErrorCode::Nocnv,
         "add_pixel_mask did not report AST__NOCNV: {err}"
+    );
+    assert!(
+        err.message().contains("(System=Unknown) to ICRS."),
+        "add_pixel_mask reported an unexpected message: {err}"
     );
     assert!(equal(&moc, &before), "add_pixel_mask changed the Moc");
 }

@@ -548,9 +548,10 @@ impl SkyFrame {
     ///   slightly from FK5 with Equinox J2000; no Equinox is needed.
     /// - [`SkySystem::Supergalactic`] (`"SUPERGALACTIC"`): de Vaucouleurs
     ///   supergalactic coordinates.
-    /// - [`SkySystem::Unknown`] (`"UNKNOWN"`): any other spherical system; no
+    /// - [`SkySystem::Unknown`] (`"Unknown"`): any other spherical system; no
     ///   Mapping can be made between two SkyFrames if either has this
     ///   System.
+    ///   The name is parsed case-insensitively on input.
     ///
     /// Default: [`SkySystem::Icrs`], which may change as astrometric
     /// standards evolve, so set ICRS explicitly if it is what you need.
@@ -3135,8 +3136,11 @@ impl Frame for SkyFrame {
         super::find_frame::frames_equal(self, other)
     }
 
+    // C: skyframe.c `SystemString` (10653) gives the System attribute
+    // string; it differs from the upper-case name only for Unknown, which it
+    // gives in mixed case.
     fn system_string(&self) -> AstResult<Option<&str>> {
-        Ok(Some(self.system.as_str()))
+        Ok(Some(self.system.dump_str()))
     }
 
     // -----------------------------------------------------------------
@@ -4714,6 +4718,8 @@ mod tests {
     fn system_string() {
         let sky = SkyFrame::new(SkySystem::Galactic);
         assert_eq!(sky.system_string().unwrap(), Some("GALACTIC"));
+        let unknown = SkyFrame::new(SkySystem::Unknown);
+        assert_eq!(unknown.system_string().unwrap(), Some("Unknown"));
     }
 
     // -----------------------------------------------------------------------

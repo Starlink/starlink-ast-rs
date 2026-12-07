@@ -69,11 +69,11 @@ impl SkySystem {
         }
     }
 
-    /// String written to the native `System` card. Identical to
-    /// [`Self::as_str`] except for `Unknown`, which is written in mixed case
-    /// as "Unknown".
+    /// String written to the native `System` card and given as the System
+    /// attribute string. Identical to [`Self::as_str`] except for `Unknown`,
+    /// which is given in mixed case as "Unknown".
     /// Read-back is case-insensitive, so the round-trip is preserved.
-    // C: `SystemString` (skyframe.c:10323) emits the mixed-case form.
+    // C: `SystemString` (skyframe.c:10653) emits the mixed-case form.
     pub fn dump_str(&self) -> &'static str {
         match self {
             Self::Unknown => "Unknown",
