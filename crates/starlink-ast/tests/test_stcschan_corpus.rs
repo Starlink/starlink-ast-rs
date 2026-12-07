@@ -46,6 +46,9 @@
 //!   sub-phrase or a frame it does not model, and is in `NOT_A_SKY_AREA`; that a row whose area is not a
 //!   Region is in `NOT_A_REGION`; and, for a document in
 //!   `CENTER_RULE_EXCLUDED`, that the port's Moc is still empty, as C's is;
+//! - for the same rows, that the Moc made with MinOrder left at its default
+//!   has exactly the cells of the one made with MinOrder equal to MaxOrder,
+//!   or fails with the same error;
 //! - that the `stc-s` crate parses it, by the IVOA grammar, exactly when its
 //!   row says `stcs=yes`, for every row whose `stcs` field is not `-`.
 //!
@@ -78,7 +81,7 @@ use starlink_ast::{AnyObject, Channel, StcsChan};
 
 use super::common::stcs_corpus::{
     CENTER_RULE_EXCLUDED, Document, NOT_A_REGION, NOT_A_SKY_AREA, corpus_dir, documents, file,
-    text_of,
+    sky_region, text_of,
 };
 use super::common::stcs_oracle::{
     OracleError, cds_bracket, cells_with_centers, center_rule_cells, flat_cells, range_cells,
@@ -184,22 +187,22 @@ fn reading(name: &str, text: &str) -> Reading {
     }
 }
 
-/// The port's Moc of `region` with MinOrder and MaxOrder both `order`, or
-/// the error adding the Region gives.
+/// The port's Moc of `region` with MaxOrder `order` and MinOrder
+/// `min_order`, or MinOrder left at its default for `None`, or the error
+/// adding the Region gives.
 ///
-/// MinOrder is set to MaxOrder, so that every cell at `order` is tested and
-/// a cell is in the Moc when its center is inside the Region.
-/// With the default MinOrder the search starts at cells large enough to
-/// miss a Region smaller than a cell (stcs-ex1's Circle of radius 0.5
-/// degrees gives no cells at order 8, in C as here) or a corner that enters
-/// a cell between the points tested in it (the PositionInterval documents
-/// lose cells two and three cells inside their corners), so the comparison
-/// would test the search rather than the Region.
-fn port_moc(region: &dyn Region, order: u8) -> Result<Moc, AstError> {
+/// The comparisons with the CDS crates and the center-rule oracle make the
+/// Moc with MinOrder equal to MaxOrder, so that every cell at `order` is
+/// tested and a cell is in the Moc when its center is inside the Region;
+/// the Moc at the default MinOrder, whose search starts at larger cells and
+/// follows the Region's boundary down, is held to that one cell for cell.
+fn port_moc(region: &dyn Region, order: u8, min_order: Option<u8>) -> Result<Moc, AstError> {
     let mut moc = Moc::new();
     moc.set_max_order(i32::from(order))
         .expect("MaxOrder is valid");
-    moc.set_min_order(i32::from(order));
+    if let Some(min_order) = min_order {
+        moc.set_min_order(i32::from(min_order));
+    }
     moc.add_region(CmpOperator::Or, region)?;
     Ok(moc)
 }
@@ -212,7 +215,8 @@ enum PortCells {
     NotARegion(String),
     /// The area is a Region the port makes no Moc of, with the error.
     NoMoc(String),
-    /// The cells of the port's Moc of the Region, by [`port_moc`].
+    /// The cells of the port's Moc of the Region, by [`port_moc`] with
+    /// MinOrder equal to MaxOrder.
     Cells(BTreeSet<u64>),
 }
 
@@ -245,7 +249,7 @@ fn port_cells(name: &str, order: u8) -> &'static PortCells {
             Ok(None) => return PortCells::NotARegion("the read gives no object".to_string()),
             Err(e) => return PortCells::NotARegion(format!("the read fails: {e}")),
         };
-        match port_moc(area.as_region().expect("a Region"), order) {
+        match port_moc(area.as_region().expect("a Region"), order, Some(order)) {
             Err(e) => PortCells::NoMoc(e.to_string()),
             Ok(moc) => PortCells::Cells(flat_cells(&moc, order)),
         }
@@ -973,6 +977,57 @@ fn every_sky_region_matches_the_center_rule_oracle() {
         );
     }
     assert!(!compared.is_empty(), "no document was compared");
+}
+
+#[test]
+fn the_default_min_order_matches_the_center_rule_oracle() {
+    let mut compared = 0;
+    for doc in stcs_yes_rows() {
+        let name = &doc.name;
+        let order = center_rule_order(&doc);
+        // The Moc with MinOrder equal to MaxOrder, which
+        // `every_sky_region_matches_the_center_rule_oracle` holds to the
+        // oracle, or to the oracle's refusal, for every row but those of
+        // `CENTER_RULE_EXCLUDED`, where both settings give C's empty Moc.
+        let exhaustive = match port_cells(name, order) {
+            PortCells::NotARegion(_) => continue,
+            PortCells::NoMoc(e) => Err(e),
+            PortCells::Cells(cells) => Ok(cells),
+        };
+        let default = port_moc(sky_region(name).as_ref(), order, None);
+        match (default, exhaustive) {
+            (Ok(moc), Ok(want)) => {
+                let got = flat_cells(&moc, order);
+                let got_only: Vec<&u64> = got.difference(want).collect();
+                let want_only: Vec<&u64> = want.difference(&got).collect();
+                assert!(
+                    got_only.is_empty() && want_only.is_empty(),
+                    "{name} at order {order}: the Moc at the default MinOrder has {} cells, with MinOrder equal to MaxOrder {}; {} only at the default: [{}]; {} only with MinOrder equal to MaxOrder: [{}]",
+                    got.len(),
+                    want.len(),
+                    got_only.len(),
+                    cells_with_centers(got_only.iter().copied(), order),
+                    want_only.len(),
+                    cells_with_centers(want_only.iter().copied(), order),
+                );
+                compared += 1;
+            }
+            (Err(e), Err(want)) => assert_eq!(
+                e.to_string(),
+                *want,
+                "{name} at order {order}: the default MinOrder and MinOrder equal to MaxOrder fail differently"
+            ),
+            (Ok(moc), Err(want)) => panic!(
+                "{name} at order {order}: the Moc at the default MinOrder has {} cells, but with MinOrder equal to MaxOrder the add fails: {want}",
+                flat_cells(&moc, order).len()
+            ),
+            (Err(e), Ok(want)) => panic!(
+                "{name} at order {order}: the add at the default MinOrder fails ({e}), but with MinOrder equal to MaxOrder the Moc has {} cells",
+                want.len()
+            ),
+        }
+    }
+    assert!(compared > 0, "no document was compared");
 }
 
 #[test]

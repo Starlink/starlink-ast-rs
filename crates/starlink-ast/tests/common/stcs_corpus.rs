@@ -7,6 +7,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use starlink_ast::regions::Region;
+use starlink_ast::{Channel, StcsChan};
+
 /// The `stcs=yes` documents whose area does not read to a Region, each with
 /// the reason; every other `stcs=yes` document must read to one, so that no
 /// row leaves the center-rule comparison unnoticed.
@@ -161,6 +164,29 @@ pub fn file(name: &str, ext: &str) -> PathBuf {
 /// The text of document `name`.
 pub fn text_of(name: &str) -> String {
     fs::read_to_string(file(name, "stcs")).unwrap_or_else(|e| panic!("{name}.stcs: {e}"))
+}
+
+/// The Region document `name` reads to with StcsArea set and StcsCoords
+/// and StcsProps clear.
+///
+/// # Panics
+///
+/// If the read fails or gives no Region, naming the document.
+pub fn sky_region(name: &str) -> Box<dyn Region> {
+    let mut chan = StcsChan::from_string(&text_of(name));
+    chan.set_stcs_area(true);
+    chan.set_stcs_coords(false);
+    chan.set_stcs_props(false);
+    match chan.read() {
+        Ok(Some(obj)) if obj.as_region().is_some() => obj.into_region().expect("a Region"),
+        Ok(Some(obj)) => {
+            let what = format!("{obj:?}");
+            let variant = what.split(['(', ' ', '{']).next().unwrap_or("");
+            panic!("{name}: the read gives a {variant}, not a Region")
+        }
+        Ok(None) => panic!("{name}: the read gives no object"),
+        Err(e) => panic!("{name}: the read fails: {e}"),
+    }
 }
 
 /// The rows of `corpus.txt`.

@@ -847,7 +847,7 @@ A probe of the C library at pin `4029b011` gives an empty Moc for Circle 99 of r
 At `2cdc7ceb` the same probe gives Circle 1156 its 47 cells and Circle 99 at order 0 an empty Moc still: the early return alone remains.
 
 The port mirrors it (`negate_ranges` in `crates/starlink-ast/src/regions/moc.rs`), as the project mirrors the C library's behavior.
-`sweep_circles` in `crates/starlink-ast/tests/test_moccds.rs` counts an empty Moc of a Circle larger than a hemisphere at orders 0 to 2 as explained by this entry when the search of its complement drops every cell whose center is in the complement, as that resolved entry describes, and fails on any other.
+`sweep_circles` in `crates/starlink-ast/tests/test_moccds.rs` counts an empty Moc of a Circle larger than a hemisphere as explained by this entry only when no cell center at the order lies in the Circle's complement, the `NegateRanges` early return, and fails on any other miss.
 A C fix: when the ranges to be negated are empty, add the single range from 0 to `12 * 4^order - 1`.
 The probe is `tools/oracle_fixtures/moc_sweep_probe.c`.
 Reported upstream as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116), together with that entry, which PR 124 resolved.
@@ -6279,12 +6279,14 @@ Consequence: a small Region gives an empty Moc although it holds a cell center, 
 A probe of the C library at pin `4029b011` gives the same Mocs as the port for cases of the Moc sweep (`docs/reports/2026-11-28-moc-cds-sweep.md`): empty Mocs for Circle 18 at order 6 and Circle 24 at order 2, which hold cells 10856 and 94 respectively, and Mocs without cell 1328 of Polygon 6 at order 4, cell 35179 of Polygon 9 at order 6, cell 28582 of Circle 1513 at order 7 and cell 6885 of Polygon 16 at order 5.
 The last two are cases where the parent has test points inside and the child is marked outside from its corners.
 
-The port mirrors it (`put_cell` and `Moc::add_region` in `crates/starlink-ast/src/regions/moc.rs`), as the project mirrors the C library's behavior.
-`sweep_circles` and `sweep_polygons` in `crates/starlink-ast/tests/test_moccds.rs` count each miss none of whose corners is inside the Region as explained by this entry, and fail on any other.
+The port mirrored it in `put_cell` and `Moc::add_region` in `crates/starlink-ast/src/regions/moc.rs`, as the project mirrors the C library's behavior, until it followed the fix described below.
 A C fix: start the search at `maxorder` when MinOrder is equal to MaxOrder, so that every cell is tested at its center; or, at `maxorder - 1`, test the center of each child, also when none of the parent's nine points is inside, rather than taking a child to be outside from its corners.
 The probe is `tools/oracle_fixtures/moc_sweep_probe.c`.
 Reported upstream as [Starlink/ast issue 116](https://github.com/Starlink/ast/issues/116), together with the entry "A Moc of a Region covering nearly the whole sky is empty at low orders".
 
 Fixed upstream in Starlink/ast PR 124 (merged as `2cdc7ceb`, 2026-12-06, in the pin from the same day): `AddRegion` descends only through the cells that the Region's boundary passes through, found from a mesh of points along the boundary, decides every other cell from its center, and with a MinOrder at or above MaxOrder tests every cell of the bounding box at its center; the nine-point test remains for pixel masks and for Regions with no usable boundary mesh.
 The sweep probe at `2cdc7ceb` gives every cell this entry names: `6/10856` for Circle 18, `2/94` for Circle 24, cell 1328 of Polygon 6, cell 35179 of Polygon 9, cell 28582 of Circle 1513 and cell 6885 of Polygon 16.
-The port still mirrors the old search (`put_cell` and `Moc::add_region` in `crates/starlink-ast/src/regions/moc.rs`), so the mirror is a bug until the port of the new `AddRegion` lands, which is stage 2 of `docs/superpowers/specs/2026-12-06-moc-boundary-descent-validation-design.md` (PLAN.md section 8, the sync to `2cdc7ceb`); `sweep_circles` and `sweep_polygons` in `crates/starlink-ast/tests/test_moccds.rs` then stop counting these misses as explained.
+The port follows the new `AddRegion` (`Moc::add_region` and its boundary descent in `crates/starlink-ast/src/regions/moc.rs`) since the sync to `2cdc7ceb`.
+`the_port_matches_c_at_the_default_min_order` and `the_port_matches_c_with_min_order_equal_to_max_order` in `crates/starlink-ast/tests/test_stcs_moc_oracle.rs` hold the port's Mocs of the STC-S corpus to the C library's at `2cdc7ceb`, cell for cell, and `the_port_refuses_every_no_moc_row_as_c_does` holds its refusals to C's.
+`the_default_min_order_matches_the_center_rule_oracle` in `crates/starlink-ast/tests/test_stcschan_corpus.rs` holds the Moc at the default MinOrder to the one with MinOrder equal to MaxOrder, which the center-rule oracle checks.
+`sweep_circles` and `sweep_polygons` in `crates/starlink-ast/tests/test_moccds.rs` count no miss as explained by this entry.

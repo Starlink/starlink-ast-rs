@@ -9,16 +9,17 @@
 //!
 //! The C library's Mocs come from `tools/oracle_fixtures/stcs_moc_probe.c`, run against the library named by `cases::HEAD`.
 //! Each is the string MOC `astAddRegion` makes of a corpus document at MaxOrder 8, 10 and 12, and is read back through the port's `MocChan`.
+//! The port's Mocs of the same documents are held to C's exactly, at the default MinOrder and with MinOrder equal to MaxOrder, and the port refuses the documents C refuses with the same error.
 
 use std::collections::BTreeSet;
 
 use moc::moc::range::RangeMOC;
-use starlink_ast::error::ErrorCode;
-use starlink_ast::regions::Moc;
+use starlink_ast::error::{AstResult, ErrorCode};
+use starlink_ast::regions::{CmpOperator, Moc};
 use starlink_ast::{AnyObject, Channel, MocChan};
 
 use crate::common::stcs_corpus::{
-    CENTER_RULE_EXCLUDED, NOT_A_REGION, NOT_A_SKY_AREA, documents, text_of,
+    CENTER_RULE_EXCLUDED, NOT_A_REGION, NOT_A_SKY_AREA, documents, sky_region, text_of,
 };
 use crate::common::stcs_oracle::{
     HpxMoc, OracleError, cds_center_cells, cells_with_centers, center_rule_band_cells,
@@ -175,6 +176,41 @@ fn differing(a: &HpxMoc, b: &HpxMoc, order: u8) -> (usize, String, String) {
         first_cells(&a.minus(b), order),
         first_cells(&b.minus(a), order),
     )
+}
+
+/// The port's Moc of document `name` at MaxOrder `order`, with MinOrder
+/// `min_order` or, for `None`, MinOrder left at its default, as C's are made.
+fn port_moc(name: &str, order: i32, min_order: Option<i32>) -> AstResult<Moc> {
+    let region = sky_region(name);
+    let mut moc = Moc::new();
+    moc.set_max_order(order)?;
+    if let Some(min_order) = min_order {
+        moc.set_min_order(min_order);
+    }
+    moc.add_region(CmpOperator::Or, region.as_ref())?;
+    Ok(moc)
+}
+
+/// The cells at `order` in which Moc `a` and Moc `b` differ, as for
+/// [`differing`].
+fn moc_differences(a: &Moc, b: &Moc, order: i32) -> (usize, String, String) {
+    let order = u8::try_from(order).unwrap();
+    differing(&moc_ranges(a, order), &moc_ranges(b, order), order)
+}
+
+/// Assert that `port` and `c` have no cell in which they differ: the
+/// MocLength of their XOR is 0.
+fn assert_same_cells(port: &Moc, c: &Moc, name: &str, order: i32, what: &str) {
+    let mut xor = port.clone();
+    xor.add_region(CmpOperator::Xor, c)
+        .unwrap_or_else(|e| panic!("{name} at order {order} {what}: the XOR fails: {e}"));
+    let n = xor.moc_length().unwrap();
+    if n != 0 {
+        let (cells, port_only, c_only) = moc_differences(port, c, order);
+        panic!(
+            "{name} at order {order} {what}: the port's Moc and C's differ (XOR MocLength {n}, {cells} cells); only in the port's: [{port_only}]; only in C's: [{c_only}]"
+        );
+    }
 }
 
 /// The `CASES` rows of document `name`.
@@ -528,4 +564,91 @@ fn the_band_oracle_covers_the_sky_for_allsky() {
         n == 0,
         "the band oracle of allsky differs from the sky in {n} cells; band only: [{band_only}], sky only: [{sky_only}]"
     );
+}
+
+#[test]
+fn the_port_matches_c_at_the_default_min_order() {
+    assert!(!cases::CASES.is_empty(), "the CASES table is empty");
+    for case in cases::CASES {
+        let (name, order, min_order, length, _) = *case;
+        let port = port_moc(name, order, None)
+            .unwrap_or_else(|e| panic!("{name} at order {order}: the port makes no Moc: {e}"));
+        let c = c_moc(case);
+        assert_same_cells(&port, &c, name, order, "at the default MinOrder");
+        assert_eq!(
+            port.min_order(),
+            min_order,
+            "{name} at order {order}: the port's MinOrder after the add"
+        );
+        assert_eq!(
+            i64::try_from(port.moc_length().unwrap()).unwrap(),
+            i64::from(length),
+            "{name} at order {order}: the port's MocLength"
+        );
+    }
+}
+
+#[test]
+fn the_port_matches_c_with_min_order_equal_to_max_order() {
+    let mut compared = 0;
+    for &(name, order, _) in cases::XORS.iter().filter(|x| x.1 == 8) {
+        let case = rows_of(name)
+            .find(|c| c.1 == order)
+            .unwrap_or_else(|| panic!("{name} at order {order}: an XOR row with no CASES row"));
+        let port = port_moc(name, order, Some(order))
+            .unwrap_or_else(|e| panic!("{name} at order {order}: the port makes no Moc: {e}"));
+        assert_same_cells(
+            &port,
+            &c_moc(case),
+            name,
+            order,
+            "with MinOrder equal to MaxOrder",
+        );
+        compared += 1;
+    }
+    assert!(compared > 0, "no XOR row at order 8 was compared");
+    assert_eq!(
+        compared,
+        cases::CASES.iter().filter(|c| c.1 == 8).count(),
+        "every order-8 CASES row has an XOR row"
+    );
+}
+
+#[test]
+fn the_port_refuses_every_no_moc_row_as_c_does() {
+    assert!(!cases::NO_MOC.is_empty());
+    for &(name, status, message) in cases::NO_MOC {
+        let code = if listed(NO_CONVERSION_TO_ICRS, name) {
+            ErrorCode::Nocnv
+        } else {
+            ErrorCode::Nosky
+        };
+        assert!(
+            status >= 0,
+            "{name}: C crashes ({message}), so there is no error to match"
+        );
+        assert_eq!(
+            u32::try_from(status).unwrap(),
+            code.as_raw(),
+            "{name}: C's status {status} ({message}) is not {code:?}"
+        );
+        match port_moc(name, 8, None) {
+            Ok(moc) => panic!(
+                "{name} at order 8: C refuses it ({message}) but the port makes a Moc of MocLength {}",
+                moc.moc_length().unwrap()
+            ),
+            Err(e) => {
+                assert_eq!(
+                    e.code(),
+                    code,
+                    "{name} at order 8: C fails with {code:?} ({message}) but the port with: {e}"
+                );
+                assert_eq!(
+                    e.message(),
+                    message,
+                    "{name} at order 8: the port's message differs from C's"
+                );
+            }
+        }
+    }
 }

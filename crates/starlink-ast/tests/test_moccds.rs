@@ -50,26 +50,21 @@
 //! highest order up to the one drawn at which it covers no more than about
 //! 100000 cells, so that testing every cell stays cheap.
 //! `sweep_positions` fails on any disagreement.
-//! The C library's Moc of a Region does not always hold every cell whose
-//! center is inside, and the port gives the same Mocs, so the sweeps of
-//! Regions classify each cell on which the port's Moc and the reference
-//! differ:
+//! The sweeps of Regions classify each cell on which the port's Moc and the
+//! reference differ:
 //! - A cell the port includes whose center is outside the Region by more
 //!   than 1E-6 degrees or 1E-6 of the Region's extent (a Circle's radius, a
 //!   Polygon's largest vertex separation), whichever is larger, is an
 //!   inclusion error.
 //!   One nearer the edge is within the Region's default uncertainty and is
 //!   counted.
-//! - A cell the port leaves out whose center is inside is explained when the
-//!   C search drops it: when none of the cell's four corners is inside the
-//!   Region (the search, started one order lower, tests the cell's parent at
-//!   nine points, which are the corners of its four children, and drops a
-//!   child none of whose corners is inside without testing its center), or
-//!   when the Region covers more than a hemisphere, the order is 2 or below,
-//!   the Moc is empty and the search of the Region's complement drops every
-//!   cell whose center is in the complement in the same way.
-//!   `docs/issues/c-library-quirks.md` describes the two mechanisms, under
-//!   the headings [`QUIRK_PARENT`] and [`QUIRK_NEGATION`].
+//! - A cell the port leaves out whose center is inside is explained only
+//!   when the Region covers more than a hemisphere, the Moc is empty and no
+//!   cell center at the order lies in the Region's complement: the C library
+//!   makes the Moc of such a Region by negating the Moc of its complement,
+//!   and leaves the Moc empty when that one is.
+//!   `docs/issues/c-library-quirks.md` describes the mechanism under the
+//!   heading [`QUIRK_NEGATION`].
 //!   Any other miss is unexplained.
 //!
 //! Each sweep of Regions prints a summary, every explained case and every
@@ -789,11 +784,6 @@ fn tangent_basis(c: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     (e1, cross(c, e1))
 }
 
-/// The heading of the quirks entry for a cell dropped because none of its
-/// corners is inside the Region.
-const QUIRK_PARENT: &str = "A Moc made with MinOrder equal to MaxOrder drops a cell whose \
-                            center is inside a Region but whose corners are not";
-
 /// The heading of the quirks entry for the empty Moc of a Region that covers
 /// nearly the whole sky.
 const QUIRK_NEGATION: &str =
@@ -809,11 +799,10 @@ struct Tally {
     /// The failures: for positions every disagreement, and for Regions the
     /// cases with an inclusion error or an unexplained miss.
     disagreements: Vec<String>,
-    /// The cases whose every difference is explained or within the
-    /// Region's uncertainty, each with the quirks heading or the reason.
-    explained: Vec<(&'static str, String)>,
-    /// The cells missed and explained by each quirks heading.
-    explained_cells: [usize; 2],
+    /// The cases whose misses [`QUIRK_NEGATION`] explains.
+    explained: Vec<String>,
+    /// The cells missed and explained by [`QUIRK_NEGATION`].
+    explained_cells: usize,
     /// The cells the port includes within the Region's uncertainty of it.
     within_uncertainty: usize,
 }
@@ -828,7 +817,7 @@ impl Tally {
             set_aside: 0,
             disagreements: Vec::new(),
             explained: Vec::new(),
-            explained_cells: [0; 2],
+            explained_cells: 0,
             within_uncertainty: 0,
         }
     }
@@ -847,20 +836,19 @@ impl Tally {
             self.disagreements.len()
         );
         if !self.explained.is_empty() || self.within_uncertainty > 0 {
-            for (k, heading) in [QUIRK_PARENT, QUIRK_NEGATION].into_iter().enumerate() {
-                let cases = self.explained.iter().filter(|e| e.0 == heading).count();
-                println!(
-                    "{}: {cases} cases ({} cells missed) explained by \"{heading}\"",
-                    self.name, self.explained_cells[k]
-                );
-            }
+            println!(
+                "{}: {} cases ({} cells missed) explained by \"{QUIRK_NEGATION}\"",
+                self.name,
+                self.explained.len(),
+                self.explained_cells
+            );
             println!(
                 "{}: {} cells included within the Region's uncertainty of its edge",
                 self.name, self.within_uncertainty
             );
         }
-        for (heading, what) in &self.explained {
-            println!("EXPLAINED \"{heading}\": {what}");
+        for what in &self.explained {
+            println!("EXPLAINED \"{QUIRK_NEGATION}\": {what}");
         }
         for d in &self.disagreements {
             println!("DISAGREEMENT {d}");
@@ -936,21 +924,6 @@ fn bounded_order(order: u8, fraction: f64) -> u8 {
         .unwrap_or(0)
 }
 
-/// Whether the C search, started one order below `order`, drops a cell at
-/// `order` without testing its center, because none of its four corners
-/// satisfies `inside`.
-/// The search tests the cell's parent at nine points, its center, corners
-/// and edge midpoints, which are the corners of its four children; it drops
-/// the parent if none is inside, and otherwise takes a child to be outside
-/// if none of the child's corners is.
-/// At order 0 the search tests each cell at its center, so drops none.
-fn dropped_by_corners(order: u8, cell: u64, inside: impl Fn([f64; 3]) -> bool) -> bool {
-    order > 0
-        && !nested::vertices(order, cell)
-            .into_iter()
-            .any(|(lon, lat)| inside(unit_rad(lon, lat)))
-}
-
 /// Compare the cells of a Region's Moc with the cells whose center the
 /// reference puts inside, leaving out the cells the reference sets aside
 /// as too near the edge, and classify any difference as described in the
@@ -1012,39 +985,27 @@ fn compare_region(
         .iter()
         .partition(|&&cell| classify(centers[cell as usize]).1 <= tolerance);
 
-    // A Moc of a Region beyond a hemisphere is empty at a low order when
-    // the search of its complement drops every cell whose center is in the
-    // complement, and the negation of no cells is no cells.
-    let inside = |p: [f64; 3]| classify(p).0;
-    let empty_negation = beyond_hemisphere
-        && order <= 2
-        && all_got.is_empty()
-        && (0..centers.len() as u64)
-            .filter(|&cell| !inside(centers[cell as usize]))
-            .all(|cell| dropped_by_corners(order, cell, |p| !inside(p)));
-    let (explained, unexplained): (Vec<u64>, Vec<u64>) = if empty_negation {
-        (only_reference.clone(), Vec::new())
+    // A Moc of a Region beyond a hemisphere is the negation of the Moc of
+    // its complement, and is left empty when no cell center at the order
+    // lies in the complement, as the negation of no cells is no cells.
+    let empty_negation =
+        beyond_hemisphere && all_got.is_empty() && centers.iter().all(|&c| classify(c).0);
+    let (explained, unexplained) = if empty_negation {
+        (only_reference, Vec::new())
     } else {
-        only_reference
-            .iter()
-            .partition(|&&cell| dropped_by_corners(order, cell, inside))
+        (Vec::new(), only_reference)
     };
 
     if inclusion_errors.is_empty() && unexplained.is_empty() {
         tally.within_uncertainty += within.len();
         if !explained.is_empty() {
-            let k = usize::from(empty_negation);
-            tally.explained_cells[k] += explained.len();
-            let heading = [QUIRK_PARENT, QUIRK_NEGATION][k];
+            tally.explained_cells += explained.len();
             let list: Vec<String> = explained.iter().take(20).map(u64::to_string).collect();
-            tally.explained.push((
-                heading,
-                format!(
-                    "{what}, order {order}: {} of {} cells missed ({})",
-                    explained.len(),
-                    expected.len(),
-                    list.join(" ")
-                ),
+            tally.explained.push(format!(
+                "{what}, order {order}: {} of {} cells missed ({})",
+                explained.len(),
+                expected.len(),
+                list.join(" ")
             ));
         }
         return;
