@@ -54,7 +54,8 @@ The controls are:
 
 - "MOC", off at start, draws AST's Moc of the region, cell by cell.
 - "Order" (3 to 12) sets the HEALPix order; the Moc is rebuilt when the slider is released, not while dragging.
-- "MinOrder = MaxOrder", on by default, makes AST's search test cells down to the requested order, so a region smaller than a cell at the default MinOrder is not missed; off, AST's default MinOrder (MaxOrder minus 5) applies and a small region can give no cells.
+- "MinOrder = MaxOrder", on by default, makes AST's search start at the requested order and test every cell of the bounding box at its center; off, AST's default MinOrder (MaxOrder minus 5) applies and the search descends only along the region's boundary.
+  Both give the same cells, since AST's search finds the cells whose centers are inside the region whatever MinOrder is; the switch changes only the time the Moc takes to build.
   Either way the normalized Moc merges four full sibling cells into their parent, which is drawn with its edges subdivided.
 - "CDS bracket" overlays the corpus's two reference MOCs for the document, the cells wholly inside the region and the cells the region touches.
   It is enabled only when the corpus has a `.moc` and a `.fullin.moc` for the document and the order equals their order, 8 today; otherwise it is disabled with a tooltip saying why.

@@ -3,6 +3,7 @@
 Date: 2026-12-06.
 Branch: `u/timj/moc-boundary-descent-validation`, off main.
 Status: approved 2026-12-06, with the sequencing decided: C defects are fixed in the pull request before the port starts, and the pull request merges before this branch does.
+Stage 2, the port, landed on 2026-12-07.
 
 ## Intent
 

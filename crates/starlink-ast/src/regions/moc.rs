@@ -35,9 +35,11 @@
 //!
 //! `add_region` and `add_pixel_mask` are moc.c `AddRegion` and
 //! `AddPixelMask<X>`, with `PutCell`, `IncorporateCells`, `FindSkyAxes`,
-//! `GetPixelArea` and `TestPixels`. Like C they map the Region with
-//! `reg_map_region`, which does not simplify, since inside the library
-//! `astMapRegion` is the unsimplifying `astMapRegion_`.
+//! `GetPixelArea` and `TestPixels`, and for the boundary descent of
+//! `add_region`, `BoundaryMesh`, `BoundaryKeys`, `InBoundary`, `MeshLength`,
+//! `MeshScale`, `UsedChildren`, `CellKey` and `ParentIndex`. Like C they map
+//! the Region with `reg_map_region`, which does not simplify, since inside
+//! the library `astMapRegion` is the unsimplifying `astMapRegion_`.
 
 use std::cell::RefCell;
 
@@ -603,15 +605,28 @@ impl Moc {
     /// It is the order of the initial grid of cells those methods use to
     /// find the parts of the sky inside or outside the Region or pixel
     /// mask, in the range 0 to [`MOC_MAX_ORDER`].
-    /// It sets the size of the largest hole or island that may be missed:
-    /// a hole in the selected area, or an island of it, smaller than one
-    /// cell at this order may be filled in or left out.
+    ///
+    /// For [`add_region`](Self::add_region) it changes only the time taken:
+    /// the search finds the cells at MaxOrder whose centers are inside the
+    /// Region whatever the value of MinOrder, and is fastest when MinOrder
+    /// is a few orders below MaxOrder.
+    /// A value at or above MaxOrder tests every cell of the bounding box at
+    /// its center, which is slow.
+    /// The exception is a Region whose boundary cannot be traced by a mesh
+    /// (a [`NullRegion`](crate::regions::NullRegion), an
+    /// [`Interval`](crate::regions::Interval) unbounded on an axis, or any
+    /// Region whose boundary mesh has a bad point), which is searched as a
+    /// pixel mask is.
+    ///
+    /// For [`add_pixel_mask`](Self::add_pixel_mask) it sets the size of the
+    /// largest hole or island that may be missed: a hole in the selected
+    /// area, or an island of it, smaller than one cell at this order may be
+    /// filled in or left out.
     /// For instance, with MaxOrder 16 (a resolution of 3.2 arc-seconds) the
     /// default MinOrder is 11, so holes smaller than about 100 arc-seconds
     /// may be filled in.
-    /// A higher value misses smaller features but takes longer.
-    /// To miss no pixels, set MinOrder to MaxOrder, or a little higher to
-    /// include features smaller than a cell at MaxOrder.
+    /// A higher value misses smaller features but takes longer; to miss no
+    /// pixels, set MinOrder to MaxOrder or a little higher.
     /// [MinRes](Self::min_res) gives the same resolution in arc-seconds.
     ///
     /// If MinOrder has not been set, [`add_region`](Self::add_region) and
@@ -653,8 +668,8 @@ impl Moc {
     /// [`add_pixel_mask`](Self::add_pixel_mask) start their search.
     ///
     /// It is [MinOrder](Self::min_order) expressed in arc-seconds: the mean
-    /// size of a cell at that order, which is the size of the largest hole
-    /// or island those methods may miss.
+    /// size of a cell at that order, which for a pixel mask is the size of
+    /// the largest hole or island that may be missed.
     /// [`test_min_order`](Self::test_min_order) and
     /// [`clear_min_order`](Self::clear_min_order) test and clear it.
     ///
@@ -3014,8 +3029,8 @@ fn order_maps(top: DynMapping, maxorder: i32, minorder: i32) -> AstResult<Vec<Op
 }
 
 /// The grid bounds at `maxorder`, `[lx, ly, ux, uy]`, taken to `minorder`
-/// and rounded to the nearest cell (the step moc.c `AddRegion` and
-/// `AddPixelMask<X>` share).
+/// and rounded to the nearest cell.
+// C: the step moc.c `AddRegion` and `AddPixelMask<X>` share.
 fn bounds_at_minorder(
     maps: &[Option<DynMapping>],
     maxorder: i32,
@@ -3384,18 +3399,29 @@ impl Moc {
     /// A Moc is combined cell for cell, taken to this Moc's MaxOrder.
     /// For any other Region the cells inside it are found by a search: a
     /// grid of the HEALPix cells at [MinOrder](Self::min_order) is placed
-    /// over the Region's bounding box, and each cell is tested at nine
-    /// points (its corners, the centers of its edges and its center).
-    /// A cell with all nine inside the Region is taken to be inside, and one
-    /// with none inside to be outside; a cell with some of each is divided
-    /// into its four cells at the next order, which are tested in the same
-    /// way.
-    /// At [MaxOrder](Self::max_order) a cell is tested only at its center,
-    /// and is inside if that is.
-    /// So a hole in the Region, or an island of it, smaller than a cell at
-    /// MinOrder may be missed.
-    /// If MinOrder is not below MaxOrder, the search goes down to MinOrder,
-    /// and the cells it finds are taken to MaxOrder.
+    /// over the Region's bounding box.
+    /// The boundary of the Region is traced by a mesh of points about one
+    /// cell apart at [MaxOrder](Self::max_order), and each cell of the grid
+    /// that the boundary passes through or near is divided into its four
+    /// cells at the next order, and so on down to MaxOrder.
+    /// Every other cell lies wholly inside or wholly outside the Region, and
+    /// is included or left out as its center is inside the Region or not.
+    /// At MaxOrder a cell is included if its center is inside the Region.
+    ///
+    /// The Moc therefore holds the cells at MaxOrder whose centers are
+    /// inside the Region, whatever the value of MinOrder: no hole in the
+    /// Region, or island of it, is missed, however small.
+    /// MinOrder changes only the time taken; a value at or above MaxOrder
+    /// tests every cell of the bounding box at its center, which is slow
+    /// and gives the same cells.
+    ///
+    /// A Region whose boundary cannot be traced by a mesh (a
+    /// [`NullRegion`](crate::regions::NullRegion), an
+    /// [`Interval`](crate::regions::Interval) unbounded on an axis, or any
+    /// Region whose boundary mesh has a bad point) is searched instead as
+    /// [`add_pixel_mask`](Self::add_pixel_mask) searches a pixel mask, by
+    /// testing nine points in each cell of the grid, and may then miss a
+    /// hole or island smaller than a cell at MinOrder.
     ///
     /// If MinOrder has not been set, the initial grid starts at a lower order
     /// than the default MinOrder if the bounding box of the Region would
@@ -3644,9 +3670,20 @@ impl Moc {
     /// `array` is the 2-dimensional slice of the grid spanned by the grid
     /// axes on which the sky axes depend.
     ///
-    /// The cells inside the selected pixels are found by the search
-    /// [`add_region`](Self::add_region) describes, so a hole or island
-    /// smaller than a cell at [MinOrder](Self::min_order) may be missed.
+    /// The cells inside the selected pixels are found by a search: a grid
+    /// of the HEALPix cells at [MinOrder](Self::min_order) is placed over
+    /// the bounding box of the pixel array, and each cell is tested at nine
+    /// points (its corners, the centers of its edges and its center).
+    /// A cell with all nine inside the selected pixels is taken to be
+    /// inside, and one with none inside to be outside; a cell with some of
+    /// each is divided into its four cells at the next order, which are
+    /// tested in the same way.
+    /// At [MaxOrder](Self::max_order) a cell is tested only at its center,
+    /// and is inside if that is.
+    /// So a hole in the selected area, or an island of it, smaller than a
+    /// cell at MinOrder may be missed.
+    /// If MinOrder is not below MaxOrder, the search goes down to MinOrder,
+    /// and the cells it finds are taken to MaxOrder.
     ///
     /// If MinOrder has not been set, the initial grid starts at a lower order
     /// than the default MinOrder if the bounding box of the pixel array would
@@ -4113,9 +4150,9 @@ fn used_children(clist: &CellList, order: i32, ix: &[i64], iy: &[i64]) -> AstRes
         .collect())
 }
 
-/// moc.c `PutCell`: put into `clist` the cells at order `order` that are
-/// wholly inside the region of interest, and below MaxOrder divide each cell
-/// on its edge into its four children and put those in turn.
+/// Put into `clist` the cells at order `order` that are wholly inside the
+/// region of interest, and below MaxOrder divide each cell on its edge into
+/// its four children and put those in turn.
 ///
 /// At MaxOrder each cell is tested at its center alone.
 /// Below it, if `clist` records the cells the boundary of a Region passes
@@ -4126,6 +4163,7 @@ fn used_children(clist: &CellList, order: i32, ix: &[i64], iy: &[i64]) -> AstRes
 /// Otherwise each cell is tested at nine points over it, unless `inorout`
 /// says it is wholly in (negative) or out (positive); a cell partly in is
 /// subdivided, each child marked in or out where its four corners agree.
+// C: moc.c `PutCell`.
 #[allow(clippy::too_many_arguments)]
 fn put_cell(
     maps: &[Option<DynMapping>],

@@ -290,3 +290,34 @@ Done on 2026-12-06: the `stcs_moc_probe` row names `AST_HEAD=2cdc7ceb` and has n
 
 The C library validated is Starlink/ast `380ff80f` (`cases::HEAD` in `crates/starlink-ast/tests/stcs_moc_oracle/cases.rs`), the head of pull request 124 on 2026-12-06, against the pin `82aabf65`.
 The pin moved to the merge commit `2cdc7ceb` on 2026-12-06 and the capture was recaptured there; `cases::HEAD` now reads `2cdc7ceb`.
+
+## Stage 2 timing
+
+The port's `Moc::add_region` has the boundary descent since `da1706a4`, and `tools/oracle_fixtures/time_stcs_moc.sh - docs/perf/2026-12-07-linux-x86_64-moc-boundary-descent-port.tsv 12` timed it at that commit against the C library at the pin `2cdc7ceb`, which is the merged pull request, so that `rust` against `c-pin` is now the like-for-like pair.
+The `-` leaves out the `c-pr` engine, as the pull request has merged.
+The C library is a cmake Release build and the port a `--release` build, on the machine of the stage 1 run (a shared node, 118 logical CPUs, AMD EPYC 7713P), at a load average of 9.4 to 10.2 throughout; the run took about 9 minutes.
+
+The headline document `adass2010-figure1`, in seconds:
+
+| order | setting | `c-pin` | `rust` | `rust` / `c-pin` | MocLength | XOR `c-pin` | XOR `rust` |
+|---|---|---|---|---|---|---|---|
+| 8 | default | 0.0624 | 0.0584 | 0.94 | 2259 | | |
+| 8 | exhaustive | 0.402 | 0.353 | 0.88 | 2259 | 0 | 0 |
+| 10 | default | 0.223 | 0.206 | 0.93 | 9336 | | |
+| 10 | exhaustive | 5.90 | 5.14 | 0.87 | 9336 | 0 | 0 |
+| 12 | default | 0.914 | 0.892 | 0.98 | 37009 | | |
+| 12 | exhaustive | 88.1 | 81.0 | 0.92 | 37009 | 0 | 0 |
+
+The XOR length of the default Moc against the exhaustive one is 0 in all 150 rows of each engine, and the two engines give the same MocLength in every row, so the port's exhaustive check at orders 10 and 12, which the test suite cannot afford, agrees with C's.
+
+Geometric means of `rust` / `c-pin` over the corpus (25 documents), computed with the awk of the section Timing with the `c-pr` term dropped:
+
+| rows | `rust` / `c-pin` |
+|---|---|
+| 75 default | 0.75 |
+| 75 exhaustive | 0.79 |
+| 25 default at order 12 | 0.83 |
+| 25 exhaustive at order 12 | 0.82 |
+
+The order-12 exhaustive rows sum to 245.4 s for `c-pin` and 229.3 s for `rust`.
+The target, the port within ten percent of C at the default MinOrder on `adass2010-figure1`, holds at each of orders 8, 10 and 12: the port takes 0.94, 0.93 and 0.98 of C's time.

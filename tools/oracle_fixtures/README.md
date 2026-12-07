@@ -408,10 +408,11 @@ three wrong diagnoses of §10.14 stand.
 Each row is `document`, `order`, `setting` (`default` or `exhaustive`), `seconds` (the wall time of the add alone), `moclength` and `xor` (the Moc length of the default Moc XOR the exhaustive one, `-` on a `default` row).
 
 ```shell
-tools/oracle_fixtures/time_stcs_moc.sh <pr-worktree> <out.tsv> [exhaustive-max]
+tools/oracle_fixtures/time_stcs_moc.sh <pr-worktree or -> <out.tsv> [exhaustive-max]
 ```
 
 builds the probe against `<pr-worktree>` (engine `c-pr`) and against the reference submodule (`c-pin`), checks that each binary resolves every `libast` to its own `build/` directory, builds the example (`rust`), runs the three from `crates/starlink-ast/tests/fixtures` and writes one table to `<out.tsv>`.
+A `<pr-worktree>` of `-` leaves out the `c-pr` engine, so that the port is timed against the pin alone; the header's `pr=` then reads `-`.
 The table opens with header lines naming the commits, the machine, the load before and after, the compiler and the C build, then one row per engine, document, order and setting.
 The exhaustive maximum defaults to 12 and must be at least 8.
-Both C checkouts must already be built with cmake.
+Each C checkout timed must already be built with cmake.

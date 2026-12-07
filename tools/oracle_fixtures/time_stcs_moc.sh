@@ -13,9 +13,10 @@
 #
 #   engine  document  order  setting  seconds  moclength  xor
 #
-# in the order c-pr, c-pin, rust.  The exhaustive maximum (at least 8)
-# defaults to 12.  Both C trees must already be built with cmake into their
-# build/ directories.  One line per engine is printed as it finishes.
+# in the order c-pr, c-pin, rust.  A <pr-worktree> of - omits the c-pr
+# engine, leaving c-pin and rust.  The exhaustive maximum (at least 8)
+# defaults to 12.  Each C tree must already be built with cmake into its
+# build/ directory.  One line per engine is printed as it finishes.
 
 set -u
 
@@ -23,10 +24,16 @@ set -u
 unset CC CFLAGS CPPFLAGS LDFLAGS CXX
 
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-    echo "usage: time_stcs_moc.sh <pr-worktree> <out.tsv> [exhaustive-max]" >&2
+    echo "usage: time_stcs_moc.sh <pr-worktree or -> <out.tsv> [exhaustive-max]" >&2
     exit 2
 fi
-pr=$(cd "$1" && pwd) || { echo "no such worktree: $1" >&2; exit 2; }
+if [ "$1" = - ]; then
+    pr=
+    engines="c-pin rust"
+else
+    pr=$(cd "$1" && pwd) || { echo "no such worktree: $1" >&2; exit 2; }
+    engines="c-pr c-pin rust"
+fi
 out=$2
 max=${3:-12}
 case $max in
@@ -59,7 +66,9 @@ build_probe() {
     fi
 }
 
-build_probe "$pr" "$scratch/probe-pr" || exit 1
+if [ -n "$pr" ]; then
+    build_probe "$pr" "$scratch/probe-pr" || exit 1
+fi
 build_probe "$pin" "$scratch/probe-pin" || exit 1
 rm -f "$here/stcs_moc_probe"
 
@@ -93,14 +102,17 @@ run_engine() {
     fi
     echo "$engine: $(wc -l <"$rows" | tr -d ' ') rows so far"
 }
-run_engine c-pr "$scratch/probe-pr" --exhaustive-max "$max"
+if [ -n "$pr" ]; then
+    run_engine c-pr "$scratch/probe-pr" --exhaustive-max "$max"
+fi
 run_engine c-pin "$scratch/probe-pin" --exhaustive-max "$max"
 run_engine rust "$exe" "$fixtures" "$max"
 after=$(load)
 
 # A document a probe's child crashed on has a NO_MOC entry with a negative
 # status on the probe's standard output, and no rows after the crash.
-for engine in c-pr c-pin; do
+for engine in $engines; do
+    [ "$engine" = rust ] && continue
     grep -E '^[[:space:]]*\("[^"]*", -[0-9]+,' "$scratch/$engine.out" |
         sed "s/^/$engine crashed: /" >&2
 done
@@ -108,12 +120,14 @@ done
 # The (document, order, setting) rows each engine produced; engines that
 # differ are named in a header line.
 missing=
-for engine in c-pr c-pin rust; do
+for engine in $engines; do
     awk -F'\t' -v e="$engine" '$1 == e { print $2 "/" $3 "/" $4 }' "$rows" |
         sort >"$scratch/$engine.keys"
 done
-sort -u "$scratch/c-pr.keys" "$scratch/c-pin.keys" "$scratch/rust.keys" >"$scratch/all.keys"
-for engine in c-pr c-pin rust; do
+for engine in $engines; do
+    cat "$scratch/$engine.keys"
+done | sort -u >"$scratch/all.keys"
+for engine in $engines; do
     for key in $(comm -23 "$scratch/all.keys" "$scratch/$engine.keys"); do
         missing="$missing${missing:+,}$engine:$key"
     done
@@ -123,11 +137,15 @@ if [ -n "$missing" ]; then
 fi
 
 {
-    echo "# date=$(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$(git -C "$repo" rev-parse --short HEAD) pr=$(git -C "$pr" rev-parse --short HEAD) pin=$(git -C "$pin" rev-parse --short HEAD)"
+    echo "# date=$(date -u +%Y-%m-%dT%H:%M:%SZ) commit=$(git -C "$repo" rev-parse --short HEAD) pr=$(if [ -n "$pr" ]; then git -C "$pr" rev-parse --short HEAD; else echo -; fi) pin=$(git -C "$pin" rev-parse --short HEAD)"
     echo "# machine=$(uname -m); $(uname -sr); $cpu"
     echo "# load=$before before; $after after"
     echo "# rustc=$(rustc -V) profile=release"
-    echo "# c=cmake Release of the two submodule checkouts"
+    if [ -n "$pr" ]; then
+        echo "# c=cmake Release of the two submodule checkouts"
+    else
+        echo "# c=cmake Release of the reference submodule"
+    fi
     [ -n "$missing" ] && echo "# missing=$missing"
     printf 'engine\tdocument\torder\tsetting\tseconds\tmoclength\txor\n'
     cat "$rows"
