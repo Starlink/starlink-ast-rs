@@ -479,9 +479,15 @@ mod tests {
         let d = doc("polygon");
         let built = build_moc(d.region.as_ref(), 8, true).unwrap();
         assert_eq!(empty_reason(d.region.as_ref(), &built.moc).unwrap(), None);
-        // At AST's default MinOrder the search misses a small circle.
+        // At AST's default MinOrder the search descends along the boundary of a
+        // small circle and finds the 25 cells of the C library's capture at order 8.
         let d = doc("circle-error-range");
         let built = build_moc(d.region.as_ref(), 8, false).unwrap();
+        assert_eq!(built.moc.moc_length().unwrap(), 25);
+        assert_eq!(empty_reason(d.region.as_ref(), &built.moc).unwrap(), None);
+        // At order 4 a cell is wider than the circle, whose radius is one degree,
+        // and no cell center lies inside it.
+        let built = build_moc(d.region.as_ref(), 4, false).unwrap();
         assert_eq!(built.moc.moc_length().unwrap(), 0);
         assert_eq!(
             empty_reason(d.region.as_ref(), &built.moc).unwrap(),

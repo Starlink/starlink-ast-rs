@@ -23,8 +23,8 @@
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::{Frame, FrameSet, SkyFrame, SkySystem};
-use starlink_ast::mappings::Mapping;
+use starlink_ast::frames::{BasicFrameBuilder, Frame, FrameRef, FrameSet, SkyFrame, SkySystem};
+use starlink_ast::mappings::{Mapping, ZoomMap};
 use starlink_ast::regions::{CircleBuilder, CmpOperator, Moc, MocData, Overlap, PixelOper, Region};
 use starlink_ast::{AnyObject, Channel, FitsChan};
 use std::f64::consts::{FRAC_PI_2, PI};
@@ -55,6 +55,38 @@ fn ordered(maxorder: i32, minorder: i32) -> Moc {
 /// `astEqual`: moc.c `Equal`, which is the Mapping-level equality.
 fn equal(a: &Moc, b: &Moc) -> bool {
     Mapping::equal(a, b)
+}
+
+/// testmoc.c `mocOfRegion`: the Moc of `region` at `maxorder`, with
+/// MinOrder `minorder` or, for `None`, unset. MinOrder equal to MaxOrder
+/// tests every cell of the bounding box at its center, and is the oracle
+/// the other searches are compared with.
+fn moc_of_region(region: &dyn Region, maxorder: i32, minorder: Option<i32>) -> Moc {
+    let mut moc = Moc::new();
+    moc.set_max_order(maxorder).unwrap();
+    if let Some(minorder) = minorder {
+        moc.set_min_order(minorder);
+    }
+    moc.add_region(CmpOperator::Or, region).unwrap();
+    moc
+}
+
+/// testmoc.c `checkSameCells`: `a` and `b` hold the same cells. `a` must
+/// not be empty, since the comparison would then prove nothing.
+fn same_cells(a: &Moc, b: &Moc, what: &str) {
+    assert_ne!(
+        a.moc_length().unwrap(),
+        0,
+        "{what}: the first Moc is empty, so the comparison proves nothing"
+    );
+    let mut diff = a.clone();
+    diff.add_region(CmpOperator::Xor, b).unwrap();
+    assert_eq!(
+        diff.moc_length().unwrap(),
+        0,
+        "{what}: the Mocs differ in {} normalised cells",
+        diff.moc_length().unwrap()
+    );
 }
 
 /// `astOverlap`'s integer for an [`Overlap`].
@@ -656,6 +688,106 @@ fn check_oversample_negate() {
     over.add_region(CmpOperator::Or, reg.as_ref()).unwrap();
     let sky = 4.0 * PI * (180.0 * 60.0 / PI).powi(2);
     assert!(over.moc_area() <= sky, "{} > {sky}", over.moc_area());
+}
+
+/// testmoc.c `checkBruteForceCentre`: a MinOrder equal to MaxOrder tests
+/// every cell of the bounding box at its center. A Circle of radius 2
+/// arc-minutes about the middle of the bounding box of one cell at order 8
+/// holds that cell's center and no other, so the Moc is that one cell. The
+/// cell is a diamond in the equatorial zone, symmetric in RA and in
+/// sin(Dec), so the middle of its bounding box is within an arc-second of
+/// its center.
+#[test]
+fn check_brute_force_centre() {
+    let npix = 340025;
+    let mut one = Moc::new();
+    one.set_max_order(8).unwrap();
+    one.add_cell(CmpOperator::Or, 8, npix).unwrap();
+    let (lbnd, ubnd) = one.get_region_bounds().unwrap();
+    let centre = [0.5 * (lbnd[0] + ubnd[0]), 0.5 * (lbnd[1] + ubnd[1])];
+
+    let radius = 2.0 * PI / (180.0 * 60.0);
+    let circle = circle(centre[0], centre[1], radius);
+    let moc = moc_of_region(circle.as_ref(), 8, Some(8));
+    assert_eq!(
+        moc.moc_length().unwrap(),
+        1,
+        "the Moc is not the one cell whose center is in the Circle"
+    );
+    assert!(
+        moc.test_cell(8, npix, false).unwrap(),
+        "the cell whose center is in the Circle is missing"
+    );
+}
+
+/// testmoc.c `checkSmallCircleDefault`: a Circle of radius 0.3 degrees at
+/// MaxOrder 8 starts the default search at order 3, whose cells are far
+/// larger than the Circle; the default search finds the cells the oracle
+/// does.
+#[test]
+fn check_small_circle_default() {
+    let circle = circle(30.0 * DD2R, 20.0 * DD2R, 0.3 * DD2R);
+    let moc = moc_of_region(circle.as_ref(), 8, None);
+    let oracle = moc_of_region(circle.as_ref(), 8, Some(8));
+    assert_ne!(
+        moc.moc_length().unwrap(),
+        0,
+        "the default search gives an empty Moc"
+    );
+    same_cells(&moc, &oracle, "the default search differs from the oracle");
+}
+
+/// testmoc.c `checkUnknownSystemError`: a SkyFrame whose System is Unknown
+/// has no conversion to ICRS, so neither a Region nor a pixel mask in such a
+/// Frame can be added to a Moc. Both report AST__NOCNV and leave the Moc as
+/// it was.
+#[test]
+fn check_unknown_system_error() {
+    let sf = SkyFrame::new(SkySystem::Unknown);
+    let circle = CircleBuilder::new(sf.clone(), vec![0.2, 0.3])
+        .unwrap()
+        .edge_point(vec![0.2, 0.32])
+        .build()
+        .unwrap();
+    let mut moc = Moc::new();
+    moc.set_max_order(8).unwrap();
+    moc.add_cell(CmpOperator::Or, 2, 7).unwrap();
+    let before = moc.clone();
+
+    let err = moc.add_region(CmpOperator::Or, &circle).unwrap_err();
+    assert_eq!(
+        err.code(),
+        ErrorCode::Nocnv,
+        "add_region did not report AST__NOCNV: {err}"
+    );
+    assert!(equal(&moc, &before), "add_region changed the Moc");
+
+    let grid = BasicFrameBuilder::new(2).domain("GRID").build().unwrap();
+    let mut wcs = FrameSet::new(Box::new(grid));
+    wcs.add_frame(
+        FrameRef::Base,
+        Box::new(ZoomMap::new(2, 0.001).unwrap()),
+        Box::new(sf),
+    )
+    .unwrap();
+    let data = [1.0_f32; 4];
+    let err = moc
+        .add_pixel_mask(
+            CmpOperator::Or,
+            &wcs,
+            0.0_f32,
+            PixelOper::Gt,
+            None,
+            &data,
+            [2, 2],
+        )
+        .unwrap_err();
+    assert_eq!(
+        err.code(),
+        ErrorCode::Nocnv,
+        "add_pixel_mask did not report AST__NOCNV: {err}"
+    );
+    assert!(equal(&moc, &before), "add_pixel_mask changed the Moc");
 }
 
 #[test]

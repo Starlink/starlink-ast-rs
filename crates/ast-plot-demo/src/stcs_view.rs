@@ -30,9 +30,10 @@ pub struct MocSettings {
     pub on: bool,
     /// The Moc's MaxOrder.
     pub order: i32,
-    /// Whether MinOrder is set to MaxOrder, so the search tests cells down to
-    /// the requested order and a region smaller than a cell at the default
-    /// MinOrder is not missed.
+    /// Whether MinOrder is set to MaxOrder, so the search tests every cell of
+    /// the bounding box at the requested order instead of descending along the
+    /// region's boundary from the default MinOrder; both find the same cells
+    /// and differ in the time they take.
     pub min_equals_max: bool,
     /// Whether the CDS bracket layer is drawn, when [`cds_available`].
     pub cds: bool,

@@ -2878,7 +2878,6 @@ impl Moc {
 /// The cells found inside a region of interest at each order, as grid
 /// coordinates in one HPX-like projection, with the Mapping from that
 /// projection to HPX12 at each order (moc.c `CellList`).
-#[cfg_attr(not(test), allow(dead_code))]
 struct CellList {
     maxorder: i32,
     maps: Vec<Option<DynMapping>>,
@@ -3015,7 +3014,7 @@ fn order_maps(top: DynMapping, maxorder: i32, minorder: i32) -> AstResult<Vec<Op
 }
 
 /// The grid bounds at `maxorder`, `[lx, ly, ux, uy]`, taken to `minorder`
-/// with a one cell margin (the step moc.c `AddRegion` and
+/// and rounded to the nearest cell (the step moc.c `AddRegion` and
 /// `AddPixelMask<X>` share).
 fn bounds_at_minorder(
     maps: &[Option<DynMapping>],
@@ -3042,11 +3041,29 @@ fn bounds_at_minorder(
     );
     let out = map.transform(&pts, true)?;
     Ok([
-        grid_index(out.point(0)[0], -1, method)?,
-        grid_index(out.point(0)[1], -1, method)?,
-        grid_index(out.point(1)[0], 1, method)?,
-        grid_index(out.point(1)[1], 1, method)?,
+        grid_index(out.point(0)[0], method)?,
+        grid_index(out.point(0)[1], method)?,
+        grid_index(out.point(1)[0], method)?,
+        grid_index(out.point(1)[1], method)?,
     ])
+}
+
+/// The grid bounds `[lx, ly, ux, uy]` widened by a safety margin of one cell
+/// on each side.
+fn widen_by_one_cell(b: [i64; 4], method: &str) -> AstResult<[i64; 4]> {
+    let widened = [
+        b[0].checked_sub(1),
+        b[1].checked_sub(1),
+        b[2].checked_add(1),
+        b[3].checked_add(1),
+    ];
+    match widened {
+        [Some(lx), Some(ly), Some(ux), Some(uy)] => Ok([lx, ly, ux, uy]),
+        _ => Err(AstError::new(
+            ErrorCode::Nodef,
+            format!("{method}(Moc): The bounding box cannot be mapped to HEALPix grid indices."),
+        )),
+    }
 }
 
 /// Whether `region` extends beyond a box of grid cells that holds the whole
@@ -3110,12 +3127,10 @@ fn region_beyond_box(
 /// The offset added to each grid index when packing it into a cell key, so
 /// that the packed halves are non-negative.
 // C: moc.c KEYBIAS (354)
-#[cfg_attr(not(test), allow(dead_code))]
 const KEYBIAS: i64 = 1 << 30;
 
 /// Packs the grid indices of a cell into one sortable key.
 // C: moc.c CellKey (3488)
-#[cfg_attr(not(test), allow(dead_code))]
 fn cell_key(ix: i64, iy: i64) -> i64 {
     ((iy + KEYBIAS) << 32) | (ix + KEYBIAS)
 }
@@ -3123,7 +3138,6 @@ fn cell_key(ix: i64, iy: i64) -> i64 {
 /// The grid index on one axis of the parent of a cell, given the index of
 /// the cell one order finer (children of `ix` are `2*ix - 1 + a`).
 // C: moc.c ParentIndex (7740)
-#[cfg_attr(not(test), allow(dead_code))]
 fn parent_index(g: i64) -> i64 {
     let h = g + 1;
     if h >= 0 { h / 2 } else { -((-h + 1) / 2) }
@@ -3135,7 +3149,6 @@ fn parent_index(g: i64) -> i64 {
 /// which the boundary may lie. `spacing` is the mean distance between mesh
 /// points in grid units at `maxorder`.
 // C: moc.c BoundaryKeys (3234)
-#[cfg_attr(not(test), allow(dead_code))]
 fn boundary_keys(clist: &mut CellList, mesh: &PointSet, minorder: i32, spacing: f64) {
     if mesh.npoint() < 1 {
         return;
@@ -3172,7 +3185,6 @@ fn boundary_keys(clist: &mut CellList, mesh: &PointSet, minorder: i32, spacing: 
 /// the cell or one within `brad` cells of it on both axes holds a boundary
 /// mesh point.
 // C: moc.c InBoundary (6140)
-#[cfg_attr(not(test), allow(dead_code))]
 fn in_boundary(clist: &CellList, order: i32, ix: i64, iy: i64) -> bool {
     let keys = &clist.bkey[order as usize];
     if keys.is_empty() {
@@ -3187,7 +3199,6 @@ fn in_boundary(clist: &CellList, order: i32, ix: i64, iy: i64) -> bool {
 /// the boundary of a Region passes through. A longer boundary is sampled
 /// more coarsely, and the search widens its margin to match.
 // C: moc.c MESHMAX (349), 2^21.
-#[cfg_attr(not(test), allow(dead_code))]
 const MESHMAX: usize = 2_097_152;
 
 /// The length of the closed boundary traced by a 2-D mesh: the sum of the
@@ -3200,7 +3211,6 @@ const MESHMAX: usize = 2_097_152;
 /// so the sum is an upper limit on the length of the boundary in the grid.
 // C: moc.c MeshLength (7068); `None` is C's AST__BAD. `is_bad` also takes a
 // NaN coordinate as bad, which C's meshes never hold.
-#[cfg_attr(not(test), allow(dead_code))]
 fn mesh_length(mesh: &PointSet) -> Option<f64> {
     let np = mesh.npoint();
     if np < 1 {
@@ -3237,7 +3247,6 @@ fn mesh_length(mesh: &PointSet) -> Option<f64> {
 // C: moc.c MeshScale (7139). C's class tests run in the order
 // astIsACmpRegion, astIsAMoc, astIsAPointList, as the downcasts here do.
 // C's `if( !astOK ) result = 0` is the `?` that passes the error on.
-#[cfg_attr(not(test), allow(dead_code))]
 fn mesh_scale(
     region: &dyn Region,
     map: Option<&dyn Mapping>,
@@ -3317,7 +3326,6 @@ fn mesh_scale(
 // the status on failure, so a Region with no usable mesh is left to the
 // caller rather than being an error; the errors of the Region calls here
 // are discarded and give `None` for the same reason.
-#[cfg_attr(not(test), allow(dead_code))]
 fn boundary_mesh(region: &mut dyn Region, maxorder: i32) -> Option<(PointSet, f64)> {
     let mut length = 0.0;
     let mut mocspacing = 0.0;
@@ -3342,15 +3350,13 @@ fn boundary_mesh(region: &mut dyn Region, maxorder: i32) -> Option<(PointSet, f6
     Some((result, spacing))
 }
 
-/// `v` rounded to a grid index, plus `margin`. C converts with
-/// `(AstDim)round(v)`, which is undefined for a bad value or one beyond the
-/// index range, so either is reported as AST__NODEF.
-fn grid_index(v: f64, margin: i64, method: &str) -> AstResult<i64> {
+/// `v` rounded to a grid index. C converts with `(AstDim)round(v)`, which
+/// is undefined for a bad value or one beyond the index range, so either is
+/// reported as AST__NODEF.
+fn grid_index(v: f64, method: &str) -> AstResult<i64> {
     let r = v.round();
     // i64::MAX is not representable; 2^63 is the first value beyond the range.
-    let index = (!is_bad(r) && r >= i64::MIN as f64 && r < i64::MAX as f64)
-        .then(|| (r as i64).checked_add(margin))
-        .flatten();
+    let index = (!is_bad(r) && r >= i64::MIN as f64 && r < i64::MAX as f64).then_some(r as i64);
     index.ok_or_else(|| {
         AstError::new(
             ErrorCode::Nodef,
@@ -3404,6 +3410,8 @@ impl Moc {
     /// - [`ErrorCode::Nosky`] if the Region's Frame has no pair of sky axes.
     /// - [`ErrorCode::Bdsky`] if the part of the Region on its sky axes
     ///   cannot be found.
+    /// - [`ErrorCode::Nocnv`] if the Region's sky coordinates cannot be
+    ///   converted to ICRS, as for a SkyFrame whose System is Unknown.
     /// - [`ErrorCode::Nodef`] if the Region cannot be mapped to the HEALPix
     ///   grid.
     /// - [`ErrorCode::Invar`] if MaxOrder is not set and the order it would
@@ -3421,6 +3429,15 @@ impl Moc {
         let mut negated = picked.is_negated();
         picked.clear_negated();
 
+        // The bounding box of the Region in each projection is found from its
+        // mesh, so a coarse mesh set by the caller would give a box that
+        // misses part of the Region; use at least the default density.
+        // `picked` is a private copy, so the caller's MeshSize is unchanged.
+        // C: moc.c AddRegion, the floor of 200 on MeshSize.
+        if picked.mesh_size() < 200 {
+            picked.clear_mesh_size();
+        }
+
         let mut maxorder = if self.test_max_order() {
             self.max_order()
         } else {
@@ -3430,30 +3447,31 @@ impl Moc {
             order
         };
         let mut minorder = self.min_order();
+        // A starting order at or above MaxOrder tests every cell of the
+        // bounding box at its center, at order `minorder`; the search runs at
+        // that order and the cells are taken back to the Moc's own MaxOrder
+        // by `oversample` orders.
         let mut oversample = 0;
         if minorder >= maxorder {
             oversample = minorder - maxorder;
             maxorder = minorder;
-            minorder = maxorder - 1;
-        }
-        // A maximum order of zero leaves no lower order at which to start, so
-        // start at order zero.
-        // Each of the twelve cells is then tested only at its center.
-        if minorder < 0 {
-            minorder = 0;
         }
 
         let picked_frame = picked.get_region_frame();
         let mut fs = hpx12_frameset(maxorder)?;
         let gridframe = fs.base().snapshot();
         fs.invert();
+        // There is no conversion if the Region's sky axes cannot be converted
+        // to ICRS, as for a SkyFrame whose System is Unknown.
         let Some(fsconv) = crate::frames::find_frame::convert(picked_frame.as_ref(), &fs, &[])?
         else {
             return Err(AstError::new(
-                ErrorCode::Nodef,
+                ErrorCode::Nocnv,
                 format!(
-                    "{method}(Moc): The supplied {} cannot be mapped to HEALPix coordinates.",
-                    super::class_name(region.as_any())
+                    "{method}(Moc): Cannot find a Mapping from the coordinate system of the \
+                     supplied {} (System={}) to ICRS.",
+                    super::class_name(region.as_any()),
+                    picked_frame.system_string()?.unwrap_or_default()
                 ),
             ));
         };
@@ -3514,7 +3532,15 @@ impl Moc {
         }
 
         let maps = order_maps(Box::new(UnitMap::new(2)?), maxorder, minorder)?;
-        let b = bounds_at_minorder(&maps, maxorder, minorder, b, method)?;
+        // If the search starts below maxorder, take the bounding box to the
+        // starting order; otherwise it is already there.
+        // Either way, add a one cell safety margin.
+        let b = if minorder < maxorder {
+            bounds_at_minorder(&maps, maxorder, minorder, b, method)?
+        } else {
+            b
+        };
+        let b = widen_by_one_cell(b, method)?;
         // The box bounds the boundary of the Region, and so bounds the Region
         // only if the Region is the area inside its boundary.
         // A Region that covers more than about half the sky can instead be
@@ -3534,6 +3560,16 @@ impl Moc {
             mapped_min.negate();
             negated = !negated;
         }
+        // If the search starts below maxorder, find the cells the boundary of
+        // the Region passes through from a mesh along it. Those cells are
+        // subdivided without being tested and every other cell is decided
+        // from its center, so no feature smaller than a cell of the initial
+        // grid is missed. A Region with no usable mesh is searched by testing
+        // nine points in each cell instead.
+        // C: moc.c AddRegion, the BoundaryMesh and BoundaryKeys calls.
+        let boundary = (minorder < maxorder)
+            .then(|| boundary_mesh(mapped_min.as_mut(), maxorder))
+            .flatten();
         let test = |pts: &PointSet| -> AstResult<Vec<bool>> {
             let out = mapped_min.transform(pts, true)?;
             Ok((0..out.npoint())
@@ -3541,7 +3577,17 @@ impl Moc {
                 .collect())
         };
         self.fill_cells(
-            &maps, maxorder, minorder, oversample, iproj_min, b, &test, negated, cmode, method,
+            &maps,
+            maxorder,
+            minorder,
+            oversample,
+            iproj_min,
+            b,
+            &test,
+            negated,
+            cmode,
+            method,
+            boundary.as_ref(),
         )
     }
 
@@ -3623,6 +3669,8 @@ impl Moc {
     ///   sky axes.
     /// - [`ErrorCode::Bdsky`] if the sky axes cannot be split from the other
     ///   axes.
+    /// - [`ErrorCode::Nocnv`] if the sky coordinates of `wcs` cannot be
+    ///   converted to ICRS, as for a SkyFrame whose System is Unknown.
     /// - [`ErrorCode::Nodef`] if the array cannot be mapped to the HEALPix
     ///   grid.
     /// - [`ErrorCode::Bgmoc`] if the normalized Moc would have too many
@@ -3721,15 +3769,28 @@ impl Moc {
 
         let mut fs = hpx12_frameset(maxorder)?;
         fs.invert();
-        let Some(fsconv) = crate::frames::find_frame::convert(&picked, &fs, &[])? else {
+        // The Mapping from the array's grid coordinates to HPX12 grid
+        // coordinates is the Mapping from grid coordinates to the sky Frame
+        // of the picked axes followed by the conversion from that sky Frame
+        // to the HPX12 grid. The conversion is sought from the sky Frame
+        // alone: sought from the whole FrameSet, a sky Frame that cannot be
+        // converted to ICRS (a SkyFrame whose System is Unknown, for
+        // instance) would leave the two grid Frames to be aligned instead.
+        let skyfrm = picked.base();
+        let Some(fsconv) = crate::frames::find_frame::convert(skyfrm, &fs, &[])? else {
             return Err(AstError::new(
-                ErrorCode::Nodef,
+                ErrorCode::Nocnv,
                 format!(
-                    "{method}(Moc): The supplied pixel array cannot be mapped to HEALPix coordinates."
+                    "{method}(Moc): Cannot find a Mapping from the celestial coordinate system \
+                     of the supplied FrameSet (System={}) to ICRS.",
+                    skyfrm.system_string()?.unwrap_or_default()
                 ),
             ));
         };
-        let array2hpx12 = fsconv.mapping(FrameRef::Base, FrameRef::Current)?;
+        let sky2hpx12 = fsconv.mapping(FrameRef::Base, FrameRef::Current)?;
+        let grid2sky = picked.mapping(FrameRef::Current, FrameRef::Base)?;
+        let tmap: DynMapping = Box::new(CmpMap::new(grid2sky, sky2hpx12, Composition::Series)?);
+        let array2hpx12 = tmap.simplify()?;
 
         let mut best: Option<(usize, [i64; 4], DynMapping)> = None;
         let mut npix_min = 0_i64;
@@ -3771,7 +3832,10 @@ impl Moc {
         }
         array2proj_min.invert();
         let maps = order_maps(array2proj_min, maxorder, minorder)?;
-        let b = bounds_at_minorder(&maps, maxorder, minorder, b, &method)?;
+        let b = widen_by_one_cell(
+            bounds_at_minorder(&maps, maxorder, minorder, b, &method)?,
+            &method,
+        )?;
         let (nx, ny) = (dims[0] as i64, dims[1] as i64);
         let test = |pts: &PointSet| -> AstResult<Vec<bool>> {
             Ok((0..pts.npoint())
@@ -3791,14 +3855,19 @@ impl Moc {
                 })
                 .collect())
         };
+        // A pixel mask has no boundary mesh, so every cell below MaxOrder is
+        // tested at nine points.
         self.fill_cells(
-            &maps, maxorder, minorder, oversample, iproj_min, b, &test, false, cmode, &method,
+            &maps, maxorder, minorder, oversample, iproj_min, b, &test, false, cmode, &method, None,
         )
     }
 
     /// The cells over the bounding box `b` at `minorder` that `test` finds
     /// in the region of interest, put into a CellList by [`put_box`] and
-    /// incorporated into the Moc by `IncorporateCells`.
+    /// incorporated into the Moc by `IncorporateCells`. `boundary` is a mesh
+    /// along the boundary of a Region in grid coordinates at `maxorder`, with
+    /// its spacing, from which the cells the boundary passes through are
+    /// recorded before the search.
     #[allow(clippy::too_many_arguments)]
     fn fill_cells(
         &mut self,
@@ -3812,6 +3881,7 @@ impl Moc {
         negate: bool,
         cmode: CmpOperator,
         method: &str,
+        boundary: Option<&(PointSet, f64)>,
     ) -> AstResult<()> {
         let mut clist = CellList {
             maxorder,
@@ -3828,6 +3898,9 @@ impl Moc {
             brad: vec![0; (maxorder + 1) as usize],
             boundary: false,
         };
+        if let Some((mesh, spacing)) = boundary {
+            boundary_keys(&mut clist, mesh, minorder, *spacing);
+        }
         put_box(
             maps,
             [b[0], b[1]],
@@ -3979,11 +4052,80 @@ fn put_box(
     Ok(())
 }
 
-/// moc.c `PutCell`: test each cell at order `order` (at its center at
-/// MaxOrder, otherwise at nine points over it), unless `inorout` says it is
-/// wholly in (negative) or out (positive); keep a cell wholly in, and below
-/// MaxOrder divide one partly in into its four children, each marked in or
-/// out where its four corners agree, and test those in turn.
+/// How [`put_cell`] treats a cell on the boundary path.
+// C: moc.c BSTATE_CENTRE, BSTATE_SPLIT and BSTATE_OUT.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BState {
+    /// Decide the cell from its center.
+    Centre,
+    /// Subdivide the cell without testing it.
+    Split,
+    /// Drop the cell without testing it.
+    Out,
+}
+
+/// The number of used children (zero to four) of each cell `(ix, iy)` at
+/// `order` in the HPX-like projection whose Mappings `clist` holds.
+///
+/// Not every cell of such a projection is used: in an HPX projection the
+/// cells of two facets appear twice and only one copy of each is used, and
+/// in an XPH projection the boundaries between the gores cut cells in half,
+/// each half used in one gore. A cell with four used children lies wholly
+/// within one gore, a cell with none shows no sky that used cells elsewhere
+/// do not, and a cell with some is cut by a boundary of the projection.
+/// A child is used if its center comes back unchanged from a transformation
+/// to HPX12 and back at the child's order.
+// C: moc.c UsedChildren.
+fn used_children(clist: &CellList, order: i32, ix: &[i64], iy: &[i64]) -> AstResult<Vec<u8>> {
+    let ncell = ix.len();
+    let mut ps1 = PointSet::zeros(4 * ncell, 2);
+    let mut k = 0;
+    for icell in 0..ncell {
+        for j in 0..2 {
+            for i in 0..2 {
+                ps1.point_mut(k).copy_from_slice(&[
+                    (2 * ix[icell] - 1 + i) as f64,
+                    (2 * iy[icell] - 1 + j) as f64,
+                ]);
+                k += 1;
+            }
+        }
+    }
+    let map = clist.maps[(order + 1) as usize]
+        .as_ref()
+        .expect("map at each order in use");
+    let ps2 = map.transform(&ps1, true)?;
+    let ps3 = map.transform(&ps2, false)?;
+    let (px, py) = (ps1.axis(0), ps1.axis(1));
+    let (qx, qy) = (ps3.axis(0), ps3.axis(1));
+    // An unused child moves by at least a cell or becomes bad.
+    Ok((0..ncell)
+        .map(|icell| {
+            (4 * icell..4 * icell + 4)
+                .filter(|&p| {
+                    !is_bad(qx[p])
+                        && !is_bad(qy[p])
+                        && (qx[p] - px[p]).abs() < HALF
+                        && (qy[p] - py[p]).abs() < HALF
+                })
+                .count() as u8
+        })
+        .collect())
+}
+
+/// moc.c `PutCell`: put into `clist` the cells at order `order` that are
+/// wholly inside the region of interest, and below MaxOrder divide each cell
+/// on its edge into its four children and put those in turn.
+///
+/// At MaxOrder each cell is tested at its center alone.
+/// Below it, if `clist` records the cells the boundary of a Region passes
+/// through, a cell the boundary may pass through, or one cut by a boundary
+/// between the gores of the projection, is subdivided without being tested,
+/// a cell with no used children is dropped, and every other cell is decided
+/// from its center.
+/// Otherwise each cell is tested at nine points over it, unless `inorout`
+/// says it is wholly in (negative) or out (positive); a cell partly in is
+/// subdivided, each child marked in or out where its four corners agree.
 #[allow(clippy::too_many_arguments)]
 fn put_cell(
     maps: &[Option<DynMapping>],
@@ -3996,16 +4138,44 @@ fn put_cell(
     method: &str,
 ) -> AstResult<()> {
     let ncell = ix.len();
-    let npoint = if order == clist.maxorder { 1 } else { 9 };
+    // C also requires the region of interest to be a Region; only
+    // `add_region` passes a boundary mesh, so only it sets `clist.boundary`.
+    let bpath = clist.boundary && order < clist.maxorder;
+    let npoint = if order == clist.maxorder || bpath {
+        1
+    } else {
+        9
+    };
+    let bstate = if bpath {
+        let nused = used_children(clist, order, ix, iy)?;
+        Some(
+            (0..ncell)
+                .map(|icell| {
+                    if nused[icell] == 0 {
+                        BState::Out
+                    } else if nused[icell] < 4 || in_boundary(clist, order, ix[icell], iy[icell]) {
+                        BState::Split
+                    } else {
+                        BState::Centre
+                    }
+                })
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        None
+    };
     let unknown = |icell: usize| inorout.is_none_or(|io| io[icell] == 0);
-    let psize = (0..ncell).filter(|&icell| unknown(icell)).count();
+    let tested = |icell: usize| {
+        unknown(icell) && bstate.as_ref().is_none_or(|bs| bs[icell] == BState::Centre)
+    };
+    let psize = (0..ncell).filter(|&icell| tested(icell)).count();
     let inside = if psize == 0 {
         Vec::new()
     } else {
         let mut ps1 = PointSet::zeros(psize * npoint, 2);
         let mut ip = 0;
         for icell in 0..ncell {
-            if !unknown(icell) {
+            if !tested(icell) {
                 continue;
             }
             let (x, y) = (ix[icell] as f64, iy[icell] as f64);
@@ -4034,7 +4204,12 @@ fn put_cell(
     let mut sub_io = Vec::new();
     let mut pin = 0;
     for icell in 0..ncell {
-        let (allin, allout, flags) = if unknown(icell) {
+        let state = bstate.as_ref().map(|bs| bs[icell]);
+        let (allin, allout, flags) = if state == Some(BState::Split) {
+            (false, false, None)
+        } else if state == Some(BState::Out) {
+            (false, true, None)
+        } else if unknown(icell) {
             let flags = &inside[pin..pin + npoint];
             pin += npoint;
             (
@@ -4057,16 +4232,21 @@ fn put_cell(
             clist.ix[o].push(ix[icell]);
             clist.iy[o].push(iy[icell]);
         } else if !allout && order < clist.maxorder {
-            let flags = flags.expect("a partly inside cell was tested");
             for (j, k0) in [(0, 0), (1, 3)] {
                 for (i, dk) in [(0, 0), (1, 1)] {
-                    let k = k0 + dk;
-                    let corners = [flags[k], flags[k + 1], flags[k + 3], flags[k + 4]];
-                    let sin = corners.iter().all(|&f| f);
-                    let sout = !corners.iter().any(|&f| f);
                     sub_ix.push(2 * ix[icell] - 1 + i);
                     sub_iy.push(2 * iy[icell] - 1 + j);
-                    sub_io.push(i32::from(sout) - i32::from(sin));
+                    // On the nine-point path the corners of each child say
+                    // whether it is wholly in or out; on the boundary path
+                    // nothing is known about it.
+                    if npoint == 9 {
+                        let flags = flags.expect("a partly inside cell was tested");
+                        let k = k0 + dk;
+                        let corners = [flags[k], flags[k + 1], flags[k + 3], flags[k + 4]];
+                        let sin = corners.iter().all(|&f| f);
+                        let sout = !corners.iter().any(|&f| f);
+                        sub_io.push(i32::from(sout) - i32::from(sin));
+                    }
                 }
             }
         }
@@ -4079,7 +4259,7 @@ fn put_cell(
             order + 1,
             clist,
             test,
-            Some(&sub_io),
+            (npoint == 9).then_some(sub_io.as_slice()),
             method,
         )?;
     }
@@ -4932,9 +5112,7 @@ mod tests {
     #[test]
     fn bounds_beyond_any_grid_index_are_an_error() {
         // The map from the order-2 grid to the order-1 grid scales by 1e300
-        // (either sign), so the corners land beyond any 64-bit index. With a
-        // negative scale each corner goes to the infinity its margin moves
-        // away from, so the margin alone cannot overflow.
+        // (either sign), so the corners land beyond any 64-bit index.
         for scale in [1e-300, -1e-300] {
             let shrink = crate::mappings::WinMap::from_corners(
                 &[0.0, 0.0],
@@ -4950,6 +5128,18 @@ mod tests {
             ];
             let err = bounds_at_minorder(&maps, 2, 1, [-5, -5, 5, 5], "astAddRegion").unwrap_err();
             assert_eq!(err.code(), ErrorCode::Nodef, "scale {scale}");
+        }
+    }
+
+    #[test]
+    fn a_margin_beyond_any_grid_index_is_an_error() {
+        assert_eq!(
+            widen_by_one_cell([1, 2, 3, 4], "astAddRegion").unwrap(),
+            [0, 1, 4, 5]
+        );
+        for b in [[i64::MIN, 0, 0, 0], [0, 0, 0, i64::MAX]] {
+            let err = widen_by_one_cell(b, "astAddRegion").unwrap_err();
+            assert_eq!(err.code(), ErrorCode::Nodef, "{b:?}");
         }
     }
 }
