@@ -56,7 +56,9 @@ use crate::mappings::{
 };
 
 use super::data::{RegionData, RegionGeometry};
-use super::{CircleBuilder, CmpOperator, DynRegion, PixelOper, PixelValue, Region};
+use super::{
+    CircleBuilder, CmpOperator, CmpRegion, DynRegion, PixelOper, PixelValue, PointList, Region,
+};
 use crate::frames::FrameRef;
 use crate::mappings::{XphMap, XphProjection};
 
@@ -3181,6 +3183,165 @@ fn in_boundary(clist: &CellList, order: i32, ix: i64, iy: i64) -> bool {
         .any(|dy| (-rad..=rad).any(|dx| keys.binary_search(&cell_key(ix + dx, iy + dy)).is_ok()))
 }
 
+/// The largest number of points in the boundary mesh that finds the cells
+/// the boundary of a Region passes through. A longer boundary is sampled
+/// more coarsely, and the search widens its margin to match.
+// C: moc.c MESHMAX (349), 2^21.
+#[cfg_attr(not(test), allow(dead_code))]
+const MESHMAX: usize = 2_097_152;
+
+/// The length of the closed boundary traced by a 2-D mesh: the sum of the
+/// distances between neighboring points, including the distance from the
+/// last point back to the first. `None` for an empty mesh or one holding a
+/// bad point.
+///
+/// A mesh of a Region on the sky jumps in grid coordinates where
+/// neighboring points fall on opposite sides of a seam of the projection,
+/// so the sum is an upper limit on the length of the boundary in the grid.
+// C: moc.c MeshLength (7068); `None` is C's AST__BAD. `is_bad` also takes a
+// NaN coordinate as bad, which C's meshes never hold.
+#[cfg_attr(not(test), allow(dead_code))]
+fn mesh_length(mesh: &PointSet) -> Option<f64> {
+    let np = mesh.npoint();
+    if np < 1 {
+        return None;
+    }
+    let (px, py) = (mesh.axis(0), mesh.axis(1));
+    let mut result = 0.0;
+    for ip in 0..np {
+        if is_bad(px[ip]) || is_bad(py[ip]) {
+            return None;
+        }
+        let jp = if ip + 1 < np { ip + 1 } else { 0 };
+        let dx = px[jp] - px[ip];
+        let dy = py[jp] - py[ip];
+        result += crate::math::sqrt(dx * dx + dy * dy);
+    }
+    Some(result)
+}
+
+/// Walk the leaves of `region` through the two components of each
+/// CmpRegion, raising `length` to the longest leaf boundary and `spacing`
+/// to the coarsest Moc mesh, both in grid units at order `maxorder`.
+///
+/// `map` goes from the current Frame of `region` to the grid, or is `None`
+/// when that Frame is the grid. A CmpRegion holds its components in its
+/// base Frame, so they are given its base to current Mapping followed by
+/// `map`. A Moc leaf is not measured, since its mesh holds the corners of
+/// its boundary cells at its own MaxOrder whatever its MeshSize: when its
+/// MaxOrder is set, the size of one of its cells in grid units raises
+/// `spacing`. A PointList leaf has no boundary and contributes nothing.
+/// Any other leaf contributes the length of its mesh in the grid.
+///
+/// Returns `false` when a leaf has no measurable mesh.
+// C: moc.c MeshScale (7139). C's class tests run in the order
+// astIsACmpRegion, astIsAMoc, astIsAPointList, as the downcasts here do.
+// C's `if( !astOK ) result = 0` is the `?` that passes the error on.
+#[cfg_attr(not(test), allow(dead_code))]
+fn mesh_scale(
+    region: &dyn Region,
+    map: Option<&dyn Mapping>,
+    maxorder: i32,
+    length: &mut f64,
+    spacing: &mut f64,
+) -> AstResult<bool> {
+    if let Some(cmp) = region.as_any().downcast_ref::<CmpRegion>() {
+        // C: astRegMapping, the simplified base to current Mapping.
+        let regmap = region
+            .get_region_frameset()
+            .mapping(FrameRef::Base, FrameRef::Current)?
+            .simplify()?;
+        let cmap: DynMapping = match map {
+            None => regmap,
+            Some(map) => {
+                let smap = regmap.simplify()?;
+                if smap.as_any().is::<UnitMap>() {
+                    map.clone_box()
+                } else {
+                    Box::new(CmpMap::new(smap, map.clone_box(), Composition::Series)?)
+                }
+            }
+        };
+        Ok(mesh_scale(
+            cmp.region1(),
+            Some(cmap.as_ref()),
+            maxorder,
+            length,
+            spacing,
+        )? && mesh_scale(
+            cmp.region2(),
+            Some(cmap.as_ref()),
+            maxorder,
+            length,
+            spacing,
+        )?)
+    } else if let Some(moc) = region.as_any().downcast_ref::<Moc>() {
+        if moc.test_max_order() {
+            let leafsp = crate::math::powi(2.0, maxorder - moc.max_order());
+            if leafsp > *spacing {
+                *spacing = leafsp;
+            }
+        }
+        Ok(true)
+    } else if region.as_any().is::<PointList>() {
+        Ok(true)
+    } else {
+        let mut mesh = region.reg_mesh()?;
+        if let Some(map) = map {
+            mesh = map.transform(&mesh, true)?;
+        }
+        match mesh_length(&mesh) {
+            Some(leaflen) => {
+                if leaflen > *length {
+                    *length = leaflen;
+                }
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+}
+
+/// A mesh of points along the boundary of `region`, whose current Frame is
+/// the grid of an HPX-like projection at order `maxorder`, with the largest
+/// spacing between its points in grid units.
+///
+/// The MeshSize of `region` is set so that neighboring points are about one
+/// grid unit apart along the longest leaf boundary, between 200 and
+/// [`MESHMAX`] points. The spacing returned is the larger of the mean gap
+/// along that boundary and the spacing of the mesh of any Moc leaf.
+///
+/// `None` if the Region has no usable mesh: an empty mesh, a mesh with a
+/// bad point, or an error while finding it.
+// C: moc.c BoundaryMesh (3365). C runs with error reporting off and clears
+// the status on failure, so a Region with no usable mesh is left to the
+// caller rather than being an error; the errors of the Region calls here
+// are discarded and give `None` for the same reason.
+#[cfg_attr(not(test), allow(dead_code))]
+fn boundary_mesh(region: &mut dyn Region, maxorder: i32) -> Option<(PointSet, f64)> {
+    let mut length = 0.0;
+    let mut mocspacing = 0.0;
+    if !mesh_scale(region, None, maxorder, &mut length, &mut mocspacing).ok()? {
+        return None;
+    }
+    // C: the 200-point floor and MESHMAX ceiling of BoundaryMesh.
+    let meshsize = if length > MESHMAX as f64 {
+        MESHMAX
+    } else if length < 200.0 {
+        200
+    } else {
+        length.ceil() as usize
+    };
+    region.set_mesh_size(meshsize);
+    let result = region.reg_mesh().ok()?;
+    mesh_length(&result)?;
+    let mut spacing = length / meshsize as f64;
+    if mocspacing > spacing {
+        spacing = mocspacing;
+    }
+    Some((result, spacing))
+}
+
 /// `v` rounded to a grid index, plus `margin`. C converts with
 /// `(AstDim)round(v)`, which is undefined for a bad value or one beyond the
 /// index range, so either is reported as AST__NODEF.
@@ -4610,6 +4771,8 @@ impl Mapping for Moc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frames::BasicFrameBuilder;
+    use crate::regions::{Circle, CmpRegionBuilder, NullRegionBuilder};
 
     fn empty_cell_list(maxorder: i32) -> CellList {
         let n = maxorder as usize + 1;
@@ -4675,6 +4838,95 @@ mod tests {
         assert!(in_boundary(&clist, 2, 1, 1));
         assert!(!in_boundary(&clist, 2, 4, 4));
         assert!(!in_boundary(&clist, 3, 4, 4));
+    }
+
+    fn plane() -> crate::frames::BasicFrame {
+        BasicFrameBuilder::new(2).build().unwrap()
+    }
+
+    fn plane_circle(x: f64, y: f64, r: f64) -> Circle {
+        CircleBuilder::new(plane(), vec![x, y])
+            .unwrap()
+            .radius(r)
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn mesh_length_sums_the_closed_loop() {
+        let square = PointSet::from_rows([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+        assert_eq!(mesh_length(&square), Some(4.0));
+        let holed = PointSet::from_rows([[0.0, 0.0], [1.0, 0.0], [BAD_VALUE, 1.0]]);
+        assert_eq!(mesh_length(&holed), None);
+        assert_eq!(mesh_length(&PointSet::zeros(0, 2)), None);
+    }
+
+    #[test]
+    fn mesh_scale_measures_the_longest_leaf() {
+        // Two circles in a plain 2-D Frame stand in for grid coordinates.
+        let both = CmpRegionBuilder::new(
+            plane_circle(0.0, 0.0, 10.0),
+            plane_circle(100.0, 0.0, 30.0),
+            CmpOperator::Or,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let (mut length, mut spacing) = (0.0, 0.0);
+        assert!(mesh_scale(&both, None, 8, &mut length, &mut spacing).unwrap());
+        let circumference = 2.0 * std::f64::consts::PI * 30.0;
+        assert!(
+            (length - circumference).abs() < 0.01 * circumference,
+            "{length}"
+        );
+        assert_eq!(spacing, 0.0);
+    }
+
+    #[test]
+    fn mesh_scale_takes_the_cell_size_of_a_moc_leaf() {
+        let mut moc = Moc::new();
+        moc.set_max_order(5).unwrap();
+        moc.add_cell(CmpOperator::Or, 5, 100).unwrap();
+        let (mut length, mut spacing) = (0.0, 0.0);
+        assert!(mesh_scale(&moc, None, 8, &mut length, &mut spacing).unwrap());
+        assert_eq!(spacing, 8.0);
+        assert_eq!(length, 0.0);
+    }
+
+    #[test]
+    fn mesh_scale_rejects_a_region_without_a_measurable_mesh() {
+        let null = NullRegionBuilder::new(plane()).build().unwrap();
+        let (mut length, mut spacing) = (0.0, 0.0);
+        // Either an Ok(false) or the error the mesh call raised is a rejection.
+        assert!(!matches!(
+            mesh_scale(&null, None, 8, &mut length, &mut spacing),
+            Ok(true)
+        ));
+    }
+
+    #[test]
+    fn boundary_mesh_chooses_the_mesh_size_from_the_length() {
+        let mut circle = plane_circle(0.0, 0.0, 1000.0);
+        let (mesh, spacing) = boundary_mesh(&mut circle, 8).unwrap();
+        // 6284, within the chord sum's rounding.
+        let n = (2.0 * std::f64::consts::PI * 1000.0_f64).ceil() as usize;
+        assert!(mesh.npoint().abs_diff(n) <= 1, "{}", mesh.npoint());
+        assert_eq!(circle.mesh_size(), mesh.npoint());
+        assert!((spacing - 1.0).abs() < 1e-3, "{spacing}");
+
+        let mut small = plane_circle(0.0, 0.0, 10.0);
+        let (mesh, _) = boundary_mesh(&mut small, 8).unwrap();
+        assert_eq!(mesh.npoint(), 200);
+    }
+
+    #[test]
+    fn boundary_mesh_clamps_the_mesh_size() {
+        let mut huge = plane_circle(0.0, 0.0, 400_000.0);
+        let (mesh, spacing) = boundary_mesh(&mut huge, 8).unwrap();
+        assert_eq!(mesh.npoint(), MESHMAX);
+        assert!(spacing > 1.0, "{spacing}");
+        let mut null = NullRegionBuilder::new(plane()).build().unwrap();
+        assert!(boundary_mesh(&mut null, 8).is_none());
     }
 
     #[test]
