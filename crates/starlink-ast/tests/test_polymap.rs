@@ -255,7 +255,7 @@ fn polymap_iterative_inverse() {
     let mut m = PolyMap::new(1, 1, &fwd, None).unwrap();
     m.set_iter_inverse(true).unwrap();
     m.set_niter_inverse(100);
-    m.set_tol_inverse(1e-10);
+    m.set_tol_inverse(1e-10).unwrap();
 
     // y = 2 -> x^2 = 1 -> x = +/-1
     // The LM solver will find one root depending on the initial guess.
@@ -430,7 +430,7 @@ fn polymap_setters() {
     m.set_niter_inverse(10);
     assert_eq!(m.niter_inverse(), 10);
 
-    m.set_tol_inverse(1e-8);
+    m.set_tol_inverse(1e-8).unwrap();
     assert!((m.tol_inverse() - 1e-8).abs() < 1e-15);
 }
 
@@ -565,7 +565,7 @@ fn polymap_serialisation_iter_inverse_attributes() {
     let mut m = PolyMap::new(1, 1, &fwd, None).unwrap();
     m.set_iter_inverse(true).unwrap();
     m.set_niter_inverse(10);
-    m.set_tol_inverse(1e-8);
+    m.set_tol_inverse(1e-8).unwrap();
 
     let native = native_dump(&AnyObject::PolyMap(m)).unwrap();
     let obj = from_native_string(&native).unwrap();
@@ -673,7 +673,7 @@ fn polymap_nr_inverse_2d() {
     let mut m = PolyMap::new(2, 2, &fwd, None).unwrap();
     m.set_iter_inverse(true).unwrap();
     m.set_niter_inverse(100);
-    m.set_tol_inverse(1e-10);
+    m.set_tol_inverse(1e-10).unwrap();
 
     // Forward (3, 4) -> (4, 6)
     let pts = PointSet::from_rows(vec![vec![3.0, 4.0]]);
@@ -717,7 +717,7 @@ fn polymap_bulk_nr_inverse_1d() {
     let mut m = PolyMap::new(1, 1, &fwd, None).unwrap();
     m.set_iter_inverse(true).unwrap();
     m.set_niter_inverse(20);
-    m.set_tol_inverse(1e-10);
+    m.set_tol_inverse(1e-10).unwrap();
 
     // Generate 1000 input points spanning [-50, 50].
     let npoints = 1000;
@@ -779,7 +779,7 @@ fn polymap_bulk_nr_inverse_2d() {
     let mut m = PolyMap::new(2, 2, &fwd, None).unwrap();
     m.set_iter_inverse(true).unwrap();
     m.set_niter_inverse(20);
-    m.set_tol_inverse(1e-10);
+    m.set_tol_inverse(1e-10).unwrap();
 
     // Generate a 32x32 grid of points in [-5, 5] x [-5, 5] = 1024 points.
     let n_side = 32;
@@ -1152,7 +1152,7 @@ fn polymap_bulk_nr_inverse_bad_values() {
     let mut m = PolyMap::new(2, 2, &fwd, None).unwrap();
     m.set_iter_inverse(true).unwrap();
     m.set_niter_inverse(20);
-    m.set_tol_inverse(1e-10);
+    m.set_tol_inverse(1e-10).unwrap();
 
     // Mix of good and BAD points.
     let pts = PointSet::from_rows(vec![
@@ -1212,7 +1212,7 @@ fn iter_inverse_takes_priority_over_explicit_inverse_coefficients() {
     // With IterInverse set, the iterative inverse must win: x = y/2.
     m.set_iter_inverse(true).unwrap();
     m.set_niter_inverse(20);
-    m.set_tol_inverse(1e-10);
+    m.set_tol_inverse(1e-10).unwrap();
     let out = m.transform(&pts, false).unwrap();
     assert!(
         (out.point(0)[0] - 4.0).abs() < 1e-6,
@@ -1776,4 +1776,87 @@ fn polymap_without_an_inverse_refuses_it_on_the_nan_path_too() {
     assert!(plain.is_err(), "{plain:?}");
     assert!(nan.is_err(), "{nan:?} wrote {b:?}");
     assert_eq!(code(&plain), code(&nan));
+}
+
+/// An explicitly set `IterInverse` survives `iter_inverse` and a dump round
+/// trip when it is legal, is refused when there is no forward transformation
+/// to iterate on, and a dump recording an unusable value still loads with the
+/// value unset.
+///
+/// Ancestor: `reference/starlink-ast/ast_tester/testpolymap.c`, checks
+/// 8034-8041. C asks for the attribute through the constructor's options
+/// string; the Rust constructor takes no options, so that case calls
+/// `set_iter_inverse` on the new PolyMap.
+#[test]
+fn c_iter_inverse_set_and_dumped_8034_8041() {
+    let fwd3 = c_terms(1, &[2.0, 1.0, 1.0]);
+    let inv3 = c_terms(1, &[0.5, 1.0, 1.0]);
+    let mut pm2 = PolyMap::new(1, 1, &fwd3, Some(&inv3)).unwrap();
+    pm2.set_iter_inverse(true).unwrap();
+    assert!(pm2.test_iter_inverse(), "8034");
+    assert!(pm2.iter_inverse(), "8035");
+    let dump = AnyObject::PolyMap(pm2).to_native_string().unwrap();
+    let AnyObject::PolyMap(back) = from_native_string(&dump).unwrap() else {
+        panic!("8036: the dump did not read back as a PolyMap");
+    };
+    assert!(back.test_iter_inverse() && back.iter_inverse(), "8036");
+
+    let mut pm2 = PolyMap::new(1, 1, &[], Some(&inv3)).unwrap();
+    assert_eq!(
+        pm2.set_iter_inverse(true).unwrap_err().code(),
+        ErrorCode::Attin,
+        "8037-8038"
+    );
+    assert!(!pm2.iter_inverse(), "8039");
+
+    // A dump recording IterInv = 1 with no forward coefficients still loads,
+    // and the unusable value is treated as unset.
+    let AnyObject::PolyMap(back) = from_native_string(
+        " Begin PolyMap\n Nin = 1\n IsA Mapping\n MPI1 = 1\n NCI1 = 1\n CI1 = 0.5\n PI1 = 1\n \
+         IterInv = 1\n End PolyMap\n",
+    )
+    .unwrap() else {
+        panic!("8040: the dump did not load as a PolyMap");
+    };
+    assert!(!back.test_iter_inverse() && !back.iter_inverse(), "8041");
+}
+
+/// Iteration controls must be usable: a non-positive or non-finite tolerance
+/// is rejected and leaves the default in place.
+///
+/// Ancestor: `reference/starlink-ast/ast_tester/testpolymap.c`, checks
+/// 8042-8048. Check 8044, a negative `NiterInverse`, cannot be expressed
+/// through `set_niter_inverse`, which takes a `usize`.
+#[test]
+fn c_iteration_controls_are_validated_8042_8048() {
+    let mut pm2 = c_polymap(1, &[2.0, 1.0, 1.0]);
+    for (check, bad) in [(8042, 0.0), (8043, -1.0), (8045, f64::INFINITY)] {
+        assert_eq!(
+            pm2.set_tol_inverse(bad).unwrap_err().code(),
+            ErrorCode::Attin,
+            "{check}"
+        );
+    }
+    assert_eq!(pm2.tol_inverse(), 1.0e-6, "8046");
+    assert_eq!(pm2.niter_inverse(), 4, "8047");
+    pm2.set_niter_inverse(0);
+    pm2.set_tol_inverse(1e-3).unwrap();
+    assert_eq!(pm2.niter_inverse(), 0, "8048");
+    assert_eq!(pm2.tol_inverse(), 1e-3);
+}
+
+/// A forward-only PolyMap whose outputs all ignore one input has a singular
+/// Jacobian everywhere, because the derivative with respect to that input has
+/// no terms. Its iterative inverse reports the positions as unsolvable rather
+/// than failing with an error.
+///
+/// Ancestor: `reference/starlink-ast/ast_tester/testpolymap.c`, checks
+/// 8049-8051.
+#[test]
+fn c_singular_jacobian_everywhere_is_bad_8049_8051() {
+    // out1 = x, out2 = x*x.
+    let ps = c_polymap(2, &[1.0, 1.0, 1.0, 0.0, 1.0, 2.0, 2.0, 0.0]);
+    assert!(ps.has_inverse(), "8049");
+    let back = rows(&ps, &[vec![2.0, 4.0]], false);
+    assert_eq!(back[0], vec![BAD_VALUE, BAD_VALUE], "8050-8051");
 }

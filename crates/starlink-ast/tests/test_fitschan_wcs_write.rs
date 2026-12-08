@@ -11,8 +11,13 @@ use starlink_ast::channel::Channel;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
 use starlink_ast::fitschan::{Encoding, FitsChan};
-use starlink_ast::frames::{BasicFrameBuilder, Frame, FrameRef, FrameSet, SpecFrame, SpecSystem};
-use starlink_ast::mappings::{GrismMap, Mapping, WinMap};
+use starlink_ast::frames::{
+    BasicFrameBuilder, Frame, FrameRef, FrameSet, SkyFrame, SkySystem, SpecFrame, SpecSystem,
+};
+use starlink_ast::mappings::{
+    ChebyMap, CmpMap, Composition, GrismMap, Mapping, MatrixMap, PolyTerm, ShiftMap, WcsMap,
+    WcsProjection, WinMap,
+};
 
 // ===========================================================================
 // Test data
@@ -949,4 +954,65 @@ RADESYS = 'ICRS'
         "a SIP description must not be accepted when the Mapping following the \
          SIP polynomial is not linear over the image"
     );
+}
+
+/// A pixel-to-sky Mapping that distorts through a ChebyMap writes no FITS-WCS
+/// header. The SIP writer looks for a PolyMap, whose coefficients are
+/// monomial; a ChebyMap's are Chebyshev and would be misread, so C skips it,
+/// and the other algorithms then find the Mapping non-linear.
+///
+/// Ancestor: `testfitschan.c` `testsipcheby` (errors 12500-12501).
+#[test]
+fn a_chebymap_is_not_written_as_sip() {
+    let t = |coeff: f64, powers: [usize; 2], out_axis: usize| PolyTerm {
+        coeff,
+        powers: powers.to_vec(),
+        out_axis,
+    };
+    let coeffs = [
+        t(1.0, [1, 0], 1),
+        t(0.1, [3, 0], 1),
+        t(1.0, [0, 1], 2),
+        t(0.1, [0, 3], 2),
+    ];
+    let cm = ChebyMap::new(
+        2,
+        2,
+        &coeffs,
+        None,
+        &[-100.0, -100.0],
+        &[100.0, 100.0],
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(cm.has_inverse(), "Error 12500: ChebyMap has no inverse");
+    let sm = ShiftMap::new(vec![-100.0, -100.0]).unwrap();
+    let mm = MatrixMap::diagonal(2, 2, &[1e-4, 1e-4]).unwrap();
+    let mut wm = WcsMap::new(2, WcsProjection::Tan, 1, 2).unwrap();
+    wm.invert();
+    let c1 = CmpMap::new(Box::new(sm), Box::new(cm), Composition::Series).unwrap();
+    let c2 = CmpMap::new(Box::new(c1), Box::new(mm), Composition::Series).unwrap();
+    let c3 = CmpMap::new(Box::new(c2), Box::new(wm), Composition::Series).unwrap();
+
+    let mut grid = BasicFrameBuilder::new(2).build().unwrap();
+    Frame::set_domain(&mut grid, "GRID").unwrap();
+    let sky = SkyFrame::new(SkySystem::Icrs);
+    let mut fs = FrameSet::new(Box::new(grid));
+    fs.add_frame(FrameRef::Base, Box::new(c3), Box::new(sky))
+        .unwrap();
+
+    let mut fc = FitsChan::new().unwrap();
+    fc.set_encoding(Encoding::FitsWcs);
+    // Match the pixel grid to the ChebyMap's forward box, so the composite
+    // Mapping is well behaved over the region the SIP analysis samples.
+    fc.put_fits("NAXIS1  =                  200", false)
+        .unwrap();
+    fc.put_fits("NAXIS2  =                  200", false)
+        .unwrap();
+    fc.clear_card().unwrap();
+    let n = fc
+        .write(&starlink_ast::AnyObject::FrameSet(fs))
+        .expect("write should not error");
+    assert_eq!(n, 0, "Error 12501: FITS-WCS written for a ChebyMap");
 }
