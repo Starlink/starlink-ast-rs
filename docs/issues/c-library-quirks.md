@@ -2010,21 +2010,22 @@ WCSLIB 8 (astropy 8.0.1) goes further and rejects any string CRVAL1, even `'12.5
 The port follows the prologue, not the code: `card_value::cnv_type` parses the whole string or nothing, so the caller's default stands (`crval_string_counts_only_when_wholly_numeric` in `src/fitschan/spec_trans.rs`).
 A C fix: read into a local and copy it to `buff` only when the whole string was consumed.
 
-### Simplifying an inverted WinMap with a subnormal scale gives a ShiftMap of NaN
+### Simplifying an inverted WinMap with a subnormal scale gives a WinMap of NaN and infinity
 
-C location: `winmap.c` `MapMerge` and the merge of the WinMap with a following ZoomMap.
+C location: `winmap.c` `MergeSeries` and `WinZoom`.
 
 An inverted WinMap whose scale is 1e-320 has an inverse scale too large to represent.
-Followed by a ZoomMap of factor 3 and simplified, the C library at `fe26cc9b` gives a ShiftMap whose shift is NaN.
-The original's inverse transforms 0.5 to 1.665e-321; the ShiftMap's gives NaN, which `AST_REPLACE_NAN` makes bad, so the simplified Mapping is not equivalent.
+Followed by a ZoomMap of factor 3 and simplified, the C library at `f1473813` gives a WinMap whose shift is NaN and whose scale is infinite.
+At `fe26cc9b` it gave a ShiftMap whose shift was NaN, since the closing step of `MapMerge` then found the infinite scale equal to 1.0 by `astEQUAL`, whose tolerance an infinite operand made infinite; `astEQUALREL` does not, so the WinMap stays a WinMap.
+The original's inverse transforms 0.5 to 1.665e-321; the result's gives NaN, which `AST_REPLACE_NAN` makes bad, so the simplified Mapping is not equivalent.
 
 Consequence: `astSimplify` changes the inverse transformation of such a Mapping.
 
 The cause is `WinTerms` on the inverted WinMap, which gives a scale of 1/1e-320, infinity, and a shift of -0 times infinity, NaN, its guard testing only for `AST__BAD`.
-`WinZoom` keeps both, and the closing step of WinMap's `MapMerge` then finds the infinite scale equal to 1.0 by `astEQUAL`, whose tolerance an infinite operand makes infinite, and makes a ShiftMap of the NaN shift.
+`WinZoom` keeps both.
 
-The port deliberately diverges: `compose_linear_terms` in `crates/starlink-ast/src/mappings/winmap.rs` treats any term that is not finite as bad, so the merged WinMap holds bad terms and is never taken for a unit-scale WinMap.
-Its result has the same forward and inverse transformations as C's (both bad) but stays a WinMap, and the same holds for any WinMap merge that meets a term overflowed to infinity; `winmap_with_a_subnormal_scale_beside_a_zoommap_simplifies` in `tests/test_winmap.rs`.
+The port deliberately diverges: `compose_linear_terms` in `crates/starlink-ast/src/mappings/winmap.rs` treats any term that is not finite as bad, so the merged WinMap holds bad terms.
+Its result has the same forward and inverse transformations as C's (both bad) and is a WinMap as C's now is, and the same holds for any WinMap merge that meets a term overflowed to infinity; `winmap_with_a_subnormal_scale_beside_a_zoommap_simplifies` in `tests/test_winmap.rs`.
 
 ### SUN/211 shows examples and output that the current library does not produce
 

@@ -719,14 +719,13 @@ fn matrix_op_longitude_is_normalized_to_0_2pi() {
     let out = m.transform(&pin, true).unwrap();
     let got = out.point(0)[0];
     assert!((0.0..2.0 * PI).contains(&got), "lon in [0,2pi): {got}");
-    // palPrec for equal epochs is not bit-exactly the identity: eraPmat06
-    // evaluates the precession polynomials even at t=0, so PREC(2000,2000)
-    // carries an ~1e-7 rotation. The exact C-oracle output for this point is
-    // 5.2831853953259547 (palDranrm applied to the precessed longitude), which
-    // Rust reproduces to the last bit because pal::prec is a bit-for-bit
-    // port of palPrec. Assert against that golden, not the raw input.
+    // palPrec forms PB(EP1)*transpose(PB(EP0)), which is the identity for
+    // equal epochs, so the output is palDranrm(-1.0) = 2*pi - 1. The exact
+    // C-oracle output for this point is 5.2831853071795862, which Rust
+    // reproduces to the last bit because pal::prec is a bit-for-bit port of
+    // palPrec. Assert against that golden, not the raw input.
     // Shortest literal that round-trips to the same f64 as the C printout.
-    const GOLDEN_PREC_LON: f64 = 5.283_185_395_325_955;
+    const GOLDEN_PREC_LON: f64 = 5.283_185_307_179_586;
     assert_close(got, GOLDEN_PREC_LON, 1e-9, "PREC lon matches C golden");
 }
 
@@ -737,7 +736,8 @@ fn matrix_op_longitude_is_normalized_to_0_2pi() {
 fn eqecl_matches_c_off_j2000() {
     // MJD 55197.0 = 2010-01-01, ~10 years from J2000.0. Golden values from
     // a C probe of palSlaMap EQECL at this date for (ra,dec) = (83deg,22deg)
-    // linked against reference/starlink-ast/build-ast/libast.so.
+    // linked against reference/starlink-ast/build/libast.so at f1473813,
+    // whose palPrec applies no frame bias.
     let date = 55197.0;
     let mut m = SlaMap::new();
     m.add(SlaCvtType::Eqecl, &[date]).unwrap();
@@ -747,8 +747,8 @@ fn eqecl_matches_c_off_j2000() {
             .map(|p| p.as_slice()),
     );
     let out = m.transform(&pin, true).unwrap();
-    const GOLDEN_LON: f64 = 1.459_968_862_726_898;
-    const GOLDEN_LAT: f64 = -0.022_347_584_010_998_657;
+    const GOLDEN_LON: f64 = 1.459_968_827_644_389;
+    const GOLDEN_LAT: f64 = -0.022_347_539_627_053_374;
     assert_angle_close(out.point(0)[0], GOLDEN_LON, 1e-9, "ecl lon");
     assert_close(out.point(0)[1], GOLDEN_LAT, 1e-9, "ecl lat");
 }
@@ -933,4 +933,57 @@ fn fk4_fk5_match_erfa() {
         assert_close(out.point(0)[0], ra_want, tol, &format!("{label} ra"));
         assert_close(out.point(0)[1], dec_want, tol, &format!("{label} dec"));
     }
+}
+
+// ===========================================================================
+// IAU 2006 precession and the mean ecliptic of date
+//
+// Ancestor: `reference/starlink-ast/ast_tester/testslamap.c`, `check_prec`
+// and the EQECL check. The wanted values are formed from ERFA 2.0.1's IAU
+// 2006 precession-only matrices (the `rp` output of `eraBp06`): PREC from
+// EP0 to EP1 is rp(EP1)*rp(EP0)^T, and EQECL at a date is
+// Rx(eraObl06(date))*rp(epoch of date). These include no frame bias, so PREC
+// is the identity when its epochs are equal, and an epoch of exactly 2000.0
+// is not a special case.
+// ===========================================================================
+
+/// Transform (1.0, 0.5) radians forward through a one-step SlaMap and compare
+/// with the wanted values, as C's `check_cvt` does.
+fn check_cvt(cvt: SlaCvtType, args: &[f64], want: (f64, f64)) {
+    let mut sla = SlaMap::new();
+    sla.add(cvt, args).unwrap();
+    let out = sla
+        .transform(&PointSet::from_rows([[1.0, 0.5]]), true)
+        .unwrap();
+    let (ra, dec) = (out.point(0)[0], out.point(0)[1]);
+    assert!(
+        (ra - want.0).abs() <= 1.0e-14 && (dec - want.1).abs() <= 1.0e-14,
+        "{cvt:?} {args:?} gives ({ra:.17}, {dec:.17}), expected ({:.17}, {:.17})",
+        want.0,
+        want.1
+    );
+}
+
+/// A frame bias of up to 23 mas (1.1e-7 radians) or a reversed matrix
+/// product (6 mas between 1950 and 2050) would fail these by far more than
+/// the tolerance.
+#[test]
+fn iau_2006_precession_has_no_frame_bias_and_the_right_order() {
+    let check_prec =
+        |ep0: f64, ep1: f64, want: (f64, f64)| check_cvt(SlaCvtType::Prec, &[ep0, ep1], want);
+    check_prec(2000.0, 2000.0, (1.0000000000000002, 0.5000000000000001));
+    check_prec(2000.0, 2025.0, (1.0067112795780082, 0.5013055113074502));
+    check_prec(2010.0, 2000.0, (0.9973178941015486, 0.4994739358685401));
+    check_prec(1950.0, 2050.0, (1.0268929459157925, 0.5051393318180102));
+}
+
+/// J2000 equatorial to the mean ecliptic of MJD 58849, which precesses from
+/// J2000 to the epoch of the date.
+#[test]
+fn j2000_to_the_mean_ecliptic_of_date() {
+    check_cvt(
+        SlaCvtType::Eqecl,
+        &[58849.0],
+        (1.0758075590444474, 0.14668872937582086),
+    );
 }

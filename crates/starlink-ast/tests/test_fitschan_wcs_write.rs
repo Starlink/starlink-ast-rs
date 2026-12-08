@@ -8,8 +8,11 @@
 //! coordinate transforms.
 
 use starlink_ast::channel::Channel;
+use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
 use starlink_ast::fitschan::{Encoding, FitsChan};
+use starlink_ast::frames::{BasicFrameBuilder, Frame, FrameRef, FrameSet, SpecFrame, SpecSystem};
+use starlink_ast::mappings::{GrismMap, Mapping, WinMap};
 
 // ===========================================================================
 // Test data
@@ -352,17 +355,19 @@ fn grism_interference_order_survives_a_round_trip() {
     }
 }
 
-/// A grism axis sampled over a range wide enough that its non-linearity
-/// exceeds the linearity tolerance must still write, and the header it writes
-/// must reproduce the original axis.
+/// A grism axis whose dispersion departs from linear by more than the
+/// linearity tolerance must be written with the grism algorithm, and the
+/// header it writes must give the same wavelengths across the whole axis.
 ///
-/// On this header both the C library and the port find the axis linear enough
-/// to describe as a plain `WAVE` axis, so C's own `-GRI`/`-GRA` test and the
-/// `844`/`845` checks it guards do not run. The C output was captured with an
-/// oracle probe and is asserted here card for card, which is what makes the
-/// case a gate rather than a write that happens not to fail.
+/// The header describes a 300 lines/mm grating whose 10000 pixels span 450
+/// to 550 nm, over which the dispersion departs from linear by up to 6
+/// pixels, so no linear `WAVE` axis can describe it. At the reference pixel
+/// alone any linear approximation would agree, so five pixels are compared.
+/// The written cards are also held to the C library's, captured with an
+/// oracle probe against `reference/starlink-ast`, so a write that happens
+/// not to fail is not enough.
 ///
-/// Ancestor: `stopit( 842 )` to `stopit( 845 )`.
+/// Ancestor: `stopit( 842 )` to `stopit( 846 )`.
 #[test]
 fn a_non_linear_grism_axis_writes_a_header_that_reads_back() {
     let header = "NAXIS   =                    1
@@ -370,11 +375,11 @@ NAXIS1  =                10000
 CTYPE1  = 'WAVE-GRI'
 CRVAL1  =            5.000E-07
 CRPIX1  =               5000.0
-CDELT1  =            1.000E-10
+CDELT1  =            1.000E-11
 CUNIT1  = 'm'
 RESTFRQ =           5.996E+14
 SPECSYS = 'BARYCENT'
-PV1_0   =            3.000E-06
+PV1_0   =            3.000E+05
 PV1_1   =                    1
 PV1_2   =                  0.0
 END";
@@ -389,16 +394,24 @@ END";
     let n = fc.write(&obj).expect("write should not error");
     assert_eq!(n, 1, "a grism FrameSet should write one description");
 
-    // The cards the C library writes for this header, from an oracle probe
-    // against `reference/starlink-ast`.
+    fc.clear_card().unwrap();
+    assert_eq!(
+        fc.get_fits_s(Some("CTYPE1")).unwrap().as_deref(),
+        Some("WAVE-GRI"),
+        "a grism axis too non-linear for a WAVE axis must be written as WAVE-GRI"
+    );
+
+    // The cards the C library writes for this header.
     let expected = "\
 NAXIS   =                    1
 NAXIS1  =                10000
-CRPIX1  =               5001.0 / Reference pixel on axis 1
-CRVAL1  =             5.001E-7 / Value at ref. pixel on axis 1
-CTYPE1  = 'WAVE    '           / Type of co-ordinate on axis 1
-CDELT1  =              1.0E-10 / Pixel size on axis 1
+CRPIX1  =               5000.0 / Reference pixel on axis 1
+CRVAL1  =               5.0E-7 / Value at ref. pixel on axis 1
+CTYPE1  = 'WAVE-GRI'           / Type of co-ordinate on axis 1
+CDELT1  =             10.0E-12 / Pixel size on axis 1
 CUNIT1  = 'm       '           / Units for axis 1
+PV1_0   =             300000.0 / Projection parameter
+PV1_1   =                  1.0 / Projection parameter
 SPECSYS = 'BARYCENT'           / Standard of rest for spectral axis
 VELOSYS =   29327.576999871173 / [m/s] Topo. apparent velocity of rest frame
 RESTWAV = 4.9998742161440962E-7 / [m] Rest wavelength";
@@ -421,7 +434,7 @@ RESTWAV = 4.9998742161440962E-7 / [m] Rest wavelength";
         .expect("read-back should not error")
         .expect("read-back should produce a FrameSet");
 
-    let pix = PointSet::from_rows([[5000.0]]);
+    let pix = PointSet::from_rows([[1.0], [2500.0], [5000.0], [7500.0], [10000.0]]);
     let w1 = obj
         .as_mapping()
         .expect("FrameSet should be a Mapping")
@@ -432,10 +445,128 @@ RESTWAV = 4.9998742161440962E-7 / [m] Rest wavelength";
         .expect("re-read FrameSet should be a Mapping")
         .transform(&pix, true)
         .unwrap();
-    let (x1, x2) = (w1.point(0)[0], w2.point(0)[0]);
-    assert!(
-        (x1 - x2).abs() <= 1.0e-6 * x1.abs(),
-        "grism round-trip mismatch at the reference pixel: {x1} vs {x2}"
+    for k in 0..5 {
+        let (x1, x2) = (w1.point(k)[0], w2.point(k)[0]);
+        assert!(
+            (x1 - x2).abs() <= 1.0e-9 * x1.abs(),
+            "grism round-trip mismatch at pixel {}: {x1} vs {x2}",
+            pix.point(k)[0]
+        );
+    }
+}
+
+/// A spectral axis described by a GrismMap that gives no wavelengths cannot
+/// be written to FITS.
+///
+/// The GrismMap's reference wavelength of 10 microns is not diffracted by
+/// 450 lines/mm in first order, so the GrismMap has no rate at the reference
+/// point and gives a bad value for every pixel. No FITS header can describe
+/// it: the write must write nothing, and in particular no `WAVE-GRI` axis
+/// with a scale formed from the undefined rate.
+///
+/// Ancestor: `stopit( 847 )` and `stopit( 848 )`.
+#[test]
+fn an_undiffracted_grism_writes_no_header() {
+    let mut pixel = BasicFrameBuilder::new(1).build().unwrap();
+    Frame::set_domain(&mut pixel, "GRID").unwrap();
+    let mut spec = SpecFrame::new(SpecSystem::Wavelen);
+    spec.set_unit(1, "m").unwrap();
+    let grism = GrismMap::new(1.0, 0.0, 1.0e-5, 0.47, 4.5e5, 1, 0.0, 0.0);
+    let to_grism_param = WinMap::from_corners(&[1.0], &[1000.0], &[-0.5], &[0.5]).unwrap();
+    let map = to_grism_param.then(Box::new(grism)).unwrap();
+    let mut fs = FrameSet::new(Box::new(pixel));
+    fs.add_frame(FrameRef::Base, Box::new(map), Box::new(spec))
+        .unwrap();
+
+    let out = fs.transform(&PointSet::from_rows([[500.0]]), true).unwrap();
+    assert_eq!(
+        out.point(0)[0],
+        BAD_VALUE,
+        "an undiffracted grism must give no wavelength"
+    );
+
+    let mut fc = FitsChan::new().unwrap();
+    fc.set_encoding(Encoding::FitsWcs);
+    fc.put_fits("NAXIS   =                    1", false)
+        .unwrap();
+    fc.put_fits("NAXIS1  =                 1000", false)
+        .unwrap();
+    let n = fc
+        .write(&starlink_ast::AnyObject::FrameSet(fs))
+        .expect("write should not error");
+    fc.clear_card().unwrap();
+    assert_eq!(n, 0, "an undiffracted grism must write no description");
+    assert_eq!(
+        fc.get_fits_s(Some("CTYPE1")).unwrap(),
+        None,
+        "an undiffracted grism must write no CTYPE1"
+    );
+}
+
+/// A spectral axis described by a GrismMap whose reference ray leaves the
+/// grism at grazing diffraction cannot be written to FITS, although the
+/// GrismMap gives a wavelength for every pixel.
+///
+/// A 1000 lines/mm grating in second order diffracts the reference wavelength
+/// of 500 nm at sin beta_r = 1 exactly, so the GrismMap's rate at its
+/// reference wavelength is undefined while the wavelengths of the pixels on
+/// either side are not (the dispersion curve folds at the reference pixel).
+/// The grism algorithm forms the axis scale from that rate, so the C library
+/// writes no header: the write must write nothing, and in particular no
+/// `WAVE-GRI` axis whose scale would be formed from the undefined rate.
+/// The wavelengths asserted are the reference library's at `f1473813`, which
+/// show the fixture transforms before the write refuses it.
+///
+/// No C ancestor: the companion of `an_undiffracted_grism_writes_no_header`,
+/// whose grism gives no wavelength at any pixel and so is dropped before the
+/// rate is formed.
+#[test]
+fn a_grism_at_grazing_diffraction_writes_no_header() {
+    let mut pixel = BasicFrameBuilder::new(1).build().unwrap();
+    Frame::set_domain(&mut pixel, "GRID").unwrap();
+    let mut spec = SpecFrame::new(SpecSystem::Wavelen);
+    spec.set_unit(1, "m").unwrap();
+    let grism = GrismMap::new(1.0, 0.0, 5.0e-7, 0.0, 1.0e6, 2, 0.0, 0.1);
+    let to_grism_param = WinMap::from_corners(&[1.0], &[1000.0], &[-0.5], &[0.5]).unwrap();
+    let map = to_grism_param.then(Box::new(grism)).unwrap();
+    let mut fs = FrameSet::new(Box::new(pixel));
+    fs.add_frame(FrameRef::Base, Box::new(map), Box::new(spec))
+        .unwrap();
+
+    let pix = PointSet::from_rows([[1.0], [500.5], [1000.0]]);
+    let want = [
+        4.67302820896257e-07,
+        4.975020826390128e-07,
+        4.226559596865836e-07,
+    ];
+    let out = fs.transform(&pix, true).unwrap();
+    for (k, w) in want.iter().enumerate() {
+        let got = out.point(k)[0];
+        assert!(
+            (got - w).abs() <= 1.0e-12 * w,
+            "pixel {} gives {got}, the reference library {w}",
+            pix.point(k)[0]
+        );
+    }
+
+    let mut fc = FitsChan::new().unwrap();
+    fc.set_encoding(Encoding::FitsWcs);
+    fc.put_fits("NAXIS   =                    1", false)
+        .unwrap();
+    fc.put_fits("NAXIS1  =                 1000", false)
+        .unwrap();
+    let n = fc
+        .write(&starlink_ast::AnyObject::FrameSet(fs))
+        .expect("write should not error");
+    fc.clear_card().unwrap();
+    assert_eq!(
+        n, 0,
+        "a grism at grazing diffraction must write no description"
+    );
+    assert_eq!(
+        fc.get_fits_s(Some("CTYPE1")).unwrap(),
+        None,
+        "a grism at grazing diffraction must write no CTYPE1"
     );
 }
 

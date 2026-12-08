@@ -30,8 +30,7 @@
 //! approximated.
 
 use crate::constants::BAD_VALUE;
-use crate::coords::PointSet;
-use crate::mappings::helpers::ast_equal;
+use crate::mappings::helpers::ast_equal_rel;
 
 use super::matrix::MatrixMap;
 use super::perm::PermMap;
@@ -226,13 +225,12 @@ pub(crate) fn win_mat(
         mm_map.invert();
     }
 
-    // Shift terms as a single point (one row of `nin` coordinates).
-    let pset1 = PointSet::from_rows([a.as_slice()]);
-
     // C's WinMat and MatWin: the product is used only if it is usable
     // (astMtrProduct), and the swap is declined, leaving the Mappings alone,
-    // if it is not or a new shift has no value.
-    let swapped: Option<(MatrixMap, PointSet)> = if iwm == 0 {
+    // if it is not or a new shift has no value. The shift terms go through
+    // the matrix as astMtrTranShift transforms them, which sets to zero a
+    // new term that is the rounding error of the products that cancel in it.
+    let swapped: Option<(MatrixMap, Vec<f64>)> = if iwm == 0 {
         // WinMap first, then MatrixMap. A MatrixMap with fewer outputs than
         // inputs discards its later inputs, and its inverse gives zero for
         // them, to which the inverse of the WinMap is then applied. After the
@@ -246,8 +244,8 @@ pub(crate) fn win_mat(
         } else {
             // m2 = mm × m1 (mtr_product returns a×self).
             match m1_map.mtr_product(&mm_map)? {
-                // Transform the shift point forward through the supplied matrix.
-                Some(m2) => Some((m2, mm_map.transform(&pset1, true)?)),
+                // Transform the shift terms forward through the supplied matrix.
+                Some(m2) => Some((m2, mm_map.mtr_tran_shift(&a, true)?)),
                 None => None,
             }
         }
@@ -257,23 +255,21 @@ pub(crate) fn win_mat(
         // and have one.
         match mm_map.mtr_product(&m1_map)? {
             Some(m2) if m2.nin() == m2.nout() && m2.has_inverse() => {
-                let p2 = m2.transform(&pset1, false)?;
+                let p2 = m2.mtr_tran_shift(&a, false)?;
                 Some((m2, p2))
             }
             _ => None,
         }
     };
-    let Some((m2_map, pset2)) = swapped else {
+    let Some((m2_map, new_shifts)) = swapped else {
         return Ok(None);
     };
-    if !pset2.point(0).iter().all(|&v| usable(v)) {
+    if !new_shifts.iter().all(|&v| usable(v)) {
         return Ok(None);
     }
 
-    // Returned WinMap: unit scales, shifts from pset2.
-    let nout = pset2.ncoord();
-    let new_shifts: Vec<f64> = (0..nout).map(|i| pset2.point(0)[i]).collect();
-    let new_scales = vec![1.0; nout];
+    // Returned WinMap: unit scales, the transformed shifts.
+    let new_scales = vec![1.0; new_shifts.len()];
     let w1 = WinMap::new(&new_shifts, &new_scales)?;
 
     // C simplifies both the returned WinMap and MatrixMap, and records each
@@ -418,11 +414,14 @@ pub(crate) fn win_map_merge(
 
     // ---- Step 1: replace-with-simpler (all shifts zero → diagonal matrix).
     // C uses the *raw* stored shift terms (newwm->a) for the zero test, then
-    // builds a diagonal MatrixMap from the effective scale terms.
+    // builds a diagonal MatrixMap from the effective scale terms. A shift is
+    // zero only if it is exactly zero: a shift carries the units of its axis,
+    // and one that is zero but for rounding has already been set to zero by
+    // whatever formed it.
     let (eff_shifts, eff_scales) = extract_linear_params(ctx.entry(where_).0.as_ref(), win_inv)?;
     // A MatrixMap cannot be made from scale terms that are all undefined, so
     // the WinMap is then left as it is (winmap.c MapMerge).
-    let diag = win.shifts().iter().all(|&a| ast_equal(a, 0.0))
+    let diag = win.shifts().iter().all(|&a| a == 0.0)
         && eff_scales.iter().any(|&b| b.is_finite() && b != BAD_VALUE);
     if diag {
         let mm = ctx.settle(MatrixMap::diagonal(nin, nin, &eff_scales).map(Some))?;
@@ -430,8 +429,13 @@ pub(crate) fn win_map_merge(
         return Some(where_);
     }
 
-    // ---- Step 2: direct merge with a mergeable neighbor.
-    if let Some(result) = try_direct_merge(ctx, where_, series, win_inv) {
+    // ---- Step 2: direct merge with the mergeable neighbors.
+    let merged = if series {
+        merge_series(ctx, where_, win_inv)
+    } else {
+        merge_parallel(ctx, where_, win_inv)
+    };
+    if let Some(result) = merged {
         return Some(result);
     }
     if ctx.failed() {
@@ -461,8 +465,10 @@ pub(crate) fn win_map_merge(
     }
 
     // ---- Final step: all-unit-scale WinMap → ShiftMap (deferred so the
-    // ShiftMap↔WinMap loop can't run forever). Uses the *raw* scale terms.
-    let all_scales_one = win.scales().iter().all(|&b| ast_equal(b, 1.0));
+    // ShiftMap↔WinMap loop can't run forever). Uses the *raw* scale terms,
+    // compared by AST's relative tolerance alone; the shifts are kept as
+    // they are.
+    let all_scales_one = win.scales().iter().all(|&b| ast_equal_rel(b, 1.0));
     if all_scales_one {
         let shifts: Vec<f64> = eff_shifts.clone();
         let sm = ShiftMap::within_limit(shifts);
@@ -484,17 +490,158 @@ pub(crate) fn win_map_merge(
     super::simplify::default_map_merge(ctx, where_, series)
 }
 
-/// Step 2: try a direct merge of the nominated WinMap with whichever
-/// neighbor is mergeable. C prefers the lower neighbor (class1) then the
-/// upper (class2). Returns the modified index on success.
-fn try_direct_merge(
-    ctx: &mut MergeCtx,
-    where_: usize,
-    series: bool,
-    win_inv: bool,
-) -> Option<usize> {
+/// Step 2 (series): merge the nominated WinMap with its neighbors, one at a
+/// time, as far as the merging goes (C `MergeSeries`, winmap.c).
+///
+/// The lower neighbor is tried first, then the upper; a WinMap can merge
+/// directly with another WinMap, a ZoomMap, a ShiftMap, a UnitMap or a
+/// square diagonal MatrixMap (`is_mergeable`, C `MergeClass`). After the
+/// first merge the loop goes on only while the Mapping just merged and the
+/// next both add to the shift terms (a WinMap or a ShiftMap), so a series of
+/// WinMaps and ShiftMaps is merged in one go.
+///
+/// A shift term formed by the merges may be the rounding error of larger
+/// values that cancelled, and what is left depends on how each sum was
+/// rounded, not on the Mappings. So the uncertainty of each shift term is
+/// tracked over the whole series, taking each term to be good to one unit in
+/// its last place and adding one for each operation, and at the end a term no
+/// larger than its uncertainty is set to zero. Returns the index of the first
+/// modified element, or `None` if nothing merged.
+fn merge_series(ctx: &mut MergeCtx, where_: usize, win_inv: bool) -> Option<usize> {
+    let mut where_ = where_;
+    let mut result: Option<usize> = None;
+    let mut unc: Vec<f64> = Vec::new();
+    let mut added = false;
+    let mut fresh = false;
+
+    loop {
+        let n = ctx.len();
+        let lower =
+            where_ > 0 && is_mergeable(ctx.entry(where_ - 1).0.as_ref(), ctx.entry(where_ - 1).1);
+        let (i1, i2) = if lower {
+            (where_ - 1, where_)
+        } else if where_ + 1 < n
+            && is_mergeable(ctx.entry(where_ + 1).0.as_ref(), ctx.entry(where_ + 1).1)
+        {
+            (where_, where_ + 1)
+        } else {
+            break;
+        };
+        let neighbor = if i1 == where_ { i2 } else { i1 };
+        let nmap = ctx.entry(neighbor).0.as_ref();
+        let adds = nmap.as_any().is::<WinMap>() || nmap.as_any().is::<ShiftMap>();
+        let is_unit = nmap.as_any().is::<UnitMap>();
+        if result.is_some() && !(adds && added) {
+            break;
+        }
+        added = adds;
+
+        // The terms the WinMap applies before this merge.
+        let (wm, wm_inv, wm_orig) = ctx.entry(where_);
+        let Some(wm) = wm.as_any().downcast_ref::<WinMap>() else {
+            break;
+        };
+        let (a0, b0) = wm.terms(*wm_inv);
+        let nin = a0.len();
+
+        // C MergePair: the pair merged into one WinMap, or, for a UnitMap
+        // neighbor, the WinMap itself with its invert flag. C's MergePair
+        // gives a WinMap for every class MergeClass admits, so a pair that
+        // does not merge into one ends the series here, and the pairs already
+        // merged stand, as the list C returns holds them.
+        let (entry, inv): ((DynMapping, bool, bool), bool) = if is_unit {
+            ((Box::new(wm.clone()), *wm_inv, *wm_orig), *wm_inv)
+        } else {
+            let (m1, inv1, _) = ctx.entry(i1);
+            let (m2, inv2, _) = ctx.entry(i2);
+            let merged = merge_linear_pair(m1.as_ref(), *inv1, m2.as_ref(), *inv2, true, win_inv);
+            let Some(merged) = ctx.settle(merged) else {
+                break;
+            };
+            ((merged, false, false), false)
+        };
+        let Some(merged_wm) = entry.0.as_any().downcast_ref::<WinMap>() else {
+            break;
+        };
+        let (a1, b1) = merged_wm.terms(inv);
+
+        // The uncertainty of each shift term after the merge: BAD once any
+        // term is. A neighbor after the WinMap scales its shift by the
+        // neighbor's scale and adds the neighbor's shift; one before it adds
+        // its own shift, scaled by the WinMap. A term that comes out exactly
+        // zero has no uncertainty.
+        if unc.is_empty() {
+            unc = vec![0.0; nin];
+        }
+        for i in 0..nin {
+            if unc[i] == BAD_VALUE
+                || a0[i] == BAD_VALUE
+                || b0[i] == BAD_VALUE
+                || a1[i] == BAD_VALUE
+                || b1[i] == BAD_VALUE
+            {
+                unc[i] = BAD_VALUE;
+            } else if i1 == where_ {
+                if b0[i] != 0.0 {
+                    let fac = b1[i] / b0[i];
+                    let prod = a0[i] * fac;
+                    let term = a1[i] - prod;
+                    unc[i] = (unc[i] + a0[i].abs()) * fac.abs() + term.abs();
+                    if fac.abs() != 1.0 {
+                        unc[i] += prod.abs();
+                    }
+                } else {
+                    unc[i] = BAD_VALUE;
+                }
+            } else {
+                let term = a1[i] - a0[i];
+                unc[i] += a0[i].abs() + term.abs();
+                if b0[i].abs() != 1.0 {
+                    unc[i] += term.abs();
+                }
+            }
+            if a1[i] == 0.0 {
+                unc[i] = 0.0;
+            }
+        }
+
+        // The merged WinMap takes the place of the pair.
+        ctx.set_pair_single(i1, entry);
+        ctx.remove_at(i2);
+        where_ = i1;
+        result = Some(i1);
+        if !is_unit {
+            fresh = true;
+        }
+    }
+
+    // A shift term of a WinMap made here that is no larger than its
+    // uncertainty is the rounding error of the terms that formed it.
+    if fresh {
+        let (m, inv, orig) = ctx.entry(where_);
+        if let Some(wm) = m.as_any().downcast_ref::<WinMap>() {
+            let (inv, orig) = (*inv, *orig);
+            let mut wm = wm.clone();
+            for (a, u) in wm.shifts_mut().iter_mut().zip(&unc) {
+                if *u != BAD_VALUE
+                    && *u <= f64::MAX
+                    && *a != BAD_VALUE
+                    && a.abs() <= f64::EPSILON * *u
+                {
+                    *a = 0.0;
+                }
+            }
+            ctx.set_pair_single(where_, (Box::new(wm), inv, orig));
+        }
+    }
+    result
+}
+
+/// Step 2 (parallel): merge the nominated WinMap with whichever neighbor is
+/// mergeable, the lower first (winmap.c `MapMerge`). Returns the modified
+/// index on success.
+fn merge_parallel(ctx: &mut MergeCtx, where_: usize, win_inv: bool) -> Option<usize> {
     let n = ctx.len();
-    // Lower neighbor first (i1 = where-1), else upper (i2 = where+1).
     let lower_ok =
         where_ > 0 && is_mergeable(ctx.entry(where_ - 1).0.as_ref(), ctx.entry(where_ - 1).1);
     let upper_ok =
@@ -508,10 +655,9 @@ fn try_direct_merge(
         return None;
     };
 
-    // Compose the two linear maps in series/parallel.
     let (m1, inv1, _) = ctx.entry(i1);
     let (m2, inv2, _) = ctx.entry(i2);
-    let merged = merge_linear_pair(m1.as_ref(), *inv1, m2.as_ref(), *inv2, series, win_inv);
+    let merged = merge_linear_pair(m1.as_ref(), *inv1, m2.as_ref(), *inv2, false, win_inv);
     let merged = ctx.settle(merged)?;
     ctx.replace_pair_with(i1, merged, false);
     Some(i1)
@@ -709,16 +855,39 @@ fn merge_linear_pair(
         return Ok(None);
     };
     if series {
-        // Equal-and-opposite WinWin cancellation is handled inside
-        // compose_linear via its rounding snaps; for the general case
-        // out = s2 + c2*(s1 + c1*x). Only the WinMap+WinMap pair goes
-        // through C's WinWin and gets the snaps; the other neighbor
-        // classes (WinShift/WinZoom/WinUnit/WinDiagMat) do not snap.
         if s1.len() != s2.len() {
             return Ok(None);
         }
-        let both_win =
-            m1.as_any().is::<super::winmap::WinMap>() && m2.as_any().is::<super::winmap::WinMap>();
+        // Only the WinMap+WinMap pair goes through C's WinWin, which tests
+        // for equal and opposite WinMaps on the stored terms of the two
+        // objects, to avoid the rounding of the inversions in astWinTerms,
+        // and gives a unit WinMap when they cancel; otherwise it folds the
+        // terms, out = s2 + c2*(s1 + c1*x), snapping a scale that is one
+        // but for rounding. The other neighbor classes (WinShift, WinZoom,
+        // WinUnit, WinDiagMat) fold without snapping.
+        let (w1, w2) = (
+            m1.as_any().downcast_ref::<WinMap>(),
+            m2.as_any().downcast_ref::<WinMap>(),
+        );
+        if let (Some(w1), Some(w2)) = (w1, w2) {
+            let cancel = inv1 != inv2
+                && w1.shifts().len() == w2.shifts().len()
+                && w1
+                    .shifts()
+                    .iter()
+                    .zip(w2.shifts())
+                    .all(|(a, b)| ast_equal_rel(*a, *b))
+                && w1
+                    .scales()
+                    .iter()
+                    .zip(w2.scales())
+                    .all(|(a, b)| ast_equal_rel(*a, *b));
+            if cancel {
+                let n = s1.len();
+                return Ok(Some(Box::new(WinMap::new(&vec![0.0; n], &vec![1.0; n])?)));
+            }
+        }
+        let both_win = w1.is_some() && w2.is_some();
         super::winmap::compose_linear_win(&s1, &c1, &s2, &c2, both_win).map(Some)
     } else {
         // Parallel: concatenate.

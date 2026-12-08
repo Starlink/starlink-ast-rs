@@ -1331,10 +1331,12 @@ fn write_fits_stops_at_a_card_it_cannot_format() {
     assert_eq!(fc.ncard().unwrap(), 0);
 }
 
-/// A grism whose equation has no solution at the reference wavelength, or
-/// whose order is zero, cannot be read, with the C library's two messages;
-/// orders that work at the reference wavelength read (values from the C
-/// library at the pinned commit).
+/// A grism whose equation has no solution at the reference wavelength, one
+/// that diffracts the reference ray along the grating (sin beta = +/-1, so
+/// the grism parameter has no rate there), or one whose order is zero,
+/// cannot be read, with the C library's two messages; orders that work at
+/// the reference wavelength read (values from the C library at the pinned
+/// commit).
 #[test]
 fn a_grism_unusable_at_the_reference_point_is_refused() {
     let read = |order: &str, crval: &str| {
@@ -1355,22 +1357,25 @@ fn a_grism_unusable_at_the_reference_point_is_refused() {
         fc.clear_card().unwrap();
         fc.read().map(|o| o.is_some())
     };
+    for (order, crval) in [("1", "5.0E-7"), ("1000", "1.0E-10")] {
+        assert!(
+            read(order, crval).unwrap_or_else(|e| panic!("order {order} at {crval}: {e}")),
+            "order {order} at {crval}"
+        );
+    }
+    // Orders 2 and -2 put G*m*lambda at exactly +/-1 for this grating.
     for (order, crval) in [
-        ("1", "5.0E-7"),
         ("2", "5.0E-7"),
         ("-2", "5.0E-7"),
-        ("1000", "1.0E-10"),
-    ] {
-        assert!(read(order, crval).unwrap(), "order {order} at {crval}");
-    }
-    for (order, crval) in [
         ("3", "5.0E-7"),
         ("-3", "5.0E-7"),
         ("1000", "5.0E-7"),
         ("2", "9.99E-7"),
         ("0", "5.0E-7"),
     ] {
-        let e = read(order, crval).unwrap_err();
+        let Err(e) = read(order, crval) else {
+            panic!("order {order} at {crval} read")
+        };
         assert_eq!(e.code(), starlink_ast::error::ErrorCode::Bdfts);
         assert_eq!(
             e.message(),

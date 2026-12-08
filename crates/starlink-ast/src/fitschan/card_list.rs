@@ -1123,7 +1123,7 @@ impl CardList {
                 });
             }
             if self.cards[idx].comment.is_some()
-                && values_similar(&self.cards[idx].value, &card.value)
+                && same_value_as_written(&self.cards[idx].value, &card.value, &card.keyword)
             {
                 card.comment = self.cards[idx].comment.clone();
             }
@@ -1358,25 +1358,44 @@ fn is_findwcs_keyword(keyword: &str) -> bool {
     false
 }
 
-/// Compare two FitsValues for "similarity" (C library semantics).
+/// Is the value of a card being overwritten unchanged, as C's `SetFits`
+/// decides whether to keep the card's comment?
 ///
-/// For strings: case-insensitive comparison ignoring trailing spaces.
-/// For floats: C `astEQUAL` tolerance — see [`floats_similar`].
-/// For integers/logicals: exact equality.
-fn values_similar(a: &FitsValue, b: &FitsValue) -> bool {
-    match (a, b) {
-        (FitsValue::String(sa), FitsValue::String(sb)) => {
-            sa.trim_end().eq_ignore_ascii_case(sb.trim_end())
+/// The existing value is converted to the new value's type, as `CnvValue`
+/// converts it for a getter, and the two are then compared as that type:
+/// floating values with `astEQUAL`, strings as `Similar` compares them, the
+/// others exactly. So an integer card rewritten as the same floating value is
+/// unchanged, and a value that does not convert has changed. An undefined
+/// value is unchanged only if the card's value was undefined; a continuation
+/// or commentary card never keeps its comment this way.
+fn same_value_as_written(existing: &FitsValue, new: &FitsValue, keyword: &str) -> bool {
+    use super::card_value::{Got, Want, cnv_type};
+    let want = match new {
+        FitsValue::Int(_) => Want::Int,
+        FitsValue::KInt(_) => Want::KInt,
+        FitsValue::Float(_) => Want::Float,
+        FitsValue::String(_) => Want::String,
+        FitsValue::Logical(_) => Want::Logical,
+        FitsValue::ComplexFloat(..) => Want::ComplexF,
+        FitsValue::ComplexInt(..) => Want::ComplexI,
+        FitsValue::Undef => return matches!(existing, FitsValue::Undef),
+        FitsValue::Continue(_) | FitsValue::Comment(_) => return false,
+    };
+    let Ok(Some(got)) = cnv_type(Some(existing), want, 0, keyword) else {
+        return false;
+    };
+    match (got, new) {
+        (Got::Int(a), FitsValue::Int(b)) => i64::from(a) == *b,
+        (Got::KInt(a), FitsValue::KInt(b)) => a == *b,
+        (Got::Float(a), FitsValue::Float(b)) => floats_similar(a, *b),
+        (Got::Str(a), FitsValue::String(b)) => a.trim_end().eq_ignore_ascii_case(b.trim_end()),
+        (Got::Logical(a), FitsValue::Logical(b)) => a == *b,
+        (Got::ComplexF(ra, ia), FitsValue::ComplexFloat(rb, ib)) => {
+            floats_similar(ra, *rb) && floats_similar(ia, *ib)
         }
-        (FitsValue::Float(fa), FitsValue::Float(fb)) => floats_similar(*fa, *fb),
-        (FitsValue::Int(ia), FitsValue::Int(ib)) | (FitsValue::KInt(ia), FitsValue::KInt(ib)) => {
-            ia == ib
+        (Got::ComplexI(ra, ia), FitsValue::ComplexInt(rb, ib)) => {
+            i64::from(ra) == *rb && i64::from(ia) == *ib
         }
-        (FitsValue::Logical(la), FitsValue::Logical(lb)) => la == lb,
-        (FitsValue::ComplexFloat(ra, ia), FitsValue::ComplexFloat(rb, ib)) => {
-            floats_similar(*ra, *rb) && floats_similar(*ia, *ib)
-        }
-        (FitsValue::ComplexInt(ra, ia), FitsValue::ComplexInt(rb, ib)) => ra == rb && ia == ib,
         _ => false,
     }
 }
@@ -1455,6 +1474,26 @@ mod tests {
         cards.fix_replaced(true, true, false);
         assert!(cards.replaced.is_empty());
         assert_eq!(cards.get_float("CRVAL1"), Some(10.0));
+    }
+
+    /// An overwritten card keeps its comment when the new value is the old
+    /// one converted to the new value's type, as C's `SetFits` compares them:
+    /// an integer card rewritten as the same floating value keeps its
+    /// comment, and one rewritten with another value takes the new comment.
+    #[test]
+    fn an_integer_card_rewritten_with_the_same_float_keeps_its_comment() {
+        let mut cards =
+            CardList::from_header("PV1_1   =                    1 / Diffraction order").unwrap();
+        cards.set_float("PV1_1", 1.0, "Projection parameter");
+        assert_eq!(
+            cards.find("PV1_1").unwrap().comment.as_deref(),
+            Some("Diffraction order")
+        );
+        cards.set_float("PV1_1", 2.0, "Projection parameter");
+        assert_eq!(
+            cards.find("PV1_1").unwrap().comment.as_deref(),
+            Some("Projection parameter")
+        );
     }
 
     fn cards_float(c: &FitsCard) -> Option<f64> {
