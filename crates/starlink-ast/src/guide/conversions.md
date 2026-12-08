@@ -73,8 +73,8 @@ use starlink_ast::mappings::Mapping;
 # let delta1 = [skyframe1.unformat(2, "34:22:39")?.0];
 
 let (alpha2, delta2) = cvt.tran2(&alpha1, &delta1, true)?;
-# assert!((alpha2[0].to_degrees() - 42.10857136588773).abs() < 1e-9);
-# assert!((delta2[0].to_degrees() - 20.271822012235653).abs() < 1e-9);
+# assert!((alpha2[0].to_degrees() - 42.108570404940956).abs() < 1e-9);
+# assert!((delta2[0].to_degrees() - 20.271827627378471).abs() < 1e-9);
 # Ok::<(), starlink_ast::error::AstError>(())
 ```
 

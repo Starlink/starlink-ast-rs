@@ -9,7 +9,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, NodeValue, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{ast_equal_rel, is_bad};
 use super::matrix::MatrixMap;
 use super::unit::UnitMap;
 use super::winmap::{compose_linear, extract_linear_params};
@@ -257,10 +257,13 @@ impl Mapping for ZoomMap {
         if self.ncoord != other.ncoord {
             return false;
         }
+        // zoommap.c Equal: the factors by AST's relative tolerance alone,
+        // this one against the reciprocal of that one when the Invert
+        // flags differ.
         if self.inverted == other.inverted {
-            ast_equal(self.zoom(), other.zoom())
+            ast_equal_rel(self.zoom(), other.zoom())
         } else {
-            ast_equal(self.zoom() * other.zoom(), 1.0)
+            ast_equal_rel(self.zoom(), 1.0 / other.zoom())
         }
     }
 
@@ -308,8 +311,9 @@ impl Mapping for ZoomMap {
             let n1 = self.ncoord;
             let n2 = other_zoom.ncoord;
             let n = n1 + n2;
-            if ast_equal(f1, f2) {
-                // Same factor → wider ZoomMap.
+            if f1 == f2 {
+                // Same factor → wider ZoomMap (zoommap.c MapMerge compares
+                // the factors exactly).
                 return ZoomMap::new(n, f1).ok().map(|z| Box::new(z) as DynMapping);
             }
             // Different factors → diagonal MatrixMap, as C's zoommap.c
@@ -337,7 +341,9 @@ impl Mapping for ZoomMap {
                 other_zoom.zoom()
             };
             let product = f1 * f2;
-            if ast_equal(product, 1.0) {
+            // zoommap.c:814 MapMerge: a run of ZoomMaps in series is a
+            // UnitMap when the combined factor is within 8 ulp of one.
+            if (product - 1.0).abs() <= 8.0 * f64::EPSILON {
                 return Some(Box::new(UnitMap::within_limit(self.ncoord)));
             }
             return ZoomMap::new(self.ncoord, product)

@@ -82,6 +82,28 @@ pub fn ast_equal(a: f64, b: f64) -> bool {
     ast_equals(a, b, 1.0e5)
 }
 
+/// Compare two f64 values with AST's relative tolerance and no absolute
+/// floor.
+///
+/// Matches the C library's `astEQUALREL` macro:
+/// `|a - b| <= 1e5 * ((|a| + |b|) * f64::EPSILON)`, with no `1e-12` floor,
+/// so values that carry the units of an axis (a shift of `1e-14` m, a scale
+/// of `1e-26` J) are told apart. Identical values and two NaNs are equal;
+/// one BAD value is never equal to a non-BAD one; and a difference that
+/// overflows is not equal.
+#[inline]
+pub fn ast_equal_rel(a: f64, b: f64) -> bool {
+    // memory.h astEQUALREL, which tests identity and NaN first, then BAD.
+    if a == b || (a.is_nan() && b.is_nan()) {
+        return true;
+    }
+    if a == BAD_VALUE || b == BAD_VALUE {
+        return false;
+    }
+    let diff = (a - b).abs();
+    diff <= f64::MAX && diff <= 1.0e5 * ((a.abs() + b.abs()) * f64::EPSILON)
+}
+
 /// Whether every entry of `in_axes` is in `0..nin` and none is repeated:
 /// `Some(())` if so. C's base `MapSplit` splits a full selection only when
 /// it is such a permutation (mapping.c), which [`full_set_split`] tests with
@@ -230,5 +252,33 @@ mod tests {
         assert!(ast_equal(BAD_VALUE, BAD_VALUE));
         assert!(!ast_equal(BAD_VALUE, 0.0));
         assert!(!ast_equal(0.0, BAD_VALUE));
+    }
+
+    #[test]
+    fn ast_equal_rel_has_no_absolute_floor() {
+        // Terms that carry the units of an axis can be far below 1e-12 and
+        // still differ: shifts of 1e-14 and 5e-14, or scales of 1e-26 and
+        // 3e-26 (testwinmap.c), are distinct values.
+        assert!(!ast_equal_rel(1.0e-14, 5.0e-14));
+        assert!(!ast_equal_rel(1.0e-26, 3.0e-26));
+        assert!(!ast_equal_rel(0.0, 1.0e-13));
+        // The relative part is astEQUAL's: 1e5 ulp-scale either side.
+        let a = 1.4204e9;
+        assert!(ast_equal_rel(a, a * (1.0 + 1.0e-13)));
+        assert!(!ast_equal_rel(a, a * (1.0 + 1.0e-9)));
+        let b = 1.0e-26;
+        assert!(ast_equal_rel(b, b * (1.0 + 1.0e-13)));
+    }
+
+    #[test]
+    fn ast_equal_rel_identical_nan_and_bad() {
+        assert!(ast_equal_rel(f64::NAN, f64::NAN));
+        assert!(!ast_equal_rel(f64::NAN, 0.0));
+        assert!(ast_equal_rel(f64::INFINITY, f64::INFINITY));
+        assert!(ast_equal_rel(BAD_VALUE, BAD_VALUE));
+        assert!(!ast_equal_rel(BAD_VALUE, 0.0));
+        assert!(!ast_equal_rel(0.0, BAD_VALUE));
+        assert!(!ast_equal_rel(f64::MAX, -f64::MAX));
+        assert!(!ast_equal_rel(f64::MAX, 0.0));
     }
 }

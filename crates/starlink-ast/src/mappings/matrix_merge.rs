@@ -28,7 +28,7 @@ use ndarray::Array2;
 
 use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
-use crate::mappings::helpers::{ast_equal, is_bad};
+use crate::mappings::helpers::{ast_equal_rel, is_bad};
 
 use super::matrix::{MatrixMap, StoredMatrix};
 use super::perm::PermMap;
@@ -1041,7 +1041,7 @@ fn replace_with_simpler(
         // Uniformity is tested on the stored forward diagonal (C loops
         // `mm->f_matrix`).
         let n = fwd.nrow();
-        let uniform = (1..n).all(|i| ast_equal(fwd.get(i, i), fwd.get(i - 1, i - 1)));
+        let uniform = (1..n).all(|i| ast_equal_rel(fwd.get(i, i), fwd.get(i - 1, i - 1)));
         if uniform {
             let factor = if eff_inv {
                 match mm.stored(true) {

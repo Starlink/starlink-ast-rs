@@ -11,8 +11,7 @@ use crate::error::AstResult;
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
-use super::rate::numeric_rate;
+use super::helpers::{ast_equal_rel, is_bad};
 use super::unit::UnitMap;
 use super::{DynMapping, Mapping};
 use crate::mappings::SimplifiedRecord;
@@ -713,6 +712,26 @@ impl GrismMap {
     }
 }
 
+impl GrismMap {
+    /// Whether `other` describes the same grism: every attribute equal, the
+    /// lengths and angles by AST's relative tolerance and `GrismM` exactly,
+    /// and the derived constants `k1`, `k2` and `k3` likewise (grismmap.c
+    /// `SameGrism`, which `Equal` and `CanMerge` share).
+    fn same_grism(&self, other: &GrismMap) -> bool {
+        ast_equal_rel(self.grism_nr(), other.grism_nr())
+            && ast_equal_rel(self.grism_nrp(), other.grism_nrp())
+            && ast_equal_rel(self.grism_wave_r(), other.grism_wave_r())
+            && ast_equal_rel(self.grism_alpha(), other.grism_alpha())
+            && ast_equal_rel(self.grism_g(), other.grism_g())
+            && self.grism_m() == other.grism_m()
+            && ast_equal_rel(self.grism_eps(), other.grism_eps())
+            && ast_equal_rel(self.grism_theta(), other.grism_theta())
+            && ast_equal_rel(self.k1, other.k1)
+            && ast_equal_rel(self.k2, other.k2)
+            && ast_equal_rel(self.k3, other.k3)
+    }
+}
+
 impl Mapping for GrismMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -838,7 +857,43 @@ impl Mapping for GrismMap {
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {
         crate::mappings::validate_rate(self, at, ax1, ax2)?;
-        numeric_rate(self, at, ax1, ax2)
+        // grismmap.c Rate: the derivative is analytic. A GrismMap has one
+        // input and one output, so the axes are both 1 once validated.
+        //
+        // Forward: "at" is a grism parameter g and
+        //    dwave/dg = cos( atan( g ) + k3 )/( k2*( 1 + g*g ) ),
+        // undefined when k2 is zero (no dispersion). Inverse: "at" is a
+        // wavelength, s = k2*wave - k1 is the sine of the diffracted angle,
+        // and
+        //    dg/dwave = k2*( 1 + g*g )/sqrt( 1 - s*s ),  g = tan( asin( s ) - k3 );
+        // with no dispersion every wavelength in the grism's range maps to
+        // one grism parameter, so the rate is zero wherever Transform gives
+        // a value.
+        let mut result = BAD_VALUE;
+        if self.k1 != BAD_VALUE
+            && self.k2 != BAD_VALUE
+            && self.k3 != BAD_VALUE
+            && at[0] != BAD_VALUE
+        {
+            if !self.inverted {
+                let g = at[0];
+                if self.k2 != 0.0 {
+                    result = crate::math::cos(crate::math::atan(g) + self.k3)
+                        / (self.k2 * (1.0 + g * g));
+                }
+            } else {
+                let s = self.k2 * at[0] - self.k1;
+                if self.k2 == 0.0 {
+                    if (-1.0..=1.0).contains(&s) {
+                        result = 0.0;
+                    }
+                } else if s > -1.0 && s < 1.0 {
+                    let g = crate::math::tan(crate::math::asin(s) - self.k3);
+                    result = self.k2 * (1.0 + g * g) / crate::math::sqrt((1.0 - s) * (1.0 + s));
+                }
+            }
+        }
+        Ok(result)
     }
 
     fn equal(&self, other: &dyn Mapping) -> bool {
@@ -848,17 +903,7 @@ impl Mapping for GrismMap {
         if self.inverted != other.inverted {
             return false;
         }
-        ast_equal(self.grism_nr, other.grism_nr)
-            && ast_equal(self.grism_nrp, other.grism_nrp)
-            && ast_equal(self.grism_wave_r, other.grism_wave_r)
-            && ast_equal(self.grism_alpha, other.grism_alpha)
-            && ast_equal(self.grism_g, other.grism_g)
-            && self.grism_m == other.grism_m
-            && ast_equal(self.grism_eps, other.grism_eps)
-            && ast_equal(self.grism_theta, other.grism_theta)
-            && ast_equal(self.k1, other.k1)
-            && ast_equal(self.k2, other.k2)
-            && ast_equal(self.k3, other.k3)
+        self.same_grism(other)
     }
 
     fn map_merge(
@@ -881,20 +926,19 @@ impl Mapping for GrismMap {
             return None;
         }
 
-        // Case 1: GrismMap + GrismMap (inverse cancellation)
+        // Case 1: GrismMap + GrismMap (inverse cancellation). grismmap.c
+        // CanMerge: the two cancel when they describe the same grism and
+        // are applied in opposite directions, and only if the GrismMap has
+        // values to undo: with k1, k2 or k3 undefined, or no dispersion
+        // (k2 zero), the pair gives BAD for every input, which a UnitMap
+        // would not.
         if let Some(other_grism) = other.as_any().downcast_ref::<GrismMap>() {
-            // Check that all floating-point attributes match AND that M
-            // values differ AND that directions are opposite.
-            // This matches the C library's CanMerge logic exactly.
-            if ast_equal(self.grism_nr, other_grism.grism_nr)
-                && ast_equal(self.grism_nrp, other_grism.grism_nrp)
-                && ast_equal(self.grism_wave_r, other_grism.grism_wave_r)
-                && ast_equal(self.grism_alpha, other_grism.grism_alpha)
-                && ast_equal(self.grism_g, other_grism.grism_g)
-                && self.grism_m != other_grism.grism_m
-                && ast_equal(self.grism_eps, other_grism.grism_eps)
-                && ast_equal(self.grism_theta, other_grism.grism_theta)
-                && self_inv != other_inv
+            if self_inv != other_inv
+                && self.same_grism(other_grism)
+                && self.k1 != BAD_VALUE
+                && self.k2 != BAD_VALUE
+                && self.k3 != BAD_VALUE
+                && self.k2 != 0.0
             {
                 return Some(Box::new(UnitMap::within_limit(1)));
             }

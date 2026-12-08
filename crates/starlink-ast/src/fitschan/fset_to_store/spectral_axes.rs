@@ -30,6 +30,7 @@ use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
 use crate::error::AstResult;
 use crate::fitschan::fits_store::FitsStore;
+use crate::fitschan::wcs_spectral::grism_rate;
 use crate::frames::{Frame, FrameRef, FrameSet, SpecFrame, SpecSystem, StdOfRest};
 use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, ShiftMap, UnitMap};
 
@@ -556,12 +557,13 @@ fn try_grism_cascade(
         [(SpecSystem::Wavelen, "-GRI"), (SpecSystem::Airwave, "-GRA")];
 
     for &(wave_sys, suffix) in &GRISM_SYSTEMS {
-        // Build a SpecFrame copy in the trial wavelength system
-        // with default unit. Mirrors C:30487-30488 (`astSetC(fs,
-        // system_attr, ...); astSetC(fs, unit_attr, "m");`).
+        // Build a SpecFrame copy in the trial wavelength system, in
+        // metres: a GrismMap's wavelength is in metres, and a trial frame
+        // in the default unit would put a ZoomMap after the GrismMap that
+        // the simplification absorbs by rescaling its ruling density.
         let mut wave_frame = specfrm.clone();
         wave_frame.set_system(wave_sys)?;
-        wave_frame.clear_unit(1)?;
+        wave_frame.set_unit(1, "m")?;
 
         // S → wavelength Mapping. If this can't be constructed, skip.
         let s_to_wave = match specfrm.make_spec_mapping(&wave_frame) {
@@ -617,38 +619,35 @@ fn try_grism_cascade(
             continue;
         }
 
-        // Build S → grism_param. Mirrors C:30531-30536 (the C uses
-        // tmap3 = S→wave then composes with grism.invert() = wave→
-        // grism_param. We mirror that with a fresh S → wave and an
-        // inverted grism clone).
-        let mut grism_inv: DynMapping = Box::new(grism.clone());
+        // Invert the GrismMap, so that it goes from wavelength to grism
+        // parameter, and find the rate of change of grism parameter with
+        // respect to S at the reference point.
+        let mut grism_inv = grism.clone();
         grism_inv.invert();
+        let dgbyds = grism_rate(&grism_inv, s_to_wave.as_ref(), new_crval)?;
+
+        // The rate is undefined if the reference ray is not diffracted, and
+        // zero if the grism has no dispersion. In neither case does the
+        // GrismMap give a wavelength for any pixel, so the axis cannot be
+        // described by the grism algorithm, and the CTYPE is left blank so
+        // that the -TAB algorithm is considered instead.
+        if dgbyds == BAD_VALUE || dgbyds == 0.0 {
+            continue;
+        }
+
+        // Concatenate the S → wavelength Mapping with the inverse GrismMap,
+        // to get the S → grism parameter Mapping.
         let s_to_grism: DynMapping = Box::new(CmpMap::new(
             s_to_wave.clone_box(),
-            grism_inv,
+            Box::new(grism_inv),
             Composition::Series,
         )?);
 
-        // gval = grism parameter at the reference S value. Mirrors
-        // C:30539.
-        let pts_s_at_ref = PointSet::from_rows([[new_crval]]);
-        let pts_g = match s_to_grism.transform(&pts_s_at_ref, true) {
-            Ok(p) => p,
-            Err(_) => continue,
-        };
-        let gval = pts_g.point(0)[0];
-        if !gval.is_finite() {
-            continue;
-        }
-
-        // dgbyds at the reference. Mirrors C:30543.
-        let dgbyds = match s_to_grism.rate(&[new_crval], 1, 1) {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-        if !dgbyds.is_finite() || dgbyds == 0.0 {
-            continue;
-        }
+        // The grism parameter at the reference point is -tan(theta)
+        // (FITS-WCS paper III eq. (76)). Transforming the reference value
+        // with the S → grism parameter Mapping gives the same value only to
+        // within rounding, because it subtracts two nearly equal angles.
+        let gval = -crate::math::tan(grism.grism_theta());
 
         // Build the W → grism_param Mapping then invert. Mirrors
         // C:30551-30556 (ZoomMap(dgbyds) ∘ ShiftMap(gval), then

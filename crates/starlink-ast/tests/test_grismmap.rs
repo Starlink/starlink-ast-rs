@@ -260,24 +260,28 @@ fn native_serialization_roundtrip_defaults() {
 // ===========================================================================
 
 #[test]
-fn inverse_cancellation() {
-    // Two GrismMaps with opposite M values and opposite directions cancel
+fn same_grism_in_opposite_directions_cancels() {
+    // grismmap.c CanMerge: a GrismMap followed by the inverse of one that
+    // describes the same grism is the identity.
     let gm1 = GrismMap::new(1.5, -1e-6, 5000.0, 0.1, 2e-4, 1, 0.02, 0.03);
-    let gm2 = GrismMap::new(1.5, -1e-6, 5000.0, 0.1, 2e-4, -1, 0.02, 0.03);
-
-    // GrismMap(fwd) + GrismMap(inv with different M) should cancel
+    let gm2 = gm1.clone();
     let result = gm1.try_merge(&gm2 as &dyn Mapping, true, false, true);
-    assert!(
-        result.is_some(),
-        "GrismMap + inverse GrismMap (different M) should cancel"
-    );
-    let merged = result.unwrap();
+    let merged = result.expect("GrismMap + inverse of the same GrismMap should cancel");
     assert_eq!(merged.nin(), 1);
     assert_eq!(merged.nout(), 1);
-    // Should be a UnitMap (identity)
     let input = PointSet::from_rows(vec![vec![42.0]]);
     let output = merged.transform(&input, true).unwrap();
     assert_eq!(output.point(0)[0], 42.0);
+}
+
+#[test]
+fn a_different_order_does_not_cancel() {
+    // Opposite directions, every attribute equal but GrismM: not inverses
+    // of each other.
+    let gm1 = GrismMap::new(1.5, -1e-6, 5000.0, 0.1, 2e-4, 1, 0.02, 0.03);
+    let gm2 = GrismMap::new(1.5, -1e-6, 5000.0, 0.1, 2e-4, -1, 0.02, 0.03);
+    let result = gm1.try_merge(&gm2 as &dyn Mapping, true, false, true);
+    assert!(result.is_none(), "a different GrismM should not cancel");
 }
 
 #[test]
@@ -287,18 +291,6 @@ fn no_cancel_same_direction() {
     let gm2 = GrismMap::default_map();
     let result = gm1.try_merge(&gm2 as &dyn Mapping, true, false, false);
     assert!(result.is_none(), "same direction should not cancel");
-}
-
-#[test]
-fn no_cancel_same_m_opposite_direction() {
-    // Same M, opposite direction — C library does NOT cancel (M must differ)
-    let gm1 = GrismMap::new(1.5, -1e-6, 5000.0, 0.1, 2e-4, 1, 0.02, 0.03);
-    let gm2 = GrismMap::new(1.5, -1e-6, 5000.0, 0.1, 2e-4, 1, 0.02, 0.03);
-    let result = gm1.try_merge(&gm2 as &dyn Mapping, true, false, true);
-    assert!(
-        result.is_none(),
-        "same M opposite direction should not cancel per C library"
-    );
 }
 
 #[test]

@@ -4,11 +4,18 @@
 //! Investigative transform-output oracle checker.
 //!
 //! Ported from the C `check_transform_oracle` / `transform_oracle_util`
-//! (reference/starlink-ast `ast_tester/`, submodule commit 3a3c3e51). Reads
+//! (reference/starlink-ast `ast_tester/`, submodule commit f1473813). Reads
 //! the committed `.oracle` files, reloads each named fixture through the
 //! public Rust API, re-transforms the recorded inputs, and reports how far
 //! the Rust outputs diverge from the C reference values. This harness never
 //! regenerates the oracle: the C values are the frozen baseline.
+//!
+//! As in C, the absolute tolerance of every comparison is scaled to the
+//! recorded values of its axis ([`axis_atol`]), a `.map` and its `.simp` must
+//! agree at every sampled point both as recorded and as computed now, and a
+//! fixture whose recorded outputs give a value at fewer than
+//! [`MIN_CHECKED_INPUTS`] distinct inputs fails as barely checked unless
+//! `transform_oracle_overrides.txt` accepts it.
 
 use crate::common::from_native_string;
 use starlink_ast::AnyObject;
@@ -31,6 +38,12 @@ const EQUIV_ATOL: f64 = 1e-9;
 /// Round-trip accuracy: absolute pixel tolerance for GRID-domain corpora.
 const RTRIP_RTOL: f64 = 1e-6;
 const RTRIP_ATOL: f64 = 0.05;
+/// A Mapping and its simplification nearly always agree at one point, the
+/// origin, whatever the simplification did: a Mapping that sends every input
+/// to zero agrees there with a UnitMap. So a fixture counts as checked only if
+/// it gives a value at this many distinct sampled inputs (C
+/// `MIN_CHECKED_INPUTS`).
+const MIN_CHECKED_INPUTS: usize = 2;
 
 const TWO_PI: f64 = std::f64::consts::PI * 2.0;
 
@@ -59,6 +72,31 @@ fn within_tol_wrap(got: f64, reference: f64, rtol: f64, atol: f64) -> bool {
         return false;
     }
     ((got - reference).abs() - TWO_PI).abs() <= atol + rtol * reference.abs()
+}
+
+/// Largest |value| among the values of one axis, ignoring `BAD_VALUE` and
+/// non-finite values; 0 if there is none (C `oracle_axis_scale`). Callers pass
+/// recorded values, so that the tolerance does not depend on the output being
+/// checked.
+fn axis_scale(v: &[f64]) -> f64 {
+    v.iter()
+        .filter(|&&x| x != BAD_VALUE && x.is_finite())
+        .fold(0.0, |scale, &x| scale.max(x.abs()))
+}
+
+/// The absolute tolerance for an axis of the given scale (C
+/// `oracle_axis_atol`): `atol*scale` when the scale is below 1, so that the
+/// tolerance is relative to the axis's own magnitude, and `atol` otherwise.
+/// Without that, an axis in meters (a wavelength of 5e-7) would be allowed an
+/// error of 20%, and one in joules (1e-24) any error at all. An axis whose
+/// recorded values are all zero has no magnitude to measure against and also
+/// gets `atol`.
+fn axis_atol(atol: f64, scale: f64) -> f64 {
+    if scale > 0.0 && scale < 1.0 {
+        atol * scale
+    } else {
+        atol
+    }
 }
 
 /// One corpus entry: recorded inputs and outputs for one fixture+direction.
@@ -368,7 +406,7 @@ mod parse_tests {
             let text = std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
             total += parse_oracle(&text).expect("committed oracle parses").len();
         }
-        assert_eq!(total, 2475);
+        assert_eq!(total, 2493);
     }
 }
 
@@ -574,12 +612,28 @@ fn parse_row_list(list: &str) -> u64 {
     rows
 }
 
-/// Parsed `transform_oracle_overrides.txt`. Round-trip and golden rules are
-/// looked up independently, matching the C checker.
+/// Parsed `transform_oracle_overrides.txt`. Round-trip, golden, equivalence
+/// and value rules are looked up independently, matching the C checker.
+///
+/// Equivalence lines are keyed on a `.map` relpath: `equiv off` accepts a
+/// `.map`/`.simp` pair whose recorded outputs agree, with a value, at fewer
+/// than [`MIN_CHECKED_INPUTS`] sampled inputs; `equiv-rows <list>` accepts a
+/// recorded disagreement between the two at only the listed rows, which are
+/// then not compared; and `equiv-tol <rtol> <atol>` compares the pair to a
+/// looser tolerance. `values off` accepts a `.map` with no `.simp` partner
+/// whose recorded outputs have a value at fewer than [`MIN_CHECKED_INPUTS`]
+/// sampled inputs.
 #[derive(Default)]
 struct Overrides {
     rtrip: HashMap<String, RtripRule>,
     golden: HashMap<String, GoldenRule>,
+    equiv_off: std::collections::HashSet<String>,
+    equiv_rows: HashMap<String, u64>,
+    equiv_tol: HashMap<String, (f64, f64)>,
+    values_off: std::collections::HashSet<String>,
+    /// Lines that could not be read, each reported rather than applied, so
+    /// that a line with a typo does not silently waive or tighten a check.
+    bad_lines: Vec<String>,
 }
 
 fn parse_overrides(text: &str) -> Overrides {
@@ -592,7 +646,29 @@ fn parse_overrides(text: &str) -> Overrides {
         let (Some(rel), Some(what)) = (it.next(), it.next()) else {
             continue;
         };
-        if let Some(kind) = what.strip_prefix("golden") {
+        if what == "equiv-tol" {
+            let rtol = it.next().and_then(|t| t.parse::<f64>().ok());
+            let atol = it.next().and_then(|t| t.parse::<f64>().ok());
+            match (rtol, atol) {
+                (Some(r), Some(a)) if r > 0.0 && a > 0.0 => {
+                    o.equiv_tol.insert(rel.to_string(), (r, a));
+                }
+                _ => o.bad_lines.push(format!(
+                    "bad overrides line (equiv-tol needs two positive tolerances): {line}"
+                )),
+            }
+        } else if what == "equiv-rows" {
+            *o.equiv_rows.entry(rel.to_string()).or_default() |=
+                parse_row_list(it.next().unwrap_or(""));
+        } else if what == "equiv" {
+            if it.next() == Some("off") {
+                o.equiv_off.insert(rel.to_string());
+            }
+        } else if what == "values" {
+            if it.next() == Some("off") {
+                o.values_off.insert(rel.to_string());
+            }
+        } else if let Some(kind) = what.strip_prefix("golden") {
             let entry = o.golden.entry(rel.to_string()).or_default();
             match kind {
                 // A row list narrows the skip instead of disabling the
@@ -660,6 +736,47 @@ impl Overrides {
             .get(relpath)
             .map_or(0, |g| if forward { g.fwd_rows } else { g.inv_rows })
     }
+
+    /// Is a `.map` fixture accepted although its recorded `.map` and `.simp`
+    /// outputs agree, with a value, at fewer than `MIN_CHECKED_INPUTS` inputs?
+    fn equiv_off(&self, relpath: &str) -> bool {
+        self.equiv_off.contains(relpath)
+    }
+
+    /// Bitmap of rows at which a `.map` fixture's recorded `.map` and `.simp`
+    /// outputs are accepted to disagree.
+    fn equiv_accept_rows(&self, relpath: &str) -> u64 {
+        self.equiv_rows.get(relpath).copied().unwrap_or(0)
+    }
+
+    /// The tolerances for a `.map` fixture's equivalence check.
+    fn equiv_tol(&self, relpath: &str) -> (f64, f64) {
+        self.equiv_tol
+            .get(relpath)
+            .copied()
+            .unwrap_or((EQUIV_RTOL, EQUIV_ATOL))
+    }
+
+    /// Is a `.map` fixture with no `.simp` partner accepted although its
+    /// recorded outputs have a value at fewer than `MIN_CHECKED_INPUTS` inputs?
+    fn values_off(&self, relpath: &str) -> bool {
+        self.values_off.contains(relpath)
+    }
+}
+
+/// The committed overrides file, which must read without a bad line: C's
+/// checker exits on one, so that a typo waives or tightens nothing.
+fn committed_overrides(dir: &str) -> Overrides {
+    let o = parse_overrides(
+        &std::fs::read_to_string(format!("{dir}/transform_oracle_overrides.txt"))
+            .expect("overrides file present"),
+    );
+    assert!(
+        o.bad_lines.is_empty(),
+        "transform_oracle_overrides.txt has lines the checker cannot read:\n{}",
+        o.bad_lines.join("\n")
+    );
+    o
 }
 
 #[cfg(test)]
@@ -745,10 +862,8 @@ mod override_tests {
         // neg_unitnormmap_inv_fwd_diffcentre's inverse output at the all-zero
         // sample is BAD or a rounding-noise direction depending on whether the
         // compiler fuses a multiply and an add, so no recorded value is stable
-        // there. Rows 2 and 3 are both that sample (over the +/-1000 sampling
-        // range "zero" and "mid" coincide). Only those rows are skipped: the
-        // rest of the inverse section, and the whole forward section, stay
-        // pinned.
+        // there. Row 2 is that sample. Only that row is skipped: the rest of
+        // the inverse section, and the whole forward section, stay pinned.
         //
         // The CSC sweep headers' inverse row 19: the same single-precision
         // polynomials make axis 0 of that row depend on multiply-add contraction
@@ -768,7 +883,7 @@ mod override_tests {
         );
         let unm = "simplify/neg_unitnormmap_inv_fwd_diffcentre.map";
         assert!(!o.golden_off(unm, false) && !o.golden_off(unm, true));
-        assert_eq!(o.golden_skip_rows(unm, false), 0b1100);
+        assert_eq!(o.golden_skip_rows(unm, false), 0b100);
         assert_eq!(o.golden_skip_rows(unm, true), 0);
         for csc in ["plot/proj/csc.head", "plot/proj/csc-oblique.head"] {
             assert!(!o.golden_off(csc, false) && !o.golden_off(csc, true));
@@ -776,14 +891,156 @@ mod override_tests {
             assert_eq!(o.golden_skip_rows(csc, true), 0);
         }
 
+        assert!(o.bad_lines.is_empty(), "{:?}", o.bad_lines);
+
+        // Pairs whose recorded outputs agree, with a value, at fewer than
+        // MIN_CHECKED_INPUTS sampled inputs: Regions that are BAD outside
+        // themselves at almost every sample, and the spherical cancellation
+        // whose rows all disagree as recorded (below).
+        let mut equiv_off: Vec<&str> = o.equiv_off.iter().map(String::as_str).collect();
+        equiv_off.sort_unstable();
+        assert_eq!(
+            equiv_off,
+            vec![
+                "simplify/box_pointlist_merge.map",
+                "simplify/cap_box_permmap_null.map",
+                "simplify/cap_box_permmap_null_first.map",
+                "simplify/cap_pointlist_01.map",
+                "simplify/cap_pointlist_02.map",
+                "simplify/defunc_nullregion_2d.map",
+                "simplify/interval_pointlist_merge.map",
+                "simplify/nullregion_merge_tail.map",
+                "simplify/nullregion_parallel_merge_pair.map",
+                "simplify/nullregion_self_simplify.map",
+                "simplify/nullregion_unc_fillfactor_merge.map",
+                "simplify/pointlist_parallel_merge_pair.map",
+                "simplify/pointlist_unc_fillfactor_merge.map",
+                "simplify/sph_fwd_inv_unitradius_cancel.map",
+            ],
+            "unexpected equiv off override"
+        );
+
+        // Rows at which the recorded .map and .simp outputs disagree: Region
+        // merges whose uncertainty or mesh differs at the boundary samples,
+        // a polygon whose bend is allowed, and the spherical cancellation at
+        // every row.
+        let mut equiv_rows: Vec<(&str, u64)> =
+            o.equiv_rows.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        equiv_rows.sort_unstable();
+        let rows = |list: &str| parse_row_list(list);
+        assert_eq!(
+            equiv_rows,
+            vec![
+                (
+                    "simplify/box_nullregion_merge.map",
+                    rows("0,1,7,10,11,14,15,18,19,22,23")
+                ),
+                (
+                    "simplify/box_parallel_merge.map",
+                    rows("5,6,7,9,10,12,13,18,19,20,23")
+                ),
+                ("simplify/box_pointlist_merge.map", rows("3,6,8")),
+                (
+                    "simplify/box_unc_fillfactor_merge.map",
+                    rows("6,7,8,9,10,12,14,17,18,19,20,21,22,23")
+                ),
+                ("simplify/cap_poly_bend_allowed.map", rows("8")),
+                (
+                    "simplify/interval_nullregion_merge.map",
+                    rows("0,5,7,9,11,13,15,17,19,21,23")
+                ),
+                (
+                    "simplify/interval_parallel_merge.map",
+                    rows("5,6,7,9,10,12,13,18,19,20,23")
+                ),
+                ("simplify/interval_pointlist_merge.map", rows("3,6")),
+                (
+                    "simplify/interval_unc_fillfactor_merge.map",
+                    rows("4,5,6,11,12,16,17,18,19,22,23")
+                ),
+                (
+                    "simplify/merge_box_fillfactor_product.map",
+                    rows("5,6,7,9,10,12,13,18,19,20,23")
+                ),
+                (
+                    "simplify/merge_box_meshsize_scaled.map",
+                    rows("5,6,7,9,10,12,13,18,19,20,23")
+                ),
+                (
+                    "simplify/merge_interval_meshsize_scaled.map",
+                    rows("5,6,7,9,11,12,13,17,19,23")
+                ),
+                ("simplify/pointlist_parallel_merge_pair.map", rows("6")),
+                ("simplify/pointlist_unc_fillfactor_merge.map", rows("6")),
+                (
+                    "simplify/sph_fwd_inv_unitradius_cancel.map",
+                    (1u64 << 24) - 1
+                ),
+            ],
+            "unexpected equiv-rows override"
+        );
+
+        // The fitted inverse of a PolyMap is itself an approximation.
+        let mut equiv_tol: Vec<(&str, (f64, f64))> =
+            o.equiv_tol.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        equiv_tol.sort_by(|a, b| a.0.cmp(b.0));
+        assert_eq!(
+            equiv_tol,
+            vec![("simplify/poly_fitted_inverse_cancel.map", (1e-7, 1e-7))],
+            "unexpected equiv-tol override"
+        );
+
+        // Lone .maps that are BAD at almost every sample.
+        let mut values_off: Vec<&str> = o.values_off.iter().map(String::as_str).collect();
+        values_off.sort_unstable();
+        assert_eq!(
+            values_off,
+            vec![
+                "simplify/neg_nullregion_series.map",
+                "simplify/neg_pointlist_series.map",
+                "simplify/neg_wcsmap_perm_disconnect_lower.map",
+            ],
+            "unexpected values off override"
+        );
+
         // The parser still works, so a future entry would take effect.
-        let probe =
-            parse_overrides("a.head off\nb.map golden-inv off\nc.map golden-fwd-rows 0,5,63\n");
+        let probe = parse_overrides(
+            "a.head off\nb.map golden-inv off\nc.map golden-fwd-rows 0,5,63\n\
+             waived.map equiv off\nnotoff.map equiv on\nallbad.map values off\n\
+             differs.map equiv-rows 1,2\nloose.map equiv-tol 1e-7 2e-7\n",
+        );
         assert_eq!(probe.rtrip("a.head"), None);
         assert!(probe.golden_off("b.map", false));
         assert!(!probe.golden_off("c.map", true));
         assert_eq!(probe.golden_skip_rows("c.map", true), 1 | 1 << 5 | 1 << 63);
         assert_eq!(probe.golden_skip_rows("c.map", false), 0);
+        // An equivalence line affects neither round-trip nor golden lookups,
+        // and only "off" waives the check.
+        assert!(probe.equiv_off("waived.map") && !probe.equiv_off("noisy.map"));
+        assert!(!probe.equiv_off("notoff.map"));
+        assert_eq!(probe.rtrip("waived.map"), Some((RTRIP_RTOL, RTRIP_ATOL)));
+        assert!(!probe.golden_off("waived.map", true) && !probe.golden_off("waived.map", false));
+        // A value line is looked up independently of an equivalence line, and
+        // a row list for disagreements independently of both.
+        assert!(probe.values_off("allbad.map") && !probe.equiv_off("allbad.map"));
+        assert!(!probe.values_off("waived.map"));
+        assert_eq!(probe.equiv_accept_rows("differs.map"), 0x6);
+        assert!(!probe.equiv_off("differs.map"));
+        assert_eq!(probe.equiv_accept_rows("waived.map"), 0);
+        assert_eq!(probe.rtrip("differs.map"), Some((RTRIP_RTOL, RTRIP_ATOL)));
+        assert_eq!(probe.equiv_tol("loose.map"), (1e-7, 2e-7));
+        assert_eq!(probe.equiv_tol("differs.map"), (EQUIV_RTOL, EQUIV_ATOL));
+        assert_eq!(probe.rtrip("loose.map"), Some((RTRIP_RTOL, RTRIP_ATOL)));
+        assert!(probe.bad_lines.is_empty());
+        // An equiv-tol line with a tolerance missing, or not positive, is
+        // reported and ignored rather than applied with a zero tolerance.
+        let probe = parse_overrides(
+            "short.map equiv-tol 1e-7\nzero.map equiv-tol 0 0\nfine.map equiv-tol 1e-5 1e-6\n",
+        );
+        assert_eq!(probe.bad_lines.len(), 2, "{:?}", probe.bad_lines);
+        assert_eq!(probe.equiv_tol("short.map"), (EQUIV_RTOL, EQUIV_ATOL));
+        assert_eq!(probe.equiv_tol("zero.map"), (EQUIV_RTOL, EQUIV_ATOL));
+        assert_eq!(probe.equiv_tol("fine.map"), (1e-5, 1e-6));
     }
 }
 
@@ -854,7 +1111,27 @@ mod transform_tests {
 enum CheckKind {
     GoldenFwd,
     GoldenInv,
+    /// Live `.map` and `.simp` outputs differ where the recorded ones agree.
     Equivalence,
+    /// The recorded `.map` and `.simp` outputs differ at a row no override
+    /// accepts: the simplification changes the transform.
+    EquivRecorded,
+    /// An `equiv-rows` override names a row whose recorded outputs agree.
+    EquivStale,
+    /// The recorded `.map` and `.simp` outputs agree, with a value, at fewer
+    /// than `MIN_CHECKED_INPUTS` inputs and no override accepts the pair.
+    EquivNever,
+    /// An `equiv off` override for a pair that is compared.
+    EquivOverride,
+    /// The `.map` and `.simp` sections have different numbers of outputs.
+    EquivShape,
+    /// The `.map` and `.simp` sections were sampled at different inputs.
+    EquivInputs,
+    /// A lone `.map` whose recorded outputs have a value at fewer than
+    /// `MIN_CHECKED_INPUTS` inputs and no override accepts it.
+    ValuesNever,
+    /// A `values off` override for a `.map` that has values.
+    ValuesOverride,
     RoundTrip,
 }
 
@@ -886,7 +1163,8 @@ fn axis_match(got: f64, reference: f64, rtol: f64, atol: f64, angular: bool) -> 
     }
 }
 
-/// Golden check A/B: live output vs recorded output, per axis.
+/// Golden check A/B: live output vs recorded output, per axis. The absolute
+/// tolerance on each axis is scaled to that axis's recorded values.
 fn compare_golden(
     check: CheckKind,
     live: &[Vec<f64>],
@@ -896,13 +1174,17 @@ fn compare_golden(
 ) -> Vec<AxisMiss> {
     let mut misses = Vec::new();
     let npoint = recorded.first().map_or(0, Vec::len);
+    let atols: Vec<f64> = recorded
+        .iter()
+        .map(|col| axis_atol(GOLDEN_ATOL, axis_scale(col)))
+        .collect();
     for row in 0..npoint {
         if row < 64 && (skip_rows >> row) & 1 == 1 {
             continue;
         }
         for (axis, rec_col) in recorded.iter().enumerate() {
             let (got, reference) = (live[axis][row], rec_col[row]);
-            if !axis_match(got, reference, GOLDEN_RTOL, GOLDEN_ATOL, angular[axis]) {
+            if !axis_match(got, reference, GOLDEN_RTOL, atols[axis], angular[axis]) {
                 misses.push(AxisMiss {
                     check,
                     row,
@@ -1026,28 +1308,118 @@ fn substituted_reference<'a>(
 
 /// Equivalence check C, gated on stored agreement: compare live `.map` vs
 /// live `.simp` only where the recorded values already agree.
+/// Number of distinct input points among the rows `p` of `inputs` for which
+/// `keep[p]` is set (C `distinct_inputs`).
+fn distinct_inputs(inputs: &[Vec<f64>], keep: &[bool]) -> usize {
+    let same_row = |p: usize, q: usize| inputs.iter().all(|col| col[q] == col[p]);
+    (0..keep.len())
+        .filter(|&p| keep[p])
+        .filter(|&p| !(0..p).any(|q| keep[q] && same_row(p, q)))
+        .count()
+}
+
+/// Number of distinct sampled inputs at which a section's recorded outputs
+/// include at least one value that is not `BAD_VALUE` (C `valued_inputs`).
+fn valued_inputs(s: &Section) -> usize {
+    let keep: Vec<bool> = (0..s.npoint())
+        .map(|p| s.outputs.iter().any(|col| col[p] != BAD_VALUE))
+        .collect();
+    distinct_inputs(&s.inputs, &keep)
+}
+
+/// What `compare_equiv` found.
+struct EquivResult {
+    misses: Vec<AxisMiss>,
+    /// Distinct inputs at which the recorded outputs agree on every axis and
+    /// include a value that is not `BAD_VALUE`: zero when the recorded values
+    /// agree nowhere, or only where both forms are BAD.
+    nagree: usize,
+    /// Accepted rows whose recorded outputs agree, so whose `equiv-rows`
+    /// override is stale.
+    nstale: usize,
+}
+
+/// Equivalence check C. Simplification must not change a Mapping's values, so
+/// the `.map` and `.simp` forward outputs must agree at every sampled point,
+/// both as recorded and as computed now. Values that are both `BAD_VALUE`
+/// agree, since a Region must stay BAD outside itself.
+///
+/// A row whose recorded outputs disagree is reported as a simplification that
+/// changes the transform, unless it is one of `accept_rows` (a bitmap of
+/// 0-based rows from the overrides file), in which case the row is not
+/// compared at all. A listed row whose recorded outputs agree is stale and
+/// reported too. `inputs` holds the sampled inputs, which the `.map` and
+/// `.simp` sections share. The absolute tolerance on each axis is scaled to
+/// the larger of the two forms' recorded values.
+#[allow(clippy::too_many_arguments)]
 fn compare_equiv(
+    inputs: &[Vec<f64>],
     map_live: &[Vec<f64>],
     simp_live: &[Vec<f64>],
     map_ref: &[Vec<f64>],
     simp_ref: &[Vec<f64>],
     angular: &[bool],
-) -> Vec<AxisMiss> {
+    rtol: f64,
+    atol: f64,
+    accept_rows: u64,
+) -> EquivResult {
     let mut misses = Vec::new();
     let npoint = map_ref.first().map_or(0, Vec::len);
+    let mut agree = vec![false; npoint];
+    let mut nstale = 0;
+    let atols: Vec<f64> = map_ref
+        .iter()
+        .zip(simp_ref)
+        .map(|(m, s)| axis_atol(atol, axis_scale(m).max(axis_scale(s))))
+        .collect();
     for row in 0..npoint {
+        let mut bad_axis = None;
+        let mut row_valued = false;
         for axis in 0..map_ref.len() {
             if !axis_match(
                 map_ref[axis][row],
                 simp_ref[axis][row],
-                EQUIV_RTOL,
-                EQUIV_ATOL,
+                rtol,
+                atols[axis],
                 angular[axis],
             ) {
-                continue; // out of shared domain at generation time
+                bad_axis = Some(axis);
+                break;
+            } else if map_ref[axis][row] != BAD_VALUE {
+                row_valued = true;
             }
+        }
+        let accepted = row < 64 && (accept_rows >> row) & 1 == 1;
+        if accepted {
+            if bad_axis.is_none() {
+                misses.push(AxisMiss {
+                    check: CheckKind::EquivStale,
+                    row,
+                    axis: 0,
+                    reference: simp_ref[0][row],
+                    got: map_ref[0][row],
+                    rel: 0.0,
+                });
+                nstale += 1;
+            }
+            continue;
+        }
+        if let Some(axis) = bad_axis {
+            let (got, reference) = (map_ref[axis][row], simp_ref[axis][row]);
+            misses.push(AxisMiss {
+                check: CheckKind::EquivRecorded,
+                row,
+                axis,
+                reference,
+                got,
+                rel: rel_diff(got, reference),
+            });
+            continue;
+        }
+        agree[row] = row_valued;
+        for axis in 0..map_ref.len() {
             let (a, b) = (map_live[axis][row], simp_live[axis][row]);
-            if !axis_match(a, b, EQUIV_RTOL, EQUIV_ATOL, angular[axis]) {
+            if !axis_match(a, b, rtol, atols[axis], angular[axis]) {
                 misses.push(AxisMiss {
                     check: CheckKind::Equivalence,
                     row,
@@ -1059,7 +1431,59 @@ fn compare_equiv(
             }
         }
     }
-    misses
+    EquivResult {
+        misses,
+        nagree: distinct_inputs(inputs, &agree),
+        nstale,
+    }
+}
+
+/// How a `.simp` forward section relates to the `.map` forward section that
+/// comes before it in the oracle (C `pair_state`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PairState {
+    /// Not the two forms of one fixture.
+    None,
+    /// A pair with different numbers of outputs, so their outputs cannot be
+    /// compared.
+    Shape,
+    /// A pair not sampled at the same inputs, so their rows cannot be paired.
+    Inputs,
+    /// A pair that can be compared.
+    Ok,
+}
+
+fn pair_state(map: Option<&Section>, simp: &Section) -> PairState {
+    let Some(map) = map else {
+        return PairState::None;
+    };
+    if path_stem(&map.relpath) != path_stem(&simp.relpath) {
+        return PairState::None;
+    }
+    if map.nout != simp.nout {
+        return PairState::Shape;
+    }
+    let same_inputs = map.nin == simp.nin
+        && map.npoint() == simp.npoint()
+        && map.inputs.iter().zip(&simp.inputs).all(|(a, b)| a == b);
+    if !same_inputs {
+        return PairState::Inputs;
+    }
+    PairState::Ok
+}
+
+/// A failure that is about a section as a whole, not one value: `n` is what
+/// was counted against `MIN_CHECKED_INPUTS`, or the `.map`'s output count
+/// against the `.simp`'s.
+fn section_miss(check: CheckKind, n: usize, against: usize) -> AxisMiss {
+    AxisMiss {
+        check,
+        row: 0,
+        axis: 0,
+        reference: against as f64,
+        got: n as f64,
+        rel: 0.0,
+    }
 }
 
 /// Does C's own recorded inverse recover the recorded forward input at this
@@ -1104,6 +1528,11 @@ fn compare_rtrip(
         outputs: Vec::new(),
     };
     let sky2 = transform_section(map, &recovered).ok();
+    let sky_atol: Vec<f64> = fwd
+        .outputs
+        .iter()
+        .map(|col| axis_atol(GOLDEN_ATOL, axis_scale(col)))
+        .collect();
 
     for row in 0..npoint {
         // Skip points whose forward output was BAD (no inverse).
@@ -1118,7 +1547,7 @@ fn compare_rtrip(
         // Different pixel: accept if it forward-maps to the same sky.
         if let Some(sky2) = &sky2 {
             let alias = (0..fwd.nout).all(|b| {
-                within_tol_wrap(sky2[b][row], fwd.outputs[b][row], GOLDEN_RTOL, GOLDEN_ATOL)
+                within_tol_wrap(sky2[b][row], fwd.outputs[b][row], GOLDEN_RTOL, sky_atol[b])
             });
             if alias {
                 continue;
@@ -1159,18 +1588,137 @@ mod check_tests {
         assert_eq!((misses[0].row, misses[0].axis), (1, 0));
     }
 
+    /// The absolute tolerance is scaled per axis. Each axis here is out by
+    /// 1e-9: a mismatch on the axis in meters, where it is 0.2% of the value,
+    /// but not on the axis in radians.
     #[test]
-    fn equiv_skips_points_where_recorded_disagree() {
-        // recorded map/simp disagree at row 0 (out of shared domain) but the
-        // live values also disagree there — must be skipped. Row 1 agrees in
-        // the record but diverges live — must be flagged.
+    fn golden_scales_the_absolute_tolerance_to_each_axis() {
+        let recorded = vec![vec![0.0, 1.5], vec![5.0e-7, 5.05e-7]];
+        let live = vec![vec![1e-9, 1.5], vec![5.01e-7, 5.05e-7]];
+        let misses = compare_golden(CheckKind::GoldenFwd, &live, &recorded, &[true, false], 0);
+        assert_eq!(misses.len(), 1, "{misses:?}");
+        assert_eq!((misses[0].row, misses[0].axis), (0, 1));
+    }
+
+    /// Live `.map` and `.simp` outputs that differ where the record agrees
+    /// are a mismatch.
+    #[test]
+    fn equiv_flags_live_divergence_where_the_record_agrees() {
+        let inputs = vec![vec![0.0, 1.0]];
         let map_ref = vec![vec![10.0, 1.0]];
-        let simp_ref = vec![vec![20.0, 1.0]];
         let map_live = vec![vec![10.0, 1.0]];
-        let simp_live = vec![vec![20.0, 9.0]];
-        let misses = compare_equiv(&map_live, &simp_live, &map_ref, &simp_ref, &[false]);
-        assert_eq!(misses.len(), 1);
-        assert_eq!(misses[0].row, 1);
+        let simp_live = vec![vec![10.0, 9.0]];
+        let r = compare_equiv(
+            &inputs,
+            &map_live,
+            &simp_live,
+            &map_ref,
+            &map_ref,
+            &[false],
+            EQUIV_RTOL,
+            EQUIV_ATOL,
+            0,
+        );
+        assert_eq!(r.misses.len(), 1);
+        assert_eq!(
+            (r.misses[0].row, r.misses[0].check),
+            (1, CheckKind::Equivalence)
+        );
+        assert_eq!((r.nagree, r.nstale), (2, 0));
+    }
+
+    /// A row whose recorded `.map` and `.simp` outputs disagree fails unless
+    /// the row is accepted, and the distinct inputs at which they agree with
+    /// a value are counted: not rows that disagree, not rows that are BAD in
+    /// both, and not a repeated input twice. An accepted row that agrees is
+    /// stale.
+    #[test]
+    fn equiv_fails_rows_where_recorded_disagree_unless_accepted() {
+        let inputs = vec![vec![0.0, 1.0, 2.0]];
+        let r0 = vec![vec![1.0, 2.0, 3.0]];
+        let r1 = vec![vec![1.0, 9.0, BAD_VALUE]];
+        let eq = |inp: &[Vec<f64>],
+                  ml: &[Vec<f64>],
+                  sl: &[Vec<f64>],
+                  mr: &[Vec<f64>],
+                  sr: &[Vec<f64>],
+                  acc| {
+            compare_equiv(inp, ml, sl, mr, sr, &[false], EQUIV_RTOL, EQUIV_ATOL, acc)
+        };
+        let r = eq(&inputs, &r0, &r0, &r0, &r1, 0);
+        assert_eq!(r.misses.len(), 2, "{:?}", r.misses);
+        assert!(r.misses.iter().all(|m| m.check == CheckKind::EquivRecorded));
+        assert_eq!((r.misses[0].row, r.misses[1].row), (1, 2));
+        assert_eq!((r.nagree, r.nstale), (1, 0));
+        let r = eq(&inputs, &r0, &r0, &r0, &r1, 0x6);
+        assert!(r.misses.is_empty(), "{:?}", r.misses);
+        assert_eq!((r.nagree, r.nstale), (1, 0));
+        let none = vec![vec![5.0, 9.0, BAD_VALUE]];
+        let r = eq(&inputs, &r0, &r0, &r0, &none, 0x7);
+        assert!(r.misses.is_empty(), "{:?}", r.misses);
+        assert_eq!(r.nagree, 0);
+        let bad2 = vec![vec![BAD_VALUE, BAD_VALUE, 3.0]];
+        let r = eq(&inputs, &bad2, &bad2, &bad2, &bad2, 0);
+        assert!(r.misses.is_empty(), "{:?}", r.misses);
+        assert_eq!(r.nagree, 1);
+        let r = eq(&inputs, &bad2, &bad2, &bad2, &bad2, 0x1);
+        assert_eq!(r.nstale, 1);
+        assert_eq!(r.misses.len(), 1);
+        assert_eq!(
+            (r.misses[0].check, r.misses[0].row),
+            (CheckKind::EquivStale, 0)
+        );
+        let rep_in = vec![vec![0.0, 0.0, 1.0]];
+        let r = eq(&rep_in, &r0, &r0, &r0, &r0, 0);
+        assert!(r.misses.is_empty(), "{:?}", r.misses);
+        assert_eq!(r.nagree, 2);
+    }
+
+    /// A row counts as valued if any of its outputs is not BAD, and a
+    /// repeated input once.
+    #[test]
+    fn valued_inputs_count_distinct_rows_with_a_value() {
+        let sec = Section {
+            relpath: "synthetic.map".into(),
+            nin: 1,
+            nout: 2,
+            forward: true,
+            inputs: vec![vec![0.0, 1.0, 2.0, 1.0]],
+            outputs: vec![
+                vec![BAD_VALUE, 1.0, BAD_VALUE, 4.0],
+                vec![BAD_VALUE, BAD_VALUE, 2.0, 5.0],
+            ],
+        };
+        assert_eq!(valued_inputs(&sec), 2);
+    }
+
+    /// The `.simp` of a `.map` is found by its name, and a pair that cannot be
+    /// compared is told apart from two sections that are not a pair, since the
+    /// first is a failure and the second is not.
+    #[test]
+    fn pair_state_tells_an_uncomparable_pair_from_no_pair() {
+        let section = |relpath: &str, nin: usize, nout: usize, inputs: Vec<Vec<f64>>| Section {
+            relpath: relpath.into(),
+            nin,
+            nout,
+            forward: true,
+            inputs,
+            outputs: vec![vec![0.0; 2]; nout],
+        };
+        let map = section("same.map", 1, 1, vec![vec![1.0, 2.0]]);
+        let simp = section("same.simp", 1, 1, vec![vec![1.0, 2.0]]);
+        assert_eq!(pair_state(Some(&map), &simp), PairState::Ok);
+        assert_eq!(pair_state(None, &simp), PairState::None);
+        let other = section("nout.simp", 1, 2, vec![vec![1.0, 2.0]]);
+        assert_eq!(pair_state(Some(&map), &other), PairState::None);
+        let nout = section("same.simp", 1, 2, vec![vec![1.0, 2.0]]);
+        assert_eq!(pair_state(Some(&map), &nout), PairState::Shape);
+        let npoint = section("same.simp", 1, 1, vec![vec![1.0]]);
+        assert_eq!(pair_state(Some(&map), &npoint), PairState::Inputs);
+        let where_ = section("same.simp", 1, 1, vec![vec![1.0, 5.0]]);
+        assert_eq!(pair_state(Some(&map), &where_), PairState::Inputs);
+        let nin = section("same.simp", 2, 1, vec![vec![1.0, 2.0], vec![0.0, 0.0]]);
+        assert_eq!(pair_state(Some(&map), &nin), PairState::Inputs);
     }
 
     #[test]
@@ -1240,6 +1788,12 @@ fn path_stem(relpath: &str) -> &str {
 fn run_oracle(oracle_text: &str, overrides: &Overrides) -> Vec<SectionReport> {
     let sections = parse_oracle(oracle_text).expect("oracle parses");
     let mut reports = Vec::with_capacity(sections.len());
+    // The forward .simp sections of this oracle, for finding a .map's partner.
+    let simp_fwd: std::collections::HashSet<String> = sections
+        .iter()
+        .filter(|s| s.forward && has_ext(&s.relpath, ".simp"))
+        .map(|s| s.relpath.clone())
+        .collect();
 
     // One-slot caches keyed on the C emission order.
     let mut prev_fwd: Option<Section> = None; // for round-trip
@@ -1328,20 +1882,80 @@ fn run_oracle(oracle_text: &str, overrides: &Overrides) -> Vec<SectionReport> {
         }
 
         // Equivalence: a .simp forward whose stem matches the cached .map fwd.
+        // A pair that cannot be compared fails, since it would otherwise pass
+        // whatever its simplification did.
         if s.forward && has_ext(&s.relpath, ".simp") {
-            if let Some((mmap, mlive)) = prev_map.as_ref().filter(|(m, _)| {
-                m.nout == s.nout
-                    && m.npoint() == s.npoint()
-                    && path_stem(&m.relpath) == path_stem(&s.relpath)
-            }) {
-                misses.extend(compare_equiv(
-                    mlive,
-                    &live,
-                    &mmap.outputs,
-                    &s.outputs,
-                    &angular,
+            match pair_state(prev_map.as_ref().map(|(m, _)| m), &s) {
+                PairState::None => {}
+                PairState::Shape => {
+                    let (mmap, _) = prev_map.as_ref().expect("a pair has a .map");
+                    misses.push(section_miss(CheckKind::EquivShape, mmap.nout, s.nout));
+                }
+                PairState::Inputs => {
+                    // The comparison pairs rows by index, so it means nothing
+                    // unless the two forms were sampled at the same points.
+                    misses.push(section_miss(CheckKind::EquivInputs, 0, 0));
+                }
+                PairState::Ok => {
+                    let (mmap, mlive) = prev_map.as_ref().expect("a pair has a .map");
+                    let (ertol, eatol) = overrides.equiv_tol(&mmap.relpath);
+                    let r = compare_equiv(
+                        &s.inputs,
+                        mlive,
+                        &live,
+                        &mmap.outputs,
+                        &s.outputs,
+                        &angular,
+                        ertol,
+                        eatol,
+                        overrides.equiv_accept_rows(&mmap.relpath),
+                    );
+                    misses.extend(r.misses);
+                    // A pair whose recorded outputs agree, with a value, at
+                    // too few inputs is barely compared, so it fails unless
+                    // the overrides file accepts it, and an override for a
+                    // pair that is compared is stale. Both depend only on the
+                    // recorded values.
+                    let waived = overrides.equiv_off(&mmap.relpath);
+                    if r.nagree < MIN_CHECKED_INPUTS && !waived {
+                        misses.push(section_miss(
+                            CheckKind::EquivNever,
+                            r.nagree,
+                            MIN_CHECKED_INPUTS,
+                        ));
+                    } else if r.nagree >= MIN_CHECKED_INPUTS && waived {
+                        misses.push(section_miss(
+                            CheckKind::EquivOverride,
+                            r.nagree,
+                            MIN_CHECKED_INPUTS,
+                        ));
+                    }
+                    equiv_ran = true;
+                }
+            }
+        }
+
+        // A .map with no .simp partner is checked only against its recorded
+        // outputs, so those must give a value at enough inputs to pin
+        // something; the same rules apply as to a pair.
+        if s.forward
+            && has_ext(&s.relpath, ".map")
+            && !simp_fwd.contains(&format!("{}.simp", path_stem(&s.relpath)))
+        {
+            let nvalued = valued_inputs(&s);
+            let waived = overrides.values_off(&s.relpath);
+            if nvalued < MIN_CHECKED_INPUTS && !waived {
+                misses.push(section_miss(
+                    CheckKind::ValuesNever,
+                    nvalued,
+                    MIN_CHECKED_INPUTS,
                 ));
-                equiv_ran = true;
+            } else if nvalued >= MIN_CHECKED_INPUTS && waived {
+                misses.push(section_miss(
+                    CheckKind::ValuesOverride,
+                    nvalued,
+                    MIN_CHECKED_INPUTS,
+                ));
             }
         }
 
@@ -1393,11 +2007,9 @@ mod driver_tests {
     fn runs_framesets_oracle_without_panicking() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/oracle");
         let oracle = std::fs::read_to_string(format!("{dir}/framesets.oracle")).unwrap();
-        let ov = parse_overrides(
-            &std::fs::read_to_string(format!("{dir}/transform_oracle_overrides.txt")).unwrap(),
-        );
+        let ov = committed_overrides(dir);
         let reports = run_oracle(&oracle, &ov);
-        assert_eq!(reports.len(), 357, "framesets.oracle has 357 sections");
+        assert_eq!(reports.len(), 367, "framesets.oracle has 367 sections");
     }
 }
 
@@ -1406,6 +2018,14 @@ fn check_name(c: CheckKind) -> &'static str {
         CheckKind::GoldenFwd => "golden-fwd",
         CheckKind::GoldenInv => "golden-inv",
         CheckKind::Equivalence => "equivalence",
+        CheckKind::EquivRecorded => "equiv-recorded",
+        CheckKind::EquivStale => "equiv-rows",
+        CheckKind::EquivNever => "equiv-never",
+        CheckKind::EquivOverride => "equiv-override",
+        CheckKind::EquivShape => "equiv-shape",
+        CheckKind::EquivInputs => "equiv-inputs",
+        CheckKind::ValuesNever => "values-never",
+        CheckKind::ValuesOverride => "values-override",
         CheckKind::RoundTrip => "round-trip",
     }
 }
@@ -1610,10 +2230,7 @@ fn is_slamap_section(relpath: &str) -> bool {
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn slamap_sections_match_oracle() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/oracle");
-    let ov = parse_overrides(
-        &std::fs::read_to_string(format!("{dir}/transform_oracle_overrides.txt"))
-            .expect("overrides file present"),
-    );
+    let ov = committed_overrides(dir);
     let text =
         std::fs::read_to_string(format!("{dir}/simplify_fixtures.oracle")).expect("oracle present");
     let reports = run_oracle(&text, &ov);
@@ -1785,8 +2402,8 @@ const HEAD_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// `.head` sections the gate compares, exactly, so that a rename, deletion or
 /// addition of a fixture fails it; then the round-trip and equivalence checks
 /// those sections run.
-const HEAD_SECTION_FLOOR: usize = 407;
-const HEAD_RTRIP_CHECKS: usize = 200;
+const HEAD_SECTION_FLOOR: usize = 417;
+const HEAD_RTRIP_CHECKS: usize = 205;
 const HEAD_EQUIV_CHECKS: usize = 0;
 
 /// Is this oracle section a `.head` FITS-read fixture?
@@ -1802,10 +2419,7 @@ fn is_head_section(relpath: &str) -> bool {
 #[test]
 fn head_sections_match_oracle() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/oracle");
-    let ov = parse_overrides(
-        &std::fs::read_to_string(format!("{dir}/transform_oracle_overrides.txt"))
-            .expect("overrides file present"),
-    );
+    let ov = committed_overrides(dir);
     let text = std::fs::read_to_string(format!("{dir}/headers.oracle")).expect("oracle present");
     let reports = run_oracle(&text, &ov);
 
@@ -1887,13 +2501,15 @@ fn head_sections_match_oracle() {
 const SIMPLIFY_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 
 /// Simplify-corpus sections the gate compares, exactly, so that a rename,
-/// deletion or addition of a fixture fails it. Of the 2265 sections, 277 are
-/// `.head` and 136 are SlaMap, leaving 1852; the gate leaves out the 12 of the
-/// `UNTRANSFORMABLE` ones. The round-trip and equivalence counts after it are
-/// the checks those sections run, which depend on the oracle's section order.
-const SIMPLIFY_SECTION_FLOOR: usize = 1918;
-const SIMPLIFY_RTRIP_CHECKS: usize = 169;
-const SIMPLIFY_EQUIV_CHECKS: usize = 324;
+/// deletion or addition of a fixture fails it: every section `is_simplify_section`
+/// admits, which leaves out the `.head` and SlaMap sections, less the
+/// `UNTRANSFORMABLE` ones. The number is read from the regenerated oracles at
+/// each pin move, not derived. The round-trip and equivalence counts after
+/// it are the checks those sections run, which depend on the oracle's
+/// section order.
+const SIMPLIFY_SECTION_FLOOR: usize = 1926;
+const SIMPLIFY_RTRIP_CHECKS: usize = 174;
+const SIMPLIFY_EQUIV_CHECKS: usize = 323;
 
 /// Is this oracle section part of the simplify corpus (a `simplify/`
 /// relpath or a top-level `.ast`/`.map`/`.simp` fixture)? This is everything
@@ -1953,10 +2569,7 @@ fn deferred_fixtures_still_fail_to_load() {
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn simplify_sections_match_oracle() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/oracle");
-    let ov = parse_overrides(
-        &std::fs::read_to_string(format!("{dir}/transform_oracle_overrides.txt"))
-            .expect("overrides file present"),
-    );
+    let ov = committed_overrides(dir);
     let mut reports = Vec::new();
     for name in [
         "simplify_fixtures.oracle",
@@ -2068,7 +2681,7 @@ fn every_oracle_section_is_gated() {
         ungated.is_empty(),
         "oracle sections covered by no gate:\n{ungated:?}",
     );
-    assert_eq!(total, 2475, "gates must span every section");
+    assert_eq!(total, 2493, "gates must span every section");
 }
 
 /// Fixtures the generator scans that have no oracle section, each with its
@@ -2362,10 +2975,7 @@ fn fma_substitutions_replace_rows_that_really_differ() {
 #[ignore = "investigative: measures Rust-vs-C transform divergence; run with --ignored"]
 fn transform_oracle_report() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/oracle");
-    let ov = parse_overrides(
-        &std::fs::read_to_string(format!("{dir}/transform_oracle_overrides.txt"))
-            .expect("overrides file present"),
-    );
+    let ov = committed_overrides(dir);
     let mut reports = Vec::new();
     for name in [
         "simplify_fixtures.oracle",

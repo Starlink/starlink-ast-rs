@@ -439,6 +439,73 @@ RESTWAV = 4.9998742161440962E-7 / [m] Rest wavelength";
     );
 }
 
+/// A spectral axis described by a GrismMap whose reference ray leaves the
+/// grism at grazing diffraction cannot be written to FITS, although the
+/// GrismMap gives a wavelength for every pixel.
+///
+/// A 1000 lines/mm grating in second order diffracts the reference wavelength
+/// of 500 nm at sin beta_r = 1 exactly, so the GrismMap's rate at its
+/// reference wavelength is undefined while the wavelengths of the pixels on
+/// either side are not (the dispersion curve folds at the reference pixel).
+/// The grism algorithm forms the axis scale from that rate, so the C library
+/// writes no header: the write must write nothing, and in particular no
+/// `WAVE-GRI` axis whose scale would be formed from the undefined rate.
+/// The wavelengths asserted are the reference library's at `f1473813`, which
+/// show the fixture transforms before the write refuses it.
+///
+/// No C ancestor: the companion of `an_undiffracted_grism_writes_no_header`,
+/// whose grism gives no wavelength at any pixel and so is dropped before the
+/// rate is formed.
+#[test]
+fn a_grism_at_grazing_diffraction_writes_no_header() {
+    let mut pixel = BasicFrameBuilder::new(1).build().unwrap();
+    Frame::set_domain(&mut pixel, "GRID").unwrap();
+    let mut spec = SpecFrame::new(SpecSystem::Wavelen);
+    spec.set_unit(1, "m").unwrap();
+    let grism = GrismMap::new(1.0, 0.0, 5.0e-7, 0.0, 1.0e6, 2, 0.0, 0.1);
+    let to_grism_param = WinMap::from_corners(&[1.0], &[1000.0], &[-0.5], &[0.5]).unwrap();
+    let map = to_grism_param.then(Box::new(grism)).unwrap();
+    let mut fs = FrameSet::new(Box::new(pixel));
+    fs.add_frame(FrameRef::Base, Box::new(map), Box::new(spec))
+        .unwrap();
+
+    let pix = PointSet::from_rows([[1.0], [500.5], [1000.0]]);
+    let want = [
+        4.67302820896257e-07,
+        4.975020826390128e-07,
+        4.226559596865836e-07,
+    ];
+    let out = fs.transform(&pix, true).unwrap();
+    for (k, w) in want.iter().enumerate() {
+        let got = out.point(k)[0];
+        assert!(
+            (got - w).abs() <= 1.0e-12 * w,
+            "pixel {} gives {got}, the reference library {w}",
+            pix.point(k)[0]
+        );
+    }
+
+    let mut fc = FitsChan::new().unwrap();
+    fc.set_encoding(Encoding::FitsWcs);
+    fc.put_fits("NAXIS   =                    1", false)
+        .unwrap();
+    fc.put_fits("NAXIS1  =                 1000", false)
+        .unwrap();
+    let n = fc
+        .write(&starlink_ast::AnyObject::FrameSet(fs))
+        .expect("write should not error");
+    fc.clear_card().unwrap();
+    assert_eq!(
+        n, 0,
+        "a grism at grazing diffraction must write no description"
+    );
+    assert_eq!(
+        fc.get_fits_s(Some("CTYPE1")).unwrap(),
+        None,
+        "a grism at grazing diffraction must write no CTYPE1"
+    );
+}
+
 // ===========================================================================
 // SIP descriptions must be validated over the image
 //

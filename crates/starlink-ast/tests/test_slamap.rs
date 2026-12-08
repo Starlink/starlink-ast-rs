@@ -719,14 +719,13 @@ fn matrix_op_longitude_is_normalized_to_0_2pi() {
     let out = m.transform(&pin, true).unwrap();
     let got = out.point(0)[0];
     assert!((0.0..2.0 * PI).contains(&got), "lon in [0,2pi): {got}");
-    // palPrec for equal epochs is not bit-exactly the identity: eraPmat06
-    // evaluates the precession polynomials even at t=0, so PREC(2000,2000)
-    // carries an ~1e-7 rotation. The exact C-oracle output for this point is
-    // 5.2831853953259547 (palDranrm applied to the precessed longitude), which
-    // Rust reproduces to the last bit because pal::prec is a bit-for-bit
-    // port of palPrec. Assert against that golden, not the raw input.
+    // palPrec forms PB(EP1)*transpose(PB(EP0)), which is the identity for
+    // equal epochs, so the output is palDranrm(-1.0) = 2*pi - 1. The exact
+    // C-oracle output for this point is 5.2831853071795862, which Rust
+    // reproduces to the last bit because pal::prec is a bit-for-bit port of
+    // palPrec. Assert against that golden, not the raw input.
     // Shortest literal that round-trips to the same f64 as the C printout.
-    const GOLDEN_PREC_LON: f64 = 5.283_185_395_325_955;
+    const GOLDEN_PREC_LON: f64 = 5.283_185_307_179_586;
     assert_close(got, GOLDEN_PREC_LON, 1e-9, "PREC lon matches C golden");
 }
 
@@ -737,7 +736,8 @@ fn matrix_op_longitude_is_normalized_to_0_2pi() {
 fn eqecl_matches_c_off_j2000() {
     // MJD 55197.0 = 2010-01-01, ~10 years from J2000.0. Golden values from
     // a C probe of palSlaMap EQECL at this date for (ra,dec) = (83deg,22deg)
-    // linked against reference/starlink-ast/build-ast/libast.so.
+    // linked against reference/starlink-ast/build/libast.so at f1473813,
+    // whose palPrec applies no frame bias.
     let date = 55197.0;
     let mut m = SlaMap::new();
     m.add(SlaCvtType::Eqecl, &[date]).unwrap();
@@ -747,8 +747,8 @@ fn eqecl_matches_c_off_j2000() {
             .map(|p| p.as_slice()),
     );
     let out = m.transform(&pin, true).unwrap();
-    const GOLDEN_LON: f64 = 1.459_968_862_726_898;
-    const GOLDEN_LAT: f64 = -0.022_347_584_010_998_657;
+    const GOLDEN_LON: f64 = 1.459_968_827_644_389;
+    const GOLDEN_LAT: f64 = -0.022_347_539_627_053_374;
     assert_angle_close(out.point(0)[0], GOLDEN_LON, 1e-9, "ecl lon");
     assert_close(out.point(0)[1], GOLDEN_LAT, 1e-9, "ecl lat");
 }

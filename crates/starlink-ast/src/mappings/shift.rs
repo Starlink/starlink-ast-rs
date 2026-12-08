@@ -9,7 +9,7 @@ use crate::error::AstResult;
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{ast_equal_rel, is_bad};
 use super::unit::UnitMap;
 use super::unitnormmap::try_merge_into_unitnormmap;
 use super::winmap::{compose_linear, extract_linear_params};
@@ -184,16 +184,18 @@ impl Mapping for ShiftMap {
         if self.shift.len() != other.shift.len() {
             return false;
         }
+        // shiftmap.c Equal: a shift carries the units of its axis, so the
+        // comparison has no absolute floor.
         if self.inverted == other.inverted {
             self.shift
                 .iter()
                 .zip(&other.shift)
-                .all(|(a, b)| ast_equal(*a, *b))
+                .all(|(a, b)| ast_equal_rel(*a, *b))
         } else {
             self.shift
                 .iter()
                 .zip(&other.shift)
-                .all(|(a, b)| ast_equal(*a, -b))
+                .all(|(a, b)| ast_equal_rel(*a, -b))
         }
     }
 
@@ -323,7 +325,9 @@ impl Mapping for ShiftMap {
                 };
                 combined.push(s1 + s2);
             }
-            if combined.iter().all(|&s| ast_equal(s, 0.0)) {
+            // A shift carries the units of its axis: only an exact zero is
+            // no shift (winmap.c MapMerge, which C's ShiftMap merge reaches).
+            if combined.iter().all(|&s| s == 0.0) {
                 return Some(Box::new(UnitMap::within_limit(self.shift.len())));
             }
             return Some(Box::new(ShiftMap::within_limit(combined)));

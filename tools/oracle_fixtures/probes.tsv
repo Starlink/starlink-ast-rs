@@ -91,7 +91,7 @@ plot_attrs_probe	fast	build	-	-	crates/starlink-ast/tests/plot_attrs_oracle/case
 plot_border_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_border_oracle/cases.rs	-
 plot_construct_probe	fast	build	-	-	crates/starlink-ast/tests/plot_construct_oracle/cases.rs	-
 plot_curve_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_curve_oracle/cases.rs	-
-plot_frame_methods_probe	plain	tools	-	-	crates/starlink-ast/tests/plot_frame_methods_oracle/cases.rs	prints the current time
+plot_frame_methods_probe	plain	tools	-	-	crates/starlink-ast/tests/plot_frame_methods_oracle/cases.rs	-
 plot_grid_values_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_grid_values_oracle/cases.rs	-
 plot_methods_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_methods_oracle/cases.rs	-
 plot_native_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_native_oracle/cases.rs	-

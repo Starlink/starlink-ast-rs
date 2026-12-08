@@ -567,12 +567,15 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_sky_convert.rs",
         "FK_SLICE_DRIFT_LICENSED",
-        306,
+        318,
         "conversions through FK4 whose SlaMap FK45Z or FK54Z step runs on vectorized \
          kernels, whose sines, cosines and arctangents are each within 1 ULP of the \
          exact value where C's come from libm: compared within 1.33e-15 radian, the \
          most measured (FK_MEASURED_BOUND), each case failing if it matches C \
-         exactly; no value changes between bad and good",
+         exactly; no value changes between bad and good. Re-measured on macOS \
+         aarch64 at f1473813, whose precession matrix changes the bits that reach \
+         the FK steps: 15 cases returned to C's bits and 27 moved off them, by at \
+         most 8 ULP, 6.7e-16 radian",
     ),
     (
         "test_frame_in_map_slot.rs",
@@ -864,10 +867,10 @@ fn every_relaxation_is_the_size_the_ledger_says() {
     }
     for (what, got, _reason) in manifest_relaxations() {
         let want = match what {
-            "simplify manifest: skip_string_compare" => 156,
-            "simplify manifest: negative fixtures stripping IsSimp" => 158,
+            "simplify manifest: skip_string_compare" => 157,
+            "simplify manifest: negative fixtures stripping IsSimp" => 159,
             "simplify manifest: astequal compare mode" => 2,
-            "wcsconv manifest: astequal compare mode" => 12,
+            "wcsconv manifest: astequal compare mode" => 13,
             other => panic!("unledgered manifest relaxation: {other}"),
         };
         if got != want {

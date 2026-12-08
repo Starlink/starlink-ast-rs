@@ -30,6 +30,8 @@ use starlink_ast::frames::{FrameRef, FrameSearch, SkyFrame, SkySystem};
 /// the most measured, or as other cases are off the capture platform, and
 /// fails if it matches C exactly, so the list cannot go stale. Each entry's
 /// comment gives its own largest difference, in ULP and in radians.
+/// The list was last measured on macOS aarch64 against the reference library
+/// at f1473813, whose precession matrix changes the bits that reach the FK steps.
 ///
 /// Fields: configuration, from System, to System, to AlignSystem.
 type FkLicence = (usize, &'static str, &'static str, Option<&'static str>);
@@ -44,6 +46,8 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "J2000", "FK4-NO-E", None),  // 2 ULP, 2.2e-16
     (0, "GAPPT", "FK4", None),  // 1 ULP, 8.9e-16
     (0, "GAPPT", "FK4-NO-E", None),  // 1 ULP, 8.9e-16
+    (0, "ECLIPTIC", "FK4", None),  // 4 ULP, 4.4e-16
+    (0, "ECLIPTIC", "FK4-NO-E", None),  // 4 ULP, 4.4e-16
     (0, "HELIOECLIPTIC", "FK4", None),  // 1 ULP, 8.9e-16
     (0, "HELIOECLIPTIC", "FK4-NO-E", None),  // 1 ULP, 8.9e-16
     (0, "SUPERGALACTIC", "FK4", None),  // 2 ULP, 4.4e-16
@@ -52,6 +56,7 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "ICRS", "FK5", Some("FK4")),  // 1 ULP, 1.1e-16
     (0, "ICRS", "J2000", Some("FK4")),  // 1 ULP, 1.1e-16
     (0, "ICRS", "GAPPT", Some("FK4")),  // 2 ULP, 2.2e-16
+    (0, "ICRS", "ECLIPTIC", Some("FK4")),  // 1 ULP, 1.1e-16
     (0, "ICRS", "HELIOECLIPTIC", Some("FK4")),  // 2 ULP, 2.2e-16
     (0, "ICRS", "GALACTIC", Some("FK4")),  // 31 ULP, 5.4e-17
     (0, "ICRS", "SUPERGALACTIC", Some("FK4")),  // 1 ULP, 4.4e-16
@@ -66,6 +71,15 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "FK4-NO-E", "ICRS", Some("FK4")),  // 1 ULP, 1.1e-16
     (0, "FK4-NO-E", "GALACTIC", Some("FK4")),  // 63 ULP, 1.1e-16
     (0, "FK4-NO-E", "SUPERGALACTIC", Some("FK4")),  // 1 ULP, 2.8e-17
+    (0, "FK5", "ICRS", Some("FK4")),  // 1 ULP, 2.2e-16
+    (0, "FK5", "FK5", Some("FK4")),  // 1 ULP, 1.1e-16
+    (0, "FK5", "J2000", Some("FK4")),  // 1 ULP, 2.2e-16
+    (0, "FK5", "GAPPT", Some("FK4")),  // 2 ULP, 4.4e-16
+    (0, "FK5", "ECLIPTIC", Some("FK4")),  // 3 ULP, 1.1e-16
+    (0, "FK5", "HELIOECLIPTIC", Some("FK4")),  // 2 ULP, 5.6e-17
+    (0, "FK5", "GALACTIC", Some("FK4")),  // 5 ULP, 4.4e-16
+    (0, "FK5", "SUPERGALACTIC", Some("FK4")),  // 8 ULP, 4.4e-16
+    (0, "FK5", "AZEL", Some("FK4")),  // 3 ULP, 6.7e-16
     (0, "GAPPT", "ICRS", Some("FK4")),  // 3 ULP, 3.3e-16
     (0, "GAPPT", "FK4", Some("FK4")),  // 2 ULP, 2.2e-16
     (0, "GAPPT", "FK4-NO-E", Some("FK4")),  // 1 ULP, 1.1e-16
@@ -77,8 +91,6 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "GAPPT", "GALACTIC", Some("FK4")),  // 48 ULP, 1.7e-16
     (0, "GAPPT", "AZEL", Some("FK4")),  // 1 ULP, 4.4e-16
     (0, "ECLIPTIC", "ICRS", Some("FK4")),  // 1 ULP, 2.2e-16
-    (0, "ECLIPTIC", "FK4", Some("FK4")),  // 3 ULP, 4.4e-16
-    (0, "ECLIPTIC", "FK4-NO-E", Some("FK4")),  // 2 ULP, 4.4e-16
     (0, "ECLIPTIC", "FK5", Some("FK4")),  // 3 ULP, 6.7e-16
     (0, "ECLIPTIC", "J2000", Some("FK4")),  // 1 ULP, 4.4e-16
     (0, "ECLIPTIC", "GAPPT", Some("FK4")),  // 1 ULP, 4.4e-16
@@ -129,6 +141,7 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "ICRS", "FK5", Some("FK4-NO-E")),  // 1 ULP, 1.1e-16
     (0, "ICRS", "J2000", Some("FK4-NO-E")),  // 1 ULP, 1.1e-16
     (0, "ICRS", "GAPPT", Some("FK4-NO-E")),  // 2 ULP, 2.2e-16
+    (0, "ICRS", "ECLIPTIC", Some("FK4-NO-E")),  // 1 ULP, 1.1e-16
     (0, "ICRS", "HELIOECLIPTIC", Some("FK4-NO-E")),  // 2 ULP, 2.2e-16
     (0, "ICRS", "GALACTIC", Some("FK4-NO-E")),  // 31 ULP, 5.4e-17
     (0, "ICRS", "SUPERGALACTIC", Some("FK4-NO-E")),  // 1 ULP, 4.4e-16
@@ -143,6 +156,13 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "FK4-NO-E", "ICRS", Some("FK4-NO-E")),  // 1 ULP, 1.1e-16
     (0, "FK4-NO-E", "GALACTIC", Some("FK4-NO-E")),  // 63 ULP, 1.1e-16
     (0, "FK4-NO-E", "SUPERGALACTIC", Some("FK4-NO-E")),  // 1 ULP, 2.8e-17
+    (0, "FK5", "ICRS", Some("FK4-NO-E")),  // 1 ULP, 2.2e-16
+    (0, "FK5", "J2000", Some("FK4-NO-E")),  // 1 ULP, 2.2e-16
+    (0, "FK5", "GAPPT", Some("FK4-NO-E")),  // 2 ULP, 4.4e-16
+    (0, "FK5", "HELIOECLIPTIC", Some("FK4-NO-E")),  // 2 ULP, 5.6e-17
+    (0, "FK5", "GALACTIC", Some("FK4-NO-E")),  // 5 ULP, 4.4e-16
+    (0, "FK5", "SUPERGALACTIC", Some("FK4-NO-E")),  // 8 ULP, 4.4e-16
+    (0, "FK5", "AZEL", Some("FK4-NO-E")),  // 3 ULP, 6.7e-16
     (0, "GAPPT", "ICRS", Some("FK4-NO-E")),  // 3 ULP, 3.3e-16
     (0, "GAPPT", "FK4", Some("FK4-NO-E")),  // 2 ULP, 2.2e-16
     (0, "GAPPT", "FK4-NO-E", Some("FK4-NO-E")),  // 1 ULP, 1.1e-16
@@ -154,12 +174,8 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "GAPPT", "GALACTIC", Some("FK4-NO-E")),  // 48 ULP, 1.7e-16
     (0, "GAPPT", "AZEL", Some("FK4-NO-E")),  // 1 ULP, 4.4e-16
     (0, "ECLIPTIC", "ICRS", Some("FK4-NO-E")),  // 1 ULP, 2.2e-16
-    (0, "ECLIPTIC", "FK4", Some("FK4-NO-E")),  // 3 ULP, 4.4e-16
-    (0, "ECLIPTIC", "FK4-NO-E", Some("FK4-NO-E")),  // 2 ULP, 4.4e-16
-    (0, "ECLIPTIC", "FK5", Some("FK4-NO-E")),  // 4 ULP, 8.9e-16
     (0, "ECLIPTIC", "J2000", Some("FK4-NO-E")),  // 1 ULP, 4.4e-16
     (0, "ECLIPTIC", "GAPPT", Some("FK4-NO-E")),  // 1 ULP, 4.4e-16
-    (0, "ECLIPTIC", "ECLIPTIC", Some("FK4-NO-E")),  // 4 ULP, 8.9e-16
     (0, "ECLIPTIC", "HELIOECLIPTIC", Some("FK4-NO-E")),  // 2 ULP, 4.4e-16
     (0, "ECLIPTIC", "GALACTIC", Some("FK4-NO-E")),  // 7 ULP, 4.4e-16
     (0, "ECLIPTIC", "SUPERGALACTIC", Some("FK4-NO-E")),  // 12 ULP, 3.3e-16
@@ -229,6 +245,8 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "J2000", "FK4-NO-E", Some("J2000")),  // 2 ULP, 2.2e-16
     (0, "GAPPT", "FK4", Some("J2000")),  // 1 ULP, 8.9e-16
     (0, "GAPPT", "FK4-NO-E", Some("J2000")),  // 1 ULP, 8.9e-16
+    (0, "ECLIPTIC", "FK4", Some("J2000")),  // 4 ULP, 4.4e-16
+    (0, "ECLIPTIC", "FK4-NO-E", Some("J2000")),  // 4 ULP, 4.4e-16
     (0, "HELIOECLIPTIC", "FK4", Some("J2000")),  // 1 ULP, 8.9e-16
     (0, "HELIOECLIPTIC", "FK4-NO-E", Some("J2000")),  // 1 ULP, 8.9e-16
     (0, "SUPERGALACTIC", "FK4", Some("J2000")),  // 2 ULP, 4.4e-16
@@ -244,27 +262,25 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "FK4-NO-E", "HELIOECLIPTIC", Some("GAPPT")),  // 2 ULP, 4.4e-16
     (0, "FK4-NO-E", "GALACTIC", Some("GAPPT")),  // 192 ULP, 1.7e-16
     (0, "FK4-NO-E", "SUPERGALACTIC", Some("GAPPT")),  // 1 ULP, 4.4e-16
+    (0, "FK5", "FK4", Some("GAPPT")),  // 1 ULP, 2.2e-16
+    (0, "FK5", "FK4-NO-E", Some("GAPPT")),  // 1 ULP, 2.2e-16
     (0, "J2000", "FK4", Some("GAPPT")),  // 2 ULP, 2.2e-16
     (0, "J2000", "FK4-NO-E", Some("GAPPT")),  // 2 ULP, 2.2e-16
     (0, "GAPPT", "FK4", Some("GAPPT")),  // 1 ULP, 2.2e-16
     (0, "GAPPT", "FK4-NO-E", Some("GAPPT")),  // 1 ULP, 2.2e-16
-    (0, "ECLIPTIC", "FK4", Some("GAPPT")),  // 1 ULP, 4.4e-16
-    (0, "ECLIPTIC", "FK4-NO-E", Some("GAPPT")),  // 2 ULP, 4.4e-16
     (0, "HELIOECLIPTIC", "FK4", Some("GAPPT")),  // 1 ULP, 2.2e-16
     (0, "HELIOECLIPTIC", "FK4-NO-E", Some("GAPPT")),  // 1 ULP, 2.2e-16
     (0, "GALACTIC", "FK4", Some("GAPPT")),  // 1 ULP, 2.2e-16
     (0, "GALACTIC", "FK4-NO-E", Some("GAPPT")),  // 1 ULP, 2.2e-16
     (0, "ICRS", "FK4-NO-E", Some("ECLIPTIC")),  // 1 ULP, 2.2e-16
     (0, "FK4-NO-E", "ICRS", Some("ECLIPTIC")),  // 2 ULP, 2.2e-16
-    (0, "FK4-NO-E", "FK4", Some("ECLIPTIC")),  // 1 ULP, 5.6e-17
-    (0, "FK4-NO-E", "FK4-NO-E", Some("ECLIPTIC")),  // 1 ULP, 5.6e-17
-    (0, "FK4-NO-E", "FK5", Some("ECLIPTIC")),  // 3 ULP, 3.3e-16
     (0, "FK4-NO-E", "J2000", Some("ECLIPTIC")),  // 3 ULP, 3.3e-16
     (0, "FK4-NO-E", "GAPPT", Some("ECLIPTIC")),  // 2 ULP, 2.2e-16
     (0, "FK4-NO-E", "ECLIPTIC", Some("ECLIPTIC")),  // 2 ULP, 2.2e-16
     (0, "FK4-NO-E", "HELIOECLIPTIC", Some("ECLIPTIC")),  // 2 ULP, 2.2e-16
     (0, "FK4-NO-E", "GALACTIC", Some("ECLIPTIC")),  // 64 ULP, 1.1e-16
     (0, "FK4-NO-E", "AZEL", Some("ECLIPTIC")),  // 1 ULP, 4.4e-16
+    (0, "FK5", "FK4-NO-E", Some("ECLIPTIC")),  // 1 ULP, 2.2e-16
     (0, "ECLIPTIC", "FK4", Some("ECLIPTIC")),  // 3 ULP, 3.3e-16
     (0, "ECLIPTIC", "FK4-NO-E", Some("ECLIPTIC")),  // 3 ULP, 3.3e-16
     (0, "SUPERGALACTIC", "FK4", Some("ECLIPTIC")),  // 1 ULP, 4.4e-16
@@ -288,8 +304,6 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "J2000", "FK4-NO-E", Some("HELIOECLIPTIC")),  // 3 ULP, 4.4e-16
     (0, "GAPPT", "FK4", Some("HELIOECLIPTIC")),  // 1 ULP, 4.4e-16
     (0, "GAPPT", "FK4-NO-E", Some("HELIOECLIPTIC")),  // 1 ULP, 4.4e-16
-    (0, "ECLIPTIC", "FK4", Some("HELIOECLIPTIC")),  // 1 ULP, 2.2e-16
-    (0, "ECLIPTIC", "FK4-NO-E", Some("HELIOECLIPTIC")),  // 1 ULP, 2.2e-16
     (0, "GALACTIC", "FK4", Some("HELIOECLIPTIC")),  // 3 ULP, 3.3e-16
     (0, "GALACTIC", "FK4-NO-E", Some("HELIOECLIPTIC")),  // 2 ULP, 2.2e-16
     (0, "ICRS", "FK4-NO-E", Some("GALACTIC")),  // 1 ULP, 2.2e-16
@@ -322,6 +336,8 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (0, "FK4-NO-E", "GALACTIC", Some("AZEL")),  // 3 ULP, 1.3e-15
     (0, "FK4-NO-E", "SUPERGALACTIC", Some("AZEL")),  // 8 ULP, 8.9e-16
     (0, "FK4-NO-E", "AZEL", Some("AZEL")),  // 1 ULP, 4.4e-16
+    (0, "FK5", "FK4", Some("AZEL")),  // 2 ULP, 2.2e-16
+    (0, "FK5", "FK4-NO-E", Some("AZEL")),  // 2 ULP, 2.2e-16
     (0, "J2000", "FK4", Some("AZEL")),  // 4 ULP, 8.9e-16
     (0, "J2000", "FK4-NO-E", Some("AZEL")),  // 4 ULP, 8.9e-16
     (0, "ECLIPTIC", "FK4", Some("AZEL")),  // 1 ULP, 1.1e-16
@@ -336,8 +352,6 @@ const FK_SLICE_DRIFT_LICENSED: &[FkLicence] = &[
     (1, "ICRS", "FK4-NO-E", None),  // 1 ULP, 2.2e-16
     (1, "J2000", "FK4", None),  // 2 ULP, 2.2e-16
     (1, "J2000", "FK4-NO-E", None),  // 2 ULP, 2.2e-16
-    (1, "ECLIPTIC", "FK4", None),  // 2 ULP, 2.2e-16
-    (1, "ECLIPTIC", "FK4-NO-E", None),  // 1 ULP, 1.1e-16
     (1, "SUPERGALACTIC", "FK4", None),  // 1 ULP, 5.6e-17
     (1, "SUPERGALACTIC", "FK4-NO-E", None),  // 1 ULP, 5.6e-17
     (1, "AZEL", "FK4", None),  // 3 ULP, 3.3e-16

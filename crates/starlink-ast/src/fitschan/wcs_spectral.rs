@@ -452,28 +452,28 @@ fn grism_spec_wcs(
     let theta = pv(6).map(|v| v * DD2R).unwrap_or(0.0);
     let gmap = GrismMap::new(nr, nrp, wcrv, alpha, g, m_order, eps, theta);
 
-    // Invert the GrismMap to get wavelength → grism-parameter. Then compose
-    // with smap (S → wavelength) to get map1 = S → grism-parameter.
-    // Mirrors C:14341-14342.
+    // Invert the GrismMap to get wavelength → grism-parameter.
     let mut gmap_inv = gmap.clone();
     gmap_inv.invert();
+
+    // The grism parameter at the reference point is -tan(theta) (FITS-WCS
+    // paper III eq. (76)). Transforming the reference wavelength with the
+    // GrismMap gives the same value only to within rounding, because it
+    // subtracts two nearly equal angles, beta_r + theta and asin of the
+    // GrismMap's own (differently rounded) value of sin(beta_r).
+    let gcrv = -crate::math::tan(gmap.grism_theta());
+
+    // The rate of change of grism parameter with respect to the S system at
+    // the reference point, dg/dS, from the inverted GrismMap (wavelength →
+    // grism parameter) and smap (S → wavelength).
+    let dg = grism_rate(&gmap_inv, smap.as_ref(), crv)?;
+    if dg == crate::constants::BAD_VALUE || dg == 0.0 {
+        return Ok(None);
+    }
+
+    // Compose smap (S → wavelength) with the inverted GrismMap to get
+    // map1 = S → grism-parameter. Mirrors C:14341-14342.
     let map1 = CmpMap::new(smap, Box::new(gmap_inv) as DynMapping, Composition::Series)?;
-
-    // Convert the reference wavelength to grism-parameter. Mirrors C:14345.
-    // Use a fresh inverted copy of gmap (forward: grism-param → wavelength;
-    // inverted: wavelength → grism-param).
-    let gcrv = {
-        let mut gmap_inv2 = gmap.clone();
-        gmap_inv2.invert();
-        let out = gmap_inv2.transform(&crate::coords::PointSet::from_rows([[wcrv]]), true)?;
-        out.point(0)[0]
-    };
-
-    // Rate of change dg/dS at the reference point. Mirrors C:14349-14350.
-    let dg = match map1.rate(&[crv], 1, 1) {
-        Ok(r) if r != crate::constants::BAD_VALUE && r != 0.0 => r,
-        _ => return Ok(None),
-    };
 
     // FITS-WCS paper III: dS/dw = 1 at the reference point, so dg/dw = dg/dS.
     // Build map2 = ZoomMap(dg) ∘ ShiftMap(gcrv): w → grism-parameter.
@@ -492,6 +492,38 @@ fn grism_spec_wcs(
         Composition::Series,
     )?;
     Ok(Some(Box::new(ret)))
+}
+
+/// The rate of change of grism parameter with respect to a spectral system
+/// at the reference point of a grism (C `GrismRate`).
+///
+/// The spectral axis of a grism is described by a GrismMap, which relates
+/// the grism parameter to wavelength, together with a Mapping from the
+/// spectral system S of the axis to that wavelength. The rate of change of
+/// grism parameter with respect to S at the reference point, dg/dS, fixes
+/// the scale of the axis (FITS-WCS paper III eq. (82)).
+///
+/// The rate is the product of the rates of change of the two Mappings. They
+/// are found separately because the rate of a CmpMap is differentiated
+/// numerically, which for a GrismMap is accurate only to about 1e-9, whereas
+/// the GrismMap provides its own rate analytically (eq. (81) at the reference
+/// wavelength). S may be any spectral system, so the Mapping from S to
+/// wavelength may itself be differentiated numerically; when S is the
+/// wavelength system used by the grism, it is linear.
+///
+/// `gmap` is the GrismMap, inverted so that it transforms wavelength into
+/// grism parameter; its reference point is at its GrismWaveR value. `smap`
+/// maps S to the wavelength used by the GrismMap, and `sref` is the value of
+/// S at the reference point. Returns `BAD_VALUE` if either rate is undefined.
+pub(crate) fn grism_rate(gmap: &GrismMap, smap: &dyn Mapping, sref: f64) -> AstResult<f64> {
+    let waver = gmap.grism_wave_r();
+    let dgdwave = gmap.rate(&[waver], 1, 1)?;
+    let dwaveds = smap.rate(&[sref], 1, 1)?;
+    if dgdwave != crate::constants::BAD_VALUE && dwaveds != crate::constants::BAD_VALUE {
+        Ok(dgdwave * dwaveds)
+    } else {
+        Ok(crate::constants::BAD_VALUE)
+    }
 }
 
 /// Build the IWC→S mapping for a FITS-WCS paper III `-LOG` spectral axis.

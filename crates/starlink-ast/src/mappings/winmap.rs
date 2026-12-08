@@ -9,7 +9,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{ast_equal_rel, is_bad};
 use super::matrix::MatrixMap;
 use super::shift::ShiftMap;
 use super::unit::UnitMap;
@@ -49,6 +49,13 @@ impl WinMap {
     /// Access the shift array.
     pub(crate) fn shifts(&self) -> &[f64] {
         &self.shifts
+    }
+
+    /// The stored shift terms, for a merge that sets one to zero after
+    /// finding it to be the rounding error of the terms that formed it
+    /// (winmap.c `MergeSeries`).
+    pub(crate) fn shifts_mut(&mut self) -> &mut [f64] {
+        &mut self.shifts
     }
 
     /// Access the scale array.
@@ -156,9 +163,34 @@ impl WinMap {
                     shifts[i] = BAD_VALUE;
                     scales[i] = BAD_VALUE;
                 } else {
-                    let s = (c2o - c1o) / denom;
-                    scales[i] = s;
-                    shifts[i] = c1o - s * c1i;
+                    let diff = c2o - c1o;
+                    let scale = diff / denom;
+                    let prod = scale * c1i;
+                    let mut shift = c1o - prod;
+                    // The shift is the difference of two values that are
+                    // equal if the two windows differ only in scale. It is
+                    // then zero but for rounding, and what is left depends
+                    // on how each operation above was rounded, not on the
+                    // windows. So find the uncertainty of the shift, taking
+                    // each corner, and the result of each operation, to be
+                    // good to one unit in its last place, and set the shift
+                    // to zero if it is no larger than that (winmap.c
+                    // astInitWinMap). Each uncertainty is held as the
+                    // absolute value of the value it refers to, and the
+                    // factor of one unit in the last place is applied at
+                    // the end. First that of the scale, from the two
+                    // differences and their ratio; then that of the shift,
+                    // from the corner of each window, the scale and the
+                    // product.
+                    let mut unc = (c1o.abs() + c2o.abs() + diff.abs()) / denom.abs()
+                        + scale.abs() * (c1i.abs() + c2i.abs() + denom.abs()) / denom.abs()
+                        + scale.abs();
+                    unc = c1o.abs() + 2.0 * prod.abs() + unc * c1i.abs();
+                    if unc <= f64::MAX && shift.abs() <= f64::EPSILON * unc {
+                        shift = 0.0;
+                    }
+                    scales[i] = scale;
+                    shifts[i] = shift;
                 }
             }
         }
@@ -338,8 +370,8 @@ impl Mapping for WinMap {
             return false;
         }
         let same = |s1: &[f64], c1: &[f64], s2: &[f64], c2: &[f64]| {
-            s1.iter().zip(s2).all(|(a, b)| ast_equal(*a, *b))
-                && c1.iter().zip(c2).all(|(a, b)| ast_equal(*a, *b))
+            s1.iter().zip(s2).all(|(a, b)| ast_equal_rel(*a, *b))
+                && c1.iter().zip(c2).all(|(a, b)| ast_equal_rel(*a, *b))
         };
         // winmap.c Equal: identical stored terms are equal only with the
         // same Invert flag, so a self-inverse WinMap differs from its
@@ -412,12 +444,12 @@ impl Mapping for WinMap {
                         .shifts
                         .iter()
                         .zip(&ow.shifts)
-                        .all(|(a, b)| ast_equal(*a, *b))
+                        .all(|(a, b)| ast_equal_rel(*a, *b))
                     && self
                         .scales
                         .iter()
                         .zip(&ow.scales)
-                        .all(|(a, b)| ast_equal(*a, *b))
+                        .all(|(a, b)| ast_equal_rel(*a, *b))
                 {
                     return Some(Box::new(UnitMap::within_limit(self.shifts.len())));
                 }
@@ -563,10 +595,11 @@ pub(crate) fn extract_linear_params(
 /// This is the result of applying mapping 1 (`s1`, `c1`) first, then
 /// mapping 2 (`s2`, `c2`) second.
 ///
-/// `snap` applies C `WinWin`'s rounding checks (winmap.c:4033-4040): a
-/// near-zero shift (relative to the geometric mean of the two input shifts)
-/// snaps to 0 and a near-unity scale snaps to 1. Only the series merge of
-/// two WinMaps has these checks in C — `WinShift`, `WinZoom`, `WinUnit`,
+/// `snap` applies C `WinWin`'s rounding check (winmap.c): a scale that is
+/// one but for rounding snaps to 1. A shift that is zero but for rounding
+/// is left to the caller, which knows what went into it (`MergeSeries`'s
+/// uncertainty tracking in `winmap_merge`). Only the series merge of two
+/// WinMaps has the check in C — `WinShift`, `WinZoom`, `WinUnit`,
 /// `WinDiagMat` (winmap.c), `MatWin2` (matrixmap.c) and the zoommap.c
 /// absorption arithmetic all fold terms without snapping, so callers pass
 /// `snap` only for the WinMap+WinMap pair (including a nominated ShiftMap,
@@ -631,14 +664,8 @@ fn compose_linear_terms(
         new_scales[i] = c2[i] * c1[i];
         new_shifts[i] = c2[i] * s1[i] + s2[i];
 
-        if snap {
-            let amean = crate::math::sqrt((s1[i] * s2[i]).abs());
-            if new_shifts[i].abs() < amean * 1e-15 {
-                new_shifts[i] = 0.0;
-            }
-            if (new_scales[i] - 1.0).abs() < 1e-15 {
-                new_scales[i] = 1.0;
-            }
+        if snap && (new_scales[i] - 1.0).abs() < 1e-15 {
+            new_scales[i] = 1.0;
         }
     }
     (new_shifts, new_scales)
@@ -648,26 +675,28 @@ fn compose_linear_terms(
 ///
 /// Returns a `UnitMap` if the result is the identity, a `ShiftMap` if all
 /// scales are unity, a `ZoomMap` / diagonal `MatrixMap` if all shifts are
-/// zero, otherwise a `WinMap`.
+/// zero, otherwise a `WinMap`. The tests are those of the C narrowing steps
+/// this stands in for: a shift is zero only if exactly zero (winmap.c
+/// MapMerge's diagonal test), and scales are compared by AST's relative
+/// tolerance alone (winmap.c's ShiftMap step and matrixmap.c's ZoomMap
+/// step), since a term carries the units of its axis.
 pub(crate) fn finalize_linear(new_shifts: Vec<f64>, new_scales: Vec<f64>) -> Option<DynMapping> {
     let n = new_shifts.len();
 
     // Check if the result is the identity.
-    if new_scales.iter().all(|&s| ast_equal(s, 1.0))
-        && new_shifts.iter().all(|&s| ast_equal(s, 0.0))
-    {
+    if new_scales.iter().all(|&s| ast_equal_rel(s, 1.0)) && new_shifts.iter().all(|&s| s == 0.0) {
         return Some(Box::new(UnitMap::within_limit(n)));
     }
 
     // Pure shift: all scales are 1.
-    if new_scales.iter().all(|&s| ast_equal(s, 1.0)) {
+    if new_scales.iter().all(|&s| ast_equal_rel(s, 1.0)) {
         return Some(Box::new(ShiftMap::within_limit(new_shifts)));
     }
 
     // Pure scale (all shifts are 0): zoom or diagonal matrix.
-    if new_shifts.iter().all(|&s| ast_equal(s, 0.0)) && n > 0 {
+    if new_shifts.iter().all(|&s| s == 0.0) && n > 0 {
         let first = new_scales[0];
-        if (1..n).all(|i| ast_equal(new_scales[i], first)) {
+        if (1..n).all(|i| ast_equal_rel(new_scales[i], first)) {
             if let Ok(zm) = ZoomMap::new(n, first) {
                 return Some(Box::new(zm));
             }

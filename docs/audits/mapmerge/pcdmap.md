@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/pcdmap.c
 Rust: crates/starlink-ast/src/mappings/pcdmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 2cdc7ceb
+Citations: verified against pin f1473813
 Extension points: classified
 
 Uncited C steps:
@@ -153,7 +153,7 @@ C's `astGetClass( smc0 ) == astGetClass( mc[0] )` compares — C interns class
 names, so that is a pointer comparison of identities, not a string compare.
 
 This is the same rule `MatrixMap` and `WinMap` apply in their own swap halves
-(`matrix_merge.rs:955-1002 (fn try_speculative_swap)`, `winmap_merge.rs:820-872 (fn try_speculative_swap)`), and
+(`matrix_merge.rs:955-1002 (fn try_speculative_swap)`, `winmap_merge.rs:989-1041 (fn try_speculative_swap)`), and
 PcdMap now shares their shape rather than declining the case.
 
 ## Row 27 and row 34 — the swap arithmetic forms the factor the list applies

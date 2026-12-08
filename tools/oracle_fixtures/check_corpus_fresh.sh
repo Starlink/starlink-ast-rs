@@ -11,6 +11,9 @@
 #
 #   ./tools/oracle_fixtures/check_corpus_fresh.sh [build-dir]
 set -e
+# A conda environment's compiler settings break these links: its LDFLAGS put
+# its own libast_pal and libast_cminpack ahead of the ones built here.
+unset CC CFLAGS CPPFLAGS LDFLAGS CXX
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DEST=${1:-${TMPDIR:-/tmp}/ast-corpus-oracle}
 SRC=$HERE/reference/starlink-ast

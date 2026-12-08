@@ -17,7 +17,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{MXLOADEL, Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{ast_equal, ast_equal_rel, is_bad};
 use super::perm::PermMap;
 use super::unit::UnitMap;
 use super::winmap::WinMap;
@@ -554,6 +554,63 @@ impl MatrixMap {
         Some((0..ncol).filter(|&c| used[c]).collect())
     }
 
+    /// Transform the shift terms of a WinMap through this MatrixMap, in the
+    /// direction `forward`, for a WinMap being moved to the other side of
+    /// it (matrixmap.c `astMtrTranShift`, used by its `MatWin` and winmap.c's
+    /// `WinMat`).
+    ///
+    /// Each new shift term is a sum of products of the old terms with matrix
+    /// elements, which may cancel. Whether what is left is a value or the
+    /// rounding error of the products depends on how each was rounded, and
+    /// so on whether the compiler contracts a multiply and an add, which
+    /// must not change a simplified Mapping. So each term is also
+    /// transformed alone, to find the products that make up each sum, and a
+    /// sum no larger than the rounding error of its products is set to zero:
+    /// one unit in the last place of each product for its own rounding and
+    /// one for each addition it takes part in, which with `nin` terms is
+    /// `3 + (nin - 2)` times the sum of the absolute values of the products.
+    /// A term with a bad product is left as transformed.
+    pub(crate) fn mtr_tran_shift(&self, shifts: &[f64], forward: bool) -> AstResult<Vec<f64>> {
+        let nin = shifts.len();
+        let result = self.transform(&PointSet::from_rows([shifts]), forward)?;
+        let nout = result.ncoord();
+        let mut out: Vec<f64> = (0..nout).map(|i| result.point(0)[i]).collect();
+
+        // Point j holds term j on axis j and zero elsewhere, so its
+        // transform is the contribution of term j to each sum.
+        let rows: Vec<Vec<f64>> = (0..nin)
+            .map(|j| {
+                (0..nin)
+                    .map(|i| if i == j { shifts[j] } else { 0.0 })
+                    .collect()
+            })
+            .collect();
+        let products = self.transform(&PointSet::from_rows(rows), forward)?;
+
+        for (i, sum) in out.iter_mut().enumerate() {
+            let mut size = 0.0;
+            let mut all_good = true;
+            for j in 0..nin {
+                let p = products.point(j)[i];
+                if p == BAD_VALUE {
+                    all_good = false;
+                    break;
+                }
+                size += p.abs();
+            }
+            if all_good && *sum != BAD_VALUE {
+                let mut unc = 3.0 * size;
+                if nin > 2 {
+                    unc += (nin - 2) as f64 * size;
+                }
+                if unc <= f64::MAX && sum.abs() <= f64::EPSILON * unc {
+                    *sum = 0.0;
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// The product [`mtr_mult`](MatrixMap::mtr_mult) gives, or `None` if
     /// either matrix, in the direction its MatrixMap is used, is undefined
     /// or has an element with no value, or the product has one.
@@ -951,6 +1008,56 @@ fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
     }
 }
 
+/// Whether two `nrow` by `ncol` matrices, stored row by row, are the same
+/// (matrixmap.c `SameMatrix`).
+///
+/// Two elements are the same if they are equal by AST's relative tolerance
+/// alone, or if they differ by no more than `1.0E-12` of the largest absolute
+/// value in their row or in their column, over both matrices, whichever is
+/// smaller: a difference that is negligible beside the other elements it is
+/// combined with. A bad element is the same only as another bad element.
+// The index loops and the negated comparison, which is false for a NaN
+// difference, are C's.
+#[allow(clippy::needless_range_loop, clippy::neg_cmp_op_on_partial_ord)]
+fn same_matrix(nrow: usize, ncol: usize, mat1: &[f64], mat2: &[f64]) -> bool {
+    let mut rowmax = vec![0.0_f64; nrow];
+    let mut colmax = vec![0.0_f64; ncol];
+    for mat in [mat1, mat2] {
+        let mut i = 0;
+        for k in 0..nrow {
+            for j in 0..ncol {
+                let mval = mat[i];
+                if mval != BAD_VALUE {
+                    let mval = mval.abs();
+                    if mval > rowmax[k] {
+                        rowmax[k] = mval;
+                    }
+                    if mval > colmax[j] {
+                        colmax[j] = mval;
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+    let mut i = 0;
+    for k in 0..nrow {
+        for j in 0..ncol {
+            if !ast_equal_rel(mat1[i], mat2[i]) {
+                let limit = 1.0e-12 * rowmax[k].min(colmax[j]);
+                if mat1[i] == BAD_VALUE
+                    || mat2[i] == BAD_VALUE
+                    || !((mat1[i] - mat2[i]).abs() <= limit)
+                {
+                    return false;
+                }
+            }
+            i += 1;
+        }
+    }
+    true
+}
+
 impl Mapping for MatrixMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -1255,14 +1362,16 @@ impl Mapping for MatrixMap {
                 .zip(other.stored(!other.inverted)),
         };
         // C compares every element of the two matrices expanded to full
-        // form. An element off the diagonal of a unit or diagonal matrix is
-        // zero, so when neither matrix is full only the diagonals can differ.
+        // form, with the significance of a difference judged against the
+        // other elements of its row and column.
         match pair {
-            Some((a, b)) if a.form != MatrixForm::Full && b.form != MatrixForm::Full => {
-                (0..a.ndiag()).all(|i| ast_equal(a.get(i, i), b.get(i, i)))
-            }
             Some((a, b)) => {
-                (0..a.nrow).all(|r| (0..a.ncol).all(|c| ast_equal(a.get(r, c), b.get(r, c))))
+                let expand = |m: &StoredMatrix<'_>| -> Vec<f64> {
+                    (0..m.nrow)
+                        .flat_map(|r| (0..m.ncol).map(move |c| m.get(r, c)))
+                        .collect()
+                };
+                same_matrix(a.nrow, a.ncol, &expand(&a), &expand(&b))
             }
             None => true,
         }
