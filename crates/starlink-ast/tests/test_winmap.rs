@@ -1,10 +1,20 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
+//! Tests for WinMap.
+//!
+//! The port's own tests of the transforms, serialization and merge rules
+//! come first; the checks of
+//! `reference/starlink-ast/ast_tester/testwinmap.c` follow the "Ported from
+//! testwinmap.c" banner, one test per C check. Divergences from the C: a
+//! MatrixMap is built from an `ndarray` array, `Invert=1` at construction is
+//! `invert()` after it, and `astToString` is `to_native_string`.
+
 use crate::common::native_dump;
+use ndarray::array;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
-use starlink_ast::mappings::{Mapping, WinMap};
+use starlink_ast::mappings::{DynMapping, Mapping, MatrixMap, ShiftMap, UnitMap, WinMap, ZoomMap};
 use starlink_ast::{AnyObject, from_native_string};
 
 #[test]
@@ -591,4 +601,382 @@ fn winmap_with_a_subnormal_scale_beside_a_zoommap_simplifies() {
         let out = simp.transform(&pts, forward).unwrap();
         assert_eq!(out.axis(0), [BAD_VALUE, BAD_VALUE], "forward {forward}");
     }
+}
+
+// ===========================================================================
+// Ported from testwinmap.c
+// ===========================================================================
+
+/// A WinMap for x -> shift + scale*x, given as windows (0,1) -> (shift,
+/// shift + scale), so that the shift is stored exactly (testwinmap.c
+/// `winmap`).
+fn winmap(shift: f64, scale: f64) -> WinMap {
+    WinMap::from_corners(&[0.0], &[1.0], &[shift], &[shift + scale]).unwrap()
+}
+
+fn simplify(m: &dyn Mapping) -> DynMapping {
+    m.simplify().unwrap()
+}
+
+fn class_of(m: &dyn Mapping) -> String {
+    AnyObject::from_mapping(m)
+        .map(|o| o.class_name().to_string())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// `simp` transforms the 1-D inputs as `map` does, to a relative tolerance
+/// (testwinmap.c `check_same`).
+fn check_same(map: &dyn Mapping, simp: &dyn Mapping, input: &[f64], what: &str) {
+    let out1 = map.tran1(input, true).unwrap();
+    let out2 = simp.tran1(input, true).unwrap();
+    for (i, x) in input.iter().enumerate() {
+        assert!(
+            (out2[i] - out1[i]).abs() <= 1.0e-12 * out1[i].abs(),
+            "{what}: simplified Mapping gives {:.17e} at {x}, original {:.17e}",
+            out2[i],
+            out1[i]
+        );
+    }
+}
+
+/// `simp` transforms the 1-D inputs as `map` does, to an absolute tolerance
+/// (testwinmap.c `check_same_within`).
+fn check_same_within(map: &dyn Mapping, simp: &dyn Mapping, input: &[f64], tol: f64, what: &str) {
+    let out1 = map.tran1(input, true).unwrap();
+    let out2 = simp.tran1(input, true).unwrap();
+    for (i, x) in input.iter().enumerate() {
+        assert!(
+            (out2[i] - out1[i]).abs() <= tol,
+            "{what}: simplified Mapping gives {:.17e} at {x}, original {:.17e}",
+            out2[i],
+            out1[i]
+        );
+    }
+}
+
+/// testwinmap.c `check_small_shift`: x -> 1.5e-14 + 3e-16*x, a grism
+/// parameter for a ruling density of 3e-6 m^-1 (the shift that places the
+/// reference pixel), keeps its shift.
+#[test]
+fn a_small_shift_survives_simplification() {
+    let input = [0.0, 50.0, 100.0];
+    let map = ZoomMap::new(1, 3.0e-16)
+        .unwrap()
+        .then(Box::new(ShiftMap::new([1.5e-14]).unwrap()))
+        .unwrap();
+    let simp = simplify(&map);
+    let out = simp.tran1(&[0.0], true).unwrap()[0];
+    assert_eq!(out, 1.5e-14, "a shift of 1.5e-14 simplifies to {out:.17e}");
+    check_same(&map, simp.as_ref(), &input, "small shift");
+}
+
+/// testwinmap.c `check_joules`: the pixel-to-energy chain of a FITS axis
+/// in joules maps CRPIX to CRVAL.
+#[test]
+fn an_energy_axis_in_joules_maps_crpix_to_crval() {
+    let (crpix, cdelt, crval) = (512.5, 9.425e-29, 9.425e-25);
+    let input = [1.0, 512.5, 1024.0];
+    let inner = ShiftMap::new([-crpix])
+        .unwrap()
+        .then(Box::new(ZoomMap::new(1, cdelt).unwrap()))
+        .unwrap();
+    let map = (Box::new(inner) as DynMapping)
+        .then(Box::new(ShiftMap::new([crval]).unwrap()))
+        .unwrap();
+    let simp = simplify(&map);
+    let out = simp.tran1(&[crpix], true).unwrap()[0];
+    assert!(
+        (out - crval).abs() <= 1.0e-14 * crval,
+        "energy axis in joules maps CRPIX to {out:.17e} J, not CRVAL {crval:.17e} J"
+    );
+    check_same(&map, simp.as_ref(), &input, "energy axis in joules");
+}
+
+/// testwinmap.c `check_distinct_shifts`: x + 1e-14 followed by the inverse
+/// of x + 5e-14 is x - 4e-14, not the identity, and astEqual tells the two
+/// WinMaps apart.
+#[test]
+fn distinct_small_shifts_are_kept() {
+    let input = [0.0, 1.0, -2.0];
+    let w1 = winmap(1.0e-14, 1.0);
+    let mut w2 = winmap(5.0e-14, 1.0);
+    assert!(
+        !w1.equal(&w2),
+        "WinMaps with shifts 1e-14 and 5e-14 are equal"
+    );
+
+    w2.invert();
+    let map = w1.then(Box::new(w2)).unwrap();
+    let simp = simplify(&map);
+    let out = simp.tran1(&[0.0], true).unwrap()[0];
+    assert!(
+        (out + 4.0e-14).abs() <= 1.0e-12 * 4.0e-14,
+        "x + 1e-14 then the inverse of x + 5e-14 maps 0 to {out:.17e}, not -4e-14"
+    );
+    check_same(&map, simp.as_ref(), &input, "distinct small shifts");
+}
+
+/// testwinmap.c `check_residue`: x + 1.1 followed by 7e6*x - 7.7e6 is
+/// 7e6*x. Merging leaves a shift of about 1e-9, within the rounding error
+/// of the 7.7e6 terms that cancel.
+#[test]
+fn canceling_shifts_leave_no_residue() {
+    let input = [1.0, 2.0, -3.0];
+    let map = ShiftMap::new([1.1])
+        .unwrap()
+        .then(Box::new(winmap(-7.7e6, 7.0e6)))
+        .unwrap();
+    let simp = simplify(&map);
+    let out = simp.tran1(&[0.0], true).unwrap()[0];
+    assert_eq!(
+        out, 0.0,
+        "x + 1.1 then 7e6*x - 7.7e6 maps 0 to {out:.17e}, not 0"
+    );
+    assert!(
+        !simp.as_any().is::<WinMap>(),
+        "x + 1.1 then 7e6*x - 7.7e6 simplifies to a WinMap with a shift"
+    );
+    check_same(&map, simp.as_ref(), &input, "canceling shifts");
+}
+
+/// testwinmap.c `check_identity_chain`: shifts that cancel in a series of
+/// ShiftMaps. The first two are added before either is canceled, and their
+/// sum is rounded. Once the larger has been canceled, that rounding error
+/// is much larger than the rounding error of the smaller shift it is left
+/// in, so it can only be recognized by looking at every value that was
+/// added.
+#[test]
+fn shift_chains_that_cancel_become_a_unitmap() {
+    let shifts = [[1023.5, 0.3], [-10.0, -0.1], [512.5, 1.0e-3]];
+    let input = [0.0, 1.0, -37.5];
+    for pair in &shifts {
+        // The larger shift, the smaller, and then either the inverse of
+        // each or a ShiftMap with the opposite shift.
+        for opposite in [false, true] {
+            let mut sm: Vec<ShiftMap> = Vec::new();
+            for k in 0..4 {
+                let mut sh = pair[k % 2];
+                if k > 1 && opposite {
+                    sh = -sh;
+                }
+                let mut m = ShiftMap::new([sh]).unwrap();
+                if k > 1 && !opposite {
+                    m.invert();
+                }
+                sm.push(m);
+            }
+            let mut map: DynMapping = Box::new(sm[0].clone());
+            for m in &sm[1..] {
+                map = Box::new(map.then(Box::new(m.clone())).unwrap());
+            }
+            let simp = simplify(map.as_ref());
+            assert!(
+                simp.as_any().is::<UnitMap>(),
+                "shifts of {} and {} followed by {} simplify to a {}, not a UnitMap",
+                pair[0],
+                pair[1],
+                if opposite {
+                    "the opposite shifts"
+                } else {
+                    "their inverses"
+                },
+                class_of(simp.as_ref())
+            );
+            check_same_within(
+                map.as_ref(),
+                simp.as_ref(),
+                &input,
+                4.0e-13,
+                "shifts that cancel",
+            );
+        }
+    }
+}
+
+/// testwinmap.c `check_matrix_swap`: a shift moved past a full MatrixMap is
+/// the sum of the old shifts, each multiplied by a matrix element. Here the
+/// two products that make up the first new shift cancel, but only if both
+/// are rounded in the same way, which they are not if the compiler
+/// contracts a multiply and an add. The ShiftMap in the result must have no
+/// shift on that axis either way.
+#[test]
+fn a_shift_moved_past_a_matrixmap_leaves_no_rounding_shift() {
+    let mut m1 = MatrixMap::new(array![[0.3, -0.3], [1.0, 1.0]]).unwrap();
+    m1.invert();
+    let wm = WinMap::from_corners(&[0.0, 0.0], &[1.0, 1.0], &[0.1, 0.1], &[1.1, 1.1]).unwrap();
+    let m2 = MatrixMap::new(array![[1.5, 0.25], [-0.5, 2.0]]).unwrap();
+    let inner = m1.then(Box::new(wm)).unwrap();
+    let map = (Box::new(inner) as DynMapping).then(Box::new(m2)).unwrap();
+    let simp = simplify(&map);
+
+    let text = AnyObject::from_mapping(simp.as_ref())
+        .expect("the simplified Mapping dumps")
+        .to_native_string()
+        .unwrap();
+    assert!(
+        !text.contains("Sft1"),
+        "a shift moved past a MatrixMap leaves a shift on an axis where its terms cancel:\n{text}"
+    );
+
+    let pts = PointSet::from_rows([[0.0, 0.0], [1.0, 2.0], [-3.0, 5.0]]);
+    let out1 = map.transform(&pts, true).unwrap();
+    let out2 = simp.transform(&pts, true).unwrap();
+    for i in 0..3 {
+        let (p1, p2) = (out1.point(i), out2.point(i));
+        assert!(
+            (p2[0] - p1[0]).abs() <= 1.0e-13 && (p2[1] - p1[1]).abs() <= 1.0e-13,
+            "shift moved past a MatrixMap: simplified Mapping gives ({:.17e},{:.17e}) at {:?}, \
+             original ({:.17e},{:.17e})",
+            p2[0],
+            p2[1],
+            pts.point(i),
+            p1[0],
+            p1[1]
+        );
+    }
+}
+
+/// testwinmap.c `check_exact_difference`: two shifts that are nearly equal
+/// and opposite leave a difference that is exact. It is kept if it is four
+/// or more units in the last place of the shifts, as each of these is: two
+/// Julian Dates 161 microseconds apart, two Modified Julian Dates 2.5
+/// microseconds apart, and two frequencies of 230 GHz that are 0.12 mHz
+/// apart.
+#[test]
+fn the_exact_difference_of_large_shifts_is_kept() {
+    let pairs = [
+        [2460000.5, 2460000.499999998],
+        [60000.0, 59999.99999999997],
+        [2.3e11, 2.3e11 - 1.2e-4],
+    ];
+    for pair in &pairs {
+        let want = pair[0] - pair[1];
+        let sh = -pair[1];
+        let map = ShiftMap::new([pair[0]])
+            .unwrap()
+            .then(Box::new(ShiftMap::new([sh]).unwrap()))
+            .unwrap();
+        let simp = simplify(&map);
+        let out = simp.tran1(&[0.0], true).unwrap()[0];
+        assert_eq!(
+            out,
+            want,
+            "shifts of {:.17e} and {sh:.17e} simplify to a {} that maps 0 to {out:.17e}, not {want:.17e}",
+            pair[0],
+            class_of(simp.as_ref())
+        );
+    }
+}
+
+/// testwinmap.c `check_corners`: the corners of two windows that differ
+/// only in scale give a shift that is zero but for rounding, so the WinMap
+/// is a ZoomMap if the scale is the same on every axis. A window that is
+/// shifted as well keeps its shift.
+#[test]
+fn corners_that_only_scale_give_a_zoommap() {
+    let wm = WinMap::from_corners(&[0.1, 0.7], &[0.3, 1.9], &[0.3, 2.1], &[0.9, 5.7]).unwrap();
+    let simp = simplify(&wm);
+    assert!(
+        simp.as_any().is::<ZoomMap>(),
+        "a WinMap that scales both axes by 3 simplifies to a {}, not a ZoomMap",
+        class_of(simp.as_ref())
+    );
+
+    let mut nbad = 0;
+    for i in 1..40 {
+        for j in 1..25 {
+            let scale = 1.0 + 0.1 * f64::from(j);
+            let a = 0.01 * f64::from(i);
+            let b = a + 0.37 * f64::from(j);
+            let wm = WinMap::from_corners(&[a], &[b], &[scale * a], &[scale * b]).unwrap();
+            if !simplify(&wm).as_any().is::<ZoomMap>() {
+                nbad += 1;
+            }
+        }
+    }
+    assert_eq!(
+        nbad, 0,
+        "{nbad} of 936 WinMaps that only scale an axis do not simplify to a ZoomMap"
+    );
+
+    // x -> 3*x + 1e-13, from the windows (0.1,0.3) and (0.3 + 1e-13, 0.9 +
+    // 1e-13), has a shift that is far larger than the rounding error of the
+    // corners, so it is kept.
+    let wm = WinMap::from_corners(&[0.1], &[0.3], &[0.3 + 1.0e-13], &[0.9 + 1.0e-13]).unwrap();
+    let simp = simplify(&wm);
+    let out = simp.tran1(&[0.0], true).unwrap()[0];
+    assert!(
+        !simp.as_any().is::<ZoomMap>() && (out - 1.0e-13).abs() <= 1.0e-15,
+        "a window shifted by 1e-13 gives a {} that maps 0 to {out:.17e}",
+        class_of(simp.as_ref())
+    );
+}
+
+/// testwinmap.c `check_small_terms`: terms that carry the units of an axis
+/// are compared using a relative tolerance alone by each of the classes
+/// that a WinMap is simplified to.
+#[test]
+fn small_terms_are_compared_relatively() {
+    let scl = [1.0e-26, 3.0e-26];
+    let pts = PointSet::from_rows([[50.0, 50.0]]);
+
+    // x -> 1e-26*x, y -> 3e-26*y is not a ZoomMap, whether it is given as a
+    // WinMap or as a diagonal MatrixMap.
+    for pass in 0..2 {
+        let simp = if pass == 1 {
+            simplify(&MatrixMap::diagonal(2, 2, &scl).unwrap())
+        } else {
+            simplify(&WinMap::from_corners(&[0.0, 0.0], &[1.0, 1.0], &[0.0, 0.0], &scl).unwrap())
+        };
+        let out = simp.transform(&pts, true).unwrap();
+        let (xout, yout) = (out.point(0)[0], out.point(0)[1]);
+        assert!(
+            !simp.as_any().is::<ZoomMap>()
+                && (xout - 5.0e-25).abs() <= 1.0e-37
+                && (yout - 1.5e-24).abs() <= 1.0e-36,
+            "scales of 1e-26 and 3e-26 in a {} simplify to a {} that maps (50,50) to ({xout:.17e},{yout:.17e})",
+            if pass == 1 { "MatrixMap" } else { "WinMap" },
+            class_of(simp.as_ref())
+        );
+    }
+
+    assert!(
+        !ZoomMap::new(1, scl[0])
+            .unwrap()
+            .equal(&ZoomMap::new(1, scl[1]).unwrap()),
+        "ZoomMaps with factors 1e-26 and 3e-26 are equal"
+    );
+    assert!(
+        !ShiftMap::new([1.5e-14])
+            .unwrap()
+            .equal(&ShiftMap::new([2.5e-14]).unwrap()),
+        "ShiftMaps with shifts 1.5e-14 and 2.5e-14 are equal"
+    );
+    assert!(
+        !MatrixMap::diagonal(1, 1, &scl[..1])
+            .unwrap()
+            .equal(&MatrixMap::diagonal(1, 1, &scl[1..]).unwrap()),
+        "MatrixMaps with elements 1e-26 and 3e-26 are equal"
+    );
+
+    // Two matrices are still equal if they differ by an amount that is
+    // negligible beside the other elements in the same row and column,
+    // whatever the size of the elements.
+    let full1 = MatrixMap::new(array![[1.0, 1.0e-7], [0.0, 1.0]]).unwrap();
+    let full2 = MatrixMap::new(array![[1.0, 1.000005e-7], [0.0, 1.0]]).unwrap();
+    assert!(
+        full1.equal(&full2),
+        "matrices of order one that differ by 5e-13 are not equal"
+    );
+    let tiny1 = MatrixMap::new(array![[1.0e-26, 1.0e-33], [0.0, 1.0e-26]]).unwrap();
+    let tiny2 = MatrixMap::new(array![[1.0e-26, 1.000005e-33], [0.0, 1.0e-26]]).unwrap();
+    let tiny3 = MatrixMap::new(array![[1.0e-26, 3.0e-33], [0.0, 1.0e-26]]).unwrap();
+    assert!(
+        tiny1.equal(&tiny2),
+        "matrices of order 1e-26 that differ by 5e-39 are not equal"
+    );
+    assert!(
+        !tiny1.equal(&tiny3),
+        "matrices of order 1e-26 that differ by 2e-33 are equal"
+    );
 }
