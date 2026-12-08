@@ -17,9 +17,9 @@ attribute	ReportLevel	ReportLevel	channel.c	17b6ab6745edb799
 attribute	Skip	Skip	channel.c	3f9a7213bdf6ead0
 attribute	Strict	Strict	channel.c	0d1f458186a103a7
 function	astChannel	astChannel	channel.c	69c94c1846189405
-class	ChebyMap	ChebyMap	chebymap.c	3ff9bea98d47276d
-function	astChebyDomain	astChebyDomain	chebymap.c	767308087f67d85f
-function	astChebyMap	astChebyMap	chebymap.c	2f395a9be4df2b14
+class	ChebyMap	ChebyMap	chebymap.c	06fdcd23c23105b9
+function	astChebyDomain	astChebyDomain	chebymap.c	a08c3230f70066fd
+function	astChebyMap	astChebyMap	chebymap.c	3a8f63146a294121
 class	Circle	Circle	circle.c	d0c5f3b541ffbf98
 function	astCirclePars	astCirclePars	circle.c	4bd415d9f880df0f
 function	astCircle	astCircle	circle.c	2ab60f77706a8c92
@@ -421,9 +421,9 @@ function	astPolygon	astPolygon	polygon.c	21dbbdb79206475c
 class	PolyMap	PolyMap	polymap.c	a7dbeabe6ac92baf
 function	astPolyCoeffs	astPolyCoeffs	polymap.c	8bad35a29b14b7b1
 function	astPolyTran	astPolyTran	polymap.c	35a36017cd3eeb35
-attribute	IterInverse	IterInverse	polymap.c	31d2dd9dbe0cde40
-attribute	NiterInverse	NiterInverse	polymap.c	66de6777ad49d181
-attribute	TolInverse	TolInverse	polymap.c	f9f848550827ff55
+attribute	IterInverse	IterInverse	polymap.c	5319193dd248b3df
+attribute	NiterInverse	NiterInverse	polymap.c	eb0d84fbcbeb7ab0
+attribute	TolInverse	TolInverse	polymap.c	4a3c349cb9150b5e
 function	astPolyMap	astPolyMap	polymap.c	470d52d08054ff95
 class	Prism	Prism	prism.c	448655685c3e8296
 function	astPrism	astPrism	prism.c	caa416839a95f9fa

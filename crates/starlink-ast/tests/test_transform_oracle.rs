@@ -406,7 +406,7 @@ mod parse_tests {
             let text = std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
             total += parse_oracle(&text).expect("committed oracle parses").len();
         }
-        assert_eq!(total, 2493);
+        assert_eq!(total, 2504);
     }
 }
 
@@ -821,9 +821,12 @@ mod override_tests {
         // emptiness assertion, so a new one cannot appear unnoticed, and rather
         // than no assertion at all, which would let any switch-off through.
         //
-        // tnx-cheb has no inverse: its TNX Chebyshev distortion builds a ChebyMap,
-        // which cannot represent its own Jacobian, so sky->pixel is BAD throughout
-        // and the round-trip cannot be asserted. It appears twice because an
+        // tnx-cheb: FitsChan converts the TNX Chebyshev distortion to ordinary
+        // polynomial coefficients for a TPN WcsMap (WATCoeffs / Cheb2Poly in
+        // fitschan.c), so no ChebyMap is involved. An inverse exists and returns
+        // finite coordinates, but the round trip is inaccurate; upstream leaves
+        // the TPN inverse, the polynomial branches and the fixture's validity to
+        // be investigated apart from ChebyMap. It appears twice because an
         // override is keyed on the relpath and the same object is reached both as
         // the header and as its dump under wcsconv/framesets/.
         //
@@ -1213,12 +1216,12 @@ const RTRIP_REFERENCE_GAPS_LICENSED: &[(&str, &[usize])] = &[
     // Keyed on the full relpath: the same object appears both as a header and as
     // its dump under wcsconv/framesets/, and each needs its own entry.
     //
-    // tnx-cheb has no inverse at all. Its TNX Chebyshev distortion builds a
-    // ChebyMap, which cannot represent its own Jacobian -- the derivative of a
-    // first-kind Chebyshev polynomial is a second-kind one, which ChebyMap's
-    // storage does not hold -- so sky->pixel is BAD for every row. Upstream
-    // disables the round-trip check for both relpaths in
-    // transform_oracle_overrides.txt for that reason.
+    // tnx-cheb's TNX Chebyshev distortion is converted by FitsChan to ordinary
+    // polynomial coefficients for a TPN WcsMap, so no ChebyMap is involved. Its
+    // inverse exists and returns finite coordinates, but the round trip is
+    // inaccurate for every row, and upstream disables the round-trip check for
+    // both relpaths in transform_oracle_overrides.txt until the TPN inverse,
+    // the polynomial branches and the fixture's validity are investigated.
     (
         "wcsconv/inputs/tnx-cheb.head",
         &[
@@ -2507,9 +2510,9 @@ const SIMPLIFY_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// each pin move, not derived. The round-trip and equivalence counts after
 /// it are the checks those sections run, which depend on the oracle's
 /// section order.
-const SIMPLIFY_SECTION_FLOOR: usize = 1926;
+const SIMPLIFY_SECTION_FLOOR: usize = 1937;
 const SIMPLIFY_RTRIP_CHECKS: usize = 174;
-const SIMPLIFY_EQUIV_CHECKS: usize = 323;
+const SIMPLIFY_EQUIV_CHECKS: usize = 324;
 
 /// Is this oracle section part of the simplify corpus (a `simplify/`
 /// relpath or a top-level `.ast`/`.map`/`.simp` fixture)? This is everything
@@ -2681,7 +2684,7 @@ fn every_oracle_section_is_gated() {
         ungated.is_empty(),
         "oracle sections covered by no gate:\n{ungated:?}",
     );
-    assert_eq!(total, 2493, "gates must span every section");
+    assert_eq!(total, 2504, "gates must span every section");
 }
 
 /// Fixtures the generator scans that have no oracle section, each with its

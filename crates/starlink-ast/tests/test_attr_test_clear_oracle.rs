@@ -42,7 +42,7 @@ fn build(name: &str) -> (AnyObject, Vec<bool>) {
         };
         let mut m = PolyMap::new(2, 2, &[term(1, vec![1, 0]), term(2, vec![0, 1])], None).unwrap();
         m.set_niter_inverse(4);
-        m.set_tol_inverse(1.0e-6);
+        m.set_tol_inverse(1.0e-6).unwrap();
         m
     };
     let spline = || {

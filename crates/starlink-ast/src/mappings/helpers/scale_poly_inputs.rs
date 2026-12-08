@@ -106,7 +106,7 @@ pub fn scale_poly_inputs(polymap: &PolyMap, scales: &[f64]) -> AstResult<Option<
         result.set_niter_inverse(polymap.niter_inverse());
     }
     if polymap.test_tol_inverse() {
-        result.set_tol_inverse(polymap.tol_inverse());
+        result.set_tol_inverse(polymap.tol_inverse())?;
     }
 
     Ok(Some(result))
@@ -326,7 +326,7 @@ mod tests {
         .expect("polymap");
         pm.set_iter_inverse(true).unwrap();
         pm.set_niter_inverse(7);
-        pm.set_tol_inverse(1.0e-9);
+        pm.set_tol_inverse(1.0e-9).unwrap();
         let result = scale_poly_inputs(&pm, &[2.0, 2.0])
             .expect("ok")
             .expect("some");

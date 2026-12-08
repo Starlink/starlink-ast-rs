@@ -14,9 +14,30 @@
 //! basis-function orders, and the linear replacement (`:3767-3918`), which
 //! rebuilds an all-linear transformation as a `MatrixMap` and a `ShiftMap` with
 //! the input normalization folded in.
+//!
+//! The iterative inverse is the ChebyMap's own (`chebymap.c` `IterInverse`,
+//! `IterSteps`, `GetJacobian` and `LinearGuess`, the protected PolyMap hooks it
+//! overrides): a Newton iteration confined to the forward bounding box, with
+//! the Jacobian of the Chebyshev series taken analytically and the first guess
+//! an affine approximation at the center of the box. A ChebyMap whose forward
+//! series has no Chebyshev normalization (an ordinary polynomial, the state a
+//! dump without `FSCL` cards loads) uses PolyMap's unbounded algorithm, as the C
+//! overrides call their parent for it.
+//!
+//! C holds each normalization as a pair of pointers, `scale_f`/`offset_f` and
+//! `scale_i`/`offset_i`, NULL when the series has none; here each is an
+//! `Option<Vec<f64>>`, `None` in the same cases: no coefficients for that
+//! direction, or a dump with no scale cards for it. The forward bounds the
+//! ChebyMap was created with are kept beside the normalization, for
+//! [`forward_lbnd`](ChebyMap::forward_lbnd) and
+//! [`forward_ubnd`](ChebyMap::forward_ubnd), and are `None` exactly when it is.
+
+use std::cell::{Ref, RefCell};
+
+use ndarray::Array2;
 
 use crate::constants::BAD_VALUE;
-use crate::coords::{Points, PointsMut};
+use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
@@ -25,8 +46,119 @@ use super::helpers::ast_equal;
 use super::polymap::{PolyFit, PolyMap, PolyPowers, PolyTerm, monomial_powers, poly_transform};
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
-use super::{DynMapping, Mapping};
+use super::{DynMapping, Mapping, MatrixMap, PermMap, ShiftMap};
 use crate::mappings::SimplifiedRecord;
+
+/// A Jacobian row whose norm is at most this fraction of the bound on the
+/// variation of its output over the box is singular: an output the series
+/// does not change, or changes by an amount rounding can produce (chebymap.c
+/// `SINGULAR_SLOPE`).
+const SINGULAR_SLOPE: f64 = 1.0e-10;
+
+/// C's `astISGOOD`: neither bad nor non-finite.
+fn is_good(x: f64) -> bool {
+    x != BAD_VALUE && x.is_finite()
+}
+
+/// C's `astMAX`, which keeps the second value when the comparison fails.
+fn c_max(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
+/// C's `astMIN`, which keeps the second value when the comparison fails.
+fn c_min(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+/// C's `nextafter(x, toward)`.
+fn next_after(x: f64, toward: f64) -> f64 {
+    if x.is_nan() || toward.is_nan() {
+        x + toward
+    } else if toward > x {
+        x.next_up()
+    } else if toward < x {
+        x.next_down()
+    } else {
+        toward
+    }
+}
+
+/// Move `bound` toward `towards` one representable value at a time while its
+/// normalized value `bound * scale + offset` lies outside [-1, 1] and the
+/// move brings it closer (chebymap.c `NudgeIntoDomain`). The test is C's
+/// negated comparison, so a residual that is NaN ends the loop.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+fn nudge_into_domain(mut bound: f64, towards: f64, scale: f64, offset: f64) -> f64 {
+    let mut resid = (bound * scale + offset).abs();
+    while resid > 1.0 {
+        let next = next_after(bound, towards);
+        if next == bound {
+            break;
+        }
+        let nresid = (next * scale + offset).abs();
+        if !(nresid < resid) {
+            break;
+        }
+        bound = next;
+        resid = nresid;
+    }
+    bound
+}
+
+/// The bounds that `scale` and `offset` normalize onto [-1, 1], as `(lbnd,
+/// ubnd)`, or `None` when they describe no usable interval: a zero or
+/// non-finite scale, a non-finite offset, a bound that does not fit a double,
+/// or an interval too narrow to hold a value that normalizes within [-1, 1]
+/// (chebymap.c `AxisBounds`). Each bound is moved inward until it evaluates
+/// without BAD, so a bound returned here always does, and the orientation of
+/// the box is kept: a descending box gives `lbnd > ubnd`.
+fn axis_bounds(scale: f64, offset: f64) -> Option<(f64, f64)> {
+    if scale == 0.0 || !scale.is_finite() || !offset.is_finite() {
+        return None;
+    }
+    let a = (-1.0 - offset) / scale;
+    let b = (1.0 - offset) / scale;
+    if !a.is_finite() || !b.is_finite() {
+        return None;
+    }
+    let a = nudge_into_domain(a, b, scale, offset);
+    let b = nudge_into_domain(b, a, scale, offset);
+    if (a * scale + offset).abs() > 1.0 {
+        return None;
+    }
+    if (b * scale + offset).abs() > 1.0 {
+        return None;
+    }
+    Some((a, b))
+}
+
+/// The scale and offset that normalize `[lbnd, ubnd]` onto [-1, 1] on each
+/// axis (chebymap.c `astInitChebyMap`), or the zero-width axis.
+fn normalization(lbnd: &[f64], ubnd: &[f64]) -> Result<(Vec<f64>, Vec<f64>), usize> {
+    let mut scale = vec![0.0; lbnd.len()];
+    let mut offset = vec![0.0; lbnd.len()];
+    for i in 0..lbnd.len() {
+        if ubnd[i] == lbnd[i] {
+            return Err(i);
+        }
+        scale[i] = 2.0 / (ubnd[i] - lbnd[i]);
+        offset[i] = -(ubnd[i] + lbnd[i]) / (ubnd[i] - lbnd[i]);
+    }
+    Ok((scale, offset))
+}
+
+/// The scale factors and offsets of one direction's normalization, each
+/// `None` when the series has none.
+type Normalization = (Option<Vec<f64>>, Option<Vec<f64>>);
+
+/// One term of the derivative of a Chebyshev series with respect to one input
+/// (chebymap.c `ChebyDerivTerm`), its `powers` already holding the derivative
+/// order on that input.
+struct DerivTerm {
+    output: usize,
+    powers: Vec<usize>,
+    coeff: f64,
+}
 
 /// Map coordinates using Chebyshev polynomial functions.
 ///
@@ -60,7 +192,14 @@ use crate::mappings::SimplifiedRecord;
 /// can create an inverse transformation: a Chebyshev polynomial whose
 /// coefficients minimize the residuals left by a round trip (forward
 /// transformation followed by inverse transformation).
-/// Unlike a [`PolyMap`], a ChebyMap never provides an iterative inverse.
+/// Otherwise a ChebyMap with as many outputs as inputs has an iterative
+/// inverse by default, as a [`PolyMap`] does, controlled by
+/// [`iter_inverse`](ChebyMap::iter_inverse),
+/// [`niter_inverse`](ChebyMap::niter_inverse) and
+/// [`tol_inverse`](ChebyMap::tol_inverse).
+/// The iteration is confined to the forward bounding box, so a position
+/// whose inverse lies outside the box, or which the iteration cannot solve
+/// within the box, is returned as [`BAD_VALUE`].
 ///
 /// [`domain`](ChebyMap::domain) returns the bounding box of either
 /// transformation.
@@ -68,14 +207,16 @@ use crate::mappings::SimplifiedRecord;
 pub struct ChebyMap {
     /// Inner PolyMap that stores the term structure (used for serialization).
     poly: PolyMap,
-    /// Lower bounds for forward input domain.
-    lbnd_f: Vec<f64>,
-    /// Upper bounds for forward input domain.
-    ubnd_f: Vec<f64>,
+    /// Lower bounds for the forward input domain, when the forward series has
+    /// a normalization.
+    lbnd_f: Option<Vec<f64>>,
+    /// Upper bounds for the forward input domain.
+    ubnd_f: Option<Vec<f64>>,
     /// Normalization scale factors for forward: maps [lbnd, ubnd] to [-1, 1].
-    scale_f: Vec<f64>,
+    /// `None` when the forward series is an ordinary polynomial.
+    scale_f: Option<Vec<f64>>,
     /// Normalization offsets for forward.
-    offset_f: Vec<f64>,
+    offset_f: Option<Vec<f64>>,
     /// Lower bounds for inverse input domain (if inverse exists).
     lbnd_i: Option<Vec<f64>>,
     /// Upper bounds for inverse input domain.
@@ -93,6 +234,12 @@ pub struct ChebyMap {
     id: crate::object_id::ObjectId,
     /// The flags C keeps on the base Mapping class (mapping.c).
     mapping_flags: crate::mappings::MappingFlags,
+    /// The Jacobian of the original forward transformation, one ChebyMap per
+    /// input, built on first use by the iterative inverse (C `jacobian`).
+    jacobian: RefCell<Option<Vec<ChebyMap>>>,
+    /// The affine approximation that seeds the iterative inverse, built on
+    /// first use (C `lintrunc`).
+    lintrunc: RefCell<Option<DynMapping>>,
 }
 
 impl ChebyMap {
@@ -116,6 +263,7 @@ impl ChebyMap {
     /// `lbnd_f` and `ubnd_f` hold the lower and upper bounds, one per input,
     /// of the input bounding box within which the forward transformation is
     /// defined.
+    /// They are ignored when `forward` is empty.
     /// `lbnd_i` and `ubnd_i` hold the bounds, one per output, of the output
     /// bounding box within which the inverse transformation is defined.
     /// They are required when inverse coefficients are given, and ignored
@@ -136,43 +284,15 @@ impl ChebyMap {
     ///
     /// # Errors
     ///
-    /// - `ErrorCode::Badin` if `nin` or `nout` is zero, a bounds slice has
-    ///   the wrong length, inverse coefficients are given without `lbnd_i`
-    ///   and `ubnd_i`, or a term has the wrong number of powers.
+    /// - `ErrorCode::Badin` if `nin` or `nout` is zero, a bounds slice that is
+    ///   used has the wrong length, or a term has the wrong number of powers.
+    /// - `ErrorCode::Nobox` if inverse coefficients are given without `lbnd_i`
+    ///   and `ubnd_i`.
     /// - `ErrorCode::Badbx` if a bounding box has zero width on any axis.
     /// - `ErrorCode::Badci` if a term's `out_axis` is out of range.
     #[doc(alias = "astChebyMap")]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        nin: usize,
-        nout: usize,
-        forward: &[PolyTerm],
-        inverse: Option<&[PolyTerm]>,
-        lbnd_f: &[f64],
-        ubnd_f: &[f64],
-        lbnd_i: Option<&[f64]>,
-        ubnd_i: Option<&[f64]>,
-    ) -> AstResult<Self> {
-        // C's astInitChebyMap reads lbnd_i and ubnd_i whenever there are
-        // inverse coefficients (chebymap.c:2144-2151) and has no defined
-        // result without them, so the call is refused.
-        if inverse.is_some_and(|t| !t.is_empty()) && (lbnd_i.is_none() || ubnd_i.is_none()) {
-            return Err(AstError::new(
-                ErrorCode::Badin,
-                "ChebyMap: inverse coefficients were supplied without the bounds of \
-                 the inverse transformation's domain",
-            ));
-        }
-        Self::build(nin, nout, forward, inverse, lbnd_f, ubnd_f, lbnd_i, ubnd_i)
-    }
-
-    /// [`ChebyMap::new`] without the requirement that inverse coefficients
-    /// come with inverse bounds: an inverse without them is the state a dump
-    /// with no `ISCL` cards loads, whose coefficients multiply plain powers
-    /// (C's PolyPowers with no inverse scaling), and a merge that rebuilds
-    /// such a ChebyMap has to keep it.
-    #[allow(clippy::too_many_arguments)]
-    fn build(
         nin: usize,
         nout: usize,
         forward: &[PolyTerm],
@@ -189,115 +309,180 @@ impl ChebyMap {
             return Err(AstError::new(ErrorCode::Badin, "ChebyMap nout must be > 0"));
         }
 
-        // Validate bounds lengths.
-        if lbnd_f.len() != nin {
-            return Err(AstError::new(
-                ErrorCode::Badin,
-                format!("lbnd_f has {} elements but nin = {}", lbnd_f.len(), nin),
-            ));
-        }
-        if ubnd_f.len() != nin {
-            return Err(AstError::new(
-                ErrorCode::Badin,
-                format!("ubnd_f has {} elements but nin = {}", ubnd_f.len(), nin),
-            ));
-        }
-
-        // The bounds handling follows astInitChebyMap: lbnd_i and ubnd_i are
-        // read only when there are inverse coefficients.
-        // Only a box of zero width is an error (chebymap.c astInitChebyMap):
-        // reversed bounds give a negative scale.
-        for i in 0..nin {
-            if lbnd_f[i] == ubnd_f[i] {
+        // A bounding box is needed for each direction that has coefficients
+        // (chebymap.c astInitChebyMap). The forward box cannot be left out
+        // through this signature; the inverse one can.
+        let has_inverse = inverse.is_some_and(|t| !t.is_empty());
+        let (Some(lbnd_i), Some(ubnd_i)) = (lbnd_i, ubnd_i) else {
+            if has_inverse {
                 return Err(AstError::new(
-                    ErrorCode::Badbx,
-                    format!(
-                        "ChebyMap: input bounding box has zero width on input axis {}",
-                        i + 1
-                    ),
+                    ErrorCode::Nobox,
+                    "astInitChebyMap(ChebyMap): No output bounding box supplied, but the \
+                     inverse transformation is defined.",
                 ));
             }
-        }
+            return Self::from_parts(nin, nout, forward, inverse, lbnd_f, ubnd_f, None);
+        };
+        Self::from_parts(
+            nin,
+            nout,
+            forward,
+            inverse,
+            lbnd_f,
+            ubnd_f,
+            has_inverse.then_some((lbnd_i, ubnd_i)),
+        )
+    }
 
-        // Compute forward normalization.
-        let mut scale_f = vec![0.0; nin];
-        let mut offset_f = vec![0.0; nin];
-        for i in 0..nin {
-            scale_f[i] = 2.0 / (ubnd_f[i] - lbnd_f[i]);
-            offset_f[i] = -(ubnd_f[i] + lbnd_f[i]) / (ubnd_f[i] - lbnd_f[i]);
-        }
+    /// [`ChebyMap::new`] once the boxes have been checked for presence: the
+    /// forward box is read only when there are forward coefficients and the
+    /// inverse box only when it is given, as C reads its pointers.
+    fn from_parts(
+        nin: usize,
+        nout: usize,
+        forward: &[PolyTerm],
+        inverse: Option<&[PolyTerm]>,
+        lbnd_f: &[f64],
+        ubnd_f: &[f64],
+        inverse_box: Option<(&[f64], &[f64])>,
+    ) -> AstResult<Self> {
+        // The scales and offsets that map the input bounding box onto
+        // [-1, +1] on each input axis (chebymap.c astInitChebyMap). Only a box
+        // of zero width is an error: reversed bounds give a negative scale.
+        let (lbnd_f, ubnd_f, scale_f, offset_f) = if !forward.is_empty() {
+            if lbnd_f.len() != nin {
+                return Err(AstError::new(
+                    ErrorCode::Badin,
+                    format!("lbnd_f has {} elements but nin = {}", lbnd_f.len(), nin),
+                ));
+            }
+            if ubnd_f.len() != nin {
+                return Err(AstError::new(
+                    ErrorCode::Badin,
+                    format!("ubnd_f has {} elements but nin = {}", ubnd_f.len(), nin),
+                ));
+            }
+            let (scale, offset) = normalization(lbnd_f, ubnd_f).map_err(|i| {
+                AstError::new(
+                    ErrorCode::Badbx,
+                    format!(
+                        "astInitChebyMap(ChebyMap): Input bounding box has zero width on input \
+                         axis {}.",
+                        i + 1
+                    ),
+                )
+            })?;
+            (
+                Some(lbnd_f.to_vec()),
+                Some(ubnd_f.to_vec()),
+                Some(scale),
+                Some(offset),
+            )
+        } else {
+            (None, None, None, None)
+        };
 
-        // Validate and compute inverse bounds, if there are inverse
-        // coefficients for them to bound.
-        let has_inverse = inverse.is_some_and(|t| !t.is_empty());
-        let (lbnd_i_v, ubnd_i_v, scale_i_v, offset_i_v) =
-            if let (true, Some(li), Some(ui)) = (has_inverse, lbnd_i, ubnd_i) {
-                if li.len() != nout {
-                    return Err(AstError::new(
-                        ErrorCode::Badin,
-                        format!("lbnd_i has {} elements but nout = {}", li.len(), nout),
-                    ));
-                }
-                if ui.len() != nout {
-                    return Err(AstError::new(
-                        ErrorCode::Badin,
-                        format!("ubnd_i has {} elements but nout = {}", ui.len(), nout),
-                    ));
-                }
-                for i in 0..nout {
-                    if li[i] == ui[i] {
-                        return Err(AstError::new(
-                            ErrorCode::Badbx,
-                            format!(
-                                "ChebyMap: output bounding box has zero width on output axis {}",
-                                i + 1
-                            ),
-                        ));
-                    }
-                }
-                let mut si = vec![0.0; nout];
-                let mut oi = vec![0.0; nout];
-                for i in 0..nout {
-                    si[i] = 2.0 / (ui[i] - li[i]);
-                    oi[i] = -(ui[i] + li[i]) / (ui[i] - li[i]);
-                }
-                (Some(li.to_vec()), Some(ui.to_vec()), Some(si), Some(oi))
-            } else {
-                (None, None, None, None)
-            };
+        // Likewise for the output bounding box.
+        let (lbnd_i, ubnd_i, scale_i, offset_i) = if let Some((li, ui)) = inverse_box {
+            if li.len() != nout {
+                return Err(AstError::new(
+                    ErrorCode::Badin,
+                    format!("lbnd_i has {} elements but nout = {}", li.len(), nout),
+                ));
+            }
+            if ui.len() != nout {
+                return Err(AstError::new(
+                    ErrorCode::Badin,
+                    format!("ubnd_i has {} elements but nout = {}", ui.len(), nout),
+                ));
+            }
+            let (scale, offset) = normalization(li, ui).map_err(|i| {
+                AstError::new(
+                    ErrorCode::Badbx,
+                    format!(
+                        "astInitChebyMap(ChebyMap): Output bounding box has zero width on \
+                         output axis {}.",
+                        i + 1
+                    ),
+                )
+            })?;
+            (
+                Some(li.to_vec()),
+                Some(ui.to_vec()),
+                Some(scale),
+                Some(offset),
+            )
+        } else {
+            (None, None, None, None)
+        };
 
         // Create the inner PolyMap for term storage and serialization.
-        let mut poly = PolyMap::new(nin, nout, forward, inverse)?;
-        // A ChebyMap never uses an iterative inverse: chebymap.c
-        // `GetIterInverse` returns 0 whatever the attribute holds.
-        poly.set_iter_inverse(false)?;
+        let poly = PolyMap::new(nin, nout, forward, inverse)?;
 
         Ok(Self {
             poly,
-            lbnd_f: lbnd_f.to_vec(),
-            ubnd_f: ubnd_f.to_vec(),
+            lbnd_f,
+            ubnd_f,
             scale_f,
             offset_f,
-            lbnd_i: lbnd_i_v,
-            ubnd_i: ubnd_i_v,
-            scale_i: scale_i_v,
-            offset_i: offset_i_v,
+            lbnd_i,
+            ubnd_i,
+            scale_i,
+            offset_i,
             inverted: false,
             simplified: SimplifiedRecord::default(),
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
+            jacobian: RefCell::new(None),
+            lintrunc: RefCell::new(None),
         })
     }
 
-    /// Return the lower bounds of the forward input domain.
-    pub fn forward_lbnd(&self) -> &[f64] {
-        &self.lbnd_f
+    /// The numbers of inputs and outputs of the original, uninverted
+    /// ChebyMap, which size the forward and inverse normalizations.
+    fn orig_dims(&self) -> (usize, usize) {
+        if self.inverted {
+            (self.nout(), self.nin())
+        } else {
+            (self.nin(), self.nout())
+        }
     }
 
-    /// Return the upper bounds of the forward input domain.
-    pub fn forward_ubnd(&self) -> &[f64] {
-        &self.ubnd_f
+    /// The original forward terms grouped by output, in the order given, as C
+    /// holds `coeff_f[out][ico]`.
+    fn forward_terms_by_output(&self, nout: usize) -> Vec<Vec<&PolyTerm>> {
+        let mut by_output: Vec<Vec<&PolyTerm>> = vec![Vec::new(); nout];
+        for term in self.poly.forward_terms() {
+            by_output[term.out_axis - 1].push(term);
+        }
+        by_output
+    }
+
+    /// Drop the Jacobian and the seed, which describe the coefficients and
+    /// the box as they were (polymap.c `StoreArrays` frees both).
+    fn clear_caches(&self) {
+        *self.jacobian.borrow_mut() = None;
+        *self.lintrunc.borrow_mut() = None;
+    }
+
+    /// polymap.c `StoreArrays` on the inner PolyMap, with the caches that
+    /// described the old coefficients dropped.
+    fn store_terms(&mut self, forward: bool, terms: &[PolyTerm]) {
+        self.poly.store_terms(forward, terms);
+        self.clear_caches();
+    }
+
+    /// Return the lower bounds of the forward input domain, if the forward
+    /// transformation has one.
+    pub fn forward_lbnd(&self) -> Option<&[f64]> {
+        self.lbnd_f.as_deref()
+    }
+
+    /// Return the upper bounds of the forward input domain, if the forward
+    /// transformation has one.
+    pub fn forward_ubnd(&self) -> Option<&[f64]> {
+        self.ubnd_f.as_deref()
     }
 
     /// Return the lower bounds of the inverse input domain, if defined.
@@ -352,61 +537,245 @@ impl ChebyMap {
         self.poly.coeffs(forward)
     }
 
+    /// Whether the inverse transformation is found by iterating on the
+    /// forward transformation rather than from inverse coefficients.
+    ///
+    /// As for a [`PolyMap`](PolyMap::iter_inverse): an explicitly set value
+    /// wins; otherwise it is true for a ChebyMap with as many outputs as
+    /// inputs that has forward coefficients and no inverse coefficients.
+    /// The iteration is confined to the forward bounding box (see
+    /// [`domain`](ChebyMap::domain)) and seeded by an affine approximation to
+    /// the forward transformation at the center of the box.
+    ///
+    /// [`set_iter_inverse`](ChebyMap::set_iter_inverse),
+    /// [`test_iter_inverse`](ChebyMap::test_iter_inverse) and
+    /// [`clear_iter_inverse`](ChebyMap::clear_iter_inverse) set, test and
+    /// clear it.
+    #[doc(alias = "IterInverse")]
+    pub fn iter_inverse(&self) -> bool {
+        self.poly.iter_inverse()
+    }
+
+    /// Set [`iter_inverse`](ChebyMap::iter_inverse).
+    ///
+    /// A value different from the one held clears the record that the
+    /// ChebyMap has been simplified.
+    ///
+    /// # Errors
+    ///
+    /// `ErrorCode::Attin` if `v` is true and the ChebyMap has unequal numbers
+    /// of inputs and outputs or has no forward transformation; the value is
+    /// left unchanged.
+    pub fn set_iter_inverse(&mut self, v: bool) -> AstResult<()> {
+        let same = self.poly.test_iter_inverse() && self.poly.iter_inverse() == v;
+        self.poly.set_iter_inverse_as("ChebyMap", v)?;
+        if !same {
+            self.simplified.clear();
+        }
+        Ok(())
+    }
+
+    /// Whether [`iter_inverse`](ChebyMap::iter_inverse) is set.
+    pub fn test_iter_inverse(&self) -> bool {
+        self.poly.test_iter_inverse()
+    }
+
+    /// Clear [`iter_inverse`](ChebyMap::iter_inverse), so that it reads as
+    /// its default.
+    ///
+    /// This also clears the record that the ChebyMap has been simplified.
+    pub fn clear_iter_inverse(&mut self) {
+        self.poly.clear_iter_inverse();
+        self.simplified.clear();
+    }
+
+    /// The maximum number of Newton updates the iterative inverse makes for
+    /// a position before giving it up as [`BAD_VALUE`].
+    ///
+    /// Default: 10 for a ChebyMap whose forward series has a Chebyshev
+    /// normalization, and otherwise the [`PolyMap`](PolyMap::niter_inverse)
+    /// default of 4.
+    /// The bounded iteration checks the last candidate after its final
+    /// update and returns bad on exhaustion, so it needs more headroom than
+    /// the unbounded one, which returns its last iterate.
+    ///
+    /// [`set_niter_inverse`](ChebyMap::set_niter_inverse),
+    /// [`test_niter_inverse`](ChebyMap::test_niter_inverse) and
+    /// [`clear_niter_inverse`](ChebyMap::clear_niter_inverse) set, test and
+    /// clear it.
+    #[doc(alias = "NiterInverse")]
+    pub fn niter_inverse(&self) -> usize {
+        // chebymap.c GetNiterInverse.
+        if self.poly.test_niter_inverse() || self.scale_f.is_none() {
+            self.poly.niter_inverse()
+        } else {
+            10
+        }
+    }
+
+    /// Set [`niter_inverse`](ChebyMap::niter_inverse).
+    ///
+    /// A value different from the one held clears the record that the
+    /// ChebyMap has been simplified.
+    pub fn set_niter_inverse(&mut self, v: usize) {
+        let same = self.poly.test_niter_inverse() && self.poly.niter_inverse() == v;
+        self.poly.set_niter_inverse(v);
+        if !same {
+            self.simplified.clear();
+        }
+    }
+
+    /// Whether [`niter_inverse`](ChebyMap::niter_inverse) is set.
+    pub fn test_niter_inverse(&self) -> bool {
+        self.poly.test_niter_inverse()
+    }
+
+    /// Clear [`niter_inverse`](ChebyMap::niter_inverse), so that it reads as
+    /// its default.
+    ///
+    /// This also clears the record that the ChebyMap has been simplified.
+    pub fn clear_niter_inverse(&mut self) {
+        self.poly.clear_niter_inverse();
+        self.simplified.clear();
+    }
+
+    /// The target relative error of the iterative inverse.
+    ///
+    /// For a Chebyshev forward series it is a fraction of each input's
+    /// half-width over the bounding box rather than of the coordinate value,
+    /// so it does not depend on where the coordinate origin lies: each Newton
+    /// correction divided by its axis half-width must be no larger than this
+    /// value, and so must the forward residual scaled by the sum of the
+    /// absolute Jacobian elements times their input half-widths.
+    /// An exact zero residual is accepted even where the Jacobian is
+    /// singular.
+    /// This is a local convergence criterion, not a bound on the error of an
+    /// ill-conditioned transformation.
+    ///
+    /// Default: 1e-6.
+    ///
+    /// [`set_tol_inverse`](ChebyMap::set_tol_inverse),
+    /// [`test_tol_inverse`](ChebyMap::test_tol_inverse) and
+    /// [`clear_tol_inverse`](ChebyMap::clear_tol_inverse) set, test and clear
+    /// it.
+    #[doc(alias = "TolInverse")]
+    pub fn tol_inverse(&self) -> f64 {
+        self.poly.tol_inverse()
+    }
+
+    /// Set [`tol_inverse`](ChebyMap::tol_inverse).
+    ///
+    /// A value different from the one held clears the record that the
+    /// ChebyMap has been simplified.
+    ///
+    /// # Errors
+    ///
+    /// `ErrorCode::Attin` if `v` is not positive and finite; the value is left
+    /// unchanged.
+    pub fn set_tol_inverse(&mut self, v: f64) -> AstResult<()> {
+        let same = self.poly.test_tol_inverse() && self.poly.tol_inverse() == v;
+        self.poly.set_tol_inverse_as("ChebyMap", v)?;
+        if !same {
+            self.simplified.clear();
+        }
+        Ok(())
+    }
+
+    /// Whether [`tol_inverse`](ChebyMap::tol_inverse) is set.
+    pub fn test_tol_inverse(&self) -> bool {
+        self.poly.test_tol_inverse()
+    }
+
+    /// Clear [`tol_inverse`](ChebyMap::tol_inverse), so that it reads as the
+    /// default 1e-6.
+    ///
+    /// This also clears the record that the ChebyMap has been simplified.
+    pub fn clear_tol_inverse(&mut self) {
+        self.poly.clear_tol_inverse();
+        self.simplified.clear();
+    }
+
     /// The bounding box of the domain of the forward (`forward` true) or
     /// inverse transformation, as `(lbnd, ubnd)`.
     ///
-    /// These are the bounds given when the ChebyMap was created, with one
-    /// value per input for the forward transformation and one per output for
-    /// the inverse, both for the ChebyMap as it stands, after any inversion.
-    /// The original forward transformation always has the box given to
-    /// [`new`](ChebyMap::new), even when it has no coefficients.
-    /// The original inverse transformation has a box only when inverse
-    /// coefficients were given or fitted by
-    /// [`poly_tran`](ChebyMap::poly_tran); when the requested transformation
-    /// is an inverse without one, its box is found by mapping the forward box
-    /// with [`map_box`](Mapping::map_box).
-    /// Bounds that cannot be found are [`BAD_VALUE`]; this is not an error.
+    /// These are the bounds given when the ChebyMap was created, recovered
+    /// from its normalization and moved inward by at most a few representable
+    /// values so that each evaluates without [`BAD_VALUE`], with one value per
+    /// input for the forward transformation and one per output for the
+    /// inverse, both for the ChebyMap as it stands, after any inversion.
+    /// A transformation has a box only when it has coefficients: the forward
+    /// box given to [`new`](ChebyMap::new), or the inverse box given there or
+    /// fitted by [`poly_tran`](ChebyMap::poly_tran).
+    /// When the requested transformation has no box of its own, its box is
+    /// found by mapping the other transformation's box with
+    /// [`map_box`](Mapping::map_box).
+    /// Bounds that cannot be found, including those of an axis whose
+    /// normalization describes no usable interval, are [`BAD_VALUE`]; this is
+    /// not an error.
     #[doc(alias = "astChebyDomain")]
     pub fn domain(&self, forward: bool) -> (Vec<f64>, Vec<f64>) {
-        // chebymap.c ChebyDomain: worked out from the stored scaling into
-        // [-1, 1], or by MapBox from the other transformation's box.
-        let box_of = |scale: &[f64], offset: &[f64]| -> (Vec<f64>, Vec<f64>) {
-            scale
-                .iter()
-                .zip(offset)
-                .map(|(&s, &o)| {
-                    if s != 0.0 {
-                        ((-1.0 - o) / s, (1.0 - o) / s)
-                    } else {
-                        (BAD_VALUE, BAD_VALUE)
-                    }
-                })
-                .unzip()
-        };
-        let fwd_scale = Some((&self.scale_f[..], &self.offset_f[..]));
-        let inv_scale = self.scale_i.as_deref().zip(self.offset_i.as_deref());
-        let (own, other, nax) = if forward != self.inverted {
-            (fwd_scale, inv_scale, self.nin())
+        // chebymap.c ChebyDomain. The scale and offset arrays describe the
+        // original transformations, so their lengths are the original numbers
+        // of inputs and outputs. "fwd_o" selects, relative to the current
+        // Invert setting, the transformation that maps the other box into the
+        // requested space.
+        let (orig_nin, orig_nout) = self.orig_dims();
+        let fwd_norm = self.scale_f.as_deref().zip(self.offset_f.as_deref());
+        let inv_norm = self.scale_i.as_deref().zip(self.offset_i.as_deref());
+        let (own, nax, other, nax_o, fwd_o) = if forward != self.inverted {
+            (fwd_norm, orig_nin, inv_norm, orig_nout, self.inverted)
         } else {
-            (inv_scale, fwd_scale, self.nout())
+            (inv_norm, orig_nout, fwd_norm, orig_nin, !self.inverted)
+        };
+        let box_of = |scale: &[f64], offset: &[f64], nax: usize| -> (Vec<f64>, Vec<f64>) {
+            let mut lbnd = vec![BAD_VALUE; nax];
+            let mut ubnd = vec![BAD_VALUE; nax];
+            for iax in 0..nax {
+                if let Some((a, b)) = axis_bounds(scale[iax], offset[iax]) {
+                    lbnd[iax] = a;
+                    ubnd[iax] = b;
+                }
+            }
+            (lbnd, ubnd)
         };
         if let Some((scale, offset)) = own {
-            return box_of(scale, offset);
+            return box_of(scale, offset, nax);
         }
         let mut lbnd = vec![BAD_VALUE; nax];
         let mut ubnd = vec![BAD_VALUE; nax];
-        if let Some((scale, offset)) = other {
-            // The other transformation's box is mapped in the direction
+        if let Some((scale_o, offset_o)) = other {
+            // The other transformation's box is mapped by the direction
             // opposite to the requested one, as this ChebyMap stands.
-            let (lbnd_o, ubnd_o) = box_of(scale, offset);
-            for axis in 0..nax {
-                if let Ok(b) = self.map_box(&lbnd_o, &ubnd_o, !forward, axis + 1) {
-                    lbnd[axis] = b.lbnd_out;
-                    ubnd[axis] = b.ubnd_out;
+            let (lbnd_o, ubnd_o) = box_of(scale_o, offset_o, nax_o);
+            for iax in 0..nax {
+                if let Ok(b) = self.map_box(&lbnd_o, &ubnd_o, fwd_o, iax + 1) {
+                    lbnd[iax] = b.lbnd_out;
+                    ubnd[iax] = b.ubnd_out;
                 }
             }
         }
         (lbnd, ubnd)
+    }
+
+    /// The box the iterative inverse is confined to, each axis in ascending
+    /// order, or `None` when the forward series has no normalization or some
+    /// axis of it describes no usable interval (chebymap.c `GetIterDomain`).
+    fn get_iter_domain(&self) -> Option<(Vec<f64>, Vec<f64>)> {
+        let scale_f = self.scale_f.as_deref()?;
+        let offset_f = self.offset_f.as_deref()?;
+        let (nin, _) = self.orig_dims();
+        let mut lbnd = vec![0.0; nin];
+        let mut ubnd = vec![0.0; nin];
+        for i in 0..nin {
+            let (a, b) = axis_bounds(scale_f[i], offset_f[i])?;
+            // AxisBounds keeps the orientation of the supplied box. The
+            // iteration clips positions into the box and measures corrections
+            // against its half-width, so it needs each lower bound below its
+            // upper bound.
+            lbnd[i] = c_min(a, b);
+            ubnd[i] = c_max(a, b);
+        }
+        Some((lbnd, ubnd))
     }
 
     fn effective_forward(&self, forward: bool) -> bool {
@@ -420,16 +789,20 @@ impl ChebyMap {
     /// kind, or `None` if no fit achieves `maxacc`.
     /// The bounding box of the new transformation is the box spanned by the
     /// sampled values.
+    /// [`iter_inverse`](ChebyMap::iter_inverse) is cleared in the returned
+    /// ChebyMap, so that it uses the new fit by default.
     ///
     /// `lbnd` and `ubnd` bound the rectangle sampled, in the input space of
-    /// the transformation that is sampled.
-    /// Either may be `None` to use the bounding box given for that
-    /// transformation when the ChebyMap was created.
+    /// the transformation that is sampled, one value per axis of it.
+    /// Either may be `None` to use the bounding box of that transformation,
+    /// as [`domain`](ChebyMap::domain) reports it; a descending box is
+    /// sampled in ascending order.
     ///
     /// # Errors
     ///
     /// - `ErrorCode::Nobox` if `lbnd` or `ubnd` is `None` and the sampled
-    ///   transformation has no bounding box.
+    ///   transformation has no bounding box, or has one that describes no
+    ///   usable interval on some axis.
     /// - The errors of [`PolyMap::poly_tran`].
     #[doc(alias = "astPolyTran")]
     pub fn poly_tran(
@@ -441,52 +814,107 @@ impl ChebyMap {
         lbnd: Option<&[f64]>,
         ubnd: Option<&[f64]>,
     ) -> AstResult<Option<ChebyMap>> {
-        let (word, scale, offset, nax) = if forward != self.inverted {
+        // chebymap.c PolyTran: select the scales and offsets of the
+        // transformation to be sampled.
+        let (orig_nin, orig_nout) = self.orig_dims();
+        let (word, norm, nax) = if forward != self.inverted {
             (
                 "inverse",
-                self.scale_i.as_deref(),
-                self.offset_i.as_deref(),
-                self.nout(),
+                self.scale_i.as_deref().zip(self.offset_i.as_deref()),
+                orig_nout,
             )
         } else {
             (
                 "forward",
-                Some(&self.scale_f[..]),
-                Some(&self.offset_f[..]),
-                self.nin(),
+                self.scale_f.as_deref().zip(self.offset_f.as_deref()),
+                orig_nin,
             )
         };
 
-        // The supplied bounds, or the transformation's box, which spans
-        // [-1, +1] once scaled.
-        let bound = |given: Option<&[f64]>, which: &str, edge: f64| -> AstResult<Vec<f64>> {
-            if let Some(b) = given {
-                return Ok(b.iter().take(nax.min(2)).copied().collect());
+        // The scaled box for a Chebyshev polynomial spans [-1,+1] on each
+        // axis. Create the corresponding unscaled box. If the user supplies
+        // both bounds arrays, use them in preference to the bounds in the
+        // ChebyMap. Otherwise reconstruct the missing bound(s) from the
+        // ChebyMap's own normalization, through the same AxisBounds helper
+        // used elsewhere, so that a bound used here always evaluates without
+        // BAD. The parent method requires each lower bound to be below the
+        // upper bound and only samples the box, so a descending pair goes in
+        // ascending order.
+        let mut this_lbnd = vec![BAD_VALUE; nax];
+        let mut this_ubnd = vec![BAD_VALUE; nax];
+        let copy = |dst: &mut Vec<f64>, src: &[f64]| {
+            for (d, s) in dst.iter_mut().zip(src) {
+                *d = *s;
             }
-            match (scale, offset) {
-                (Some(scale), Some(offset)) => Ok((0..nax.min(2))
-                    .map(|i| (edge - offset[i]) / scale[i])
-                    .collect()),
-                _ => Err(AstError::new(
+        };
+        if let (Some(lbnd), Some(ubnd)) = (lbnd, ubnd) {
+            copy(&mut this_lbnd, lbnd);
+            copy(&mut this_ubnd, ubnd);
+        } else if let Some((scale, offset)) = norm {
+            for k in 0..nax {
+                match axis_bounds(scale[k], offset[k]) {
+                    None => {
+                        return Err(AstError::new(
+                            ErrorCode::Nobox,
+                            format!(
+                                "astPolyTran(ChebyMap): The {word} transformation has no usable \
+                                 bounding box on axis {}.",
+                                k + 1
+                            ),
+                        ));
+                    }
+                    Some((a, b)) => {
+                        if a > b {
+                            this_lbnd[k] = b;
+                            this_ubnd[k] = a;
+                        } else {
+                            this_lbnd[k] = a;
+                            this_ubnd[k] = b;
+                        }
+                    }
+                }
+            }
+            if let Some(lbnd) = lbnd {
+                copy(&mut this_lbnd, lbnd);
+            }
+            if let Some(ubnd) = ubnd {
+                copy(&mut this_ubnd, ubnd);
+            }
+        } else {
+            let Some(lbnd) = lbnd else {
+                return Err(AstError::new(
                     ErrorCode::Nobox,
                     format!(
                         "astPolyTran(ChebyMap): The {word} transformation is not a Chebyshev \
-                         polynomial and therefore requires a user-supplied bounding box. But \
-                         no {which} bounds were supplied."
+                         polynomial and therefore requires a user-supplied bounding box. But no \
+                         lower bounds were supplied. "
                     ),
-                )),
-            }
-        };
-        let this_lbnd = bound(lbnd, "lower", -1.0)?;
-        let this_ubnd = bound(ubnd, "upper", 1.0)?;
+                ));
+            };
+            copy(&mut this_lbnd, lbnd);
+            let Some(ubnd) = ubnd else {
+                return Err(AstError::new(
+                    ErrorCode::Nobox,
+                    format!(
+                        "astPolyTran(ChebyMap): The {word} transformation is not a Chebyshev \
+                         polynomial and therefore requires a user-supplied bounding box. But no \
+                         upper bounds were supplied. "
+                    ),
+                ));
+            };
+            copy(&mut this_ubnd, ubnd);
+        }
 
-        // As PolyMap's: replace a transformation of a copy. The fit is made
-        // in Chebyshev form (chebymap.c PolyTran, FitPoly1DInit and
-        // FitPoly2DInit).
+        // The parent method (polymap.c PolyTran): replace a transformation of
+        // a copy, sampling this ChebyMap, which the fit never touches. The fit
+        // is made in Chebyshev form (chebymap.c FitPoly1DInit and
+        // FitPoly2DInit). The copy's simplified record no longer applies once
+        // a transformation is replaced.
         let mut result = self.clone();
         result.simplified = SimplifiedRecord::default();
         let Some(new_terms) = crate::mappings::helpers::poly_tran::replace_transformation(
             &mut result,
+            self,
             forward,
             acc,
             maxacc,
@@ -497,9 +925,10 @@ impl ChebyMap {
         else {
             return Ok(None);
         };
-        result
-            .poly
-            .store_terms(forward != self.inverted, &new_terms);
+        result.store_terms(forward != self.inverted, &new_terms);
+
+        // The new fit is used in preference to any iterative inverse.
+        result.poly.clear_iter_inverse();
         Ok(Some(result))
     }
 
@@ -513,16 +942,17 @@ impl ChebyMap {
             .map(|(&s, &o)| ((-1.0 - o) / s, (1.0 - o) / s))
             .unzip();
         if forward != self.inverted {
-            self.lbnd_f = lbnd;
-            self.ubnd_f = ubnd;
-            self.scale_f = scale;
-            self.offset_f = offset;
+            self.lbnd_f = Some(lbnd);
+            self.ubnd_f = Some(ubnd);
+            self.scale_f = Some(scale);
+            self.offset_f = Some(offset);
         } else {
             self.lbnd_i = Some(lbnd);
             self.ubnd_i = Some(ubnd);
             self.scale_i = Some(scale);
             self.offset_i = Some(offset);
         }
+        self.clear_caches();
     }
 
     /// Compose in series with another mapping.
@@ -533,6 +963,740 @@ impl ChebyMap {
     /// Compose in parallel with another mapping.
     pub fn alongside(self, other: DynMapping) -> AstResult<CmpMap> {
         CmpMap::new(Box::new(self), other, Composition::Parallel)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Iterative inverse
+// ---------------------------------------------------------------------------
+
+impl ChebyMap {
+    /// The bound on the variation of original forward output `out` over the
+    /// box: the sum of the absolute values of its coefficients other than the
+    /// constant ones (chebymap.c `OutputScale`).
+    fn output_scale(&self, out: usize, nin: usize) -> f64 {
+        let mut result = 0.0;
+        for term in self.poly.forward_terms() {
+            if term.out_axis != out + 1 {
+                continue;
+            }
+            let c = term.coeff;
+            if c == BAD_VALUE {
+                continue;
+            }
+            if term.powers[..nin].iter().any(|&p| p != 0) {
+                result += c.abs();
+            }
+        }
+        result
+    }
+
+    /// The Jacobian of the original forward transformation as one ChebyMap
+    /// per input, each giving the derivative of every output with respect to
+    /// that input, built on first use and kept until the coefficients or the
+    /// box change (chebymap.c `GetJacobian`).
+    ///
+    /// The derivative of `Tn` is `2n (T(n-1) + T(n-3) + ...)`, the series
+    /// ending in `n T0` when `n` is odd; each derivative term carries the
+    /// input's scale factor, equal terms are combined, and a column with no
+    /// terms is one zero coefficient. The derivatives are built on the
+    /// canonical box [-1, 1] and then given this ChebyMap's normalization,
+    /// which adds no rounding and stands for a box narrower than the
+    /// resolution of its own center.
+    fn jacobian(&self) -> AstResult<Ref<'_, Vec<ChebyMap>>> {
+        if self.jacobian.borrow().is_none() {
+            let built = self.build_jacobian()?;
+            *self.jacobian.borrow_mut() = Some(built);
+        }
+        Ok(Ref::map(self.jacobian.borrow(), |j| {
+            j.as_ref().expect("the Jacobian was built above")
+        }))
+    }
+
+    fn build_jacobian(&self) -> AstResult<Vec<ChebyMap>> {
+        let (Some(scale_f), Some(offset_f)) = (self.scale_f.as_deref(), self.offset_f.as_deref())
+        else {
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                "GetJacobian(ChebyMap): the forward series has no Chebyshev normalization \
+                 (internal AST programming error).",
+            ));
+        };
+        if !self.poly.forward_defined() {
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                "GetJacobian(ChebyMap): the forward transformation is not defined (internal \
+                 AST programming error).",
+            ));
+        }
+        let (nin, nout) = self.orig_dims();
+        let by_output = self.forward_terms_by_output(nout);
+        let mut jacobian = Vec::with_capacity(nin);
+        for axis in 0..nin {
+            let mut terms: Vec<DerivTerm> = Vec::new();
+            for (out, row) in by_output.iter().enumerate() {
+                for term in row {
+                    let n = term.powers[axis];
+                    let mut degree = n as i64 - 1;
+                    while degree >= 0 {
+                        let mut powers = term.powers.clone();
+                        powers[axis] = degree as usize;
+                        let mut coeff = term.coeff;
+                        if coeff != BAD_VALUE {
+                            coeff *=
+                                scale_f[axis] * (n as f64) * if degree != 0 { 2.0 } else { 1.0 };
+                        }
+                        terms.push(DerivTerm {
+                            output: out + 1,
+                            powers,
+                            coeff,
+                        });
+                        degree -= 2;
+                    }
+                }
+            }
+            // Combine equal terms before constructing the derivative Mapping
+            // (C `CompareDerivTerms`: by output, then by the powers).
+            terms.sort_by(|a, b| (a.output, &a.powers).cmp(&(b.output, &b.powers)));
+            let mut combined: Vec<PolyTerm> = Vec::new();
+            for term in &terms {
+                match combined.last_mut() {
+                    Some(last) if last.out_axis == term.output && last.powers == term.powers => {
+                        last.coeff = if last.coeff == BAD_VALUE || term.coeff == BAD_VALUE {
+                            BAD_VALUE
+                        } else {
+                            last.coeff + term.coeff
+                        };
+                    }
+                    _ => combined.push(PolyTerm {
+                        coeff: term.coeff,
+                        powers: term.powers.clone(),
+                        out_axis: term.output,
+                    }),
+                }
+            }
+            // No terms means a defined zero column, not an undefined
+            // transformation.
+            if combined.is_empty() {
+                combined.push(PolyTerm {
+                    coeff: 0.0,
+                    powers: vec![0; nin],
+                    out_axis: 1,
+                });
+            }
+            let mut deriv = ChebyMap::new(
+                nin,
+                nout,
+                &combined,
+                None,
+                &vec![-1.0; nin],
+                &vec![1.0; nin],
+                None,
+                None,
+            )?;
+            deriv.poly.set_iter_inverse_as("ChebyMap", false)?;
+            deriv.scale_f = Some(scale_f.to_vec());
+            deriv.offset_f = Some(offset_f.to_vec());
+            deriv.lbnd_f = self.lbnd_f.clone();
+            deriv.ubnd_f = self.ubnd_f.clone();
+            jacobian.push(deriv);
+        }
+        Ok(jacobian)
+    }
+
+    /// An affine approximation to the original forward transformation whose
+    /// inverse seeds the iterative inverse, built on first use and kept until
+    /// the coefficients or the box change (chebymap.c `LinearGuess`).
+    ///
+    /// The approximation is the forward value and the Jacobian at the center
+    /// of the box; where that is singular, the constant and linear Chebyshev
+    /// terms alone; and where that is singular too, a PermMap whose inverse
+    /// returns the center for every position. A row of the Jacobian is
+    /// singular when its norm, per half-width of each input, is at most
+    /// [`SINGULAR_SLOPE`] times the bound on the variation of its output.
+    fn linear_guess(&self) -> AstResult<DynMapping> {
+        let (Some(scale_f), Some(offset_f)) = (self.scale_f.as_deref(), self.offset_f.as_deref())
+        else {
+            return self.poly.linear_guess();
+        };
+        if let Some(cached) = self.lintrunc.borrow().as_ref() {
+            return Ok(cached.clone_box());
+        }
+        let (nin, nout) = self.orig_dims();
+        if nin != nout || !self.poly.forward_defined() {
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                "LinearGuess(ChebyMap): the ChebyMap has no invertible forward transformation \
+                 (internal AST programming error).",
+            ));
+        }
+        let jac = self.jacobian()?;
+        let center: Vec<f64> = (0..nin).map(|i| -offset_f[i] / scale_f[i]).collect();
+        let center_ps = PointSet::from_rows([center.as_slice()]);
+        let mut value: Vec<f64> = self
+            .transform(&center_ps, !self.inverted)?
+            .point(0)
+            .to_vec();
+        let mut matrix = vec![0.0; nin * nin];
+        for (j, deriv) in jac.iter().enumerate() {
+            let column = deriv.transform(&center_ps, true)?;
+            let column = column.point(0);
+            for i in 0..nin {
+                matrix[i * nin + j] = column[i];
+            }
+        }
+        let by_output = self.forward_terms_by_output(nout);
+        let mut mm: Option<MatrixMap> = None;
+        for attempt in 0..2 {
+            if attempt == 1 {
+                matrix.fill(0.0);
+                value.fill(0.0);
+                for (out, row) in by_output.iter().enumerate() {
+                    for term in row {
+                        let mut axis: Option<usize> = None;
+                        let mut order = 0;
+                        for (j, &p) in term.powers.iter().enumerate().take(nin) {
+                            if p != 0 {
+                                if axis.is_some() || p != 1 {
+                                    order = 2;
+                                    break;
+                                }
+                                axis = Some(j);
+                                order = 1;
+                            }
+                        }
+                        let c = term.coeff;
+                        if order == 0 {
+                            value[out] += c;
+                        } else if order == 1 {
+                            let axis = axis.expect("a linear term names its input");
+                            matrix[out * nin + axis] += c * scale_f[axis];
+                            value[out] += c * (scale_f[axis] * center[axis] + offset_f[axis]);
+                        }
+                    }
+                }
+            }
+            let mut valid = true;
+            for i in 0..nin {
+                if value[i] == BAD_VALUE || !value[i].is_finite() {
+                    valid = false;
+                }
+                let mut rownorm = 0.0;
+                for j in 0..nin {
+                    let c = matrix[i * nin + j];
+                    if c == BAD_VALUE || !c.is_finite() {
+                        valid = false;
+                    }
+                    rownorm += c.abs() / scale_f[j].abs();
+                }
+                // The row gives the change in output "i" for a move of one
+                // half-width along each input. A row that is negligible
+                // against the bound on the variation of that output describes
+                // an output this approximation cannot invert, even where
+                // rounding has left it a slope of order 1e-17 rather than an
+                // exact zero.
+                let outscale = self.output_scale(i, nin);
+                if rownorm <= SINGULAR_SLOPE * outscale {
+                    valid = false;
+                }
+            }
+            if valid {
+                let m = MatrixMap::new(
+                    Array2::from_shape_vec((nin, nin), matrix.clone())
+                        .expect("the matrix is nin by nin"),
+                )?;
+                if m.has_inverse() {
+                    // A diagonal MatrixMap can advertise an inverse but return
+                    // BAD for a zero diagonal element. Check that its inverse
+                    // actually yields a seed.
+                    let seed = m.transform(&PointSet::from_rows([value.as_slice()]), false)?;
+                    let column = seed.point(0);
+                    for i in 0..nin {
+                        if column[i] == BAD_VALUE || !column[i].is_finite() {
+                            valid = false;
+                        }
+                    }
+                    if valid {
+                        mm = Some(m);
+                        break;
+                    }
+                }
+            }
+        }
+        let result: DynMapping = if let Some(mm) = mm {
+            // Keep the shifts separate to avoid subtracting a large J*center
+            // from the function value when the domain is far from the origin.
+            let shift: Vec<f64> = center.iter().map(|c| -c).collect();
+            let sm = ShiftMap::new(shift)?;
+            let tmp = CmpMap::new(Box::new(sm), Box::new(mm), Composition::Series)?;
+            let sm = ShiftMap::new(value)?;
+            Box::new(CmpMap::new(
+                Box::new(tmp),
+                Box::new(sm),
+                Composition::Series,
+            )?)
+        } else {
+            let inperm: Vec<i64> = (0..nin).map(|i| -(i as i64) - 1).collect();
+            let outperm: Vec<i64> = (1..=nin as i64).collect();
+            Box::new(PermMap::new(&inperm, &outperm, &center)?)
+        };
+        *self.lintrunc.borrow_mut() = Some(result.clone_box());
+        Ok(result)
+    }
+
+    /// Mark the position `ipoint` as one that cannot be solved (chebymap.c
+    /// `MarkUnsolved`).
+    fn mark_unsolved(
+        inputs: &mut PointSet,
+        ncoord: usize,
+        ipoint: usize,
+        flags: &mut [bool],
+        nconv: &mut usize,
+    ) {
+        for i in 0..ncoord {
+            inputs.axis_mut(i)[ipoint] = BAD_VALUE;
+        }
+        flags[ipoint] = true;
+        *nconv += 1;
+    }
+
+    /// The inverse of the original forward transformation found by iteration
+    /// within the forward bounding box (chebymap.c `IterInverse`): `pts` are
+    /// the supplied output positions and `out` receives the input positions.
+    fn iter_inverse_transform(&self, pts: Points<'_>, out: &mut PointsMut<'_>) -> AstResult<()> {
+        let ncoord = self.nin();
+        if ncoord != self.nout() {
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                "astTransform(ChebyMap): Supplied ChebyMap has unequal numbers of inputs and \
+                 outputs and therefore an iterative inverse cannot be used (internal AST \
+                 Programming error).",
+            ));
+        }
+        let npoint = pts.npoint();
+
+        // A ChebyMap whose forward series is an ordinary polynomial has no
+        // box to restrict the iteration to, so the parent algorithm is used
+        // for it.
+        if self.scale_f.is_none() {
+            let mut result = PointSet::zeros(npoint, ncoord);
+            self.poly
+                .transform_into(pts, self.inverted, result.as_points_mut())?;
+            for icoord in 0..ncoord {
+                out.axis_mut(icoord)[..npoint].copy_from_slice(result.axis(icoord));
+            }
+            return Ok(());
+        }
+
+        // A Chebyshev series whose box holds no position the forward
+        // evaluator accepts can be inverted nowhere. The unbounded algorithm
+        // would iterate on bad forward values and return finite nonsense, so
+        // every position is returned bad instead.
+        let Some((lbnd, ubnd)) = self.get_iter_domain() else {
+            for icoord in 0..ncoord {
+                out.axis_mut(icoord)[..npoint].fill(BAD_VALUE);
+            }
+            return Ok(());
+        };
+
+        // The box half-widths, the per-row residual scales, and the bound on
+        // the variation of each output over the box, against which a Jacobian
+        // row is judged negligible.
+        let mut width = vec![0.0; ncoord];
+        let mut scale = vec![0.0; ncoord];
+        let outscale: Vec<f64> = (0..ncoord)
+            .map(|irow| self.output_scale(irow, ncoord))
+            .collect();
+        let mut work = PointSet::zeros(npoint, ncoord);
+        let fwd = !self.inverted;
+        // "result" holds the returned input positions, "pts" the supplied
+        // output positions: inputs and outputs of the forward transformation.
+        let mut result = PointSet::zeros(npoint, ncoord);
+        let mut ps_jac: Vec<PointSet> = (0..ncoord)
+            .map(|_| PointSet::zeros(npoint, ncoord))
+            .collect();
+        let mut flags = vec![false; npoint];
+        let mut nudged = vec![false; npoint];
+        let mut mat = vec![0.0; ncoord * ncoord];
+        let mut vec = vec![0.0; ncoord];
+        let mut scales = vec![0.0; npoint * ncoord];
+        let mut steps = vec![0.0; npoint * ncoord];
+        let mut norms = vec![0.0; npoint];
+        let mut stepping = vec![false; npoint];
+
+        // The initial guess at the required input positions: the supplied
+        // output positions through the inverse of an affine approximation to
+        // the forward transformation.
+        let lintrunc = self.linear_guess()?;
+        lintrunc.transform_into(pts.clone(), false, result.as_points_mut())?;
+        let jacob = self.jacobian()?;
+
+        let maxiter = self.niter_inverse();
+        let tol = self.tol_inverse();
+        let mut nconv = 0usize;
+        // Positions whose forward value at the top of the next iteration
+        // cannot be taken from the previous iteration's trial.
+        let mut stale = 0usize;
+
+        // The iteration controls are validated by their setters, so only the
+        // box need be checked here, then every initial guess is clipped into
+        // it. A position with a bad or non-finite target, or an unusable box,
+        // is resolved immediately as bad.
+        let mut valid = true;
+        for icoord in 0..ncoord {
+            width[icoord] = 0.5 * ubnd[icoord] - 0.5 * lbnd[icoord];
+            if !lbnd[icoord].is_finite()
+                || !ubnd[icoord].is_finite()
+                || !width[icoord].is_finite()
+                || width[icoord] <= 0.0
+            {
+                valid = false;
+            }
+        }
+        for ipoint in 0..npoint {
+            let mut good = valid;
+            for icoord in 0..ncoord {
+                if !is_good(pts.axis(icoord)[ipoint]) {
+                    good = false;
+                }
+                let mut xx = result.axis(icoord)[ipoint];
+                if !is_good(xx) {
+                    xx = 0.5 * lbnd[icoord] + 0.5 * ubnd[icoord];
+                }
+                result.axis_mut(icoord)[ipoint] = c_max(lbnd[icoord], c_min(ubnd[icoord], xx));
+            }
+            if !good {
+                Self::mark_unsolved(&mut result, ncoord, ipoint, &mut flags, &mut nconv);
+            }
+        }
+
+        // Newton-Raphson iterations until every position is resolved or the
+        // maximum number of updates has been made. The final pass only checks
+        // the last candidate.
+        let mut iter = 0;
+        while iter <= maxiter && nconv < npoint {
+            // The forward transformation of the current guesses. Every
+            // position still iterating was either just stepped, which
+            // recorded its forward value, or nudged, which did not; only the
+            // first iteration and a nudge need a fresh evaluation of the
+            // whole batch.
+            if iter == 0 || stale > 0 {
+                self.transform_into(result.as_points(), fwd, work.as_points_mut())?;
+                stale = 0;
+            }
+
+            // The offsets from the output positions the current guesses give
+            // to the required output positions.
+            for icoord in 0..ncoord {
+                let pa = pts.axis(icoord);
+                let pb = work.axis_mut(icoord);
+                for ipoint in 0..npoint {
+                    if pa[ipoint] != BAD_VALUE && pb[ipoint] != BAD_VALUE {
+                        pb[ipoint] = pa[ipoint] - pb[ipoint];
+                    } else {
+                        pb[ipoint] = BAD_VALUE;
+                    }
+                }
+            }
+
+            // The Jacobian matrix at the current guesses.
+            for icoord in 0..ncoord {
+                jacob[icoord].transform_into(
+                    result.as_points(),
+                    true,
+                    ps_jac[icoord].as_points_mut(),
+                )?;
+            }
+
+            // For each position, invert Dy = Jacobian.Dx for the offsets Dx
+            // from the current guesses to their required values.
+            for ipoint in 0..npoint {
+                if flags[ipoint] {
+                    continue;
+                }
+                for irow in 0..ncoord {
+                    for icol in 0..ncoord {
+                        mat[irow * ncoord + icol] = ps_jac[icol].axis(irow)[ipoint];
+                    }
+                    vec[irow] = work.axis(irow)[ipoint];
+                }
+
+                // Check the residual before the Jacobian: an exact solution
+                // is usable even at a singular point. BAD values must never
+                // reach the equation solver.
+                let mut sing = false;
+                let mut norm = 0.0;
+                let mut valid = true;
+                let mut exact = true;
+                for &v in &vec[..ncoord] {
+                    if !is_good(v) {
+                        valid = false;
+                    }
+                    if v != 0.0 {
+                        exact = false;
+                    }
+                }
+                if valid && exact {
+                    flags[ipoint] = true;
+                    nconv += 1;
+                    continue;
+                }
+
+                // Solve for dimensionless steps (dx divided by the input
+                // half-width). Scale each equation by its Jacobian row norm to
+                // avoid dependence on arbitrary input or output units in the
+                // singularity and residual tests. A row that is negligible
+                // against the bound on its output is singular for this
+                // purpose, whatever the equation solver would make of it:
+                // once normalized to unit norm it would yield a step far
+                // outside the box that no amount of backtracking could bring
+                // back inside.
+                for irow in 0..ncoord {
+                    scale[irow] = 0.0;
+                    for icol in 0..ncoord {
+                        let pa = &mut mat[irow * ncoord + icol];
+                        if !is_good(*pa) {
+                            valid = false;
+                        }
+                        *pa *= width[icol];
+                        scale[irow] += pa.abs();
+                    }
+                    if !scale[irow].is_finite() {
+                        valid = false;
+                    }
+                    if scale[irow] <= SINGULAR_SLOPE * outscale[irow] {
+                        sing = true;
+                    }
+                    if scale[irow] > 0.0 {
+                        for icol in 0..ncoord {
+                            mat[irow * ncoord + icol] /= scale[irow];
+                        }
+                        vec[irow] /= scale[irow];
+                    }
+                    if !vec[irow].is_finite() {
+                        valid = false;
+                    }
+                    norm = c_max(norm, vec[irow].abs());
+                }
+                if !valid {
+                    sing = true;
+                }
+                if !sing {
+                    sing = !crate::pal::dmat(ncoord, &mut mat, &mut vec);
+                }
+
+                if sing {
+                    // Nudge the position once off the seed that produced the
+                    // singular matrix and try again next iteration. A
+                    // position singular a second time, or singular on the
+                    // final pass, cannot be evaluated, so it is unsolved.
+                    if !nudged[ipoint] && iter < maxiter {
+                        // Move once off a stationary point and evaluate the
+                        // forward transformation there next time. This needs
+                        // an update still to come: on the final pass the
+                        // moved position could not be checked against the
+                        // target. Nudge upward unless that would leave the
+                        // box, rather than comparing room on each side: the
+                        // seed is usually the exact box midpoint, and a room
+                        // comparison there is a tie broken only by the last
+                        // bit of rounding, which a fused multiply-add can
+                        // flip.
+                        nudged[ipoint] = true;
+                        stale += 1;
+                        for icoord in 0..ncoord {
+                            let mut xx = result.axis(icoord)[ipoint];
+                            if xx + 0.25 * width[icoord] <= ubnd[icoord] {
+                                xx += 0.25 * width[icoord];
+                            } else {
+                                xx -= 0.25 * width[icoord];
+                            }
+                            result.axis_mut(icoord)[ipoint] = xx;
+                        }
+                    } else {
+                        Self::mark_unsolved(&mut result, ncoord, ipoint, &mut flags, &mut nconv);
+                    }
+                } else {
+                    // Has the position converged, run out of updates, or does
+                    // it need a step?
+                    let mut valid = true;
+                    let mut stepnorm = 0.0;
+                    for &v in &vec[..ncoord] {
+                        if !v.is_finite() {
+                            valid = false;
+                        }
+                        stepnorm = c_max(stepnorm, v.abs());
+                    }
+                    if valid && stepnorm <= tol && norm <= tol {
+                        // Apply the converged correction, so the returned
+                        // position is accurate to roughly the square of
+                        // TolInverse rather than to TolInverse itself, and is
+                        // insensitive to which iterate first met the
+                        // tolerance.
+                        for icoord in 0..ncoord {
+                            let xx = result.axis(icoord)[ipoint] + vec[icoord] * width[icoord];
+                            result.axis_mut(icoord)[ipoint] =
+                                c_max(lbnd[icoord], c_min(ubnd[icoord], xx));
+                        }
+                        flags[ipoint] = true;
+                        nconv += 1;
+                    } else if !valid || iter == maxiter {
+                        Self::mark_unsolved(&mut result, ncoord, ipoint, &mut flags, &mut nconv);
+                    } else {
+                        // Defer the backtracking search, so that all the
+                        // positions looking for an acceptable step share one
+                        // evaluation of the forward transformation at each
+                        // trial size.
+                        for icoord in 0..ncoord {
+                            steps[ipoint * ncoord + icoord] = vec[icoord];
+                            scales[ipoint * ncoord + icoord] = scale[icoord];
+                        }
+                        norms[ipoint] = norm;
+                        stepping[ipoint] = true;
+                    }
+                }
+            }
+
+            // Apply the deferred Newton updates for the whole batch.
+            self.iter_steps(
+                npoint,
+                ncoord,
+                &mut result,
+                &pts,
+                &mut work,
+                &lbnd,
+                &ubnd,
+                &width,
+                &scales,
+                &steps,
+                &norms,
+                &mut stepping,
+                &mut flags,
+                &mut nconv,
+            )?;
+            iter += 1;
+        }
+
+        for icoord in 0..ncoord {
+            out.axis_mut(icoord)[..npoint].copy_from_slice(result.axis(icoord));
+        }
+        Ok(())
+    }
+
+    /// Apply the deferred Newton updates of one iteration, backtracking each
+    /// position's step by halves until its scaled forward residual falls,
+    /// all the positions at one trial size sharing one evaluation of the
+    /// forward transformation (chebymap.c `IterSteps`). A position with no
+    /// acceptable step is unsolved.
+    #[allow(clippy::too_many_arguments)]
+    fn iter_steps(
+        &self,
+        npoint: usize,
+        ncoord: usize,
+        inputs: &mut PointSet,
+        outputs: &Points<'_>,
+        work: &mut PointSet,
+        lbnd: &[f64],
+        ubnd: &[f64],
+        width: &[f64],
+        scales: &[f64],
+        steps: &[f64],
+        norms: &[f64],
+        stepping: &mut [bool],
+        flags: &mut [bool],
+        nconv: &mut usize,
+    ) -> AstResult<()> {
+        let mut nsearch = stepping.iter().filter(|&&s| s).count();
+        if nsearch == 0 {
+            return Ok(());
+        }
+        let mut index = vec![0usize; nsearch];
+        let fwd = !self.inverted;
+
+        // Try the full correction first, then successive halvings.
+        let mut alpha = 1.0;
+        let mut backtrack = 0;
+        while backtrack < 32 && nsearch > 0 {
+            // Gather the trial positions. A position whose trial position is
+            // the one it already holds cannot be improved by any smaller
+            // correction, so it stops searching.
+            let nstart = nsearch;
+            let mut x = PointSet::zeros(nstart, ncoord);
+            let mut ntrial = 0;
+            for ipoint in 0..npoint {
+                if !stepping[ipoint] {
+                    continue;
+                }
+                let mut changed = false;
+                for i in 0..ncoord {
+                    let mut value =
+                        inputs.axis(i)[ipoint] + alpha * steps[ipoint * ncoord + i] * width[i];
+                    value = c_max(lbnd[i], c_min(ubnd[i], value));
+                    x.axis_mut(i)[ntrial] = value;
+                    if value != inputs.axis(i)[ipoint] {
+                        changed = true;
+                    }
+                }
+                if changed {
+                    index[ntrial] = ipoint;
+                    ntrial += 1;
+                } else {
+                    Self::mark_unsolved(inputs, ncoord, ipoint, flags, nconv);
+                    stepping[ipoint] = false;
+                    nsearch -= 1;
+                }
+            }
+
+            // Evaluate them all at once, and accept the first trial that
+            // reduces the scaled residual.
+            if ntrial > 0 {
+                let trial = Points::new((0..ncoord).map(|i| &x.axis(i)[..ntrial]))?;
+                let mut y = PointSet::zeros(ntrial, ncoord);
+                self.transform_into(trial, fwd, y.as_points_mut())?;
+                for (jpoint, &ipoint) in index.iter().enumerate().take(ntrial) {
+                    let mut valid = true;
+                    let mut newnorm = 0.0;
+                    for i in 0..ncoord {
+                        let value = y.axis(i)[jpoint];
+                        if !is_good(value) {
+                            valid = false;
+                            break;
+                        }
+                        let mut residual = (outputs.axis(i)[ipoint] - value).abs();
+                        if scales[ipoint * ncoord + i] > 0.0 {
+                            residual /= scales[ipoint * ncoord + i];
+                        }
+                        if !residual.is_finite()
+                            || (scales[ipoint * ncoord + i] == 0.0 && residual != 0.0)
+                        {
+                            valid = false;
+                            break;
+                        }
+                        newnorm = c_max(newnorm, residual);
+                    }
+                    if valid && newnorm < norms[ipoint] {
+                        for i in 0..ncoord {
+                            inputs.axis_mut(i)[ipoint] = x.axis(i)[jpoint];
+                        }
+                        for i in 0..ncoord {
+                            work.axis_mut(i)[ipoint] = y.axis(i)[jpoint];
+                        }
+                        stepping[ipoint] = false;
+                        nsearch -= 1;
+                    }
+                }
+            }
+            backtrack += 1;
+            alpha *= 0.5;
+        }
+
+        // Any position that exhausted the trials has no acceptable step.
+        for (ipoint, searching) in stepping.iter_mut().enumerate() {
+            if *searching {
+                Self::mark_unsolved(inputs, ncoord, ipoint, flags, nconv);
+                *searching = false;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -653,7 +1817,7 @@ impl PolyPowers for ChebyMap {
         forward: bool,
     ) -> bool {
         let (scale, offset) = if forward {
-            (Some(&self.scale_f[..]), Some(&self.offset_f[..]))
+            (self.scale_f.as_deref(), self.offset_f.as_deref())
         } else {
             (self.scale_i.as_deref(), self.offset_i.as_deref())
         };
@@ -724,6 +1888,22 @@ impl Mapping for ChebyMap {
         mut out: PointsMut<'_>,
     ) -> AstResult<()> {
         let fwd = self.effective_forward(forward);
+        if !fwd && self.poly.iter_inverse() {
+            // The iterative inverse works in C's bad values, so NaN inputs
+            // become BAD_VALUE on the way in and bad outputs NaN on the way
+            // out.
+            let mut bad_in = PointSet::from_points(&pts);
+            for i in 0..bad_in.ncoord() {
+                for v in bad_in.axis_mut(i) {
+                    if v.is_nan() {
+                        *v = BAD_VALUE;
+                    }
+                }
+            }
+            self.iter_inverse_transform(bad_in.as_points(), &mut out)?;
+            crate::mappings::bad_to_nan(self, forward, bad_in.npoint(), &mut out);
+            return Ok(());
+        }
         if let Some(tables) = self.poly.term_tables(fwd) {
             poly_transform(self, fwd, &tables, &pts, &mut out, f64::NAN);
         }
@@ -737,9 +1917,13 @@ impl Mapping for ChebyMap {
         mut out: PointsMut<'_>,
     ) -> AstResult<()> {
         crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        // ChebyMap inherits PolyMap's Transform and overrides only the
-        // powers (chebymap.c).
+        // ChebyMap inherits PolyMap's Transform (polymap.c), which takes the
+        // iterative inverse in preference to any inverse coefficients, and
+        // overrides the powers and the iteration (chebymap.c).
         let fwd = self.effective_forward(forward);
+        if !fwd && self.poly.iter_inverse() {
+            return self.iter_inverse_transform(pts, &mut out);
+        }
         if let Some(tables) = self.poly.term_tables(fwd) {
             poly_transform(self, fwd, &tables, &pts, &mut out, BAD_VALUE);
         }
@@ -817,34 +2001,25 @@ impl Mapping for ChebyMap {
         };
 
         // The normalization is the one applied to the constructed forward
-        // transformation's inputs, which is what those coefficients belong to.
+        // transformation's inputs, which is what those coefficients belong to;
+        // a forward series without one is an ordinary polynomial.
         if let Some(linear) = self
             .poly
-            .linear_replacement(terms, Some((&self.scale_f, &self.offset_f)))
+            .linear_replacement(terms, self.scale_f.as_deref().zip(self.offset_f.as_deref()))
         {
             ctx.set_pair_single(where_, (linear, eff_inv, false));
             return Some(where_);
         }
 
         if let Some((fwd, inv)) = consolidation {
-            let (nin, nout) = if self.inverted {
-                (self.nout(), self.nin())
-            } else {
-                (self.nin(), self.nout())
-            };
-            let rebuilt = ChebyMap::build(
-                nin,
-                nout,
-                &fwd,
-                inv.as_deref(),
-                &self.lbnd_f,
-                &self.ubnd_f,
-                self.lbnd_i.as_deref(),
-                self.ubnd_i.as_deref(),
-            );
-            let mut rebuilt = ctx.settle(rebuilt.map(Some))?;
-            if self.inverted {
-                rebuilt.invert();
+            // C copies the Mapping and stores the combined coefficients in the
+            // copy (`polymap.c:3767`, `StoreArrays`), so the normalization is
+            // carried over as it stands.
+            let mut rebuilt = self.clone();
+            rebuilt.simplified = SimplifiedRecord::default();
+            rebuilt.store_terms(true, &fwd);
+            if let Some(inv) = inv {
+                rebuilt.store_terms(false, &inv);
             }
             ctx.set_pair_single(where_, (Box::new(rebuilt), eff_inv, false));
             return Some(where_);
@@ -865,43 +2040,30 @@ impl Mapping for ChebyMap {
         if self.inverted != other.inverted {
             return false;
         }
-        // Compare inner PolyMap.
+        // The comparison inherited from PolyMap, then the two normalizations
+        // (chebymap.c Equal): both present and equal on every axis of the
+        // original transformation, or both absent.
         if !self.poly.equal(&other.poly) {
             return false;
         }
-        // Compare forward bounds.
-        if self.lbnd_f.len() != other.lbnd_f.len() {
-            return false;
-        }
-        let fwd_bounds = self
-            .lbnd_f
-            .iter()
-            .zip(&other.lbnd_f)
-            .all(|(a, b)| ast_equal(*a, *b))
-            && self
-                .ubnd_f
-                .iter()
-                .zip(&other.ubnd_f)
-                .all(|(a, b)| ast_equal(*a, *b));
-        if !fwd_bounds {
-            return false;
-        }
-        // Compare inverse bounds.
-        let inv_lbnd = match (&self.lbnd_i, &other.lbnd_i) {
-            (Some(a), Some(b)) => {
-                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| ast_equal(*x, *y))
-            }
-            (None, None) => true,
-            _ => false,
-        };
-        let inv_ubnd = match (&self.ubnd_i, &other.ubnd_i) {
-            (Some(a), Some(b)) => {
-                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| ast_equal(*x, *y))
-            }
-            (None, None) => true,
-            _ => false,
-        };
-        inv_lbnd && inv_ubnd
+        let (nin, nout) = self.orig_dims();
+        let same =
+            |a: Option<(&[f64], &[f64])>, b: Option<(&[f64], &[f64])>, nax: usize| match (a, b) {
+                (Some((sa, oa)), Some((sb, ob))) => {
+                    (0..nax).all(|i| ast_equal(sa[i], sb[i]) && ast_equal(oa[i], ob[i]))
+                }
+                (None, None) => true,
+                _ => false,
+            };
+        same(
+            self.scale_f.as_deref().zip(self.offset_f.as_deref()),
+            other.scale_f.as_deref().zip(other.offset_f.as_deref()),
+            nin,
+        ) && same(
+            self.scale_i.as_deref().zip(self.offset_i.as_deref()),
+            other.scale_i.as_deref().zip(other.offset_i.as_deref()),
+            nout,
+        )
     }
 
     fn ident(&self) -> &str {
@@ -992,20 +2154,11 @@ impl Serializable for ChebyMap {
         write_mapping_base(&mut node, self);
 
         // Get the underlying (un-inverted) dimensions.
-        let base_nin = if self.inverted {
-            self.poly.nout()
-        } else {
-            self.poly.nin()
-        };
-        let base_nout = if self.inverted {
-            self.poly.nin()
-        } else {
-            self.poly.nout()
-        };
+        let (base_nin, base_nout) = self.orig_dims();
 
         // --- PolyMap section: polynomial coefficient structure ---
         let fwd_terms = self.poly.forward_terms();
-        if !fwd_terms.is_empty() {
+        if self.poly.forward_defined() {
             // Max power per input axis.
             let mut mxpow_f = vec![0usize; base_nin];
             for term in fwd_terms {
@@ -1027,10 +2180,7 @@ impl Serializable for ChebyMap {
             }
 
             // Group terms by output axis.
-            let mut terms_by_out: Vec<Vec<&PolyTerm>> = vec![Vec::new(); base_nout];
-            for term in fwd_terms {
-                terms_by_out[term.out_axis - 1].push(term);
-            }
+            let terms_by_out = self.forward_terms_by_output(base_nout);
 
             // Number of coefficients per output.
             for (i, terms) in terms_by_out.iter().enumerate() {
@@ -1151,50 +2301,57 @@ impl Serializable for ChebyMap {
             }
         }
 
-        // The PolyMap part's iterative inverse attributes, none of which a
-        // ChebyMap sets. A ChebyMap never uses an iterative inverse
-        // (chebymap.c `GetIterInverse` returns 0).
+        // The PolyMap part's iterative inverse attributes, active when set
+        // and otherwise the defaults their getters give (polymap.c `Dump`).
+        let v = self.poly.iter_inverse();
         node.write_int(
             "IterInv",
+            self.poly.test_iter_inverse(),
             false,
-            false,
-            0,
-            "Do not use an iterative inverse",
+            i64::from(v),
+            if v {
+                "Use an iterative inverse"
+            } else {
+                "Do not use an iterative inverse"
+            },
         );
         node.write_int(
             "NiterInv",
+            self.poly.test_niter_inverse(),
             false,
-            false,
-            self.poly.niter_inverse() as i64,
+            self.niter_inverse() as i64,
             "Max number of iterations for iterative inverse",
         );
         node.write_double(
             "TolInv",
+            self.poly.test_tol_inverse(),
             false,
-            false,
-            self.poly.tol_inverse(),
+            self.tol_inverse(),
             "Target relative error for iterative inverse",
         );
 
         // --- IsA marker terminating the PolyMap instance-variable block ---
         node.push_isa("PolyMap", Some("Polynomial transformation".to_string()));
 
-        // --- ChebyMap section: forward and inverse scale/offset ---
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..base_nin {
-            node.push_double(
-                &format!("FSCL{}", i + 1),
-                self.scale_f[i],
-                Some(format!("Scale factor on input {}", i + 1)),
-            );
+        // --- ChebyMap section: forward and inverse scale/offset, each
+        // written only when the series has them (chebymap.c Dump) ---
+        if let Some(sf) = &self.scale_f {
+            for (i, &s) in sf.iter().enumerate().take(base_nin) {
+                node.push_double(
+                    &format!("FSCL{}", i + 1),
+                    s,
+                    Some(format!("Scale factor on input {}", i + 1)),
+                );
+            }
         }
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..base_nin {
-            node.push_double(
-                &format!("FOFF{}", i + 1),
-                self.offset_f[i],
-                Some(format!("Offset on input {}", i + 1)),
-            );
+        if let Some(of) = &self.offset_f {
+            for (i, &o) in of.iter().enumerate().take(base_nin) {
+                node.push_double(
+                    &format!("FOFF{}", i + 1),
+                    o,
+                    Some(format!("Offset on input {}", i + 1)),
+                );
+            }
         }
         if let Some(si) = &self.scale_i {
             for (i, &s) in si.iter().enumerate().take(base_nout) {
@@ -1221,97 +2378,78 @@ impl Serializable for ChebyMap {
     fn from_node(node: &Node) -> AstResult<Self> {
         // Each class's items come from its own part of the description, as
         // C's loaders read them through astReadClassData (channel.c): the
-        // coefficients from the PolyMap part, the domain from the ChebyMap
-        // part.
+        // coefficients and the iteration attributes from the PolyMap part,
+        // read as a PolyMap reads them, and the normalizations from the
+        // ChebyMap part.
         let whole = node;
-        let poly = &whole.section("PolyMap");
         let node = &whole.section("ChebyMap");
         let base = read_mapping_base(whole);
         let nin = base.nin;
         let nout = base.nout;
+        let poly = <PolyMap as Serializable>::from_node(whole)?;
 
-        // --- Read ChebyMap-specific attributes: scale and offset ---
-        let mut scale_f = Vec::with_capacity(nin);
-        let mut offset_f = Vec::with_capacity(nin);
-        let mut has_forward_domain = false;
-
-        for i in 0..nin {
-            let s = node.get_double(&format!("FSCL{}", i + 1), BAD_VALUE);
-            let o = node.get_double(&format!("FOFF{}", i + 1), BAD_VALUE);
-            if s != BAD_VALUE {
-                has_forward_domain = true;
+        // The scales and offsets of a direction are read only when it is
+        // defined. All bad means an ordinary polynomial, which has none; any
+        // other shortfall is an error (chebymap.c astLoadChebyMap).
+        let read_norm = |defined: bool,
+                         nax: usize,
+                         scl: &str,
+                         off: &str,
+                         which: &str|
+         -> AstResult<Normalization> {
+            if !defined {
+                return Ok((None, None));
             }
-            scale_f.push(s);
-            offset_f.push(o);
-        }
-
-        // If no forward domain was serialized, this is an error for ChebyMap.
-        if !has_forward_domain {
-            return Err(AstError::new(
-                ErrorCode::Objin,
-                "ChebyMap: no forward domain scale/offset found in serialised data",
-            ));
-        }
-
-        // Reconstruct forward bounds from scale/offset.
-        let mut lbnd_f = vec![0.0; nin];
-        let mut ubnd_f = vec![0.0; nin];
-        for i in 0..nin {
-            if scale_f[i] != 0.0 {
-                lbnd_f[i] = (-1.0 - offset_f[i]) / scale_f[i];
-                ubnd_f[i] = (1.0 - offset_f[i]) / scale_f[i];
+            let mut ngood = 0;
+            let scale: Vec<f64> = (0..nax)
+                .map(|i| node.get_double(&format!("{scl}{}", i + 1), BAD_VALUE))
+                .inspect(|&s| ngood += usize::from(s != BAD_VALUE))
+                .collect();
+            let offset: Vec<f64> = (0..nax)
+                .map(|i| node.get_double(&format!("{off}{}", i + 1), BAD_VALUE))
+                .inspect(|&o| ngood += usize::from(o != BAD_VALUE))
+                .collect();
+            if ngood == 0 {
+                Ok((None, None))
+            } else if ngood != 2 * nax {
+                Err(AstError::new(
+                    ErrorCode::Objin,
+                    format!(
+                        "astLoadChebyMap: insufficient scale and offset values for the {which} \
+                         transformation in loaded ChebyMap."
+                    ),
+                ))
             } else {
-                lbnd_f[i] = BAD_VALUE;
-                ubnd_f[i] = BAD_VALUE;
+                Ok((Some(scale), Some(offset)))
             }
-        }
-
-        // Read inverse scale/offset (if present).
-        let mut scale_i_vec = Vec::with_capacity(nout);
-        let mut offset_i_vec = Vec::with_capacity(nout);
-        let mut has_inverse_domain = false;
-
-        for i in 0..nout {
-            let s = node.get_double(&format!("ISCL{}", i + 1), BAD_VALUE);
-            let o = node.get_double(&format!("IOFF{}", i + 1), BAD_VALUE);
-            if s != BAD_VALUE {
-                has_inverse_domain = true;
-            }
-            scale_i_vec.push(s);
-            offset_i_vec.push(o);
-        }
-
-        let (lbnd_i, ubnd_i, scale_i, offset_i) = if has_inverse_domain {
-            let mut li = vec![0.0; nout];
-            let mut ui = vec![0.0; nout];
-            for i in 0..nout {
-                if scale_i_vec[i] != 0.0 {
-                    li[i] = (-1.0 - offset_i_vec[i]) / scale_i_vec[i];
-                    ui[i] = (1.0 - offset_i_vec[i]) / scale_i_vec[i];
-                } else {
-                    li[i] = BAD_VALUE;
-                    ui[i] = BAD_VALUE;
-                }
-            }
-            (Some(li), Some(ui), Some(scale_i_vec), Some(offset_i_vec))
-        } else {
-            (None, None, None, None)
         };
+        let (scale_f, offset_f) =
+            read_norm(poly.forward_defined(), nin, "FSCL", "FOFF", "forward")?;
+        let (scale_i, offset_i) = read_norm(
+            poly.inverse_terms().is_some_and(|t| !t.is_empty()),
+            nout,
+            "ISCL",
+            "IOFF",
+            "inverse",
+        )?;
 
-        // The PolyMap part's coefficients.
-        let forward =
-            crate::mappings::polymap::read_poly_terms(poly, &whole.class, 'F', nin, nout)?
-                .unwrap_or_default();
-        let inverse =
-            crate::mappings::polymap::read_poly_terms(poly, &whole.class, 'I', nout, nin)?;
+        // The bounds each normalization stands for.
+        let bounds = |norm: Option<(&[f64], &[f64])>| -> Normalization {
+            let Some((scale, offset)) = norm else {
+                return (None, None);
+            };
+            let (lbnd, ubnd): (Vec<f64>, Vec<f64>) = scale
+                .iter()
+                .zip(offset)
+                .map(|(&s, &o)| axis_bounds(s, o).unwrap_or((BAD_VALUE, BAD_VALUE)))
+                .unzip();
+            (Some(lbnd), Some(ubnd))
+        };
+        let (lbnd_f, ubnd_f) = bounds(scale_f.as_deref().zip(offset_f.as_deref()));
+        let (lbnd_i, ubnd_i) = bounds(scale_i.as_deref().zip(offset_i.as_deref()));
 
-        // Build the inner PolyMap directly (avoid re-validation of potentially
-        // BAD_VALUE sentinel coefficients).
-        let mut poly = PolyMap::new(nin, nout, &forward, inverse.as_deref())?;
-        // As in `ChebyMap::new`, no iterative inverse.
-        poly.set_iter_inverse(false)?;
-
-        let mut m = ChebyMap {
+        // The inner PolyMap already follows the dump's Invert setting.
+        Ok(ChebyMap {
             poly,
             lbnd_f,
             ubnd_f,
@@ -1321,15 +2459,225 @@ impl Serializable for ChebyMap {
             ubnd_i,
             scale_i,
             offset_i,
-            inverted: false,
+            inverted: base.inverted,
             simplified: SimplifiedRecord::for_orientation(base.inverted, base.has_been_simplified),
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
-        };
-        if base.inverted {
-            m.invert();
+            jacobian: RefCell::new(None),
+            lintrunc: RefCell::new(None),
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The protected hooks, as testchebyinverse.c exercises them through
+// astGetJacobian and astLinearGuess.
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Terms from a C coefficient array: each coefficient is followed by its
+    /// output axis and its `nin` powers.
+    fn c_terms(nin: usize, cofs: &[f64]) -> Vec<PolyTerm> {
+        cofs.chunks(nin + 2)
+            .map(|c| PolyTerm {
+                coeff: c[0],
+                out_axis: c[1] as usize,
+                powers: c[2..].iter().map(|&p| p as usize).collect(),
+            })
+            .collect()
+    }
+
+    fn cheby(nin: usize, cofs: &[f64], lbnd: &[f64], ubnd: &[f64]) -> ChebyMap {
+        ChebyMap::new(nin, nin, &c_terms(nin, cofs), None, lbnd, ubnd, None, None).unwrap()
+    }
+
+    /// C's `near`: bad, non-finite, or further from `want` than
+    /// `1e-11 (1 + |want|)` fails.
+    fn near(got: f64, want: f64, message: &str) {
+        assert!(
+            got != BAD_VALUE
+                && got.is_finite()
+                && (got - want).abs() <= 1.0e-11 * (1.0 + want.abs()),
+            "{message}: got {got:.17}, expected {want:.17}"
+        );
+    }
+
+    fn tran1(m: &dyn Mapping, x: &[f64], forward: bool) -> Vec<f64> {
+        let out = m
+            .transform(&PointSet::from_columns(&[x]).unwrap(), forward)
+            .unwrap();
+        (0..x.len()).map(|i| out.point(i)[0]).collect()
+    }
+
+    /// Independent derivative reference: `T_n' = n U_(n-1)`.
+    fn tprime(n: usize, z: f64) -> f64 {
+        if n == 0 {
+            return 0.0;
         }
-        Ok(m)
+        if n == 1 {
+            return 1.0;
+        }
+        let (mut prev, mut value) = (1.0, 2.0 * z);
+        for _ in 2..n {
+            let next = 2.0 * z * value - prev;
+            prev = value;
+            value = next;
+        }
+        n as f64 * value
+    }
+
+    #[test]
+    fn derivatives() {
+        let (lbnd, ubnd) = (-3.0, 13.0);
+        let x = [-3.0, -1.0, 5.0, 9.0, 13.0];
+        for n in 0..=12 {
+            let mut cm = cheby(1, &[2.5, 1.0, n as f64], &[lbnd], &[ubnd]);
+            let got = {
+                let jac = cm.jacobian().unwrap();
+                assert!(jac[0].has_forward(), "Zero derivative must be defined");
+                assert!(
+                    !jac[0].iter_inverse(),
+                    "Derivative inverse must be disabled"
+                );
+                tran1(&jac[0], &x, true)
+            };
+            for i in 0..5 {
+                near(
+                    got[i],
+                    2.5 / 8.0 * tprime(n, (x[i] - 5.0) / 8.0),
+                    "Scaled derivative",
+                );
+            }
+            cm.invert();
+            let after = tran1(&cm.jacobian().unwrap()[0], &x, true);
+            assert_eq!(after, got, "Jacobian describes original forward");
+        }
+
+        // Cross terms, duplicate orders, cancellation and a constant output:
+        // F = (3 T3(z) T2(w), 2 T4(t), 7), with different axis
+        // normalizations.
+        let lo = [0.0, -3.0, 10.0];
+        let hi = [10.0, 5.0, 12.0];
+        #[rustfmt::skip]
+        let coeffs = [
+            4.0, 1.0, 3.0, 2.0, 0.0,   -1.0, 1.0, 3.0, 2.0, 0.0,
+            2.0, 2.0, 0.0, 0.0, 4.0,    7.0, 3.0, 0.0, 0.0, 0.0,
+            5.0, 1.0, 1.0, 0.0, 0.0,   -5.0, 1.0, 1.0, 0.0, 0.0,
+        ];
+        let cm = cheby(3, &coeffs, &lo, &hi);
+        let at = PointSet::from_rows([[6.0, 2.0, 10.5]]);
+        let (z, w, t) = (0.2, 0.25, -0.5);
+        let jac = cm.jacobian().unwrap();
+        for (i, deriv) in jac.iter().enumerate() {
+            let value = deriv.transform(&at, true).unwrap();
+            let value = value.point(0);
+            let want0 = match i {
+                0 => 3.0 * 0.2 * tprime(3, z) * (2.0 * w * w - 1.0),
+                1 => 3.0 * 0.25 * (4.0 * z * z * z - 3.0 * z) * tprime(2, w),
+                _ => 0.0,
+            };
+            near(value[0], want0, "Mixed derivative");
+            let want1 = if i == 2 { 2.0 * tprime(4, t) } else { 0.0 };
+            near(value[1], want1, "Independent axis");
+            near(value[2], 0.0, "Constant output");
+        }
+    }
+
+    #[test]
+    fn seeds() {
+        let (lo, hi) = (0.0, 10.0);
+        let target = [-2.0, -1.6, 2.0];
+        let mut cm = cheby(1, &[2.0, 1.0, 1.0], &[lo], &[hi]);
+        let guess = cm.linear_guess().unwrap();
+        let got = tran1(guess.as_ref(), &target, false);
+        near(got[0], 0.0, "Affine seed lower endpoint");
+        near(got[1], 1.0, "Affine seed physical normalisation");
+        near(got[2], 10.0, "Affine seed upper endpoint");
+        cm.invert();
+        let (dlo, dhi) = cm.domain(false);
+        near(dlo[0], lo, "Original forward lower bound");
+        near(dhi[0], hi, "Original forward upper bound");
+        let guess = cm.linear_guess().unwrap();
+        let got = tran1(guess.as_ref(), &target, false);
+        near(got[1], 1.0, "Seed ignores Invert");
+
+        // T3 has slope -3 at the center although it has no T1 coefficient.
+        let cm = cheby(1, &[2.0, 1.0, 3.0], &[lo], &[hi]);
+        let guess = cm.linear_guess().unwrap();
+        let got = tran1(guess.as_ref(), &[1.2], false);
+        near(got[0], 4.0, "Higher-order contribution to centre Jacobian");
+
+        // A singular constant map has a usable midpoint seed, not an error.
+        let cm = cheby(1, &[2.0, 1.0, 0.0], &[lo], &[hi]);
+        let guess = cm.linear_guess().unwrap();
+        let got = tran1(guess.as_ref(), &[1.2], false);
+        near(got[0], 5.0, "Midpoint fallback");
+
+        // A pure T2 series has zero slope at the midpoint. On this box
+        // rounding leaves a slope of order 1e-17 rather than exactly zero,
+        // which must not be mistaken for a usable affine approximation: the
+        // seed is the midpoint, not a position far outside the box.
+        let cm = cheby(1, &[2.0, 1.0, 2.0], &[lo], &[hi]);
+        let guess = cm.linear_guess().unwrap();
+        let got = tran1(guess.as_ref(), &[1.2], false);
+        near(
+            got[0],
+            5.0,
+            "Near-singular affine seed falls back to the midpoint",
+        );
+
+        // A constant term far larger than the variation of the output
+        // across the box must not make its slope look negligible: the seed
+        // is the affine inverse, not the midpoint fallback. The target is
+        // resolved only to the spacing of the doubles near the constant,
+        // which bounds the seed.
+        let cm = cheby(1, &[1e10, 1.0, 0.0, 0.5, 1.0, 1.0], &[lo], &[hi]);
+        let guess = cm.linear_guess().unwrap();
+        let got = tran1(guess.as_ref(), &[1e10 + 0.25], false);
+        assert!(
+            got[0] != BAD_VALUE && (got[0] - 7.5).abs() < 1e-4,
+            "Large constant term does not hide the slope from the seed: {}",
+            got[0]
+        );
+
+        // A series with no odd terms has zero slope at the midpoint, so both
+        // affine seeds are rejected and every target starts from the
+        // midpoint, on a symmetric box and on one where rounding leaves a
+        // slope of order 1e-17.
+        for (boxlo, boxhi) in [(-1.0, 1.0), (0.0, 10.0)] {
+            let mut cm = cheby(1, &[1.0, 1.0, 2.0, 0.125, 1.0, 4.0], &[boxlo], &[boxhi]);
+            cm.set_niter_inverse(40);
+            cm.set_tol_inverse(1e-12).unwrap();
+            let guess = cm.linear_guess().unwrap();
+            let got = tran1(guess.as_ref(), &[-0.75], false);
+            near(
+                got[0],
+                0.5 * (boxlo + boxhi),
+                "Even series seeds at the midpoint",
+            );
+        }
+    }
+
+    /// The Jacobian and the seed are built once and dropped when the
+    /// coefficients or the box change.
+    #[test]
+    fn caches() {
+        let mut cm = cheby(1, &[2.0, 1.0, 1.0], &[-1.0], &[1.0]);
+        assert!(cm.jacobian.borrow().is_none());
+        assert!(cm.lintrunc.borrow().is_none());
+        let _ = cm.linear_guess().unwrap();
+        assert!(cm.jacobian.borrow().is_some());
+        assert!(cm.lintrunc.borrow().is_some());
+        cm.store_terms(true, &c_terms(1, &[3.0, 1.0, 1.0]));
+        assert!(cm.jacobian.borrow().is_none());
+        assert!(cm.lintrunc.borrow().is_none());
+        let _ = cm.linear_guess().unwrap();
+        cm.set_fit_box(true, vec![0.5], vec![0.0]);
+        assert!(cm.jacobian.borrow().is_none());
+        assert!(cm.lintrunc.borrow().is_none());
     }
 }

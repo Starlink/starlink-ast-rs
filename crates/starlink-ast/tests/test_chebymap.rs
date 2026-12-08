@@ -70,9 +70,9 @@ fn chebymap_zero_width_bounds_rejected() {
 
 #[test]
 fn chebymap_inverse_without_bounds_rejected() {
-    // C's astInitChebyMap reads lbnd_i and ubnd_i whenever there are inverse
-    // coefficients, so they are required; without them there is no box to
-    // scale the inverse's inputs into.
+    // C's astInitChebyMap requires lbnd_i and ubnd_i whenever there are
+    // inverse coefficients, reporting AST__NOBOX without them: there is no box
+    // to scale the inverse's inputs into.
     let terms = vec![PolyTerm {
         coeff: 1.0,
         powers: vec![1],
@@ -85,7 +85,7 @@ fn chebymap_inverse_without_bounds_rejected() {
     ] {
         let err =
             ChebyMap::new(1, 1, &terms, Some(&terms), &[0.0], &[1.0], lbnd_i, ubnd_i).unwrap_err();
-        assert_eq!(err.code(), ErrorCode::Badin);
+        assert_eq!(err.code(), ErrorCode::Nobox);
     }
     // An empty inverse defines nothing, so it needs no box.
     assert!(ChebyMap::new(1, 1, &terms, Some(&[]), &[0.0], &[1.0], None, None).is_ok());
@@ -514,17 +514,40 @@ fn chebymap_invert() {
 }
 
 // ---------------------------------------------------------------------------
-// No inverse: transforming inversely is an error
+// No inverse coefficients: a square ChebyMap iterates on its forward
+// transformation (C Error 4); a rectangular one has no inverse at all.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn chebymap_no_inverse_is_an_error() {
+fn a_forward_only_square_chebymap_has_an_iterative_inverse() {
     let fwd = vec![PolyTerm {
         coeff: 1.0,
         powers: vec![1],
         out_axis: 1,
     }];
     let m = ChebyMap::new(1, 1, &fwd, None, &[0.0], &[10.0], None, None).unwrap();
+
+    assert!(m.iter_inverse(), "Error 4");
+    assert!(!m.test_iter_inverse());
+    assert!(m.has_inverse());
+    // T1(x') over [0, 10] is 0.2x - 1, so y = 0 comes from x = 5.
+    let pts = PointSet::from_rows(vec![vec![0.0]]);
+    let back = m.transform(&pts, false).unwrap();
+    assert!(
+        (back.point(0)[0] - 5.0).abs() < 1e-12,
+        "{}",
+        back.point(0)[0]
+    );
+}
+
+#[test]
+fn a_rectangular_chebymap_has_no_inverse() {
+    let fwd = vec![PolyTerm {
+        coeff: 1.0,
+        powers: vec![1, 0],
+        out_axis: 1,
+    }];
+    let m = ChebyMap::new(2, 1, &fwd, None, &[0.0, 0.0], &[10.0, 10.0], None, None).unwrap();
 
     // C's base Transform raises AST__TRNND for an undefined direction.
     assert!(!m.has_inverse());
@@ -561,8 +584,8 @@ fn chebymap_domain_accessor() {
     )
     .unwrap();
 
-    assert_eq!(m.forward_lbnd(), &[0.0]);
-    assert_eq!(m.forward_ubnd(), &[10.0]);
+    assert_eq!(m.forward_lbnd(), Some(&[0.0][..]));
+    assert_eq!(m.forward_ubnd(), Some(&[10.0][..]));
     assert_eq!(m.inverse_lbnd(), Some(&[-1.0][..]));
     assert_eq!(m.inverse_ubnd(), Some(&[1.0][..]));
 
@@ -767,8 +790,8 @@ fn chebymap_serialisation_forward_only() {
     }
 
     // Verify bounds survived the round-trip.
-    assert_eq!(m2.forward_lbnd(), &[-5.0]);
-    assert_eq!(m2.forward_ubnd(), &[5.0]);
+    assert_eq!(m2.forward_lbnd(), Some(&[-5.0][..]));
+    assert_eq!(m2.forward_ubnd(), Some(&[5.0][..]));
 }
 
 // ---------------------------------------------------------------------------
@@ -1597,4 +1620,519 @@ fn coeffs_follow_inversion_like_c() {
     map.invert();
     assert_eq!(map.coeffs(true), inv.to_vec());
     assert_eq!(map.coeffs(false), fwd.to_vec());
+}
+
+// ---------------------------------------------------------------------------
+// testchebymap.c additions for the iterative inverse: the bounding-box
+// checks (610-622), `inverse_tests` (700-815) and `polytran_tests`
+// (3001-3004). Assertion messages carry C's error numbers.
+// ---------------------------------------------------------------------------
+
+/// C's `inverse_near`: a bad or non-finite value, or one further than `tol`
+/// from `want`, fails.
+fn near(got: f64, want: f64, tol: f64, code: u32) {
+    assert!(
+        got != BAD_VALUE && got.is_finite() && (got - want).abs() <= tol,
+        "Inverse test {code}: got {got:.17}, expected {want:.17}"
+    );
+}
+
+fn tran3(
+    m: &dyn Mapping,
+    x: &[f64],
+    y: &[f64],
+    z: &[f64],
+    forward: bool,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let out = m
+        .transform(&PointSet::from_columns(&[x, y, z]).unwrap(), forward)
+        .unwrap();
+    (0..x.len()).fold(
+        (Vec::new(), Vec::new(), Vec::new()),
+        |(mut a, mut b, mut c), i| {
+            let p = out.point(i);
+            a.push(p[0]);
+            b.push(p[1]);
+            c.push(p[2]);
+            (a, b, c)
+        },
+    )
+}
+
+/// A box is required for each direction that has coefficients and may be
+/// left out for one that has none (C 610-613). The Rust signature always
+/// carries the forward bounds, so only the inverse box can be omitted; a
+/// forward box of the wrong length is a `Badin`, not C's `Nobox`.
+#[test]
+fn c_box_required_only_with_coefficients_610_613() {
+    let box_coeffs = c_terms(1, &[1.0, 1.0, 1.0]);
+    let err =
+        ChebyMap::new(1, 1, &[], Some(&box_coeffs), &[], &[], None, Some(&[1.0])).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Nobox, "Error 612");
+    let cm = ChebyMap::new(1, 1, &box_coeffs, None, &[-1.0], &[1.0], None, None);
+    assert!(cm.is_ok(), "Error 613");
+}
+
+/// The bounds `domain` reports evaluate without BAD, and `poly_tran` without
+/// user bounds can sample at them: the box [0.1, 1.3] reconstructs an upper
+/// bound one ulp outside the evaluator's range (C 620-622).
+#[test]
+fn c_domain_bounds_are_evaluable_620_622() {
+    let lin = c_terms(1, &[1.0, 1.0, 1.0]);
+    let (blo, bhi) = (0.1, 1.3);
+    let cm = ChebyMap::new(1, 1, &lin, None, &[blo], &[bhi], None, None).unwrap();
+    let (dlo, dhi) = cm.domain(true);
+    let xout = tran1(&cm, &[dlo[0], dhi[0]], true);
+    assert!(
+        xout[0] != BAD_VALUE && xout[1] != BAD_VALUE,
+        "Error 620: {xout:?}"
+    );
+    assert!(
+        (dlo[0] - blo).abs() <= 1e-12 && (dhi[0] - bhi).abs() <= 1e-12,
+        "Error 621: {dlo:?} {dhi:?}"
+    );
+    let fit = cm.poly_tran(false, 1e-8, 1e-6, 6, None, None).unwrap();
+    assert!(fit.is_some(), "Error 622");
+}
+
+const LO: [f64; 3] = [0.0, -3.0, 10.0];
+const HI: [f64; 3] = [10.0, 5.0, 12.0];
+const LINEAR: [f64; 3] = [2.0, 1.0, 1.0];
+
+/// A forward-only square ChebyMap has an iterative inverse by default, which
+/// `IterInverse` turns off and clearing restores, and which inversion swaps
+/// into the forward direction (C 700-706).
+#[test]
+fn c_iterative_inverse_is_the_default_700_706() {
+    let mut cm = ChebyMap::new(
+        1,
+        1,
+        &c_terms(1, &LINEAR),
+        None,
+        &LO[..1],
+        &HI[..1],
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(
+        cm.has_inverse() && cm.iter_inverse() && !cm.test_iter_inverse(),
+        "Error 700"
+    );
+    let u = [-2.0, -1.6, 2.0];
+    let xr = tran1(&cm, &u, false);
+    near(xr[0], 0.0, 1e-12, 701);
+    near(xr[1], 1.0, 1e-12, 702);
+    near(xr[2], 10.0, 1e-12, 703);
+    cm.set_iter_inverse(false).unwrap();
+    assert!(!cm.has_inverse() && !cm.iter_inverse(), "Error 704");
+    cm.clear_iter_inverse();
+    assert!(cm.has_inverse() && !cm.test_iter_inverse(), "Error 705");
+    cm.invert();
+    let xr = tran1(&cm, &u, true);
+    near(xr[1], 1.0, 1e-12, 706);
+}
+
+/// A quadratic's inverse against targets sampled independently of the
+/// forward transformation; targets outside the range, bad, NaN and infinite
+/// are bad; exhausting the iterations is bad too (C 710-714).
+#[test]
+fn c_quadratic_inverse_710_714() {
+    let quad = c_terms(1, &[1.0, 1.0, 1.0, 0.125, 1.0, 2.0]);
+    let mut cm = ChebyMap::new(1, 1, &quad, None, &LO[..1], &HI[..1], None, None).unwrap();
+    cm.set_iter_inverse(true).unwrap();
+    cm.set_niter_inverse(20);
+    cm.set_tol_inverse(1e-12).unwrap();
+    let u: Vec<f64> = (0..=100).map(|i| -0.875 + 2.0 * i as f64 / 100.0).collect();
+    let x: Vec<f64> = u
+        .iter()
+        .map(|&u| 5.0 * (1.0 + 2.0 * (u + 0.125) / (1.0 + (1.0 + u + 0.125).sqrt())))
+        .collect();
+    let xr = tran1(&cm, &u, false);
+    let v = tran1(&cm, &x, true);
+    for i in 0..=100 {
+        near(xr[i], x[i], 1e-10, 710);
+        near(v[i], u[i], 1e-12, 711);
+    }
+    let u = [-1.0, 2.0, BAD_VALUE, f64::NAN, f64::INFINITY, -0.125];
+    let xr = tran1(&cm, &u, false);
+    for &v in &xr[..5] {
+        assert_eq!(v, BAD_VALUE, "Error 712: {xr:?}");
+    }
+    near(xr[5], 5.0, 1e-10, 713);
+    cm.set_niter_inverse(1);
+    let xr = tran1(&cm, &[0.3], false);
+    assert_eq!(xr[0], BAD_VALUE, "Error 714");
+}
+
+/// Two polynomial shears with a unique analytic inverse, as one ChebyMap
+/// with a sixth-order term and a mixed `T1(z) T3(w)` term (C 720-724).
+#[test]
+fn c_two_shears_inverse_720_724() {
+    let (a, b) = (0.125, 0.0625);
+    #[rustfmt::skip]
+    let coeffs = [
+        1.0, 1.0, 1.0, 0.0,   a, 1.0, 0.0, 3.0,
+        1.0, 2.0, 0.0, 1.0,   b, 2.0, 2.0, 0.0,   4.0 * a * b, 2.0, 1.0, 3.0,
+        a * a * b, 2.0, 0.0, 6.0,   a * a * b, 2.0, 0.0, 0.0,
+    ];
+    let mut cm = ChebyMap::new(
+        2,
+        2,
+        &c_terms(2, &coeffs),
+        None,
+        &LO[..2],
+        &HI[..2],
+        None,
+        None,
+    )
+    .unwrap();
+    cm.set_iter_inverse(true).unwrap();
+    cm.set_niter_inverse(30);
+    cm.set_tol_inverse(1e-12).unwrap();
+    let (mut x, mut y, mut u, mut v) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for i in 0..=20 {
+        for j in 0..=20 {
+            let (z, w) = (-1.0 + i as f64 / 10.0, -1.0 + j as f64 / 10.0);
+            x.push(5.0 * (z + 1.0));
+            y.push(4.0 * (w + 1.0) - 3.0);
+            let uu = z + a * (4.0 * w * w * w - 3.0 * w);
+            u.push(uu);
+            v.push(w + b * (2.0 * uu * uu - 1.0));
+        }
+    }
+    let (xr, yr) = tran2(&cm, &x, &y, true);
+    for i in 0..x.len() {
+        near(xr[i], u[i], 1e-12, 720);
+        near(yr[i], v[i], 1e-12, 721);
+    }
+    let (xr, yr) = tran2(&cm, &u, &v, false);
+    for i in 0..x.len() {
+        let w = v[i] - b * (2.0 * u[i] * u[i] - 1.0);
+        let z = u[i] - a * (4.0 * w * w * w - 3.0 * w);
+        near(xr[i], 5.0 * (z + 1.0), 1e-10, 722);
+        near(yr[i], 4.0 * (w + 1.0) - 3.0, 1e-10, 723);
+    }
+    let (xr, yr) = tran2(&cm, &[4.0], &[2.0], false);
+    assert!(xr[0] == BAD_VALUE && yr[0] == BAD_VALUE, "Error 724");
+}
+
+/// A monotonic cubic whose center linearization overshoots the box (C 730).
+#[test]
+fn c_monotonic_cubic_inverse_730() {
+    let coeffs = c_terms(1, &[1.0, 1.0, 1.0, 0.25, 1.0, 3.0]);
+    let mut cm = ChebyMap::new(1, 1, &coeffs, None, &LO[..1], &HI[..1], None, None).unwrap();
+    cm.set_niter_inverse(30);
+    cm.set_tol_inverse(1e-12).unwrap();
+    let (mut u, mut x) = (Vec::new(), Vec::new());
+    for i in 0..=100 {
+        let z = -1.0 + i as f64 / 50.0;
+        u.push(z * z * z + 0.25 * z);
+        x.push(5.0 * (z + 1.0));
+    }
+    let xr = tran1(&cm, &u, false);
+    for i in 0..=100 {
+        near(xr[i], x[i], 1e-10, 730);
+    }
+}
+
+/// A constant forward map accepts an exact solution and rejects any other
+/// target (C 740-741).
+#[test]
+fn c_constant_forward_map_740_741() {
+    let coeffs = c_terms(1, &[7.0, 1.0, 0.0]);
+    let cm = ChebyMap::new(1, 1, &coeffs, None, &LO[..1], &HI[..1], None, None).unwrap();
+    let xr = tran1(&cm, &[7.0, 8.0], false);
+    near(xr[0], 5.0, 1e-12, 740);
+    assert_eq!(xr[1], BAD_VALUE, "Error 741");
+}
+
+/// Explicit inverse coefficients are preferred until iteration is set
+/// (C 750-753).
+#[test]
+fn c_explicit_inverse_preferred_750_753() {
+    let inverse = c_terms(1, &[42.0, 1.0, 0.0]);
+    let mut cm = ChebyMap::new(
+        1,
+        1,
+        &c_terms(1, &LINEAR),
+        Some(&inverse),
+        &LO[..1],
+        &HI[..1],
+        Some(&LO[..1]),
+        Some(&HI[..1]),
+    )
+    .unwrap();
+    assert!(!cm.iter_inverse(), "Error 750");
+    near(tran1(&cm, &[0.0], false)[0], 42.0, 0.0, 751);
+    cm.set_iter_inverse(true).unwrap();
+    near(tran1(&cm, &[0.0], false)[0], 5.0, 1e-12, 752);
+    cm.clear_iter_inverse();
+    near(tran1(&cm, &[0.0], false)[0], 42.0, 0.0, 753);
+}
+
+/// Three dimensions, one domain far from zero; dyadic samples keep the
+/// reference coordinates representable on the translated axis (C 760-761).
+#[test]
+fn c_three_dimensions_with_a_far_domain_760_761() {
+    let blo = [0.0, -3.0, 1e9];
+    let bhi = [10.0, 5.0, 1e9 + 16.0];
+    #[rustfmt::skip]
+    let coeffs = [
+        1.0, 1.0, 1.0, 0.0, 0.0,   0.125, 1.0, 0.0, 2.0, 0.0,
+        1.0, 2.0, 0.0, 1.0, 0.0,   0.125, 2.0, 0.0, 0.0, 3.0,
+        1.0, 3.0, 0.0, 0.0, 1.0,
+    ];
+    let mut cm = ChebyMap::new(3, 3, &c_terms(3, &coeffs), None, &blo, &bhi, None, None).unwrap();
+    cm.set_niter_inverse(20);
+    cm.set_tol_inverse(1e-12).unwrap();
+    let mut input = [Vec::new(), Vec::new(), Vec::new()];
+    let mut output = [Vec::new(), Vec::new(), Vec::new()];
+    for i in 0..5 {
+        for j in 0..5 {
+            for k in 0..5 {
+                let (z, w, t) = (
+                    -1.0 + 0.5 * i as f64,
+                    -1.0 + 0.5 * j as f64,
+                    -1.0 + 0.5 * k as f64,
+                );
+                input[0].push(5.0 * (z + 1.0));
+                input[1].push(4.0 * (w + 1.0) - 3.0);
+                input[2].push(1e9 + 8.0 * (t + 1.0));
+                output[0].push(z + 0.125 * (2.0 * w * w - 1.0));
+                output[1].push(w + 0.125 * (4.0 * t * t * t - 3.0 * t));
+                output[2].push(t);
+            }
+        }
+    }
+    let (rx, ry, rz) = tran3(&cm, &input[0], &input[1], &input[2], true);
+    for (got, want) in [(&rx, &output[0]), (&ry, &output[1]), (&rz, &output[2])] {
+        for i in 0..got.len() {
+            near(got[i], want[i], 1e-12, 760);
+        }
+    }
+    let (rx, ry, rz) = tran3(&cm, &output[0], &output[1], &output[2], false);
+    for (got, want) in [(&rx, &input[0]), (&ry, &input[1]), (&rz, &input[2])] {
+        for i in 0..got.len() {
+            near(got[i], want[i], 1e-10, 761);
+        }
+    }
+}
+
+/// Branch selection is local; any root returned reproduces the target
+/// (C 770-772).
+#[test]
+fn c_any_returned_root_reproduces_the_target_770_772() {
+    let coeffs = c_terms(1, &[1.0, 1.0, 1.0, 1.0, 1.0, 2.0]);
+    let mut cm = ChebyMap::new(1, 1, &coeffs, None, &LO[..1], &HI[..1], None, None).unwrap();
+    cm.set_niter_inverse(30);
+    cm.set_tol_inverse(1e-12).unwrap();
+    let u = [-1.0, -0.875, -1.25];
+    let xr = tran1(&cm, &u, false);
+    let v = tran1(&cm, &xr[..2], true);
+    near(v[0], u[0], 1e-11, 770);
+    near(v[1], u[1], 1e-11, 771);
+    assert_eq!(xr[2], BAD_VALUE, "Error 772");
+}
+
+/// Reconstructing an endpoint from the scale and offset can round just
+/// outside the forward domain; the inverse finds the adjacent valid value
+/// (C 775-776).
+#[test]
+fn c_endpoint_rounding_outside_the_domain_775_776() {
+    let (blo, bhi) = (-45.701777348010886, -40.27813046921121);
+    let mut cm =
+        ChebyMap::new(1, 1, &c_terms(1, &LINEAR), None, &[blo], &[bhi], None, None).unwrap();
+    cm.set_niter_inverse(20);
+    cm.set_tol_inverse(1e-12).unwrap();
+    let xr = tran1(&cm, &[-2.0, 2.0], false);
+    near(xr[0], blo, 1e-11, 775);
+    near(xr[1], bhi, 1e-11, 776);
+}
+
+/// A bounding box given in descending order keeps that order in the domain
+/// reported for it, and the inverse is still found (C 800-803).
+#[test]
+fn c_descending_box_800_803() {
+    let mut cm = ChebyMap::new(
+        1,
+        1,
+        &c_terms(1, &LINEAR),
+        None,
+        &[10.0],
+        &[0.0],
+        None,
+        None,
+    )
+    .unwrap();
+    cm.set_tol_inverse(1e-12).unwrap();
+    let (glo, ghi) = cm.domain(true);
+    near(glo[0], 10.0, 1e-12, 800);
+    near(ghi[0], 0.0, 1e-12, 801);
+    let xr = tran1(&cm, &[2.0, -2.0], false);
+    near(xr[0], 0.0, 1e-10, 802);
+    near(xr[1], 10.0, 1e-10, 803);
+}
+
+/// The domain of an inverted ChebyMap with different numbers of inputs and
+/// outputs: the original forward box has one bound per original input, and
+/// the range of the original forward transformation one per original output
+/// (C 810-815).
+#[test]
+fn c_domain_of_an_inverted_rectangular_chebymap_810_815() {
+    let coeffs = c_terms(2, &[1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]);
+    let mut cm =
+        ChebyMap::new(2, 1, &coeffs, None, &[-1.0, -1.0], &[1.0, 1.0], None, None).unwrap();
+    cm.invert();
+    let (glo, ghi) = cm.domain(false);
+    near(glo[0], -1.0, 1e-12, 810);
+    near(ghi[0], 1.0, 1e-12, 811);
+    near(glo[1], -1.0, 1e-12, 812);
+    near(ghi[1], 1.0, 1e-12, 813);
+    let (glo, ghi) = cm.domain(true);
+    near(glo[0], -2.0, 1e-8, 814);
+    near(ghi[0], 2.0, 1e-8, 815);
+}
+
+/// Unsupported configurations never advertise an iterative inverse, and
+/// asking for one is an error (C 780-783).
+#[test]
+fn c_unsupported_configurations_have_no_iterative_inverse_780_783() {
+    let coeffs = c_terms(2, &[1.0, 1.0, 1.0, 0.0]);
+    let mut cm = ChebyMap::new(2, 1, &coeffs, None, &LO[..2], &HI[..2], None, None).unwrap();
+    assert!(!cm.iter_inverse() && !cm.has_inverse(), "Error 780");
+    let err = cm.set_iter_inverse(true).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Attin, "Error 781");
+
+    let mut cm = ChebyMap::new(
+        1,
+        1,
+        &[],
+        Some(&c_terms(1, &LINEAR)),
+        &[],
+        &[],
+        Some(&LO[..1]),
+        Some(&HI[..1]),
+    )
+    .unwrap();
+    assert!(!cm.iter_inverse() && !cm.has_forward(), "Error 782");
+    let err = cm.set_iter_inverse(true).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Attin, "Error 783");
+}
+
+/// A loaded normalization can describe a box narrower than the resolution
+/// of its own center. Inverting such a ChebyMap gives bad values without an
+/// error (C 796-798).
+#[test]
+fn c_degenerate_box_inverts_to_bad_without_error_796_798() {
+    let degenerate = " Begin ChebyMap\n Nin = 1\n IsA Mapping\n MPF1 = 1\n NCF1 = 1\n CF1 = 1\n \
+                      PF1 = 1\n IsA PolyMap\n FSCL1 = 1\n FOFF1 = 1e17\n End ChebyMap\n";
+    let AnyObject::ChebyMap(cm) = from_native_string(degenerate).expect("Error 796") else {
+        panic!("Error 796: not a ChebyMap");
+    };
+    let xr = cm
+        .transform(&PointSet::from_rows(vec![vec![0.5]]), false)
+        .expect("Error 797");
+    assert_eq!(xr.point(0)[0], BAD_VALUE, "Error 798");
+}
+
+/// Refitting the forward transformation samples the iterative inverse, which
+/// evaluates the forward transformation; the fit sees the supplied
+/// transformation unchanged at every polynomial order even though it
+/// normalizes its own coefficients differently (C 790-795).
+#[test]
+fn c_forward_refit_samples_the_supplied_transformation_790_795() {
+    // f(x) = 500 T1(x/1000) + 100 T2(x/1000) = 0.5x + 2e-4 x^2 - 100, monotonic
+    // on [-1000, 1000] with output range [-400, 600].
+    let fwd = c_terms(1, &[500.0, 1.0, 1.0, 100.0, 1.0, 2.0]);
+    let inv = c_terms(1, &[1.0, 1.0, 1.0]);
+    let mut cm = ChebyMap::new(
+        1,
+        1,
+        &fwd,
+        Some(&inv),
+        &[-1000.0],
+        &[1000.0],
+        Some(&[-400.0]),
+        Some(&[600.0]),
+    )
+    .unwrap();
+    cm.set_iter_inverse(true).unwrap();
+    // The sampled sub-range of the output box covers inputs [-691, 186].
+    let refit = cm
+        .poly_tran(true, 1e-7, 1e-3, 8, Some(&[-350.0]), Some(&[0.0]))
+        .unwrap()
+        .expect("Error 790");
+    for i in 0..5 {
+        let xi = -600.0 + 150.0 * i as f64;
+        let want = 0.5 * xi + 2.0e-4 * xi * xi - 100.0;
+        let xr = tran1(&refit, &[xi], true);
+        assert!(
+            (xr[0] - want).abs() <= 1e-3,
+            "Error {}: {} vs {want}",
+            791 + i,
+            xr[0]
+        );
+    }
+}
+
+/// Earlier versions allowed `IterInverse` to be set on an inverse-only
+/// ChebyMap, so dumps recording that exist. They load, the recorded value
+/// having no effect (C 784-788).
+#[test]
+fn c_legacy_inverse_only_dump_with_iter_inv_784_788() {
+    let legacy = " Begin ChebyMap\n Nin = 1\n IsA Mapping\n MPI1 = 1\n NCI1 = 1\n CI1 = 1\n \
+                  PI1 = 1\n IterInv = 1\n IsA PolyMap\n ISCL1 = 0.1\n IOFF1 = 0\n End ChebyMap\n";
+    let AnyObject::ChebyMap(cm) = from_native_string(legacy).expect("Error 784") else {
+        panic!("Error 784: not a ChebyMap");
+    };
+    assert!(!cm.has_forward(), "Error 785");
+    assert!(!cm.iter_inverse(), "Error 786");
+    assert!(cm.has_inverse(), "Error 787");
+    let xr = tran1(&cm, &[5.0], false);
+    assert!((xr[0] - 0.5).abs() <= 1e-12, "Error 788: {}", xr[0]);
+}
+
+/// `poly_tran` on a ChebyMap: more than two axes is refused with `Badni`
+/// with or without a box, and a descending box is sampled in ascending
+/// order (C 3001-3004).
+#[test]
+fn c_poly_tran_tests_3001_3004() {
+    #[rustfmt::skip]
+    let cofs3 = [
+        1.0, 1.0, 1.0, 0.0, 0.0,
+        1.0, 2.0, 0.0, 1.0, 0.0,
+        1.0, 3.0, 0.0, 0.0, 1.0,
+    ];
+    let lb3 = [-1.0; 3];
+    let ub3 = [1.0; 3];
+    let cm = ChebyMap::new(3, 3, &c_terms(3, &cofs3), None, &lb3, &ub3, None, None).unwrap();
+    let err = cm
+        .poly_tran(false, 1.0e-8, 1.0e-6, 4, Some(&lb3), Some(&ub3))
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Badni, "Error 3001");
+    let err = cm
+        .poly_tran(false, 1.0e-8, 1.0e-6, 4, None, None)
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Badni, "Error 3002");
+
+    // y = 2 T1(z) over [10, 0] is y = 2 - 0.4x, so its inverse maps y = 1 to
+    // x = 2.5.
+    let cm = ChebyMap::new(
+        1,
+        1,
+        &c_terms(1, &LINEAR),
+        None,
+        &[10.0],
+        &[0.0],
+        None,
+        None,
+    )
+    .unwrap();
+    let pm = cm
+        .poly_tran(false, 1.0e-8, 1.0e-6, 3, None, None)
+        .expect("Error 3003")
+        .expect("Error 3003");
+    let xv = tran1(&pm, &[1.0], false);
+    assert!((xv[0] - 2.5).abs() <= 1.0e-6, "Error 3004: {}", xv[0]);
 }

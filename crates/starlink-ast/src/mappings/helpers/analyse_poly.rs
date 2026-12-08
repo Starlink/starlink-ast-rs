@@ -303,7 +303,7 @@ fn copy_iter_inverse_attrs_into(src: &PolyMap, dst: &mut PolyMap) -> AstResult<(
         dst.set_niter_inverse(src.niter_inverse());
     }
     if src.test_tol_inverse() {
-        dst.set_tol_inverse(src.tol_inverse());
+        dst.set_tol_inverse(src.tol_inverse())?;
     }
     Ok(())
 }

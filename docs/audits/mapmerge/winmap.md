@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/winmap.c
 Rust: crates/starlink-ast/src/mappings/winmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin f1473813
+Citations: verified against pin 73965fec
 Extension points: classified
 
 Uncited C steps:

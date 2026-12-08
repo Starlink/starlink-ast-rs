@@ -34,12 +34,18 @@ use crate::serial::Serializable;
 ///
 /// `forward` selects which (effective-orientation) transformation to
 /// replace. `map` is the copy that will receive the fit: its class's
-/// [`PolyFit`] initialization may update it for each order tried. Returns
-/// the fitted terms in the map's effective orientation: the term `powers`
-/// index the replaced transformation's inputs. Returns `Ok(None)` if no fit
-/// achieves `maxacc` (mirrors C's NULL return without error).
-pub(crate) fn replace_transformation<M: PolyFit + Serializable + ?Sized>(
+/// [`PolyFit`] initialization may update it for each order tried, storing
+/// the normalization of the coefficients that order is fitting before those
+/// coefficients are stored. `source` is the caller's Mapping, which that
+/// initialization never touches, so every order samples the transformation
+/// as supplied. Returns the fitted terms in the map's effective orientation:
+/// the term `powers` index the replaced transformation's inputs. Returns
+/// `Ok(None)` if no fit achieves `maxacc` (mirrors C's NULL return without
+/// error).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn replace_transformation<M: PolyFit + Serializable + ?Sized, S: Mapping + ?Sized>(
     map: &mut M,
+    source: &S,
     forward: bool,
     acc: f64,
     maxacc: f64,
@@ -119,11 +125,11 @@ pub(crate) fn replace_transformation<M: PolyFit + Serializable + ?Sized>(
     for order in 2..=maxorder {
         let npoint = 2 * order;
         let fit = if ndim == 2 {
-            let (table, mut scales) = sample_poly_2d(map, !forward, lbnd, ubnd, npoint)?;
+            let (table, mut scales) = sample_poly_2d(source, !forward, lbnd, ubnd, npoint)?;
             let (xp1, xp2) = map.fit_poly_2d_init(forward, &table, order, &mut scales)?;
             fit_poly_2d(order, acc, &table, &scales, &xp1, &xp2)
         } else {
-            let (table, mut scales) = sample_poly_1d(map, !forward, lbnd[0], ubnd[0], npoint)?;
+            let (table, mut scales) = sample_poly_1d(source, !forward, lbnd[0], ubnd[0], npoint)?;
             let xp1 = map.fit_poly_1d_init(forward, &table, order, &mut scales)?;
             fit_poly_1d(order, acc, &table, &scales, &xp1)
         };

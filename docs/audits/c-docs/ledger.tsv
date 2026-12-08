@@ -17,9 +17,9 @@ attribute	ReportLevel	channel.c	ChannelConfig::report_level		yes
 attribute	Skip	channel.c	ChannelConfig::skip		yes
 attribute	Strict	channel.c	ChannelConfig::strict		yes
 function	astChannel	channel.c	NativeChannel::new		yes	No source, sink or options arguments: set_source, set_sink and the attribute setters take their place, and from_string, with_string_sink, from_file and to_file make one with a source or sink
-class	ChebyMap	chebymap.c	ChebyMap		yes	The C class and astChebyMap headers write the recurrence as Tn+1 = 2x Tn + Tn-1; the code subtracts Tn-1, as the port's doc says (docs/issues/c-library-quirks.md)
-function	astChebyDomain	chebymap.c	ChebyMap::domain		yes	C keeps no forward box when there are no forward coefficients and finds the forward domain by MapBox; the port always keeps the forward box given at creation (CH-8, docs/audits/mapping-c-parity.md; PLAN.md §2 row for that audit)
-function	astChebyMap	chebymap.c	ChebyMap::new		yes	C reads lbnd_i/ubnd_i whenever inverse coefficients are given and dereferences a NULL; the port refuses the call with Badin. C ignores lbnd_f/ubnd_f when there are no forward coefficients; the port requires them and keeps a forward box (CH-8, docs/audits/mapping-c-parity.md; PLAN.md §2 row for that audit)
+class	ChebyMap	chebymap.c	ChebyMap		yes	The iterative inverse the header describes (default for a forward-only square ChebyMap, confined to the forward box, AST__BAD where unsolved) is on the struct doc; the header now writes the recurrence with the minus sign the code uses
+function	astChebyDomain	chebymap.c	ChebyMap::domain		yes	A bound the normalization cannot recover, or of an axis whose normalization describes no usable interval, is BAD_VALUE; C leaves AST__BAD in the same cases
+function	astChebyMap	chebymap.c	ChebyMap::new		yes	C reports AST__NOBOX when coefficients come without their box; the Rust signature always carries the forward bounds and ignores them when there are no forward coefficients, so only the inverse box can be left out, and that case gives Nobox
 class	Circle	circle.c	Circle		yes
 function	astCirclePars	circle.c	Circle::circle_pars		yes	returns the center, radius and circumference point as a tuple
 function	astCircle	circle.c	CircleBuilder::new		yes	edge_point gives form 0 and radius form 1
@@ -421,9 +421,9 @@ function	astPolygon	polygon.c	PolygonBuilder::new		yes	vertices are given as one
 class	PolyMap	polymap.c	PolyMap		yes
 function	astPolyCoeffs	polymap.c	PolyMap::coeffs;ChebyMap::coeffs		yes
 function	astPolyTran	polymap.c	PolyMap::poly_tran;ChebyMap::poly_tran		yes	ChebyMap's Applicability text (NULL bounds use the ChebyMap's own box, Chebyshev result) is on ChebyMap::poly_tran
-attribute	IterInverse	polymap.c	PolyMap::iter_inverse		yes	ChebyMap's Applicability (always zero, setting has no effect) is on the ChebyMap struct doc: ChebyMap has no iter_inverse methods
-attribute	NiterInverse	polymap.c	PolyMap::niter_inverse		yes
-attribute	TolInverse	polymap.c	PolyMap::tol_inverse		yes
+attribute	IterInverse	polymap.c	PolyMap::iter_inverse; ChebyMap::iter_inverse		yes	ChebyMap's Applicability (the iteration is confined to the forward bounding box, seeded at its center) is on ChebyMap::iter_inverse
+attribute	NiterInverse	polymap.c	PolyMap::niter_inverse; ChebyMap::niter_inverse		yes	ChebyMap's Applicability (default 10 with a forward normalization) is on ChebyMap::niter_inverse
+attribute	TolInverse	polymap.c	PolyMap::tol_inverse; ChebyMap::tol_inverse		yes	ChebyMap's Applicability (a fraction of each input's half-width over the box) is on ChebyMap::tol_inverse
 function	astPolyMap	polymap.c	PolyMap::new		yes	C takes powers as doubles rounded to the nearest integer and rejects negative ones; the port takes PolyTerm with usize powers
 class	Prism	prism.c	Prism		yes
 function	astPrism	prism.c	PrismBuilder::new		yes	the builder can also set an uncertainty, which astPrism cannot

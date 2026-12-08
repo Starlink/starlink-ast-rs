@@ -490,7 +490,7 @@ fn build_sip_mapping(store: &FitsStore) -> AstResult<DynMapping> {
             None => {
                 polymap.set_iter_inverse(true)?;
                 polymap.set_niter_inverse(6);
-                polymap.set_tol_inverse(1.0e-8);
+                polymap.set_tol_inverse(1.0e-8)?;
             }
         }
     }

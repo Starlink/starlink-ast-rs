@@ -147,7 +147,7 @@ fn poly_niter_inverse_discards_the_record() {
 #[test]
 fn poly_tol_inverse_discards_the_record() {
     discards(poly_map(), "PolyMap::set_tol_inverse", |m| {
-        m.set_tol_inverse(1.0e-8)
+        m.set_tol_inverse(1.0e-8).unwrap()
     });
 }
 
@@ -502,7 +502,7 @@ fn load_preserves_the_record_for_every_clear_on_set_class() {
     let mut poly = poly_map();
     poly.set_iter_inverse(true).unwrap();
     poly.set_niter_inverse(7);
-    poly.set_tol_inverse(1e-8);
+    poly.set_tol_inverse(1e-8).unwrap();
     load_preserves(poly, "PolyMap::IterInverse");
 
     let mut spline = spline_map();
