@@ -82,6 +82,8 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Changed
 
+- `starlink-ast`: `regions::mask` no longer copies the whole data array when it masks the outside of a Region or the inside of a negated one.
+  It classifies the pixel centers within the Region's bounding box about 260000 at a time, whole planes along the last axis, and writes into the supplied array, so its workspace is a fixed size however large the array, as the C library at `8f08a9bd` does; the Region is simplified once when there is more than one chunk.
 - `starlink-ast`: `PolyMap::set_tol_inverse` and `ChebyMap::set_tol_inverse` return `AstResult<()>`, failing with `ErrorCode::Attin` for a value that is not positive and finite, as the C library at `73965fec` refuses one; `set_niter_inverse` takes a `usize`, so the negative count the C library refuses cannot be passed.
   A Native dump whose `TolInv` is not positive and finite, whose `NiterInv` is negative, or whose `IterInv` is set on a PolyMap or ChebyMap that cannot iterate, loads with that attribute unset, where `IterInv` was an error.
 - `starlink-ast`: `ChebyMap::forward_lbnd` and `forward_ubnd` return `Option<&[f64]>`, `None` when the forward series has no normalization: a ChebyMap created with no forward coefficients, or loaded from a dump without forward scale cards, keeps no forward box, as the C library keeps none; `domain` finds such a box through the other transformation, and its bounds are those the normalization recovers, moved inward so that each evaluates without `BAD_VALUE`.
@@ -136,6 +138,10 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: `regions::mask` honors the Closed attribute when it masks the inside of a Region: the inside mask holds exactly the pixels whose centers the Region contains, so a center on the boundary of a closed Region (the default) is masked and one on the boundary of an open Region is not, as the C library at `8f08a9bd` masks them.
+  The inside mask had used the opposite boundary convention, so for a closed Region the boundary pixels were in neither the inside nor the outside mask, and for a Polygon in a SkyFrame pixel centers up to 1e-10 radians inside an edge were left out.
+- `starlink-ast`: `Moc::add_region` includes a cell whenever the Region contains the cell's center, including a center on the boundary of a Region whose cells are found by collecting those outside it (a negated Region, a Polygon with clockwise vertices or one covering more than half the sky), as the C library at `8f08a9bd` does; such a cell was left out if the Region was closed and included if it was open.
+- `starlink-ast`: a negated `CmpRegion` applies its Negated attribute through its component Regions, as the C library's CmpRegion does, so a point on the boundary of a closed component is inside the negation of an AND of two closed Regions; the port inverted the un-negated membership, which put such a point outside while the simplified Region put it inside.
 - `starlink-ast`: a `PolyMap` whose Jacobian has a column with no terms (an input no output depends on) has a defined derivative of zero for that input, so its iterative inverse gives bad positions rather than failing, as the C library at `73965fec` does; the derivative had no forward transformation.
 - `starlink-ast`: `poly_tran` on a `PolyMap` or `ChebyMap` samples the Mapping it was called on, as the C library's `ReplaceTransformation` samples the caller's, so a refit of the forward transformation through the iterative inverse sees the supplied transformation at every polynomial order.
 

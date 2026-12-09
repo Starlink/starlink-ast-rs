@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/tranmap.c
 Rust: crates/starlink-ast/src/mappings/tranmap.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin 73965fec
+Citations: verified against pin 8f08a9bd
 Extension points: classified
 
 Uncited C steps:

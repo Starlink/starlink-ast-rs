@@ -265,7 +265,7 @@ fn masks() {
         .unwrap();
     assert_eq!(
         within_10s(move || mask_ten(&above, true)),
-        (7, "0001111111".to_string())
+        (8, "0011111111".to_string())
     );
 
     // A PointList with the wrong number of grid dimensions.
@@ -291,14 +291,14 @@ fn masks() {
         ],
     );
 
-    // A pixel on the edge of a closed Region is in neither the Region nor
-    // its negation.
+    // A pixel on the edge of a closed Region is inside the Region, so it is
+    // changed when masking the inside and not when masking the outside.
     let below = IntervalBuilder::new(plain(1), vec![BAD_VALUE], vec![7.0])
         .unwrap()
         .build()
         .unwrap();
     assert_eq!(mask_ten(&below, false), (3, "0000000111".to_string()));
-    assert_eq!(mask_ten(&below, true), (6, "1111110000".to_string()));
+    assert_eq!(mask_ten(&below, true), (7, "1111111000".to_string()));
 }
 
 fn two_points() -> impl Region {

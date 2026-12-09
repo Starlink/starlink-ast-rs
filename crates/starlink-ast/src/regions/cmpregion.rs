@@ -428,6 +428,16 @@ impl CmpRegion {
     fn get_regions(&self) -> (DynRegion, DynRegion, Oper, bool, bool) {
         let reg1 = self.region1.clone_region();
         let reg2 = self.region2.clone_region();
+        let (oper, neg1, neg2) = self.required_operands();
+        (reg1, reg2, oper, neg1, neg2)
+    }
+
+    /// The operator and the component `Negated` values that apply the
+    /// CmpRegion as it stands: the stored ones, or their De Morgan rewrite
+    /// (AND<->OR with both `Negated` flags toggled) when the CmpRegion is
+    /// itself negated. This is the part of C `GetRegions` (cmpregion.c:981)
+    /// that does not clone the components.
+    fn required_operands(&self) -> (Oper, bool, bool) {
         let mut oper = self.operator;
         let mut neg1 = self.region1.is_negated();
         let mut neg2 = self.region2.is_negated();
@@ -439,7 +449,7 @@ impl CmpRegion {
             neg1 = !neg1;
             neg2 = !neg2;
         }
-        (reg1, reg2, oper, neg1, neg2)
+        (oper, neg1, neg2)
     }
 
     /// Map the Region `that` into the base (or current) Frame of the Region
@@ -513,6 +523,24 @@ impl CmpRegion {
 // RegionGeometry implementation
 // ============================================================================
 
+/// Which points are in a CmpRegion given the outputs of its two component
+/// Regions and the operator that combines them (the coordinate arithmetic
+/// of cmpregion.c `Transform`). A Region makes every coordinate of a point
+/// it excludes bad, so a point is in a component where its output has no
+/// bad coordinate.
+fn combine_components(out1: &PointSet, out2: &PointSet, oper: Oper) -> Vec<bool> {
+    (0..out1.npoint())
+        .map(|i| {
+            let in1 = !point_has_bad(&out1.point(i));
+            let in2 = !point_has_bad(&out2.point(i));
+            match oper {
+                Oper::And => in1 && in2,
+                Oper::Or => in1 || in2,
+            }
+        })
+        .collect()
+}
+
 impl RegionGeometry for CmpRegion {
     fn region_data(&self) -> &RegionData {
         &self.data
@@ -522,25 +550,45 @@ impl RegionGeometry for CmpRegion {
         &mut self.data
     }
 
-    /// cmpregion.c `Transform`: every base-Frame point goes through both
-    /// component Regions, all points at once, and the two results are
-    /// combined per point. A Region makes every coordinate of a point it
-    /// excludes bad, so a point is in a component where its output has no
-    /// bad coordinate.
+    /// The un-negated CmpRegion: every base-Frame point goes through both
+    /// component Regions as stored, all points at once, and the two results
+    /// are combined per point with the stored operator (cmpregion.c
+    /// `Transform` for a CmpRegion that is not negated).
     fn reg_base_inside(&self, pts: &PointSet) -> AstResult<Vec<bool>> {
-        let npoint = pts.npoint();
         let out1 = self.region1.transform(pts, true)?;
         let out2 = self.region2.transform(pts, true)?;
-        Ok((0..npoint)
-            .map(|i| {
-                let in1 = !point_has_bad(&out1.point(i));
-                let in2 = !point_has_bad(&out2.point(i));
-                match self.operator {
-                    Oper::And => in1 && in2,
-                    Oper::Or => in1 || in2,
-                }
-            })
-            .collect())
+        Ok(combine_components(&out1, &out2, self.operator))
+    }
+
+    /// cmpregion.c `Transform`: a CmpRegion's Negated attribute acts through
+    /// its components, not by inverting the result. The operator and the
+    /// component `Negated` values are the De Morgan rewrite of the stored
+    /// ones ([`Self::required_operands`]), and a component whose stored
+    /// `Negated` differs from the value required is replaced by its negation
+    /// (region.c `GetNegation`: a copy with `Negated` toggled and `Closed`
+    /// unchanged). A Region's negation contains its boundary iff it is
+    /// Closed, so a point on the boundary of a closed component is in the
+    /// negated CmpRegion, where inverting the un-negated result would put it
+    /// outside.
+    fn reg_base_mask(&self, base_pts: &PointSet) -> AstResult<Vec<bool>> {
+        let (oper, neg1, neg2) = self.required_operands();
+        let negation1;
+        let reg1: &dyn Region = if neg1 != self.region1.is_negated() {
+            negation1 = self.region1.negated_copy();
+            negation1.as_ref()
+        } else {
+            self.region1.as_ref()
+        };
+        let negation2;
+        let reg2: &dyn Region = if neg2 != self.region2.is_negated() {
+            negation2 = self.region2.negated_copy();
+            negation2.as_ref()
+        } else {
+            self.region2.as_ref()
+        };
+        let out1 = reg1.transform(base_pts, true)?;
+        let out2 = reg2.transform(base_pts, true)?;
+        Ok(combine_components(&out1, &out2, oper))
     }
 
     fn reg_base_box(&self) -> AstResult<(Vec<f64>, Vec<f64>)> {

@@ -491,9 +491,9 @@ pub(crate) trait RegionGeometry {
     /// Which base-Frame points lie in the Region, allowing for Negated: what
     /// the class's `Transform` decides once the points are in the base Frame,
     /// which is where region.c `BTransform` hands them to it. The default is
-    /// the test every class but Stc makes: inside the un-negated Region
-    /// unless Negated, and outside wherever an axis value is bad. A class
-    /// whose `Transform` decides differently overrides this.
+    /// the test every class but Stc and CmpRegion makes: inside the
+    /// un-negated Region unless Negated, and outside wherever an axis value
+    /// is bad. A class whose `Transform` decides differently overrides this.
     fn reg_base_mask(&self, base_pts: &PointSet) -> AstResult<Vec<bool>> {
         let negated = self.region_data().negated;
         let mut mask = self.reg_base_inside(base_pts)?;

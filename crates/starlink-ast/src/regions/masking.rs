@@ -5,7 +5,8 @@
 
 // C: `astMask<X>`. A Region class masks a grid through
 // `Region::mask_data`: region.c `Mask<X>` for most classes, which
-// resamples the data through the Region, and its own method for PointList
+// classifies the pixels of the Region's bounding box by resampling an array
+// of flags through the Region, and its own method for PointList
 // (pointlist.c `Mask<X>`), which sets the pixels its points fall in. C has
 // one `Mask<X>` per element type; the trait method takes the data as a
 // `MaskData`, one variant per type, so that it can be called on a
@@ -137,8 +138,13 @@ mask_value!(
 /// [`UnitMap`](crate::mappings::UnitMap) would.
 ///
 /// A pixel is inside `region` when its center is; which side is inside
-/// takes account of [`Negated`](Region::is_negated), so the inside of a
-/// Region is the outside of its negation.
+/// takes account of [`Negated`](Region::is_negated), and whether a pixel
+/// whose center lies exactly on the boundary of the Region is inside it is
+/// decided by [`Closed`](Region::is_closed).
+/// Negating a Region does not change its Closed attribute, so the boundary
+/// pixels of a closed Region are inside both the Region and its negation,
+/// and masking the inside of a Region differs from masking the outside of
+/// the corresponding negated Region at pixel centers on the boundary.
 /// For a Region with no volume, such as a [`PointList`](crate::regions::PointList),
 /// a pixel center would rarely fall inside it, so a pixel is taken to be
 /// inside when any part of the Region falls in it: for a PointList, when
@@ -306,15 +312,21 @@ pub(crate) fn region_mask(
     dispatch!(data, region_mask_x, region, map, inside, grid)
 }
 
+/// The most pixels of the Region's bounding box that [`region_mask_x`]
+/// classifies in one call to `resample`, and so the size of each of the two
+/// byte arrays it uses as workspace (region.c `MASK_CHUNK`).
+const MASK_CHUNK: i64 = 262_144;
+
 /// region.c `Mask<X>` for one element type.
 ///
 /// Every pixel outside the Region's grid-coordinate bounding box (widened by
-/// two pixels) is on the same side of the Region, so those are set together
-/// when the side being masked is the side the box's outside is on. Within
-/// the box the data are resampled through the Region, negated when the
-/// inside is masked, with nearest-neighbor interpolation and `val` as the
-/// bad value: a Region maps a position inside it to itself and any other to
-/// bad, so a pixel keeps its value or is set to `val`.
+/// two pixels) is on the same side of the Region, so those are set together,
+/// row by row, when the side being masked is the side the box's outside is
+/// on. Within the box each pixel is classified by the Region as supplied,
+/// never by its negation: an array of zeros is resampled through the Region
+/// with nearest-neighbor interpolation and a bad value of one, a chunk of at
+/// most [`MASK_CHUNK`] pixels at a time, and each pixel whose flag puts it
+/// on the side being masked is set to `val`.
 fn region_mask_x<T: PixelValue>(
     region: &dyn Region,
     map: Option<&dyn Mapping>,
@@ -358,6 +370,9 @@ fn region_mask_x<T: PixelValue>(
         }
     }
 
+    // Every pixel outside the box is on one side of the Region: inside it
+    // if the Region is negated, and outside it otherwise. If that is the
+    // side being masked, set those pixels now without consulting the Region.
     let fill_outside = inside == used.is_negated();
     if npixg <= 0 {
         if fill_outside {
@@ -366,10 +381,74 @@ fn region_mask_x<T: PixelValue>(
         }
         return Ok(0);
     }
+    let mut result = 0;
+    if fill_outside {
+        // Visit each row of the array (a run of pixels along the first grid
+        // axis) in turn, setting the parts of the row that lie outside the
+        // box: the whole row if it misses the box on another axis, and
+        // otherwise the pixels before and after the box on the first axis.
+        let nx = (ubnd[0] - lbnd[0] + 1) as usize;
+        let nrow = npix / nx;
+        let mut pos = lbnd.to_vec();
+        let mut c = 0;
+        for _ in 0..nrow {
+            let inbox = (1..ndim).all(|idim| lbndg[idim] <= pos[idim] && pos[idim] <= ubndg[idim]);
+            let row = &mut data[c..c + nx];
+            if !inbox {
+                row.fill(val);
+                result += nx;
+            } else {
+                row[..(lbndg[0] - lbnd[0]) as usize].fill(val);
+                row[(ubndg[0] - lbnd[0] + 1) as usize..].fill(val);
+                result += nx - (ubndg[0] - lbndg[0] + 1) as usize;
+            }
+            // Move on to the next row, wrapping round to the start of the
+            // array on each axis that has reached its end.
+            c += nx;
+            for idim in 1..ndim {
+                if pos[idim] < ubnd[idim] {
+                    pos[idim] += 1;
+                    break;
+                }
+                pos[idim] = lbnd[idim];
+            }
+        }
+    }
 
-    // The Region leaves points inside it unchanged and makes others bad, the
-    // opposite of what masking the inside needs.
-    let tester: DynRegion = if inside { used.negated_copy() } else { used };
+    // The pixels within the box are classified by the Region itself. A
+    // Region leaves the points inside it unchanged and makes the others bad,
+    // so resampling an array of zeros through the Region with a bad value of
+    // one flags each pixel as inside (zero) or outside (one). The Region is
+    // not negated to find the inside, since Closed applies to the negated
+    // Region too: a point on the boundary of a closed Region is inside both
+    // the Region and its negation, and a point on the boundary of an open
+    // Region is inside neither. The box is classified a chunk at a time so
+    // that the workspace does not grow with the size of the box. Each chunk
+    // is a whole number of planes of the box perpendicular to the last grid
+    // axis (a run of pixels if the grid is 1-dimensional), the planes shared
+    // as evenly as possible between the chunks.
+    let last = ndim - 1;
+    let ntot = ubndg[last] - lbndg[last] + 1;
+    let nplane = npixg / ntot;
+    let maxpl = (MASK_CHUNK / nplane).max(1);
+    let nchunk = (ntot + maxpl - 1) / maxpl;
+    let npixc = (nplane * ((ntot + nchunk - 1) / nchunk)) as usize;
+
+    // `resample` simplifies the Mapping it is given when it resamples more
+    // than 1024 pixels. If the box is split into chunks, simplify the Region
+    // once here so that every chunk is classified by the same Region;
+    // `resample` finds it already simplified and uses it as it is.
+    let simplified = if nchunk > 1 {
+        Some((used.as_ref() as &dyn Mapping).simplify()?)
+    } else {
+        None
+    };
+    let simple: &dyn Mapping = match &simplified {
+        Some(m) => m.as_ref(),
+        None => used.as_ref() as &dyn Mapping,
+    };
+    let zeros = vec![0_u8; npixc];
+    let mut flags = vec![0_u8; npixc];
     let opts = ResampleOptions {
         interp: Interp::Nearest,
         params: &[],
@@ -377,40 +456,70 @@ fn region_mask_x<T: PixelValue>(
         tol: 0.0,
         maxpix: 100,
     };
-    let resample_into = |input: &[T], out: &mut [T]| {
+
+    // The change in vector index within the array for a step along each grid
+    // axis; the first grid axis varies fastest.
+    let mut stride = vec![1_i64; ndim];
+    for idim in 1..ndim {
+        stride[idim] = stride[idim - 1] * (ubnd[idim - 1] - lbnd[idim - 1] + 1);
+    }
+    // Each chunk spans the whole box on all but the last axis.
+    let mut clbnd = lbndg.clone();
+    let mut cubnd = ubndg.clone();
+    let mut pos = vec![0_i64; ndim];
+    for ichunk in 0..nchunk {
+        clbnd[last] = lbndg[last] + (ichunk * ntot) / nchunk;
+        cubnd[last] = lbndg[last] + ((ichunk + 1) * ntot) / nchunk - 1;
+        let npixc = (nplane * (cubnd[last] - clbnd[last] + 1)) as usize;
+
+        // Flag each pixel in the chunk as inside (zero) or outside (one) the
+        // Region.
         resample(
-            tester.as_ref() as &dyn Mapping,
+            simple,
             &ResampleInput {
-                lbnd,
-                ubnd,
-                data: input,
+                lbnd: &clbnd,
+                ubnd: &cubnd,
+                data: &zeros[..npixc],
                 var: None,
             },
             &mut ResampleOutput {
-                lbnd,
-                ubnd,
-                region_lbnd: &lbndg,
-                region_ubnd: &ubndg,
-                data: out,
+                lbnd: &clbnd,
+                ubnd: &cubnd,
+                region_lbnd: &clbnd,
+                region_ubnd: &cubnd,
+                data: &mut flags[..npixc],
                 var: None,
             },
             &opts,
-            val,
-        )
-    };
-    if fill_outside {
-        // Resample into an array already holding `val` everywhere, so that
-        // the pixels outside the box are set too.
-        let mut out = vec![val; npix];
-        let set = resample_into(data, &mut out)?;
-        data.copy_from_slice(&out);
-        Ok(npix - npixg as usize + set)
-    } else {
-        // C resamples the array onto itself; each pixel reads only itself,
-        // so resampling from a copy gives the same result.
-        let input = data.to_vec();
-        resample_into(&input, data)
+            1,
+        )?;
+
+        // The vector index within the array of the first pixel in the chunk.
+        let mut ipix = 0_i64;
+        for idim in 0..ndim {
+            pos[idim] = clbnd[idim];
+            ipix += (clbnd[idim] - lbnd[idim]) * stride[idim];
+        }
+        // Visit each pixel in the chunk, setting those that are to be masked,
+        // then move on to the next pixel, wrapping round to the start of the
+        // chunk on each axis that has reached its end.
+        for &flag in &flags[..npixc] {
+            if (flag == 0) == inside {
+                data[ipix as usize] = val;
+                result += 1;
+            }
+            for idim in 0..ndim {
+                if pos[idim] < cubnd[idim] {
+                    pos[idim] += 1;
+                    ipix += stride[idim];
+                    break;
+                }
+                ipix -= (pos[idim] - clbnd[idim]) * stride[idim];
+                pos[idim] = clbnd[idim];
+            }
+        }
     }
+    Ok(result)
 }
 
 /// pointlist.c `Mask<X>`: the pixels the PointList's points fall in are

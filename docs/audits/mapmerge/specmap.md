@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/specmap.c
 Rust: crates/starlink-ast/src/mappings/specmap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 73965fec
+Citations: verified against pin 8f08a9bd
 Extension points: classified
 
 Uncited C steps:

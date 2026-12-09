@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/interval.c
 Rust: crates/starlink-ast/src/regions/interval.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 73965fec
+Citations: verified against pin 8f08a9bd
 Extension points: classified
 
 Uncited C steps:
@@ -226,7 +226,7 @@ C reads `astGetUncFrm( new, AST__BASE )` and hands it to `astBox`
 whole branch is built with the Interval's uncertainty rather than with none. That
 matters twice: `Box::Simplify` consults the uncertainty when deciding what the Box
 reduces to, and `astRegOverlay` never installs an uncertainty of its own — its
-only uncertainty action is to *clear* one (`region.c:10108 (fn RegOverlay)`) — so a
+only uncertainty action is to *clear* one (`region.c:10249 (fn RegOverlay)`) — so a
 Box built without it stays without it. The port passes the same Region
 (`interval.rs:826-832 (fn simplify_remapped)`), read through `get_unc_frm`
 (`regions/mod.rs:1464 (fn get_unc_frm)`), which is `astGetUncFrm`.

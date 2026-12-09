@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/pointlist.c
 Rust: crates/starlink-ast/src/regions/pointlist.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 73965fec
+Citations: verified against pin 8f08a9bd
 Extension points: classified
 
 Uncited C steps:
@@ -116,9 +116,9 @@ buys something.
 
 C reads the uncertainty with `astGetUncFrm( new, AST__CURRENT )` and hands it to
 `astPointList`, whose `astInitRegion` calls the private `SetUnc`
-(`region.c:10988 (fn SetUnc)`). That maps the supplied uncertainty into the new
+(`region.c:11129 (fn SetUnc)`). That maps the supplied uncertainty into the new
 PointList's base Frame, ensures it is bounded, and re-centers it on the first
-defining position (`region.c:11105-11110 (fn SetUnc)`). Reading in the current Frame is
+defining position (`region.c:11246-11251 (fn SetUnc)`). Reading in the current Frame is
 what makes the mapping meaningful: the rebuilt PointList's base Frame *is* the old
 current Frame. The port takes the same two steps —
 `get_unc_frm(FrameRef::Current)` then `set_uncertainty`
@@ -144,7 +144,7 @@ as well, in the same order, so it lives once in
 `merge_util.rs:142-191 (fn finish_region_merge)`. Row 40 is the one that matters. C installs
 the combined uncertainty with `astSetUnc`, and `astSetUnc` re-centers the
 uncertainty on the merged Region's first defining point
-(`region.c:11105-11110 (fn SetUnc)`); for a Box uncertainty, `Box`'s `RegCentre` rebuilds
+(`region.c:11246-11251 (fn SetUnc)`); for a Box uncertainty, `Box`'s `RegCentre` rebuilds
 the corner as a geodesic offset in the combined base Frame
 (`box.c:2903 (fn RegCentre)`). A merge that assigns the uncertainty into place instead
 performs rows 36 to 39, 44 and 54 correctly and still produces a different

@@ -169,4 +169,4 @@ xphmap_probe	make	tools	-	-	crates/starlink-ast/tests/xphmap_oracle/cases.rs	-
 hardening_probe	ctests	tools	-	-	crates/starlink-ast/tests/hardening_oracle/cases.rs	-
 plot_tick_values_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_tick_values_oracle/cases.rs	-
 cmpframe_mapping_probe	plain	build	-	-	crates/starlink-ast/tests/cmpframe_mapping_oracle/cases.rs	-
-stcs_moc_probe	make	fixtures	AST_HEAD=73965fec	-	crates/starlink-ast/tests/stcs_moc_oracle/cases.rs	-
+stcs_moc_probe	make	fixtures	AST_HEAD=8f08a9bd	-	crates/starlink-ast/tests/stcs_moc_oracle/cases.rs	-

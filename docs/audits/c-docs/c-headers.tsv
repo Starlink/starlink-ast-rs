@@ -433,7 +433,7 @@ class	Region	Region	region.c	97722746ac8ac035
 function	astGetUnc	astGetUnc	region.c	d26702c1501a86bc
 function	astGetRegionFrame	astGetRegionFrame	region.c	b5fe284cbffa6196
 function	astGetRegionFrameSet	astGetRegionFrameSet	region.c	fb4bb398c9c0bbbe
-function	astMask<X>	astMask	region.c	10288c56284125fd
+function	astMask<X>	astMask	region.c	916e2832b6fcaa0a
 function	astNegate	astNegate	region.c	644cb34f68dd068a
 function	astOverlap	astOverlap	region.c	b60b1a25f20f2f10
 function	astPointInRegion	astPointInRegion	region.c	94955d88e225b3e7
