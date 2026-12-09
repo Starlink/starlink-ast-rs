@@ -2906,6 +2906,11 @@ struct CellList {
     brad: Vec<i32>,
     /// Whether `bkey` and `brad` have been filled in.
     boundary: bool,
+    /// Whether the cells to collect are those outside the Region: the region
+    /// of interest is then the set of points on the sky that the Region does
+    /// not contain, as the cells of a Region that covers most of the sky are
+    /// found (moc.c `outside`).
+    outside: bool,
 }
 
 /// The positions, in the coordinates of the region of interest, that lie
@@ -3395,6 +3400,10 @@ impl Moc {
     /// The Moc is taken as not negated, whatever its
     /// [Negated](Region::is_negated) attribute; a negated `region` is
     /// combined as the outside of its area.
+    /// A cell whose center lies on the boundary of `region` is included if
+    /// `region` is [closed](Region::is_closed), whether or not it is negated:
+    /// a closed Region and its negation both contain their boundary, and an
+    /// open Region and its negation neither.
     ///
     /// A Moc is combined cell for cell, taken to this Moc's MaxOrder.
     /// For any other Region the cells inside it are found by a search: a
@@ -3452,7 +3461,10 @@ impl Moc {
         }
         let method = "astAddRegion";
         let mut picked = find_sky_axes_region(region, method)?;
-        let mut negated = picked.is_negated();
+        // The Negated flag is recorded and cleared so that `region_beyond_box`
+        // and the boundary mesh see the un-negated Region; it is reinstated
+        // on the mapped Region before its cells are found.
+        let negated = picked.is_negated();
         picked.clear_negated();
 
         // The bounding box of the Region in each projection is found from its
@@ -3567,13 +3579,18 @@ impl Moc {
             b
         };
         let b = widen_by_one_cell(b, method)?;
-        // The box bounds the boundary of the Region, and so bounds the Region
-        // only if the Region is the area inside its boundary.
+        // The box bounds the boundary of the Region, and so bounds the
+        // un-negated Region only if that is the area inside its boundary.
         // A Region that covers more than about half the sky can instead be
-        // the area outside its boundary in the chosen projection.
-        // If it extends beyond the box, look instead for the cells of its
-        // complement, which the box does bound, and negate the result.
+        // the area outside its boundary in the chosen projection, and then
+        // extends beyond the box. The Region as supplied is bounded by the
+        // box if it is not negated and does not extend beyond the box, or if
+        // it is negated and the un-negated Region does extend beyond the box.
+        // Otherwise the area that the Region does not contain is bounded by
+        // the box, so look instead for the cells of that area and negate the
+        // result.
         // C: moc.c AddRegion, the RegionBeyondBox call.
+        let mut complement = negated;
         if region_beyond_box(
             mapped_min.as_ref(),
             maps[minorder as usize]
@@ -3583,8 +3600,7 @@ impl Moc {
             [b[0], b[1]],
             [b[2], b[3]],
         )? {
-            mapped_min.negate();
-            negated = !negated;
+            complement = !complement;
         }
         // If the search starts below maxorder, find the cells the boundary of
         // the Region passes through from a mesh along it. Those cells are
@@ -3596,6 +3612,15 @@ impl Moc {
         let boundary = (minorder < maxorder)
             .then(|| boundary_mesh(mapped_min.as_mut(), maxorder))
             .flatten();
+        // Reinstate the Negated flag on the mapped Region, so that the cells
+        // are tested against the Region as supplied. To find the cells of the
+        // area that the Region does not contain, `put_cell` collects the
+        // cells whose test points the Region does not contain. Testing
+        // against the negation of the Region instead would give a different
+        // result for points on the boundary, since Closed applies to a
+        // negated Region too: a point on the boundary of a closed Region is
+        // inside both the Region and its negation.
+        mapped_min.set_negated(negated);
         let test = |pts: &PointSet| -> AstResult<Vec<bool>> {
             let out = mapped_min.transform(pts, true)?;
             Ok((0..out.npoint())
@@ -3610,7 +3635,7 @@ impl Moc {
             iproj_min,
             b,
             &test,
-            negated,
+            complement,
             cmode,
             method,
             boundary.as_ref(),
@@ -3904,7 +3929,10 @@ impl Moc {
     /// incorporated into the Moc by `IncorporateCells`. `boundary` is a mesh
     /// along the boundary of a Region in grid coordinates at `maxorder`, with
     /// its spacing, from which the cells the boundary passes through are
-    /// recorded before the search.
+    /// recorded before the search. With `complement`, the cells collected are
+    /// those whose test points `test` finds outside the region of interest,
+    /// and they are negated when incorporated, as the cells of a Region that
+    /// covers most of the sky are found.
     #[allow(clippy::too_many_arguments)]
     fn fill_cells(
         &mut self,
@@ -3915,7 +3943,7 @@ impl Moc {
         iproj: usize,
         b: [i64; 4],
         test: &InsideTest,
-        negate: bool,
+        complement: bool,
         cmode: CmpOperator,
         method: &str,
         boundary: Option<&(PointSet, f64)>,
@@ -3934,6 +3962,7 @@ impl Moc {
             bkey: vec![Vec::new(); (maxorder + 1) as usize],
             brad: vec![0; (maxorder + 1) as usize],
             boundary: false,
+            outside: complement,
         };
         if let Some((mesh, spacing)) = boundary {
             boundary_keys(&mut clist, mesh, minorder, *spacing);
@@ -3947,7 +3976,7 @@ impl Moc {
             test,
             method,
         )?;
-        self.incorporate_cells(&clist, oversample, negate, cmode, method)
+        self.incorporate_cells(&clist, oversample, complement, cmode, method)
     }
 
     /// moc.c `IncorporateCells`: the cells in `clist`, at each order taken to
@@ -4163,6 +4192,8 @@ fn used_children(clist: &CellList, order: i32, ix: &[i64], iy: &[i64]) -> AstRes
 /// Otherwise each cell is tested at nine points over it, unless `inorout`
 /// says it is wholly in (negative) or out (positive); a cell partly in is
 /// subdivided, each child marked in or out where its four corners agree.
+/// With `clist.outside`, a test point is in the region of interest when it
+/// is on the sky and `test` finds it outside.
 // C: moc.c `PutCell`.
 #[allow(clippy::too_many_arguments)]
 fn put_cell(
@@ -4233,7 +4264,28 @@ fn put_cell(
         let map = maps[order as usize]
             .as_ref()
             .expect("map at each order in use");
-        test(&map.transform(&ps1, true)?)?
+        let mut inside = test(&map.transform(&ps1, true)?)?;
+        // If the cells to collect are those outside the Region, the region
+        // of interest is the set of points on the sky that the Region does
+        // not contain. The Region gives bad values both for a point outside
+        // it and for a point that is not on the sky, so the test points are
+        // transformed into HPX12 to tell the two apart: a point that is not
+        // on the sky, in a gore of the projection or in the unused half of a
+        // cell cut by a gore boundary of an XPH projection, has bad HPX12
+        // coordinates (see `used_children`). A point in an unused copy of a
+        // cell of an HPX projection is on the sky and is moved to the used
+        // copy, so it is tested like any other point.
+        if clist.outside {
+            let hpx12 = clist.maps[order as usize]
+                .as_ref()
+                .expect("map at each order in use")
+                .transform(&ps1, true)?;
+            for (ipoint, flag) in inside.iter_mut().enumerate() {
+                let p = hpx12.point(ipoint);
+                *flag = !*flag && !is_bad(p[0]) && !is_bad(p[1]);
+            }
+        }
+        inside
     };
 
     let o = order as usize;
@@ -4995,6 +5047,7 @@ mod tests {
     fn empty_cell_list(maxorder: i32) -> CellList {
         let n = maxorder as usize + 1;
         CellList {
+            outside: false,
             maxorder,
             maps: Vec::new(),
             ix: Vec::new(),

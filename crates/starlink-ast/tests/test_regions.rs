@@ -795,7 +795,9 @@ fn cmpregion_basic_or_negated_and_box() {
     //   cr2 = CmpRegion(cr, r1, AND) -> box minus the two circles
     let frm = BasicFrameBuilder::new(2).build().unwrap();
 
-    let r1 = BoxRegionBuilder::from_bounds(frm.clone(), &[0.0, 0.0], &[1.0, 1.0])
+    // C's astBox with form 0: a centre (0,0) and a corner (1,1), so the box
+    // spans [-1,1] on both axes.
+    let r1 = BoxRegionBuilder::new(frm.clone(), vec![0.0, 0.0], vec![1.0, 1.0])
         .unwrap()
         .build()
         .unwrap();
@@ -825,32 +827,34 @@ fn cmpregion_basic_or_negated_and_box() {
         .build()
         .unwrap();
 
-    // Test points:
-    //   (0.0, 0.5)  — inside box but on boundary of circle r2 (at distance 1
-    //                  from (-1,0)) AND on boundary of circle r3 (at distance 1
-    //                  from (1,0)). For closed regions, boundary is inside the
-    //                  circles, so negated(OR) excludes it. For the AND, the
-    //                  point needs to be outside both circles.
-    //   (0.2, 1.5)  — outside box (y > 1)
-    //   (0.5, 0.5)  — inside box, distance to (-1,0) = sqrt(2.25+0.25)=1.58>1,
-    //                  distance to (1,0) = sqrt(0.25+0.25)=0.707<1 -> inside r3
+    // Test points (both circles have radius 1):
+    //   (0.0, 0.5)  — distance sqrt(1.25) > 1 from both centres, so outside
+    //                  both circles -> outside OR -> inside negated(OR);
+    //                  inside the box -> inside AND
+    //   (0.2, 1.5)  — outside the box (y > 1) -> outside AND
+    //   (0.5, 0.5)  — distance sqrt(0.5) < 1 from (1,0) -> inside r3
     //                  -> inside OR -> outside negated(OR) -> outside AND
-    //   (-0.5, 0.5) — outside box (x < 0)
-
-    // Actually let me recalculate:
-    // (0, 0.5): dist to (-1,0) = sqrt(1+0.25) = 1.118 > 1 -> outside r2
-    //           dist to (1,0) = sqrt(1+0.25) = 1.118 > 1 -> outside r3
-    //           outside both circles -> outside OR -> inside negated(OR)
-    //           inside box? x=0, y=0.5: yes (0<=x<=1, 0<=y<=1)
-    //           inside AND: yes
+    //   (-0.5, 0.5) — distance sqrt(0.5) < 1 from (-1,0) -> inside r2
+    //                  -> inside OR -> outside negated(OR) -> outside AND
     let pts = PointSet::from_rows([
         [0.0, 0.5],  // inside AND
         [0.2, 1.5],  // outside box
-        [0.5, 0.5],  // inside r3 (dist to (1,0) = sqrt(0.25+0.25) = 0.707 < 1)
-        [-0.5, 0.5], // outside box (x < 0)
+        [0.5, 0.5],  // inside r3
+        [-0.5, 0.5], // inside r2
     ]);
 
     let result = cr2.transform(&pts, true).unwrap();
+
+    // C transforms through the simplified Region; the answers must agree.
+    let simplified = <dyn Mapping>::simplify(&cr2).unwrap();
+    let simp_result = simplified.transform(&pts, true).unwrap();
+    for i in 0..4 {
+        assert_eq!(
+            simp_result.point(i),
+            result.point(i),
+            "simplified CmpRegion differs at point {i}"
+        );
+    }
 
     // Point 0 (0.0, 0.5): inside AND region (CmpRegion:Error 11-12)
     assert_eq!(result.point(0)[0], 0.0, "CmpRegion:Error 11");
@@ -865,7 +869,8 @@ fn cmpregion_basic_or_negated_and_box() {
     assert_eq!(result.point(2)[0], BAD_VALUE, "CmpRegion:Error 15");
     assert_eq!(result.point(2)[1], BAD_VALUE, "CmpRegion:Error 16");
 
-    // Point 3 (-0.5, 0.5): outside box -> outside AND (CmpRegion:Error 17-18)
+    // Point 3 (-0.5, 0.5): inside r2 -> inside OR -> outside negated(OR)
+    // -> outside AND (CmpRegion:Error 17-18)
     assert_eq!(result.point(3)[0], BAD_VALUE, "CmpRegion:Error 17");
     assert_eq!(result.point(3)[1], BAD_VALUE, "CmpRegion:Error 18");
 }
@@ -876,7 +881,9 @@ fn cmpregion_negated_reversal() {
     // After negation, points that were inside become outside and vice-versa.
     let frm = BasicFrameBuilder::new(2).build().unwrap();
 
-    let r1 = BoxRegionBuilder::from_bounds(frm.clone(), &[0.0, 0.0], &[1.0, 1.0])
+    // C's astBox with form 0: a centre (0,0) and a corner (1,1), so the box
+    // spans [-1,1] on both axes.
+    let r1 = BoxRegionBuilder::new(frm.clone(), vec![0.0, 0.0], vec![1.0, 1.0])
         .unwrap()
         .build()
         .unwrap();
@@ -913,6 +920,17 @@ fn cmpregion_negated_reversal() {
     ]);
 
     let result = cr2.transform(&pts, true).unwrap();
+
+    // C transforms through the simplified Region; the answers must agree.
+    let simplified = <dyn Mapping>::simplify(&cr2).unwrap();
+    let simp_result = simplified.transform(&pts, true).unwrap();
+    for i in 0..4 {
+        assert_eq!(
+            simp_result.point(i),
+            result.point(i),
+            "simplified CmpRegion differs at point {i}"
+        );
+    }
 
     // Point 0: was inside the un-negated region, now outside.
     assert_eq!(result.point(0)[0], BAD_VALUE, "CmpRegion:Error 19");

@@ -69,12 +69,14 @@ fn mask_integer_data() {
     )
     .unwrap();
 
-    // Circle at (2,2) radius 1: only the center pixel; the four at distance 1
-    // lie on the boundary, which astMask treats as neither inside nor outside
+    // Circle at (2,2) radius 1: the center pixel and the four at distance 1,
+    // which lie on the boundary and are inside a closed Circle (the default)
     // (tests/test_region_mask_oracle.rs has C's results for such cases).
-    assert_eq!(count, 1);
+    assert_eq!(count, 5);
     // Center: idx = (2-1)*3 + (2-1) = 4
     assert_eq!(data[4], -999);
+    // Boundary (1,2): idx = (2-1)*3 + (1-1) = 3
+    assert_eq!(data[3], -999);
     // Corner (1,1): dist=sqrt2 > 1 -> not masked
     assert_eq!(data[0], 0);
 }

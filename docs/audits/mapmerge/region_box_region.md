@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/box.c
 Rust: crates/starlink-ast/src/regions/box_region.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 73965fec
+Citations: verified against pin 8f08a9bd
 Extension points: classified
 
 Uncited C steps:
@@ -262,7 +262,7 @@ constant first, where an assignment would lose it. The four
 `simplify_permmap_slice_*` cases in `crates/starlink-ast/tests/test_box_region.rs`
 port upstream's `checkBoxPermMapSlices`. The unbounded exit has no
 oracle fixture, because `astMapRegion` refuses to build a Region whose forward
-transformation gives a bad axis value (`region.c:5663 (fn MapRegion)`), so it is
+transformation gives a bad axis value (`region.c:5681 (fn MapRegion)`), so it is
 covered by the in-crate Rust test
 `box_region.rs::tests::permmap_bad_output_simplifies_to_unbounded_interval` — see
 PLAN.md §10.13.

@@ -433,7 +433,7 @@ class	Region	region.c	Region		yes	rustdoc rejects an alias equal to the item's n
 function	astGetUnc	region.c	Region::get_unc		yes	get_uncertainty gives the stored Region, in the base Frame
 function	astGetRegionFrame	region.c	Region::get_region_frame		yes
 function	astGetRegionFrameSet	region.c	Region::get_region_frameset		yes
-function	astMask<X>	region.c	mask		yes	one function generic over MaskValue for the type codes; the 8-byte interface is the i64 bounds
+function	astMask<X>	region.c	mask		yes	one function generic over MaskValue for the type codes; the 8-byte interface is the i64 bounds; re-reviewed at 8f08a9bd: the header says a boundary pixel follows Closed whatever Negated is, and that the inside mask differs from the outside mask of the negated Region there, which the `mask` doc says since the port followed Starlink/ast PR 126 (PLAN.md section 8, sync to 8f08a9bd)
 function	astNegate	region.c	Region::negate		yes
 function	astOverlap	region.c	Region::overlap		yes	returns the Overlap enum for codes 0 to 6
 function	astPointInRegion	region.c	Region::point_in_region		yes
