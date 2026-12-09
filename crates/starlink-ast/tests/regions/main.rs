@@ -28,12 +28,16 @@ mod test_ellipse;
 mod test_huge;
 #[path = "../test_interval.rs"]
 mod test_interval;
+#[path = "../test_maskboundary.rs"]
+mod test_maskboundary;
 #[path = "../test_masking.rs"]
 mod test_masking;
 #[path = "../test_moc.rs"]
 mod test_moc;
 #[path = "../test_moc_cell_boundary.rs"]
 mod test_moc_cell_boundary;
+#[path = "../test_mocboundary.rs"]
+mod test_mocboundary;
 #[path = "../test_moccds.rs"]
 mod test_moccds;
 #[path = "../test_mocchan.rs"]
