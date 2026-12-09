@@ -176,6 +176,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [An STC-S redshift sub-phrase ending at `unit` or at its type crashes the reader](#an-stc-s-redshift-sub-phrase-ending-at-unit-or-at-its-type-crashes-the-reader)
 - [An STC-S `SPHER3` or `UNITSPHER` space flavor crashes the reader after its error](#an-stc-s-spher3-or-unitspher-space-flavor-crashes-the-reader-after-its-error)
 - [An STC-S redshift with no Doppler definition reads to a wavelength axis and cannot be written](#an-stc-s-redshift-with-no-doppler-definition-reads-to-a-wavelength-axis-and-cannot-be-written)
+- [A Polygon miscounts the boundary crossings of a line from its reference point through a vertex](#a-polygon-miscounts-the-boundary-crossings-of-a-line-from-its-reference-point-through-a-vertex)
+- [`astAddRegion` with MinOrder above MaxOrder coarsens the complement the wrong way round](#astaddregion-with-minorder-above-maxorder-coarsens-the-complement-the-wrong-way-round)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2473,6 +2475,32 @@ The writer then asks for a unit of `km/s` on that axis (stcschan.c:7563), and th
 With a Resolution, PixSize or Size, the writer instead takes the missing type to be `VELOCITY` (stcschan.c:7522), where the reader took it to be `REDSHIFT`, so `Redshift TOPOCENTER 0.5 Resolution 0.1` is written as `Redshift TOPOCENTER VELOCITY OPTICAL -299787.45800039015 Resolution 0.1`: the wavelength 0.5 as an optical velocity.
 The port mirrors both (`redshift_writes` in `crates/starlink-ast/tests/test_stcschan.rs`); the corpus documents of redshift sub-phrases give a type and a Doppler definition, or the `VELOCITY` type.
 A C fix: set the System to `AST__REDSHIFT` when there is no Doppler definition and the type is `REDSHIFT`, and default the type to `REDSHIFT` in the writer as in the reader.
+
+### A Polygon miscounts the boundary crossings of a line from its reference point through a vertex
+
+C location: `polygon.c` `Transform` and `frame.c` `LineCrossing`, at upstream 8f08a9bd, where `docs/issues/2026-12-08-polygon-vertex-ray-crossing.md` records it as open.
+
+A Polygon in a basic Frame decides whether a point is inside it by counting the edges that the line from its cached interior reference point to the point crosses.
+When that line passes through a vertex, the crossing belongs to the end of one edge and the start of the next; `LineCrossing` counts a crossing within the half-open interval `[start, end)` of each edge, so in exact arithmetic the vertex is counted once and the parity is right.
+The line directions are unit vectors, whose components are not exactly representable, and the rounding in the crossing distances can place the crossing just before the end of the first edge or just before the start of the second, so the vertex is counted twice or not at all and a point well outside the Polygon is reported inside, or the reverse.
+For the triangle with vertices (7.5, 4.5), (55.5, 4.5) and (7.5, 52.5), whose reference point is (19.5, 16.5), the points (60, 3), (63, 2) and (69, 0) on the line through the vertex (55.5, 4.5) are reported inside, and their neighbours (60, 3.5) and (61, 3) outside; `astPointInRegion` and `astMask<X>` share the Transform method, though a mask consults the Polygon only within its bounding box.
+The port's `Polygon` membership is the port of `Transform` and the basic Frame's `line_crossing`, and gives the same five answers for the triangle on Linux x86_64.
+`crates/starlink-ast/tests/test_maskboundary.rs` compares a Polygon's inside mask with `transform` within the Polygon's bounding box alone for this reason, as `ast_tester/testmaskboundary.c` does; which points are misreported depends on the rounding of the build.
+A Polygon on the sky uses the SkyFrame's `LineCrossing`, whose vertex case the port and the C library fixed at `4029b011` (the CHANGELOG entry on a sky line through a vertex); the basic-Frame case is open.
+A C fix, as the upstream document proposes: count a crossing by the side of the test line on which each edge's two ends lie, so that a vertex on the line is counted once whichever way the rounding falls.
+
+### `astAddRegion` with MinOrder above MaxOrder coarsens the complement the wrong way round
+
+C location: `moc.c` `astAddRegion` and `IncorporateCells`, at upstream 8f08a9bd, where `docs/issues/2026-12-08-moc-oversampled-complement.md` records it as open.
+
+With `MinOrder` above `MaxOrder`, `astAddRegion` tests the centres of the cells at `MinOrder` and coarsens the result to `MaxOrder`.
+For a Region whose cells are found directly, a cell at `MaxOrder` is included if any of its cells at `MinOrder` has its centre inside the Region.
+For a Region whose cells are found by collecting the cells outside it and negating the result (a negated Region, a Polygon with clockwise vertices, or any Region that extends beyond the box round its boundary), a cell at `MaxOrder` is included only if every one of its cells at `MinOrder` has its centre inside, because `IncorporateCells` coarsens the ranges of nested indices first and negates them after.
+The Moc of a negated Region is therefore the exact complement of the Moc of the Region, and every cell the boundary passes through goes to whichever of the two was searched directly.
+The Polygon of longitude 7.03125 to 18.28125 degrees and latitude 0 to 8 degrees in an ICRS SkyFrame, with `MaxOrder` 5 and `MinOrder` 7, gives 36 cells and its negation 12252 (12288 less 36); with `MinOrder` 5 the two give 32 and 12267, overlapping at the 11 cells whose centres are on the boundary.
+The `MinOrder` documentation says the value affects only the time a search takes; above `MaxOrder` the direct search gives more cells than the centre rule and the complement search fewer.
+The port's `Moc::add_region` and `incorporate_cells` are the port of the C and give the same four counts; `crates/starlink-ast/tests/test_mocboundary.rs` checks the oversampled Mocs only for the cells all of whose `MinOrder` centres are inside the Region and the cells none of which are, as `ast_tester/testmocboundary.c` does.
+A C fix, as the upstream document proposes: coarsen the ranges that are to be negated to the cells they cover wholly, or negate them at `MinOrder` before coarsening, and say in the `MinOrder` documentation which rule a value above `MaxOrder` applies.
 
 ## Addressed here, and not going upstream
 
