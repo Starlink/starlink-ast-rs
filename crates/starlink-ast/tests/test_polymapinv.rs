@@ -13,7 +13,12 @@
 //!   that case calls `set_iter_inverse` on the new PolyMap.
 //! - The errors' messages are checked as well as their codes, against the C
 //!   library at the pinned commit.
+//!
+//! A dump written by an earlier version of AST that records an iterative
+//! inverse the PolyMap cannot provide, or iteration controls the setters now
+//! refuse, still loads with those values unset.
 
+use starlink_ast::AnyObject;
 use starlink_ast::error::ErrorCode;
 use starlink_ast::mappings::{Mapping, PolyMap, PolyTerm};
 
@@ -123,11 +128,47 @@ fn loaded_empty_polymap_has_no_inverse() {
     assert!(!obj.has_inverse());
 }
 
+/// Earlier versions of AST let `IterInverse` be set without a forward
+/// transformation, and wrote the value to dumps. Such a dump still loads, with
+/// the recorded value treated as unset, so the PolyMap uses its inverse
+/// coefficients and reports no iterative inverse.
 #[test]
-fn dump_cannot_ask_for_an_iterative_inverse_without_a_forward() {
-    let err = starlink_ast::from_native_string(
-        " Begin PolyMap\n Nin = 1\n IsA Mapping\n IterInv = 1\n End PolyMap\n",
+fn a_dump_recording_an_unusable_iter_inverse_loads_with_it_unset() {
+    let AnyObject::PolyMap(pm) = starlink_ast::from_native_string(
+        " Begin PolyMap\n Nin = 1\n IsA Mapping\n MPI1 = 1\n NCI1 = 2\n CI1 = 1\n PI1 = 0\n \
+         CI2 = 2\n PI2 = 1\n IterInv = 1\n End PolyMap\n",
     )
-    .unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Attin);
+    .unwrap() else {
+        panic!("a PolyMap with an unusable IterInverse value failed to load");
+    };
+    assert!(
+        !pm.test_iter_inverse(),
+        "a loaded unusable IterInverse value is set"
+    );
+    assert!(!pm.iter_inverse());
+    let out = pm.tran1(&[0.5], false).unwrap();
+    assert!((out[0] - 2.0).abs() <= 1.0e-9, "{out:?}");
+}
+
+/// Earlier versions of AST accepted any `TolInverse` and `NiterInverse`
+/// value, so a dump may record values the setters now refuse. Such a dump
+/// still loads, with the unusable values treated as unset, so the defaults
+/// apply and the iterative inverse still works.
+#[test]
+fn a_dump_with_unusable_iteration_controls_loads_with_defaults() {
+    let AnyObject::PolyMap(pm) = starlink_ast::from_native_string(
+        " Begin PolyMap\n Nin = 1\n IsA Mapping\n MPF1 = 1\n NCF1 = 2\n CF1 = 1\n PF1 = 0\n \
+         CF2 = 2\n PF2 = 1\n NiterInv = -1\n TolInv = 0\n End PolyMap\n",
+    )
+    .unwrap() else {
+        panic!("a PolyMap with unusable NiterInverse and TolInverse values failed to load");
+    };
+    assert!(
+        !pm.test_niter_inverse() && !pm.test_tol_inverse(),
+        "a loaded unusable NiterInverse or TolInverse value is set"
+    );
+    assert_eq!(pm.niter_inverse(), 4);
+    assert_eq!(pm.tol_inverse(), 1.0e-6);
+    let out = pm.tran1(&[2.0], false).unwrap();
+    assert!((out[0] - 0.5).abs() <= 1.0e-9, "{out:?}");
 }

@@ -137,6 +137,11 @@ pub(crate) fn sip_int_world(
     let chain = crate::mappings::simplify::flatten(smap.as_ref(), false, true)?;
 
     // Step 3: locate the first 2-in/2-out PolyMap in the chain.
+    //
+    // C skips a ChebyMap here (fitschan.c SIPIntWorld, `astIsAPolyMap &&
+    // !astIsAChebyMap`): its coefficients are Chebyshev, not monomial, so the
+    // SIP analysis would misread them. The downcast to `PolyMap` excludes a
+    // `ChebyMap`, which is its own type, so no test of the class is needed.
     let mut polymap: Option<PolyMap> = None;
     let mut imap_pm: usize = 0;
     for (i, (m, inv, _)) in chain.iter().enumerate() {

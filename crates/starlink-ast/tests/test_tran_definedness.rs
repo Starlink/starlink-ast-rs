@@ -53,16 +53,27 @@ fn polymap_invert_swaps_definedness() {
 }
 
 #[test]
-fn chebymap_forward_only_has_no_inverse() {
-    // Unlike PolyMap, ChebyMap keeps the iterative inverse disabled
-    // (the Rust NR machinery is power-basis-specific), so a
-    // forward-only ChebyMap genuinely has no inverse.
+fn chebymap_forward_only_square_has_an_iterative_inverse() {
+    // As for a PolyMap, a forward-only ChebyMap with as many outputs as
+    // inputs iterates on its forward transformation, so it has an inverse.
     let terms = vec![PolyTerm {
         coeff: 1.0,
         powers: vec![1],
         out_axis: 1,
     }];
     let cm = ChebyMap::new(1, 1, &terms, None, &[0.0], &[1.0], None, None).unwrap();
+    assert!(cm.has_forward());
+    assert!(cm.has_inverse());
+}
+
+#[test]
+fn chebymap_forward_only_rectangular_has_no_inverse() {
+    let terms = vec![PolyTerm {
+        coeff: 1.0,
+        powers: vec![1, 0],
+        out_axis: 1,
+    }];
+    let cm = ChebyMap::new(2, 1, &terms, None, &[0.0, 0.0], &[1.0, 1.0], None, None).unwrap();
     assert!(cm.has_forward());
     assert!(!cm.has_inverse());
 }

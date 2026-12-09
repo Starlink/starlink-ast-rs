@@ -867,8 +867,8 @@ fn every_relaxation_is_the_size_the_ledger_says() {
     }
     for (what, got, _reason) in manifest_relaxations() {
         let want = match what {
-            "simplify manifest: skip_string_compare" => 157,
-            "simplify manifest: negative fixtures stripping IsSimp" => 159,
+            "simplify manifest: skip_string_compare" => 158,
+            "simplify manifest: negative fixtures stripping IsSimp" => 160,
             "simplify manifest: astequal compare mode" => 2,
             "wcsconv manifest: astequal compare mode" => 13,
             other => panic!("unledgered manifest relaxation: {other}"),

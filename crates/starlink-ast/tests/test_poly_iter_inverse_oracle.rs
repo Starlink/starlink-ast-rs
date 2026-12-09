@@ -35,7 +35,7 @@ fn polymap(n: usize, coeffs: &[f64], opts: &str) -> PolyMap {
     for opt in opts.split(',').filter(|o| !o.is_empty()) {
         let (name, value) = opt.split_once('=').unwrap();
         match name {
-            "TolInverse" => pm.set_tol_inverse(value.parse().unwrap()),
+            "TolInverse" => pm.set_tol_inverse(value.parse().unwrap()).unwrap(),
             "NiterInverse" => pm.set_niter_inverse(value.parse().unwrap()),
             other => panic!("unknown option {other}"),
         }

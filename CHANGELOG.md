@@ -9,6 +9,12 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: a `ChebyMap` with forward coefficients, no inverse coefficients and as many outputs as inputs has an iterative inverse by default, as a `PolyMap` has, ported from the C library's ChebyMap at `73965fec`.
+  The iteration is a Newton iteration confined to the forward bounding box, with the Jacobian of the Chebyshev series taken analytically and the first guess an affine approximation to the forward transformation at the center of the box; a position whose inverse lies outside the box, or which the iteration cannot solve within it, is `BAD_VALUE`.
+  `ChebyMap::iter_inverse`, `niter_inverse` and `tol_inverse`, with their `set_`, `test_` and `clear_` forms, are the `IterInverse`, `NiterInverse` and `TolInverse` attributes on a ChebyMap; `NiterInverse` defaults to 10 for a ChebyMap whose forward series has a Chebyshev normalization, and `TolInverse` is a fraction of each input's half-width over the box rather than of the coordinate value.
+  Explicit inverse coefficients are used until `IterInverse` is set.
+  A ChebyMap loaded from a dump without the forward scale cards is an ordinary polynomial with the PolyMap algorithm and defaults, as in the C library.
+
 - `starlink-ast`: `StcsChan`, a Channel that reads and writes IVOA STC-S descriptions, ported from the C library's StcsChan.
   A read gives the Region a description covers, the PointList of its positions or the KeyMap of its properties, as the `StcsArea`, `StcsCoords` and `StcsProps` attributes select, or a KeyMap holding each of those selected, with the C library's warnings for what AST cannot represent exactly.
   A write takes a Region, or a KeyMap as a read returns one, and writes it as one line or, with `Indent` set, over lines of `StcsLength` characters where the values allow it, as the C library writes it byte for byte.
@@ -76,6 +82,12 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Changed
 
+- `starlink-ast`: `PolyMap::set_tol_inverse` and `ChebyMap::set_tol_inverse` return `AstResult<()>`, failing with `ErrorCode::Attin` for a value that is not positive and finite, as the C library at `73965fec` refuses one; `set_niter_inverse` takes a `usize`, so the negative count the C library refuses cannot be passed.
+  A Native dump whose `TolInv` is not positive and finite, whose `NiterInv` is negative, or whose `IterInv` is set on a PolyMap or ChebyMap that cannot iterate, loads with that attribute unset, where `IterInv` was an error.
+- `starlink-ast`: `ChebyMap::forward_lbnd` and `forward_ubnd` return `Option<&[f64]>`, `None` when the forward series has no normalization: a ChebyMap created with no forward coefficients, or loaded from a dump without forward scale cards, keeps no forward box, as the C library keeps none; `domain` finds such a box through the other transformation, and its bounds are those the normalization recovers, moved inward so that each evaluates without `BAD_VALUE`.
+  `ChebyMap::new` reports `ErrorCode::Nobox` for inverse coefficients given without their box, where it reported `Badin`.
+- `starlink-ast`: `ChebyMap::poly_tran` takes a box of any number of axes, samples a descending box in ascending order, and reports `ErrorCode::Nobox` for an axis whose normalization describes no usable interval.
+
 - `starlink-ast`: precession (`pal::prec`, the SlaMap `PREC`, `ECLEQ` and `EQECL` conversions and the SkyFrame conversions built on them) no longer includes the frame bias between the ICRS and the mean equator and equinox of J2000.0, as the C library's corrected `palPrec` does.
   Conversions between FK5 coordinates of different equinoxes, and between FK5 and ecliptic coordinates, move by up to 23 milliarcseconds; precession from 2000.0 to 2000.0 is the identity, and the two matrices for other epochs multiply in the right order, so the results agree with ERFA's precession matrices to rounding.
 - `starlink-ast`: `GrismMap::rate` returns the exact derivative in either direction, where it was found numerically, and a `FitsChan` finds the scale of a grism spectral axis (`-GRI`, `-GRA`) from it when a header is read or written, where numerical differentiation was good to about one part in 1e9.
@@ -123,6 +135,9 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   For a Region, MinOrder now changes only the time taken; a Region whose boundary cannot be traced by a mesh, and a pixel mask given to `Moc::add_pixel_mask`, are still searched by testing nine points in each cell.
 
 ### Fixed
+
+- `starlink-ast`: a `PolyMap` whose Jacobian has a column with no terms (an input no output depends on) has a defined derivative of zero for that input, so its iterative inverse gives bad positions rather than failing, as the C library at `73965fec` does; the derivative had no forward transformation.
+- `starlink-ast`: `poly_tran` on a `PolyMap` or `ChebyMap` samples the Mapping it was called on, as the C library's `ReplaceTransformation` samples the caller's, so a refit of the forward transformation through the iterative inverse sees the supplied transformation at every polynomial order.
 
 - `starlink-ast`: `simplified` replaces a GrismMap followed by its own inverse with a UnitMap, and no longer cancels a GrismMap against the inverse of one of a different order, which is not a unit transformation.
   A GrismMap is cancelled only by the inverse of one that describes the same grism within a relative tolerance and whose parameters are defined, since a pair that is bad everywhere is not the identity.

@@ -66,7 +66,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Moc converts transformed grid bounds to `AstDim` without a range check](#moc-converts-transformed-grid-bounds-to-astdim-without-a-range-check)
 - [A Moc of a Region covering nearly the whole sky is empty at low orders](#a-moc-of-a-region-covering-nearly-the-whole-sky-is-empty-at-low-orders)
 - [The Channel `Indent` documentation gives the wrong default](#the-channel-indent-documentation-gives-the-wrong-default)
-- [The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign](#the-chebymap-documentation-gives-the-chebyshev-recurrence-with-the-wrong-sign)
 - [The `astTimeAdd` documentation describes LASTTOLMST and LMSTTOLAST as GMST conversions](#the-asttimeadd-documentation-describes-lasttolmst-and-lmsttolast-as-gmst-conversions)
 - [The `astSphMap` documentation says a zero vector transforms to `AST__BAD`](#the-astsphmap-documentation-says-a-zero-vector-transforms-to-ast__bad)
 - [The DssMap documentation says a DSS FitsChan read creates a DssMap](#the-dssmap-documentation-says-a-dss-fitschan-read-creates-a-dssmap)
@@ -295,6 +294,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [`PolyMap`'s `Equal` never compares the inverse coefficients](#polymaps-equal-never-compares-the-inverse-coefficients)
 - [`MergeInterval`'s PointList branch measures the uncertainty instead of the Interval](#mergeintervals-pointlist-branch-measures-the-uncertainty-instead-of-the-interval)
 - [The default uncertainty had zero width on an axis constant at zero](#the-default-uncertainty-had-zero-width-on-an-axis-constant-at-zero)
+- [RESOLVED (upstream 60483ea3): The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign](#resolved-upstream-60483ea3-the-chebymap-documentation-gives-the-chebyshev-recurrence-with-the-wrong-sign)
 
 ---
 
@@ -868,18 +868,6 @@ The prologue's Synopsis also calls the attribute "Integer (boolean)" (line 5569)
 Related, and not a defect: with `Indent` 0, C still starts every line with one character, because the first column is not indentation.
 Each value writer starts its line with `set ? " " : "#"` (`WriteDouble` and its siblings, for example line 4435), so a value that was set gets a space and an unset default written as a hint gets `#`; `WriteBegin` and `WriteEnd` start with a space to keep that column aligned (line 4296).
 `astToString` (`Indent=0`) therefore writes one leading space on every line, and the port does the same.
-
-### The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign
-
-C location: `chebymap.c`, the class prologue (line 60), the `astChebyMap` prologue (line 1679) and the comment above `PolyPowers`'s loop (line 1187).
-
-All three write the recurrence as `Tn+1(x') = 2.x'.Tn(x') + Tn-1(x')`.
-The Chebyshev polynomials of the first kind satisfy `Tn+1 = 2x Tn - Tn-1`, and the code subtracts: `t[ 1 ] = 2.0*x*t[ 0 ] - t[ -1 ]` (line 1189).
-
-Consequence: documentation only; the transformation is correct.
-
-The port's `ChebyMap` doc gives the recurrence with the minus sign, as the code computes it.
-A C fix: change `+ Tn-1(x')` to `- Tn-1(x')` in the three places.
 
 ### The `astTimeAdd` documentation describes LASTTOLMST and LMSTTOLAST as GMST conversions
 
@@ -6291,3 +6279,13 @@ The port follows the new `AddRegion` (`Moc::add_region` and its boundary descent
 `the_port_matches_c_at_the_default_min_order` and `the_port_matches_c_with_min_order_equal_to_max_order` in `crates/starlink-ast/tests/test_stcs_moc_oracle.rs` hold the port's Mocs of the STC-S corpus to the C library's at `2cdc7ceb`, cell for cell, and `the_port_refuses_every_no_moc_row_as_c_does` holds its refusals to C's.
 `the_default_min_order_matches_the_center_rule_oracle` in `crates/starlink-ast/tests/test_stcschan_corpus.rs` holds the Moc at the default MinOrder to the one with MinOrder equal to MaxOrder, which the center-rule oracle checks.
 `sweep_circles` and `sweep_polygons` in `crates/starlink-ast/tests/test_moccds.rs` count no miss as explained by this entry.
+
+### RESOLVED (upstream 60483ea3): The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign
+
+C location before the fix: `chebymap.c`, the class prologue, the `astChebyMap` prologue and the comment above `PolyPowers`'s loop.
+All three wrote the recurrence as `Tn+1(x') = 2.x'.Tn(x') + Tn-1(x')`.
+The Chebyshev polynomials of the first kind satisfy `Tn+1 = 2x Tn - Tn-1`, which is what the code computed, so this was documentation only and the transformation was correct.
+The port's `ChebyMap` doc always gave the minus sign.
+
+Upstream `60483ea3`, in the pin `73965fec`, writes the minus sign in all three places.
+The `docs/audits/c-docs/ledger.tsv` row for the ChebyMap class no longer records the quirk.

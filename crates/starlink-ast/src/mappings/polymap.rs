@@ -66,6 +66,11 @@ pub struct PolyMap {
     nin: usize,
     nout: usize,
     forward: Vec<PolyTerm>,
+    /// Whether the original forward transformation is defined, which is C's
+    /// `ncoeff_f` array being allocated: true when forward coefficients were
+    /// supplied or read from a dump, even if every one of them was zero and so
+    /// dropped from `forward`, in which case each output is zero.
+    forward_defined: bool,
     inverse: Option<Vec<PolyTerm>>,
     /// IterInverse attribute. `None` = unset; the effective default is
     /// "no inverse coefficients supplied" (polymap.c:6311).
@@ -244,6 +249,7 @@ impl PolyMap {
         };
 
         let fwd_vec = nonzero(forward);
+        let forward_defined = !forward.is_empty();
         let forward_by_output = compute_terms_by_output(&fwd_vec, nout);
         let forward_max_pows = compute_max_powers(&fwd_vec, nin);
         let (inverse_by_output, inverse_max_pows) = if let Some(ref inv_terms) = inv {
@@ -259,6 +265,7 @@ impl PolyMap {
             nin,
             nout,
             forward: fwd_vec,
+            forward_defined,
             inverse: inv,
             iter_inverse: None,
             niter_inverse: None,
@@ -338,6 +345,13 @@ impl PolyMap {
     /// of inputs and outputs or has no forward transformation; the value is
     /// left unchanged.
     pub fn set_iter_inverse(&mut self, v: bool) -> AstResult<()> {
+        self.set_iter_inverse_as("PolyMap", v)
+    }
+
+    /// [`set_iter_inverse`](PolyMap::set_iter_inverse) reporting its error
+    /// for `class`, the class of the Mapping holding this PolyMap, as C's
+    /// `astGetClass(this)` names a subclass.
+    pub(crate) fn set_iter_inverse_as(&mut self, class: &str, v: bool) -> AstResult<()> {
         // As C's SetIterInverse (polymap.c:6439-6447).
         if v && !(self.nin == self.nout && self.forward_defined()) {
             let why = if self.forward_defined() {
@@ -348,8 +362,8 @@ impl PolyMap {
             return Err(AstError::new(
                 ErrorCode::Attin,
                 format!(
-                    "astSetIterInverse(PolyMap): Cannot use an iterative inverse because the \
-                     PolyMap {why}."
+                    "astSetIterInverse({class}): Cannot use an iterative inverse because the \
+                     {class} {why}."
                 ),
             ));
         }
@@ -417,6 +431,7 @@ impl PolyMap {
     ///
     /// A value different from the one held clears the record that the PolyMap
     /// has been simplified.
+    /// C refuses a negative count; `usize` cannot carry one.
     pub fn set_niter_inverse(&mut self, v: usize) {
         // `NiterInverse` changes what the iterative inverse computes
         // (polymap.c:6383-6385).
@@ -464,18 +479,40 @@ impl PolyMap {
 
     /// Set [`tol_inverse`](PolyMap::tol_inverse).
     ///
-    /// [`BAD_VALUE`] leaves the attribute unset.
     /// A value different from the one held clears the record that the PolyMap
     /// has been simplified.
-    pub fn set_tol_inverse(&mut self, v: f64) {
+    ///
+    /// # Errors
+    ///
+    /// `ErrorCode::Attin` if `v` is not positive and finite; the value is left
+    /// unchanged.
+    pub fn set_tol_inverse(&mut self, v: f64) -> AstResult<()> {
+        self.set_tol_inverse_as("PolyMap", v)
+    }
+
+    /// [`set_tol_inverse`](PolyMap::set_tol_inverse) reporting its error for
+    /// `class`, the class of the Mapping holding this PolyMap.
+    pub(crate) fn set_tol_inverse_as(&mut self, class: &str, v: f64) -> AstResult<()> {
+        // polymap.c SetTolInverse refuses a value that is not positive and
+        // finite.
+        if !v.is_finite() || v <= 0.0 {
+            return Err(AstError::new(
+                ErrorCode::Attin,
+                format!(
+                    "astSetTolInverse({class}): Invalid value {} supplied for TolInverse (must \
+                     be positive and finite).",
+                    crate::serial::native_write::format_double_g(v, 6)
+                ),
+            ));
+        }
         // `TolInverse` changes what the iterative inverse computes
         // (polymap.c:6420-6422).
         // C compares the raw value, AST__BAD while unset (polymap.c:6467).
         if v != self.tol_inverse.unwrap_or(BAD_VALUE) {
             self.simplified.clear();
         }
-        // AST__BAD is C's unset value, so setting it unsets the attribute.
-        self.tol_inverse = (v != BAD_VALUE).then_some(v);
+        self.tol_inverse = Some(v);
+        Ok(())
     }
 
     /// Whether [`tol_inverse`](PolyMap::tol_inverse) is set.
@@ -540,8 +577,8 @@ impl PolyMap {
     /// Whether the original (uninverted) forward transformation is
     /// defined, i.e. forward coefficients were supplied. Mirrors C
     /// `GetTranForward` (polymap.c:2222).
-    fn forward_defined(&self) -> bool {
-        !self.forward.is_empty()
+    pub(crate) fn forward_defined(&self) -> bool {
+        self.forward_defined
     }
 
     /// The coefficient tables of the original forward (`forward`) or inverse
@@ -635,6 +672,7 @@ impl PolyMap {
         result.simplified = SimplifiedRecord::default();
         let Some(new_terms) = crate::mappings::helpers::poly_tran::replace_transformation(
             &mut result,
+            self,
             forward,
             acc,
             maxacc,
@@ -655,8 +693,10 @@ impl PolyMap {
     /// polymap.c `StoreArrays`: replace the coefficients of the original
     /// forward (`forward`) or inverse transformation.
     pub(crate) fn store_terms(&mut self, forward: bool, terms: &[PolyTerm]) {
+        let defined = !terms.is_empty();
         let terms = nonzero(terms);
         if forward {
+            self.forward_defined = defined;
             self.forward_by_output = compute_terms_by_output(&terms, self.nout);
             self.forward_max_pows = compute_max_powers(&terms, self.nin);
             self.forward = terms;
@@ -748,8 +788,8 @@ impl PolyMap {
     /// with no linear coefficient gets 1.0 on the diagonal so that the
     /// matrix can be inverted, and a matrix that still cannot be inverted
     /// is replaced by a UnitMap.
-    fn linear_guess(&self) -> AstResult<DynMapping> {
-        let (terms, by_output, nin, nout, inverse) = if !self.forward.is_empty() {
+    pub(crate) fn linear_guess(&self) -> AstResult<DynMapping> {
+        let (terms, by_output, nin, nout, inverse) = if self.forward_defined {
             (
                 &self.forward,
                 &self.forward_by_output,
@@ -1442,7 +1482,7 @@ impl PolyFit for PolyMap {
 
     fn has_coeffs(&self, forward: bool) -> bool {
         if forward {
-            !self.forward.is_empty()
+            self.forward_defined
         } else {
             self.inverse.as_ref().is_some_and(|v| !v.is_empty())
         }
@@ -1595,6 +1635,16 @@ fn compute_jacobian_terms_from(forward: &[PolyTerm], nin: usize) -> Vec<Vec<Poly
                 coeff: new_coeff,
                 powers: new_powers,
                 out_axis: term.out_axis,
+            });
+        }
+        // A column with no terms is a zero derivative, not an undefined
+        // transformation: one zero coefficient for the first output gives
+        // the PolyMap a forward transformation (polymap.c GetJacobian).
+        if col_terms.is_empty() {
+            col_terms.push(PolyTerm {
+                coeff: 0.0,
+                powers: vec![0; nin],
+                out_axis: 1,
             });
         }
         jac_terms.push(col_terms);
@@ -2079,7 +2129,7 @@ impl Serializable for PolyMap {
         let nout = self.nout;
 
         // Forward transformation.
-        if !self.forward.is_empty() {
+        if self.forward_defined {
             // Compute max power of each input axis across all forward terms.
             let mut mxpow_f = vec![0usize; nin];
             for term in &self.forward {
@@ -2273,22 +2323,32 @@ impl Serializable for PolyMap {
         let nin = base.nin;
         let nout = base.nout;
 
-        let forward = read_poly_terms(node, &whole.class, 'F', nin, nout)?.unwrap_or_default();
+        // A forward part with its MPF cards is defined even with no
+        // coefficients (C allocates `ncoeff_f` on reading them).
+        let forward = read_poly_terms(node, &whole.class, 'F', nin, nout)?;
+        let forward_defined = forward.is_some();
+        let forward = forward.unwrap_or_default();
         let inverse = read_poly_terms(node, &whole.class, 'I', nout, nin)?;
 
-        // Read iterative inverse attributes. An absent IterInv leaves
-        // the attribute unset so the C default (no inverse coefficients
-        // supplied) applies.
-        let iter_inv = node.get_int_any("IterInv").map(|v| v != 0);
-        // C reads each raw, with its unset value as the default (polymap.c
-        // :7512-7517). A negative count runs no iterations, as 0 does.
+        // Read the iterative inverse attributes. An absent card leaves the
+        // attribute unset so the C default applies. A recorded value the
+        // setter would now refuse is also left unset, without error, so that
+        // dumps written by earlier versions still load (polymap.c
+        // astLoadPolyMap): a non-zero IterInv with no forward coefficients, a
+        // negative NiterInv, and a TolInv that is not positive and finite.
+        let iter_inv = node
+            .get_int_any("IterInv")
+            .map(|v| v != 0)
+            .filter(|&v| !v || forward_defined);
         let niter_inv = node
             .get("NiterInv")
-            .map(|_| node.get_int("NiterInv", 0).max(0) as usize);
+            .map(|_| node.get_int("NiterInv", 0))
+            .filter(|&v| v >= 0)
+            .map(|v| v as usize);
         let tol_inv = node
             .get("TolInv")
             .map(|_| node.get_double("TolInv", BAD_VALUE))
-            .filter(|&v| v != BAD_VALUE);
+            .filter(|&v| v != BAD_VALUE && v.is_finite() && v > 0.0);
 
         // Build directly rather than using `new()` to avoid re-validation
         // of terms that may include BAD_VALUE sentinel coefficients from the
@@ -2318,6 +2378,7 @@ impl Serializable for PolyMap {
             nin,
             nout,
             forward,
+            forward_defined,
             inverse,
             iter_inverse: iter_inv,
             niter_inverse: niter_inv,
@@ -2350,7 +2411,7 @@ impl Serializable for PolyMap {
             m.set_niter_inverse(v);
         }
         if let Some(v) = tol_inv {
-            m.set_tol_inverse(v);
+            m.set_tol_inverse(v)?;
         }
         Ok(m)
     }
