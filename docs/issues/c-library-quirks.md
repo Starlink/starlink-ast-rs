@@ -178,6 +178,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [An STC-S redshift with no Doppler definition reads to a wavelength axis and cannot be written](#an-stc-s-redshift-with-no-doppler-definition-reads-to-a-wavelength-axis-and-cannot-be-written)
 - [A Polygon miscounts the boundary crossings of a line from its reference point through a vertex](#a-polygon-miscounts-the-boundary-crossings-of-a-line-from-its-reference-point-through-a-vertex)
 - [`astAddRegion` with MinOrder above MaxOrder coarsens the complement the wrong way round](#astaddregion-with-minorder-above-maxorder-coarsens-the-complement-the-wrong-way-round)
+- [XmlChan `OutputText` loops when XmlLength is shorter than an attribute token](#xmlchan-outputtext-loops-when-xmllength-is-shorter-than-an-attribute-token)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2501,6 +2502,18 @@ The Polygon of longitude 7.03125 to 18.28125 degrees and latitude 0 to 8 degrees
 The `MinOrder` documentation says the value affects only the time a search takes; above `MaxOrder` the direct search gives more cells than the centre rule and the complement search fewer.
 The port's `Moc::add_region` and `incorporate_cells` are the port of the C and give the same four counts; `crates/starlink-ast/tests/test_mocboundary.rs` checks the oversampled Mocs only for the cells all of whose `MinOrder` centres are inside the Region and the cells none of which are, as `ast_tester/testmocboundary.c` does.
 A C fix, as the upstream document proposes: coarsen the ranges that are to be negated to the cells they cover wholly, or negate them at `MinOrder` before coarsening, and say in the `MinOrder` documentation which rule a value above `MaxOrder` applies.
+
+### XmlChan `OutputText` loops when XmlLength is shorter than an attribute token
+
+C location: `xmlchan.c` `OutputText` (:6023-6160), at upstream fe003adc.
+
+`OutputText` cuts each line of an XmlChan's text into pieces no longer than XmlLength, at the last closing quote or the last space before the limit, and remembers the positions of both in `lastend` and `lastspace`.
+It does not forget them when it makes a cut, so when the next piece reaches the limit with neither found again, inside a quoted value that has not closed, it cuts at the remembered position, which is where the piece begins.
+The piece is empty and the count starts again from the same place, so the sink receives empty lines without end.
+Writing the FrameSet of `ast_tester/testxmlchan.c` through `astXmlChan( NULL, sink, "XmlLength=10" )` gives the lines `<FrameS` and `et`, cut at the space before `xmlns`, and then empty lines until the program is stopped; the value of `xmlns` is 34 characters long.
+The port's `output_text` in `crates/starlink-ast/src/channel/xmlchan/write.rs` is the port of `OutputText` except that it forgets both positions at each cut, so a piece never begins at the cut it was made at and a value longer than a line is cut where the length runs out; where C terminates, the two make the same cuts, and the corpus files written at XmlLength 60 are matched byte for byte.
+`a_short_xml_length_terminates_and_rejoins` in `crates/starlink-ast/tests/test_xmlchan.rs` writes the same FrameSet at XmlLength 10 and reads it back.
+A C fix: set `lastend` and `lastspace` to NULL after each cut, where `len` and `quote` are reset.
 
 ## Addressed here, and not going upstream
 

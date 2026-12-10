@@ -5,8 +5,8 @@
 //! overflowing the stack.
 //!
 //! The C library's recursive readers have no such limits; a dump, an
-//! expression, a unit string or an STC-S description nested deep enough
-//! crashes it. Each test runs
+//! expression, a unit string, an STC-S description or an XML document
+//! nested deep enough crashes it. Each test runs
 //! on a thread with a 2 MiB stack, the default for a spawned thread, so that
 //! a reader that recursed without a limit would crash the test program, and
 //! each checks that input nested exactly to the limit still reads there.
@@ -14,7 +14,7 @@
 use starlink_ast::AnyObject;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::constants::{
-    MAX_EXPRESSION_NESTING, MAX_NATIVE_NESTING, MAX_STCS_NESTING, MAX_UNIT_NESTING,
+    MAX_EXPRESSION_NESTING, MAX_NATIVE_NESTING, MAX_STCS_NESTING, MAX_UNIT_NESTING, MAX_XML_NESTING,
 };
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, FluxFrame, Frame};
@@ -22,7 +22,7 @@ use starlink_ast::from_native_string;
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{CmpMap, Composition, MathMap, TranMap, UnitMap};
 use starlink_ast::regions::{CircleBuilder, CmpOperator, CmpRegionBuilder};
-use starlink_ast::{Channel, Encoding, FitsChan, StcsChan};
+use starlink_ast::{Channel, Encoding, FitsChan, StcsChan, XmlChan};
 
 /// Far deeper than any reader's limit.
 const DEEP: usize = 100_000;
@@ -334,4 +334,66 @@ fn an_stcs_description_nested_to_the_limit_reads() {
             "{compound}: {obj:?}"
         );
     }
+}
+
+/// An XML description of CmpMaps nested `depth` deep, written on a large
+/// stack.
+fn nested_cmpmap_xml(depth: usize) -> String {
+    std::thread::Builder::new()
+        .stack_size(1 << 28)
+        .spawn(move || {
+            let unit = || Box::new(UnitMap::new(1).unwrap());
+            let mut m = CmpMap::new(unit(), unit(), Composition::Series).unwrap();
+            for _ in 2..depth {
+                m = CmpMap::new(Box::new(m), unit(), Composition::Series).unwrap();
+            }
+            let mut chan = XmlChan::with_string_sink();
+            assert_eq!(chan.write(&AnyObject::CmpMap(m)).unwrap(), 1);
+            chan.into_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// Read the first Object from an XML document on a 2 MiB stack, with Skip
+/// as `skip` says.
+fn read_xml(text: String, skip: bool) -> AstResult<Option<AnyObject>> {
+    on_small_stack(move || {
+        let mut chan = XmlChan::from_string(&text);
+        chan.config_mut().set_skip(skip);
+        chan.read()
+    })
+}
+
+#[test]
+fn an_xml_document_nested_beyond_the_limit_is_refused() {
+    // Elements no Object is made from, inside an Object's element.
+    let text = format!(
+        "<Frame xmlns=\"http://www.starlink.ac.uk/ast/xml/\">\
+         <_attribute name=\"Naxes\" value=\"1\"/>{}{}</Frame>",
+        "<Foo label=\"x\">".repeat(DEEP),
+        "</Foo>".repeat(DEEP)
+    );
+    let err = read_xml(text, false).unwrap_err();
+    assert_refused(&err, ErrorCode::Lderr, MAX_XML_NESTING);
+    // Wrappers searched for an Object with Skip set.
+    let text = format!("{}{}", "<w>".repeat(DEEP), "</w>".repeat(DEEP));
+    let err = read_xml(text, true).unwrap_err();
+    assert_refused(&err, ErrorCode::Lderr, MAX_XML_NESTING);
+    // Objects one level beyond those a Native dump may hold.
+    let err = read_xml(nested_cmpmap_xml(MAX_NATIVE_NESTING + 1), false).unwrap_err();
+    assert_refused(&err, ErrorCode::Lderr, MAX_XML_NESTING);
+}
+
+/// Objects nested as deep as a Native dump may hold them read through XML,
+/// which recurses once a level in turning the elements into a description
+/// as well as in the loaders.
+#[test]
+fn an_xml_document_nested_to_the_limit_reads() {
+    let text = nested_cmpmap_xml(MAX_NATIVE_NESTING);
+    assert!(matches!(
+        read_xml(text, false),
+        Ok(Some(AnyObject::CmpMap(_)))
+    ));
 }

@@ -15,7 +15,26 @@
 //!   and the message compared exactly, except for the rows of
 //!   [`XML_MESSAGE_EXCLUDED`], whose code alone is compared;
 //! - that each wrapped document gives its `n` Objects in turn, each dumped
-//!   as its `.<k>.native` file, and then no Object.
+//!   as its `.<k>.native` file, and then no Object;
+//! - that each object row's `.native` Object, written in each setting,
+//!   gives its `.<setting>.xml` file byte for byte, except for the cases of
+//!   [`XML_EXACT_EXCLUDED`], and that what the port writes reads back to the
+//!   Object.
+//!
+//! C writes the unset `RefCnt` and `Nobj` of the Object part at Full 1, the
+//! counts of the C process that wrote the file; the port never writes them,
+//! so their lines are dropped from each `.full1.xml` file before it is
+//! compared, as `test_fixture_full_dump_oracle.rs` drops them from C's Full 1
+//! Native text.
+//!
+//! Off Linux, `assert_corpus_text` lets a number differ by libm rounding,
+//! but it splits a line on spaces, and in XML text a number is inside a
+//! token such as `value="0.5"/>`, which never parses as a number.
+//! The `.xml` comparisons are therefore byte-exact on every platform.
+//! That is right for this corpus: every Object written is parsed from
+//! `.native` text and written with the port's own formatting of numbers, so
+//! no libm call is on the path from the numbers in one file to those in the
+//! other.
 //!
 //! C ancestor: `ast_tester/check_xml_corpus.c`, which checks the C library
 //! against the same files.
@@ -24,10 +43,17 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use quick_xml::Reader;
+use quick_xml::events::Event;
 use starlink_ast::error::AstResult;
-use starlink_ast::{AnyObject, Channel, XmlChan, XmlFormat};
+use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
 
 use super::common::{assert_corpus_text, error_text, native_dump};
+use super::test_xmlchan::write_xml;
+
+/// Corpus cases the port cannot write byte for byte, compared canonically
+/// instead, each with the reason: `(name, setting, why)`.
+pub const XML_EXACT_EXCLUDED: &[(&str, &str, &str)] = &[];
 
 /// Rejected documents whose message is quick-xml's, not C's: XML that is
 /// not well formed, where C's own parser words the error.
@@ -81,6 +107,9 @@ const SETTINGS: [Setting; 8] = [
         c.config_mut().set_indent(1);
     }),
 ];
+
+/// The starts of the lines of the live process counts C writes at Full 1.
+const LIVE_COUNTS: [&str; 2] = ["<_attribute name=\"RefCnt\" ", "<_attribute name=\"Nobj\" "];
 
 /// What a row of `corpus.txt` is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,5 +338,123 @@ fn every_wrapped_document_reads_in_turn() {
         }
         let last = chan.read().unwrap_or_else(|e| panic!("{}: {e}", row.name));
         assert!(last.is_none(), "{}: an Object past the last", row.name);
+    }
+}
+
+/// The Object of an object row's `.native` file.
+fn native_object(name: &str) -> AnyObject {
+    let file = format!("{name}.native");
+    NativeChannel::from_string(&read_file(&corpus_dir().join(&file)))
+        .read()
+        .unwrap_or_else(|e| panic!("{file}: {e}"))
+        .unwrap_or_else(|| panic!("{file}: no Object"))
+}
+
+/// Whether a line of a `.full1.xml` file is one of C's live process counts.
+fn is_live_count(line: &str) -> bool {
+    LIVE_COUNTS.iter().any(|s| line.trim_start().starts_with(s))
+}
+
+/// The text of `.<setting>.xml` the port's text is compared with: the file
+/// itself, without the lines of the live counts for `full1`.
+fn expected_xml(name: &str, setting: &str) -> String {
+    let text = read_file(&corpus_dir().join(format!("{name}.{setting}.xml")));
+    if setting != "full1" {
+        return text;
+    }
+    text.split_inclusive('\n')
+        .filter(|l| !is_live_count(l))
+        .collect()
+}
+
+/// The XML events of `text`, its lines joined as a read joins them, with
+/// whitespace-only text dropped.
+fn canonical_events(text: &str) -> Vec<Event<'static>> {
+    let joined: String = text.lines().collect();
+    let mut reader = Reader::from_str(&joined);
+    let mut events = Vec::new();
+    loop {
+        match reader
+            .read_event()
+            .unwrap_or_else(|e| panic!("{e}: {joined}"))
+        {
+            Event::Eof => return events,
+            Event::Text(t) if t.iter().all(u8::is_ascii_whitespace) => {}
+            event => events.push(event.into_owned()),
+        }
+    }
+}
+
+/// The reason `(name, setting)` is in [`XML_EXACT_EXCLUDED`], if it is.
+fn exact_excluded(name: &str, setting: &str) -> Option<&'static str> {
+    XML_EXACT_EXCLUDED
+        .iter()
+        .find(|(n, s, _)| *n == name && *s == setting)
+        .map(|(_, _, why)| *why)
+}
+
+#[test]
+fn every_object_writes_as_its_xml_files() {
+    for row in rows_of(Kind::Object) {
+        let obj = native_object(&row.name);
+        for (setting, configure) in SETTINGS {
+            let what = format!("{}.{setting}.xml", row.name);
+            let got = write_xml(&obj, configure);
+            let want = expected_xml(&row.name, setting);
+            if exact_excluded(&row.name, setting).is_some() {
+                assert_eq!(canonical_events(&got), canonical_events(&want), "{what}");
+            } else {
+                assert_corpus_text(&got, &want, &what);
+            }
+        }
+    }
+}
+
+#[test]
+fn full1_files_hold_the_live_counts_the_comparison_drops() {
+    let dir = corpus_dir();
+    for row in rows_of(Kind::Object) {
+        for (setting, _) in SETTINGS {
+            let file = format!("{}.{setting}.xml", row.name);
+            let text = read_file(&dir.join(&file));
+            for start in LIVE_COUNTS {
+                let held = text.lines().any(|l| l.trim_start().starts_with(start));
+                assert_eq!(held, setting == "full1", "{file}: {start}");
+            }
+        }
+    }
+}
+
+#[test]
+fn relaxed_cases_still_differ() {
+    let objects: BTreeSet<String> = rows_of(Kind::Object).into_iter().map(|r| r.name).collect();
+    for (name, setting, why) in XML_EXACT_EXCLUDED {
+        assert!(objects.contains(*name), "{name} is not an object row");
+        assert!(!why.is_empty(), "{name}.{setting}: no reason");
+        let (_, configure) = SETTINGS
+            .into_iter()
+            .find(|(s, _)| s == setting)
+            .unwrap_or_else(|| panic!("{name}: no setting {setting}"));
+        let got = write_xml(&native_object(name), configure);
+        assert_ne!(
+            got,
+            expected_xml(name, setting),
+            "{name}.{setting} now matches C; remove it from XML_EXACT_EXCLUDED"
+        );
+    }
+}
+
+#[test]
+fn every_written_xml_reads_back_to_the_object() {
+    let dir = corpus_dir();
+    for row in rows_of(Kind::Object) {
+        let want = read_file(&dir.join(format!("{}.native", row.name)));
+        let obj = native_object(&row.name);
+        for (setting, configure) in SETTINGS {
+            let what = format!("{}.{setting}: the port's text", row.name);
+            let xml = write_xml(&obj, configure);
+            let got = dump_read(XmlChan::from_string(&xml).read(), &what);
+            assert_corpus_text(&got, &want, &what);
+        }
     }
 }

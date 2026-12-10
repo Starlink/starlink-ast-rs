@@ -40,8 +40,9 @@
 //! line indented three spaces more than the element holding it; the value of
 //! Indent is not a width.
 //! [XmlLength](XmlChan::xml_length) sets the longest line passed to the
-//! sink, a longer line being split between attributes; a read joins the
-//! lines again.
+//! sink, a longer line being split, where it can, after an attribute value
+//! or before a space, and a value too long for a line where the length runs
+//! out; a read joins the lines again.
 //! [XmlPrefix](XmlChan::xml_prefix) gives every element written a namespace
 //! prefix.
 //!
@@ -83,6 +84,11 @@
 //!   where the C library reports it only when a loader asks for it: it
 //!   reports one that no loader asks for as an element not recognised, and
 //!   says nothing of one marked as a default.
+//! - A write with an XmlLength shorter than an attribute and its value
+//!   ends, where the C library writes empty lines without end.
+//! - A line is never split inside a character of several bytes: a cut that
+//!   would fall inside one falls after it, where the C library counts and
+//!   cuts bytes.
 //!
 //! # See also
 //!
@@ -98,6 +104,8 @@
 // `Remove` (:8925-8945) reports it. The second: the "No value" errors of
 // the `Read<Type>` functions (:7301, :7410, :7520, :7728) are raised only
 // for the element `FindAttribute` (:4037) finds, which is never a default.
+// The third and fourth are xmlchan.c `OutputText` (:6023-6160); see
+// `write::output_text`.
 //
 // The IVOA (STC-X) readers are not ported: the element-to-Object readers of
 // xmlchan.c:490-2160 and :2503-4030 (AstroCoordSystemReader,
@@ -115,10 +123,13 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
 use crate::mappings::intramap::with_registry;
 use crate::serial::node::with_read_channel;
-use crate::serial::{AnyObject, Node, Serializable, any_object_from_node, has_loader};
+use crate::serial::{
+    AnyObject, Node, Serializable, any_object_from_node, any_object_to_node, has_loader,
+};
 
 mod read;
 mod tree;
+mod write;
 
 use tree::ReadContext;
 
@@ -574,18 +585,42 @@ impl Channel for XmlChan {
     }
 
     /// Write `obj` to the sink as XML, in the format
-    /// [XmlFormat](XmlChan::xml_format) selects, returning the number of
-    /// Objects written.
+    /// [XmlFormat](XmlChan::xml_format) selects and the layout of the
+    /// [module documentation](self), returning the number of Objects
+    /// written, which is 1.
     ///
     /// # Errors
     ///
-    /// [`ErrorCode::Inter`].
-    fn write(&mut self, _obj: &AnyObject) -> AstResult<usize> {
+    /// The error of the sink, or of describing the Object.
+    // C: xmlchan.c `WriteEnd` (:12386-12517), which shows the whole element
+    // tree once the top-level Object's description is complete and passes
+    // each of its lines through `OutputText`.
+    fn write(&mut self, obj: &AnyObject) -> AstResult<usize> {
         self.base.warnings.clear();
-        Err(AstError::new(
-            ErrorCode::Inter,
-            "astWrite(XmlChan): not yet ported",
-        ))
+        let node = any_object_to_node(obj)?;
+        let config = &self.base.config;
+        let options = write::XmlRenderOptions {
+            indent: config.indent() != 0,
+            comment: config.comment(),
+            full: config.full(),
+            quoted: self.xml_format() == XmlFormat::Quoted,
+            prefix: self.xml_prefix(),
+        };
+        let text = write::render(&node, &options)?;
+        let mxlen = self.xml_length();
+        let base = &self.base;
+        let mut put = |line: &str| base.write_line("XmlChan", line);
+        // C: xmlchan.c:12450-12466; text after the last newline is written
+        // only when there is some.
+        let mut rest = text.as_str();
+        while let Some(d) = rest.find('\n') {
+            write::output_text(&rest[..d], mxlen, &mut put)?;
+            rest = &rest[d + 1..];
+        }
+        if !rest.is_empty() {
+            write::output_text(rest, mxlen, &mut put)?;
+        }
+        Ok(1)
     }
 
     fn register_intra(&mut self, transform: Arc<dyn IntraTransform>) -> AstResult<()> {

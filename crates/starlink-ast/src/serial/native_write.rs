@@ -8,7 +8,7 @@
 //! output for round-trip tests.
 
 use crate::error::AstResult;
-use crate::serial::node::{Node, NodeValue};
+use crate::serial::node::{Node, NodeItem, NodeValue};
 
 /// Number of significant digits for double formatting, matching C11's
 /// `DBL_DECIMAL_DIG` (AST's `AST__DBL_DIG`).
@@ -186,6 +186,17 @@ pub(crate) fn render_native_with_options(
     Ok(buf)
 }
 
+/// Whether a Channel at Full `full` writes `item`: a set value always, an
+/// unset one when it is helpful and Full is at least 0, or when Full is
+/// positive.
+// C: channel.c `Use` and xmlchan.c `Use` (:11780).
+pub(crate) fn use_item(item: &NodeItem, full: i32) -> bool {
+    match item.value {
+        NodeValue::Unset(_) => (item.helpful && full > -1) || full > 0,
+        _ => true,
+    }
+}
+
 /// Append " \t# <comment>" when comments are enabled and `comment` is
 /// present *and non-empty*.
 ///
@@ -265,9 +276,7 @@ fn write_object_with_options(
         match &item.value {
             // Unset (commented-out default).
             NodeValue::Unset(inner) => {
-                // channel.c `Use`: no unset value at full = -1, only the
-                // helpful ones at full = 0.
-                if options.full < 0 || (options.full == 0 && !item.helpful) {
+                if !use_item(item, i32::from(options.full)) {
                     continue;
                 }
                 buf.push_str(&unset_prefix);

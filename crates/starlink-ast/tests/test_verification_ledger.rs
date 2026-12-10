@@ -671,6 +671,13 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          compared. Gated by relaxed_messages_still_differ",
     ),
     (
+        "test_xmlchan_corpus.rs",
+        "XML_EXACT_EXCLUDED",
+        0,
+        "empty: every corpus case is written byte for byte. The table survives so a \
+         layout quick-xml's Writer cannot give has a home. Gated by relaxed_cases_still_differ",
+    ),
+    (
         "test_serialisation.rs",
         "ROUND_TRIP_EXCLUDED",
         2,

@@ -3,11 +3,16 @@
 
 //! XmlChan: its attributes, its own Native dump and load against the dumps
 //! the C library writes (`fixtures/xml/xmlchan.native` and
-//! `fixtures/xml/xmlchan-default.native`), and reading Objects from XML.
+//! `fixtures/xml/xmlchan-default.native`), and reading and writing Objects
+//! as XML.
 //!
-//! C ancestor: `ast_tester/testxmlchan.c`, whose FrameSet is read here from
-//! the one-line text the C library writes for it; the corpus tests
-//! (`test_xmlchan_corpus.rs`) cover the other documents.
+//! C ancestor: `ast_tester/testxmlchan.c`, ported in the `testxmlchan`
+//! module; its FrameSet is also read in `reading` from the one-line text the
+//! C library writes for it.
+//! The corpus tests (`test_xmlchan_corpus.rs`) cover the other documents.
+//! The C test's sink drops empty lines and truncates each line at 499
+//! characters; the port's string sink keeps every line whole, and no line
+//! the test writes is empty or reaches that length.
 
 use std::path::Path;
 
@@ -31,6 +36,23 @@ fn read_fixture(name: &str) -> String {
         .join("tests/fixtures/xml")
         .join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The text an XmlChan writes for `obj`, after `configure` has set its
+/// attributes.
+pub fn write_xml(obj: &AnyObject, configure: impl FnOnce(&mut XmlChan)) -> String {
+    let mut chan = XmlChan::with_string_sink();
+    configure(&mut chan);
+    assert_eq!(chan.write(obj).expect("write"), 1);
+    chan.into_string()
+}
+
+/// The Object of the Native text `tests/fixtures/xml/<name>.native`.
+fn native_object(name: &str) -> AnyObject {
+    NativeChannel::from_string(&read_fixture(&format!("{name}.native")))
+        .read()
+        .expect("read")
+        .expect("an object")
 }
 
 /// One read of `text` through an XmlChan with Skip set to `skip`.
@@ -164,6 +186,27 @@ mod attributes {
         assert_eq!(
             err.message(),
             "astRead(Channel): Illegal value 'FOO' supplied for the XmlChan component 'XmlFmt'."
+        );
+    }
+
+    /// The message names the class of the Channel reading.
+    #[test]
+    fn an_illegal_format_name_read_through_an_xmlchan_names_it() {
+        let mut chan = XmlChan::new();
+        chan.set_xml_format(XmlFormat::Quoted);
+        let mut sink = XmlChan::with_string_sink();
+        sink.write(&AnyObject::XmlChan(Box::new(chan)))
+            .expect("write");
+        let text = sink.into_string();
+        let illegal = text.replace("value=\"QUOTED\"", "value=\"FOO\"");
+        assert_ne!(illegal, text);
+        let err = XmlChan::from_string(&illegal)
+            .read()
+            .expect_err("an illegal XmlFmt");
+        assert_eq!(err.code(), ErrorCode::Rderr);
+        assert_eq!(
+            err.message(),
+            "astRead(XmlChan): Illegal value 'FOO' supplied for the XmlChan component 'XmlFmt'."
         );
     }
 }
@@ -385,5 +428,131 @@ mod reading {
         let mut chan = XmlChan::from_file(&path).expect("open");
         let obj = chan.read().expect("read").expect("an object");
         assert_eq!(dump(&obj), read_fixture("frameset.native"));
+    }
+}
+
+mod writing {
+    use super::*;
+
+    #[test]
+    fn write_returns_one() {
+        let mut chan = XmlChan::with_string_sink();
+        assert_eq!(chan.write(&native_object("zoommap")).expect("write"), 1);
+        assert!(chan.warning_texts().is_empty());
+    }
+
+    #[test]
+    fn the_default_write_is_one_line_with_the_namespace() {
+        let text = write_xml(&native_object("frameset"), |_| {});
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(
+            text.starts_with(&format!("<FrameSet xmlns=\"{XMLNS}\">")),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_title_with_spaces_survives_xml_length_splitting() {
+        let title = "A new title with several words inside it";
+        let frame = BasicFrameBuilder::new(2).title(title).build().unwrap();
+        let obj = AnyObject::BasicFrame(frame);
+        let text = write_xml(&obj, |c| c.set_xml_length(20));
+        assert!(text.lines().count() > 1, "{text}");
+        let long: Vec<&str> = text.lines().filter(|l| l.len() > 20).collect();
+        assert!(
+            long.len() <= 1 && long.iter().all(|l| !l.trim().contains(' ')),
+            "{text}"
+        );
+        let back = read_xml(&text, false).expect("read").expect("an object");
+        assert!(
+            dump(&back).contains(&format!("Title = \"{title}\"")),
+            "{}",
+            dump(&back)
+        );
+        assert_eq!(dump(&back), dump(&obj));
+    }
+
+    #[test]
+    fn a_short_xml_length_terminates_and_rejoins() {
+        let obj = native_object("frameset");
+        let text = write_xml(&obj, |c| c.set_xml_length(10));
+        assert!(text.lines().all(|l| !l.is_empty()), "{text}");
+        let back = read_xml(&text, false).expect("read").expect("an object");
+        assert_eq!(dump(&back), read_fixture("frameset.native"));
+    }
+
+    #[test]
+    fn xml_prefix_names_every_element() {
+        let obj = native_object("frameset");
+        let text = write_xml(&obj, |c| {
+            c.set_xml_prefix("ast");
+            c.config_mut().set_indent(1);
+        });
+        assert_eq!(
+            text.lines().next(),
+            Some(format!("<ast:FrameSet xmlns:ast=\"{XMLNS}\">").as_str())
+        );
+        for line in text.lines() {
+            let line = line.trim_start();
+            assert!(
+                line.starts_with("<ast:") || line.starts_with("</ast:"),
+                "{line}"
+            );
+        }
+        let back = read_xml(&text, false).expect("read").expect("an object");
+        assert_eq!(dump(&back), read_fixture("frameset.native"));
+    }
+
+    #[test]
+    fn the_five_special_characters_are_escaped() {
+        let obj = native_object("frame-escapes");
+        let text = write_xml(&obj, |_| {});
+        for escape in ["&lt;", "&gt;", "&amp;", "&quot;", "&apos;"] {
+            assert!(text.contains(escape), "{escape}: {text}");
+        }
+        let back = read_xml(&text, false).expect("read").expect("an object");
+        assert_eq!(dump(&back), read_fixture("frame-escapes.native"));
+    }
+}
+
+mod testxmlchan {
+    use super::*;
+
+    #[test]
+    fn native_and_quoted_xml_round_trip_through_a_channel() {
+        let frame = BasicFrameBuilder::new(2)
+            .title("A new title")
+            .build()
+            .unwrap();
+        let mut fs = FrameSet::new(Box::new(frame));
+        fs.add_frame(
+            FrameRef::Base,
+            Box::new(UnitMap::new(2).unwrap()),
+            Box::new(SkyFrame::unset_system()),
+        )
+        .unwrap();
+        let obj = AnyObject::FrameSet(fs);
+        let first = dump(&obj);
+        for format in [XmlFormat::Native, XmlFormat::Quoted] {
+            let text = write_xml(&obj, |c| {
+                c.config_mut().set_indent(1);
+                c.config_mut().set_comment(true);
+                c.set_xml_length(500);
+                c.set_xml_format(format);
+            });
+            assert!(
+                text.lines().all(|l| !l.is_empty() && l.len() < 499),
+                "{format:?}: {text}"
+            );
+            let back = read_xml(&text, false)
+                .unwrap_or_else(|e| panic!("{format:?}: {e}"))
+                .unwrap_or_else(|| panic!("{format:?}: no Object"));
+            let second = dump(&back);
+            assert_eq!(
+                second.lines().collect::<Vec<_>>(),
+                first.lines().collect::<Vec<_>>(),
+                "{format:?}"
+            );
+        }
     }
 }
