@@ -4,11 +4,11 @@
 //! Writing an Object's description as XML: the element tree rendered as
 //! text, and the text cut into lines no longer than XmlLength.
 
-// C: xmlchan.c `WriteBegin` (:12115), `WriteIsA` (:12813), `WriteInt`
-// (:12519), `WriteDouble` (:12228), `WriteString` (:13045), `WriteObject`
-// (:12907) and `WriteEnd` (:12386), which build the element tree that
+// C: xmlchan.c `WriteBegin` (:12156), `WriteIsA` (:12854), `WriteInt`
+// (:12560), `WriteDouble` (:12269), `WriteString` (:13086), `WriteObject`
+// (:12948) and `WriteEnd` (:12427), which build the element tree that
 // xml.c `astXmlFormat` and `astXmlShow` turn into text; `OutputText`
-// (:6023) cuts the lines.
+// (:6031) cuts the lines.
 
 use quick_xml::Writer;
 use quick_xml::events::attributes::Attribute;
@@ -83,7 +83,7 @@ impl OpenElement<'_> {
 
 /// The XML text of the description `node`, its lines separated by `\n`.
 pub(crate) fn render(node: &Node, options: &XmlRenderOptions<'_>) -> AstResult<String> {
-    // C: xmlchan.c `WriteEnd` (:12440-12444) shows the tree with
+    // C: xmlchan.c `WriteEnd` (:12481-12485) shows the tree with
     // `astXmlShow` when Indent is set and with `astXmlFormat` otherwise.
     let mut writer = if options.indent {
         Writer::new_with_indent(Vec::new(), b' ', IND_INC)
@@ -127,7 +127,7 @@ fn write_object(
     full: i32,
     options: &XmlRenderOptions<'_>,
 ) -> AstResult<()> {
-    // C: xmlchan.c `WriteBegin` (:12115-12226).
+    // C: xmlchan.c `WriteBegin` (:12156-12267).
     let name = element_name(&node.class, options);
     let mut start = BytesStart::new(name.clone());
     let set = match &item {
@@ -145,7 +145,7 @@ fn write_object(
             if !item.set {
                 start.push_attribute(Attribute::from(("default", "true")));
             }
-            // C: xmlchan.c:12217 tests the usage comment's pointer alone.
+            // C: xmlchan.c:12258 tests the usage comment's pointer alone.
             if options.comment
                 && let Some(comment) = item.comment
             {
@@ -174,7 +174,7 @@ fn write_object(
         let mut write_isa = false;
         for entry in &node.items {
             if entry.key == "IsA" {
-                // C: xmlchan.c `WriteIsA` (:12813-12905).
+                // C: xmlchan.c `WriteIsA` (:12854-12946).
                 if (write_isa || full > 0)
                     && let NodeValue::String(class) = &entry.value
                 {
@@ -197,7 +197,7 @@ fn write_object(
             };
             match value {
                 NodeValue::Object(child) => {
-                    // C: xmlchan.c `WriteObject` (:12907-13043). A class
+                    // C: xmlchan.c `WriteObject` (:12948-13084). A class
                     // that caps Full for a nested Object writes it with
                     // Full -1 unless Full is positive.
                     let child_full = if child.full_capped && full <= 0 {
@@ -225,7 +225,7 @@ fn write_object(
         }
     }
 
-    // C: xmlchan.c `WriteEnd` (:12386).
+    // C: xmlchan.c `WriteEnd` (:12427).
     elem.close(writer)
 }
 
@@ -242,8 +242,8 @@ fn push_desc(start: &mut BytesStart<'_>, comment: Option<&str>, options: &XmlRen
 
 /// Write the `_attribute` element of the scalar value `value` of the item
 /// `name`.
-// C: xmlchan.c `WriteInt` (:12519), `WriteDouble` (:12228) and
-// `WriteString` (:13045).
+// C: xmlchan.c `WriteInt` (:12560), `WriteDouble` (:12269) and
+// `WriteString` (:13086).
 fn write_value(
     writer: &mut Writer<Vec<u8>>,
     name: &str,
@@ -288,17 +288,18 @@ fn write_value(
 ///
 /// A piece ends, where it can, at the end of a quoted attribute value or
 /// before a space, and is not ended inside a quoted value that has been
-/// closed on the line; a value longer than a line is cut where the length
-/// runs out.
+/// closed on the line.
+/// A line with neither ends after its last `>` outside a quoted value, and
+/// one with none of these is cut where the length runs out.
+/// A quoted value open where a piece ends is still open at the start of the
+/// next piece, and only what lies on the current piece decides where it
+/// ends.
 /// A cut that would fall inside a multi-byte UTF-8 character falls after
 /// it.
-// C: xmlchan.c `OutputText` (:6023-6160), line for line, with two
-// differences. C keeps `lastspace` and `lastend` across a cut, so once a
-// cut has been made at one of them the next cut can be made at the same
-// place again, which loops without end (a piece that begins at the cut it
-// was made at is empty); the port forgets both at each cut. And C counts
-// bytes and may cut a character of several bytes in two, which a `&str`
-// sink cannot receive, so the port cuts after the character instead.
+// C: xmlchan.c `OutputText` (:6031-6195), line for line, with one
+// difference: C counts bytes and may cut a character of several bytes in
+// two, which a `&str` sink cannot receive, so the port cuts after the
+// character instead.
 pub(crate) fn output_text(
     text: &str,
     mxlen: i32,
@@ -310,7 +311,9 @@ pub(crate) fn output_text(
     let bytes = text.as_bytes();
     let mxlen = mxlen as usize;
     let mut quote: Option<u8> = None;
+    let mut spacequote: Option<u8> = None;
     let mut lastend: Option<usize> = None;
+    let mut lastgt: Option<usize> = None;
     let mut lastspace: Option<usize> = None;
     let mut len = 0usize;
     let mut linestart = 0usize;
@@ -320,12 +323,15 @@ pub(crate) fn output_text(
         next = c + 1;
         let ch = bytes[c];
 
-        // Note whether this is inside a quoted value, and the position of
-        // the last closing quote.
+        // Note whether this is inside a quoted value, the position of the
+        // last closing quote, and the position after the last `>` outside
+        // a quoted value.
         match quote {
             None => {
                 if ch == b'"' || ch == b'\'' {
                     quote = Some(ch);
+                } else if ch == b'>' {
+                    lastgt = Some(c + 1);
                 }
             }
             Some(q) => {
@@ -336,19 +342,39 @@ pub(crate) fn output_text(
             }
         }
 
-        // C `isspace` in the "C" locale.
+        // C `isspace` in the "C" locale; note the quote open at the space.
         if matches!(ch, b' ' | b'\t' | b'\n' | b'\x0B' | b'\x0C' | b'\r') {
             lastspace = Some(c);
+            spacequote = quote;
         }
 
+        // The cut, and the quote open there, which the next line starts in.
         len += 1;
+        let mut newquote: Option<u8> = None;
         let breakat = if len + 2 >= mxlen {
             if quote.is_none() || lastend.is_none() {
                 match (lastend, lastspace) {
-                    (Some(end), Some(space)) => Some(if end > space { end + 1 } else { space }),
+                    (Some(end), Some(space)) => {
+                        if end > space {
+                            Some(end + 1)
+                        } else {
+                            newquote = spacequote;
+                            Some(space)
+                        }
+                    }
                     (Some(end), None) => Some(end + 1),
-                    (None, Some(space)) => Some(space),
-                    (None, None) => Some(c),
+                    (None, Some(space)) => {
+                        newquote = spacequote;
+                        Some(space)
+                    }
+                    (None, None) => {
+                        if lastgt.is_some() {
+                            lastgt
+                        } else {
+                            newquote = quote;
+                            Some(c)
+                        }
+                    }
                 }
             } else {
                 lastend.map(|end| end + 1)
@@ -363,12 +389,14 @@ pub(crate) fn output_text(
             }
             put(&text[linestart..breakat])?;
             // C sets `c` to the cut, so the loop's increment skips the
-            // character at the cut.
+            // character at the cut. The positions noted on the line just
+            // written are forgotten.
             next = breakat + 1;
             linestart = breakat;
             len = 0;
-            quote = None;
+            quote = newquote;
             lastend = None;
+            lastgt = None;
             lastspace = None;
         }
     }

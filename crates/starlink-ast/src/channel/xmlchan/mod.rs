@@ -182,20 +182,20 @@
 //! `astXmlChan`.
 
 // C: xmlchan.c. The attribute defaults and the clamp of a negative
-// XmlLength to zero are xmlchan.c:13202-13434; Dump is :13544 and the
-// loader :14360.
+// XmlLength to zero are xmlchan.c:13243-13475; Dump is :13585 and the
+// loader :14401.
 //
-// The first difference from C: xmlchan.c `ReadDouble` (:7280-7295) gives
-// AST__BAD for "<bad>" without the `Remove` (:7296) that takes the element
+// The first difference from C: xmlchan.c `ReadDouble` (:7321-7336) gives
+// AST__BAD for "<bad>" without the `Remove` (:7337) that takes the element
 // out of its container once its value is read, so the container's own
-// `Remove` (:8925-8945) reports it. The second: the "No value" errors of
-// the `Read<Type>` functions (:7301, :7410, :7520, :7728) are raised only
-// for the element `FindAttribute` (:4037) finds, which is never a default.
-// The third and fourth are xmlchan.c `OutputText` (:6023-6160); see
+// `Remove` (:8966-8986) reports it. The second: the "No value" errors of
+// the `Read<Type>` functions (:7342, :7451, :7561, :7769) are raised only
+// for the element `FindAttribute` (:4045) finds, which is never a default.
+// The third is xmlchan.c `OutputText` (:6031-6195); see
 // `write::output_text`.
 //
 // The IVOA (STC-X) readers are not ported: the element-to-Object readers of
-// xmlchan.c:490-2160 and :2503-4030 (AstroCoordSystemReader,
+// xmlchan.c:498-2168 and :2511-4038 (AstroCoordSystemReader,
 // AstroCoordAreaReader, StcMetadataReader and the rest). teststc.c, which
 // reads STC-X documents through an XmlChan, is what would expose them.
 
@@ -249,7 +249,7 @@ impl XmlFormat {
 
     /// The format a Native dump names, matched without regard to case;
     /// `None` for any other name.
-    // C: xmlchan.c `FindString` (:4557), which compares with `Ustrcmp`,
+    // C: xmlchan.c `FindString` (:4565), which compares with `Ustrcmp`,
     // upper-casing both strings.
     fn from_name(name: &str) -> Option<Self> {
         [XmlFormat::Native, XmlFormat::Quoted, XmlFormat::Ivoa]
@@ -576,10 +576,10 @@ impl XmlChan {
 impl XmlChan {
     /// The body of [`Channel::read`], which leaves the format default as
     /// the document sets it, whether or not the read succeeds.
-    // C: xmlchan.c `Read` (:7007-7094), its parts in order: the format
-    // default reset (:7055-7056), `ReadXmlText` (:7064), `MakeAstFromXml`
-    // (:7076) and `Remove` (:7080), and the annulling of the document after
-    // an error (:7084).
+    // C: xmlchan.c `Read` (:7048-7135), its parts in order: the format
+    // default reset (:7096-7097), `ReadXmlText` (:7105), `MakeAstFromXml`
+    // (:7117) and `Remove` (:7121), and the annulling of the document after
+    // an error (:7125).
     fn read_object(&mut self) -> AstResult<Option<AnyObject>> {
         self.format_default = XmlFormat::Native;
         let skip = self.base.config.skip();
@@ -589,7 +589,7 @@ impl XmlChan {
             format_default,
             ..
         } = self;
-        // C: xmlchan.c `IsUsable` (:5209-5306).
+        // C: xmlchan.c `IsUsable` (:5217-5314).
         let mut usable = |name: &str, namespace: Option<&str>| match namespace {
             Some(uri) if read::is_ivoa_namespace(uri) => {
                 *format_default = XmlFormat::Ivoa;
@@ -610,9 +610,9 @@ impl XmlChan {
 
     /// The Object made from `elem`, once it is checked that the loaders
     /// used everything in it.
-    // C: xmlchan.c `MakeAstFromXml` (:5311-5434) and `Remove` (:8859).
+    // C: xmlchan.c `MakeAstFromXml` (:5319-5442) and `Remove` (:8900).
     fn make_object(&mut self, elem: &tree::XmlElement) -> AstResult<AnyObject> {
-        // C: xmlchan.c:5384-5388; no IVOA reader is ported, so every element
+        // C: xmlchan.c:5392-5396; no IVOA reader is ported, so every element
         // read in the IVOA format is one C has no reader for.
         if self.xml_format() == XmlFormat::Ivoa {
             return Err(AstError::new(
@@ -626,7 +626,7 @@ impl XmlChan {
         }
         let mut saw_quoted = false;
         let node = read::node_from_element(elem, &mut saw_quoted)?;
-        // C: xmlchan.c:7717-7721.
+        // C: xmlchan.c:7758-7762.
         if saw_quoted && self.format_default == XmlFormat::Native {
             self.format_default = XmlFormat::Quoted;
         }
@@ -658,7 +658,7 @@ impl Channel for XmlChan {
     /// - [`ErrorCode::Inter`] when the format is IVOA, which no Object is
     ///   read in.
     /// - The error of the loader of the Object's class.
-    // C: xmlchan.c `Read` (:7007-7094).
+    // C: xmlchan.c `Read` (:7048-7135).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
         self.base.take_read_error()?;
         self.base.warnings.clear();
@@ -679,7 +679,7 @@ impl Channel for XmlChan {
     /// # Errors
     ///
     /// The error of the sink, or of describing the Object.
-    // C: xmlchan.c `WriteEnd` (:12386-12517), which shows the whole element
+    // C: xmlchan.c `WriteEnd` (:12427-12558), which shows the whole element
     // tree once the top-level Object's description is complete and passes
     // each of its lines through `OutputText`.
     fn write(&mut self, obj: &AnyObject) -> AstResult<usize> {
@@ -697,7 +697,7 @@ impl Channel for XmlChan {
         let mxlen = self.xml_length();
         let base = &self.base;
         let mut put = |line: &str| base.write_line("XmlChan", line);
-        // C: xmlchan.c:12474-12484; text after the last newline is written
+        // C: xmlchan.c:12515-12525; text after the last newline is written
         // only when there is some.
         let mut rest = text.as_str();
         while let Some(d) = rest.find('\n') {
@@ -766,8 +766,8 @@ impl Serializable for XmlChan {
     /// An `XmlFmt` of exactly `UNKNOWN` leaves the format unset; otherwise it
     /// is `NATIVE`, `QUOTED` or `IVOA` in any case, and any other value fails
     /// the read with [`ErrorCode::Rderr`].
-    // C: xmlchan.c `astLoadXmlChan` (:14360); the XmlFmt test is
-    // :14398-14407, a case-sensitive strcmp against "UNKNOWN" followed by
+    // C: xmlchan.c `astLoadXmlChan` (:14401); the XmlFmt test is
+    // :14439-14448, a case-sensitive strcmp against "UNKNOWN" followed by
     // `FindString`, whose message names the class of the reading Channel
     // (`astGetClass( channel )`).
     fn from_node(node: &Node) -> AstResult<Self> {

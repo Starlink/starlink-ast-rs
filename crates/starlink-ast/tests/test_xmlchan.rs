@@ -20,7 +20,7 @@ use starlink_ast::channel::xmlchan::XMLNS;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame};
-use starlink_ast::mappings::UnitMap;
+use starlink_ast::mappings::{CmpMap, Composition, UnitMap};
 use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
 
 /// The Native dump of `obj`.
@@ -479,6 +479,87 @@ mod writing {
         assert!(text.lines().all(|l| !l.is_empty()), "{text}");
         let back = read_xml(&text, false).expect("read").expect("an object");
         assert_eq!(dump(&back), read_fixture("frameset.native"));
+    }
+
+    #[test]
+    fn a_run_with_no_space_or_quote_breaks_after_the_last_gt() {
+        let obj = AnyObject::CmpMap(
+            CmpMap::new(
+                Box::new(UnitMap::new(1).unwrap()),
+                Box::new(UnitMap::new(1).unwrap()),
+                Composition::Series,
+            )
+            .unwrap(),
+        );
+        let text = write_xml(&obj, |c| c.set_xml_length(21));
+        // Traced by hand through the C rule: a line is cut at the character
+        // that makes its length mxlen - 2 = 19 (counting the line's first
+        // character, which the scan skips, except on the first line).
+        // There the cut falls after the last closing quote while a quote is
+        // open and one has closed on the line; otherwise at the later of the last
+        // space and the character after the last closing quote, then after
+        // the last `>`, then at the current character.
+        // A quote open at the space or the character the cut falls at is
+        // open at the start of the next line.
+        let expected = [
+            "<CmpMap",              // in a quote with none closed: last space
+            " xmlns=\"http://www.", // no space, quote end or `>`: here, in a quote
+            "starlink.ac.uk/ast/",  // still in that quote: here, in it
+            "xml/\"><_attribute",   // its quote closes on the line: last space
+            " name=\"Nin\"",        // in a quote, one closed: after it
+            " value=\"1\"/><_isa",  // last space after the last quote end
+            " class=\"Mapping\"",   // after the last quote end
+            "/><UnitMap",           // in a quote with none closed: last space
+            " label=\"MapA\"",      // after the last quote end
+            "><_attribute",         // last space
+            " name=\"Nin\"",
+            " value=\"1\"/><_isa",
+            " class=\"Mapping\"",
+            "/></UnitMap>", // no space or quote: after the last `>`
+            "<UnitMap",     // last space
+            " label=\"MapB\"",
+            "><_attribute",
+            " name=\"Nin\"",
+            " value=\"1\"/><_isa",
+            " class=\"Mapping\"",
+            "/></UnitMap>", // no space or quote: after the last `>`
+            "</CmpMap>",    // the rest, shorter than the limit
+        ];
+        assert_eq!(text.lines().collect::<Vec<_>>(), expected, "{text}");
+    }
+
+    #[test]
+    fn a_quote_open_at_a_break_carries_to_the_next_piece() {
+        let frame = BasicFrameBuilder::new(1)
+            .title("A title of several words")
+            .build()
+            .unwrap();
+        let text = write_xml(&AnyObject::BasicFrame(frame), |c| c.set_xml_length(30));
+        // Traced by hand through the C rule, as in the test above with
+        // mxlen - 2 = 28.
+        // The fifth line is cut at the last space inside the Title value,
+        // so the sixth starts inside that value; its `"` is a closing
+        // quote, and when the sixth line reaches its limit inside the
+        // opening quote of `name="Naxes"` it is cut after that closing
+        // quote.
+        let expected = [
+            "<Frame",                            // in a quote with none closed: last space
+            " xmlns=\"http://www.starlink.",     // no space, quote end or `>`: here, in a quote
+            "ac.uk/ast/xml/\"><_attribute",      // its quote closes: the later last space
+            " name=\"Title\"",                   // in a quote, one closed: after it
+            " value=\"A title of several",       // in a quote with none closed: last space
+            " words\"",                          // in a quote, one closed: after it
+            "/><_attribute name=\"Naxes\"",      // last space after the last quote end
+            " value=\"1\"/><Axis label=\"Ax1\"", // after the quote end at the limit
+            "/></Frame>",                        // the rest
+        ];
+        assert_eq!(text.lines().collect::<Vec<_>>(), expected, "{text}");
+        let back = read_xml(&text, false).expect("read").expect("an object");
+        assert!(
+            dump(&back).contains("Title = \"A title of several words\""),
+            "{}",
+            dump(&back)
+        );
     }
 
     #[test]

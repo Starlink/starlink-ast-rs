@@ -13,9 +13,9 @@
 //! instructions make no item, and are reported by [`report_leftovers`].
 
 // C: xmlchan.c. The loaders read an XmlChan's element through `ReadClassData`
-// (:7097), `FindAttribute` (:4037), `FindObject` (:4448) and the
-// `Read<Type>` functions (:7195-7740); each item a loader reads is taken
-// out of the element with `Remove` (:8859), which reports what is left in
+// (:7138), `FindAttribute` (:4045), `FindObject` (:4456) and the
+// `Read<Type>` functions (:7236-7781); each item a loader reads is taken
+// out of the element with `Remove` (:8900), which reports what is left in
 // it. The port converts the whole element first, lets the loaders read the
 // description as they read a Native one, and then reports what no loader
 // read, nested Objects first and otherwise in document order; C reports in
@@ -52,14 +52,14 @@ fn attribute<'a>(elem: &'a XmlElement, name: &str) -> Option<&'a str> {
 }
 
 /// Whether `elem` stands for a value or Object left at its default.
-// C: xmlchan.c tests `DEFAULT` against `TRUE` with strcmp (:4126, :8929).
+// C: xmlchan.c tests `DEFAULT` against `TRUE` with strcmp (:4134, :8970).
 fn is_default(elem: &XmlElement) -> bool {
     attribute(elem, "default") == Some("true")
 }
 
 /// The opening tag of `elem`, as an error message quotes it: `<name .../>`
 /// when it has no content and `<name ...>` otherwise.
-// C: xmlchan.c `GetTag` (:5032) with `opening` set, through xml.c
+// C: xmlchan.c `GetTag` (:5040) with `opening` set, through xml.c
 // `FormatTag` (:4164).
 pub(crate) fn tag_text(elem: &XmlElement) -> String {
     format_tag(
@@ -73,7 +73,7 @@ pub(crate) fn tag_text(elem: &XmlElement) -> String {
 
 /// Whether `uri` is the namespace of an IVOA (STC-X) element: one that
 /// holds `STC`, `stc`, `IVOA` or `ivoa`.
-// C: xmlchan.c `FindIVOAClass` (:4306-4317).
+// C: xmlchan.c `FindIVOAClass` (:4314-4325).
 pub(crate) fn is_ivoa_namespace(uri: &str) -> bool {
     ["STC", "stc", "IVOA", "ivoa"]
         .iter()
@@ -100,7 +100,7 @@ pub(crate) fn node_from_element(elem: &XmlElement, saw_quoted: &mut bool) -> Ast
         if child.name == ATTR {
             let name = attribute(child, "name").unwrap_or("");
             // C reports a missing value when a loader asks for the value
-            // (xmlchan.c:7301, :7410, :7520, :7728), naming it as the loader
+            // (xmlchan.c:7342, :7451, :7561, :7769), naming it as the loader
             // does, in lower case.
             let Some(value) = attribute(child, "value") else {
                 return Err(badin(format!(
@@ -110,7 +110,7 @@ pub(crate) fn node_from_element(elem: &XmlElement, saw_quoted: &mut bool) -> Ast
                 )));
             };
             let quoted = attribute(child, "quoted").is_some();
-            // C: `ReadString` (:7717-7721) notes the `quoted` attribute of a
+            // C: `ReadString` (:7758-7762) notes the `quoted` attribute of a
             // value it reads; it never reads a default.
             if quoted && !default {
                 *saw_quoted = true;
@@ -133,7 +133,7 @@ pub(crate) fn node_from_element(elem: &XmlElement, saw_quoted: &mut bool) -> Ast
                 helpful: true,
             });
         } else if child.name == ISA {
-            // C: `FindNextIsA` (:4428-4436).
+            // C: `FindNextIsA` (:4436-4444).
             let Some(class) = attribute(child, "class") else {
                 return Err(badin(format!(
                     "The tag {} does not include a \"class\" attribute.",
@@ -172,10 +172,10 @@ pub(crate) fn node_from_element(elem: &XmlElement, saw_quoted: &mut bool) -> Ast
 /// # Errors
 ///
 /// [`ErrorCode::Badin`] for the first such item.
-// C: xmlchan.c `Remove` (:8859-8975), which `ReadObject` (:7617) runs on a
+// C: xmlchan.c `Remove` (:8900-9016), which `ReadObject` (:7658) runs on a
 // nested Object's element as soon as it has read it, the `Read<Type>`
-// functions on each value element they read (:7296, :7405, :7515, :7724),
-// and `Read` (:7080) on the Object's own element after the load. C reads
+// functions on each value element they read (:7337, :7446, :7556, :7765),
+// and `Read` (:7121) on the Object's own element after the load. C reads
 // no default, so the content of a default that a loader looks up is not
 // checked.
 pub(crate) fn report_leftovers(elem: &XmlElement, node: &Node) -> AstResult<()> {
@@ -201,7 +201,7 @@ pub(crate) fn report_leftovers(elem: &XmlElement, node: &Node) -> AstResult<()> 
 /// Report the first item of `elem` that is not allowed to be left in it,
 /// `read` saying, for each child element in order, whether a loader read
 /// it; a child element past its end was not read.
-// C: xmlchan.c `Remove` (:8925-8965).
+// C: xmlchan.c `Remove` (:8966-9006).
 fn report_unread(elem: &XmlElement, read: &[bool]) -> AstResult<()> {
     let class = &elem.name;
     let mut read = read.iter();
@@ -210,7 +210,7 @@ fn report_unread(elem: &XmlElement, read: &[bool]) -> AstResult<()> {
             XmlItem::Element(child) => {
                 let was_read = read.next().copied().unwrap_or(false);
                 if !was_read && !is_default(child) && child.name != ISA {
-                    // C: xmlchan.c:8940.
+                    // C: xmlchan.c:8981.
                     return Err(badin(format!(
                         "The following tag was not recognised as valid input within a \
                          {class}: {}",
@@ -218,21 +218,21 @@ fn report_unread(elem: &XmlElement, read: &[bool]) -> AstResult<()> {
                     )));
                 }
             }
-            // C: xmlchan.c:8949.
+            // C: xmlchan.c:8990.
             XmlItem::Text(text) if !is_blank(text) => {
                 return Err(badin(format!(
                     "The following character data was not recognised as valid input \
                      within a {class}: {text}"
                 )));
             }
-            // C: xmlchan.c:8955.
+            // C: xmlchan.c:8996.
             XmlItem::CData(text) => {
                 return Err(badin(format!(
                     "The following CDATA section data was not recognised as valid input \
                      within a {class}: {text}"
                 )));
             }
-            // C: xmlchan.c:8961.
+            // C: xmlchan.c:9002.
             XmlItem::Pi(text) => {
                 return Err(badin(format!(
                     "The following processing instruction was not recognised as valid \

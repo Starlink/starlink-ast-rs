@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/chebymap.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin fe003adc
+Citations: verified against pin bd21b6d2
 Extension points: classified
 
 Uncited C steps:

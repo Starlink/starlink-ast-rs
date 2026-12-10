@@ -28,9 +28,9 @@
 //! Namespace URIs are kept as they are written.
 //! A carriage return before a line feed inside a source line is kept.
 
-// C: xmlchan.c `GetNextChar` (:4931-5030) is the source adapter, and
+// C: xmlchan.c `GetNextChar` (:4939-5038) is the source adapter, and
 // xml.c `ReadContent` (:6200-7100) the event rules; `IsUsable`
-// (xmlchan.c:5250-5306) decides which elements are wanted and gives every
+// (xmlchan.c:5258-5314) decides which elements are wanted and gives every
 // element it is asked about with no namespace the AST namespace through
 // `astXmlAddURI`. Messages quote C's `msg`, the markup as read, which is
 // the raw event text quick-xml leaves in the read buffer.
@@ -160,7 +160,7 @@ impl ReadContext {
     /// End the document being read: forget the open elements and what the
     /// document holds outside them, keeping the rest of the source line for
     /// the next read.
-    // C: xmlchan.c `ReadXmlText` (:7819) and `Read` (:7084) annul
+    // C: xmlchan.c `ReadXmlText` (:7860) and `Read` (:7125) annul
     // `readcontext`; `GetNextChar`'s buffer outlives it.
     pub(crate) fn discard_document(&mut self) {
         self.open.clear();
@@ -247,7 +247,7 @@ fn qualified(prefix: Option<&str>, name: &str) -> String {
 /// The text of the source as one stream of bytes: the unread rest of the
 /// held line, then each following non-empty line, with nothing between
 /// lines.
-// C: xmlchan.c `GetNextChar` (:4931-5030).
+// C: xmlchan.c `GetNextChar` (:4939-5038).
 struct LineChars<'a> {
     base: &'a ChannelBase,
     line: &'a mut Option<(String, usize)>,
@@ -497,7 +497,7 @@ fn start_element(start: &BytesStart<'_>, scope: &Scope<'_>) -> AstResult<XmlElem
 /// has no namespace, so that its content inherits it.
 /// An element with no prefix is then in the AST namespace; one whose prefix
 /// is not bound still has no namespace.
-// C: xmlchan.c `IsUsable` (:5303), through `astXmlAddURI`, for every
+// C: xmlchan.c `IsUsable` (:5311), through `astXmlAddURI`, for every
 // element it is asked about, usable or not; `astXmlAddURI` sets only the
 // default namespace, which a prefixed name does not use.
 fn take_ast_namespace(element: &mut XmlElement) {
@@ -540,7 +540,7 @@ fn take_ast_namespace(element: &mut XmlElement) {
 ///   element or after another, and a second root element: a top-level
 ///   element after a wrapper from inside which an element was returned.
 /// - The error of a SourceFile that cannot be opened.
-// C: xmlchan.c `ReadXmlText` (:7812-7819) and `Read` (:7084), which annul
+// C: xmlchan.c `ReadXmlText` (:7853-7860) and `Read` (:7125), which annul
 // the document when no element is found or an error occurs.
 pub(crate) fn read_usable_element(
     base: &ChannelBase,

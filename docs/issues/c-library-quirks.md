@@ -178,7 +178,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [An STC-S redshift with no Doppler definition reads to a wavelength axis and cannot be written](#an-stc-s-redshift-with-no-doppler-definition-reads-to-a-wavelength-axis-and-cannot-be-written)
 - [A Polygon miscounts the boundary crossings of a line from its reference point through a vertex](#a-polygon-miscounts-the-boundary-crossings-of-a-line-from-its-reference-point-through-a-vertex)
 - [`astAddRegion` with MinOrder above MaxOrder coarsens the complement the wrong way round](#astaddregion-with-minorder-above-maxorder-coarsens-the-complement-the-wrong-way-round)
-- [XmlChan `OutputText` loops when XmlLength is shorter than an attribute token](#xmlchan-outputtext-loops-when-xmllength-is-shorter-than-an-attribute-token)
 - [XmlChan keeps the unread rest of a source line per thread, shared by every XmlChan](#xmlchan-keeps-the-unread-rest-of-a-source-line-per-thread-shared-by-every-xmlchan)
 - [An XmlChan's Indent is a switch, not a width](#an-xmlchans-indent-is-a-switch-not-a-width)
 - [The guide's XmlChan example has the class comment and the usage comment the other way round](#the-guides-xmlchan-example-has-the-class-comment-and-the-usage-comment-the-other-way-round)
@@ -305,6 +304,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [`MergeInterval`'s PointList branch measures the uncertainty instead of the Interval](#mergeintervals-pointlist-branch-measures-the-uncertainty-instead-of-the-interval)
 - [The default uncertainty had zero width on an axis constant at zero](#the-default-uncertainty-had-zero-width-on-an-axis-constant-at-zero)
 - [RESOLVED (upstream 60483ea3): The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign](#resolved-upstream-60483ea3-the-chebymap-documentation-gives-the-chebyshev-recurrence-with-the-wrong-sign)
+- [RESOLVED (upstream f5a2a1cb): XmlChan `OutputText` loops when XmlLength is shorter than an attribute token](#resolved-upstream-f5a2a1cb-xmlchan-outputtext-loops-when-xmllength-is-shorter-than-an-attribute-token)
 
 ---
 
@@ -2509,19 +2509,6 @@ The Polygon of longitude 7.03125 to 18.28125 degrees and latitude 0 to 8 degrees
 The `MinOrder` documentation says the value affects only the time a search takes; above `MaxOrder` the direct search gives more cells than the centre rule and the complement search fewer.
 The port's `Moc::add_region` and `incorporate_cells` are the port of the C and give the same four counts; `crates/starlink-ast/tests/test_mocboundary.rs` checks the oversampled Mocs only for the cells all of whose `MinOrder` centres are inside the Region and the cells none of which are, as `ast_tester/testmocboundary.c` does.
 A C fix, as the upstream document proposes: coarsen the ranges that are to be negated to the cells they cover wholly, or negate them at `MinOrder` before coarsening, and say in the `MinOrder` documentation which rule a value above `MaxOrder` applies.
-
-### XmlChan `OutputText` loops when XmlLength is shorter than an attribute token
-
-C location: `xmlchan.c` `OutputText` (:6023-6160), at upstream fe003adc.
-
-`OutputText` cuts each line of an XmlChan's text into pieces no longer than XmlLength, at the last closing quote or the last space before the limit, and remembers the positions of both in `lastend` and `lastspace`.
-It does not forget them when it makes a cut, so when the next piece reaches the limit with neither found again, inside a quoted value that has not closed, it cuts at the remembered position, which is where the piece begins.
-The piece is empty and the count starts again from the same place, so the sink receives empty lines without end.
-Writing the FrameSet of `ast_tester/testxmlchan.c` through `astXmlChan( NULL, sink, "XmlLength=10" )` gives the lines `<FrameS` and `et`, cut at the space before `xmlns`, and then empty lines until the program is stopped; the value of `xmlns` is 34 characters long.
-The port's `output_text` in `crates/starlink-ast/src/channel/xmlchan/write.rs` is the port of `OutputText` except that it forgets both positions at each cut, so a piece never begins at the cut it was made at and a value longer than a line is cut where the length runs out; the port differs only where C would cut at or before the start of the piece, and the corpus files written at XmlLength 60 are matched byte for byte.
-One such case does not hang in C: a cut at a space later than the remembered `lastend + 1`, followed by a quoted value still open at the limit, takes the `quote && lastend` arm with a `lastend + 1` below the start of the piece, and C writes part of the line a second time.
-`a_short_xml_length_terminates_and_rejoins` in `crates/starlink-ast/tests/test_xmlchan.rs` writes the same FrameSet at XmlLength 10 and reads it back.
-A C fix: set `lastend` and `lastspace` to NULL after each cut, where `len` and `quote` are reset.
 
 ### XmlChan keeps the unread rest of a source line per thread, shared by every XmlChan
 
@@ -6414,3 +6401,23 @@ The port's `ChebyMap` doc always gave the minus sign.
 
 Upstream `60483ea3`, in the pin `73965fec`, writes the minus sign in all three places.
 The `docs/audits/c-docs/ledger.tsv` row for the ChebyMap class no longer records the quirk.
+
+### RESOLVED (upstream f5a2a1cb): XmlChan `OutputText` loops when XmlLength is shorter than an attribute token
+
+C location: `xmlchan.c` `OutputText` (:6023-6160), at upstream fe003adc.
+
+`OutputText` cuts each line of an XmlChan's text into pieces no longer than XmlLength, at the last closing quote or the last space before the limit, and remembers the positions of both in `lastend` and `lastspace`.
+It does not forget them when it makes a cut, so when the next piece reaches the limit with neither found again, inside a quoted value that has not closed, it cuts at the remembered position, which is where the piece begins.
+The piece is empty and the count starts again from the same place, so the sink receives empty lines without end.
+Writing the FrameSet of `ast_tester/testxmlchan.c` through `astXmlChan( NULL, sink, "XmlLength=10" )` gives the lines `<FrameS` and `et`, cut at the space before `xmlns`, and then empty lines until the program is stopped; the value of `xmlns` is 34 characters long.
+The port's `output_text` in `crates/starlink-ast/src/channel/xmlchan/write.rs` is the port of `OutputText` except that it forgets both positions at each cut, so a piece never begins at the cut it was made at and a value longer than a line is cut where the length runs out; the port differs only where C would cut at or before the start of the piece, and the corpus files written at XmlLength 60 are matched byte for byte.
+One such case does not hang in C: a cut at a space later than the remembered `lastend + 1`, followed by a quoted value still open at the limit, takes the `quote && lastend` arm with a `lastend + 1` below the start of the piece, and C writes part of the line a second time.
+`a_short_xml_length_terminates_and_rejoins` in `crates/starlink-ast/tests/test_xmlchan.rs` writes the same FrameSet at XmlLength 10 and reads it back.
+A C fix: set `lastend` and `lastspace` to NULL after each cut, where `len` and `quote` are reset.
+
+Fixed upstream in `f5a2a1cb`, merged with the XML corpus as Starlink/ast PR 130 (`bd21b6d2`).
+`OutputText` now forgets `lastend` and `lastspace` when each line is written, notes the character after the last `>` outside a quote in a new `lastgt`, and breaks a line that has neither a closing quote nor a space at `lastgt`, at the current character only when it has no `>` either.
+It also notes the quote open at the last space, and the next line starts inside the quote open where the line breaks, where before every line started outside a quote.
+The corpus row `cmpmap-deep`, whose seven closing tags run 66 characters with no space or quote, pins the fix at XmlLength 60.
+The port's `output_text` follows the fixed `OutputText` line for line from the sync to `bd21b6d2`, differing only in moving a cut that would fall inside a multi-byte UTF-8 character to after it.
+`a_run_with_no_space_or_quote_breaks_after_the_last_gt` and `a_quote_open_at_a_break_carries_to_the_next_piece` in `crates/starlink-ast/tests/test_xmlchan.rs` check pieces traced by hand through the C rule.

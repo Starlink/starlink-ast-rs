@@ -10,6 +10,7 @@ It records where the guide in `starlink_ast::guide` came from, so that a later c
 - Between `6691f492` and `73965fec` `sun_master.tex` did not change.
 - Between `73965fec` and `8f08a9bd` `sun_master.tex` did not change.
 - Between `8f08a9bd` and `fe003adc` `sun_master.tex` did not change.
+- Between `fe003adc` and `bd21b6d2` `sun_master.tex` did not change.
 - Only the C edition is ported: text inside `f+` … `f-` blocks is the Fortran edition's and is ignored, as `selectfc` does.
 
 On an upstream sync, `git -C reference/starlink-ast diff 6691f492..<new pin> -- sun_master.tex` shows what changed, and the section table below says where each changed section lives in the guide.

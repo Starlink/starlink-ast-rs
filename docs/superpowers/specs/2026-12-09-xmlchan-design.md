@@ -27,6 +27,9 @@ The `.full1.xml` files carry C's `RefCnt` and `Nobj` lines, live process counts 
 `bad-int.xml` gained `<_isa class="Mapping"/>`, so that `Nin` is read and fails as an integer.
 `OpenElement` carries the element's attributes, beyond the spec's shape, for C's tag text in messages.
 No C `Dump` writes a nested Object as unset, every `astWriteObject` passing `set` 1, so the test of an unset nested Object in "Tests and gates", item 1, has nothing to exercise, and the writer's `default="true"` branch for an element is kept for the rule's sake alone.
+The C branch `u/timj/xml-corpus` merged upstream as Starlink/ast PR 130, at `bd21b6d2`, where the pin now is.
+The corpus holds fifteen Objects and 120 setting files, `cmpmap-deep` added with the C fix to `OutputText`.
+`OutputText`'s rules are C's own after `f5a2a1cb`, and the port no longer differs from them except at a multi-byte character.
 The third of the four sequenced projects that close the text-channel gap, as listed in [`2026-12-02-stcschan-design.md`](2026-12-02-stcschan-design.md) ("Later projects"): StcsChan (done), the browser STC-S and MOC page (done as the egui demo), XmlChan in its NATIVE and QUOTED formats (this document), and the STC-X reader, XmlChan's IVOA format, which follows on its own pull request.
 Branches: `u/timj/xmlchan` in this repository, and `u/timj/xml-corpus` in the C submodule for the corpus and its checker, which the user merges upstream later.
 Related: the port design, [`2026-04-20-rust-port-design.md`](2026-04-20-rust-port-design.md) ("Channel / Plot split", "Serialisation"); the StcsChan design, whose Channel-subclass template and corpus pattern this follows; `crates/starlink-ast/src/channel/mocchan.rs` and `channel/stcschan/`, the two ported Channel subclasses; `PLAN.md` §6 (KeyMap or Node; relaxations).

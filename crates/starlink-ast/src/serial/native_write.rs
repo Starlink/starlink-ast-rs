@@ -189,7 +189,7 @@ pub(crate) fn render_native_with_options(
 /// Whether a Channel at Full `full` writes `item`: a set value always, an
 /// unset one when it is helpful and Full is at least 0, or when Full is
 /// positive.
-// C: channel.c `Use` and xmlchan.c `Use` (:11780).
+// C: channel.c `Use` and xmlchan.c `Use` (:11821).
 pub(crate) fn use_item(item: &NodeItem, full: i32) -> bool {
     match item.value {
         NodeValue::Unset(_) => (item.helpful && full > -1) || full > 0,
