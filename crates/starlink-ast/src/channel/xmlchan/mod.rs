@@ -98,6 +98,12 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
 use crate::serial::{AnyObject, Node, Serializable};
 
+// Nothing in the crate calls the element-tree reader yet.
+#[allow(dead_code)]
+mod tree;
+
+use tree::ReadContext;
+
 /// The namespace URI that the top-level element of every description an
 /// [`XmlChan`] writes declares.
 // C: AST__XMLNS (xmlchan.h).
@@ -136,11 +142,6 @@ impl XmlFormat {
     }
 }
 
-/// Where a read stopped: the elements still open in the source.
-// C: XmlChan `readcontext`, which `Copy` and the loader set to NULL.
-#[derive(Debug, Clone, Default)]
-struct ReadContext;
-
 /// A [`Channel`] that reads and writes Objects as XML.
 ///
 /// See the [module documentation](self) for the formats, the layout and
@@ -166,6 +167,8 @@ pub struct XmlChan {
     format_default: XmlFormat,
     xml_length: Option<i32>,
     xml_prefix: Option<String>,
+    /// Where the last read stopped in the source.
+    // C: XmlChan `readcontext`.
     #[allow(dead_code)]
     context: ReadContext,
 }
@@ -191,7 +194,7 @@ impl XmlChan {
             format_default: XmlFormat::Native,
             xml_length: None,
             xml_prefix: None,
-            context: ReadContext,
+            context: ReadContext::default(),
         }
     }
 

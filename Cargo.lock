@@ -3295,6 +3295,7 @@ dependencies = [
  "nalgebra",
  "ndarray",
  "nom",
+ "quick-xml",
  "smallvec",
  "starlink-ast",
  "stc-s",
