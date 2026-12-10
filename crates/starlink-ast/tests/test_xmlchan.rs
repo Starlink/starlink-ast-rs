@@ -20,7 +20,7 @@ use starlink_ast::channel::xmlchan::XMLNS;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame};
-use starlink_ast::mappings::{CmpMap, Composition, UnitMap};
+use starlink_ast::mappings::{CmpMap, Composition, IntraMap, PolyMap, PolyTerm, UnitMap};
 use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
 
 /// The Native dump of `obj`.
@@ -213,6 +213,39 @@ mod attributes {
 
 mod reading {
     use super::*;
+
+    /// An IntraMap written through an XmlChan reads back with its purpose,
+    /// author and contact address consumed, so none is reported as an
+    /// unrecognized tag. The registry is on the Channel in the port, where
+    /// C's is process-wide.
+    #[test]
+    fn an_intramap_reads_back_through_an_xmlchan() {
+        let transform = crate::common::test_intra_transforms()
+            .into_iter()
+            .next()
+            .unwrap();
+        let obj = AnyObject::IntraMap(IntraMap::new(transform.clone(), 1, 1).unwrap());
+        let text = write_xml(&obj, |_| {});
+        let mut chan = XmlChan::from_string(&text);
+        chan.register_intra(transform).unwrap();
+        let back = chan.read().expect("read").expect("an object");
+        assert_eq!(dump(&back), dump(&obj));
+    }
+
+    /// A PolyMap whose IterInv is unset, written at Full 1, records IterInv
+    /// as a default item; reading it leaves IterInv unset.
+    #[test]
+    fn a_default_iterinv_stays_unset_on_reading_a_full_dump() {
+        let terms = [PolyTerm {
+            coeff: 2.0,
+            powers: vec![1],
+            out_axis: 1,
+        }];
+        let obj = AnyObject::PolyMap(PolyMap::new(1, 1, &terms, None).unwrap());
+        let text = write_xml(&obj, |c| c.config_mut().set_full(1));
+        let back = read_xml(&text, false).expect("read").expect("an object");
+        assert!(!dump(&back).contains("IterInv"), "{}", dump(&back));
+    }
 
     /// The one-line text the C library writes for the FrameSet of
     /// `testxmlchan.c`.

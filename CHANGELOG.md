@@ -151,6 +151,8 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: reading an IntraMap dump through an XmlChan no longer reports its Purp, Auth and Cntact as unrecognized.
+- `starlink-ast`: a PolyMap read from a Full=1 dump no longer has IterInv set from the default value the dump records.
 - `starlink-ast`: `regions::mask` honors the Closed attribute when it masks the inside of a Region: the inside mask holds exactly the pixels whose centers the Region contains, so a center on the boundary of a closed Region (the default) is masked and one on the boundary of an open Region is not, as the C library at `8f08a9bd` masks them.
   The inside mask had used the opposite boundary convention, so for a closed Region the boundary pixels were in neither the inside nor the outside mask, and for a Polygon in a SkyFrame pixel centers up to 1e-10 radians inside an edge were left out.
 - `starlink-ast`: `Moc::add_region` includes a cell whenever the Region contains the cell's center, including a center on the boundary of a Region whose cells are found by collecting those outside it (a negated Region, a Polygon with clockwise vertices or one covering more than half the sky), as the C library at `8f08a9bd` does; such a cell was left out if the Region was closed and included if it was open.

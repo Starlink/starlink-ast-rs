@@ -674,6 +674,9 @@ impl Serializable for IntraMap {
         let base = read_mapping_base(whole);
         let fname = node.get_string_if_set("Fname").unwrap_or_default();
         let text = |key: &str| node.get_string_if_set(key).unwrap_or_default();
+        // C reads the purpose, author and contact address whether or not
+        // the transformation is registered (intramap.c:2848-2856).
+        let (purpose, author, contact) = (text("Purp"), text("Auth"), text("Cntact"));
         let transform = READING
             .with(|r| r.borrow().as_ref().and_then(|reg| reg.get(&fname)))
             .ok_or_else(|| {
@@ -686,9 +689,7 @@ impl Serializable for IntraMap {
                          author. You can then register it with AST in your software and \
                          re-read the IntraMap. Function name: \"{fname}\". Purpose: \"{}\". \
                          Author: \"{}\". Contact address: \"{}\".",
-                        text("Purp"),
-                        text("Auth"),
-                        text("Cntact")
+                        purpose, author, contact
                     ),
                 )
             })?;

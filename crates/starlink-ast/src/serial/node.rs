@@ -453,21 +453,6 @@ impl Node {
         Some(item)
     }
 
-    /// Look up an integer attribute (set or unset), returning None if absent.
-    ///
-    /// A set value read from text is decoded as C's `astReadInt` decodes it
-    /// (see [`Node::get_int`]).
-    pub fn get_int_any(&self, key: &str) -> Option<i64> {
-        if let Some(item) = self.set_item(key) {
-            return int_of(item);
-        }
-        match self.get_any(key) {
-            Some(NodeValue::Int(v)) => Some(*v),
-            Some(NodeValue::Double(v)) => Some(*v as i64),
-            _ => None,
-        }
-    }
-
     /// Look up an integer attribute, returning a default if absent.
     ///
     /// A value read from text is decoded as C's `astReadInt` decodes it: a
@@ -586,9 +571,9 @@ impl Node {
 
     /// Look up an integer attribute, returning `None` if absent or `Unset`.
     ///
-    /// Unlike [`Node::get_int_any`], a commented-out default does not count
-    /// as present — this is for callers that must tell "the card was
-    /// written" apart from "the card was written but commented out".
+    /// A commented-out default does not count as present: this is for
+    /// callers that must tell "the card was written" apart from "the card
+    /// was written but commented out".
     /// A value read from text is decoded as by [`Node::get_int`].
     pub fn get_int_any_if_set(&self, key: &str) -> Option<i64> {
         int_of(self.set_item(key)?)
