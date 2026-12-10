@@ -45,7 +45,7 @@ use crate::text::floor_char_boundary;
 /// none. This is the parent `astMAKE_ISA` names, except for ChebyMap,
 /// which chebymap.c declares a Mapping although its loader is PolyMap's
 /// and its dumps hold an `IsA PolyMap`.
-const PARENTS: &[(&str, &str)] = &[
+pub(crate) const PARENTS: &[(&str, &str)] = &[
     ("Axis", "Object"),
     ("Box", "Region"),
     ("Channel", "Object"),
