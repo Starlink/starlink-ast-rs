@@ -179,6 +179,13 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A Polygon miscounts the boundary crossings of a line from its reference point through a vertex](#a-polygon-miscounts-the-boundary-crossings-of-a-line-from-its-reference-point-through-a-vertex)
 - [`astAddRegion` with MinOrder above MaxOrder coarsens the complement the wrong way round](#astaddregion-with-minorder-above-maxorder-coarsens-the-complement-the-wrong-way-round)
 - [XmlChan `OutputText` loops when XmlLength is shorter than an attribute token](#xmlchan-outputtext-loops-when-xmllength-is-shorter-than-an-attribute-token)
+- [XmlChan keeps the unread rest of a source line per thread, shared by every XmlChan](#xmlchan-keeps-the-unread-rest-of-a-source-line-per-thread-shared-by-every-xmlchan)
+- [An XmlChan's Indent is a switch, not a width](#an-xmlchans-indent-is-a-switch-not-a-width)
+- [The guide's XmlChan example has the class comment and the usage comment the other way round](#the-guides-xmlchan-example-has-the-class-comment-and-the-usage-comment-the-other-way-round)
+- [A NATIVE document read with XmlFormat set to IVOA is reported as an internal programming error](#a-native-document-read-with-xmlformat-set-to-ivoa-is-reported-as-an-internal-programming-error)
+- [The XML reader crashes on a comment, processing instruction or DOCTYPE before the document has a prologue](#the-xml-reader-crashes-on-a-comment-processing-instruction-or-doctype-before-the-document-has-a-prologue)
+- [The read after an empty element returned from inside a wrapper starts from freed state](#the-read-after-an-empty-element-returned-from-inside-a-wrapper-starts-from-freed-state)
+- [A set `<bad>` double cannot be read back through an XmlChan](#a-set-bad-double-cannot-be-read-back-through-an-xmlchan)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2511,9 +2518,86 @@ C location: `xmlchan.c` `OutputText` (:6023-6160), at upstream fe003adc.
 It does not forget them when it makes a cut, so when the next piece reaches the limit with neither found again, inside a quoted value that has not closed, it cuts at the remembered position, which is where the piece begins.
 The piece is empty and the count starts again from the same place, so the sink receives empty lines without end.
 Writing the FrameSet of `ast_tester/testxmlchan.c` through `astXmlChan( NULL, sink, "XmlLength=10" )` gives the lines `<FrameS` and `et`, cut at the space before `xmlns`, and then empty lines until the program is stopped; the value of `xmlns` is 34 characters long.
-The port's `output_text` in `crates/starlink-ast/src/channel/xmlchan/write.rs` is the port of `OutputText` except that it forgets both positions at each cut, so a piece never begins at the cut it was made at and a value longer than a line is cut where the length runs out; where C terminates, the two make the same cuts, and the corpus files written at XmlLength 60 are matched byte for byte.
+The port's `output_text` in `crates/starlink-ast/src/channel/xmlchan/write.rs` is the port of `OutputText` except that it forgets both positions at each cut, so a piece never begins at the cut it was made at and a value longer than a line is cut where the length runs out; the port differs only where C would cut at or before the start of the piece, and the corpus files written at XmlLength 60 are matched byte for byte.
+One such case does not hang in C: a cut at a space later than the remembered `lastend + 1`, followed by a quoted value still open at the limit, takes the `quote && lastend` arm with a `lastend + 1` below the start of the piece, and C writes part of the line a second time.
 `a_short_xml_length_terminates_and_rejoins` in `crates/starlink-ast/tests/test_xmlchan.rs` writes the same FrameSet at XmlLength 10 and reads it back.
 A C fix: set `lastend` and `lastspace` to NULL after each cut, where `len` and `quote` are reset.
+
+### XmlChan keeps the unread rest of a source line per thread, shared by every XmlChan
+
+C location: `xmlchan.c` `GetNextChar` (:4931-5030), its buffer `getnextchar_buf` and pointer `getnextchar_c` (:331-348), and `Delete` (:13538), at upstream fe003adc.
+
+`GetNextChar` hands the XML reader the characters of the Channel's source one at a time, and keeps the line it is reading, with a pointer to the next character, in a static buffer (a per-thread global in a threaded build), so that a read that stops in the middle of a line leaves the rest for the next read.
+The buffer belongs to no XmlChan: a read takes a new line only when its XmlChan was just created, copied or loaded (`reset_source`), or when the buffer is used up, and otherwise goes on with whatever line the last read of any XmlChan in the thread left.
+Deleting any XmlChan frees the buffer, which discards the rest of another XmlChan's line.
+Two XmlChans, each with a source of one line holding a ZoomMap followed by a UnitMap, the first with one input and the second with two, read alternately in one thread (an oracle probe on Linux x86_64 at upstream fe003adc): the first XmlChan reads its ZoomMap, the second its ZoomMap, the first then reads the second's UnitMap, of two inputs, and the second's next read finds nothing.
+The port keeps the rest of the line in the read context of each XmlChan (`ReadContext` in `crates/starlink-ast/src/channel/xmlchan/tree.rs`), so each XmlChan reads its own source whatever any other does; `the_second_object_starts_mid_line` in `crates/starlink-ast/tests/test_xmlchan.rs` holds a read that goes on mid-line, and no test reads two XmlChans alternately, as C's answer is the defect.
+A C fix: keep the buffer and pointer in the XmlChan, beside `readcontext`, and free them in `Delete` and reset them in `Copy`.
+
+### An XmlChan's Indent is a switch, not a width
+
+C location: `xmlchan.c` `WriteEnd` (:12457-12460) and `GetIndent` (:4891-4927), `xml.c` `IND_INC` (:75), and the `Indent` prologue of `channel.c` (from :5688), at upstream fe003adc.
+
+The `Indent` documentation's Description says the attribute gives the increase in indentation for each level of the object hierarchy, and its Synopsis calls it "Integer (boolean)".
+For an XmlChan the value is a switch: `WriteEnd` formats the element tree with `astXmlShow` when `astGetIndent` is non-zero and with `astXmlFormat` when it is zero, and `astXmlShow` always indents by `IND_INC`, three spaces; the prologue's XmlChan Applicability entry says so, against its own Description.
+The Frame of one axis with Domain `SCREEN` and Unit `cm`, written with `Indent=1,Comment=1,Full=0` and with `Indent=8,Comment=1,Full=0`, gives the same text byte for byte (an oracle probe on Linux x86_64 at upstream fe003adc).
+The port mirrors it: `XmlChan::write` in `crates/starlink-ast/src/channel/xmlchan/mod.rs` lays the XML out over lines when `Indent` is non-zero, three spaces per level, and the module documentation says the value is not a width; the corpus's `indent`, `quoted`, `full0`, `full1`, `len60-indent` and `prefix` files, written at Indent 1, hold the layout (`every_object_writes_as_its_xml_files` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs`).
+A C fix, if the switch is intended: say in the Description that for an XmlChan the value only turns the layout on; otherwise pass the value to `astXmlShow` as the increment.
+
+### The guide's XmlChan example has the class comment and the usage comment the other way round
+
+C location: `sun_master.tex` section "Storing AST Objects as XML (XmlChan)" (:15289), the XML examples at :15327-15342 and :15384-15391, against `xmlchan.c` `WriteBegin` (:12115, the comments at :12212-12217), at upstream fe003adc.
+
+The guide shows a 1-D Frame written with comments as an element whose `desc` attribute is the class description, "Coordinate system description", and whose nested Axis element has `desc="Coordinate axis"` with the comment `<!--Axis number 1-->` inside it.
+The library does the opposite: the class description is an XML comment, the first thing inside the element, and the usage comment of a nested Object, "Axis number 1", is its `desc` attribute, so the Frame's own element has no `desc` and its Axis is `<Axis label="Ax1" desc="Axis number 1">` holding `<!--Coordinate axis-->`.
+The example also gives each string value `quoted="true"`, which the default NATIVE format does not write, and the terse example that follows, "with the default values for these attributes", is laid out over lines, where an XmlChan's default Indent of zero writes it as one line.
+Writing the Frame of one axis with Domain `SCREEN` and Unit `cm` through `astXmlChan( NULL, sink, "Indent=1,Comment=1,Full=0" )` gives the library's form (an oracle probe on Linux x86_64 at upstream fe003adc).
+The port's guide (`crates/starlink-ast/src/guide/channels.md`, "Storing AST Objects as XML (XmlChan)") shows what the library writes, checked by its doctest, and says that QUOTED adds the `quoted` attributes.
+A C fix: regenerate the two examples from the library, and add `Indent=1` to the terse one or show it as one line.
+
+### A NATIVE document read with XmlFormat set to IVOA is reported as an internal programming error
+
+C location: `xmlchan.c` `MakeAstFromXml` (:5363-5388), at upstream fe003adc.
+
+`MakeAstFromXml` chooses the reader by the effective XmlFormat; in the IVOA format it asks `FindIVOAClass` for the element's reader, and when there is none it reports AST__INTER `astRead(XmlChan): MakeAstFromIVOA does not support IVOA class "<name>" (internal AST programming error).`, on the grounds that `IsUsable` has already checked the element.
+`IsUsable` accepts any element whose name is an AST class, whatever the format, so a NATIVE document read through an XmlChan with XmlFormat set to IVOA reaches that branch: `<Frame><_attribute name="Naxes" value="1"/></Frame>` read with `XmlFormat=IVOA` gives the AST__INTER error for class "Frame".
+The same happens when an IVOA element passed over at Skip 1 has made IVOA the format default before a NATIVE element is read.
+A format mismatch is a user error, which the message misreports as a defect in AST.
+The port mirrors the code and message (`XmlChan::read` in `crates/starlink-ast/src/channel/xmlchan/mod.rs`), held by the corpus rows `native-as-ivoa` and `ivoa-sibling-skip1` (`every_rejected_document_fails_as_c_fails` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs`).
+A C fix: report an element with no IVOA reader as a user error, for example AST__BADIN naming the element and the XmlFormat, and keep AST__INTER for a reader missing from an element `IsUsable` accepted as IVOA.
+
+### The XML reader crashes on a comment, processing instruction or DOCTYPE before the document has a prologue
+
+C location: `xml.c` `ReadContent`, the comment (:6892-6898), processing instruction (:6752-6758) and DOCTYPE (:6981-6994) branches, at upstream fe003adc.
+
+At the top level of a document, `ReadContent` tests `(*doc)->prolog->dtdec` before adding a comment, processing instruction or DOCTYPE, to tell the prologue from the epilogue, without testing that the prologue exists; the character-data branch (:6329) does test it.
+The prologue is created when an XML declaration or white space is added before the root element, and the three branches would create it too were it not for the test, so a document whose first markup is one of the three, with no white space before it, crashes: `<!--c--><Frame/>`, `<!DOCTYPE x><Frame/>` and `<?pi x?><?xml version="1.0"?><Frame/>` each end `astRead` with SIGSEGV, as do `<Frame/><!DOCTYPE x><UnitMap/>` and `<Frame/><!--c--><?xml version="1.0"?><UnitMap/>` once the first Object has been removed (oracle probes on Linux x86_64 at upstream fe003adc).
+The corpus document `wrapped/two-objects.xml` starts with an XML declaration for this reason.
+The port treats a document with no prologue as having no DOCTYPE (`read_from_document` in `crates/starlink-ast/src/channel/xmlchan/tree.rs`): `<!--c--><Frame/>` and `<!DOCTYPE x><Frame/>` read the Frame, and `<!--c--><?xml version="1.0"?><Frame/>` is the error for a declaration in the body, the comment having made the prologue; `a_document_type_declaration_follows_the_prologue_rules` and `an_xml_declaration_must_start_the_document` in that file's tests hold them.
+A C fix: test `(*doc)->prolog` before `dtdec` in the three branches, as the character-data branch does, or create the prologue there.
+
+### The read after an empty element returned from inside a wrapper starts from freed state
+
+C location: `xml.c` `ReadContent` (state 200, and the early return at :6201-6220), and `xmlchan.c` `Remove` (:8859), at upstream fe003adc.
+
+When a read returns an element written as an empty tag, such as `<Frame/>`, from inside a wrapper element it does not want, `ReadContent` leaves the document's current element on the returned element instead of its parent, the early return for a complete element not restoring it.
+`Remove` then deletes the element, and the next read continues from the freed element.
+At Skip 1 (oracle probes on Linux x86_64 at upstream fe003adc): `<w><Frame/><Frame/>`, `<w><Frame/><b/>` and `<w><Frame/><b>` give "Multiple root elements encountered." on the second read; `<w><Frame/></w>`, `<w><b/><Frame/></w>`, `<w><Frame/></w><UnitMap/>` and `<w><Frame/></w><v><UnitMap/></v>` give `Unmatched end tag "</w>" encountered.`; `<w><v><Frame/></v>` gives `Unmatched end tag "</v>" encountered.`; `<w><Frame/>` and `<w><Frame/>junk` give no Object and no error, and the third read crashes.
+The same documents written with `<Frame></Frame>` read as the port reads them: `<w><Frame></Frame><Frame></Frame>` gives two Frames, and `<w><Frame></Frame>` the error for the end of input inside `<w>`.
+A third read after a read that returned nothing also crashes on some runs for some other sources, such as `<w><b/></w><Frame/>` at Skip 1, `<?xml version="1.0"?><!DOCTYPE x><Frame/>` and `<w><Frame></Frame></w> <?pi x?><!--c-->`, by a cause not found, perhaps more of the same stale state or `GetNextChar`'s shared buffer.
+The port reads an empty element as it reads the same element with an end tag, and a read after the end of the source gives nothing again (`a_second_root_element_is_xmlwf` and `a_wrapper_opened_in_one_read_closes_in_the_next` in `crates/starlink-ast/src/channel/xmlchan/tree.rs`).
+A C fix: restore the current element to the returned element's parent before the early return.
+
+### A set `<bad>` double cannot be read back through an XmlChan
+
+C location: `xmlchan.c` `ReadDouble` (:7280-7296) and `Remove` (:8925-8945), at upstream fe003adc.
+
+`ReadDouble` gives AST__BAD for a value that reads as `<bad>`, but only its branch for a value read by `%lf` calls `Remove` to take the `_attribute` element out of its container; the `<bad>` branch leaves it in place.
+When the Object's read ends, the container's `Remove` finds the element still there and reports it as not recognised, AST__BADIN, so any Object with a set bad double fails to read.
+`<KeyMap xmlns="http://www.starlink.ac.uk/ast/xml/"><_attribute name="Key1" value="D"/><_attribute name="Typ1" value="2"/><_attribute name="Val1" value="&lt;bad&gt;"/></KeyMap>` gives `astRead(XmlChan): The following tag was not recognised as valid input within a KeyMap: <_attribute name="Val1" value="&lt;bad&gt;"/>` (an oracle probe on Linux x86_64 at upstream fe003adc).
+A bad value the C library writes as a default, such as an unbounded Interval limit at Full 1, is never read, so the corpus's `interval-bad.full1.xml` reads back.
+The port reads a set `<bad>` as `BAD_VALUE` and does not report it (`crates/starlink-ast/src/channel/xmlchan/read.rs`), held by `bad_is_escaped_in_the_xml_and_reads_as_bad_value` in `crates/starlink-ast/tests/test_xmlchan.rs`, and the module documentation lists it among the differences from the C library.
+A C fix: call `Remove` on the element in the `<bad>` branch too.
 
 ## Addressed here, and not going upstream
 

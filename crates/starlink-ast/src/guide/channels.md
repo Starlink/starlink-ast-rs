@@ -554,6 +554,123 @@ Other possibilities, such as inter-process and network communication, could also
 
 For text held in memory, [`NativeChannel::from_string`](crate::NativeChannel::from_string) and [`NativeChannel::with_string_sink`](crate::NativeChannel::with_string_sink) read from and write to a string, and [`from_native_string`](crate::from_native_string) reads one Object from a string directly.
 
+## Storing AST Objects as XML (XmlChan)
+
+[XML](http://www.w3.org/XML/) is fast becoming the standard format for passing structured data around the internet, and much general purpose software has been written for tasks such as the parsing, editing, display and transformation of XML data.
+The [`XmlChan`](crate::XmlChan) (a specialized form of Channel) provides facilities for storing AST Objects externally in the form of XML documents, thus allowing such software to be used.
+For further details, see the full description of the [`xmlchan`](crate::channel::xmlchan) module.
+
+The primary XML format used by an XmlChan is a fairly close transliteration of the AST native format produced by the basic Channel.
+Currently, there is no DTD or schema defining the structure of data produced in this format by an XmlChan.
+The following is a native AST representation of a simple 1-D Frame (including comments and with the Full attribute set to zero so that some default attribute values are included as extra comments):
+
+```text
+ Begin Frame 	# Coordinate system description
+#   Title = "1-d coordinate system" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+    Domain = "SCREEN" 	# Coordinate system domain
+#   Lbl1 = "Axis 1" 	# Label for axis 1
+#   Uni1 = "cm" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+          Unit = "cm" 	# Axis units
+       End Axis
+ End Frame
+```
+
+Here the same Frame is written through an XmlChan with the [Indent](crate::ChannelConfig::set_indent), [Comment](crate::ChannelConfig::set_comment) and [Full](crate::ChannelConfig::set_full) attributes set, and read back again:
+
+```rust
+use starlink_ast::frames::{BasicFrameBuilder, Frame};
+use starlink_ast::{AnyObject, Channel, XmlChan};
+
+let frame = BasicFrameBuilder::new(1).domain("SCREEN").unit(1, "cm").build()?;
+
+let mut output = XmlChan::with_string_sink();
+output.config_mut().set_indent(1);
+output.config_mut().set_comment(true);
+output.config_mut().set_full(0);
+output.write(&AnyObject::BasicFrame(frame))?;
+let text = output.into_string();
+# let expected = r#"<Frame xmlns="http://www.starlink.ac.uk/ast/xml/">
+#    <!--Coordinate system description-->
+#    <_attribute name="Title" value="1-d coordinate system" desc="Title of coordinate system" default="true"/>
+#    <_attribute name="Naxes" value="1" desc="Number of coordinate axes"/>
+#    <_attribute name="Domain" value="SCREEN" desc="Coordinate system domain"/>
+#    <_attribute name="Lbl1" value="Axis 1" desc="Label for axis 1" default="true"/>
+#    <_attribute name="Uni1" value="cm" desc="Units for axis 1" default="true"/>
+#    <Axis label="Ax1" desc="Axis number 1">
+#       <!--Coordinate axis-->
+#       <_attribute name="Unit" value="cm" desc="Axis units"/>
+#    </Axis>
+# </Frame>
+# "#;
+# assert_eq!(text, expected);
+
+let mut input = XmlChan::from_string(&text);
+let object = input.read()?.expect("the text describes an Object");
+assert_eq!(object.as_frame().unwrap().domain(), "SCREEN");
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+The XmlChan output is:
+
+```xml
+<Frame xmlns="http://www.starlink.ac.uk/ast/xml/">
+   <!--Coordinate system description-->
+   <_attribute name="Title" value="1-d coordinate system" desc="Title of coordinate system" default="true"/>
+   <_attribute name="Naxes" value="1" desc="Number of coordinate axes"/>
+   <_attribute name="Domain" value="SCREEN" desc="Coordinate system domain"/>
+   <_attribute name="Lbl1" value="Axis 1" desc="Label for axis 1" default="true"/>
+   <_attribute name="Uni1" value="cm" desc="Units for axis 1" default="true"/>
+   <Axis label="Ax1" desc="Axis number 1">
+      <!--Coordinate axis-->
+      <_attribute name="Unit" value="cm" desc="Axis units"/>
+   </Axis>
+</Frame>
+```
+
+Notes:
+
+1. The AST class name is used as the name for an XML element which contains a description of an AST Object.
+2. AST attributes are described by XML elements with the name `_attribute`.
+   Unfortunately, the word "attribute" is also used by XML to refer to a "name=value" pair within an element start tag.
+   So for instance, the "Title" attribute of the AST Frame is described within an XML element with name `_attribute` in which the XML attribute "name" has the value "Title", and the XML attribute "value" has the value "1-d coordinate system".
+   The moral is always to be clear about the context (AST or XML) in which the word *attribute* is being used!
+3. The XML includes comments both as XML attributes with the name "desc", and as separate comment tags.
+   The description of each class is a comment tag, the first thing inside the element of its Object, and the comment on each value, or on each Object held within another, is its "desc" attribute.
+4. Elements which describe default values are identified by the fact that they have an XML attribute called "default" set to the value "true".
+   These elements are ignored when being read back into an XmlChan.
+5. The outer-most XML element of an AST Object will set the default namespace to `http://www.starlink.ac.uk/ast/xml/` ([`XMLNS`](crate::channel::xmlchan::XMLNS)) which will be inherited by all nested elements.
+
+This is the XmlChan's NATIVE format.
+If its [XmlFormat](crate::XmlChan::set_xml_format) attribute is set to [QUOTED](crate::XmlFormat::Quoted), each element describing a string value also has an XML attribute "quoted" set to "true", so that the native text can be recovered from the XML by putting those values in quotes.
+
+An XmlChan changes the default values of the Comment, Full and Indent attributes (inherited from the base Channel) to false, −1 and zero, resulting in terse output by default.
+With the default values for Comment and Full, and Indent set to 1 to lay the XML out over lines, the above XML is reduced to the following:
+
+```xml
+<Frame xmlns="http://www.starlink.ac.uk/ast/xml/">
+   <_attribute name="Naxes" value="1"/>
+   <_attribute name="Domain" value="SCREEN"/>
+   <Axis label="Ax1">
+      <_attribute name="Unit" value="cm"/>
+   </Axis>
+</Frame>
+```
+
+With Indent also left at its default, the whole description is written as a single line:
+
+```xml
+<Frame xmlns="http://www.starlink.ac.uk/ast/xml/"><_attribute name="Naxes" value="1"/><_attribute name="Domain" value="SCREEN"/><Axis label="Ax1"><_attribute name="Unit" value="cm"/></Axis></Frame>
+```
+
+An XmlChan uses the [Skip](crate::ChannelConfig::set_skip) attribute very similarly to the basic Channel.
+If Skip is false (the default) then an error will be reported if the text supplied by the source does not begin with an AST Object.
+If Skip is true, then initial text is skipped over without error until the start of an AST Object is found.
+This allows an AST Object to be located within a larger XML document.
+Character data that is not white space before the first element is an error, [`ErrorCode::Xmlcm`](crate::error::ErrorCode::Xmlcm), whatever Skip says, as XML allows no such text outside every element; with Skip true it is the elements, and the text inside them, that are skipped over.
+
 ## Reading and writing STC-S descriptions (StcsChans)
 
 The [`StcsChan`](crate::StcsChan) provides facilities for reading and writing IVOA "STC-S" descriptions.

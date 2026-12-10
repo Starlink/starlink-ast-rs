@@ -67,8 +67,8 @@ In SUN/211's order:
 | Saving and Restoring Objects (Channels) | ported |
 | Storing AST Objects in FITS Headers (FitsChans) | ported |
 | Using Foreign FITS Encodings | ported |
-| Storing AST Objects as XML (XmlChan) | dropped |
-| Reading and writing STC-S descriptions (StcsChans) | dropped |
+| Storing AST Objects as XML (XmlChan) | ported on 2026-12-09, once XmlChan existed; its subsection on reading STC-X dropped, the STC-X reader not being ported |
+| Reading and writing STC-S descriptions (StcsChans) | ported on 2026-12-03, once StcsChan existed, as a section of the Channels chapter |
 | Creating Your Own Private Mappings (IntraMaps) | ported, around the Rust `IntraTransform` and `Channel::register_intra` |
 | Producing Graphical Output (Plots) | ported on 2026-12-01, once Plot and Plot3D existed; the graphics overview and the three plotting How To recipes with it |
 | Compiling and Linking Software that Uses AST | replaced by a short section on adding `starlink-ast` with Cargo |
@@ -79,7 +79,7 @@ In SUN/211's order:
 | FITS-WCS Coverage | ported; rustdoc has no equivalent |
 | Release Notes | dropped |
 
-Within the ported chapters, passages, examples and cross-references about XmlChan, StcsChan and YamlChan are removed, and the surrounding text is joined up so it still reads.
+Within the ported chapters, passages, examples and cross-references about YamlChan are removed, and the surrounding text is joined up so it still reads.
 If a dropped class is only mentioned in passing (for example in a list of Channel classes), the mention is removed rather than flagged as unported.
 
 ## Rewriting rules

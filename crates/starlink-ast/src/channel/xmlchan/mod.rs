@@ -51,7 +51,75 @@
 //! is -1 and Indent is 0; XmlLength is 0, meaning no limit, and XmlPrefix is
 //! empty.
 //! With Comment set, the description of each class is written as an XML
-//! comment, and the comment on each value as a `desc` attribute.
+//! comment, the first thing in its element, and the comment on each value
+//! or nested Object as a `desc` attribute.
+//!
+//! # Examples
+//!
+//! A FrameSet joining a two-dimensional Frame to a SkyFrame by a UnitMap,
+//! written with the defaults, is one line:
+//!
+//! ```
+//! use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame};
+//! use starlink_ast::mappings::UnitMap;
+//! use starlink_ast::{AnyObject, Channel, XmlChan};
+//!
+//! let frame = BasicFrameBuilder::new(2).title("A new title").build()?;
+//! let mut frameset = FrameSet::new(Box::new(frame));
+//! frameset.add_frame(
+//!     FrameRef::Base,
+//!     Box::new(UnitMap::new(2)?),
+//!     Box::new(SkyFrame::unset_system()),
+//! )?;
+//! let mut chan = XmlChan::with_string_sink();
+//! chan.write(&AnyObject::FrameSet(frameset))?;
+//! # let one_line = r#"<FrameSet xmlns="http://www.starlink.ac.uk/ast/xml/"><_attribute name="Nframe" value="2"/><_attribute name="Currnt" value="2"/><_attribute name="Lnk2" value="1"/><Frame label="Frm1"><_attribute name="Title" value="A new title"/><_attribute name="Naxes" value="2"/><Axis label="Ax1"/><Axis label="Ax2"/></Frame><SkyFrame label="Frm2"><_attribute name="Naxes" value="2"/><SkyAxis label="Ax1"/><SkyAxis label="Ax2"/><_isa class="Frame"/></SkyFrame><UnitMap label="Map2"><_attribute name="Nin" value="2"/><_isa class="Mapping"/></UnitMap></FrameSet>
+//! # "#;
+//! assert_eq!(chan.into_string(), one_line);
+//! # Ok::<(), starlink_ast::error::AstError>(())
+//! ```
+//!
+//! ```xml
+//! <FrameSet xmlns="http://www.starlink.ac.uk/ast/xml/"><_attribute name="Nframe" value="2"/><_attribute name="Currnt" value="2"/><_attribute name="Lnk2" value="1"/><Frame label="Frm1"><_attribute name="Title" value="A new title"/><_attribute name="Naxes" value="2"/><Axis label="Ax1"/><Axis label="Ax2"/></Frame><SkyFrame label="Frm2"><_attribute name="Naxes" value="2"/><SkyAxis label="Ax1"/><SkyAxis label="Ax2"/><_isa class="Frame"/></SkyFrame><UnitMap label="Map2"><_attribute name="Nin" value="2"/><_isa class="Mapping"/></UnitMap></FrameSet>
+//! ```
+//!
+//! With Indent 1, Comment set and XmlFormat QUOTED, it is:
+//!
+//! ```xml
+//! <FrameSet xmlns="http://www.starlink.ac.uk/ast/xml/">
+//!    <!--Set of inter-related coordinate systems-->
+//!    <_attribute name="Nframe" value="2" desc="Number of Frames in FrameSet"/>
+//!    <_attribute name="Currnt" value="2" desc="Index of current Frame"/>
+//!    <_attribute name="Lnk2" value="1" desc="Node 2 is derived from node 1"/>
+//!    <Frame label="Frm1" desc="Frame number 1">
+//!       <!--Coordinate system description-->
+//!       <_attribute name="Title" quoted="true" value="A new title" desc="Title of coordinate system"/>
+//!       <_attribute name="Naxes" value="2" desc="Number of coordinate axes"/>
+//!       <Axis label="Ax1" desc="Axis number 1">
+//!          <!--Coordinate axis-->
+//!       </Axis>
+//!       <Axis label="Ax2" desc="Axis number 2">
+//!          <!--Coordinate axis-->
+//!       </Axis>
+//!    </Frame>
+//!    <SkyFrame label="Frm2" desc="Frame number 2">
+//!       <!--Description of celestial coordinate system-->
+//!       <_attribute name="Naxes" value="2" desc="Number of coordinate axes"/>
+//!       <SkyAxis label="Ax1" desc="Axis number 1">
+//!          <!--Celestial coordinate axis-->
+//!       </SkyAxis>
+//!       <SkyAxis label="Ax2" desc="Axis number 2">
+//!          <!--Celestial coordinate axis-->
+//!       </SkyAxis>
+//!       <_isa class="Frame" desc="Coordinate system description"/>
+//!    </SkyFrame>
+//!    <UnitMap label="Map2" desc="Mapping between nodes 1 and 2">
+//!       <!--Unit (null) Mapping-->
+//!       <_attribute name="Nin" value="2" desc="Number of input coordinates"/>
+//!       <_isa class="Mapping" desc="Mapping between coordinate systems"/>
+//!    </UnitMap>
+//! </FrameSet>
+//! ```
 //!
 //! # Reading
 //!
@@ -89,6 +157,25 @@
 //! - A line is never split inside a character of several bytes: a cut that
 //!   would fall inside one falls after it, where the C library counts and
 //!   cuts bytes.
+//! - A numeric character reference such as `&#65;` is decoded to the
+//!   character it names, and any entity reference other than the five
+//!   predefined ones is not well-formed XML, [`ErrorCode::Xmlwf`], where the
+//!   C library keeps both as they are written.
+//!   A carriage return before a line feed within a source line is kept,
+//!   where the C library drops it from character data.
+//! - When a description holds things no loader used in more than one place,
+//!   the first reported is the first in the text, nested Objects first,
+//!   where the C library reports the first in the order its loaders read.
+//! - A value marked `quoted`, unless it is itself marked as a default,
+//!   makes the format of the document read QUOTED, where the C library
+//!   notes the mark only on a string value a loader reads: a value read as a
+//!   number, a value no loader reads and a value inside an Object marked as
+//!   a default do not count there.
+//! - An element nested more than
+//!   [`MAX_XML_NESTING`](crate::constants::MAX_XML_NESTING) deep, counting
+//!   the elements around it, fails the read with [`ErrorCode::Lderr`], where
+//!   the C library reads on until its stack overflows.
+//!   Objects nested as deep as a Native dump may hold them still read.
 //!
 //! # See also
 //!
@@ -610,7 +697,7 @@ impl Channel for XmlChan {
         let mxlen = self.xml_length();
         let base = &self.base;
         let mut put = |line: &str| base.write_line("XmlChan", line);
-        // C: xmlchan.c:12450-12466; text after the last newline is written
+        // C: xmlchan.c:12474-12484; text after the last newline is written
         // only when there is some.
         let mut rest = text.as_str();
         while let Some(d) = rest.find('\n') {

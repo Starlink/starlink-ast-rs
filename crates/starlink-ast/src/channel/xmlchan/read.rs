@@ -18,7 +18,9 @@
 // out of the element with `Remove` (:8859), which reports what is left in
 // it. The port converts the whole element first, lets the loaders read the
 // description as they read a Native one, and then reports what no loader
-// read, in the order C's `Remove` calls would.
+// read, nested Objects first and otherwise in document order; C reports in
+// the order the loaders read, which differs only when a description has
+// leftovers in more than one place.
 
 use super::tree::{XmlElement, XmlItem, is_blank, tag_text as format_tag};
 use crate::error::{AstError, AstResult, ErrorCode};

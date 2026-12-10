@@ -1,6 +1,32 @@
 # XmlChan design: the NATIVE and QUOTED formats
 
 Status: approved by the user 2026-12-09, after the builder check and the revision it led to the same day.
+
+Revision, 2026-12-09, after the implementation: the build corrected the design in these places, and the text below is otherwise left as approved.
+The corpus has no `<name>.<setting>.native` files; each `<name>.<setting>.xml` is read back and its dump compared with `<name>.native`.
+The indented example in "Background" is the QUOTED output, `frameset.quoted.xml`; the NATIVE indented text is `frameset.indent.xml`.
+A top-level Axis, SkyAxis or PointSet is refused as a divergence of the port, which has no `AnyObject` for them, not as a rejection C makes.
+`FindIVOAClass` needs a namespace URI holding one of its four substrings (`STC`, `stc`, `IVOA`, `ivoa`), not one of each pair.
+The loader table has 69 names, not 70, the `#define LOAD` line having been counted.
+`XmlFmt` loads by C's rule: `UNKNOWN` alone is compared case-sensitively, `NATIVE`, `QUOTED` and `IVOA` match in any case, and any other text is AST__RDERR `Illegal value '<text>' supplied for the XmlChan component 'XmlFmt'.`, with the class of the reading Channel in the prefix.
+The wrapped documents separate their Objects with comments, not text, since non-blank text outside every element is AST__XMLCM.
+End of input inside any open element, whether the element being returned, one being searched or one left open by an earlier read, is AST__XMLWF `End of XML input text reached whilst reading the content of element <tag>.` (`xml.c:6250`), not a silent `None`.
+The reader keeps C's document state between reads, the root, the prologue's DOCTYPE and the epilogue, and ports `Multiple root elements encountered.` (`xml.c:7022`), the DOCTYPE-in-body and `Multiple DOCTYPE tags` errors (`xml.c:6985`, `:6991`) and the XML-declaration-in-body error (`xml.c:6723`), each probed against C.
+Namespace URIs are kept as written, as C neither decodes nor escapes them; a prefix bound to `""` is a namespace; an element with an unbound prefix has no namespace, even after the AST default namespace is added.
+The `within element` errors for text or an element inside an unwanted element at Skip 0 cannot be reached within one read, as the unwanted element is reported first.
+They are reached across reads when Skip changes: a read with Skip set that returns an Object from inside a wrapper leaves the wrapper open, and a read with Skip clear then meets the wrapper's content.
+The port carries C's five such errors, for character data (`xml.c:6314`), an element (`:7046`), a CDATA section (`:6920`), a processing instruction (`:6741`) and a comment (`:6881`), with a unit test in `tree.rs`.
+An element nested more than `MAX_XML_NESTING` deep, `MAX_NATIVE_NESTING + 1` so that Objects nested to the Native limit read, counting the wrappers open around it, is AST__LDERR, a port-only limit tested in `test_nesting_limits.rs`.
+`XMLNS` has no `#[doc(alias = "AST__XMLNS")]`: the C documentation audit (`test_c_docs_audit.rs`) requires a ledger row for every alias, and `docs/audits/c-docs/ledger.tsv` and `c-headers.tsv` have no row for the macro.
+The relaxation lists are named `XML_EXACT_EXCLUDED` and `XML_MESSAGE_EXCLUDED`, not `*_RELAXED`, as the repository's other lists are.
+`XML_MESSAGE_EXCLUDED` has two rows, `unclosed-tag` and `unterminated-quote`; `mismatched-end` matches C, because the end-tag messages of `xml.c` (`:6789`, `:6795`) are ported.
+`unterminated-quote.xml` does not in fact leave a quote open, C reporting it as an illegal XML tag; the row keeps its name.
+An `_attribute` with no value that no loader asks for is a leftover in C and a conversion error in the port, which converts every element before the loaders run.
+The `<bad>` reader test uses a hand-written KeyMap, since a C PointSet dump omits bad coordinates; `<bad>` appears in the corpus only in the `.full1.xml` files, as a default.
+The `.full1.xml` files carry C's `RefCnt` and `Nobj` lines, live process counts the port never writes; the writing comparison drops exactly those two attribute names, and a companion test checks that every `full1` file holds them.
+`bad-int.xml` gained `<_isa class="Mapping"/>`, so that `Nin` is read and fails as an integer.
+`OpenElement` carries the element's attributes, beyond the spec's shape, for C's tag text in messages.
+No C `Dump` writes a nested Object as unset, every `astWriteObject` passing `set` 1, so the test of an unset nested Object in "Tests and gates", item 1, has nothing to exercise, and the writer's `default="true"` branch for an element is kept for the rule's sake alone.
 The third of the four sequenced projects that close the text-channel gap, as listed in [`2026-12-02-stcschan-design.md`](2026-12-02-stcschan-design.md) ("Later projects"): StcsChan (done), the browser STC-S and MOC page (done as the egui demo), XmlChan in its NATIVE and QUOTED formats (this document), and the STC-X reader, XmlChan's IVOA format, which follows on its own pull request.
 Branches: `u/timj/xmlchan` in this repository, and `u/timj/xml-corpus` in the C submodule for the corpus and its checker, which the user merges upstream later.
 Related: the port design, [`2026-04-20-rust-port-design.md`](2026-04-20-rust-port-design.md) ("Channel / Plot split", "Serialisation"); the StcsChan design, whose Channel-subclass template and corpus pattern this follows; `crates/starlink-ast/src/channel/mocchan.rs` and `channel/stcschan/`, the two ported Channel subclasses; `PLAN.md` §6 (KeyMap or Node; relaxations).

@@ -22,7 +22,8 @@
 //!   is a Region, which the attribute-strings layer does not yet support
 //!   (`PLAN.md` section 1).
 //! - `fits_digits` and `stcs_digits` (C's `test_documents`) port its FitsChan
-//!   and StcsChan parts; there is no XmlChan or YamlChan.
+//!   and StcsChan parts; its XmlChan parts read STC-X documents, which
+//!   XmlChan cannot read yet, and there is no YamlChan.
 //! - The "six nested logs" FluxFrame Unit of C's `test_long_text` is not ported
 //!   here.
 //! - C's `check_survives`, `check_dateobs` and `check_steps` run on a thread

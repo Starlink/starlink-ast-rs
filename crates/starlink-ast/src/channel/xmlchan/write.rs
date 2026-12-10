@@ -145,7 +145,7 @@ fn write_object(
             if !item.set {
                 start.push_attribute(Attribute::from(("default", "true")));
             }
-            // C: xmlchan.c:12196 tests the usage comment's pointer alone.
+            // C: xmlchan.c:12217 tests the usage comment's pointer alone.
             if options.comment
                 && let Some(comment) = item.comment
             {
@@ -283,7 +283,8 @@ fn write_value(
 }
 
 /// Pass `text` to `put` in pieces no longer than `mxlen` bytes, or whole
-/// when `mxlen` is less than 1.
+/// when `mxlen` is less than 1; a piece whose cut is moved past a
+/// multi-byte character, as below, can be up to three bytes longer.
 ///
 /// A piece ends, where it can, at the end of a quoted attribute value or
 /// before a space, and is not ended inside a quoted value that has been
