@@ -3180,7 +3180,6 @@ pub(crate) fn is_no_loader_error(e: &AstError) -> bool {
 /// Whether C has a loader for `class`: `Object` or any class of the loader
 /// table, matched case-sensitively.
 // C: loader.c:125-205 astGetLoader
-#[allow(dead_code)]
 pub(crate) fn has_loader(class: &str) -> bool {
     class == "Object" || native_stream::PARENTS.iter().any(|(c, _)| *c == class)
 }

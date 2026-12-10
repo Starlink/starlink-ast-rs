@@ -74,6 +74,16 @@
 //! No Object is read from an element in the IVOA format: such an element is
 //! passed over with Skip set and is an error without it.
 //!
+//! # Differences from the C library
+//!
+//! - A value that is the bad value, written `&lt;bad&gt;`, reads back as
+//!   [`BAD_VALUE`](crate::constants::BAD_VALUE), where the C library reads
+//!   the value and then reports its element as not recognised.
+//! - An `_attribute` element without a `value` is an error wherever it is,
+//!   where the C library reports it only when a loader asks for it: it
+//!   reports one that no loader asks for as an element not recognised, and
+//!   says nothing of one marked as a default.
+//!
 //! # See also
 //!
 //! `astXmlChan`.
@@ -81,6 +91,13 @@
 // C: xmlchan.c. The attribute defaults and the clamp of a negative
 // XmlLength to zero are xmlchan.c:13202-13434; Dump is :13544 and the
 // loader :14360.
+//
+// The first difference from C: xmlchan.c `ReadDouble` (:7280-7295) gives
+// AST__BAD for "<bad>" without the `Remove` (:7296) that takes the element
+// out of its container once its value is read, so the container's own
+// `Remove` (:8925-8945) reports it. The second: the "No value" errors of
+// the `Read<Type>` functions (:7301, :7410, :7520, :7728) are raised only
+// for the element `FindAttribute` (:4037) finds, which is never a default.
 //
 // The IVOA (STC-X) readers are not ported: the element-to-Object readers of
 // xmlchan.c:490-2160 and :2503-4030 (AstroCoordSystemReader,
@@ -96,10 +113,11 @@ use super::source_sink::{FileSink, FileSource};
 use super::{Channel, ChannelConfig, Sink, Source};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
-use crate::serial::{AnyObject, Node, Serializable};
+use crate::mappings::intramap::with_registry;
+use crate::serial::node::with_read_channel;
+use crate::serial::{AnyObject, Node, Serializable, any_object_from_node, has_loader};
 
-// Nothing in the crate calls the element-tree reader yet.
-#[allow(dead_code)]
+mod read;
 mod tree;
 
 use tree::ReadContext;
@@ -169,7 +187,6 @@ pub struct XmlChan {
     xml_prefix: Option<String>,
     /// Where the last read stopped in the source.
     // C: XmlChan `readcontext`.
-    #[allow(dead_code)]
     context: ReadContext,
 }
 
@@ -458,20 +475,102 @@ impl XmlChan {
     }
 }
 
+impl XmlChan {
+    /// The body of [`Channel::read`], which leaves the format default as
+    /// the document sets it, whether or not the read succeeds.
+    // C: xmlchan.c `Read` (:7007-7094), its parts in order: the format
+    // default reset (:7055-7056), `ReadXmlText` (:7064), `MakeAstFromXml`
+    // (:7076) and `Remove` (:7080), and the annulling of the document after
+    // an error (:7084).
+    fn read_object(&mut self) -> AstResult<Option<AnyObject>> {
+        self.format_default = XmlFormat::Native;
+        let skip = self.base.config.skip();
+        let Self {
+            base,
+            context,
+            format_default,
+            ..
+        } = self;
+        // C: xmlchan.c `IsUsable` (:5209-5306).
+        let mut usable = |name: &str, namespace: Option<&str>| match namespace {
+            Some(uri) if read::is_ivoa_namespace(uri) => {
+                *format_default = XmlFormat::Ivoa;
+                false
+            }
+            None => has_loader(name),
+            Some(uri) => uri == XMLNS && has_loader(name),
+        };
+        let Some(elem) = tree::read_usable_element(base, context, skip, &mut usable)? else {
+            return Ok(None);
+        };
+        let result = self.make_object(&elem);
+        if result.is_err() {
+            self.context.discard_document();
+        }
+        result.map(Some)
+    }
+
+    /// The Object made from `elem`, once it is checked that the loaders
+    /// used everything in it.
+    // C: xmlchan.c `MakeAstFromXml` (:5311-5434) and `Remove` (:8859).
+    fn make_object(&mut self, elem: &tree::XmlElement) -> AstResult<AnyObject> {
+        // C: xmlchan.c:5384-5388; no IVOA reader is ported, so every element
+        // read in the IVOA format is one C has no reader for.
+        if self.xml_format() == XmlFormat::Ivoa {
+            return Err(AstError::new(
+                ErrorCode::Inter,
+                format!(
+                    "astRead(XmlChan): MakeAstFromIVOA does not support IVOA class \"{}\" \
+                     (internal AST programming error).",
+                    elem.name
+                ),
+            ));
+        }
+        let mut saw_quoted = false;
+        let node = read::node_from_element(elem, &mut saw_quoted)?;
+        // C: xmlchan.c:7717-7721.
+        if saw_quoted && self.format_default == XmlFormat::Native {
+            self.format_default = XmlFormat::Quoted;
+        }
+        let object = with_registry(&self.base.intra, || {
+            with_read_channel("XmlChan", || any_object_from_node(&node))
+        })?;
+        read::report_leftovers(elem, &node)?;
+        Ok(object)
+    }
+}
+
 impl Channel for XmlChan {
     /// Read the next Object from the source, from its XML description.
     ///
     /// Returns `None` when the source holds no further Object.
+    /// See the [module documentation](self) for how a read finds its
+    /// Object and how it sets the default of
+    /// [XmlFormat](XmlChan::xml_format).
     ///
     /// # Errors
     ///
-    /// [`ErrorCode::Inter`].
+    /// - [`ErrorCode::Badin`] for an element from which no Object can be
+    ///   made, with Skip clear; an `_attribute` element without a `value`,
+    ///   or an `_isa` element without a `class`; a value that is not of the
+    ///   type its loader expects; and anything in an Object's element that
+    ///   the Object does not use.
+    /// - [`ErrorCode::Xmlwf`] for text that is not well-formed XML, and
+    ///   [`ErrorCode::Xmlcm`] for character data outside every element.
+    /// - [`ErrorCode::Inter`] when the format is IVOA, which no Object is
+    ///   read in.
+    /// - The error of the loader of the Object's class.
+    // C: xmlchan.c `Read` (:7007-7094).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
+        self.base.take_read_error()?;
         self.base.warnings.clear();
-        Err(AstError::new(
-            ErrorCode::Inter,
-            "astRead(XmlChan): not yet ported",
-        ))
+        let before = self.format_default;
+        let result = self.read_object();
+        if result.is_err() {
+            self.format_default = before;
+        }
+        self.base.take_read_error()?;
+        result
     }
 
     /// Write `obj` to the sink as XML, in the format

@@ -86,7 +86,7 @@ use super::common::stcs_corpus::{
 use super::common::stcs_oracle::{
     OracleError, cds_bracket, cells_with_centers, center_rule_cells, flat_cells, range_cells,
 };
-use super::common::{native_dump, within_libm_rounding};
+use super::common::{assert_corpus_text, error_text, native_dump, tokens_within_libm_rounding};
 use super::test_stcschan::read_doc;
 
 /// The documents whose Moc does not hold the CDS full-in set, each with a
@@ -130,23 +130,6 @@ const CDS_DELTA_DEPTH: u8 = 2;
 /// that the crate refuses it; the crate refuses a document for what it
 /// holds, at any order.
 const REFUSAL_ORDER: u8 = 8;
-
-/// The C name of an error code the reader raises.
-fn c_name(code: ErrorCode) -> &'static str {
-    match code {
-        ErrorCode::Badin => "AST__BADIN",
-        ErrorCode::Bgwrd => "AST__BGWRD",
-        ErrorCode::Mpker => "AST__MPKER",
-        ErrorCode::Attin => "AST__ATTIN",
-        ErrorCode::Inter => "AST__INTER",
-        other => panic!("no C name recorded for {other:?}; add it to c_name"),
-    }
-}
-
-/// The text of an `.error` file for `err`.
-fn error_text(err: &AstError) -> String {
-    format!("{}\n{}\n", c_name(err.code()), err.message())
-}
 
 /// The text of a `.warnings` file for `warnings`.
 fn warnings_text(warnings: &[String]) -> String {
@@ -304,50 +287,6 @@ fn stc_s_parses(text: &str) -> bool {
 /// The text of a file, or a panic naming it.
 fn read_file(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
-/// Whether the text `got` matches the expected text `want`.
-///
-/// The corpus was captured on Linux x86_64, where the text must be
-/// identical.
-/// On any other platform the two texts must have the same lines, and each
-/// line the same tokens separated by single spaces, so that the white space,
-/// trailing spaces included, is compared exactly; a token that parses as a
-/// number may differ from the expected one within libm rounding
-/// ([`within_libm_rounding`]), and every other token must be identical.
-fn corpus_text_eq(got: &str, want: &str) -> bool {
-    got == want
-        || (!cfg!(all(target_os = "linux", target_arch = "x86_64"))
-            && tokens_within_libm_rounding(got, want))
-}
-
-/// Whether `got` and `want` have the same lines and the same space-separated
-/// tokens, numeric tokens agreeing within libm rounding and every other
-/// token identical.
-fn tokens_within_libm_rounding(got: &str, want: &str) -> bool {
-    let (g, w): (Vec<&str>, Vec<&str>) = (got.split('\n').collect(), want.split('\n').collect());
-    g.len() == w.len()
-        && g.iter().zip(&w).all(|(gl, wl)| {
-            let (gt, wt): (Vec<&str>, Vec<&str>) =
-                (gl.split(' ').collect(), wl.split(' ').collect());
-            gt.len() == wt.len()
-                && gt.iter().zip(&wt).all(|(a, b)| {
-                    a == b
-                        || matches!(
-                            (a.parse::<f64>(), b.parse::<f64>()),
-                            (Ok(x), Ok(y)) if within_libm_rounding(x, y)
-                        )
-                })
-        })
-}
-
-/// Assert [`corpus_text_eq`], reporting both texts and `what` on failure.
-#[track_caller]
-fn assert_corpus_text(got: &str, want: &str, what: &str) {
-    assert!(
-        corpus_text_eq(got, want),
-        "{what}:\n--- got\n{got}\n--- expected\n{want}"
-    );
 }
 
 /// One way of writing a document: the extension of its expectation file,

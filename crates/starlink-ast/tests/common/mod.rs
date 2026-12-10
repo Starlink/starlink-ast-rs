@@ -9,6 +9,8 @@
 //! so the module is annotated to allow it.
 #![allow(dead_code)]
 
+use starlink_ast::error::{AstError, ErrorCode};
+
 pub mod plot;
 pub mod stcs_corpus;
 pub mod stcs_oracle;
@@ -492,4 +494,67 @@ pub fn native_dump(obj: &starlink_ast::AnyObject) -> starlink_ast::error::AstRes
     let mut ch = NativeChannel::with_string_sink();
     ch.write(obj)?;
     Ok(ch.into_string())
+}
+
+/// Whether the text `got` matches the expected text `want`.
+///
+/// A corpus is captured on Linux x86_64, where the text must be
+/// identical.
+/// On any other platform the two texts must have the same lines, and each
+/// line the same tokens separated by single spaces, so that the white space,
+/// trailing spaces included, is compared exactly; a token that parses as a
+/// number may differ from the expected one within libm rounding
+/// ([`within_libm_rounding`]), and every other token must be identical.
+pub fn corpus_text_eq(got: &str, want: &str) -> bool {
+    got == want
+        || (!cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            && tokens_within_libm_rounding(got, want))
+}
+
+/// Whether `got` and `want` have the same lines and the same space-separated
+/// tokens, numeric tokens agreeing within libm rounding and every other
+/// token identical.
+pub fn tokens_within_libm_rounding(got: &str, want: &str) -> bool {
+    let (g, w): (Vec<&str>, Vec<&str>) = (got.split('\n').collect(), want.split('\n').collect());
+    g.len() == w.len()
+        && g.iter().zip(&w).all(|(gl, wl)| {
+            let (gt, wt): (Vec<&str>, Vec<&str>) =
+                (gl.split(' ').collect(), wl.split(' ').collect());
+            gt.len() == wt.len()
+                && gt.iter().zip(&wt).all(|(a, b)| {
+                    a == b
+                        || matches!(
+                            (a.parse::<f64>(), b.parse::<f64>()),
+                            (Ok(x), Ok(y)) if within_libm_rounding(x, y)
+                        )
+                })
+        })
+}
+
+/// Assert [`corpus_text_eq`], reporting both texts and `what` on failure.
+#[track_caller]
+pub fn assert_corpus_text(got: &str, want: &str, what: &str) {
+    assert!(
+        corpus_text_eq(got, want),
+        "{what}:\n--- got\n{got}\n--- expected\n{want}"
+    );
+}
+
+/// The C name of an error code a corpus `.error` file records.
+pub fn c_name(code: ErrorCode) -> &'static str {
+    match code {
+        ErrorCode::Badin => "AST__BADIN",
+        ErrorCode::Bgwrd => "AST__BGWRD",
+        ErrorCode::Mpker => "AST__MPKER",
+        ErrorCode::Attin => "AST__ATTIN",
+        ErrorCode::Inter => "AST__INTER",
+        ErrorCode::Xmlcm => "AST__XMLCM",
+        ErrorCode::Xmlwf => "AST__XMLWF",
+        other => panic!("no C name recorded for {other:?}; add it to c_name"),
+    }
+}
+
+/// The text of an `.error` file for `err`.
+pub fn error_text(err: &AstError) -> String {
+    format!("{}\n{}\n", c_name(err.code()), err.message())
 }

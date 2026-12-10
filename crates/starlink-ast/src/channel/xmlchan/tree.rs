@@ -455,7 +455,7 @@ fn gather_text(event: &Event<'_>, pending: &mut String) -> AstResult<bool> {
 
 /// Whether `text` is all white space, as C's `isspace` sees it.
 // C: xml.c `astXmlAddCharData` (:975).
-fn is_blank(text: &str) -> bool {
+pub(crate) fn is_blank(text: &str) -> bool {
     text.chars()
         .all(|c| matches!(c, ' ' | '\t' | '\n' | '\x0B' | '\x0C' | '\r'))
 }
