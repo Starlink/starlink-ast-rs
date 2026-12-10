@@ -52,7 +52,7 @@ fn attribute<'a>(elem: &'a XmlElement, name: &str) -> Option<&'a str> {
 }
 
 /// Whether `elem` stands for a value or Object left at its default.
-// C: xmlchan.c tests `DEFAULT` against `TRUE` with strcmp (:4134, :8970).
+// C: xmlchan.c tests `DEFAULT` against `TRUE` with strcmp (:4128-4129, :8968-8971).
 fn is_default(elem: &XmlElement) -> bool {
     attribute(elem, "default") == Some("true")
 }

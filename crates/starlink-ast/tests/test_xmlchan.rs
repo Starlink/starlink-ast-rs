@@ -20,7 +20,9 @@ use starlink_ast::channel::xmlchan::XMLNS;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame};
-use starlink_ast::mappings::{CmpMap, Composition, IntraMap, PolyMap, PolyTerm, UnitMap};
+use starlink_ast::mappings::{
+    CmpMap, Composition, DynMapping, IntraMap, PolyMap, PolyTerm, UnitMap, ZoomMap,
+};
 use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
 
 /// The Native dump of `obj`.
@@ -668,5 +670,33 @@ mod testxmlchan {
                 "{format:?}"
             );
         }
+    }
+
+    /// `testxmllength`: a ZoomMap wrapped in six series CmpMaps, written
+    /// through an XmlChan with no limit (one line) and with XmlLength 60.
+    #[test]
+    fn xml_length_sixty_splits_the_deep_cmpmap_and_reads_back() {
+        let zoom = |k: f64| -> DynMapping { Box::new(ZoomMap::new(1, k).unwrap()) };
+        let wrap =
+            |k: f64, inner: DynMapping| CmpMap::new(zoom(k), inner, Composition::Series).unwrap();
+        let mut inner = zoom(7.0);
+        for k in (2..=6).rev() {
+            inner = Box::new(wrap(f64::from(k), inner));
+        }
+        let obj = AnyObject::CmpMap(wrap(1.0, inner));
+        let first = dump(&obj);
+
+        let unlimited = write_xml(&obj, |_| {});
+        assert_eq!(unlimited.lines().count(), 1, "{unlimited}");
+
+        let split = write_xml(&obj, |c| c.set_xml_length(60));
+        let lines: Vec<&str> = split.lines().collect();
+        assert!(
+            lines.iter().all(|l| !l.is_empty() && l.len() <= 60),
+            "{split}"
+        );
+        assert_eq!(lines.concat(), unlimited.trim_end_matches('\n'));
+        let back = read_xml(&split, false).expect("read").expect("an object");
+        assert_eq!(dump(&back), first);
     }
 }

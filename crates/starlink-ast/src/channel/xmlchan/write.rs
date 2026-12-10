@@ -83,7 +83,7 @@ impl OpenElement<'_> {
 
 /// The XML text of the description `node`, its lines separated by `\n`.
 pub(crate) fn render(node: &Node, options: &XmlRenderOptions<'_>) -> AstResult<String> {
-    // C: xmlchan.c `WriteEnd` (:12481-12485) shows the tree with
+    // C: xmlchan.c `WriteEnd` (:12497-12501) shows the tree with
     // `astXmlShow` when Indent is set and with `astXmlFormat` otherwise.
     let mut writer = if options.indent {
         Writer::new_with_indent(Vec::new(), b' ', IND_INC)

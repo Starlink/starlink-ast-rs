@@ -23,6 +23,7 @@ use starlink_ast::regions::{
     BoxRegionBuilder, CircleBuilder, CmpOperator, CmpRegionBuilder, EllipseBuilder,
     IntervalBuilder, NullRegionBuilder, PointListBuilder, PolygonBuilder, PrismBuilder, Region,
 };
+use starlink_ast::{Channel, XmlChan, XmlFormat};
 
 use ndarray::array;
 
@@ -1276,36 +1277,107 @@ fn native_round_trip_fixture(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-#[test]
-fn native_byte_exact_round_trip_simplify_fixtures() {
-    let fixture_dir = std::path::PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/simplify"
-    ));
+/// The fixtures a sweep covers, with the number the exclusion list removed.
+struct FixtureSet {
+    paths: Vec<std::path::PathBuf>,
+    excluded: usize,
+}
+
+/// The directory `tests/fixtures/<sub>`, which must exist: the corpus is
+/// committed, so its absence is a broken checkout rather than a reason for a
+/// gate to pass.
+fn fixture_dir(sub: &str) -> std::path::PathBuf {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(sub);
     assert!(
-        fixture_dir.is_dir(),
+        dir.is_dir(),
         "{} is missing. The corpus is committed, so its absence is a broken \
          checkout rather than a reason for this gate to pass.",
-        fixture_dir.display()
+        dir.display()
     );
+    dir
+}
 
-    let mut passed = 0usize;
-    let mut failed = Vec::new();
-    let mut skipped = 0usize;
-
-    for entry in std::fs::read_dir(&fixture_dir).unwrap() {
-        let entry = entry.unwrap();
-        let path = entry.path();
+/// `simplify/*.{map,simp}` less [`ROUND_TRIP_EXCLUDED`].
+fn simplify_fixture_set() -> FixtureSet {
+    let mut paths = Vec::new();
+    let mut excluded = 0usize;
+    for entry in std::fs::read_dir(fixture_dir("simplify")).unwrap() {
+        let path = entry.unwrap().path();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if ext != "map" && ext != "simp" {
             continue;
         }
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         if ROUND_TRIP_EXCLUDED.iter().any(|(n, _)| *n == name) {
-            skipped += 1;
+            excluded += 1;
             continue;
         }
-        match native_round_trip_fixture(&path) {
+        paths.push(path);
+    }
+    paths.sort();
+    FixtureSet { paths, excluded }
+}
+
+/// `wcsconv/framesets/*.ast` less [`FRAMESET_FIXTURE_EXCLUDED`].
+fn frameset_fixture_set() -> FixtureSet {
+    let mut paths = Vec::new();
+    let mut excluded = 0usize;
+    for entry in std::fs::read_dir(fixture_dir("wcsconv/framesets")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("ast") {
+            continue;
+        }
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if FRAMESET_FIXTURE_EXCLUDED.iter().any(|(n, _)| *n == stem) {
+            excluded += 1;
+            continue;
+        }
+        paths.push(path);
+    }
+    paths.sort();
+    FixtureSet { paths, excluded }
+}
+
+/// `serialisation/*.ast` and `programs/**/*.ast` less [`ROUND_TRIP_EXCLUDED`].
+fn serialisation_fixture_set() -> FixtureSet {
+    let mut paths = Vec::new();
+    let mut excluded = 0usize;
+    let mut stack = vec![fixture_dir("serialisation"), fixture_dir("programs")];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("ast") {
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                if ROUND_TRIP_EXCLUDED.iter().any(|(n, _)| *n == name) {
+                    excluded += 1;
+                } else {
+                    paths.push(path);
+                }
+            }
+        }
+    }
+    paths.sort();
+    FixtureSet { paths, excluded }
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn native_byte_exact_round_trip_simplify_fixtures() {
+    let set = simplify_fixture_set();
+    assert!(
+        set.paths.len() >= 880,
+        "only {} fixtures were round-tripped; the tree held 884 when this floor was set",
+        set.paths.len()
+    );
+    let skipped = set.excluded;
+    let mut passed = 0usize;
+    let mut failed = Vec::new();
+    for path in &set.paths {
+        match native_round_trip_fixture(path) {
             Ok(()) => passed += 1,
             Err(e) => failed.push(e),
         }
@@ -1366,33 +1438,17 @@ const FRAMESET_FIXTURE_EXCLUDED: &[(&str, &str)] = &[];
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn native_byte_exact_round_trip_frameset_fixtures() {
-    let fixture_dir = std::path::PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/wcsconv/framesets"
-    ));
+    let set = frameset_fixture_set();
     assert!(
-        fixture_dir.is_dir(),
-        "{} is missing. The corpus is committed, so its absence is a broken \
-         checkout rather than a reason for this gate to pass.",
-        fixture_dir.display()
+        set.paths.len() >= 140,
+        "only {} fixtures were round-tripped; the tree held 144 when this floor was set",
+        set.paths.len()
     );
-
+    let excluded = set.excluded;
     let mut passed = 0usize;
     let mut failed = Vec::new();
-    let mut excluded = 0usize;
-
-    for entry in std::fs::read_dir(&fixture_dir).unwrap() {
-        let entry = entry.unwrap();
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("ast") {
-            continue;
-        }
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if FRAMESET_FIXTURE_EXCLUDED.iter().any(|(n, _)| *n == stem) {
-            excluded += 1;
-            continue;
-        }
-        match native_round_trip_fixture(&path) {
+    for path in &set.paths {
+        match native_round_trip_fixture(path) {
             Ok(()) => passed += 1,
             Err(e) => failed.push(e),
         }
@@ -1425,39 +1481,11 @@ fn native_byte_exact_round_trip_frameset_fixtures() {
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn native_byte_exact_round_trip_serialisation_fixtures() {
-    let root = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"));
-    let fixture_dir = root.join("serialisation");
-    assert!(
-        fixture_dir.is_dir(),
-        "{} is missing. The corpus is committed, so its absence is a broken \
-         checkout rather than a reason for this gate to pass.",
-        fixture_dir.display()
-    );
-
+    let set = serialisation_fixture_set();
+    let skipped = set.excluded;
     let mut passed = 0usize;
     let mut failed = Vec::new();
-    let mut skipped = 0usize;
-
-    let mut fixtures: Vec<std::path::PathBuf> = Vec::new();
-    let mut stack = vec![fixture_dir.clone(), root.join("programs")];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("ast") {
-                fixtures.push(path);
-            }
-        }
-    }
-    fixtures.sort();
-
-    for path in &fixtures {
-        let name = path.file_name().unwrap().to_string_lossy().to_string();
-        if ROUND_TRIP_EXCLUDED.iter().any(|(n, _)| *n == name) {
-            skipped += 1;
-            continue;
-        }
+    for path in &set.paths {
         match native_round_trip_fixture(path) {
             Ok(()) => passed += 1,
             Err(e) => failed.push(e),
@@ -1486,6 +1514,144 @@ fn native_byte_exact_round_trip_serialisation_fixtures() {
         "only {passed} fixtures were round-tripped; the tree held 30 when this \
          floor was set and fixtures are only ever added"
     );
+}
+
+/// A named setting of an XmlChan's attributes.
+type XmlVariant = (&'static str, fn(&mut XmlChan));
+
+/// The XmlChan settings each fixture is written through: the attribute
+/// strings upstream's `roundtrip --via xml` sweeps (`XmlFormat=quoted`,
+/// `Indent=1,Comment=1`, `XmlPrefix=ast`, `Full=1`, `Full=-1`,
+/// `XmlLength=60`) and the default.
+const XML_VARIANTS: &[XmlVariant] = &[
+    ("default", |_| {}),
+    ("quoted", |c| c.set_xml_format(XmlFormat::Quoted)),
+    ("indent-comment", |c| {
+        c.config_mut().set_indent(1);
+        c.config_mut().set_comment(true);
+    }),
+    ("prefix", |c| c.set_xml_prefix("ast")),
+    ("full1", |c| c.config_mut().set_full(1)),
+    ("full-1", |c| c.config_mut().set_full(-1)),
+    ("len60", |c| c.set_xml_length(60)),
+];
+
+/// Read a fixture, write it through an XmlChan set up by `variant`, read the
+/// text back through a default XmlChan, dump it and compare with the fixture
+/// after the leading comment lines, as `native_round_trip_fixture` does.
+fn xml_round_trip_fixture(path: &std::path::Path, variant: &XmlVariant) -> Result<(), String> {
+    let (vname, configure) = variant;
+    let fname = path.file_name().unwrap().to_string_lossy().to_string();
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let obj = from_native_string(&text).map_err(|e| format!("{fname} [{vname}] parse: {e}"))?;
+    let mut chan = XmlChan::with_string_sink();
+    configure(&mut chan);
+    chan.write(&obj)
+        .map_err(|e| format!("{fname} [{vname}] write: {e}"))?;
+    let xml = chan.into_string();
+    // C registers IntraMap transformations process-wide; here the reading
+    // Channel carries them, so the otherwise default reader is given the
+    // ones the fixtures name.
+    let mut reader = XmlChan::from_string(&xml);
+    for t in crate::common::test_intra_transforms() {
+        reader
+            .register_intra(t)
+            .map_err(|e| format!("{fname} [{vname}] register: {e}"))?;
+    }
+    let back = reader
+        .read()
+        .map_err(|e| format!("{fname} [{vname}] read back: {e}"))?
+        .ok_or_else(|| format!("{fname} [{vname}] read back: no Object"))?;
+    let output = native_dump(&back).map_err(|e| format!("{fname} [{vname}] render: {e}"))?;
+    let text = strip_leading_comments(&text);
+    let output = strip_leading_comments(&output);
+    if output == text {
+        return Ok(());
+    }
+    for (i, (got, want)) in output.lines().zip(text.lines()).enumerate() {
+        if got == want || lines_numerically_equivalent(got, want) {
+            continue;
+        }
+        return Err(format!(
+            "{fname} [{vname}]: line {} differs:\n  got:  {got:?}\n  want: {want:?}",
+            i + 1
+        ));
+    }
+    let got_lines = output.lines().count();
+    let want_lines = text.lines().count();
+    if got_lines != want_lines {
+        return Err(format!(
+            "{fname} [{vname}]: line count differs: got {got_lines}, want {want_lines}"
+        ));
+    }
+    Ok(())
+}
+
+/// Round-trip every fixture of `set` through an XmlChan in every variant and
+/// fail with the full list of failures.
+fn xml_round_trip_sweep(label: &str, set: &FixtureSet) {
+    let mut passed = 0usize;
+    let mut failed = Vec::new();
+    for path in &set.paths {
+        for variant in XML_VARIANTS {
+            match xml_round_trip_fixture(path, variant) {
+                Ok(()) => passed += 1,
+                Err(e) => failed.push(e),
+            }
+        }
+    }
+    println!(
+        "\nXML round-trip ({label}): {} fixtures x {} variants, {passed} passed, {} failed, {} excluded",
+        set.paths.len(),
+        XML_VARIANTS.len(),
+        failed.len(),
+        set.excluded
+    );
+    for f in &failed {
+        eprintln!("  FAIL: {f}");
+    }
+    assert!(
+        failed.is_empty(),
+        "{} {label} XML round-trip failures (see the list above)",
+        failed.len()
+    );
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn xml_round_trip_simplify_fixtures() {
+    let set = simplify_fixture_set();
+    assert!(
+        set.paths.len() >= 880,
+        "only {} fixtures were round-tripped; the tree held 884 when this floor was set",
+        set.paths.len()
+    );
+    xml_round_trip_sweep("simplify_fixtures", &set);
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn xml_round_trip_frameset_fixtures() {
+    let set = frameset_fixture_set();
+    assert!(
+        set.paths.len() >= 140,
+        "only {} fixtures were round-tripped; the tree held 144 when this floor was set",
+        set.paths.len()
+    );
+    xml_round_trip_sweep("frameset_fixtures", &set);
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn xml_round_trip_serialisation_fixtures() {
+    let set = serialisation_fixture_set();
+    assert!(
+        set.paths.len() >= 30,
+        "only {} fixtures were round-tripped",
+        set.paths.len()
+    );
+    xml_round_trip_sweep("serialisation + programs", &set);
 }
 
 /// Every `ROUND_TRIP_EXCLUDED` entry still names a fixture that fails.
