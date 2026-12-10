@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/slamap.c
 Rust: crates/starlink-ast/src/mappings/slamap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 8f08a9bd
+Citations: verified against pin fe003adc
 Extension points: classified
 
 Uncited C steps:

@@ -42,6 +42,7 @@ include = [
     "/tests/fixtures/DIST_MANIFEST",
     "/tests/fixtures/programs/**",
     "/tests/fixtures/stcs/**",
+    "/tests/fixtures/xml/**",
     "/tests/fixtures/serialisation/c_dssmap.ast",
     "/tests/fixtures/plot/cases.txt",
     "/tests/fixtures/plot/expected/*.svg",
