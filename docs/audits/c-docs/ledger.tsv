@@ -8,8 +8,8 @@ function	astWarnings	channel.c	Channel::warnings		yes
 function	astPutChannelData	channel.c		c-api-only	yes	A Source or Sink implementation holds its own data
 function	astRead	channel.c	Channel::read		yes	A MocChan with no text left fails with AST__INMOC, as C's does, where the header promises no object and no error (c-library-quirks.md)
 function	astWrite	channel.c	Channel::write		yes
-attribute	SourceFile	channel.c	FitsChan::source_file; NativeChannel::source_file; MocChan::source_file; StcsChan::source_file		yes	A FitsChan reads the file when the attribute is set and keeps the cards; the other Channels read it from the first read after
-attribute	SinkFile	channel.c	FitsChan::sink_file; NativeChannel::sink_file; MocChan::sink_file; StcsChan::sink_file		yes	A FitsChan writes the file when it is dropped or write_fits is called; the other Channels write it as they write
+attribute	SourceFile	channel.c	FitsChan::source_file; NativeChannel::source_file; MocChan::source_file; StcsChan::source_file; XmlChan::source_file		yes	A FitsChan reads the file when the attribute is set and keeps the cards; the other Channels read it from the first read after
+attribute	SinkFile	channel.c	FitsChan::sink_file; NativeChannel::sink_file; MocChan::sink_file; StcsChan::sink_file; XmlChan::sink_file		yes	A FitsChan writes the file when it is dropped or write_fits is called; the other Channels write it as they write
 attribute	Comment	channel.c	ChannelConfig::comment		yes
 attribute	Full	channel.c	ChannelConfig::full		yes	The FitsChan default is -1, as the code gives, not the 0 the header says (c-library-quirks.md)
 attribute	Indent	channel.c	ChannelConfig::indent		yes	The default is 3, as the code gives, not the 0 the header says (c-library-quirks.md)
@@ -324,8 +324,8 @@ function	astTune	object.c		c-api-only	yes	Global tuning: ObjectCaching and Memor
 function	astTuneC	object.c		c-api-only	yes	Global tuning of the Plot escape strings for sky formatting; graphical escapes are not ported
 function	astFromString	object.c	from_native_string; from_native_string_with		yes
 attribute	Class	object.c	AnyObject::class_name		yes
-attribute	ID	object.c	Mapping::id; Frame::id; KeyMap::id; NativeChannel::id; MocChan::id; StcsChan::id; FitsChan::id		yes	Table and FitsTable read it through their KeyMap
-attribute	Ident	object.c	Mapping::ident; Frame::ident; KeyMap::ident; NativeChannel::ident; MocChan::ident; StcsChan::ident; FitsChan::ident		yes	Table and FitsTable read it through their KeyMap
+attribute	ID	object.c	Mapping::id; Frame::id; KeyMap::id; NativeChannel::id; MocChan::id; StcsChan::id; XmlChan::id; FitsChan::id		yes	Table and FitsTable read it through their KeyMap
+attribute	Ident	object.c	Mapping::ident; Frame::ident; KeyMap::ident; NativeChannel::ident; MocChan::ident; StcsChan::ident; XmlChan::ident; FitsChan::ident		yes	Table and FitsTable read it through their KeyMap
 attribute	UseDefs	object.c	Frame::use_defs		yes	Only Frames expose it, the only classes C lets it affect; a FitsChan keeps one set through FITSCHAN_OPTIONS for its dump
 attribute	Nobject	object.c		c-api-only	yes	A count of live objects per class; starlink-ast keeps no object registry, so only the C interface can count its handles
 attribute	ObjSize	object.c		not-ported	yes	No in-memory size of an object; nothing in starlink-ast needs it (PLAN.md §7)
@@ -579,11 +579,11 @@ attribute	WcsAxis	wcsmap.c	WcsMap::lonax;WcsMap::latax		yes	WcsAxis(1) is lonax,
 function	astWcsMap	wcsmap.c	WcsMap::new		yes	C sets projection parameters through the options string; the port sets them with set_pv after construction
 class	WinMap	winmap.c	WinMap		yes
 function	astWinMap	winmap.c	WinMap::from_corners		yes
-class	XmlChan	xmlchan.c		not-ported	yes
-attribute	XmlFormat	xmlchan.c		not-ported	yes
-attribute	XmlLength	xmlchan.c		not-ported	yes
-attribute	XmlPrefix	xmlchan.c		not-ported	yes
-function	astXmlChan	xmlchan.c		not-ported	yes
+class	XmlChan	xmlchan.c	XmlChan		yes
+attribute	XmlFormat	xmlchan.c	XmlChan::xml_format		yes
+attribute	XmlLength	xmlchan.c	XmlChan::xml_length		yes
+attribute	XmlPrefix	xmlchan.c	XmlChan::xml_prefix		yes
+function	astXmlChan	xmlchan.c	XmlChan::new		yes
 class	YamlChan	yamlchan.c		not-ported	yes
 attribute	VerboseRead	yamlchan.c		not-ported	yes
 attribute	PreserveName	yamlchan.c		not-ported	yes

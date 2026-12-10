@@ -269,6 +269,7 @@ object_text! {
     NativeChannel: crate::channel::NativeChannel = "Channel", boxed;
     MocChan: crate::channel::MocChan = "MocChan", boxed;
     StcsChan: crate::channel::StcsChan = "StcsChan", boxed;
+    XmlChan: crate::channel::XmlChan = "XmlChan", boxed;
     FitsChan: crate::fitschan::FitsChan = "FitsChan", boxed;
 }
 
@@ -496,6 +497,7 @@ mod tests {
             ("NativeChannel", AnyObject::NativeChannel(Box::default())),
             ("MocChan", AnyObject::MocChan(Box::default())),
             ("StcsChan", AnyObject::StcsChan(Box::default())),
+            ("XmlChan", AnyObject::XmlChan(Box::default())),
         ]
     }
 }

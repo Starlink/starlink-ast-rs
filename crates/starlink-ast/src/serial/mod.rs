@@ -2554,6 +2554,9 @@ pub enum AnyObject {
     /// A [`crate::channel::StcsChan`].
     /// Implements neither [`Mapping`] nor [`Frame`]; its source and sink are shared as a `NativeChannel`'s are.
     StcsChan(Box<crate::channel::StcsChan>),
+    /// A [`crate::channel::XmlChan`].
+    /// Implements neither [`Mapping`] nor [`Frame`]; its source and sink are shared as a `NativeChannel`'s are.
+    XmlChan(Box<crate::channel::XmlChan>),
     /// A [`crate::fitschan::FitsChan`].
     /// Implements neither [`Mapping`] nor [`Frame`].
     /// A clone has no source or sink, and nor has one read from a dump.
@@ -2667,6 +2670,7 @@ impl AnyObject {
             | AnyObject::NativeChannel(_)
             | AnyObject::MocChan(_)
             | AnyObject::StcsChan(_)
+            | AnyObject::XmlChan(_)
             | AnyObject::FitsChan(_) => None,
         }
     }
@@ -2742,6 +2746,7 @@ impl AnyObject {
             | AnyObject::NativeChannel(_)
             | AnyObject::MocChan(_)
             | AnyObject::StcsChan(_)
+            | AnyObject::XmlChan(_)
             | AnyObject::FitsChan(_) => None,
         }
     }
@@ -2810,6 +2815,7 @@ impl AnyObject {
             | AnyObject::NativeChannel(_)
             | AnyObject::MocChan(_)
             | AnyObject::StcsChan(_)
+            | AnyObject::XmlChan(_)
             | AnyObject::FitsChan(_) => None,
         }
     }
@@ -2878,6 +2884,7 @@ impl AnyObject {
             | AnyObject::NativeChannel(_)
             | AnyObject::MocChan(_)
             | AnyObject::StcsChan(_)
+            | AnyObject::XmlChan(_)
             | AnyObject::FitsChan(_) => None,
         }
     }
@@ -3141,6 +3148,7 @@ fn any_object_from_node_inner(node: &Node) -> AstResult<AnyObject> {
         "StcsChan" => {
             wrapped::<crate::channel::StcsChan>(node, |v| AnyObject::StcsChan(Box::new(v)))
         }
+        "XmlChan" => wrapped::<crate::channel::XmlChan>(node, |v| AnyObject::XmlChan(Box::new(v))),
         "FitsChan" => {
             wrapped::<crate::fitschan::FitsChan>(node, |v| AnyObject::FitsChan(Box::new(v)))
         }
@@ -3244,6 +3252,7 @@ pub(crate) fn any_object_to_node(obj: &AnyObject) -> AstResult<Node> {
         AnyObject::NativeChannel(c) => Serializable::to_node(c.as_ref()),
         AnyObject::MocChan(c) => Serializable::to_node(c.as_ref()),
         AnyObject::StcsChan(c) => Serializable::to_node(c.as_ref()),
+        AnyObject::XmlChan(c) => Serializable::to_node(c.as_ref()),
         AnyObject::FitsChan(c) => Serializable::to_node(c.as_ref()),
     }
 }

@@ -15,6 +15,7 @@ pub mod mocchan;
 pub mod native;
 pub mod source_sink;
 pub mod stcschan;
+pub mod xmlchan;
 
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ pub use mocchan::{MocChan, MocFormat};
 pub use native::NativeChannel;
 pub use source_sink::{FileSink, FileSource, StringSink, StringSource};
 pub use stcschan::StcsChan;
+pub use xmlchan::{XmlChan, XmlFormat};
 
 /// The attributes every Channel has, which control how objects are read
 /// and written.
@@ -98,7 +100,6 @@ impl ChannelConfig {
 
     /// The attributes of an XmlChan, whose `Comment` defaults to false,
     /// `Full` to -1 and `Indent` to 0.
-    #[allow(dead_code)]
     pub(crate) fn xmlchan() -> Self {
         Self {
             default_comment: false,

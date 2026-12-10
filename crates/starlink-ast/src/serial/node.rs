@@ -759,9 +759,15 @@ pub(crate) fn record_read_error(message: String) {
 /// `astRead<Type>` and loaders report one: `astRead(<Channel class>):
 /// <message>`.
 pub(crate) fn read_error(message: &str) -> AstError {
+    read_error_with_code(ErrorCode::Badin, message)
+}
+
+/// An error with `code` from the Channel reading the current object:
+/// `astRead(<Channel class>): <message>`.
+pub(crate) fn read_error_with_code(code: ErrorCode, message: &str) -> AstError {
     let channel = LOAD.with(|l| l.borrow().channel.clone());
     let channel = channel.as_deref().unwrap_or("Channel");
-    AstError::new(ErrorCode::Badin, format!("astRead({channel}): {message}"))
+    AstError::new(code, format!("astRead({channel}): {message}"))
 }
 
 /// Record `error` as the error of the current load, unless one is recorded

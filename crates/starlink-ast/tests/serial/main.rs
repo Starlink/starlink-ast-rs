@@ -76,3 +76,5 @@ mod test_size_limits;
 mod test_table;
 #[path = "../test_table_oracle.rs"]
 mod test_table_oracle;
+#[path = "../test_xmlchan.rs"]
+mod test_xmlchan;
