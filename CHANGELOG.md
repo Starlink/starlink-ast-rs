@@ -9,6 +9,20 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.
+  A write gives the XML the C library writes, byte for byte: each Object an element named after its class, each value an `_attribute` element, and, in the QUOTED format, `quoted="true"` on each string value.
+  The `XmlFormat`, `XmlLength` and `XmlPrefix` attributes (`XmlChan::xml_format`, `xml_length` and `xml_prefix`, with their `set_`, `test_` and `clear_` forms) select the format, the longest line passed to the sink and a namespace prefix for every element; an unset XmlFormat follows the last document read, as in the C library.
+  Lines longer than XmlLength are split where the C library splits them, after its fix of the splitting in `f5a2a1cb`.
+  An XmlChan's `Comment` defaults to false, its `Full` to -1 and its `Indent` to 0, where a basic Channel's are true, 0 and 3, as in the C library; any non-zero `Indent` lays the XML out over lines, three spaces per level.
+  Each read returns one Object, from the first element of the source from which one can be made, and leaves the rest of the text, and the elements still open, for the next read, so a document that wraps several Objects in one element gives one per read.
+  The errors the C library reports for well-formed XML, an element or text no loader used, a value that is not a number, an `_attribute` with no value, an `_isa` with no class, text outside every element and an element at Skip 0 from which no Object can be made, are reported with its codes and text; XML that is not well formed is `ErrorCode::Xmlwf` with the parser's message.
+  A document in the IVOA (STC-X) format cannot be read yet: an element in an IVOA namespace is passed over with Skip set and is `ErrorCode::Badin` "Cannot interpret the input data" without it, an IVOA element, for which this release has no reader.
+  An XmlChan is saved and loaded in the Native encoding as the C library writes and reads it (`AnyObject::XmlChan`).
+  Where the C library crashes, loops or reads freed memory, the port does what the C source intends; each such difference is recorded in `docs/issues/c-library-quirks.md`.
+  The guide's section Storing AST Objects as XML (XmlChan) is ported from SUN/211, with an example that writes a Frame as XML and reads it back.
+- `starlink-ast`: the XML corpus, `tests/fixtures/xml/`: 15 Objects, each written through an XmlChan with eight settings of its attributes and compared byte for byte with the text the C library writes, and read back to the Object; 18 documents the reader refuses, each with the C library's error code and message; and 2 documents holding several Objects, read in turn.
+  The C library's checker, `ast_tester/check_xml_corpus.c` in upstream master since Starlink/ast PR 130, holds the C library to the same files.
+  Every native fixture of the test tree is also written through an XmlChan in seven settings, read back and dumped to the fixture's own text.
 - `starlink-ast`: a `ChebyMap` with forward coefficients, no inverse coefficients and as many outputs as inputs has an iterative inverse by default, as a `PolyMap` has, ported from the C library's ChebyMap at `73965fec`.
   The iteration is a Newton iteration confined to the forward bounding box, with the Jacobian of the Chebyshev series taken analytically and the first guess an affine approximation to the forward transformation at the center of the box; a position whose inverse lies outside the box, or which the iteration cannot solve within it, is `BAD_VALUE`.
   `ChebyMap::iter_inverse`, `niter_inverse` and `tol_inverse`, with their `set_`, `test_` and `clear_` forms, are the `IterInverse`, `NiterInverse` and `TolInverse` attributes on a ChebyMap; `NiterInverse` defaults to 10 for a ChebyMap whose forward series has a Chebyshev normalization, and `TolInverse` is a fraction of each input's half-width over the box rather than of the coordinate value.
@@ -138,6 +152,8 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: reading an IntraMap dump through an XmlChan no longer reports its Purp, Auth and Cntact as unrecognized.
+- `starlink-ast`: a PolyMap read from a Full=1 dump no longer has IterInv set from the default value the dump records.
 - `starlink-ast`: `regions::mask` honors the Closed attribute when it masks the inside of a Region: the inside mask holds exactly the pixels whose centers the Region contains, so a center on the boundary of a closed Region (the default) is masked and one on the boundary of an open Region is not, as the C library at `8f08a9bd` masks them.
   The inside mask had used the opposite boundary convention, so for a closed Region the boundary pixels were in neither the inside nor the outside mask, and for a Polygon in a SkyFrame pixel centers up to 1e-10 radians inside an edge were left out.
 - `starlink-ast`: `Moc::add_region` includes a cell whenever the Region contains the cell's center, including a center on the boundary of a Region whose cells are found by collecting those outside it (a negated Region, a Polygon with clockwise vertices or one covering more than half the sky), as the C library at `8f08a9bd` does; such a cell was left out if the Region was closed and included if it was open.

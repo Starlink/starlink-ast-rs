@@ -2330,14 +2330,15 @@ impl Serializable for PolyMap {
         let forward = forward.unwrap_or_default();
         let inverse = read_poly_terms(node, &whole.class, 'I', nout, nin)?;
 
-        // Read the iterative inverse attributes. An absent card leaves the
+        // Read the iterative inverse attributes (polymap.c:7910; a default
+        // item is never seen by `astReadInt`). An absent card leaves the
         // attribute unset so the C default applies. A recorded value the
         // setter would now refuse is also left unset, without error, so that
         // dumps written by earlier versions still load (polymap.c
         // astLoadPolyMap): a non-zero IterInv with no forward coefficients, a
         // negative NiterInv, and a TolInv that is not positive and finite.
         let iter_inv = node
-            .get_int_any("IterInv")
+            .get_int_any_if_set("IterInv")
             .map(|v| v != 0)
             .filter(|&v| !v || forward_defined);
         let niter_inv = node

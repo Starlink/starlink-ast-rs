@@ -45,6 +45,19 @@ pub const MXAXES: usize = 65536;
 /// The C library has no such limit.
 pub const MAX_NATIVE_NESTING: usize = 130;
 
+/// The deepest an element may be nested inside others in a document read by
+/// an [`XmlChan`](crate::XmlChan), counting the elements that wrap the
+/// Objects.
+///
+/// It is one more than [`MAX_NATIVE_NESTING`], as each Object is an element
+/// and the values of the innermost are elements inside it, so Objects nested
+/// to that limit read.
+/// A document that nests elements deeper fails to read with
+/// `ErrorCode::Lderr`, rather than overflowing the stack of the recursive
+/// reader.
+/// The C library has no such limit.
+pub const MAX_XML_NESTING: usize = MAX_NATIVE_NESTING + 1;
+
 /// The deepest a MathMap expression may nest parentheses, function
 /// arguments, unary operators and the right operands of `**`.
 ///

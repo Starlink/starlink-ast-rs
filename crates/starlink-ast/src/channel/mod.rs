@@ -15,6 +15,7 @@ pub mod mocchan;
 pub mod native;
 pub mod source_sink;
 pub mod stcschan;
+pub mod xmlchan;
 
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ pub use mocchan::{MocChan, MocFormat};
 pub use native::NativeChannel;
 pub use source_sink::{FileSink, FileSource, StringSink, StringSource};
 pub use stcschan::StcsChan;
+pub use xmlchan::{XmlChan, XmlFormat};
 
 /// The attributes every Channel has, which control how objects are read
 /// and written.
@@ -65,6 +67,9 @@ pub struct ChannelConfig {
     /// The class's default `Indent`: 0 for an StcsChan (stcschan.c
     /// `GetIndent`), 3 otherwise.
     default_indent: i32,
+    /// The class's default `Comment`: false for an XmlChan (xmlchan.c
+    /// `GetComment`), true otherwise.
+    default_comment: bool,
 }
 
 impl Default for ChannelConfig {
@@ -79,6 +84,7 @@ impl Default for ChannelConfig {
             default_skip: false,
             default_full: 0,
             default_indent: 3,
+            default_comment: true,
         }
     }
 }
@@ -87,6 +93,17 @@ impl ChannelConfig {
     /// The attributes of an StcsChan, whose `Indent` defaults to 0.
     pub(crate) fn stcschan() -> Self {
         Self {
+            default_indent: 0,
+            ..Self::default()
+        }
+    }
+
+    /// The attributes of an XmlChan, whose `Comment` defaults to false,
+    /// `Full` to -1 and `Indent` to 0.
+    pub(crate) fn xmlchan() -> Self {
+        Self {
+            default_comment: false,
+            default_full: -1,
             default_indent: 0,
             ..Self::default()
         }
@@ -105,7 +122,7 @@ impl ChannelConfig {
     /// The `Comment` attribute: whether text written includes comments that
     /// describe each item.
     ///
-    /// Default: true.
+    /// Default: true, except for an XmlChan, where it is false.
     ///
     /// A [`NativeChannel`] ends each line it writes with a comment saying
     /// what the item is.
@@ -116,7 +133,7 @@ impl ChannelConfig {
     /// [`FitsChan`]: crate::fitschan::FitsChan
     #[doc(alias = "Comment")]
     pub fn comment(&self) -> bool {
-        self.comment.unwrap_or(true)
+        self.comment.unwrap_or(self.default_comment)
     }
 
     /// Set the [Comment](Self::comment) attribute.
@@ -571,6 +588,26 @@ pub trait Channel {
 #[cfg(test)]
 mod config_tests {
     use super::ChannelConfig;
+
+    #[test]
+    fn xmlchan_defaults_are_the_c_defaults() {
+        let config = ChannelConfig::xmlchan();
+        assert!(!config.comment());
+        assert_eq!(config.full(), -1);
+        assert_eq!(config.indent(), 0);
+        assert!(!config.skip());
+        assert!(!config.test_comment());
+    }
+
+    #[test]
+    fn a_set_comment_overrides_the_class_default() {
+        let mut config = ChannelConfig::xmlchan();
+        config.set_comment(true);
+        assert!(config.comment());
+        config.clear_comment();
+        assert!(!config.comment());
+        assert!(ChannelConfig::default().comment());
+    }
 
     #[test]
     fn indent_defaults_to_three_for_a_channel() {

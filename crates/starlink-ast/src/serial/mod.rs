@@ -2554,6 +2554,9 @@ pub enum AnyObject {
     /// A [`crate::channel::StcsChan`].
     /// Implements neither [`Mapping`] nor [`Frame`]; its source and sink are shared as a `NativeChannel`'s are.
     StcsChan(Box<crate::channel::StcsChan>),
+    /// A [`crate::channel::XmlChan`].
+    /// Implements neither [`Mapping`] nor [`Frame`]; its source and sink are shared as a `NativeChannel`'s are.
+    XmlChan(Box<crate::channel::XmlChan>),
     /// A [`crate::fitschan::FitsChan`].
     /// Implements neither [`Mapping`] nor [`Frame`].
     /// A clone has no source or sink, and nor has one read from a dump.
@@ -2667,6 +2670,7 @@ impl AnyObject {
             | AnyObject::NativeChannel(_)
             | AnyObject::MocChan(_)
             | AnyObject::StcsChan(_)
+            | AnyObject::XmlChan(_)
             | AnyObject::FitsChan(_) => None,
         }
     }
@@ -2742,6 +2746,7 @@ impl AnyObject {
             | AnyObject::NativeChannel(_)
             | AnyObject::MocChan(_)
             | AnyObject::StcsChan(_)
+            | AnyObject::XmlChan(_)
             | AnyObject::FitsChan(_) => None,
         }
     }
@@ -2810,6 +2815,7 @@ impl AnyObject {
             | AnyObject::NativeChannel(_)
             | AnyObject::MocChan(_)
             | AnyObject::StcsChan(_)
+            | AnyObject::XmlChan(_)
             | AnyObject::FitsChan(_) => None,
         }
     }
@@ -2878,6 +2884,7 @@ impl AnyObject {
             | AnyObject::NativeChannel(_)
             | AnyObject::MocChan(_)
             | AnyObject::StcsChan(_)
+            | AnyObject::XmlChan(_)
             | AnyObject::FitsChan(_) => None,
         }
     }
@@ -3141,6 +3148,7 @@ fn any_object_from_node_inner(node: &Node) -> AstResult<AnyObject> {
         "StcsChan" => {
             wrapped::<crate::channel::StcsChan>(node, |v| AnyObject::StcsChan(Box::new(v)))
         }
+        "XmlChan" => wrapped::<crate::channel::XmlChan>(node, |v| AnyObject::XmlChan(Box::new(v))),
         "FitsChan" => {
             wrapped::<crate::fitschan::FitsChan>(node, |v| AnyObject::FitsChan(Box::new(v)))
         }
@@ -3167,6 +3175,13 @@ const NO_LOADER: &str = "unknown AST class: ";
 /// Whether `e` is the error for loading a class with no loader of its own.
 pub(crate) fn is_no_loader_error(e: &AstError) -> bool {
     e.code() == ErrorCode::Lderr && e.message().starts_with(NO_LOADER)
+}
+
+/// Whether C has a loader for `class`: `Object` or any class of the loader
+/// table, matched case-sensitively.
+// C: loader.c:125-205 astGetLoader
+pub(crate) fn has_loader(class: &str) -> bool {
+    class == "Object" || native_stream::PARENTS.iter().any(|(c, _)| *c == class)
 }
 
 // ---------------------------------------------------------------------------
@@ -3236,6 +3251,7 @@ pub(crate) fn any_object_to_node(obj: &AnyObject) -> AstResult<Node> {
         AnyObject::NativeChannel(c) => Serializable::to_node(c.as_ref()),
         AnyObject::MocChan(c) => Serializable::to_node(c.as_ref()),
         AnyObject::StcsChan(c) => Serializable::to_node(c.as_ref()),
+        AnyObject::XmlChan(c) => Serializable::to_node(c.as_ref()),
         AnyObject::FitsChan(c) => Serializable::to_node(c.as_ref()),
     }
 }
@@ -3409,5 +3425,37 @@ mod class_lists {
             intramap > 0,
             "no IntraMap fixture was skipped, so the skip above is dead"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{has_loader, native_stream::PARENTS};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn has_loader_knows_every_class_c_loads() {
+        let expected: BTreeSet<&str> = "Axis Box Channel ChebyMap Circle CmpFrame CmpMap \
+            CmpRegion DSBSpecFrame DssMap Ellipse FitsChan FitsTable FluxFrame Frame FrameSet \
+            GrismMap Interval IntraMap KeyMap LutMap Mapping MathMap MatrixMap Moc MocChan \
+            NullRegion Object PcdMap PermMap Plot Plot3D PointList PointSet PolyMap Polygon \
+            Prism NormMap RateMap Region ShiftMap SkyAxis SkyFrame SlaMap SpecFluxFrame \
+            SpecFrame SpecMap SphMap SplineMap SelectorMap SwitchMap Table TimeFrame TimeMap \
+            TranMap UnitMap UnitNormMap WcsMap WinMap XmlChan YamlChan XphMap ZoomMap StcsChan \
+            Stc StcResourceProfile StcSearchLocation StcCatalogEntryLocation \
+            StcObsDataLocation"
+            .split_whitespace()
+            .collect();
+        assert_eq!(expected.len(), 69);
+        let known: BTreeSet<&str> = PARENTS
+            .iter()
+            .map(|(c, _)| *c)
+            .chain(std::iter::once("Object"))
+            .filter(|c| has_loader(c))
+            .collect();
+        assert_eq!(known, expected);
+        for name in ["_attribute", "_isa", "frame", "Foo", ""] {
+            assert!(!has_loader(name), "{name}");
+        }
     }
 }

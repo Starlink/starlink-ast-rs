@@ -663,6 +663,21 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          left out. Gated by documents_whose_out_file_cannot_be_read_still_cannot",
     ),
     (
+        "test_xmlchan_corpus.rs",
+        "XML_MESSAGE_EXCLUDED",
+        2,
+        "unclosed-tag and unterminated-quote: XML that is not well formed, \
+         whose message is quick-xml's where C's is xml.c's; the code is still \
+         compared. Gated by relaxed_messages_still_differ",
+    ),
+    (
+        "test_xmlchan_corpus.rs",
+        "XML_EXACT_EXCLUDED",
+        0,
+        "empty: every corpus case is written byte for byte. The table survives so a \
+         layout quick-xml's Writer cannot give has a home. Gated by relaxed_cases_still_differ",
+    ),
+    (
         "test_serialisation.rs",
         "ROUND_TRIP_EXCLUDED",
         2,

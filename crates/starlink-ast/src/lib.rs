@@ -77,7 +77,8 @@ pub(crate) mod vmath;
 pub(crate) mod wcslib;
 pub use channel::source_sink::{FileSink, FileSource, StringSink, StringSource};
 pub use channel::{
-    Channel, ChannelConfig, MocChan, MocFormat, NativeChannel, Sink, Source, StcsChan,
+    Channel, ChannelConfig, MocChan, MocFormat, NativeChannel, Sink, Source, StcsChan, XmlChan,
+    XmlFormat,
 };
 pub use fitschan::{AltAxes, Encoding, FitsChan};
 pub use fitstable::{ColumnData, ColumnNull, FitsTable};
