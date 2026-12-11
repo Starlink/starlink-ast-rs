@@ -111,6 +111,8 @@ mod test_plot;
 mod test_plot3d;
 #[path = "../test_plot_draw.rs"]
 mod test_plot_draw;
+#[path = "../test_plot_forward.rs"]
+mod test_plot_forward;
 #[path = "../test_plot_frame_methods.rs"]
 mod test_plot_frame_methods;
 #[path = "../test_plotclip.rs"]

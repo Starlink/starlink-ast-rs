@@ -1,10 +1,13 @@
 # Dependabot version updates. Security updates are enabled in the repository
 # settings and are not limited by anything here.
 #
-# Each ecosystem gets one pull request a week for its minor and patch updates
-# together; a major update gets a pull request of its own. A release is
-# proposed only once it is a week old, so a compromised or broken release has
-# time to be yanked first (security updates do not wait).
+# The workspace and the actions each get one pull request a week for their
+# minor and patch updates together; a major update gets a pull request of its
+# own. Cargo counts a change in the first nonzero part of a version as major,
+# so 0.41 to 0.42 is one. The fuzz targets get one pull request a week for all
+# their updates, majors included. A release is proposed only once it is a
+# week old, so a compromised or broken release has time to be yanked first
+# (security updates do not wait).
 #
 # The reference/starlink-ast submodule is deliberately not listed: moving its
 # pin follows the upstream sync protocol in CLAUDE.md, which regenerates the
@@ -26,12 +29,17 @@ updates:
         update-types: [minor, patch]
 
   # The fuzz targets are a workspace of their own, with no committed lock file.
+  # They are not part of the tested library, so their updates come together,
+  # majors included.
   - package-ecosystem: cargo
     directory: /fuzz
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      fuzz:
+        patterns: ["*"]
 
   # The actions used by .github/workflows/.
   - package-ecosystem: github-actions

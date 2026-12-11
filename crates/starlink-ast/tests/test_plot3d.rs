@@ -288,6 +288,20 @@ fn inner_differences(plot: &Plot, want: &construct::Inner) -> Vec<String> {
     if units != want.units {
         out.push(format!("units {units:?}, C gives {:?}", want.units));
     }
+    let attrs = (
+        cur.title().unwrap(),
+        [cur.label(1).unwrap(), cur.label(2).unwrap()],
+        cur.digits(),
+    );
+    let want_attrs = (want.title, want.labels, want.digits);
+    if format!("{attrs:?}") != format!("{want_attrs:?}") {
+        out.push(format!(
+            "title, labels and digits {attrs:?}, C gives {want_attrs:?}"
+        ));
+    }
+    if cur.epoch_mjd() != want.epoch {
+        out.push(format!("epoch {}, C gives {}", cur.epoch_mjd(), want.epoch));
+    }
     let [xlo, ylo, xhi, yhi] = plot.graphics_box();
     let centre = plot
         .transform(
@@ -480,6 +494,17 @@ fn apply_op(p3d: &mut Plot3D, op: &str) -> starlink_ast::error::AstResult<()> {
         // remapping the current Frame.
         let (axis, unit) = rest.split_once(':').unwrap();
         Frame::set_unit(p3d, axis.parse().unwrap(), unit)
+    } else if let Some(rest) = op.strip_prefix("set_label:") {
+        let (axis, label) = rest.split_once(':').unwrap();
+        Frame::set_label(p3d, axis.parse().unwrap(), label)
+    } else if let Some(axis) = op.strip_prefix("clear_label:") {
+        Frame::clear_label(p3d, axis.parse().unwrap())
+    } else if let Some(title) = op.strip_prefix("set_title:") {
+        Frame::set_title(p3d, title)
+    } else if let Some(n) = op.strip_prefix("set_digits:") {
+        Frame::set_digits(p3d, n.parse().unwrap())
+    } else if let Some(mjd) = op.strip_prefix("set_epoch_mjd:") {
+        Frame::set_epoch_mjd(p3d, mjd.parse().unwrap())
     } else if op == "remove_frame:current" {
         p3d.remove_frame(FrameRef::Current)
     } else if let Some(n) = op.strip_prefix("remove_frame:") {
@@ -692,6 +717,16 @@ fn plot3d_rejects_a_bad_box() {
     assert_eq!(messages.len(), 3, "{messages:?}");
 }
 
+/// A Plot3D is a FrameSet, as a Plot is: `frameset` gives the one
+/// `Frame::as_frameset` gives.
+#[test]
+fn plot3d_frameset_is_the_frameset_it_is() {
+    let p3d = crate::common::plot::plot3d_test1();
+    let fs = p3d.frameset();
+    assert!(std::ptr::eq(fs, Frame::as_frameset(&p3d).unwrap()));
+    assert_eq!(fs.nframe(), 4 + 1);
+}
+
 /// A Plot3D transforms as its FrameSet does: unlike a Plot, it does not
 /// normalise the positions it gives in the current Frame.
 #[test]
@@ -740,35 +775,6 @@ fn plot3d_planes_are_the_three_inner_plots() {
     assert_eq!(p3d.plane(Plane::Yz).edge(1).unwrap(), Edge::Bottom);
 }
 
-/// The names of the methods declared at the top level of the block that
-/// starts at `header` in `text`.
-fn method_names(text: &str, header: &str) -> std::collections::BTreeSet<String> {
-    let start = text
-        .find(header)
-        .unwrap_or_else(|| panic!("{header} not found"));
-    let mut depth = 0_i32;
-    let mut names = std::collections::BTreeSet::new();
-    for line in text[start..].lines() {
-        let in_comment_line = line.trim_start().starts_with("//");
-        if depth == 1 && !in_comment_line {
-            if let Some(rest) = line.trim_start().strip_prefix("fn ") {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
-                names.insert(name);
-            }
-        }
-        if !in_comment_line {
-            depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
-            if depth == 0 && line.contains('}') {
-                break;
-            }
-        }
-    }
-    names
-}
-
 /// Every Frame and Mapping method has its forwarding in the generated
 /// `plot3d/forward.rs`; rerun `tools/gen_plot_forward.py` when this fails.
 #[test]
@@ -801,9 +807,9 @@ fn plot3d_forwards_the_frameset_methods_c_inherits() {
             "impl Mapping for Plot3D",
         ),
     ] {
-        let mut want = method_names(&read(trait_file), header);
+        let mut want = crate::common::impl_method_names(&read(trait_file), header);
         want.retain(|n| !sized_only.contains(&n.as_str()) && !inherited.contains(&n.as_str()));
-        let got = method_names(&forward, impl_header);
+        let got = crate::common::impl_method_names(&forward, impl_header);
         assert_eq!(got, want, "{impl_header}: rerun tools/gen_plot_forward.py");
     }
 }

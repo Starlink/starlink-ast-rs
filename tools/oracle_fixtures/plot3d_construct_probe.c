@@ -243,6 +243,11 @@ static const struct change_case changes[] = {
    { "cube_perm", "set_current:2" }, { "cube_perm", "find_frame:GRID" },
    { "cube", "add_perm" }, { "cube", "add_perm;set_current:3;find_frame:PERM" },
    { "cube", "set_unit:3:GHz" },
+   { "test1", "set_label:1:Sky longitude" },
+   { "test1", "set_label:1:X;clear_label:1" },
+   { "test1", "set_title:A new title" },
+   { "test1", "set_digits:9" },
+   { "test1", "set_epoch_mjd:50000" },
 };
 #define NCHANGE ( (int)( sizeof( changes ) / sizeof( changes[ 0 ] ) ) )
 
@@ -303,6 +308,25 @@ static void apply_op( AstPlot3D *p, const char *op ) {
       axis = atoi( op + 9 );
       snprintf( attr, sizeof( attr ), "Unit(%d)", axis );
       astSetC( p, attr, unit );
+   } else if( !strncmp( op, "set_label:", 10 ) ) {
+      /* Frame attributes of the current Frame, which plot3d.c's SetAttrib
+         and ClearAttrib pass on to the parent class. */
+      char attr[ 40 ];
+      const char *label = strchr( op + 10, ':' ) + 1;
+      snprintf( attr, sizeof( attr ), "Label(%d)", atoi( op + 10 ) );
+      astSetC( p, attr, label );
+   } else if( !strncmp( op, "clear_label:", 12 ) ) {
+      char attr[ 40 ];
+      snprintf( attr, sizeof( attr ), "Label(%d)", atoi( op + 12 ) );
+      astClear( p, attr );
+   } else if( !strncmp( op, "set_title:", 10 ) ) {
+      astSetC( p, "Title", op + 10 );
+   } else if( !strncmp( op, "set_digits:", 11 ) ) {
+      astSetI( p, "Digits", atoi( op + 11 ) );
+   } else if( !strncmp( op, "set_epoch_mjd:", 14 ) ) {
+      char epoch[ 40 ];
+      snprintf( epoch, sizeof( epoch ), "MJD %s", op + 14 );
+      astSetC( p, "Epoch", epoch );
    } else if( !strcmp( op, "remove_frame:current" ) ) {
       astRemoveFrame( p, AST__CURRENT );
    } else if( !strncmp( op, "remove_frame:", 13 ) ) {
@@ -367,6 +391,11 @@ static void print_inner( const char *name, AstPlot *plot ) {
    printf( ",\n                current_naxes: %d,\n", astGetNaxes( cur ) );
    printf( "                units: [" ); rstr( astGetUnit( cur, 0 ) );
    printf( ", " ); rstr( astGetUnit( cur, 1 ) ); printf( "],\n" );
+   printf( "                title: " ); rstr( astGetTitle( cur ) );
+   printf( ",\n                labels: [" ); rstr( astGetLabel( cur, 0 ) );
+   printf( ", " ); rstr( astGetLabel( cur, 1 ) );
+   printf( "],\n                digits: %d,\n                epoch: ", astGetDigits( cur ) );
+   flit( astGetEpoch( cur ) ); printf( ",\n" );
    {
       double cx = 0.5*( plot->xlo + plot->xhi ), cy = 0.5*( plot->ylo + plot->yhi );
       double ox, oy;
@@ -551,6 +580,12 @@ int main( void ) {
            "    pub current_naxes: usize,\n"
            "    /// The Unit of each axis of the current Frame.\n"
            "    pub units: [&'static str; 2],\n"
+           "    /// The Title, the Label of each axis, the Digits and the Epoch (an\n"
+           "    /// MJD) of the current Frame.\n"
+           "    pub title: &'static str,\n"
+           "    pub labels: [&'static str; 2],\n"
+           "    pub digits: i32,\n"
+           "    pub epoch: f64,\n"
            "    /// The centre of the graphics box, transformed through the Plot.\n"
            "    pub centre: [f64; 2],\n"
            "    pub edge: [Option<&'static str>; 2],\n"
