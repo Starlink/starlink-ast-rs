@@ -290,14 +290,15 @@ static void axis_string_op( AstPlot3D *p, int a, int set, int k, const double v[
 }
 
 static void print_axis_state( AstPlot3D *p, int a, const char *op ) {
+   AstPlot *pp = (AstPlot *) p;
    int k, ax;
    printf( "        AxisState {\n            op: " ); rstr( op ); printf( ",\n" );
    print_error();
    printf( "            get: [" );
-   for( ax = 0; ax < 3; ax++ ) { if( ax ) printf( ", " ); flit( axget( (AstPlot *) p, a, ax ) ); }
+   for( ax = 0; ax < 3; ax++ ) { if( ax ) printf( ", " ); flit( axget( pp, a, ax ) ); }
    printf( "],\n            test: [" );
    for( ax = 0; ax < 3; ax++ ) {
-      printf( "%s%s", ax ? ", " : "", axtest( (AstPlot *) p, a, ax ) ? "true" : "false" );
+      printf( "%s%s", ax ? ", " : "", axtest( pp, a, ax ) ? "true" : "false" );
    }
    printf( "],\n            planes: [" );
    for( k = 0; k < 3; k++ ) {
@@ -382,12 +383,13 @@ static int sctest( AstPlot *p, int a ) {
 }
 
 static void print_scalar_state( AstPlot3D *p, int a, const char *op ) {
+   AstPlot *pp = (AstPlot *) p;
    int k;
    printf( "        ScalarState {\n            op: " ); rstr( op ); printf( ",\n" );
    print_error();
-   printf( "            get: " ); flit( scget( (AstPlot *) p, a ) );
+   printf( "            get: " ); flit( scget( pp, a ) );
    printf( ",\n            test: %s,\n            planes: [",
-           sctest( (AstPlot *) p, a ) ? "true" : "false" );
+           sctest( pp, a ) ? "true" : "false" );
    for( k = 0; k < 3; k++ ) {
       AstPlot *pl = inner( p, k );
       if( k ) printf( ", " );
@@ -454,14 +456,15 @@ static const struct style_op style_ops[] = {
 #define NSTYLEOP ( (int)( sizeof( style_ops ) / sizeof( style_ops[ 0 ] ) ) )
 
 static void print_style_state( AstPlot3D *p, int a, const char *op ) {
+   AstPlot *pp = (AstPlot *) p;
    int k, id;
    printf( "        StyleState {\n            op: " ); rstr( op ); printf( ",\n" );
    print_error();
    printf( "            get: [" );
-   for( id = 0; id < AST__NPID; id++ ) { if( id ) printf( ", " ); flit( stget( (AstPlot *) p, a, id ) ); }
+   for( id = 0; id < AST__NPID; id++ ) { if( id ) printf( ", " ); flit( stget( pp, a, id ) ); }
    printf( "],\n            test: [" );
    for( id = 0; id < AST__NPID; id++ ) {
-      printf( "%s%s", id ? ", " : "", sttest( (AstPlot *) p, a, id ) ? "true" : "false" );
+      printf( "%s%s", id ? ", " : "", sttest( pp, a, id ) ? "true" : "false" );
    }
    printf( "],\n            planes: [\n" );
    for( k = 0; k < 3; k++ ) {
