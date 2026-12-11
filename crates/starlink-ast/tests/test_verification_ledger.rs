@@ -968,11 +968,19 @@ fn no_relaxation_hides_outside_the_ledger() {
         "UNTRANSFORMABLE",
         "DIVERGENCES",
     ];
+    // Lists whose names match a marker but which classify rather than relax,
+    // each with the test that is its gate. They take no ledger row.
+    const NOT_RELAXATIONS: &[(&str, &str)] = &[
+        // The IVOA readers whose element no corpus document names: a
+        // classification of readers, not a relaxation of a comparison. Its
+        // gate is `ungated_readers_have_no_document_and_gated_readers_have_one`.
+        ("test_xmlchan_corpus.rs", "IVOA_READERS_UNGATED"),
+    ];
     let mut unlisted = Vec::new();
     for (path, file) in scanned_test_files() {
         let src = std::fs::read_to_string(&path).expect("test source readable");
         for line in src.lines() {
-            let Some(rest) = line.trim_start().strip_prefix("const ") else {
+            let Some(rest) = strip_visibility(line.trim_start()).strip_prefix("const ") else {
                 continue;
             };
             let name: String = rest
@@ -980,6 +988,9 @@ fn no_relaxation_hides_outside_the_ledger() {
                 .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
                 .collect();
             if name.is_empty() || !MARKERS.iter().any(|m| name.contains(m)) {
+                continue;
+            }
+            if NOT_RELAXATIONS.contains(&(file.as_str(), name.as_str())) {
                 continue;
             }
             if !listed.contains_key(&(file.as_str(), name.as_str())) {
@@ -994,4 +1005,20 @@ fn no_relaxation_hides_outside_the_ledger() {
          PLAN.md §6:\n  {}",
         unlisted.join("\n  ")
     );
+}
+
+/// `line` with a leading `pub` or `pub(...)` visibility and the space after it
+/// removed, or `line` unchanged when it has none.
+fn strip_visibility(line: &str) -> &str {
+    let Some(rest) = line.strip_prefix("pub") else {
+        return line;
+    };
+    let rest = match rest.strip_prefix('(') {
+        Some(inner) => match inner.find(')') {
+            Some(end) => &inner[end + 1..],
+            None => return line,
+        },
+        None => rest,
+    };
+    rest.strip_prefix(' ').unwrap_or(line)
 }
