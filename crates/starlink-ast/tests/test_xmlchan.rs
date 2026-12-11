@@ -700,3 +700,94 @@ mod testxmlchan {
         assert_eq!(dump(&back), first);
     }
 }
+
+/// Reading the IVOA (STC-X) format: which documents are read and which are
+/// refused before any reader runs.
+mod ivoa {
+    use super::*;
+
+    /// The default namespace of the teststc documents.
+    const V1_20: &str = "xmlns=\"http://www.ivoa.net/xml/STC/stc-v1.20.xsd\"";
+
+    /// The message of the refusal of an STC-X 1.30 document.
+    const REFUSAL: &str = "astRead(XmlChan): The document's namespace \
+        \"http://www.ivoa.net/xml/STC/stc-v1.30.xsd\" is STC-X 1.30; XmlChan reads only the \
+        V1.20 draft of STC-X.";
+
+    #[test]
+    fn a_v1_30_document_is_refused_with_one_message_at_skip_0_and_1() {
+        let eg4 = read_fixture("ivoa/teststc-eg4.xml");
+        let v1_30 = eg4.replace(V1_20, "xmlns=\"http://www.ivoa.net/xml/STC/stc-v1.30.xsd\"");
+        assert_ne!(v1_30, eg4);
+        for skip in [false, true] {
+            let err = read_xml(&v1_30, skip).expect_err("a 1.30 document");
+            assert_eq!(err.code(), ErrorCode::Badin, "Skip {skip}");
+            assert_eq!(err.message(), REFUSAL, "Skip {skip}");
+        }
+    }
+
+    #[test]
+    fn a_v1_20_root_with_a_v1_30_child_namespace_is_read_by_the_root_version() {
+        let eg4 = read_fixture("ivoa/teststc-eg4.xml");
+        let mixed = eg4.replace(
+            "xmlns:reg=\"http://www.ivoa.net/xml/STC/STCregion/v1.20\"",
+            "xmlns:reg=\"http://www.ivoa.net/xml/STC/stc-v1.30.xsd\"",
+        );
+        assert_ne!(mixed, eg4);
+        // The usable element, the SearchLocation, is in the V1.20 default
+        // namespace; the V1.30 namespace is only on the `reg:` elements
+        // inside it. The root's version alone decides, so the document is
+        // read, and as the namespace of a nested element plays no part in
+        // reading it, it reads as eg4 does.
+        let obj = read_xml(&mixed, false)
+            .expect("a V1.20 root is read")
+            .expect("an Stc");
+        assert!(matches!(obj, AnyObject::StcSearchLocation(_)), "{obj:?}");
+        let want = read_xml(&eg4, false).unwrap().unwrap();
+        assert_eq!(dump(&obj), dump(&want));
+    }
+
+    #[test]
+    fn a_second_read_on_the_channel_leaves_no_warnings() {
+        let mut chan = XmlChan::from_string(&read_fixture("ivoa/teststc-eg1.xml"));
+        let obj = chan.read().expect("read").expect("an Stc");
+        assert!(matches!(obj, AnyObject::StcResourceProfile(_)), "{obj:?}");
+        assert_eq!(chan.warnings().expect("warnings").map_size(), 5);
+        assert!(chan.read().expect("second read").is_none());
+        assert!(chan.warnings().is_none());
+    }
+
+    #[test]
+    fn an_stc_resource_profile_without_an_astro_coord_system_fails_as_c_fails() {
+        let eg1 = read_fixture("ivoa/teststc-eg1.xml");
+        let start = eg1.find("\t<AstroCoordSystem").unwrap();
+        let end = eg1.find("</AstroCoordSystem>\n").unwrap() + "</AstroCoordSystem>\n".len();
+        let text = format!("{}{}", &eg1[..start], &eg1[end..]);
+        let err = read_xml(&text, false).expect_err("no AstroCoordSystem");
+        assert_eq!(err.code(), ErrorCode::Badin);
+        // The message C gives for this document, its opening tag cut at
+        // 197 bytes.
+        assert_eq!(
+            err.message(),
+            "astRead(XmlChan): Failed to read <STCResourceProfile \
+             xmlns=\"http://www.ivoa.net/xml/STC/stc-v1.20.xsd\" \
+             xmlns:crd=\"http://www.ivoa.net/xml/STC/STCcoords/v1.20\" \
+             xmlns:reg=\"http://www.ivoa.net/xml/STC/STCregion/v1.20\" xmlns:xsi=\"http... \
+             element: does not contain a usable AstroCoordSystem"
+        );
+    }
+
+    #[test]
+    fn a_native_document_read_as_ivoa_is_still_an_internal_error() {
+        let mut chan =
+            XmlChan::from_string("<Frame><_attribute name=\"Naxes\" value=\"1\"/></Frame>");
+        chan.set_xml_format(XmlFormat::Ivoa);
+        let err = chan.read().expect_err("no IVOA reader for a Frame");
+        assert_eq!(err.code(), ErrorCode::Inter);
+        assert_eq!(
+            err.message(),
+            "astRead(XmlChan): MakeAstFromIVOA does not support IVOA class \"Frame\" \
+             (internal AST programming error)."
+        );
+    }
+}

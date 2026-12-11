@@ -671,6 +671,58 @@ If Skip is true, then initial text is skipped over without error until the start
 This allows an AST Object to be located within a larger XML document.
 Character data that is not white space before the first element is an error, [`ErrorCode::Xmlcm`](crate::error::ErrorCode::Xmlcm), whatever Skip says, as XML allows no such text outside every element; with Skip true it is the elements, and the text inside them, that are skipped over.
 
+### Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions
+
+An XmlChan can also read (but not write) XML documents that use a restricted subset of an early draft (V1.20) of the IVOA Space-Time-Coordinates XML (STC-X) system.
+The version of STC-X finally adopted by the IVOA differs in several significant respects from V1.20, and so this support is mainly of historical interest.
+AST also supports the alternative "STC-S" linear string description of the STC model (see [Reading and writing STC-S descriptions (StcsChans)](#reading-and-writing-stc-s-descriptions-stcschans)).
+
+STC-X V1.20 is documented at <http://www.ivoa.net/Documents/WD/STC/STC-20050225.html>, and the current version is documented at <http://www.ivoa.net/Documents/latest/STC-X.html>.
+
+When an STC-X document is read using an XmlChan, the read produces an Object of one of the Stc classes, each of which is a Region: an [`StcSearchLocation`](crate::regions::StcSearchLocation), [`StcResourceProfile`](crate::regions::StcResourceProfile), [`StcCatalogEntryLocation`](crate::regions::StcCatalogEntryLocation) or [`StcObsDataLocation`](crate::regions::StcObsDataLocation).
+An element in an IVOA namespace makes the format of the document read [IVOA](crate::XmlFormat::Ivoa).
+For example, this document describes a box on the sky, and reads to an `StcResourceProfile` whose Ident is the ID of its `AstroCoordArea`:
+
+```rust
+use starlink_ast::frames::Frame;
+use starlink_ast::{AnyObject, Channel, XmlChan, XmlFormat};
+
+let text = r#"<STCResourceProfile xmlns="http://www.ivoa.net/xml/STC/stc-v1.20.xsd"
+        xmlns:reg="http://www.ivoa.net/xml/STC/STCregion/v1.20">
+        <AstroCoordSystem ID="ICRS-TT-CXO">
+                <SpaceFrame>
+                        <Name>Space</Name>
+                        <GALACTIC_II/>
+                        <TOPOCENTER/>
+                        <SPHERICAL coord_naxes="2"/>
+                </SpaceFrame>
+        </AstroCoordSystem>
+        <AstroCoordArea ID="AllSky-CXO" coord_system_id="ICRS-TT-CXO">
+                <Region>
+                       <reg:Box unit="deg">
+                          <reg:Center>143.0 42.0</reg:Center>
+                          <reg:Size>1.0 1.0</reg:Size>
+                       </reg:Box>
+                </Region>
+        </AstroCoordArea>
+</STCResourceProfile>
+"#;
+let mut chan = XmlChan::from_string(text);
+let object = chan.read()?.expect("the document describes an Object");
+let AnyObject::StcResourceProfile(stc) = object else {
+    panic!("not an StcResourceProfile");
+};
+assert_eq!(stc.ident(), "AllSky-CXO");
+assert_eq!(stc.region_class(), "Polygon");
+assert_eq!(chan.xml_format(), XmlFormat::Ivoa);
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+See the [`xmlchan`](crate::channel::xmlchan) module and the [XmlFormat](crate::XmlChan::xml_format) attribute for further details.
+
+Unlike the C library, which reads a document in any IVOA namespace as V1.20, an XmlChan refuses a document whose namespace is that of STC-X 1.30, the schema of the adopted standard, with [`ErrorCode::Badin`](crate::error::ErrorCode::Badin) and a message naming the namespace, rather than reading it with the V1.20 rules until some element differs.
+The refusal applies when the format is IVOA, whether set or taken from the document; with XmlFormat set to NATIVE or QUOTED, such an element is read as a description in that format instead.
+
 ## Reading and writing STC-S descriptions (StcsChans)
 
 The [`StcsChan`](crate::StcsChan) provides facilities for reading and writing IVOA "STC-S" descriptions.

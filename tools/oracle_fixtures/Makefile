@@ -42,7 +42,8 @@ PROGS := stcs_moc_probe fitschan_read_chain_probe fitschan_labels_probe fitschan
          specflux_primary_probe cmp_match_end_probe \
          time_scale_set_probe flux_badun_probe spec_origin_sor_probe use_defs_probe \
          sky_use_defs_probe spec_use_defs_probe lsst_probe \
-         region_object_probe section_load_probe sky_last_probe ident_probe frameset_current_probe sky_plain_axis_probe box_axin_probe norm_points_probe frame_api_probe stcschan_read_probe region_grid_probe report_probe allow_simplify_probe lutmap_inverse_probe mapping_load_probe specmap_3d_probe tran_definedness_probe poly_bad_probe mapping_bad_probe remove_regions_probe wcsmap_pv_probe selectormap_dump_probe sky_pole_probe
+         region_object_probe section_load_probe sky_last_probe ident_probe frameset_current_probe sky_plain_axis_probe box_axin_probe norm_points_probe frame_api_probe stcschan_read_probe region_grid_probe report_probe allow_simplify_probe lutmap_inverse_probe mapping_load_probe specmap_3d_probe tran_definedness_probe poly_bad_probe mapping_bad_probe remove_regions_probe wcsmap_pv_probe selectormap_dump_probe sky_pole_probe \
+         stcx_refpos_probe stcx_unit_list_probe
 
 all: $(PROGS)
 

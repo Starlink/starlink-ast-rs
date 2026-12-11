@@ -550,6 +550,9 @@ pub trait Channel {
     ///   Region whose limits, center, radius or other values are undefined,
     ///   of axes it cannot classify or has too many of, and of systems, time
     ///   scales, units and properties STC-S does not support.
+    /// - An [`XmlChan`] warns, when reading an STC-X document, of what it
+    ///   ignores or replaces with a default, such as an element of which
+    ///   only the first is used, a reference spheroid or a missing Equinox.
     ///
     /// The keys are `Warning_1`, `Warning_2`, ... in the order the warnings
     /// were issued, and each value is the text of one warning.

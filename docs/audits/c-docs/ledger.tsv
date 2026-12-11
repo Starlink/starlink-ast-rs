@@ -483,7 +483,7 @@ attribute	AlignSpecOffset	specframe.c	SpecFrame::align_spec_offset		yes	C's head
 attribute	AlignStdOfRest	specframe.c	SpecFrame::align_std_of_rest		yes
 attribute	RefDec	specframe.c	SpecFrame::ref_dec		yes	Radians on the Rust API; C's "dd:mm:ss.s" strings are for its string interface
 attribute	RefRA	specframe.c	SpecFrame::ref_ra		yes	Radians on the Rust API; C's "hh:mm:ss.ss" strings are for its string interface
-attribute	RestFreq	specframe.c	SpecFrame::rest_freq		yes	Hz on the Rust API where C's attribute is in GHz; C's strings giving a frequency, wavelength or energy with units are for its string interface
+attribute	RestFreq	specframe.c	SpecFrame::rest_freq; SpecFrame::set_rest_freq_in		yes	Hz on the Rust API where C's attribute is in GHz; C's strings giving a frequency, wavelength or energy with units are set_rest_freq_in, a value and its units
 attribute	SourceVel	specframe.c	SpecFrame::source_vel;SpecFrame::source_vel_cur		yes	source_vel gives a velocity in m/s, source_vel_cur in km/s as C's attribute does
 attribute	SourceVRF	specframe.c	SpecFrame::source_vrf		yes
 attribute	SourceSys	specframe.c	SpecFrame::source_sys		yes
@@ -515,7 +515,7 @@ function	astGetStcRegion	stc.c	Stc::get_stc_region		yes
 attribute	RegionClass	stc.c	Stc::region_class		yes
 class	StcCatalogEntryLocation	stccatalogentrylocation.c	StcCatalogEntryLocation		yes	a type alias of Stc
 function	astStcCatalogEntryLocation	stccatalogentrylocation.c	StcBuilder::new		yes	one generic builder for the four classes, through StcCatalogEntryLocationBuilder; the AstroCoords KeyMaps are given with coords
-class	StcObsDataLocation	stcobsdatalocation.c	StcObsDataLocation		yes	a type alias of Stc; obs and obs gives the observatory position, which only a dump can set (C's astStcSetObs is protected)
+class	StcObsDataLocation	stcobsdatalocation.c	StcObsDataLocation		yes	a type alias of Stc; StcBuilder::obs sets and obs gives the observatory position, as do a dump and an STC-X ObsDataLocation that hold one (C's astStcSetObs is protected, so has no header of its own)
 function	astStcObsDataLocation	stcobsdatalocation.c	StcBuilder::new		yes	one generic builder for the four classes, through StcObsDataLocationBuilder; the header describes the class as StcResourceProfile's does (c-library-quirks.md)
 class	StcResourceProfile	stcresourceprofile.c	StcResourceProfile		yes	a type alias of Stc
 function	astStcResourceProfile	stcresourceprofile.c	StcBuilder::new		yes	one generic builder for the four classes, through StcResourceProfileBuilder; the AstroCoords KeyMaps are given with coords

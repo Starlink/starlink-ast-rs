@@ -9,6 +9,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.
 - `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.
   A write gives the XML the C library writes, byte for byte: each Object an element named after its class, each value an `_attribute` element, and, in the QUOTED format, `quoted="true"` on each string value.
   The `XmlFormat`, `XmlLength` and `XmlPrefix` attributes (`XmlChan::xml_format`, `xml_length` and `xml_prefix`, with their `set_`, `test_` and `clear_` forms) select the format, the longest line passed to the sink and a namespace prefix for every element; an unset XmlFormat follows the last document read, as in the C library.
@@ -16,10 +17,17 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   An XmlChan's `Comment` defaults to false, its `Full` to -1 and its `Indent` to 0, where a basic Channel's are true, 0 and 3, as in the C library; any non-zero `Indent` lays the XML out over lines, three spaces per level.
   Each read returns one Object, from the first element of the source from which one can be made, and leaves the rest of the text, and the elements still open, for the next read, so a document that wraps several Objects in one element gives one per read.
   The errors the C library reports for well-formed XML, an element or text no loader used, a value that is not a number, an `_attribute` with no value, an `_isa` with no class, text outside every element and an element at Skip 0 from which no Object can be made, are reported with its codes and text; XML that is not well formed is `ErrorCode::Xmlwf` with the parser's message.
-  A document in the IVOA (STC-X) format cannot be read yet: an element in an IVOA namespace is passed over with Skip set and is `ErrorCode::Badin` "Cannot interpret the input data" without it, an IVOA element, for which this release has no reader.
+  A document in the IVOA (STC-X) format is read as described in the entry below.
   An XmlChan is saved and loaded in the Native encoding as the C library writes and reads it (`AnyObject::XmlChan`).
   Where the C library crashes, loops or reads freed memory, the port does what the C source intends; each such difference is recorded in `docs/issues/c-library-quirks.md`.
   The guide's section Storing AST Objects as XML (XmlChan) is ported from SUN/211, with an example that writes a Frame as XML and reads it back.
+- `starlink-ast`: `XmlChan` reads documents in the V1.20 draft of the IVOA STC-X format (the `XmlFormat::Ivoa` format), ported from the C library's IVOA readers: an `STCResourceProfile`, `SearchLocation`, `CatalogEntryLocation`, `ObservationLocation` or `ObsDataLocation` element gives the Stc of its class, and an `AstroCoordSystem`, `TimeFrame`, `SpaceFrame`, `SpectralFrame` or `RedshiftFrame` element its Frame.
+  A condition the C library warns of is added to the Channel's warnings at ReportLevel 1 or more, and is `ErrorCode::Badin` with the C library's text when Strict is set; one that stops the read is always `ErrorCode::Badin` with the C library's text.
+  An `ObsDataLocation`'s observatory position becomes the Stc's observatory position, and a terrestrial one the ObsLon and ObsLat of its spectral and time axes.
+  The IVOA documents of the XML corpus (13 read and 4 refused) are held to the C library's dumps, warnings and errors.
+  A document whose namespace is that of STC-X 1.30, the schema of the adopted IVOA standard, is refused with `ErrorCode::Badin` and a message naming the namespace and saying that XmlChan reads only the V1.20 draft, at Skip 0 and Skip 1, where the C library reads a document in any IVOA namespace with its V1.20 readers.
+  The guide's section Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions is ported from SUN/211, with an example that reads a document to an `StcResourceProfile`.
+- `starlink-ast`: `StcBuilder::obs`, which gives an `StcObsDataLocation` the position of its observatory as a `PointList`.
 - `starlink-ast`: the XML corpus, `tests/fixtures/xml/`: 15 Objects, each written through an XmlChan with eight settings of its attributes and compared byte for byte with the text the C library writes, and read back to the Object; 18 documents the reader refuses, each with the C library's error code and message; and 2 documents holding several Objects, read in turn.
   The C library's checker, `ast_tester/check_xml_corpus.c` in upstream master since Starlink/ast PR 130, holds the C library to the same files.
   Every native fixture of the test tree is also written through an XmlChan in seven settings, read back and dumped to the fixture's own text.

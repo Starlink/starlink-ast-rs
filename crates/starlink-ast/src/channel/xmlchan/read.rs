@@ -22,7 +22,8 @@
 // the order the loaders read, which differs only when a description has
 // leftovers in more than one place.
 
-use super::tree::{XmlElement, XmlItem, is_blank, tag_text as format_tag};
+use super::ivoa::get_tag;
+use super::tree::{XmlElement, XmlItem, is_blank};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::native_read::parse_scalar_value;
 use crate::serial::node::{Node, NodeItem, NodeValue, ReadFlag};
@@ -40,44 +41,10 @@ fn badin(message: String) -> AstError {
     AstError::new(ErrorCode::Badin, format!("astRead(XmlChan): {message}"))
 }
 
-/// The value of the attribute `name` of `elem`, matched on the local part
-/// of each attribute's name, case-sensitively.
-// C: xml.c `FindAttribute` (:3818), given a name without a prefix, compares
-// the local name with strcmp and accepts any prefix.
-fn attribute<'a>(elem: &'a XmlElement, name: &str) -> Option<&'a str> {
-    elem.attrs
-        .iter()
-        .find(|(key, _)| key.rsplit(':').next() == Some(name))
-        .map(|(_, value)| value.as_str())
-}
-
 /// Whether `elem` stands for a value or Object left at its default.
 // C: xmlchan.c tests `DEFAULT` against `TRUE` with strcmp (:4128-4129, :8968-8971).
 fn is_default(elem: &XmlElement) -> bool {
-    attribute(elem, "default") == Some("true")
-}
-
-/// The opening tag of `elem`, as an error message quotes it: `<name .../>`
-/// when it has no content and `<name ...>` otherwise.
-// C: xmlchan.c `GetTag` (:5040) with `opening` set, through xml.c
-// `FormatTag` (:4164).
-pub(crate) fn tag_text(elem: &XmlElement) -> String {
-    format_tag(
-        elem.prefix.as_deref(),
-        &elem.name,
-        &elem.declarations,
-        &elem.attrs,
-        elem.items.is_empty(),
-    )
-}
-
-/// Whether `uri` is the namespace of an IVOA (STC-X) element: one that
-/// holds `STC`, `stc`, `IVOA` or `ivoa`.
-// C: xmlchan.c `FindIVOAClass` (:4314-4325).
-pub(crate) fn is_ivoa_namespace(uri: &str) -> bool {
-    ["STC", "stc", "IVOA", "ivoa"]
-        .iter()
-        .any(|part| uri.contains(part))
+    elem.attribute("default") == Some("true")
 }
 
 /// The description of the Object `elem` holds, its class the element's
@@ -98,18 +65,21 @@ pub(crate) fn node_from_element(elem: &XmlElement, saw_quoted: &mut bool) -> Ast
         };
         let default = is_default(child);
         if child.name == ATTR {
-            let name = attribute(child, "name").unwrap_or("");
+            let name = child.attribute("name").unwrap_or("");
             // C reports a missing value when a loader asks for the value
             // (xmlchan.c:7342, :7451, :7561, :7769), naming it as the loader
             // does, in lower case.
-            let Some(value) = attribute(child, "value") else {
+            let Some(value) = child.attribute("value") else {
                 return Err(badin(format!(
                     "No value for attribute \"{}\" within element \"{}\".",
                     name.to_ascii_lowercase(),
-                    tag_text(child)
+                    // C quotes the tag through `GetTag` (xmlchan.c:5040), which
+                    // also leaves out a `definedby` attribute (:5095-5108); that
+                    // stripping is not ported.
+                    get_tag(child)
                 )));
             };
-            let quoted = attribute(child, "quoted").is_some();
+            let quoted = child.attribute("quoted").is_some();
             // C: `ReadString` (:7758-7762) notes the `quoted` attribute of a
             // value it reads; it never reads a default.
             if quoted && !default {
@@ -128,23 +98,26 @@ pub(crate) fn node_from_element(elem: &XmlElement, saw_quoted: &mut bool) -> Ast
                     parsed
                 },
                 text: Some(value.to_string()),
-                comment: attribute(child, "desc").map(str::to_string),
+                comment: child.attribute("desc").map(str::to_string),
                 read: ReadFlag::default(),
                 helpful: true,
             });
         } else if child.name == ISA {
             // C: `FindNextIsA` (:4436-4444).
-            let Some(class) = attribute(child, "class") else {
+            let Some(class) = child.attribute("class") else {
                 return Err(badin(format!(
                     "The tag {} does not include a \"class\" attribute.",
-                    tag_text(child)
+                    // C quotes the tag through `GetTag` (xmlchan.c:5040), which
+                    // also leaves out a `definedby` attribute (:5095-5108); that
+                    // stripping is not ported.
+                    get_tag(child)
                 )));
             };
-            node.push_isa(class, attribute(child, "desc").map(str::to_string));
+            node.push_isa(class, child.attribute("desc").map(str::to_string));
         } else {
             let nested = NodeValue::Object(Box::new(node_from_element(child, saw_quoted)?));
             node.items.push(NodeItem {
-                key: attribute(child, "label").unwrap_or("").to_string(),
+                key: child.attribute("label").unwrap_or("").to_string(),
                 value: if default {
                     NodeValue::Unset(Box::new(nested))
                 } else {
@@ -214,7 +187,10 @@ fn report_unread(elem: &XmlElement, read: &[bool]) -> AstResult<()> {
                     return Err(badin(format!(
                         "The following tag was not recognised as valid input within a \
                          {class}: {}",
-                        tag_text(child)
+                        // C quotes the tag through `GetTag` (xmlchan.c:5040), which
+                        // also leaves out a `definedby` attribute (:5095-5108); that
+                        // stripping is not ported.
+                        get_tag(child)
                     )));
                 }
             }

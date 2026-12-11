@@ -110,6 +110,24 @@ pub(crate) fn angle_pairs(n: usize) -> Vec<(f64, f64)> {
     out
 }
 
+/// Whether `got` matches a value `want` taken from a corpus captured on
+/// Linux x86_64: exactly on that platform, and to within libm rounding
+/// elsewhere, a relative 1e-13 with an absolute floor of 1e-14, the bounds
+/// the integration tests' `common` module applies to the same corpora.
+/// A bad value, an infinity or a NaN matches only by equality.
+pub(crate) fn corpus_value_eq(got: f64, want: f64) -> bool {
+    if got == want {
+        return true;
+    }
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return false;
+    }
+    if !got.is_finite() || !want.is_finite() || got == BAD_VALUE || want == BAD_VALUE {
+        return false;
+    }
+    (got - want).abs() <= 1.0e-14 + 1.0e-13 * want.abs()
+}
+
 /// The distance between two doubles in units in the last place, or
 /// `u64::MAX` when their signs differ or either is NaN.
 pub(crate) fn ulps(a: f64, b: f64) -> u64 {

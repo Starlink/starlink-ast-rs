@@ -390,7 +390,6 @@ pub trait AsDynFrame {
     /// `self` as `&dyn Frame`.
     fn as_dyn_frame(&self) -> &dyn Frame;
     /// `self` as `&mut dyn Frame`.
-    #[cfg(feature = "attribute-strings")]
     fn as_dyn_frame_mut(&mut self) -> &mut dyn Frame;
 }
 
@@ -398,7 +397,6 @@ impl<T: Frame> AsDynFrame for T {
     fn as_dyn_frame(&self) -> &dyn Frame {
         self
     }
-    #[cfg(feature = "attribute-strings")]
     fn as_dyn_frame_mut(&mut self) -> &mut dyn Frame {
         self
     }
@@ -1582,7 +1580,6 @@ pub trait Frame: AsAny + AsDynFrame + Send + fmt::Debug {
     /// A Frame that is not made of others is its own primary Frame.
     // C: astPrimaryFrame.
     #[doc(hidden)]
-    #[cfg(feature = "attribute-strings")]
     fn primary_frame_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
         (self.as_dyn_frame_mut(), axis)
     }

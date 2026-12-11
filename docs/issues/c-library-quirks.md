@@ -185,6 +185,19 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The XML reader crashes on a comment, processing instruction or DOCTYPE before the document has a prologue](#the-xml-reader-crashes-on-a-comment-processing-instruction-or-doctype-before-the-document-has-a-prologue)
 - [The read after an empty element returned from inside a wrapper starts from freed state](#the-read-after-an-empty-element-returned-from-inside-a-wrapper-starts-from-freed-state)
 - [A set `<bad>` double cannot be read back through an XmlChan](#a-set-bad-double-cannot-be-read-back-through-an-xmlchan)
+- [An STC-X frame element whose `<Name>` holds no character data crashes the reader](#an-stc-x-frame-element-whose-name-holds-no-character-data-crashes-the-reader)
+- [STC-X `RedshiftSys` tests for an angular unit with its `strstr` arguments the other way round](#stc-x-redshiftsys-tests-for-an-angular-unit-with-its-strstr-arguments-the-other-way-round)
+- [STC-X `BoxReader` gives the element's units to a copy of the Frame and makes the Polygon in the Frame](#stc-x-boxreader-gives-the-elements-units-to-a-copy-of-the-frame-and-makes-the-polygon-in-the-frame)
+- [STC-X `Coord2VecIntervalReader` and `Coord3VecIntervalReader` give the unit to the first axis only](#stc-x-coord2vecintervalreader-and-coord3vecintervalreader-give-the-unit-to-the-first-axis-only)
+- [STC-X `RedshiftIntervalReader` passes a NULL unit for a redshift, and assigns a System nothing reads](#stc-x-redshiftintervalreader-passes-a-null-unit-for-a-redshift-and-assigns-a-system-nothing-reads)
+- [STC-X `AstroCoordAreaReader` passes NULL on for intervals the Frame has no axes for, or for no intervals](#stc-x-astrocoordareareader-passes-null-on-for-intervals-the-frame-has-no-axes-for-or-for-no-intervals)
+- [STC-X `AstroCoordAreaReader` formats the reference position with the value and axis of `astFormat` swapped](#stc-x-astrocoordareareader-formats-the-reference-position-with-the-value-and-axis-of-astformat-swapped)
+- [STC-X coordinate readers pass the NULL value of an empty `<Name>` to the KeyMap](#stc-x-coordinate-readers-pass-the-null-value-of-an-empty-name-to-the-keymap)
+- [STC-X coordinate readers read arrays they leave unset](#stc-x-coordinate-readers-read-arrays-they-leave-unset)
+- [STC-X `Error2PAReader` dereferences a missing `<PosAngle>`](#stc-x-error2pareader-dereferences-a-missing-posangle)
+- [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
+- [STC-X `StcMetadataReader` joins two literals of a warning with no space between them](#stc-x-stcmetadatareader-joins-two-literals-of-a-warning-with-no-space-between-them)
+- [STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole](#stc-x-readers-give-a-per-axis-unit-list-such-as-deg-deg-to-the-unit-mapper-whole)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -261,6 +274,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream e782c220): `astRate` returns BAD at `x0 = 0` for domain-restricted Mappings](#resolved-upstream-e782c220-astrate-returns-bad-at-x0-0-for-domain-restricted-mappings)
 - [RESOLVED (upstream c1a88658): `astRate` zero-range confirmation reads a stale array slot](#resolved-upstream-c1a88658-astrate-zero-range-confirmation-reads-a-stale-array-slot)
 - [RESOLVED (upstream 0fbd9cc3): `PermMap::Equal` skips constant-value comparison for matching indices](#resolved-upstream-0fbd9cc3-permmapequal-skips-constant-value-comparison-for-matching-indices)
+- [RESOLVED (upstream 69fd1e7b): MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does](#resolved-upstream-69fd1e7b-mathmap-overwrites-its-input-when-it-transforms-in-place-which-stc-x-circlereader-does)
 - [~~TimeFrame `astUnformat` of a Besselian-epoch string is off by the leap-second offset~~ — RESOLVED: not a C bug](#timeframe-astunformat-of-a-besselian-epoch-string-is-off-by-the-leap-second-offset-resolved-not-a-c-bug)
 - [RESOLVED (upstream a3b9468c): SpecFluxFrame `astEqual` reports identical frames as unequal](#resolved-upstream-a3b9468c-specfluxframe-astequal-reports-identical-frames-as-unequal)
 - [RESOLVED (upstream 6301311f): duplicate-keyword consumption is inconsistent between `WcsFcRead` and `SpecTrans`](#resolved-upstream-6301311f-duplicate-keyword-consumption-is-inconsistent-between-wcsfcread-and-spectrans)
@@ -2585,6 +2599,160 @@ When the Object's read ends, the container's `Remove` finds the element still th
 A bad value the C library writes as a default, such as an unbounded Interval limit at Full 1, is never read, so the corpus's `interval-bad.full1.xml` reads back.
 The port reads a set `<bad>` as `BAD_VALUE` and does not report it (`crates/starlink-ast/src/channel/xmlchan/read.rs`), held by `bad_is_escaped_in_the_xml_and_reads_as_bad_value` in `crates/starlink-ast/tests/test_xmlchan.rs`, and the module documentation lists it among the differences from the C library.
 A C fix: call `Remove` on the element in the `<bad>` branch too.
+
+### An STC-X frame element whose `<Name>` holds no character data crashes the reader
+
+C location: `xmlchan.c` `SpaceFrameReader` (:9687), `SpectralFrameReader` (:10220) and `RedshiftFrameReader` (:8242), and `frame.c` `SetTitle` (:14147), at upstream 9b7bba62.
+
+The three readers set the Frame's Title with `astSetTitle( new, astXmlGetValue( name, 0 ) )`, and `astXmlGetValue` gives NULL for a `<Name>` element that is empty or holds anything but one item of character data, such as `<Name/>` or `<Name><!--c-->x</Name>`.
+`SetTitle` stores the value with `strlen( value )`, so the read ends in a crash; `TimeFrameReader` (:11183-11186) tests the value first.
+The port leaves the Title unset for such a `<Name>` in all four readers (`crates/starlink-ast/src/channel/xmlchan/ivoa/frames.rs`), as `TimeFrameReader` does; no corpus row has such a document, the C answer being the crash.
+A C fix: test the value before `astSetTitle` in the three readers, as `TimeFrameReader` does.
+
+### STC-X `RedshiftSys` tests for an angular unit with its `strstr` arguments the other way round
+
+C location: `xmlchan.c` `RedshiftSys` (:8770-8780), at upstream 9b7bba62.
+
+`RedshiftSys` means to report a `unit` attribute that is not a linear measure, "contains an angular unit attribute", and tests `strstr( "m", punit ) && strstr( "km", punit ) && ...` over `m`, `km`, `mm`, `AU`, `kpc`, `Mpc` and `lyr`.
+With the haystack and needle swapped, the test holds when the unit is a substring of all seven names, which only the empty string is, so `unit="deg"` passes unreported and only `unit=""` is reported as angular.
+The port keeps the test as C has it (`redshift_sys` in `crates/starlink-ast/src/channel/xmlchan/ivoa/frames.rs`).
+A C fix: test that the unit is one of the seven, with `strcmp`, and report it otherwise.
+
+### STC-X `BoxReader` gives the element's units to a copy of the Frame and makes the Polygon in the Frame
+
+C location: `xmlchan.c` `BoxReader` (:2650-2662), at upstream 9b7bba62.
+
+Outside a SkyFrame, `BoxReader` copies the Frame into `cfrm` and sets the element's `unit` on both axes of the copy, as `CircleReader`, `EllipseReader` and `PolygonReader` do, and then makes the Polygon with `astPolygon( frm, ... )`, in the Frame itself, so the copy is never used.
+The corners, which are in the element's units, are taken to be in whatever units the Frame has; where the Frame has a Unit set that differs from the element's, the `astSetUnit( new, i, funit )` that follows sets the Unit the Polygon already has, and the values are not converted.
+The port makes the Polygon in the Frame as C does and does not make the unused copy (`box_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`); the second half of `eg10_box_center_and_size` holds the corners of a Frame with no units.
+A C fix: pass `cfrm` to `astPolygon`.
+
+### STC-X `Coord2VecIntervalReader` and `Coord3VecIntervalReader` give the unit to the first axis only
+
+C location: `xmlchan.c` `Coord2VecIntervalReader` (:3239-3258) and `Coord3VecIntervalReader` (:3367-3388), at upstream 9b7bba62.
+
+Outside a SkyFrame both readers set the element's unit on axis 0 of the copy of the Frame the Interval is made in, and compare it with, or give it to, axis 0 of the Frame, where `CircleReader` and the other two-axis readers loop over every axis.
+The other axes of the Interval keep the Frame's Units, so their limits are not converted, and the Frame takes no unit on them.
+The port does the same (`coord2vec_interval_reader` and `coord3vec_interval_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`), held by `ungated_coord3vec_interval`.
+A C fix: loop over the two or three axes, as `SphereReader` does.
+
+### STC-X `RedshiftIntervalReader` passes a NULL unit for a redshift, and assigns a System nothing reads
+
+C location: `xmlchan.c` `RedshiftIntervalReader` (:8340-8373), at upstream 9b7bba62.
+
+`RedshiftSys` gives no unit for a dimensionless redshift, and `RedshiftIntervalReader` passes the NULL to `astSetUnit`, which stores an empty Unit, and, when the Frame has a Unit set, to `strcmp( funit, unit )`, which dereferences it.
+When the Frame has a System set and the units are a velocity, the reader assigns the Frame's System, with redshift taken as radio velocity, to `sys`, which nothing reads afterwards; the comment says the Frame's preference of optical or radio velocity is to be used, but the Frame already has it.
+The port uses the empty unit in both places, so a Frame with a Unit set maps the Interval from no units into it (`redshift_interval_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`), and does not make the unread assignment; no corpus row has a redshift interval in a Frame with a Unit set and no units in the element.
+A C fix: pass `""` for a NULL unit, and drop the assignment or use it.
+
+### STC-X `AstroCoordAreaReader` passes NULL on for intervals the Frame has no axes for, or for no intervals
+
+C location: `xmlchan.c` `AstroCoordAreaReader` (:778-933 and :1189), at upstream 9b7bba62.
+
+The reader finds the component Frames of the sky, time, spectral and redshift axes, leaving the pointer NULL for a kind of axis the Frame does not have, and then reads every interval it finds with the pointer of its kind, so an interval of a kind with no axes is read with a NULL Frame and fails with AST__OBJIN in the first call that uses it.
+An `AstroCoordArea` with no intervals at all leaves the union `sum` NULL, and the reader passes it to `astSimplify`, which fails the same way, where a location with no `AstroCoordArea` at all is given a NullRegion.
+The port fails with `ErrorCode::Objin` in both cases (`astro_coord_area_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/coord_area.rs`), with messages of its own; no corpus row has either.
+A C fix: report an interval of a kind the coordinate system lacks, and return a NullRegion for an element of no intervals.
+
+Two smaller divergences in the same reader, neither reachable from what the port reads:
+the reader casts each object under the ancillary keys of `ancs` to a Region without a test (:1005, :1065 and :1093), so `astRegSetAttrib` fails on one that is not, where the port skips it (`for_each_ancillary`); the KeyMaps the port builds hold only Regions under those keys.
+And `astSetD( fr, "TimeOrigin", .. )` (:860) on a Frame of the time uncertainty would take a CmpFrame's setting to its components (cmpframe.c `SetAttrib`), where the port sets it only on a TimeFrame and gives AST__BADAT for any other class (`set_time_origin`); the uncertainty of a time interval is in a TimeFrame.
+
+### STC-X `AstroCoordAreaReader` formats the reference position with the value and axis of `astFormat` swapped
+
+C location: `xmlchan.c` `AstroCoordAreaReader` (:964 and :969), and `frame.h` `astFormat(this,axis,value)` (:1178), at upstream 9b7bba62.
+
+When the spatial intervals cover one position, the reader converts it to FK5 J2000 and formats it for the `refra=` and `refdec=` settings with `astFormat( fs, raref, 0 )` and `astFormat( fs, decref, 1 )`, the axis and value arguments swapped, so it formats the value 0.0 on axis `(int)raref` and the value 1.0 on axis `(int)decref`.
+The settings go to the spectral, redshift and ancillary Regions through `astRegSetAttrib`, and the component SpecFrames of the coordinate system get the raw `raref` and `decref` through `astSetRefRA` and `astSetRefDec` (:985-986 and :998-999).
+
+`tools/oracle_fixtures/stcx_refpos_probe.c` reads an `STCResourceProfile` whose `AstroCoordArea` holds a `PositionInterval` (`unit="deg"`) of one position in an FK5 J2000 `SpaceFrame`, with `LoLimit2Vec` and `HiLimit2Vec` equal, and a `SpectralInterval` of 1 to 2 GHz in a topocentric `SpectralFrame`, through `astXmlChan`.
+Against a cmake build of the submodule at edee2cff (upstream 9b7bba62 and Starlink/ast PR 133) on Linux x86_64 it gives:
+
+| Position (deg) | C |
+|---|---|
+| RA 150, Dec -70 | `astRead` fails with AST__AXIIN, "astFormat(FrameSet): Axis index (3) invalid - it should be in the range 1 to 2." |
+| RA 30, Dec -70 | `astRead` fails with AST__AXIIN, "astFormat(FrameSet): Axis index (0) invalid - it should be in the range 1 to 2." |
+| RA 30, Dec 40 | a Box; base Frame RefRA 0 (`0:00:00.0`), RefDec 0.06666666666666668 (`3:49:11`); current Frame RefRA 0.52359877559829882 (`2:00:00.0`), RefDec 0.69813170079773179 (`40:00:00`); spectral bounds 1.0000222360605147 to 2.0000444721210293 GHz |
+| RA 80, Dec 70 | a Box; base Frame RefRA 0 (`0:00:00.0`), RefDec 1.0000000000000002 (`57:17:45`); current Frame RefRA 1.3962634015954636 (`5:20:00.0`), RefDec 1.2217304763960306 (`70:00:00`); spectral bounds 1.0000408057090706 to 2.0000816114181412 GHz |
+
+So an RA of 2 rad or more fails on the RA setting, and an RA below 2 rad with a Dec of -1 rad or less fails on the Dec setting, the cast truncating towards zero to axis index -1, which the message gives 1-based as 0.
+Otherwise the RA axis (`(int)raref` of 0) or the Dec axis (1) formats the value 0.0, so every Region gets a RefRA of 0.
+The Dec setting is the value 1.0 formatted on the RA axis for a Dec above -1 and below 1 rad, as hours, `3:49:10.98...`, read back as degrees, 1/15 rad; and on the Dec axis for a Dec of 1 rad or more, 1 rad to within the formatting.
+The garbled values land in the base Frame of the Region's FrameSet, and its current Frame is the coordinate system's, with the true position, so the FrameSet's Mapping holds a SpecMap of `TPF2HL` from the garbled position and `HLF2TP` to the true one.
+That moves the interval: the 1 to 2 GHz reads back scaled by 1 plus 22 parts per million at RA 30, Dec 40, and plus 41 at RA 80, Dec 70, and `astGetRegionFrame` reports the true RefRA and RefDec, which hides the cause.
+
+The port does not mirror it: `astro_coord_area_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/coord_area.rs` formats the RA on axis 1 and the Dec on axis 2, as C evidently means to, and the Regions get those values read back; `a_single_sky_position_far_from_the_origin_is_the_reference_position` in the same file reads a position at RA 150 and Dec -70 degrees, where C fails, and checks the RefRA and RefDec of the spectral Region and of the SpecFrame.
+Read through the port's `XmlChan`, the four documents give a Box whose Native dump holds one Frame, no FrameSet, with spectral points 1.5 and 2 GHz as C's do, and whose coordinate system SpecFrame has RefRA and RefDec 2.6179938779914949 and -1.2217304763960306, 0.52359877559829882 and -1.2217304763960306, 0.52359877559829882 and 0.69813170079773179, and 1.3962634015954634 and 1.2217304763960306.
+The last RefRA is one unit in the last place below C's 1.3962634015954636 for the same Frame, which the holding test's tolerance of 1e-12 would not see.
+No corpus row has a single-point spatial interval.
+A C fix: `astFormat( fs, 0, raref )` and `astFormat( fs, 1, decref )`.
+A corpus row of a single-point `PositionInterval`, such as the probe's RA 30, Dec 40 document, would expose the change: C now dumps its Box with a FrameSet of two Frames and the SpecMap, where the port writes one Frame, and the fixed C's dump is the one to compare.
+
+### STC-X coordinate readers pass the NULL value of an empty `<Name>` to the KeyMap
+
+C location: `xmlchan.c` `Position2DReader` (:6661), `RedshiftReader` (:8500), `SpectralReader` (:9915) and `TimeReader` (:11415), and `MakePos2D` (:5634), at upstream 9b7bba62.
+
+The four readers store the element's `<Name>` in the ancillary KeyMap with `astMapPut0C( *anc, AST__STCNAME, astXmlGetValue( scan->el[0][0], 0 ), NULL )`, and `MakePos2D` copies it with `astXmlAddCharData`, so a `<Name/>` passes NULL on, as in the frame readers above, and the read ends in a crash.
+The port stores no name for such a `<Name>` (`crates/starlink-ast/src/channel/xmlchan/ivoa/coords.rs`), held by `a_name_with_no_character_data_gives_no_name`.
+A C fix: test the value before storing it.
+
+### STC-X coordinate readers read arrays they leave unset
+
+C location: `xmlchan.c` `AstroCoordsReader` (`pos`, declared :1358, read :1600-1610), `MakePos2D` (`pos`, declared :5561, filled by `ElemListD` :5640 and :5649) and `Position2DReader` (`hw`, declared :6618, filled by `ElemListD` :6741), at upstream 9b7bba62.
+
+`AstroCoordsReader` tests `pos[0]` and `pos[1]` against AST__BAD before giving a SpecFrame its reference position, but sets them only when there is a `<Position2D>`, so without one the test reads stack garbage.
+`ElemListD` fills only as many values as the element holds, so a `<Value2>` or `<Error2>` of one value leaves the second element of `pos` or `hw` unset, and it is used as it is.
+The port starts all three arrays at the bad value, so a spectral axis with no `<Position2D>` gets no reference position (`a_spectral_axis_with_no_position2d_gets_no_reference_position`) and an `<Error2>` of one value gives a Box with an undefined corner, which fails (`an_error2_of_one_value_fails`).
+A C fix: initialise the arrays to AST__BAD.
+
+### STC-X `Error2PAReader` dereferences a missing `<PosAngle>`
+
+C location: `xmlchan.c` `Error2PAReader` (:3974), at upstream 9b7bba62.
+
+The reader's scan allows no `<PosAngle>`, and the reader then passes `scan->el[1][0]`, NULL, to `PosAngleReader`, which dereferences it.
+The port fails with the scan's own message, that the element contains 0 `<PosAngle>` elements but at least 1 is needed (`error2pa_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/coords.rs`), held by `an_error2pa_without_a_pos_angle_fails`.
+A C fix: make `<PosAngle>` required in the scan.
+
+### STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos
+
+C location: `xmlchan.c` `AstroCoordsReader` (:1484-1487), `RedshiftReader` (:8547), `SpectralReader` (:9951 and :9982), at upstream 9b7bba62.
+
+The error `AstroCoordsReader` gives when the time component is not a TimeFrame names `AstroCoordAreaReader` and the class of `pfrm`, the sky component (NULL, given as `<NULL>`, when there is none), not of the time component.
+`RedshiftReader` and `SpectralReader` report "connot convert AstroCoords ... values", and `SpectralReader` "Cannot convert spectral valueto frequency in Hz.".
+The port keeps all four texts as C has them (`crates/starlink-ast/src/channel/xmlchan/ivoa/coords.rs`).
+A C fix: name the reader and the time component's class, and correct the typos.
+
+### STC-X `StcMetadataReader` joins two literals of a warning with no space between them
+
+C location: `xmlchan.c` `StcMetadataReader` (:10670-10671), at upstream 9b7bba62.
+
+The warning for an `AstroCoordSystem` or `AstroCoordArea` element with no `ID` attribute is written as the two literals `"has no ID attribute. Assuming"` and `"a null ID value"`, which C joins into "has no ID attribute. Assuminga null ID value".
+The port keeps the text as C has it (`stc_metadata_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/stc.rs`); no corpus document lacks such an `ID`.
+A C fix: end the first literal with a space.
+
+### STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole
+
+C location: `xmlchan.c` `BoxReader` (:2599 and :2622), `CircleReader` (:2772 and :2783), `Coord2VecIntervalReader` (:3216, given the `unit` attribute of its `PositionInterval`, :7012), `EllipseReader` (:3834 and :3845) and `PolygonReader` (:6284 and :6310), and `unit.c` `astUnitMapper` ("Unit Representations", :5420-5423) and `MakeTree` (:3846-3847), at upstream 9b7bba62.
+
+In a SkyFrame each of these readers passes the element's whole `unit` attribute to `astUnitMapper( unit, "rad", NULL, NULL )` to convert its values to radians.
+`Position2DReader` (:6664-6694) splits the attribute into a unit per axis with `astChrSplit` first, taking the first word for both axes when there is one, and maps each axis with its own unit, so it is not affected.
+A `Circle` in a SkyFrame whose `unit` attribute lists a unit per axis, `unit="deg deg"` as in `teststc-eg7.xml` and `teststc-eg8.xml`, thus has the whole list mapped.
+The unit grammar takes a space between two operands as multiplication (`astUnitMapper`'s prologue, :5420-5423, and `MakeTree`, which gives a space at depth zero `OP_MULT`, :3846-3847), so `deg deg` is deg^2, and its mapping to radians is the square root of the area conversion.
+
+`tools/oracle_fixtures/stcx_unit_list_probe.c`, against a cmake build of the submodule at edee2cff on Linux x86_64, gives for `astUnitMapper( "deg deg", "rad" )` a MathMap:
+
+```
+    Fwd1 = "output_units=sqrt(0.00030461741978670857*input_units)" 	# Forward function 1
+    Inv1 = "input_units=(57.295779513082323*output_units)**2" 	# Inverse function 1
+```
+
+which maps 90 to 0.16557647109660167, 2 to 0.024682682989768698 and 1 to 0.017453292519943295, out of place; `astUnitMapper( "deg", "rad" )` gives a ZoomMap of 0.017453292519943295, which maps them to 1.5707963267948966, 0.034906585039886591 and 0.017453292519943295.
+So the two agree only at 1, and a centre value of 90 degrees becomes 0.16557647109660167 rather than pi/2, and a radius of 2 becomes 0.024682682989768698 rather than 0.034906585039886591.
+The same probe reads `teststc-eg7.xml` and `teststc-eg8.xml` through `astXmlChan`, and each `astShow` is byte for byte the `.native` file in `ast_tester/fixtures/xml/ivoa/` at edee2cff, whose Circle has the points (0, 0.16557647109660167), the centre, and (0.025024952688757252, 0.16557577484646077), a point about 0.024682682989768698 rad from it.
+The port mirrors it in all five readers (`to_radians` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`, which `box_reader`, `circle_reader`, `coord2vec_interval_reader`, `ellipse_reader` and `polygon_reader` call), held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` there; read through the port's `XmlChan`, `teststc-eg7.xml` gives a Native dump byte for byte the C one.
+The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` are those of the pin `25a8d20c`, past the MathMap fix of the entry "MathMap overwrites its input when it transforms in place" under Resolved upstream, so they hold these out-of-place values and the two rows read exactly.
+A C fix: split the attribute with `astChrSplit` as `Position2DReader` does and convert the n-th axis value with the n-th unit, the first unit for both axes when there is one, and the radius, the Ellipse's semi-axes and a Box's sides with the unit of the first axis.
+The `teststc-eg7` and `teststc-eg8` dumps would then hold a Circle centred at (0, 1.5707963267948966), pi/2, with a radius of 0.034906585039886591, 2 degrees, and regenerating them exposes the change; the port's five readers and its holding test change with it.
 
 ## Addressed here, and not going upstream
 
@@ -6421,3 +6589,17 @@ It also notes the quote open at the last space, and the next line starts inside 
 The corpus row `cmpmap-deep`, whose seven closing tags run 66 characters with no space or quote, pins the fix at XmlLength 60.
 The port's `output_text` follows the fixed `OutputText` line for line from the sync to `bd21b6d2`, differing only in moving a cut that would fall inside a multi-byte UTF-8 character to after it.
 `a_run_with_no_space_or_quote_breaks_after_the_last_gt` and `a_quote_open_at_a_break_carries_to_the_next_piece` in `crates/starlink-ast/tests/test_xmlchan.rs` check pieces traced by hand through the C rule.
+
+### RESOLVED (upstream 69fd1e7b): MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does
+
+C location: `mathmap.c` `EvaluateFunction` (:1950, `stack[ 0 ] = out`) and `xmlchan.c` `CircleReader` (:2785-2786), at upstream 9b7bba62; `BoxReader` (:2624), `Coord2VecIntervalReader` (:3218-3219), `EllipseReader` (:3847-3848) and `PolygonReader` (:6312) transform in place the same way.
+
+`EvaluateFunction` used the output array as the first slot of its evaluation stack, so when the input and output arrays were the same, the first value pushed overwrote the input before it was read, and with several outputs a later function read an input an earlier output had already overwritten.
+`CircleReader` converts the centre and radius with `astTran1( map, 2, cen, 1, cen )` and `astTran1( map, 1, &rad, 1, &rad )`, in place, AST's own idiom elsewhere too (timeframe.c, yamlchan.c, skyframe.c, stcschan.c).
+For the `deg deg` to `rad` MathMap of the entry "STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole", a probe of `astUnitMapper("deg deg", "rad")` against the library at 9b7bba62 gave, out of place, 0 -> 0, 90 -> 0.16557647109660167 and 2 -> 0.024682682989768698, and in place 0.00030461741978670857 (the constant, as sqrt(c*c) = c) for each of 0, 90 and 2.
+For the four other readers the overwrite mattered only when the unit mapper gives a MathMap, as it does for a unit list such as `deg deg`; no corpus row gives them one.
+So C's dumps of `teststc-eg7` and `teststc-eg8` at 9b7bba62 held that constant for the Circle's points, its uncertainty Box and the re-centred ancillary Regions.
+
+Fixed in `69fd1e7b` (Starlink/ast PR 133, merged as `25a8d20c`): `Transform` finds each output array that is also an input array, evaluates that output into workspace, and copies it to the output array once every function has been evaluated; `ast_tester/testmathmap.c` holds a MathMap to the same results in place as out of place through `astTran1`, `astTranN` and `astTran2`, and the two dumps were regenerated with the out-of-place values.
+The same pull request (`acf3ee2c`) says in the `astTran1`, `astTran2`, `astTranN` and `astTranP` prologues when the output array may be the input array: always for `astTran1`, for a Mapping of one input and one output for `astTranN` and `astTranP`, and never for `astTran2`.
+The port never mirrored this: its Mappings never transform in place, so it gave the out-of-place values throughout, held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`; `teststc-eg7` and `teststc-eg8` sat in `XML_IVOA_EXCLUDED` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs` until the sync to `25a8d20c` mirrored the regenerated dumps, and the list has been empty since.

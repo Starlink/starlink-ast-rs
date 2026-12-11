@@ -14,6 +14,11 @@
 //! - that each rejected document fails as its `.error` file says, the code
 //!   and the message compared exactly, except for the rows of
 //!   [`XML_MESSAGE_EXCLUDED`], whose code alone is compared;
+//! - that each IVOA (STC-X) document gives the Object of its `.native` file
+//!   and the warnings of its `.warnings` file, and then no Object, except for
+//!   the rows of [`XML_IVOA_PENDING`] and [`XML_IVOA_EXCLUDED`];
+//! - that the readers the IVOA documents reach and those they do not are
+//!   listed, [`IVOA_READERS_GATED`] and [`IVOA_READERS_UNGATED`];
 //! - that each wrapped document gives its `n` Objects in turn, each dumped
 //!   as its `.<k>.native` file, and then no Object;
 //! - that each object row's `.native` Object, written in each setting,
@@ -48,7 +53,9 @@ use quick_xml::events::Event;
 use starlink_ast::error::AstResult;
 use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
 
-use super::common::{assert_corpus_text, error_text, native_dump};
+use super::common::{
+    LIBM_RTOL, assert_corpus_text, corpus_line_within, corpus_text_eq, error_text, native_dump,
+};
 use super::test_xmlchan::write_xml;
 
 /// Corpus cases the port cannot write byte for byte, compared canonically
@@ -69,6 +76,146 @@ pub const XML_MESSAGE_EXCLUDED: &[(&str, &str)] = &[
         "C: astRead(XmlChan): Illegal XML tag  \"<_attribute name=\"Naxes value=\"1\"/>...\" \
          encountered within element <Frame xmlns=\"http://www.starlink.ac.uk/ast/xml/\">.",
     ),
+];
+
+/// The rows of `corpus.txt` whose readers are not ported yet, with the reason;
+/// `pending_ivoa_rows_still_fail` fails when one starts passing.
+/// Every reader is ported, so it is empty.
+pub const XML_IVOA_PENDING: &[(&str, &str)] = &[];
+
+/// The `ivoa` and IVOA `rejected` rows the port reads, but not as C does,
+/// each with the divergence: the first differing line, expected and
+/// actual. `excluded_ivoa_rows_still_differ` fails when one starts
+/// passing.
+/// Every row reads as C does, so it is empty.
+pub const XML_IVOA_EXCLUDED: &[(&str, &str)] = &[];
+
+/// The lines of an `ivoa` dump whose values the port computes as C does
+/// through a step that amplifies libm rounding, so that off Linux x86_64,
+/// where the corpus was captured, they differ from the capture by more than
+/// [`corpus_text_eq`] allows: `(name, lines, rtol)`, the lines 1-based.
+/// Each listed line is held exactly on Linux x86_64 and within `rtol`
+/// elsewhere, and every other line of the dump as usual.
+/// `licensed_ivoa_lines_still_need_their_tolerance` holds the list to what
+/// it says.
+pub const XML_IVOA_CORNER_LICENSED: &[(&str, &[usize], f64)] = &[(
+    "teststc-eg4",
+    // The X5 and X6 corners of the three Boxes that the AstroCoords Size2,
+    // Resolution2 and PixSize2 give, moved to the centre of the
+    // AstroCoordArea. A Box corner is found by offsetting from the new
+    // centre along each axis by the geodesic half-length (C's GeoCorner,
+    // box.c:838; geo_corner in regions/box_region.rs), with the axis
+    // direction taken from a probe point 1e-4 of the half-length away,
+    // 1e-10 rad for these Boxes. The SkyFrame offset makes the probe a
+    // rotation axis, the normalised cross product of the two unit vectors,
+    // so the 1e-16 rounding of the vectors is a relative error of 1e-6 in
+    // the direction, and the 1e-6 rad moved along it lands the corner about
+    // 1e-12 rad from where another libm puts it; a macOS run showed 2e-13.
+    // The port matches C bit for bit on Linux x86_64. 1e-11 keeps a margin
+    // over that bound and stays far below the 1e-6 a missing or extra step
+    // would show.
+    &[264, 265, 299, 300, 334, 335],
+    1.0e-11,
+)];
+
+/// The STC-X readers whose element some `ivoa` document names, each with
+/// that element name: `(reader, element)`.
+///
+/// The 29 readers here are named by a corpus document's text, and 28 of
+/// them are reached by a read of an `ivoa` row.
+/// `CoordScalarIntervalReader` is not: its element appears only inside a
+/// `PixelSpace` element (`teststc-eg5.xml` and `jniast-m81kpno.xml`), which
+/// no reader reads, so it is listed here only because the documents name
+/// it; `a_coord_scalar_interval_from_eg5` in the crate's
+/// `channel/xmlchan/ivoa/regions.rs` holds it.
+///
+/// `RegionReader` has no element of its own: it reads the shape inside a
+/// `Region` element, which `StcRegionReader` reads, so `Region` stands for
+/// both. `AstronTimeReader` reads a `TimeInstant`, `StartTime` or
+/// `StopTime`; `StcMetadataReader` an `STCResourceProfile`,
+/// `SearchLocation`, `CatalogEntryLocation`, `ObservationLocation` or
+/// `ObservatoryLocation`.
+pub const IVOA_READERS_GATED: &[(&str, &str)] = &[
+    ("AllSkyReader", "AllSky"),
+    ("AstroCoordAreaReader", "AstroCoordArea"),
+    ("AstroCoordsReader", "AstroCoords"),
+    ("AstroCoordSystemReader", "AstroCoordSystem"),
+    ("AstronTimeReader", "TimeInstant"),
+    ("BoxReader", "Box"),
+    ("CircleReader", "Circle"),
+    ("Coord2VecIntervalReader", "Coord2VecInterval"),
+    ("CoordScalarIntervalReader", "CoordScalarInterval"),
+    ("ObsDataLocationReader", "ObsDataLocation"),
+    ("ObservatoryLocationReader", "ObservatoryLocation"),
+    ("PolygonReader", "Polygon"),
+    ("Position2DReader", "Position2D"),
+    ("PositionIntervalReader", "PositionInterval"),
+    ("RedshiftFrameReader", "RedshiftFrame"),
+    ("RedshiftIntervalReader", "RedshiftInterval"),
+    ("RedshiftReader", "Redshift"),
+    ("RegionReader", "Region"),
+    ("SpaceFrameReader", "SpaceFrame"),
+    ("SpectralFrameReader", "SpectralFrame"),
+    ("SpectralIntervalReader", "SpectralInterval"),
+    ("SpectralReader", "Spectral"),
+    ("StcMetadataReader", "STCResourceProfile"),
+    ("StcRegionReader", "Region"),
+    ("TimeFrameReader", "TimeFrame"),
+    ("TimeIntervalReader", "TimeInterval"),
+    ("TimeReader", "Time"),
+    ("TimeScaleReader", "TimeScale"),
+    ("VertexReader", "Vertex"),
+];
+
+/// The STC-X readers no `ivoa` row reaches, each with the element name
+/// that would reach it and the document that would expose it:
+/// `(reader, element, document)`.
+/// They are ported from C and reviewed against it, and are gated once a
+/// corpus row holds such a document.
+pub const IVOA_READERS_UNGATED: &[(&str, &str, &str)] = &[
+    (
+        "ConstraintReader",
+        "Constraint",
+        "a Region whose shape is a Convex of Constraint elements",
+    ),
+    ("ConvexReader", "Convex", "a Region whose shape is a Convex"),
+    (
+        "Coord3VecIntervalReader",
+        "Coord3VecInterval",
+        "a PositionInterval of a 3-D position, a Coord3VecInterval",
+    ),
+    (
+        "EllipseReader",
+        "Ellipse",
+        "a Region whose shape is an Ellipse",
+    ),
+    (
+        "Error2PAReader",
+        "Error2PA",
+        "a Position2D whose error, resolution, size or pixel size is an Error2PA, \
+         Resolution2PA, Size2PA or PixSize2PA with a PosAngle",
+    ),
+    (
+        "IntersectionReader",
+        "Intersection",
+        "a Region whose shape is an Intersection",
+    ),
+    (
+        "NegationReader",
+        "Negation",
+        "a Region whose shape is a Negation",
+    ),
+    (
+        "PosAngleReader",
+        "PosAngle",
+        "an Ellipse, or an Error2PA-style element, with a PosAngle",
+    ),
+    (
+        "SphereReader",
+        "Sphere",
+        "an AstroCoordArea holding a Sphere",
+    ),
+    ("UnionReader", "Union", "a Region whose shape is a Union"),
 ];
 
 /// A setting an Object is written in: the name its `.xml` file carries,
@@ -117,6 +264,7 @@ enum Kind {
     Object,
     Rejected,
     Wrapped,
+    Ivoa,
 }
 
 /// One row of `corpus.txt`.
@@ -125,6 +273,7 @@ struct Row {
     name: String,
     kind: Kind,
     skip: bool,
+    strict: bool,
     format: Option<XmlFormat>,
     n: usize,
 }
@@ -150,6 +299,7 @@ fn rows() -> Vec<Row> {
                 name: name.to_string(),
                 kind: Kind::Object,
                 skip: false,
+                strict: false,
                 format: None,
                 n: 0,
             };
@@ -164,10 +314,12 @@ fn rows() -> Vec<Row> {
                             "object" => Kind::Object,
                             "rejected" => Kind::Rejected,
                             "wrapped" => Kind::Wrapped,
+                            "ivoa" => Kind::Ivoa,
                             _ => panic!("{name}: kind {value:?}"),
                         })
                     }
                     "skip" => row.skip = value == "1",
+                    "strict" => row.strict = value == "1",
                     "format" => {
                         row.format = Some(match value {
                             "native" => XmlFormat::Native,
@@ -197,6 +349,9 @@ fn rows_of(kind: Kind) -> Vec<Row> {
 fn chan_for(row: &Row, text: &str) -> XmlChan {
     let mut chan = XmlChan::from_string(text);
     chan.config_mut().set_skip(row.skip);
+    if row.strict {
+        chan.config_mut().set_strict(true);
+    }
     if let Some(format) = row.format {
         chan.set_xml_format(format);
     }
@@ -209,6 +364,37 @@ fn dump_read(result: AstResult<Option<AnyObject>>, what: &str) -> String {
         .unwrap_or_else(|e| panic!("{what}: {e}"))
         .unwrap_or_else(|| panic!("{what}: no Object"));
     native_dump(&obj).unwrap_or_else(|e| panic!("{what}: dump: {e}"))
+}
+
+/// The directory of the `ivoa` rows' files.
+fn ivoa_dir() -> PathBuf {
+    corpus_dir().join("ivoa")
+}
+
+/// The reason `name` is in [`XML_IVOA_PENDING`], if it is.
+fn ivoa_pending(name: &str) -> Option<&'static str> {
+    XML_IVOA_PENDING
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, why)| *why)
+}
+
+/// The warnings of `chan` as `astWarnings` gives them: the text of each in
+/// turn, each followed by a newline.
+fn warning_lines(chan: &XmlChan) -> String {
+    let Some(map) = chan.warnings() else {
+        return String::new();
+    };
+    (1..=map.map_size())
+        .map(|i| {
+            let key = format!("Warning_{i}");
+            let text = map
+                .get_0c(&key)
+                .unwrap_or_else(|e| panic!("{key}: {e}"))
+                .unwrap_or_else(|| panic!("{key}: no value"));
+            format!("{text}\n")
+        })
+        .collect()
 }
 
 /// The names of the files in `dir`, other than directories.
@@ -227,6 +413,7 @@ fn every_row_has_its_files_and_every_file_its_row() {
     let mut top = BTreeSet::from(["corpus.txt".to_string(), "README.md".to_string()]);
     let mut rejected = BTreeSet::new();
     let mut wrapped = BTreeSet::new();
+    let mut ivoa = BTreeSet::new();
     let rows = rows();
     let names: BTreeSet<&str> = rows.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names.len(), rows.len(), "row names are not unique");
@@ -243,6 +430,11 @@ fn every_row_has_its_files_and_every_file_its_row() {
                 rejected.insert(format!("{name}.xml"));
                 rejected.insert(format!("{name}.error"));
             }
+            Kind::Ivoa => {
+                for ext in ["xml", "native", "warnings"] {
+                    ivoa.insert(format!("{name}.{ext}"));
+                }
+            }
             Kind::Wrapped => {
                 assert!(row.n > 0, "{name}: no n");
                 wrapped.insert(format!("{name}.xml"));
@@ -255,6 +447,7 @@ fn every_row_has_its_files_and_every_file_its_row() {
     assert_eq!(file_names(&dir), top);
     assert_eq!(file_names(&dir.join("rejected")), rejected);
     assert_eq!(file_names(&dir.join("wrapped")), wrapped);
+    assert_eq!(file_names(&dir.join("ivoa")), ivoa);
 }
 
 #[test]
@@ -275,6 +468,9 @@ fn every_xml_file_reads_back_to_its_native_dump() {
 fn every_rejected_document_fails_as_c_fails() {
     let dir = corpus_dir().join("rejected");
     for row in rows_of(Kind::Rejected) {
+        if ivoa_pending(&row.name).is_some() || ivoa_excluded(&row.name).is_some() {
+            continue;
+        }
         let xml = read_file(&dir.join(format!("{}.xml", row.name)));
         let want = read_file(&dir.join(format!("{}.error", row.name)));
         let err = match chan_for(&row, &xml).read() {
@@ -457,4 +653,405 @@ fn every_written_xml_reads_back_to_the_object() {
             assert_corpus_text(&got, &want, &what);
         }
     }
+}
+
+/// A short account of how `got` differs from `want`: the numbers of the
+/// lines that fail [`line_eq`], so a line differing only within libm
+/// rounding off Linux x86_64, or within its licence, is passed over, with up
+/// to three lines of each around the first, and the line counts.
+fn short_diff(got: &str, want: &str, licensed: Option<(&[usize], f64)>) -> String {
+    let (g, w): (Vec<&str>, Vec<&str>) = (got.split('\n').collect(), want.split('\n').collect());
+    let failing: Vec<usize> = g
+        .iter()
+        .zip(&w)
+        .enumerate()
+        .filter(|(i, (a, b))| !line_eq(i + 1, a, b, licensed))
+        .map(|(i, _)| i)
+        .collect();
+    let first = failing.first().copied().unwrap_or(g.len().min(w.len()));
+    let around = |lines: &[&str]| -> String {
+        let lo = first.saturating_sub(3);
+        let hi = (first + 4).min(lines.len());
+        (lo..hi)
+            .map(|i| {
+                let mark = if i == first { '>' } else { ' ' };
+                format!("{mark}{:5}: {}\n", i + 1, lines[i])
+            })
+            .collect()
+    };
+    format!(
+        "differences at lines {} ({} lines expected, {} got)\n--- expected\n{}--- got\n{}",
+        if failing.is_empty() {
+            "beyond the shorter text".to_string()
+        } else {
+            failing
+                .iter()
+                .map(|i| (i + 1).to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
+        w.len(),
+        g.len(),
+        around(&w),
+        around(&g)
+    )
+}
+
+/// What reading an `ivoa` row gives, each check of it separately: the dump
+/// of the first Object, and whether the warnings and the second read are
+/// as its files say.
+struct IvoaRead {
+    /// The Native dump of the Object the first read gives.
+    dump: String,
+    /// The comparison of the warnings with the `.warnings` file.
+    warnings: Result<(), String>,
+    /// Whether the second read gives no Object.
+    second_read: Result<(), String>,
+}
+
+/// Read an `ivoa` row: the first read, which must give an Object, its dump,
+/// the comparison of the warnings with the `.warnings` file, and the
+/// second read, which must give no Object.
+/// Each message names the row and the check, with the expected and actual
+/// texts.
+fn read_ivoa_row(row: &Row) -> Result<IvoaRead, String> {
+    let name = &row.name;
+    let dir = ivoa_dir();
+    let xml = read_file(&dir.join(format!("{name}.xml")));
+    let mut chan = chan_for(row, &xml);
+    let obj = chan
+        .read()
+        .map_err(|e| format!("{name}: first read: {e}"))?
+        .ok_or_else(|| format!("{name}: first read: no Object"))?;
+    let dump = native_dump(&obj).map_err(|e| format!("{name}: dump: {e}"))?;
+    let got = warning_lines(&chan);
+    let want = read_file(&dir.join(format!("{name}.warnings")));
+    let warnings = if got == want {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name}: the warnings differ from {name}.warnings\n--- expected\n{want}--- got\n{got}"
+        ))
+    };
+    let second_read = match chan.read() {
+        Ok(None) => Ok(()),
+        Ok(Some(obj)) => Err(format!(
+            "{name}: second read: an Object past the first: {obj:?}"
+        )),
+        Err(e) => Err(format!("{name}: second read: {e}")),
+    };
+    Ok(IvoaRead {
+        dump,
+        warnings,
+        second_read,
+    })
+}
+
+/// Check an `ivoa` row against its expectation files: the first read gives
+/// an Object whose dump is the `.native` file, the warnings are the
+/// `.warnings` file, and the second read gives no Object.
+/// The error names the row and the first mismatch, with the expected and
+/// actual texts.
+fn check_ivoa_row(row: &Row) -> Result<(), String> {
+    let name = &row.name;
+    let read = read_ivoa_row(row)?;
+    let want = read_file(&ivoa_dir().join(format!("{name}.native")));
+    let licensed = ivoa_licensed(name);
+    if !dump_eq(&read.dump, &want, licensed) {
+        return Err(format!(
+            "{name}: the dump differs from {name}.native: {}",
+            short_diff(&read.dump, &want, licensed)
+        ));
+    }
+    read.warnings?;
+    read.second_read
+}
+
+/// The licensed lines of `name` and their tolerance, if it is in
+/// [`XML_IVOA_CORNER_LICENSED`].
+fn ivoa_licensed(name: &str) -> Option<(&'static [usize], f64)> {
+    XML_IVOA_CORNER_LICENSED
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, lines, rtol)| (*lines, *rtol))
+}
+
+/// Whether line `n`, 1-based, of a dump matches the `.native` text:
+/// [`corpus_text_eq`], or [`corpus_line_within`] the tolerance `licensed`
+/// gives when it names the line.
+fn line_eq(n: usize, got: &str, want: &str, licensed: Option<(&[usize], f64)>) -> bool {
+    corpus_text_eq(got, want)
+        || licensed
+            .is_some_and(|(lines, rtol)| lines.contains(&n) && corpus_line_within(got, want, rtol))
+}
+
+/// Whether a dump matches its `.native` text: the same number of lines,
+/// each as [`line_eq`] says.
+fn dump_eq(got: &str, want: &str, licensed: Option<(&[usize], f64)>) -> bool {
+    let (g, w): (Vec<&str>, Vec<&str>) = (got.split('\n').collect(), want.split('\n').collect());
+    g.len() == w.len()
+        && g.iter()
+            .zip(&w)
+            .enumerate()
+            .all(|(i, (a, b))| line_eq(i + 1, a, b, licensed))
+}
+
+/// Each licensed line is a PointSet value line of an `ivoa` row that is
+/// held, its tolerance is wider than libm rounding's, and off Linux x86_64
+/// at least one of the lines needs it, so a licence that is no longer needed
+/// is noticed where it applies. On Linux x86_64 the lines are held exactly,
+/// so there is nothing more to check there.
+#[test]
+fn licensed_ivoa_lines_still_need_their_tolerance() {
+    let ivoa: BTreeSet<String> = rows_of(Kind::Ivoa).into_iter().map(|r| r.name).collect();
+    for (name, lines, rtol) in XML_IVOA_CORNER_LICENSED {
+        assert!(ivoa.contains(*name), "{name} is not an ivoa row");
+        assert!(
+            ivoa_pending(name).is_none() && ivoa_excluded(name).is_none(),
+            "{name} is pending or excluded, so no line of it is held"
+        );
+        assert!(!lines.is_empty(), "{name}: no lines");
+        assert!(
+            *rtol > LIBM_RTOL,
+            "{name}: the tolerance is not wider than libm rounding's"
+        );
+        let want = read_file(&ivoa_dir().join(format!("{name}.native")));
+        let w: Vec<&str> = want.split('\n').collect();
+        for &n in *lines {
+            let line = w
+                .get(n - 1)
+                .unwrap_or_else(|| panic!("{name}: no line {n}"));
+            assert!(
+                point_key(line).is_some(),
+                "{name}: line {n} is not a PointSet value line: {line}"
+            );
+        }
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            continue;
+        }
+        let row = rows().into_iter().find(|r| r.name == *name).unwrap();
+        let read = read_ivoa_row(&row).unwrap_or_else(|e| panic!("{e}"));
+        let g: Vec<&str> = read.dump.split('\n').collect();
+        assert_eq!(
+            g.len(),
+            w.len(),
+            "{name}: the dump has a different number of lines"
+        );
+        assert!(
+            lines.iter().any(|&n| !corpus_text_eq(g[n - 1], w[n - 1])),
+            "{name}: every licensed line is within libm rounding here; remove it from \
+             XML_IVOA_CORNER_LICENSED"
+        );
+    }
+}
+
+/// Check an IVOA `rejected` row: the read fails with the code and message
+/// of its `.error` file.
+fn check_rejected_row(row: &Row) -> Result<(), String> {
+    let name = &row.name;
+    let dir = corpus_dir().join("rejected");
+    let xml = read_file(&dir.join(format!("{name}.xml")));
+    let want = read_file(&dir.join(format!("{name}.error")));
+    let got = match chan_for(row, &xml).read() {
+        Err(err) => error_text(&err),
+        Ok(obj) => format!("an Object: {obj:?}\n"),
+    };
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name}: the read does not fail as {name}.error says\n--- expected\n{want}--- got\n{got}"
+        ))
+    }
+}
+
+/// The reason `name` is in [`XML_IVOA_EXCLUDED`], if it is.
+fn ivoa_excluded(name: &str) -> Option<&'static str> {
+    XML_IVOA_EXCLUDED
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, why)| *why)
+}
+
+#[test]
+fn every_ivoa_document_reads_to_its_dump_and_warnings() {
+    let failures: Vec<String> = rows_of(Kind::Ivoa)
+        .iter()
+        .filter(|row| ivoa_pending(&row.name).is_none() && ivoa_excluded(&row.name).is_none())
+        .filter_map(|row| check_ivoa_row(row).err())
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} ivoa rows fail:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn pending_ivoa_rows_still_fail() {
+    let ivoa: BTreeSet<String> = rows_of(Kind::Ivoa).into_iter().map(|r| r.name).collect();
+    let rejected: BTreeSet<String> = rows_of(Kind::Rejected)
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    for (name, why) in XML_IVOA_PENDING {
+        assert!(!why.is_empty(), "{name}: no reason");
+        let row = rows().into_iter().find(|r| r.name == *name).unwrap();
+        if ivoa.contains(*name) {
+            assert!(
+                check_ivoa_row(&row).is_err(),
+                "{name} now reads; remove it from XML_IVOA_PENDING"
+            );
+        } else {
+            assert!(rejected.contains(*name), "{name} is in no pending kind");
+            let dir = corpus_dir().join("rejected");
+            let xml = read_file(&dir.join(format!("{name}.xml")));
+            let want = read_file(&dir.join(format!("{name}.error")));
+            let got = match chan_for(&row, &xml).read() {
+                Err(err) => error_text(&err),
+                Ok(_) => String::new(),
+            };
+            assert_ne!(
+                got, want,
+                "{name} now fails as C does; remove it from XML_IVOA_PENDING"
+            );
+        }
+    }
+}
+
+/// The lines of the `.native` dump of an excluded `ivoa` row that its
+/// reason accounts for, 1-based, for the reasons that have them.
+/// No reason has them while [`XML_IVOA_EXCLUDED`] is empty.
+fn excused_lines(_why: &str) -> Option<&'static [usize]> {
+    None
+}
+
+/// The key of a PointSet value line of a dump, `X<n>`, if the line is one.
+fn point_key(line: &str) -> Option<&str> {
+    let key = line.trim_start().split(' ').next()?;
+    (key.starts_with('X') && key[1..].parse::<usize>().is_ok()).then_some(key)
+}
+
+/// Check that an excluded `ivoa` row still differs, and only as its reason
+/// says: its warnings and second read are as its files say, and its dump
+/// differs from the `.native` file on at least one line and only on the
+/// PointSet value lines its reason names, each holding the same value key.
+fn check_excluded_ivoa_row(row: &Row, why: &str) -> Result<(), String> {
+    let name = &row.name;
+    let excused =
+        excused_lines(why).ok_or_else(|| format!("{name}: no excused lines for its reason"))?;
+    let read = read_ivoa_row(row)?;
+    read.warnings?;
+    read.second_read?;
+    let want = read_file(&ivoa_dir().join(format!("{name}.native")));
+    let licensed = ivoa_licensed(name);
+    if dump_eq(&read.dump, &want, licensed) {
+        return Err(format!(
+            "{name} now reads as C does; remove it from XML_IVOA_EXCLUDED"
+        ));
+    }
+    let (g, w): (Vec<&str>, Vec<&str>) =
+        (read.dump.split('\n').collect(), want.split('\n').collect());
+    if g.len() != w.len() {
+        return Err(format!(
+            "{name}: dump: {} lines expected, {} got: {}",
+            w.len(),
+            g.len(),
+            short_diff(&read.dump, &want, licensed)
+        ));
+    }
+    for (i, (gl, wl)) in g.iter().zip(&w).enumerate() {
+        if line_eq(i + 1, gl, wl, licensed) {
+            continue;
+        }
+        let line = i + 1;
+        let keyed = point_key(wl).is_some() && point_key(wl) == point_key(gl);
+        if !excused.contains(&line) || !keyed {
+            return Err(format!(
+                "{name}: dump: line {line} differs, which the reason does not account for\n\
+                 --- expected\n{wl}\n--- got\n{gl}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn excluded_ivoa_rows_still_differ() {
+    let ivoa: BTreeSet<String> = rows_of(Kind::Ivoa).into_iter().map(|r| r.name).collect();
+    let rejected: BTreeSet<String> = rows_of(Kind::Rejected)
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    for (name, why) in XML_IVOA_EXCLUDED {
+        assert!(!why.is_empty(), "{name}: no reason");
+        let row = rows().into_iter().find(|r| r.name == *name).unwrap();
+        if ivoa.contains(*name) {
+            if let Err(e) = check_excluded_ivoa_row(&row, why) {
+                panic!("{e}");
+            }
+        } else {
+            assert!(rejected.contains(*name), "{name} is in no IVOA kind");
+            assert!(
+                check_rejected_row(&row).is_err(),
+                "{name} now fails as C does; remove it from XML_IVOA_EXCLUDED"
+            );
+        }
+    }
+}
+
+/// The local names of the elements of an XML document.
+fn element_names(xml: &str) -> BTreeSet<String> {
+    let mut reader = Reader::from_str(xml);
+    let mut names = BTreeSet::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) => {
+                names.insert(String::from_utf8(e.local_name().as_ref().to_vec()).unwrap());
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(e) => panic!("{e}"),
+        }
+    }
+    names
+}
+
+/// A text-level proxy for which STC-X readers the `ivoa` rows reach: each
+/// STC-X element name reaches one reader, so a reader is reached when its
+/// element is named in some `ivoa/*.xml` document.
+/// Every element of [`IVOA_READERS_UNGATED`] appears in none of them, and
+/// every element of [`IVOA_READERS_GATED`] in at least one; the two lists
+/// name C's 39 readers, each once.
+#[test]
+fn ungated_readers_have_no_document_and_gated_readers_have_one() {
+    let dir = ivoa_dir();
+    let mut named = BTreeSet::new();
+    for row in rows_of(Kind::Ivoa) {
+        named.extend(element_names(&read_file(
+            &dir.join(format!("{}.xml", row.name)),
+        )));
+    }
+    for (reader, element, document) in IVOA_READERS_UNGATED {
+        assert!(!document.is_empty(), "{reader}: no document");
+        assert!(
+            !named.contains(*element),
+            "{reader}: an ivoa row names <{element}>; move it to IVOA_READERS_GATED"
+        );
+    }
+    for (reader, element) in IVOA_READERS_GATED {
+        assert!(
+            named.contains(*element),
+            "{reader}: no ivoa row names <{element}>; move it to IVOA_READERS_UNGATED"
+        );
+    }
+    let readers: Vec<&str> = IVOA_READERS_GATED
+        .iter()
+        .map(|(r, _)| *r)
+        .chain(IVOA_READERS_UNGATED.iter().map(|(r, _, _)| *r))
+        .collect();
+    let unique: BTreeSet<&str> = readers.iter().copied().collect();
+    assert_eq!(unique.len(), readers.len(), "a reader is named twice");
+    assert_eq!(readers.len(), 39, "C has 39 readers");
 }

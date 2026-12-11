@@ -22,14 +22,9 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::fitschan::chr_match;
 use crate::frames::StdOfRest;
 use crate::frames::axis_format::sprintf_double;
+use crate::frames::specframe::rest_freq_hz;
 use crate::frames::{DSBSpecFrame, Frame, SideBand, SkyFrame, SkySystem, SpecFrame, SpecSystem};
 use crate::units::unit_mapper;
-
-/// The speed of light in m/s and Planck's constant in J.s, with the values
-/// the C library converts a rest wavelength or energy with.
-// C: AST__C and AST__H.
-const SPEED_OF_LIGHT: f64 = 2.99792458e8;
-const PLANCK: f64 = 6.6260755e-34;
 
 /// A class that is a SpecFrame: the SpecFrame itself, and a DSBSpecFrame,
 /// which holds one.
@@ -143,50 +138,6 @@ fn to_default_units<F: SpecClass + ?Sized>(frame: &F, unit: &str, value: f64) ->
         )
     })?;
     tran1(map.as_ref(), value)
-}
-
-/// A rest frequency in Hz from a number and the unit that follows it: a
-/// frequency, a wavelength or an energy.
-fn rest_freq_hz(value: f64, unit: &str, class: &str) -> AstResult<f64> {
-    let shown = || format!("{} {unit}", sprintf_double("%g", value));
-    if let Some(map) = unit_mapper(unit, "Hz")? {
-        tran1(map.as_ref(), value)
-    } else if let Some(map) = unit_mapper(unit, "m")? {
-        let metres = tran1(map.as_ref(), value)?;
-        if metres != BAD_VALUE && metres != 0.0 {
-            Ok(SPEED_OF_LIGHT / metres)
-        } else {
-            Err(AstError::new(
-                ErrorCode::Attin,
-                format!(
-                    "astSetAttrib({class}): Invalid rest wavelength \"{}\" supplied.",
-                    shown()
-                ),
-            ))
-        }
-    } else if let Some(map) = unit_mapper(unit, "J")? {
-        let joules = tran1(map.as_ref(), value)?;
-        if joules != BAD_VALUE {
-            Ok(joules * (1.0 / PLANCK))
-        } else {
-            Err(AstError::new(
-                ErrorCode::Attin,
-                format!(
-                    "astSetAttrib({class}): Invalid rest energy \"{}\" supplied.",
-                    shown()
-                ),
-            ))
-        }
-    } else {
-        Err(AstError::new(
-            ErrorCode::Attin,
-            format!(
-                "astSetAttrib({class}): Rest frequency given in an unsupported system of units \
-                 \"{}\".",
-                shown()
-            ),
-        ))
-    }
 }
 
 /// C's numeric code for a spectral system, which an error quotes.

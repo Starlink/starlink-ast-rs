@@ -4,7 +4,7 @@ C source: reference/starlink-ast/src/cmpmap.c
 Rust: crates/starlink-ast/src/mappings/cmpmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c (rows 1-42, `MapMerge`)
 Audited: 2026-08-24 against pin 07fbe2dc (rows 43-76, `Simplify`)
-Citations: verified against pin bd21b6d2
+Citations: verified against pin 25a8d20c
 Extension points: classified
 
 Uncited C steps:
@@ -143,7 +143,7 @@ measurements.
 ## `Simplify` — cmpmap.c:3698-4064 (fn Simplify)
 
 C gives CmpMap a `Simplify` body of its own, reached from `astSimplify_`
-(`mapping.c:25121 (fn astSimplify_)`), which is the slot's only caller. It is the simplification
+(`mapping.c:25135 (fn astSimplify_)`), which is the slot's only caller. It is the simplification
 engine for every composite Mapping: decompose the tree into a series or parallel
 list, drive each component's `astMapMerge` from a nominate loop until the list
 stops improving, and fold the survivors back into a right-associated CmpMap.
@@ -152,7 +152,7 @@ The Rust `CmpMap::simplified` (`cmpmap.rs:987-992 (fn simplified)`) passes its g
 `simplify::simplify_cmpmap` (`mappings/simplify.rs:4004-4095 (fn simplify_cmpmap_into)`), so Rust sites below are in
 `mappings/simplify.rs` unless stated. The `has_been_simplified` test at `cmpmap.rs:988 (fn simplified)` is
 C's `astGetIsSimple` short-circuit, which C performs one level up in
-`astSimplify_` (`mapping.c:25151-25153 (fn astSimplify_)`) and the port performs both there
+`astSimplify_` (`mapping.c:25165-25167 (fn astSimplify_)`) and the port performs both there
 (`simplify_entry.rs:137 (fn simplify_with_outcome)`) and here.
 
 | # | C step | C site | Rust site | extension point | verdict |
@@ -234,7 +234,7 @@ merges nothing returns `astClone( this )` and the supplied tree survives
 unswapped. And the protected `AllowSimplify` flag is cleared off each component
 as the sequence is folded back into a CmpMap (row 70), with `astSimplify_`
 clearing it on the result whichever branch ran
-(`mapping.c:25135-25137 (fn astSimplify_)`, `simplify_entry.rs:184 (fn record_simplified)`) so it cannot reach a public
+(`mapping.c:25149-25151 (fn astSimplify_)`, `simplify_entry.rs:184 (fn record_simplified)`) so it cannot reach a public
 dump. The base driver's own gate for an ineligible Mapping
 (`mapping.c:16979-16981 (fn Simplify)`) is at `mappings/simplify.rs:1473-1475 (fn base_simplify)`.
 
@@ -270,7 +270,7 @@ the base `MapList`, which appends the Mapping itself as one leaf. The port has
 the same condition on `flatten`'s decomposing branch (`mappings/simplify.rs:383 (fn flatten)`), and the
 non-decomposing path was already the single-leaf append, so a named CmpMap
 reaches the nominate loop intact. The companion gate in the public entry
-(`mapping.c:25113 (fn astSimplify_)`, `simplify_entry.rs:137 (fn simplify_with_outcome)`) shares its `astClone( this )` exit
+(`mapping.c:25127 (fn astSimplify_)`, `simplify_entry.rs:137 (fn simplify_with_outcome)`) shares its `astClone( this )` exit
 with the `IsSimple` short-circuit, as C's one expression does.
 
 `CmpMap::Equal` (`cmpmap.c:489 (fn Equal)`) is the reason the port needed a second

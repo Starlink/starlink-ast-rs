@@ -437,6 +437,10 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
     /// `out` must have at least the Mapping's output axis count for the
     /// direction and at least `pts.npoint()` points; only the first
     /// `pts.npoint()` points of each output axis are written.
+    /// `pts` and `out` cannot share storage, as the borrows forbid, where
+    /// the C library lets a Mapping of one input and one output transform
+    /// an array into itself; a caller wanting that copies the input first
+    /// and transforms the copy into the original.
     ///
     /// # Errors
     ///

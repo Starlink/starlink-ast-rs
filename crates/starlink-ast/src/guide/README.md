@@ -11,6 +11,8 @@ It records where the guide in `starlink_ast::guide` came from, so that a later c
 - Between `73965fec` and `8f08a9bd` `sun_master.tex` did not change.
 - Between `8f08a9bd` and `fe003adc` `sun_master.tex` did not change.
 - Between `fe003adc` and `bd21b6d2` `sun_master.tex` did not change.
+- Between `bd21b6d2` and `9b7bba62` `sun_master.tex` did not change.
+- Between `9b7bba62` and `25a8d20c` `sun_master.tex` did not change.
 - Only the C edition is ported: text inside `f+` … `f-` blocks is the Fortran edition's and is ignored, as `selectfc` does.
 
 On an upstream sync, `git -C reference/starlink-ast diff 6691f492..<new pin> -- sun_master.tex` shows what changed, and the section table below says where each changed section lives in the guide.
@@ -223,7 +225,7 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 15059 | &nbsp;&nbsp;Propagating WCS Information through Data Processing Steps | guide::foreign_fits#propagating-wcs-information-through-data-processing-steps |
 | 15104 | &nbsp;&nbsp;Writing Foreign WCS Information to a FITS Header | guide::foreign_fits#writing-foreign-wcs-information-to-a-fits-header |
 | 15289 | Storing AST Objects as XML (XmlChan) | guide::channels#storing-ast-objects-as-xml-xmlchan |
-| 15402 | &nbsp;&nbsp;Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions | dropped: the STC-X reader of XmlChan is not ported |
+| 15402 | &nbsp;&nbsp;Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions | guide::channels#reading-ivoa-space-time-coordinates-xml-stc-x-descriptions |
 | 15424 | Reading and writing STC-S descriptions (StcsChans) | guide::channels#reading-and-writing-stc-s-descriptions-stcschans |
 | 15438 | Creating Your Own Private Mappings (IntraMaps) | guide::intramaps |
 | 15440 | &nbsp;&nbsp;The Need for Extensibility | guide::intramaps#the-need-for-extensibility |

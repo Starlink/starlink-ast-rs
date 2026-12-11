@@ -2012,7 +2012,6 @@ impl Frame for FrameSet {
     fn attr_axis_mut(&mut self, axis: usize) -> AstResult<super::axis::AxisHandleMut<'_>> {
         self.frames[self.current_idx].attr_axis_mut(axis)
     }
-    #[cfg(feature = "attribute-strings")]
     fn primary_frame_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
         self.frames[self.current_idx].primary_frame_mut(axis)
     }

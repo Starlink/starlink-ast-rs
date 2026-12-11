@@ -82,6 +82,73 @@ pub(crate) struct XmlElement {
     pub items: Vec<XmlItem>,
 }
 
+impl XmlElement {
+    /// The opening tag: `<name .../>` when the element has no content and
+    /// `<name ...>` otherwise, as [`tag_text`] formats it.
+    // C: xml.c `FormatTag` (:4164) with `opening` set.
+    pub(crate) fn tag(&self) -> String {
+        tag_text(
+            self.prefix.as_deref(),
+            &self.name,
+            &self.declarations,
+            &self.attrs,
+            self.items.is_empty(),
+        )
+    }
+
+    /// The value of the attribute `name`, matched on the local part of each
+    /// attribute's name, case-sensitively; `None` when there is none.
+    // C: xml.c `astXmlGetAttributeValue` (:1691) through `FindAttribute`
+    // (:3818), which, given a name without a prefix, compares the local
+    // name with strcmp and accepts any prefix.
+    pub(crate) fn attribute(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(key, _)| key.rsplit(':').next() == Some(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+impl XmlElement {
+    /// The elements of the content, in order.
+    #[cfg(test)]
+    pub(crate) fn child_elements(&self) -> impl Iterator<Item = &XmlElement> {
+        self.items.iter().filter_map(|item| match item {
+            XmlItem::Element(child) => Some(child),
+            _ => None,
+        })
+    }
+
+    /// The text of the element when its content is one item of character
+    /// data, white space or not; `None` for any other content, a CDATA
+    /// section or an empty element included.
+    // C: xml.c `astXmlGetValue` (:2341) with `report` zero, for an element:
+    // the value of its one item when that is AST__XMLCHAR, which
+    // `CheckType` (:3139) gives for AST__XMLWHITE and AST__XMLBLACK only.
+    pub(crate) fn text(&self) -> Option<&str> {
+        match self.items.as_slice() {
+            [XmlItem::Text(text)] => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The number of items of content.
+    // C: xml.c `astXmlGetNitem`.
+    pub(crate) fn nitem(&self) -> usize {
+        self.items.len()
+    }
+
+    /// The item of content at index `i`, counted from zero.
+    ///
+    /// # Panics
+    ///
+    /// If `i` is not less than [`nitem`](Self::nitem).
+    // C: xml.c `astXmlGetItem` (:1752).
+    pub(crate) fn item(&self, i: usize) -> &XmlItem {
+        &self.items[i]
+    }
+}
+
 /// One item of an element's content.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum XmlItem {
@@ -95,6 +162,50 @@ pub(crate) enum XmlItem {
     Comment(String),
     /// The text of a processing instruction: its target, then any text.
     Pi(String),
+}
+
+impl XmlItem {
+    /// The item as XML text, with no indentation: an element's opening tag,
+    /// every item of its content, white space included, and its end tag;
+    /// character data escaped; a CDATA section, comment or processing
+    /// instruction as its markup.
+    // C: xml.c `Format` (:3924) with `ind` -1, and `FormatTag` (:4164) for
+    // the tags and markup.
+    pub(crate) fn format(&self) -> String {
+        match self {
+            XmlItem::Element(elem) => {
+                let mut text = elem.tag();
+                if !elem.items.is_empty() {
+                    for item in &elem.items {
+                        text.push_str(&item.format());
+                    }
+                    text.push_str(&format!(
+                        "</{}>",
+                        qualified(elem.prefix.as_deref(), &elem.name)
+                    ));
+                }
+                text
+            }
+            XmlItem::Text(data) => escape(data.as_str()).into_owned(),
+            XmlItem::CData(data) => format!("<![CDATA[{data}]]>"),
+            XmlItem::Comment(data) => format!("<!--{data}-->"),
+            XmlItem::Pi(data) => format!("<?{data}?>"),
+        }
+    }
+
+    /// Whether the item is character data that is all white space.
+    // C: xml.c `astXmlCheckType( item, AST__XMLWHITE )`; `astXmlAddCharData`
+    // (:975) makes character data an AST__XMLWHITE item when `isspace`
+    // holds for every character.
+    pub(crate) fn is_white(&self) -> bool {
+        matches!(self, XmlItem::Text(text) if is_blank(text))
+    }
+
+    /// Whether the item is character data that is not all white space.
+    // C: xml.c `astXmlCheckType( item, AST__XMLBLACK )`.
+    pub(crate) fn is_black(&self) -> bool {
+        matches!(self, XmlItem::Text(text) if !is_blank(text))
+    }
 }
 
 /// Where a read stopped: the rest of the source line it was in, the
@@ -546,7 +657,7 @@ pub(crate) fn read_usable_element(
     base: &ChannelBase,
     context: &mut ReadContext,
     skip: bool,
-    usable: &mut dyn FnMut(&str, Option<&str>) -> bool,
+    usable: &mut dyn FnMut(&XmlElement) -> bool,
 ) -> AstResult<Option<XmlElement>> {
     let result = read_from_document(base, context, skip, usable);
     if !matches!(result, Ok(Some(_))) {
@@ -562,7 +673,7 @@ fn read_from_document(
     base: &ChannelBase,
     context: &mut ReadContext,
     skip: bool,
-    usable: &mut dyn FnMut(&str, Option<&str>) -> bool,
+    usable: &mut dyn FnMut(&XmlElement) -> bool,
 ) -> AstResult<Option<XmlElement>> {
     let ReadContext {
         line,
@@ -624,7 +735,7 @@ fn read_from_document(
                     open,
                 };
                 let mut element = start_element(start, &scope)?;
-                let is_usable = usable(&element.name, element.namespace.as_deref());
+                let is_usable = usable(&element);
                 if element.namespace.is_none() {
                     take_ast_namespace(&mut element);
                 }
@@ -832,7 +943,7 @@ mod tests {
     fn read_all(
         text: &str,
         skip: bool,
-        usable: &mut dyn FnMut(&str, Option<&str>) -> bool,
+        usable: &mut dyn FnMut(&XmlElement) -> bool,
     ) -> (Vec<AstResult<Option<XmlElement>>>, ReadContext) {
         let base = ChannelBase::with_string_source(text);
         let mut context = ReadContext::default();
@@ -860,7 +971,7 @@ mod tests {
     }
 
     fn first_error(text: &str, skip: bool, usable_name: &str) -> crate::error::AstError {
-        let (results, _) = read_all(text, skip, &mut |n, _| n == usable_name);
+        let (results, _) = read_all(text, skip, &mut |e| e.name == usable_name);
         match results.into_iter().last() {
             Some(Err(e)) => e,
             other => panic!("expected an error, got {other:?}"),
@@ -881,7 +992,7 @@ mod tests {
             ("<?p x?>", "<?p x?>"),
         ] {
             let text = format!("<w><a/>{markup}<a/></w>");
-            let mut usable = |n: &str, _: Option<&str>| n == "a";
+            let mut usable = |e: &XmlElement| e.name == "a";
             let base = ChannelBase::with_string_source(&text);
             let mut context = ReadContext::default();
             let a = read_usable_element(&base, &mut context, true, &mut usable).unwrap();
@@ -892,13 +1003,13 @@ mod tests {
                 e.message(),
                 format!("astRead(XmlChan): Cannot interpret the input data \"{quoted}\" {within}"),
             );
-            let (results, _) = read_all(&text, true, &mut |n, _| n == "a");
+            let (results, _) = read_all(&text, true, &mut |e| e.name == "a");
             assert_eq!(names(&results), ["a", "a", "None"], "{markup}");
         }
         // White space is not an error.
         let base = ChannelBase::with_string_source("<w><a/> \n <a/></w>");
         let mut context = ReadContext::default();
-        let mut usable = |n: &str, _: Option<&str>| n == "a";
+        let mut usable = |e: &XmlElement| e.name == "a";
         let a = read_usable_element(&base, &mut context, true, &mut usable).unwrap();
         assert_eq!(a.unwrap().name, "a");
         let a = read_usable_element(&base, &mut context, false, &mut usable).unwrap();
@@ -909,7 +1020,7 @@ mod tests {
     fn one_element_per_read_leaves_the_rest_of_the_line() {
         let base = ChannelBase::with_string_source("<a/><b/>");
         let mut context = ReadContext::default();
-        let mut usable = |n: &str, _: Option<&str>| n == "a" || n == "b";
+        let mut usable = |e: &XmlElement| e.name == "a" || e.name == "b";
         let a = read_usable_element(&base, &mut context, false, &mut usable).unwrap();
         assert_eq!(a.unwrap().name, "a");
         assert_eq!(context.line.as_ref().map(|(l, i)| &l[*i..]), Some("<b/>"));
@@ -924,29 +1035,28 @@ mod tests {
 
     #[test]
     fn lines_join_with_nothing_between() {
-        let (results, _) = read_all("<a v=\"x\ny\"/>", false, &mut |n, _| n == "a");
+        let (results, _) = read_all("<a v=\"x\ny\"/>", false, &mut |e| e.name == "a");
         let a = results[0].as_ref().unwrap().as_ref().unwrap();
         assert_eq!(a.attrs, vec![("v".to_string(), "xy".to_string())]);
     }
 
     #[test]
     fn a_tag_split_across_source_lines_is_one_tag() {
-        let (results, _) = read_all("<Fra\nme/>", false, &mut |n, _| n == "Frame");
+        let (results, _) = read_all("<Fra\nme/>", false, &mut |e| e.name == "Frame");
         assert_eq!(names(&results), ["Frame", "None"]);
     }
 
     #[test]
     fn empty_lines_are_skipped() {
-        let (results, _) = read_all("\n\n<a\n\n/>\n\n", false, &mut |n, _| n == "a");
+        let (results, _) = read_all("\n\n<a\n\n/>\n\n", false, &mut |e| e.name == "a");
         assert_eq!(names(&results), ["a", "None"]);
     }
 
     #[test]
     fn a_wrapper_opened_in_one_read_closes_in_the_next() {
-        let (results, context) =
-            read_all("<w xmlns:p=\"u\"><p:a/><p:a/></w>", true, &mut |n, ns| {
-                n == "a" && ns == Some("u")
-            });
+        let (results, context) = read_all("<w xmlns:p=\"u\"><p:a/><p:a/></w>", true, &mut |e| {
+            e.name == "a" && e.namespace.as_deref() == Some("u")
+        });
         assert_eq!(names(&results), ["a", "a", "None"]);
         for r in &results[..2] {
             let a = r.as_ref().unwrap().as_ref().unwrap();
@@ -980,7 +1090,7 @@ mod tests {
              \"<stc:Foo xmlns:stc=\"http://www.ivoa.net/xml/STC/stc-v1.30.xsd\"/>\"."
         );
         // With Skip set the same document gives its Frame.
-        let (results, _) = read_all("<foo/><Frame/>", true, &mut |n, _| n == "Frame");
+        let (results, _) = read_all("<foo/><Frame/>", true, &mut |e| e.name == "Frame");
         assert_eq!(names(&results), ["Frame", "None"]);
     }
 
@@ -1003,7 +1113,7 @@ mod tests {
 
     #[test]
     fn text_at_the_end_of_the_source_is_dropped() {
-        let (results, _) = read_all("<a/>junk", false, &mut |n, _| n == "a");
+        let (results, _) = read_all("<a/>junk", false, &mut |e| e.name == "a");
         assert_eq!(names(&results), ["a", "None"]);
     }
 
@@ -1016,7 +1126,7 @@ mod tests {
             e.message(),
             "astRead(XmlChan): Cannot interpret the input data: \"<![CDATA[x]]>\"."
         );
-        let (results, _) = read_all(text, true, &mut |n, _| n == "Frame");
+        let (results, _) = read_all(text, true, &mut |e| e.name == "Frame");
         assert_eq!(names(&results), ["Frame", "None"]);
         let frame = results[0].as_ref().unwrap().as_ref().unwrap();
         // A usable element with no namespace takes the AST namespace.
@@ -1046,7 +1156,7 @@ mod tests {
         let (results, _) = read_all(
             "<?xml version=\"1.0\"?><!DOCTYPE a><!--c--><?pi x?><a/>",
             false,
-            &mut |n, _| n == "a",
+            &mut |e| e.name == "a",
         );
         assert_eq!(names(&results), ["a", "None"]);
     }
@@ -1068,7 +1178,7 @@ mod tests {
 
     #[test]
     fn text_split_at_references_is_one_decoded_item() {
-        let (results, _) = read_all("<a> x &amp;\n&#65;&lt; </a>", false, &mut |n, _| n == "a");
+        let (results, _) = read_all("<a> x &amp;\n&#65;&lt; </a>", false, &mut |e| e.name == "a");
         let a = results[0].as_ref().unwrap().as_ref().unwrap();
         assert_eq!(a.items, vec![XmlItem::Text(" x &A< ".to_string())]);
     }
@@ -1078,7 +1188,7 @@ mod tests {
         let expected = "astRead(XmlChan): End of XML input text reached whilst reading the \
                         content of element <w xmlns=\"http://www.starlink.ac.uk/ast/xml/\"/>.";
         // Left open by the read that returned `a`.
-        let (results, _) = read_all("<w><a/>", true, &mut |n, _| n == "a");
+        let (results, _) = read_all("<w><a/>", true, &mut |e| e.name == "a");
         assert_eq!(names(&results), ["a", "Err(Xmlwf)"]);
         let Err(e) = &results[1] else { unreachable!() };
         assert_eq!(e.message(), expected);
@@ -1137,7 +1247,9 @@ mod tests {
     /// The outcome of each read of `text` with Frame and UnitMap usable, and
     /// the message of the error that ends them, if any.
     fn read_objects(text: &str, skip: bool) -> (Vec<String>, Option<String>) {
-        let (results, context) = read_all(text, skip, &mut |n, _| n == "Frame" || n == "UnitMap");
+        let (results, context) = read_all(text, skip, &mut |e| {
+            e.name == "Frame" || e.name == "UnitMap"
+        });
         // A read that gives no element ends the document.
         assert!(context.open.is_empty(), "{text}");
         let message = match results.last() {
@@ -1326,14 +1438,14 @@ mod tests {
         // the line.
         let base = ChannelBase::with_string_source("<a/><b/>");
         let mut context = ReadContext::default();
-        let mut usable = |n: &str, _: Option<&str>| n == "b";
+        let mut usable = |e: &XmlElement| e.name == "b";
         assert!(read_usable_element(&base, &mut context, false, &mut usable).is_err());
         let b = read_usable_element(&base, &mut context, false, &mut usable).unwrap();
         assert_eq!(b.unwrap().name, "b");
         // So does an explicit discard after a read that leaves elements open.
         let base = ChannelBase::with_string_source("<w><a/><b/></w>");
         let mut context = ReadContext::default();
-        let mut usable = |n: &str, _: Option<&str>| n == "a" || n == "b";
+        let mut usable = |e: &XmlElement| e.name == "a" || e.name == "b";
         let a = read_usable_element(&base, &mut context, true, &mut usable).unwrap();
         assert_eq!(a.unwrap().name, "a");
         context.discard_document();
@@ -1361,8 +1473,12 @@ mod tests {
 
     /// The test a Channel reading AST Objects makes: the element is in the
     /// AST namespace or in none.
-    fn ast_usable(name: &str, namespace: Option<&str>) -> bool {
-        name == "Frame" && namespace.is_none_or(|ns| ns == super::super::XMLNS)
+    fn ast_usable(elem: &XmlElement) -> bool {
+        elem.name == "Frame"
+            && elem
+                .namespace
+                .as_deref()
+                .is_none_or(|ns| ns == super::super::XMLNS)
     }
 
     #[test]
@@ -1385,9 +1501,9 @@ mod tests {
     #[test]
     fn an_unbound_prefix_keeps_no_namespace() {
         let mut seen = Vec::new();
-        let (results, _) = read_all("<p:Frame></p:Frame>", false, &mut |n, ns| {
-            seen.push(ns.map(str::to_string));
-            ast_usable(n, ns)
+        let (results, _) = read_all("<p:Frame></p:Frame>", false, &mut |e| {
+            seen.push(e.namespace.clone());
+            ast_usable(e)
         });
         assert_eq!(names(&results), ["Frame", "None"]);
         assert_eq!(seen, [None]);
@@ -1411,7 +1527,7 @@ mod tests {
     fn a_clone_of_the_context_is_empty() {
         let base = ChannelBase::with_string_source("<w><a/><a/></w>");
         let mut context = ReadContext::default();
-        let a = read_usable_element(&base, &mut context, true, &mut |n, _| n == "a").unwrap();
+        let a = read_usable_element(&base, &mut context, true, &mut |e| e.name == "a").unwrap();
         assert!(a.is_some());
         assert!(context.line.is_some());
         assert_eq!(context.open.len(), 1);

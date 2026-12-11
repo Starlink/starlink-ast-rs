@@ -24,8 +24,9 @@
 //!   Native text by putting those values in quotes:
 //!   `<_attribute name="Title" quoted="true" value="A new title"/>`.
 //! - [`XmlFormat::Ivoa`]: an early draft (V1.20) of the IVOA STC-X schema.
-//!   It can be set, saved and loaded, but no Object is read or written in
-//!   it (see "What is not supported" below).
+//!   Objects are read from documents in it (see "Reading STC-X documents"
+//!   below) but are not written in it: a write with this format writes the
+//!   NATIVE form.
 //!
 //! Unless the attribute is set, the format follows the last document read:
 //! IVOA if it held an element in an IVOA namespace, QUOTED if one of its
@@ -138,10 +139,45 @@
 //! [`ReportLevel`](ChannelConfig::report_level) say, as is a value that is
 //! not a number where a number is expected.
 //!
+//! # Reading STC-X documents
+//!
+//! An element in an IVOA namespace, one whose URI holds `STC`, `stc`, `IVOA`
+//! or `ivoa`, is read as a description in the V1.20 draft of STC-X.
+//! An Object is made from an `STCResourceProfile`, `SearchLocation`,
+//! `CatalogEntryLocation` or `ObservationLocation` element, which give an
+//! [`StcResourceProfile`](crate::regions::StcResourceProfile),
+//! [`StcSearchLocation`](crate::regions::StcSearchLocation),
+//! [`StcCatalogEntryLocation`](crate::regions::StcCatalogEntryLocation) and
+//! [`StcObsDataLocation`](crate::regions::StcObsDataLocation) respectively,
+//! from an `ObsDataLocation` element, which gives an `StcObsDataLocation`
+//! holding the observatory position, and from an `AstroCoordSystem`,
+//! `TimeFrame`, `SpaceFrame`, `SpectralFrame` or `RedshiftFrame` element,
+//! which gives the Frame it describes.
+//! Any other IVOA element is one from which no Object can be made, passed
+//! over with Skip set.
+//!
+//! STC-X describes much that AST cannot represent.
+//! What a reader ignores, or replaces with a default, is reported as a
+//! warning at level 1 of [`ReportLevel`](ChannelConfig::report_level),
+//! available from [`Channel::warnings`] after the read; with
+//! [`Strict`](ChannelConfig::strict) set, each such condition is instead the
+//! error [`ErrorCode::Badin`].
+//! What a reader cannot read at all is an error whatever Strict says.
+//!
 //! # What is not supported
 //!
-//! No Object is read from an element in the IVOA format: such an element is
-//! passed over with Skip set and is an error without it.
+//! STC-X 1.30, the namespace of the adopted standard.
+//! An element in the namespace of STC-X 1.30 (a URI holding `stc-v1.30`)
+//! whose name would make an Object in V1.20 is refused when the format is
+//! IVOA, whether set or taken from the document, with [`ErrorCode::Badin`]
+//! and the message
+//! `astRead(XmlChan): The document's namespace "<uri>" is STC-X 1.30;
+//! XmlChan reads only the V1.20 draft of STC-X.`, with Skip set or clear.
+//! With XmlFormat set to NATIVE or QUOTED, such an element is read as a
+//! description in that format instead, which fails as no class has its
+//! name.
+//!
+//! No Object is written in the IVOA format.
 //!
 //! # Differences from the C library
 //!
@@ -176,6 +212,40 @@
 //!   the elements around it, fails the read with [`ErrorCode::Lderr`], where
 //!   the C library reads on until its stack overflows.
 //!   Objects nested as deep as a Native dump may hold them still read.
+//! - An element in the namespace of STC-X 1.30 is refused, as described in
+//!   "What is not supported", where the C library reads it with its V1.20
+//!   readers and makes from it what it can.
+//! - The text of a processing instruction quoted in an error message is
+//!   written `<?target data?>`, where the C library writes the target and
+//!   then the data after a space.
+//! - The tag quoted in an error message about an element keeps its
+//!   `definedby` attribute, which the C library leaves out.
+//! - The text of an STC-X `<Equinox>` element is applied as it is read,
+//!   where the C library cuts it at its first newline and strips quotes
+//!   around it; the two differ only for text over several lines.
+//! - A value an STC-X reader cuts to a length, such as a tag or an item
+//!   quoted in a message, is never cut inside a character of several bytes:
+//!   the cut falls before it, where the C library cuts bytes.
+//! - An STC-X observatory longitude or latitude whose text cannot be read
+//!   as an angle fails the read with [`ErrorCode::Attin`], where the C
+//!   library reports a bad attribute name.
+//! - Defects of the C library's STC-X readers that crash, dereference a
+//!   missing element or read a value never set are not mirrored: the port
+//!   fails the read with an error, or leaves the value unset or empty.
+//!   Nor are two that change the values read: the reference position of an
+//!   `AstroCoordArea` is formatted with each value on its own axis, and a
+//!   Circle's center and radius are converted out of place, where the C
+//!   library's conversion overwrites its own input.
+//! - Oddities of the C library's STC-X readers are kept, including some
+//!   that change the Object read: a per-axis unit list such as `deg deg` is
+//!   given whole to the unit mapper when a Circle's center and radius are
+//!   converted; the unit of a two- or three-dimensional interval is given
+//!   to its first axis only; and the test for an angular redshift unit is
+//!   made with its operands reversed, so that only an empty `unit` fails
+//!   the read and an angular unit such as `deg` is read without a report.
+//!   The wording of some warnings, typos included, is kept too.
+//! - `docs/issues/c-library-quirks.md` in the source repository lists each
+//!   STC-X reader defect and oddity, and says which the port mirrors.
 //!
 //! # See also
 //!
@@ -194,10 +264,15 @@
 // The third is xmlchan.c `OutputText` (:6031-6195); see
 // `write::output_text`.
 //
-// The IVOA (STC-X) readers are not ported: the element-to-Object readers of
-// xmlchan.c:498-2168 and :2511-4038 (AstroCoordSystemReader,
-// AstroCoordAreaReader, StcMetadataReader and the rest). teststc.c, which
-// reads STC-X documents through an XmlChan, is what would expose them.
+// The IVOA (STC-X) readers, the element-to-Object readers of
+// xmlchan.c:498-2168 and :2511-4038, are in `ivoa`. The C defects they do
+// not mirror, and the oddities they do (CircleReader's whole `unit="deg deg"`
+// list given to the unit mapper, RedshiftSys's reversed `strstr`, the
+// "Assuminga" warning), are in docs/issues/c-library-quirks.md. The
+// differences listed above: the processing-instruction text is xmlchan.c
+// :9002, `GetTag`'s `definedby` stripping :5095-5108, the Equinox text
+// object.c `astSet` :5022-5055, and the ObsLon/ObsLat routing ends in
+// AST__BADAT where the port gives AST__ATTIN (`reg_set_obs` in ivoa/stc.rs).
 
 use std::io;
 use std::path::Path;
@@ -206,7 +281,7 @@ use std::sync::Arc;
 use super::base::ChannelBase;
 use super::source_sink::{FileSink, FileSource};
 use super::{Channel, ChannelConfig, Sink, Source};
-use crate::error::{AstError, AstResult, ErrorCode};
+use crate::error::{AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
 use crate::mappings::intramap::with_registry;
 use crate::serial::node::with_read_channel;
@@ -214,6 +289,7 @@ use crate::serial::{
     AnyObject, Node, Serializable, any_object_from_node, any_object_to_node, has_loader,
 };
 
+mod ivoa;
 mod read;
 mod tree;
 mod write;
@@ -589,14 +665,23 @@ impl XmlChan {
             format_default,
             ..
         } = self;
-        // C: xmlchan.c `IsUsable` (:5217-5314).
-        let mut usable = |name: &str, namespace: Option<&str>| match namespace {
-            Some(uri) if read::is_ivoa_namespace(uri) => {
+        // C: xmlchan.c `IsUsable` (:5217-5314). An element in an IVOA
+        // namespace makes the format default IVOA, whether or not it is
+        // usable.
+        let mut usable = |elem: &tree::XmlElement| {
+            let mut result = false;
+            let class = ivoa::find_ivoa_class(elem);
+            if class.is_ivoa {
+                if class.reader.is_some() {
+                    result = true;
+                }
                 *format_default = XmlFormat::Ivoa;
-                false
             }
-            None => has_loader(name),
-            Some(uri) => uri == XMLNS && has_loader(name),
+            let uri = elem.namespace.as_deref();
+            if !result && uri.is_none_or(|uri| uri == XMLNS) {
+                result = has_loader(&elem.name);
+            }
+            result
         };
         let Some(elem) = tree::read_usable_element(base, context, skip, &mut usable)? else {
             return Ok(None);
@@ -612,17 +697,24 @@ impl XmlChan {
     /// used everything in it.
     // C: xmlchan.c `MakeAstFromXml` (:5319-5442) and `Remove` (:8900).
     fn make_object(&mut self, elem: &tree::XmlElement) -> AstResult<AnyObject> {
-        // C: xmlchan.c:5392-5396; no IVOA reader is ported, so every element
-        // read in the IVOA format is one C has no reader for.
+        // C: xmlchan.c:5380-5396. C reads an element of any IVOA namespace
+        // with its V1.20 readers; refusing STC-X 1.30 is the port's own.
+        // The readers use the element without taking items out of it, so
+        // there is no leftover report, which C prevents by deleting every
+        // item after the reader returns.
         if self.xml_format() == XmlFormat::Ivoa {
-            return Err(AstError::new(
-                ErrorCode::Inter,
-                format!(
-                    "astRead(XmlChan): MakeAstFromIVOA does not support IVOA class \"{}\" \
-                     (internal AST programming error).",
-                    elem.name
-                ),
-            ));
+            let class = ivoa::find_ivoa_class(elem);
+            if class.version == Some(ivoa::StcxVersion::V1_30) {
+                return Err(ivoa::v1_30_refusal(
+                    elem.namespace.as_deref().unwrap_or_default(),
+                ));
+            }
+            if class.is_ivoa
+                && let Some(reader) = class.reader
+            {
+                return reader(self, elem);
+            }
+            return Err(ivoa::no_reader(elem));
         }
         let mut saw_quoted = false;
         let node = read::node_from_element(elem, &mut saw_quoted)?;
@@ -655,9 +747,15 @@ impl Channel for XmlChan {
     ///   the Object does not use.
     /// - [`ErrorCode::Xmlwf`] for text that is not well-formed XML, and
     ///   [`ErrorCode::Xmlcm`] for character data outside every element.
-    /// - [`ErrorCode::Inter`] when the format is IVOA, which no Object is
-    ///   read in.
-    /// - The error of the loader of the Object's class.
+    /// - [`ErrorCode::Badin`] for an element in the namespace of STC-X 1.30
+    ///   when the format is IVOA, and for an STC-X document a reader refuses:
+    ///   one that does not hold what the reader needs, or, with Strict set,
+    ///   one that holds what AST cannot represent.
+    /// - [`ErrorCode::Inter`] when the format is IVOA and the element is not
+    ///   an IVOA element from which an Object can be made, as for a NATIVE
+    ///   document read with XmlFormat set to IVOA.
+    /// - The error of the loader of the Object's class, or of making the
+    ///   Object an STC-X document describes.
     // C: xmlchan.c `Read` (:7048-7135).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
         self.base.take_read_error()?;

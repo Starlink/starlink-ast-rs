@@ -226,11 +226,18 @@ pub fn c_value_eq(got: f64, want: f64) -> bool {
 /// The comparison [`c_value_eq`] makes off the capture platform: within
 /// [`LIBM_RTOL`] and [`LIBM_ATOL`], with a bad value or NaN matching nothing.
 pub fn within_libm_rounding(got: f64, want: f64) -> bool {
+    within_tolerance(got, want, LIBM_RTOL, LIBM_ATOL)
+}
+
+/// Whether `got` is within `rtol` of `want` relatively, with the absolute
+/// floor `atol`; a bad value, an infinity or a NaN matches only by equality,
+/// as with `==`.
+pub fn within_tolerance(got: f64, want: f64, rtol: f64, atol: f64) -> bool {
     let bad = starlink_ast::constants::BAD_VALUE;
     if !got.is_finite() || !want.is_finite() || got == bad || want == bad {
         return got == want;
     }
-    (got - want).abs() <= LIBM_ATOL + LIBM_RTOL * want.abs()
+    (got - want).abs() <= atol + rtol * want.abs()
 }
 
 /// [`c_value_eq`] element by element, with equal lengths.
@@ -515,6 +522,12 @@ pub fn corpus_text_eq(got: &str, want: &str) -> bool {
 /// tokens, numeric tokens agreeing within libm rounding and every other
 /// token identical.
 pub fn tokens_within_libm_rounding(got: &str, want: &str) -> bool {
+    tokens_within(got, want, LIBM_RTOL, LIBM_ATOL)
+}
+
+/// [`tokens_within_libm_rounding`] with the tolerances `rtol` and `atol` in
+/// place of libm rounding's.
+pub fn tokens_within(got: &str, want: &str, rtol: f64, atol: f64) -> bool {
     let (g, w): (Vec<&str>, Vec<&str>) = (got.split('\n').collect(), want.split('\n').collect());
     g.len() == w.len()
         && g.iter().zip(&w).all(|(gl, wl)| {
@@ -525,10 +538,20 @@ pub fn tokens_within_libm_rounding(got: &str, want: &str) -> bool {
                     a == b
                         || matches!(
                             (a.parse::<f64>(), b.parse::<f64>()),
-                            (Ok(x), Ok(y)) if within_libm_rounding(x, y)
+                            (Ok(x), Ok(y)) if within_tolerance(x, y, rtol, atol)
                         )
                 })
         })
+}
+
+/// [`corpus_text_eq`] for one line of a corpus text whose values C computes
+/// through a step that amplifies libm rounding: identical on Linux x86_64,
+/// and within `rtol` (with [`LIBM_ATOL`]) elsewhere, where the line's other
+/// tokens must still be identical.
+pub fn corpus_line_within(got: &str, want: &str, rtol: f64) -> bool {
+    got == want
+        || (!cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            && tokens_within(got, want, rtol, LIBM_ATOL))
 }
 
 /// Assert [`corpus_text_eq`], reporting both texts and `what` on failure.

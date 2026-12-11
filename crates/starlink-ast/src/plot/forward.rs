@@ -385,7 +385,6 @@ impl Frame for Plot {
     fn attr_axis_mut(&mut self, _axis: usize) -> AstResult<axis::AxisHandleMut<'_>> {
         Frame::attr_axis_mut(&mut self.frameset, _axis)
     }
-    #[cfg(feature = "attribute-strings")]
     fn primary_frame_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
         Frame::primary_frame_mut(&mut self.frameset, axis)
     }

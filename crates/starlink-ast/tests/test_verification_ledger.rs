@@ -672,6 +672,29 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_xmlchan_corpus.rs",
+        "XML_IVOA_EXCLUDED",
+        0,
+        "empty: every ivoa row reads to its dump and warnings and every IVOA \
+         rejected row fails as its error file says; teststc-eg7 and teststc-eg8 \
+         were listed while C's dumps held values from its MathMap transforming \
+         in place (c-library-quirks.md), fixed upstream at 25a8d20c. The table \
+         survives so a row the port cannot read as C does has a home. Gated by \
+         excluded_ivoa_rows_still_differ",
+    ),
+    (
+        "test_xmlchan_corpus.rs",
+        "XML_IVOA_CORNER_LICENSED",
+        1,
+        "teststc-eg4: the six X5 and X6 corner lines of its three sky Boxes \
+         re-centred on the AstroCoordArea, which C's GeoCorner finds from a \
+         probe point 1e-4 of the half-length away, so libm rounding grows a \
+         million-fold and another platform's corner lands about 1e-12 rad \
+         away; the port does the same and matches C bit for bit on Linux \
+         x86_64, where the lines are held exactly, and within 1e-11 elsewhere. \
+         Gated by licensed_ivoa_lines_still_need_their_tolerance",
+    ),
+    (
+        "test_xmlchan_corpus.rs",
         "XML_EXACT_EXCLUDED",
         0,
         "empty: every corpus case is written byte for byte. The table survives so a \
@@ -957,11 +980,19 @@ fn no_relaxation_hides_outside_the_ledger() {
         "UNTRANSFORMABLE",
         "DIVERGENCES",
     ];
+    // Lists whose names match a marker but which classify rather than relax,
+    // each with the test that is its gate. They take no ledger row.
+    const NOT_RELAXATIONS: &[(&str, &str)] = &[
+        // The IVOA readers whose element no corpus document names: a
+        // classification of readers, not a relaxation of a comparison. Its
+        // gate is `ungated_readers_have_no_document_and_gated_readers_have_one`.
+        ("test_xmlchan_corpus.rs", "IVOA_READERS_UNGATED"),
+    ];
     let mut unlisted = Vec::new();
     for (path, file) in scanned_test_files() {
         let src = std::fs::read_to_string(&path).expect("test source readable");
         for line in src.lines() {
-            let Some(rest) = line.trim_start().strip_prefix("const ") else {
+            let Some(rest) = strip_visibility(line.trim_start()).strip_prefix("const ") else {
                 continue;
             };
             let name: String = rest
@@ -969,6 +1000,9 @@ fn no_relaxation_hides_outside_the_ledger() {
                 .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
                 .collect();
             if name.is_empty() || !MARKERS.iter().any(|m| name.contains(m)) {
+                continue;
+            }
+            if NOT_RELAXATIONS.contains(&(file.as_str(), name.as_str())) {
                 continue;
             }
             if !listed.contains_key(&(file.as_str(), name.as_str())) {
@@ -983,4 +1017,20 @@ fn no_relaxation_hides_outside_the_ledger() {
          PLAN.md §6:\n  {}",
         unlisted.join("\n  ")
     );
+}
+
+/// `line` with a leading `pub` or `pub(...)` visibility and the space after it
+/// removed, or `line` unchanged when it has none.
+fn strip_visibility(line: &str) -> &str {
+    let Some(rest) = line.strip_prefix("pub") else {
+        return line;
+    };
+    let rest = match rest.strip_prefix('(') {
+        Some(inner) => match inner.find(')') {
+            Some(end) => &inner[end + 1..],
+            None => return line,
+        },
+        None => rest,
+    };
+    rest.strip_prefix(' ').unwrap_or(line)
 }

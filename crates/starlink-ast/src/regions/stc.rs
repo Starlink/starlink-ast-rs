@@ -211,8 +211,9 @@ impl StcKind for ObsDataLocation {
 /// observation, not the observatory.
 /// The observatory position is a [`PointList`] that [`obs`](Stc::obs)
 /// returns.
-/// The builder gives an StcObsDataLocation no position, as C's constructor
-/// does; one that has a position comes from reading a dump that holds it.
+/// The builder gives an StcObsDataLocation no position unless
+/// [`StcBuilder::obs`] gives it one; reading a dump or an STC-X
+/// `ObsDataLocation` that holds one also gives it a position.
 /// For a terrestrial observatory, the
 /// [ObsLon](crate::frames::Frame::obs_lon) and
 /// [ObsLat](crate::frames::Frame::obs_lat) attributes of the encapsulated
@@ -308,6 +309,7 @@ pub struct Stc<K: StcKind> {
 pub struct StcBuilder<K: StcKind> {
     region: DynRegion,
     coords: Vec<KeyMap>,
+    obs: Option<PointList>,
     kind: PhantomData<K>,
 }
 
@@ -331,6 +333,7 @@ impl<K: StcKind> StcBuilder<K> {
         StcBuilder {
             region,
             coords: Vec::new(),
+            obs: None,
             kind: PhantomData,
         }
     }
@@ -389,7 +392,7 @@ impl<K: StcKind> StcBuilder<K> {
             data,
             region: reg.clone_region(),
             coords: Vec::new(),
-            obs: None,
+            obs: self.obs,
             kind: PhantomData,
         };
 
@@ -409,6 +412,24 @@ impl<K: StcKind> StcBuilder<K> {
             new.coords.push(made);
         }
         Ok(new)
+    }
+}
+
+impl StcBuilder<ObsDataLocation> {
+    /// Give the StcObsDataLocation the position of its observatory, a
+    /// PointList in any coordinate system.
+    ///
+    /// The position is held as it is given, not mapped into the
+    /// encapsulated Region's Frame.
+    /// Without this call the StcObsDataLocation has no observatory
+    /// position.
+    // C: stcobsdatalocation.c `StcSetObs` (:331-375), which stores a clone
+    // of the pointer, after the Stc is made. It is a protected function,
+    // with no public documentation header, so it carries no doc alias (the
+    // C documentation gates allow aliases only of public headers).
+    pub fn obs(mut self, obs: PointList) -> Self {
+        self.obs = Some(obs);
+        self
     }
 }
 
