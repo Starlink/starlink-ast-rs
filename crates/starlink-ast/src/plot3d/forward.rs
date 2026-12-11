@@ -397,7 +397,6 @@ impl Frame for Plot3D {
     fn attr_axis_mut(&mut self, _axis: usize) -> AstResult<axis::AxisHandleMut<'_>> {
         Frame::attr_axis_mut(self.plot.frameset_mut(), _axis)
     }
-    #[cfg(feature = "attribute-strings")]
     fn primary_frame_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
         Frame::primary_frame_mut(self.plot.frameset_mut(), axis)
     }

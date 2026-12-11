@@ -43,7 +43,10 @@
 // has a caller, and is then removed.
 #![cfg_attr(not(test), expect(dead_code, reason = "the STC-X readers are stubs"))]
 
+mod coord_area;
+mod coords;
 mod frames;
+mod regions;
 
 use super::XmlChan;
 use super::tree::{XmlElement, XmlItem};
@@ -218,14 +221,26 @@ impl XmlChan {
                 format!("astRead(XmlChan): Warning whilst reading {article} {name} element: {msg}");
             self.base.add_warning("XmlChan", 1, &text, "astRead")
         } else {
-            Err(AstError::new(
-                ErrorCode::Badin,
-                format!(
-                    "astRead(XmlChan): Failed to read {} element: {msg}",
-                    get_tag(elem)
-                ),
-            ))
+            Err(self.fail(elem, msg))
         }
+    }
+
+    /// The error of a condition `msg` met in reading `elem` that stops the
+    /// read: [`ErrorCode::Badin`]
+    /// `astRead(XmlChan): Failed to read <tag> element: <msg>`, `<tag>` the
+    /// element's opening tag, as [`report`](Self::report) gives it for a
+    /// [`Severity::Failure`].
+    // C: xmlchan.c `Report` (:9017-9076), its FAILURE severity, which always
+    // ends in `astError`; a reader returns this error at once, where C goes
+    // on with the status set.
+    pub(crate) fn fail(&self, elem: &XmlElement, msg: &str) -> AstError {
+        AstError::new(
+            ErrorCode::Badin,
+            format!(
+                "astRead(XmlChan): Failed to read {} element: {msg}",
+                get_tag(elem)
+            ),
+        )
     }
 }
 

@@ -75,12 +75,7 @@ pub(crate) fn astro_coord_system_reader(
     }
     let mut comp = comp.into_iter();
     let Some(mut new) = comp.next() else {
-        chan.report(
-            elem,
-            Severity::Failure,
-            "contains no usable coordinate axes",
-        )?;
-        unreachable!("a reported failure is an error");
+        return Err(chan.fail(elem, "contains no usable coordinate axes"));
     };
     for frame in comp {
         new = Box::new(CmpFrame::new(new, frame)?);
@@ -190,8 +185,7 @@ pub(crate) fn time_scale_reader(chan: &mut XmlChan, elem: &XmlElement) -> AstRes
         "LST" => TimeScale::Lmst,
         _ => {
             let buff = c_buffer(format!("contains unsupported timescale {tstxt}"), 80);
-            chan.report(elem, Severity::Failure, &buff)?;
-            unreachable!("a reported failure is an error");
+            return Err(chan.fail(elem, &buff));
         }
     };
     Ok(result)
@@ -254,22 +248,17 @@ pub(crate) fn space_frame_reader(chan: &mut XmlChan, elem: &XmlElement) -> AstRe
         }
     }
     let (sys, need_eq) = if axes_elem.name != "SPHERICAL" {
-        chan.report(
+        return Err(chan.fail(
             elem,
-            Severity::Failure,
             "contains non-spherical spatial coords (currently unsupported by AST)",
-        )?;
-        unreachable!("a reported failure is an error");
+        ));
     } else if !ignore_h && super::attr_value_i(chan, axes_elem, "coord_naxes", 2)? != 2 {
-        chan.report(
+        return Err(chan.fail(
             elem,
-            Severity::Failure,
             "contains 3D spherical spatial coords (currently unsupported by AST)",
-        )?;
-        unreachable!("a reported failure is an error");
+        ));
     } else if super::attr_value_b(chan, axes_elem, "coord_vel", false)? {
-        chan.report(elem, Severity::Failure, "contains velocity coords")?;
-        unreachable!("a reported failure is an error");
+        return Err(chan.fail(elem, "contains velocity coords"));
     } else if name == "GALACTIC_II" {
         (SkySystem::Galactic, false)
     } else if name == "SUPER_GALACTIC" {
@@ -359,37 +348,32 @@ pub(super) fn space_frame_object(chan: &mut XmlChan, elem: &XmlElement) -> AstRe
 
 /// The spectral system the units `unit` measure: frequency when they
 /// convert to `Hz`, else wavelength for `m`, energy for `J` and wave
-/// number for `m^-1`, and `None` when they convert to none of them.
+/// number for `m^-1`.
 ///
 /// # Errors
 ///
-/// [`ErrorCode::Badin`], through [`XmlChan::report`], for units that give
-/// no system when `report` is set, and the error of reading the units.
+/// [`ErrorCode::Badin`], through [`XmlChan::fail`], for units that give no
+/// system, and the error of reading the units.
 // C: xmlchan.c `SpecSys` (:9701-9800). The failure message is formatted
-// into a 200-byte buffer; `None` is C's AST__BADSYSTEM.
-pub(crate) fn spec_sys(
-    chan: &mut XmlChan,
-    elem: &XmlElement,
-    unit: &str,
-    report: bool,
-) -> AstResult<Option<SpecSystem>> {
-    let mut sys = None;
+// into a 200-byte buffer. C's `report` argument is 1 at both its call
+// sites (:9927, :10320), so the port has none and always reports: C's
+// FAILURE report is the error returned, in place of AST__BADSYSTEM.
+pub(crate) fn spec_sys(chan: &XmlChan, elem: &XmlElement, unit: &str) -> AstResult<SpecSystem> {
     if unit_mapper(unit, "Hz")?.is_some() {
-        sys = Some(SpecSystem::Freq);
+        Ok(SpecSystem::Freq)
     } else if unit_mapper(unit, "m")?.is_some() {
-        sys = Some(SpecSystem::Wavelen);
+        Ok(SpecSystem::Wavelen)
     } else if unit_mapper(unit, "J")?.is_some() {
-        sys = Some(SpecSystem::Energy);
+        Ok(SpecSystem::Energy)
     } else if unit_mapper(unit, "m^-1")?.is_some() {
-        sys = Some(SpecSystem::Wavenum);
-    } else if report {
+        Ok(SpecSystem::Wavenum)
+    } else {
         let buff = c_buffer(
             format!("contains unsupported spectral units \"{unit}\""),
             200,
         );
-        chan.report(elem, Severity::Failure, &buff)?;
+        Err(chan.fail(elem, &buff))
     }
-    Ok(sys)
 }
 
 /// The standard of rest an STC-X reference position element names, the
@@ -522,35 +506,26 @@ pub(crate) fn redshift_frame_reader(chan: &mut XmlChan, elem: &XmlElement) -> As
         if scan.el[1][0].text() == Some("OPTICAL") {
             SpecSystem::Redshift
         } else {
-            chan.report(
+            return Err(chan.fail(
                 elem,
-                Severity::Failure,
                 "specifies dimensionless redshift (z) but has non-optical \
                  <DopplerDefinition>",
-            )?;
-            unreachable!("a reported failure is an error");
+            ));
         }
     } else {
         match scan.el[1][0].text() {
             None => {
-                chan.report(
+                return Err(chan.fail(
                     elem,
-                    Severity::Failure,
                     "contains a <DopplerDefinition> element which is not simply \
                      character data",
-                )?;
-                unreachable!("a reported failure is an error");
+                ));
             }
             Some("OPTICAL") => SpecSystem::Voptical,
             Some("RADIO") => SpecSystem::Vradio,
             Some("RELATIVISTIC") => SpecSystem::Vrel,
             Some(_) => {
-                chan.report(
-                    elem,
-                    Severity::Failure,
-                    "contains unsupported Doppler definition",
-                )?;
-                unreachable!("a reported failure is an error");
+                return Err(chan.fail(elem, "contains unsupported Doppler definition"));
             }
         }
     };
@@ -715,14 +690,10 @@ mod tests {
         let unit = spectral.attribute("unit").expect("unit");
         assert_eq!(unit, "keV");
         assert_eq!(
-            spec_sys(&mut chan, &spectral, unit, true).expect("keV"),
-            Some(SpecSystem::Energy)
+            spec_sys(&chan, &spectral, unit).expect("keV"),
+            SpecSystem::Energy
         );
-        assert_eq!(
-            spec_sys(&mut chan, &spectral, "deg", false).expect("deg"),
-            None
-        );
-        let err = spec_sys(&mut chan, &spectral, "deg", true).expect_err("deg");
+        let err = spec_sys(&chan, &spectral, "deg").expect_err("deg");
         assert_eq!(err.code(), ErrorCode::Badin);
         assert!(
             err.message()

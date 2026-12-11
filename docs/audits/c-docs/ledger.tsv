@@ -483,7 +483,7 @@ attribute	AlignSpecOffset	specframe.c	SpecFrame::align_spec_offset		yes	C's head
 attribute	AlignStdOfRest	specframe.c	SpecFrame::align_std_of_rest		yes
 attribute	RefDec	specframe.c	SpecFrame::ref_dec		yes	Radians on the Rust API; C's "dd:mm:ss.s" strings are for its string interface
 attribute	RefRA	specframe.c	SpecFrame::ref_ra		yes	Radians on the Rust API; C's "hh:mm:ss.ss" strings are for its string interface
-attribute	RestFreq	specframe.c	SpecFrame::rest_freq		yes	Hz on the Rust API where C's attribute is in GHz; C's strings giving a frequency, wavelength or energy with units are for its string interface
+attribute	RestFreq	specframe.c	SpecFrame::rest_freq; SpecFrame::set_rest_freq_in		yes	Hz on the Rust API where C's attribute is in GHz; C's strings giving a frequency, wavelength or energy with units are set_rest_freq_in, a value and its units
 attribute	SourceVel	specframe.c	SpecFrame::source_vel;SpecFrame::source_vel_cur		yes	source_vel gives a velocity in m/s, source_vel_cur in km/s as C's attribute does
 attribute	SourceVRF	specframe.c	SpecFrame::source_vrf		yes
 attribute	SourceSys	specframe.c	SpecFrame::source_sys		yes

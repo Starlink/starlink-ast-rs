@@ -9,6 +9,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.
 - `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.
   A write gives the XML the C library writes, byte for byte: each Object an element named after its class, each value an `_attribute` element, and, in the QUOTED format, `quoted="true"` on each string value.
   The `XmlFormat`, `XmlLength` and `XmlPrefix` attributes (`XmlChan::xml_format`, `xml_length` and `xml_prefix`, with their `set_`, `test_` and `clear_` forms) select the format, the longest line passed to the sink and a namespace prefix for every element; an unset XmlFormat follows the last document read, as in the C library.

@@ -845,6 +845,24 @@ impl SpecFrame {
         self.rest_freq = Some(hz);
     }
 
+    /// Set RestFreq from a value in the units `unit`: a frequency, or a
+    /// wavelength or an energy, taken as the frequency of light of that
+    /// wavelength or photon energy; see [`rest_freq`](SpecFrame::rest_freq).
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Attin`] for a wavelength of zero, a bad wavelength or
+    /// energy, and units that are not a frequency, a wavelength or an
+    /// energy.
+    // C: specframe.c `SetAttrib`, the RestFreq setting with units, after
+    // the value and units are read.
+    #[doc(alias = "RestFreq")]
+    pub fn set_rest_freq_in(&mut self, value: f64, unit: &str) -> AstResult<()> {
+        let hz = rest_freq_hz(value, unit, "SpecFrame")?;
+        self.set_rest_freq(hz);
+        Ok(())
+    }
+
     /// Whether RestFreq is set; see [`rest_freq`](SpecFrame::rest_freq).
     pub fn test_rest_freq(&self) -> bool {
         self.rest_freq.is_some()
@@ -3098,6 +3116,68 @@ impl Serializable for SpecFrame {
         }
 
         Ok(sf)
+    }
+}
+
+/// The speed of light in m/s and Planck's constant in J.s, with the values
+/// the C library converts a rest wavelength or energy with.
+// C: AST__C and AST__H.
+const SPEED_OF_LIGHT: f64 = 2.99792458e8;
+const PLANCK: f64 = 6.6260755e-34;
+
+/// A rest frequency in Hz from a number and the unit that follows it: a
+/// frequency, a wavelength or an energy, as C's SpecFrame reads the RestFreq
+/// attribute; `class` names the Frame class in the errors.
+///
+/// # Errors
+///
+/// [`ErrorCode::Attin`] for a wavelength of zero, a bad wavelength or
+/// energy, and units that are not a frequency, wavelength or energy.
+// C: specframe.c `SetAttrib`, the RestFreq setting with units.
+pub(crate) fn rest_freq_hz(value: f64, unit: &str, class: &str) -> AstResult<f64> {
+    let shown = || {
+        format!(
+            "{} {unit}",
+            crate::frames::axis_format::sprintf_double("%g", value)
+        )
+    };
+    if let Some(map) = unit_mapper(unit, "Hz")? {
+        crate::attributes::tran1(map.as_ref(), value)
+    } else if let Some(map) = unit_mapper(unit, "m")? {
+        let metres = crate::attributes::tran1(map.as_ref(), value)?;
+        if metres != BAD_VALUE && metres != 0.0 {
+            Ok(SPEED_OF_LIGHT / metres)
+        } else {
+            Err(AstError::new(
+                ErrorCode::Attin,
+                format!(
+                    "astSetAttrib({class}): Invalid rest wavelength \"{}\" supplied.",
+                    shown()
+                ),
+            ))
+        }
+    } else if let Some(map) = unit_mapper(unit, "J")? {
+        let joules = crate::attributes::tran1(map.as_ref(), value)?;
+        if joules != BAD_VALUE {
+            Ok(joules * (1.0 / PLANCK))
+        } else {
+            Err(AstError::new(
+                ErrorCode::Attin,
+                format!(
+                    "astSetAttrib({class}): Invalid rest energy \"{}\" supplied.",
+                    shown()
+                ),
+            ))
+        }
+    } else {
+        Err(AstError::new(
+            ErrorCode::Attin,
+            format!(
+                "astSetAttrib({class}): Rest frequency given in an unsupported system of units \
+                 \"{}\".",
+                shown()
+            ),
+        ))
     }
 }
 

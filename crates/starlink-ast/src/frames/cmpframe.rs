@@ -557,7 +557,6 @@ impl Frame for CmpFrame {
     cmp_frame_axis_attrs!();
     cmp_frame_plot_methods!();
 
-    #[cfg(feature = "attribute-strings")]
     fn primary_frame_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
         let internal = self.perm[axis];
         let n1 = self.naxes1();
