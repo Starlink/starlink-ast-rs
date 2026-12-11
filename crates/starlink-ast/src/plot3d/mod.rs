@@ -656,6 +656,15 @@ impl Plot3D {
         Ok(())
     }
 
+    /// The FrameSet this Plot3D is.
+    ///
+    /// There is no mutable counterpart: a change made to the FrameSet
+    /// directly would not reach the inner Plots, which the Plot3D's own
+    /// setters bring up to date.
+    pub fn frameset(&self) -> &FrameSet {
+        self.plot.frameset()
+    }
+
     /// The inner Plot of `plane`.
     pub fn plane(&self, plane: Plane) -> &Plot {
         match plane {

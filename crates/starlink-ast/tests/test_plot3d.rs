@@ -692,6 +692,16 @@ fn plot3d_rejects_a_bad_box() {
     assert_eq!(messages.len(), 3, "{messages:?}");
 }
 
+/// A Plot3D is a FrameSet, as a Plot is: `frameset` gives the one
+/// `Frame::as_frameset` gives.
+#[test]
+fn plot3d_frameset_is_the_frameset_it_is() {
+    let p3d = crate::common::plot::plot3d_test1();
+    let fs = p3d.frameset();
+    assert!(std::ptr::eq(fs, Frame::as_frameset(&p3d).unwrap()));
+    assert_eq!(fs.nframe(), 4 + 1);
+}
+
 /// A Plot3D transforms as its FrameSet does: unlike a Plot, it does not
 /// normalise the positions it gives in the current Frame.
 #[test]
