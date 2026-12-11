@@ -17,9 +17,9 @@ repository = "https://github.com/Starlink/starlink-ast-rs"
 
 [workspace.dependencies]
 levenberg-marquardt = "0.15"
-nalgebra = { version = "0.34", default-features = false, features = ["std"] }
-ndarray = "0.16"
-quick-xml = { version = "0.41", default-features = false }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+ndarray = "0.17"
+quick-xml = { version = "0.42", default-features = false }
 smallvec = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
