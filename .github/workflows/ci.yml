@@ -12,6 +12,11 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
 
+# Every job only reads the repository. release.yml grants its call of this
+# workflow the same, and a called workflow may ask for no more than that.
+permissions:
+  contents: read
+
 jobs:
   # The fixture tree must stay a byte-identical copy of the upstream
   # ast_tester/fixtures/ tree at the current submodule pin.  This runs on every
