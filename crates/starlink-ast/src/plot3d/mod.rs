@@ -1280,6 +1280,17 @@ mod tests {
             // remapping the current Frame.
             let (axis, unit) = rest.split_once(':').unwrap();
             Frame::set_unit(p3d, axis.parse().unwrap(), unit)
+        } else if let Some(rest) = op.strip_prefix("set_label:") {
+            let (axis, label) = rest.split_once(':').unwrap();
+            Frame::set_label(p3d, axis.parse().unwrap(), label)
+        } else if let Some(axis) = op.strip_prefix("clear_label:") {
+            Frame::clear_label(p3d, axis.parse().unwrap())
+        } else if let Some(title) = op.strip_prefix("set_title:") {
+            Frame::set_title(p3d, title)
+        } else if let Some(n) = op.strip_prefix("set_digits:") {
+            Frame::set_digits(p3d, n.parse().unwrap())
+        } else if let Some(mjd) = op.strip_prefix("set_epoch_mjd:") {
+            Frame::set_epoch_mjd(p3d, mjd.parse().unwrap())
         } else if op == "remove_frame:current" {
             p3d.remove_frame(FrameRef::Current)
         } else if let Some(n) = op.strip_prefix("remove_frame:") {

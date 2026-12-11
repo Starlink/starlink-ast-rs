@@ -288,6 +288,20 @@ fn inner_differences(plot: &Plot, want: &construct::Inner) -> Vec<String> {
     if units != want.units {
         out.push(format!("units {units:?}, C gives {:?}", want.units));
     }
+    let attrs = (
+        cur.title().unwrap(),
+        [cur.label(1).unwrap(), cur.label(2).unwrap()],
+        cur.digits(),
+    );
+    let want_attrs = (want.title, want.labels, want.digits);
+    if format!("{attrs:?}") != format!("{want_attrs:?}") {
+        out.push(format!(
+            "title, labels and digits {attrs:?}, C gives {want_attrs:?}"
+        ));
+    }
+    if cur.epoch_mjd() != want.epoch {
+        out.push(format!("epoch {}, C gives {}", cur.epoch_mjd(), want.epoch));
+    }
     let [xlo, ylo, xhi, yhi] = plot.graphics_box();
     let centre = plot
         .transform(
@@ -480,6 +494,17 @@ fn apply_op(p3d: &mut Plot3D, op: &str) -> starlink_ast::error::AstResult<()> {
         // remapping the current Frame.
         let (axis, unit) = rest.split_once(':').unwrap();
         Frame::set_unit(p3d, axis.parse().unwrap(), unit)
+    } else if let Some(rest) = op.strip_prefix("set_label:") {
+        let (axis, label) = rest.split_once(':').unwrap();
+        Frame::set_label(p3d, axis.parse().unwrap(), label)
+    } else if let Some(axis) = op.strip_prefix("clear_label:") {
+        Frame::clear_label(p3d, axis.parse().unwrap())
+    } else if let Some(title) = op.strip_prefix("set_title:") {
+        Frame::set_title(p3d, title)
+    } else if let Some(n) = op.strip_prefix("set_digits:") {
+        Frame::set_digits(p3d, n.parse().unwrap())
+    } else if let Some(mjd) = op.strip_prefix("set_epoch_mjd:") {
+        Frame::set_epoch_mjd(p3d, mjd.parse().unwrap())
     } else if op == "remove_frame:current" {
         p3d.remove_frame(FrameRef::Current)
     } else if let Some(n) = op.strip_prefix("remove_frame:") {
