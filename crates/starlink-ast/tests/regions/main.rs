@@ -124,6 +124,8 @@ mod test_regionlogic;
 mod test_regions;
 #[path = "../test_regions_c.rs"]
 mod test_regions_c;
+#[path = "../test_stc.rs"]
+mod test_stc;
 #[path = "../test_stcs_moc_oracle.rs"]
 mod test_stcs_moc_oracle;
 #[path = "../test_stcschan.rs"]

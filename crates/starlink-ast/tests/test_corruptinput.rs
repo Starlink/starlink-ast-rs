@@ -21,9 +21,12 @@
 //! - `attributes` (C's `test_attributes`) leaves out its Prism cases: a Prism
 //!   is a Region, which the attribute-strings layer does not yet support
 //!   (`PLAN.md` section 1).
-//! - `fits_digits` and `stcs_digits` (C's `test_documents`) port its FitsChan
-//!   and StcsChan parts; its XmlChan parts read STC-X documents, which
-//!   XmlChan cannot read yet, and there is no YamlChan.
+//! - `fits_digits`, `stcs_digits` and the `stc_*` tests (C's `test_documents`)
+//!   port its FitsChan, StcsChan and XmlChan parts; there is no YamlChan, so
+//!   its YAML part is not ported.
+//!   The STC-X documents are the XML corpus's `ivoa/corruptinput-stc.xml` and
+//!   its three `rejected/stc-long-*.xml` variants, and each expected message
+//!   is the one the corpus's `.error` file gives.
 //! - The "six nested logs" FluxFrame Unit of C's `test_long_text` is not ported
 //!   here.
 //! - C's `check_survives`, `check_dateobs` and `check_steps` run on a thread
@@ -46,7 +49,7 @@ use starlink_ast::mappings::{
 };
 use starlink_ast::regions::CircleBuilder;
 use starlink_ast::{
-    AnyObject, AstType, Channel, Encoding, FitsChan, StcsChan, Table, from_native_string,
+    AnyObject, AstType, Channel, Encoding, FitsChan, StcsChan, Table, XmlChan, from_native_string,
 };
 
 fn expect<T>(result: AstResult<T>, code: ErrorCode, messages: &[&str]) {
@@ -579,6 +582,60 @@ fn stcs_digits() {
     let mut stcs = StcsChan::with_string_sink();
     assert_eq!(stcs.write(&AnyObject::Circle(circle)).unwrap(), 1);
     assert!(!stcs.into_string().is_empty());
+}
+
+/// The text of the XML corpus file `name`, under `tests/fixtures/xml/`.
+fn xml_fixture(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/xml")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The STC document of `rejected/<name>.xml` read through a default XmlChan
+/// fails with AST__BADIN and the message of `rejected/<name>.error`, its
+/// second line.
+fn expect_stc_rejected(name: &str) {
+    let error = xml_fixture(&format!("rejected/{name}.error"));
+    let mut lines = error.lines();
+    assert_eq!(lines.next(), Some("AST__BADIN"), "{name}.error");
+    let message = lines.next().expect("the .error file has a message");
+    let result = XmlChan::from_string(&xml_fixture(&format!("rejected/{name}.xml"))).read();
+    expect(result, ErrorCode::Badin, &[message]);
+}
+
+/// The STC document whose text the cases below lengthen is read as it
+/// stands.
+#[test]
+fn stc_document_reads() {
+    let obj = XmlChan::from_string(&xml_fixture("ivoa/corruptinput-stc.xml"))
+        .read()
+        .unwrap();
+    assert!(
+        matches!(obj, Some(AnyObject::StcResourceProfile(_))),
+        "{obj:?}"
+    );
+}
+
+/// A document with a 300-character spectral unit is refused with C's message,
+/// which quotes the text as C cuts it.
+#[test]
+fn stc_long_spectral_unit() {
+    expect_stc_rejected("stc-long-unit");
+}
+
+/// A document with a 300-character time scale is refused with C's message,
+/// which quotes the text as C cuts it.
+#[test]
+fn stc_long_time_scale() {
+    expect_stc_rejected("stc-long-timescale");
+}
+
+/// A document with a 300-character start time is refused with C's message,
+/// which quotes the text as C cuts it.
+#[test]
+fn stc_long_time() {
+    expect_stc_rejected("stc-long-time");
 }
 
 /// Splitting a Mapping in which two of many axes are coupled.
