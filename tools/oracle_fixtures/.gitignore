@@ -63,3 +63,5 @@ frame_api_probe
 region_grid_probe
 report_probe
 allow_simplify_probe
+stcx_refpos_probe
+stcx_unit_list_probe

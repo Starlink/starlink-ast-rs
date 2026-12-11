@@ -2663,13 +2663,30 @@ And `astSetD( fr, "TimeOrigin", .. )` (:860) on a Frame of the time uncertainty 
 C location: `xmlchan.c` `AstroCoordAreaReader` (:964 and :969), and `frame.h` `astFormat(this,axis,value)` (:1178), at upstream 9b7bba62.
 
 When the spatial intervals cover one position, the reader converts it to FK5 J2000 and formats it for the `refra=` and `refdec=` settings with `astFormat( fs, raref, 0 )` and `astFormat( fs, decref, 1 )`, the axis and value arguments swapped, so it formats the value 0.0 on axis `(int)raref` and the value 1.0 on axis `(int)decref`.
-For an RA of 2 rad or more, or a Dec of -1 rad or less, the axis is invalid and the read fails, for every single-point spatial interval there.
-For an RA from 0 to below 2 rad the spectral, redshift and ancillary Regions get a RefRA of 0, and for a Dec of magnitude below 1 rad they get a RefDec of the text of 1 rad formatted on the RA axis, as hours, read back as degrees.
-The component SpecFrames of the coordinate system get the raw `raref` and `decref` through `astSetRefRA` and `astSetRefDec` (:985-986 and :998-999), so they and the Regions disagree.
+The settings go to the spectral, redshift and ancillary Regions through `astRegSetAttrib`, and the component SpecFrames of the coordinate system get the raw `raref` and `decref` through `astSetRefRA` and `astSetRefDec` (:985-986 and :998-999).
+
+`tools/oracle_fixtures/stcx_refpos_probe.c` reads an `STCResourceProfile` whose `AstroCoordArea` holds a `PositionInterval` (`unit="deg"`) of one position in an FK5 J2000 `SpaceFrame`, with `LoLimit2Vec` and `HiLimit2Vec` equal, and a `SpectralInterval` of 1 to 2 GHz in a topocentric `SpectralFrame`, through `astXmlChan`.
+Against a cmake build of the submodule at edee2cff (upstream 9b7bba62 and Starlink/ast PR 133) on Linux x86_64 it gives:
+
+| Position (deg) | C |
+|---|---|
+| RA 150, Dec -70 | `astRead` fails with AST__AXIIN, "astFormat(FrameSet): Axis index (3) invalid - it should be in the range 1 to 2." |
+| RA 30, Dec -70 | `astRead` fails with AST__AXIIN, "astFormat(FrameSet): Axis index (0) invalid - it should be in the range 1 to 2." |
+| RA 30, Dec 40 | a Box; base Frame RefRA 0 (`0:00:00.0`), RefDec 0.06666666666666668 (`3:49:11`); current Frame RefRA 0.52359877559829882 (`2:00:00.0`), RefDec 0.69813170079773179 (`40:00:00`); spectral bounds 1.0000222360605147 to 2.0000444721210293 GHz |
+| RA 80, Dec 70 | a Box; base Frame RefRA 0 (`0:00:00.0`), RefDec 1.0000000000000002 (`57:17:45`); current Frame RefRA 1.3962634015954636 (`5:20:00.0`), RefDec 1.2217304763960306 (`70:00:00`); spectral bounds 1.0000408057090706 to 2.0000816114181412 GHz |
+
+So an RA of 2 rad or more fails on the RA setting, and an RA below 2 rad with a Dec of -1 rad or less fails on the Dec setting, the cast truncating towards zero to axis index -1, which the message gives 1-based as 0.
+Otherwise the RA axis (`(int)raref` of 0) or the Dec axis (1) formats the value 0.0, so every Region gets a RefRA of 0.
+The Dec setting is the value 1.0 formatted on the RA axis for a Dec above -1 and below 1 rad, as hours, `3:49:10.98...`, read back as degrees, 1/15 rad; and on the Dec axis for a Dec of 1 rad or more, 1 rad to within the formatting.
+The garbled values land in the base Frame of the Region's FrameSet, and its current Frame is the coordinate system's, with the true position, so the FrameSet's Mapping holds a SpecMap of `TPF2HL` from the garbled position and `HLF2TP` to the true one.
+That moves the interval: the 1 to 2 GHz reads back scaled by 1 plus 22 parts per million at RA 30, Dec 40, and plus 41 at RA 80, Dec 70, and `astGetRegionFrame` reports the true RefRA and RefDec, which hides the cause.
 
 The port does not mirror it: `astro_coord_area_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/coord_area.rs` formats the RA on axis 1 and the Dec on axis 2, as C evidently means to, and the Regions get those values read back; `a_single_sky_position_far_from_the_origin_is_the_reference_position` in the same file reads a position at RA 150 and Dec -70 degrees, where C fails, and checks the RefRA and RefDec of the spectral Region and of the SpecFrame.
+Read through the port's `XmlChan`, the four documents give a Box whose Native dump holds one Frame, no FrameSet, with spectral points 1.5 and 2 GHz as C's do, and whose coordinate system SpecFrame has RefRA and RefDec 2.6179938779914949 and -1.2217304763960306, 0.52359877559829882 and -1.2217304763960306, 0.52359877559829882 and 0.69813170079773179, and 1.3962634015954634 and 1.2217304763960306.
+The last RefRA is one unit in the last place below C's 1.3962634015954636 for the same Frame, which the holding test's tolerance of 1e-12 would not see.
 No corpus row has a single-point spatial interval.
 A C fix: `astFormat( fs, 0, raref )` and `astFormat( fs, 1, decref )`.
+A corpus row of a single-point `PositionInterval`, such as the probe's RA 30, Dec 40 document, would expose the change: C now dumps its Box with a FrameSet of two Frames and the SpecMap, where the port writes one Frame, and the fixed C's dump is the one to compare.
 
 ### STC-X coordinate readers pass the NULL value of an empty `<Name>` to the KeyMap
 
@@ -2715,14 +2732,27 @@ A C fix: end the first literal with a space.
 
 ### STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole
 
-C location: `xmlchan.c` `BoxReader` (:2599 and :2622), `CircleReader` (:2772 and :2783), `Coord2VecIntervalReader` (:3216, given the `unit` attribute of its `PositionInterval`, :7012), `EllipseReader` (:3834 and :3845) and `PolygonReader` (:6284 and :6310), at upstream 9b7bba62.
+C location: `xmlchan.c` `BoxReader` (:2599 and :2622), `CircleReader` (:2772 and :2783), `Coord2VecIntervalReader` (:3216, given the `unit` attribute of its `PositionInterval`, :7012), `EllipseReader` (:3834 and :3845) and `PolygonReader` (:6284 and :6310), and `unit.c` `astUnitMapper` ("Unit Representations", :5420-5423) and `MakeTree` (:3846-3847), at upstream 9b7bba62.
 
 In a SkyFrame each of these readers passes the element's whole `unit` attribute to `astUnitMapper( unit, "rad", NULL, NULL )` to convert its values to radians.
-`Position2DReader` (:6661-6691) splits the attribute into a unit per axis first, and is not affected.
+`Position2DReader` (:6664-6694) splits the attribute into a unit per axis with `astChrSplit` first, taking the first word for both axes when there is one, and maps each axis with its own unit, so it is not affected.
 A `Circle` in a SkyFrame whose `unit` attribute lists a unit per axis, `unit="deg deg"` as in `teststc-eg7.xml` and `teststc-eg8.xml`, thus has the whole list mapped.
-The unit mapper reads `deg deg` as a product, deg^2, and maps it to radians through `output_units=sqrt(0.00030461741978670857*input_units)`, so a centre value of 90 degrees becomes 0.16557647109660167 rather than pi/2, and a radius of 2 becomes 0.024682682989768698.
-The port mirrors it in all five readers (`to_radians` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`, which `box_reader`, `circle_reader`, `coord2vec_interval_reader`, `ellipse_reader` and `polygon_reader` call), held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` there; the captured dumps of the two rows differ from it for the reason in the next entry.
-A C fix: split the attribute into one unit per axis, or use the first word for both axes.
+The unit grammar takes a space between two operands as multiplication (`astUnitMapper`'s prologue, :5420-5423, and `MakeTree`, which gives a space at depth zero `OP_MULT`, :3846-3847), so `deg deg` is deg^2, and its mapping to radians is the square root of the area conversion.
+
+`tools/oracle_fixtures/stcx_unit_list_probe.c`, against a cmake build of the submodule at edee2cff on Linux x86_64, gives for `astUnitMapper( "deg deg", "rad" )` a MathMap:
+
+```
+    Fwd1 = "output_units=sqrt(0.00030461741978670857*input_units)" 	# Forward function 1
+    Inv1 = "input_units=(57.295779513082323*output_units)**2" 	# Inverse function 1
+```
+
+which maps 90 to 0.16557647109660167, 2 to 0.024682682989768698 and 1 to 0.017453292519943295, out of place; `astUnitMapper( "deg", "rad" )` gives a ZoomMap of 0.017453292519943295, which maps them to 1.5707963267948966, 0.034906585039886591 and 0.017453292519943295.
+So the two agree only at 1, and a centre value of 90 degrees becomes 0.16557647109660167 rather than pi/2, and a radius of 2 becomes 0.024682682989768698 rather than 0.034906585039886591.
+The same probe reads `teststc-eg7.xml` and `teststc-eg8.xml` through `astXmlChan`, and each `astShow` is byte for byte the `.native` file in `ast_tester/fixtures/xml/ivoa/` at edee2cff, whose Circle has the points (0, 0.16557647109660167), the centre, and (0.025024952688757252, 0.16557577484646077), a point about 0.024682682989768698 rad from it.
+The port mirrors it in all five readers (`to_radians` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`, which `box_reader`, `circle_reader`, `coord2vec_interval_reader`, `ellipse_reader` and `polygon_reader` call), held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` there; read through the port's `XmlChan`, `teststc-eg7.xml` gives a Native dump byte for byte the C one.
+The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` predate the fix of the next entry and still hold its constant, so the two rows stay in `XML_IVOA_EXCLUDED` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs` until the pin moves past that fix and they are mirrored again.
+A C fix: split the attribute with `astChrSplit` as `Position2DReader` does and convert the n-th axis value with the n-th unit, the first unit for both axes when there is one, and the radius, the Ellipse's semi-axes and a Box's sides with the unit of the first axis.
+The `teststc-eg7` and `teststc-eg8` dumps would then hold a Circle centred at (0, 1.5707963267948966), pi/2, with a radius of 0.034906585039886591, 2 degrees, and regenerating them exposes the change; the port's five readers and its holding test change with it.
 
 ### MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does
 
