@@ -224,7 +224,7 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 15059 | &nbsp;&nbsp;Propagating WCS Information through Data Processing Steps | guide::foreign_fits#propagating-wcs-information-through-data-processing-steps |
 | 15104 | &nbsp;&nbsp;Writing Foreign WCS Information to a FITS Header | guide::foreign_fits#writing-foreign-wcs-information-to-a-fits-header |
 | 15289 | Storing AST Objects as XML (XmlChan) | guide::channels#storing-ast-objects-as-xml-xmlchan |
-| 15402 | &nbsp;&nbsp;Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions | dropped: the STC-X reader of XmlChan is not ported |
+| 15402 | &nbsp;&nbsp;Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions | guide::channels#reading-ivoa-space-time-coordinates-xml-stc-x-descriptions |
 | 15424 | Reading and writing STC-S descriptions (StcsChans) | guide::channels#reading-and-writing-stc-s-descriptions-stcschans |
 | 15438 | Creating Your Own Private Mappings (IntraMaps) | guide::intramaps |
 | 15440 | &nbsp;&nbsp;The Need for Extensibility | guide::intramaps#the-need-for-extensibility |

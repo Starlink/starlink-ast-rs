@@ -2,6 +2,16 @@
 
 Status: approved by the user 2026-12-10, after the builder check, the two decisions it led to (the coverage bar and C fixes, under "Approaches") and the user's own addition that a 1.30 document is refused with a clear message ("The schema version").
 
+Revision, 2026-12-10, after the implementation: the build corrected the design and its plan in these places, and the text below is otherwise left as approved.
+`XML_IVOA_EXCLUDED` is not empty: `teststc-eg7` and `teststc-eg8` are listed, because C's `CircleReader` transforms the Circle's center and radius in place through a MathMap whose evaluation overwrote its input, so their captured dumps differ from the port's on 12 PointSet value lines; the MathMap fix is on the submodule branch `u/timj/mathmap-in-place`, and the rows re-enter when the pin moves past it.
+`teststc.c` holds 252 `stopit` checks and 9 `checkdump` calls, each with three failure sites in its helper, not 259 checks.
+The ten IVOA element names map to seven readers, C sending four Stc names to `StcMetadataReader`; the 39 readers are 29 named by a corpus document's text (`IVOA_READERS_GATED`), 28 of them reached by a read, and 10 not (`IVOA_READERS_UNGATED`); `CoordScalarIntervalReader` is named only inside an ignored `PixelSpace`, and is held by `a_coord_scalar_interval_from_eg5`.
+`astStcSetObs` is a protected function, absent from the public header the C documentation ledger covers, so it has no `#[doc(alias)]` or ledger row; `StcBuilder::obs` is its public form and carries the correspondence in a `//` comment.
+`ObservatoryLocationReader` was ported with `ObsDataLocationReader`, its only caller, rather than with the coordinate readers.
+A reader's failure is `XmlChan::fail`, which returns the `AST__BADIN` error for the caller to return, in place of a `report` at failure severity followed by an unreachable branch.
+C's `Report` tests Strict before it adds a warning, so with Strict set a warning condition is the error at any ReportLevel.
+Some unit tests were renamed for what the documents hold: `m81_geo_d_space_frame_ignores_its_height`, `m81_time_iso_to_mjd` (`teststc-eg1.xml`'s Time has no TimeInstant), `eg10_box_center_and_size`, `a_polygon_from_the_row_that_holds_one` and `an_all_sky_from_the_row_that_holds_one`.
+
 This is the second XmlChan project the first design named ("The next project: the STC-X reader" in `2026-12-09-xmlchan-design.md`).
 That design's decisions on the parser, the writer, the corpus gate and the nesting bound stand and are not reopened here.
 

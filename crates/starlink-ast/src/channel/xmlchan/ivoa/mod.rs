@@ -134,8 +134,8 @@ pub(crate) fn find_ivoa_class(elem: &XmlElement) -> IvoaClass {
     }
 }
 
-/// The error of an element whose reader is not ported: the error C gives
-/// for an IVOA element it has no reader for.
+/// The error for an element read in the IVOA format that has no IVOA
+/// reader: the error C gives for an IVOA element it has no reader for.
 // C: xmlchan.c:5392-5396.
 pub(crate) fn no_reader(elem: &XmlElement) -> AstError {
     AstError::new(
