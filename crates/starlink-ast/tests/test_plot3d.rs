@@ -750,35 +750,6 @@ fn plot3d_planes_are_the_three_inner_plots() {
     assert_eq!(p3d.plane(Plane::Yz).edge(1).unwrap(), Edge::Bottom);
 }
 
-/// The names of the methods declared at the top level of the block that
-/// starts at `header` in `text`.
-fn method_names(text: &str, header: &str) -> std::collections::BTreeSet<String> {
-    let start = text
-        .find(header)
-        .unwrap_or_else(|| panic!("{header} not found"));
-    let mut depth = 0_i32;
-    let mut names = std::collections::BTreeSet::new();
-    for line in text[start..].lines() {
-        let in_comment_line = line.trim_start().starts_with("//");
-        if depth == 1 && !in_comment_line {
-            if let Some(rest) = line.trim_start().strip_prefix("fn ") {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
-                names.insert(name);
-            }
-        }
-        if !in_comment_line {
-            depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
-            if depth == 0 && line.contains('}') {
-                break;
-            }
-        }
-    }
-    names
-}
-
 /// Every Frame and Mapping method has its forwarding in the generated
 /// `plot3d/forward.rs`; rerun `tools/gen_plot_forward.py` when this fails.
 #[test]
@@ -811,9 +782,9 @@ fn plot3d_forwards_the_frameset_methods_c_inherits() {
             "impl Mapping for Plot3D",
         ),
     ] {
-        let mut want = method_names(&read(trait_file), header);
+        let mut want = crate::common::impl_method_names(&read(trait_file), header);
         want.retain(|n| !sized_only.contains(&n.as_str()) && !inherited.contains(&n.as_str()));
-        let got = method_names(&forward, impl_header);
+        let got = crate::common::impl_method_names(&forward, impl_header);
         assert_eq!(got, want, "{impl_header}: rerun tools/gen_plot_forward.py");
     }
 }
