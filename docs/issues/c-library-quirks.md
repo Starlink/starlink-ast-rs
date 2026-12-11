@@ -198,6 +198,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
 - [STC-X `StcMetadataReader` joins two literals of a warning with no space between them](#stc-x-stcmetadatareader-joins-two-literals-of-a-warning-with-no-space-between-them)
 - [STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole](#stc-x-readers-give-a-per-axis-unit-list-such-as-deg-deg-to-the-unit-mapper-whole)
+- [`astClearStatus` in an error handler frees the deferred message it was handed](#astclearstatus-in-an-error-handler-frees-the-deferred-message-it-was-handed)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2753,6 +2754,47 @@ The port mirrors it in all five readers (`to_radians` in `crates/starlink-ast/sr
 The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` are those of the pin `25a8d20c`, past the MathMap fix of the entry "MathMap overwrites its input when it transforms in place" under Resolved upstream, so they hold these out-of-place values and the two rows read exactly.
 A C fix: split the attribute with `astChrSplit` as `Position2DReader` does and convert the n-th axis value with the n-th unit, the first unit for both axes when there is one, and the radius, the Ellipse's semi-axes and a Box's sides with the unit of the first axis.
 The `teststc-eg7` and `teststc-eg8` dumps would then hold a Circle centred at (0, 1.5707963267948966), pi/2, with a radius of 0.034906585039886591, 2 degrees, and regenerating them exposes the change; the port's five readers and its holding test change with it.
+
+### `astClearStatus` in an error handler frees the deferred message it was handed
+
+C location: `error.c` `EmptyStack` (:454-504), `astClearStatus_` (:418-452) and `astReporting_` (:1040), at upstream 25a8d20c; reached from `cmpframe.c` `GetAttrib` (:3276).
+
+While error reporting is off, `astError` puts each message on a stack rather than delivering it.
+`astReporting( 1 )` then calls `EmptyStack( 1 )`, which hands each stacked message to the error handler, `PutErr( astStatus, message_stack[ i ] )`, and frees it after the handler returns.
+`astClearStatus` calls `EmptyStack( 0 )`, which frees every message on the stack without delivering it.
+So an error handler registered with `astSetPutErr`, or linked in as `astPutErr`, that calls `astClearStatus` frees the message it has just been given, and every message stacked behind it, and whatever it does with its `message` argument afterwards reads freed memory.
+The outer loop then finds `mstack_size` at zero and stops, so the later messages are never delivered.
+Nothing in the `astSetPutErr` or `astPutErr` documentation says a handler must not clear the status, and one has a reason to: the AST memory functions do nothing while the status is set.
+
+The Python interface's handler does exactly this.
+`astPutErr_` in pyast's `src/starlink/ast/exceptions.c` (:765) begins `lstat = astStatus; astClearStatus;` so that `astAppendString` and `astFree` work, builds the exception from `message`, and restores the status at the end.
+For a message delivered directly by `astError` that is harmless, since the stack is empty.
+For one delivered from the stack, `message` is freed before `PyErr_SetString` reads it, and Python raises `UnicodeDecodeError` on what the memory then holds, in place of the AST exception.
+
+CmpFrame's `GetAttrib` is one way to a deferred message that outlives the reporting-off window.
+It turns reporting off, and for a name with an axis index calls `astPrimaryFrame`; for an index outside the CmpFrame that reports `AST__AXIIN`, the `if( astOK )` that follows skips the rest, nothing clears the status, and `astReporting( oldrep )` delivers the message.
+With pyast 4.2.1.dev28 (`846be0a`) over AST 9.6.0, on macOS aarch64 and Python 3.14:
+
+```python
+import starlink.Ast as Ast
+
+frame = Ast.CmpFrame(Ast.SpecFrame(), Ast.SkyFrame())
+frame.get("Label(4)")
+# UnicodeDecodeError: 'utf-8' codec can't decode byte 0xeb in position 0: invalid continuation byte
+
+Ast.Frame(2).get("Label(3)")
+# Ast.AXIIN: astGetLabel(Frame): Axis index (3) invalid - it should be in the range 1 to 2.
+```
+
+The first fails the same way every time, for `IsLatAxis(4)` as for `Label(4)`; the second, reported with reporting on, is delivered whole.
+
+The port mirrors none of this: an `AstError` carries its message and context by value, there is no deferred stack, and `starlink-ast-capi`, where `astSetPutErr` will live, is not started.
+`cmpframe_get` in `crates/starlink-ast/src/attributes/cmpframe.rs` returns the `AST__AXIIN` error of `primary_axis` for this case, with the text `astPrimaryFrame(CmpFrame): Axis index (4) invalid - it should be in the range 1 to 3.`; that text is not yet compared with C's, since pyast is how the other cases of this attribute were compared (the JavaScript API design, section 4) and pyast cannot deliver this one.
+A C probe with the default handler would settle it.
+When the shim's `astSetPutErr` and `astReporting` are written, a handler that calls `astClearStatus` during a deferred delivery must be safe there, and tier 3 should hold a test of it.
+
+A C fix: in `EmptyStack`, take each message off the stack before delivering it (copy the pointer, set `message_stack[ i ]` to NULL and lower `mstack_size`, then call `PutErr` and free the copy), so that a handler which empties the stack again finds nothing of the caller's to free; or document that a handler must not call `astClearStatus`.
+A pyast fix, wanted either way since it must run against released libraries: in `astPutErr_`, copy `message` before `astClearStatus`, or clear the status with `astSetStatus( 0 )`, which does not touch the stack, and restore it as now.
 
 ## Addressed here, and not going upstream
 
