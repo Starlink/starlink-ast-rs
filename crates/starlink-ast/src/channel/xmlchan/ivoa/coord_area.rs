@@ -57,7 +57,7 @@ use crate::serial::AnyObject;
 /// The keys of the ancillary Regions an STC location keeps in each of its
 /// KeyMaps.
 // C: xmlchan.c:680-684, `key`.
-const ANCILLARY_KEYS: [&str; 5] = [STC_ERROR, STC_RES, STC_SIZE, STC_PIXSZ, STC_VALUE];
+pub(super) const ANCILLARY_KEYS: [&str; 5] = [STC_ERROR, STC_RES, STC_SIZE, STC_PIXSZ, STC_VALUE];
 
 /// The precision the reference settings format values with.
 // C: AST__DBL_DIG, which is DBL_DECIMAL_DIG.
@@ -69,7 +69,7 @@ const BUFF_LEN: usize = DBL_DIG + 6 + 30;
 
 /// `value` formatted with [`DBL_DIG`] significant digits, as C's
 /// `%.*g` with AST__DBL_DIG formats it.
-fn fmt_g(value: f64) -> String {
+pub(super) fn fmt_g(value: f64) -> String {
     sprintf_double(&format!("%.{DBL_DIG}g"), value)
 }
 
@@ -694,7 +694,7 @@ impl RefPos {
 // C: xmlchan.c:1039 and :1226, `sprintf( buff, "epoch= MJD %.*g", ... )`,
 // which frame.c `SetAttrib` reads with `astReadDateTime` from the
 // character after the `=`.
-struct EpochText {
+pub(super) struct EpochText {
     /// The setting's value, from the character after the `=`.
     text: String,
     /// The MJD read back, or the date reader's message.
@@ -704,7 +704,12 @@ struct EpochText {
 impl EpochText {
     /// The time `mjd` formatted with [`DBL_DIG`] digits, read back.
     fn read_back(mjd: f64) -> EpochText {
-        let text = format!(" MJD {}", fmt_g(mjd));
+        EpochText::read_back_value(format!(" MJD {}", fmt_g(mjd)))
+    }
+
+    /// The value `text` of an Epoch setting, the text after its `=`, read
+    /// back.
+    pub(super) fn read_back_value(text: String) -> EpochText {
         let mjd = read_date_time_checked(&text);
         EpochText { text, mjd }
     }
@@ -880,7 +885,7 @@ fn reg_set_ref_pos(region: &mut dyn Region, pos: &RefPos) -> AstResult<()> {
 ///
 /// Those of [`EpochText::apply_to`] on the Frame `region` represents.
 // C: `astRegSetAttrib( region, buff, NULL )` with the Epoch setting.
-fn reg_set_epoch(region: &mut dyn Region, epoch: &EpochText) -> AstResult<()> {
+pub(super) fn reg_set_epoch(region: &mut dyn Region, epoch: &EpochText) -> AstResult<()> {
     let apply = |frame: &mut dyn Frame, _axis: usize| epoch.apply_to(frame);
     region.reg_frame_attrib(&FrameSetting::new(None, &apply))?;
     Ok(())

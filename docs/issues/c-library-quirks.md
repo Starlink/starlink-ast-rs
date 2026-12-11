@@ -192,6 +192,10 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [STC-X `RedshiftIntervalReader` passes a NULL unit for a redshift, and assigns a System nothing reads](#stc-x-redshiftintervalreader-passes-a-null-unit-for-a-redshift-and-assigns-a-system-nothing-reads)
 - [STC-X `AstroCoordAreaReader` passes NULL on for intervals the Frame has no axes for, or for no intervals](#stc-x-astrocoordareareader-passes-null-on-for-intervals-the-frame-has-no-axes-for-or-for-no-intervals)
 - [STC-X `AstroCoordAreaReader` formats the reference position with the value and axis of `astFormat` swapped](#stc-x-astrocoordareareader-formats-the-reference-position-with-the-value-and-axis-of-astformat-swapped)
+- [STC-X coordinate readers pass the NULL value of an empty `<Name>` to the KeyMap](#stc-x-coordinate-readers-pass-the-null-value-of-an-empty-name-to-the-keymap)
+- [STC-X coordinate readers read arrays they leave unset](#stc-x-coordinate-readers-read-arrays-they-leave-unset)
+- [STC-X `Error2PAReader` dereferences a missing `<PosAngle>`](#stc-x-error2pareader-dereferences-a-missing-posangle)
+- [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2663,6 +2667,40 @@ The component SpecFrames of the coordinate system get the raw `raref` and `decre
 The port does not mirror it: `astro_coord_area_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/coord_area.rs` formats the RA on axis 1 and the Dec on axis 2, as C evidently means to, and the Regions get those values read back; `a_single_sky_position_far_from_the_origin_is_the_reference_position` in the same file reads a position at RA 150 and Dec -70 degrees, where C fails, and checks the RefRA and RefDec of the spectral Region and of the SpecFrame.
 No corpus row has a single-point spatial interval.
 A C fix: `astFormat( fs, 0, raref )` and `astFormat( fs, 1, decref )`.
+
+### STC-X coordinate readers pass the NULL value of an empty `<Name>` to the KeyMap
+
+C location: `xmlchan.c` `Position2DReader` (:6661), `RedshiftReader` (:8500), `SpectralReader` (:9915) and `TimeReader` (:11415), and `MakePos2D` (:5634), at upstream 9b7bba62.
+
+The four readers store the element's `<Name>` in the ancillary KeyMap with `astMapPut0C( *anc, AST__STCNAME, astXmlGetValue( scan->el[0][0], 0 ), NULL )`, and `MakePos2D` copies it with `astXmlAddCharData`, so a `<Name/>` passes NULL on, as in the frame readers above, and the read ends in a crash.
+The port stores no name for such a `<Name>` (`crates/starlink-ast/src/channel/xmlchan/ivoa/coords.rs`), held by `a_name_with_no_character_data_gives_no_name`.
+A C fix: test the value before storing it.
+
+### STC-X coordinate readers read arrays they leave unset
+
+C location: `xmlchan.c` `AstroCoordsReader` (`pos`, declared :1358, read :1600-1610), `MakePos2D` (`pos`, declared :5561, filled by `ElemListD` :5640 and :5649) and `Position2DReader` (`hw`, declared :6618, filled by `ElemListD` :6741), at upstream 9b7bba62.
+
+`AstroCoordsReader` tests `pos[0]` and `pos[1]` against AST__BAD before giving a SpecFrame its reference position, but sets them only when there is a `<Position2D>`, so without one the test reads stack garbage.
+`ElemListD` fills only as many values as the element holds, so a `<Value2>` or `<Error2>` of one value leaves the second element of `pos` or `hw` unset, and it is used as it is.
+The port starts all three arrays at the bad value, so a spectral axis with no `<Position2D>` gets no reference position (`a_spectral_axis_with_no_position2d_gets_no_reference_position`) and an `<Error2>` of one value gives a Box with an undefined corner, which fails (`an_error2_of_one_value_fails`).
+A C fix: initialise the arrays to AST__BAD.
+
+### STC-X `Error2PAReader` dereferences a missing `<PosAngle>`
+
+C location: `xmlchan.c` `Error2PAReader` (:3974), at upstream 9b7bba62.
+
+The reader's scan allows no `<PosAngle>`, and the reader then passes `scan->el[1][0]`, NULL, to `PosAngleReader`, which dereferences it.
+The port fails with the scan's own message, that the element contains 0 `<PosAngle>` elements but at least 1 is needed (`error2pa_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/coords.rs`), held by `an_error2pa_without_a_pos_angle_fails`.
+A C fix: make `<PosAngle>` required in the scan.
+
+### STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos
+
+C location: `xmlchan.c` `AstroCoordsReader` (:1484-1487), `RedshiftReader` (:8547), `SpectralReader` (:9951 and :9982), at upstream 9b7bba62.
+
+The error `AstroCoordsReader` gives when the time component is not a TimeFrame names `AstroCoordAreaReader` and the class of `pfrm`, the sky component (NULL, given as `<NULL>`, when there is none), not of the time component.
+`RedshiftReader` and `SpectralReader` report "connot convert AstroCoords ... values", and `SpectralReader` "Cannot convert spectral valueto frequency in Hz.".
+The port keeps all four texts as C has them (`crates/starlink-ast/src/channel/xmlchan/ivoa/coords.rs`).
+A C fix: name the reader and the time component's class, and correct the typos.
 
 ## Addressed here, and not going upstream
 
