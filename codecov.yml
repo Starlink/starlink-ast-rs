@@ -1,0 +1,29 @@
+# Codecov configuration.
+#
+# Coverage is uploaded from target/lcov.info, which the coverage
+# workflow has already restricted to crates/starlink-ast/src/ with
+# cargo-llvm-cov's filename filter. The ignore list below is defense in depth:
+# it keeps the test programs, examples, the build script and the other
+# workspace crates out of the report even if other coverage data is ever
+# picked up. The test programs in particular hold failure paths that never run
+# when the tests pass and would otherwise drag coverage down for code that is
+# not under test.
+ignore:
+  - "crates/starlink-ast/tests"
+  - "crates/starlink-ast/examples"
+  - "crates/starlink-ast/build.rs"
+  - "crates/ast-bench"
+  - "crates/ast-ffi-tests"
+  - "crates/ast-oracle-tests"
+  - "crates/ast-plot-demo"
+  - "crates/ast-plotter-wasm"
+  - "crates/ast-plugins"
+  - "crates/audit-tools"
+  - "crates/starlink-ast-capi"
+  - "fuzz"
+  - "tools"
+  - "web"
+  - "reference"
+  # Unit-test files inside src/, which cargo-llvm-cov's default filter drops.
+  - "crates/starlink-ast/src/**/tests.rs"
+  - "crates/starlink-ast/src/**/*_tests.rs"

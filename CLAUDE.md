@@ -56,6 +56,9 @@ Two principles:
    has two jobs: `fixture-mirror`, which initialises the submodule and
    diffs the fixture trees, and `test`, which runs tier-1 / tier-2
    (`cargo test -p starlink-ast`) plus clippy, fmt and docs without it.
+   A separate workflow, `coverage.yml`, measures the same tier-1 /
+   tier-2 tests with the default features and with every feature, and
+   uploads the merged coverage of `crates/starlink-ast/src/` to Codecov.
    The design (`2026-04-20-rust-port-design.md` step 0) calls for a
    nightly job running tiers 3 and 4; it has not been created, so
    those tiers are run by hand only.
