@@ -14,6 +14,9 @@
 //! - that each rejected document fails as its `.error` file says, the code
 //!   and the message compared exactly, except for the rows of
 //!   [`XML_MESSAGE_EXCLUDED`], whose code alone is compared;
+//! - that each IVOA (STC-X) document gives the Object of its `.native` file
+//!   and the warnings of its `.warnings` file, and then no Object, except for
+//!   the rows of [`XML_IVOA_PENDING`], whose readers are not ported yet;
 //! - that each wrapped document gives its `n` Objects in turn, each dumped
 //!   as its `.<k>.native` file, and then no Object;
 //! - that each object row's `.native` Object, written in each setting,
@@ -48,7 +51,7 @@ use quick_xml::events::Event;
 use starlink_ast::error::AstResult;
 use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
 
-use super::common::{assert_corpus_text, error_text, native_dump};
+use super::common::{assert_corpus_text, corpus_text_eq, error_text, native_dump};
 use super::test_xmlchan::write_xml;
 
 /// Corpus cases the port cannot write byte for byte, compared canonically
@@ -69,6 +72,31 @@ pub const XML_MESSAGE_EXCLUDED: &[(&str, &str)] = &[
         "C: astRead(XmlChan): Illegal XML tag  \"<_attribute name=\"Naxes value=\"1\"/>...\" \
          encountered within element <Frame xmlns=\"http://www.starlink.ac.uk/ast/xml/\">.",
     ),
+];
+
+/// Why a row is in [`XML_IVOA_PENDING`].
+const READERS_PENDING: &str = "the STC-X readers are not ported yet";
+
+/// The rows of `corpus.txt` whose readers are not ported yet, with the reason;
+/// `pending_ivoa_rows_still_fail` fails when one starts passing.
+pub const XML_IVOA_PENDING: &[(&str, &str)] = &[
+    ("teststc-eg1-strict", READERS_PENDING),
+    ("stc-long-unit", READERS_PENDING),
+    ("stc-long-timescale", READERS_PENDING),
+    ("stc-long-time", READERS_PENDING),
+    ("teststc-eg1", READERS_PENDING),
+    ("teststc-eg2", READERS_PENDING),
+    ("teststc-eg3", READERS_PENDING),
+    ("teststc-eg4", READERS_PENDING),
+    ("teststc-eg5", READERS_PENDING),
+    ("teststc-eg6", READERS_PENDING),
+    ("teststc-eg7", READERS_PENDING),
+    ("teststc-eg8", READERS_PENDING),
+    ("teststc-eg9", READERS_PENDING),
+    ("teststc-eg10", READERS_PENDING),
+    ("jniast-chandra", READERS_PENDING),
+    ("jniast-m81kpno", READERS_PENDING),
+    ("corruptinput-stc", READERS_PENDING),
 ];
 
 /// A setting an Object is written in: the name its `.xml` file carries,
@@ -117,6 +145,7 @@ enum Kind {
     Object,
     Rejected,
     Wrapped,
+    Ivoa,
 }
 
 /// One row of `corpus.txt`.
@@ -125,6 +154,7 @@ struct Row {
     name: String,
     kind: Kind,
     skip: bool,
+    strict: bool,
     format: Option<XmlFormat>,
     n: usize,
 }
@@ -150,6 +180,7 @@ fn rows() -> Vec<Row> {
                 name: name.to_string(),
                 kind: Kind::Object,
                 skip: false,
+                strict: false,
                 format: None,
                 n: 0,
             };
@@ -164,10 +195,12 @@ fn rows() -> Vec<Row> {
                             "object" => Kind::Object,
                             "rejected" => Kind::Rejected,
                             "wrapped" => Kind::Wrapped,
+                            "ivoa" => Kind::Ivoa,
                             _ => panic!("{name}: kind {value:?}"),
                         })
                     }
                     "skip" => row.skip = value == "1",
+                    "strict" => row.strict = value == "1",
                     "format" => {
                         row.format = Some(match value {
                             "native" => XmlFormat::Native,
@@ -197,6 +230,9 @@ fn rows_of(kind: Kind) -> Vec<Row> {
 fn chan_for(row: &Row, text: &str) -> XmlChan {
     let mut chan = XmlChan::from_string(text);
     chan.config_mut().set_skip(row.skip);
+    if row.strict {
+        chan.config_mut().set_strict(true);
+    }
     if let Some(format) = row.format {
         chan.set_xml_format(format);
     }
@@ -209,6 +245,37 @@ fn dump_read(result: AstResult<Option<AnyObject>>, what: &str) -> String {
         .unwrap_or_else(|e| panic!("{what}: {e}"))
         .unwrap_or_else(|| panic!("{what}: no Object"));
     native_dump(&obj).unwrap_or_else(|e| panic!("{what}: dump: {e}"))
+}
+
+/// The directory of the `ivoa` rows' files.
+fn ivoa_dir() -> PathBuf {
+    corpus_dir().join("ivoa")
+}
+
+/// The reason `name` is in [`XML_IVOA_PENDING`], if it is.
+fn ivoa_pending(name: &str) -> Option<&'static str> {
+    XML_IVOA_PENDING
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, why)| *why)
+}
+
+/// The warnings of `chan` as `astWarnings` gives them: the text of each in
+/// turn, each followed by a newline.
+fn warning_lines(chan: &XmlChan) -> String {
+    let Some(map) = chan.warnings() else {
+        return String::new();
+    };
+    (1..=map.map_size())
+        .map(|i| {
+            let key = format!("Warning_{i}");
+            let text = map
+                .get_0c(&key)
+                .unwrap_or_else(|e| panic!("{key}: {e}"))
+                .unwrap_or_else(|| panic!("{key}: no value"));
+            format!("{text}\n")
+        })
+        .collect()
 }
 
 /// The names of the files in `dir`, other than directories.
@@ -227,6 +294,7 @@ fn every_row_has_its_files_and_every_file_its_row() {
     let mut top = BTreeSet::from(["corpus.txt".to_string(), "README.md".to_string()]);
     let mut rejected = BTreeSet::new();
     let mut wrapped = BTreeSet::new();
+    let mut ivoa = BTreeSet::new();
     let rows = rows();
     let names: BTreeSet<&str> = rows.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names.len(), rows.len(), "row names are not unique");
@@ -243,6 +311,11 @@ fn every_row_has_its_files_and_every_file_its_row() {
                 rejected.insert(format!("{name}.xml"));
                 rejected.insert(format!("{name}.error"));
             }
+            Kind::Ivoa => {
+                for ext in ["xml", "native", "warnings"] {
+                    ivoa.insert(format!("{name}.{ext}"));
+                }
+            }
             Kind::Wrapped => {
                 assert!(row.n > 0, "{name}: no n");
                 wrapped.insert(format!("{name}.xml"));
@@ -255,6 +328,7 @@ fn every_row_has_its_files_and_every_file_its_row() {
     assert_eq!(file_names(&dir), top);
     assert_eq!(file_names(&dir.join("rejected")), rejected);
     assert_eq!(file_names(&dir.join("wrapped")), wrapped);
+    assert_eq!(file_names(&dir.join("ivoa")), ivoa);
 }
 
 #[test]
@@ -275,6 +349,9 @@ fn every_xml_file_reads_back_to_its_native_dump() {
 fn every_rejected_document_fails_as_c_fails() {
     let dir = corpus_dir().join("rejected");
     for row in rows_of(Kind::Rejected) {
+        if ivoa_pending(&row.name).is_some() {
+            continue;
+        }
         let xml = read_file(&dir.join(format!("{}.xml", row.name)));
         let want = read_file(&dir.join(format!("{}.error", row.name)));
         let err = match chan_for(&row, &xml).read() {
@@ -455,6 +532,77 @@ fn every_written_xml_reads_back_to_the_object() {
             let xml = write_xml(&obj, configure);
             let got = dump_read(XmlChan::from_string(&xml).read(), &what);
             assert_corpus_text(&got, &want, &what);
+        }
+    }
+}
+
+/// Check an `ivoa` row against its expectation files: the first read gives
+/// an Object whose dump is the `.native` file, the warnings are the
+/// `.warnings` file, and the second read gives no Object.
+/// The error is the first mismatch.
+fn check_ivoa_row(row: &Row) -> Result<(), String> {
+    let dir = ivoa_dir();
+    let xml = read_file(&dir.join(format!("{}.xml", row.name)));
+    let mut chan = chan_for(row, &xml);
+    let obj = chan
+        .read()
+        .map_err(|e| format!("read: {e}"))?
+        .ok_or("read: no Object")?;
+    let got = native_dump(&obj).map_err(|e| format!("dump: {e}"))?;
+    let want = read_file(&dir.join(format!("{}.native", row.name)));
+    if !corpus_text_eq(&got, &want) {
+        return Err(format!("the dump differs from {}.native", row.name));
+    }
+    if warning_lines(&chan) != read_file(&dir.join(format!("{}.warnings", row.name))) {
+        return Err("the warnings differ".to_string());
+    }
+    match chan.read() {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) => Err("an Object past the first".to_string()),
+        Err(e) => Err(format!("second read: {e}")),
+    }
+}
+
+#[test]
+fn every_ivoa_document_reads_to_its_dump_and_warnings() {
+    for row in rows_of(Kind::Ivoa) {
+        if ivoa_pending(&row.name).is_some() {
+            continue;
+        }
+        if let Err(why) = check_ivoa_row(&row) {
+            panic!("{}: {why}", row.name);
+        }
+    }
+}
+
+#[test]
+fn pending_ivoa_rows_still_fail() {
+    let ivoa: BTreeSet<String> = rows_of(Kind::Ivoa).into_iter().map(|r| r.name).collect();
+    let rejected: BTreeSet<String> = rows_of(Kind::Rejected)
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    for (name, why) in XML_IVOA_PENDING {
+        assert!(!why.is_empty(), "{name}: no reason");
+        let row = rows().into_iter().find(|r| r.name == *name).unwrap();
+        if ivoa.contains(*name) {
+            assert!(
+                check_ivoa_row(&row).is_err(),
+                "{name} now reads; remove it from XML_IVOA_PENDING"
+            );
+        } else {
+            assert!(rejected.contains(*name), "{name} is in no pending kind");
+            let dir = corpus_dir().join("rejected");
+            let xml = read_file(&dir.join(format!("{name}.xml")));
+            let want = read_file(&dir.join(format!("{name}.error")));
+            let got = match chan_for(&row, &xml).read() {
+                Err(err) => error_text(&err),
+                Ok(_) => String::new(),
+            };
+            assert_ne!(
+                got, want,
+                "{name} now fails as C does; remove it from XML_IVOA_PENDING"
+            );
         }
     }
 }

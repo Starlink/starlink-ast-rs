@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/circle.c
 Rust: crates/starlink-ast/src/regions/circle.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin bd21b6d2
+Citations: verified against pin 9b7bba62
 Extension points: classified
 
 Uncited C steps:

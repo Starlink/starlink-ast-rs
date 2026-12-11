@@ -422,6 +422,32 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 
 ## 8. Upstream syncs
 
+### Done: sync to `9b7bba62` (Starlink/ast PR 131)
+
+The pin moved from `bd21b6d2` to `9b7bba62`, the merge of Starlink/ast PR #131 `u/timj/xml-ivoa-corpus` (four commits and the merge), on `u/timj/xmlchan-stcx`, done 2026-12-10 in one commit with the corpus test's new rows pending their readers.
+The plan is `docs/superpowers/plans/2026-12-10-xmlchan-stcx.md`, task 4.
+The range changes no file under `src/`, no `sun_master.tex`, no `wcslib/`, `pal/` or `erfa/`: only `ast_tester/CMakeLists.txt`, `check_xml_corpus.c`, `teststc.c`, `teststc.f`, `newsfragments/131.build` and the fixtures.
+So no `// C:` citation moves, no guide text change and no wcslib or PAL recapture.
+
+| Commit | Verdict | What changed | What the port did |
+|---|---|---|---|
+| `2294a388` `check_xml_corpus.c`, the cmake rows, the corpus README | mirrored | the `ivoa` row kind (`<name>.xml`, `.native` and `.warnings` in `ivoa/`) and the `strict=0\|1` field, with `teststc-eg1` as its first row | `Kind::Ivoa`, `Row::strict` and `ivoa_dir()` in `test_xmlchan_corpus.rs`; `tests/fixtures/xml/` copied from the new pin |
+| `971ad06d` `teststc.c`, `teststc.f`, `fixtures/programs/teststc/` | mirrored | the ten teststc documents renamed to `teststc_eg<N>.xml` | `tests/fixtures/programs/teststc/` copied from the new pin, the rename included |
+| `8ddbfbcc` `fixtures/xml/ivoa/`, `fixtures/xml/rejected/` | mirrored | 13 `ivoa` rows (the ten teststc documents, two jniast documents and `corruptinput-stc`) and 4 `rejected` rows (`teststc-eg1-strict` at Strict 1, and `stc-long-unit`, `stc-long-timescale` and `stc-long-time`) | all 17 listed in `XML_IVOA_PENDING` with the reason, since the STC-X readers are not ported; `every_ivoa_document_reads_to_its_dump_and_warnings` and `every_rejected_document_fails_as_c_fails` skip them, and `pending_ivoa_rows_still_fail` fails when one starts passing |
+| `fc958169`, `9b7bba62` | merge | the news fragment `131.build` | none |
+
+What the pin move left stale, each regenerated or left alone:
+
+| Corpus | Case | What changed |
+|---|---|---|
+| XML corpus | `tests/fixtures/xml/` | copied from the new pin: `corpus.txt`, `README.md`, the 39 `ivoa/` files and the 8 new `rejected/` files; `tools/fixtures/check_mirror.sh` matches upstream at `9b7bba62`; `DIST_MANIFEST` already carries `xml/` and `programs/` |
+| Audit citations | the 42 `docs/audits/mapmerge/*.md` pin lines, `REPAIRED` | re-stated as `9b7bba62` by hand |
+| Probe oracle | `hardening_probe` | its pin line rewritten by hand to `9b7bba62`; `check_probes_fresh.sh --write` also rewrote the `messages` of its cases and every floating-point capture, so those rewrites were reverted and only the pin line kept |
+| C docs ledger | — | `check_c_headers_fresh.sh` passes |
+| Docs | `guide/README.md` | the Source list line `bd21b6d2` to `9b7bba62` |
+
+Gates at the new pin, run on this host (Linux x86_64): the reference library was rebuilt in place with cmake; with `LD_PRELOAD` of the build's `libast_pal.so.9` and `libast_cminpack.so.9`, its `ctest` rows matching `xml_corpus` and `teststc` pass, 60 of 60; `tools/fixtures/check_mirror.sh` matches upstream at `9b7bba62`; `check_c_headers_fresh.sh` passes; `check_corpus_fresh.sh` reports 112 wcsconv cases reproduced with 2 numeric (platform) and 0 card or structural drift, and `check_simplify_fresh.sh` 516 simplify fixtures fresh with 5 numeric; `check_probes_fresh.sh` reports 115 probes `SAME`, 6 `KNOWN` and 31 `DIFFERS`, floating-point value captures that are compared bit for bit on macOS alone, none rewritten here and none compared at the old pin.
+
 ### Done: sync to `bd21b6d2` (Starlink/ast PR 130)
 
 The pin moved from `fe003adc`, the head of the C branch `u/timj/xml-corpus`, to `bd21b6d2`, the merge of that branch as Starlink/ast PR #130 (three commits on `8f08a9bd` and the merge), on `u/timj/xmlchan`, done 2026-12-10 in one commit with the port's line splitting, since the new corpus row fails until the writer follows the C.
