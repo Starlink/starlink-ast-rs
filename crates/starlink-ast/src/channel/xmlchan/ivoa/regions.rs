@@ -1212,6 +1212,32 @@ mod tests {
         assert!(chan.base.warnings.is_empty());
     }
 
+    // teststc-eg7.xml's Circle has unit="deg deg", which the unit mapper
+    // reads whole, as deg^2, and maps to rad through
+    // `rad = sqrt(0.00030461741978670857 * deg^2)`. The values are those
+    // of C's `astUnitMapper("deg deg", "rad")` applied out of place: 90 ->
+    // 0.16557647109660167 and 2 -> 0.024682682989768698. C applies it in
+    // place, where its MathMap gives 0.00030461741978670857 for every
+    // input, which the port does not mirror (docs/issues/c-library-quirks.md).
+    #[test]
+    fn a_deg_deg_circle_takes_the_out_of_place_unit_mapping() {
+        let doc = fixture("teststc-eg7.xml");
+        let mut chan = XmlChan::new();
+        let mut frm = space_frame_reader(&mut chan, &element(&doc, "SpaceFrame")).unwrap();
+        let elem = element(&doc, "Region");
+        let region = stc_region_reader(&mut chan, &elem, &mut frm).expect("Circle");
+        let circle = (*region)
+            .as_any()
+            .downcast_ref::<Circle>()
+            .expect("a Circle");
+        let (centre, radius, _) = circle.circle_pars().unwrap();
+        assert_eq!(centre, [0.0, 0.16557647109660167]);
+        assert!(
+            (radius - 0.024682682989768698).abs() < 1e-15,
+            "radius {radius}"
+        );
+    }
+
     // The CoordScalarInterval elements of teststc-eg5.xml (lines 98-101)
     // are inside a PixelSpace, which no reader reads, so the values are
     // derived from the C code, not captured: an Interval from the LoLimit

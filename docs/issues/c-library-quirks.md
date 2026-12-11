@@ -196,6 +196,9 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [STC-X coordinate readers read arrays they leave unset](#stc-x-coordinate-readers-read-arrays-they-leave-unset)
 - [STC-X `Error2PAReader` dereferences a missing `<PosAngle>`](#stc-x-error2pareader-dereferences-a-missing-posangle)
 - [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
+- [STC-X `StcMetadataReader` joins two literals of a warning with no space between them](#stc-x-stcmetadatareader-joins-two-literals-of-a-warning-with-no-space-between-them)
+- [STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole](#stc-x-readers-give-a-per-axis-unit-list-such-as-deg-deg-to-the-unit-mapper-whole)
+- [MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does](#mathmap-overwrites-its-input-when-it-transforms-in-place-which-stc-x-circlereader-does)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2701,6 +2704,37 @@ The error `AstroCoordsReader` gives when the time component is not a TimeFrame n
 `RedshiftReader` and `SpectralReader` report "connot convert AstroCoords ... values", and `SpectralReader` "Cannot convert spectral valueto frequency in Hz.".
 The port keeps all four texts as C has them (`crates/starlink-ast/src/channel/xmlchan/ivoa/coords.rs`).
 A C fix: name the reader and the time component's class, and correct the typos.
+
+### STC-X `StcMetadataReader` joins two literals of a warning with no space between them
+
+C location: `xmlchan.c` `StcMetadataReader` (:10670-10671), at upstream 9b7bba62.
+
+The warning for an `AstroCoordSystem` or `AstroCoordArea` element with no `ID` attribute is written as the two literals `"has no ID attribute. Assuming"` and `"a null ID value"`, which C joins into "has no ID attribute. Assuminga null ID value".
+The port keeps the text as C has it (`stc_metadata_reader` in `crates/starlink-ast/src/channel/xmlchan/ivoa/stc.rs`); no corpus document lacks such an `ID`.
+A C fix: end the first literal with a space.
+
+### STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole
+
+C location: `xmlchan.c` `BoxReader` (:2599 and :2622), `CircleReader` (:2772 and :2783), `Coord2VecIntervalReader` (:3216, given the `unit` attribute of its `PositionInterval`, :7012), `EllipseReader` (:3834 and :3845) and `PolygonReader` (:6284 and :6310), at upstream 9b7bba62.
+
+In a SkyFrame each of these readers passes the element's whole `unit` attribute to `astUnitMapper( unit, "rad", NULL, NULL )` to convert its values to radians.
+`Position2DReader` (:6661-6691) splits the attribute into a unit per axis first, and is not affected.
+A `Circle` in a SkyFrame whose `unit` attribute lists a unit per axis, `unit="deg deg"` as in `teststc-eg7.xml` and `teststc-eg8.xml`, thus has the whole list mapped.
+The unit mapper reads `deg deg` as a product, deg^2, and maps it to radians through `output_units=sqrt(0.00030461741978670857*input_units)`, so a centre value of 90 degrees becomes 0.16557647109660167 rather than pi/2, and a radius of 2 becomes 0.024682682989768698.
+The port mirrors it in all five readers (`to_radians` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`, which `box_reader`, `circle_reader`, `coord2vec_interval_reader`, `ellipse_reader` and `polygon_reader` call), held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` there; the captured dumps of the two rows differ from it for the reason in the next entry.
+A C fix: split the attribute into one unit per axis, or use the first word for both axes.
+
+### MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does
+
+C location: `mathmap.c` `EvaluateFunction` (:1950, `stack[ 0 ] = out`) and `xmlchan.c` `CircleReader` (:2785-2786), at upstream 9b7bba62; `BoxReader` (:2624), `Coord2VecIntervalReader` (:3218-3219), `EllipseReader` (:3847-3848) and `PolygonReader` (:6312) transform in place the same way.
+
+`EvaluateFunction` uses the output array as the first slot of its evaluation stack, so when the input and output arrays are the same, the first value pushed overwrites the input before it is read.
+`CircleReader` converts the centre and radius with `astTran1( map, 2, cen, 1, cen )` and `astTran1( map, 1, &rad, 1, &rad )`, in place, AST's own idiom elsewhere too (timeframe.c, yamlchan.c, skyframe.c, stcschan.c).
+For the `deg deg` to `rad` MathMap of the previous entry, a probe of `astUnitMapper("deg deg", "rad")` against this pin's library gives, out of place, 0 -> 0, 90 -> 0.16557647109660167 and 2 -> 0.024682682989768698, and in place 0.00030461741978670857 (the constant, as sqrt(c*c) = c) for each of 0, 90 and 2.
+For the four other readers the overwrite matters only when the unit mapper gives a MathMap, as it does for a unit list such as `deg deg`; no corpus row gives them one.
+So C's dumps of `teststc-eg7` and `teststc-eg8` hold that constant for the Circle's points, its uncertainty Box and the re-centred ancillary Regions.
+The port does not mirror it: its Mappings never transform in place, so it gives the out-of-place values, held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`; the two rows are in `XML_IVOA_EXCLUDED` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs`, whose `excluded_ivoa_rows_still_differ` fails once they match.
+A C fix: have `EvaluateFunction` evaluate into workspace when `out` is one of the inputs, or copy the result to `out` only after the last input is read; the two fixtures are then regenerated.
 
 ## Addressed here, and not going upstream
 

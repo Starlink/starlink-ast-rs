@@ -734,15 +734,46 @@ mod ivoa {
             "xmlns:reg=\"http://www.ivoa.net/xml/STC/stc-v1.30.xsd\"",
         );
         assert_ne!(mixed, eg4);
-        // The root's version alone decides: a child namespace of STC-X 1.30
-        // is not refused, and the root goes to its reader.
-        // Once the SearchLocation reader is ported this read succeeds.
-        let err = read_xml(&mixed, false).expect_err("the reader is a stub");
-        assert_eq!(err.code(), ErrorCode::Inter);
+        // The usable element, the SearchLocation, is in the V1.20 default
+        // namespace; the V1.30 namespace is only on the `reg:` elements
+        // inside it. The root's version alone decides, so the document is
+        // read, and as the namespace of a nested element plays no part in
+        // reading it, it reads as eg4 does.
+        let obj = read_xml(&mixed, false)
+            .expect("a V1.20 root is read")
+            .expect("an Stc");
+        assert!(matches!(obj, AnyObject::StcSearchLocation(_)), "{obj:?}");
+        let want = read_xml(&eg4, false).unwrap().unwrap();
+        assert_eq!(dump(&obj), dump(&want));
+    }
+
+    #[test]
+    fn a_second_read_on_the_channel_leaves_no_warnings() {
+        let mut chan = XmlChan::from_string(&read_fixture("ivoa/teststc-eg1.xml"));
+        let obj = chan.read().expect("read").expect("an Stc");
+        assert!(matches!(obj, AnyObject::StcResourceProfile(_)), "{obj:?}");
+        assert_eq!(chan.warnings().expect("warnings").map_size(), 5);
+        assert!(chan.read().expect("second read").is_none());
+        assert!(chan.warnings().is_none());
+    }
+
+    #[test]
+    fn an_stc_resource_profile_without_an_astro_coord_system_fails_as_c_fails() {
+        let eg1 = read_fixture("ivoa/teststc-eg1.xml");
+        let start = eg1.find("\t<AstroCoordSystem").unwrap();
+        let end = eg1.find("</AstroCoordSystem>\n").unwrap() + "</AstroCoordSystem>\n".len();
+        let text = format!("{}{}", &eg1[..start], &eg1[end..]);
+        let err = read_xml(&text, false).expect_err("no AstroCoordSystem");
+        assert_eq!(err.code(), ErrorCode::Badin);
+        // The message C gives for this document, its opening tag cut at
+        // 197 bytes.
         assert_eq!(
             err.message(),
-            "astRead(XmlChan): MakeAstFromIVOA does not support IVOA class \"SearchLocation\" \
-             (internal AST programming error)."
+            "astRead(XmlChan): Failed to read <STCResourceProfile \
+             xmlns=\"http://www.ivoa.net/xml/STC/stc-v1.20.xsd\" \
+             xmlns:crd=\"http://www.ivoa.net/xml/STC/STCcoords/v1.20\" \
+             xmlns:reg=\"http://www.ivoa.net/xml/STC/STCregion/v1.20\" xmlns:xsi=\"http... \
+             element: does not contain a usable AstroCoordSystem"
         );
     }
 

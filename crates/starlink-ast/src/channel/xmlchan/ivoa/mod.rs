@@ -38,15 +38,11 @@
 // C formats most report messages with `snprintf` into a 200-byte buffer,
 // so a message is cut at 199 bytes; `c_buffer` does that cut.
 
-// The STC-X readers are stubs that call none of the helpers below yet, so
-// outside the tests they are dead; the expectation fails once every helper
-// has a caller, and is then removed.
-#![cfg_attr(not(test), expect(dead_code, reason = "the STC-X readers are stubs"))]
-
 mod coord_area;
 mod coords;
 mod frames;
 mod regions;
+mod stc;
 
 use super::XmlChan;
 use super::tree::{XmlElement, XmlItem};
@@ -118,11 +114,11 @@ pub(crate) fn find_ivoa_class(elem: &XmlElement) -> IvoaClass {
     let mut reader: Option<Reader> = None;
     if is_ivoa {
         reader = match elem.name.as_str() {
-            "STCResourceProfile" => Some(stc_metadata_reader),
-            "SearchLocation" => Some(stc_metadata_reader),
-            "CatalogEntryLocation" => Some(stc_metadata_reader),
-            "ObservationLocation" => Some(stc_metadata_reader),
-            "ObsDataLocation" => Some(obs_data_location_reader),
+            "STCResourceProfile" => Some(stc::stc_metadata_reader),
+            "SearchLocation" => Some(stc::stc_metadata_reader),
+            "CatalogEntryLocation" => Some(stc::stc_metadata_reader),
+            "ObservationLocation" => Some(stc::stc_metadata_reader),
+            "ObsDataLocation" => Some(stc::obs_data_location_reader),
             "AstroCoordSystem" => Some(frames::astro_coord_system_object),
             "TimeFrame" => Some(frames::time_frame_object),
             "SpaceFrame" => Some(frames::space_frame_object),
@@ -150,21 +146,6 @@ pub(crate) fn no_reader(elem: &XmlElement) -> AstError {
             elem.name
         ),
     )
-}
-
-/// The reader of the `STCResourceProfile`, `SearchLocation`,
-/// `CatalogEntryLocation` and `ObservationLocation` elements; not yet
-/// ported, so it fails with [`ErrorCode::Inter`].
-// C: xmlchan.c `StcMetadataReader` (:10547-10947).
-fn stc_metadata_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyObject> {
-    Err(no_reader(elem))
-}
-
-/// The reader of the `ObsDataLocation` element; not yet ported, so it fails
-/// with [`ErrorCode::Inter`].
-// C: xmlchan.c `ObsDataLocationReader` (:5747-5830).
-fn obs_data_location_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyObject> {
-    Err(no_reader(elem))
 }
 
 /// The error a read gives for an element in the namespace `uri` of STC-X
@@ -733,15 +714,6 @@ mod tests {
         assert_eq!(stcx_version("http://example.org/Ivoa/Stc"), None);
     }
 
-    /// The elements whose readers are ported in `frames`.
-    const FRAME_READERS: [&str; 5] = [
-        "AstroCoordSystem",
-        "TimeFrame",
-        "SpaceFrame",
-        "SpectralFrame",
-        "RedshiftFrame",
-    ];
-
     #[test]
     fn find_ivoa_class_names_the_ten_reader_elements_and_no_other() {
         let readers = [
@@ -764,22 +736,9 @@ mod tests {
             let reader = class
                 .reader
                 .unwrap_or_else(|| panic!("{name} has a reader"));
+            // An empty element lacks the sub-elements its reader needs.
             let err = reader(&mut XmlChan::new(), &elem).expect_err(name);
-            if FRAME_READERS.contains(&name) {
-                // An empty frame element lacks the sub-elements it needs.
-                assert_eq!(err.code(), ErrorCode::Badin, "{name}");
-            } else {
-                // The other readers are stubs, failing as C does for a class
-                // it has no reader for.
-                assert_eq!(err.code(), ErrorCode::Inter, "{name}");
-                assert_eq!(
-                    err.message(),
-                    format!(
-                        "astRead(XmlChan): MakeAstFromIVOA does not support IVOA class \
-                         \"{name}\" (internal AST programming error)."
-                    )
-                );
-            }
+            assert_eq!(err.code(), ErrorCode::Badin, "{name}");
             // The same name outside an IVOA namespace is not IVOA.
             let elem = element(&format!("<{name}/>"), name);
             let class = find_ivoa_class(&elem);

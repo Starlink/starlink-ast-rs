@@ -109,11 +109,9 @@ impl XmlElement {
     }
 }
 
-// The STC-X readers that call these queries are stubs; the expectation
-// fails once each query has a caller, and is then removed.
-#[cfg_attr(not(test), expect(dead_code, reason = "the STC-X readers are stubs"))]
 impl XmlElement {
     /// The elements of the content, in order.
+    #[cfg(test)]
     pub(crate) fn child_elements(&self) -> impl Iterator<Item = &XmlElement> {
         self.items.iter().filter_map(|item| match item {
             XmlItem::Element(child) => Some(child),
@@ -166,9 +164,6 @@ pub(crate) enum XmlItem {
     Pi(String),
 }
 
-// The STC-X readers that call these are stubs; the expectation fails once
-// each has a caller, and is then removed.
-#[cfg_attr(not(test), expect(dead_code, reason = "the STC-X readers are stubs"))]
 impl XmlItem {
     /// The item as XML text, with no indentation: an element's opening tag,
     /// every item of its content, white space included, and its end tag;

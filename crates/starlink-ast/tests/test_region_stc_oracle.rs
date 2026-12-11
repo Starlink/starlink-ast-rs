@@ -34,9 +34,9 @@ use starlink_ast::frames::{BasicFrameBuilder, Frame, SkyFrame, SkySystem};
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{Mapping, ZoomMap};
 use starlink_ast::regions::{
-    CircleBuilder, DynRegion, Overlap, Region, STC_ERROR, STC_NAME, StcCatalogEntryLocationBuilder,
-    StcObsDataLocationBuilder, StcResourceProfile, StcResourceProfileBuilder,
-    StcSearchLocationBuilder,
+    CircleBuilder, DynRegion, Overlap, PointListBuilder, Region, STC_ERROR, STC_NAME,
+    StcCatalogEntryLocationBuilder, StcObsDataLocation, StcObsDataLocationBuilder,
+    StcResourceProfile, StcResourceProfileBuilder, StcSearchLocationBuilder,
 };
 use starlink_ast::{AnyObject, Channel, NativeChannel, from_native_string};
 
@@ -94,6 +94,21 @@ fn mapped() -> DynRegion {
         .unwrap()
 }
 
+/// An StcObsDataLocation whose observatory is at (1, 2, 3) in a
+/// three-dimensional Frame with Domain GEO.
+fn obs_data() -> StcObsDataLocation {
+    let mut geo = BasicFrameBuilder::new(3).build().unwrap();
+    Frame::set_domain(&mut geo, "GEO").unwrap();
+    let obs = PointListBuilder::new(geo, vec![vec![1.0, 2.0, 3.0]])
+        .unwrap()
+        .build()
+        .unwrap();
+    StcObsDataLocationBuilder::from_dyn(plain_circle())
+        .obs(obs)
+        .build()
+        .unwrap()
+}
+
 /// The Stc each case names, built through the public API.
 fn built(name: &str) -> DynRegion {
     match name {
@@ -134,16 +149,7 @@ fn built(name: &str) -> DynRegion {
                 .build()
                 .unwrap(),
         ),
-        // C gives the observatory position only to a dump that holds it,
-        // so this case is read from C's dump of one.
-        "obs_data" => {
-            let first = cases::CASES
-                .iter()
-                .find(|c| c.0 == "obs_data")
-                .expect("case obs_data")
-                .1;
-            from_native_string(first).unwrap().into_region().unwrap()
-        }
+        "obs_data" => Box::new(obs_data()),
         other => panic!("no case {other}"),
     }
 }
@@ -291,6 +297,26 @@ fn astro_coords_match_c() {
         err.message(),
         "astGetStcCoord(StcResourceProfile): Supplied AstroCoords index (2) is invalid."
     );
+}
+
+#[test]
+fn obs_data_location_keeps_its_observatory_through_a_dump() {
+    let stc = obs_data();
+    let obs = stc.obs().expect("an observatory position");
+    assert_eq!(obs.list_size(), 1);
+    assert_eq!(Frame::domain(obs), "GEO");
+    assert_eq!(obs.region_points().unwrap().point(0), vec![1.0, 2.0, 3.0]);
+
+    let written = dump(&stc);
+    let AnyObject::StcObsDataLocation(read) = from_native_string(&written).unwrap() else {
+        panic!("not an StcObsDataLocation");
+    };
+    let read_obs = read.obs().expect("the observatory position read back");
+    assert_eq!(
+        read_obs.region_points().unwrap().point(0),
+        vec![1.0, 2.0, 3.0]
+    );
+    assert_eq!(dump(&read), written);
 }
 
 #[test]
