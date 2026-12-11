@@ -53,7 +53,9 @@ use quick_xml::events::Event;
 use starlink_ast::error::AstResult;
 use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
 
-use super::common::{assert_corpus_text, corpus_text_eq, error_text, native_dump};
+use super::common::{
+    LIBM_RTOL, assert_corpus_text, corpus_line_within, corpus_text_eq, error_text, native_dump,
+};
 use super::test_xmlchan::write_xml;
 
 /// Corpus cases the port cannot write byte for byte, compared canonically
@@ -87,6 +89,34 @@ pub const XML_IVOA_PENDING: &[(&str, &str)] = &[];
 /// passing.
 /// Every row reads as C does, so it is empty.
 pub const XML_IVOA_EXCLUDED: &[(&str, &str)] = &[];
+
+/// The lines of an `ivoa` dump whose values the port computes as C does
+/// through a step that amplifies libm rounding, so that off Linux x86_64,
+/// where the corpus was captured, they differ from the capture by more than
+/// [`corpus_text_eq`] allows: `(name, lines, rtol)`, the lines 1-based.
+/// Each listed line is held exactly on Linux x86_64 and within `rtol`
+/// elsewhere, and every other line of the dump as usual.
+/// `licensed_ivoa_lines_still_need_their_tolerance` holds the list to what
+/// it says.
+pub const XML_IVOA_CORNER_LICENSED: &[(&str, &[usize], f64)] = &[(
+    "teststc-eg4",
+    // The X5 and X6 corners of the three Boxes that the AstroCoords Size2,
+    // Resolution2 and PixSize2 give, moved to the centre of the
+    // AstroCoordArea. A Box corner is found by offsetting from the new
+    // centre along each axis by the geodesic half-length (C's GeoCorner,
+    // box.c:838; geo_corner in regions/box_region.rs), with the axis
+    // direction taken from a probe point 1e-4 of the half-length away,
+    // 1e-10 rad for these Boxes. The SkyFrame offset makes the probe a
+    // rotation axis, the normalised cross product of the two unit vectors,
+    // so the 1e-16 rounding of the vectors is a relative error of 1e-6 in
+    // the direction, and the 1e-6 rad moved along it lands the corner about
+    // 1e-12 rad from where another libm puts it; a macOS run showed 2e-13.
+    // The port matches C bit for bit on Linux x86_64. 1e-11 keeps a margin
+    // over that bound and stays far below the 1e-6 a missing or extra step
+    // would show.
+    &[264, 265, 299, 300, 334, 335],
+    1.0e-11,
+)];
 
 /// The STC-X readers whose element some `ivoa` document names, each with
 /// that element name: `(reader, element)`.
@@ -626,16 +656,16 @@ fn every_written_xml_reads_back_to_the_object() {
 }
 
 /// A short account of how `got` differs from `want`: the numbers of the
-/// lines that fail [`corpus_text_eq`], so a line differing only within libm
-/// rounding off Linux x86_64 is passed over, with up to three lines of each
-/// around the first, and the line counts.
-fn short_diff(got: &str, want: &str) -> String {
+/// lines that fail [`line_eq`], so a line differing only within libm
+/// rounding off Linux x86_64, or within its licence, is passed over, with up
+/// to three lines of each around the first, and the line counts.
+fn short_diff(got: &str, want: &str, licensed: Option<(&[usize], f64)>) -> String {
     let (g, w): (Vec<&str>, Vec<&str>) = (got.split('\n').collect(), want.split('\n').collect());
     let failing: Vec<usize> = g
         .iter()
         .zip(&w)
         .enumerate()
-        .filter(|(_, (a, b))| !corpus_text_eq(a, b))
+        .filter(|(i, (a, b))| !line_eq(i + 1, a, b, licensed))
         .map(|(i, _)| i)
         .collect();
     let first = failing.first().copied().unwrap_or(g.len().min(w.len()));
@@ -726,14 +756,93 @@ fn check_ivoa_row(row: &Row) -> Result<(), String> {
     let name = &row.name;
     let read = read_ivoa_row(row)?;
     let want = read_file(&ivoa_dir().join(format!("{name}.native")));
-    if !corpus_text_eq(&read.dump, &want) {
+    let licensed = ivoa_licensed(name);
+    if !dump_eq(&read.dump, &want, licensed) {
         return Err(format!(
             "{name}: the dump differs from {name}.native: {}",
-            short_diff(&read.dump, &want)
+            short_diff(&read.dump, &want, licensed)
         ));
     }
     read.warnings?;
     read.second_read
+}
+
+/// The licensed lines of `name` and their tolerance, if it is in
+/// [`XML_IVOA_CORNER_LICENSED`].
+fn ivoa_licensed(name: &str) -> Option<(&'static [usize], f64)> {
+    XML_IVOA_CORNER_LICENSED
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, lines, rtol)| (*lines, *rtol))
+}
+
+/// Whether line `n`, 1-based, of a dump matches the `.native` text:
+/// [`corpus_text_eq`], or [`corpus_line_within`] the tolerance `licensed`
+/// gives when it names the line.
+fn line_eq(n: usize, got: &str, want: &str, licensed: Option<(&[usize], f64)>) -> bool {
+    corpus_text_eq(got, want)
+        || licensed
+            .is_some_and(|(lines, rtol)| lines.contains(&n) && corpus_line_within(got, want, rtol))
+}
+
+/// Whether a dump matches its `.native` text: the same number of lines,
+/// each as [`line_eq`] says.
+fn dump_eq(got: &str, want: &str, licensed: Option<(&[usize], f64)>) -> bool {
+    let (g, w): (Vec<&str>, Vec<&str>) = (got.split('\n').collect(), want.split('\n').collect());
+    g.len() == w.len()
+        && g.iter()
+            .zip(&w)
+            .enumerate()
+            .all(|(i, (a, b))| line_eq(i + 1, a, b, licensed))
+}
+
+/// Each licensed line is a PointSet value line of an `ivoa` row that is
+/// held, its tolerance is wider than libm rounding's, and off Linux x86_64
+/// at least one of the lines needs it, so a licence that is no longer needed
+/// is noticed where it applies. On Linux x86_64 the lines are held exactly,
+/// so there is nothing more to check there.
+#[test]
+fn licensed_ivoa_lines_still_need_their_tolerance() {
+    let ivoa: BTreeSet<String> = rows_of(Kind::Ivoa).into_iter().map(|r| r.name).collect();
+    for (name, lines, rtol) in XML_IVOA_CORNER_LICENSED {
+        assert!(ivoa.contains(*name), "{name} is not an ivoa row");
+        assert!(
+            ivoa_pending(name).is_none() && ivoa_excluded(name).is_none(),
+            "{name} is pending or excluded, so no line of it is held"
+        );
+        assert!(!lines.is_empty(), "{name}: no lines");
+        assert!(
+            *rtol > LIBM_RTOL,
+            "{name}: the tolerance is not wider than libm rounding's"
+        );
+        let want = read_file(&ivoa_dir().join(format!("{name}.native")));
+        let w: Vec<&str> = want.split('\n').collect();
+        for &n in *lines {
+            let line = w
+                .get(n - 1)
+                .unwrap_or_else(|| panic!("{name}: no line {n}"));
+            assert!(
+                point_key(line).is_some(),
+                "{name}: line {n} is not a PointSet value line: {line}"
+            );
+        }
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            continue;
+        }
+        let row = rows().into_iter().find(|r| r.name == *name).unwrap();
+        let read = read_ivoa_row(&row).unwrap_or_else(|e| panic!("{e}"));
+        let g: Vec<&str> = read.dump.split('\n').collect();
+        assert_eq!(
+            g.len(),
+            w.len(),
+            "{name}: the dump has a different number of lines"
+        );
+        assert!(
+            lines.iter().any(|&n| !corpus_text_eq(g[n - 1], w[n - 1])),
+            "{name}: every licensed line is within libm rounding here; remove it from \
+             XML_IVOA_CORNER_LICENSED"
+        );
+    }
 }
 
 /// Check an IVOA `rejected` row: the read fails with the code and message
@@ -836,7 +945,8 @@ fn check_excluded_ivoa_row(row: &Row, why: &str) -> Result<(), String> {
     read.warnings?;
     read.second_read?;
     let want = read_file(&ivoa_dir().join(format!("{name}.native")));
-    if corpus_text_eq(&read.dump, &want) {
+    let licensed = ivoa_licensed(name);
+    if dump_eq(&read.dump, &want, licensed) {
         return Err(format!(
             "{name} now reads as C does; remove it from XML_IVOA_EXCLUDED"
         ));
@@ -848,11 +958,11 @@ fn check_excluded_ivoa_row(row: &Row, why: &str) -> Result<(), String> {
             "{name}: dump: {} lines expected, {} got: {}",
             w.len(),
             g.len(),
-            short_diff(&read.dump, &want)
+            short_diff(&read.dump, &want, licensed)
         ));
     }
     for (i, (gl, wl)) in g.iter().zip(&w).enumerate() {
-        if corpus_text_eq(gl, wl) {
+        if line_eq(i + 1, gl, wl, licensed) {
             continue;
         }
         let line = i + 1;

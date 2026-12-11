@@ -683,6 +683,18 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_xmlchan_corpus.rs",
+        "XML_IVOA_CORNER_LICENSED",
+        1,
+        "teststc-eg4: the six X5 and X6 corner lines of its three sky Boxes \
+         re-centred on the AstroCoordArea, which C's GeoCorner finds from a \
+         probe point 1e-4 of the half-length away, so libm rounding grows a \
+         million-fold and another platform's corner lands about 1e-12 rad \
+         away; the port does the same and matches C bit for bit on Linux \
+         x86_64, where the lines are held exactly, and within 1e-11 elsewhere. \
+         Gated by licensed_ivoa_lines_still_need_their_tolerance",
+    ),
+    (
+        "test_xmlchan_corpus.rs",
         "XML_EXACT_EXCLUDED",
         0,
         "empty: every corpus case is written byte for byte. The table survives so a \
