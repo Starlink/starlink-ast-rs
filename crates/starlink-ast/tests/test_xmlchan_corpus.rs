@@ -85,19 +85,8 @@ pub const XML_IVOA_PENDING: &[(&str, &str)] = &[];
 /// each with the divergence: the first differing line, expected and
 /// actual. `excluded_ivoa_rows_still_differ` fails when one starts
 /// passing.
-pub const XML_IVOA_EXCLUDED: &[(&str, &str)] = &[
-    ("teststc-eg7", MATHMAP_IN_PLACE),
-    ("teststc-eg8", MATHMAP_IN_PLACE),
-];
-
-/// Why `teststc-eg7` and `teststc-eg8` are in [`XML_IVOA_EXCLUDED`].
-const MATHMAP_IN_PLACE: &str = "C's CircleReader transforms the centre and radius in place \
-    (xmlchan.c:2785-2786) through the astUnitMapper(\"deg deg\", \"rad\") MathMap, whose \
-    evaluation overwrites its input before reading it (mathmap.c:1950), so the captured dump \
-    holds the constant 0.00030461741978670857 for the Circle's points, its uncertainty Box and \
-    the re-centred ancillary Regions, where the port holds the out-of-place values (centre 0, \
-    0.16557647109660167; radius 0.024682682989768698); the first differing line is 152, \
-    expected `X1 = 0.00030461741978670857`, actual `X1 = 0`";
+/// Every row reads as C does, so it is empty.
+pub const XML_IVOA_EXCLUDED: &[(&str, &str)] = &[];
 
 /// The STC-X readers whose element some `ivoa` document names, each with
 /// that element name: `(reader, element)`.
@@ -824,15 +813,9 @@ fn pending_ivoa_rows_still_fail() {
 
 /// The lines of the `.native` dump of an excluded `ivoa` row that its
 /// reason accounts for, 1-based, for the reasons that have them.
-// teststc-eg7 and teststc-eg8 differ on the same lines: the defining
-// points of the Circle (152-155) and of its uncertainty Box (200-203), and
-// two ancillary Regions moved to the Circle's centre (364-365 and
-// 368-369). C's values there come from the constant C's MathMap gives in
-// place, 0.00030461741978670857: the constant itself, or a point offset
-// from it.
-fn excused_lines(why: &str) -> Option<&'static [usize]> {
-    (why == MATHMAP_IN_PLACE)
-        .then_some(&[152, 153, 154, 155, 200, 201, 202, 203, 364, 365, 368, 369][..])
+/// No reason has them while [`XML_IVOA_EXCLUDED`] is empty.
+fn excused_lines(_why: &str) -> Option<&'static [usize]> {
+    None
 }
 
 /// The key of a PointSet value line of a dump, `X<n>`, if the line is one.

@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/switchmap.c
 Rust: crates/starlink-ast/src/mappings/switchmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 9b7bba62
+Citations: verified against pin 25a8d20c
 Extension points: classified
 
 Uncited C steps:
@@ -61,7 +61,7 @@ by its forward equal transforms identically.
 
 Both child paths stamp what they get back, because C reaches each encapsulated
 Mapping through `astSimplify`, which records its result whether or not it reduced
-anything (`mapping.c:25112 (fn astSimplify_)`).
+anything (`mapping.c:25126 (fn astSimplify_)`).
 
 ## Row 4 — why C restores the Invert flags rather than inverting
 

@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/chebymap.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin 9b7bba62
+Citations: verified against pin 25a8d20c
 Extension points: classified
 
 Uncited C steps:
@@ -152,7 +152,7 @@ The replace-with-simpler half is the head of C's `MapMerge`, not a separate
 what stops the `IsSimp` card landing on a leaf C never stamps. It is also what
 makes the `Ident` guard reach this half: C's public dispatcher returns before any
 per-class `MapMerge` runs when the nominated Mapping's `Ident` is set
-(`mapping.c:24569 (fn astMapMerge_)`), so an identified ChebyMap keeps its
+(`mapping.c:24583 (fn astMapMerge_)`), so an identified ChebyMap keeps its
 coefficients as constructed even when the tree around it simplifies. The port
 applies that guard in `dispatch_map_merge`
 (`mappings/simplify.rs:1532-1683 (fn dispatch_map_merge)`), which is how

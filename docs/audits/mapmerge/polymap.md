@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/polymap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 9b7bba62
+Citations: verified against pin 25a8d20c
 Extension points: classified
 
 Uncited C steps:
@@ -122,7 +122,7 @@ round and calls `simplify` on the pair (`polymap.rs:1094-1099 (fn linear_replace
 shape here instead — a bare MatrixMap when every offset is zero, a WinMap when
 the matrix is diagonal — reaches the same Mapping by a different route and loses
 what the call also does: `astSimplify` stamps whatever it returns
-(`mapping.c:25132 (fn astSimplify_)`), so the replacement carries the `IsSimp` card C's reference
+(`mapping.c:25146 (fn astSimplify_)`), so the replacement carries the `IsSimp` card C's reference
 shows on it. `lsst.simp` is what pins that.
 
 ## Rows 4 to 12 — the reduction is a step of the merge
@@ -136,7 +136,7 @@ loop — which is what stops the `IsSimp` card landing on a leaf C never stamps.
 
 It is also what makes the `Ident` guard reach this half. C's public dispatcher
 returns before any per-class `MapMerge` runs when the nominated Mapping's `Ident`
-attribute is set (`mapping.c:24569 (fn astMapMerge_)`), so an identified PolyMap
+attribute is set (`mapping.c:24583 (fn astMapMerge_)`), so an identified PolyMap
 keeps its coefficients as constructed even when the tree around it simplifies.
 The port applies the same guard in one place, `dispatch_map_merge`
 (`mappings/simplify.rs:1515-1683 (fn dispatch_map_merge)`), which is how every

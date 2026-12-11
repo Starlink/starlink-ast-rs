@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/frameset.c
 Rust: crates/starlink-ast/src/frames/frameset.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 9b7bba62
+Citations: verified against pin 25a8d20c
 Extension points: classified
 
 Uncited C steps:
@@ -47,7 +47,7 @@ it.
 C tracks a `simpler` flag and returns `astClone( simpler ? new : this )`. When no
 edge reduced, the caller gets a pointer to the *original* FrameSet, and
 `astSimplify_`'s own `result != this` test
-(`mapping.c:25121 (fn astSimplify_)`) therefore reports no simplification and
+(`mapping.c:25135 (fn astSimplify_)`) therefore reports no simplification and
 does not stamp the result.
 
 `FrameSet::simplified` carries the same flag and makes the same choice: an edge

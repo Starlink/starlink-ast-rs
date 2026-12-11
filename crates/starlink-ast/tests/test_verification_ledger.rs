@@ -673,13 +673,13 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_xmlchan_corpus.rs",
         "XML_IVOA_EXCLUDED",
-        2,
-        "teststc-eg7 and teststc-eg8: C's CircleReader transforms the Circle's \
-         center and radius in place through a MathMap whose evaluation \
-         overwrote its input (c-library-quirks.md), so C's dumps hold a \
-         constant where the port holds the out-of-place values. Gated by \
-         excluded_ivoa_rows_still_differ, which allows only the 12 PointSet \
-         value lines its reason names to differ",
+        0,
+        "empty: every ivoa row reads to its dump and warnings and every IVOA \
+         rejected row fails as its error file says; teststc-eg7 and teststc-eg8 \
+         were listed while C's dumps held values from its MathMap transforming \
+         in place (c-library-quirks.md), fixed upstream at 25a8d20c. The table \
+         survives so a row the port cannot read as C does has a home. Gated by \
+         excluded_ivoa_rows_still_differ",
     ),
     (
         "test_xmlchan_corpus.rs",

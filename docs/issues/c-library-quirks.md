@@ -198,7 +198,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
 - [STC-X `StcMetadataReader` joins two literals of a warning with no space between them](#stc-x-stcmetadatareader-joins-two-literals-of-a-warning-with-no-space-between-them)
 - [STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole](#stc-x-readers-give-a-per-axis-unit-list-such-as-deg-deg-to-the-unit-mapper-whole)
-- [MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does](#mathmap-overwrites-its-input-when-it-transforms-in-place-which-stc-x-circlereader-does)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -275,6 +274,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream e782c220): `astRate` returns BAD at `x0 = 0` for domain-restricted Mappings](#resolved-upstream-e782c220-astrate-returns-bad-at-x0-0-for-domain-restricted-mappings)
 - [RESOLVED (upstream c1a88658): `astRate` zero-range confirmation reads a stale array slot](#resolved-upstream-c1a88658-astrate-zero-range-confirmation-reads-a-stale-array-slot)
 - [RESOLVED (upstream 0fbd9cc3): `PermMap::Equal` skips constant-value comparison for matching indices](#resolved-upstream-0fbd9cc3-permmapequal-skips-constant-value-comparison-for-matching-indices)
+- [RESOLVED (upstream 69fd1e7b): MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does](#resolved-upstream-69fd1e7b-mathmap-overwrites-its-input-when-it-transforms-in-place-which-stc-x-circlereader-does)
 - [~~TimeFrame `astUnformat` of a Besselian-epoch string is off by the leap-second offset~~ — RESOLVED: not a C bug](#timeframe-astunformat-of-a-besselian-epoch-string-is-off-by-the-leap-second-offset-resolved-not-a-c-bug)
 - [RESOLVED (upstream a3b9468c): SpecFluxFrame `astEqual` reports identical frames as unequal](#resolved-upstream-a3b9468c-specfluxframe-astequal-reports-identical-frames-as-unequal)
 - [RESOLVED (upstream 6301311f): duplicate-keyword consumption is inconsistent between `WcsFcRead` and `SpecTrans`](#resolved-upstream-6301311f-duplicate-keyword-consumption-is-inconsistent-between-wcsfcread-and-spectrans)
@@ -2750,21 +2750,9 @@ which maps 90 to 0.16557647109660167, 2 to 0.024682682989768698 and 1 to 0.01745
 So the two agree only at 1, and a centre value of 90 degrees becomes 0.16557647109660167 rather than pi/2, and a radius of 2 becomes 0.024682682989768698 rather than 0.034906585039886591.
 The same probe reads `teststc-eg7.xml` and `teststc-eg8.xml` through `astXmlChan`, and each `astShow` is byte for byte the `.native` file in `ast_tester/fixtures/xml/ivoa/` at edee2cff, whose Circle has the points (0, 0.16557647109660167), the centre, and (0.025024952688757252, 0.16557577484646077), a point about 0.024682682989768698 rad from it.
 The port mirrors it in all five readers (`to_radians` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`, which `box_reader`, `circle_reader`, `coord2vec_interval_reader`, `ellipse_reader` and `polygon_reader` call), held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` there; read through the port's `XmlChan`, `teststc-eg7.xml` gives a Native dump byte for byte the C one.
-The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` predate the fix of the next entry and still hold its constant, so the two rows stay in `XML_IVOA_EXCLUDED` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs` until the pin moves past that fix and they are mirrored again.
+The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` are those of the pin `25a8d20c`, past the MathMap fix of the entry "MathMap overwrites its input when it transforms in place" under Resolved upstream, so they hold these out-of-place values and the two rows read exactly.
 A C fix: split the attribute with `astChrSplit` as `Position2DReader` does and convert the n-th axis value with the n-th unit, the first unit for both axes when there is one, and the radius, the Ellipse's semi-axes and a Box's sides with the unit of the first axis.
 The `teststc-eg7` and `teststc-eg8` dumps would then hold a Circle centred at (0, 1.5707963267948966), pi/2, with a radius of 0.034906585039886591, 2 degrees, and regenerating them exposes the change; the port's five readers and its holding test change with it.
-
-### MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does
-
-C location: `mathmap.c` `EvaluateFunction` (:1950, `stack[ 0 ] = out`) and `xmlchan.c` `CircleReader` (:2785-2786), at upstream 9b7bba62; `BoxReader` (:2624), `Coord2VecIntervalReader` (:3218-3219), `EllipseReader` (:3847-3848) and `PolygonReader` (:6312) transform in place the same way.
-
-`EvaluateFunction` uses the output array as the first slot of its evaluation stack, so when the input and output arrays are the same, the first value pushed overwrites the input before it is read.
-`CircleReader` converts the centre and radius with `astTran1( map, 2, cen, 1, cen )` and `astTran1( map, 1, &rad, 1, &rad )`, in place, AST's own idiom elsewhere too (timeframe.c, yamlchan.c, skyframe.c, stcschan.c).
-For the `deg deg` to `rad` MathMap of the previous entry, a probe of `astUnitMapper("deg deg", "rad")` against this pin's library gives, out of place, 0 -> 0, 90 -> 0.16557647109660167 and 2 -> 0.024682682989768698, and in place 0.00030461741978670857 (the constant, as sqrt(c*c) = c) for each of 0, 90 and 2.
-For the four other readers the overwrite matters only when the unit mapper gives a MathMap, as it does for a unit list such as `deg deg`; no corpus row gives them one.
-So C's dumps of `teststc-eg7` and `teststc-eg8` hold that constant for the Circle's points, its uncertainty Box and the re-centred ancillary Regions.
-The port does not mirror it: its Mappings never transform in place, so it gives the out-of-place values, held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`; the two rows are in `XML_IVOA_EXCLUDED` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs`, whose `excluded_ivoa_rows_still_differ` fails once they match.
-A C fix: have `EvaluateFunction` evaluate into workspace when `out` is one of the inputs, or copy the result to `out` only after the last input is read; the two fixtures are then regenerated.
 
 ## Addressed here, and not going upstream
 
@@ -6601,3 +6589,17 @@ It also notes the quote open at the last space, and the next line starts inside 
 The corpus row `cmpmap-deep`, whose seven closing tags run 66 characters with no space or quote, pins the fix at XmlLength 60.
 The port's `output_text` follows the fixed `OutputText` line for line from the sync to `bd21b6d2`, differing only in moving a cut that would fall inside a multi-byte UTF-8 character to after it.
 `a_run_with_no_space_or_quote_breaks_after_the_last_gt` and `a_quote_open_at_a_break_carries_to_the_next_piece` in `crates/starlink-ast/tests/test_xmlchan.rs` check pieces traced by hand through the C rule.
+
+### RESOLVED (upstream 69fd1e7b): MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does
+
+C location: `mathmap.c` `EvaluateFunction` (:1950, `stack[ 0 ] = out`) and `xmlchan.c` `CircleReader` (:2785-2786), at upstream 9b7bba62; `BoxReader` (:2624), `Coord2VecIntervalReader` (:3218-3219), `EllipseReader` (:3847-3848) and `PolygonReader` (:6312) transform in place the same way.
+
+`EvaluateFunction` used the output array as the first slot of its evaluation stack, so when the input and output arrays were the same, the first value pushed overwrote the input before it was read, and with several outputs a later function read an input an earlier output had already overwritten.
+`CircleReader` converts the centre and radius with `astTran1( map, 2, cen, 1, cen )` and `astTran1( map, 1, &rad, 1, &rad )`, in place, AST's own idiom elsewhere too (timeframe.c, yamlchan.c, skyframe.c, stcschan.c).
+For the `deg deg` to `rad` MathMap of the entry "STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole", a probe of `astUnitMapper("deg deg", "rad")` against the library at 9b7bba62 gave, out of place, 0 -> 0, 90 -> 0.16557647109660167 and 2 -> 0.024682682989768698, and in place 0.00030461741978670857 (the constant, as sqrt(c*c) = c) for each of 0, 90 and 2.
+For the four other readers the overwrite mattered only when the unit mapper gives a MathMap, as it does for a unit list such as `deg deg`; no corpus row gives them one.
+So C's dumps of `teststc-eg7` and `teststc-eg8` at 9b7bba62 held that constant for the Circle's points, its uncertainty Box and the re-centred ancillary Regions.
+
+Fixed in `69fd1e7b` (Starlink/ast PR 133, merged as `25a8d20c`): `Transform` finds each output array that is also an input array, evaluates that output into workspace, and copies it to the output array once every function has been evaluated; `ast_tester/testmathmap.c` holds a MathMap to the same results in place as out of place through `astTran1`, `astTranN` and `astTran2`, and the two dumps were regenerated with the out-of-place values.
+The same pull request (`acf3ee2c`) says in the `astTran1`, `astTran2`, `astTranN` and `astTranP` prologues when the output array may be the input array: always for `astTran1`, for a Mapping of one input and one output for `astTranN` and `astTranP`, and never for `astTran2`.
+The port never mirrored this: its Mappings never transform in place, so it gave the out-of-place values throughout, held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`; `teststc-eg7` and `teststc-eg8` sat in `XML_IVOA_EXCLUDED` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs` until the sync to `25a8d20c` mirrored the regenerated dumps, and the list has been empty since.

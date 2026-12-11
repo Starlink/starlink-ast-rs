@@ -223,11 +223,11 @@ function	astRebinSeq<X>	astRebinSeq	mapping.c	1423ed113426fd61
 function	astRemoveRegions	astRemoveRegions	mapping.c	5164e8fd81c5f839
 function	astResample<X>	astResample	mapping.c	d9d5ca51429233fb
 function	astSimplify	astSimplify	mapping.c	394694ad958bed83
-function	astTran1	astTran1	mapping.c	3b39cc93f2ee8018
-function	astTran2	astTran2	mapping.c	6d2c5098824b02a8
+function	astTran1	astTran1	mapping.c	5a8a955f081aa98f
+function	astTran2	astTran2	mapping.c	f7eb962e58ccf20a
 function	astTranGrid	astTranGrid	mapping.c	a6cb9fe20255aae3
-function	astTranN	astTranN	mapping.c	31ea36c9a7d905bc
-function	astTranP	astTranP	mapping.c	aa7c284c7766c3aa
+function	astTranN	astTranN	mapping.c	5adf9585ddeaf8b4
+function	astTranP	astTranP	mapping.c	a8811cb46c870fd1
 function	astUinterp	astUinterp	mapping.c	2e3dce3287795fe6
 function	astUkern1	astUkern1	mapping.c	1ff33bcfc32e10db
 attribute	Invert	Invert	mapping.c	277b878d49786555
