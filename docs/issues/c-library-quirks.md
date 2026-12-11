@@ -185,6 +185,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The XML reader crashes on a comment, processing instruction or DOCTYPE before the document has a prologue](#the-xml-reader-crashes-on-a-comment-processing-instruction-or-doctype-before-the-document-has-a-prologue)
 - [The read after an empty element returned from inside a wrapper starts from freed state](#the-read-after-an-empty-element-returned-from-inside-a-wrapper-starts-from-freed-state)
 - [A set `<bad>` double cannot be read back through an XmlChan](#a-set-bad-double-cannot-be-read-back-through-an-xmlchan)
+- [An STC-X frame element whose `<Name>` holds no character data crashes the reader](#an-stc-x-frame-element-whose-name-holds-no-character-data-crashes-the-reader)
+- [STC-X `RedshiftSys` tests for an angular unit with its `strstr` arguments the other way round](#stc-x-redshiftsys-tests-for-an-angular-unit-with-its-strstr-arguments-the-other-way-round)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2585,6 +2587,24 @@ When the Object's read ends, the container's `Remove` finds the element still th
 A bad value the C library writes as a default, such as an unbounded Interval limit at Full 1, is never read, so the corpus's `interval-bad.full1.xml` reads back.
 The port reads a set `<bad>` as `BAD_VALUE` and does not report it (`crates/starlink-ast/src/channel/xmlchan/read.rs`), held by `bad_is_escaped_in_the_xml_and_reads_as_bad_value` in `crates/starlink-ast/tests/test_xmlchan.rs`, and the module documentation lists it among the differences from the C library.
 A C fix: call `Remove` on the element in the `<bad>` branch too.
+
+### An STC-X frame element whose `<Name>` holds no character data crashes the reader
+
+C location: `xmlchan.c` `SpaceFrameReader` (:9687), `SpectralFrameReader` (:10220) and `RedshiftFrameReader` (:8242), and `frame.c` `SetTitle` (:14147), at upstream 9b7bba62.
+
+The three readers set the Frame's Title with `astSetTitle( new, astXmlGetValue( name, 0 ) )`, and `astXmlGetValue` gives NULL for a `<Name>` element that is empty or holds anything but one item of character data, such as `<Name/>` or `<Name><!--c-->x</Name>`.
+`SetTitle` stores the value with `strlen( value )`, so the read ends in a crash; `TimeFrameReader` (:11183-11186) tests the value first.
+The port leaves the Title unset for such a `<Name>` in all four readers (`crates/starlink-ast/src/channel/xmlchan/ivoa/frames.rs`), as `TimeFrameReader` does; no corpus row has such a document, the C answer being the crash.
+A C fix: test the value before `astSetTitle` in the three readers, as `TimeFrameReader` does.
+
+### STC-X `RedshiftSys` tests for an angular unit with its `strstr` arguments the other way round
+
+C location: `xmlchan.c` `RedshiftSys` (:8770-8780), at upstream 9b7bba62.
+
+`RedshiftSys` means to report a `unit` attribute that is not a linear measure, "contains an angular unit attribute", and tests `strstr( "m", punit ) && strstr( "km", punit ) && ...` over `m`, `km`, `mm`, `AU`, `kpc`, `Mpc` and `lyr`.
+With the haystack and needle swapped, the test holds when the unit is a substring of all seven names, which only the empty string is, so `unit="deg"` passes unreported and only `unit=""` is reported as angular.
+The port keeps the test as C has it (`redshift_sys` in `crates/starlink-ast/src/channel/xmlchan/ivoa/frames.rs`).
+A C fix: test that the unit is one of the seven, with `strcmp`, and report it otherwise.
 
 ## Addressed here, and not going upstream
 

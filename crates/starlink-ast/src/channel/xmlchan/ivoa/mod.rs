@@ -43,6 +43,8 @@
 // has a caller, and is then removed.
 #![cfg_attr(not(test), expect(dead_code, reason = "the STC-X readers are stubs"))]
 
+mod frames;
+
 use super::XmlChan;
 use super::tree::{XmlElement, XmlItem};
 use crate::attributes::sscanf;
@@ -118,11 +120,11 @@ pub(crate) fn find_ivoa_class(elem: &XmlElement) -> IvoaClass {
             "CatalogEntryLocation" => Some(stc_metadata_reader),
             "ObservationLocation" => Some(stc_metadata_reader),
             "ObsDataLocation" => Some(obs_data_location_reader),
-            "AstroCoordSystem" => Some(astro_coord_system_reader),
-            "TimeFrame" => Some(time_frame_reader),
-            "SpaceFrame" => Some(space_frame_reader),
-            "SpectralFrame" => Some(spectral_frame_reader),
-            "RedshiftFrame" => Some(redshift_frame_reader),
+            "AstroCoordSystem" => Some(frames::astro_coord_system_object),
+            "TimeFrame" => Some(frames::time_frame_object),
+            "SpaceFrame" => Some(frames::space_frame_object),
+            "SpectralFrame" => Some(frames::spectral_frame_object),
+            "RedshiftFrame" => Some(frames::redshift_frame_object),
             _ => None,
         };
     }
@@ -159,41 +161,6 @@ fn stc_metadata_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyO
 /// with [`ErrorCode::Inter`].
 // C: xmlchan.c `ObsDataLocationReader` (:5747-5830).
 fn obs_data_location_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyObject> {
-    Err(no_reader(elem))
-}
-
-/// The reader of the `AstroCoordSystem` element; not yet ported, so it
-/// fails with [`ErrorCode::Inter`].
-// C: xmlchan.c `AstroCoordSystemReader` (:1769-1922).
-fn astro_coord_system_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyObject> {
-    Err(no_reader(elem))
-}
-
-/// The reader of the `TimeFrame` element; not yet ported, so it fails with
-/// [`ErrorCode::Inter`].
-// C: xmlchan.c `TimeFrameReader` (:11107-11199).
-fn time_frame_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyObject> {
-    Err(no_reader(elem))
-}
-
-/// The reader of the `SpaceFrame` element; not yet ported, so it fails with
-/// [`ErrorCode::Inter`].
-// C: xmlchan.c `SpaceFrameReader` (:9498-9700).
-fn space_frame_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyObject> {
-    Err(no_reader(elem))
-}
-
-/// The reader of the `SpectralFrame` element; not yet ported, so it fails
-/// with [`ErrorCode::Inter`].
-// C: xmlchan.c `SpectralFrameReader` (:10122-10232).
-fn spectral_frame_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyObject> {
-    Err(no_reader(elem))
-}
-
-/// The reader of the `RedshiftFrame` element; not yet ported, so it fails
-/// with [`ErrorCode::Inter`].
-// C: xmlchan.c `RedshiftFrameReader` (:8101-8255).
-fn redshift_frame_reader(_chan: &mut XmlChan, elem: &XmlElement) -> AstResult<AnyObject> {
     Err(no_reader(elem))
 }
 
@@ -697,7 +664,7 @@ mod tests {
 
     /// The first element named `name` in `text`, read as an XmlChan reads
     /// it, searching inside the elements around it.
-    fn element(text: &str, name: &str) -> XmlElement {
+    pub(super) fn element(text: &str, name: &str) -> XmlElement {
         let base = ChannelBase::with_string_source(text);
         let mut context = ReadContext::default();
         read_usable_element(&base, &mut context, true, &mut |e| e.name == name)
@@ -712,7 +679,7 @@ mod tests {
     }
 
     /// The text of `tests/fixtures/xml/ivoa/<name>`.
-    fn fixture(name: &str) -> String {
+    pub(super) fn fixture(name: &str) -> String {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/xml/ivoa")
             .join(name);
@@ -751,6 +718,15 @@ mod tests {
         assert_eq!(stcx_version("http://example.org/Ivoa/Stc"), None);
     }
 
+    /// The elements whose readers are ported in `frames`.
+    const FRAME_READERS: [&str; 5] = [
+        "AstroCoordSystem",
+        "TimeFrame",
+        "SpaceFrame",
+        "SpectralFrame",
+        "RedshiftFrame",
+    ];
+
     #[test]
     fn find_ivoa_class_names_the_ten_reader_elements_and_no_other() {
         let readers = [
@@ -773,17 +749,22 @@ mod tests {
             let reader = class
                 .reader
                 .unwrap_or_else(|| panic!("{name} has a reader"));
-            // Every reader is a stub, failing as C does for a class it has no
-            // reader for.
             let err = reader(&mut XmlChan::new(), &elem).expect_err(name);
-            assert_eq!(err.code(), ErrorCode::Inter, "{name}");
-            assert_eq!(
-                err.message(),
-                format!(
-                    "astRead(XmlChan): MakeAstFromIVOA does not support IVOA class \
-                     \"{name}\" (internal AST programming error)."
-                )
-            );
+            if FRAME_READERS.contains(&name) {
+                // An empty frame element lacks the sub-elements it needs.
+                assert_eq!(err.code(), ErrorCode::Badin, "{name}");
+            } else {
+                // The other readers are stubs, failing as C does for a class
+                // it has no reader for.
+                assert_eq!(err.code(), ErrorCode::Inter, "{name}");
+                assert_eq!(
+                    err.message(),
+                    format!(
+                        "astRead(XmlChan): MakeAstFromIVOA does not support IVOA class \
+                         \"{name}\" (internal AST programming error)."
+                    )
+                );
+            }
             // The same name outside an IVOA namespace is not IVOA.
             let elem = element(&format!("<{name}/>"), name);
             let class = find_ivoa_class(&elem);
