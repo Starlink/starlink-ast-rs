@@ -164,6 +164,33 @@ impl fmt::Debug for ChannelBase {
 }
 
 impl ChannelBase {
+    /// Keeps the warning `msg` of a condition of importance `level`, if the
+    /// ReportLevel is at least `level`; otherwise does nothing.
+    ///
+    /// With Strict set, the condition is instead the error
+    /// [`ErrorCode::Badin`], its message `<method>(<class>): <msg>`.
+    // C: channel.c `AddWarning` (:470-530). Its NULL-message form, which
+    // frees the warnings, is the `warnings.clear()` each read and write
+    // starts with.
+    pub(crate) fn add_warning(
+        &mut self,
+        class: &str,
+        level: i32,
+        msg: &str,
+        method: &str,
+    ) -> AstResult<()> {
+        if self.config.report_level() >= level {
+            if self.config.strict() {
+                return Err(AstError::new(
+                    ErrorCode::Badin,
+                    format!("{method}({class}): {msg}"),
+                ));
+            }
+            self.warnings.push(msg.to_string());
+        }
+        Ok(())
+    }
+
     /// Read from the lines of `text`.
     pub(crate) fn with_string_source(text: &str) -> Self {
         let mut base = Self::default();

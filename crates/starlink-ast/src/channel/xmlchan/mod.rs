@@ -198,6 +198,9 @@
 // xmlchan.c:498-2168 and :2511-4038 (AstroCoordSystemReader,
 // AstroCoordAreaReader, StcMetadataReader and the rest). teststc.c, which
 // reads STC-X documents through an XmlChan, is what would expose them.
+// The dispatch, `Report`, `ScanIVOAElement` and the value helpers are in
+// `ivoa`; each top-level reader not yet ported is a stub there that fails
+// with C's AST__INTER message for a class it has no reader for.
 
 use std::io;
 use std::path::Path;
@@ -206,7 +209,7 @@ use std::sync::Arc;
 use super::base::ChannelBase;
 use super::source_sink::{FileSink, FileSource};
 use super::{Channel, ChannelConfig, Sink, Source};
-use crate::error::{AstError, AstResult, ErrorCode};
+use crate::error::{AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
 use crate::mappings::intramap::with_registry;
 use crate::serial::node::with_read_channel;
@@ -214,6 +217,7 @@ use crate::serial::{
     AnyObject, Node, Serializable, any_object_from_node, any_object_to_node, has_loader,
 };
 
+mod ivoa;
 mod read;
 mod tree;
 mod write;
@@ -589,14 +593,23 @@ impl XmlChan {
             format_default,
             ..
         } = self;
-        // C: xmlchan.c `IsUsable` (:5217-5314).
-        let mut usable = |name: &str, namespace: Option<&str>| match namespace {
-            Some(uri) if read::is_ivoa_namespace(uri) => {
+        // C: xmlchan.c `IsUsable` (:5217-5314). An element in an IVOA
+        // namespace makes the format default IVOA, whether or not it is
+        // usable.
+        let mut usable = |elem: &tree::XmlElement| {
+            let mut result = false;
+            let class = ivoa::find_ivoa_class(elem);
+            if class.is_ivoa {
+                if class.reader.is_some() {
+                    result = true;
+                }
                 *format_default = XmlFormat::Ivoa;
-                false
             }
-            None => has_loader(name),
-            Some(uri) => uri == XMLNS && has_loader(name),
+            let uri = elem.namespace.as_deref();
+            if !result && uri.is_none_or(|uri| uri == XMLNS) {
+                result = has_loader(&elem.name);
+            }
+            result
         };
         let Some(elem) = tree::read_usable_element(base, context, skip, &mut usable)? else {
             return Ok(None);
@@ -612,17 +625,24 @@ impl XmlChan {
     /// used everything in it.
     // C: xmlchan.c `MakeAstFromXml` (:5319-5442) and `Remove` (:8900).
     fn make_object(&mut self, elem: &tree::XmlElement) -> AstResult<AnyObject> {
-        // C: xmlchan.c:5392-5396; no IVOA reader is ported, so every element
-        // read in the IVOA format is one C has no reader for.
+        // C: xmlchan.c:5380-5396. C reads an element of any IVOA namespace
+        // with its V1.20 readers; refusing STC-X 1.30 is the port's own.
+        // The readers use the element without taking items out of it, so
+        // there is no leftover report, which C prevents by deleting every
+        // item after the reader returns.
         if self.xml_format() == XmlFormat::Ivoa {
-            return Err(AstError::new(
-                ErrorCode::Inter,
-                format!(
-                    "astRead(XmlChan): MakeAstFromIVOA does not support IVOA class \"{}\" \
-                     (internal AST programming error).",
-                    elem.name
-                ),
-            ));
+            let class = ivoa::find_ivoa_class(elem);
+            if class.version == Some(ivoa::StcxVersion::V1_30) {
+                return Err(ivoa::v1_30_refusal(
+                    elem.namespace.as_deref().unwrap_or_default(),
+                ));
+            }
+            if class.is_ivoa
+                && let Some(reader) = class.reader
+            {
+                return reader(self, elem);
+            }
+            return Err(ivoa::no_reader(elem));
         }
         let mut saw_quoted = false;
         let node = read::node_from_element(elem, &mut saw_quoted)?;

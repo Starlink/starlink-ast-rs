@@ -70,7 +70,10 @@ use std::sync::Arc;
 use super::base::ChannelBase;
 use super::source_sink::{FileSink, FileSource};
 use super::{Channel, ChannelConfig, Sink, Source};
-use crate::error::{AstError, AstResult, ErrorCode};
+use crate::error::AstResult;
+// Only the documentation names the error codes.
+#[cfg(doc)]
+use crate::error::ErrorCode;
 use crate::mappings::IntraTransform;
 use crate::serial::{AnyObject, Node, Serializable};
 
@@ -423,18 +426,9 @@ impl StcsChan {
     ///
     /// With Strict set, the condition is instead the error
     /// [`ErrorCode::Badin`], its message naming `method`.
-    // C: channel.c `AddWarning` (channel.c:492).
+    // C: channel.c `AddWarning` (:470-530), through `ChannelBase`.
     fn add_warning(&mut self, level: i32, msg: &str, method: &str) -> AstResult<()> {
-        if self.base.config.report_level() >= level {
-            if self.base.config.strict() {
-                return Err(AstError::new(
-                    ErrorCode::Badin,
-                    format!("{method}(StcsChan): {msg}"),
-                ));
-            }
-            self.base.warnings.push(msg.to_string());
-        }
-        Ok(())
+        self.base.add_warning("StcsChan", level, msg, method)
     }
 }
 
