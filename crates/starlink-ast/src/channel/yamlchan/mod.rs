@@ -5,8 +5,14 @@
 //!
 //! A YamlChan is intended to read and write the WCS descriptions of an ASDF
 //! file, which are YAML.
-//! This version has the class, its attributes and its Native dump and load.
-//! Reading and writing Objects through it are not supported yet: both fail
+//! A read gives the FrameSet that the first GWCS `wcs` object of an ASDF
+//! document describes, found among the entries of the document's top-level
+//! mapping and the elements of those that are sequences.
+//! The frames of its steps become the Frames of the FrameSet: a celestial
+//! frame a SkyFrame and any other frame a basic Frame.
+//! Of the ASDF transforms only `identity` is read yet; a step whose transform
+//! is of another class fails to read with [`ErrorCode::Inter`].
+//! Reading the NATIVE encoding, and writing, are not supported yet: both fail
 //! with [`ErrorCode::Noyaml`].
 //!
 //! # Attributes
@@ -59,11 +65,8 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
 
-// Nothing outside the module's own tests calls the tree builder yet, so it and
-// the event layer it reads from are unused in other builds.
-#[cfg_attr(not(test), expect(dead_code))]
+mod asdf;
 mod events;
-#[cfg_attr(not(test), expect(dead_code))]
 mod tree;
 
 use super::base::ChannelBase;
@@ -462,18 +465,91 @@ impl YamlChan {
     }
 }
 
+/// The lines of the text a YamlChan reads, for the event layer.
+struct ChannelLines<'a>(&'a ChannelBase);
+
+impl events::LineSource for ChannelLines<'_> {
+    fn read_line(&mut self) -> Option<String> {
+        self.0.read_line("YamlChan")
+    }
+}
+
+/// The error for a read in the NATIVE encoding, which this port does not
+/// read yet.
+fn native_not_ported() -> AstError {
+    AstError::new(
+        ErrorCode::Noyaml,
+        "astRead(YamlChan): Reading is not yet supported by this port.",
+    )
+}
+
+impl YamlChan {
+    /// Read the KeyMap tree of the next document and make an Object from
+    /// it.
+    // C: Read (:1238), then the encoding rule of YamlToAst (:19422).
+    fn read_object(&mut self) -> AstResult<AnyObject> {
+        let mut state = tree::ReadState::new();
+        let values = {
+            let mut lines = ChannelLines(&self.base);
+            let mut events = events::EventReader::new(&mut lines, self.verbose_read());
+            tree::read_values(&mut events, &mut state)
+        };
+        self.default_encoding = state.default_encoding;
+        let values = values?;
+
+        // An unset YamlEncoding is set to the encoding the tags indicated;
+        // C's setter refuses its unknown encoding, which a document with no
+        // recognized tag leaves.
+        let enc = match self.yaml_encoding {
+            Some(enc) => enc,
+            None => {
+                let enc = self.default_encoding.ok_or_else(|| {
+                    AstError::new(
+                        ErrorCode::Badat,
+                        "astSetYamlEncoding: Unknown YAML formatting system -1 supplied.",
+                    )
+                })?;
+                self.yaml_encoding = Some(enc);
+                enc
+            }
+        };
+        let mut reader = asdf::AsdfReader {
+            preserve_name: self.preserve_name(),
+            _read: std::marker::PhantomData,
+        };
+        asdf::yaml_to_ast(&mut reader, &values, enc)
+    }
+}
+
 impl Channel for YamlChan {
-    /// Reading through a YamlChan is not supported yet.
+    /// Read the Object the next YAML document describes: for the ASDF
+    /// encoding, the FrameSet of the first GWCS `wcs` object among the
+    /// entries of the document's top-level mapping.
+    ///
+    /// Reading stops at the end of that object, so nothing after it is read.
+    /// If [YamlEncoding](YamlChan::yaml_encoding) is not set, the read sets
+    /// it to the encoding the document's tags indicate.
     ///
     /// # Errors
     ///
-    /// Always [`ErrorCode::Noyaml`].
+    /// - [`ErrorCode::Lyaml`] if the text is not YAML, and
+    ///   [`ErrorCode::Yaml`] if it is not a single document whose top level
+    ///   is a mapping, or nests deeper than
+    ///   [`MAX_YAML_NESTING`](crate::constants::MAX_YAML_NESTING).
+    /// - [`ErrorCode::Badat`] if no tag of the document indicates an
+    ///   encoding and YamlEncoding is not set.
+    /// - [`ErrorCode::Notmp`] if the document holds no `wcs` object where
+    ///   one is looked for.
+    /// - [`ErrorCode::Basdf`] and [`ErrorCode::Byaml`] for ASDF the reader
+    ///   cannot use, such as an unsupported version or a missing property.
+    /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does
+    ///   not read yet.
+    // C: yamlchan.c `Read` (:1238) and `YamlToAst` (:19422).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
         self.base.take_read_error()?;
-        Err(AstError::new(
-            ErrorCode::Noyaml,
-            "astRead(YamlChan): Reading is not yet supported by this port.",
-        ))
+        let result = self.read_object();
+        self.base.take_read_error()?;
+        result.map(Some)
     }
 
     /// Writing through a YamlChan is not supported yet.

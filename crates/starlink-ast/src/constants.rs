@@ -58,6 +58,19 @@ pub const MAX_NATIVE_NESTING: usize = 130;
 /// The C library has no such limit.
 pub const MAX_XML_NESTING: usize = MAX_NATIVE_NESTING + 1;
 
+/// The deepest the mappings and sequences of a YAML document read by a
+/// [`YamlChan`](crate::YamlChan) may nest, counting the top-level mapping.
+///
+/// It is the same as [`MAX_XML_NESTING`], one more than
+/// [`MAX_NATIVE_NESTING`].
+/// A document that nests deeper fails to read with `ErrorCode::Yaml`, rather
+/// than recursing without bound.
+/// So does one whose aliases would place a copy deeper.
+/// A tree this deep is read, copied and dropped within 512 KiB of stack in an
+/// unoptimized build.
+/// The C library has no such limit.
+pub const MAX_YAML_NESTING: usize = MAX_NATIVE_NESTING + 1;
+
 /// The deepest a MathMap expression may nest parentheses, function
 /// arguments, unary operators and the right operands of `**`.
 ///

@@ -9,8 +9,12 @@
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
 
+use std::path::Path;
+
 use starlink_ast::error::ErrorCode;
-use starlink_ast::{AnyObject, Channel, NativeChannel, YamlChan, YamlEncoding};
+use starlink_ast::frames::Frame;
+use starlink_ast::mappings::Mapping;
+use starlink_ast::{AnyObject, Channel, FileSource, NativeChannel, YamlChan, YamlEncoding};
 
 /// The Native dump of `obj`.
 fn dump(obj: &AnyObject) -> String {
@@ -234,13 +238,278 @@ fn write_is_an_error() {
     );
 }
 
+/// The start of an ASDF document, its directives and the top-level mapping.
+const HEADER: &str = "%YAML 1.1\n%TAG ! tag:stsci.edu:asdf/\n--- !core/asdf-1.1.0\n";
+
+/// A `wcs` of two steps named `name`: a 2-D pixel frame with the transform
+/// `transform`, and an ICRS celestial frame with the units `units`.
+fn sky_wcs(name: &str, transform: &str, units: &str) -> String {
+    format!(
+        "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: {name}
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.2.0>
+      axes_names: [x, y]
+      name: detector
+    transform: {transform}
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/celestial_frame-1.2.0>
+      axis_physical_types: [pos.eq.ra, pos.eq.dec]
+      reference_frame: !<tag:astropy.org:astropy/coordinates/frames/icrs-1.1.0>
+        frame_attributes: {{}}
+      unit: [{units}]
+    transform: null
+...
+"
+    )
+}
+
+/// The identity transform of two axes named `ident`.
+const IDENTITY: &str = "!transform/identity-1.2.0 {n_dims: 2, name: ident}";
+
+/// The FrameSet a YamlChan reads from `text`.
+fn read_frameset(chan: &mut YamlChan) -> starlink_ast::frames::FrameSet {
+    match chan.read().expect("read").expect("an object") {
+        AnyObject::FrameSet(fs) => fs,
+        other => panic!("not a FrameSet: {other:?}"),
+    }
+}
+
+/// The two scale factors of the Mapping from the base Frame to the current
+/// one, found by transforming the unit vectors.
+fn axis_scales(fs: &starlink_ast::frames::FrameSet) -> [f64; 2] {
+    let (x, y) = fs.tran2(&[1.0, 0.0], &[0.0, 1.0], true).expect("transform");
+    assert_eq!((x[1], y[0]), (0.0, 0.0));
+    [x[0], y[1]]
+}
+
 #[test]
-fn read_is_an_error_for_now() {
+fn a_read_sets_an_unset_encoding() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "deg, deg"));
+    assert!(!chan.test_yaml_encoding());
+    read_frameset(&mut chan);
+    assert!(chan.test_yaml_encoding());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Asdf);
+}
+
+#[test]
+fn preserve_name_selects_ident() {
+    let text = sky_wcs("my wcs", IDENTITY, "deg, deg");
+    let mut chan = YamlChan::from_string(&text);
+    let fs = read_frameset(&mut chan);
+    assert_eq!((Mapping::id(&fs), Mapping::ident(&fs)), ("my wcs", ""));
+
+    let mut chan = YamlChan::from_string(&text);
+    chan.set_preserve_name(true);
+    let fs = read_frameset(&mut chan);
+    assert_eq!((Mapping::id(&fs), Mapping::ident(&fs)), ("", "my wcs"));
+}
+
+/// An empty name sets the ID to a single space, as the C library's
+/// attribute setting `ID=` does.
+#[test]
+fn an_empty_name_is_a_space() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "deg, deg"));
+    let fs = read_frameset(&mut chan);
+    assert_eq!(Mapping::id(&fs), " ");
+}
+
+#[test]
+fn a_document_with_no_known_tag_has_no_encoding() {
     let mut chan = YamlChan::from_string("a: b\n");
+    let err = chan.read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Badat);
+    assert_eq!(
+        err.message(),
+        "astSetYamlEncoding: Unknown YAML formatting system -1 supplied."
+    );
+    assert!(!chan.test_yaml_encoding());
+}
+
+#[test]
+fn a_set_encoding_is_used_for_a_document_with_no_known_tag() {
+    let mut chan = YamlChan::from_string("a: b\n");
+    chan.set_yaml_encoding(YamlEncoding::Asdf);
+    let err = chan.read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Notmp);
+}
+
+#[test]
+fn the_native_encoding_is_not_read() {
+    let mut chan = YamlChan::from_string("a: {b: 1}\n");
+    chan.set_yaml_encoding(YamlEncoding::Native);
     let err = chan.read().unwrap_err();
     assert_eq!(err.code(), ErrorCode::Noyaml);
     assert_eq!(
         err.message(),
         "astRead(YamlChan): Reading is not yet supported by this port."
     );
+}
+
+#[test]
+fn a_nested_wcs_is_not_found() {
+    let text = format!(
+        "{HEADER}outer:\n  inner:\n    wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>\n      name: x\n      steps: []\n"
+    );
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Notmp);
+}
+
+#[test]
+fn a_wcs_in_a_top_level_sequence_is_found() {
+    let text = sky_wcs("''", IDENTITY, "deg, deg").replacen(
+        "wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>\n  name",
+        "wcs:\n- !<tag:stsci.edu:gwcs/wcs-1.4.0>\n  name",
+        1,
+    );
+    let mut chan = YamlChan::from_string(&text);
+    let fs = read_frameset(&mut chan);
+    assert_eq!(fs.nframe(), 2);
+}
+
+/// The document of the corpus row `binary-trailer`, read through a file,
+/// whose reader stops at the line ending the YAML, gives what the same
+/// lines read from memory give.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn binary_trailer_through_a_file_source() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/binary-trailer.asdf");
+    let mut chan = YamlChan::new();
+    chan.set_source(Box::new(FileSource::open(&path).expect("the fixture")));
+    let from_file = chan.read();
+
+    let bytes = std::fs::read(&path).expect("the fixture");
+    let yaml_end = bytes
+        .windows(5)
+        .position(|w| w == b"\n...\n")
+        .expect("the end of the YAML")
+        + 5;
+    let text = String::from_utf8(bytes[..yaml_end].to_vec()).expect("YAML text");
+    let from_memory = YamlChan::from_string(&text).read();
+
+    match (from_file, from_memory) {
+        (Ok(Some(a)), Ok(Some(b))) => assert_eq!(dump(&a), dump(&b)),
+        (Err(a), Err(b)) => {
+            assert_eq!((a.code(), a.message()), (b.code(), b.message()));
+        }
+        (a, b) => panic!("from a file: {a:?}\nfrom memory: {b:?}"),
+    }
+}
+
+/// An axis in arc-seconds is scaled as one in arc-minutes, as in the C
+/// library.
+#[test]
+fn arcsec_is_scaled_as_arcmin() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "arcsec, arcmin"));
+    let fs = read_frameset(&mut chan);
+    let [a, b] = axis_scales(&fs);
+    let arcmin = std::f64::consts::PI / 180.0 / 60.0;
+    assert_eq!(a, arcmin);
+    assert_eq!(b, arcmin);
+}
+
+#[test]
+fn degrees_are_scaled_to_radians() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "deg, deg"));
+    let fs = read_frameset(&mut chan);
+    let deg = std::f64::consts::PI / 180.0;
+    assert_eq!(axis_scales(&fs), [deg, deg]);
+}
+
+#[test]
+fn radians_on_both_axes_need_no_scaling() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "rad, rad"));
+    let fs = read_frameset(&mut chan);
+    assert_eq!(axis_scales(&fs), [1.0, 1.0]);
+}
+
+/// The C library scales a radian axis beside a scaled one by a factor it
+/// never sets; the port refuses the document.
+#[test]
+fn radians_beside_a_scaled_unit_are_refused() {
+    for (units, axis) in [("rad, deg", 1), ("deg, rad", 2)] {
+        let err = YamlChan::from_string(&sky_wcs("''", IDENTITY, units))
+            .read()
+            .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Basdf, "{units}");
+        assert_eq!(
+            err.message(),
+            format!(
+                "astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis \
+                 {axis} and a scaled unit on the other, which this port does not read."
+            )
+        );
+    }
+}
+
+#[test]
+fn an_unknown_unit_is_refused() {
+    let err = YamlChan::from_string(&sky_wcs("''", IDENTITY, "deg, mas"))
+        .read()
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Basdf);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): The supplied ASDF celestial_frame uses unsupported unit 'mas' on \
+         axis 2."
+    );
+    assert_eq!(
+        err.context(),
+        [
+            "Error occurred when reading an ASDF 'celestial_frame' object.",
+            "Error occurred when reading an ASDF 'frame' object.",
+            "Error occurred when reading an ASDF 'step' object.",
+            "Error occurred when reading an ASDF 'wcs' object.",
+        ]
+    );
+}
+
+#[test]
+fn swapped_axis_types_permute_the_axes() {
+    let text = sky_wcs("''", IDENTITY, "deg, deg")
+        .replace("[pos.eq.ra, pos.eq.dec]", "[pos.eq.dec, pos.eq.ra]");
+    let mut chan = YamlChan::from_string(&text);
+    let fs = read_frameset(&mut chan);
+    assert_eq!(fs.label(1).unwrap(), "Declination");
+}
+
+#[test]
+fn a_final_step_with_a_transform_is_refused() {
+    let text = sky_wcs("last", IDENTITY, "deg, deg")
+        .replace("transform: null", &format!("transform: {IDENTITY}"));
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Basdf);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): The final step in ASDF 'wcs' object named 'last' contained an \
+         unrequired mapping."
+    );
+}
+
+/// A name holding two `=` and a comma would set a second attribute in the C
+/// library; the port refuses it.
+#[test]
+fn a_name_setting_another_attribute_is_refused() {
+    let err = YamlChan::from_string(&sky_wcs("'a=b,Title=t'", IDENTITY, "deg, deg"))
+        .read()
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Inter);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): The name 'a=b,Title=t' of an ASDF 'wcs' object gives the attribute \
+         setting 'title=t', which this port does not apply."
+    );
+}
+
+/// A name with a comma, or with an `=`, but not both, is one setting, kept
+/// whole.
+#[test]
+fn a_name_with_a_comma_or_an_equals_sign_is_kept() {
+    for name in ["a, b c", "a=b c"] {
+        let mut chan = YamlChan::from_string(&sky_wcs(&format!("'{name}'"), IDENTITY, "deg, deg"));
+        let fs = read_frameset(&mut chan);
+        assert_eq!(Mapping::id(&fs), name);
+    }
 }

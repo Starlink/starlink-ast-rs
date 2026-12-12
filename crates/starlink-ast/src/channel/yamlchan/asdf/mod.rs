@@ -1,0 +1,397 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+//! The Objects an ASDF document describes, read from the tree of KeyMaps a
+//! [`YamlChan`](super::YamlChan) read builds from it.
+//!
+//! The read looks for the first GWCS `wcs` object among the entries of the
+//! top-level mapping, and among the elements of those that are sequences of
+//! mappings, and makes a FrameSet from it.
+//! A `wcs` nested deeper is not found.
+//! Each ASDF transform becomes the Mapping of the class that reads it, named
+//! by its `name` property: the Mapping's Ident with
+//! [PreserveName](super::YamlChan::preserve_name) set, else its ID.
+
+// C: yamlchan.c `YamlToAst` (:19422), `ReadTransform` (:10820) and
+// `ReadIdentity` (:8227); the class tests and getters are in `class.rs`, the
+// value readers in `values.rs` and the frames in `frames.rs`.
+//
+// C's readers carry on with the status set after an error, so that each
+// error is followed by the context messages of the readers it passes through
+// on its way out. The port returns at the first error, adding the same
+// context; where C reports a second error that changes the status after a
+// first, `report_after` gives the first's message the second's code.
+
+mod class;
+mod frames;
+mod values;
+
+use std::marker::PhantomData;
+
+use super::YamlEncoding;
+use crate::error::{AstError, AstResult, ErrorCode};
+use crate::keymap::{AstType, KeyMap};
+use crate::mappings::{DynMapping, UnitMap};
+use crate::serial::AnyObject;
+
+use class::{
+    AFFINE, COMPOSE, CONCATENATE, CONSTANT, ClassTest, DIVIDE, FITSWCS_IMAGING, FIX_INPUTS,
+    IDENTITY, LINEAR1D, MULTIPLY_SCALE, ORTHO_POLYNOMIAL, PLANAR2D, POLYNOMIAL, REMAP_AXES,
+    ROTATE_SEQUENCE_3D, ROTATE2D, ROTATE3D, SCALE, SHIFT, SPHERICAL_CARTESIAN, error_naming_class,
+    get_asdf_class, get0_a, get0_c, get0_i, is_a, is_a_leaf, is_a_sky_projection,
+};
+
+/// The most axes an array or a frame read from ASDF may have.
+// C: MXDIM.
+pub(super) const MXDIM: usize = 10;
+
+/// The state of the readers through one read of a document.
+// C: the YamlChan whose read calls the readers; of its attributes they use
+// only PreserveName.
+pub(in crate::channel::yamlchan) struct AsdfReader<'a> {
+    /// Whether a transform's `name` becomes the Ident of its Mapping, rather
+    /// than its ID.
+    pub(in crate::channel::yamlchan) preserve_name: bool,
+    pub(in crate::channel::yamlchan) _read: PhantomData<&'a ()>,
+}
+
+/// An error of the read, its text after the read's prefix.
+pub(super) fn read_error(code: ErrorCode, text: &str) -> AstError {
+    AstError::new(code, format!("astRead(YamlChan): {text}"))
+}
+
+/// The error C's status ends with when, after `err`, it reports another
+/// error with `code` and the full text `text`: `err`'s message, then its
+/// context, then `text`, under `code`.
+pub(super) fn report_after(err: AstError, code: ErrorCode, text: &str) -> AstError {
+    let mut result = AstError::new(code, err.message());
+    for line in err.context() {
+        result = result.with_context(line.clone());
+    }
+    result.with_context(text)
+}
+
+/// Check that the mapping `km` is of the ASDF class `class`, failing as C's
+/// readers fail when it is not: with [`ErrorCode::Byaml`] and `text(class
+/// of km)`.
+///
+/// C reports that error even after the class test has failed with an error
+/// of its own, naming the class as it prints a null string, and so does
+/// this.
+pub(super) fn expect_class(
+    km: &KeyMap,
+    class: &str,
+    text: impl Fn(&str) -> String,
+) -> AstResult<()> {
+    match is_a(km, class) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(error_naming_class(km, ErrorCode::Byaml, text)),
+        Err(err) => Err(report_after(
+            err,
+            ErrorCode::Byaml,
+            &format!("astRead(YamlChan): {}", text(class::NULL_TEXT)),
+        )),
+    }
+}
+
+/// The Object the KeyMap tree `km` of a document describes in the encoding
+/// `enc`: for ASDF, the FrameSet of the first GWCS `wcs` among the entries
+/// of the top-level mapping.
+///
+/// # Errors
+///
+/// - [`ErrorCode::Notmp`] if no entry gives an Object.
+/// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does not
+///   read.
+/// - The errors of the class tests and of reading the `wcs`.
+// C: YamlToAst (:19422), after it has settled the encoding.
+pub(super) fn yaml_to_ast(
+    r: &mut AsdfReader<'_>,
+    km: &KeyMap,
+    enc: YamlEncoding,
+) -> AstResult<AnyObject> {
+    for ikey in 0..km.map_size() {
+        let key = km.map_key(ikey)?;
+        if km.map_type(&key)? != AstType::Object {
+            continue;
+        }
+        let Some((_, subkms)) = km.entry_view(&key) else {
+            continue;
+        };
+        for subkm in subkms {
+            match enc {
+                YamlEncoding::Asdf => {
+                    if is_a(subkm, "wcs")? {
+                        return Ok(AnyObject::FrameSet(frames::read_wcs(r, subkm)?));
+                    }
+                }
+                YamlEncoding::Native => return Err(super::native_not_ported()),
+            }
+        }
+    }
+    Err(read_error(
+        ErrorCode::Notmp,
+        "No suitable object was found in the supplied YAML text",
+    ))
+}
+
+/// The start of the message of the error for a transform whose reader this
+/// port does not have yet.
+pub(super) const NOT_YET_PORTED: &str = "astRead(YamlChan): This port cannot yet read";
+
+/// The error for an ASDF transform of the class `class` whose reader this
+/// port does not have yet, [`ErrorCode::Inter`] with a message no C error
+/// has.
+fn not_yet_ported(class: &str) -> AstError {
+    AstError::new(
+        ErrorCode::Inter,
+        format!("{NOT_YET_PORTED} an ASDF '{class}'."),
+    )
+}
+
+/// A reader of one class of ASDF transform.
+type TransformReader = fn(&mut AsdfReader<'_>, &KeyMap) -> AstResult<DynMapping>;
+
+/// The transform classes other than the sky projections, in the order the
+/// reader tests them, each with its reader, or `None` for a class whose
+/// reader this port does not have yet.
+// C: the chain of class tests in ReadTransform (:10820), after
+// IsASkyProjection.
+const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
+    (&IDENTITY, Some(|_, km| read_identity(km))),
+    (&SCALE, None),
+    (&MULTIPLY_SCALE, None),
+    (&REMAP_AXES, None),
+    (&SHIFT, None),
+    (&COMPOSE, None),
+    (&CONCATENATE, None),
+    (&CONSTANT, None),
+    (&DIVIDE, None),
+    (&FIX_INPUTS, None),
+    (&AFFINE, None),
+    (&ROTATE2D, None),
+    (&ROTATE_SEQUENCE_3D, None),
+    (&ROTATE3D, None),
+    (&LINEAR1D, None),
+    (&ORTHO_POLYNOMIAL, None),
+    (&PLANAR2D, None),
+    (&POLYNOMIAL, None),
+    (&SPHERICAL_CARTESIAN, None),
+    (&FITSWCS_IMAGING, None),
+];
+
+/// The Mapping the ASDF transform `km` describes, named by its `name`.
+///
+/// # Errors
+///
+/// [`ErrorCode::Byaml`] if `km` is not a transform the reader knows, and the
+/// errors of the transform's reader.
+// C: ReadTransform (:10820). The explicit `inverse` of a transform is not
+// read yet, and neither are the classes whose readers are not yet ported:
+// each gives the error of `not_yet_ported`.
+pub(super) fn read_transform(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+    read_transform_inner(r, km)
+        .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
+}
+
+fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+    expect_class(km, "transform", |class| {
+        format!("Expected KeyMap to hold a transform but got a {class}")
+    })?;
+    let class = get_asdf_class(km)?;
+    let c = class.as_str();
+    let reader = if is_a_sky_projection(c)? {
+        None
+    } else {
+        let mut found = None;
+        for (test, reader) in TRANSFORM_READERS {
+            if is_a_leaf(test, c)? {
+                found = Some(*reader);
+                break;
+            }
+        }
+        match found {
+            Some(reader) => reader,
+            None => {
+                return Err(read_error(
+                    ErrorCode::Byaml,
+                    &format!(
+                        "The '{c}' class of ASDF transform is not currently supported by AST."
+                    ),
+                ));
+            }
+        }
+    };
+    let Some(reader) = reader else {
+        return Err(not_yet_ported(c));
+    };
+    let mut result = reader(r, km)?;
+
+    if let Some(name) = get0_c(km, "name", true, None)? {
+        if r.preserve_name {
+            result.set_ident(&name);
+        } else {
+            result.set_id(&name);
+        }
+    }
+
+    if get0_a(km, "inverse", true, Some("transform"))?.is_some() {
+        return Err(not_yet_ported("inverse"));
+    }
+    Ok(result)
+}
+
+/// A UnitMap of `n` coordinates, failing as C's constructor fails for a
+/// number that is negative or too large.
+fn unit_map(n: i32) -> AstResult<UnitMap> {
+    if n < 0 {
+        return Err(AstError::new(
+            ErrorCode::Badni,
+            format!("astInitMapping(UnitMap): Bad number of input coordinates ({n})."),
+        )
+        .with_context("This number should be zero or more."));
+    }
+    UnitMap::new(n as usize)
+}
+
+/// The UnitMap the ASDF `identity` transform `km` describes.
+///
+/// # Errors
+///
+/// [`ErrorCode::Byaml`] if `km` is not an identity or has no `n_dims`.
+// C: ReadIdentity (:8227).
+fn read_identity(km: &KeyMap) -> AstResult<DynMapping> {
+    read_identity_inner(km)
+        .map_err(|e| e.with_context("Error occurred when reading an ASDF 'identity' object."))
+}
+
+fn read_identity_inner(km: &KeyMap) -> AstResult<DynMapping> {
+    expect_class(km, "identity", |class| {
+        format!("Expected KeyMap to hold an identity but got a {class}")
+    })?;
+    let ndim = get0_i(km, "n_dims", false, 0)?;
+    Ok(Box::new(unit_map(ndim)?))
+}
+
+#[cfg(test)]
+pub(super) mod test_support {
+    use super::super::events::EventReader;
+    use super::super::tree::{ReadState, read_values};
+    use crate::channel::source_sink::StringSource;
+    use crate::keymap::KeyMap;
+
+    /// The KeyMap tree of the YAML document `text`, which may use `!s!` for
+    /// the STScI tag prefix and `!a!` for the astropy one.
+    pub(in crate::channel::yamlchan) fn tree(text: &str) -> KeyMap {
+        let text = format!(
+            "%YAML 1.1\n%TAG !s! tag:stsci.edu:\n%TAG !a! tag:astropy.org:\n---\n{text}\n...\n"
+        );
+        let mut source = StringSource::new(&text);
+        let mut events = EventReader::new(&mut source, false);
+        let mut state = ReadState::new();
+        read_values(&mut events, &mut state).expect("the test document reads")
+    }
+
+    /// The mapping held as the property `name` of `km`.
+    pub(in crate::channel::yamlchan) fn sub<'a>(km: &'a KeyMap, name: &str) -> &'a KeyMap {
+        super::class::map_get0a(km, name).unwrap().unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::{sub, tree};
+    use super::*;
+
+    fn reader() -> AsdfReader<'static> {
+        AsdfReader {
+            preserve_name: false,
+            _read: PhantomData,
+        }
+    }
+
+    #[test]
+    fn identity_reads_as_a_unit_map_named_by_its_id() {
+        let km = tree("t: !s!asdf/transform/identity-1.2.0 {n_dims: 3, name: ident}");
+        let map = read_transform(&mut reader(), sub(&km, "t")).unwrap();
+        assert_eq!((map.nin(), map.nout()), (3, 3));
+        assert_eq!(map.id(), "ident");
+        assert_eq!(map.ident(), "");
+
+        let mut r = reader();
+        r.preserve_name = true;
+        let map = read_transform(&mut r, sub(&km, "t")).unwrap();
+        assert_eq!(map.ident(), "ident");
+    }
+
+    #[test]
+    fn a_negative_identity_is_refused_as_a_unit_map_refuses_it() {
+        let km = tree("t: !s!asdf/transform/identity-1.2.0 {n_dims: -1}");
+        let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Badni);
+        assert_eq!(
+            err.message(),
+            "astInitMapping(UnitMap): Bad number of input coordinates (-1)."
+        );
+        assert_eq!(
+            err.context(),
+            [
+                "This number should be zero or more.",
+                "Error occurred when reading an ASDF 'identity' object.",
+                "Error occurred when reading an ASDF 'transform' object.",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_identity_without_n_dims_is_refused() {
+        let km = tree("t: !s!asdf/transform/identity-1.2.0 {name: x}");
+        let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Byaml);
+        assert_eq!(
+            err.message(),
+            "astRead(YamlChan): Failed to find property 'n_dims' in a \
+             'asdf/transform/identity-1.2.0'."
+        );
+    }
+
+    #[test]
+    fn an_unknown_transform_is_not_supported() {
+        let km = tree("t: !s!asdf/transform/healpix-1.2.0 {}");
+        let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Byaml);
+        assert_eq!(
+            err.message(),
+            "astRead(YamlChan): Expected KeyMap to hold a transform but got a \
+             asdf/transform/healpix-1.2.0"
+        );
+    }
+
+    #[test]
+    fn a_transform_without_a_reader_is_marked_as_not_ported() {
+        let km = tree("t: !s!asdf/transform/shift-1.2.0 {offset: 1.0}");
+        let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Inter);
+        assert!(err.message().starts_with(NOT_YET_PORTED));
+    }
+
+    #[test]
+    fn a_document_without_a_wcs_holds_no_object() {
+        let km = tree("a: !s!asdf/transform/identity-1.2.0 {n_dims: 1}\nb: [1, 2]");
+        let err = yaml_to_ast(&mut reader(), &km, YamlEncoding::Asdf).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Notmp);
+        assert_eq!(
+            err.message(),
+            "astRead(YamlChan): No suitable object was found in the supplied YAML text"
+        );
+    }
+
+    #[test]
+    fn report_after_keeps_the_first_message_under_the_second_code() {
+        let first = AstError::new(ErrorCode::Mpger, "first").with_context("context");
+        let err = report_after(first, ErrorCode::Byaml, "second");
+        assert_eq!(err.code(), ErrorCode::Byaml);
+        assert_eq!(err.message(), "first");
+        assert_eq!(err.context(), ["context", "second"]);
+    }
+}

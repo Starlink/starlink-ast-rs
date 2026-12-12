@@ -158,7 +158,7 @@ impl CharLog {
 /// The characters of a source, delivered one line at a time and only as the
 /// parser asks for them.
 struct LineChars<'a> {
-    source: &'a mut dyn Source,
+    source: &'a mut dyn LineSource,
     verbose: bool,
     /// Whether the source has returned `None`; it is not asked again.
     ended: bool,
@@ -200,6 +200,20 @@ impl Iterator for LineChars<'_> {
     }
 }
 
+/// Where an [`EventReader`] takes its lines from: a [`Source`], or the text
+/// a Channel reads.
+pub(super) trait LineSource {
+    /// The next line, without its line terminator, or `None` at the end of
+    /// the text.
+    fn read_line(&mut self) -> Option<String>;
+}
+
+impl<T: Source + ?Sized> LineSource for T {
+    fn read_line(&mut self) -> Option<String> {
+        Source::read_line(self)
+    }
+}
+
 /// Reads YAML events from a line source.
 pub(super) struct EventReader<'a> {
     parser: Parser<'a, BufferedInput<LineChars<'a>>>,
@@ -216,7 +230,7 @@ impl<'a> EventReader<'a> {
     ///
     /// If `verbose` is true each line is printed to standard output as it is
     /// read from `source`.
-    pub(super) fn new(source: &'a mut dyn Source, verbose: bool) -> Self {
+    pub(super) fn new(source: &'a mut dyn LineSource, verbose: bool) -> Self {
         let log = Rc::new(RefCell::new(CharLog::default()));
         let chars = LineChars {
             source,
