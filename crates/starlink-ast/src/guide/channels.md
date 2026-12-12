@@ -787,7 +787,7 @@ Setting the Channel's [Indent](crate::ChannelConfig::set_indent) attribute to a 
 The [`YamlChan`](crate::YamlChan) reads the description of a coordinate system from the YAML of an ASDF file, the format in which GWCS stores a WCS.
 The SUN/211 text this guide is ported from has no section on it.
 A read gives the FrameSet that the first `wcs` object of the document describes, the frames of its steps being the Frames of the FrameSet and the transforms between them its Mappings.
-Writing, and the AST Native encoding, are not available yet and fail with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml); neither are the `divide` and `fitswcs_imaging` transforms, which fail with [`ErrorCode::Inter`](crate::error::ErrorCode::Inter).
+Writing, and the AST Native encoding, are not available yet and fail with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml).
 A document beyond the limits of the [`constants`](crate::constants) module is refused with [`ErrorCode::Yaml`](crate::error::ErrorCode::Yaml).
 The [`yamlchan`](crate::channel::yamlchan) module lists the ASDF classes that are read.
 

@@ -23,26 +23,19 @@
 //! the YAML parser, is listed in `YAML_PARSER_MESSAGE_RELAXED` and compared
 //! by its code alone: C's message there is its prefix naming libyaml, and
 //! the port's names the parser it uses.
-//! A row the port cannot read yet is listed in `NOT_YET_PORTED`, and one
-//! whose result differs from C's for a reason the port keeps is listed in
-//! `YAML_EXCLUDED` with the error code the port gives; companion tests fail
-//! once a listed row starts to pass or an excluded one changes.
+//! A row whose result differs from C's for a reason the port keeps is
+//! listed in `YAML_EXCLUDED` with the error code the port gives; a companion
+//! test fails once an excluded row starts to compare or its code changes.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use starlink_ast::channel::Source;
-use starlink_ast::error::{AstError, AstResult, ErrorCode};
+use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::{AnyObject, Channel, YamlChan, YamlEncoding};
 
 use super::common::{c_name, error_text, line_tokens_astequal, native_dump};
-
-/// The rows the port cannot read yet, each with what it waits for.
-///
-/// Each row's read must still fail, with the error a transform the port
-/// has no reader for gives.
-const NOT_YET_PORTED: &[(&str, &str)] = &[];
 
 /// The rows whose result the port does not compare with C's, each with the
 /// reason and the error code the port's read gives.
@@ -65,10 +58,6 @@ const YAML_PARSER_MESSAGE_RELAXED: &[&str] = &["malformed-flow", "bad-indent"];
 
 /// The C name of the code of a failure inside the YAML parser.
 const PARSER_ERROR: &str = "AST__LYAML";
-
-/// The start of the message of the error a transform the port has no
-/// reader for gives.
-const NOT_YET_PORTED_MESSAGE: &str = "astRead(YamlChan): This port cannot yet read";
 
 /// A row of `corpus.txt`.
 struct Row {
@@ -219,10 +208,6 @@ fn compare(row: &Row) -> Result<(), String> {
     }
 }
 
-fn listed(name: &str) -> bool {
-    NOT_YET_PORTED.iter().any(|(n, _)| *n == name)
-}
-
 fn excluded(name: &str) -> bool {
     YAML_EXCLUDED.iter().any(|(n, _, _)| *n == name)
 }
@@ -231,13 +216,13 @@ fn relaxed(name: &str) -> bool {
     YAML_PARSER_MESSAGE_RELAXED.contains(&name)
 }
 
-/// Compare every row of one kind that is neither listed nor excluded,
-/// giving the number compared.
+/// Compare every row of one kind that is not excluded, giving the number
+/// compared.
 fn compare_rows(object: bool) -> usize {
     let mut failures = Vec::new();
     let mut compared = 0;
     for row in rows() {
-        if row.object != object || listed(&row.name) || excluded(&row.name) {
+        if row.object != object || excluded(&row.name) {
             continue;
         }
         compared += 1;
@@ -261,16 +246,16 @@ fn rejected_rows_fail_as_c_does() {
     compare_rows(false);
 }
 
-/// The rows the two comparing tests compare, together with the listed and
-/// excluded rows, are every row of the corpus, each once.
+/// The rows the two comparing tests compare, together with the excluded
+/// rows, are every row of the corpus, each once.
 #[test]
-fn every_row_is_compared_listed_or_excluded_once() {
+fn every_row_is_compared_or_excluded_once() {
     let rows = rows();
     let compared = compare_rows(true) + compare_rows(false);
     assert_eq!(
-        compared + NOT_YET_PORTED.len() + YAML_EXCLUDED.len(),
+        compared + YAML_EXCLUDED.len(),
         rows.len(),
-        "every row is compared, listed or excluded, exactly once"
+        "every row is compared or excluded, exactly once"
     );
     for name in YAML_PARSER_MESSAGE_RELAXED {
         let row = rows
@@ -278,10 +263,7 @@ fn every_row_is_compared_listed_or_excluded_once() {
             .find(|r| r.name == *name)
             .unwrap_or_else(|| panic!("{name} is not a row"));
         assert!(!row.object, "{name} is not a rejected row");
-        assert!(
-            !listed(name) && !excluded(name),
-            "{name} is relaxed and also listed or excluded"
-        );
+        assert!(!excluded(name), "{name} is relaxed and also excluded");
     }
 }
 
@@ -306,67 +288,6 @@ fn relaxed_rows_are_parser_errors() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-#[test]
-fn listed_rows_still_fail() {
-    let mut passing = Vec::new();
-    for row in rows() {
-        if !listed(&row.name) {
-            continue;
-        }
-        if compare(&row).is_ok() {
-            passing.push(row.name.clone());
-            continue;
-        }
-        let (result, _) = read_row(&row);
-        let err: AstError = match result {
-            Err(err) => err,
-            Ok(_) => panic!("{}: read an object", row.name),
-        };
-        assert_eq!(
-            err.code(),
-            ErrorCode::Inter,
-            "{}: {}",
-            row.name,
-            err.message()
-        );
-        assert!(
-            err.message().starts_with(NOT_YET_PORTED_MESSAGE),
-            "{}: {}",
-            row.name,
-            err.message()
-        );
-        // The reason names the class whose reader the read stopped at:
-        // the quoted ASDF class without its schema and version, such as
-        // `compose` for 'asdf/transform/compose-1.2.0', or `inverse`.
-        let class = err
-            .message()
-            .split_once("ASDF '")
-            .and_then(|(_, rest)| rest.split('\'').next())
-            .and_then(|c| c.rsplit('/').next())
-            .and_then(|c| c.split('-').next())
-            .unwrap_or("");
-        assert!(
-            !class.is_empty(),
-            "{}: no class found in {:?}",
-            row.name,
-            err.message()
-        );
-        let reason = NOT_YET_PORTED
-            .iter()
-            .find(|(n, _)| *n == row.name)
-            .map_or("", |(_, r)| *r);
-        assert!(
-            reason.contains(class),
-            "{}: the reason {reason:?} does not name {class:?}",
-            row.name
-        );
-    }
-    assert!(
-        passing.is_empty(),
-        "rows in NOT_YET_PORTED now pass; remove them: {passing:?}"
-    );
 }
 
 /// Each excluded row still fails its comparison, with the code the port is
@@ -418,16 +339,9 @@ fn every_row_has_its_files() {
             );
         }
     }
-    let mut listed_names = BTreeSet::new();
-    let all = NOT_YET_PORTED
-        .iter()
-        .map(|(n, _)| *n)
-        .chain(YAML_EXCLUDED.iter().map(|(n, _, _)| *n));
-    for name in all {
-        assert!(names.contains(name), "{name} is listed but not a row");
-        assert!(
-            listed_names.insert(name),
-            "{name} is listed twice, or in both lists"
-        );
+    let mut excluded_names = BTreeSet::new();
+    for (name, _, _) in YAML_EXCLUDED {
+        assert!(names.contains(*name), "{name} is excluded but not a row");
+        assert!(excluded_names.insert(*name), "{name} is excluded twice");
     }
 }
