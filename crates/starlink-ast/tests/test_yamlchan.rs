@@ -581,15 +581,22 @@ fn a_time_of_an_unsupported_version_ends_as_a_time_error() {
     );
 }
 
+/// The directory of the ASDF documents the C library has read, each beside
+/// what it gave; its `README.md` describes them.
+fn read_oracle_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/yamlchan_read_oracle")
+}
+
 /// The dump of the FrameSet a YamlChan reads from the document
-/// `fixtures/yaml_step_shape/<name>.asdf`, and the C library's dump of it,
-/// `<name>.native`, captured on macOS aarch64 from the reference build.
+/// `yamlchan_read_oracle/step_shape/<name>.asdf`, and the C library's dump
+/// of it, `<name>.native`, captured on macOS aarch64 from the reference
+/// build.
 ///
 /// Each document has a celestial frame on a step that is not the last, so
 /// the step's Mapping joins the inverse of the frame's unit scaling to the
 /// step's transform, the shape C builds with a shared, re-inverted Mapping.
 fn step_shape(name: &str) -> (String, String) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml_step_shape");
+    let dir = read_oracle_dir().join("step_shape");
     let text = std::fs::read_to_string(dir.join(format!("{name}.asdf"))).expect("the document");
     let want = std::fs::read_to_string(dir.join(format!("{name}.native"))).expect("the dump");
     let fs = read_frameset(&mut YamlChan::from_string(&text));
@@ -616,7 +623,6 @@ fn same_dump(got: &str, want: &str) -> bool {
 }
 
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn a_celestial_frame_before_an_identity_step_matches_c() {
     let (got, want) = step_shape("mid-celestial-identity");
     assert!(
@@ -626,7 +632,6 @@ fn a_celestial_frame_before_an_identity_step_matches_c() {
 }
 
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 #[ignore = "needs the concatenate and shift transform readers"]
 fn a_celestial_frame_before_concatenated_shifts_matches_c() {
     let (got, want) = step_shape("mid-celestial-shift2");
@@ -637,7 +642,6 @@ fn a_celestial_frame_before_concatenated_shifts_matches_c() {
 }
 
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 #[ignore = "needs the concatenate and polynomial transform readers"]
 fn a_celestial_frame_before_concatenated_polynomials_matches_c() {
     let (got, want) = step_shape("mid-celestial-poly2");
@@ -648,7 +652,6 @@ fn a_celestial_frame_before_concatenated_polynomials_matches_c() {
 }
 
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn a_celestial_frame_before_a_remap_matches_c() {
     let (got, want) = step_shape("mid-celestial-remap");
     assert!(
@@ -698,7 +701,7 @@ fn a_constant_of_no_dimensions_does_not_fit_its_frame() {
 /// for it: `<name>.native`, the dump of the Object read, or `<name>.error`,
 /// the C name of the error code and then each message, one to a line.
 fn reader_branches_dir() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml_reader_branches")
+    read_oracle_dir().join("reader_branches")
 }
 
 /// What the port gives for `doc`, in the form of its expectation file.
@@ -771,7 +774,6 @@ fn reader_branch_excluded(doc: &Path) -> bool {
 }
 
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn reader_branches_match_c() {
     let failures: Vec<String> = reader_branch_docs()
         .iter()
@@ -781,10 +783,36 @@ fn reader_branches_match_c() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Each document of the reader-branch directory has exactly one
+/// expectation, and each expectation a document; nothing else is there.
+#[test]
+fn reader_branches_have_their_files() {
+    let mut problems = Vec::new();
+    for entry in std::fs::read_dir(reader_branches_dir()).expect("the fixture directory") {
+        let path = entry.expect("an entry").path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("asdf") => {
+                let native = path.with_extension("native").exists();
+                let error = path.with_extension("error").exists();
+                if native == error {
+                    problems.push(format!("{name}: needs exactly one of .native and .error"));
+                }
+            }
+            Some("native" | "error") => {
+                if !path.with_extension("asdf").exists() {
+                    problems.push(format!("{name}: no document"));
+                }
+            }
+            _ => problems.push(format!("{name}: not a document or an expectation")),
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 /// Each excluded document is in the directory and, where dumps are
 /// compared byte for byte, still differs from C.
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn excluded_reader_branches_still_differ() {
     for (name, reason) in READER_BRANCHES_EXCLUDED {
         let doc = reader_branches_dir().join(format!("{name}.asdf"));

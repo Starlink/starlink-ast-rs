@@ -274,14 +274,14 @@ No file of another platform's values is committed, because they change with the 
 A new root needs an entry in both.
 To add calls, write their lines with the inputs and any well-formed output, such as `nan`, and run the script: it replaces the outputs.
 
-## `recapture_yaml_reader_branches.sh` — what does C read from each YamlChan branch document?
+## `recapture_yamlchan_read_oracle.sh` — what does C read from each YamlChan oracle document?
 
-`crates/starlink-ast/tests/fixtures/yaml_reader_branches/` holds ASDF documents that reach transform-reader branches the YAML corpus does not, each with the C library's dump or error beside it; the directory's `README.md` gives the layout.
-The script builds `yaml_read_probe.c` against the reference build, reads every document with it, and writes each expectation afresh, or with `--check` names each one that differs and exits non-zero:
+`crates/starlink-ast/tests/yamlchan_read_oracle/` holds ASDF documents the YAML corpus does not have, in `step_shape/` and `reader_branches/`, each with the C library's dump or error beside it; the directory's `README.md` gives the layout.
+The script builds `yaml_read_probe.c` against the reference build, reads every document with it, and writes each expectation afresh, or with `--check` names each one that differs and exits non-zero; either way an expectation with no document fails it:
 
 ```shell
-./tools/oracle_fixtures/recapture_yaml_reader_branches.sh
-./tools/oracle_fixtures/recapture_yaml_reader_branches.sh --check
+./tools/oracle_fixtures/recapture_yamlchan_read_oracle.sh
+./tools/oracle_fixtures/recapture_yamlchan_read_oracle.sh --check
 ```
 
 ## `build_hardening_probe.sh` — what does C report for a corrupt dump?

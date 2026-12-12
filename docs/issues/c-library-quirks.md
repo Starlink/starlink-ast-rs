@@ -2921,7 +2921,7 @@ For a `direction` of `native2celestial` or `celestial2native`, `ReadRotate3d` bu
 It then puts that UnitMap between the inverted SphMap, which gives 3 Cartesian coordinates, and the SphMap, which takes them, so the CmpMap is refused with `astInitCmpMap(CmpMap): The number of output coordinates per point (3) for the first Mapping supplied does not match the number of input coordinates (2) for the second Mapping.`, AST__INNCO.
 A C fix: use a UnitMap of 3 axes, or return the identity without the SphMaps.
 
-**Rust behavior (mirror):** the port's `read_rotate3d` builds the same UnitMap and fails the same way; `test_yamlchan::reader_branches_match_c` holds it through the `rotate3d-identity` fixture.
+**Rust behavior (mirror):** the port's `read_rotate3d` builds the same UnitMap and fails the same way; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/rotate3d-identity.asdf`.
 
 ## Addressed here, and not going upstream
 

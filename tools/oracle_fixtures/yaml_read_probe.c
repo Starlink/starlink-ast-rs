@@ -2,8 +2,8 @@
 /* SPDX-License-Identifier: LGPL-3.0-or-later */
 
 /* yaml_read_probe -- read one ASDF document through a YamlChan, as the
- * fixtures of crates/starlink-ast/tests/fixtures/yaml_reader_branches/ hold
- * the C library's reading of it.
+ * files of crates/starlink-ast/tests/yamlchan_read_oracle/ hold the C
+ * library's reading of it.
  *
  *   ./yaml_read_probe <document.asdf>
  *
@@ -14,7 +14,7 @@
  * the program exits 1.  A read that gives no Object and no error prints
  * "NULL" and exits 1.
  *
- * recapture_yaml_reader_branches.sh runs it over the fixture directory.
+ * recapture_yamlchan_read_oracle.sh runs it over that directory.
  */
 #include <stdio.h>
 #include <string.h>
