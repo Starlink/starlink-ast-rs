@@ -653,6 +653,42 @@ fn a_celestial_frame_before_a_remap_matches_c() {
     );
 }
 
+/// A constant of no dimensions is a PermMap of no inputs, which cannot join
+/// the frame of one axis before it.
+#[test]
+fn a_constant_of_no_dimensions_does_not_fit_its_frame() {
+    let text = format!(
+        "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [x]
+      name: pixel
+    transform: !transform/constant-1.4.0 {{dimensions: 0, value: 2.5}}
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [y]
+      name: world
+    transform: null
+...
+"
+    );
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Ncpin);
+    assert_eq!(
+        err.message(),
+        "astAddFrame(FrameSet): Bad number of PermMap input coordinate values (0)."
+    );
+    assert_eq!(
+        err.context(),
+        [
+            "The PermMap given should accept 1 coordinate value for each input point.",
+            "Error occurred when reading an ASDF 'wcs' object.",
+        ]
+    );
+}
+
 /// The FrameSet a YamlChan reads from `fixtures/programs/testyamlchan/<name>`.
 fn read_program_fixture(name: &str) -> starlink_ast::frames::FrameSet {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

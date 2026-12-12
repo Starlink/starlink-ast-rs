@@ -708,25 +708,33 @@ impl FrameSet {
         // and its Nout against the new Frame (frameset.c AddFrame).
         let naxes = self.frames[anchor_idx].naxes();
         if map.nin() != naxes {
+            let class = crate::serial::mapping_class_name(&*map);
             return Err(AstError::new_tracked(
                 ErrorCode::Ncpin,
                 format!(
-                    "astAddFrame(FrameSet): Bad number of Mapping input coordinate values \
-                     ({}); it should accept {naxes}.",
+                    "astAddFrame(FrameSet): Bad number of {class} input coordinate values ({}).",
                     map.nin()
                 ),
-            ));
+            )
+            .with_context(format!(
+                "The {class} given should accept {naxes} coordinate value{} for each input point.",
+                if naxes == 1 { "" } else { "s" }
+            )));
         }
-        if map.nout() != new_frame.naxes() {
+        let naxes = new_frame.naxes();
+        if map.nout() != naxes {
+            let class = crate::serial::mapping_class_name(&*map);
             return Err(AstError::new_tracked(
                 ErrorCode::Ncpin,
                 format!(
-                    "astAddFrame(FrameSet): Bad number of Mapping output coordinate values \
-                     ({}); it should generate {}.",
-                    map.nout(),
-                    new_frame.naxes()
+                    "astAddFrame(FrameSet): Bad number of {class} output coordinate values ({}).",
+                    map.nout()
                 ),
-            ));
+            )
+            .with_context(format!(
+                "The {class} given should generate {naxes} coordinate value{} for each output point.",
+                if naxes == 1 { "" } else { "s" }
+            )));
         }
         // C merges a FrameSet given as the new Frame.
         if let Some(other) = new_frame.as_frameset() {

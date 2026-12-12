@@ -820,7 +820,6 @@ macro_rules! for_each_class {
 /// lists, and a dump runs the library (a Frame's default Epoch, written as a
 /// year, is found through a Mapping the simplifier is asked to simplify). A
 /// class the serialiser does not know is a plain "Mapping".
-#[cfg_attr(not(feature = "tracing"), allow(dead_code))]
 pub(crate) fn mapping_class_name(mapping: &dyn Mapping) -> &'static str {
     let any = mapping.as_any();
     macro_rules! name_of {
