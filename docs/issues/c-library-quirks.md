@@ -217,6 +217,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
+- [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2985,6 +2986,19 @@ So a step whose `frame` is tagged `gwcs/frame` with no version gives `astRead(Ya
 A C fix: test `astOK` before reporting in that branch, or return once a subclass test has reported.
 
 **Rust behavior (mirror):** the port's `with_subclasses` in `asdf/class.rs` adds the message a second time as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/step-frame-no-version.asdf`.
+
+### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
+
+C location: `plot.c`, the curve drawer's break detection (`Crv`, which stops at `CRV_MXBRK` breaks), reached from `astGrid` in `ast_tester/testgridgeom.c`, at upstream 4202290b.
+
+The seven rows `cyp-oblique-galactic`, `mer-oblique-galactic`, `cop-oblique-galactic`, `cod-oblique-galactic`, `coo-oblique-galactic`, `pco-oblique-galactic` and `hpx-oblique-galactic` of `ast_tester/fixtures/plot/geometry.txt` (attributes `Grid=1,System=Galactic`, headers `plot/proj/<prj>-oblique.head`) fail their `gridgeom_*` ctests on macOS aarch64 when the library is built with `-ffp-contract=off`, as this repository's reference build is (`docs/issues/c-oracle-probe-recipe.md`).
+Each fails at its `astGrid` call with `astGrid(Plot): Number of breaks in plotted curve exceeds 1000.` and `astGrid(Plot): Number of breaks in curve exceeds 1000.`
+The same commit built with default flags (Release, Apple clang), as upstream CI builds it, passes all 146 `gridgeom_*` tests, and upstream CI passes on Linux x86-64, which does not fuse multiply-adds by default, as well as on macOS.
+So on aarch64 these seven grids are drawn only with fused multiply-adds, and the trigger is not simply contraction on or off; the failures are the same with and without the reference branch's own changes.
+Where in `plot.c` the two builds diverge has not been found; the break detection for curves along the projections' native seam in Galactic coordinates, sitting on a rounding edge, is the likely place, and `PLAN.md` §6 records the port's matching analysis for six of the rows (the Galactic meridian at longitude 120 lies on the native seam, so the edge a point lands on is the sign of a rounding residual).
+A C fix is not yet known.
+
+**Rust behavior (follows the arithmetic the source writes, as the no-contraction build does):** in the port's ordinary build on macOS six of the rows (`cyp`, `mer`, `cop`, `cod`, `coo`, `hpx`) abort with `ErrorCode::Cvbrk`, which `GRIDGEOM_EXCLUDED_OFF_LINUX` in `crates/starlink-ast/tests/test_gridgeom.rs` records and `excluded_geometry_rows_still_fail_off_linux` pins, and `pco-oblique-galactic` draws and passes `every_grid_line_lies_on_its_curve_and_is_drawn_where_visible`; on Linux all seven draw and pass (`excluded_geometry_rows_pass_on_linux`).
 
 ## Addressed here, and not going upstream
 
