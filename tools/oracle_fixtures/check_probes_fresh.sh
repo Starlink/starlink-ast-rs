@@ -93,6 +93,13 @@ build_probe() {
         (cd "$ref/build" && cc -ffp-contract=off -O3 -I. -I../src "$here/$probe.c" \
             -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" ${yaml[@]+"${yaml[@]}"} -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
+    protected)
+        # As fast, with the generated class headers on the path, for a probe
+        # that defines astCLASS to call protected functions.
+        (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
+            "$here/$probe.c" \
+            -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" ${yaml[@]+"${yaml[@]}"} -lm \
+            -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     grflog)
         (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
             "$here/$probe.c" ../src/grf_log.c \

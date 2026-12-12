@@ -630,7 +630,7 @@ impl Serializable for XphMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("HPX variant mapping".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
         node.push_int(
             "Order",
             self.order as i64,

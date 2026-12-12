@@ -694,7 +694,7 @@ impl Serializable for YamlChan {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("YamlChan");
         node.class_comment = Some("YAML I/O Channel".to_string());
-        self.base.write_parts(&mut node, false);
+        self.base.write_parts(&mut node, false)?;
         let verbose = self.verbose_read();
         node.write_int(
             "VerboseRead",
@@ -762,5 +762,11 @@ impl Serializable for YamlChan {
             })?);
         }
         Ok(ch)
+    }
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for YamlChan {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.base.assoc
     }
 }

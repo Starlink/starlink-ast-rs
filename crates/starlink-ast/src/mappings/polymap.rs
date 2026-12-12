@@ -2123,7 +2123,7 @@ impl Serializable for PolyMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Polynomial transformation".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         let nin = self.nin;
         let nout = self.nout;

@@ -570,7 +570,7 @@ impl Serializable for PcdMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Apply pincushion distortion".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
         // C writes all three cards, set or not, and an unset card carries the
         // default the getter reports for information only (pcdmap.c:2705-2721).
         let comments = [

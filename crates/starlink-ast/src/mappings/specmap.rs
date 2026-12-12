@@ -1789,7 +1789,7 @@ impl Serializable for SpecMap {
         node.class_comment = Some("Conversion between spectral coordinate systems".to_string());
 
         // Mapping base attributes.
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         let nspec = self.conversions.len();
         if nspec > 0 {

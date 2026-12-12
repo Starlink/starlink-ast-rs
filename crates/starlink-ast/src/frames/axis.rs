@@ -146,7 +146,9 @@ impl Axis {
             self.ident.as_deref(),
             self.use_defs,
             true,
-        );
+            &crate::keymap::assoc::AssocKeyMap::default(),
+        )
+        .expect("an absent associated KeyMap writes nothing");
         node.write_string(
             "Label",
             self.label.is_some(),

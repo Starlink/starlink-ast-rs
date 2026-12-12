@@ -529,7 +529,7 @@ impl Serializable for SphMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Cartesian to Spherical mapping".to_string());
-        crate::serial::write_mapping_base(&mut node, self);
+        crate::serial::write_mapping_base(&mut node, self)?;
         let unit_radius = self.unit_radius.unwrap_or(false);
         node.write_int(
             "UntRd",
