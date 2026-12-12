@@ -679,6 +679,15 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          report it (AST__BASDF). Gated by excluded_rows_still_differ",
     ),
     (
+        "test_yamlchan_corpus.rs",
+        "YAML_PARSER_MESSAGE_RELAXED",
+        2,
+        "malformed-flow and bad-indent: YAML the parser refuses (AST__LYAML), \
+         whose message names the parser, libyaml in C's .error file and saphyr \
+         in the port; the code is still compared. Gated by \
+         relaxed_rows_are_parser_errors",
+    ),
+    (
         "test_yamlchan.rs",
         "READER_BRANCHES_EXCLUDED",
         1,

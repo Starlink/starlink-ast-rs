@@ -19,6 +19,10 @@
 //! On macOS aarch64, where the dumps were captured, this test is stricter
 //! and compares them byte for byte; elsewhere it uses the checker's rule.
 //!
+//! A rejected row whose `.error` file names `AST__LYAML`, a failure inside
+//! the YAML parser, is listed in `YAML_PARSER_MESSAGE_RELAXED` and compared
+//! by its code alone: C's message there is its prefix naming libyaml, and
+//! the port's names the parser it uses.
 //! A row the port cannot read yet is listed in `NOT_YET_PORTED`, and one
 //! whose result differs from C's for a reason the port keeps is listed in
 //! `YAML_EXCLUDED` with the error code the port gives; companion tests fail
@@ -32,13 +36,12 @@ use starlink_ast::channel::Source;
 use starlink_ast::error::{AstError, AstResult, ErrorCode};
 use starlink_ast::{AnyObject, Channel, YamlChan, YamlEncoding};
 
-use super::common::{error_text, line_tokens_astequal, native_dump};
+use super::common::{c_name, error_text, line_tokens_astequal, native_dump};
 
 /// The rows the port cannot read yet, each with what it waits for.
 ///
 /// Each row's read must still fail, with the error a transform the port
-/// has no reader for gives, or, for the two rows that wait for the
-/// comparison of parser messages, with a YAML parser error.
+/// has no reader for gives.
 const NOT_YET_PORTED: &[(&str, &str)] = &[
     (
         "fitswcs_imaging",
@@ -52,14 +55,6 @@ const NOT_YET_PORTED: &[(&str, &str)] = &[
         "corrupt-divide-no-forward",
         "the divide transform reader, which needs the Object's associated KeyMap",
     ),
-    (
-        "malformed-flow",
-        "the comparison of YAML parser messages: the C message names libyaml",
-    ),
-    (
-        "bad-indent",
-        "the comparison of YAML parser messages: the C message names libyaml",
-    ),
 ];
 
 /// The rows whose result the port does not compare with C's, each with the
@@ -72,8 +67,17 @@ const YAML_EXCLUDED: &[(&str, &str, ErrorCode)] = &[(
     ErrorCode::Lyaml,
 )];
 
-/// The rows waiting for the comparison of parser messages.
-const PARSER_MESSAGE_ROWS: &[&str] = &["malformed-flow", "bad-indent"];
+/// The rejected rows whose message is the YAML parser's own, compared by
+/// code alone.
+///
+/// Each `.error` file names `AST__LYAML` with the message C gives before the
+/// parser's text, `astRead(YamlChan): libyaml parse error:`; the port reads
+/// with another parser, whose message names it. Every row whose `.error`
+/// file names `AST__LYAML`, other than one in `YAML_EXCLUDED`, is listed.
+const YAML_PARSER_MESSAGE_RELAXED: &[&str] = &["malformed-flow", "bad-indent"];
+
+/// The C name of the code of a failure inside the YAML parser.
+const PARSER_ERROR: &str = "AST__LYAML";
 
 /// The start of the message of the error a transform the port has no
 /// reader for gives.
@@ -210,7 +214,15 @@ fn compare(row: &Row) -> Result<(), String> {
         let got = match result {
             Ok(Some(_)) => "an object\n".to_string(),
             Ok(None) => "NULL\n".to_string(),
+            Err(err) if relaxed(&row.name) => format!("{}\n", c_name(err.code())),
             Err(err) => error_text(&err),
+        };
+        let want = if relaxed(&row.name) {
+            want.lines()
+                .next()
+                .map_or(String::new(), |l| format!("{l}\n"))
+        } else {
+            want
         };
         if got == want {
             Ok(())
@@ -228,12 +240,17 @@ fn excluded(name: &str) -> bool {
     YAML_EXCLUDED.iter().any(|(n, _, _)| *n == name)
 }
 
-#[test]
-fn rows_read_as_their_expectations() {
+fn relaxed(name: &str) -> bool {
+    YAML_PARSER_MESSAGE_RELAXED.contains(&name)
+}
+
+/// Compare every row of one kind that is neither listed nor excluded,
+/// giving the number compared.
+fn compare_rows(object: bool) -> usize {
     let mut failures = Vec::new();
     let mut compared = 0;
     for row in rows() {
-        if listed(&row.name) || excluded(&row.name) {
+        if row.object != object || listed(&row.name) || excluded(&row.name) {
             continue;
         }
         compared += 1;
@@ -242,11 +259,66 @@ fn rows_read_as_their_expectations() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    compared
+}
+
+#[test]
+fn rows_read_as_their_expectations() {
+    compare_rows(true);
+}
+
+/// Each rejected row fails with the code and message of its `.error` file,
+/// a row of `YAML_PARSER_MESSAGE_RELAXED` with its code alone.
+#[test]
+fn rejected_rows_fail_as_c_does() {
+    compare_rows(false);
+}
+
+/// The rows the two comparing tests compare, together with the listed and
+/// excluded rows, are every row of the corpus, each once.
+#[test]
+fn every_row_is_compared_listed_or_excluded_once() {
+    let rows = rows();
+    let compared = compare_rows(true) + compare_rows(false);
     assert_eq!(
         compared + NOT_YET_PORTED.len() + YAML_EXCLUDED.len(),
-        rows().len(),
+        rows.len(),
         "every row is compared, listed or excluded, exactly once"
     );
+    for name in YAML_PARSER_MESSAGE_RELAXED {
+        let row = rows
+            .iter()
+            .find(|r| r.name == *name)
+            .unwrap_or_else(|| panic!("{name} is not a row"));
+        assert!(!row.object, "{name} is not a rejected row");
+        assert!(
+            !listed(name) && !excluded(name),
+            "{name} is relaxed and also listed or excluded"
+        );
+    }
+}
+
+/// Every relaxed row's `.error` file names `AST__LYAML`, and no other
+/// rejected row's does but one in `YAML_EXCLUDED`.
+#[test]
+fn relaxed_rows_are_parser_errors() {
+    let mut wrong = Vec::new();
+    for row in rows().iter().filter(|r| !r.object) {
+        let want = fs::read_to_string(row.expectation()).expect("the expectation");
+        let parser = want.lines().next() == Some(PARSER_ERROR);
+        if relaxed(&row.name) && !parser {
+            wrong.push(format!(
+                "{} is relaxed but its .error is not {PARSER_ERROR}",
+                row.name
+            ));
+        } else if !relaxed(&row.name) && parser && !excluded(&row.name) {
+            wrong.push(format!(
+                "{}: its .error is {PARSER_ERROR} but it is not relaxed",
+                row.name
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
@@ -265,48 +337,44 @@ fn listed_rows_still_fail() {
             Err(err) => err,
             Ok(_) => panic!("{}: read an object", row.name),
         };
-        if PARSER_MESSAGE_ROWS.contains(&row.name.as_str()) {
-            assert_eq!(err.code(), ErrorCode::Lyaml, "{}", row.name);
-        } else {
-            assert_eq!(
-                err.code(),
-                ErrorCode::Inter,
-                "{}: {}",
-                row.name,
-                err.message()
-            );
-            assert!(
-                err.message().starts_with(NOT_YET_PORTED_MESSAGE),
-                "{}: {}",
-                row.name,
-                err.message()
-            );
-            // The reason names the class whose reader the read stopped at:
-            // the quoted ASDF class without its schema and version, such as
-            // `compose` for 'asdf/transform/compose-1.2.0', or `inverse`.
-            let class = err
-                .message()
-                .split_once("ASDF '")
-                .and_then(|(_, rest)| rest.split('\'').next())
-                .and_then(|c| c.rsplit('/').next())
-                .and_then(|c| c.split('-').next())
-                .unwrap_or("");
-            assert!(
-                !class.is_empty(),
-                "{}: no class found in {:?}",
-                row.name,
-                err.message()
-            );
-            let reason = NOT_YET_PORTED
-                .iter()
-                .find(|(n, _)| *n == row.name)
-                .map_or("", |(_, r)| *r);
-            assert!(
-                reason.contains(class),
-                "{}: the reason {reason:?} does not name {class:?}",
-                row.name
-            );
-        }
+        assert_eq!(
+            err.code(),
+            ErrorCode::Inter,
+            "{}: {}",
+            row.name,
+            err.message()
+        );
+        assert!(
+            err.message().starts_with(NOT_YET_PORTED_MESSAGE),
+            "{}: {}",
+            row.name,
+            err.message()
+        );
+        // The reason names the class whose reader the read stopped at:
+        // the quoted ASDF class without its schema and version, such as
+        // `compose` for 'asdf/transform/compose-1.2.0', or `inverse`.
+        let class = err
+            .message()
+            .split_once("ASDF '")
+            .and_then(|(_, rest)| rest.split('\'').next())
+            .and_then(|c| c.rsplit('/').next())
+            .and_then(|c| c.split('-').next())
+            .unwrap_or("");
+        assert!(
+            !class.is_empty(),
+            "{}: no class found in {:?}",
+            row.name,
+            err.message()
+        );
+        let reason = NOT_YET_PORTED
+            .iter()
+            .find(|(n, _)| *n == row.name)
+            .map_or("", |(_, r)| *r);
+        assert!(
+            reason.contains(class),
+            "{}: the reason {reason:?} does not name {class:?}",
+            row.name
+        );
     }
     assert!(
         passing.is_empty(),
