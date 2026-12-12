@@ -9,6 +9,7 @@
 //!
 //! The built-in [`NativeChannel`] uses the AST Native text format, and
 //! [`MocChan`] the IVOA MOC serializations.
+//! A [`YamlChan`] reads the WCS of an ASDF file.
 
 pub(crate) mod base;
 pub mod mocchan;
