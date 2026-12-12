@@ -84,3 +84,5 @@ mod test_xmlchan_corpus;
 mod test_yamlchan;
 #[path = "../test_yamlchan_corpus.rs"]
 mod test_yamlchan_corpus;
+#[path = "../test_yamlchan_mutation.rs"]
+mod test_yamlchan_mutation;
