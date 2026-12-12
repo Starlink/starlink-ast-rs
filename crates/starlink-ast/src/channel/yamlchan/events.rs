@@ -11,24 +11,80 @@
 //! more characters.
 //! Empty lines are dropped and a newline is appended to each line that is
 //! kept.
+//!
+//! An anchor or alias is given by its name, as written in the document.
 
 // C: yamlchan.c `AstYamlReader` (:6214) does the same for the YAML library C
 // drives: one line at a time, empty lines dropped, a newline appended, and
 // the end of input handed over once. `YamlEventType` (:19338) names the event
 // types.
+//
+// Anchor names. saphyr-parser 0.4.1 reports an anchor as a number, not a name:
+// its `Parser::register_anchor` (parser.rs:861) gives each anchor token a new
+// number, counting up from 1, and an alias the number of the latest anchor of
+// its name. The names are recovered from the characters handed to the parser:
+//
+// - Every event that carries an anchor number is made by `Parser::parse_node`
+//   (parser.rs:871-970), whose span starts at `start_mark`, the start of the
+//   first token of the node (parser.rs:880, :972). With an anchor, that token
+//   is either the anchor or a tag followed by the anchor (parser.rs:897-926).
+// - An anchor token is `&` and then the characters `is_anchor_char` accepts
+//   (scanner.rs `scan_anchor`, :1461; char_traits.rs:106).
+// - A tag token followed by an anchor token ends at the first blank or line
+//   break: `scan_tag` (scanner.rs:1207) takes only URI characters, which
+//   include no blank or break, and accepts the tag only if a blank, a break or,
+//   in a flow collection, a flow indicator follows; a flow indicator is a token
+//   of its own, so a tag ended by one is not followed by an anchor. Between the
+//   two tokens `scan_to_next_token` (scanner.rs:880-925) skips only blanks,
+//   line breaks and comments.
+// - An alias event is made by `parse_node` too, with the span of the alias
+//   token, `*` and the name (parser.rs:880-892).
+// - A marker's index counts characters from the start of the input
+//   (scanner.rs Marker, :64), which is the order `LineChars` hands them out.
+//
+// Each step is checked as it is taken: a character that is not where the
+// parser's account puts it is an internal error, never a guess.
+//
+// How long characters are kept. The span of each event starts no earlier than
+// that of the event before it, so once an event has been delivered no later
+// event can need a character before the start of its span, and those are
+// forgotten. The span starts never decrease because:
+// - every event's span is that of a token the parser takes from the scanner's
+//   queue (or that span's end, or the scanner's position at the end of the
+//   input), and an event is never made from a token earlier in the queue than
+//   one an earlier event was made from (parser.rs:650-1282; the empty scalars
+//   at :788, :993, :1002, :1028, :1037, :1075, :1082, :1109, :1128, :1189,
+//   :1222, :1244, :1262 and :1270 take the span of the token just skipped or
+//   about to be read, and `flow_sequence_entry_mapping_end` (:1276) the end of
+//   the token after the value indicator);
+// - the queue is in the order of the tokens' positions: the scanner inserts
+//   the tokens it decides on late, a simple key's KEY and its FLOW- or
+//   BLOCK-MAPPING-START, immediately before the key's first token and with
+//   that token's start as their position (scanner.rs `save_simple_key`,
+//   :2730, `fetch_value`, :2542-2600, and `roll_indent`, :2647); and a node's
+//   event starts at its first property, which is no later than its content
+//   (parser.rs:879).
+// The characters kept are therefore those from the start of the latest event
+// to the parser's read position: the latest event's own text, which for a
+// scalar is the whole scalar, and the parser's lookahead, which is at most the
+// rest of that line and the next one for the line-by-line YAML of a WCS.
+// An event starting before the first character kept would find no anchor
+// there and fail as an internal error, not misread a name.
 
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 use std::vec;
 
 use saphyr_parser::input::BufferedInput;
-use saphyr_parser::{Event, Parser};
+use saphyr_parser::{Event, Parser, Span};
 
 use super::Source;
 use crate::error::{AstError, AstResult, ErrorCode};
 
 /// One event of the YAML parser.
 ///
-/// An anchor is the parser's anchor number as decimal text, so that an anchor
-/// and the aliases to it compare equal.
+/// An anchor or alias carries the anchor's name as written in the document.
 /// A tag is the tag's handle and suffix joined, which is the tag with its
 /// handle resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +131,30 @@ impl YamlEvent {
     }
 }
 
+/// The characters handed to the parser that may still hold an anchor name:
+/// those from index `base` on.
+#[derive(Default)]
+struct CharLog {
+    base: usize,
+    chars: VecDeque<char>,
+}
+
+impl CharLog {
+    /// The character at `index`, counted from the start of the input.
+    fn get(&self, index: usize) -> Option<char> {
+        index
+            .checked_sub(self.base)
+            .and_then(|i| self.chars.get(i).copied())
+    }
+
+    /// Forget the characters before `index`.
+    fn forget_before(&mut self, index: usize) {
+        while self.base < index && self.chars.pop_front().is_some() {
+            self.base += 1;
+        }
+    }
+}
+
 /// The characters of a source, delivered one line at a time and only as the
 /// parser asks for them.
 struct LineChars<'a> {
@@ -84,6 +164,8 @@ struct LineChars<'a> {
     ended: bool,
     /// The characters of the line being delivered, newline included.
     line: vec::IntoIter<char>,
+    /// A record of the characters delivered, shared with the [`EventReader`].
+    log: Rc<RefCell<CharLog>>,
 }
 
 impl Iterator for LineChars<'_> {
@@ -92,6 +174,7 @@ impl Iterator for LineChars<'_> {
     fn next(&mut self) -> Option<char> {
         loop {
             if let Some(c) = self.line.next() {
+                self.log.borrow_mut().chars.push_back(c);
                 return Some(c);
             }
             if self.ended {
@@ -122,6 +205,10 @@ pub(super) struct EventReader<'a> {
     parser: Parser<'a, BufferedInput<LineChars<'a>>>,
     /// Whether the stream has ended or failed, after which no event is left.
     done: bool,
+    /// The characters handed to the parser, for reading anchor names.
+    log: Rc<RefCell<CharLog>>,
+    /// The name of each anchor the parser has numbered.
+    names: HashMap<usize, String>,
 }
 
 impl<'a> EventReader<'a> {
@@ -130,15 +217,19 @@ impl<'a> EventReader<'a> {
     /// If `verbose` is true each line is printed to standard output as it is
     /// read from `source`.
     pub(super) fn new(source: &'a mut dyn Source, verbose: bool) -> Self {
+        let log = Rc::new(RefCell::new(CharLog::default()));
         let chars = LineChars {
             source,
             verbose,
             ended: false,
             line: Vec::new().into_iter(),
+            log: Rc::clone(&log),
         };
         EventReader {
             parser: Parser::new_from_iter(chars),
             done: false,
+            log,
+            names: HashMap::new(),
         }
     }
 
@@ -151,7 +242,7 @@ impl<'a> EventReader<'a> {
         if self.done {
             return Err(past_the_end());
         }
-        let (event, _span) = match self.parser.next_event() {
+        let (event, span) = match self.parser.next_event() {
             Some(Ok(item)) => item,
             Some(Err(e)) => {
                 self.done = true;
@@ -165,6 +256,7 @@ impl<'a> EventReader<'a> {
                 return Err(past_the_end());
             }
         };
+        let start = span.start.index();
         let event = match event {
             Event::StreamStart => YamlEvent::StreamStart,
             Event::StreamEnd => {
@@ -174,22 +266,22 @@ impl<'a> EventReader<'a> {
             Event::DocumentStart(_) => YamlEvent::DocumentStart,
             Event::DocumentEnd => YamlEvent::DocumentEnd,
             Event::MappingStart(anchor, tag) => YamlEvent::MappingStart {
-                anchor: anchor_text(anchor),
+                anchor: self.anchor_name(anchor, &span)?,
                 tag: tag.map(|t| format!("{}{}", t.handle, t.suffix)),
             },
             Event::MappingEnd => YamlEvent::MappingEnd,
             Event::SequenceStart(anchor, tag) => YamlEvent::SequenceStart {
-                anchor: anchor_text(anchor),
+                anchor: self.anchor_name(anchor, &span)?,
                 tag: tag.map(|t| format!("{}{}", t.handle, t.suffix)),
             },
             Event::SequenceEnd => YamlEvent::SequenceEnd,
             Event::Scalar(value, _style, anchor, tag) => YamlEvent::Scalar {
-                anchor: anchor_text(anchor),
+                anchor: self.anchor_name(anchor, &span)?,
                 tag: tag.map(|t| format!("{}{}", t.handle, t.suffix)),
                 value: value.into_owned(),
             },
             Event::Alias(anchor) => YamlEvent::Alias {
-                anchor: anchor.to_string(),
+                anchor: self.alias_name(anchor, &span)?,
             },
             Event::Nothing => {
                 self.done = true;
@@ -199,14 +291,100 @@ impl<'a> EventReader<'a> {
                 ));
             }
         };
+        self.log.borrow_mut().forget_before(start);
         Ok(event)
+    }
+
+    /// The name of the anchor the parser numbered `id`, on the node whose
+    /// event has the span `span`, or `None` if `id` is 0, which means no
+    /// anchor.
+    fn anchor_name(&mut self, id: usize, span: &Span) -> AstResult<Option<String>> {
+        if id == 0 {
+            return Ok(None);
+        }
+        let start = span.start.index();
+        let name = {
+            let log = self.log.borrow();
+            let mut i = start;
+            if log.get(i) == Some('!') {
+                // Past the tag, and the blanks, line breaks and comments
+                // after it.
+                while log.get(i).is_some_and(|c| !is_blank_or_break(c)) {
+                    i += 1;
+                }
+                loop {
+                    match log.get(i) {
+                        Some(c) if is_blank_or_break(c) => i += 1,
+                        Some('#') => {
+                            while log.get(i).is_some_and(|c| !is_break(c)) {
+                                i += 1;
+                            }
+                        }
+                        _ => break,
+                    }
+                }
+            }
+            if log.get(i) != Some('&') {
+                return Err(anchor_not_found(start));
+            }
+            name_after(&log, i + 1)
+        };
+        if name.is_empty() {
+            return Err(anchor_not_found(start));
+        }
+        self.names.insert(id, name.clone());
+        Ok(Some(name))
+    }
+
+    /// The name of the anchor the parser numbered `id`, for the alias event
+    /// whose span is `span`.
+    fn alias_name(&mut self, id: usize, span: &Span) -> AstResult<String> {
+        let start = span.start.index();
+        let written = {
+            let log = self.log.borrow();
+            (log.get(start) == Some('*')).then(|| name_after(&log, start + 1))
+        };
+        match (self.names.get(&id), written) {
+            (Some(name), Some(written)) if *name == written => Ok(written),
+            _ => Err(anchor_not_found(start)),
+        }
     }
 }
 
-/// The anchor of an event as text; the parser numbers anchors from 1 and uses
-/// 0 for none.
-fn anchor_text(id: usize) -> Option<String> {
-    (id != 0).then(|| id.to_string())
+/// The name that starts at index `i` of `log`: the characters up to the
+/// first that cannot be part of an anchor name.
+// saphyr-parser char_traits.rs `is_anchor_char` (:106): neither a blank, a
+// line break, a NUL, a byte order mark nor a flow indicator.
+fn name_after(log: &CharLog, mut i: usize) -> String {
+    let mut name = String::new();
+    while let Some(c) = log.get(i) {
+        if is_blank_or_break(c) || matches!(c, '\0' | '\u{feff}' | ',' | '[' | ']' | '{' | '}') {
+            break;
+        }
+        name.push(c);
+        i += 1;
+    }
+    name
+}
+
+/// A YAML line break, as the parser recognizes one.
+fn is_break(c: char) -> bool {
+    matches!(c, '\n' | '\r')
+}
+
+/// A YAML blank or line break, as the parser recognizes one.
+fn is_blank_or_break(c: char) -> bool {
+    matches!(c, ' ' | '\t') || is_break(c)
+}
+
+fn anchor_not_found(index: usize) -> AstError {
+    AstError::new(
+        ErrorCode::Inter,
+        format!(
+            "astRead(YamlChan): the YAML anchor or alias at character {index} could not be \
+             read (internal AST programming error)."
+        ),
+    )
 }
 
 fn past_the_end() -> AstError {
@@ -307,7 +485,7 @@ mod tests {
             },
             scalar("a"),
             YamlEvent::SequenceStart {
-                anchor: Some("1".to_string()),
+                anchor: Some("x".to_string()),
                 tag: None,
             },
             scalar("1"),
@@ -315,7 +493,7 @@ mod tests {
             YamlEvent::SequenceEnd,
             scalar("b"),
             YamlEvent::Alias {
-                anchor: "1".to_string(),
+                anchor: "x".to_string(),
             },
             YamlEvent::MappingEnd,
             YamlEvent::DocumentEnd,
@@ -333,6 +511,153 @@ mod tests {
         assert_eq!(names[9], "YAML_ALIAS_EVENT");
         assert_eq!(names[3], "YAML_SCALAR_EVENT");
         assert_eq!(names[4], "YAML_SEQUENCE_START_EVENT");
+    }
+
+    /// A document of `n` mapping items, each on a line of its own, one of
+    /// them a sequence, and no anchor.
+    fn long_document(n: usize) -> Vec<String> {
+        let mut lines = vec!["%YAML 1.1".to_string(), "---".to_string()];
+        for i in 0..n {
+            lines.push(format!("key{i}: value {i}"));
+        }
+        lines.push("seq:".to_string());
+        lines.push("  - 1".to_string());
+        lines.push("  - 2".to_string());
+        lines
+    }
+
+    #[test]
+    fn characters_are_kept_only_as_long_as_an_event_may_need_them() {
+        let lines = long_document(5000);
+        let longest = lines.iter().map(|l| l.chars().count() + 1).max().unwrap();
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let (mut source, _) = CountingSource::new(&refs);
+        let mut reader = EventReader::new(&mut source, false);
+        let mut most = 0;
+        let mut count = 0;
+        loop {
+            let event = reader.next().unwrap();
+            most = most.max(reader.log.borrow().chars.len());
+            count += 1;
+            if event == YamlEvent::StreamEnd {
+                break;
+            }
+        }
+        assert!(count > 10_000, "{count}");
+        // The latest event's line and the parser's lookahead into the next.
+        assert!(most <= 2 * longest, "{most} characters kept");
+    }
+
+    #[test]
+    fn an_anchor_after_a_long_stretch_is_named() {
+        let mut lines = long_document(5000);
+        lines.push("late: &late_one !<tag:x> {a: 1}".to_string());
+        lines.push("again: *late_one".to_string());
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        assert_eq!(
+            anchors_of(&refs),
+            [
+                ("YAML_MAPPING_START_EVENT", "late_one".to_string()),
+                ("YAML_ALIAS_EVENT", "late_one".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+    fn event_spans_never_start_earlier_than_the_last() {
+        // The bound on the characters kept rests on this; every YAML fixture
+        // is checked.
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "yaml" || e == "asdf") {
+                    out.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut paths = Vec::new();
+        walk(&root, &mut paths);
+        assert!(paths.len() > 100, "{}", paths.len());
+        for path in paths {
+            let bytes = std::fs::read(&path).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            let mut last = 0;
+            for item in Parser::new_from_str(&text) {
+                let Ok((_, span)) = item else { break };
+                assert!(span.start.index() >= last, "{}", path.display());
+                last = span.start.index();
+            }
+        }
+    }
+
+    /// The anchor or alias of each event that has one, with the event's type.
+    fn anchors_of(lines: &[&str]) -> Vec<(&'static str, String)> {
+        events_of(lines)
+            .unwrap()
+            .into_iter()
+            .filter_map(|e| {
+                let name = match &e {
+                    YamlEvent::MappingStart { anchor, .. }
+                    | YamlEvent::SequenceStart { anchor, .. }
+                    | YamlEvent::Scalar { anchor, .. } => anchor.clone(),
+                    YamlEvent::Alias { anchor } => Some(anchor.clone()),
+                    _ => None,
+                };
+                name.map(|n| (e.c_name(), n))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn anchors_are_named_as_written() {
+        let lines = [
+            "\u{feff}# A comment \u{e9}\u{fc} with & and * in it",
+            "--- !<tag:x.org:top>",
+            "a: &s1 plain",
+            "b: &q.2 'quoted ''x'' \u{e9} &no'",
+            "c: !t1 &afterTag [1, 2]",
+            "d: &beforeTag !t2 {k: v}",
+            "e: !<tag:x.org:y,2000:z&w> # a comment \u{fc} &no",
+            "  &across",
+            "  - 1",
+            "f: |",
+            "  block \u{e9} \u{fc}",
+            "  &not_an_anchor",
+            "g: &blk",
+            "  k: v",
+            "&kk h: [*s1, &inflow x, *inflow, !t3 &tagged_in_flow y]",
+            "i: \"dq \\u00e9 & \\t\"",
+            "j: &s1 redefined",
+            "k: *s1",
+            "l: *afterTag",
+            "m: &empty",
+            "n: *empty",
+        ];
+        let expected = [
+            ("YAML_SCALAR_EVENT", "s1"),
+            ("YAML_SCALAR_EVENT", "q.2"),
+            ("YAML_SEQUENCE_START_EVENT", "afterTag"),
+            ("YAML_MAPPING_START_EVENT", "beforeTag"),
+            ("YAML_SEQUENCE_START_EVENT", "across"),
+            ("YAML_MAPPING_START_EVENT", "blk"),
+            ("YAML_SCALAR_EVENT", "kk"),
+            ("YAML_ALIAS_EVENT", "s1"),
+            ("YAML_SCALAR_EVENT", "inflow"),
+            ("YAML_ALIAS_EVENT", "inflow"),
+            ("YAML_SCALAR_EVENT", "tagged_in_flow"),
+            ("YAML_SCALAR_EVENT", "s1"),
+            ("YAML_ALIAS_EVENT", "s1"),
+            ("YAML_ALIAS_EVENT", "afterTag"),
+            ("YAML_SCALAR_EVENT", "empty"),
+            ("YAML_ALIAS_EVENT", "empty"),
+        ];
+        let got = anchors_of(&lines);
+        let got: Vec<(&str, &str)> = got.iter().map(|(k, n)| (*k, n.as_str())).collect();
+        assert_eq!(got, expected);
     }
 
     #[test]

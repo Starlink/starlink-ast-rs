@@ -83,7 +83,7 @@ Three ways were compared, with a throwaway program run over the seven ASDF fixtu
 | Open defects | an active tracker | two parser panics on malformed input, open since August 2024 |
 | Standard | YAML 1.2; runs the YAML test suite | a line-by-line port of libyaml (YAML 1.1); its ignore lists skip 34 parser and 10 parser-error suite cases |
 | The seven fixtures | the same event stream as the other, tags and directives included | the same |
-| Aliases | by numeric anchor id; an undefined alias is the parser's own error | by name; an undefined alias is passed up |
+| Aliases | by numeric anchor id, the name recoverable from the event's position; an undefined alias is the parser's own error | by name; an undefined alias is passed up |
 | Parser error text | its own | C libyaml's, on the three malformed documents tried |
 | Event emitter | none | byte-identical to C libyaml re-emitting all seven fixtures at indent 2 |
 | wasm32, MSRV, license | builds; 1.85; MIT or Apache-2.0 | builds; 1.64; MIT |
@@ -169,9 +169,12 @@ The module doc states how C's mutable-state conventions map onto owned values he
   The port's event carries the tag as the full resolved string, as libyaml reports it (`tag:stsci.edu:asdf/core/ndarray-1.0.0`); `saphyr-parser` gives a handle and a suffix, which `events.rs` joins.
   The throwaway comparison found the joined text equal to libyaml's on all seven fixtures.
 - **Anchors.**
-  `saphyr-parser` identifies an anchor by number, not name.
-  The anchors KeyMap is keyed by that number written as text; the copy and rename steps are C's.
-  An undefined alias is an error of the parser itself, so C's message naming the anchor (`:11449`) cannot be reached, and the case joins the parser-error relaxation.
+  `saphyr-parser` identifies an anchor by number, not name, and its scanner, which holds the name, is private.
+  `events.rs` recovers the name as written from the source text: an anchored event's span starts at its anchor, or at a tag that the anchor follows after blanks, breaks and comments, and an alias's span starts at the alias.
+  Event spans never start before the previous event's, so on each event the reader forgets the characters before its span; it keeps only the latest event's text and the parser's lookahead, about one line for the line-per-item YAML of a WCS.
+  A position that does not hold an anchor or alias there is an internal error, never a guess.
+  The anchors KeyMap is keyed by the name, and a redefined anchor replaces the earlier one; the copy and rename steps are C's, so a key that shares an anchor's name collides as it does in C.
+  An alias to an anchor that was never defined is an error of the parser itself and joins the parser-error relaxation; one to an anchor that names no entry, such as an anchored empty sequence, gives C's message naming the anchor (`:11449`).
 - **Parser errors.**
   A failure inside the parser is AST__LYAML, as in C, with C's prefix line and then the parser's own message and position.
   C's text here already depends on its backend: `testyamlchan.c` keeps one expectation for libyaml and another for libfyaml.

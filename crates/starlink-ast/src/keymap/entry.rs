@@ -147,7 +147,7 @@ impl<T> Scalar1D<T> {
 }
 
 /// The typed value held by a KeyMap entry.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) enum EntryValue {
     Int(Scalar1D<i32>),
     Double(Scalar1D<f64>),
@@ -164,6 +164,52 @@ pub(crate) enum EntryValue {
     Undef {
         nel: usize,
     },
+}
+
+// Copying a tree of KeyMaps recurses once a level through this clone. The
+// derived clone of `AnyObject` has a frame sized for its largest variant, which
+// in an unoptimized build is tens of kilobytes, so a KeyMap held in an entry is
+// copied here directly and every other Object through `clone_other_object`,
+// so that no frame on the recursive path holds an `AnyObject`.
+impl Clone for EntryValue {
+    fn clone(&self) -> Self {
+        match self {
+            EntryValue::Int(v) => EntryValue::Int(v.clone()),
+            EntryValue::Double(v) => EntryValue::Double(v.clone()),
+            EntryValue::String(v) => EntryValue::String(v.clone()),
+            EntryValue::Object(v) => EntryValue::Object(match v {
+                Scalar1D::Scalar(obj) => Scalar1D::Scalar(clone_object(obj)),
+                Scalar1D::Vector(objs) => Scalar1D::Vector(objs.iter().map(clone_object).collect()),
+            }),
+            EntryValue::Float(v) => EntryValue::Float(v.clone()),
+            EntryValue::SInt(v) => EntryValue::SInt(v.clone()),
+            EntryValue::Byte(v) => EntryValue::Byte(v.clone()),
+            EntryValue::KInt(v) => EntryValue::KInt(v.clone()),
+            EntryValue::Undef { nel } => EntryValue::Undef { nel: *nel },
+        }
+    }
+}
+
+/// A copy of an Object slot of an entry.
+fn clone_object(obj: &Option<Box<AnyObject>>) -> Option<Box<AnyObject>> {
+    Some(match obj.as_deref()? {
+        AnyObject::KeyMap(km) => key_map_object(Box::new(KeyMap::clone(km))),
+        other => clone_other_object(other),
+    })
+}
+
+/// `km` as a boxed Object, built outside the frame of [`clone_object`], which
+/// then holds no `AnyObject` while it recurses.
+#[inline(never)]
+fn key_map_object(km: Box<KeyMap>) -> Box<AnyObject> {
+    Box::new(AnyObject::KeyMap(km))
+}
+
+/// A copy of an Object other than a KeyMap, kept out of the frame of
+/// [`clone_object`].
+#[inline(never)]
+fn clone_other_object(obj: &AnyObject) -> Box<AnyObject> {
+    Box::new(obj.clone())
 }
 
 impl EntryValue {
