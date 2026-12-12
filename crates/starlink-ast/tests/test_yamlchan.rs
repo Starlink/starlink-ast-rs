@@ -6,7 +6,8 @@
 //! C ancestor: `ast_tester/testyamlchan.c`, which has 26 test functions.
 //! Those with a counterpart here:
 //!
-//! - `test_yamlencoding_attribute` is `yaml_encoding_from_text`.
+//! - `test_yamlencoding_attribute` is `attribute_defaults`,
+//!   `set_test_clear_cycle` and `yaml_encoding_from_text`.
 //! - `test_yamlchan_dump` is `dump_matches_c`.
 //! - `test_parser_error` is `parser_error`.
 //! - `test_corrupt_asdf` is `corrupt_rotate3d_without_phi`,
@@ -20,21 +21,30 @@
 //!   `quantity`, `transforms_1d` and `transforms_2d`; a YamlChan does not
 //!   write, so each of those that reads a fixture and writes it checks only
 //!   the first read.
+//! - `test_divide_roundtrip`, `test_fitswcs_imaging_roundtrip` and
+//!   `test_fitswcs_imaging_handbuilt` have their read halves here; their
+//!   write halves wait for writing ASDF.
+//!   `test_divide_roundtrip` writes the divide it builds by hand and reads it
+//!   back: `divide_written_by_c` reads the document the C library writes for
+//!   it (`yamlchan_read_oracle/c_written/`), compares what it reads with
+//!   what C reads and checks its outputs as C does, and `divide` checks the
+//!   outputs read from a document of the same transforms written by hand.
+//!   `test_fitswcs_imaging_roundtrip` reads a fixture, which
+//!   `fitswcs_imaging` reads.
+//!   `test_fitswcs_imaging_handbuilt` checks the chain it builds by hand,
+//!   writes it, checks the document is not a `fitswcs_imaging` and reads it
+//!   back: `fitswcs_imaging_handbuilt` checks the same chain, and makes the
+//!   other checks on the document the C library writes for it.
 //!
 //! Those without one, and what each waits for:
 //!
-//! - Writing ASDF: `test_tansip_wcs_roundtrip`, `test_lsst_wcs_roundtrip`,
+//! - Writing ASDF: the write halves of the tests above that write, and
+//!   `test_tansip_wcs_roundtrip`, `test_lsst_wcs_roundtrip`,
 //!   `test_sphmap_roundtrip`, `test_affine_roundtrip`,
 //!   `test_chebymap_roundtrips`, `test_constant_polynomial`,
 //!   `test_earthlocation`, `test_write_unsupported_frame` and
 //!   `test_zenithal_perspective_roundtrip`.
 //! - The NATIVE encoding: `test_native_encoding_roundtrip`.
-//! - `test_divide_roundtrip`, `test_fitswcs_imaging_roundtrip` and
-//!   `test_fitswcs_imaging_handbuilt` are `divide`, `fitswcs_imaging` and
-//!   `fitswcs_imaging_handbuilt`, each without the writes: `divide` reads the
-//!   divide C builds by hand, as an ASDF document of the same transforms,
-//!   and checks its outputs as C checks the Mapping read back;
-//!   `fitswcs_imaging_handbuilt` checks the Mapping C builds by hand.
 //!
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
@@ -1243,12 +1253,45 @@ fn fitswcs_imaging() {
     check_fitswcs_imaging(&read_program_fixture("fitswcs_imaging.asdf"));
 }
 
-/// A chain of Mappings of the same form as a `fitswcs_imaging` (shift by
+/// What a YamlChan reads from the document
+/// `yamlchan_read_oracle/c_written/<name>.asdf`, which the C library wrote
+/// for a FrameSet the C test builds by hand.
+struct CWritten {
+    /// The document.
+    text: String,
+    /// The FrameSet read.
+    fs: starlink_ast::frames::FrameSet,
+    /// Its Native dump.
+    got: String,
+    /// The C library's dump of what it reads from the document,
+    /// `<name>.native`.
+    want: String,
+}
+
+fn c_written(name: &str) -> CWritten {
+    let dir = read_oracle_dir().join("c_written");
+    let text = std::fs::read_to_string(dir.join(format!("{name}.asdf"))).expect("the document");
+    let want = std::fs::read_to_string(dir.join(format!("{name}.native"))).expect("the dump");
+    let obj = AnyObject::FrameSet(read_frameset(&mut YamlChan::from_string(&text)));
+    // Dumped before the FrameSet is taken out, since a copy has no ID.
+    let got = dump(&obj);
+    let AnyObject::FrameSet(fs) = obj else {
+        unreachable!("read as a FrameSet")
+    };
+    CWritten {
+        text,
+        fs,
+        got,
+        want,
+    }
+}
+
+/// The chain of Mappings of the same form as a `fitswcs_imaging` (shift by
 /// -crpix, the pc matrix, the cdelt scale, a TAN projection and the native
-/// to celestial rotation), built by hand with the parameters of
-/// `fitswcs_imaging.asdf`, gives the same positions.
-#[test]
-fn fitswcs_imaging_handbuilt() {
+/// to celestial rotation) that the C test builds by hand with the
+/// parameters of `fitswcs_imaging.asdf`, in a FrameSet from pixel to ICRS
+/// coordinates.
+fn fitswcs_imaging_chain() -> starlink_ast::frames::FrameSet {
     use ndarray::Array2;
     use starlink_ast::frames::{BasicFrameBuilder, FrameSet, SkyFrame, SkySystem};
     use starlink_ast::mappings::{
@@ -1295,7 +1338,26 @@ fn fitswcs_imaging_handbuilt() {
         Box::new(SkyFrame::new(SkySystem::Icrs)),
     )
     .unwrap();
-    check_fitswcs_imaging(&fs);
+    fs
+}
+
+/// The hand-built chain gives the positions `fitswcs_imaging.asdf` gives;
+/// the ASDF document the C library writes for it is not a
+/// `fitswcs_imaging`, and reads back to what C reads from it, giving the
+/// same positions.
+#[test]
+fn fitswcs_imaging_handbuilt() {
+    check_fitswcs_imaging(&fitswcs_imaging_chain());
+
+    let read = c_written("fitswcs-handbuilt");
+    assert!(!read.text.contains("fitswcs_imaging"), "{}", read.text);
+    assert!(
+        same_dump(&read.got, &read.want),
+        "--- got\n{}\n--- expected\n{}",
+        read.got,
+        read.want
+    );
+    check_fitswcs_imaging(&read.fs);
 }
 
 /// The divide the C test builds by hand, A / B with A the identity on
@@ -1335,7 +1397,52 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
 /// checks it.
 #[test]
 fn divide() {
-    let fs = read_frameset(&mut YamlChan::from_string(DIVIDE_DOC));
+    check_divide_outputs(&read_frameset(&mut YamlChan::from_string(DIVIDE_DOC)));
+}
+
+/// The ASDF document the C library writes for the divide it builds by hand
+/// reads back to what C reads from it, with the outputs of the divide.
+#[test]
+fn divide_written_by_c() {
+    let read = c_written("divide-handbuilt");
+    assert!(
+        same_dump(&read.got, &read.want),
+        "--- got\n{}\n--- expected\n{}",
+        read.got,
+        read.want
+    );
+    check_divide_outputs(&read.fs);
+}
+
+/// The documents of `yamlchan_read_oracle/c_written/`, each with its
+/// expectation, are those the tests above read.
+#[test]
+fn c_written_documents_are_read() {
+    let mut files: Vec<String> = std::fs::read_dir(read_oracle_dir().join("c_written"))
+        .expect("the directory")
+        .map(|e| {
+            e.expect("an entry")
+                .file_name()
+                .into_string()
+                .expect("UTF-8")
+        })
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "divide-handbuilt.asdf",
+            "divide-handbuilt.native",
+            "fitswcs-handbuilt.asdf",
+            "fitswcs-handbuilt.native",
+        ]
+    );
+}
+
+/// The outputs of the divide the C test builds by hand, A / B with A the
+/// identity on (x, y, z) and B (x, y, z) -> (x, x, x), at four positions,
+/// as `check_divide_outputs` in the C test checks them.
+fn check_divide_outputs(fs: &starlink_ast::frames::FrameSet) {
     let pts = starlink_ast::coords::PointSet::from_columns(&[
         &[1.0, 2.0, 4.0, 8.0],
         &[3.0, 6.0, 5.0, 4.0],

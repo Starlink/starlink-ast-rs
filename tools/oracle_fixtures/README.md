@@ -276,8 +276,9 @@ To add calls, write their lines with the inputs and any well-formed output, such
 
 ## `recapture_yamlchan_read_oracle.sh` — what does C read from each YamlChan oracle document?
 
-`crates/starlink-ast/tests/yamlchan_read_oracle/` holds ASDF documents the YAML corpus does not have, in `step_shape/` and `reader_branches/`, each with the C library's dump or error beside it; the directory's `README.md` gives the layout.
-The script builds `yaml_read_probe.c` against the reference build, reads every document with it, and writes each expectation afresh, or with `--check` names each one that differs and exits non-zero; either way an expectation with no document fails it:
+`crates/starlink-ast/tests/yamlchan_read_oracle/` holds ASDF documents the YAML corpus does not have, in `step_shape/`, `reader_branches/` and `c_written/`, each with the C library's dump or error beside it; the directory's `README.md` gives the layout.
+The documents of `c_written/` are those the C library writes for FrameSets `testyamlchan.c` builds by hand, which `yaml_write_probe.c` builds and writes.
+The script builds both probes against the reference build, rewrites each document of `c_written/`, reads every document with the read probe, and writes each expectation afresh, or with `--check` names each document of `c_written/` and each expectation that differs and exits non-zero; either way an expectation with no document fails it:
 
 ```shell
 ./tools/oracle_fixtures/recapture_yamlchan_read_oracle.sh

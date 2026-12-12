@@ -29,11 +29,17 @@ and two documents for C behavior the port follows (`docs/issues/c-library-quirks
 `test_yamlchan::reader_branches_match_c` reads every document and compares the result with its expectation, and `reader_branches_have_their_files` requires each document to have exactly one expectation and each expectation a document.
 `rotate3d-phi-zero` differs from C in the last bit of four inverse matrix values and is listed in that test's `READER_BRANCHES_EXCLUDED`, with the `PLAN.md` §2 row that records it.
 
+## `c_written/`
+
+Each document is the ASDF the C library writes for a FrameSet that `ast_tester/testyamlchan.c` builds by hand and writes, captured by `tools/oracle_fixtures/yaml_write_probe.c`, which builds the same FrameSet: `fitswcs-handbuilt`, the chain of `test_fitswcs_imaging_handbuilt`, and `divide-handbuilt`, the divide of `test_divide_roundtrip`.
+Beside each is what C reads back from it.
+`test_yamlchan::fitswcs_imaging_handbuilt` and `test_yamlchan::divide_written_by_c` read them, so that the read half of each C test reads the document C writes, until the port writes ASDF itself; `test_yamlchan::c_written_documents_are_read` requires the directory to hold those two documents and their expectations.
+
 ## Comparison and capture
 
 A dump is compared byte for byte on macOS aarch64, where the files were captured, and with numbers by AST's `astEQUAL` elsewhere; an error is compared exactly.
 
-The expectations were captured with `tools/oracle_fixtures/yaml_read_probe.c` from the reference library on macOS aarch64, at upstream commit 36790646 or, for those added or changed later, 8a8f7e80, e8281a16 or (the `divide` and `fitswcs` documents) a88e7cae, and C gives the same for each at a88e7cae.
+The expectations were captured with `tools/oracle_fixtures/yaml_read_probe.c` from the reference library on macOS aarch64, at upstream commit 36790646 or, for those added or changed later, 8a8f7e80, e8281a16 or (the `divide` and `fitswcs` documents) a88e7cae, or (`c_written/`) ef9e3c8f, whose library is a88e7cae's, and C gives the same for each at a88e7cae.
 To recapture them, with `reference/starlink-ast` built with cmake into its `build/` directory:
 
 ```shell
@@ -41,4 +47,5 @@ To recapture them, with `reference/starlink-ast` built with cmake into its `buil
 ./tools/oracle_fixtures/recapture_yamlchan_read_oracle.sh --check  # name each expectation that differs from C
 ```
 
-A new document needs only its `.asdf`; the script writes its expectation.
+The script also rewrites each document of `c_written/` as the C library writes it, and `--check` names each that differs.
+A new document needs only its `.asdf`; the script writes its expectation, and for `c_written/` the document itself, from the write probe's case of the same name.
