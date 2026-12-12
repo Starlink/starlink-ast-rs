@@ -16,7 +16,7 @@ Read it first, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comp
 ## Global Constraints
 
 - Branch `u/timj/yamlchan-read` in the superproject; `u/timj/yaml-corpus` in the submodule. Never push either.
-- The port does what `yamlchan.c` does at pin `8a8f7e80` (the corpus branch `u/timj/yaml-corpus` on `f0b825e2`, with its fixes of a null transform on a step that is not the last, of the crashes of the compound and other readers on invalid documents, and of a sky projection of an unsupported version), no more. No change to `reference/starlink-ast/src/`.
+- The port does what `yamlchan.c` does at pin `4202290b` (the corpus branch `u/timj/yaml-corpus` on `f0b825e2`, with its fixes of a null transform on a step that is not the last, of the crashes of the compound and other readers on invalid documents, of a sky projection of an unsupported version, and of `keymap.c`'s failed append of an element), no more. No change to `reference/starlink-ast/src/`.
 - Every reader is a port of the C reader of the same name, read from `reference/starlink-ast/src/yamlchan.c`; none is written from the ASDF schemas.
 - Error codes and message text are C's, verbatim, British spelling included, wherever `yamlchan.c` issues the message.
 - Mappings are constructed in C's shape (the same classes, nesting, series or parallel, `Invert` flags), not merely C's arithmetic.
@@ -65,7 +65,7 @@ Inputs the spec implies but does not gate, most likely to bite first; each has a
 
 ### C function to Rust item
 
-All lines are `yamlchan.c` at `8a8f7e80`.
+All lines are `yamlchan.c` at `4202290b`.
 
 | C | Line | Rust | Task |
 |---|---|---|---|

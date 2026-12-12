@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/frameset.c
 Rust: crates/starlink-ast/src/frames/frameset.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 8a8f7e80
+Citations: verified against pin 4202290b
 Extension points: classified
 
 Uncited C steps:

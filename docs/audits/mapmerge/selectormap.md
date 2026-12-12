@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/selectormap.c
 Rust: crates/starlink-ast/src/mappings/selectormap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 8a8f7e80
+Citations: verified against pin 4202290b
 Extension points: classified
 
 Uncited C steps:
