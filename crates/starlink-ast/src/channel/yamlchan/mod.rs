@@ -1,19 +1,104 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! [`YamlChan`] — a Channel that reads and writes Objects as YAML.
+//! [`YamlChan`] — a Channel that reads Objects from YAML.
 //!
-//! A YamlChan is intended to read and write the WCS descriptions of an ASDF
-//! file, which are YAML.
-//! A read gives the FrameSet that the first GWCS `wcs` object of an ASDF
-//! document describes, found among the entries of the document's top-level
-//! mapping and the elements of those that are sequences.
-//! The frames of its steps become the Frames of the FrameSet: a celestial
-//! frame a SkyFrame and any other frame a basic Frame.
-//! Of the ASDF transforms only `identity` is read yet; a step whose transform
-//! is of another class fails to read with [`ErrorCode::Inter`].
-//! Reading the NATIVE encoding, and writing, are not supported yet: both fail
-//! with [`ErrorCode::Noyaml`].
+//! YAML does not define a way to store coordinate systems or
+//! transformations, so a YamlChan reads the YAML of a schema that does: the
+//! [`YamlEncoding`] attribute names it.
+//! The ASDF schemas of the Space Telescope Science Institute, which GWCS
+//! uses to describe the WCS of an ASDF file, are the one a YamlChan reads.
+//! The AST Native format, the other value of the attribute, is not read yet,
+//! and a YamlChan does not write yet: both fail with [`ErrorCode::Noyaml`].
+//!
+//! # Reading ASDF
+//!
+//! A read gives the [`FrameSet`](crate::frames::FrameSet) that the first
+//! GWCS `wcs` object of the document describes.
+//! The `wcs` must be an entry of the document's top-level mapping, or an
+//! element of an entry that is a sequence of mappings; one nested deeper is
+//! not found, and a document with none fails with [`ErrorCode::Notmp`].
+//! The frames of the `wcs` steps become the Frames of the FrameSet, and the
+//! transforms between them its Mappings.
+//! An ASDF file holds binary blocks after its YAML; a read stops at the line
+//! that ends the YAML, so what follows it is not read.
+//!
+//! ```
+//! use starlink_ast::frames::Frame;
+//! use starlink_ast::mappings::Mapping;
+//! use starlink_ast::{AnyObject, Channel, YamlChan};
+//!
+//! let text = "\
+//! %YAML 1.1
+//! %TAG ! tag:stsci.edu:asdf/
+//! --- !core/asdf-1.1.0
+//! wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+//!   name: detector-to-sky
+//!   steps:
+//!   - !<tag:stsci.edu:gwcs/step-1.3.0>
+//!     frame: !<tag:stsci.edu:gwcs/frame2d-1.2.0>
+//!       axes_names: [x, y]
+//!       name: detector
+//!     transform: !transform/identity-1.2.0 {n_dims: 2}
+//!   - !<tag:stsci.edu:gwcs/step-1.3.0>
+//!     frame: !<tag:stsci.edu:gwcs/celestial_frame-1.2.0>
+//!       axis_physical_types: [pos.eq.ra, pos.eq.dec]
+//!       reference_frame: !<tag:astropy.org:astropy/coordinates/frames/icrs-1.1.0>
+//!         frame_attributes: {}
+//!       unit: [deg, deg]
+//!     transform: null
+//! ...
+//! ";
+//!
+//! let mut channel = YamlChan::from_string(text);
+//! let Some(AnyObject::FrameSet(wcs)) = channel.read()? else {
+//!     panic!("the document describes a FrameSet");
+//! };
+//! assert_eq!(Frame::id(&wcs), "detector-to-sky");
+//! // The celestial frame is in radians, so the degrees of the document are
+//! // converted.
+//! let (lon, lat) = wcs.tran2(&[180.0], &[45.0], true)?;
+//! assert!((lon[0] - std::f64::consts::PI).abs() < 1e-12);
+//! assert!((lat[0] - std::f64::consts::FRAC_PI_4).abs() < 1e-12);
+//! # Ok::<(), starlink_ast::error::AstError>(())
+//! ```
+//!
+//! The ASDF a YamlChan reads is restricted, as it is in the C library:
+//!
+//! - The `spectral_frame`, `temporal_frame` and `composite_frame` classes are
+//!   not read.
+//! - The celestial frames read are `icrs`, `fk4`, `fk4noeterms`, `fk5`,
+//!   `galactic`, `supergalactic`, `altaz` and `barycentricmeanecliptic`, each
+//!   a SkyFrame; any other frame is a basic Frame.
+//! - Earth locations must be on the WGS84 ellipsoid, and times in one of the
+//!   formats `iso`, `byear`, `jyear`, `jd` and `mjd`.
+//! - The transforms read are `identity`, `scale`, `multiplyscale`,
+//!   `remap_axes`, `shift`, `compose`, `concatenate`, `constant`,
+//!   `fix_inputs`, `affine`, `rotate2d`, `rotate_sequence_3d`, `rotate3d`,
+//!   `linear1d`, `ortho_polynomial` (Chebyshev only), `planar2d`,
+//!   `polynomial` and `spherical_cartesian`, and every sky projection.
+//! - A `divide` or `fitswcs_imaging` transform is not read yet: a step that
+//!   has one fails with [`ErrorCode::Inter`], whose message says that the
+//!   port cannot yet read it.
+//!   Both keep their operands in the Object's associated KeyMap, which this
+//!   port does not carry.
+//!
+//! An ASDF document that does not fit these, or the schemas, fails with
+//! [`ErrorCode::Basdf`] or [`ErrorCode::Byaml`], and text that is not YAML
+//! with [`ErrorCode::Lyaml`], each with the C library's message.
+//!
+//! # Limits
+//!
+//! A document is read recursively, so a read refuses with
+//! [`ErrorCode::Yaml`] a document that goes beyond the limits of the
+//! [`constants`](crate::constants) module, which the C library does not have:
+//! [`MAX_YAML_NESTING`](crate::constants::MAX_YAML_NESTING) for the nesting
+//! of the YAML itself, and
+//! [`MAX_YAML_MAPPING_NESTING`](crate::constants::MAX_YAML_MAPPING_NESTING)
+//! and [`MAX_YAML_MAPPINGS`](crate::constants::MAX_YAML_MAPPINGS) for the
+//! Mappings it builds.
+//! The anchors and aliases of a document may also copy no more than 100000
+//! values between them, a bound that has no constant of its own.
 //!
 //! # Attributes
 //!
@@ -32,6 +117,10 @@
 //! [`YamlChan::set_indent`] accepts only the values 1 to 10 and reports any
 //! other value as [`ErrorCode::Atser`].
 //!
+//! A file that is not UTF-8 is read through a [`FileSource`] with each byte
+//! sequence that is not replaced by U+FFFD, where the C library refuses the
+//! file with [`ErrorCode::Lyaml`].
+//!
 //! # The state of a read
 //!
 //! Reading YAML builds a tree of [`KeyMap`](crate::KeyMap)s from it, and the
@@ -43,7 +132,7 @@
 //! Only the encoding outlives the read, as the value an unset
 //! [YamlEncoding](YamlChan::yaml_encoding) takes.
 //! An anchor keeps a copy of the value it names and an alias stores a copy of
-//! that copy, as in the C library; the port limits how much they may copy.
+//! that copy, as in the C library.
 //!
 //! # See also
 //!
@@ -131,9 +220,11 @@ impl FromStr for YamlEncoding {
     }
 }
 
-/// A [`Channel`] that reads and writes Objects as YAML.
+/// A [`Channel`] that reads Objects from YAML.
 ///
-/// See the [module documentation](self) for its attributes.
+/// See the [module documentation](self) for what it reads, its limits and its
+/// attributes.
+/// Writing fails with [`ErrorCode::Noyaml`] for now.
 ///
 /// The text is read from a [source](Self::set_source) and written to a
 /// [sink](Self::set_sink).
