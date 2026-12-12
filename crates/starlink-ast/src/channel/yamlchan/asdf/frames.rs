@@ -26,12 +26,13 @@ use crate::attributes::split_formatted_setting;
 use crate::error::{AstResult, ErrorCode};
 use crate::frames::{BasicFrameBuilder, DynFrame, Frame, FrameRef, FrameSet, SkyFrame, SkySystem};
 use crate::keymap::{AstType, KeyMap};
-use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, MatrixMap, ZoomMap};
+use crate::mappings::{DynMapping, Mapping, MatrixMap, ZoomMap};
 
 use super::class::{
     error_naming_class, error_naming_class_in, get_asdf_class, get0_a, get0_c, get1_a, get1_c,
     get1_i, is_a,
 };
+use super::simple::series;
 use super::values::{get_time, read_earth_location};
 use super::{AsdfReader, DD2R, MXDIM, Nested, Size, expect_class, read_error, read_transform};
 
@@ -107,7 +108,7 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
         let totmap = match (map, next.pmap) {
             (Some(map), Some(pmap)) => {
                 Size::wrap(map.size, Size::of(pmap.as_ref()))?;
-                Box::new(CmpMap::new(map.map, pmap, Composition::Series)?) as DynMapping
+                Box::new(series(map.map, pmap)?) as DynMapping
             }
             (Some(map), None) => map.map,
             // A step before the last always has a transform: its absence
@@ -301,7 +302,7 @@ fn read_step_inner(
             let size = Size::wrap(Size::of(axesmap.as_ref()), stepmap.size)?;
             let mut inverse = axesmap.clone_box();
             inverse.invert();
-            let mut cmp = CmpMap::new(inverse, stepmap.map, Composition::Series)?;
+            let mut cmp = series(inverse, stepmap.map)?;
             // The CmpMap records the inverted direction; the component itself
             // keeps the axes Mapping's own Invert, as C's re-inversion of the
             // shared Mapping leaves it.
