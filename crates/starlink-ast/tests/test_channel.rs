@@ -835,3 +835,73 @@ fn channel_without_sink_writes_standard_output() {
         }
     }
 }
+
+// ===========================================================================
+// Files holding bytes that are not UTF-8
+// ===========================================================================
+
+/// A file in the test's temporary directory holding `bytes`.
+fn temp_file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// A Native dump with a Latin-1 byte in a comment reads through a file
+/// source to the Object the C library reads from the same file, which
+/// passes the line on as it is.
+#[test]
+fn a_native_dump_with_a_latin1_comment_reads_through_a_file() {
+    let path = temp_file(
+        "latin1-comment.native",
+        b" Begin ZoomMap \t# Zoom about the origin\n    Nin = 2 \t# Number of input coordinates \xe9t\xe9\n IsA Mapping \t# Mapping between coordinate systems\n    Zoom = 3 \t# Zoom factor\n End ZoomMap\n",
+    );
+    let obj = NativeChannel::from_file(&path)
+        .unwrap()
+        .read()
+        .unwrap()
+        .expect("an object");
+    // What the C library gives for the same file (`astShow` of the Object).
+    assert_eq!(
+        native_dump(&obj).unwrap(),
+        " Begin ZoomMap \t# Zoom about the origin\n    Nin = 2 \t# Number of input coordinates\n IsA Mapping \t# Mapping between coordinate systems\n    Zoom = 3 \t# Zoom factor\n End ZoomMap\n"
+    );
+}
+
+/// A FITS header with a Latin-1 byte in a COMMENT card reads through a
+/// file source to the FrameSet the same header gives with the byte made
+/// ASCII, as it does in the C library, which reads every card.
+#[test]
+fn a_fits_header_with_a_latin1_comment_reads_through_a_file() {
+    use starlink_ast::{FileSource, FitsChan};
+    let cards = |comment: &[u8]| {
+        let mut bytes = Vec::new();
+        for card in [
+            &b"NAXIS   =                    2"[..],
+            comment,
+            b"CTYPE1  = 'RA---TAN'",
+            b"CTYPE2  = 'DEC--TAN'",
+            b"CRPIX1  =                  10.",
+            b"CRPIX2  =                  20.",
+            b"CRVAL1  =                  30.",
+            b"CRVAL2  =                  40.",
+            b"CDELT1  =               -0.001",
+            b"CDELT2  =                0.001",
+        ] {
+            bytes.extend_from_slice(card);
+            bytes.resize(bytes.len() + 80 - card.len(), b' ');
+            bytes.push(b'\n');
+        }
+        bytes
+    };
+    let read = |name: &str, comment: &[u8]| {
+        let path = temp_file(name, &cards(comment));
+        let mut fc = FitsChan::new().unwrap();
+        fc.set_source(Box::new(FileSource::open(&path).unwrap()));
+        let obj = fc.read().unwrap().expect("an object");
+        native_dump(&obj).unwrap()
+    };
+    let latin1 = read("latin1-comment.fits", b"COMMENT caf\xe9");
+    assert!(latin1.contains("Begin FrameSet"), "{latin1}");
+    assert_eq!(latin1, read("ascii-comment.fits", b"COMMENT cafe"));
+}

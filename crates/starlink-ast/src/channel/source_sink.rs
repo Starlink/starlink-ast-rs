@@ -9,6 +9,15 @@ use std::path::Path;
 
 use super::{Sink, Source};
 
+/// The text of the line `bytes` read from a file, each sequence that is not
+/// UTF-8 replaced by U+FFFD.
+pub(crate) fn decode_line(bytes: Vec<u8>) -> String {
+    match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // StringSource
 // ---------------------------------------------------------------------------
@@ -88,6 +97,12 @@ impl Sink for StringSink {
 // ---------------------------------------------------------------------------
 
 /// A [`Source`] that reads lines from a file via buffered I/O.
+///
+/// Each line is the bytes up to a newline, without the newline or a
+/// carriage return before it. A line that is not UTF-8 is still given, each
+/// sequence that is not UTF-8 replaced by U+FFFD, so that the reader decides
+/// what to make of it. The text ends at the end of the file, or at an error
+/// reading it.
 pub struct FileSource {
     reader: BufReader<File>,
 }
@@ -104,21 +119,20 @@ impl FileSource {
 
 impl Source for FileSource {
     fn read_line(&mut self) -> Option<String> {
-        let mut line = String::new();
-        match self.reader.read_line(&mut line) {
-            Ok(0) => None,
-            Ok(_) => {
-                // Strip the trailing newline, if any.
-                if line.ends_with('\n') {
-                    line.pop();
-                    if line.ends_with('\r') {
-                        line.pop();
-                    }
-                }
-                Some(line)
-            }
-            Err(_) => None,
+        let mut line = Vec::new();
+        // The C library's Channels take an error reading their input as its
+        // end, and `Source::read_line` has no way to report one.
+        let n = self.reader.read_until(b'\n', &mut line).ok()?;
+        if n == 0 {
+            return None;
         }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+        }
+        Some(decode_line(line))
     }
 }
 
@@ -151,5 +165,45 @@ impl Sink for FileSink {
 impl Drop for FileSink {
     fn drop(&mut self) {
         let _ = self.writer.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lines a `FileSource` gives for a file holding `bytes`.
+    fn lines_of(name: &str, bytes: &[u8]) -> Vec<String> {
+        let dir = std::env::temp_dir().join(format!("file-source-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let mut source = FileSource::open(&path).unwrap();
+        let lines = std::iter::from_fn(|| source.read_line()).collect();
+        std::fs::remove_file(&path).unwrap();
+        lines
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_is_given_with_replacement_characters() {
+        assert_eq!(
+            lines_of("latin1.txt", b"first\nsecond \xe9t\xe9\nthird\n"),
+            ["first", "second \u{fffd}t\u{fffd}", "third"]
+        );
+    }
+
+    #[test]
+    fn crlf_endings_are_removed() {
+        assert_eq!(
+            lines_of("crlf.txt", b"a\r\nb\r\n\r\nc\rd\n"),
+            ["a", "b", "", "c\rd"]
+        );
+    }
+
+    #[test]
+    fn a_last_line_without_a_newline_is_given() {
+        assert_eq!(lines_of("last.txt", b"a\nb"), ["a", "b"]);
+        assert_eq!(lines_of("lastcr.txt", b"a\nb\r"), ["a", "b\r"]);
+        assert!(lines_of("empty.txt", b"").is_empty());
     }
 }
