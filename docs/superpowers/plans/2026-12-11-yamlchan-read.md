@@ -16,7 +16,7 @@ Read it first, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comp
 ## Global Constraints
 
 - Branch `u/timj/yamlchan-read` in the superproject; `u/timj/yaml-corpus` in the submodule. Never push either.
-- The port does what `yamlchan.c` does at pin `4202290b` (the corpus branch `u/timj/yaml-corpus` on `f0b825e2`, with its fixes of a null transform on a step that is not the last, of the crashes of the compound and other readers on invalid documents, of a sky projection of an unsupported version, and of `keymap.c`'s failed append of an element), no more. No change to `reference/starlink-ast/src/`.
+- The port does what `yamlchan.c` does at pin `e8281a16` (the corpus branch `u/timj/yaml-corpus` on `f0b825e2`, with its fixes of a null transform on a step that is not the last, of the crashes of the compound and other readers on invalid documents, of a sky projection of an unsupported version, of `keymap.c`'s failed append of an element, and of the order of the rows of an array of more than ten rows), no more. No change to `reference/starlink-ast/src/`.
 - Every reader is a port of the C reader of the same name, read from `reference/starlink-ast/src/yamlchan.c`; none is written from the ASDF schemas.
 - Error codes and message text are C's, verbatim, British spelling included, wherever `yamlchan.c` issues the message.
 - Mappings are constructed in C's shape (the same classes, nesting, series or parallel, `Invert` flags), not merely C's arithmetic.
@@ -65,7 +65,7 @@ Inputs the spec implies but does not gate, most likely to bite first; each has a
 
 ### C function to Rust item
 
-All lines are `yamlchan.c` at `4202290b`.
+All lines are `yamlchan.c` at `e8281a16`.
 
 | C | Line | Rust | Task |
 |---|---|---|---|
@@ -119,7 +119,7 @@ All lines are `yamlchan.c` at `4202290b`.
 | Group | Rows |
 |---|---|
 | each transform of `ReadTransform`'s dispatch | one row per class: `identity`, `scale`, `multiplyscale`, `remap-axes`, `shift`, `compose`, `concatenate`, `constant`, `divide`, `fix-inputs`, `affine`, `rotate2d`, `rotate-sequence-3d` (native and cartesian `rotation_type`), `rotate3d`, `linear1d`, `ortho-polynomial` (Chebyshev, 1-D and 2-D), `planar2d`, `polynomial` (one-input, separable, cross terms, constant), `spherical-cartesian` |
-| sky projections | one row per `MAKE_TEST` projection class (`yamlchan.c:5508–5534`), named `proj-<class>` |
+| sky projections | one row per `MAKE_TEST` projection class (`yamlchan.c:5513–5539`), named `proj-<class>` |
 | frames | one row per celestial frame class (`icrs`, `fk4`, `fk4noeterms`, `fk5`, `galactic`, `supergalactic`, `altaz`, ecliptic), `frame2d`, a frame with `obstime` in each of `iso`, `byear`, `jyear`, `jd`, `mjd`, a frame with an earth location |
 | value forms | a matrix and a translation as ndarray and as nested sequence; an ndarray with no `data`; a quantity scalar and vector |
 | structure | `alias` (an anchored transform used twice), `inverse-permmap`, `inverse-polymap`, `inverse-tranmap` (an explicit `inverse` of each kind), `name-id` and `name-ident` (the same named transform with `preservename` 0 and 1), `binary-trailer` (a document followed by `...` and non-UTF-8 bytes), `crlf` and `bom` (Review Focus 5), `multi-step` (three steps) |
@@ -147,7 +147,7 @@ A row C cannot read is not dropped: it moves to `rejected` with C's error, and a
   - `pub struct YamlChan` with the constructors `XmlChan` has (`new`, `from_string`, `with_string_sink`, and the source and sink forms), `Clone`, `Default`.
   - `yaml_encoding() -> YamlEncoding` (unset: the default left by the last read, else `Asdf`), `set_yaml_encoding`, `test_yaml_encoding`, `clear_yaml_encoding`.
   - `verbose_read() -> bool`, `preserve_name() -> bool`, each with `set_`, `test_`, `clear_`; both default false.
-  - `pub(crate) fn ChannelConfig::yamlchan() -> Self`: `default_indent` 2. Setting Indent outside 1..=10 on a YamlChan is `ErrorCode::Atser` with C's two messages (`yamlchan.c:1525`).
+  - `pub(crate) fn ChannelConfig::yamlchan() -> Self`: `default_indent` 2. Setting Indent outside 1..=10 on a YamlChan is `ErrorCode::Atser` with C's two messages (`yamlchan.c:1530`).
   - `pub(super) default_encoding: Option<YamlEncoding>` on `YamlChan`, written by the reader in Task 5.
   - `AnyObject::YamlChan(Box<YamlChan>)`.
 - `Channel::read` and `Channel::write` both return `Err(ErrorCode::Noyaml)` for now, the code C raises when a build cannot perform a YamlChan operation, with the messages `astWrite(YamlChan): Writing is not yet supported by this port.` and `astRead(YamlChan): Reading is not yet supported by this port.` Task 5 replaces the read error; the NATIVE branch of `read` then uses the same code with `astRead(YamlChan): The NATIVE encoding is not yet supported by this port.`
@@ -156,7 +156,7 @@ A row C cannot read is not dropped: it moves to `rejected` with C's error, and a
   - `attribute_defaults`: new chan; `!test_*` for all three; `yaml_encoding() == Asdf`; `!verbose_read()`; `!preserve_name()`; `config().indent() == 2`.
   - `yaml_encoding_from_text`: `"asdf"`, `"NATIVE"`, `"Native"` parse; `"fits"` is `Badat`. (Ports `test_yamlencoding_attribute`, `testyamlchan.c:196`.)
   - `indent_range`: 1 and 10 accepted; 0 and 11 are `Atser` with message `astSetIndent(YamlChan): Supplied Indent value (11) is illegal for a YamlChan.`
-  - `dump_matches_c`: three dumps (nothing set; all three set with `Native`; `Asdf` set) equal C's text. Capture the expected text with a probe by `docs/issues/c-oracle-probe-recipe.md` and paste it into the test; item names and comments are `VerboseRead`, `PreserveName`, `YamlEnc` (`Dump`, `:19866`). (Ports `test_yamlchan_dump`, `:1460`.)
+  - `dump_matches_c`: three dumps (nothing set; all three set with `Native`; `Asdf` set) equal C's text. Capture the expected text with a probe by `docs/issues/c-oracle-probe-recipe.md` and paste it into the test; item names and comments are `VerboseRead`, `PreserveName`, `YamlEnc` (`Dump`, `:19910`). (Ports `test_yamlchan_dump`, `:1465`.)
   - `dump_loads_back`: each dump read through a `NativeChannel` gives a `YamlChan` with the same set flags and values.
   - `write_is_an_error`, `read_is_an_error_for_now`.
 - [ ] **Step 2:** Run `cargo test -p starlink-ast --test serial test_yamlchan::`. Expected: does not compile.
@@ -183,7 +183,7 @@ pub(super) enum YamlEvent {
     Scalar { anchor: Option<String>, tag: Option<String>, value: String },
     Alias { anchor: String },
 }
-impl YamlEvent { pub(super) fn c_name(&self) -> &'static str } // C's YamlEventType text, yamlchan.c:19495
+impl YamlEvent { pub(super) fn c_name(&self) -> &'static str } // C's YamlEventType text, yamlchan.c:19539
 
 pub(super) struct EventReader<'a> { /* private */ }
 impl<'a> EventReader<'a> {
@@ -233,7 +233,7 @@ pub(crate) const MAX_YAML_NESTING: usize;      // port-only; MAX_NATIVE_NESTING 
 pub(crate) const MAX_ALIAS_ENTRIES: usize;     // port-only; total entries copied by aliases in one read
 ```
 
-- Ported line for line from the C functions in the table above: the five-state check with C's five `expected a …-start event` messages (`ErrorCode::Yaml`); `SortBy=KeyAgeDown` on every mapping's KeyMap; the tag prefixes `tag:starlink.ac.uk:`, `tag:astropy.org:`, `tag:stsci.edu:` setting `default_encoding`; `got_wcs` set when a mapping whose tag starts `tag:stsci.edu:gwcs/wcs-` ends, after which no loop asks for another event; the scalar typing of `ReadYAMLEvent` (`:11721–11739`), using the port's `astChr2Double` (port it into `text.rs` from `reference/starlink-ast/src/` if it is not there yet); `PutIntoKeyMap`'s vector growth and its `PREVIOUS_KEY` bookkeeping.
+- Ported line for line from the C functions in the table above: the five-state check with C's five `expected a …-start event` messages (`ErrorCode::Yaml`); `SortBy=KeyAgeDown` on every mapping's KeyMap; the tag prefixes `tag:starlink.ac.uk:`, `tag:astropy.org:`, `tag:stsci.edu:` setting `default_encoding`; `got_wcs` set when a mapping whose tag starts `tag:stsci.edu:gwcs/wcs-` ends, after which no loop asks for another event; the scalar typing of `ReadYAMLEvent` (`:11765–11783`), using the port's `astChr2Double` (port it into `text.rs` from `reference/starlink-ast/src/` if it is not there yet); `PutIntoKeyMap`'s vector growth and its `PREVIOUS_KEY` bookkeeping.
 - Exceeding either limit is `ErrorCode::Yaml` with a message naming the limit.
 - The module doc of `yamlchan/mod.rs` gains the paragraph the design calls for: which C fields became `ReadState`, and that an alias copies where C shares.
 
@@ -273,8 +273,8 @@ pub(super) fn get0_a(km: &KeyMap, key: &str, optional: bool, class: Option<&str>
 // get0_c, get0_d, get0_i, get1_a, get1_c, get1_d, get1_i likewise, with C's parameters
 ```
 
-- The class-test table reproduces `MAKE_TEST` exactly: schema, class, major, and the minor rule. Note the two macros differ: the first (`:5430`) rejects `minor > Minor` while its message says "should be at least"; the second (`:5554`) rejects `minor < Minor`. Port each as written and add a line to `docs/issues/c-library-quirks.md` naming the first as mirrored.
-- `YamlChan::read`: fresh `ReadState`; `read_values`; then the encoding rule of `YamlToAst` (`:19566`): if YamlEncoding is unset, set it to the read's default; `Native` returns the `Noyaml` error of Task 2; `Asdf` walks the top-level entries, and vector elements, for the first `wcs`. No match is `ErrorCode::Notmp`, `astRead(YamlChan): No suitable object was found in the supplied YAML text`.
+- The class-test table reproduces `MAKE_TEST` exactly: schema, class, major, and the minor rule. Note the two macros differ: the first (`:5435`) rejects `minor > Minor` while its message says "should be at least"; the second (`:5559`) rejects `minor < Minor`. Port each as written and add a line to `docs/issues/c-library-quirks.md` naming the first as mirrored.
+- `YamlChan::read`: fresh `ReadState`; `read_values`; then the encoding rule of `YamlToAst` (`:19610`): if YamlEncoding is unset, set it to the read's default; `Native` returns the `Noyaml` error of Task 2; `Asdf` walks the top-level entries, and vector elements, for the first `wcs`. No match is `ErrorCode::Notmp`, `astRead(YamlChan): No suitable object was found in the supplied YAML text`.
 - `read_transform` in this task dispatches every class to its reader, with each reader not yet ported returning `ErrorCode::Inter` "not yet ported"; it applies the `name` rule (`Ident` with PreserveName, else `ID`). `identity` is ported here so a WCS can be read end to end.
 - The corpus test:
 
@@ -318,7 +318,7 @@ const YAML_EXCLUDED: &[(&str, &str)] = &[];
 
 **Interfaces:**
 - Consumes: everything above.
-- Produces: `read_compose`, `read_concatenate`, `read_divide`, `read_fix_inputs`, `read_poly(r, km, is_ortho)`, `read_polynomial`, `read_ortho_polynomial`, `read_fitswcs_imaging`; the `inverse` handling of `read_transform` (`:10995` on): the axis-count check with C's `Byaml` message, `Invert` of the inverse, two PermMaps folded into one, two PolyMaps folded into one, otherwise the TranMap.
+- Produces: `read_compose`, `read_concatenate`, `read_divide`, `read_fix_inputs`, `read_poly(r, km, is_ortho)`, `read_polynomial`, `read_ortho_polynomial`, `read_fitswcs_imaging`; the `inverse` handling of `read_transform` (`:11039` on): the axis-count check with C's `Byaml` message, `Invert` of the inverse, two PermMaps folded into one, two PolyMaps folded into one, otherwise the TranMap.
 
 - [ ] **Step 1:** Remove the remaining rows from `NOT_YET_PORTED`; run; expect those rows to fail.
 - [ ] **Step 2:** Port the readers in the order above, then the inverse handling, running the corpus test after each. `read_poly` includes the one-input and separable forms and the guards of the `8-APR-2026`, `22-APR-2026` and `30-SEP-2026` history entries; port the guards as C has them.
@@ -353,7 +353,7 @@ const YAML_PARSER_MESSAGE_RELAXED: &[&str] = &["undefined-alias", "malformed-flo
 **Files:**
 - Modify: `channel/yamlchan/mod.rs` and `channel/mod.rs` (docs), `docs/audits/c-docs/ledger.tsv` (rows 587–591), `CHANGELOG.md`, `PLAN.md`, `docs/issues/c-library-quirks.md`, `crates/starlink-ast/tests/test_yamlchan.rs` (header), the spec if the build corrected it
 
-- [ ] **Step 1:** Module and item docs: what a YamlChan reads, the supported ASDF classes (the lists of `yamlchan.c:19808–19826`, reworded for Rust), that the WCS must be at the top level of the document, that writing and the NATIVE encoding are not yet available, and the `Channel::read` paragraph. `#[doc(alias)]` on every item mapped from C.
+- [ ] **Step 1:** Module and item docs: what a YamlChan reads, the supported ASDF classes (the lists of `yamlchan.c:19852–19870`, reworded for Rust), that the WCS must be at the top level of the document, that writing and the NATIVE encoding are not yet available, and the `Channel::read` paragraph. `#[doc(alias)]` on every item mapped from C.
 - [ ] **Step 2:** Ledger: flip `YamlChan`, `VerboseRead`, `PreserveName`, `YamlEncoding` from `not-ported` to the status the other partly ported classes use; leave `astYamlChan` as the other Channel constructors' rows are. Run `cargo test -p starlink-ast --test meta test_c_docs_audit`. Expected: pass.
 - [ ] **Step 3:** `CHANGELOG.md` under `Unreleased`, Added: `YamlChan` reads ASDF; state the two things that return errors.
 - [ ] **Step 4:** `PLAN.md`: the `testyamlchan.c` row lists the ported tests and the waiting ones by name (`tansip`, `lsst`, `native_encoding`, `sphmap`, `divide`, `affine`, `chebymap`, `constant_polynomial`, `earthlocation`, `fitswcs_imaging_handbuilt` round trips, and the write halves); §1 adds YamlChan to the attribute-strings row; §6 marks KeyMap-or-Node decided for YamlChan, counts the relaxations and the two port-only limits, and records the two temporary divergences (write, NATIVE read) with the project that removes each; the absent-classes sentence near line 416 and the `yamlchan.c` sync rows near 547 and 563 are brought up to date.

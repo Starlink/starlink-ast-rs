@@ -5,9 +5,9 @@
 //! arrays (an ndarray, or a sequence of sequences), quantities with units,
 //! times and positions on the Earth.
 
-// C: yamlchan.c `ReadNDArray` (:8600), `ReadSequence` (:9859),
-// `GetQuantity` (:4453), `GetQuantityV` (:4560), `GetTime` (:4933) and
-// `ReadEarthLocation` (:7855). C passes the YamlChan to the array readers but
+// C: yamlchan.c `ReadNDArray` (:8605), `ReadSequence` (:9864),
+// `GetQuantity` (:4458), `GetQuantityV` (:4565), `GetTime` (:4938) and
+// `ReadEarthLocation` (:7860). C passes the YamlChan to the array readers but
 // none of them uses it, so the port does not.
 
 use crate::constants::BAD_VALUE;
@@ -41,7 +41,7 @@ pub(super) struct NdArray {
 ///   if the quantity has no value or unit, or if its unit cannot be
 ///   converted to `unit`.
 /// - The KeyMap's error if the property is not a mapping.
-// C: GetQuantity (:4453).
+// C: GetQuantity (:4458).
 pub(super) fn get_quantity(
     km: &KeyMap,
     name: &str,
@@ -100,7 +100,7 @@ fn unconvertible(name: &str, qunit: &str, unit: &str) -> AstError {
 /// # Errors
 ///
 /// As for [`get_quantity`], and those of [`read_ndarray`].
-// C: GetQuantityV (:4560). C converts the units of a bad scalar value with
+// C: GetQuantityV (:4565). C converts the units of a bad scalar value with
 // an element count it never set; the port converts nothing for it.
 pub(super) fn get_quantity_v(
     km: &KeyMap,
@@ -154,7 +154,7 @@ pub(super) fn get_quantity_v(
 /// - [`ErrorCode::Byaml`] if `km` is not an ndarray, if its values are not
 ///   inline, and for the errors of [`read_sequence`].
 /// - The KeyMap's error if a value is not a number.
-// C: ReadNDArray (:8600).
+// C: ReadNDArray (:8605).
 pub(super) fn read_ndarray(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
     read_ndarray_inner(km, mxdim)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'ndarray' object."))
@@ -207,9 +207,11 @@ fn read_ndarray_inner(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
 /// [`ErrorCode::Byaml`], following any error that is its cause, if `km` is
 /// not a sequence, if its keys do not describe a whole array of at most
 /// `mxdim` (and at most 10) axes, or a value is not a number.
-// C: ReadSequence (:9859). C sorts the keys by setting SortBy on the KeyMap
+// C: ReadSequence (:9864). C sorts the keys by setting SortBy on the KeyMap
 // itself, which the read never looks at again; the port sorts the keys
-// without changing the KeyMap.
+// without changing the KeyMap. The sorted keys are only checked; the values
+// are copied afterwards, row by row in the order of their indices, since
+// alphabetical order puts `data_10` before `data_2`.
 pub(super) fn read_sequence(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArray> {
     read_sequence_inner(km, name, mxdim).map_err(|e| {
         report_after(
@@ -246,7 +248,7 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
     let nc = name.len();
     let mut odims = [0_i32; MXDIM];
     let mut ndim = 0_usize;
-    let mut values = Vec::new();
+    let mut nel = 0_u64;
     for key in km.keys_sorted_by(SortBy::KeyUp) {
         if !key.as_bytes().starts_with(name.as_bytes()) {
             continue;
@@ -294,8 +296,7 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
                 ),
             ));
         }
-        let n = usize::try_from(len).unwrap_or(0);
-        values.extend(km.get_1d_max(&key, n)?.unwrap_or_default());
+        nel = nel.wrapping_add(i64::from(len) as u64);
     }
 
     ndim += 1;
@@ -315,14 +316,52 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
         .map(|idim| i64::from(odims[ndim - idim - 1]) as u64)
         .collect();
     let nel_exp = dims.iter().fold(1_u64, |n, &d| n.wrapping_mul(d));
-    if nel_exp != values.len() as u64 {
+    if nel_exp != nel {
         return Err(read_error(
             ErrorCode::Byaml,
             &format!(
-                "The number of elements in the array should be {nel_exp}, but {} were found.",
-                values.len()
+                "The number of elements in the array should be {nel_exp}, but {nel} were found."
             ),
         ));
+    }
+
+    // Every row is now known to be present, each under the key made of the
+    // name and its index on each axis but the last. Copy the rows in the
+    // order of their indices, the last index changing fastest, which is the
+    // order they had in the YAML sequence.
+    let mut values = Vec::new();
+    if nel > 0 {
+        let rowlen = usize::try_from(odims[ndim - 1]).unwrap_or(0);
+        let nrow = odims[..ndim - 1].iter().fold(1_usize, |n, &d| {
+            n.wrapping_mul(usize::try_from(d).unwrap_or(0))
+        });
+        let mut index = [0_i32; MXDIM];
+        for _ in 0..nrow {
+            let mut rowkey = name.to_string();
+            for i in &index[..ndim - 1] {
+                rowkey.push_str(&format!("_{i}"));
+            }
+            match km.get_1d_max(&rowkey, rowlen)? {
+                Some(row) => values.extend(row),
+                None => {
+                    return Err(read_error(
+                        ErrorCode::Inter,
+                        &format!(
+                            "Row '{rowkey}' of the array is missing (internal AST \
+                             programming error)."
+                        ),
+                    ));
+                }
+            }
+            // Move on to the index of the next row.
+            for idim in (0..ndim - 1).rev() {
+                index[idim] += 1;
+                if index[idim] < odims[idim] {
+                    break;
+                }
+                index[idim] = 0;
+            }
+        }
     }
     // The product is C's wrapped count, so dimensions that overflow it can
     // still match the number of values; each reader of `dims` checks them
@@ -348,7 +387,7 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
 /// property is absent or empty and `usedef` is false, if a scalar is asked
 /// for and a vector found, and for the errors of [`read_sequence`] and of
 /// reading the numbers.
-// C: GetSequence (:4726). C allocates the flat sequence's values by its
+// C: GetSequence (:4731). C allocates the flat sequence's values by its
 // length, so a sequence of no values gives no array, as an absent one does.
 pub(super) fn get_sequence(
     km: &KeyMap,
@@ -450,7 +489,7 @@ fn skip_blanks(text: &str) -> &str {
 ///   the format is not one of `iso`, `byear`, `jyear`, `jd` and `mjd`, or
 ///   the value cannot be read as a time.
 /// - [`ErrorCode::Attin`] for a time scale the TimeFrame does not know.
-// C: GetTime (:4933). C decides whether to put `B`, `J`, `JD ` or `MJD `
+// C: GetTime (:4938). C decides whether to put `B`, `J`, `JD ` or `MJD `
 // before the value by testing the format, not the value, against those
 // letters, so it never does.
 pub(super) fn get_time(km: &KeyMap, name: &str, frm: &dyn Frame) -> AstResult<f64> {
@@ -561,7 +600,7 @@ fn time_scale(text: &str) -> AstResult<TimeScale> {
 ///
 /// [`ErrorCode::Byaml`] if `km` is not an earth location, names another
 /// ellipsoid, or lacks a coordinate in units of length.
-// C: ReadEarthLocation (:7855). ERFA's eraGc2gd gives -1e9 for each value on
+// C: ReadEarthLocation (:7860). ERFA's eraGc2gd gives -1e9 for each value on
 // failure, which C stores; the port does the same.
 pub(super) fn read_earth_location(km: &KeyMap, frm: &mut SkyFrame) -> AstResult<()> {
     read_earth_location_inner(km, frm)

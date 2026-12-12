@@ -22,7 +22,7 @@ an explicit `inverse` whose numbers of axes differ, that folds into a PermMap (c
 a transform with an unsupported major version, an unsupported minor version or a version that is not three numbers inside each of `compose`, `concatenate`, `fix_inputs` and an explicit `inverse` (`<class>-version-major`, `-minor` and `-format`), which C reports with the version error alone, a transform with no version inside a `compose`, which C follows with the compose's own error, a step whose frame has no version, which C reports twice;
 steps whose Mappings do not fit, one whose transform gives no outputs before a celestial frame (`step-next-frame-does-not-fit`) and one whose celestial frame's axes do not fit its transform (`step-celestial-transform-does-not-fit`);
 and `polynomial` and `ortho_polynomial` with coefficients as a list of lists (and ragged), as a scalar quantity, of three axes and all zero, with a domain, a window or both, with a domain equal to its window, an empty domain, a domain of the wrong size alone and with a window of the wrong size, a domain of strings, an orthogonal polynomial with no domain, a window only, a domain of zero width, and a non-unit window, which loses the domain (`docs/issues/c-library-quirks.md`);
-and two documents for C behavior the port mirrors (`docs/issues/c-library-quirks.md`): a `polynomial` of twelve coefficient rows, which C reads with its rows in string order (`polynomial-twelve-rows`), and an `ortho_polynomial` of `polynomial_type: legendre`, which C reads as a Chebyshev polynomial (`ortho-polynomial-legendre`).
+and two documents for C behavior the port follows (`docs/issues/c-library-quirks.md`): a `polynomial` of twelve coefficient rows, which C read with its rows in the string order of their keys before `77f751b4` and now reads in order (`polynomial-twelve-rows`), and an `ortho_polynomial` of `polynomial_type: legendre`, which C reads as a Chebyshev polynomial (`ortho-polynomial-legendre`).
 
 `test_yamlchan::reader_branches_match_c` reads every document and compares the result with its expectation, and `reader_branches_have_their_files` requires each document to have exactly one expectation and each expectation a document.
 `rotate3d-phi-zero` differs from C in the last bit of four inverse matrix values and is listed in that test's `READER_BRANCHES_EXCLUDED`, with the `PLAN.md` §2 row that records it.
@@ -31,7 +31,7 @@ and two documents for C behavior the port mirrors (`docs/issues/c-library-quirks
 
 A dump is compared byte for byte on macOS aarch64, where the files were captured, and with numbers by AST's `astEQUAL` elsewhere; an error is compared exactly.
 
-The expectations were captured with `tools/oracle_fixtures/yaml_read_probe.c` from the reference library on macOS aarch64, at upstream commit 36790646 or, for those added later, 8a8f7e80, and C gives the same for each at 8a8f7e80.
+The expectations were captured with `tools/oracle_fixtures/yaml_read_probe.c` from the reference library on macOS aarch64, at upstream commit 36790646 or, for those added or changed later, 8a8f7e80 or e8281a16, and C gives the same for each at e8281a16.
 To recapture them, with `reference/starlink-ast` built with cmake into its `build/` directory:
 
 ```shell
