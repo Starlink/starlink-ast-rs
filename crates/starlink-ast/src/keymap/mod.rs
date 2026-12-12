@@ -1556,6 +1556,48 @@ impl KeyMap {
         want: AstType,
         method: &str,
     ) -> AstResult<Option<Vec<RawValue>>> {
+        self.get_vector_max(key, want, method, usize::MAX)
+    }
+
+    /// At most the first `mxval` values stored under `key`, as `f64`s, read
+    /// as [`get_1d`](Self::get_1d) reads them; only those values are
+    /// converted, so a later value that cannot be is no error.
+    // C's astMapGet1D with its `mxval` argument (keymap.c MapGet1<X>).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the readers of transforms holding arrays are not yet ported"
+        )
+    )]
+    pub(crate) fn get_1d_max(&self, key: &str, mxval: usize) -> AstResult<Option<Vec<f64>>> {
+        Ok(self
+            .get_vector_max(key, AstType::Double, "astMapGet1D", mxval)?
+            .map(|v| v.into_iter().map(unwrap_double).collect()))
+    }
+
+    /// [`get_1d_max`](Self::get_1d_max) for `i32`s.
+    pub(crate) fn get_1i_max(&self, key: &str, mxval: usize) -> AstResult<Option<Vec<i32>>> {
+        Ok(self
+            .get_vector_max(key, AstType::Int, "astMapGet1I", mxval)?
+            .map(|v| v.into_iter().map(unwrap_int).collect()))
+    }
+
+    /// [`get_1d_max`](Self::get_1d_max) for strings.
+    pub(crate) fn get_1c_max(&self, key: &str, mxval: usize) -> AstResult<Option<Vec<String>>> {
+        Ok(self
+            .get_vector_max(key, AstType::String, "astMapGet1C", mxval)?
+            .map(|v| v.into_iter().map(unwrap_string).collect()))
+    }
+
+    /// [`get_vector`](Self::get_vector) reading at most `mxval` values.
+    fn get_vector_max(
+        &self,
+        key: &str,
+        want: AstType,
+        method: &str,
+        mxval: usize,
+    ) -> AstResult<Option<Vec<RawValue>>> {
         let nkey = table::convert_key(key, self.key_case(), method)?;
         let Some(entry) = self.lookup(&nkey) else {
             if self.key_error() {
@@ -1573,8 +1615,9 @@ impl KeyMap {
             return Ok(None);
         }
 
-        // C reads `nel` values, treating a scalar as one.
-        let n = entry.value.len().max(1);
+        // C reads `nel` values, treating a scalar as one, and no more than
+        // `mxval`.
+        let n = entry.value.len().max(1).min(mxval);
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
             let Some(raw) = convert::element_at(&entry.value, i) else {
@@ -2379,7 +2422,12 @@ impl KeyMap {
     /// `SortBy::None` orders alphabetically. C leaves it unordered, reading
     /// out in hash-bucket order; see `docs/issues/c-library-quirks.md`.
     pub(crate) fn sorted_keys(&self) -> Vec<String> {
-        let sort_by = self.sort_by();
+        self.keys_sorted_by(self.sort_by())
+    }
+
+    /// The keys in the order `sort_by` gives, whatever this KeyMap's own
+    /// [SortBy](Self::sort_by).
+    pub(crate) fn keys_sorted_by(&self, sort_by: SortBy) -> Vec<String> {
         let mut keys: Vec<&String> = self.entries.keys().collect();
         keys.sort_by(|a, b| {
             sort::compare_entries(

@@ -44,7 +44,7 @@
 
 use super::YamlEncoding;
 use super::events::{EventReader, YamlEvent};
-use crate::constants::{BAD_VALUE, MAX_NATIVE_NESTING};
+use crate::constants::{BAD_VALUE, MAX_YAML_NESTING};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::fitschan::chr_match;
 use crate::keymap::{AstType, KeyMap, SortBy};
@@ -60,7 +60,7 @@ pub(super) const ANON_TYPE: &str = "<anonymous>";
 
 /// The value of [`ASDF_CLASS_KEY`] for a KeyMap that holds a sequence.
 // C: SEQ_TYPE.
-const SEQ_TYPE: &str = "<sequence>";
+pub(super) const SEQ_TYPE: &str = "<sequence>";
 
 /// The key under which a KeyMap being filled records the key last stored by
 /// [`put_into_key_map`].
@@ -72,22 +72,9 @@ const BAD_STRING: &str = "<bad>";
 
 // C: STARLINK_TAG, ASTROPY_TAG, STSCI_TAG and GWCS_TAG"wcs-".
 const STARLINK_TAG: &str = "tag:starlink.ac.uk:";
-const ASTROPY_TAG: &str = "tag:astropy.org:";
-const STSCI_TAG: &str = "tag:stsci.edu:";
+pub(super) const ASTROPY_TAG: &str = "tag:astropy.org:";
+pub(super) const STSCI_TAG: &str = "tag:stsci.edu:";
 const GWCS_WCS_TAG: &str = "tag:stsci.edu:gwcs/wcs-";
-
-/// The deepest the mappings and sequences of a YAML document may nest,
-/// counting the top-level mapping.
-///
-/// It is the same as [`MAX_XML_NESTING`](crate::constants::MAX_XML_NESTING),
-/// one more than [`MAX_NATIVE_NESTING`].
-/// A document that nests deeper fails to read with [`ErrorCode::Yaml`],
-/// rather than recursing without bound.
-/// So does one whose aliases would place a copy deeper.
-/// A tree this deep is read, copied and dropped within 512 KiB of stack in an
-/// unoptimized build.
-/// The C library has no such limit.
-pub(crate) const MAX_YAML_NESTING: usize = MAX_NATIVE_NESTING + 1;
 
 /// The most values the anchors and aliases of one YAML document may copy in
 /// all.
@@ -845,7 +832,9 @@ mod tests {
         read_from(&mut source)
     }
 
-    fn read_from(source: &mut dyn Source) -> AstResult<(KeyMap, ReadState)> {
+    fn read_from(
+        source: &mut dyn crate::channel::yamlchan::events::LineSource,
+    ) -> AstResult<(KeyMap, ReadState)> {
         let mut events = EventReader::new(source, false);
         let mut state = ReadState::new();
         let km = read_values(&mut events, &mut state)?;
