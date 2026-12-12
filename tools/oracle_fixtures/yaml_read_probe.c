@@ -38,12 +38,14 @@ static const struct {
    const char *name;
    int code;
 } codes[] = {
+   { "AST__BADBX", AST__BADBX },
    { "AST__BADNI", AST__BADNI },
    { "AST__BADNO", AST__BADNO },
    { "AST__BASDF", AST__BASDF },
    { "AST__BYAML", AST__BYAML },
    { "AST__INNCO", AST__INNCO },
    { "AST__INTER", AST__INTER },
+   { "AST__INTRD", AST__INTRD },
    { "AST__MPGER", AST__MPGER },
    { "AST__MTRMT", AST__MTRMT },
    { "AST__NCPIN", AST__NCPIN },

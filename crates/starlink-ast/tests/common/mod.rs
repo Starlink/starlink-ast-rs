@@ -584,6 +584,8 @@ pub fn c_name(code: ErrorCode) -> &'static str {
         ErrorCode::Noyaml => "AST__NOYAML",
         ErrorCode::Ncpin => "AST__NCPIN",
         ErrorCode::Innco => "AST__INNCO",
+        ErrorCode::Badbx => "AST__BADBX",
+        ErrorCode::Intrd => "AST__INTRD",
         other => panic!("no C name recorded for {other:?}; add it to c_name"),
     }
 }
