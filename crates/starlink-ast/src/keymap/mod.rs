@@ -1563,13 +1563,6 @@ impl KeyMap {
     /// as [`get_1d`](Self::get_1d) reads them; only those values are
     /// converted, so a later value that cannot be is no error.
     // C's astMapGet1D with its `mxval` argument (keymap.c MapGet1<X>).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the readers of transforms holding arrays are not yet ported"
-        )
-    )]
     pub(crate) fn get_1d_max(&self, key: &str, mxval: usize) -> AstResult<Option<Vec<f64>>> {
         Ok(self
             .get_vector_max(key, AstType::Double, "astMapGet1D", mxval)?

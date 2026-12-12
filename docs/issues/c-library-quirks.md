@@ -2861,6 +2861,58 @@ A C fix: `scale[ iaxis ] = 1.0` for `rad`; the port would then read the mixed ca
 **Rust behavior (no mirror):** the port cannot reproduce uninitialized memory, so it refuses the two mixed cases with AST__BASDF `astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis <n> and a scaled unit on the other, which this port does not read.`, and reads `[rad, rad]` as C does.
 `test_yamlchan::radians_beside_a_scaled_unit_are_refused` pins the refusal, and `PLAN.md` §6 records the difference.
 
+### YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9
+
+C location: `yamlchan.c` `ReadRemapAxes` (:9228-9243), at upstream 804806f0.
+
+`ReadRemapAxes` reads at most ten input indices from the `mapping` property and records, for each, the first output it feeds in `inperm[ MXDIM ]`, indexed by the input index itself.
+Nothing checks the index, so an index below 0 or above 9, such as `mapping: [0, -1]` or `mapping: [0, 12]`, reads and writes outside the array, with no defined result.
+A C fix: report an error for an index outside `0` to `MXDIM - 1` before using it.
+
+**Rust behavior (no mirror):** the port cannot reproduce a write outside an array, so it refuses such an index with AST__BYAML `astRead(YamlChan): The 'mapping' of an ASDF remap_axes names input <i>, which is outside 0 to 9; this port does not read it.`.
+`yamlchan::asdf::simple::tests::a_remap_index_outside_the_array_is_refused` pins the refusal, and `PLAN.md` §6 records the difference.
+
+### YamlChan's `rotate_sequence_3d` skips an axis character it does not recognise
+
+C location: `yamlchan.c` `Deuler` (:2161-2190), at upstream 804806f0.
+
+`Deuler` forms the rotation matrix of a `rotate_sequence_3d` from its `axes_order`, one rotation per character, and its prologue says, as palDeuler's does, that the order is terminated by the first unrecognised character.
+The `break` that was to do that is inside the `switch`, so it leaves only the `switch`: an unrecognised character gives no rotation, its angle is skipped, and the characters after it still rotate.
+`axes_order: z?x` with angles 10, 20 and 30 is read as a rotation of 10 degrees about z and then 30 about x, where the prologue promises 10 about z alone.
+A C fix: leave the loop at an unrecognised character, or correct the prologue to say the character is skipped.
+
+**Rust behavior (mirror):** the port's `deuler` skips the character as C does; `yamlchan::asdf::simple::tests::deuler_ignores_characters_naming_no_axis` pins it.
+
+### YamlChan refuses a sky projection class written other than in lower case
+
+C location: `yamlchan.c` `ReadSkyProjection` (:10118-10223), at upstream 804806f0.
+
+The class tests accept a transform class whatever its case, as `asdf/transform/Gnomonic-1.2.0`, but `ReadSkyProjection` then finds the projection by searching the class for its name in lower case with `strstr`, so it finds none and refuses the projection: `astRead(YamlChan): Unsupported or illegal ASDF skyprojection class: asdf/transform/Gnomonic-1.2.0`, AST__BYAML.
+For a conic class written so, `IsA( km, "conic" )` matches without regard to case and its parameters are read before the projection is found missing.
+A C fix: compare the class without regard to case, as the class tests do.
+
+**Rust behavior (mirror):** the port searches the class as C does; `yamlchan::asdf::simple::tests::a_projection_class_in_capitals_is_unsupported` pins it.
+
+### YamlChan's `affine` gives a scalar translation no coordinates, and a bad one the matrix's
+
+C location: `yamlchan.c` `ReadAffine` (:6922-6947) and `GetQuantityV` (:4636-4648), at upstream 804806f0.
+
+A `translation` held as a quantity is read with `GetQuantityV`, which for a scalar value sets the number of axes to 0 and the first axis length to 0, and for the bad value returns no array and leaves the axis lengths as they were.
+`ReadAffine` makes its ShiftMap from the first axis length either way, so a scalar translation such as `{value: 3.0, unit: m}` gives a ShiftMap of no coordinates, and the CmpMap with the matrix is refused with `astInitCmpMap(CmpMap): The number of output coordinates per point (2) for the first Mapping supplied does not match the number of input coordinates (0) for the second Mapping.`, AST__INNCO, where it could apply the value to every axis or say what is wrong.
+A translation whose value is the bad value takes the first axis length the matrix's read left, and becomes a ShiftMap of that many bad shifts, so the transform gives bad values without an error.
+A C fix: refuse a translation that is not an array of the matrix's size.
+
+**Rust behavior (mirror):** the port's `read_affine` does both; `yamlchan::asdf::simple::tests::a_scalar_affine_translation_has_no_coordinates` and `a_bad_affine_translation_shifts_each_axis_to_bad` pin them.
+
+### YamlChan reports a negative `constant` dimension as a failure to allocate memory
+
+C location: `yamlchan.c` `ReadConstant` (:7576), at upstream 804806f0.
+
+`ReadConstant` allocates an array of `dimensions` ints without checking the number, so a negative `dimensions` asks `astMalloc` for a size that wraps to nearly 2^64 bytes, and the read fails with `malloc: Cannot allocate memory` and `Failed to allocate 18446744073709551612 bytes of memory.` (for -1), AST__NOMEM, rather than with an error naming the property.
+A C fix: refuse a negative `dimensions` with AST__BYAML.
+
+**Rust behavior (mirror):** the port's `read_constant` reports the same two messages without allocating; `yamlchan::asdf::simple::tests::a_negative_constant_dimension_fails_as_c_fails_to_allocate` pins it.
+
 ## Addressed here, and not going upstream
 
 Each of these was investigated to a conclusion: the C behavior is deliberate, or is inherent to a representation C has chosen, and no upstream change is expected.

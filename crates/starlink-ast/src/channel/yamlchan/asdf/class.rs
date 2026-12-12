@@ -977,13 +977,6 @@ pub(super) fn get1_c(
 /// As for [`get1_a`], with the KeyMap's error for a value that cannot be
 /// read as a number.
 // C: Get1D (:3693).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the readers of transforms holding arrays are not yet ported"
-    )
-)]
 pub(super) fn get1_d(
     km: &KeyMap,
     name: &str,

@@ -28,16 +28,12 @@ use crate::frames::{BasicFrameBuilder, DynFrame, Frame, FrameRef, FrameSet, SkyF
 use crate::keymap::{AstType, KeyMap};
 use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, MatrixMap, ZoomMap};
 
-/// Degrees to radians.
-// C: AST__DD2R.
-const DD2R: f64 = std::f64::consts::PI / 180.0;
-
 use super::class::{
     error_naming_class, error_naming_class_in, get_asdf_class, get0_a, get0_c, get1_a, get1_c,
     get1_i, is_a,
 };
 use super::values::{get_time, read_earth_location};
-use super::{AsdfReader, MXDIM, expect_class, read_error, read_transform};
+use super::{AsdfReader, DD2R, MXDIM, expect_class, read_error, read_transform};
 
 /// The FrameSet the GWCS `wcs` object `km` describes.
 ///
