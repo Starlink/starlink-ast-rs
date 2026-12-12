@@ -25,9 +25,9 @@
 //! deep, and its anchors and aliases may copy at most [`MAX_YAML_COPIED_VALUES`]
 //! values in all; both limits are the port's own.
 
-// C: yamlchan.c ReadValues (:11273), ReadYAMLMapping (:11876), ReadYAMLItem
-// (:11814), ReadYAMLEvent (:11654), ReadYAMLSequence (:11981), ReadYAMLAlias
-// (:11594), StoreAnchor (:13241) and PutIntoKeyMap (:6712), one function each.
+// C: yamlchan.c ReadValues (:11281), ReadYAMLMapping (:11884), ReadYAMLItem
+// (:11822), ReadYAMLEvent (:11662), ReadYAMLSequence (:11989), ReadYAMLAlias
+// (:11602), StoreAnchor (:13249) and PutIntoKeyMap (:6712), one function each.
 // The work the recursive ones do around their recursive calls is in functions
 // of its own, kept out of line, so that the frames held across the recursion
 // stay small enough for YAML nested `MAX_YAML_NESTING` deep to be read on a
@@ -126,7 +126,7 @@ enum Value {
 ///   whose top level is a mapping, or a limit is exceeded.
 /// - [`ErrorCode::Lyaml`] if the YAML parser fails.
 /// - [`ErrorCode::Basdf`] for an alias to an anchor that names no entry.
-// C: ReadValues (:11273).
+// C: ReadValues (:11281).
 pub(super) fn read_values(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -241,7 +241,7 @@ fn nested_too_deep() -> AstError {
 
 /// The KeyMap holding the YAML mapping whose start event has just been read,
 /// reading up to and including its end event.
-// C: ReadYAMLMapping (:11876). C's test for a key with no text cannot fail
+// C: ReadYAMLMapping (:11884). C's test for a key with no text cannot fail
 // here, as a scalar event always has a value.
 fn read_yaml_mapping(
     events: &mut EventReader<'_>,
@@ -288,7 +288,7 @@ fn sorted_key_map() -> Box<KeyMap> {
 
 /// Read the value of the item `id` of a YAML mapping, whose key has just been
 /// read, into `km`.
-// C: ReadYAMLItem (:11814).
+// C: ReadYAMLItem (:11822).
 fn read_yaml_item(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -301,7 +301,7 @@ fn read_yaml_item(
 
 /// Store under `id` in `km` the value that `event` starts, reading the rest of
 /// it, and record it under the event's anchor if it has one.
-// C: ReadYAMLEvent (:11654).
+// C: ReadYAMLEvent (:11662).
 fn read_yaml_event(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -439,7 +439,7 @@ fn store_scalar(km: &mut KeyMap, id: &str, text: String) -> AstResult<()> {
 /// element `i`, counted from zero, and [`ASDF_CLASS_KEY`] set to `<sequence>`.
 /// If `km` already holds `id`, the sequence is an element of an enclosing one,
 /// and is appended to it as such a KeyMap.
-// C: ReadYAMLSequence (:11981).
+// C: ReadYAMLSequence (:11989).
 fn read_yaml_sequence(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -630,7 +630,7 @@ fn missing_element(key: &str) -> AstError {
 }
 
 /// Store under `id` in `km` a copy of the entry `anchor` names.
-// C: ReadYAMLAlias (:11594). The copy is checked against the port's limits
+// C: ReadYAMLAlias (:11602). The copy is checked against the port's limits
 // before it is made.
 fn read_yaml_alias(
     state: &mut ReadState,
@@ -656,7 +656,7 @@ fn read_yaml_alias(
 
 /// Record a copy of the entry `id` of `km` as the value of `anchor`, replacing
 /// any value it had; nothing is done if `anchor` is `None`.
-// C: StoreAnchor (:13241). The copy is checked against the port's limit
+// C: StoreAnchor (:13249). The copy is checked against the port's limit
 // before it is made.
 fn store_anchor(
     state: &mut ReadState,

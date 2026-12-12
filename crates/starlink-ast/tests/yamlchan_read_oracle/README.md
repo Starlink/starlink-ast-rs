@@ -31,7 +31,7 @@ and two documents for C behavior the port follows (`docs/issues/c-library-quirks
 
 A dump is compared byte for byte on macOS aarch64, where the files were captured, and with numbers by AST's `astEQUAL` elsewhere; an error is compared exactly.
 
-The expectations were captured with `tools/oracle_fixtures/yaml_read_probe.c` from the reference library on macOS aarch64, at upstream commit 36790646 or, for those added or changed later, 8a8f7e80 or e8281a16, and C gives the same for each at e8281a16.
+The expectations were captured with `tools/oracle_fixtures/yaml_read_probe.c` from the reference library on macOS aarch64, at upstream commit 36790646 or, for those added or changed later, 8a8f7e80 or e8281a16, and C gives the same for each at a88e7cae.
 To recapture them, with `reference/starlink-ast` built with cmake into its `build/` directory:
 
 ```shell

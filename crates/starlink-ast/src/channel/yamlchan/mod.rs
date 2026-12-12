@@ -146,8 +146,8 @@
 //!
 //! `astYamlChan`.
 
-// C: yamlchan.c. The attributes are :19771-19898, Dump :19910 and the
-// loader :20629; `GetIndent` is :1008 and `SetIndent` :1494.
+// C: yamlchan.c. The attributes are :19779-19906, Dump :19918 and the
+// loader :20637; `GetIndent` is :1008 and `SetIndent` :1494.
 //
 // C keeps the state of a read in YamlChan fields that `Read` (:1283) resets:
 // `anchors`, `gotwcs` and `defenc`. The port holds them in `tree::ReadState`
@@ -591,7 +591,7 @@ fn native_not_ported() -> AstError {
 impl YamlChan {
     /// Read the KeyMap tree of the next document and make an Object from
     /// it.
-    // C: Read (:1283), then the encoding rule of YamlToAst (:19610).
+    // C: Read (:1283), then the encoding rule of YamlToAst (:19618).
     fn read_object(&mut self) -> AstResult<AnyObject> {
         let mut state = tree::ReadState::new();
         let values = {
@@ -648,7 +648,7 @@ impl Channel for YamlChan {
     ///   cannot use, such as an unsupported version or a missing property.
     /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does
     ///   not read yet.
-    // C: yamlchan.c `Read` (:1283) and `YamlToAst` (:19610).
+    // C: yamlchan.c `Read` (:1283) and `YamlToAst` (:19618).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
         self.base.take_read_error()?;
         let result = self.read_object();
@@ -690,7 +690,7 @@ impl Serializable for YamlChan {
         "YamlChan"
     }
 
-    // C: yamlchan.c `Dump` (:19910), after the Object and Channel parts.
+    // C: yamlchan.c `Dump` (:19918), after the Object and Channel parts.
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("YamlChan");
         node.class_comment = Some("YAML I/O Channel".to_string());
@@ -734,7 +734,7 @@ impl Serializable for YamlChan {
     /// A `YamlEnc` of exactly `UNKNOWN` leaves the encoding unset; otherwise
     /// it is `ASDF` or `NATIVE` in any case, and any other value fails the
     /// read with [`ErrorCode::Rderr`].
-    // C: yamlchan.c `astLoadYamlChan` (:20629); the YamlEnc test is a
+    // C: yamlchan.c `astLoadYamlChan` (:20637); the YamlEnc test is a
     // case-sensitive strcmp against "UNKNOWN" followed by `FindString`, whose
     // message names the class of the reading Channel (`astGetClass( channel
     // )`).

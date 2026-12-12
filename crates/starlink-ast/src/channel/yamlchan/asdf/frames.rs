@@ -9,8 +9,8 @@
 //! the frame's are in degrees, so a step's transform is joined to the
 //! scaling between the two; any other frame becomes a basic Frame.
 
-// C: yamlchan.c `ReadWcs` (:11411), `ReadStep` (:10832), `ReadFrame`
-// (:8128), `ReadBaseFrame` (:7020), `ReadCelestialFrame` (:7153) and
+// C: yamlchan.c `ReadWcs` (:11419), `ReadStep` (:10840), `ReadFrame`
+// (:8136), `ReadBaseFrame` (:7020), `ReadCelestialFrame` (:7153) and
 // `GetUCD` (:5109).
 //
 // C composes a step's transform with the inverse of the unit-scaling Mapping
@@ -48,7 +48,7 @@ use super::{AsdfReader, DD2R, MXDIM, Nested, Size, expect_class, read_error, rea
 /// - [`ErrorCode::Byaml`] if a step that is not the last has no transform,
 ///   and for the other errors of reading the steps.
 /// - The KeyMap's error if a step is not a mapping.
-// C: ReadWcs (:11411).
+// C: ReadWcs (:11419).
 pub(super) fn read_wcs(r: &mut AsdfReader, km: &KeyMap) -> AstResult<FrameSet> {
     read_wcs_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'wcs' object."))
@@ -233,7 +233,7 @@ pub(super) struct Step {
 ///
 /// [`ErrorCode::Byaml`] for a transform that is required and absent, and the
 /// errors of reading the transform and the frame.
-// C: ReadStep (:10832). C returns the unit-scaling Mapping only to a caller
+// C: ReadStep (:10840). C returns the unit-scaling Mapping only to a caller
 // that asks for it; the port always returns it and the first step's caller
 // drops it.
 pub(super) fn read_step(
@@ -336,7 +336,7 @@ fn read_step_inner(
 ///   than a known `nax`.
 /// - [`ErrorCode::Byaml`] for a frame class the reader does not know, and
 ///   for properties of different lengths.
-// C: ReadFrame (:8128).
+// C: ReadFrame (:8136).
 pub(super) fn read_frame(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynMapping>)> {
     read_frame_inner(km, nax)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'frame' object."))

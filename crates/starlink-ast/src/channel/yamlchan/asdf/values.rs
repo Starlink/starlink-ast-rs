@@ -5,9 +5,9 @@
 //! arrays (an ndarray, or a sequence of sequences), quantities with units,
 //! times and positions on the Earth.
 
-// C: yamlchan.c `ReadNDArray` (:8605), `ReadSequence` (:9864),
+// C: yamlchan.c `ReadNDArray` (:8613), `ReadSequence` (:9872),
 // `GetQuantity` (:4458), `GetQuantityV` (:4565), `GetTime` (:4938) and
-// `ReadEarthLocation` (:7860). C passes the YamlChan to the array readers but
+// `ReadEarthLocation` (:7868). C passes the YamlChan to the array readers but
 // none of them uses it, so the port does not.
 
 use crate::constants::BAD_VALUE;
@@ -154,7 +154,7 @@ pub(super) fn get_quantity_v(
 /// - [`ErrorCode::Byaml`] if `km` is not an ndarray, if its values are not
 ///   inline, and for the errors of [`read_sequence`].
 /// - The KeyMap's error if a value is not a number.
-// C: ReadNDArray (:8605).
+// C: ReadNDArray (:8613).
 pub(super) fn read_ndarray(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
     read_ndarray_inner(km, mxdim)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'ndarray' object."))
@@ -207,7 +207,7 @@ fn read_ndarray_inner(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
 /// [`ErrorCode::Byaml`], following any error that is its cause, if `km` is
 /// not a sequence, if its keys do not describe a whole array of at most
 /// `mxdim` (and at most 10) axes, or a value is not a number.
-// C: ReadSequence (:9864). C sorts the keys by setting SortBy on the KeyMap
+// C: ReadSequence (:9872). C sorts the keys by setting SortBy on the KeyMap
 // itself, which the read never looks at again; the port sorts the keys
 // without changing the KeyMap. The sorted keys are only checked; the values
 // are copied afterwards, row by row in the order of their indices, since
@@ -600,7 +600,7 @@ fn time_scale(text: &str) -> AstResult<TimeScale> {
 ///
 /// [`ErrorCode::Byaml`] if `km` is not an earth location, names another
 /// ellipsoid, or lacks a coordinate in units of length.
-// C: ReadEarthLocation (:7860). ERFA's eraGc2gd gives -1e9 for each value on
+// C: ReadEarthLocation (:7868). ERFA's eraGc2gd gives -1e9 for each value on
 // failure, which C stores; the port does the same.
 pub(super) fn read_earth_location(km: &KeyMap, frm: &mut SkyFrame) -> AstResult<()> {
     read_earth_location_inner(km, frm)
