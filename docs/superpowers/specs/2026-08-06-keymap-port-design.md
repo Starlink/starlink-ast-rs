@@ -465,6 +465,7 @@ The observation that motivated the question is correct — the base C `Channel` 
 - `Node` is `pub(crate)` (`serial/node.rs`), has no ordering control, and has no typed-vector values.
 
 So it is a per-subclass algorithm decision, not a container substitution.
+Settled for `StcsChan` (a `KeyMap`), `XmlChan` (a `Node`) and `YamlChan` (a `KeyMap`, 2026-12-11; see `2026-12-11-yamlchan-design.md`, "The in-memory tree"); `PLAN.md` §6 records each.
 
 **`Channel::warnings` signature.**
 `crates/starlink-ast/src/channel/mod.rs:71` declares `fn warnings(&self) -> &[String]`, where `docs/superpower/specs/2026-04-20-rust-port-design.md:412` specifies `Option<&KeyMap>`.

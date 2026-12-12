@@ -2,6 +2,11 @@
 
 ## Revision history
 
+- **2026-12-12 (rev 47)**: status note on delivery step 8: `StcsChan` and
+  `XmlChan` are done, and `YamlChan` reads ASDF; it does not write or read
+  its NATIVE encoding yet, and two ASDF transforms (`divide` and
+  `fitswcs_imaging`) are not read, as
+  [`2026-12-11-yamlchan-design.md`](2026-12-11-yamlchan-design.md) records.
 - **2026-12-01 (rev 46)**: status notes on delivery steps 6a and 10, both
   done; [`docs/reports/2026-12-01-port-progress-report.md`](../../reports/2026-12-01-port-progress-report.md)
   is the current statement of where the port stands against this design.
@@ -1644,9 +1649,9 @@ progress the same way it tracks today's Fortran → C migrations.
    here.
 8. `Channel`, `FitsChan` (including FITS double formatter), `YamlChan`,
    `StcsChan`, `MocChan`.
-   *Status: `Channel`, `FitsChan` and `MocChan` are done; `YamlChan` and
-   `StcsChan` are not, nor is `XmlChan`, which this list never named and
-   which `teststc` needs.*
+   *Status: `Channel`, `FitsChan`, `MocChan`, `StcsChan` and `XmlChan` (which
+   this list never named and which `teststc` needs) are done; `YamlChan`
+   reads ASDF but does not write, or read its NATIVE encoding, yet.*
 9. Regions (including region integrity).
 10. `Plot` / `Plot3D`, with the logging and SVG backends in
     `starlink-ast` and backends that need other crates in `ast-plugins`.
