@@ -791,7 +791,7 @@ Writing, and the AST Native encoding, are not available yet and fail with [`Erro
 A document beyond the limits of the [`constants`](crate::constants) module is refused with [`ErrorCode::Yaml`](crate::error::ErrorCode::Yaml).
 The [`yamlchan`](crate::channel::yamlchan) module lists the ASDF classes that are read.
 
-The `wcs` must be an entry of the document's top-level mapping.
+The `wcs` must be an entry of the document's top-level mapping, or an element of an entry that is a sequence of mappings.
 Here a document with a detector frame and an ICRS frame, joined by an identity transform, is read from a string:
 
 ```rust
@@ -832,4 +832,4 @@ assert!((lat[0] - std::f64::consts::FRAC_PI_4).abs() < 1e-12);
 # Ok::<(), starlink_ast::error::AstError>(())
 ```
 
-To read an ASDF file, give the YamlChan the file with [`YamlChan::from_file`](crate::YamlChan::from_file); a read stops at the end of the YAML, so the binary blocks that follow it are not read.
+To read an ASDF file, give the YamlChan the file with [`YamlChan::from_file`](crate::YamlChan::from_file); a read stops once the first `wcs` has been read, so nothing after it, the binary blocks that follow the YAML included, is read.

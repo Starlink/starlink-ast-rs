@@ -20,8 +20,11 @@
 //! not found, and a document with none fails with [`ErrorCode::Notmp`].
 //! The frames of the `wcs` steps become the Frames of the FrameSet, and the
 //! transforms between them its Mappings.
-//! An ASDF file holds binary blocks after its YAML; a read stops at the line
-//! that ends the YAML, so what follows it is not read.
+//! A read stops as soon as the first mapping tagged as a GWCS `wcs` has been
+//! read, wherever it is in the document: nothing after it is read, neither
+//! the rest of the YAML nor the binary blocks an ASDF file holds after its
+//! YAML.
+//! A document with no such mapping is read to its end.
 //!
 //! ```
 //! use starlink_ast::frames::Frame;
@@ -68,20 +71,28 @@
 //! - The `spectral_frame`, `temporal_frame` and `composite_frame` classes are
 //!   not read.
 //! - The celestial frames read are `icrs`, `fk4`, `fk4noeterms`, `fk5`,
-//!   `galactic`, `supergalactic`, `altaz` and `barycentricmeanecliptic`, each
-//!   a SkyFrame; any other frame is a basic Frame.
+//!   `galactic`, `supergalactic`, `altaz` and `ecliptic`, each a SkyFrame; a
+//!   `barycentricmeanecliptic` reference frame is refused, as in the C
+//!   library, and any other frame is a basic Frame.
 //! - Earth locations must be on the WGS84 ellipsoid, and times in one of the
 //!   formats `iso`, `byear`, `jyear`, `jd` and `mjd`.
 //! - The transforms read are `identity`, `scale`, `multiplyscale`,
 //!   `remap_axes`, `shift`, `compose`, `concatenate`, `constant`,
 //!   `fix_inputs`, `affine`, `rotate2d`, `rotate_sequence_3d`, `rotate3d`,
-//!   `linear1d`, `ortho_polynomial` (Chebyshev only), `planar2d`,
+//!   `linear1d`, `ortho_polynomial`, `planar2d`,
 //!   `polynomial` and `spherical_cartesian`, and every sky projection.
 //! - A `divide` or `fitswcs_imaging` transform is not read yet: a step that
 //!   has one fails with [`ErrorCode::Inter`], whose message says that the
 //!   port cannot yet read it.
 //!   Both keep their operands in the Object's associated KeyMap, which this
 //!   port does not carry.
+//! - An `ortho_polynomial` is read as a Chebyshev polynomial whatever its
+//!   `polynomial_type`: a Legendre or Hermite polynomial is read, without an
+//!   error, as the Chebyshev polynomial with the same coefficients, as in the
+//!   C library.
+//! - An array of more than ten rows read from a nested sequence has its rows
+//!   in the order of their keys as strings (0, 1, 10, 11, 2, …), as in the C
+//!   library.
 //!
 //! An ASDF document that does not fit these, or the schemas, fails with
 //! [`ErrorCode::Basdf`] or [`ErrorCode::Byaml`], and text that is not YAML
@@ -118,8 +129,8 @@
 //! other value as [`ErrorCode::Atser`].
 //!
 //! A file that is not UTF-8 is read through a [`FileSource`] with each byte
-//! sequence that is not replaced by U+FFFD, where the C library refuses the
-//! file with [`ErrorCode::Lyaml`].
+//! sequence that is not valid UTF-8 replaced by U+FFFD, where the C library
+//! refuses the file with [`ErrorCode::Lyaml`].
 //!
 //! # The state of a read
 //!

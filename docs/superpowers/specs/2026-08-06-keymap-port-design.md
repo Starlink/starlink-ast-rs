@@ -336,7 +336,8 @@ On the question of the Rust equivalent of a stored `void *`: there isn't a good 
 - `usize` is the raw pointer under a different name, with no safety gained.
 
 The only in-tree C consumer is `yamlchan.c`'s `PARENT_KM` back-reference.
-When `YamlChan` is ported, that becomes a parent index or an explicit traversal stack — the Rust port has no need for the `void *` itself, so the type is not implemented speculatively for it.
+The port's YamlChan reads ASDF without it: it builds its tree recursively, so each mapping's parent is the caller's KeyMap (`channel/yamlchan/tree.rs`).
+`PARENT_KM` belongs to C's reading of the NATIVE encoding, which the port does not read yet; the YamlChan design (`2026-12-11-yamlchan-design.md`) defers it to that work, as a traversal stack, so the type is still not implemented.
 
 ### `ConvertValue`
 

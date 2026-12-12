@@ -207,6 +207,16 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan scales an `arcsec` celestial axis as `arcmin`](#yamlchan-scales-an-arcsec-celestial-axis-as-arcmin)
 - [YamlChan class tests accept a class whose name starts the tested name](#yamlchan-class-tests-accept-a-class-whose-name-starts-the-tested-name)
 - [YamlChan reads an unset scale factor for a `rad` celestial axis beside a scaled one](#yamlchan-reads-an-unset-scale-factor-for-a-rad-celestial-axis-beside-a-scaled-one)
+- [YamlChan's `rotate_sequence_3d` skips an axis character it does not recognise](#yamlchans-rotate_sequence_3d-skips-an-axis-character-it-does-not-recognise)
+- [YamlChan refuses a sky projection class written other than in lower case](#yamlchan-refuses-a-sky-projection-class-written-other-than-in-lower-case)
+- [YamlChan's `affine` gives a scalar translation no coordinates, and a bad one the matrix's](#yamlchans-affine-gives-a-scalar-translation-no-coordinates-and-a-bad-one-the-matrixs)
+- [YamlChan reports a negative `constant` dimension as a failure to allocate memory](#yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
+- [YamlChan refuses a `rotate3d` that does not rotate](#yamlchan-refuses-a-rotate3d-that-does-not-rotate)
+- [YamlChan folds an explicit PermMap inverse with the wrong inverse permutation](#yamlchan-folds-an-explicit-permmap-inverse-with-the-wrong-inverse-permutation)
+- [YamlChan folds a `constant` with an explicit inverse into a PermMap with no constants](#yamlchan-folds-a-constant-with-an-explicit-inverse-into-a-permmap-with-no-constants)
+- [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
+- [YamlChan reads the rows of an array of more than ten rows out of order](#yamlchan-reads-the-rows-of-an-array-of-more-than-ten-rows-out-of-order)
+- [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2944,6 +2954,29 @@ For one input the window's single axis decides, so the corpus row `ortho-polynom
 A C fix: build the WinMap before resetting the corners, or use separate arrays for the ChebyMap's bounds.
 
 **Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d-window`.
+
+### YamlChan reads the rows of an array of more than ten rows out of order
+
+C location: `yamlchan.c` `ReadSequence` (:9859, the `SortBy=KeyUp` at :9953), at upstream 8a8f7e80.
+
+The YAML reader stores each row of a nested sequence under its own key, `data_0`, `data_1` and so on, and `ReadSequence` collects the rows by walking the keys with the KeyMap sorted by `SortBy=KeyUp`.
+That sort compares the keys as strings, so `data_10` and `data_11` come before `data_2`, and an array of more than ten rows is read with its rows in the order 0, 1, 10, 11, 2, 3, ….
+An ndarray of polynomial coefficients of shape [12, 2] whose rows are `[1, 0]` to `[12, 0]` gives a PolyMap whose first coefficients are 1, 2, 11, 12, 3, … rather than 1 to 12.
+Every array read through `ReadSequence` is affected: an ndarray's `data`, a domain or window, and a quantity's value.
+A C fix: walk the row keys in numerical order of their indices, for instance by building each key from its index rather than sorting.
+
+**Rust behavior (mirror):** the port's `read_sequence_inner` walks the keys in the same string order; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/polynomial-twelve-rows.asdf`.
+
+### YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial
+
+C location: `yamlchan.c` `ReadOrthoPolynomial` (:8716) and `ReadPoly` (:8861), at upstream 8a8f7e80.
+
+An ASDF `ortho_polynomial` names its kind in `polynomial_type`: `chebyshev`, `legendre` or `hermite`.
+The reader never reads that property and always builds a ChebyMap, so a Legendre or Hermite polynomial is read as a Chebyshev polynomial with the same coefficients, a different transformation, without an error.
+The writer always writes `polynomial_type: chebyshev`, so a document the C library wrote reads back correctly.
+A C fix: refuse a `polynomial_type` other than `chebyshev` with `AST__BYAML`, since AST has no Mapping for the other kinds.
+
+**Rust behavior (mirror):** the port's `read_ortho_polynomial` ignores `polynomial_type` as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-legendre.asdf`, which C and the port both read to the ChebyMap of the corpus row `ortho-polynomial-1d`.
 
 ## Addressed here, and not going upstream
 
@@ -6781,4 +6814,4 @@ At 25a8d20c the YAML corpus row `proj-zenithal-perspective` (`mu: 1.5`, `gamma: 
 
 Fixed in `6d8461fa` (Starlink/ast PR 132, merged as `f0b825e2`): both directions use AZP, and `ast_tester/testyamlchan.c` reads `fixtures/programs/testyamlchan/zenithal_perspective.asdf` as an AZP WcsMap and round-trips one.
 The corpus row was regenerated at `f0b825e2` and now holds `Type = "AZP"`, and the row `zenithal-perspective-fixture` mirrors the upstream fixture.
-The port has no YamlChan reader yet, so it never mirrored the SZP reading.
+The port's YamlChan reader was written after the fix and reads `zenithal_perspective` as AZP, so it never mirrored the SZP reading; `test_yamlchan::zenithal_perspective_fixture` and the corpus rows `proj-zenithal-perspective` and `zenithal-perspective-fixture` compare it with C.
