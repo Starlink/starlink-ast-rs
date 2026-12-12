@@ -1,0 +1,6 @@
+AST__MPGER
+astMapGet0D(KeyMap): The value of KeyMap key "sigma" cannot be read using the requested data type.
+Error occurred when reading an ASDF 'sky_projection' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.
