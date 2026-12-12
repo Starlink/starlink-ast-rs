@@ -104,6 +104,44 @@ pub(super) fn error_naming_class_in(
     }
 }
 
+/// A class test that failed with an error: the error, and whether the test
+/// passed all the same.
+///
+/// A class whose name matches but whose version is refused passes the test
+/// it fails, so a reader that tests a class and reports an error of its own
+/// when the test does not pass reports nothing more for it.
+/// A class with no version, and a mapping whose class cannot be found, do not
+/// pass.
+// C: the value of the IsA family of functions after they report an error;
+// both MAKE_TEST macros return 1 for a matching class whose version they
+// refuse.
+#[derive(Debug)]
+pub(super) struct ClassError {
+    pub(super) err: AstError,
+    pub(super) passed: bool,
+}
+
+impl ClassError {
+    /// `err`, from a test that did not pass.
+    fn failed(err: AstError) -> Self {
+        ClassError { err, passed: false }
+    }
+
+    /// `err`, from a test that passed.
+    fn passed(err: AstError) -> Self {
+        ClassError { err, passed: true }
+    }
+}
+
+impl From<ClassError> for AstError {
+    fn from(e: ClassError) -> Self {
+        e.err
+    }
+}
+
+/// Whether a class test passes, or the error it fails with.
+pub(super) type ClassResult = Result<bool, ClassError>;
+
 /// A class test: the schema and class name, `<schema>/<class>`, and the
 /// supported major version and minor version.
 #[derive(Debug, Clone, Copy)]
@@ -361,44 +399,44 @@ enum MinorRule {
 /// unsupported major or minor version.
 /// A minor version refused for being above the supported one is reported as
 /// "should be at least", as C words it.
-fn version_test(t: &ClassTest, class: &str, rule: MinorRule) -> AstResult<bool> {
+fn version_test(t: &ClassTest, class: &str, rule: MinorRule) -> ClassResult {
     let Some(p) = class.find('-') else {
-        return Err(read_error(
+        return Err(ClassError::failed(read_error(
             ErrorCode::Basdf,
             &format!("ASDF class ({class}) has no version number."),
-        ));
+        )));
     };
     if !starts_like(class.as_bytes(), t.name.as_bytes(), p) {
         return Ok(false);
     }
     let Some((major, minor, _patch)) = scan_version(&class.as_bytes()[p..]) else {
-        return Err(read_error(
+        return Err(ClassError::passed(read_error(
             ErrorCode::Basdf,
             &format!("ASDF class ({class}) has unexpected version number format."),
-        ));
+        )));
     };
     if major != t.major {
-        return Err(read_error(
+        return Err(ClassError::passed(read_error(
             ErrorCode::Basdf,
             &format!(
                 "ASDF class ({class}) unsupported major version number {major} (should be {}).",
                 t.major
             ),
-        ));
+        )));
     }
     let refused = match rule {
         MinorRule::Above => minor > t.minor,
         MinorRule::Below => minor < t.minor,
     };
     if refused {
-        return Err(read_error(
+        return Err(ClassError::passed(read_error(
             ErrorCode::Basdf,
             &format!(
                 "ASDF class ({class}) unsupported minor version number {minor} (should be at \
                  least {}).",
                 t.minor
             ),
-        ));
+        )));
     }
     Ok(true)
 }
@@ -409,43 +447,64 @@ fn version_test(t: &ClassTest, class: &str, rule: MinorRule) -> AstResult<bool> 
 ///
 /// As for the version check: see [`is_a`].
 // C: the first MAKE_TEST (:5423).
-pub(super) fn is_a_leaf(t: &ClassTest, class: &str) -> AstResult<bool> {
+pub(super) fn is_a_leaf(t: &ClassTest, class: &str) -> ClassResult {
     version_test(t, class, MinorRule::Above)
 }
 
 /// Whether `class` is a Frame: a celestial frame, a 2-D frame, or `frame`
 /// itself.
 // C: IsAFrame, the second MAKE_TEST (:5547) with its subtests.
-pub(super) fn is_a_frame(class: &str) -> AstResult<bool> {
-    if is_a_leaf(&CELESTIAL_FRAME, class)? || is_a_leaf(&FRAME2D, class)? {
-        return Ok(true);
-    }
-    version_test(&FRAME, class, MinorRule::Below)
+pub(super) fn is_a_frame(class: &str) -> ClassResult {
+    with_subclasses(&FRAME, &[&CELESTIAL_FRAME, &FRAME2D], class)
 }
 
 /// Whether `class` is a reference frame of the classes the reader knows, or
 /// `baseframe` itself.
 // C: IsABaseframe, the second MAKE_TEST with its subtests.
-pub(super) fn is_a_baseframe(class: &str) -> AstResult<bool> {
-    for t in [
-        &FK4,
-        &FK4_NOETERMS,
-        &FK5,
-        &ECLIPTIC,
-        &ALTAZ,
-        &GALACTIC,
-        &SUPERGALACTIC,
-        &ICRS,
-    ] {
-        if is_a_leaf(t, class)? {
-            return Ok(true);
-        }
+pub(super) fn is_a_baseframe(class: &str) -> ClassResult {
+    with_subclasses(
+        &BASEFRAME,
+        &[
+            &FK4,
+            &FK4_NOETERMS,
+            &FK5,
+            &ECLIPTIC,
+            &ALTAZ,
+            &GALACTIC,
+            &SUPERGALACTIC,
+            &ICRS,
+        ],
+        class,
+    )
+}
+
+/// Whether `class` is one of the leaf classes `subclasses` or, failing that,
+/// the class `t` that has them.
+///
+/// A class with no version fails the first subclass test, and then the test
+/// of `t` itself, which reports the same error again: the error holds its
+/// message twice.
+// C: the second MAKE_TEST (:5547), whose test of the class itself does not
+// check the status the subclass tests leave.
+fn with_subclasses(t: &ClassTest, subclasses: &[&ClassTest], class: &str) -> ClassResult {
+    match any_leaf(subclasses, class) {
+        Ok(true) => Ok(true),
+        Ok(false) => version_test(t, class, MinorRule::Below),
+        Err(e) if e.passed => Err(e),
+        Err(e) => match version_test(t, class, MinorRule::Below) {
+            Err(again) => {
+                let text = again.err.message().to_string();
+                Err(ClassError::failed(e.err.with_context(text)))
+            }
+            // A subclass test fails without passing only for a class with no
+            // version, which this test refuses too.
+            Ok(_) => Err(e),
+        },
     }
-    version_test(&BASEFRAME, class, MinorRule::Below)
 }
 
 /// Whether any of `tests` passes for `class`, trying them in order.
-fn any_leaf(tests: &[&ClassTest], class: &str) -> AstResult<bool> {
+fn any_leaf(tests: &[&ClassTest], class: &str) -> ClassResult {
     for t in tests {
         if is_a_leaf(t, class)? {
             return Ok(true);
@@ -456,7 +515,7 @@ fn any_leaf(tests: &[&ClassTest], class: &str) -> AstResult<bool> {
 
 /// Whether `class` is a transform the reader reads.
 // C: IsATransform (:5634).
-pub(super) fn is_a_transform(class: &str) -> AstResult<bool> {
+pub(super) fn is_a_transform(class: &str) -> ClassResult {
     Ok(any_leaf(
         &[
             &IDENTITY,
@@ -487,7 +546,7 @@ pub(super) fn is_a_transform(class: &str) -> AstResult<bool> {
 /// knows.
 // C: IsASkyProjection (:5658). It names no family holding `healpix` or
 // `healpix_polar`.
-pub(super) fn is_a_sky_projection(class: &str) -> AstResult<bool> {
+pub(super) fn is_a_sky_projection(class: &str) -> ClassResult {
     Ok(is_a_conic(class)?
         || is_a_cylindrical(class)?
         || is_a_pseudo_conic(class)?
@@ -497,7 +556,7 @@ pub(super) fn is_a_sky_projection(class: &str) -> AstResult<bool> {
 }
 
 // C: IsAConic.
-fn is_a_conic(class: &str) -> AstResult<bool> {
+fn is_a_conic(class: &str) -> ClassResult {
     any_leaf(
         &[
             &CONIC_EQUAL_AREA,
@@ -510,7 +569,7 @@ fn is_a_conic(class: &str) -> AstResult<bool> {
 }
 
 // C: IsACylindrical.
-fn is_a_cylindrical(class: &str) -> AstResult<bool> {
+fn is_a_cylindrical(class: &str) -> ClassResult {
     any_leaf(
         &[
             &CYLINDRICAL_EQUAL_AREA,
@@ -523,12 +582,12 @@ fn is_a_cylindrical(class: &str) -> AstResult<bool> {
 }
 
 // C: IsAPseudoConic.
-fn is_a_pseudo_conic(class: &str) -> AstResult<bool> {
+fn is_a_pseudo_conic(class: &str) -> ClassResult {
     any_leaf(&[&BONNE_EQUAL_AREA, &POLYCONIC], class)
 }
 
 // C: IsAPseudoCylindrical.
-fn is_a_pseudo_cylindrical(class: &str) -> AstResult<bool> {
+fn is_a_pseudo_cylindrical(class: &str) -> ClassResult {
     any_leaf(
         &[&HAMMER_AITOFF, &MOLLEWEIDE, &PARABOLIC, &SANSON_FLAMSTEED],
         class,
@@ -536,7 +595,7 @@ fn is_a_pseudo_cylindrical(class: &str) -> AstResult<bool> {
 }
 
 // C: IsAQuadCube.
-fn is_a_quad_cube(class: &str) -> AstResult<bool> {
+fn is_a_quad_cube(class: &str) -> ClassResult {
     any_leaf(
         &[
             &COBE_QUAD_SPHERICAL_CUBE,
@@ -548,7 +607,7 @@ fn is_a_quad_cube(class: &str) -> AstResult<bool> {
 }
 
 // C: IsAZenithal.
-fn is_a_zenithal(class: &str) -> AstResult<bool> {
+fn is_a_zenithal(class: &str) -> ClassResult {
     any_leaf(
         &[
             &AIRY,
@@ -577,8 +636,8 @@ fn is_a_zenithal(class: &str) -> AstResult<bool> {
 /// that matches but has no version, a version that is not three numbers, or
 /// an unsupported major or minor version.
 // C: IsA (:5163).
-pub(super) fn is_a(km: &KeyMap, class: &str) -> AstResult<bool> {
-    let km_class = get_asdf_class(km)?;
+pub(super) fn is_a(km: &KeyMap, class: &str) -> ClassResult {
+    let km_class = get_asdf_class(km).map_err(ClassError::failed)?;
     let c = km_class.as_str();
     if c.starts_with("gwcs/") {
         match class {
@@ -1015,7 +1074,7 @@ mod tests {
     /// The error of `is_a` for the class `class` tested as `test`.
     fn is_a_error(class: &str, test: &str) -> AstError {
         let km = tree(&format!("x: !<tag:stsci.edu:{class}> {{a: 1}}"));
-        is_a(sub(&km, "x"), test).unwrap_err()
+        is_a(sub(&km, "x"), test).unwrap_err().err
     }
 
     #[test]
@@ -1028,7 +1087,7 @@ mod tests {
             }
             let above = format!("{name}-{}.{}.0", t.major, t.minor + 1);
             assert_eq!(
-                is_a_leaf(t, &above).unwrap_err().message(),
+                is_a_leaf(t, &above).unwrap_err().err.message(),
                 format!(
                     "astRead(YamlChan): ASDF class ({above}) unsupported minor version number \
                      {} (should be at least {}).",
@@ -1065,6 +1124,37 @@ mod tests {
     }
 
     #[test]
+    fn a_matching_class_with_a_refused_version_passes_its_test() {
+        for (class, passed) in [
+            ("asdf/transform/shift-9.2.0", true),
+            ("asdf/transform/shift-1.9.0", true),
+            ("asdf/transform/shift-1.x", true),
+            ("asdf/transform/shift", false),
+        ] {
+            let km = tree(&format!("x: !<tag:stsci.edu:{class}> {{a: 1}}"));
+            let e = is_a(sub(&km, "x"), "transform").unwrap_err();
+            assert_eq!(e.passed, passed, "{class}");
+        }
+    }
+
+    #[test]
+    fn a_frame_with_no_version_is_reported_twice() {
+        let e = is_a_frame("gwcs/frame").unwrap_err();
+        assert!(!e.passed);
+        assert_eq!(
+            e.err.message(),
+            "astRead(YamlChan): ASDF class (gwcs/frame) has no version number."
+        );
+        assert_eq!(
+            e.err.context(),
+            ["astRead(YamlChan): ASDF class (gwcs/frame) has no version number."]
+        );
+        let e = is_a_frame("gwcs/frame-9.0.0").unwrap_err();
+        assert!(e.passed);
+        assert!(e.err.context().is_empty());
+    }
+
+    #[test]
     fn a_class_with_no_version_is_refused_by_any_test() {
         let err = is_a_error("gwcs/step", "wcs");
         assert_eq!(
@@ -1094,7 +1184,7 @@ mod tests {
     #[test]
     fn a_tag_of_another_authority_is_refused() {
         let km = tree("x: !<tag:example.org:thing-1.0.0> {a: 1}");
-        let err = is_a(sub(&km, "x"), "wcs").unwrap_err();
+        let err = is_a(sub(&km, "x"), "wcs").unwrap_err().err;
         assert_eq!(err.code(), ErrorCode::Basdf);
         assert_eq!(
             err.message(),

@@ -216,9 +216,12 @@ pub(super) fn report_after(err: AstError, code: ErrorCode, text: &str) -> AstErr
 /// readers fail when it is not: with [`ErrorCode::Byaml`] and `text(class
 /// of km)`.
 ///
-/// C reports that error even after the class test has failed with an error
-/// of its own, naming the class as it prints a null string, and so does
-/// this.
+/// A class test that fails with an error of its own gives that error alone
+/// if the class passed the test all the same (its name matches and its
+/// version is refused); otherwise the error is followed by this one, naming
+/// the class as C prints a null string.
+// C: `if( !IsA( km, class ) ) astError( ... GetAsdfClass( km ) )`, at the
+// start of each reader.
 pub(super) fn expect_class(
     km: &KeyMap,
     class: &str,
@@ -227,8 +230,9 @@ pub(super) fn expect_class(
     match is_a(km, class) {
         Ok(true) => Ok(()),
         Ok(false) => Err(error_naming_class(km, ErrorCode::Byaml, text)),
-        Err(err) => Err(report_after(
-            err,
+        Err(e) if e.passed => Err(e.err),
+        Err(e) => Err(report_after(
+            e.err,
             ErrorCode::Byaml,
             &format!("astRead(YamlChan): {}", text(class::NULL_TEXT)),
         )),
