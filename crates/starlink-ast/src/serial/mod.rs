@@ -161,10 +161,12 @@ pub(crate) fn write_mapping_base(node: &mut Node, mapping: &dyn Mapping) {
     } else {
         (mapping.has_forward(), mapping.has_inverse())
     };
+    // C treats a zero Nin as the default (mapping.c Dump), so a Mapping with
+    // no inputs does not write it.
     write_mapping_part(
         node,
         &MappingPart {
-            nin: (true, nin),
+            nin: (nin != 0, nin),
             nout: (nout != nin, nout),
             simple: mapping.dump_is_simple(),
             restricted: mapping.restricted_simplify(),
@@ -3442,6 +3444,16 @@ mod class_lists {
 mod tests {
     use super::{has_loader, native_stream::PARENTS};
     use std::collections::BTreeSet;
+
+    /// C treats a zero Nin as the default, so a Mapping with no inputs does
+    /// not write it.
+    #[test]
+    fn a_mapping_with_no_inputs_leaves_nin_out_of_its_dump() {
+        let pm = crate::mappings::PermMap::new(&[], &[-1], &[2.5]).unwrap();
+        let text = pm.to_native_string().unwrap();
+        assert!(!text.contains("Nin"), "{text}");
+        assert!(text.contains("Nout = 1"), "{text}");
+    }
 
     #[test]
     fn has_loader_knows_every_class_c_loads() {
