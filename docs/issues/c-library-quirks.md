@@ -2817,7 +2817,7 @@ A C fix: names of at most 8 characters, with the loader reading the same names.
 
 ### YamlChan reports a property of the wrong length with its two numbers swapped
 
-C location: `yamlchan.c` `Get1A` (:3560), `Get1C` (:3677), `Get1D` (:3782) and `Get1I` (:3882), at upstream 804806f0.
+C location: `yamlchan.c` `Get1A` (:3594), `Get1C` (:3711), `Get1D` (:3816) and `Get1I` (:3916), at upstream 36790646.
 
 When a caller asks for exactly n values (a negative `mxval`) and the property holds another number, the message is formatted with `mxval, *nval`, the number required first, against a text that says `(is %d, should be %d)`.
 So a `unit` of three values where two are required is reported as `astRead(YamlChan): Property 'unit' in a 'gwcs/celestial_frame-1.2.0' has wrong length (is 2, should be 3).`, AST__BYAML.
@@ -2828,7 +2828,7 @@ The port gives C's text, as the error texts are C's verbatim; `yamlchan::asdf::c
 
 ### YamlChan scales an `arcsec` celestial axis as `arcmin`
 
-C location: `yamlchan.c` `ReadCelestialFrame` (:7215, :7218), at upstream 804806f0.
+C location: `yamlchan.c` `ReadCelestialFrame` (:7251, :7254), at upstream 36790646.
 
 The scale factor from a celestial frame's units to radians is `AST__DD2R/60.0` for both `arcmin` and `arcsec`, so an axis in arc-seconds is read as one in arc-minutes, 60 times too large.
 No corpus row uses `arcsec`.
@@ -2839,7 +2839,7 @@ A C fix: `AST__DD2R/3600.0` for `arcsec`; the pinning test would then fail and c
 
 ### YamlChan class tests accept a class whose name starts the tested name
 
-C location: `yamlchan.c`, the two `MAKE_TEST` macros (:5408, :5539), at upstream 804806f0.
+C location: `yamlchan.c`, the two `MAKE_TEST` macros (:5443, :5574), at upstream 36790646.
 
 Each class test compares the tag's name, up to its version, with the tested `Schema/Class` by `strncasecmp( class, name, pversion - class )`, which compares only as many characters as the tag's name has.
 A tag whose name is a leading part of the tested name therefore passes: `gwcs/frame-1.0.0` passes the test for `gwcs/Frame2d`, and `astropy/coordinates/frames/fk-1.0.0` the test for `Fk4`.
@@ -2851,7 +2851,7 @@ A C fix: also require the tested name to end where the tag's name does.
 
 ### YamlChan reads an unset scale factor for a `rad` celestial axis beside a scaled one
 
-C location: `yamlchan.c` `ReadCelestialFrame` (:7207-7246), at upstream 804806f0.
+C location: `yamlchan.c` `ReadCelestialFrame` (:7243-7282), at upstream 36790646.
 
 The loop over the two axes assigns `scale[ iaxis ]` for `deg`, `arcmin` and `arcsec` and assigns nothing for `rad`, then compares `scale[ iaxis ]` with the previous axis's factor and builds a MatrixMap from both elements whenever any axis is scaled.
 With `unit: [deg, rad]` or `[rad, deg]` the `rad` element is read uninitialized: probes against the reference build gave a MatrixMap whose `rad` diagonal element was 0 for `[rad, deg]`, and a different denormal on each run for `[deg, rad]` (2.556611326526717e-312, 2.6020352989270674e-312, 2.4894700534532065e-312), with an infinite inverse.
@@ -2861,20 +2861,9 @@ A C fix: `scale[ iaxis ] = 1.0` for `rad`; the port would then read the mixed ca
 **Rust behavior (no mirror):** the port cannot reproduce uninitialized memory, so it refuses the two mixed cases with AST__BASDF `astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis <n> and a scaled unit on the other, which this port does not read.`, and reads `[rad, rad]` as C does.
 `test_yamlchan::radians_beside_a_scaled_unit_are_refused` pins the refusal, and `PLAN.md` §6 records the difference.
 
-### YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9
-
-C location: `yamlchan.c` `ReadRemapAxes` (:9228-9243), at upstream 804806f0.
-
-`ReadRemapAxes` reads at most ten input indices from the `mapping` property and records, for each, the first output it feeds in `inperm[ MXDIM ]`, indexed by the input index itself.
-Nothing checks the index, so an index below 0 or above 9, such as `mapping: [0, -1]` or `mapping: [0, 12]`, reads and writes outside the array, with no defined result.
-A C fix: report an error for an index outside `0` to `MXDIM - 1` before using it.
-
-**Rust behavior (no mirror):** the port cannot reproduce a write outside an array, so it refuses such an index with AST__BYAML `astRead(YamlChan): The 'mapping' of an ASDF remap_axes names input <i>, which is outside 0 to 9; this port does not read it.`.
-`yamlchan::asdf::simple::tests::a_remap_index_outside_the_array_is_refused` pins the refusal, and `PLAN.md` §6 records the difference.
-
 ### YamlChan's `rotate_sequence_3d` skips an axis character it does not recognise
 
-C location: `yamlchan.c` `Deuler` (:2161-2190), at upstream 804806f0.
+C location: `yamlchan.c` `Deuler` (:2195-2224), at upstream 36790646.
 
 `Deuler` forms the rotation matrix of a `rotate_sequence_3d` from its `axes_order`, one rotation per character, and its prologue says, as palDeuler's does, that the order is terminated by the first unrecognised character.
 The `break` that was to do that is inside the `switch`, so it leaves only the `switch`: an unrecognised character gives no rotation, its angle is skipped, and the characters after it still rotate.
@@ -2885,7 +2874,7 @@ A C fix: leave the loop at an unrecognised character, or correct the prologue to
 
 ### YamlChan refuses a sky projection class written other than in lower case
 
-C location: `yamlchan.c` `ReadSkyProjection` (:10118-10223), at upstream 804806f0.
+C location: `yamlchan.c` `ReadSkyProjection` (:10223-10328), at upstream 36790646.
 
 The class tests accept a transform class whatever its case, as `asdf/transform/Gnomonic-1.2.0`, but `ReadSkyProjection` then finds the projection by searching the class for its name in lower case with `strstr`, so it finds none and refuses the projection: `astRead(YamlChan): Unsupported or illegal ASDF skyprojection class: asdf/transform/Gnomonic-1.2.0`, AST__BYAML.
 For a conic class written so, `IsA( km, "conic" )` matches without regard to case and its parameters are read before the projection is found missing.
@@ -2895,7 +2884,7 @@ A C fix: compare the class without regard to case, as the class tests do.
 
 ### YamlChan's `affine` gives a scalar translation no coordinates, and a bad one the matrix's
 
-C location: `yamlchan.c` `ReadAffine` (:6922-6947) and `GetQuantityV` (:4636-4648), at upstream 804806f0.
+C location: `yamlchan.c` `ReadAffine` (:6957-6982) and `GetQuantityV` (:4670-4682), at upstream 36790646.
 
 A `translation` held as a quantity is read with `GetQuantityV`, which for a scalar value sets the number of axes to 0 and the first axis length to 0, and for the bad value returns no array and leaves the axis lengths as they were.
 `ReadAffine` makes its ShiftMap from the first axis length either way, so a scalar translation such as `{value: 3.0, unit: m}` gives a ShiftMap of no coordinates, and the CmpMap with the matrix is refused with `astInitCmpMap(CmpMap): The number of output coordinates per point (2) for the first Mapping supplied does not match the number of input coordinates (0) for the second Mapping.`, AST__INNCO, where it could apply the value to every axis or say what is wrong.
@@ -2906,7 +2895,7 @@ A C fix: refuse a translation that is not an array of the matrix's size.
 
 ### YamlChan reports a negative `constant` dimension as a failure to allocate memory
 
-C location: `yamlchan.c` `ReadConstant` (:7576), at upstream 804806f0.
+C location: `yamlchan.c` `ReadConstant` (:7622), at upstream 36790646.
 
 `ReadConstant` allocates an array of `dimensions` ints without checking the number, so a negative `dimensions` asks `astMalloc` for a size that wraps to nearly 2^64 bytes, and the read fails with `malloc: Cannot allocate memory` and `Failed to allocate 18446744073709551612 bytes of memory.` (for -1), AST__NOMEM, rather than with an error naming the property.
 A C fix: refuse a negative `dimensions` with AST__BYAML.
@@ -2915,7 +2904,7 @@ A C fix: refuse a negative `dimensions` with AST__BYAML.
 
 ### YamlChan refuses a `rotate3d` that does not rotate
 
-C location: `yamlchan.c` `ReadRotate3d` (:9485-9486 and :9535-9541), at upstream 804806f0.
+C location: `yamlchan.c` `ReadRotate3d` (:9586-9587 and :9636-9642), at upstream 36790646.
 
 For a `direction` of `native2celestial` or `celestial2native`, `ReadRotate3d` builds the rotation through a FitsChan, and when the FitsChan's Mapping ends at its WcsMap, as it does for `phi: 0`, `theta: 90` and `psi: 180`, it takes the rotation to be a UnitMap of 2 axes.
 It then puts that UnitMap between the inverted SphMap, which gives 3 Cartesian coordinates, and the SphMap, which takes them, so the CmpMap is refused with `astInitCmpMap(CmpMap): The number of output coordinates per point (3) for the first Mapping supplied does not match the number of input coordinates (2) for the second Mapping.`, AST__INNCO.
@@ -2925,19 +2914,18 @@ A C fix: use a UnitMap of 3 axes, or return the identity without the SphMaps.
 
 ### YamlChan folds an explicit PermMap inverse with the wrong inverse permutation
 
-C location: `yamlchan.c` `ReadTransform` (:10977-10995), at upstream 804806f0.
+C location: `yamlchan.c` `ReadTransform` (:11084-11134), at upstream 36790646.
 
 When a transform and its explicit `inverse` are both PermMaps, `ReadTransform` inverts the inverse and builds one PermMap from the forward Mapping's `astGetOutPerm` and the inverted inverse's `astGetInPerm`.
 `astGetInPerm` returns the permutation the PermMap stored, not the one its Invert flag selects, so the folded PermMap's inverse permutation is the inverse document's own inverse rather than its forward permutation.
 A `remap_axes` of `[1, 2, 0]` whose inverse is a `remap_axes` of `[2, 0, 1]`, its true inverse, gives a PermMap with `Out` 2, 3, 1 and `In` 2, 3, 1, whose inverse does not undo its forward transformation (the true inverse has `In` 3, 1, 2).
-Where the stored permutation is shorter than the inverted PermMap's inputs, the copy also reads past it (PLAN.md §6).
 A C fix: take the inverse permutation from `astGetOutPerm( inverse )` before inverting it.
 
 **Rust behavior (mirror):** the port's `with_inverse` takes the stored permutation as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/inverse-permmap-cyclic.asdf`.
 
 ### YamlChan folds a `constant` with an explicit inverse into a PermMap with no constants
 
-C location: `yamlchan.c` `ReadTransform` (:10993-10994), at upstream 804806f0.
+C location: `yamlchan.c` `ReadTransform` (:11128-11129), at upstream 36790646.
 
 A `constant` is read as a PermMap whose permutations name constants, and when its explicit `inverse` is also a PermMap the fold builds one PermMap from the two permutations with no array of constants.
 Each permutation entry that named a constant then names one that does not exist, which the PermMap treats as bad, so a `constant` of 2.5 whose inverse is a `constant` of 7.0 gives `Out1 = -1` and `In1 = 0`, bad both ways, rather than 2.5 and 7.0.
@@ -2947,15 +2935,15 @@ A C fix: carry both PermMaps' constants into the new one, renumbering the invers
 
 ### YamlChan loses the domain of an `ortho_polynomial` read with a WinMap
 
-C location: `yamlchan.c` `ReadPoly` (:9046-9060), at upstream 804806f0.
+C location: `yamlchan.c` `ReadPoly` (:9137-9151), at upstream 36790646.
 
 `ReadPoly` reads an `ortho_polynomial` whose window is not [-1, 1] as a WinMap from the domain to the window followed by a ChebyMap on [-1, 1].
 It sets the ChebyMap's bounds by overwriting the domain corners with -1 and 1 before it builds the WinMap from them, so the WinMap maps [-1, 1] onto the window and the domain is lost.
 A domain of [0, 10] and [0, 20] with a window of [0, 1] and [-1, 1] gives a ChebyMap scaled as if the domain were [-1, 1] on each axis.
-For one input C decides between the two forms from values it never set (PLAN.md §6), and the corpus row `ortho-polynomial-1d`, domain [0, 10] and window [-1, 1], was captured on this path, with the domain lost.
+For one input the window's single axis decides, so the corpus row `ortho-polynomial-1d-window`, whose window is not [-1, 1], is read on this path with the domain lost.
 A C fix: build the WinMap before resetting the corners, or use separate arrays for the ChebyMap's bounds.
 
-**Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d`.
+**Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d-window`.
 
 ## Addressed here, and not going upstream
 
@@ -3465,6 +3453,15 @@ The port refuses, with `AST__BDFTS` "... holds 'é' (U+00E9), but a FITS header 
 
 Each entry names the commit that fixed it.
 Where the port mirrored the defect, the entry also records the inversion, because a mirror of a fixed bug is a bug.
+
+### RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9
+
+`ReadRemapAxes` reads at most ten input indices from the `mapping` property and records, for each, the first output it feeds in `inperm[ MXDIM ]`, indexed by the input index itself.
+Nothing checked the index, so an index below 0 or above 9, such as `mapping: [0, -1]` or `mapping: [0, 12]`, read and wrote outside the array, with no defined result.
+The port refused such an index with a message of its own.
+
+Fixed upstream in `ad35a285`: `ReadRemapAxes` reports the first index outside 0 to 9 with AST__BYAML `astRead(YamlChan): Property 'mapping' in a '<class>' holds <i>, which is not an input axis index from 0 to 9.`, and the port's `read_remap_axes` in `crates/starlink-ast/src/channel/yamlchan/asdf/simple.rs` gives the same error.
+The corpus row `corrupt-remap-axes-index` pins it, with `yamlchan::asdf::simple::tests::a_remap_index_outside_the_array_is_refused`.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 

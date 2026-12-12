@@ -12,8 +12,8 @@
 //! by its `name` property: the Mapping's Ident with
 //! [PreserveName](super::YamlChan::preserve_name) set, else its ID.
 
-// C: yamlchan.c `YamlToAst` (:19422), `ReadTransform` (:10820) and
-// `ReadIdentity` (:8227); the class tests and getters are in `class.rs`, the
+// C: yamlchan.c `YamlToAst` (:19558), `ReadTransform` (:10925) and
+// `ReadIdentity` (:8303); the class tests and getters are in `class.rs`, the
 // value readers in `values.rs`, the frames in `frames.rs` and the other
 // transforms that hold no transform in `simple.rs`.
 //
@@ -34,7 +34,7 @@ use std::marker::PhantomData;
 use super::YamlEncoding;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::{AstType, KeyMap};
-use crate::mappings::{ChebyMap, DynMapping, PermMap, PolyMap, TranMap, UnitMap};
+use crate::mappings::{ChebyMap, DynMapping, Mapping, PermMap, PolyMap, TranMap, UnitMap};
 use crate::serial::AnyObject;
 use crate::serial::mapping_class_name;
 
@@ -118,7 +118,7 @@ pub(super) fn expect_class(
 /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does not
 ///   read.
 /// - The errors of the class tests and of reading the `wcs`.
-// C: YamlToAst (:19422), after it has settled the encoding.
+// C: YamlToAst (:19558), after it has settled the encoding.
 pub(super) fn yaml_to_ast(
     r: &mut AsdfReader<'_>,
     km: &KeyMap,
@@ -170,7 +170,7 @@ type TransformReader = fn(&mut AsdfReader<'_>, &KeyMap) -> AstResult<DynMapping>
 /// The transform classes other than the sky projections, in the order the
 /// reader tests them, each with its reader, or `None` for a class whose
 /// reader this port does not have yet.
-// C: the chain of class tests in ReadTransform (:10820), after
+// C: the chain of class tests in ReadTransform (:10925), after
 // IsASkyProjection.
 const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
     (&IDENTITY, Some(|_, km| read_identity(km))),
@@ -210,7 +210,7 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
 ///
 /// [`ErrorCode::Byaml`] if `km` is not a transform the reader knows, and the
 /// errors of the transform's reader.
-// C: ReadTransform (:10820). The `divide` and `fitswcs_imaging` classes,
+// C: ReadTransform (:10925). The `divide` and `fitswcs_imaging` classes,
 // whose C readers keep their operands in the Object's associated KeyMap, have
 // no reader here: each gives the error of `not_yet_ported`.
 pub(super) fn read_transform(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
@@ -272,15 +272,17 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
 /// inverse is the forward transformation of `inverse`, the explicit inverse
 /// of the transform `result` was read from.
 ///
-/// Two PermMaps become one PermMap, and two PolyMaps or two ChebyMaps one
-/// of that class; a `result` equal to `inverse` inverted is kept; any other
+/// Two PermMaps become one PermMap, unless the inverse permutation `inverse`
+/// stores is too short for its inputs and does not copy each one from the
+/// output of the same number; two PolyMaps or two ChebyMaps become one of
+/// that class; a `result` equal to `inverse` inverted is kept; any other
 /// pair becomes a TranMap.
 ///
 /// # Errors
 ///
 /// [`ErrorCode::Byaml`] if `inverse` does not have as many inputs as
 /// `result` has outputs and as many outputs as it has inputs.
-// C: the end of ReadTransform (:10820). The Mapping that is built from two
+// C: the end of ReadTransform (:10925). The Mapping that is built from two
 // PermMaps or two polynomials is a new one, without the name set on
 // `result`.
 //
@@ -312,8 +314,27 @@ fn with_inverse(result: DynMapping, mut inverse: DynMapping) -> AstResult<DynMap
         // The outputs of the forward transformation are those of `result`,
         // the inputs of the inverse those of `inverse`.
         let outperm = compound::c_perm(fwd, true)?;
-        let inperm = compound::c_perm(inv, false)?;
-        check_ncoord("PermMap", inperm.len() as i64, outperm.len() as i64)?;
+        // The inverse permutation `inverse` stores has one value for each
+        // input it was made with, which are its outputs now it is inverted;
+        // C takes the whole of it, the null permutation as each input copying
+        // the output of the same number.
+        let nin = inv.nin();
+        let ninperm = inv.nout();
+        let mut inperm: Vec<i64> = match inv.stored_inperm() {
+            Some(stored) => stored.to_vec(),
+            None => (1..=ninperm as i64).collect(),
+        };
+        // An array shorter than the inputs is used only if it is such a
+        // copy, extended in the same way; otherwise the two are kept apart,
+        // in a TranMap.
+        if nin > ninperm {
+            if !inperm.iter().enumerate().all(|(i, &v)| v == i as i64 + 1) {
+                return tran_map(result, inverse);
+            }
+            inperm.extend(ninperm as i64 + 1..=nin as i64);
+        }
+        inperm.truncate(nin);
+        check_ncoord("PermMap", nin as i64, outperm.len() as i64)?;
         return Ok(Box::new(PermMap::new(&inperm, &outperm, &[])?));
     }
 
@@ -416,7 +437,7 @@ fn unit_map(n: i32) -> AstResult<UnitMap> {
 /// # Errors
 ///
 /// [`ErrorCode::Byaml`] if `km` is not an identity or has no `n_dims`.
-// C: ReadIdentity (:8227).
+// C: ReadIdentity (:8303).
 fn read_identity(km: &KeyMap) -> AstResult<DynMapping> {
     read_identity_inner(km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'identity' object."))

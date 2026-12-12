@@ -16,12 +16,12 @@
 //! the KeyMap that holds the property and a property of the wrong class with
 //! its own message.
 
-// C: yamlchan.c `GetAsdfClass` (:3893), `IsA` (:5128), the two `MAKE_TEST`
-// macros (:5388 and :5512) and their invocations (:5443-5505 and
-// :5573-5584), `IsATransform` (:5599) and the families under
-// `IsASkyProjection` (:5623-5664), and the getters `Get0A` (:3159), `Get0C`
-// (:3251), `Get0D` (:3328), `Get0I` (:3403), `Get1A` (:3470), `Get1C`
-// (:3571), `Get1D` (:3693) and `Get1I` (:3793).
+// C: yamlchan.c `GetAsdfClass` (:3927), `IsA` (:5163), the two `MAKE_TEST`
+// macros (:5423 and :5547) and their invocations (:5478-5540 and
+// :5608-5619), `IsATransform` (:5634) and the families under
+// `IsASkyProjection` (:5658-5699), and the getters `Get0A` (:3193), `Get0C`
+// (:3285), `Get0D` (:3362), `Get0I` (:3437), `Get1A` (:3504), `Get1C`
+// (:3605), `Get1D` (:3727) and `Get1I` (:3827).
 //
 // C's getters return a cloned pointer to the KeyMap a property holds
 // (`astMapGet0A`); nothing a read does changes those KeyMaps, so the port
@@ -46,7 +46,7 @@ pub(super) const NULL_TEXT: &str = "(null)";
 ///
 /// - [`ErrorCode::Inter`] if `km` holds no class, or a blank one.
 /// - [`ErrorCode::Basdf`] if the tag has neither prefix.
-// C: GetAsdfClass (:3893).
+// C: GetAsdfClass (:3927).
 pub(in crate::channel::yamlchan) fn get_asdf_class(km: &KeyMap) -> AstResult<String> {
     let Some(class) = km.get_0c(ASDF_CLASS_KEY)? else {
         return Err(read_error(
@@ -118,7 +118,7 @@ const fn test(name: &'static str, major: i32, minor: i32) -> ClassTest {
 }
 
 // The leaf classes: a minor version above `minor` is refused.
-// C: the invocations of the first MAKE_TEST (:5443-5505), in their order.
+// C: the invocations of the first MAKE_TEST (:5478-5540), in their order.
 pub(super) const WCS: ClassTest = test("gwcs/Wcs", 1, 4);
 pub(super) const STEP: ClassTest = test("gwcs/Step", 1, 3);
 pub(super) const CELESTIAL_FRAME: ClassTest = test("gwcs/Celestial_Frame", 1, 2);
@@ -192,7 +192,7 @@ pub(super) const QUANTITY: ClassTest = test("asdf/unit/Quantity", 1, 3);
 pub(super) const NDARRAY: ClassTest = test("asdf/core/NDArray", 1, 1);
 
 // The classes with subclasses: a minor version below `minor` is refused.
-// C: the invocations of the second MAKE_TEST (:5573-5584).
+// C: the invocations of the second MAKE_TEST (:5608-5619).
 pub(super) const FRAME: ClassTest = test("gwcs/Frame", 1, 0);
 pub(super) const BASEFRAME: ClassTest = test("astropy/coordinates/frames/Baseframe", 1, 0);
 
@@ -408,14 +408,14 @@ fn version_test(t: &ClassTest, class: &str, rule: MinorRule) -> AstResult<bool> 
 /// # Errors
 ///
 /// As for the version check: see [`is_a`].
-// C: the first MAKE_TEST (:5388).
+// C: the first MAKE_TEST (:5423).
 pub(super) fn is_a_leaf(t: &ClassTest, class: &str) -> AstResult<bool> {
     version_test(t, class, MinorRule::Above)
 }
 
 /// Whether `class` is a Frame: a celestial frame, a 2-D frame, or `frame`
 /// itself.
-// C: IsAFrame, the second MAKE_TEST (:5512) with its subtests.
+// C: IsAFrame, the second MAKE_TEST (:5547) with its subtests.
 pub(super) fn is_a_frame(class: &str) -> AstResult<bool> {
     if is_a_leaf(&CELESTIAL_FRAME, class)? || is_a_leaf(&FRAME2D, class)? {
         return Ok(true);
@@ -455,7 +455,7 @@ fn any_leaf(tests: &[&ClassTest], class: &str) -> AstResult<bool> {
 }
 
 /// Whether `class` is a transform the reader reads.
-// C: IsATransform (:5599).
+// C: IsATransform (:5634).
 pub(super) fn is_a_transform(class: &str) -> AstResult<bool> {
     Ok(any_leaf(
         &[
@@ -485,7 +485,7 @@ pub(super) fn is_a_transform(class: &str) -> AstResult<bool> {
 
 /// Whether `class` is a sky projection of one of the families the reader
 /// knows.
-// C: IsASkyProjection (:5623). It names no family holding `healpix` or
+// C: IsASkyProjection (:5658). It names no family holding `healpix` or
 // `healpix_polar`.
 pub(super) fn is_a_sky_projection(class: &str) -> AstResult<bool> {
     Ok(is_a_conic(class)?
@@ -576,7 +576,7 @@ fn is_a_zenithal(class: &str) -> AstResult<bool> {
 /// The errors of [`get_asdf_class`], and [`ErrorCode::Basdf`] for a class
 /// that matches but has no version, a version that is not three numbers, or
 /// an unsupported major or minor version.
-// C: IsA (:5128).
+// C: IsA (:5163).
 pub(super) fn is_a(km: &KeyMap, class: &str) -> AstResult<bool> {
     let km_class = get_asdf_class(km)?;
     let c = km_class.as_str();
@@ -747,7 +747,7 @@ fn not_found_text(name: &str) -> String {
 ///   or is of the wrong class.
 /// - The KeyMap's error if the property is not a mapping.
 /// - The errors of [`is_a`].
-// C: Get0A (:3159), whose default is always NULL where the read calls it.
+// C: Get0A (:3193), whose default is always NULL where the read calls it.
 pub(super) fn get0_a<'a>(
     km: &'a KeyMap,
     name: &str,
@@ -817,7 +817,7 @@ pub(super) fn get0_a<'a>(
 /// - The KeyMap's error if the value cannot be read as a string; when
 ///   `usedef` is false it is followed by the not-found error, whose code the
 ///   error takes.
-// C: Get0C (:3251). Its error for an absent property is not conditional on
+// C: Get0C (:3285). Its error for an absent property is not conditional on
 // the status, so it follows the KeyMap's.
 pub(super) fn get0_c(
     km: &KeyMap,
@@ -843,7 +843,7 @@ pub(super) fn get0_c(
 ///
 /// As for [`get0_c`], and those of
 /// [`get_quantity`](super::values::get_quantity).
-// C: Get0D (:3328).
+// C: Get0D (:3362).
 pub(super) fn get0_d(km: &KeyMap, name: &str, usedef: bool, def: f64) -> AstResult<f64> {
     if km.map_type(name)? == AstType::Object {
         return super::values::get_quantity(km, name, None, usedef, def);
@@ -864,7 +864,7 @@ pub(super) fn get0_d(km: &KeyMap, name: &str, usedef: bool, def: f64) -> AstResu
 ///
 /// - [`ErrorCode::Byaml`] if the property is absent and `usedef` is false.
 /// - The KeyMap's error if the value cannot be read as an integer.
-// C: Get0I (:3403).
+// C: Get0I (:3437).
 pub(super) fn get0_i(km: &KeyMap, name: &str, usedef: bool, def: i32) -> AstResult<i32> {
     match km.get_0i(name)? {
         Some(value) => Ok(value),
@@ -918,7 +918,7 @@ fn checked<T>(
 /// - [`ErrorCode::Byaml`] if the property is absent and `usedef` is false,
 ///   or has the wrong number of values.
 /// - The KeyMap's error if a value is not a mapping.
-// C: Get1A (:3470).
+// C: Get1A (:3504).
 pub(super) fn get1_a<'a>(
     km: &'a KeyMap,
     name: &str,
@@ -952,7 +952,7 @@ pub(super) fn get1_a<'a>(
 ///
 /// As for [`get1_a`], with the KeyMap's error for a value that cannot be
 /// read as a string.
-// C: Get1C (:3571), which takes a property of no characters to be absent
+// C: Get1C (:3605), which takes a property of no characters to be absent
 // (`astMapLenC` is zero).
 pub(super) fn get1_c(
     km: &KeyMap,
@@ -976,7 +976,7 @@ pub(super) fn get1_c(
 ///
 /// As for [`get1_a`], with the KeyMap's error for a value that cannot be
 /// read as a number.
-// C: Get1D (:3693).
+// C: Get1D (:3727).
 pub(super) fn get1_d(
     km: &KeyMap,
     name: &str,
@@ -995,7 +995,7 @@ pub(super) fn get1_d(
 ///
 /// As for [`get1_a`], with the KeyMap's error for a value that cannot be
 /// read as an integer.
-// C: Get1I (:3793).
+// C: Get1I (:3827).
 pub(super) fn get1_i(
     km: &KeyMap,
     name: &str,
