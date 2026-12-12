@@ -744,6 +744,14 @@ fn put_into_key_map(km: &mut KeyMap, id: &str, value: Value) -> AstResult<()> {
     }
 }
 
+/// The values `km` holds, as the limit on the values anchors and aliases copy
+/// counts them: each value of each entry, and those of every KeyMap among
+/// them, however deeply held.
+/// The count stops once it exceeds `limit`.
+pub(super) fn key_map_values(km: &KeyMap, limit: usize) -> usize {
+    key_map_extent(km, limit).values
+}
+
 /// The size of part of a KeyMap tree: the number of values it holds and how
 /// deeply its KeyMaps nest.
 struct Extent {

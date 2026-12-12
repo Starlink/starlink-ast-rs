@@ -23,6 +23,7 @@
 // step's unit-scaling Mapping, as in C.
 
 use crate::attributes::split_formatted_setting;
+use crate::constants::MAX_YAML_FRAME_AXES;
 use crate::error::{AstResult, ErrorCode};
 use crate::frames::{BasicFrameBuilder, DynFrame, Frame, FrameRef, FrameSet, SkyFrame, SkySystem};
 use crate::keymap::{AstType, KeyMap};
@@ -122,6 +123,8 @@ fn read_wcs_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<FrameSet> {
         };
         let mut totmap = totmap;
         totmap.set_restricted_simplify(true);
+        // The Mapping is read from the step before.
+        r.simplifying(steps[istep - 1], totmap.as_ref())?;
         // The simplification can rebuild the Mapping, so its size is found
         // again.
         let simplified = Nested::simplified(totmap.simplify()?)?.map;
@@ -393,6 +396,14 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
     }
 
     if mxdim >= 0 {
+        // Port-only limit: C makes a Frame of as many axes as the transform
+        // gives, however many.
+        if nax > MAX_YAML_FRAME_AXES {
+            return Err(read_error(
+                ErrorCode::Yaml,
+                &format!("A frame with more than {MAX_YAML_FRAME_AXES} axes cannot be read."),
+            ));
+        }
         ndim = nax;
     } else if ndim != nax && nax > 0 {
         return Err(match &name {

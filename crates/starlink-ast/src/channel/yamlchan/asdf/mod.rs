@@ -46,8 +46,9 @@ mod proxies;
 mod simple;
 mod values;
 
+use super::tree::key_map_values;
 use super::{YamlEncoding, read_error};
-use crate::constants::{MAX_YAML_MAPPING_NESTING, MAX_YAML_MAPPINGS};
+use crate::constants::{MAX_YAML_MAPPING_NESTING, MAX_YAML_MAPPINGS, MAX_YAML_SIMPLIFIED_VALUES};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::{AstType, KeyMap};
 use crate::mappings::{ChebyMap, CmpMap, DynMapping, Mapping, PermMap, PolyMap, TranMap, UnitMap};
@@ -81,7 +82,82 @@ pub(super) const MXDIM: usize = 10;
 pub(in crate::channel::yamlchan) struct AsdfReader {
     /// Whether a transform's `name` becomes the Ident of its Mapping, rather
     /// than its ID.
-    pub(in crate::channel::yamlchan) preserve_name: bool,
+    preserve_name: bool,
+    /// What the read has given its simplifications so far, as
+    /// [`AsdfReader::simplifying`] counts it.
+    simplified: usize,
+}
+
+impl AsdfReader {
+    /// The state at the start of a read, with `preserve_name` the
+    /// PreserveName of the YamlChan.
+    pub(in crate::channel::yamlchan) fn new(preserve_name: bool) -> Self {
+        AsdfReader {
+            preserve_name,
+            simplified: 0,
+        }
+    }
+
+    /// Count a simplification of `map`, read from `km`, the transform or the
+    /// step that describes it, before it is made.
+    ///
+    /// The simplification counts every value of `km`, as the limit on the
+    /// values anchors and aliases copy counts them, and every input and
+    /// output of each Mapping in `map` that holds no other.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Yaml`] if the read's simplifications would then count
+    /// more than [`MAX_YAML_SIMPLIFIED_VALUES`].
+    // Port-only limit: C simplifies whatever the document makes it.
+    pub(super) fn simplifying(&mut self, km: &KeyMap, map: &dyn Mapping) -> AstResult<()> {
+        let fail = || {
+            read_error(
+                ErrorCode::Yaml,
+                &format!(
+                    "Transforms whose simplifications count more than \
+                     {MAX_YAML_SIMPLIFIED_VALUES} values cannot be read."
+                ),
+            )
+        };
+        // `simplified` only grows by counts within the limit, so it never
+        // exceeds it.
+        let budget = MAX_YAML_SIMPLIFIED_VALUES - self.simplified;
+        let values = key_map_values(km, budget);
+        if values > budget {
+            return Err(fail());
+        }
+        let count = values.saturating_add(leaf_axes(map));
+        if count > budget {
+            return Err(fail());
+        }
+        self.simplified += count;
+        Ok(())
+    }
+}
+
+/// The inputs and outputs of the Mappings in `map` that hold no other,
+/// those [`Size::of`] counts, summed by a walk that does not recurse.
+fn leaf_axes(map: &dyn Mapping) -> usize {
+    let mut axes = 0_usize;
+    let mut pending = vec![map];
+    while let Some(m) = pending.pop() {
+        if let Some(km) = m.mapping_flags().assoc.get() {
+            pending.extend(km.objects().filter_map(AnyObject::as_mapping));
+        }
+        let any = m.as_any();
+        let parts = if let Some(cmp) = any.downcast_ref::<CmpMap>() {
+            cmp.decompose().0
+        } else if let Some(tran) = any.downcast_ref::<TranMap>() {
+            tran.decompose()
+        } else {
+            axes = axes.saturating_add(m.nin()).saturating_add(m.nout());
+            continue;
+        };
+        pending.push(parts.map1);
+        pending.push(parts.map2);
+    }
+    axes
 }
 
 /// How a Mapping is put together: how deep its Mappings nest, and how many
@@ -336,23 +412,23 @@ const TRANSFORM_READERS: &[(&ClassTest, TransformReader)] = &[
     (&CONSTANT, |_, km| leaf(simple::read_constant(km))),
     (&DIVIDE, proxies::read_divide),
     (&FIX_INPUTS, compound::read_fix_inputs),
-    (&AFFINE, |_, km| leaf(simple::read_affine(km))),
+    (&AFFINE, |r, km| leaf(simple::read_affine(r, km))),
     (&ROTATE2D, |_, km| leaf(simple::read_rotate2d(km))),
     (&ROTATE_SEQUENCE_3D, |_, km| {
         leaf(simple::read_rotate_sequence_3d(km))
     }),
     (&ROTATE3D, |_, km| leaf(simple::read_rotate3d(km))),
     (&LINEAR1D, |_, km| leaf(simple::read_linear1d(km))),
-    (&ORTHO_POLYNOMIAL, |_, km| {
-        leaf(compound::read_ortho_polynomial(km))
+    (&ORTHO_POLYNOMIAL, |r, km| {
+        leaf(compound::read_ortho_polynomial(r, km))
     }),
     (&PLANAR2D, |_, km| leaf(simple::read_planar2d(km))),
-    (&POLYNOMIAL, |_, km| leaf(compound::read_polynomial(km))),
+    (&POLYNOMIAL, |r, km| leaf(compound::read_polynomial(r, km))),
     (&SPHERICAL_CARTESIAN, |_, km| {
         leaf(simple::read_spherical_cartesian(km))
     }),
-    (&FITSWCS_IMAGING, |_, km| {
-        leaf(proxies::read_fitswcs_imaging(km))
+    (&FITSWCS_IMAGING, |r, km| {
+        leaf(proxies::read_fitswcs_imaging(r, km))
     }),
 ];
 
@@ -655,9 +731,7 @@ mod tests {
     use super::*;
 
     fn reader() -> AsdfReader {
-        AsdfReader {
-            preserve_name: false,
-        }
+        AsdfReader::new(false)
     }
 
     #[test]

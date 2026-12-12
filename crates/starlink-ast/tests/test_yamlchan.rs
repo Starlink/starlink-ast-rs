@@ -51,6 +51,7 @@
 
 use std::path::Path;
 
+use starlink_ast::constants::{MAX_YAML_FRAME_AXES, MAX_YAML_SIMPLIFIED_VALUES};
 use starlink_ast::error::ErrorCode;
 use starlink_ast::frames::Frame;
 use starlink_ast::mappings::Mapping;
@@ -1542,4 +1543,154 @@ fn zenithal_perspective_fixture() {
     assert_eq!(wcs.projection(), WcsProjection::Azp);
     assert!((wcs.get_pv(2, 1).unwrap() - 2.0).abs() <= 1.0e-12);
     assert!((wcs.get_pv(2, 2).unwrap() - 30.0).abs() <= 1.0e-12);
+}
+
+/// A `wcs` of two one-axis frames, the first step's transform a shift and
+/// the step padded with a property of `padding` values that the reader
+/// ignores.
+fn padded_shift_wcs(padding: usize) -> String {
+    let values = vec!["0"; padding].join(", ");
+    format!(
+        "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0> {{name: a}}
+    transform: !transform/shift-1.2.0 {{offset: 1.0}}
+    padding: [{values}]
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0> {{name: b}}
+    transform: null
+...
+"
+    )
+}
+
+/// The padding that makes the one simplification of [`padded_shift_wcs`]
+/// count exactly the limit: besides the padding, the step holds seven values
+/// (its tag, its frame and transform, and the two values of each of those),
+/// and the ShiftMap has an input and an output.
+const PADDING_AT_THE_LIMIT: usize = MAX_YAML_SIMPLIFIED_VALUES - 9;
+
+/// Check that `err` is the refusal of a read whose simplifications count
+/// more than the limit.
+fn assert_simplification_refused(err: &starlink_ast::error::AstError) {
+    assert_eq!(err.code(), ErrorCode::Yaml, "{err}");
+    assert_eq!(
+        err.message(),
+        format!(
+            "astRead(YamlChan): Transforms whose simplifications count more than \
+             {MAX_YAML_SIMPLIFIED_VALUES} values cannot be read."
+        )
+    );
+}
+
+#[test]
+fn simplifications_counting_the_limit_are_read() {
+    let text = padded_shift_wcs(PADDING_AT_THE_LIMIT);
+    let fs = read_frameset(&mut YamlChan::from_string(&text));
+    assert_eq!(fs.nframe(), 2);
+}
+
+#[test]
+fn simplifications_counting_more_than_the_limit_are_refused() {
+    let text = padded_shift_wcs(PADDING_AT_THE_LIMIT + 1);
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_simplification_refused(&err);
+}
+
+/// `concatenate`s of one transform nested `levels` deep around a `compose` of
+/// `units` pairs of two-axis shifts and two-axis curved polynomials, named by
+/// an anchor in the first of `nsteps` steps and by an alias in the others:
+/// each step simplifies the chain once for each level.
+fn aliased_concatenates(units: usize, levels: usize, nsteps: usize) -> String {
+    let poly = "!transform/polynomial-1.2.0 {coefficients: !core/ndarray-1.0.0 \
+                {data: [0.0, 1.0, 1.0], datatype: float64, shape: [3]}}";
+    let shift = "!transform/shift-1.2.0 {offset: 1.0}";
+    let unit = format!(
+        "!transform/concatenate-1.2.0 {{forward: [{shift}, {shift}]}}, \
+         !transform/concatenate-1.2.0 {{forward: [{poly}, {poly}]}}"
+    );
+    let mut transform = format!(
+        "!transform/compose-1.2.0 {{forward: [{}]}}",
+        vec![unit; units].join(", ")
+    );
+    for _ in 0..levels {
+        transform = format!("!transform/concatenate-1.2.0 {{forward: [{transform}]}}");
+    }
+    let frame = "!<tag:stsci.edu:gwcs/frame-1.0.0> {axes_names: [a0, a1], name: f}";
+    let mut text = format!("{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n  name: ''\n  steps:\n");
+    for i in 0..nsteps {
+        let value = if i == 0 {
+            format!("&T {transform}")
+        } else {
+            "*T".to_string()
+        };
+        text.push_str(&format!(
+            "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n    frame: {frame}\n    transform: {value}\n"
+        ));
+    }
+    text.push_str(&format!(
+        "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n    frame: {frame}\n    transform: null\n...\n"
+    ));
+    text
+}
+
+/// A 17 KB document whose read would simplify a chain of 96 Mappings 61
+/// times in each of 10 steps is refused, and so is the same document of one
+/// step; a chain of 24 Mappings simplified 16 times is read.
+#[test]
+fn repeated_simplifications_of_aliased_concatenates_are_refused() {
+    for (units, levels, nsteps) in [(32, 60, 10), (32, 60, 1)] {
+        let text = aliased_concatenates(units, levels, nsteps);
+        let err = YamlChan::from_string(&text).read().unwrap_err();
+        assert_simplification_refused(&err);
+    }
+    let text = aliased_concatenates(8, 15, 1);
+    let fs = read_frameset(&mut YamlChan::from_string(&text));
+    assert_eq!(fs.nframe(), 2);
+}
+
+/// A `wcs` of `nsteps` steps, each an `identity` of `ndim` axes between
+/// frames that list no axis properties, and so take their axes from it.
+fn identity_steps(ndim: usize, nsteps: usize) -> String {
+    let frame = "!<tag:stsci.edu:gwcs/frame-1.0.0> {name: f}";
+    let mut text = format!("{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n  name: ''\n  steps:\n");
+    for _ in 0..nsteps {
+        text.push_str(&format!(
+            "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n    frame: {frame}\n    \
+             transform: !transform/identity-1.2.0 {{n_dims: {ndim}}}\n"
+        ));
+    }
+    text.push_str(&format!(
+        "  - !<tag:stsci.edu:gwcs/step-1.0.0>\n    frame: {frame}\n    transform: null\n...\n"
+    ));
+    text
+}
+
+#[test]
+fn a_frame_taking_the_most_axes_from_its_transform_is_read() {
+    let text = identity_steps(MAX_YAML_FRAME_AXES, 3);
+    let fs = read_frameset(&mut YamlChan::from_string(&text));
+    assert_eq!(fs.nframe(), 4);
+    assert_eq!(Frame::naxes(&fs), MAX_YAML_FRAME_AXES);
+}
+
+/// A frame that would take more axes from its transform is refused, before
+/// it is made: the 6 KB document of 41 steps of 65536 axes would otherwise
+/// make 42 Frames of 65536 axes each.
+#[test]
+fn a_frame_taking_more_axes_from_its_transform_is_refused() {
+    for (ndim, nsteps) in [(MAX_YAML_FRAME_AXES + 1, 3), (65536, 41)] {
+        let text = identity_steps(ndim, nsteps);
+        let err = YamlChan::from_string(&text).read().unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Yaml, "{err}");
+        assert_eq!(
+            err.message(),
+            format!(
+                "astRead(YamlChan): A frame with more than {MAX_YAML_FRAME_AXES} axes cannot be \
+                 read."
+            )
+        );
+    }
 }

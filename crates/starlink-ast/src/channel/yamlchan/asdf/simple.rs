@@ -54,7 +54,9 @@ use super::class::{
     is_a,
 };
 use super::values::{get_quantity_v, read_ndarray, read_sequence};
-use super::{DD2R, DR2D, MXDIM, c_dim, check_ncoord, expect_class, read_error, report_after};
+use super::{
+    AsdfReader, DD2R, DR2D, MXDIM, c_dim, check_ncoord, expect_class, read_error, report_after,
+};
 
 /// The units of the angles at one end of a sky projection.
 // C: UNIT_DEG and UNIT_RAD.
@@ -574,11 +576,11 @@ fn read_rotate_sequence_3d_inner(km: &KeyMap) -> AstResult<DynMapping> {
 /// matrix that is not square or a translation stored another way, and
 /// [`ErrorCode::Innco`] if the translation's length is not the matrix's.
 // C: ReadAffine (:6867).
-pub(super) fn read_affine(km: &KeyMap) -> AstResult<DynMapping> {
-    in_context("affine", read_affine_inner(km))
+pub(super) fn read_affine(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
+    in_context("affine", read_affine_inner(r, km))
 }
 
-fn read_affine_inner(km: &KeyMap) -> AstResult<DynMapping> {
+fn read_affine_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     expect_class(km, "affine", |class| {
         format!("Expected KeyMap to hold an ASDF affine but got a {class}")
     })?;
@@ -647,6 +649,7 @@ fn read_affine_inner(km: &KeyMap) -> AstResult<DynMapping> {
     };
 
     let cm: DynMapping = Box::new(series(Box::new(mm), Box::new(sm))?);
+    r.simplifying(km, cm.as_ref())?;
     cm.simplify()
 }
 
@@ -978,7 +981,7 @@ mod tests {
     #[test]
     fn a_scalar_affine_translation_has_no_coordinates() {
         let km = affine("!s!asdf/unit/quantity-1.1.0 {value: 3.0, unit: m}");
-        let err = read_affine(sub(&km, "t")).unwrap_err();
+        let err = read_affine(&mut AsdfReader::new(false), sub(&km, "t")).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Innco);
         assert_eq!(
             err.message(),
@@ -991,7 +994,7 @@ mod tests {
     #[test]
     fn a_bad_affine_translation_shifts_each_axis_to_bad() {
         let km = affine("!s!asdf/unit/quantity-1.1.0 {value: -1.7976931348623157e+308, unit: m}");
-        let map = read_affine(sub(&km, "t")).unwrap();
+        let map = read_affine(&mut AsdfReader::new(false), sub(&km, "t")).unwrap();
         assert_eq!((map.nin(), map.nout()), (2, 2));
         let (x, y) = map.tran2(&[1.0], &[0.0], true).unwrap();
         assert_eq!((x[0], y[0]), (BAD_VALUE, BAD_VALUE));

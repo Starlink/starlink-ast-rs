@@ -16,6 +16,7 @@ use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::constants::{
     MAX_EXPRESSION_NESTING, MAX_NATIVE_NESTING, MAX_STCS_NESTING, MAX_UNIT_NESTING,
     MAX_XML_NESTING, MAX_YAML_MAPPING_NESTING, MAX_YAML_MAPPINGS, MAX_YAML_NESTING,
+    MAX_YAML_SIMPLIFIED_VALUES,
 };
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, FluxFrame, Frame, FrameRef};
@@ -809,20 +810,22 @@ const LINE: &str = "!transform/polynomial-1.2.0 {coefficients: !core/ndarray-1.0
     [1.0, 2.0], datatype: float64, shape: [2]}}";
 
 /// `doc(levels)` for the most `levels` that a read does not refuse for
-/// nesting YAML more than [`MAX_YAML_NESTING`] deep, starting from
+/// nesting YAML more than [`MAX_YAML_NESTING`] deep, or for simplifications
+/// counting more than [`MAX_YAML_SIMPLIFIED_VALUES`], starting from
 /// [`MAX_YAML_NESTING`] levels.
 fn deepest(doc: impl Fn(usize) -> String) -> String {
-    let refusal = format!("YAML nested more than {MAX_YAML_NESTING} deep");
+    let refusals = [
+        format!("YAML nested more than {MAX_YAML_NESTING} deep"),
+        format!("count more than {MAX_YAML_SIMPLIFIED_VALUES} values"),
+        // The parser refuses flow collections nested more than 255 deep
+        // before the read sees them.
+        "recursion limit exceeded".to_string(),
+    ];
     let mut levels = MAX_YAML_NESTING;
     loop {
         let text = doc(levels);
         match read_yaml_on_stack(text.clone(), 2 << 20) {
-            // The parser refuses flow collections nested more than 255 deep
-            // before the read sees them.
-            Err(err)
-                if err.to_string().contains(&refusal)
-                    || err.to_string().contains("recursion limit exceeded") =>
-            {
+            Err(err) if refusals.iter().any(|r| err.to_string().contains(r)) => {
                 levels -= 1;
             }
             _ => return text,
@@ -831,9 +834,10 @@ fn deepest(doc: impl Fn(usize) -> String) -> String {
 }
 
 /// Documents whose transforms recurse through the readers as deep as the
-/// YAML nesting allows around a chain of as many Mappings as the limits
-/// allow: explicit inverses, each equal to its transform inverted, nested in
-/// one another around a chain of shifts and scales; and `concatenate`s of one
+/// YAML nesting and the count of what the read simplifies allow around a
+/// chain of as many Mappings as the limits allow: explicit inverses, each
+/// equal to its transform inverted, nested in one another around a chain of
+/// shifts and scales; and `concatenate`s of one
 /// transform nested in one another around chains of shifts and curved
 /// polynomials, of linear polynomials, and of curved and linear polynomials
 /// of two inputs, each `concatenate` simplifying the chain again.
