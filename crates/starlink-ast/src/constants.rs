@@ -71,6 +71,52 @@ pub const MAX_XML_NESTING: usize = MAX_NATIVE_NESTING + 1;
 /// The C library has no such limit.
 pub const MAX_YAML_NESTING: usize = MAX_NATIVE_NESTING + 1;
 
+/// The deepest a Mapping that a [`YamlChan`](crate::YamlChan) read builds
+/// may nest, counting a Mapping that holds no other as 1 and a CmpMap or
+/// TranMap as one more than its deeper component.
+///
+/// A read that would build a Mapping nested deeper fails with
+/// `ErrorCode::Yaml`, and so does one whose own simplification of a Mapping
+/// would give one nested deeper.
+/// It is one less than [`MAX_NATIVE_NESTING`]: a Native dump nests each
+/// component of a Mapping as an Object inside it, and the FrameSet a read
+/// gives holds each Mapping between two of its Frames the same way, so the
+/// Objects of that FrameSet nest no deeper than a Native dump may.
+/// The limit is on each of those Mappings, not on the Mapping
+/// [`FrameSet::mapping`](crate::frames::FrameSet::mapping) joins from
+/// several of them, and not on what simplifying a Mapping later gives (see
+/// [`MAX_YAML_MAPPINGS`]).
+/// The largest documents within this limit, [`MAX_YAML_MAPPINGS`] and
+/// [`MAX_YAML_NESTING`] that have been measured are read, and the FrameSet's
+/// Mapping simplified, copied, dropped and written to a Native dump, within
+/// 497 KiB of stack in an unoptimized build on macOS aarch64, 15 KiB less
+/// than half of a 1 MiB thread stack; reading the dump back needs 1235 KiB.
+/// Those figures are measured, not derived, and other platforms and
+/// compilers differ.
+/// The C library has no such limit.
+pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
+
+/// The most Mappings that hold no other a Mapping that a
+/// [`YamlChan`](crate::YamlChan) read builds may combine.
+///
+/// A CmpMap or TranMap holds exactly two Mappings, so a Mapping that
+/// combines `n` Mappings holding no other has at most `n - 1` CmpMaps and
+/// TranMaps on any path from it to one of them, and nests at most `n` deep
+/// as [`MAX_YAML_MAPPING_NESTING`] counts. Simplifying it can flatten it and
+/// rebuild it as a chain of the `n`, which nests exactly `n` deep.
+/// So this is [`MAX_YAML_MAPPING_NESTING`]: a simplification that adds no
+/// Mappings leaves the Mapping nested within that limit, however it
+/// rearranges it.
+/// A simplification can add Mappings: a linear PolyMap becomes a MatrixMap
+/// and a ShiftMap, and a WinMap beside a parallel CmpMap is split among the
+/// CmpMap's components.
+/// A read that would build a Mapping combining more, or whose own
+/// simplification of a Mapping would give one combining more, fails with
+/// `ErrorCode::Yaml`; a later simplification by the caller can give one that
+/// combines more.
+/// The C library has no such limit.
+pub const MAX_YAML_MAPPINGS: usize = MAX_YAML_MAPPING_NESTING;
+
 /// The deepest a MathMap expression may nest parentheses, function
 /// arguments, unary operators and the right operands of `**`.
 ///

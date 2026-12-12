@@ -15,6 +15,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   Errors are reported with the C library's codes and messages, including its known slips (`docs/issues/c-library-quirks.md`).
   Reading the NATIVE encoding, and writing Objects, fail with `ErrorCode::Noyaml` for now.
 - `starlink-ast`: `constants::MAX_YAML_NESTING`, the deepest a YAML document a YamlChan reads may nest.
+- `starlink-ast`: `constants::MAX_YAML_MAPPING_NESTING` and `constants::MAX_YAML_MAPPINGS`, the deepest a Mapping a YamlChan read builds may nest and the most Mappings that hold no other it may combine; a document that would exceed either fails with `ErrorCode::Yaml`, and each Mapping the FrameSet read holds between two Frames dumps no deeper than a Native dump may; the largest documents within the limits that have been measured are read, simplified, copied, dropped and dumped within 497 KiB of stack in an unoptimized build on macOS aarch64.
 - `starlink-ast`: `Plot3D::frameset`, the FrameSet a Plot3D is, as `Plot::frameset` gives a Plot's.
 - `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.
 - `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.

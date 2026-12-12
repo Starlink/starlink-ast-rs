@@ -33,7 +33,7 @@ use super::class::{
     get1_i, is_a,
 };
 use super::values::{get_time, read_earth_location};
-use super::{AsdfReader, DD2R, MXDIM, expect_class, read_error, read_transform};
+use super::{AsdfReader, DD2R, MXDIM, Nested, Size, expect_class, read_error, read_transform};
 
 /// The FrameSet the GWCS `wcs` object `km` describes.
 ///
@@ -86,7 +86,7 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
     let steps = get_steps(km, nstep)?;
 
     // The first step: a step reports a missing transform only if it is not
-    // the last.
+    // the last. `get_steps` gives at least one step.
     let first = read_step(r, steps[0], nstep > 1, 0)?;
     let mut result = FrameSet::new(first.frame);
     set_name(
@@ -97,7 +97,7 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
 
     let mut map = first.map;
     for (istep, step) in steps.iter().enumerate().skip(1) {
-        let nax_next = map.as_ref().map_or(0, |m| m.nout());
+        let nax_next = map.as_ref().map_or(0, |m| m.map.nout());
         let next = read_step(r, step, istep < nstep - 1, nax_next)?;
 
         // The Mapping to the units of the AST Frame goes at the end of the
@@ -106,9 +106,10 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
         // allow it.
         let totmap = match (map, next.pmap) {
             (Some(map), Some(pmap)) => {
-                Box::new(CmpMap::new(map, pmap, Composition::Series)?) as DynMapping
+                Size::wrap(map.size, Size::of(pmap.as_ref()))?;
+                Box::new(CmpMap::new(map.map, pmap, Composition::Series)?) as DynMapping
             }
-            (Some(map), None) => map,
+            (Some(map), None) => map.map,
             // A step before the last always has a transform: its absence
             // has already been reported.
             (None, _) => {
@@ -120,7 +121,9 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
         };
         let mut totmap = totmap;
         totmap.set_restricted_simplify(true);
-        let simplified = totmap.simplify()?;
+        // The simplification can rebuild the Mapping, so its size is found
+        // again.
+        let simplified = Nested::simplified(totmap.simplify()?)?.map;
         result.add_frame(FrameRef::Current, simplified, next.frame)?;
 
         map = next.map;
@@ -214,7 +217,7 @@ fn get_steps(km: &KeyMap, nstep: usize) -> AstResult<Vec<&KeyMap>> {
 /// Frame's), and that last Mapping on its own.
 pub(super) struct Step {
     pub(super) frame: DynFrame,
-    pub(super) map: Option<DynMapping>,
+    pub(super) map: Option<Nested>,
     pub(super) pmap: Option<DynMapping>,
 }
 
@@ -279,7 +282,7 @@ fn read_step_inner(
     let (stepmap, nax) = match subkm {
         Some(subkm) => {
             let stepmap = read_transform(r, subkm)?;
-            let nax = stepmap.nin();
+            let nax = stepmap.map.nin();
             (Some(stepmap), nax)
         }
         None => (None, nax_hint),
@@ -295,14 +298,18 @@ fn read_step_inner(
 
     let map = match (&axesmap, stepmap) {
         (Some(axesmap), Some(stepmap)) => {
+            let size = Size::wrap(Size::of(axesmap.as_ref()), stepmap.size)?;
             let mut inverse = axesmap.clone_box();
             inverse.invert();
-            let mut cmp = CmpMap::new(inverse, stepmap, Composition::Series)?;
+            let mut cmp = CmpMap::new(inverse, stepmap.map, Composition::Series)?;
             // The CmpMap records the inverted direction; the component itself
             // keeps the axes Mapping's own Invert, as C's re-inversion of the
             // shared Mapping leaves it.
             cmp.set_first_orientation(axesmap.is_inverted());
-            Some(Box::new(cmp) as DynMapping)
+            Some(Nested {
+                map: Box::new(cmp),
+                size,
+            })
         }
         (_, stepmap) => stepmap,
     };
@@ -359,7 +366,8 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
     let name = get0_c(km, "name", true, None)?;
 
     // Once one property gives the number of axes, every later one must have
-    // that many values, which a negative `mxdim` asks for.
+    // that many values, which a negative `mxdim` asks for. Each holds at most
+    // MXDIM values, so `ndim` fits an `i32`.
     let mxdim_max = MXDIM as i32;
     let mut ndim = 0_usize;
     let mut mxdim = mxdim_max;
@@ -409,6 +417,9 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
     if let Some(name) = &name {
         Frame::set_domain(&mut result, name)?;
     }
+    // Every property present holds exactly `ndim` values: the first one read
+    // set `ndim` and the later ones were held to it, and when none is present
+    // `ndim` is `nax` and no vector is indexed.
     for iaxis in 0..ndim {
         let axis = iaxis + 1;
         if let Some(names) = &axes_names {
@@ -464,6 +475,8 @@ fn read_celestial_frame_inner(km: &KeyMap) -> AstResult<(SkyFrame, Option<DynMap
     let system = read_base_frame(subkm, &mut result)?;
 
     let mut map = None;
+    // An `mxval` of -2 gives exactly two values, so `unit[0]`, `unit[1]`,
+    // `types[0]` and `types[1]` below exist.
     if let Some(unit) = get1_c(km, "unit", false, -2)? {
         let ndim = unit.len();
         let mut scale: [Option<f64>; 2] = [None; 2];
