@@ -22,6 +22,22 @@
 // on its way out. The port returns at the first error, adding the same
 // context; where C reports a second error that changes the status after a
 // first, `report_after` gives the first's message the second's code.
+//
+// The readers of the transforms that hold others recurse once for each level
+// a document nests them, so the frames they hold across that recursion are
+// kept small: the work around each recursive call is in functions of its own,
+// kept out of line, and their errors are passed on with `tri!`, since `?`
+// holds several more temporaries in the frame of an unoptimized build.
+
+/// `$e?`, holding fewer temporaries in the frame of an unoptimized build.
+macro_rules! tri {
+    ($e:expr) => {
+        match $e {
+            Ok(value) => value,
+            Err(err) => return Err(err),
+        }
+    };
+}
 
 mod class;
 mod compound;
@@ -32,9 +48,10 @@ mod values;
 use std::marker::PhantomData;
 
 use super::YamlEncoding;
+use crate::constants::{MAX_YAML_MAPPING_NESTING, MAX_YAML_MAPPINGS};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::{AstType, KeyMap};
-use crate::mappings::{ChebyMap, DynMapping, Mapping, PermMap, PolyMap, TranMap, UnitMap};
+use crate::mappings::{ChebyMap, CmpMap, DynMapping, Mapping, PermMap, PolyMap, TranMap, UnitMap};
 use crate::serial::AnyObject;
 use crate::serial::mapping_class_name;
 
@@ -67,6 +84,116 @@ pub(in crate::channel::yamlchan) struct AsdfReader<'a> {
     /// than its ID.
     pub(in crate::channel::yamlchan) preserve_name: bool,
     pub(in crate::channel::yamlchan) _read: PhantomData<&'a ()>,
+}
+
+/// How a Mapping is put together: how deep its Mappings nest, and how many
+/// of them hold no other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Size {
+    /// 1 for a Mapping that holds no other, and for a CmpMap or TranMap one
+    /// more than its deepest component.
+    pub(super) depth: usize,
+    /// The number of Mappings in it that hold no other.
+    pub(super) count: usize,
+}
+
+impl Size {
+    /// The size of a Mapping that holds no other.
+    pub(super) const ONE: Size = Size { depth: 1, count: 1 };
+
+    /// The size of `map`, found by a walk that does not recurse.
+    ///
+    /// The walk looks inside CmpMaps and TranMaps only, so it counts a
+    /// SwitchMap, RateMap or SelectorMap as one Mapping that holds no other,
+    /// whatever it holds. That is exact for what it is given: no transform
+    /// reader builds one of those classes, and no simplification of the
+    /// Mappings the readers build makes one, since the simplifier makes one
+    /// only from a Mapping of the same class, and the only other code that
+    /// makes one is a SpecFluxFrame's (a RateMap), which no ASDF frame
+    /// becomes.
+    pub(super) fn of(map: &dyn Mapping) -> Self {
+        let mut size = Size { depth: 0, count: 0 };
+        let mut pending = vec![(map, 1)];
+        while let Some((m, depth)) = pending.pop() {
+            size.depth = size.depth.max(depth);
+            let any = m.as_any();
+            let parts = if let Some(cmp) = any.downcast_ref::<CmpMap>() {
+                cmp.decompose().0
+            } else if let Some(tran) = any.downcast_ref::<TranMap>() {
+                tran.decompose()
+            } else {
+                size.count += 1;
+                continue;
+            };
+            pending.push((parts.map1, depth + 1));
+            pending.push((parts.map2, depth + 1));
+        }
+        size
+    }
+
+    /// The size of a CmpMap or TranMap of Mappings of sizes `a` and `b`,
+    /// checked.
+    pub(super) fn wrap(a: Size, b: Size) -> AstResult<Self> {
+        Size {
+            depth: a.depth.max(b.depth) + 1,
+            count: a.count + b.count,
+        }
+        .checked()
+    }
+
+    /// This size, if a read may build a Mapping of it.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Yaml`] if it nests deeper than
+    /// [`MAX_YAML_MAPPING_NESTING`] or holds more than [`MAX_YAML_MAPPINGS`]
+    /// Mappings that hold no other.
+    // Port-only limits: C builds the Mapping whatever its size.
+    pub(super) fn checked(self) -> AstResult<Self> {
+        if self.depth > MAX_YAML_MAPPING_NESTING {
+            return Err(read_error(
+                ErrorCode::Yaml,
+                &format!(
+                    "Mappings nested more than {MAX_YAML_MAPPING_NESTING} deep cannot be read."
+                ),
+            ));
+        }
+        if self.count > MAX_YAML_MAPPINGS {
+            return Err(read_error(
+                ErrorCode::Yaml,
+                &format!(
+                    "A Mapping combining more than {MAX_YAML_MAPPINGS} Mappings cannot be read."
+                ),
+            ));
+        }
+        Ok(self)
+    }
+}
+
+/// A Mapping a reader has built, with its size.
+#[derive(Debug)]
+pub(super) struct Nested {
+    pub(super) map: DynMapping,
+    pub(super) size: Size,
+}
+
+impl Nested {
+    /// `map`, built without reading another transform, with its size.
+    pub(super) fn leaf(map: DynMapping) -> AstResult<Self> {
+        let size = Size::of(map.as_ref()).checked()?;
+        Ok(Nested { map, size })
+    }
+
+    /// `map`, as a simplification of Mappings the read has checked gives
+    /// it, with its size.
+    pub(super) fn simplified(map: DynMapping) -> AstResult<Self> {
+        Nested::leaf(map)
+    }
+}
+
+/// [`Nested::leaf`] of a reader's result.
+pub(super) fn leaf(map: AstResult<DynMapping>) -> AstResult<Nested> {
+    Nested::leaf(map?)
 }
 
 /// An error of the read, its text after the read's prefix.
@@ -164,7 +291,7 @@ fn not_yet_ported(class: &str) -> AstError {
 }
 
 /// A reader of one class of ASDF transform.
-type TransformReader = fn(&mut AsdfReader<'_>, &KeyMap) -> AstResult<DynMapping>;
+type TransformReader = fn(&mut AsdfReader<'_>, &KeyMap) -> AstResult<Nested>;
 
 /// The transform classes other than the sky projections, in the order the
 /// reader tests them, each with its reader, or `None` for a class whose
@@ -172,33 +299,39 @@ type TransformReader = fn(&mut AsdfReader<'_>, &KeyMap) -> AstResult<DynMapping>
 // C: the chain of class tests in ReadTransform (:10925), after
 // IsASkyProjection.
 const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
-    (&IDENTITY, Some(|_, km| read_identity(km))),
-    (&SCALE, Some(|_, km| simple::read_scale(km))),
+    (&IDENTITY, Some(|_, km| leaf(read_identity(km)))),
+    (&SCALE, Some(|_, km| leaf(simple::read_scale(km)))),
     (
         &MULTIPLY_SCALE,
-        Some(|_, km| simple::read_multiply_scale(km)),
+        Some(|_, km| leaf(simple::read_multiply_scale(km))),
     ),
-    (&REMAP_AXES, Some(|_, km| simple::read_remap_axes(km))),
-    (&SHIFT, Some(|_, km| simple::read_shift(km))),
+    (&REMAP_AXES, Some(|_, km| leaf(simple::read_remap_axes(km)))),
+    (&SHIFT, Some(|_, km| leaf(simple::read_shift(km)))),
     (&COMPOSE, Some(compound::read_compose)),
     (&CONCATENATE, Some(compound::read_concatenate)),
-    (&CONSTANT, Some(|_, km| simple::read_constant(km))),
+    (&CONSTANT, Some(|_, km| leaf(simple::read_constant(km)))),
     (&DIVIDE, None),
     (&FIX_INPUTS, Some(compound::read_fix_inputs)),
-    (&AFFINE, Some(|_, km| simple::read_affine(km))),
-    (&ROTATE2D, Some(|_, km| simple::read_rotate2d(km))),
+    (&AFFINE, Some(|_, km| leaf(simple::read_affine(km)))),
+    (&ROTATE2D, Some(|_, km| leaf(simple::read_rotate2d(km)))),
     (
         &ROTATE_SEQUENCE_3D,
-        Some(|_, km| simple::read_rotate_sequence_3d(km)),
+        Some(|_, km| leaf(simple::read_rotate_sequence_3d(km))),
     ),
-    (&ROTATE3D, Some(|_, km| simple::read_rotate3d(km))),
-    (&LINEAR1D, Some(|_, km| simple::read_linear1d(km))),
-    (&ORTHO_POLYNOMIAL, Some(compound::read_ortho_polynomial)),
-    (&PLANAR2D, Some(|_, km| simple::read_planar2d(km))),
-    (&POLYNOMIAL, Some(compound::read_polynomial)),
+    (&ROTATE3D, Some(|_, km| leaf(simple::read_rotate3d(km)))),
+    (&LINEAR1D, Some(|_, km| leaf(simple::read_linear1d(km)))),
+    (
+        &ORTHO_POLYNOMIAL,
+        Some(|r, km| leaf(compound::read_ortho_polynomial(r, km))),
+    ),
+    (&PLANAR2D, Some(|_, km| leaf(simple::read_planar2d(km)))),
+    (
+        &POLYNOMIAL,
+        Some(|r, km| leaf(compound::read_polynomial(r, km))),
+    ),
     (
         &SPHERICAL_CARTESIAN,
-        Some(|_, km| simple::read_spherical_cartesian(km)),
+        Some(|_, km| leaf(simple::read_spherical_cartesian(km))),
     ),
     (&FITSWCS_IMAGING, None),
 ];
@@ -207,24 +340,46 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
 ///
 /// # Errors
 ///
-/// [`ErrorCode::Byaml`] if `km` is not a transform the reader knows, and the
-/// errors of the transform's reader.
+/// - [`ErrorCode::Byaml`] if `km` is not a transform the reader knows.
+/// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
+///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
+/// - The errors of the transform's reader.
 // C: ReadTransform (:10925). The `divide` and `fitswcs_imaging` classes,
 // whose C readers keep their operands in the Object's associated KeyMap, have
 // no reader here: each gives the error of `not_yet_ported`.
-pub(super) fn read_transform(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+pub(super) fn read_transform(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
     read_transform_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
 }
 
-fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+    let reader = tri!(transform_reader(km));
+    let mut result = tri!(reader(r, km));
+    match tri!(name_and_inverse(r, km, &mut result)) {
+        Some(subkm) => {
+            let inverse = tri!(read_transform(r, subkm));
+            with_inverse(result, inverse)
+        }
+        None => Ok(result),
+    }
+}
+
+/// The reader of the transform `km`.
+#[inline(never)]
+fn transform_reader(km: &KeyMap) -> AstResult<TransformReader> {
     expect_class(km, "transform", |class| {
         format!("Expected KeyMap to hold a transform but got a {class}")
     })?;
     let class = get_asdf_class(km)?;
     let c = class.as_str();
     let reader: Option<TransformReader> = if is_a_sky_projection(c)? {
-        Some(|_, km| simple::read_sky_projection(km, AngleUnit::Deg, AngleUnit::Deg))
+        Some(|_, km| {
+            leaf(simple::read_sky_projection(
+                km,
+                AngleUnit::Deg,
+                AngleUnit::Deg,
+            ))
+        })
     } else {
         let mut found = None;
         for (test, reader) in TRANSFORM_READERS {
@@ -245,26 +400,25 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
             }
         }
     };
-    let Some(reader) = reader else {
-        return Err(not_yet_ported(c));
-    };
-    let mut result = reader(r, km)?;
+    reader.ok_or_else(|| not_yet_ported(c))
+}
 
+/// Give `result`, read from the transform `km`, the transform's `name`, and
+/// return the transform's explicit `inverse`, if it has one.
+#[inline(never)]
+fn name_and_inverse<'k>(
+    r: &AsdfReader<'_>,
+    km: &'k KeyMap,
+    result: &mut Nested,
+) -> AstResult<Option<&'k KeyMap>> {
     if let Some(name) = get0_c(km, "name", true, None)? {
         if r.preserve_name {
-            result.set_ident(&name);
+            result.map.set_ident(&name);
         } else {
-            result.set_id(&name);
+            result.map.set_id(&name);
         }
     }
-
-    match get0_a(km, "inverse", true, Some("transform"))? {
-        Some(subkm) => {
-            let inverse = read_transform(r, subkm)?;
-            with_inverse(result, inverse)
-        }
-        None => Ok(result),
-    }
+    get0_a(km, "inverse", true, Some("transform"))
 }
 
 /// The Mapping whose forward transformation is that of `result` and whose
@@ -279,8 +433,10 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
 ///
 /// # Errors
 ///
-/// [`ErrorCode::Byaml`] if `inverse` does not have as many inputs as
-/// `result` has outputs and as many outputs as it has inputs.
+/// - [`ErrorCode::Byaml`] if `inverse` does not have as many inputs as
+///   `result` has outputs and as many outputs as it has inputs.
+/// - [`ErrorCode::Yaml`] if the TranMap would nest Mappings deeper than
+///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
 // C: the end of ReadTransform (:10925). The Mapping that is built from two
 // PermMaps or two polynomials is a new one, without the name set on
 // `result`.
@@ -289,7 +445,10 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
 // permutation of `inverse` after inverting it, which is the permutation
 // `inverse` was made with for its own inverse transformation, not its
 // forward one; the port does the same (docs/issues/c-library-quirks.md).
-fn with_inverse(result: DynMapping, mut inverse: DynMapping) -> AstResult<DynMapping> {
+#[inline(never)]
+fn with_inverse(result: Nested, inverse: Nested) -> AstResult<Nested> {
+    let sizes = (result.size, inverse.size);
+    let (result, mut inverse) = (result.map, inverse.map);
     if result.nin() != inverse.nout() || result.nout() != inverse.nin() {
         return Err(read_error(
             ErrorCode::Byaml,
@@ -328,13 +487,13 @@ fn with_inverse(result: DynMapping, mut inverse: DynMapping) -> AstResult<DynMap
         // in a TranMap.
         if nin > ninperm {
             if !inperm.iter().enumerate().all(|(i, &v)| v == i as i64 + 1) {
-                return tran_map(result, inverse);
+                return tran_map(result, inverse, sizes);
             }
             inperm.extend(ninperm as i64 + 1..=nin as i64);
         }
         inperm.truncate(nin);
         check_ncoord("PermMap", nin as i64, outperm.len() as i64)?;
-        return Ok(Box::new(PermMap::new(&inperm, &outperm, &[])?));
+        return Nested::leaf(Box::new(PermMap::new(&inperm, &outperm, &[])?));
     }
 
     let polys = (
@@ -350,7 +509,7 @@ fn with_inverse(result: DynMapping, mut inverse: DynMapping) -> AstResult<DynMap
             (compound::Poly::Cheby(f), compound::Poly::Cheby(i)) => {
                 let (lbnd_f, ubnd_f) = f.domain(true);
                 let (lbnd_i, ubnd_i) = i.domain(false);
-                return Ok(Box::new(ChebyMap::new(
+                return Nested::leaf(Box::new(ChebyMap::new(
                     nin,
                     nout,
                     &coeffs_f,
@@ -362,7 +521,7 @@ fn with_inverse(result: DynMapping, mut inverse: DynMapping) -> AstResult<DynMap
                 )?));
             }
             (compound::Poly::Plain(_), compound::Poly::Plain(_)) => {
-                return Ok(Box::new(PolyMap::new(
+                return Nested::leaf(Box::new(PolyMap::new(
                     nin,
                     nout,
                     &coeffs_f,
@@ -370,20 +529,23 @@ fn with_inverse(result: DynMapping, mut inverse: DynMapping) -> AstResult<DynMap
                 )?));
             }
             // A PolyMap and a ChebyMap are kept apart, in a TranMap.
-            _ => return tran_map(result, inverse),
+            _ => return tran_map(result, inverse, sizes),
         }
     }
 
     if result.equal(inverse.as_ref()) {
-        return Ok(result);
+        return Ok(Nested {
+            map: result,
+            size: sizes.0,
+        });
     }
-    tran_map(result, inverse)
+    tran_map(result, inverse, sizes)
 }
 
 /// The TranMap of `map1`, giving its forward transformation, and `map2`,
-/// giving its inverse, failing as C's constructor fails when either lacks
-/// the transformation it gives.
-fn tran_map(map1: DynMapping, map2: DynMapping) -> AstResult<DynMapping> {
+/// giving its inverse, of sizes `sizes`, failing as C's constructor fails
+/// when either lacks the transformation it gives.
+fn tran_map(map1: DynMapping, map2: DynMapping, sizes: (Size, Size)) -> AstResult<Nested> {
     let missing = |which: &str, direction: &str| {
         AstError::new(
             ErrorCode::Intrd,
@@ -399,7 +561,11 @@ fn tran_map(map1: DynMapping, map2: DynMapping) -> AstResult<DynMapping> {
     if !map2.has_inverse() {
         return Err(missing("second", "inverse"));
     }
-    Ok(Box::new(TranMap::new(map1, map2)?))
+    let size = Size::wrap(sizes.0, sizes.1)?;
+    Ok(Nested {
+        map: Box::new(TranMap::new(map1, map2)?),
+        size,
+    })
 }
 
 /// Check numbers of input and output coordinates of a new Mapping of the
@@ -490,14 +656,14 @@ mod tests {
     #[test]
     fn identity_reads_as_a_unit_map_named_by_its_id() {
         let km = tree("t: !s!asdf/transform/identity-1.2.0 {n_dims: 3, name: ident}");
-        let map = read_transform(&mut reader(), sub(&km, "t")).unwrap();
+        let map = read_transform(&mut reader(), sub(&km, "t")).unwrap().map;
         assert_eq!((map.nin(), map.nout()), (3, 3));
         assert_eq!(map.id(), "ident");
         assert_eq!(map.ident(), "");
 
         let mut r = reader();
         r.preserve_name = true;
-        let map = read_transform(&mut r, sub(&km, "t")).unwrap();
+        let map = read_transform(&mut r, sub(&km, "t")).unwrap().map;
         assert_eq!(map.ident(), "ident");
     }
 

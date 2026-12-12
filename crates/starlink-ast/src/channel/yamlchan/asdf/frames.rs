@@ -33,7 +33,7 @@ use super::class::{
     get1_i, is_a,
 };
 use super::values::{get_time, read_earth_location};
-use super::{AsdfReader, DD2R, MXDIM, expect_class, read_error, read_transform};
+use super::{AsdfReader, DD2R, MXDIM, Nested, Size, expect_class, read_error, read_transform};
 
 /// The FrameSet the GWCS `wcs` object `km` describes.
 ///
@@ -97,7 +97,7 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
 
     let mut map = first.map;
     for (istep, step) in steps.iter().enumerate().skip(1) {
-        let nax_next = map.as_ref().map_or(0, |m| m.nout());
+        let nax_next = map.as_ref().map_or(0, |m| m.map.nout());
         let next = read_step(r, step, istep < nstep - 1, nax_next)?;
 
         // The Mapping to the units of the AST Frame goes at the end of the
@@ -106,9 +106,10 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
         // allow it.
         let totmap = match (map, next.pmap) {
             (Some(map), Some(pmap)) => {
-                Box::new(CmpMap::new(map, pmap, Composition::Series)?) as DynMapping
+                Size::wrap(map.size, Size::of(pmap.as_ref()))?;
+                Box::new(CmpMap::new(map.map, pmap, Composition::Series)?) as DynMapping
             }
-            (Some(map), None) => map,
+            (Some(map), None) => map.map,
             // A step before the last always has a transform: its absence
             // has already been reported.
             (None, _) => {
@@ -120,7 +121,9 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
         };
         let mut totmap = totmap;
         totmap.set_restricted_simplify(true);
-        let simplified = totmap.simplify()?;
+        // The simplification can rebuild the Mapping, so its size is found
+        // again.
+        let simplified = Nested::simplified(totmap.simplify()?)?.map;
         result.add_frame(FrameRef::Current, simplified, next.frame)?;
 
         map = next.map;
@@ -214,7 +217,7 @@ fn get_steps(km: &KeyMap, nstep: usize) -> AstResult<Vec<&KeyMap>> {
 /// Frame's), and that last Mapping on its own.
 pub(super) struct Step {
     pub(super) frame: DynFrame,
-    pub(super) map: Option<DynMapping>,
+    pub(super) map: Option<Nested>,
     pub(super) pmap: Option<DynMapping>,
 }
 
@@ -279,7 +282,7 @@ fn read_step_inner(
     let (stepmap, nax) = match subkm {
         Some(subkm) => {
             let stepmap = read_transform(r, subkm)?;
-            let nax = stepmap.nin();
+            let nax = stepmap.map.nin();
             (Some(stepmap), nax)
         }
         None => (None, nax_hint),
@@ -295,14 +298,18 @@ fn read_step_inner(
 
     let map = match (&axesmap, stepmap) {
         (Some(axesmap), Some(stepmap)) => {
+            let size = Size::wrap(Size::of(axesmap.as_ref()), stepmap.size)?;
             let mut inverse = axesmap.clone_box();
             inverse.invert();
-            let mut cmp = CmpMap::new(inverse, stepmap, Composition::Series)?;
+            let mut cmp = CmpMap::new(inverse, stepmap.map, Composition::Series)?;
             // The CmpMap records the inverted direction; the component itself
             // keeps the axes Mapping's own Invert, as C's re-inversion of the
             // shared Mapping leaves it.
             cmp.set_first_orientation(axesmap.is_inverted());
-            Some(Box::new(cmp) as DynMapping)
+            Some(Nested {
+                map: Box::new(cmp),
+                size,
+            })
         }
         (_, stepmap) => stepmap,
     };

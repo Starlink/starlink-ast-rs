@@ -18,6 +18,8 @@
 // `ReadOrthoPolynomial` (:8710) and the helper `IsPolyMap` (:5925). The
 // fold of an explicit inverse into its transform is in `ReadTransform`,
 // ported in `mod.rs`.
+//
+// The recursive readers keep their frames small as `mod.rs` describes.
 
 use crate::error::{AstResult, ErrorCode};
 use crate::keymap::KeyMap;
@@ -30,7 +32,9 @@ use crate::mappings::{
 use super::class::{error_naming_class, get0_a, get1_a, get1_d, get1_i, is_a};
 use super::simple::{in_context, required, series};
 use super::values::{NdArray, get_quantity_v, get_sequence, read_ndarray};
-use super::{AsdfReader, MXDIM, check_ncoord, expect_class, read_error, read_transform};
+use super::{
+    AsdfReader, MXDIM, Nested, Size, check_ncoord, expect_class, read_error, read_transform,
+};
 
 /// The most coefficients a row of a polynomial's coefficients may hold, and
 /// the most rows, when they are given as a sequence of sequences.
@@ -76,46 +80,82 @@ fn forward_transforms(km: &KeyMap) -> AstResult<Vec<&KeyMap>> {
 /// The Mapping the ASDF `compose` transform `km` describes: its transforms
 /// applied in series, or the one PolyMap or ChebyMap they are equivalent to.
 // C: ReadCompose (:7342).
-pub(super) fn read_compose(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+pub(super) fn read_compose(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
     in_context("compose", read_compose_inner(r, km))
 }
 
-fn read_compose_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
-    expect_class(km, "compose", |class| {
-        format!("Expected KeyMap to hold an ASDF compose but got a {class}")
-    })?;
-    let maps = forward_transforms(km)?;
-    let mut result = read_transform(r, maps[0])?;
+fn read_compose_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+    let maps = tri!(compound_transforms(km, "compose"));
+    let mut result = tri!(read_transform(r, maps[0]));
     for sub in &maps[1..] {
-        let next = read_transform(r, sub)?;
-        result = Box::new(series(result, next)?);
+        let next = tri!(read_transform(r, sub));
+        result = tri!(in_series(result, next));
     }
     is_poly_map(result)
+}
+
+/// The transforms of the `forward` property of the ASDF `compose` or
+/// `concatenate` (`class`) transform `km`.
+#[inline(never)]
+fn compound_transforms<'k>(km: &'k KeyMap, class: &str) -> AstResult<Vec<&'k KeyMap>> {
+    expect_class(km, class, |got| {
+        format!("Expected KeyMap to hold an ASDF {class} but got a {got}")
+    })?;
+    forward_transforms(km)
+}
+
+/// `first` followed by `second`.
+#[inline(never)]
+fn in_series(first: Nested, second: Nested) -> AstResult<Nested> {
+    let size = Size::wrap(first.size, second.size)?;
+    Ok(Nested {
+        map: Box::new(series(first.map, second.map)?),
+        size,
+    })
+}
+
+/// `first` beside `second`.
+#[inline(never)]
+fn in_parallel(first: Nested, second: Nested) -> AstResult<Nested> {
+    let size = Size::wrap(first.size, second.size)?;
+    Ok(Nested {
+        map: Box::new(CmpMap::new(first.map, second.map, Composition::Parallel)?),
+        size,
+    })
 }
 
 /// The Mapping the ASDF `concatenate` transform `km` describes: its
 /// transforms applied in parallel, simplified if that gives a single
 /// Mapping that is not a CmpMap.
 // C: ReadConcatenate (:7448).
-pub(super) fn read_concatenate(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+pub(super) fn read_concatenate(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
     in_context("concatenate", read_concatenate_inner(r, km))
 }
 
-fn read_concatenate_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
-    expect_class(km, "concatenate", |class| {
-        format!("Expected KeyMap to hold an ASDF concatenate but got a {class}")
-    })?;
-    let maps = forward_transforms(km)?;
-    let mut result = read_transform(r, maps[0])?;
+fn read_concatenate_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+    let maps = tri!(compound_transforms(km, "concatenate"));
+    let mut result = tri!(read_transform(r, maps[0]));
     for sub in &maps[1..] {
-        let next = read_transform(r, sub)?;
-        result = Box::new(CmpMap::new(result, next, Composition::Parallel)?);
+        let next = tri!(read_transform(r, sub));
+        result = tri!(in_parallel(result, next));
     }
-    let (smap, result) = simplify_keeping(result)?;
+    simplified_concatenate(result)
+}
+
+/// The Mapping a `concatenate` gives for its transforms applied in parallel,
+/// `result`: `result`, or its simplification if that is a single Mapping that
+/// is not a CmpMap.
+#[inline(never)]
+fn simplified_concatenate(result: Nested) -> AstResult<Nested> {
+    let (smap, map) = simplify_keeping(result.map)?;
     if smap.as_any().is::<CmpMap>() {
-        Ok(result)
+        // The Mapping as built, whose size is known.
+        Ok(Nested {
+            map,
+            size: result.size,
+        })
     } else {
-        Ok(smap)
+        Nested::simplified(smap)
     }
 }
 
@@ -208,8 +248,9 @@ impl<'a> Poly<'a> {
 /// CmpMap of a PermMap that copies its inputs to each of several polynomials
 /// of one output, of the same class, applied in parallel.
 // C: IsPolyMap (:5925).
-fn is_poly_map(map: DynMapping) -> AstResult<DynMapping> {
-    let Some(cmp) = map.as_any().downcast_ref::<CmpMap>() else {
+#[inline(never)]
+fn is_poly_map(map: Nested) -> AstResult<Nested> {
+    let Some(cmp) = map.map.as_any().downcast_ref::<CmpMap>() else {
         return Ok(map);
     };
     // C clears the CmpMap's Invert to look at its components as made.
@@ -296,13 +337,14 @@ fn is_poly_map(map: DynMapping) -> AstResult<DynMapping> {
             }
         }
     }
-    if ischeby {
-        Ok(Box::new(ChebyMap::new(
+    let poly: DynMapping = if ischeby {
+        Box::new(ChebyMap::new(
             nin_perm, nmap, &terms, None, &lbnd, &ubnd, None, None,
-        )?))
+        )?)
     } else {
-        Ok(Box::new(PolyMap::new(nin_perm, nmap, &terms, None)?))
-    }
+        Box::new(PolyMap::new(nin_perm, nmap, &terms, None)?)
+    };
+    Nested::leaf(poly)
 }
 
 /// The Mapping the ASDF `fix_inputs` transform `km` describes: its
@@ -311,28 +353,46 @@ fn is_poly_map(map: DynMapping) -> AstResult<DynMapping> {
 ///
 /// # Errors
 ///
-/// [`ErrorCode::Byaml`] if `km` is not a fix_inputs, if `forward` does not
-/// hold the transform and the keys and values, if the keys and values
-/// differ in number, or if a key repeats another or names no input of the
-/// transform.
+/// - [`ErrorCode::Byaml`] if `km` is not a fix_inputs, if `forward` does not
+///   hold the transform and the keys and values, if the keys and values
+///   differ in number, or if a key repeats another or names no input of the
+///   transform.
+/// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
+///   [`MAX_YAML_MAPPING_NESTING`](crate::constants::MAX_YAML_MAPPING_NESTING) or
+///   combine more than [`MAX_YAML_MAPPINGS`](crate::constants::MAX_YAML_MAPPINGS).
 // C: ReadFixInputs (:7938).
-pub(super) fn read_fix_inputs(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+pub(super) fn read_fix_inputs(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
     in_context("fix_inputs", read_fix_inputs_inner(r, km))
 }
 
-fn read_fix_inputs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+fn read_fix_inputs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+    let (transform, fixed) = tri!(fix_inputs_forward(km));
+    let map = tri!(read_transform(r, transform));
+    fix_inputs(km, fixed, map)
+}
+
+/// The transform of the ASDF `fix_inputs` transform `km`, and the mapping
+/// holding its keys and values.
+#[inline(never)]
+fn fix_inputs_forward(km: &KeyMap) -> AstResult<(&KeyMap, &KeyMap)> {
     expect_class(km, "fix_inputs", |class| {
         format!("Expected KeyMap to hold an ASDF fix_inputs but got a {class}")
     })?;
     let subkm = get1_a(km, "forward", false, -2)?.unwrap_or_default();
-    let (Some(transform), Some(fixed)) = (subkm.first(), subkm.get(1)) else {
+    let (Some(&transform), Some(&fixed)) = (subkm.first(), subkm.get(1)) else {
         return Err(read_error(
             ErrorCode::Inter,
             "A fix_inputs 'forward' has the wrong length (internal AST programming error).",
         ));
     };
-    let map = read_transform(r, transform)?;
+    Ok((transform, fixed))
+}
 
+/// The Mapping `map`, read from the transform of the ASDF `fix_inputs`
+/// transform `km`, with the inputs the keys of `fixed` name fixed at its
+/// values.
+#[inline(never)]
+fn fix_inputs(km: &KeyMap, fixed: &KeyMap, map: Nested) -> AstResult<Nested> {
     // The keys may be strings in ASDF; only integers are read.
     let keys = get1_i(fixed, "keys", false, MXDIM as i32)?.unwrap_or_default();
     let values = get1_d(fixed, "values", false, MXDIM as i32)?.unwrap_or_default();
@@ -353,7 +413,7 @@ fn read_fix_inputs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMa
     // Each key must name a different input of the transform; the keys are
     // checked in turn, each first for its range and then against the keys
     // before it.
-    let nout = map.nin();
+    let nout = map.map.nin();
     for (ikey, &key) in keys.iter().enumerate() {
         if usize::try_from(key).map_or(true, |k| k >= nout) {
             return Err(error_naming_class(km, ErrorCode::Byaml, |class| {
@@ -395,7 +455,11 @@ fn read_fix_inputs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMa
         Some(&outperm),
         &values,
     )?;
-    Ok(Box::new(series(Box::new(pmap), map)?))
+    let size = Size::wrap(Size::ONE, map.size)?;
+    Ok(Nested {
+        map: Box::new(series(Box::new(pmap), map.map)?),
+        size,
+    })
 }
 
 /// The Mapping the ASDF `polynomial` transform `km` describes.
@@ -679,7 +743,7 @@ mod tests {
             preserve_name: false,
             _read: PhantomData,
         };
-        read_transform(&mut r, sub(&km, "t"))
+        read_transform(&mut r, sub(&km, "t")).map(|n| n.map)
     }
 
     fn refused(text: &str, message: &str) {
