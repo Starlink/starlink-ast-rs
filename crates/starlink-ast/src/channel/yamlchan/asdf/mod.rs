@@ -12,8 +12,8 @@
 //! by its `name` property: the Mapping's Ident with
 //! [PreserveName](super::YamlChan::preserve_name) set, else its ID.
 
-// C: yamlchan.c `YamlToAst` (:19422), `ReadTransform` (:10820) and
-// `ReadIdentity` (:8227); the class tests and getters are in `class.rs`, the
+// C: yamlchan.c `YamlToAst` (:19558), `ReadTransform` (:10925) and
+// `ReadIdentity` (:8303); the class tests and getters are in `class.rs`, the
 // value readers in `values.rs`, the frames in `frames.rs` and the other
 // transforms that hold no transform in `simple.rs`.
 //
@@ -118,7 +118,7 @@ pub(super) fn expect_class(
 /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does not
 ///   read.
 /// - The errors of the class tests and of reading the `wcs`.
-// C: YamlToAst (:19422), after it has settled the encoding.
+// C: YamlToAst (:19558), after it has settled the encoding.
 pub(super) fn yaml_to_ast(
     r: &mut AsdfReader<'_>,
     km: &KeyMap,
@@ -169,7 +169,7 @@ type TransformReader = fn(&mut AsdfReader<'_>, &KeyMap) -> AstResult<DynMapping>
 /// The transform classes other than the sky projections, in the order the
 /// reader tests them, each with its reader, or `None` for a class whose
 /// reader this port does not have yet.
-// C: the chain of class tests in ReadTransform (:10820), after
+// C: the chain of class tests in ReadTransform (:10925), after
 // IsASkyProjection.
 const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
     (&IDENTITY, Some(|_, km| read_identity(km))),
@@ -209,7 +209,7 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
 ///
 /// [`ErrorCode::Byaml`] if `km` is not a transform the reader knows, and the
 /// errors of the transform's reader.
-// C: ReadTransform (:10820). The `divide` and `fitswcs_imaging` classes,
+// C: ReadTransform (:10925). The `divide` and `fitswcs_imaging` classes,
 // whose C readers keep their operands in the Object's associated KeyMap, have
 // no reader here: each gives the error of `not_yet_ported`.
 pub(super) fn read_transform(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
@@ -281,7 +281,7 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
 ///
 /// [`ErrorCode::Byaml`] if `inverse` does not have as many inputs as
 /// `result` has outputs and as many outputs as it has inputs.
-// C: the end of ReadTransform (:10820). The Mapping that is built from two
+// C: the end of ReadTransform (:10925). The Mapping that is built from two
 // PermMaps or two polynomials is a new one, without the name set on
 // `result`.
 //
@@ -436,7 +436,7 @@ fn unit_map(n: i32) -> AstResult<UnitMap> {
 /// # Errors
 ///
 /// [`ErrorCode::Byaml`] if `km` is not an identity or has no `n_dims`.
-// C: ReadIdentity (:8227).
+// C: ReadIdentity (:8303).
 fn read_identity(km: &KeyMap) -> AstResult<DynMapping> {
     read_identity_inner(km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'identity' object."))

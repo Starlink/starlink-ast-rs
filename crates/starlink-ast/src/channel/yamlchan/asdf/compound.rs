@@ -13,9 +13,9 @@
 //! one output applied in parallel, the form in which a polynomial of several
 //! outputs is written, is read back as that one PolyMap or ChebyMap.
 
-// C: yamlchan.c `ReadCompose` (:7306), `ReadConcatenate` (:7407),
-// `ReadFixInputs` (:7890), `ReadPoly` (:8779), `ReadPolynomial` (:9096),
-// `ReadOrthoPolynomial` (:8634) and the helper `IsPolyMap` (:5890). The
+// C: yamlchan.c `ReadCompose` (:7342), `ReadConcatenate` (:7448),
+// `ReadFixInputs` (:7938), `ReadPoly` (:8855), `ReadPolynomial` (:9187),
+// `ReadOrthoPolynomial` (:8710) and the helper `IsPolyMap` (:5925). The
 // fold of an explicit inverse into its transform is in `ReadTransform`,
 // ported in `mod.rs`.
 
@@ -75,7 +75,7 @@ fn forward_transforms(km: &KeyMap) -> AstResult<Vec<&KeyMap>> {
 
 /// The Mapping the ASDF `compose` transform `km` describes: its transforms
 /// applied in series, or the one PolyMap or ChebyMap they are equivalent to.
-// C: ReadCompose (:7306).
+// C: ReadCompose (:7342).
 pub(super) fn read_compose(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
     in_context("compose", read_compose_inner(r, km))
 }
@@ -96,7 +96,7 @@ fn read_compose_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMappi
 /// The Mapping the ASDF `concatenate` transform `km` describes: its
 /// transforms applied in parallel, simplified if that gives a single
 /// Mapping that is not a CmpMap.
-// C: ReadConcatenate (:7407).
+// C: ReadConcatenate (:7448).
 pub(super) fn read_concatenate(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
     in_context("concatenate", read_concatenate_inner(r, km))
 }
@@ -207,7 +207,7 @@ impl<'a> Poly<'a> {
 /// `map`, or the PolyMap or ChebyMap it is equivalent to if it is a series
 /// CmpMap of a PermMap that copies its inputs to each of several polynomials
 /// of one output, of the same class, applied in parallel.
-// C: IsPolyMap (:5890).
+// C: IsPolyMap (:5925).
 fn is_poly_map(map: DynMapping) -> AstResult<DynMapping> {
     let Some(cmp) = map.as_any().downcast_ref::<CmpMap>() else {
         return Ok(map);
@@ -315,7 +315,7 @@ fn is_poly_map(map: DynMapping) -> AstResult<DynMapping> {
 /// hold the transform and the keys and values, if the keys and values
 /// differ in number, or if a key repeats another or names no input of the
 /// transform.
-// C: ReadFixInputs (:7890).
+// C: ReadFixInputs (:7938).
 pub(super) fn read_fix_inputs(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
     in_context("fix_inputs", read_fix_inputs_inner(r, km))
 }
@@ -399,7 +399,7 @@ fn read_fix_inputs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMa
 }
 
 /// The Mapping the ASDF `polynomial` transform `km` describes.
-// C: ReadPolynomial (:9096).
+// C: ReadPolynomial (:9187).
 pub(super) fn read_polynomial(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
     in_context("polynomial", read_polynomial_inner(r, km))
 }
@@ -412,7 +412,7 @@ fn read_polynomial_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMa
 }
 
 /// The Mapping the ASDF `ortho_polynomial` transform `km` describes.
-// C: ReadOrthoPolynomial (:8634).
+// C: ReadOrthoPolynomial (:8710).
 pub(super) fn read_ortho_polynomial(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
     in_context("ortho_polynomial", read_ortho_polynomial_inner(r, km))
 }
@@ -534,7 +534,7 @@ fn corners(array: &NdArray, what: &str, ndim: usize) -> AstResult<([f64; 2], [f6
 /// [`ErrorCode::Byaml`] if the coefficients are absent, are not an array of
 /// one or two axes, or have rows of differing lengths, or if the domain or
 /// window is not one pair of values per input.
-// C: ReadPoly (:8779).
+// C: ReadPoly (:8855).
 //
 // For an ortho_polynomial C builds the ChebyMap that has the domain only
 // when the window is [-1,1] on each axis of the polynomial. Otherwise C

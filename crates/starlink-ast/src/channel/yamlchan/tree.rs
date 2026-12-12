@@ -25,9 +25,9 @@
 //! deep, and its anchors and aliases may copy at most [`MAX_COPIED_VALUES`]
 //! values in all; both limits are the port's own.
 
-// C: yamlchan.c ReadValues (:11085), ReadYAMLMapping (:11688), ReadYAMLItem
-// (:11626), ReadYAMLEvent (:11466), ReadYAMLSequence (:11793), ReadYAMLAlias
-// (:11406), StoreAnchor (:13053) and PutIntoKeyMap (:6666), one function each.
+// C: yamlchan.c ReadValues (:11221), ReadYAMLMapping (:11824), ReadYAMLItem
+// (:11762), ReadYAMLEvent (:11602), ReadYAMLSequence (:11929), ReadYAMLAlias
+// (:11542), StoreAnchor (:13189) and PutIntoKeyMap (:6701), one function each.
 // The work the recursive ones do around their recursive calls is in functions
 // of its own, kept out of line, so that the frames held across the recursion
 // stay small enough for YAML nested `MAX_YAML_NESTING` deep to be read on a
@@ -91,7 +91,7 @@ pub(crate) const MAX_COPIED_VALUES: usize = 100_000;
 
 /// The state of one read.
 // C: the YamlChan fields `anchors`, `gotwcs` and `defenc`, which `Read`
-// (:1238) resets at the start of every read; `depth` and `copied_values` count
+// (:1272) resets at the start of every read; `depth` and `copied_values` count
 // towards the port's own limits.
 #[derive(Debug)]
 pub(super) struct ReadState {
@@ -145,7 +145,7 @@ fn read_error(code: ErrorCode, text: &str) -> AstError {
 ///   whose top level is a mapping, or a limit is exceeded.
 /// - [`ErrorCode::Lyaml`] if the YAML parser fails.
 /// - [`ErrorCode::Basdf`] for an alias to an anchor that names no entry.
-// C: ReadValues (:11085).
+// C: ReadValues (:11221).
 pub(super) fn read_values(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -260,7 +260,7 @@ fn nested_too_deep() -> AstError {
 
 /// The KeyMap holding the YAML mapping whose start event has just been read,
 /// reading up to and including its end event.
-// C: ReadYAMLMapping (:11688). C's test for a key with no text cannot fail
+// C: ReadYAMLMapping (:11824). C's test for a key with no text cannot fail
 // here, as a scalar event always has a value.
 fn read_yaml_mapping(
     events: &mut EventReader<'_>,
@@ -307,7 +307,7 @@ fn sorted_key_map() -> Box<KeyMap> {
 
 /// Read the value of the item `id` of a YAML mapping, whose key has just been
 /// read, into `km`.
-// C: ReadYAMLItem (:11626).
+// C: ReadYAMLItem (:11762).
 fn read_yaml_item(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -320,7 +320,7 @@ fn read_yaml_item(
 
 /// Store under `id` in `km` the value that `event` starts, reading the rest of
 /// it, and record it under the event's anchor if it has one.
-// C: ReadYAMLEvent (:11466).
+// C: ReadYAMLEvent (:11602).
 fn read_yaml_event(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -458,7 +458,7 @@ fn store_scalar(km: &mut KeyMap, id: &str, text: String) -> AstResult<()> {
 /// element `i`, counted from zero, and [`ASDF_CLASS_KEY`] set to `<sequence>`.
 /// If `km` already holds `id`, the sequence is an element of an enclosing one,
 /// and is appended to it as such a KeyMap.
-// C: ReadYAMLSequence (:11793).
+// C: ReadYAMLSequence (:11929).
 fn read_yaml_sequence(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -649,7 +649,7 @@ fn missing_element(key: &str) -> AstError {
 }
 
 /// Store under `id` in `km` a copy of the entry `anchor` names.
-// C: ReadYAMLAlias (:11406). The copy is checked against the port's limits
+// C: ReadYAMLAlias (:11542). The copy is checked against the port's limits
 // before it is made.
 fn read_yaml_alias(
     state: &mut ReadState,
@@ -675,7 +675,7 @@ fn read_yaml_alias(
 
 /// Record a copy of the entry `id` of `km` as the value of `anchor`, replacing
 /// any value it had; nothing is done if `anchor` is `None`.
-// C: StoreAnchor (:13053). The copy is checked against the port's limit
+// C: StoreAnchor (:13189). The copy is checked against the port's limit
 // before it is made.
 fn store_anchor(
     state: &mut ReadState,
@@ -718,7 +718,7 @@ fn count_copy(copied: &mut usize, km: &KeyMap, key: &str) -> AstResult<usize> {
 /// as below, the value is appended to that entry, which becomes a vector.
 /// Otherwise it is stored as a new entry, under `id` if that is free and else
 /// under the first free key of `id%1%`, `id%2%`, ….
-// C: PutIntoKeyMap (:6666). As in C, the last key stored counts as made from
+// C: PutIntoKeyMap (:6701). As in C, the last key stored counts as made from
 // `id` if it is at least three bytes longer than `id`, has a `%` at the length
 // of `id` and ends with `%`, whatever it starts with. Finding a free key tries
 // each candidate in turn, so storing a key repeated n times is quadratic in n,

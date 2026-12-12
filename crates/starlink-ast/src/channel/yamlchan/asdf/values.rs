@@ -5,9 +5,9 @@
 //! arrays (an ndarray, or a sequence of sequences), quantities with units,
 //! times and positions on the Earth.
 
-// C: yamlchan.c `ReadNDArray` (:8518), `ReadSequence` (:9752),
-// `GetQuantity` (:4413), `GetQuantityV` (:4520), `GetTime` (:4892) and
-// `ReadEarthLocation` (:7801). C passes the YamlChan to the array readers but
+// C: yamlchan.c `ReadNDArray` (:8594), `ReadSequence` (:9853),
+// `GetQuantity` (:4447), `GetQuantityV` (:4554), `GetTime` (:4927) and
+// `ReadEarthLocation` (:7849). C passes the YamlChan to the array readers but
 // none of them uses it, so the port does not.
 
 use crate::constants::BAD_VALUE;
@@ -41,7 +41,7 @@ pub(super) struct NdArray {
 ///   if the quantity has no value or unit, or if its unit cannot be
 ///   converted to `unit`.
 /// - The KeyMap's error if the property is not a mapping.
-// C: GetQuantity (:4413).
+// C: GetQuantity (:4447).
 pub(super) fn get_quantity(
     km: &KeyMap,
     name: &str,
@@ -100,7 +100,7 @@ fn unconvertible(name: &str, qunit: &str, unit: &str) -> AstError {
 /// # Errors
 ///
 /// As for [`get_quantity`], and those of [`read_ndarray`].
-// C: GetQuantityV (:4520). C converts the units of a bad scalar value with
+// C: GetQuantityV (:4554). C converts the units of a bad scalar value with
 // an element count it never set; the port converts nothing for it.
 pub(super) fn get_quantity_v(
     km: &KeyMap,
@@ -154,7 +154,7 @@ pub(super) fn get_quantity_v(
 /// - [`ErrorCode::Byaml`] if `km` is not an ndarray, if its values are not
 ///   inline, and for the errors of [`read_sequence`].
 /// - The KeyMap's error if a value is not a number.
-// C: ReadNDArray (:8518).
+// C: ReadNDArray (:8594).
 pub(super) fn read_ndarray(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
     read_ndarray_inner(km, mxdim)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'ndarray' object."))
@@ -207,7 +207,7 @@ fn read_ndarray_inner(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
 /// [`ErrorCode::Byaml`], following any error that is its cause, if `km` is
 /// not a sequence, if its keys do not describe a whole array of at most
 /// `mxdim` (and at most 10) axes, or a value is not a number.
-// C: ReadSequence (:9752). C sorts the keys by setting SortBy on the KeyMap
+// C: ReadSequence (:9853). C sorts the keys by setting SortBy on the KeyMap
 // itself, which the read never looks at again; the port sorts the keys
 // without changing the KeyMap.
 pub(super) fn read_sequence(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArray> {
@@ -342,7 +342,7 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
 /// property is absent or empty and `usedef` is false, if a scalar is asked
 /// for and a vector found, and for the errors of [`read_sequence`] and of
 /// reading the numbers.
-// C: GetSequence (:4686). C allocates the flat sequence's values by its
+// C: GetSequence (:4720). C allocates the flat sequence's values by its
 // length, so a sequence of no values gives no array, as an absent one does.
 pub(super) fn get_sequence(
     km: &KeyMap,
@@ -449,7 +449,7 @@ fn skip_blanks(text: &str) -> &str {
 ///   the format is not one of `iso`, `byear`, `jyear`, `jd` and `mjd`, or
 ///   the value cannot be read as a time.
 /// - [`ErrorCode::Attin`] for a time scale the TimeFrame does not know.
-// C: GetTime (:4892). C decides whether to put `B`, `J`, `JD ` or `MJD `
+// C: GetTime (:4927). C decides whether to put `B`, `J`, `JD ` or `MJD `
 // before the value by testing the format, not the value, against those
 // letters, so it never does.
 pub(super) fn get_time(km: &KeyMap, name: &str, frm: &dyn Frame) -> AstResult<f64> {
@@ -570,7 +570,7 @@ fn time_scale(text: &str) -> AstResult<TimeScale> {
 ///
 /// [`ErrorCode::Byaml`] if `km` is not an earth location, names another
 /// ellipsoid, or lacks a coordinate in units of length.
-// C: ReadEarthLocation (:7801). ERFA's eraGc2gd gives -1e9 for each value on
+// C: ReadEarthLocation (:7849). ERFA's eraGc2gd gives -1e9 for each value on
 // failure, which C stores; the port does the same.
 pub(super) fn read_earth_location(km: &KeyMap, frm: &mut SkyFrame) -> AstResult<()> {
     read_earth_location_inner(km, frm)
