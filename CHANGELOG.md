@@ -161,6 +161,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: a Plot label that would not be drawn (empty text or a zero up-vector) no longer fails the test of whether it overlaps the labels already drawn with `ErrorCode::Inter`; it overlaps nothing and is not kept, as in the C library since Starlink/ast PR 132.
 - `starlink-ast`: reading an IntraMap dump through an XmlChan no longer reports its Purp, Auth and Cntact as unrecognized.
 - `starlink-ast`: a PolyMap read from a Full=1 dump no longer has IterInv set from the default value the dump records.
 - `starlink-ast`: `regions::mask` honors the Closed attribute when it masks the inside of a Region: the inside mask holds exactly the pixels whose centers the Region contains, so a center on the boundary of a closed Region (the default) is masked and one on the boundary of an open Region is not, as the C library at `8f08a9bd` masks them.

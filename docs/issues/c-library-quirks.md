@@ -205,7 +205,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The port refuses a MathMap expression nested more than 100 deep, which C compiles](#the-port-refuses-a-mathmap-expression-nested-more-than-100-deep-which-c-compiles)
 - [The port refuses any count in a dump that needs more than 9999999 values](#the-port-refuses-any-count-in-a-dump-that-needs-more-than-9999999-values)
 - [`Frame::unformat` reads numbers as the C library's `sscanf` does, which varies between libraries](#frameunformat-reads-numbers-as-the-c-librarys-sscanf-does-which-varies-between-libraries)
-- [CmpMap `Rate` chain-rule override is defined but never installed](#cmpmap-rate-chain-rule-override-is-defined-but-never-installed)
+- [CmpMap has no `Rate` of its own: the numerical estimate is used](#cmpmap-has-no-rate-of-its-own-the-numerical-estimate-is-used)
 - [FrameSet variants: stored FrameSet-side, not on the Frame (Rust divergence)](#frameset-variants-stored-frameset-side-not-on-the-frame-rust-divergence)
 - [KeyMap `MapSz` records collision history, so identical KeyMaps can serialize differently](#keymap-mapsz-records-collision-history-so-identical-keymaps-can-serialize-differently)
 - [`CheckCircle`'s `AST__KYCIR` guard has no Rust counterpart](#checkcircles-ast__kycir-guard-has-no-rust-counterpart)
@@ -1438,11 +1438,12 @@ Resolved when upstream accumulates in a wider type or clamps explicitly.
 
 `RebinSeq<X>` (`mapping.c`, `MAKE_REBINSEQ`) reports a bad argument and carries on: with `AST__REBININIT` it still zeroes the output, the weights and the count, and with `AST__REBINEND` it still normalizes the sums.
 Its checks for a missing weights array or count are made whatever the status, so their AST__BDPAR replaces an earlier error's status.
-When no input pixel has been used, normalization reports AST__BADIN (only if no error came first) and then reads an uninitialized effective number of pixels for every output pixel; on the supported platforms every output pixel then comes out bad, as it should with nothing added.
+When no input pixel has been used, normalization reports AST__BADIN (only if no error came first) and then gives every output pixel an effective number of pixels of zero, so every output pixel comes out bad, as it should with nothing added.
+Upstream `bf232f65` initializes the effective number of pixels to zero; before it the value was read uninitialized, with the same all-bad output on the supported platforms.
 
-The port mirrors the first two in `rebin_seq` (`crates/starlink-ast/src/mappings/rebin/mod.rs`) and takes the uninitialized value as zero in `normalise`, which gives the same all-bad output.
+The port mirrors the first two in `rebin_seq` (`crates/starlink-ast/src/mappings/rebin/mod.rs`) and takes the effective number of pixels as zero in `normalise`, as C now does.
 `errors_match_c` in `crates/starlink-ast/tests/test_rebinseq_oracle.rs` records the output, weights and count after each error, and the `nothing_used` cases there pin the all-bad output; both fail if normalization is skipped.
-Resolved when upstream returns before touching the arrays, or initializes the effective number of pixels.
+Resolved when upstream returns before touching the arrays.
 
 ### The `astAxAngle` documentation gives a 2-D range of -PI/2 to +PI/2
 
@@ -2967,52 +2968,20 @@ The port follows `strtod`, and `tests/test_axis_unformat.rs` pins it with a corp
 **Decision:** follow `strtod`.
 A coordinate string with a dangling exponent marker is malformed input, and choosing one library's reading is better than leaving the port to `f64::parse`, which matches neither.
 
-### CmpMap `Rate` chain-rule override is defined but never installed
+### CmpMap has no `Rate` of its own: the numerical estimate is used
 
-**C location:** `cmpmap.c:2997` defines `static double Rate(...)` (the
-CmpMap-specific chain-rule rate-of-change override), but
-`astInitCmpMapVtab` (`cmpmap.c:887-893`) deliberately leaves it
-*unregistered*:
+**C location:** `astInitCmpMapVtab` (`cmpmap.c:1125`) leaves the Mapping class's `Rate` in place, with a comment saying that a CmpMap-specific implementation proved immensely slow.
+Until upstream `e754a114` the file still carried that chain-rule `Rate` (the sum of component-rate products for series, dispatch to the owning component with an exact 0.0 across components for parallel), defined but never installed.
+`e754a114` deleted it, and upstream `docs/issues/2026-12-11-cmpmap-exact-rate.md` (`f1c7f6ec`) keeps the code and its history for a later decision.
 
-```c
-/* For some reason the CmpMap implementation of astRate can be immensely
-   slow for complex Mapping, so it's currently disable until such time as
-   I have time to sort it out.
+**Observed:** every `astRate` on a CmpMap runs the generic numerical differentiation over the *whole* composition.
+This was confirmed, while the uninstalled function still existed, by instrumenting `astRate_`'s vtable dispatch and the function's entry against `libast` built with cmake: the dispatch reaches `astRate_(class=CmpMap)` but the CmpMap `Rate` body was never entered.
 
-   mapping->Rate = Rate;
-*/
-```
+**Consequence:** anyone porting or reasoning about `astRate` on a CmpMap must use the whole-map numeric path.
+A port of the chain rule would *diverge* from the oracle: it was measured to shift the FELO/VOPT-F2W spectral CDELT3 produced by `FitsFromStore` by ~1e-7 (the per-component numeric rates multiply to a slightly different residue than differentiating the composition once), which is enough to flip a FITS `CDELT3` comment from "Pixel size" back to the stale input "Channel width (m/s)".
 
-**Observed:** because `mapping->Rate = Rate` is commented out, the
-CmpMap vtable keeps the inherited base `Mapping::Rate`. Every
-`astRate` on a CmpMap therefore runs the generic numerical
-differentiation over the *whole* composition — the analytic
-chain-rule `Rate` body (sum of component-rate products for series,
-owning-component dispatch returning exact 0.0 across components for
-parallel) is dead code. Confirmed by instrumenting `astRate_`'s
-vtable dispatch and the `Rate` function entry against `libast` built
-with cmake: the dispatch reaches `astRate_(class=CmpMap)` but the
-CmpMap `Rate` body is never entered.
-
-**Consequence:** the documented "CmpMap chain-rules its components"
-behavior is not what the library actually does. Anyone porting or
-reasoning about `astRate` on a CmpMap must use the whole-map numeric
-path, not the override. A faithful port of the override would
-*diverge* from the oracle — measured to shift the FELO/VOPT-F2W
-spectral CDELT3 produced by `FitsFromStore` by ~1e-7 (the override's
-per-component numeric rates multiply to a slightly different residue
-than differentiating the composition once), which is enough to flip a
-FITS `CDELT3` comment from "Pixel size" back to the stale input
-"Channel width (m/s)".
-
-**Rust mirror:** `CmpMap::rate` in
-`crates/starlink-ast/src/mappings/cmpmap.rs` calls `numeric_rate` on the
-whole composition (matching the installed base behavior) and does
-**not** implement the chain-rule override. The method carries a
-TODO noting the override could be revisited (potentially faster and
-more accurate) if we ever choose to diverge from C, but it must then
-be benchmarked against the C author's "immensely slow" warning and
-gated so fixtures still pass.
+**Rust mirror:** `CmpMap::rate` in `crates/starlink-ast/src/mappings/cmpmap.rs` calls `numeric_rate` on the whole composition, as C does, and has no chain-rule override.
+If upstream installs an exact `Rate`, the port follows it, and the FELO/VOPT-F2W references change with it.
 
 ### FrameSet variants: stored FrameSet-side, not on the Frame (Rust divergence)
 
