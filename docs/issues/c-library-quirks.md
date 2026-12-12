@@ -215,7 +215,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan folds an explicit PermMap inverse with the wrong inverse permutation](#yamlchan-folds-an-explicit-permmap-inverse-with-the-wrong-inverse-permutation)
 - [YamlChan folds a `constant` with an explicit inverse into a PermMap with no constants](#yamlchan-folds-a-constant-with-an-explicit-inverse-into-a-permmap-with-no-constants)
 - [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
-- [YamlChan reads the rows of an array of more than ten rows out of order](#yamlchan-reads-the-rows-of-an-array-of-more-than-ten-rows-out-of-order)
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
 
@@ -241,6 +240,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ### [Resolved upstream](#resolved-upstream)
 
+- [RESOLVED (reference branch 77f751b4): YamlChan reads the rows of an array of more than ten rows out of order](#resolved-reference-branch-77f751b4-yamlchan-reads-the-rows-of-an-array-of-more-than-ten-rows-out-of-order)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
 - [RESOLVED (upstream cba0743a): DssMap's inverse gives a far-side sky position a pixel position](#resolved-upstream-cba0743a-dssmaps-inverse-gives-a-far-side-sky-position-a-pixel-position)
@@ -2785,6 +2785,8 @@ So a step whose transform is either projection is refused before its reader is r
 The YAML corpus rows `rejected/proj-healpix` and `rejected/proj-healpix-polar` in `crates/starlink-ast/tests/fixtures/yaml/` hold C's refusal; the port's class tests are to mirror it.
 A C fix: add the two classes to `IsACylindrical` (or a family of their own); the two rows would then read as WcsMaps and move to the object rows.
 
+Upstream pull request 91 (Starlink/ast, open, not merged) adds the two classes to `IsASkyProjection` (its commit `06241a57`), which changes this behavior; the port follows when the pin moves past it.
+
 ### YamlChan refuses the `barycentricmeanecliptic` reference frame it documents
 
 C location: `yamlchan.c` `MAKE_TEST(Ecliptic,astropy/coordinates/frames,1,0)` (:5492) and `IsA` (:5339), at upstream f0b825e2.
@@ -2804,6 +2806,8 @@ The `mjd` format is read correctly only because the number is an MJD, and a valu
 The YAML corpus rows `obstime-byear`, `obstime-jyear` and `obstime-jd` hold C's Epochs, and `obstime-mjd` and `obstime-iso` the correct ones; the port's `get_time` is to mirror them.
 A C fix: test `value`, not `format`, in the four conditions; the three rows would then give Epochs of 1960.5 and the JD's date, and regenerating them exposes the change.
 
+Upstream pull request 91 (Starlink/ast, open, not merged) tests the value in the four conditions (its commit `e5372e0b`, comparing three letters for `MJD`), which changes this behavior; the port follows when the pin moves past it.
+
 ### YamlChan reports a minor version that is too new as one that is too old
 
 C location: `yamlchan.c`, the leaf-class `MAKE_TEST` macro (:5414-5417), at upstream f0b825e2.
@@ -2812,6 +2816,8 @@ A leaf class is refused when the minor version of its tag is greater than the la
 The test of the classes with subclasses (:5543-5547) refuses a minor version smaller than its number with the same text, which is right there.
 The port is to give C's text, as the error texts are C's verbatim.
 A C fix: say "at most" in the leaf-class message; the row's `.error` would change with it.
+
+Upstream pull request 91 (Starlink/ast, open, not merged) says "at most" in the leaf-class message (its commit `34837ad5`), which changes this behavior; the port follows when the pin moves past it. The same commit also changes the message of the classes with subclasses, where a minor version is refused for being too small, to "at most", which is not right there; no class with subclasses has a minimum minor version above 0, so no document reaches it.
 
 ### A YamlChan dump with VerboseRead or PreserveName set cannot be read back
 
@@ -2956,18 +2962,6 @@ A C fix: build the WinMap before resetting the corners, or use separate arrays f
 
 **Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d-window`.
 
-### YamlChan reads the rows of an array of more than ten rows out of order
-
-C location: `yamlchan.c` `ReadSequence` (:9859, the `SortBy=KeyUp` at :9953), at upstream 8a8f7e80.
-
-The YAML reader stores each row of a nested sequence under its own key, `data_0`, `data_1` and so on, and `ReadSequence` collects the rows by walking the keys with the KeyMap sorted by `SortBy=KeyUp`.
-That sort compares the keys as strings, so `data_10` and `data_11` come before `data_2`, and an array of more than ten rows is read with its rows in the order 0, 1, 10, 11, 2, 3, ….
-An ndarray of polynomial coefficients of shape [12, 2] whose rows are `[1, 0]` to `[12, 0]` gives a PolyMap whose first coefficients are 1, 2, 11, 12, 3, … rather than 1 to 12.
-Every array read through `ReadSequence` is affected: an ndarray's `data`, a domain or window, and a quantity's value.
-A C fix: walk the row keys in numerical order of their indices, for instance by building each key from its index rather than sorting.
-
-**Rust behavior (mirror):** the port's `read_sequence_inner` walks the keys in the same string order; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/polynomial-twelve-rows.asdf`.
-
 ### YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial
 
 C location: `yamlchan.c` `ReadOrthoPolynomial` (:8716) and `ReadPoly` (:8861), at upstream 8a8f7e80.
@@ -2978,6 +2972,8 @@ The writer always writes `polynomial_type: chebyshev`, so a document the C libra
 A C fix: refuse a `polynomial_type` other than `chebyshev` with `AST__BYAML`, since AST has no Mapping for the other kinds.
 
 **Rust behavior (mirror):** the port's `read_ortho_polynomial` ignores `polynomial_type` as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-legendre.asdf`, which C and the port both read to the ChebyMap of the corpus row `ortho-polynomial-1d`.
+
+Upstream pull request 91 (Starlink/ast, open, not merged) refuses an `ortho_polynomial` whose `polynomial_type` is not `chebyshev` with AST__BYAML, taking a missing one as `chebyshev` (its commit `e9f9eabe`), which changes this behavior; the port follows when the pin moves past it.
 
 ### YamlChan reports a `frame` or `baseframe` with no version number twice
 
@@ -3507,6 +3503,21 @@ The port refused such an index with a message of its own.
 
 Fixed upstream in `ad35a285`: `ReadRemapAxes` reports the first index outside 0 to 9 with AST__BYAML `astRead(YamlChan): Property 'mapping' in a '<class>' holds <i>, which is not an input axis index from 0 to 9.`, and the port's `read_remap_axes` in `crates/starlink-ast/src/channel/yamlchan/asdf/simple.rs` gives the same error.
 The corpus row `corrupt-remap-axes-index` pins it, with `yamlchan::asdf::simple::tests::a_remap_index_outside_the_array_is_refused`.
+
+### RESOLVED (reference branch 77f751b4): YamlChan reads the rows of an array of more than ten rows out of order
+
+C location: `yamlchan.c` `ReadSequence` (:9859, the `SortBy=KeyUp` at :9953), at upstream 4202290b.
+
+The YAML reader stores each row of a nested sequence under its own key, `data_0`, `data_1` and so on, and `ReadSequence` copied the rows while walking the keys with the KeyMap sorted by `SortBy=KeyUp`.
+That sort compares the keys as strings, so `data_10` and `data_11` came before `data_2`, and an array of more than ten rows was read with its rows in the order 0, 1, 10, 11, 2, 3, ….
+An ndarray of polynomial coefficients of shape [12, 2] whose rows are `[1, 0]` to `[12, 0]` gave a PolyMap whose first coefficients were 1, 2, 11, 12, 3, … rather than 1 to 12.
+Every array read through `ReadSequence` was affected: an ndarray's `data`, a sequence of sequences given as an affine `matrix`, and a quantity's value; a polynomial's coefficients given as a list of lists are read by `ReadPoly` itself, row by row by index, and were not.
+In practice only polynomial coefficients reach eleven rows, since a frame, a `remap_axes` and an affine translation given as a list hold at most ten axes.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `77f751b4`, not yet upstream: `ReadSequence` still checks the keys in alphabetical order, so a wrong shape is reported as before, and then copies the rows in the order of their indices, each key made from its indices.
+A row whose values cannot be converted is now reported after the shape checks, not when the walk reaches it, so a document with both faults reports the wrong shape.
+The port's `read_sequence_inner` in `crates/starlink-ast/src/channel/yamlchan/asdf/values.rs` does the same.
+The corpus row `polynomial-ndarray-twelve-rows`, whose coefficients each encode their row and column, and the reader-branch capture `tests/yamlchan_read_oracle/reader_branches/polynomial-twelve-rows.asdf` pin it.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 
