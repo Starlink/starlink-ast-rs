@@ -1,17 +1,40 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! YamlChan: its attributes and its own Native dump and load.
+//! YamlChan: its attributes, its own Native dump and load, and what it reads.
 //!
-//! C ancestor: `ast_tester/testyamlchan.c`; the attribute text test
-//! (`test_yamlencoding_attribute`) is `yaml_encoding_from_text` and the dump
-//! test (`test_yamlchan_dump`) is `dump_matches_c`.
-//! The read side of its tests of ASDF fixtures is ported under the C test's
-//! name: `asdf_header`, `imaging_wcs`, `rotate_sequence_3d_roundtrip`,
-//! `ndarray_without_data`, `time_equinox`, `quantity`, `transforms_1d`,
-//! `transforms_2d` and `fitswcs_imaging`; YamlChan does not write, so each
-//! checks only the first read of a round trip.
-//! Its test of a parser error (`test_parser_error`) is `parser_error`.
+//! C ancestor: `ast_tester/testyamlchan.c`, which has 26 test functions.
+//! Those with a counterpart here:
+//!
+//! - `test_yamlencoding_attribute` is `yaml_encoding_from_text`.
+//! - `test_yamlchan_dump` is `dump_matches_c`.
+//! - `test_parser_error` is `parser_error`.
+//! - `test_corrupt_asdf` is `corrupt_rotate3d_without_phi`,
+//!   `corrupt_steps_that_are_not_objects` and `corrupt_numerical_equinox`.
+//! - `test_zenithal_perspective_fixture` is `zenithal_perspective_fixture`.
+//! - `test_asdf_header`, `test_imaging_wcs_roundtrip`,
+//!   `test_rotate_sequence_3d_roundtrip`, `test_ndarray_without_data`,
+//!   `test_time_equinox`, `test_quantity`, `test_transforms_1d` and
+//!   `test_transforms_2d` are `asdf_header`, `imaging_wcs`,
+//!   `rotate_sequence_3d_roundtrip`, `ndarray_without_data`, `time_equinox`,
+//!   `quantity`, `transforms_1d` and `transforms_2d`; a YamlChan does not
+//!   write, so each of those that reads a fixture and writes it checks only
+//!   the first read.
+//!
+//! Those without one, and what each waits for:
+//!
+//! - Writing ASDF: `test_tansip_wcs_roundtrip`, `test_lsst_wcs_roundtrip`,
+//!   `test_sphmap_roundtrip`, `test_affine_roundtrip`,
+//!   `test_chebymap_roundtrips`, `test_constant_polynomial`,
+//!   `test_earthlocation`, `test_write_unsupported_frame` and
+//!   `test_zenithal_perspective_roundtrip`.
+//! - The NATIVE encoding: `test_native_encoding_roundtrip`.
+//! - Reading the transforms that need the Object's associated KeyMap, which
+//!   the port does not carry, and writing: `test_divide_roundtrip`,
+//!   `test_fitswcs_imaging_roundtrip` and `test_fitswcs_imaging_handbuilt`.
+//!   The read of `fitswcs_imaging.asdf` is `fitswcs_imaging`, which is ignored
+//!   for that reason.
+//!
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
 
@@ -1109,7 +1132,10 @@ fn check_fitswcs_imaging(fs: &starlink_ast::frames::FrameSet) {
 /// A gwcs `fitswcs_imaging` transform.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-#[ignore = "the fitswcs_imaging transform reader needs the Object's associated KeyMap"]
+#[cfg_attr(
+    not(ast_dist_tier = "cutdown"),
+    ignore = "the fitswcs_imaging transform reader needs the Object's associated KeyMap"
+)]
 fn fitswcs_imaging() {
     check_fitswcs_imaging(&read_program_fixture("fitswcs_imaging.asdf"));
 }
