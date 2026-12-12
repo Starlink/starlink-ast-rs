@@ -1,0 +1,6 @@
+AST__BYAML
+astRead(YamlChan): The coefficients array has 2 column(s) for row 1 but 1 column(s) for row 2.
+Error occurred when reading an ASDF 'polynomial' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

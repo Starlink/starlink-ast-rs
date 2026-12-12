@@ -2923,6 +2923,40 @@ A C fix: use a UnitMap of 3 axes, or return the identity without the SphMaps.
 
 **Rust behavior (mirror):** the port's `read_rotate3d` builds the same UnitMap and fails the same way; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/rotate3d-identity.asdf`.
 
+### YamlChan folds an explicit PermMap inverse with the wrong inverse permutation
+
+C location: `yamlchan.c` `ReadTransform` (:10977-10995), at upstream 804806f0.
+
+When a transform and its explicit `inverse` are both PermMaps, `ReadTransform` inverts the inverse and builds one PermMap from the forward Mapping's `astGetOutPerm` and the inverted inverse's `astGetInPerm`.
+`astGetInPerm` returns the permutation the PermMap stored, not the one its Invert flag selects, so the folded PermMap's inverse permutation is the inverse document's own inverse rather than its forward permutation.
+A `remap_axes` of `[1, 2, 0]` whose inverse is a `remap_axes` of `[2, 0, 1]`, its true inverse, gives a PermMap with `Out` 2, 3, 1 and `In` 2, 3, 1, whose inverse does not undo its forward transformation (the true inverse has `In` 3, 1, 2).
+Where the stored permutation is shorter than the inverted PermMap's inputs, the copy also reads past it (PLAN.md §6).
+A C fix: take the inverse permutation from `astGetOutPerm( inverse )` before inverting it.
+
+**Rust behavior (mirror):** the port's `with_inverse` takes the stored permutation as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/inverse-permmap-cyclic.asdf`.
+
+### YamlChan folds a `constant` with an explicit inverse into a PermMap with no constants
+
+C location: `yamlchan.c` `ReadTransform` (:10993-10994), at upstream 804806f0.
+
+A `constant` is read as a PermMap whose permutations name constants, and when its explicit `inverse` is also a PermMap the fold builds one PermMap from the two permutations with no array of constants.
+Each permutation entry that named a constant then names one that does not exist, which the PermMap treats as bad, so a `constant` of 2.5 whose inverse is a `constant` of 7.0 gives `Out1 = -1` and `In1 = 0`, bad both ways, rather than 2.5 and 7.0.
+A C fix: carry both PermMaps' constants into the new one, renumbering the inverse's.
+
+**Rust behavior (mirror):** the port's `with_inverse` builds the PermMap with no constants as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/inverse-permmap-constants.asdf`.
+
+### YamlChan loses the domain of an `ortho_polynomial` read with a WinMap
+
+C location: `yamlchan.c` `ReadPoly` (:9046-9060), at upstream 804806f0.
+
+`ReadPoly` reads an `ortho_polynomial` whose window is not [-1, 1] as a WinMap from the domain to the window followed by a ChebyMap on [-1, 1].
+It sets the ChebyMap's bounds by overwriting the domain corners with -1 and 1 before it builds the WinMap from them, so the WinMap maps [-1, 1] onto the window and the domain is lost.
+A domain of [0, 10] and [0, 20] with a window of [0, 1] and [-1, 1] gives a ChebyMap scaled as if the domain were [-1, 1] on each axis.
+For one input C decides between the two forms from values it never set (PLAN.md §6), and the corpus row `ortho-polynomial-1d`, domain [0, 10] and window [-1, 1], was captured on this path, with the domain lost.
+A C fix: build the WinMap before resetting the corners, or use separate arrays for the ChebyMap's bounds.
+
+**Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d`.
+
 ## Addressed here, and not going upstream
 
 Each of these was investigated to a conclusion: the C behavior is deliberate, or is inherent to a representation C has chosen, and no upstream change is expected.

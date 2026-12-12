@@ -1,0 +1,8 @@
+AST__BYAML
+astRead(YamlChan): The array has 3 axes - no more than 2 are allowed.
+astRead(YamlChan): Failed to read a sequence.
+Error occurred when reading an ASDF 'ndarray' object.
+Error occurred when reading an ASDF 'polynomial' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

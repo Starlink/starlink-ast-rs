@@ -1,0 +1,5 @@
+AST__INTRD
+astInitTranMap(TranMap): The second supplied Mapping is not able to transform coordinates in the inverse direction.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.
