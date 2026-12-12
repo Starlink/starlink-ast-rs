@@ -1084,7 +1084,7 @@ mod tests {
 
         // The estimate ahead, (0.1, -0.19), is shorter than the one behind,
         // (0.1, -0.21).
-        let h1 = (0.1f64 * 0.1 + 0.19 * 0.19).sqrt();
+        let h1 = sqrt(0.1f64 * 0.1 + 0.19 * 0.19);
         let (dx1, dy1) = (0.1 / h1, -0.19 / h1);
         for d0 in [(1.0, BAD_VALUE), (BAD_VALUE, 1.0)] {
             let mut g = (0.0, 0.0);
