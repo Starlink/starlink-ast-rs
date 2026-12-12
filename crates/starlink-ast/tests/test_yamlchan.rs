@@ -29,11 +29,13 @@
 //!   `test_earthlocation`, `test_write_unsupported_frame` and
 //!   `test_zenithal_perspective_roundtrip`.
 //! - The NATIVE encoding: `test_native_encoding_roundtrip`.
-//! - Reading the transforms that need the Object's associated KeyMap, which
-//!   the port does not carry, and writing: `test_divide_roundtrip`,
-//!   `test_fitswcs_imaging_roundtrip` and `test_fitswcs_imaging_handbuilt`.
-//!   The read of `fitswcs_imaging.asdf` is `fitswcs_imaging`, which is ignored
-//!   for that reason.
+//! - `test_divide_roundtrip` is `divide`, without the writes: it reads the
+//!   divide C builds by hand, as an ASDF document of the same transforms,
+//!   and checks its outputs as C checks the Mapping read back.
+//! - Reading the transform that needs the Object's associated KeyMap, and
+//!   writing: `test_fitswcs_imaging_roundtrip` and
+//!   `test_fitswcs_imaging_handbuilt`. The read of `fitswcs_imaging.asdf` is
+//!   `fitswcs_imaging`, which is ignored for that reason.
 //!
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
@@ -1244,6 +1246,66 @@ fn check_fitswcs_imaging(fs: &starlink_ast::frames::FrameSet) {
 )]
 fn fitswcs_imaging() {
     check_fitswcs_imaging(&read_program_fixture("fitswcs_imaging.asdf"));
+}
+
+/// The divide the C test builds by hand, A / B with A the identity on
+/// (x, y, z) and B (x, y, z) -> (x, x, x), as an ASDF document.
+const DIVIDE_DOC: &str = "\
+#ASDF 1.0.0
+#ASDF_STANDARD 1.6.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [x, y, z]
+      axes_order: [0, 1, 2]
+      name: pixel
+    transform: !transform/divide-1.2.0
+      forward:
+      - !transform/remap_axes-1.3.0
+        mapping: [0, 1, 2]
+      - !transform/remap_axes-1.3.0
+        mapping: [0, 0, 0]
+        n_inputs: 3
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [a, b, c]
+      axes_order: [0, 1, 2]
+      name: proj
+    transform: null
+...
+";
+
+/// A `divide` gives each output of its first transform divided by the
+/// matching output of its second, as `check_divide_outputs` in the C test
+/// checks it.
+#[test]
+fn divide() {
+    let fs = read_frameset(&mut YamlChan::from_string(DIVIDE_DOC));
+    let pts = starlink_ast::coords::PointSet::from_columns(&[
+        &[1.0, 2.0, 4.0, 8.0],
+        &[3.0, 6.0, 5.0, 4.0],
+        &[2.0, 8.0, 1.0, 4.0],
+    ])
+    .expect("points");
+    let expected = [
+        [1.0, 1.0, 1.0, 1.0],
+        [3.0, 3.0, 1.25, 0.5],
+        [2.0, 4.0, 0.25, 0.5],
+    ];
+    let out = fs.transform(&pts, true).expect("transform");
+    for (axis, want) in expected.iter().enumerate() {
+        for (i, (got, want)) in out.axis(axis).iter().zip(want).enumerate() {
+            assert!(
+                (got - want).abs() <= 1.0e-10,
+                "output[{axis}][{i}]: {got} {want}"
+            );
+        }
+    }
 }
 
 /// Every message of `err`, its text and its context, one to a line.

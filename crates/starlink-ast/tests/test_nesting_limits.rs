@@ -659,6 +659,64 @@ fn mappings_beyond_the_limits_are_refused() {
     }
 }
 
+/// A `divide` of `a` by `b`.
+fn divide(a: &str, b: &str) -> String {
+    format!("!transform/divide-1.2.0 {{forward: [{a}, {b}]}}")
+}
+
+/// A `divide` keeps copies of the transforms it divides in its associated
+/// KeyMap, so each Mapping in them counts twice: a divide of a compose of `n`
+/// shifts by a shift combines the fork, interleaving and division, the
+/// `n + 1` shifts, and their copies. One within the limit is read, and one
+/// beyond it refused.
+#[test]
+fn a_divide_counts_the_copies_it_keeps() {
+    let doc = |n: usize| {
+        wcs(&[
+            (PIXEL, &divide(&build("compose", SHIFT, n, true, ""), SHIFT)),
+            (PIXEL, "null"),
+        ])
+    };
+    let largest = (MAX_YAML_MAPPINGS - 5) / 2;
+    assert!(matches!(
+        read_yaml_on_stack(doc(largest), 2 << 20),
+        Ok(Some(AnyObject::FrameSet(_)))
+    ));
+    let err = read_yaml_on_stack(doc(largest + 1), 2 << 20).unwrap_err();
+    assert_refused(&err, ErrorCode::Yaml, MAX_YAML_MAPPINGS);
+    assert!(err.to_string().contains("combining more than"), "{err}");
+}
+
+/// Divides nested in one another, each dividing the last by a shift, more
+/// than double the Mappings at each level, as each keeps a copy of the
+/// divide it holds. The read refuses the first level beyond the limit,
+/// rather than building Mappings that grow exponentially with the nesting;
+/// what it reads within the limit nests within a Native dump.
+#[test]
+fn divides_nested_in_divides_are_refused_within_the_limit() {
+    let doc = |levels: usize| {
+        let mut transform = SHIFT.to_string();
+        for _ in 0..levels {
+            transform = divide(&transform, SHIFT);
+        }
+        wcs(&[(PIXEL, &transform), (PIXEL, "null")])
+    };
+    // A divide of Mappings combining `a` and 1 combines 3 + 2 * (a + 1).
+    let mut count = 1;
+    let mut levels = 0;
+    while 2 * count + 5 <= MAX_YAML_MAPPINGS {
+        count = 2 * count + 5;
+        levels += 1;
+    }
+    let obj = read_yaml_on_stack(doc(levels), 2 << 20).unwrap().unwrap();
+    assert!(dump_depth(&obj.to_native_string().unwrap()) <= MAX_NATIVE_NESTING);
+    for beyond in [levels + 1, 50] {
+        let err = read_yaml_on_stack(doc(beyond), 2 << 20).unwrap_err();
+        assert_refused(&err, ErrorCode::Yaml, MAX_YAML_MAPPINGS);
+        assert!(err.to_string().contains("combining more than"), "{err}");
+    }
+}
+
 /// A polynomial of two inputs and outputs, written as a `compose` of a
 /// `remap_axes` and a `concatenate` of two polynomials, with the
 /// coefficients `a` and `b`.
@@ -725,6 +783,24 @@ fn largest_within_the_limits() -> Vec<(&'static str, String)> {
     ));
     docs.extend(reviewed(11, 8, 11));
     docs.extend(nested_through_yaml());
+    // A divide of the most shifts, with the copies it keeps, and divides
+    // nested as deep as the limit allows.
+    let n = (MAX_YAML_MAPPINGS - 5) / 2;
+    docs.push((
+        "divide",
+        wcs(&[
+            (
+                PIXEL,
+                &divide(&build("compose", SHIFT, n, false, ""), SHIFT),
+            ),
+            (PIXEL, "null"),
+        ]),
+    ));
+    let mut nested = SHIFT.to_string();
+    for _ in 0..4 {
+        nested = divide(&nested, SHIFT);
+    }
+    docs.push(("nested divides", wcs(&[(PIXEL, &nested), (PIXEL, "null")])));
     docs
 }
 

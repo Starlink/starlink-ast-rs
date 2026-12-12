@@ -42,6 +42,7 @@ macro_rules! tri {
 mod class;
 mod compound;
 mod frames;
+mod proxies;
 mod simple;
 mod values;
 
@@ -85,12 +86,21 @@ pub(in crate::channel::yamlchan) struct AsdfReader {
 
 /// How a Mapping is put together: how deep its Mappings nest, and how many
 /// of them hold no other.
+///
+/// The Mappings held directly in the associated KeyMap of a Mapping count
+/// as part of it, each two levels below the Mapping (the KeyMap is the level
+/// between), since copying, dropping and dumping the Mapping walk them too:
+/// a reader that keeps copies of its operands there, as `divide` does,
+/// would otherwise double the Mappings a document can make at each level it
+/// nests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Size {
     /// 1 for a Mapping that holds no other, and for a CmpMap or TranMap one
-    /// more than its deepest component.
+    /// more than its deepest component; at least two more than the deepest
+    /// Mapping in its associated KeyMap.
     pub(super) depth: usize,
-    /// The number of Mappings in it that hold no other.
+    /// The number of Mappings in it that hold no other, those in associated
+    /// KeyMaps included.
     pub(super) count: usize,
 }
 
@@ -108,11 +118,22 @@ impl Size {
     /// only from a Mapping of the same class, and the only other code that
     /// makes one is a SpecFluxFrame's (a RateMap), which no ASDF frame
     /// becomes.
+    ///
+    /// Of an associated KeyMap, the walk counts the Mappings held directly
+    /// in it, not those in a KeyMap nested in it or inside a Frame or
+    /// FrameSet it holds. That too is exact for what it is given: the
+    /// readers store Mappings directly in the associated KeyMap, and nothing
+    /// else that could hold one.
     pub(super) fn of(map: &dyn Mapping) -> Self {
         let mut size = Size { depth: 0, count: 0 };
         let mut pending = vec![(map, 1)];
         while let Some((m, depth)) = pending.pop() {
             size.depth = size.depth.max(depth);
+            if let Some(km) = m.mapping_flags().assoc.get() {
+                for held in km.objects().filter_map(AnyObject::as_mapping) {
+                    pending.push((held, depth + 2));
+                }
+            }
             let any = m.as_any();
             let parts = if let Some(cmp) = any.downcast_ref::<CmpMap>() {
                 cmp.decompose().0
@@ -126,6 +147,17 @@ impl Size {
             pending.push((parts.map2, depth + 1));
         }
         size
+    }
+
+    /// The size of a Mapping of size `self` whose associated KeyMap holds
+    /// Mappings of sizes `held`, checked.
+    pub(super) fn holding(self, held: &[Size]) -> AstResult<Self> {
+        held.iter()
+            .fold(self, |size, h| Size {
+                depth: size.depth.max(h.depth + 2),
+                count: size.count + h.count,
+            })
+            .checked()
     }
 
     /// The size of a CmpMap or TranMap of Mappings of sizes `a` and `b`,
@@ -318,7 +350,7 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
     (&COMPOSE, Some(compound::read_compose)),
     (&CONCATENATE, Some(compound::read_concatenate)),
     (&CONSTANT, Some(|_, km| leaf(simple::read_constant(km)))),
-    (&DIVIDE, None),
+    (&DIVIDE, Some(proxies::read_divide)),
     (&FIX_INPUTS, Some(compound::read_fix_inputs)),
     (&AFFINE, Some(|_, km| leaf(simple::read_affine(km)))),
     (&ROTATE2D, Some(|_, km| leaf(simple::read_rotate2d(km)))),
@@ -352,9 +384,8 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
 /// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
 /// - The errors of the transform's reader.
-// C: ReadTransform (:10985). The `divide` and `fitswcs_imaging` classes,
-// whose C readers keep their operands in the Object's associated KeyMap, have
-// no reader here: each gives the error of `not_yet_ported`.
+// C: ReadTransform (:10985). The `fitswcs_imaging` class has no reader here
+// yet: it gives the error of `not_yet_ported`.
 pub(super) fn read_transform(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     read_transform_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
@@ -720,7 +751,7 @@ mod tests {
 
     #[test]
     fn a_transform_without_a_reader_is_marked_as_not_ported() {
-        let km = tree("t: !s!asdf/transform/divide-1.2.0 {forward: []}");
+        let km = tree("t: !s!gwcs/fitswcs_imaging-1.0.0 {}");
         let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Inter);
         assert!(err.message().starts_with(NOT_YET_PORTED));

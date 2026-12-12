@@ -538,6 +538,19 @@ impl KeyMap {
             .collect()
     }
 
+    /// Every Object held directly by this KeyMap, scalar or vector element,
+    /// in no particular order.
+    pub(crate) fn objects(&self) -> impl Iterator<Item = &AnyObject> {
+        self.entries
+            .values()
+            .filter_map(|entry| match &entry.value {
+                EntryValue::Object(objs) => Some(objs.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|obj| obj.as_deref())
+    }
+
     /// The Object stored as the first value of `key`, to change where it is
     /// stored, or `None` if `key` holds no Object.
     pub(crate) fn object_mut(&mut self, key: &str) -> Option<&mut AnyObject> {

@@ -1,0 +1,8 @@
+AST__BYAML
+astRead(YamlChan): Failed to find property 'factor' in a 'asdf/transform/scale-1.2.0'.
+Error occurred when reading an ASDF 'scale' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'divide' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.
