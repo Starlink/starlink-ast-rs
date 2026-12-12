@@ -21,9 +21,11 @@
 //! - `attributes` (C's `test_attributes`) leaves out its Prism cases: a Prism
 //!   is a Region, which the attribute-strings layer does not yet support
 //!   (`PLAN.md` section 1).
-//! - `fits_digits`, `stcs_digits` and the `stc_*` tests (C's `test_documents`)
-//!   port its FitsChan, StcsChan and XmlChan parts; there is no YamlChan, so
-//!   its YAML part is not ported.
+//! - `fits_digits`, `stcs_digits`, the `stc_*` tests and `yaml_repeated_long_key`
+//!   (C's `test_documents`) port its FitsChan, StcsChan, XmlChan and YamlChan
+//!   parts.
+//!   C checks only that the YAML document is read without a crash; the port
+//!   also checks the error the C library gives for it.
 //!   The STC-X documents are the XML corpus's `ivoa/corruptinput-stc.xml` and
 //!   its three `rejected/stc-long-*.xml` variants, and each expected message
 //!   is the one the corpus's `.error` file gives.
@@ -49,7 +51,8 @@ use starlink_ast::mappings::{
 };
 use starlink_ast::regions::CircleBuilder;
 use starlink_ast::{
-    AnyObject, AstType, Channel, Encoding, FitsChan, StcsChan, Table, XmlChan, from_native_string,
+    AnyObject, AstType, Channel, Encoding, FitsChan, StcsChan, Table, XmlChan, YamlChan,
+    from_native_string,
 };
 
 fn expect<T>(result: AstResult<T>, code: ErrorCode, messages: &[&str]) {
@@ -636,6 +639,35 @@ fn stc_long_time_scale() {
 #[test]
 fn stc_long_time() {
     expect_stc_rejected("stc-long-time");
+}
+
+/// A YAML mapping that uses a 150-character key three times is read without
+/// a crash, the later uses being stored under names made from the key; the
+/// `wcs` object holding them has no steps, so the read fails as in C.
+#[test]
+fn yaml_repeated_long_key() {
+    let key = "k".repeat(150);
+    let lines = [
+        "%YAML 1.1".to_string(),
+        "--- !core/asdf-1.1.0".to_string(),
+        "wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>".to_string(),
+        "  name: ''".to_string(),
+        format!("  {key}: 4"),
+        "  other: 2".to_string(),
+        format!("  {key}: 6"),
+        "  another: 4".to_string(),
+        format!("  {key}: 8"),
+        "...".to_string(),
+    ];
+    let result = YamlChan::from_string(&lines.join("\n")).read();
+    expect(
+        result,
+        ErrorCode::Basdf,
+        &[
+            "astRead(YamlChan): ASDF 'wcs' object contains no steps.",
+            "Error occurred when reading an ASDF 'wcs' object.",
+        ],
+    );
 }
 
 /// Splitting a Mapping in which two of many axes are coupled.
