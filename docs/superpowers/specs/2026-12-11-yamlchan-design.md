@@ -149,7 +149,7 @@ Three stacked projects, chosen by the user on 2026-12-11, over one project of ab
 
 ## Background: how C reads
 
-`yamlchan.c` is 20,812 lines at pin `a88e7cae`, on the corpus branch `u/timj/yaml-corpus`; `yaml_backend.h`, which hides libyaml or libfyaml behind one event interface, is 1,072.
+`yamlchan.c` is 20,812 lines at pin `ef9e3c8f`, on the corpus branch `u/timj/yaml-corpus`; `yaml_backend.h`, which hides libyaml or libfyaml behind one event interface, is 1,072.
 
 `Read` (`:1283`) makes an empty anchors KeyMap, clears `gotwcs` and the default encoding, and calls `ReadValues` (`:11281`), which drives the parser through a five-state check: stream start, document start, the top-level mapping, document end, stream end.
 Text reaches the parser through `AstYamlReader` (`:6265`), which takes one line at a time from the Channel's source, drops empty lines, and appends a newline to each.
