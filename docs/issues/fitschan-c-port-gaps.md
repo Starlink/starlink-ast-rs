@@ -236,6 +236,19 @@ The port's FITS-AIPS, PC and IRAF readers count them from `WCSAXES`, `NAXIS` or 
 **Action:** count the axes as C does.
 The FITS-WCS reader's `infer_axis_count_from_indexed_keywords` is a different rule and should be checked against C's at the same time.
 
+### Rotation MatrixMap inverse for CRVAL1 = 0
+
+**File:** `crates/starlink-ast/src/fitschan/wcs_celestial.rs` (`build_rotation_from_pole`).
+**C reference:** the three `astMtrRot` calls of `fitschan.c:39625-39647`, at upstream 804806f0.
+
+The header `CRPIX1 = 0`, `CRPIX2 = 0`, `CDELT1 = 1`, `CDELT2 = 1`, `CTYPE1 = 'RA---TAN'`, `CTYPE2 = 'DEC--TAN'`, `CRVAL1 = 0`, `CRVAL2 = -72.05`, `LONPOLE = 180` reads to a rotation MatrixMap whose inverse values `IM0`, `IM2`, `IM6` and `IM8` are 1 ULP from C's; the forward values match.
+C accumulates the inverse through `astMtrRot`'s own rotation sequence; the port takes the transpose of the compressed forward matrix, which is the likely cause.
+
+**Impact:** a Native dump of such a FrameSet differs from C's in the last digit of those four values.
+The YamlChan reader builds a `rotate3d` with `phi: 0` from this header, so `rotate3d-phi-zero` in `READER_BRANCHES_EXCLUDED` (`tests/test_yamlchan.rs`) exposes it; `PLAN.md` §2 has the row.
+
+**Action:** build the inverse as C's `astMtrRot` does, and check the heliographic row of `PLAN.md` §2 at the same time.
+
 ---
 
 ## Channel-level gaps to take up with this audit

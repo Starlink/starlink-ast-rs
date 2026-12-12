@@ -679,6 +679,16 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          report it (AST__BASDF). Gated by excluded_rows_still_differ",
     ),
     (
+        "test_yamlchan.rs",
+        "READER_BRANCHES_EXCLUDED",
+        1,
+        "rotate3d-phi-zero, on macOS aarch64 only: a rotate3d with phi 0 is \
+         read through the rotation MatrixMap a FitsChan reads for CRVAL1 = 0, \
+         CRVAL2 = -72.05 and LONPOLE = 180, whose inverse differs from C's in \
+         the last bit (PLAN.md section 2). Gated by \
+         excluded_reader_branches_still_differ",
+    ),
+    (
         "test_xmlchan_corpus.rs",
         "XML_IVOA_EXCLUDED",
         0,

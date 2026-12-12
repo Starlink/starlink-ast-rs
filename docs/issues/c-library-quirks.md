@@ -2913,6 +2913,16 @@ A C fix: refuse a negative `dimensions` with AST__BYAML.
 
 **Rust behavior (mirror):** the port's `read_constant` reports the same two messages without allocating; `yamlchan::asdf::simple::tests::a_negative_constant_dimension_fails_as_c_fails_to_allocate` pins it.
 
+### YamlChan refuses a `rotate3d` that does not rotate
+
+C location: `yamlchan.c` `ReadRotate3d` (:9485-9486 and :9535-9541), at upstream 804806f0.
+
+For a `direction` of `native2celestial` or `celestial2native`, `ReadRotate3d` builds the rotation through a FitsChan, and when the FitsChan's Mapping ends at its WcsMap, as it does for `phi: 0`, `theta: 90` and `psi: 180`, it takes the rotation to be a UnitMap of 2 axes.
+It then puts that UnitMap between the inverted SphMap, which gives 3 Cartesian coordinates, and the SphMap, which takes them, so the CmpMap is refused with `astInitCmpMap(CmpMap): The number of output coordinates per point (3) for the first Mapping supplied does not match the number of input coordinates (2) for the second Mapping.`, AST__INNCO.
+A C fix: use a UnitMap of 3 axes, or return the identity without the SphMaps.
+
+**Rust behavior (mirror):** the port's `read_rotate3d` builds the same UnitMap and fails the same way; `test_yamlchan::reader_branches_match_c` holds it through the `rotate3d-identity` fixture.
+
 ## Addressed here, and not going upstream
 
 Each of these was investigated to a conclusion: the C behavior is deliberate, or is inherent to a representation C has chosen, and no upstream change is expected.

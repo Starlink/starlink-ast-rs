@@ -596,10 +596,14 @@ fn step_shape(name: &str) -> (String, String) {
     (dump(&AnyObject::FrameSet(fs)), want)
 }
 
+/// Whether dumps are compared byte for byte: on macOS aarch64, where the C
+/// dumps were captured.
+const BYTE_EXACT: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
 /// Whether the dump `got` is the C dump `want`: byte for byte on macOS
 /// aarch64, where it was captured, and elsewhere with numbers by `astEQUAL`.
 fn same_dump(got: &str, want: &str) -> bool {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    if BYTE_EXACT {
         return got == want;
     }
     let got: Vec<&str> = got.split('\n').collect();
@@ -687,6 +691,109 @@ fn a_constant_of_no_dimensions_does_not_fit_its_frame() {
             "Error occurred when reading an ASDF 'wcs' object.",
         ]
     );
+}
+
+/// The directory of the documents that reach the branches of the transform
+/// readers the YAML corpus does not, each beside what the C library gives
+/// for it: `<name>.native`, the dump of the Object read, or `<name>.error`,
+/// the C name of the error code and then each message, one to a line.
+fn reader_branches_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml_reader_branches")
+}
+
+/// What the port gives for `doc`, in the form of its expectation file.
+fn reader_branch_result(doc: &Path) -> (String, String) {
+    let text = std::fs::read_to_string(doc).expect("the document");
+    match YamlChan::from_string(&text).read() {
+        Ok(Some(obj)) => ("native".to_string(), dump(&obj)),
+        Ok(None) => ("error".to_string(), "NULL\n".to_string()),
+        Err(err) => {
+            let mut got = format!("{}\n{}\n", super::common::c_name(err.code()), err.message());
+            for line in err.context() {
+                got.push_str(line);
+                got.push('\n');
+            }
+            ("error".to_string(), got)
+        }
+    }
+}
+
+/// The reader-branch documents whose result differs from C's in the last
+/// bit, each with the PLAN.md row that records the difference.
+///
+/// They are excluded only on macOS aarch64, where dumps are compared byte
+/// for byte; elsewhere `astEQUAL` admits the difference.
+const READER_BRANCHES_EXCLUDED: &[(&str, &str)] = &[(
+    "rotate3d-phi-zero",
+    "PLAN.md §2, the rotation MatrixMap a FitsChan reads for CRVAL1 = 0, CRVAL2 = -72.05 and \
+     LONPOLE = 180 has an inverse that differs from C's in the last bit",
+)];
+
+/// The documents of the reader-branch directory, in order.
+fn reader_branch_docs() -> Vec<std::path::PathBuf> {
+    let mut docs: Vec<_> = std::fs::read_dir(reader_branches_dir())
+        .expect("the fixture directory")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().is_some_and(|e| e == "asdf"))
+        .collect();
+    docs.sort();
+    assert!(!docs.is_empty());
+    docs
+}
+
+/// Compare what the port reads from `doc` with its expectation, giving
+/// what differs.
+fn compare_reader_branch(doc: &Path) -> Result<(), String> {
+    let (kind, got) = reader_branch_result(doc);
+    let name = doc.file_stem().unwrap().to_string_lossy();
+    let want = std::fs::read_to_string(doc.with_extension(&kind));
+    let same = match &want {
+        Ok(want) if kind == "native" => same_dump(&got, want),
+        Ok(want) => &got == want,
+        Err(_) => false,
+    };
+    if same {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name}: --- got ({kind})\n{got}--- expected\n{}",
+            want.unwrap_or_else(|_| format!("no {name}.{kind}\n"))
+        ))
+    }
+}
+
+fn reader_branch_excluded(doc: &Path) -> bool {
+    if !BYTE_EXACT {
+        return false;
+    }
+    let name = doc.file_stem().unwrap().to_string_lossy();
+    READER_BRANCHES_EXCLUDED.iter().any(|(n, _)| *n == name)
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn reader_branches_match_c() {
+    let failures: Vec<String> = reader_branch_docs()
+        .iter()
+        .filter(|doc| !reader_branch_excluded(doc))
+        .filter_map(|doc| compare_reader_branch(doc).err())
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Each excluded document is in the directory and, where dumps are
+/// compared byte for byte, still differs from C.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn excluded_reader_branches_still_differ() {
+    for (name, reason) in READER_BRANCHES_EXCLUDED {
+        let doc = reader_branches_dir().join(format!("{name}.asdf"));
+        assert!(doc.exists(), "{name}: no document");
+        assert!(
+            !BYTE_EXACT || compare_reader_branch(&doc).is_err(),
+            "{name} now matches C; remove it from READER_BRANCHES_EXCLUDED ({reason})"
+        );
+    }
 }
 
 /// The FrameSet a YamlChan reads from `fixtures/programs/testyamlchan/<name>`.
