@@ -1444,7 +1444,11 @@ impl Serializable for PermMap {
             },
         );
         if !self.out_is_copy {
+            let nin = self.inperm.len() as i64;
             for (i, &p) in self.outperm.iter().enumerate() {
+                // C `permmap.c` Dump: an entry naming an input that does not
+                // exist is written as zero, "bad".
+                let p = if p > nin { 0 } else { p };
                 // C `permmap.c` Dump (2304-2313): a negative entry names a
                 // constant only when the PermMap actually has a constants
                 // array; with no constants it is "bad".
@@ -1475,8 +1479,10 @@ impl Serializable for PermMap {
             },
         );
         if !self.in_is_copy {
+            let nout = self.outperm.len() as i64;
             for (i, &p) in self.inperm.iter().enumerate() {
                 // See the outperm branch above (C permmap.c:2304-2313).
+                let p = if p > nout { 0 } else { p };
                 let comment = if p > 0 {
                     format!("Input coordinate {} = output coordinate {}", i + 1, p)
                 } else if p == 0 || self.constants.is_empty() {
