@@ -2877,6 +2877,9 @@ With `unit: [deg, rad]` or `[rad, deg]` the `rad` element is read uninitialized:
 `[rad, rad]` is well defined: no axis is scaled and no Mapping is made.
 A C fix: `scale[ iaxis ] = 1.0` for `rad`; the port would then read the mixed cases with a MatrixMap holding 1.0.
 
+**Question for the maintainer:** should YamlChan read a celestial frame whose two axes have different units, with a factor of 1 for `rad`, or refuse it as a document it does not support?
+The ASDF schema allows a unit per axis, so the document is valid; the port follows whichever C chooses.
+
 **Rust behavior (no mirror):** the port cannot reproduce uninitialized memory, so it refuses the two mixed cases with AST__BASDF `astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis <n> and a scaled unit on the other, which this port does not read.`, and reads `[rad, rad]` as C does.
 `test_yamlchan::radians_beside_a_scaled_unit_are_refused` pins the refusal, and `PLAN.md` §6 records the difference.
 
