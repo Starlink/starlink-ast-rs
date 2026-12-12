@@ -403,6 +403,47 @@ fn binary_trailer_through_a_file_source() {
     }
 }
 
+/// A file whose YAML holds a byte that is not UTF-8 is read with U+FFFD in
+/// place of the byte, as a [`FileSource`] gives the line: where the result
+/// is still YAML it reads, the value holding the replacement, and where it is
+/// not it is refused with `AST__LYAML`.
+///
+/// The C library refuses both files with `AST__LYAML`, its YAML parser
+/// reporting "invalid leading UTF-8 octet"; the port's source cannot tell
+/// its reader that bytes were replaced (PLAN.md section 6).
+#[test]
+fn a_byte_that_is_not_utf8_in_the_yaml_of_a_file_is_replaced() {
+    let doc = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/concatenate.asdf"),
+    )
+    .expect("the fixture");
+    let line = b"      axis_physical_types: ['custom:u', 'custom:v']";
+    let at = doc
+        .windows(line.len())
+        .position(|w| w == line)
+        .expect("the physical types of the last frame")
+        + line.len();
+    let read = |name: &str, offset: usize| {
+        let mut bad = doc.clone();
+        // 0x82 cannot start a UTF-8 sequence.
+        bad[at - offset] = 0x82;
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        std::fs::write(&path, &bad).expect("the file");
+        YamlChan::from_file(&path).expect("the file").read()
+    };
+
+    // The `u` of `custom:v`, in a quoted scalar: the label holds U+FFFD.
+    let obj = read("not-utf8-scalar.asdf", 9)
+        .expect("read")
+        .expect("an object");
+    assert!(dump(&obj).contains("\"c\u{fffd}stom:v\""), "{}", dump(&obj));
+
+    // The quote closing `'custom:v'`: the scalar runs on, and the YAML ends
+    // inside it.
+    let err = read("not-utf8-syntax.asdf", 2).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Lyaml, "{}", err.message());
+}
+
 /// An axis in arc-seconds is scaled as one in arc-minutes, as in the C
 /// library.
 #[test]

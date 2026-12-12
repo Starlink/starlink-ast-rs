@@ -22,10 +22,13 @@
 //! - `mutated_files_never_panic` gives each document
 //!   `FILE_MUTATIONS_PER_DOCUMENT` mutations of its own seed, written to a
 //!   file and read through a [`FileSource`], so the reader takes the bytes
-//!   as a file gives them; a `FileSource` ends its input at a line that is
-//!   not UTF-8. The test reports how many cases held bytes that are not
-//!   UTF-8, and how many of those read to an Object although such a line
-//!   came before the end of the YAML.
+//!   as a file gives them: a line that is not UTF-8 with U+FFFD in place of
+//!   each sequence that is not. The test reports how many cases held bytes
+//!   that are not UTF-8 and how many of those read to an Object, and fails
+//!   if such a file reads to an Object other than the one its bytes give
+//!   decoded as a whole and read from memory, so that a file cut short at
+//!   such a line cannot pass. The C library's YAML parser refuses those
+//!   bytes, where the port reads them replaced (PLAN.md section 6).
 //!
 //! The reads of each document run on a thread with a stack of
 //! `READ_STACK` bytes, small enough that deep recursion overflows it.
@@ -237,7 +240,9 @@ impl Pass {
 
 /// What one read did.
 enum Outcome {
-    Object,
+    /// An Object; for a file that is not UTF-8, whether it is the Object
+    /// the same bytes give when decoded as a whole and read from memory.
+    Object(Option<bool>),
     Null,
     Err,
     Panic(String),
@@ -256,7 +261,12 @@ fn read(doc: &[u8], pass: Pass, path: &Path) -> Outcome {
         }
     }));
     match result {
-        Ok(Ok(Some(_))) => Outcome::Object,
+        Ok(Ok(Some(obj))) => Outcome::Object(
+            (pass == Pass::File && std::str::from_utf8(doc).is_err()).then(|| {
+                let whole = YamlChan::from_string(&String::from_utf8_lossy(doc)).read();
+                matches!(whole, Ok(Some(w)) if w.to_native_string().ok() == obj.to_native_string().ok())
+            }),
+        ),
         Ok(Ok(None)) => Outcome::Null,
         Ok(Err(_)) => Outcome::Err,
         Err(payload) => Outcome::Panic(
@@ -321,12 +331,14 @@ struct Summary {
     nulls: usize,
     errors: usize,
     /// Cases holding bytes that are not UTF-8: all, those read to an
-    /// Object, and those read to an Object although a line that is not
-    /// UTF-8 came before the end of the YAML, with up to five of the last.
+    /// Object, and those read to an Object although such a byte comes
+    /// before the end of the YAML, with up to five of the last.
     invalid: usize,
     invalid_objects: usize,
     invalid_early_objects: usize,
     early_examples: Vec<String>,
+    /// Up to five cases holding bytes that are not UTF-8 read to an Object.
+    invalid_object_examples: Vec<String>,
     slowest: Option<(Duration, String)>,
     problems: Vec<String>,
 }
@@ -390,10 +402,19 @@ fn run_pass(pass: Pass) -> Summary {
                     let invalid = std::str::from_utf8(&mutated).is_err();
                     sum.invalid += usize::from(invalid);
                     match outcome {
-                        Outcome::Object => {
+                        Outcome::Object(whole) => {
                             sum.objects += 1;
+                            if whole == Some(false) {
+                                sum.problems.push(format!(
+                                    "{case}: read to an Object other than the one the whole \
+                                     document gives"
+                                ));
+                            }
                             if invalid {
                                 sum.invalid_objects += 1;
+                                if sum.invalid_object_examples.len() < 5 {
+                                    sum.invalid_object_examples.push(case.clone());
+                                }
                                 if invalid_before_end(&mutated) {
                                     sum.invalid_early_objects += 1;
                                     if sum.early_examples.len() < 5 {
@@ -447,8 +468,8 @@ fn check_pass(pass: Pass) {
     let (time, case) = sum.slowest.clone().unwrap_or_default();
     eprintln!(
         "{} pass: {} documents, {} reads: {} Object, {} NULL, {} Err; {} not UTF-8, of \
-         which {} read to an Object, {} with a line that is not UTF-8 before the end of the \
-         YAML {:?}; slowest {time:?} ({case}); {:?} in all",
+         which {} read to an Object {:?}, {} with such a byte before the end of the YAML \
+         {:?}; slowest {time:?} ({case}); {:?} in all",
         pass.label(),
         sum.documents,
         sum.reads(),
@@ -457,6 +478,7 @@ fn check_pass(pass: Pass) {
         sum.errors,
         sum.invalid,
         sum.invalid_objects,
+        sum.invalid_object_examples,
         sum.invalid_early_objects,
         sum.early_examples,
         started.elapsed()

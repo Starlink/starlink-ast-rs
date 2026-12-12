@@ -120,7 +120,7 @@ fn read_text_line(reader: &mut impl BufRead) -> Option<String> {
     if line.last() == Some(&b'\n') {
         line.pop();
     }
-    Some(String::from_utf8_lossy(&line).into_owned())
+    Some(super::source_sink::decode_line(line))
 }
 
 /// Lock `m`, recovering the value from a panic in another holder, which

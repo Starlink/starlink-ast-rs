@@ -168,6 +168,9 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: `FileSource` gives a line that is not UTF-8 with each such sequence replaced by U+FFFD, as a Channel's `SourceFile` does, where it ended the text at that line, so a Native dump or FITS header with, say, a Latin-1 byte in a comment was read only up to it.
+  A YamlChan reading such a file now reads the whole document with U+FFFD in place of those bytes: it gives an Object where the result is still valid YAML, a value holding U+FFFD where the bytes were in it, and fails with `ErrorCode::Lyaml` where the replacement breaks the YAML.
+  The C library refuses every such file with `AST__LYAML`.
 - `starlink-ast`: a Mapping with no inputs leaves `Nin` out of its Native dump, as the C library does; it wrote `Nin = 0`.
 - `starlink-ast`: simplifying a ZoomMap into a neighboring MatrixMap keeps the MatrixMap's `Ident`, its simplification flags and its record of having been simplified, so its Native dump writes them, `IsSimp = 1` among them, as the C library's does.
 - `starlink-ast`: a PermMap whose permutation names an input or output it does not have writes that entry in its Native dump as `0`, "bad", as the C library does; it wrote the number it was given.
