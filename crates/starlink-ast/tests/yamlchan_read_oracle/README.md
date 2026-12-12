@@ -30,7 +30,7 @@ and `polynomial` and `ortho_polynomial` with coefficients as a list of lists (an
 
 A dump is compared byte for byte on macOS aarch64, where the files were captured, and with numbers by AST's `astEQUAL` elsewhere; an error is compared exactly.
 
-The expectations were captured with `tools/oracle_fixtures/yaml_read_probe.c` from the reference library at upstream commit 36790646, on macOS aarch64.
+The expectations were captured with `tools/oracle_fixtures/yaml_read_probe.c` from the reference library at upstream commit 36790646, on macOS aarch64, and C gives the same for each at 8a8f7e80.
 To recapture them, with `reference/starlink-ast` built with cmake into its `build/` directory:
 
 ```shell

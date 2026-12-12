@@ -55,6 +55,10 @@ const NOT_YET_PORTED: &[(&str, &str)] = &[
         "corrupt-divide-no-forward",
         "the divide transform reader, which needs the Object's associated KeyMap",
     ),
+    (
+        "corrupt-fitswcs-projection-version",
+        "the fitswcs_imaging transform reader, which needs the Object's associated KeyMap",
+    ),
 ];
 
 /// The rows whose result the port does not compare with C's, each with the
