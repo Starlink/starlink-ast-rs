@@ -6,6 +6,9 @@
 //! C ancestor: `ast_tester/testyamlchan.c`; the attribute text test
 //! (`test_yamlencoding_attribute`) is `yaml_encoding_from_text` and the dump
 //! test (`test_yamlchan_dump`) is `dump_matches_c`.
+//! The read side of its tests of ASDF fixtures is ported under the C test's
+//! name: `rotate_sequence_3d_roundtrip`, `time_equinox`, `quantity`,
+//! `transforms_1d` and `transforms_2d`.
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
 
@@ -638,4 +641,95 @@ fn a_celestial_frame_before_concatenated_polynomials_matches_c() {
         same_dump(&got, &want),
         "--- got\n{got}\n--- expected\n{want}"
     );
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn a_celestial_frame_before_a_remap_matches_c() {
+    let (got, want) = step_shape("mid-celestial-remap");
+    assert!(
+        same_dump(&got, &want),
+        "--- got\n{got}\n--- expected\n{want}"
+    );
+}
+
+/// The FrameSet a YamlChan reads from `fixtures/programs/testyamlchan/<name>`.
+fn read_program_fixture(name: &str) -> starlink_ast::frames::FrameSet {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan")
+        .join(name);
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    read_frameset(&mut YamlChan::from_string(&text))
+}
+
+/// A Cartesian `rotate_sequence_3d` of 90 degrees about x.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn rotate_sequence_3d_roundtrip() {
+    let fs = read_program_fixture("rotate_seq3d_cartesian.asdf");
+    let pts = starlink_ast::coords::PointSet::from_columns(&[
+        &[1.0, 0.0, 0.0],
+        &[0.0, 1.0, 0.0],
+        &[0.0, 0.0, 1.0],
+    ])
+    .expect("points");
+    let out = fs.transform(&pts, true).expect("transform");
+    let expected = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]];
+    for (axis, want) in expected.iter().enumerate() {
+        for (got, want) in out.axis(axis).iter().zip(want) {
+            assert!((got - want).abs() <= 1.0e-10, "axis {axis}: {got} {want}");
+        }
+    }
+}
+
+/// An equinox given as a time with the value J2010.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn time_equinox() {
+    let fs = read_program_fixture("time_equinox.asdf");
+    let sky = fs
+        .current()
+        .as_any()
+        .downcast_ref::<starlink_ast::frames::SkyFrame>()
+        .expect("a SkyFrame");
+    assert_eq!(sky.system(), starlink_ast::frames::SkySystem::Fk5);
+    let equinox = sky.equinox_year();
+    assert!((equinox - 2010.0).abs() <= 0.01, "{equinox}");
+}
+
+/// An affine whose matrix and translation are quantities, then a rotate2d
+/// of 90 degrees whose angle is a quantity.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+#[ignore = "needs the compose transform reader"]
+fn quantity() {
+    let fs = read_program_fixture("quantity.asdf");
+    let (x, y) = fs.tran2(&[1.0], &[0.0], true).expect("transform");
+    assert!((x[0] - 49.2).abs() <= 1.0e-9, "{}", x[0]);
+    assert!((y[0] - 100.6).abs() <= 1.0e-9, "{}", y[0]);
+}
+
+/// A constant of 2.5, then `2x + 1`, then a factor of 3.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+#[ignore = "needs the compose transform reader"]
+fn transforms_1d() {
+    let fs = read_program_fixture("transforms_1d.asdf");
+    let out = fs.tran1(&[7.0], true).expect("transform");
+    assert!((out[0] - 18.0).abs() <= 1.0e-9, "{}", out[0]);
+}
+
+/// A rotation of 30 degrees with its first input fixed at 1.5, then
+/// `a + 2b + 3`.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+#[ignore = "needs the compose and fix_inputs transform readers"]
+fn transforms_2d() {
+    let (s, c) = 30.0_f64.to_radians().sin_cos();
+    let a = 1.5 * c - s;
+    let b = 1.5 * s + c;
+    let expected = a + 2.0 * b + 3.0;
+    let fs = read_program_fixture("transforms_2d.asdf");
+    let out = fs.tran1(&[1.0], true).expect("transform");
+    assert!((out[0] - expected).abs() <= 1.0e-8, "{} {expected}", out[0]);
 }

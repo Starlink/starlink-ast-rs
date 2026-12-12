@@ -14,7 +14,8 @@
 
 // C: yamlchan.c `YamlToAst` (:19422), `ReadTransform` (:10820) and
 // `ReadIdentity` (:8227); the class tests and getters are in `class.rs`, the
-// value readers in `values.rs` and the frames in `frames.rs`.
+// value readers in `values.rs`, the frames in `frames.rs` and the other
+// transforms that hold no transform in `simple.rs`.
 //
 // C's readers carry on with the status set after an error, so that each
 // error is followed by the context messages of the readers it passes through
@@ -24,6 +25,7 @@
 
 mod class;
 mod frames;
+mod simple;
 mod values;
 
 use std::marker::PhantomData;
@@ -34,12 +36,22 @@ use crate::keymap::{AstType, KeyMap};
 use crate::mappings::{DynMapping, UnitMap};
 use crate::serial::AnyObject;
 
+use simple::AngleUnit;
+
 use class::{
     AFFINE, COMPOSE, CONCATENATE, CONSTANT, ClassTest, DIVIDE, FITSWCS_IMAGING, FIX_INPUTS,
     IDENTITY, LINEAR1D, MULTIPLY_SCALE, ORTHO_POLYNOMIAL, PLANAR2D, POLYNOMIAL, REMAP_AXES,
     ROTATE_SEQUENCE_3D, ROTATE2D, ROTATE3D, SCALE, SHIFT, SPHERICAL_CARTESIAN, error_naming_class,
     get_asdf_class, get0_a, get0_c, get0_i, is_a, is_a_leaf, is_a_sky_projection,
 };
+
+/// Degrees to radians.
+// C: AST__DD2R.
+pub(super) const DD2R: f64 = std::f64::consts::PI / 180.0;
+
+/// Radians to degrees.
+// C: AST__DR2D.
+pub(super) const DR2D: f64 = 180.0 / std::f64::consts::PI;
 
 /// The most axes an array or a frame read from ASDF may have.
 // C: MXDIM.
@@ -159,24 +171,33 @@ type TransformReader = fn(&mut AsdfReader<'_>, &KeyMap) -> AstResult<DynMapping>
 // IsASkyProjection.
 const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
     (&IDENTITY, Some(|_, km| read_identity(km))),
-    (&SCALE, None),
-    (&MULTIPLY_SCALE, None),
-    (&REMAP_AXES, None),
-    (&SHIFT, None),
+    (&SCALE, Some(|_, km| simple::read_scale(km))),
+    (
+        &MULTIPLY_SCALE,
+        Some(|_, km| simple::read_multiply_scale(km)),
+    ),
+    (&REMAP_AXES, Some(|_, km| simple::read_remap_axes(km))),
+    (&SHIFT, Some(|_, km| simple::read_shift(km))),
     (&COMPOSE, None),
     (&CONCATENATE, None),
-    (&CONSTANT, None),
+    (&CONSTANT, Some(|_, km| simple::read_constant(km))),
     (&DIVIDE, None),
     (&FIX_INPUTS, None),
-    (&AFFINE, None),
-    (&ROTATE2D, None),
-    (&ROTATE_SEQUENCE_3D, None),
-    (&ROTATE3D, None),
-    (&LINEAR1D, None),
+    (&AFFINE, Some(|_, km| simple::read_affine(km))),
+    (&ROTATE2D, Some(|_, km| simple::read_rotate2d(km))),
+    (
+        &ROTATE_SEQUENCE_3D,
+        Some(|_, km| simple::read_rotate_sequence_3d(km)),
+    ),
+    (&ROTATE3D, Some(|_, km| simple::read_rotate3d(km))),
+    (&LINEAR1D, Some(|_, km| simple::read_linear1d(km))),
     (&ORTHO_POLYNOMIAL, None),
-    (&PLANAR2D, None),
+    (&PLANAR2D, Some(|_, km| simple::read_planar2d(km))),
     (&POLYNOMIAL, None),
-    (&SPHERICAL_CARTESIAN, None),
+    (
+        &SPHERICAL_CARTESIAN,
+        Some(|_, km| simple::read_spherical_cartesian(km)),
+    ),
     (&FITSWCS_IMAGING, None),
 ];
 
@@ -200,8 +221,8 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
     })?;
     let class = get_asdf_class(km)?;
     let c = class.as_str();
-    let reader = if is_a_sky_projection(c)? {
-        None
+    let reader: Option<TransformReader> = if is_a_sky_projection(c)? {
+        Some(|_, km| simple::read_sky_projection(km, AngleUnit::Deg, AngleUnit::Deg))
     } else {
         let mut found = None;
         for (test, reader) in TRANSFORM_READERS {
@@ -241,16 +262,32 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
     Ok(result)
 }
 
+/// Check numbers of input and output coordinates of a new Mapping of the
+/// class `class`, failing as C's constructors fail for a number that is
+/// negative or too large.
+pub(super) fn check_ncoord(class: &str, nin: i64, nout: i64) -> AstResult<()> {
+    let negative = |code, which: &str, n| {
+        AstError::new(
+            code,
+            format!("astInitMapping({class}): Bad number of {which} coordinates ({n})."),
+        )
+        .with_context("This number should be zero or more.")
+    };
+    if nin < 0 {
+        return Err(negative(ErrorCode::Badni, "input", nin));
+    }
+    if nout < 0 {
+        // C reports the second line under the input code.
+        return Err(negative(ErrorCode::Badni, "output", nout));
+    }
+    let size = |n: i64| usize::try_from(n).unwrap_or(usize::MAX);
+    crate::mappings::check_init_mapping(class, size(nin), size(nout))
+}
+
 /// A UnitMap of `n` coordinates, failing as C's constructor fails for a
 /// number that is negative or too large.
 fn unit_map(n: i32) -> AstResult<UnitMap> {
-    if n < 0 {
-        return Err(AstError::new(
-            ErrorCode::Badni,
-            format!("astInitMapping(UnitMap): Bad number of input coordinates ({n})."),
-        )
-        .with_context("This number should be zero or more."));
-    }
+    check_ncoord("UnitMap", i64::from(n), i64::from(n))?;
     UnitMap::new(n as usize)
 }
 
@@ -369,7 +406,7 @@ mod tests {
 
     #[test]
     fn a_transform_without_a_reader_is_marked_as_not_ported() {
-        let km = tree("t: !s!asdf/transform/shift-1.2.0 {offset: 1.0}");
+        let km = tree("t: !s!asdf/transform/compose-1.2.0 {forward: []}");
         let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Inter);
         assert!(err.message().starts_with(NOT_YET_PORTED));

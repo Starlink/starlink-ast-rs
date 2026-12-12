@@ -40,56 +40,24 @@ use super::common::{error_text, line_tokens_astequal, native_dump};
 /// has no reader for gives, or, for the two rows that wait for the
 /// comparison of parser messages, with a YAML parser error.
 const NOT_YET_PORTED: &[(&str, &str)] = &[
-    (
-        "fitswcs_imaging",
-        "the fitswcs_imaging transform reader and the sky projection readers (gnomonic)",
-    ),
+    ("fitswcs_imaging", "the fitswcs_imaging transform reader"),
     (
         "imaging_wcs",
-        "the compose, concatenate, shift, affine, rotate3d, remap_axes, ortho_polynomial and sky projection (gnomonic) readers",
+        "the compose, concatenate and ortho_polynomial transform readers and the reading of an explicit inverse",
     ),
-    (
-        "quantity",
-        "the compose, affine and rotate2d transform readers",
-    ),
-    (
-        "rotate_seq3d_cartesian",
-        "the rotate_sequence_3d transform reader",
-    ),
-    (
-        "transforms_1d",
-        "the compose, constant, linear1d and multiplyscale transform readers",
-    ),
+    ("quantity", "the compose transform reader"),
+    ("transforms_1d", "the compose transform reader"),
     (
         "transforms_2d",
-        "the compose, fix_inputs, planar2d and rotate2d transform readers",
+        "the compose and fix_inputs transform readers",
     ),
-    (
-        "zenithal-perspective-fixture",
-        "the sky projection readers (zenithal_perspective)",
-    ),
-    ("scale", "the scale transform reader"),
-    ("multiplyscale", "the multiplyscale transform reader"),
-    ("remap-axes", "the remap_axes transform reader"),
-    ("shift", "the shift transform reader"),
     ("compose", "the compose transform reader"),
     ("concatenate", "the concatenate transform reader"),
-    ("constant", "the constant transform reader"),
     ("divide", "the divide transform reader"),
-    ("fix-inputs", "the fix_inputs transform reader"),
-    ("affine", "the affine transform reader"),
-    ("rotate2d", "the rotate2d transform reader"),
     (
-        "rotate-sequence-3d-spherical",
-        "the rotate_sequence_3d transform reader",
+        "fix-inputs",
+        "the fix_inputs and concatenate transform readers",
     ),
-    (
-        "rotate-sequence-3d-cartesian",
-        "the rotate_sequence_3d transform reader",
-    ),
-    ("rotate3d", "the rotate3d transform reader"),
-    ("rotate3d-zxz", "the rotate3d transform reader"),
-    ("linear1d", "the linear1d transform reader"),
     (
         "ortho-polynomial-1d",
         "the ortho_polynomial transform reader",
@@ -98,130 +66,20 @@ const NOT_YET_PORTED: &[(&str, &str)] = &[
         "ortho-polynomial-2d",
         "the ortho_polynomial transform reader",
     ),
-    ("planar2d", "the planar2d transform reader"),
     ("polynomial-1d", "the polynomial transform reader"),
     ("polynomial-separable", "the polynomial transform reader"),
     ("polynomial-cross", "the polynomial transform reader"),
     ("polynomial-constant", "the polynomial transform reader"),
-    (
-        "spherical-cartesian",
-        "the spherical_cartesian transform reader",
-    ),
-    (
-        "proj-conic-equal-area",
-        "the sky projection readers (conic_equal_area)",
-    ),
-    (
-        "proj-conic-equidistant",
-        "the sky projection readers (conic_equidistant)",
-    ),
-    (
-        "proj-conic-orthomorphic",
-        "the sky projection readers (conic_orthomorphic)",
-    ),
-    (
-        "proj-conic-perspective",
-        "the sky projection readers (conic_perspective)",
-    ),
-    (
-        "proj-cylindrical-equal-area",
-        "the sky projection readers (cylindrical_equal_area)",
-    ),
-    (
-        "proj-cylindrical-perspective",
-        "the sky projection readers (cylindrical_perspective)",
-    ),
-    ("proj-mercator", "the sky projection readers (mercator)"),
-    (
-        "proj-plate-carree",
-        "the sky projection readers (plate_carree)",
-    ),
-    (
-        "proj-bonne-equal-area",
-        "the sky projection readers (bonne_equal_area)",
-    ),
-    ("proj-polyconic", "the sky projection readers (polyconic)"),
-    (
-        "proj-hammer-aitoff",
-        "the sky projection readers (hammer_aitoff)",
-    ),
-    ("proj-molleweide", "the sky projection readers (molleweide)"),
-    ("proj-parabolic", "the sky projection readers (parabolic)"),
-    (
-        "proj-sanson-flamsteed",
-        "the sky projection readers (sanson_flamsteed)",
-    ),
-    (
-        "proj-cobe-quad-spherical-cube",
-        "the sky projection readers (cobe_quad_spherical_cube)",
-    ),
-    (
-        "proj-quad-spherical-cube",
-        "the sky projection readers (quad_spherical_cube)",
-    ),
-    (
-        "proj-tangential-spherical-cube",
-        "the sky projection readers (tangential_spherical_cube)",
-    ),
-    ("proj-airy", "the sky projection readers (airy)"),
-    ("proj-gnomonic", "the sky projection readers (gnomonic)"),
-    (
-        "proj-slant-orthographic",
-        "the sky projection readers (slant_orthographic)",
-    ),
-    (
-        "proj-slant-zenithal-perspective",
-        "the sky projection readers (slant_zenithal_perspective)",
-    ),
-    (
-        "proj-stereographic",
-        "the sky projection readers (stereographic)",
-    ),
-    (
-        "proj-zenithal-equal-area",
-        "the sky projection readers (zenithal_equal_area)",
-    ),
-    (
-        "proj-zenithal-equidistant",
-        "the sky projection readers (zenithal_equidistant)",
-    ),
-    (
-        "proj-zenithal-perspective",
-        "the sky projection readers (zenithal_perspective)",
-    ),
-    ("value-ndarray", "the affine transform reader"),
-    ("value-sequence", "the affine transform reader"),
-    ("value-quantity-scalar", "the shift transform reader"),
+    ("value-ndarray-nodata", "the polynomial transform reader"),
     ("value-quantity-vector", "the polynomial transform reader"),
-    ("alias", "the compose and shift transform readers"),
-    (
-        "inverse-permmap",
-        "the remap_axes transform reader and the reading of an explicit inverse",
-    ),
+    ("alias", "the compose transform reader"),
+    ("inverse-permmap", "the reading of an explicit inverse"),
     (
         "inverse-polymap",
         "the polynomial transform reader and the reading of an explicit inverse",
     ),
-    (
-        "inverse-tranmap",
-        "the shift and scale transform readers and the reading of an explicit inverse",
-    ),
-    ("name-id", "the shift transform reader"),
-    ("name-ident", "the shift transform reader"),
-    ("binary-trailer", "the shift transform reader"),
-    ("crlf", "the shift transform reader"),
-    ("bom", "the shift transform reader"),
-    ("multi-step", "the shift and scale transform readers"),
-    ("missing-property", "the shift transform reader"),
-    ("wrong-type", "the shift transform reader"),
-    ("ndarray-wrong-shape", "the affine transform reader"),
-    (
-        "inverse-mismatch",
-        "the shift transform reader and the reading of an explicit inverse",
-    ),
-    ("value-ndarray-nodata", "the polynomial transform reader"),
-    ("spectral-frame", "the shift transform reader"),
-    ("corrupt-rotate3d-no-phi", "the rotate3d transform reader"),
+    ("inverse-tranmap", "the reading of an explicit inverse"),
+    ("inverse-mismatch", "the reading of an explicit inverse"),
     (
         "malformed-flow",
         "the comparison of YAML parser messages: the C message names libyaml",
@@ -451,14 +309,22 @@ fn listed_rows_still_fail() {
                 row.name,
                 err.message()
             );
-            // The reason names the class whose reader the read stopped at.
+            // The reason names the class whose reader the read stopped at:
+            // the quoted ASDF class without its schema and version, such as
+            // `compose` for 'asdf/transform/compose-1.2.0', or `inverse`.
             let class = err
                 .message()
-                .rsplit('/')
-                .next()
+                .split_once("ASDF '")
+                .and_then(|(_, rest)| rest.split('\'').next())
+                .and_then(|c| c.rsplit('/').next())
                 .and_then(|c| c.split('-').next())
-                .unwrap_or("")
-                .trim_start_matches("'");
+                .unwrap_or("");
+            assert!(
+                !class.is_empty(),
+                "{}: no class found in {:?}",
+                row.name,
+                err.message()
+            );
             let reason = NOT_YET_PORTED
                 .iter()
                 .find(|(n, _)| *n == row.name)

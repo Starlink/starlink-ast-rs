@@ -26,13 +26,6 @@ use super::{MXDIM, expect_class, read_error, report_after};
 ///
 /// A scalar has no axes.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the readers of transforms holding arrays are not yet ported"
-    )
-)]
 pub(super) struct NdArray {
     pub(super) values: Vec<f64>,
     pub(super) dims: Vec<usize>,
@@ -109,13 +102,6 @@ fn unconvertible(name: &str, qunit: &str, unit: &str) -> AstError {
 /// As for [`get_quantity`], and those of [`read_ndarray`].
 // C: GetQuantityV (:4520). C converts the units of a bad scalar value with
 // an element count it never set; the port converts nothing for it.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the readers of transforms holding arrays are not yet ported"
-    )
-)]
 pub(super) fn get_quantity_v(
     km: &KeyMap,
     name: &str,
@@ -169,25 +155,11 @@ pub(super) fn get_quantity_v(
 ///   inline, and for the errors of [`read_sequence`].
 /// - The KeyMap's error if a value is not a number.
 // C: ReadNDArray (:8518).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the readers of transforms holding arrays are not yet ported"
-    )
-)]
 pub(super) fn read_ndarray(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
     read_ndarray_inner(km, mxdim)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'ndarray' object."))
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the readers of transforms holding arrays are not yet ported"
-    )
-)]
 fn read_ndarray_inner(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
     expect_class(km, "ndarray", |class| {
         format!("Expected KeyMap to hold an ASDF ndarray but got a {class}")
@@ -238,13 +210,6 @@ fn read_ndarray_inner(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
 // C: ReadSequence (:9752). C sorts the keys by setting SortBy on the KeyMap
 // itself, which the read never looks at again; the port sorts the keys
 // without changing the KeyMap.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the readers of transforms holding arrays are not yet ported"
-    )
-)]
 pub(super) fn read_sequence(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArray> {
     read_sequence_inner(km, name, mxdim).map_err(|e| {
         report_after(
@@ -255,13 +220,6 @@ pub(super) fn read_sequence(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<
     })
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the readers of transforms holding arrays are not yet ported"
-    )
-)]
 fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArray> {
     if mxdim > MXDIM {
         return Err(read_error(
