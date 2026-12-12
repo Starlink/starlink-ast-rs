@@ -217,6 +217,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
 - [YamlChan reads the rows of an array of more than ten rows out of order](#yamlchan-reads-the-rows-of-an-array-of-more-than-ten-rows-out-of-order)
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
+- [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2977,6 +2978,17 @@ The writer always writes `polynomial_type: chebyshev`, so a document the C libra
 A C fix: refuse a `polynomial_type` other than `chebyshev` with `AST__BYAML`, since AST has no Mapping for the other kinds.
 
 **Rust behavior (mirror):** the port's `read_ortho_polynomial` ignores `polynomial_type` as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-legendre.asdf`, which C and the port both read to the ChebyMap of the corpus row `ortho-polynomial-1d`.
+
+### YamlChan reports a `frame` or `baseframe` with no version number twice
+
+C location: `yamlchan.c` the `MAKE_TEST` of classes with subclasses (:5553), expanded for `Frame` (:5614) and `Baseframe` (:5617), at upstream 4202290b.
+
+The class test of a class with subclasses first tries each subclass's test, then, if none passes, tests the class itself.
+A class name with no version makes the first subclass test report "has no version number" and return 0, the later subclass tests return at once since the status is set, and the class's own test reports the same message again, since its branch for a name with no `-` does not check the status first.
+So a step whose `frame` is tagged `gwcs/frame` with no version gives `astRead(YamlChan): ASDF class (gwcs/frame) has no version number.` twice before the step's and the wcs's context lines; a reference frame with no version does the same through `Baseframe`.
+A C fix: test `astOK` before reporting in that branch, or return once a subclass test has reported.
+
+**Rust behavior (mirror):** the port's `with_subclasses` in `asdf/class.rs` adds the message a second time as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/step-frame-no-version.asdf`.
 
 ## Addressed here, and not going upstream
 
