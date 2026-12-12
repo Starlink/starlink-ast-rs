@@ -34,7 +34,7 @@ use std::marker::PhantomData;
 use super::YamlEncoding;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::{AstType, KeyMap};
-use crate::mappings::{ChebyMap, DynMapping, PermMap, PolyMap, TranMap, UnitMap};
+use crate::mappings::{ChebyMap, DynMapping, Mapping, PermMap, PolyMap, TranMap, UnitMap};
 use crate::serial::AnyObject;
 use crate::serial::mapping_class_name;
 
@@ -271,8 +271,10 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
 /// inverse is the forward transformation of `inverse`, the explicit inverse
 /// of the transform `result` was read from.
 ///
-/// Two PermMaps become one PermMap, and two PolyMaps or two ChebyMaps one
-/// of that class; a `result` equal to `inverse` inverted is kept; any other
+/// Two PermMaps become one PermMap, unless the inverse permutation `inverse`
+/// stores is too short for its inputs and does not copy each one from the
+/// output of the same number; two PolyMaps or two ChebyMaps become one of
+/// that class; a `result` equal to `inverse` inverted is kept; any other
 /// pair becomes a TranMap.
 ///
 /// # Errors
@@ -311,8 +313,27 @@ fn with_inverse(result: DynMapping, mut inverse: DynMapping) -> AstResult<DynMap
         // The outputs of the forward transformation are those of `result`,
         // the inputs of the inverse those of `inverse`.
         let outperm = compound::c_perm(fwd, true)?;
-        let inperm = compound::c_perm(inv, false)?;
-        check_ncoord("PermMap", inperm.len() as i64, outperm.len() as i64)?;
+        // The inverse permutation `inverse` stores has one value for each
+        // input it was made with, which are its outputs now it is inverted;
+        // C takes the whole of it, the null permutation as each input copying
+        // the output of the same number.
+        let nin = inv.nin();
+        let ninperm = inv.nout();
+        let mut inperm: Vec<i64> = match inv.stored_inperm() {
+            Some(stored) => stored.to_vec(),
+            None => (1..=ninperm as i64).collect(),
+        };
+        // An array shorter than the inputs is used only if it is such a
+        // copy, extended in the same way; otherwise the two are kept apart,
+        // in a TranMap.
+        if nin > ninperm {
+            if !inperm.iter().enumerate().all(|(i, &v)| v == i as i64 + 1) {
+                return tran_map(result, inverse);
+            }
+            inperm.extend(ninperm as i64 + 1..=nin as i64);
+        }
+        inperm.truncate(nin);
+        check_ncoord("PermMap", nin as i64, outperm.len() as i64)?;
         return Ok(Box::new(PermMap::new(&inperm, &outperm, &[])?));
     }
 

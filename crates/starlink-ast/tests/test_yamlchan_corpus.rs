@@ -49,6 +49,10 @@ const NOT_YET_PORTED: &[(&str, &str)] = &[
         "the divide transform reader, which needs the Object's associated KeyMap",
     ),
     (
+        "corrupt-divide-no-forward",
+        "the divide transform reader, which needs the Object's associated KeyMap",
+    ),
+    (
         "malformed-flow",
         "the comparison of YAML parser messages: the C message names libyaml",
     ),

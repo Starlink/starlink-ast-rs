@@ -18,24 +18,8 @@
 // `ReadOrthoPolynomial` (:8634) and the helper `IsPolyMap` (:5890). The
 // fold of an explicit inverse into its transform is in `ReadTransform`,
 // ported in `mod.rs`.
-//
-// Several inputs crash the C library (see PLAN.md §6):
-// - a `compose` or `concatenate` with no transforms: C reports that
-//   `forward` is missing and then reads the first element of an array it
-//   did not allocate; the port returns the error C reports;
-// - a `compose`, `concatenate` or `fix_inputs` whose `forward` holds
-//   something other than transforms, or a `fix_inputs` with no `forward`: C
-//   reports the error and then annuls pointers it never set; the port
-//   returns the error C reports.
-// For the others the port returns an error with a message no C error has,
-// ending "this port does not read it":
-// - a `fix_inputs` key that is outside the inputs of its transform, or
-//   repeated: C writes outside its permutation arrays;
-// - a `polynomial` or `ortho_polynomial` whose coefficients are a sequence
-//   of sequences holding more than MXORD*MXORD values: C writes them past
-//   the end of its array of that size.
 
-use crate::error::{AstError, AstResult, ErrorCode};
+use crate::error::{AstResult, ErrorCode};
 use crate::keymap::KeyMap;
 use crate::mappings::simplify::flatten;
 use crate::mappings::{
@@ -43,7 +27,7 @@ use crate::mappings::{
     SimplifyOutcome, UnitMap, WinMap,
 };
 
-use super::class::{get0_a, get1_a, get1_d, get1_i, is_a};
+use super::class::{error_naming_class, get0_a, get1_a, get1_d, get1_i, is_a};
 use super::simple::{in_context, required, series};
 use super::values::{NdArray, get_quantity_v, get_sequence, read_ndarray};
 use super::{AsdfReader, MXDIM, check_ncoord, expect_class, read_error, read_transform};
@@ -64,25 +48,16 @@ fn c_dim(dim: usize) -> i32 {
     dim as u64 as i32
 }
 
-/// The error for an input the C library crashes on, which the port refuses.
-fn not_read(text: &str) -> AstError {
-    read_error(
-        ErrorCode::Byaml,
-        &format!("{text}; this port does not read it."),
-    )
-}
-
-/// The transforms of the `forward` property of `km`, an ASDF `class`, at
-/// least one of them.
+/// The transforms of the `forward` property of `km`, at least one of them.
 ///
 /// # Errors
 ///
-/// [`ErrorCode::Byaml`] if `forward` is absent or holds no transforms, and
-/// the KeyMap's error if it holds something else.
+/// [`ErrorCode::Byaml`] if `forward` is absent, which it is when it is an
+/// empty sequence, since the document's reader stores none, and the
+/// KeyMap's error if it holds something other than transforms.
 // C: the reading of `forward` in ReadCompose and ReadConcatenate, which
-// read the first transform even when `forward` holds none, after Get1A has
-// reported it missing.
-fn forward_transforms<'a>(km: &'a KeyMap, class: &str) -> AstResult<Vec<&'a KeyMap>> {
+// stop when Get1A fails.
+fn forward_transforms(km: &KeyMap) -> AstResult<Vec<&KeyMap>> {
     let nmap = if km.map_has_key("forward")? {
         km.map_length("forward")?
     } else {
@@ -90,9 +65,10 @@ fn forward_transforms<'a>(km: &'a KeyMap, class: &str) -> AstResult<Vec<&'a KeyM
     };
     let maps = get1_a(km, "forward", false, c_int(nmap))?.unwrap_or_default();
     if maps.is_empty() {
-        return Err(not_read(&format!(
-            "The 'forward' property of an ASDF {class} holds no transforms"
-        )));
+        return Err(read_error(
+            ErrorCode::Inter,
+            "A 'forward' property holds no transforms (internal AST programming error).",
+        ));
     }
     Ok(maps)
 }
@@ -108,7 +84,7 @@ fn read_compose_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMappi
     expect_class(km, "compose", |class| {
         format!("Expected KeyMap to hold an ASDF compose but got a {class}")
     })?;
-    let maps = forward_transforms(km, "compose")?;
+    let maps = forward_transforms(km)?;
     let mut result = read_transform(r, maps[0])?;
     for sub in &maps[1..] {
         let next = read_transform(r, sub)?;
@@ -129,7 +105,7 @@ fn read_concatenate_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynM
     expect_class(km, "concatenate", |class| {
         format!("Expected KeyMap to hold an ASDF concatenate but got a {class}")
     })?;
-    let maps = forward_transforms(km, "concatenate")?;
+    let maps = forward_transforms(km)?;
     let mut result = read_transform(r, maps[0])?;
     for sub in &maps[1..] {
         let next = read_transform(r, sub)?;
@@ -173,11 +149,12 @@ fn simplify_keeping(map: DynMapping) -> AstResult<(DynMapping, DynMapping)> {
 ///
 /// # Errors
 ///
-/// [`ErrorCode::Byaml`] if the stored array is shorter than that.
+/// [`ErrorCode::Inter`] if the stored array is shorter than that.
 // C: astGetOutPerm and astGetInPerm (permmap.c:596, :519), which copy the
 // array the PermMap was made with but size the copy by its Nout or Nin,
-// which an inverted PermMap swaps; a copy longer than the array reads past
-// its end, which the port refuses (PLAN.md §6).
+// which an inverted PermMap swaps. The callers ask for the forward
+// permutation of a PermMap a reader made, which no reader inverts, so the
+// copy is never longer than the array; were it, C would read past the end.
 pub(super) fn c_perm(pm: &PermMap, out: bool) -> AstResult<Vec<i64>> {
     let (n, stored) = if out {
         (pm.nout(), pm.stored_outperm())
@@ -188,13 +165,11 @@ pub(super) fn c_perm(pm: &PermMap, out: bool) -> AstResult<Vec<i64>> {
         None => Ok((1..=n as i64).collect()),
         Some(stored) => match stored.get(..n) {
             Some(perm) => Ok(perm.to_vec()),
-            None => Err(not_read(&format!(
-                "An inverted PermMap of {} {} holds {} values in its {} permutation",
-                n,
-                if out { "outputs" } else { "inputs" },
-                stored.len(),
-                if out { "forward" } else { "inverse" },
-            ))),
+            None => Err(read_error(
+                ErrorCode::Inter,
+                "A PermMap holds fewer permutation values than it has coordinates (internal \
+                 AST programming error).",
+            )),
         },
     }
 }
@@ -375,25 +350,33 @@ fn read_fix_inputs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMa
         return Ok(map);
     }
 
+    // Each key must name a different input of the transform; the keys are
+    // checked in turn, each first for its range and then against the keys
+    // before it.
+    let nout = map.nin();
+    for (ikey, &key) in keys.iter().enumerate() {
+        if usize::try_from(key).map_or(true, |k| k >= nout) {
+            return Err(error_naming_class(km, ErrorCode::Byaml, |class| {
+                format!(
+                    "Property 'keys' in a '{class}' holds {key}, which is not the index of one \
+                     of the {} inputs of the transform.",
+                    c_int(nout)
+                )
+            }));
+        }
+        if keys[..ikey].contains(&key) {
+            return Err(error_naming_class(km, ErrorCode::Byaml, |class| {
+                format!("Property 'keys' in a '{class}' holds {key} more than once.")
+            }));
+        }
+    }
+
     // The PermMap's outputs are the transform's inputs; each fixed one takes
     // its value, and the others take the PermMap's inputs in order.
-    let nout = map.nin();
     const UNSET: i64 = i64::MIN;
     let mut outperm = vec![UNSET; nout];
     for (ikey, &key) in keys.iter().enumerate() {
-        // C writes outside its arrays for a key naming no input, and for a
-        // repeated key, which leaves more inputs to feed than it has room for.
-        let slot = usize::try_from(key)
-            .ok()
-            .and_then(|k| outperm.get_mut(k))
-            .filter(|slot| **slot == UNSET);
-        let Some(slot) = slot else {
-            return Err(not_read(&format!(
-                "The key {key} of an ASDF fix_inputs repeats another or names no input of its \
-                 transform of {nout} inputs"
-            )));
-        };
-        *slot = -(ikey as i64 + 1);
+        outperm[key as usize] = -(ikey as i64 + 1);
     }
     let mut inperm = Vec::with_capacity(nout - keys.len());
     for (iout, out) in outperm.iter_mut().enumerate() {
@@ -451,17 +434,24 @@ fn read_coefficient_rows(subkm: &KeyMap) -> AstResult<(Vec<f64>, usize, usize)> 
     loop {
         let rowname = format!("coefficients_{irow}");
         irow += 1;
+        // The rows go into an array of MXORD rows of MXORD values; past the
+        // last row it holds, count the rows there are and report them.
+        if irow > MXORD && subkm.map_has_key(&rowname)? {
+            let mut nrow = irow;
+            while subkm.map_has_key(&format!("coefficients_{nrow}"))? {
+                nrow += 1;
+            }
+            return Err(read_error(
+                ErrorCode::Byaml,
+                &format!(
+                    "The coefficients array has {} rows - no more than {MXORD} are allowed.",
+                    c_int(nrow)
+                ),
+            ));
+        }
         let Some(row) = get1_d(subkm, &rowname, true, MXORD as i32)? else {
             break;
         };
-        // C reads each row into an array of MXORD*MXORD values with no
-        // check that it fits.
-        if cofs.len() + row.len() > MXORD * MXORD {
-            return Err(not_read(&format!(
-                "The coefficients of an ASDF polynomial hold more than {} values",
-                MXORD * MXORD
-            )));
-        }
         let ncol = row.len();
         if irow == 1 {
             ncol0 = ncol;
@@ -547,14 +537,11 @@ fn corners(array: &NdArray, what: &str, ndim: usize) -> AstResult<([f64; 2], [f6
 // C: ReadPoly (:8779).
 //
 // For an ortho_polynomial C builds the ChebyMap that has the domain only
-// when the window is [-1,1] on each axis; it compares both axes, and for a
-// polynomial of one input with a window it compares the second axis of the
-// window, which it never set (PLAN.md §6). The port takes that axis to
-// differ from [-1,1], which is what C did where the corpus was captured.
-// Otherwise C gives the ChebyMap the box [-1,1] and maps onto it with a
-// WinMap, which it builds from the corners it has just reset to [-1,1]
-// rather than from the domain, so the domain is lost
-// (docs/issues/c-library-quirks.md); the port does the same.
+// when the window is [-1,1] on each axis of the polynomial. Otherwise C
+// gives the ChebyMap the box [-1,1] and maps onto it with a WinMap, which it
+// builds from the corners it has just reset to [-1,1] rather than from the
+// domain, so the domain is lost (docs/issues/c-library-quirks.md); the port
+// does the same.
 pub(super) fn read_poly(
     _r: &mut AsdfReader<'_>,
     km: &KeyMap,
@@ -641,9 +628,12 @@ pub(super) fn read_poly(
         }
     };
 
-    // The second axis of a window of one input is never set; see above.
-    let second_axis_unit = window.is_none() || (ndim == 2 && outa[1] == -1.0 && outb[1] == 1.0);
-    if is_ortho && outa[0] == -1.0 && outb[0] == 1.0 && second_axis_unit {
+    // Only the first axis of the window exists for a polynomial of one input.
+    if is_ortho
+        && outa[0] == -1.0
+        && outb[0] == 1.0
+        && (ndim == 1 || (outa[1] == -1.0 && outb[1] == 1.0))
+    {
         return poly(&ina[..ndim], &inb[..ndim]);
     }
 
@@ -698,8 +688,6 @@ mod tests {
         assert_eq!(err.message(), format!("astRead(YamlChan): {message}"));
     }
 
-    /// C reports the missing transforms and then reads past the array it
-    /// did not allocate for them; the port stops at the report.
     #[test]
     fn a_compose_of_no_transforms_is_refused() {
         for doc in [
@@ -721,9 +709,6 @@ mod tests {
         );
     }
 
-    /// C reports that the entries cannot be read as KeyMaps and then annuls
-    /// the uninitialised pointers it read them into; the port stops at the
-    /// report.
     #[test]
     fn a_forward_of_numbers_is_refused_with_the_keymap_error() {
         for class in ["compose-1.2.0", "concatenate-1.2.0", "fix_inputs-1.2.0"] {
@@ -741,8 +726,6 @@ mod tests {
         }
     }
 
-    /// C reports the missing `forward` and then annuls the uninitialised
-    /// pointers it would have read into; the port stops at the report.
     #[test]
     fn a_fix_inputs_with_no_forward_is_refused() {
         refused(
@@ -758,8 +741,8 @@ mod tests {
   forward:
   - !s!asdf/transform/remap_axes-1.3.0 {mapping: [0, 1]}
   - {keys: [5], values: [1.0]}",
-            "The key 5 of an ASDF fix_inputs repeats another or names no input of its transform \
-             of 2 inputs; this port does not read it.",
+            "Property 'keys' in a 'asdf/transform/fix_inputs-1.2.0' holds 5, which is not the \
+             index of one of the 2 inputs of the transform.",
         );
     }
 
@@ -770,8 +753,7 @@ mod tests {
   forward:
   - !s!asdf/transform/remap_axes-1.3.0 {mapping: [0, 1]}
   - {keys: [0, 0], values: [1.0, 2.0]}",
-            "The key 0 of an ASDF fix_inputs repeats another or names no input of its transform \
-             of 2 inputs; this port does not read it.",
+            "Property 'keys' in a 'asdf/transform/fix_inputs-1.2.0' holds 0 more than once.",
         );
     }
 
@@ -781,8 +763,7 @@ mod tests {
         let rows = vec![format!("  - {row}"); MXORD + 1].join("\n");
         refused(
             &format!("t: !s!asdf/transform/polynomial-1.2.0\n  coefficients:\n{rows}"),
-            "The coefficients of an ASDF polynomial hold more than 10000 values; this port does \
-             not read it.",
+            "The coefficients array has 101 rows - no more than 100 are allowed.",
         );
     }
 
@@ -795,21 +776,5 @@ mod tests {
         ))
         .unwrap();
         assert_eq!((map.nin(), map.nout()), (2, 1));
-    }
-
-    /// The inverse of an inverted PermMap whose inverse permutation is
-    /// shorter than its outputs, folded into a PermMap's inverse.
-    #[test]
-    fn a_fold_reading_past_a_permutation_is_refused() {
-        refused(
-            "t: !s!asdf/transform/constant-1.4.0
-  dimensions: 2
-  value: 1.0
-  inverse: !s!asdf/transform/remap_axes-1.3.0
-    mapping: [0, 0]
-    inverse: !s!asdf/transform/constant-1.4.0 {dimensions: 2, value: 3.0}",
-            "An inverted PermMap of 2 inputs holds 1 values in its inverse permutation; this \
-             port does not read it.",
-        );
     }
 }

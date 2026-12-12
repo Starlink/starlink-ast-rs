@@ -201,9 +201,8 @@ fn read_shift_inner(km: &KeyMap) -> AstResult<DynMapping> {
 ///   and for an input index outside 0 to 9.
 /// - [`ErrorCode::Badni`] for a negative `n_inputs`, or one above
 ///   [`MXAXES`](crate::constants::MXAXES).
-// C: ReadRemapAxes (:9161). C records each output against its input in an
-// array of MXDIM elements indexed by the input, so an index outside 0 to
-// MXDIM-1 is written outside the array; the port refuses it (PLAN.md §6).
+// C: ReadRemapAxes (:9161), which records each output against its input in
+// an array of MXDIM elements indexed by the input.
 pub(super) fn read_remap_axes(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("remap_axes", read_remap_axes_inner(km))
 }
@@ -220,14 +219,13 @@ fn read_remap_axes_inner(km: &KeyMap) -> AstResult<DynMapping> {
     let mut inperm = [-1_i32; MXDIM];
     for (iout, &iin) in mapping.iter().enumerate() {
         let Some(slot) = usize::try_from(iin).ok().and_then(|i| inperm.get_mut(i)) else {
-            return Err(read_error(
-                ErrorCode::Byaml,
-                &format!(
-                    "The 'mapping' of an ASDF remap_axes names input {iin}, which is outside \
-                     0 to {}; this port does not read it.",
+            return Err(error_naming_class(km, ErrorCode::Byaml, |class| {
+                format!(
+                    "Property 'mapping' in a '{class}' holds {iin}, which is not an input axis \
+                     index from 0 to {}.",
                     MXDIM - 1
-                ),
-            ));
+                )
+            }));
         };
         maxin = maxin.max(iin);
         if *slot == -1 {
@@ -951,8 +949,8 @@ mod tests {
             assert_eq!(
                 err.message(),
                 format!(
-                    "astRead(YamlChan): The 'mapping' of an ASDF remap_axes names input {index}, \
-                     which is outside 0 to 9; this port does not read it."
+                    "astRead(YamlChan): Property 'mapping' in a 'asdf/transform/remap_axes-1.3.0' \
+                     holds {index}, which is not an input axis index from 0 to 9."
                 )
             );
             assert_eq!(

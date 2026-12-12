@@ -2861,17 +2861,6 @@ A C fix: `scale[ iaxis ] = 1.0` for `rad`; the port would then read the mixed ca
 **Rust behavior (no mirror):** the port cannot reproduce uninitialized memory, so it refuses the two mixed cases with AST__BASDF `astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis <n> and a scaled unit on the other, which this port does not read.`, and reads `[rad, rad]` as C does.
 `test_yamlchan::radians_beside_a_scaled_unit_are_refused` pins the refusal, and `PLAN.md` §6 records the difference.
 
-### YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9
-
-C location: `yamlchan.c` `ReadRemapAxes` (:9228-9243), at upstream 804806f0.
-
-`ReadRemapAxes` reads at most ten input indices from the `mapping` property and records, for each, the first output it feeds in `inperm[ MXDIM ]`, indexed by the input index itself.
-Nothing checks the index, so an index below 0 or above 9, such as `mapping: [0, -1]` or `mapping: [0, 12]`, reads and writes outside the array, with no defined result.
-A C fix: report an error for an index outside `0` to `MXDIM - 1` before using it.
-
-**Rust behavior (no mirror):** the port cannot reproduce a write outside an array, so it refuses such an index with AST__BYAML `astRead(YamlChan): The 'mapping' of an ASDF remap_axes names input <i>, which is outside 0 to 9; this port does not read it.`.
-`yamlchan::asdf::simple::tests::a_remap_index_outside_the_array_is_refused` pins the refusal, and `PLAN.md` §6 records the difference.
-
 ### YamlChan's `rotate_sequence_3d` skips an axis character it does not recognise
 
 C location: `yamlchan.c` `Deuler` (:2161-2190), at upstream 804806f0.
@@ -2930,7 +2919,6 @@ C location: `yamlchan.c` `ReadTransform` (:10977-10995), at upstream 804806f0.
 When a transform and its explicit `inverse` are both PermMaps, `ReadTransform` inverts the inverse and builds one PermMap from the forward Mapping's `astGetOutPerm` and the inverted inverse's `astGetInPerm`.
 `astGetInPerm` returns the permutation the PermMap stored, not the one its Invert flag selects, so the folded PermMap's inverse permutation is the inverse document's own inverse rather than its forward permutation.
 A `remap_axes` of `[1, 2, 0]` whose inverse is a `remap_axes` of `[2, 0, 1]`, its true inverse, gives a PermMap with `Out` 2, 3, 1 and `In` 2, 3, 1, whose inverse does not undo its forward transformation (the true inverse has `In` 3, 1, 2).
-Where the stored permutation is shorter than the inverted PermMap's inputs, the copy also reads past it (PLAN.md §6).
 A C fix: take the inverse permutation from `astGetOutPerm( inverse )` before inverting it.
 
 **Rust behavior (mirror):** the port's `with_inverse` takes the stored permutation as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/inverse-permmap-cyclic.asdf`.
@@ -2952,10 +2940,10 @@ C location: `yamlchan.c` `ReadPoly` (:9046-9060), at upstream 804806f0.
 `ReadPoly` reads an `ortho_polynomial` whose window is not [-1, 1] as a WinMap from the domain to the window followed by a ChebyMap on [-1, 1].
 It sets the ChebyMap's bounds by overwriting the domain corners with -1 and 1 before it builds the WinMap from them, so the WinMap maps [-1, 1] onto the window and the domain is lost.
 A domain of [0, 10] and [0, 20] with a window of [0, 1] and [-1, 1] gives a ChebyMap scaled as if the domain were [-1, 1] on each axis.
-For one input C decides between the two forms from values it never set (PLAN.md §6), and the corpus row `ortho-polynomial-1d`, domain [0, 10] and window [-1, 1], was captured on this path, with the domain lost.
+For one input the window's single axis decides, so the corpus row `ortho-polynomial-1d-window`, whose window is not [-1, 1], is read on this path with the domain lost.
 A C fix: build the WinMap before resetting the corners, or use separate arrays for the ChebyMap's bounds.
 
-**Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d`.
+**Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d-window`.
 
 ## Addressed here, and not going upstream
 
@@ -3465,6 +3453,15 @@ The port refuses, with `AST__BDFTS` "... holds 'é' (U+00E9), but a FITS header 
 
 Each entry names the commit that fixed it.
 Where the port mirrored the defect, the entry also records the inversion, because a mirror of a fixed bug is a bug.
+
+### RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9
+
+`ReadRemapAxes` reads at most ten input indices from the `mapping` property and records, for each, the first output it feeds in `inperm[ MXDIM ]`, indexed by the input index itself.
+Nothing checked the index, so an index below 0 or above 9, such as `mapping: [0, -1]` or `mapping: [0, 12]`, read and wrote outside the array, with no defined result.
+The port refused such an index with a message of its own.
+
+Fixed upstream in `ad35a285`: `ReadRemapAxes` reports the first index outside 0 to 9 with AST__BYAML `astRead(YamlChan): Property 'mapping' in a '<class>' holds <i>, which is not an input axis index from 0 to 9.`, and the port's `read_remap_axes` in `crates/starlink-ast/src/channel/yamlchan/asdf/simple.rs` gives the same error.
+The corpus row `corrupt-remap-axes-index` pins it, with `yamlchan::asdf::simple::tests::a_remap_index_outside_the_array_is_refused`.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 
