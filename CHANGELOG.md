@@ -167,6 +167,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: simplifying a ZoomMap into a neighboring MatrixMap keeps the MatrixMap's `Ident`, its simplification flags and its record of having been simplified, so its Native dump writes them, `IsSimp = 1` among them, as the C library's does.
 - `starlink-ast`: a PermMap whose permutation names an input or output it does not have writes that entry in its Native dump as `0`, "bad", as the C library does; it wrote the number it was given.
 - `starlink-ast`: `FrameSet::add_frame` given a Mapping whose number of inputs or outputs does not fit the Frames reports the C library's two messages, naming the Mapping's class and the number of coordinate values it should accept or generate for each point; its message named no class and had no second line.
 - `starlink-ast`: a Plot label that would not be drawn (empty text or a zero up-vector) no longer fails the test of whether it overlaps the labels already drawn with `ErrorCode::Inter`; it overlaps nothing and is not kept, as in the C library since Starlink/ast PR 132.
