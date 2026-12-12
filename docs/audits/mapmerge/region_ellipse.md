@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/ellipse.c
 Rust: crates/starlink-ast/src/regions/ellipse.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 804806f0
+Citations: verified against pin 36790646
 Extension points: classified
 
 Uncited C steps:

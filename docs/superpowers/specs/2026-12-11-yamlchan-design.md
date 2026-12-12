@@ -3,6 +3,7 @@
 Status: approved by the user 2026-12-11, after the builder check.
 Revision, 2026-12-11: the pin moved to `f0b825e2` (the sync on `u/timj/sync-c-f0b825e2`) before the readers were written; line citations follow it.
 Revision, 2026-12-11: the pin moved to `804806f0` on `u/timj/yaml-corpus`, whose `44e03396` makes `ReadStep` report an error for a null transform on a step that is not the last, which crashed C; `yamlchan.c` line citations follow it.
+Revision, 2026-12-12: the pin moved to `36790646` on `u/timj/yaml-corpus`, whose six commits from `497b4692` to `ad35a285` make the compound readers and others report an error for invalid documents that crashed C, and define two reads that depended on memory C never set; `yamlchan.c` line citations follow it.
 
 The first of three sequenced projects that port `YamlChan`, the last C class with no Rust counterpart.
 This document fixes the decisions that hold for all three and designs the first in full.
@@ -31,8 +32,8 @@ Branches: `u/timj/yamlchan-read`, then `u/timj/yamlchan-write`, then `u/timj/yam
 
 ## Goals of project 1
 
-- `YamlChan`, a `Channel`, with the attributes YamlEncoding, VerboseRead and PreserveName, C's defaults, and C's rule for the YamlEncoding default, which follows the tags of the last document read (`ReadYAMLEvent`, `yamlchan.c:11533`; `YamlToAst`, `:19422`).
-- Reading: `read` returns the FrameSet described by the first `gwcs/wcs` object of an ASDF document, built by ports of every reader `ReadTransform` (`:10820`) dispatches to and of `ReadWcs`, `ReadStep`, `ReadFrame`, `ReadBaseFrame`, `ReadCelestialFrame`, `ReadEarthLocation`, `ReadNDArray` and the quantity, time and unit helpers they use.
+- `YamlChan`, a `Channel`, with the attributes YamlEncoding, VerboseRead and PreserveName, C's defaults, and C's rule for the YamlEncoding default, which follows the tags of the last document read (`ReadYAMLEvent`, `yamlchan.c:11669`; `YamlToAst`, `:19558`).
+- Reading: `read` returns the FrameSet described by the first `gwcs/wcs` object of an ASDF document, built by ports of every reader `ReadTransform` (`:10925`) dispatches to and of `ReadWcs`, `ReadStep`, `ReadFrame`, `ReadBaseFrame`, `ReadCelestialFrame`, `ReadEarthLocation`, `ReadNDArray` and the quantity, time and unit helpers they use.
   This includes the ASDF changes of the `73965fec` sync that waited for the class (one-input and separable polynomials, the ndarray with no data entry), and whatever the pin holds when the work starts.
 - YAML anchors and aliases resolve as C resolves them: an alias takes a copy of the entry its anchor named.
 - C's errors, with C's codes and text, for every condition `yamlchan.c` itself detects (AST__YAML, AST__BYAML, AST__BASDF, AST__NOTMP and the rest).
@@ -48,10 +49,10 @@ Branches: `u/timj/yamlchan-read`, then `u/timj/yamlchan-write`, then `u/timj/yam
 - Reading the NATIVE encoding: project 3.
   The `YamlEncoding::Native` value exists, is settable, dumps, loads and is detected as the default from a Starlink tag, but a read that selects it returns an `AstError` saying so.
   This is a temporary divergence of the port, recorded in `PLAN.md`, that project 3 removes.
-- ASDF features the C class does not have: the `spectral_frame`, `temporal_frame` and `composite_frame` classes, JSON `$ref` references, binary blocks as ndarray sources, and transforms outside C's list (`yamlchan.c:19664-19682`).
+- ASDF features the C class does not have: the `spectral_frame`, `temporal_frame` and `composite_frame` classes, JSON `$ref` references, binary blocks as ndarray sources, and transforms outside C's list (`yamlchan.c:19800-19818`).
   The port fails on them as C fails.
 - Anything Roman files need that the C class lacks, decided by the user on 2026-12-11.
-  In particular C looks for the `gwcs/wcs` object only among the entries of the top-level mapping (`YamlToAst`, `:19422`), and the port does the same; a WCS nested deeper is not found by either.
+  In particular C looks for the `gwcs/wcs` object only among the entries of the top-level mapping (`YamlToAst`, `:19558`), and the port does the same; a WCS nested deeper is not found by either.
   No change is made to the ASDF handling of the C library in this project.
 - A new public `Source` over bytes.
   The existing sources are used; a caller with a whole ASDF file in memory passes its YAML text.
@@ -118,26 +119,26 @@ Three stacked projects, chosen by the user on 2026-12-11, over one project of ab
 
 ## Background: how C reads
 
-`yamlchan.c` is 20,616 lines at pin `804806f0`, on the corpus branch `u/timj/yaml-corpus`; `yaml_backend.h`, which hides libyaml or libfyaml behind one event interface, is 1,072.
+`yamlchan.c` is 20,752 lines at pin `36790646`, on the corpus branch `u/timj/yaml-corpus`; `yaml_backend.h`, which hides libyaml or libfyaml behind one event interface, is 1,072.
 
-`Read` (`:1238`) makes an empty anchors KeyMap, clears `gotwcs` and the default encoding, and calls `ReadValues` (`:11085`), which drives the parser through a five-state check: stream start, document start, the top-level mapping, document end, stream end.
-Text reaches the parser through `AstYamlReader` (`:6219`), which takes one line at a time from the Channel's source, drops empty lines, and appends a newline to each.
-With VerboseRead set, each line is echoed to standard output (`:6332`).
+`Read` (`:1272`) makes an empty anchors KeyMap, clears `gotwcs` and the default encoding, and calls `ReadValues` (`:11221`), which drives the parser through a five-state check: stream start, document start, the top-level mapping, document end, stream end.
+Text reaches the parser through `AstYamlReader` (`:6254`), which takes one line at a time from the Channel's source, drops empty lines, and appends a newline to each.
+With VerboseRead set, each line is echoed to standard output (`:6367`).
 
-`ReadYAMLMapping` (`:11688`) makes a KeyMap with `SortBy=KeyAgeDown` and stores each key's value through `ReadYAMLEvent` (`:11466`):
+`ReadYAMLMapping` (`:11824`) makes a KeyMap with `SortBy=KeyAgeDown` and stores each key's value through `ReadYAMLEvent` (`:11602`):
 
 - A mapping becomes a nested KeyMap holding its tag under the key `ASDFclass`, or a fixed anonymous marker when it has no tag.
   A tag containing the Starlink, astropy or STScI prefix sets the default encoding.
 - A scalar is stored as a double if `astChr2Double` reads it and it contains a `.`, as an int if it reads and does not, as the bad value for the bad-value string, as a byte for `True` or `False` in any case, and otherwise as a string.
-- A sequence is stored by `ReadYAMLSequence` (`:11793`) as a vector entry, through `PutIntoKeyMap`.
-- An alias copies the anchored entry from the anchors KeyMap (`ReadYAMLAlias`, `:11406`); an anchor on any item copies the finished entry into it (`StoreAnchor`, `:13053`).
+- A sequence is stored by `ReadYAMLSequence` (`:11929`) as a vector entry, through `PutIntoKeyMap`.
+- An alias copies the anchored entry from the anchors KeyMap (`ReadYAMLAlias`, `:11542`); an anchor on any item copies the finished entry into it (`StoreAnchor`, `:13189`).
 
 When a mapping tagged `gwcs/wcs-` ends, `gotwcs` is set, and every loop stops asking the parser for events.
 The rest of the file, including any binary blocks after the document, is never read.
 
-`YamlToAst` (`:19422`) then walks the top-level KeyMap for the first entry that `IsA` (`:5128`) says is a `wcs`, and `ReadWcs` (`:11223`) builds the FrameSet from its steps.
-Class tests are generated by `MAKE_TEST` (`:5389-5576`): each compares the tag with a schema and class name and checks the version against the major and minor the reader supports, with AST__BASDF errors for a version it cannot handle.
-`ReadTransform` (`:10820`) dispatches on the class to one reader per ASDF transform, names the result from the `name` property (as `Ident` with PreserveName set, else as `ID`), and wraps an explicit `inverse` into a TranMap, or folds two PermMaps or two PolyMaps into one.
+`YamlToAst` (`:19558`) then walks the top-level KeyMap for the first entry that `IsA` (`:5163`) says is a `wcs`, and `ReadWcs` (`:11359`) builds the FrameSet from its steps.
+Class tests are generated by `MAKE_TEST` (`:5424-5611`): each compares the tag with a schema and class name and checks the version against the major and minor the reader supports, with AST__BASDF errors for a version it cannot handle.
+`ReadTransform` (`:10925`) dispatches on the class to one reader per ASDF transform, names the result from the `name` property (as `Ident` with PreserveName set, else as `ID`), and wraps an explicit `inverse` into a TranMap, or folds two PermMaps or two PolyMaps into one.
 
 No generic driver in another file calls back into YamlChan through its vtab, so there is no architecture seam to keep.
 The dispatch inside the file, `ReadTransform` and the `IsA` family, is kept at C's granularity: one Rust function per C reader.
@@ -175,11 +176,11 @@ The module doc states how C's mutable-state conventions map onto owned values he
   Event spans never start before the previous event's, so on each event the reader forgets the characters before its span; it keeps only the latest event's text and the parser's lookahead, about one line for the line-per-item YAML of a WCS.
   A position that does not hold an anchor or alias there is an internal error, never a guess.
   The anchors KeyMap is keyed by the name, and a redefined anchor replaces the earlier one; the copy and rename steps are C's, so a key that shares an anchor's name collides as it does in C.
-  An alias to an anchor that was never defined is an error of the parser itself and joins the parser-error relaxation; one to an anchor that names no entry, such as an anchored empty sequence, gives C's message naming the anchor (`:11462`).
+  An alias to an anchor that was never defined is an error of the parser itself and joins the parser-error relaxation; one to an anchor that names no entry, such as an anchored empty sequence, gives C's message naming the anchor (`:11598`).
 - **Parser errors.**
   A failure inside the parser is AST__LYAML, as in C, with C's prefix line and then the parser's own message and position.
   C's text here already depends on its backend: `testyamlchan.c` keeps one expectation for libyaml and another for libfyaml.
-  C's prefix names its backend (`astRead(YamlChan): libyaml parse error:`, `:11142`), and the port's names its own parser in the same place, since a message that said libyaml would be false.
+  C's prefix names its backend (`astRead(YamlChan): libyaml parse error:`, `:11278`), and the port's names its own parser in the same place, since a message that said libyaml would be false.
   The comparison is therefore of the error code alone, with the text relaxed as one named class in `PLAN.md` §6.
   The refusal corpus records C's text as written by a libyaml build, so the checker is built with libyaml, the backend the reference build already finds.
 - **YAML 1.1 and 1.2.**
@@ -206,7 +207,7 @@ The C getters (`Get0C`, `Get0A`, `Get0D` and their kin) are ported as a small se
 | VerboseRead | bool | C's | echoes each source line to standard output as it is read; on wasm it does what `println!` does there |
 | PreserveName | bool | C's | an ASDF `name` becomes `Ident` when set, `ID` when not |
 
-The exact defaults, the Channel attribute defaults the class overrides (`GetIndent`, `:963`; `SetIndent` rejects some values, `:1449`), and the item names of the dump (`Dump`, `:19722`) are read from the C by the builder and checked by the dump test.
+The exact defaults, the Channel attribute defaults the class overrides (`GetIndent`, `:997`; `SetIndent` rejects some values, `:1483`), and the item names of the dump (`Dump`, `:19858`) are read from the C by the builder and checked by the dump test.
 The Indent override is ported now, since it is part of the attribute surface and the dump, though only the writer uses it.
 
 `YamlChan` is added to `enum AnyObject` in `starlink-ast-capi` so that it dumps and loads; the C-ABI constructor is not.
@@ -222,7 +223,7 @@ If the builder has a Roman WCS to hand, reading it with both libraries and recor
    `crates/starlink-ast/tests/fixtures/yaml/`, mirrored from the C submodule as the `xml/` and `stcs/` corpora are.
    Each case is an ASDF document and the Native dump of the FrameSet C reads from it.
    A C program, `ast_tester/check_yaml_corpus.c`, regenerates and checks the dumps against the C library and must pass; it lives on a branch of the submodule (`u/timj/yaml-corpus`) that the user merges upstream.
-   The branch adds test documents and the checker, and one fix to `yamlchan.c`, for a crash the corpus found (`44e03396`).
+   The branch adds test documents and the checker, and fixes to `yamlchan.c` for crashes the corpus and the port found on invalid documents (`44e03396`, and `497b4692` to `ad35a285`).
    A corpus document on which C misbehaves is recorded in `docs/issues/c-library-quirks.md` and reported, not fixed here.
    The corpus starts from the seven `testyamlchan` fixtures and grows to cover every reader, each supported projection family, every frame class, both forms of matrix and translation (ndarray and nested sequence), aliases, an explicit inverse of each foldable kind, both PreserveName settings, and a document with binary data after the YAML.
    The Rust test, `test_yamlchan_corpus.rs`, reads each document and compares its dump with C's by the existing Native comparator (exact text, with the 4-ULP allowance on numeric values and nothing else).
