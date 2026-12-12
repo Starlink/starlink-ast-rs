@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/lutmap.c
 Rust: crates/starlink-ast/src/mappings/lutmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -100,9 +100,9 @@ nominated LutMap, not `ilo` (`lutmap.c:1254 (fn MapMerge)`). When the pair was t
 lower one, C therefore names an element one past the first it modified.
 
 The returned index is what the nominate loop rewinds to — `nominated` moves back
-only when the reported index is lower than it (`cmpmap.c:3927 (fn Simplify)`) —
+only when the reported index is lower than it (`cmpmap.c:3761 (fn Simplify)`) —
 and it is also the element a repeating pattern freezes
-(`cmpmap.c:3916 (fn Simplify)`). Reporting `where` therefore declines the rewind
+(`cmpmap.c:3750 (fn Simplify)`). Reporting `where` therefore declines the rewind
 that reporting `ilo` would have caused, and points both readers at the entry after
 the replacement rather than at the replacement itself. The port returns
 `Some(where_)` for that reason; an earlier `where_.min(ilo)` was a divergence, not
@@ -129,7 +129,7 @@ orientation, so both sides have to be brought to their applied one first.
 
 C's `MapMerge` has no third branch. Nothing else in the library merges with a
 LutMap, and an adjacent UnitMap is removed when the UnitMap is itself nominated
-(`unitmap.c:523 (fn MapMerge)`), so the port returns `None` rather than falling
+(`unitmap.c:525 (fn MapMerge)`), so the port returns `None` rather than falling
 through to `default_map_merge` — offering the pair to a neighbor would be a
 merge C does not perform. For the same reason `LutMap` implements no `try_merge`:
 the only nomination that can present two adjacent LutMaps is a LutMap, which

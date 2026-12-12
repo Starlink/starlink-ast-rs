@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/box.c
 Rust: crates/starlink-ast/src/regions/box_region.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -184,9 +184,9 @@ merge helpers shared with `Interval`, `NullRegion` and `PointList` live in
 
 `box.c::MapMerge` and `interval.c::MapMerge` are the same function at a constant
 offset: `diff` over `box.c:1545-1634 (fn MapMerge)` and
-`interval.c:1160-1249 (fn MapMerge)` shows one substantive difference, which is
+`interval.c:1165-1254 (fn MapMerge)` shows one substantive difference, which is
 that the Box initializes `i1 = 0` (`box.c:1547 (fn MapMerge)`) where the Interval
-initializes `i1 = -1` (`interval.c:1162 (fn MapMerge)`). Neither value is ever read
+initializes `i1 = -1` (`interval.c:1167 (fn MapMerge)`). Neither value is ever read
 before it is assigned by a successful merge attempt, so the difference is
 invisible: both bodies test `i1 > -1` only after the lower-neighbor and
 upper-neighbor attempts have run, and both attempts set `i1` when they succeed.
@@ -212,7 +212,7 @@ say, and `astGetUncFrm` supplies a default uncertainty when the Box has none, so
 the test is meaningful for every Box.
 
 The Interval's PointList arm applies the same test to its own half-width
-(`interval.c:1509-1510 (fn MergeInterval)`, rows 63 to 66 of
+(`interval.c:1514-1515 (fn MergeInterval)`, rows 63 to 66 of
 `region_interval.md`). The port implements C's Box form once, in
 `merge_util.rs:238-274 (fn region_is_point)`, including the default-uncertainty
 fallback C gets from `astGetUncFrm`
@@ -262,7 +262,7 @@ constant first, where an assignment would lose it. The four
 `simplify_permmap_slice_*` cases in `crates/starlink-ast/tests/test_box_region.rs`
 port upstream's `checkBoxPermMapSlices`. The unbounded exit has no
 oracle fixture, because `astMapRegion` refuses to build a Region whose forward
-transformation gives a bad axis value (`region.c:5681 (fn MapRegion)`), so it is
+transformation gives a bad axis value (`region.c:5684 (fn MapRegion)`), so it is
 covered by the in-crate Rust test
 `box_region.rs::tests::permmap_bad_output_simplifies_to_unbounded_interval` — see
 PLAN.md §10.13.

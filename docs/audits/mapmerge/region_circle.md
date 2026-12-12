@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/circle.c
 Rust: crates/starlink-ast/src/regions/circle.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -53,7 +53,7 @@ adopted into `new` and then thrown away, because the `if( simpler )` test at
 simplified nothing, C returns the original Circle and the fit is discarded.
 
 Ellipse's own body sets the flag in both branches
-(`ellipse.c:2029 (fn Simplify)`, `ellipse.c:2047 (fn Simplify)`), so this is Circle-specific. The port
+(`ellipse.c:2033 (fn Simplify)`, `ellipse.c:2051 (fn Simplify)`), so this is Circle-specific. The port
 mirrors it, with the omission spelled out at `circle.rs:1221-1222 (fn simplified)` so it reads
 as deliberate rather than dropped. Nothing in the corpus distinguishes the two
 behaviors, because reaching the branch at all requires a non-UnitMap

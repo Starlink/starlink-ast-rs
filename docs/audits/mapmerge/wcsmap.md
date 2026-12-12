@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/wcsmap.c
 Rust: crates/starlink-ast/src/mappings/wcsmap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -138,7 +138,7 @@ The `AST__WCSBAD` replacement is C's opening move, before any neighbor is
 considered, and `mappings/simplify.rs:1232-1235 (fn wcs_map_merge)` puts it in the same
 position. `wcsmap.c` has no `Simplify` vtab slot, so the base `Simplify` reaches
 this `MapMerge` by nominating the WcsMap in a list of one
-(`mapping.c:16997-17009 (fn Simplify)`). C makes the replacement the `if` of an if/else
+(`mapping.c:17003-17015 (fn Simplify)`). C makes the replacement the `if` of an if/else
 whose `else` holds the whole neighbor search (`wcsmap.c:3262 (fn MapMerge)`,3113), which
 is what the early return encodes: a reduced WcsMap never looks at a neighbor in
 the same pass. The replacement carries a cleared Invert flag

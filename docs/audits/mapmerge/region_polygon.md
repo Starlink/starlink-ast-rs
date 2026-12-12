@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polygon.c
 Rust: crates/starlink-ast/src/regions/polygon.rs
 Audited: 2026-08-24 against pin 07fbe2dc
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -52,7 +52,7 @@ one reads:
   carries the history. No fixture pins the guard, and none can: a
   Polygon cannot hold a bad vertex (`polygon.c:7193 (fn astInitPolygon_)` rejects one, as
   `PolygonBuilder::build` now does), and `astMapRegion` refuses any Mapping that
-  sends a defining point to `AST__BAD` (`region.c:5689-5693 (fn MapRegion)`), so no construction
+  sends a defining point to `AST__BAD` (`region.c:5692-5696 (fn MapRegion)`), so no construction
   available through either public API reaches it.
 - **Row 13.** C's `SimpVertices` attribute exists precisely because transforming
   the vertices can leave the *edges* in the wrong place: a non-linear Mapping
