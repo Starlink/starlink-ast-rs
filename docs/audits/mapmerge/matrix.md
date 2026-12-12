@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/matrixmap.c
 Rust: crates/starlink-ast/src/mappings/matrix.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin ab71e918
+Citations: verified against pin 804806f0
 Extension points: classified
 
 Uncited C steps:
