@@ -7,8 +7,10 @@
 //! (`test_yamlencoding_attribute`) is `yaml_encoding_from_text` and the dump
 //! test (`test_yamlchan_dump`) is `dump_matches_c`.
 //! The read side of its tests of ASDF fixtures is ported under the C test's
-//! name: `rotate_sequence_3d_roundtrip`, `time_equinox`, `quantity`,
-//! `transforms_1d` and `transforms_2d`.
+//! name: `asdf_header`, `imaging_wcs`, `rotate_sequence_3d_roundtrip`,
+//! `ndarray_without_data`, `time_equinox`, `quantity`, `transforms_1d`,
+//! `transforms_2d` and `fitswcs_imaging`; YamlChan does not write, so each
+//! checks only the first read of a round trip.
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
 
@@ -898,4 +900,153 @@ fn transforms_2d() {
     let fs = read_program_fixture("transforms_2d.asdf");
     let out = fs.tran1(&[1.0], true).expect("transform");
     assert!((out[0] - expected).abs() <= 1.0e-8, "{} {expected}", out[0]);
+}
+
+/// The positions `imaging_wcs.asdf` gives for six pixel positions, as
+/// `check_imaging_wcs` in the C test checks them.
+fn check_imaging_wcs(fs: &starlink_ast::frames::FrameSet) {
+    let xin = [-0.25, -2.0, -1.0, 0.1, 1.5, 1.0];
+    let yin = [0.0, 0.0, -2.5, -0.2, 2.5, 2.5];
+    let xwant = [
+        0.0964300052,
+        0.0964301088,
+        0.0964301532,
+        0.0964299927,
+        0.0964297983,
+        0.0964298276,
+    ];
+    let ywant = [
+        -1.2575438634,
+        -1.25754399404,
+        -1.25754387354,
+        -1.25754383357,
+        -1.25754377796,
+        -1.25754381562,
+    ];
+    let (x, y) = fs.tran2(&xin, &yin, true).expect("transform");
+    for i in 0..6 {
+        assert!(
+            (x[i] - xwant[i]).abs() <= 1.0e-10,
+            "x[{i}]: {} {}",
+            x[i],
+            xwant[i]
+        );
+        assert!(
+            (y[i] - ywant[i]).abs() <= 1.0e-10,
+            "y[{i}]: {} {}",
+            y[i],
+            ywant[i]
+        );
+    }
+}
+
+/// A gwcs imaging WCS: a pixel shift, an affine with an explicit inverse,
+/// a gnomonic projection and a rotate3d, with the inverse given as its own
+/// compose.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn imaging_wcs() {
+    check_imaging_wcs(&read_program_fixture("imaging_wcs.asdf"));
+}
+
+/// The document the C test writes its ASDF header from reads.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn asdf_header() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan/imaging_wcs.asdf");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    assert!(YamlChan::from_string(&text).read().expect("read").is_some());
+}
+
+/// An ndarray with no `data` entry is reported as missing its data, not as
+/// an ndarray of the wrong type.
+#[test]
+fn ndarray_without_data() {
+    let text = "#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: pixel
+    transform: !transform/ortho_polynomial-1.0.0
+      polynomial_type: chebyshev
+      coefficients: !core/ndarray-1.0.0
+        datatype: float64
+        shape: [4]
+      domain:
+      - [0.0, 10.0]
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: world
+...
+";
+    let err = YamlChan::from_string(text).read().unwrap_err();
+    let mut messages = vec![err.message().to_string()];
+    messages.extend(err.context().iter().map(|m| m.to_string()));
+    let all = messages.join("\n");
+    assert!(all.contains("has no 'data' entry"), "{all}");
+    assert!(!all.contains("Expected type"), "{all}");
+}
+
+/// The positions `fitswcs_imaging.asdf` gives for six pixel positions, as
+/// `check_fitswcs_imaging` in the C test checks them, in radians, the
+/// longitude compared modulo a full turn.
+fn check_fitswcs_imaging(fs: &starlink_ast::frames::FrameSet) {
+    let xin = [0.0, 100.0, 2499.5, 1234.5, 4000.0, 4999.0];
+    let yin = [0.0, 4000.0, 2499.5, 678.25, 1000.0, 4999.0];
+    let lon = [
+        4.704472459148153,
+        4.704519279767015,
+        4.706098502804541,
+        4.705277294315075,
+        4.707086403913128,
+        4.707729398611457,
+    ];
+    let lat = [
+        1.1511598141523738,
+        1.1522259402330988,
+        1.1518302230206918,
+        1.151342819228696,
+        1.1514327418783765,
+        1.1524996269399377,
+    ];
+    let ang_diff = |a: f64, b: f64| {
+        let twopi = 2.0 * std::f64::consts::PI;
+        let mut d = a - b;
+        while d > twopi / 2.0 {
+            d -= twopi;
+        }
+        while d <= -twopi / 2.0 {
+            d += twopi;
+        }
+        d
+    };
+    let (x, y) = fs.tran2(&xin, &yin, true).expect("transform");
+    for i in 0..6 {
+        assert!(
+            ang_diff(x[i], lon[i]).abs() <= 1.0e-9,
+            "lon[{i}]: {} {}",
+            x[i],
+            lon[i]
+        );
+        assert!(
+            (y[i] - lat[i]).abs() <= 1.0e-9,
+            "lat[{i}]: {} {}",
+            y[i],
+            lat[i]
+        );
+    }
+}
+
+/// A gwcs `fitswcs_imaging` transform.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+#[ignore = "the fitswcs_imaging transform reader needs the Object's associated KeyMap"]
+fn fitswcs_imaging() {
+    check_fitswcs_imaging(&read_program_fixture("fitswcs_imaging.asdf"));
 }

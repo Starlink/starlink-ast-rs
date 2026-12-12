@@ -21,7 +21,7 @@ use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, FluxFrame, Frame};
 use starlink_ast::from_native_string;
 use starlink_ast::keymap::KeyMap;
-use starlink_ast::mappings::{CmpMap, Composition, MathMap, TranMap, UnitMap};
+use starlink_ast::mappings::{CmpMap, Composition, Mapping, MathMap, TranMap, UnitMap};
 use starlink_ast::regions::{CircleBuilder, CmpOperator, CmpRegionBuilder};
 use starlink_ast::{Channel, Encoding, FitsChan, StcsChan, XmlChan, YamlChan};
 
@@ -428,4 +428,67 @@ fn a_yaml_document_nested_beyond_the_limit_is_refused() {
 fn a_yaml_document_nested_to_the_limit_reads() {
     let err = read_yaml(nested_yaml(MAX_YAML_NESTING)).unwrap_err();
     assert_eq!(err.code(), ErrorCode::Notmp, "{err}");
+}
+
+/// An ASDF `wcs` of two one-axis frames whose transform is `count` composes
+/// nested one inside the other around an identity.
+fn nested_compose(count: usize) -> String {
+    let mut transform = "!transform/identity-1.2.0 {n_dims: 1}".to_string();
+    for _ in 0..count {
+        transform = format!("!transform/compose-1.2.0 {{forward: [{transform}]}}");
+    }
+    format!(
+        "#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0> {{axes_names: [x], name: pixel}}
+    transform: {transform}
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0> {{axes_names: [y], name: world}}
+...
+"
+    )
+}
+
+/// The most composes a document can nest: the top-level mapping, the `wcs`,
+/// its `steps` and the step are four levels, each compose two more (itself
+/// and its `forward`), and the identity inside the last one more.
+const DEEPEST_COMPOSE: usize = (MAX_YAML_NESTING - 5) / 2;
+
+#[test]
+fn a_compose_nested_beyond_the_limit_is_refused() {
+    let text = nested_compose(DEEPEST_COMPOSE + 1);
+    let err = on_small_stack(move || YamlChan::from_string(&text).read()).unwrap_err();
+    assert_refused(&err, ErrorCode::Yaml, MAX_YAML_NESTING);
+}
+
+/// Read `text` with a YamlChan on a thread with a stack of `stack` bytes.
+fn read_yaml_on_stack(text: String, stack: usize) -> AstResult<Option<AnyObject>> {
+    std::thread::Builder::new()
+        .stack_size(stack)
+        .spawn(move || YamlChan::from_string(&text).read())
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// The deepest nesting of composes the YAML limit allows is read within a
+/// 1 MiB thread stack, and within 768 KiB, which a read costing twice the
+/// stack per compose would overflow. Each compose holds one transform, so
+/// the read recurses through the transform readers once per compose and
+/// builds one UnitMap.
+#[test]
+fn the_deepest_compose_reads_on_a_small_stack() {
+    for stack in [1 << 20, 768 << 10] {
+        let obj = read_yaml_on_stack(nested_compose(DEEPEST_COMPOSE), stack).unwrap();
+        let Some(AnyObject::FrameSet(fs)) = obj else {
+            panic!("not a FrameSet: {obj:?}");
+        };
+        assert_eq!(fs.tran1(&[3.0], true).unwrap(), [3.0]);
+    }
 }
