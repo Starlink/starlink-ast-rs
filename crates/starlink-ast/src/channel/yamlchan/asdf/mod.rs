@@ -251,8 +251,9 @@ pub(super) fn yaml_to_ast(
     km: &KeyMap,
     enc: YamlEncoding,
 ) -> AstResult<AnyObject> {
-    for ikey in 0..km.map_size() {
-        let key = km.map_key(ikey)?;
+    // C asks the KeyMap for each key by its index; the keys are taken here
+    // once, in the order that gives, since each such request sorts them all.
+    for key in km.sorted_keys() {
         if km.map_type(&key)? != AstType::Object {
             continue;
         }

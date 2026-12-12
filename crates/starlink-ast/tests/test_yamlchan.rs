@@ -397,6 +397,44 @@ fn a_wcs_in_a_top_level_sequence_is_found() {
     assert_eq!(fs.nframe(), 2);
 }
 
+/// Read `text`, which ends with the `wcs` of [`sky_wcs`], and check that the
+/// read finds the `wcs` within `limit`.
+fn reads_within(text: &str, limit: std::time::Duration) {
+    let start = std::time::Instant::now();
+    let fs = read_frameset(&mut YamlChan::from_string(text));
+    let elapsed = start.elapsed();
+    assert_eq!(fs.nframe(), 2);
+    assert!(
+        elapsed < limit,
+        "the read took {elapsed:?}, more than {limit:?}"
+    );
+}
+
+/// The time the reads of large documents are given, many times what an
+/// unoptimized build needs for a read whose work grows linearly with the
+/// document, and far less than one whose work grows as its square needs.
+const LARGE_READ_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A document with 20,000 top-level keys before its `wcs` reads in time
+/// proportional to its length.
+#[test]
+fn many_top_level_keys_read_quickly() {
+    let wcs = sky_wcs("''", IDENTITY, "deg, deg");
+    let body = wcs.strip_prefix(HEADER).expect("the header");
+    let keys: String = (0..20_000).map(|i| format!("k{i}: {i}\n")).collect();
+    reads_within(&format!("{HEADER}{keys}{body}"), LARGE_READ_LIMIT);
+}
+
+/// A document with 20,000 anchors, each on a top-level key before its
+/// `wcs`, reads in time proportional to its length.
+#[test]
+fn many_anchors_read_quickly() {
+    let wcs = sky_wcs("''", IDENTITY, "deg, deg");
+    let body = wcs.strip_prefix(HEADER).expect("the header");
+    let keys: String = (0..20_000).map(|i| format!("k{i}: &a{i} {i}\n")).collect();
+    reads_within(&format!("{HEADER}{keys}{body}"), LARGE_READ_LIMIT);
+}
+
 /// The document of the corpus row `binary-trailer`, read through a file,
 /// whose reader stops at the line ending the YAML, gives what the same
 /// lines read from memory give.
