@@ -372,7 +372,6 @@ fn a_wcs_in_a_top_level_sequence_is_found() {
 /// whose reader stops at the line ending the YAML, gives what the same
 /// lines read from memory give.
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn binary_trailer_through_a_file_source() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/binary-trailer.asdf");
@@ -488,28 +487,155 @@ fn a_final_step_with_a_transform_is_refused() {
     );
 }
 
-/// A name holding two `=` and a comma would set a second attribute in the C
-/// library; the port refuses it.
+/// A name is kept whole, commas and `=` included, as the ID or, with
+/// PreserveName set, the Ident.
 #[test]
-fn a_name_setting_another_attribute_is_refused() {
-    let err = YamlChan::from_string(&sky_wcs("'a=b,Title=t'", IDENTITY, "deg, deg"))
+fn a_name_with_commas_and_equals_signs_is_kept_whole() {
+    for name in ["a=b,Title=t", "a, b c", "a=b c", " x,y "] {
+        let text = sky_wcs(&format!("'{name}'"), IDENTITY, "deg, deg");
+        let fs = read_frameset(&mut YamlChan::from_string(&text));
+        assert_eq!(
+            (Mapping::id(&fs), Mapping::ident(&fs)),
+            (name, ""),
+            "{name}"
+        );
+        let mut chan = YamlChan::from_string(&text);
+        chan.set_preserve_name(true);
+        let fs = read_frameset(&mut chan);
+        assert_eq!(
+            (Mapping::id(&fs), Mapping::ident(&fs)),
+            ("", name),
+            "{name}"
+        );
+    }
+}
+
+/// A name changes as an attribute setting changes its value: a double quote
+/// that is its first character other than white space is dropped, with
+/// white space and one double quote at its end, and a carriage return
+/// becomes a comma, as in the C library.
+/// A comma, unlike a carriage return, ends the leading white space, so a
+/// double quote after it is kept.
+#[test]
+fn a_name_is_read_as_an_attribute_setting_reads_it() {
+    for (yaml, id) in [
+        (r#"'  "q"  '"#, "  q"),
+        (r#""a\rb""#, "a,b"),
+        (r#"',"x"'"#, r#","x""#),
+        (r#"'"x",'"#, r#"x","#),
+        (r#"'a,"b"'"#, r#"a,"b""#),
+        (r#"'a, "b" '"#, r#"a, "b" "#),
+        (r#""\"x\"\r""#, r#"x","#),
+        (r#""\",x\"""#, ",x"),
+    ] {
+        let text = sky_wcs(yaml, IDENTITY, "deg, deg");
+        let fs = read_frameset(&mut YamlChan::from_string(&text));
+        assert_eq!(Mapping::id(&fs), id, "{yaml}");
+    }
+}
+
+/// A newline in a name ends the setting of the ID; the C library applies
+/// the text after it as another attribute setting, which the port refuses.
+#[test]
+fn a_name_with_a_newline_starting_another_setting_is_refused() {
+    let err = YamlChan::from_string(&sky_wcs(r#""a\nTitle=t""#, IDENTITY, "deg, deg"))
         .read()
         .unwrap_err();
     assert_eq!(err.code(), ErrorCode::Inter);
     assert_eq!(
         err.message(),
-        "astRead(YamlChan): The name 'a=b,Title=t' of an ASDF 'wcs' object gives the attribute \
+        "astRead(YamlChan): The name 'a\nTitle=t' of an ASDF 'wcs' object gives the attribute \
          setting 'title=t', which this port does not apply."
     );
 }
 
-/// A name with a comma, or with an `=`, but not both, is one setting, kept
-/// whole.
+/// A time whose class test fails is reported, as in the C library, with
+/// that failure's message under `AST__BYAML`, followed by the time reader's
+/// own error naming the class as a null string.
 #[test]
-fn a_name_with_a_comma_or_an_equals_sign_is_kept() {
-    for name in ["a, b c", "a=b c"] {
-        let mut chan = YamlChan::from_string(&sky_wcs(&format!("'{name}'"), IDENTITY, "deg, deg"));
-        let fs = read_frameset(&mut chan);
-        assert_eq!(Mapping::id(&fs), name);
+fn a_time_of_an_unsupported_version_ends_as_a_time_error() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/frame-fk4.asdf");
+    let text = std::fs::read_to_string(path)
+        .expect("the fixture")
+        .replace("equinox: !time/time-1.1.0", "equinox: !time/time-2.0.0");
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Byaml);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): ASDF class (asdf/time/time-2.0.0) unsupported major version number \
+         2 (should be 1)."
+    );
+    assert_eq!(
+        err.context(),
+        [
+            "astRead(YamlChan): Expected KeyMap to hold a time but got a (null)",
+            "Error occurred when reading an ASDF 'base_frame' object.",
+            "Error occurred when reading an ASDF 'celestial_frame' object.",
+            "Error occurred when reading an ASDF 'frame' object.",
+            "Error occurred when reading an ASDF 'step' object.",
+            "Error occurred when reading an ASDF 'wcs' object.",
+        ]
+    );
+}
+
+/// The dump of the FrameSet a YamlChan reads from the document
+/// `fixtures/yaml_step_shape/<name>.asdf`, and the C library's dump of it,
+/// `<name>.native`, captured on macOS aarch64 from the reference build.
+///
+/// Each document has a celestial frame on a step that is not the last, so
+/// the step's Mapping joins the inverse of the frame's unit scaling to the
+/// step's transform, the shape C builds with a shared, re-inverted Mapping.
+fn step_shape(name: &str) -> (String, String) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml_step_shape");
+    let text = std::fs::read_to_string(dir.join(format!("{name}.asdf"))).expect("the document");
+    let want = std::fs::read_to_string(dir.join(format!("{name}.native"))).expect("the dump");
+    let fs = read_frameset(&mut YamlChan::from_string(&text));
+    (dump(&AnyObject::FrameSet(fs)), want)
+}
+
+/// Whether the dump `got` is the C dump `want`: byte for byte on macOS
+/// aarch64, where it was captured, and elsewhere with numbers by `astEQUAL`.
+fn same_dump(got: &str, want: &str) -> bool {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        return got == want;
     }
+    let got: Vec<&str> = got.split('\n').collect();
+    let want: Vec<&str> = want.split('\n').collect();
+    got.len() == want.len()
+        && got
+            .iter()
+            .zip(&want)
+            .all(|(g, w)| g == w || super::common::line_tokens_astequal(g, w))
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn a_celestial_frame_before_an_identity_step_matches_c() {
+    let (got, want) = step_shape("mid-celestial-identity");
+    assert!(
+        same_dump(&got, &want),
+        "--- got\n{got}\n--- expected\n{want}"
+    );
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+#[ignore = "needs the concatenate and shift transform readers"]
+fn a_celestial_frame_before_concatenated_shifts_matches_c() {
+    let (got, want) = step_shape("mid-celestial-shift2");
+    assert!(
+        same_dump(&got, &want),
+        "--- got\n{got}\n--- expected\n{want}"
+    );
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+#[ignore = "needs the concatenate and polynomial transform readers"]
+fn a_celestial_frame_before_concatenated_polynomials_matches_c() {
+    let (got, want) = step_shape("mid-celestial-poly2");
+    assert!(
+        same_dump(&got, &want),
+        "--- got\n{got}\n--- expected\n{want}"
+    );
 }

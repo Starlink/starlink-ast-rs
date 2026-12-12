@@ -203,6 +203,10 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
 - [YamlChan reports a minor version that is too new as one that is too old](#yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
 - [A YamlChan dump with VerboseRead or PreserveName set cannot be read back](#a-yamlchan-dump-with-verboseread-or-preservename-set-cannot-be-read-back)
+- [YamlChan reports a property of the wrong length with its two numbers swapped](#yamlchan-reports-a-property-of-the-wrong-length-with-its-two-numbers-swapped)
+- [YamlChan scales an `arcsec` celestial axis as `arcmin`](#yamlchan-scales-an-arcsec-celestial-axis-as-arcmin)
+- [YamlChan class tests accept a class whose name starts the tested name](#yamlchan-class-tests-accept-a-class-whose-name-starts-the-tested-name)
+- [YamlChan reads an unset scale factor for a `rad` celestial axis beside a scaled one](#yamlchan-reads-an-unset-scale-factor-for-a-rad-celestial-axis-beside-a-scaled-one)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2810,6 +2814,52 @@ A C fix: names of at most 8 characters, with the loader reading the same names.
 
 **Rust behavior:** mirrored.
 `YamlChan::to_node` writes the full names and the Native reader refuses them as C's does; `items_with_names_over_eight_characters_do_not_read_back` in `crates/starlink-ast/tests/test_yamlchan.rs` pins the refusal, and `dump_matches_c` the text written.
+
+### YamlChan reports a property of the wrong length with its two numbers swapped
+
+C location: `yamlchan.c` `Get1A` (:3560), `Get1C` (:3677), `Get1D` (:3782) and `Get1I` (:3882), at upstream 804806f0.
+
+When a caller asks for exactly n values (a negative `mxval`) and the property holds another number, the message is formatted with `mxval, *nval`, the number required first, against a text that says `(is %d, should be %d)`.
+So a `unit` of three values where two are required is reported as `astRead(YamlChan): Property 'unit' in a 'gwcs/celestial_frame-1.2.0' has wrong length (is 2, should be 3).`, AST__BYAML.
+A C fix: pass `*nval, mxval`.
+
+**Rust behavior:** mirrored.
+The port gives C's text, as the error texts are C's verbatim; `yamlchan::asdf::class::tests::the_wrong_length_message_swaps_its_numbers` pins it.
+
+### YamlChan scales an `arcsec` celestial axis as `arcmin`
+
+C location: `yamlchan.c` `ReadCelestialFrame` (:7215, :7218), at upstream 804806f0.
+
+The scale factor from a celestial frame's units to radians is `AST__DD2R/60.0` for both `arcmin` and `arcsec`, so an axis in arc-seconds is read as one in arc-minutes, 60 times too large.
+No corpus row uses `arcsec`.
+A C fix: `AST__DD2R/3600.0` for `arcsec`; the pinning test would then fail and change with it.
+
+**Rust behavior:** mirrored.
+`test_yamlchan::arcsec_is_scaled_as_arcmin` pins it.
+
+### YamlChan class tests accept a class whose name starts the tested name
+
+C location: `yamlchan.c`, the two `MAKE_TEST` macros (:5408, :5539), at upstream 804806f0.
+
+Each class test compares the tag's name, up to its version, with the tested `Schema/Class` by `strncasecmp( class, name, pversion - class )`, which compares only as many characters as the tag's name has.
+A tag whose name is a leading part of the tested name therefore passes: `gwcs/frame-1.0.0` passes the test for `gwcs/Frame2d`, and `astropy/coordinates/frames/fk-1.0.0` the test for `Fk4`.
+No tag of the ASDF schemas the module reads is such a prefix of another except `gwcs/frame` of `gwcs/frame2d`, so the effect is on a generic `frame` read where a `frame2d` is tested, which the reader treats alike.
+A C fix: also require the tested name to end where the tag's name does.
+
+**Rust behavior:** mirrored.
+`yamlchan::asdf::class::tests::the_class_tests_match_a_prefix_of_the_test_name` pins it.
+
+### YamlChan reads an unset scale factor for a `rad` celestial axis beside a scaled one
+
+C location: `yamlchan.c` `ReadCelestialFrame` (:7207-7246), at upstream 804806f0.
+
+The loop over the two axes assigns `scale[ iaxis ]` for `deg`, `arcmin` and `arcsec` and assigns nothing for `rad`, then compares `scale[ iaxis ]` with the previous axis's factor and builds a MatrixMap from both elements whenever any axis is scaled.
+With `unit: [deg, rad]` or `[rad, deg]` the `rad` element is read uninitialized: probes against the reference build gave a MatrixMap whose `rad` diagonal element was 0 for `[rad, deg]`, and a different denormal on each run for `[deg, rad]` (2.556611326526717e-312, 2.6020352989270674e-312, 2.4894700534532065e-312), with an infinite inverse.
+`[rad, rad]` is well defined: no axis is scaled and no Mapping is made.
+A C fix: `scale[ iaxis ] = 1.0` for `rad`; the port would then read the mixed cases with a MatrixMap holding 1.0.
+
+**Rust behavior (no mirror):** the port cannot reproduce uninitialized memory, so it refuses the two mixed cases with AST__BASDF `astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis <n> and a scaled unit on the other, which this port does not read.`, and reads `[rad, rad]` as C does.
+`test_yamlchan::radians_beside_a_scaled_unit_are_refused` pins the refusal, and `PLAN.md` §6 records the difference.
 
 ## Addressed here, and not going upstream
 

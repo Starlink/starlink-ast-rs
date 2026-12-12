@@ -671,6 +671,14 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          compared. Gated by relaxed_messages_still_differ",
     ),
     (
+        "test_yamlchan_corpus.rs",
+        "YAML_EXCLUDED",
+        1,
+        "undefined-alias: the port's YAML parser refuses an alias to an \
+         undefined anchor itself (AST__LYAML), where libyaml lets C's reader \
+         report it (AST__BASDF). Gated by excluded_rows_still_differ",
+    ),
+    (
         "test_xmlchan_corpus.rs",
         "XML_IVOA_EXCLUDED",
         0,

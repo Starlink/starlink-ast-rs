@@ -573,6 +573,15 @@ pub fn c_name(code: ErrorCode) -> &'static str {
         ErrorCode::Inter => "AST__INTER",
         ErrorCode::Xmlcm => "AST__XMLCM",
         ErrorCode::Xmlwf => "AST__XMLWF",
+        ErrorCode::Yaml => "AST__YAML",
+        ErrorCode::Lyaml => "AST__LYAML",
+        ErrorCode::Basdf => "AST__BASDF",
+        ErrorCode::Byaml => "AST__BYAML",
+        ErrorCode::Notmp => "AST__NOTMP",
+        ErrorCode::Mpger => "AST__MPGER",
+        ErrorCode::Badat => "AST__BADAT",
+        ErrorCode::Badni => "AST__BADNI",
+        ErrorCode::Noyaml => "AST__NOYAML",
         other => panic!("no C name recorded for {other:?}; add it to c_name"),
     }
 }
