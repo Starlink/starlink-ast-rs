@@ -38,6 +38,11 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
 
+// Nothing outside the event layer's own tests uses it yet; the tree builder
+// that reads Objects is its caller.
+#[expect(dead_code)]
+mod events;
+
 use super::base::ChannelBase;
 use super::source_sink::{FileSink, FileSource};
 use super::{Channel, ChannelConfig, Sink, Source};
