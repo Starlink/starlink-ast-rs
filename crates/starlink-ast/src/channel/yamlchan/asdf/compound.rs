@@ -14,8 +14,8 @@
 //! outputs is written, is read back as that one PolyMap or ChebyMap.
 
 // C: yamlchan.c `ReadCompose` (:7353), `ReadConcatenate` (:7459),
-// `ReadFixInputs` (:7949), `ReadPoly` (:8866), `ReadPolynomial` (:9198),
-// `ReadOrthoPolynomial` (:8721) and the helper `IsPolyMap` (:5936). The
+// `ReadFixInputs` (:7957), `ReadPoly` (:8874), `ReadPolynomial` (:9206),
+// `ReadOrthoPolynomial` (:8729) and the helper `IsPolyMap` (:5936). The
 // fold of an explicit inverse into its transform is in `ReadTransform`,
 // ported in `mod.rs`.
 //
@@ -354,7 +354,7 @@ fn is_poly_map(map: Nested) -> AstResult<Nested> {
 /// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`](crate::constants::MAX_YAML_MAPPING_NESTING) or
 ///   combine more than [`MAX_YAML_MAPPINGS`](crate::constants::MAX_YAML_MAPPINGS).
-// C: ReadFixInputs (:7949).
+// C: ReadFixInputs (:7957).
 pub(super) fn read_fix_inputs(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     in_context("fix_inputs", read_fix_inputs_inner(r, km))
 }
@@ -460,7 +460,7 @@ fn fix_inputs(km: &KeyMap, fixed: &KeyMap, map: Nested) -> AstResult<Nested> {
 }
 
 /// The Mapping the ASDF `polynomial` transform `km` describes.
-// C: ReadPolynomial (:9198).
+// C: ReadPolynomial (:9206).
 pub(super) fn read_polynomial(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("polynomial", read_polynomial_inner(km))
 }
@@ -473,7 +473,7 @@ fn read_polynomial_inner(km: &KeyMap) -> AstResult<DynMapping> {
 }
 
 /// The Mapping the ASDF `ortho_polynomial` transform `km` describes.
-// C: ReadOrthoPolynomial (:8721).
+// C: ReadOrthoPolynomial (:8729).
 pub(super) fn read_ortho_polynomial(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("ortho_polynomial", read_ortho_polynomial_inner(km))
 }
@@ -595,7 +595,7 @@ fn corners(array: &NdArray, what: &str, ndim: usize) -> AstResult<([f64; 2], [f6
 /// [`ErrorCode::Byaml`] if the coefficients are absent, are not an array of
 /// one or two axes, or have rows of differing lengths, or if the domain or
 /// window is not one pair of values per input.
-// C: ReadPoly (:8866).
+// C: ReadPoly (:8874).
 //
 // For an ortho_polynomial C builds the ChebyMap that has the domain only
 // when the window is [-1,1] on each axis of the polynomial. Otherwise C

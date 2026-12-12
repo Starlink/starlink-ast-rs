@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polygon.c
 Rust: crates/starlink-ast/src/regions/polygon.rs
 Audited: 2026-08-24 against pin 07fbe2dc
-Citations: verified against pin e8281a16
+Citations: verified against pin a88e7cae
 Extension points: classified
 
 Uncited C steps:

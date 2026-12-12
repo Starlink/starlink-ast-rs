@@ -13,12 +13,12 @@
 //! the two; those ZoomMaps allow the restricted simplification of a read to
 //! merge them into their neighbours.
 
-// C: yamlchan.c `ReadScale` (:9797), `ReadMultiplyScale` (:8465),
-// `ReadShift` (:10126), `ReadRemapAxes` (:9263), `ReadConstant` (:7572),
-// `ReadLinear1d` (:8377), `ReadPlanar2d` (:8786), `ReadRotate2d` (:9402),
-// `ReadRotate3d` (:9483), `ReadRotateSequence3d` (:9673), `ReadAffine`
-// (:6867), `ReadSphericalCartesian` (:10448) and `ReadSkyProjection`
-// (:10193), with the helpers `GetChoice` (:4026) and `Deuler` (:2140).
+// C: yamlchan.c `ReadScale` (:9805), `ReadMultiplyScale` (:8473),
+// `ReadShift` (:10134), `ReadRemapAxes` (:9271), `ReadConstant` (:7572),
+// `ReadLinear1d` (:8385), `ReadPlanar2d` (:8794), `ReadRotate2d` (:9410),
+// `ReadRotate3d` (:9491), `ReadRotateSequence3d` (:9681), `ReadAffine`
+// (:6867), `ReadSphericalCartesian` (:10456) and `ReadSkyProjection`
+// (:10201), with the helpers `GetChoice` (:4026) and `Deuler` (:2140).
 // C passes the YamlChan to `ReadAffine` only for the array readers, which do
 // not use it, so the port does not.
 //
@@ -152,7 +152,7 @@ fn read_factor(km: &KeyMap) -> AstResult<DynMapping> {
 }
 
 /// The ZoomMap the ASDF `scale` transform `km` describes.
-// C: ReadScale (:9797).
+// C: ReadScale (:9805).
 pub(super) fn read_scale(km: &KeyMap) -> AstResult<DynMapping> {
     in_context(
         "scale",
@@ -164,7 +164,7 @@ pub(super) fn read_scale(km: &KeyMap) -> AstResult<DynMapping> {
 }
 
 /// The ZoomMap the ASDF `multiplyscale` transform `km` describes.
-// C: ReadMultiplyScale (:8465).
+// C: ReadMultiplyScale (:8473).
 pub(super) fn read_multiply_scale(km: &KeyMap) -> AstResult<DynMapping> {
     in_context(
         "multiply_scale",
@@ -176,7 +176,7 @@ pub(super) fn read_multiply_scale(km: &KeyMap) -> AstResult<DynMapping> {
 }
 
 /// The 1-D ShiftMap the ASDF `shift` transform `km` describes.
-// C: ReadShift (:10126).
+// C: ReadShift (:10134).
 pub(super) fn read_shift(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("shift", read_shift_inner(km))
 }
@@ -201,7 +201,7 @@ fn read_shift_inner(km: &KeyMap) -> AstResult<DynMapping> {
 ///   and for an input index outside 0 to 9.
 /// - [`ErrorCode::Badni`] for a negative `n_inputs`, or one above
 ///   [`MXAXES`](crate::constants::MXAXES).
-// C: ReadRemapAxes (:9263), which records each output against its input in
+// C: ReadRemapAxes (:9271), which records each output against its input in
 // an array of MXDIM elements indexed by the input.
 pub(super) fn read_remap_axes(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("remap_axes", read_remap_axes_inner(km))
@@ -311,7 +311,7 @@ fn read_constant_inner(km: &KeyMap) -> AstResult<DynMapping> {
 ///
 /// [`ErrorCode::Byaml`] if `km` is not a linear1d, lacks a property, or has
 /// a slope of zero.
-// C: ReadLinear1d (:8377).
+// C: ReadLinear1d (:8385).
 pub(super) fn read_linear1d(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("linear1d", read_linear1d_inner(km))
 }
@@ -336,7 +336,7 @@ fn read_linear1d_inner(km: &KeyMap) -> AstResult<DynMapping> {
 /// The Mapping the ASDF `planar2d` transform `km` describes, `z = slope_x *
 /// x + slope_y * y + intercept`: a MatrixMap of two inputs and one output,
 /// then a ShiftMap.
-// C: ReadPlanar2d (:8786).
+// C: ReadPlanar2d (:8794).
 pub(super) fn read_planar2d(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("planar2d", read_planar2d_inner(km))
 }
@@ -383,7 +383,7 @@ fn matrix_map(nout: usize, nin: usize, values: Vec<f64>) -> AstResult<MatrixMap>
 
 /// The MatrixMap the ASDF `rotate2d` transform `km` describes, a rotation
 /// by `angle` degrees.
-// C: ReadRotate2d (:9402).
+// C: ReadRotate2d (:9410).
 pub(super) fn read_rotate2d(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("rotate2d", read_rotate2d_inner(km))
 }
@@ -424,7 +424,7 @@ fn spherical_rotation(mm: DynMapping) -> AstResult<DynMapping> {
 /// rotation of a FITS-WCS celestial projection with those angles as CRVAL1,
 /// CRVAL2 and LONPOLE; any other direction names the axes of the three
 /// rotations.
-// C: ReadRotate3d (:9483).
+// C: ReadRotate3d (:9491).
 pub(super) fn read_rotate3d(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("rotate3d", read_rotate3d_inner(km))
 }
@@ -529,7 +529,7 @@ fn deuler(order: &str, angles: &[f64]) -> erfa::M3 {
 /// rotations by `angles`, in degrees, about the axes `axes_order` names,
 /// applied to Cartesian coordinates if `rotation_type` is `cartesian` and
 /// otherwise to (longitude, latitude) on the sphere.
-// C: ReadRotateSequence3d (:9673).
+// C: ReadRotateSequence3d (:9681).
 pub(super) fn read_rotate_sequence_3d(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("rotate_sequence_3d", read_rotate_sequence_3d_inner(km))
 }
@@ -666,7 +666,7 @@ pub(super) fn required(km: Option<&KeyMap>) -> AstResult<&KeyMap> {
 /// The Mapping the gwcs `spherical_cartesian` transform `km` describes:
 /// from (longitude, latitude) in degrees to Cartesian coordinates, or, for
 /// a `transform_type` of `cartesian_to_spherical`, back.
-// C: ReadSphericalCartesian (:10448).
+// C: ReadSphericalCartesian (:10456).
 pub(super) fn read_spherical_cartesian(km: &KeyMap) -> AstResult<DynMapping> {
     in_context("spherical_cartesian", read_spherical_cartesian_inner(km))
 }
@@ -707,7 +707,7 @@ fn read_spherical_cartesian_inner(km: &KeyMap) -> AstResult<DynMapping> {
 /// [`ErrorCode::Byaml`] if `km` is not a sky projection, is one of a class
 /// written in other than lower case, or has a direction that is neither of
 /// the two, and the errors of reading a parameter.
-// C: ReadSkyProjection (:10193). C recognises each class by searching its
+// C: ReadSkyProjection (:10201). C recognises each class by searching its
 // name, in lower case, in the ASDF class, after testing that the mapping is
 // a sky projection with a test that ignores case. The healpix classes are
 // not sky projections by that test, so their branches are never reached.
