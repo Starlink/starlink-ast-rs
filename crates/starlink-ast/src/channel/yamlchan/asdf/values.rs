@@ -18,8 +18,8 @@ use crate::keymap::{AstType, KeyMap, SortBy};
 use crate::units::unit_mapper;
 
 use super::super::tree::SEQ_TYPE;
-use super::class::{NULL_TEXT, get0_a, get0_c, get0_d, get1_d, map_get0a, scan_int};
-use super::{MXDIM, expect_class, read_error, report_after};
+use super::class::{NULL_TEXT, get0_a, get0_c, get0_d, get1_d, map_get0a, scan_int, starts_like};
+use super::{MXDIM, c_int, expect_class, read_error, report_after};
 
 /// An array of numbers: its values, the first axis varying fastest, and the
 /// length of each axis.
@@ -431,11 +431,6 @@ fn get_sequence_inner(
     }
 }
 
-/// The `int` C holds a KeyMap entry's length in.
-fn c_int(n: usize) -> i32 {
-    i32::try_from(n).unwrap_or(i32::MAX)
-}
-
 /// `text` without its leading white space, as C's `astFandl` finds it.
 fn skip_blanks(text: &str) -> &str {
     text.trim_start_matches(|c: char| c.is_ascii() && crate::attributes::is_space(c as u8))
@@ -517,13 +512,13 @@ pub(super) fn get_time(km: &KeyMap, name: &str, frm: &dyn Frame) -> AstResult<f6
 
     let mut value = value.unwrap_or_default();
     if let Some(format) = format.as_deref() {
-        let prefix = if format == "byear" && !starts_with_ignoring_case(format, "B", 1) {
+        let prefix = if format == "byear" && !starts_like(format.as_bytes(), b"B", 1) {
             Some("B")
-        } else if format == "jyear" && !starts_with_ignoring_case(format, "J", 1) {
+        } else if format == "jyear" && !starts_like(format.as_bytes(), b"J", 1) {
             Some("J")
-        } else if format == "jd" && !starts_with_ignoring_case(format, "JD", 2) {
+        } else if format == "jd" && !starts_like(format.as_bytes(), b"JD", 2) {
             Some("JD ")
-        } else if format == "mjd" && !starts_with_ignoring_case(format, "MJD", 2) {
+        } else if format == "mjd" && !starts_like(format.as_bytes(), b"MJD", 2) {
             Some("MJD ")
         } else {
             None
@@ -543,16 +538,6 @@ pub(super) fn get_time(km: &KeyMap, name: &str, frm: &dyn Frame) -> AstResult<f6
     tfrm.set_time_origin(result);
     tfrm.set_timescale(TimeScale::Tdb)?;
     Ok(tfrm.time_origin())
-}
-
-/// Whether the first `n` bytes of `text` and `prefix` agree, ignoring ASCII
-/// case, as C's `strncasecmp( text, prefix, n ) == 0`.
-fn starts_with_ignoring_case(text: &str, prefix: &str, n: usize) -> bool {
-    (0..n).all(|i| {
-        let a = text.as_bytes().get(i).map_or(0, u8::to_ascii_lowercase);
-        let b = prefix.as_bytes().get(i).map_or(0, u8::to_ascii_lowercase);
-        a == b
-    })
 }
 
 /// The time scale `text` names, as setting a TimeFrame's TimeScale attribute

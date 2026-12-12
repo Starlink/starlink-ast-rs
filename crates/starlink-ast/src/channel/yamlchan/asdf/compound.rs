@@ -33,24 +33,14 @@ use super::class::{error_naming_class, get0_a, get1_a, get1_d, get1_i, is_a};
 use super::simple::{in_context, required, series};
 use super::values::{NdArray, get_quantity_v, get_sequence, read_ndarray};
 use super::{
-    AsdfReader, MXDIM, Nested, Size, check_ncoord, expect_class, read_error, read_transform,
+    AsdfReader, MXDIM, Nested, Size, c_dim, c_int, check_ncoord, expect_class, read_error,
+    read_transform,
 };
 
 /// The most coefficients a row of a polynomial's coefficients may hold, and
 /// the most rows, when they are given as a sequence of sequences.
 // C: MXORD.
 const MXORD: usize = 100;
-
-/// The `int` C holds a count in.
-fn c_int(n: usize) -> i32 {
-    i32::try_from(n).unwrap_or(i32::MAX)
-}
-
-/// The C `int` of an axis length of an array read from a document.
-fn c_dim(dim: usize) -> i32 {
-    // The length is C's `int` sign-extended, so truncation recovers it.
-    dim as u64 as i32
-}
 
 /// The transforms of the `forward` property of `km`, at least one of them.
 ///
@@ -80,11 +70,11 @@ fn forward_transforms(km: &KeyMap) -> AstResult<Vec<&KeyMap>> {
 /// The Mapping the ASDF `compose` transform `km` describes: its transforms
 /// applied in series, or the one PolyMap or ChebyMap they are equivalent to.
 // C: ReadCompose (:7342).
-pub(super) fn read_compose(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+pub(super) fn read_compose(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     in_context("compose", read_compose_inner(r, km))
 }
 
-fn read_compose_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+fn read_compose_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     let maps = tri!(compound_transforms(km, "compose"));
     // `forward_transforms` refuses an empty list, so `maps[0]` exists.
     let mut result = tri!(read_transform(r, maps[0]));
@@ -129,11 +119,11 @@ fn in_parallel(first: Nested, second: Nested) -> AstResult<Nested> {
 /// transforms applied in parallel, simplified if that gives a single
 /// Mapping that is not a CmpMap.
 // C: ReadConcatenate (:7448).
-pub(super) fn read_concatenate(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+pub(super) fn read_concatenate(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     in_context("concatenate", read_concatenate_inner(r, km))
 }
 
-fn read_concatenate_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+fn read_concatenate_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     let maps = tri!(compound_transforms(km, "concatenate"));
     // `forward_transforms` refuses an empty list, so `maps[0]` exists.
     let mut result = tri!(read_transform(r, maps[0]));
@@ -365,11 +355,11 @@ fn is_poly_map(map: Nested) -> AstResult<Nested> {
 ///   [`MAX_YAML_MAPPING_NESTING`](crate::constants::MAX_YAML_MAPPING_NESTING) or
 ///   combine more than [`MAX_YAML_MAPPINGS`](crate::constants::MAX_YAML_MAPPINGS).
 // C: ReadFixInputs (:7938).
-pub(super) fn read_fix_inputs(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+pub(super) fn read_fix_inputs(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     in_context("fix_inputs", read_fix_inputs_inner(r, km))
 }
 
-fn read_fix_inputs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+fn read_fix_inputs_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     let (transform, fixed) = tri!(fix_inputs_forward(km));
     let map = tri!(read_transform(r, transform));
     fix_inputs(km, fixed, map)
@@ -471,28 +461,28 @@ fn fix_inputs(km: &KeyMap, fixed: &KeyMap, map: Nested) -> AstResult<Nested> {
 
 /// The Mapping the ASDF `polynomial` transform `km` describes.
 // C: ReadPolynomial (:9187).
-pub(super) fn read_polynomial(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
-    in_context("polynomial", read_polynomial_inner(r, km))
+pub(super) fn read_polynomial(km: &KeyMap) -> AstResult<DynMapping> {
+    in_context("polynomial", read_polynomial_inner(km))
 }
 
-fn read_polynomial_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+fn read_polynomial_inner(km: &KeyMap) -> AstResult<DynMapping> {
     expect_class(km, "polynomial", |class| {
         format!("Expected KeyMap to hold an ASDF polynomial but got a {class}")
     })?;
-    read_poly(r, km, false)
+    read_poly(km, false)
 }
 
 /// The Mapping the ASDF `ortho_polynomial` transform `km` describes.
 // C: ReadOrthoPolynomial (:8710).
-pub(super) fn read_ortho_polynomial(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
-    in_context("ortho_polynomial", read_ortho_polynomial_inner(r, km))
+pub(super) fn read_ortho_polynomial(km: &KeyMap) -> AstResult<DynMapping> {
+    in_context("ortho_polynomial", read_ortho_polynomial_inner(km))
 }
 
-fn read_ortho_polynomial_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
+fn read_ortho_polynomial_inner(km: &KeyMap) -> AstResult<DynMapping> {
     expect_class(km, "ortho_polynomial", |class| {
         format!("Expected KeyMap to hold an ASDF ortho_polynomial but got a {class}")
     })?;
-    read_poly(r, km, true)
+    read_poly(km, true)
 }
 
 /// The coefficients of a polynomial given as a sequence of sequences in
@@ -613,11 +603,7 @@ fn corners(array: &NdArray, what: &str, ndim: usize) -> AstResult<([f64; 2], [f6
 // builds from the corners it has just reset to [-1,1] rather than from the
 // domain, so the domain is lost (docs/issues/c-library-quirks.md); the port
 // does the same.
-pub(super) fn read_poly(
-    _r: &mut AsdfReader<'_>,
-    km: &KeyMap,
-    is_ortho: bool,
-) -> AstResult<DynMapping> {
+pub(super) fn read_poly(km: &KeyMap, is_ortho: bool) -> AstResult<DynMapping> {
     let subkm = required(get0_a(km, "coefficients", false, None)?)?;
 
     // The coefficients, the first axis varying fastest, and C's number of
@@ -741,8 +727,6 @@ fn array_parts(array: Option<NdArray>) -> (Vec<f64>, usize, [usize; 2]) {
 
 #[cfg(test)]
 mod tests {
-    use std::marker::PhantomData;
-
     use super::super::test_support::{sub, tree};
     use super::*;
 
@@ -750,7 +734,6 @@ mod tests {
         let km = tree(text);
         let mut r = AsdfReader {
             preserve_name: false,
-            _read: PhantomData,
         };
         read_transform(&mut r, sub(&km, "t")).map(|n| n.map)
     }

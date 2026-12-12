@@ -22,7 +22,7 @@
 //! it are returned as far as they have been read.
 //!
 //! The YAML may nest mappings and sequences at most [`MAX_YAML_NESTING`]
-//! deep, and its anchors and aliases may copy at most [`MAX_COPIED_VALUES`]
+//! deep, and its anchors and aliases may copy at most [`MAX_YAML_COPIED_VALUES`]
 //! values in all; both limits are the port's own.
 
 // C: yamlchan.c ReadValues (:11221), ReadYAMLMapping (:11824), ReadYAMLItem
@@ -40,11 +40,11 @@
 // C copies too: `astMapCopyEntry` copies an entry's Objects with `astCopy`
 // (keymap.c `CopyMapEntry`, :2575 and :2584), so anchors that each alias the one
 // before several times grow exponentially in C as in the port.
-// `MAX_COPIED_VALUES` bounds what the port copies.
+// `MAX_YAML_COPIED_VALUES` bounds what the port copies.
 
-use super::YamlEncoding;
 use super::events::{EventReader, YamlEvent};
-use crate::constants::{BAD_VALUE, MAX_YAML_NESTING};
+use super::{YamlEncoding, read_error};
+use crate::constants::{BAD_VALUE, MAX_YAML_COPIED_VALUES, MAX_YAML_NESTING};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::fitschan::chr_match;
 use crate::keymap::{AstType, KeyMap, SortBy};
@@ -75,19 +75,6 @@ const STARLINK_TAG: &str = "tag:starlink.ac.uk:";
 pub(super) const ASTROPY_TAG: &str = "tag:astropy.org:";
 pub(super) const STSCI_TAG: &str = "tag:stsci.edu:";
 const GWCS_WCS_TAG: &str = "tag:stsci.edu:gwcs/wcs-";
-
-/// The most values the anchors and aliases of one YAML document may copy in
-/// all.
-///
-/// Each element of a vector counts as a value, as does each entry of a KeyMap,
-/// and a copied KeyMap counts every value it holds, however deeply.
-/// An anchor copies the value it names when that value has been read, and an
-/// alias copies the anchor's copy.
-/// A document whose anchors and aliases copy more fails to read with
-/// [`ErrorCode::Yaml`], rather than growing exponentially when its anchors
-/// alias one another.
-/// The C library has no such limit, and makes the same copies.
-pub(crate) const MAX_COPIED_VALUES: usize = 100_000;
 
 /// The state of one read.
 // C: the YamlChan fields `anchors`, `gotwcs` and `defenc`, which `Read`
@@ -128,12 +115,6 @@ enum Value {
     Double(f64),
     String(String),
     Byte(u8),
-}
-
-/// An error with the given code, its message prefixed as every message of a
-/// read is.
-fn read_error(code: ErrorCode, text: &str) -> AstError {
-    AstError::new(code, format!("astRead(YamlChan): {text}"))
 }
 
 /// The KeyMap tree of the YAML document `events` delivers, built until the end
@@ -692,20 +673,20 @@ fn store_anchor(
 }
 
 /// Add the values of the entry `key` of `km` to those copied so far, failing
-/// if that exceeds [`MAX_COPIED_VALUES`], and give the depth of the deepest
+/// if that exceeds [`MAX_YAML_COPIED_VALUES`], and give the depth of the deepest
 /// KeyMap the entry holds.
 // Port-only. `copied` is `ReadState::copied_values`, passed alone so that `km`
 // may be the anchors KeyMap.
 fn count_copy(copied: &mut usize, km: &KeyMap, key: &str) -> AstResult<usize> {
     // `copied` only grows by counts within the budget, so it never exceeds
-    // MAX_COPIED_VALUES.
-    let budget = MAX_COPIED_VALUES - *copied;
+    // MAX_YAML_COPIED_VALUES.
+    let budget = MAX_YAML_COPIED_VALUES - *copied;
     let extent = entry_extent(km, key, budget);
     if extent.values > budget {
         return Err(read_error(
             ErrorCode::Yaml,
             &format!(
-                "YAML anchors and aliases that copy more than {MAX_COPIED_VALUES} values \
+                "YAML anchors and aliases that copy more than {MAX_YAML_COPIED_VALUES} values \
                  cannot be read."
             ),
         ));
@@ -1296,7 +1277,7 @@ d: *s1
     fn too_many_copies() -> String {
         format!(
             "astRead(YamlChan): YAML anchors and aliases that copy more than \
-             {MAX_COPIED_VALUES} values cannot be read."
+             {MAX_YAML_COPIED_VALUES} values cannot be read."
         )
     }
 
@@ -1304,7 +1285,7 @@ d: *s1
     fn nested_anchors_count_towards_the_copy_limit() {
         // Each anchor copies everything within it, so anchors nested this
         // deep around 2000 values copy more than the limit with no alias.
-        let depth = MAX_COPIED_VALUES / 2000 + 1;
+        let depth = MAX_YAML_COPIED_VALUES / 2000 + 1;
         let mut text = String::new();
         for level in 0..depth {
             text.push_str(&format!("{}a: &a{level}\n", "  ".repeat(level)));
@@ -1321,7 +1302,7 @@ d: *s1
         }
         text.push_str(&format!("{}v: [{values}]\n", "  ".repeat(depth - 5)));
         let (_, state) = tree_of(&text).unwrap();
-        assert!(state.copied_values <= MAX_COPIED_VALUES);
+        assert!(state.copied_values <= MAX_YAML_COPIED_VALUES);
     }
 
     /// A document of mappings nested `depth` deep, counting the top level.
