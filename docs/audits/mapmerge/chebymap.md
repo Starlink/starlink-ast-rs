@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/chebymap.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -16,7 +16,7 @@ against the Rust ChebyMap.
 
 Neither `chebymap.c` nor `polymap.c` sets the `Simplify` slot, so every reduction
 a ChebyMap has is reached through this body: the base `Simplify` nominates a lone
-ChebyMap in a list of one (`mapping.c:16997-17009 (fn Simplify)`) and calls
+ChebyMap in a list of one (`mapping.c:17003-17015 (fn Simplify)`) and calls
 `MapMerge` on it. The port matches that by leaving `Mapping::simplified` at its
 default.
 
@@ -69,7 +69,7 @@ normalization into the matrix and the offsets, and the port follows.
 C forces both ChebyMaps' stored `Invert` flags to the direction the list applies
 to the nominated one and then calls `astEqual`
 (`polymap.c:4055-4088 (fn MapMerge)`). For a ChebyMap that reaches
-`chebymap.c::Equal` (`chebymap.c:568-676 (fn Equal)`): the comparison inherited
+`chebymap.c::Equal` (`chebymap.c:571-679 (fn Equal)`): the comparison inherited
 from PolyMap, then the two bounding boxes. The inherited half rejects a pair whose
 `Invert` flags differ (`polymap.c:895-900 (fn Equal)`) and the two entries here
 are used in opposite directions by construction (row 19), so the forcing is not
@@ -152,7 +152,7 @@ The replace-with-simpler half is the head of C's `MapMerge`, not a separate
 what stops the `IsSimp` card landing on a leaf C never stamps. It is also what
 makes the `Ident` guard reach this half: C's public dispatcher returns before any
 per-class `MapMerge` runs when the nominated Mapping's `Ident` is set
-(`mapping.c:24583 (fn astMapMerge_)`), so an identified ChebyMap keeps its
+(`mapping.c:24589 (fn astMapMerge_)`), so an identified ChebyMap keeps its
 coefficients as constructed even when the tree around it simplifies. The port
 applies that guard in `dispatch_map_merge`
 (`mappings/simplify.rs:1532-1683 (fn dispatch_map_merge)`), which is how

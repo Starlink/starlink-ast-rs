@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/zoommap.c
 Rust: crates/starlink-ast/src/mappings/zoom.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -62,7 +62,7 @@ must discard the simplified record.
 reduces by: a unit effective factor becomes a `UnitMap`, and an effectively
 inverted one is rebuilt forward with the reciprocal factor. That is the whole of
 C's replace-with-simpler half, and it is reached with `nmap == 1` because C's base
-`Simplify` nominates the Mapping in a list of one (`mapping.c:16997-17009 (fn Simplify)`). The
+`Simplify` nominates the Mapping in a list of one (`mapping.c:17003-17015 (fn Simplify)`). The
 `where_inv` term is the list's flag, not the object's, since `flatten` resets
 every leaf to forward.
 

@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/sphmap.c
 Rust: crates/starlink-ast/src/mappings/sphmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -75,6 +75,6 @@ C guards the second branch on `!simpler`. `sph_map_merge` reaches it only after
 Both of C's branches need neighbors — a following SphMap, or a diagonal Mapping
 and a second SphMap. `sphmap.c` has no `Simplify` vtab slot, so a SphMap on its
 own is returned unchanged, and the base `Simplify` reaches this `MapMerge` by
-nominating it in a list of one (`mapping.c:16997-17009 (fn Simplify)`). The port matches that
+nominating it in a list of one (`mapping.c:17003-17015 (fn Simplify)`). The port matches that
 by implementing `map_merge` and leaving `Mapping::simplified` at its default, so
 a lone SphMap can never be stamped as simplified in isolation.

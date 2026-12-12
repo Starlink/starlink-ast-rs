@@ -4,69 +4,69 @@ C source: reference/starlink-ast/src/cmpmap.c
 Rust: crates/starlink-ast/src/mappings/cmpmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c (rows 1-42, `MapMerge`)
 Audited: 2026-08-24 against pin 07fbe2dc (rows 43-76, `Simplify`)
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
-- cmpmap.c:1571 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
-- cmpmap.c:2172 (fn MapMerge) — a section label whose four sentinel assignments are C's own; the condition it introduces is row 34 and its body is rows 35 to 38
-- cmpmap.c:3737 (fn Simplify) — `Local Variables:` is the local-variable declaration block, not a step
-- cmpmap.c:3770 (fn Simplify) — `astGET_GLOBALS` fetches C's thread-local block, which the port has no equivalent of
+- cmpmap.c:1569 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
+- cmpmap.c:2170 (fn MapMerge) — a section label whose four sentinel assignments are C's own; the condition it introduces is row 34 and its body is rows 35 to 38
+- cmpmap.c:3571 (fn Simplify) — `Local Variables:` is the local-variable declaration block, not a step
+- cmpmap.c:3604 (fn Simplify) — `astGET_GLOBALS` fetches C's thread-local block, which the port has no equivalent of
 
 
-C's body runs `cmpmap.c:1645-2376 (fn MapMerge)` in five sections, named by its own banner
+C's body runs `cmpmap.c:1643-2374 (fn MapMerge)` in five sections, named by its own banner
 comments: simplify the CmpMap on its own; decompose a series CmpMap into the
 list; merge adjacent CmpMaps; update the list for that merge; and swap a series
 CmpMap past a neighboring PermMap.
 
-The Rust `CmpMap::map_merge` (`cmpmap.rs:1000-1007 (fn map_merge)`) delegates to
+The Rust `CmpMap::map_merge` (`cmpmap.rs:994-1001 (fn map_merge)`) delegates to
 `simplify::cmp_map_merge` (`mappings/simplify.rs:806-993 (fn cmp_map_merge)`), so Rust sites below are in
 `mappings/simplify.rs` unless stated.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | Initialize the returned index to -1 | cmpmap.c:1645-1646 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
-| 2 | Check the inherited status and bail out | cmpmap.c:1648-1649 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | Simplify the CmpMap on its own: obtain a pointer to the nominated CmpMap | cmpmap.c:1651-1656 (fn MapMerge) | mappings/simplify.rs:817 (fn cmp_map_merge) | architecture | ported |
-| 4 | Note whether the Invert attribute is set, and its value | cmpmap.c:1657-1661 (fn MapMerge) | mappings/simplify.rs:816 (fn cmp_map_merge) | architecture | ported |
-| 5 | Change Invert to the value the list requests, so simplification can absorb it | cmpmap.c:1662-1670 (fn MapMerge) | mappings/simplify.rs:818-820 (fn cmp_map_merge) | architecture | ported |
-| 6 | Simplify the Mapping and read the new Invert value | cmpmap.c:1671-1674 (fn MapMerge) | mappings/simplify.rs:825-853 (fn cmp_map_merge) | architecture | ported |
-| 7 | Restore the original Mapping's Invert attribute | cmpmap.c:1675-1684 (fn MapMerge) | -- | ceremony | n/a: `oriented` is a clone, so the nominee is never mutated and there is nothing to restore |
-| 8 | Determine whether simplification occurred, by pointer identity or a changed Invert | cmpmap.c:1685-1692 (fn MapMerge) | mappings/simplify.rs:832-841 (fn cmp_map_merge) | architecture | ported |
-| 9 | On success, replace the list entry with the new Mapping and its invert flag, and return | cmpmap.c:1693-1703 (fn MapMerge) | mappings/simplify.rs:870-871 (fn cmp_map_merge) | architecture | ported |
-| 10 | Otherwise annul the new Mapping pointer | cmpmap.c:1704-1706 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 11 | If a series CmpMap is being combined in series, replace it in the list with its two components | cmpmap.c:1708-1762 (fn MapMerge) | mappings/simplify.rs:927 (fn cmp_map_merge) | architecture | ported |
-| 12 | If no simplification was done, look for a neighboring CmpMap to merge with | cmpmap.c:1763-1771 (fn MapMerge) | mappings/simplify.rs:945 (fn cmp_map_merge) | architecture | ported |
-| 13 | Obtain the pair of indices to merge, taking (0,1) when the nominee is first | cmpmap.c:1772-1782 (fn MapMerge) | mappings/simplify.rs:946-947 (fn cmp_map_merge) | architecture | ported |
-| 14 | Require the neighbor to be a CmpMap, and obtain both pointers and their invert flags | cmpmap.c:1783-1811 (fn MapMerge) | mappings/simplify.rs:948-954 (fn cmp_map_merge) | architecture | ported |
-| 15 | Series CmpMaps in parallel: re-arrange the sub-Mappings into two parallel CmpMaps and simplify each | cmpmap.c:1812-1858 (fn MapMerge) | mappings/simplify.rs:953 (fn cmp_map_merge) | architecture | ported |
-| 16 | Parallel CmpMaps in series: require both Mappings to be parallel CmpMaps | cmpmap.c:1859-1864 (fn MapMerge) | mappings/simplify.rs:2497-2510 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
-| 17 | Expand each into its list of parallel components with `astMapList` | cmpmap.c:1866-1874 (fn MapMerge) | mappings/simplify.rs:2515-2516 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
-| 18 | Ensure the two lists' Mappings are independent of one another | cmpmap.c:1876-1880 (fn MapMerge) | mappings/simplify.rs:416 (fn leaf_entry) | architecture | ported |
-| 19 | Assume at first that nothing will simplify | cmpmap.c:1882-1888 (fn MapMerge) | mappings/simplify.rs:2526 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
-| 20 | Initialize the two list indices and the two empty sub-lists | cmpmap.c:1890-1897 (fn MapMerge) | mappings/simplify.rs:2595-2601 (fn dimension_match_parallel_lists) | architecture | ported |
-| 21 | Walk both lists, swapping Nin and Nout for a component applied inverted | cmpmap.c:1899-1920 (fn MapMerge) | mappings/simplify.rs:2608-2621 (fn dimension_match_parallel_lists) | architecture | ported |
-| 22 | Sub-list 1 has too few outputs: combine the next component into it, unsimplified | cmpmap.c:1922-1931 (fn MapMerge) | mappings/simplify.rs:2610-2613 (fn dimension_match_parallel_lists) | architecture | ported |
-| 23 | Sub-list 2 has too few inputs: combine the next component into it, unsimplified | cmpmap.c:1933-1942 (fn MapMerge) | mappings/simplify.rs:2614-2617 (fn dimension_match_parallel_lists) | architecture | ported |
-| 24 | Skip the pair on the first pass, when neither sub-list exists yet | cmpmap.c:1944-1950 (fn MapMerge) | -- | architecture | n/a: the port advances one list before testing the boundary, so a pair is never formed empty |
-| 25 | Combine the aligned pair in series and simplify the combination | cmpmap.c:1952-1958 (fn MapMerge) | mappings/simplify.rs:2529-2539 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
-| 26 | Note that something simplified, if the pointer or the Invert flag changed | cmpmap.c:1959-1963 (fn MapMerge) | mappings/simplify.rs:2544-2549 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
-| 27 | Add the simplified pair into the replacement parallel CmpMap | cmpmap.c:1965-1976 (fn MapMerge) | mappings/simplify.rs:2570-2582 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
-| 28 | Reset both sub-lists for the next pair, or stop when either list runs out | cmpmap.c:1978-1996 (fn MapMerge) | mappings/simplify.rs:2637-2645 (fn dimension_match_parallel_lists) | architecture | ported |
-| 29 | Free the two component lists and their invert flags | cmpmap.c:1999-2012 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 30 | Update the list: annul the pair, insert the replacement, close the gap and return the first modified index | cmpmap.c:2019-2050 (fn MapMerge) | mappings/simplify.rs:702-703 (fn replace_pair_with), mappings/simplify.rs:956-957 (fn cmp_map_merge) | architecture | ported |
-| 31 | If merging in series and the previous Mapping is a PermMap, try swapping the CmpMap in front of it | cmpmap.c:2051-2080 (fn MapMerge) | mappings/simplify.rs:978-990 (fn cmp_map_merge) | architecture | ported |
-| 32 | Read both Mappings' Invert attributes and set them to the requested values | cmpmap.c:2081-2093 (fn MapMerge) | mappings/simplify.rs:2754-2763 (fn swap_permmap_parallel_at) | architecture | ported |
-| 33 | Read the shapes of the PermMap and of the CmpMap's two components, taken with the Invert values the CmpMap uses them with (the opposite of those it was created with when it is used inverted) | cmpmap.c:2090-2121 (fn MapMerge) | mappings/simplify.rs:2765-2787 (fn swap_permmap_parallel_at) | architecture | ported |
-| 34 | Require the PermMap outputs feeding each component to come from a contiguous input block, or to be constant with none of the inputs that would feed them copied from an output; refuse when every output is constant | cmpmap.c:2122-2171 (fn MapMerge) | mappings/simplify.rs:2789-2833 (fn swap_permmap_parallel_at) | architecture | ported |
-| 35 | Transform a set of bad inputs through the PermMap to recover its constant outputs | cmpmap.c:2179-2202 (fn MapMerge) | mappings/simplify.rs:2858-2886 (fn swap_permmap_parallel_at) | architecture | ported |
-| 36 | Substitute a UnitMap for a component whose inputs are all constant | cmpmap.c:2203-2218 (fn MapMerge) | mappings/simplify.rs:2983-3000 (fn swap_permmap_parallel_at) | architecture | ported |
-| 37 | Build the replacement PermMap's permutation and constant arrays for both components | cmpmap.c:2219-2295 (fn MapMerge) | mappings/simplify.rs:2889-2968 (fn swap_permmap_parallel_at) | architecture | ported |
-| 38 | Create the new PermMap and the new CmpMap | cmpmap.c:2296-2320 (fn MapMerge) | mappings/simplify.rs:3001-3020 (fn swap_permmap_parallel_at) | architecture | ported |
-| 39 | Free the workspace, then re-instate the component and neighbor Invert attributes | cmpmap.c:2321-2346 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped, and nothing was mutated so nothing is restored |
-| 40 | On a successful swap, store the new CmpMap and PermMap in the two slots and return the first index | cmpmap.c:2347-2370 (fn MapMerge) | mappings/simplify.rs:3013-3023 (fn swap_permmap_parallel_at), mappings/simplify.rs:987-989 (fn cmp_map_merge) | architecture | ported |
-| 41 | Clear the result value if an error occurred | cmpmap.c:2371-2373 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 42 | Return the result | cmpmap.c:2374-2375 (fn MapMerge) | mappings/simplify.rs:992 (fn cmp_map_merge) | ceremony | ported |
+| 1 | Initialize the returned index to -1 | cmpmap.c:1643-1644 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
+| 2 | Check the inherited status and bail out | cmpmap.c:1646-1647 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | Simplify the CmpMap on its own: obtain a pointer to the nominated CmpMap | cmpmap.c:1649-1654 (fn MapMerge) | mappings/simplify.rs:817 (fn cmp_map_merge) | architecture | ported |
+| 4 | Note whether the Invert attribute is set, and its value | cmpmap.c:1655-1659 (fn MapMerge) | mappings/simplify.rs:816 (fn cmp_map_merge) | architecture | ported |
+| 5 | Change Invert to the value the list requests, so simplification can absorb it | cmpmap.c:1660-1668 (fn MapMerge) | mappings/simplify.rs:818-820 (fn cmp_map_merge) | architecture | ported |
+| 6 | Simplify the Mapping and read the new Invert value | cmpmap.c:1669-1672 (fn MapMerge) | mappings/simplify.rs:825-853 (fn cmp_map_merge) | architecture | ported |
+| 7 | Restore the original Mapping's Invert attribute | cmpmap.c:1673-1682 (fn MapMerge) | -- | ceremony | n/a: `oriented` is a clone, so the nominee is never mutated and there is nothing to restore |
+| 8 | Determine whether simplification occurred, by pointer identity or a changed Invert | cmpmap.c:1683-1690 (fn MapMerge) | mappings/simplify.rs:832-841 (fn cmp_map_merge) | architecture | ported |
+| 9 | On success, replace the list entry with the new Mapping and its invert flag, and return | cmpmap.c:1691-1701 (fn MapMerge) | mappings/simplify.rs:870-871 (fn cmp_map_merge) | architecture | ported |
+| 10 | Otherwise annul the new Mapping pointer | cmpmap.c:1702-1704 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
+| 11 | If a series CmpMap is being combined in series, replace it in the list with its two components | cmpmap.c:1706-1760 (fn MapMerge) | mappings/simplify.rs:927 (fn cmp_map_merge) | architecture | ported |
+| 12 | If no simplification was done, look for a neighboring CmpMap to merge with | cmpmap.c:1761-1769 (fn MapMerge) | mappings/simplify.rs:945 (fn cmp_map_merge) | architecture | ported |
+| 13 | Obtain the pair of indices to merge, taking (0,1) when the nominee is first | cmpmap.c:1770-1780 (fn MapMerge) | mappings/simplify.rs:946-947 (fn cmp_map_merge) | architecture | ported |
+| 14 | Require the neighbor to be a CmpMap, and obtain both pointers and their invert flags | cmpmap.c:1781-1809 (fn MapMerge) | mappings/simplify.rs:948-954 (fn cmp_map_merge) | architecture | ported |
+| 15 | Series CmpMaps in parallel: re-arrange the sub-Mappings into two parallel CmpMaps and simplify each | cmpmap.c:1810-1856 (fn MapMerge) | mappings/simplify.rs:953 (fn cmp_map_merge) | architecture | ported |
+| 16 | Parallel CmpMaps in series: require both Mappings to be parallel CmpMaps | cmpmap.c:1857-1862 (fn MapMerge) | mappings/simplify.rs:2497-2510 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
+| 17 | Expand each into its list of parallel components with `astMapList` | cmpmap.c:1864-1872 (fn MapMerge) | mappings/simplify.rs:2515-2516 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
+| 18 | Ensure the two lists' Mappings are independent of one another | cmpmap.c:1874-1878 (fn MapMerge) | mappings/simplify.rs:416 (fn leaf_entry) | architecture | ported |
+| 19 | Assume at first that nothing will simplify | cmpmap.c:1880-1886 (fn MapMerge) | mappings/simplify.rs:2526 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
+| 20 | Initialize the two list indices and the two empty sub-lists | cmpmap.c:1888-1895 (fn MapMerge) | mappings/simplify.rs:2595-2601 (fn dimension_match_parallel_lists) | architecture | ported |
+| 21 | Walk both lists, swapping Nin and Nout for a component applied inverted | cmpmap.c:1897-1918 (fn MapMerge) | mappings/simplify.rs:2608-2621 (fn dimension_match_parallel_lists) | architecture | ported |
+| 22 | Sub-list 1 has too few outputs: combine the next component into it, unsimplified | cmpmap.c:1920-1929 (fn MapMerge) | mappings/simplify.rs:2610-2613 (fn dimension_match_parallel_lists) | architecture | ported |
+| 23 | Sub-list 2 has too few inputs: combine the next component into it, unsimplified | cmpmap.c:1931-1940 (fn MapMerge) | mappings/simplify.rs:2614-2617 (fn dimension_match_parallel_lists) | architecture | ported |
+| 24 | Skip the pair on the first pass, when neither sub-list exists yet | cmpmap.c:1942-1948 (fn MapMerge) | -- | architecture | n/a: the port advances one list before testing the boundary, so a pair is never formed empty |
+| 25 | Combine the aligned pair in series and simplify the combination | cmpmap.c:1950-1956 (fn MapMerge) | mappings/simplify.rs:2529-2539 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
+| 26 | Note that something simplified, if the pointer or the Invert flag changed | cmpmap.c:1957-1961 (fn MapMerge) | mappings/simplify.rs:2544-2549 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
+| 27 | Add the simplified pair into the replacement parallel CmpMap | cmpmap.c:1963-1974 (fn MapMerge) | mappings/simplify.rs:2570-2582 (fn compute_merge_parallel_pair_in_series) | architecture | ported |
+| 28 | Reset both sub-lists for the next pair, or stop when either list runs out | cmpmap.c:1976-1994 (fn MapMerge) | mappings/simplify.rs:2637-2645 (fn dimension_match_parallel_lists) | architecture | ported |
+| 29 | Free the two component lists and their invert flags | cmpmap.c:1997-2010 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
+| 30 | Update the list: annul the pair, insert the replacement, close the gap and return the first modified index | cmpmap.c:2017-2048 (fn MapMerge) | mappings/simplify.rs:702-703 (fn replace_pair_with), mappings/simplify.rs:956-957 (fn cmp_map_merge) | architecture | ported |
+| 31 | If merging in series and the previous Mapping is a PermMap, try swapping the CmpMap in front of it | cmpmap.c:2049-2078 (fn MapMerge) | mappings/simplify.rs:978-990 (fn cmp_map_merge) | architecture | ported |
+| 32 | Read both Mappings' Invert attributes and set them to the requested values | cmpmap.c:2079-2091 (fn MapMerge) | mappings/simplify.rs:2754-2763 (fn swap_permmap_parallel_at) | architecture | ported |
+| 33 | Read the shapes of the PermMap and of the CmpMap's two components, taken with the Invert values the CmpMap uses them with (the opposite of those it was created with when it is used inverted) | cmpmap.c:2088-2119 (fn MapMerge) | mappings/simplify.rs:2765-2787 (fn swap_permmap_parallel_at) | architecture | ported |
+| 34 | Require the PermMap outputs feeding each component to come from a contiguous input block, or to be constant with none of the inputs that would feed them copied from an output; refuse when every output is constant | cmpmap.c:2120-2169 (fn MapMerge) | mappings/simplify.rs:2789-2833 (fn swap_permmap_parallel_at) | architecture | ported |
+| 35 | Transform a set of bad inputs through the PermMap to recover its constant outputs | cmpmap.c:2177-2200 (fn MapMerge) | mappings/simplify.rs:2858-2886 (fn swap_permmap_parallel_at) | architecture | ported |
+| 36 | Substitute a UnitMap for a component whose inputs are all constant | cmpmap.c:2201-2216 (fn MapMerge) | mappings/simplify.rs:2983-3000 (fn swap_permmap_parallel_at) | architecture | ported |
+| 37 | Build the replacement PermMap's permutation and constant arrays for both components | cmpmap.c:2217-2293 (fn MapMerge) | mappings/simplify.rs:2889-2968 (fn swap_permmap_parallel_at) | architecture | ported |
+| 38 | Create the new PermMap and the new CmpMap | cmpmap.c:2294-2318 (fn MapMerge) | mappings/simplify.rs:3001-3020 (fn swap_permmap_parallel_at) | architecture | ported |
+| 39 | Free the workspace, then re-instate the component and neighbor Invert attributes | cmpmap.c:2319-2344 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped, and nothing was mutated so nothing is restored |
+| 40 | On a successful swap, store the new CmpMap and PermMap in the two slots and return the first index | cmpmap.c:2345-2368 (fn MapMerge) | mappings/simplify.rs:3013-3023 (fn swap_permmap_parallel_at), mappings/simplify.rs:987-989 (fn cmp_map_merge) | architecture | ported |
+| 41 | Clear the result value if an error occurred | cmpmap.c:2369-2371 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
+| 42 | Return the result | cmpmap.c:2372-2373 (fn MapMerge) | mappings/simplify.rs:992 (fn cmp_map_merge) | ceremony | ported |
 
 ## Row 11 — the same decomposition, a different seam
 
@@ -113,10 +113,10 @@ now agree with C; `cap_specmap_02` is the one left. See PLAN.md §10.3.
 ## Rows 22, 23 and 26 — the branch now simplifies where C simplifies
 
 C's parallel-CmpMaps-in-series branch simplifies in exactly one place: the pair it
-has just combined (`tmap2 = astSimplify( tmap )`, `cmpmap.c:1957 (fn MapMerge)`, ported at
+has just combined (`tmap2 = astSimplify( tmap )`, `cmpmap.c:1955 (fn MapMerge)`, ported at
 `mappings/simplify.rs:2539 (fn compute_merge_parallel_pair_in_series)`). It accumulates sub-list members with
 `CombineMaps( ..., 0, status )` and never simplifies them, sets `simpler` from an
-identity test on the pointer and the Invert flag (`cmpmap.c:1960-1962 (fn MapMerge)`), and hands
+identity test on the pointer and the Invert flag (`cmpmap.c:1958-1960 (fn MapMerge)`), and hands
 the assembled parallel CmpMap to the list as built.
 
 All three points now match. The sub-list members are cloned as they stand
@@ -140,10 +140,10 @@ port was already missing CmpMap tags C sets. Both are compared by `astEqual`
 only, so the count was the only gate on them. PLAN.md §10.3 carries the
 measurements.
 
-## `Simplify` — cmpmap.c:3698-4064 (fn Simplify)
+## `Simplify` — cmpmap.c:3532-3898 (fn Simplify)
 
 C gives CmpMap a `Simplify` body of its own, reached from `astSimplify_`
-(`mapping.c:25135 (fn astSimplify_)`), which is the slot's only caller. It is the simplification
+(`mapping.c:25141 (fn astSimplify_)`), which is the slot's only caller. It is the simplification
 engine for every composite Mapping: decompose the tree into a series or parallel
 list, drive each component's `astMapMerge` from a nominate loop until the list
 stops improving, and fold the survivors back into a right-associated CmpMap.
@@ -152,51 +152,51 @@ The Rust `CmpMap::simplified` (`cmpmap.rs:987-992 (fn simplified)`) passes its g
 `simplify::simplify_cmpmap` (`mappings/simplify.rs:4004-4095 (fn simplify_cmpmap_into)`), so Rust sites below are in
 `mappings/simplify.rs` unless stated. The `has_been_simplified` test at `cmpmap.rs:988 (fn simplified)` is
 C's `astGetIsSimple` short-circuit, which C performs one level up in
-`astSimplify_` (`mapping.c:25165-25167 (fn astSimplify_)`) and the port performs both there
+`astSimplify_` (`mapping.c:25171-25173 (fn astSimplify_)`) and the port performs both there
 (`simplify_entry.rs:137 (fn simplify_with_outcome)`) and here.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 43 | Initialize the result, check the inherited status and bail out | cmpmap.c:3764-3768 (fn Simplify) | -- | ceremony | n/a: the Rust signature hands back an owned Mapping in an `AstResult`, so there is no result pointer to initialize and no ambient status to test on entry |
-| 44 | Compare the supplied Mapping against every Mapping being simplified higher up the call stack, and return a clone on a match | cmpmap.c:3773-3793 (fn Simplify) | mappings/simplify.rs:76-79 (fn enter), mappings/simplify.rs:4014-4021 (fn simplify_cmpmap_into) | architecture | ported |
-| 45 | Increment the recursion depth and record the supplied Mapping for deeper invocations to compare against | cmpmap.c:3795-3801 (fn Simplify) | mappings/simplify.rs:67 (fn enter) | architecture | ported |
-| 46 | Obtain a pointer to the CmpMap structure | cmpmap.c:3803-3804 (fn Simplify) | cmpmap.rs:987-992 (fn simplified), mappings/simplify.rs:4003-4007 (fn simplify_cmpmap_into) | ceremony | ported |
-| 47 | Initialize the Mapping-pointer and Invert-flag arrays | cmpmap.c:3806-3810 (fn Simplify) | -- | ceremony | n/a: `flatten` returns an owned list of (Mapping, invert, orientation) triples, so there are no arrays to pre-initialize |
-| 48 | Decompose the CmpMap into a series or parallel sequence with `astMapList`, setting `simpler` if any inverted CmpMap was found on the way | cmpmap.c:3812-3818 (fn Simplify) | mappings/simplify.rs:4030 (fn simplify_cmpmap_into), mappings/simplify.rs:4060 (fn simplify_cmpmap_into) | architecture | ported |
-| 49 | Read the RestrictedSimplify flag | cmpmap.c:3820-3826 (fn Simplify) | mappings/simplify.rs:4024 (fn simplify_cmpmap_into) | architecture | ported |
-| 50 | Under a restricted simplify, discard the `simpler` flag the decomposition set | cmpmap.c:3828-3832 (fn Simplify) | mappings/simplify.rs:4060 (fn simplify_cmpmap_into) | architecture | ported |
-| 51 | Make the list entries independent of one another, so modifying one does not modify another | cmpmap.c:3834-3837 (fn Simplify) | mappings/simplify.rs:416 (fn leaf_entry) | architecture | ported |
-| 52 | Clear the Frozen flag on every component | cmpmap.c:3839-3847 (fn Simplify) | mappings/simplify.rs:543 (fn new) | architecture | ported |
-| 53 | Initialize the modified-index and Mapping-count histories | cmpmap.c:3849-3853 (fn Simplify) | mappings/simplify.rs:2071-2072 (fn merge_loop_restricted) | architecture | ported |
-| 54 | Loop until a complete pass produces no improvement | cmpmap.c:3855-3859 (fn Simplify) | mappings/simplify.rs:1963-1965 (fn run_nominate_loop) | architecture | ported |
-| 55 | Loop to nominate each Mapping in the sequence in turn | cmpmap.c:3861-3863 (fn Simplify) | mappings/simplify.rs:1966-1967 (fn run_nominate_loop) | architecture | ported |
-| 56 | Skip a frozen component, and under a restricted simplify one without AllowSimplify | cmpmap.c:3865-3875 (fn Simplify) | mappings/simplify.rs:1972-1975 (fn run_nominate_loop) | architecture | ported |
-| 57 | Clone the nominated Mapping and call `astMapMerge` on it | cmpmap.c:3877-3882 (fn Simplify) | mappings/simplify.rs:1978-1982 (fn run_nominate_loop) | architecture | ported |
-| 58 | Move on to nominate the next Mapping | cmpmap.c:3884-3885 (fn Simplify) | mappings/simplify.rs:1990 (fn run_nominate_loop) | architecture | ported |
-| 59 | On a change, append the modified index and the new Mapping count to the two histories and check each for a repeating pattern | cmpmap.c:3887-3898 (fn Simplify) | mappings/simplify.rs:1999-2000 (fn run_nominate_loop) | architecture | ported |
-| 60 | Order the two wavelengths and require the larger to be an integer multiple of the smaller | cmpmap.c:3900-3911 (fn Simplify) | mappings/simplify.rs:2001-2010 (fn run_nominate_loop) | architecture | ported |
-| 61 | On a repeating pattern, freeze the modified Mapping so it stops contributing to the argument | cmpmap.c:3913-3916 (fn Simplify) | mappings/simplify.rs:1991-1995 (fn run_nominate_loop) | architecture | ported |
-| 62 | Otherwise note the improvement, and step back to the modified Mapping if it precedes the next nominee | cmpmap.c:3918-3928 (fn Simplify) | mappings/simplify.rs:2020-2028 (fn run_nominate_loop) | architecture | ported |
-| 63 | Free the two histories | cmpmap.c:3933-3935 (fn Simplify) | -- | ceremony | n/a: owned `Vec`s are dropped |
-| 64 | If nothing simplified, clone the supplied CmpMap rather than rebuilding it | cmpmap.c:3937-3943 (fn Simplify) | mappings/simplify.rs:4060-4074 (fn simplify_cmpmap_into) | architecture | ported |
-| 65 | A single-element list is returned as a copy, not a clone, so the result is independent of the component Mappings | cmpmap.c:3945-3960 (fn Simplify) | mappings/simplify.rs:3725-3732 (fn reconstruct_inner) | architecture | ported |
-| 66 | Set or clear the copy's Invert attribute as the list requires | cmpmap.c:3962-3968 (fn Simplify) | mappings/simplify.rs:3730-3732 (fn reconstruct_inner) | architecture | ported |
-| 67 | For a longer list, note whether the last Mapping's Invert attribute is set, and its value | cmpmap.c:3970-3982 (fn Simplify) | mappings/simplify.rs:3725-3735 (fn reconstruct_inner) | architecture | ported |
-| 68 | Set the last Mapping's Invert attribute to the value the list requires | cmpmap.c:3984-3985 (fn Simplify) | mappings/simplify.rs:3730-3732 (fn reconstruct_inner) | architecture | ported |
-| 69 | Loop through the sequence in reverse, so each Mapping is combined with the CmpMap built so far | cmpmap.c:3987-3989 (fn Simplify) | mappings/simplify.rs:3737 (fn reconstruct_inner) | architecture | ported |
-| 70 | Clear the protected AllowSimplify flag on each component, now the sequence is simplified | cmpmap.c:3991-3994 (fn Simplify) | mappings/simplify.rs:4090-4094 (fn simplify_cmpmap_into) | architecture | ported |
-| 71 | Clone the pointer to the last Mapping in the sequence, which is encountered first | cmpmap.c:3996-3999 (fn Simplify) | mappings/simplify.rs:3725 (fn reconstruct_inner) | architecture | ported |
-| 72 | For each earlier Mapping, save its Invert state, set the value required, combine it into the CmpMap, and restore the state | cmpmap.c:4001-4025 (fn Simplify) | mappings/simplify.rs:3737-3780 (fn reconstruct_inner) | architecture | ported |
-| 73 | Restore the last Mapping's Invert state once the whole sequence has been merged | cmpmap.c:4028-4035 (fn Simplify) | mappings/simplify.rs:3765-3767 (fn reconstruct_inner) | architecture | ported |
-| 74 | Annul the Mapping pointers in the list and free the dynamic arrays | cmpmap.c:4040-4047 (fn Simplify) | -- | ceremony | n/a: the owned list is dropped |
-| 75 | Decrement the recursion depth, release the recorded Mapping, and free the stack at depth zero | cmpmap.c:4049-4057 (fn Simplify) | mappings/simplify.rs:90-91 (fn drop) | architecture | ported |
-| 76 | Annul the result if an error occurred, and return it | cmpmap.c:4059-4063 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, so there is no result value to discard alongside it |
+| 43 | Initialize the result, check the inherited status and bail out | cmpmap.c:3598-3602 (fn Simplify) | -- | ceremony | n/a: the Rust signature hands back an owned Mapping in an `AstResult`, so there is no result pointer to initialize and no ambient status to test on entry |
+| 44 | Compare the supplied Mapping against every Mapping being simplified higher up the call stack, and return a clone on a match | cmpmap.c:3607-3627 (fn Simplify) | mappings/simplify.rs:76-79 (fn enter), mappings/simplify.rs:4014-4021 (fn simplify_cmpmap_into) | architecture | ported |
+| 45 | Increment the recursion depth and record the supplied Mapping for deeper invocations to compare against | cmpmap.c:3629-3635 (fn Simplify) | mappings/simplify.rs:67 (fn enter) | architecture | ported |
+| 46 | Obtain a pointer to the CmpMap structure | cmpmap.c:3637-3638 (fn Simplify) | cmpmap.rs:987-992 (fn simplified), mappings/simplify.rs:4003-4007 (fn simplify_cmpmap_into) | ceremony | ported |
+| 47 | Initialize the Mapping-pointer and Invert-flag arrays | cmpmap.c:3640-3644 (fn Simplify) | -- | ceremony | n/a: `flatten` returns an owned list of (Mapping, invert, orientation) triples, so there are no arrays to pre-initialize |
+| 48 | Decompose the CmpMap into a series or parallel sequence with `astMapList`, setting `simpler` if any inverted CmpMap was found on the way | cmpmap.c:3646-3652 (fn Simplify) | mappings/simplify.rs:4030 (fn simplify_cmpmap_into), mappings/simplify.rs:4060 (fn simplify_cmpmap_into) | architecture | ported |
+| 49 | Read the RestrictedSimplify flag | cmpmap.c:3654-3660 (fn Simplify) | mappings/simplify.rs:4024 (fn simplify_cmpmap_into) | architecture | ported |
+| 50 | Under a restricted simplify, discard the `simpler` flag the decomposition set | cmpmap.c:3662-3666 (fn Simplify) | mappings/simplify.rs:4060 (fn simplify_cmpmap_into) | architecture | ported |
+| 51 | Make the list entries independent of one another, so modifying one does not modify another | cmpmap.c:3668-3671 (fn Simplify) | mappings/simplify.rs:416 (fn leaf_entry) | architecture | ported |
+| 52 | Clear the Frozen flag on every component | cmpmap.c:3673-3681 (fn Simplify) | mappings/simplify.rs:543 (fn new) | architecture | ported |
+| 53 | Initialize the modified-index and Mapping-count histories | cmpmap.c:3683-3687 (fn Simplify) | mappings/simplify.rs:2071-2072 (fn merge_loop_restricted) | architecture | ported |
+| 54 | Loop until a complete pass produces no improvement | cmpmap.c:3689-3693 (fn Simplify) | mappings/simplify.rs:1963-1965 (fn run_nominate_loop) | architecture | ported |
+| 55 | Loop to nominate each Mapping in the sequence in turn | cmpmap.c:3695-3697 (fn Simplify) | mappings/simplify.rs:1966-1967 (fn run_nominate_loop) | architecture | ported |
+| 56 | Skip a frozen component, and under a restricted simplify one without AllowSimplify | cmpmap.c:3699-3709 (fn Simplify) | mappings/simplify.rs:1972-1975 (fn run_nominate_loop) | architecture | ported |
+| 57 | Clone the nominated Mapping and call `astMapMerge` on it | cmpmap.c:3711-3716 (fn Simplify) | mappings/simplify.rs:1978-1982 (fn run_nominate_loop) | architecture | ported |
+| 58 | Move on to nominate the next Mapping | cmpmap.c:3718-3719 (fn Simplify) | mappings/simplify.rs:1990 (fn run_nominate_loop) | architecture | ported |
+| 59 | On a change, append the modified index and the new Mapping count to the two histories and check each for a repeating pattern | cmpmap.c:3721-3732 (fn Simplify) | mappings/simplify.rs:1999-2000 (fn run_nominate_loop) | architecture | ported |
+| 60 | Order the two wavelengths and require the larger to be an integer multiple of the smaller | cmpmap.c:3734-3745 (fn Simplify) | mappings/simplify.rs:2001-2010 (fn run_nominate_loop) | architecture | ported |
+| 61 | On a repeating pattern, freeze the modified Mapping so it stops contributing to the argument | cmpmap.c:3747-3750 (fn Simplify) | mappings/simplify.rs:1991-1995 (fn run_nominate_loop) | architecture | ported |
+| 62 | Otherwise note the improvement, and step back to the modified Mapping if it precedes the next nominee | cmpmap.c:3752-3762 (fn Simplify) | mappings/simplify.rs:2020-2028 (fn run_nominate_loop) | architecture | ported |
+| 63 | Free the two histories | cmpmap.c:3767-3769 (fn Simplify) | -- | ceremony | n/a: owned `Vec`s are dropped |
+| 64 | If nothing simplified, clone the supplied CmpMap rather than rebuilding it | cmpmap.c:3771-3777 (fn Simplify) | mappings/simplify.rs:4060-4074 (fn simplify_cmpmap_into) | architecture | ported |
+| 65 | A single-element list is returned as a copy, not a clone, so the result is independent of the component Mappings | cmpmap.c:3779-3794 (fn Simplify) | mappings/simplify.rs:3725-3732 (fn reconstruct_inner) | architecture | ported |
+| 66 | Set or clear the copy's Invert attribute as the list requires | cmpmap.c:3796-3802 (fn Simplify) | mappings/simplify.rs:3730-3732 (fn reconstruct_inner) | architecture | ported |
+| 67 | For a longer list, note whether the last Mapping's Invert attribute is set, and its value | cmpmap.c:3804-3816 (fn Simplify) | mappings/simplify.rs:3725-3735 (fn reconstruct_inner) | architecture | ported |
+| 68 | Set the last Mapping's Invert attribute to the value the list requires | cmpmap.c:3818-3819 (fn Simplify) | mappings/simplify.rs:3730-3732 (fn reconstruct_inner) | architecture | ported |
+| 69 | Loop through the sequence in reverse, so each Mapping is combined with the CmpMap built so far | cmpmap.c:3821-3823 (fn Simplify) | mappings/simplify.rs:3737 (fn reconstruct_inner) | architecture | ported |
+| 70 | Clear the protected AllowSimplify flag on each component, now the sequence is simplified | cmpmap.c:3825-3828 (fn Simplify) | mappings/simplify.rs:4090-4094 (fn simplify_cmpmap_into) | architecture | ported |
+| 71 | Clone the pointer to the last Mapping in the sequence, which is encountered first | cmpmap.c:3830-3833 (fn Simplify) | mappings/simplify.rs:3725 (fn reconstruct_inner) | architecture | ported |
+| 72 | For each earlier Mapping, save its Invert state, set the value required, combine it into the CmpMap, and restore the state | cmpmap.c:3835-3859 (fn Simplify) | mappings/simplify.rs:3737-3780 (fn reconstruct_inner) | architecture | ported |
+| 73 | Restore the last Mapping's Invert state once the whole sequence has been merged | cmpmap.c:3862-3869 (fn Simplify) | mappings/simplify.rs:3765-3767 (fn reconstruct_inner) | architecture | ported |
+| 74 | Annul the Mapping pointers in the list and free the dynamic arrays | cmpmap.c:3874-3881 (fn Simplify) | -- | ceremony | n/a: the owned list is dropped |
+| 75 | Decrement the recursion depth, release the recorded Mapping, and free the stack at depth zero | cmpmap.c:3883-3891 (fn Simplify) | mappings/simplify.rs:90-91 (fn drop) | architecture | ported |
+| 76 | Annul the result if an error occurred, and return it | cmpmap.c:3893-3897 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, so there is no result value to discard alongside it |
 
 ## Rows 44 and 45 — the recursion guard
 
 C's guard is exact and unbounded: `astEqual` against each Mapping currently being
-simplified higher up (`cmpmap.c:3789-3793 (fn Simplify)`), over a stack that grows to whatever
-depth the recursion reaches (`astGrow`, `cmpmap.c:3798 (fn Simplify)`).
+simplified higher up (`cmpmap.c:3623-3627 (fn Simplify)`), over a stack that grows to whatever
+depth the recursion reaches (`astGrow`, `cmpmap.c:3632 (fn Simplify)`).
 
 The port keeps the same list, as a `Vec<DynMapping>` pushed and popped by an RAII
 guard, and tests it with `Mapping::equal`. C's separate depth counter has no
@@ -208,12 +208,12 @@ nested simplifies. PLAN.md §10.19 records what those cost and how each was clos
 
 ## Row 51 — the list is fully cloned, and the tags are copied back by hand
 
-C's `SeparateMappings` (`cmpmap.c:3634 (fn SeparateMappings)`) deep-copies only *duplicate* component
+C's `SeparateMappings` (`cmpmap.c:3468 (fn SeparateMappings)`) deep-copies only *duplicate* component
 pointers; every other list entry keeps aliasing the live child of the CmpMap being
 simplified. `flatten` clones every leaf, so the port's list aliases nothing.
 
 That difference is visible in one place. When the nominate loop's `astSimplify`
-tags an entry `IsSimple` (`cmpmap.c:1672 (fn MapMerge)`), C writes through the alias onto the
+tags an entry `IsSimple` (`cmpmap.c:1670 (fn MapMerge)`), C writes through the alias onto the
 real child, and the tag is still there when row 64 returns `astClone( this )`. The
 port has to transplant those tags onto its fresh clone explicitly, which is what
 `stamped_tags` (`mappings/simplify.rs:3891-3944 (fn stamped_tags)`) computes, walking the tree in the order
@@ -234,9 +234,9 @@ merges nothing returns `astClone( this )` and the supplied tree survives
 unswapped. And the protected `AllowSimplify` flag is cleared off each component
 as the sequence is folded back into a CmpMap (row 70), with `astSimplify_`
 clearing it on the result whichever branch ran
-(`mapping.c:25149-25151 (fn astSimplify_)`, `simplify_entry.rs:184 (fn record_simplified)`) so it cannot reach a public
+(`mapping.c:25155-25157 (fn astSimplify_)`, `simplify_entry.rs:184 (fn record_simplified)`) so it cannot reach a public
 dump. The base driver's own gate for an ineligible Mapping
-(`mapping.c:16979-16981 (fn Simplify)`) is at `mappings/simplify.rs:1473-1475 (fn base_simplify)`.
+(`mapping.c:16985-16987 (fn Simplify)`) is at `mappings/simplify.rs:1473-1475 (fn base_simplify)`.
 
 Three fixtures hold the mode, one per behavior: `cap_restricted_no_eligible`
 (nothing eligible, so the inverted CmpMap comes back as supplied),
@@ -248,7 +248,7 @@ whose `AlSimp` card the fold clears).
 ## No C row — where the series UnitMap strip lives
 
 C removes a UnitMap from a series sequence in `UnitMap::MapMerge`
-(`unitmap.c:520-542 (fn MapMerge)`), when the UnitMap is nominated, and the port ports that
+(`unitmap.c:522-544 (fn MapMerge)`), when the UnitMap is nominated, and the port ports that
 (`unit.rs:185-188 (fn map_merge)`, `unit.md` rows 5-7). That is now the only place the port
 strips one: `merge_loop_restricted` is the nominate loop and nothing else.
 
@@ -265,17 +265,17 @@ strip it, while neither outer strip consulted the flag. PLAN.md §10.19.
 ## Rows 11 and 48 — the `DoNotSimplify` gate on the decomposition
 
 C's `MapList` decomposes a CmpMap only when it is the right kind *and*
-`astDoNotSimplify` returns zero (`cmpmap.c:1383 (fn MapList)`); otherwise it falls through to
+`astDoNotSimplify` returns zero (`cmpmap.c:1381 (fn MapList)`); otherwise it falls through to
 the base `MapList`, which appends the Mapping itself as one leaf. The port has
 the same condition on `flatten`'s decomposing branch (`mappings/simplify.rs:383 (fn flatten)`), and the
 non-decomposing path was already the single-leaf append, so a named CmpMap
 reaches the nominate loop intact. The companion gate in the public entry
-(`mapping.c:25127 (fn astSimplify_)`, `simplify_entry.rs:137 (fn simplify_with_outcome)`) shares its `astClone( this )` exit
+(`mapping.c:25133 (fn astSimplify_)`, `simplify_entry.rs:137 (fn simplify_with_outcome)`) shares its `astClone( this )` exit
 with the `IsSimple` short-circuit, as C's one expression does.
 
-`CmpMap::Equal` (`cmpmap.c:489 (fn Equal)`) is the reason the port needed a second
+`CmpMap::Equal` (`cmpmap.c:491 (fn Equal)`) is the reason the port needed a second
 decomposition entry point. C compares two CmpMaps by decomposing both with
-`astMapList` and walking the lists element by element (`cmpmap.c:568 (fn Equal)`, `cmpmap.c:575 (fn Equal)`, `cmpmap.c:627 (fn Equal)`).
+`astMapList` and walking the lists element by element (`cmpmap.c:570 (fn Equal)`, `cmpmap.c:577 (fn Equal)`, `cmpmap.c:629 (fn Equal)`).
 When both sides refuse to decompose, each list holds one element — the CmpMap it
 came from — so the element-wise comparison is the comparison it started with and
 C recurses without bound. It is unreachable from C's own callers only because

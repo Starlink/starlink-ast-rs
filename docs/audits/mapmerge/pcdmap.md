@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/pcdmap.c
 Rust: crates/starlink-ast/src/mappings/pcdmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -81,7 +81,7 @@ must discard the simplified record.
 the direct merge and before the swap, where C has it. `pcdmap.c` has no
 `Simplify` vtab slot, so this is the only place the reduction exists, and a lone
 PcdMap reaches it the way C does — the base `Simplify` nominates it in a list of
-one (`mapping.c:16997-17009 (fn Simplify)`).
+one (`mapping.c:17003-17015 (fn Simplify)`).
 
 C makes the reduction the `if` of an if/else whose `else` holds the entire
 neighbor search, so a PcdMap that reduces looks at no neighbor in the same

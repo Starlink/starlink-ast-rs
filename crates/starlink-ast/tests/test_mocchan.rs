@@ -13,7 +13,8 @@
 //! `7ef81c01`, reversed with the explanatory comments at `f5fdca61`),
 //! `master_dumps_load_with_their_original_format` (`checkLoadMasterDump`,
 //! `f5fdca61`) and `negative_line_len_loads_as_zero`
-//! (`checkLoadNegativeLineLen`, `228a0310`).
+//! (`checkLoadNegativeLineLen`, `228a0310`) and
+//! `write_of_a_non_moc_writes_nothing` (`checkWriteNonMoc`, `9c91c803`).
 //!
 //! Divergence from C: the lines go to an in-memory sink and are read back
 //! through `MocChan::from_string`, rather than through source and sink
@@ -22,7 +23,7 @@
 
 use crate::common::native_dump;
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::{SkyFrame, SkySystem};
+use starlink_ast::frames::{BasicFrameBuilder, SkyFrame, SkySystem};
 use starlink_ast::mappings::Mapping;
 use starlink_ast::regions::{CircleBuilder, CmpOperator, Moc};
 use starlink_ast::{AnyObject, Channel, MocChan, MocFormat, NativeChannel, from_native_string};
@@ -175,6 +176,16 @@ fn negative_line_len_loads_as_zero() {
         panic!("expected a MocChan");
     };
     assert_eq!(ch.moc_line_len(), 0);
+}
+
+/// A MocChan writes only Mocs: writing any other Object returns zero
+/// without an error and writes nothing.
+#[test]
+fn write_of_a_non_moc_writes_nothing() {
+    let frame = BasicFrameBuilder::new(2).build().unwrap();
+    let mut ch = MocChan::with_string_sink();
+    assert_eq!(ch.write(&AnyObject::BasicFrame(frame)).unwrap(), 0);
+    assert_eq!(ch.into_string(), "");
 }
 
 /// A MocEnc read from a dump matches as C's `astChrMatch` matches it, so

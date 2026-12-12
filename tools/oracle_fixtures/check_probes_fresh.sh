@@ -91,35 +91,35 @@ build_probe() {
         make -s -B -C "$here" REF="$ref" "$probe" ;;
     fast)
         (cd "$ref/build" && cc -ffp-contract=off -O3 -I. -I../src "$here/$probe.c" \
-            -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" "${yaml[@]}" -lm \
+            -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" ${yaml[@]+"${yaml[@]}"} -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     grflog)
         (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
             "$here/$probe.c" ../src/grf_log.c \
-            -L. "${astlibs[@]}" -last_grf3d "${errlib[@]}" "${yaml[@]}" -lm \
+            -L. "${astlibs[@]}" -last_grf3d "${errlib[@]}" ${yaml[@]+"${yaml[@]}"} -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     grf3dlog)
         # As grflog, compiling the logging 3-D graphics in and naming the 2-D stubs.
         (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
             "$here/$probe.c" ../src/grf3d_log.c \
             -L. "${astlibs[@]}" -last_grf_2.0 -last_grf_3.2 -last_grf_5.6 "${errlib[@]}" \
-            "${yaml[@]}" -lm -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
+            ${yaml[@]+"${yaml[@]}"} -lm -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     grflog-ownerr)
         # The probe defines its own astPutErr, so the error library is not loaded.
         (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
             "$here/$probe.c" ../src/grf_log.c \
-            -L. "${astlibs[@]}" -last_grf3d "${yaml[@]}" -lm \
+            -L. "${astlibs[@]}" -last_grf3d ${yaml[@]+"${yaml[@]}"} -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     grf3dlog-ownerr)
         # As grflog-ownerr, with the logging 3-D graphics in place of the stub, so that
         # a Plot3D's invisible grids are answered as by a working 3-D backend.
         (cd "$ref/build" && cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
             "$here/$probe.c" ../src/grf_log.c \
-            -L. "${astlibs[@]}" -last_grf3d_log "${yaml[@]}" -lm \
+            -L. "${astlibs[@]}" -last_grf3d_log ${yaml[@]+"${yaml[@]}"} -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     plain)
         (cd "$ref/build" && cc "$here/$probe.c" -I. \
-            -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" "${yaml[@]}" -lm \
+            -L. "${astlibs[@]}" "${grfstubs[@]}" "${errlib[@]}" ${yaml[@]+"${yaml[@]}"} -lm \
             -Wl,-rpath,"$PWD" -o "$here/$probe") ;;
     ctests)
         # The probe includes each C test in turn; build_<probe>.sh builds and

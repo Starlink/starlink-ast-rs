@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/cmpregion.c
 Rust: crates/starlink-ast/src/regions/cmpregion.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -96,7 +96,7 @@ about the wrong region.
 C reads the components from `newc`, the parent-simplified copy, rather than from
 the supplied Region; the port reads them from `self`
 (`cmpregion.rs:1860 (fn simplified)`). The two agree because the parent
-`Simplify` (`region.c:11417 (fn Simplify)`) rewrites only the encapsulated FrameSet and
+`Simplify` (`region.c:11420 (fn Simplify)`) rewrites only the encapsulated FrameSet and
 the uncertainty, and `newc` holds deep copies of the components either way.
 
 ## Rows 13, 14 and 20 — C's unknown-operator error has nowhere to arise
@@ -119,7 +119,7 @@ the negation code alongside the no-overlap one
 
 ## Row 24 — the mapped result is returned as it stands
 
-`astMapRegion` (`region.c:5513 (fn MapRegion)`) re-expresses the base-Frame candidate
+`astMapRegion` (`region.c:5516 (fn MapRegion)`) re-expresses the base-Frame candidate
 in the current Frame by adding the Mapping and Frame to a copy of its FrameSet.
 C returns that copy directly (`cmpregion.c:3783 (fn Simplify)`) without simplifying it
 again, and the port matches (`cmpregion.rs:1996 (fn simplified)`). This is the point

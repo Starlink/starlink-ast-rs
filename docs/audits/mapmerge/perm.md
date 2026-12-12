@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/permmap.c
 Rust: crates/starlink-ast/src/mappings/perm.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -93,7 +93,7 @@ report no simplification.
 ## The CmpMap swap does not live here
 
 `permmap.c` never mentions `CmpMap`: the swap of a parallel CmpMap in front of an
-adjacent PermMap is run from the CmpMap's own `MapMerge` (`cmpmap.c:2045-2370 (fn MapMerge)`),
+adjacent PermMap is run from the CmpMap's own `MapMerge` (`cmpmap.c:2043-2368 (fn MapMerge)`),
 so a nominated PermMap never attempts it. The port matches, with the branch in
 `cmp_map_merge` (`mappings/simplify.rs:978-990 (fn cmp_map_merge)`). It is audited as rows 31 to 40 of
 `cmpmap.md`.

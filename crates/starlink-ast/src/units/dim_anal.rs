@@ -215,6 +215,22 @@ mod tests {
         assert!(dim_anal(&t).is_none());
     }
 
+    /// The analysis gives one power for each of the ten basic units, with
+    /// pixel the tenth. Ported from `ast_tester/testunit.c`, which calls
+    /// the protected `astUnitAnalyser` (a basic-unit tree and `DimAnal`).
+    #[test]
+    fn analyser_returns_ten_powers() {
+        let t = create_tree("m/s**2", true).unwrap().unwrap();
+        let (p, s) = dim_anal(&t).unwrap();
+        assert_eq!(p, [0.0, 1.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(s, 1.0);
+
+        let t = create_tree("pixel", true).unwrap().unwrap();
+        let (p, s) = dim_anal(&t).unwrap();
+        assert_eq!(p, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(s, 1.0);
+    }
+
     #[test]
     fn locate_units_dedups() {
         let t = create_tree("m/s", true).unwrap().unwrap();

@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/polymap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 25a8d20c
+Citations: verified against pin f0b825e2
 Extension points: classified
 
 Uncited C steps:
@@ -122,7 +122,7 @@ round and calls `simplify` on the pair (`polymap.rs:1094-1099 (fn linear_replace
 shape here instead — a bare MatrixMap when every offset is zero, a WinMap when
 the matrix is diagonal — reaches the same Mapping by a different route and loses
 what the call also does: `astSimplify` stamps whatever it returns
-(`mapping.c:25146 (fn astSimplify_)`), so the replacement carries the `IsSimp` card C's reference
+(`mapping.c:25152 (fn astSimplify_)`), so the replacement carries the `IsSimp` card C's reference
 shows on it. `lsst.simp` is what pins that.
 
 ## Rows 4 to 12 — the reduction is a step of the merge
@@ -130,13 +130,13 @@ shows on it. `lsst.simp` is what pins that.
 Both replace-with-simpler steps are the head of C's `MapMerge`, not a separate
 `Simplify` override: `polymap.c` has no `Simplify` vtab slot, and the base
 `Simplify` reaches this body by nominating the PolyMap in a list of one
-(`mapping.c:16997-17009 (fn Simplify)`). `replace_with_simpler` is called from
+(`mapping.c:17003-17015 (fn Simplify)`). `replace_with_simpler` is called from
 `map_merge` alone (`polymap.rs:1964 (fn map_merge)`), so a PolyMap reduces only inside the merge
 loop — which is what stops the `IsSimp` card landing on a leaf C never stamps.
 
 It is also what makes the `Ident` guard reach this half. C's public dispatcher
 returns before any per-class `MapMerge` runs when the nominated Mapping's `Ident`
-attribute is set (`mapping.c:24583 (fn astMapMerge_)`), so an identified PolyMap
+attribute is set (`mapping.c:24589 (fn astMapMerge_)`), so an identified PolyMap
 keeps its coefficients as constructed even when the tree around it simplifies.
 The port applies the same guard in one place, `dispatch_map_merge`
 (`mappings/simplify.rs:1515-1683 (fn dispatch_map_merge)`), which is how every
