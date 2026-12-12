@@ -94,8 +94,10 @@ fn divide_operands(km: &KeyMap) -> AstResult<(&KeyMap, &KeyMap)> {
     let maps = get1_a(km, "forward", false, 2)?.unwrap_or_default();
     match maps[..] {
         [a, b] => Ok((a, b)),
-        // Port-only: `forward` has two values, and `get1_a` has given an
-        // error unless both are mappings.
+        // Port-only, for a state that cannot occur: `forward` has been found
+        // to hold two values, and `get1_a`, asked for two, gives both or an
+        // error, as C's `Get1A` fills both elements of `map_kms` or reports
+        // an error (yamlchan.c:7744-7753, :3515).
         _ => Err(read_error(
             ErrorCode::Inter,
             "A divide's 'forward' property does not hold two transforms (internal AST \
@@ -144,6 +146,10 @@ fn divided(mapa: Nested, mapb: Nested) -> AstResult<Nested> {
         AnyObject::from_mapping(mapa.map.as_ref()),
         AnyObject::from_mapping(mapb.map.as_ref()),
     );
+    // Port-only, for a state that cannot occur: C stores any Object in a
+    // KeyMap (yamlchan.c:7849-7850), and `AnyObject::from_mapping` wraps
+    // every Mapping but one of a class defined outside this library, which
+    // no transform reader builds.
     let (Some(copy_a), Some(copy_b)) = copies else {
         return Err(read_error(
             ErrorCode::Inter,
@@ -244,6 +250,10 @@ fn read_fitswcs_imaging_inner(km: &KeyMap) -> AstResult<DynMapping> {
     let rot = series(Box::new(rot), Box::new(sphfwd))?;
     let rot = series(Box::new(rot), Box::new(zmout))?;
 
+    // Port-only, for a state that cannot occur: C stores the projection
+    // Mapping in a KeyMap whatever it is (yamlchan.c:10811), and
+    // `AnyObject::from_mapping` wraps every Mapping but one of a class
+    // defined outside this library, which `read_sky_projection` never builds.
     let proj_copy = AnyObject::from_mapping(proj.as_ref()).ok_or_else(|| {
         read_error(
             ErrorCode::Inter,

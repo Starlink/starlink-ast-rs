@@ -652,6 +652,10 @@ fn read_affine_inner(km: &KeyMap) -> AstResult<DynMapping> {
 
 /// The mapping a required property holds, which a getter asked to report
 /// its absence never leaves absent.
+// Port-only, for a state that cannot occur: every caller passes the result
+// of `get0_a` with `usedef` false, which gives an error for an absent
+// property as C's `Get0A` reports one when `usedef` is zero
+// (yamlchan.c:3204, :3268), so C has no absent value to handle.
 pub(super) fn required(km: Option<&KeyMap>) -> AstResult<&KeyMap> {
     km.ok_or_else(|| {
         read_error(
