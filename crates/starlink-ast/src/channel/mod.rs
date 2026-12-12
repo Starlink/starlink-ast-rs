@@ -16,6 +16,7 @@ pub mod native;
 pub mod source_sink;
 pub mod stcschan;
 pub mod xmlchan;
+pub mod yamlchan;
 
 use std::sync::Arc;
 
@@ -29,6 +30,7 @@ pub use native::NativeChannel;
 pub use source_sink::{FileSink, FileSource, StringSink, StringSource};
 pub use stcschan::StcsChan;
 pub use xmlchan::{XmlChan, XmlFormat};
+pub use yamlchan::{YamlChan, YamlEncoding};
 
 /// The attributes every Channel has, which control how objects are read
 /// and written.
@@ -105,6 +107,14 @@ impl ChannelConfig {
             default_comment: false,
             default_full: -1,
             default_indent: 0,
+            ..Self::default()
+        }
+    }
+
+    /// The attributes of a YamlChan, whose `Indent` defaults to 2.
+    pub(crate) fn yamlchan() -> Self {
+        Self {
+            default_indent: 2,
             ..Self::default()
         }
     }
@@ -294,6 +304,8 @@ impl ChannelConfig {
 
     /// Set the [Indent](Self::indent) attribute.
     /// Any value is stored, a negative one included.
+    /// [`YamlChan::set_indent`] is the setter that refuses a value a
+    /// YamlChan cannot use.
     pub fn set_indent(&mut self, indent: i32) {
         self.indent = Some(indent);
     }

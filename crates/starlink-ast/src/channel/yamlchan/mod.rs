@@ -1,0 +1,558 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+//! [`YamlChan`] — a Channel that reads and writes Objects as YAML.
+//!
+//! A YamlChan is intended to read and write the WCS descriptions of an ASDF
+//! file, which are YAML.
+//! This version has the class, its attributes and its Native dump and load.
+//! Reading and writing Objects through it are not supported yet: both fail
+//! with [`ErrorCode::Noyaml`].
+//!
+//! # Attributes
+//!
+//! - [YamlEncoding](YamlChan::yaml_encoding): the system by which Objects are
+//!   formatted as YAML, a [`YamlEncoding`].
+//!   Unless it is set, it is the one that the last read found.
+//! - [VerboseRead](YamlChan::verbose_read): whether a read echoes the YAML it
+//!   reads.
+//!   Default: false.
+//! - [PreserveName](YamlChan::preserve_name): whether a read stores the `name`
+//!   of each ASDF transform as the `Ident` of the Mapping it makes, rather
+//!   than as its `ID`.
+//!   Default: false.
+//!
+//! A YamlChan's [`Indent`](ChannelConfig::indent) defaults to 2;
+//! [`YamlChan::set_indent`] accepts only the values 1 to 10 and reports any
+//! other value as [`ErrorCode::Atser`].
+//!
+//! # See also
+//!
+//! `astYamlChan`.
+
+// C: yamlchan.c. The attributes are :19570-19700, Dump :19709 and the
+// loader :20555; `GetIndent` is :955 and `SetIndent` :1444.
+
+use std::io;
+use std::path::Path;
+use std::str::FromStr;
+use std::sync::Arc;
+
+use super::base::ChannelBase;
+use super::source_sink::{FileSink, FileSource};
+use super::{Channel, ChannelConfig, Sink, Source};
+use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::IntraTransform;
+use crate::serial::{AnyObject, Node, Serializable};
+
+/// The values of the [YamlEncoding](YamlChan::yaml_encoding) attribute of a
+/// [`YamlChan`]: the systems by which an Object is formatted as YAML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum YamlEncoding {
+    /// The ASDF schemas of the Space Telescope Science Institute.
+    Asdf,
+    /// The AST Native format.
+    Native,
+}
+
+impl YamlEncoding {
+    /// The name of the encoding in a Native dump.
+    fn name(self) -> &'static str {
+        match self {
+            YamlEncoding::Asdf => "ASDF",
+            YamlEncoding::Native => "NATIVE",
+        }
+    }
+
+    /// The encoding a Native dump names, matched without regard to case;
+    /// `None` for any other name.
+    // C: yamlchan.c `FindString` (:766), which compares with `Ustrcmp`,
+    // upper-casing both strings.
+    fn from_name(name: &str) -> Option<Self> {
+        [YamlEncoding::Asdf, YamlEncoding::Native]
+            .into_iter()
+            .find(|e| e.name().eq_ignore_ascii_case(name))
+    }
+}
+
+impl FromStr for YamlEncoding {
+    type Err = AstError;
+
+    /// The encoding named by `text`, `asdf` or `native` in any case.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Badat`] for any other text.
+    // C: yamlchan.c `SetAttrib` (:1420-1433). C's attribute-string setter
+    // also accepts any leading abbreviation of a name, the empty string
+    // meaning ASDF, because it compares only as many characters as the text
+    // has (`Ustrncmp`); the attribute-strings layer must port that rule when
+    // it covers this class.
+    fn from_str(text: &str) -> AstResult<Self> {
+        Self::from_name(text).ok_or_else(|| {
+            AstError::new(
+                ErrorCode::Badat,
+                format!(
+                    "astSet(YamlChan): Unknown YAML encoding '{text}' requested for a YamlChan."
+                ),
+            )
+        })
+    }
+}
+
+/// A [`Channel`] that reads and writes Objects as YAML.
+///
+/// See the [module documentation](self) for its attributes.
+///
+/// The text is read from a [source](Self::set_source) and written to a
+/// [sink](Self::set_sink).
+/// [`from_string`](Self::from_string) and
+/// [`with_string_sink`](Self::with_string_sink) read from and write to a
+/// string, and [`from_file`](Self::from_file) and [`to_file`](Self::to_file)
+/// read from and write to a file.
+///
+/// A YamlChan is saved in the Native encoding with its attributes, as any
+/// Object is.
+// C: the YamlChan class (yamlchan.c).
+#[derive(Debug, Clone)]
+pub struct YamlChan {
+    base: ChannelBase,
+    yaml_encoding: Option<YamlEncoding>,
+    /// The encoding an unset YamlEncoding takes, which follows the last read.
+    // C: YamlChan `defenc`.
+    pub(super) default_encoding: Option<YamlEncoding>,
+    verbose_read: Option<bool>,
+    preserve_name: Option<bool>,
+}
+
+impl Default for YamlChan {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl YamlChan {
+    /// Create a YamlChan with no source or sink, and every attribute unset.
+    ///
+    /// Its `Indent` attribute defaults to 2.
+    #[doc(alias = "astYamlChan")]
+    pub fn new() -> Self {
+        let mut base = ChannelBase::default();
+        base.config = ChannelConfig::yamlchan();
+        Self {
+            base,
+            yaml_encoding: None,
+            default_encoding: None,
+            verbose_read: None,
+            preserve_name: None,
+        }
+    }
+
+    /// Create a `YamlChan` that reads from the given in-memory string, one
+    /// line at a time.
+    pub fn from_string(text: &str) -> Self {
+        let mut chan = Self::new();
+        let config = std::mem::take(&mut chan.base.config);
+        chan.base = ChannelBase::with_string_source(text);
+        chan.base.config = config;
+        chan
+    }
+
+    /// Create a `YamlChan` with an internal [`StringSink`](super::StringSink)
+    /// for writing; see [`into_string`](Self::into_string).
+    pub fn with_string_sink() -> Self {
+        let mut chan = Self::new();
+        let config = std::mem::take(&mut chan.base.config);
+        chan.base = ChannelBase::with_string_sink();
+        chan.base.config = config;
+        chan
+    }
+
+    /// Create a `YamlChan` that reads from the file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Passes on the I/O error of opening the file.
+    pub fn from_file(path: &Path) -> io::Result<Self> {
+        let mut ch = Self::new();
+        ch.set_source(Box::new(FileSource::open(path)?));
+        Ok(ch)
+    }
+
+    /// Create a `YamlChan` that writes to the file at `path`, replacing any
+    /// file of that name.
+    ///
+    /// # Errors
+    ///
+    /// Passes on the I/O error of creating the file.
+    pub fn to_file(path: &Path) -> io::Result<Self> {
+        let mut ch = Self::new();
+        ch.set_sink(Box::new(FileSink::create(path)?));
+        Ok(ch)
+    }
+
+    /// Consume the channel and return the text written to its internal
+    /// [`StringSink`](super::StringSink), one line per sink line, or an empty
+    /// string if it has none.
+    pub fn into_string(self) -> String {
+        self.base.into_string()
+    }
+
+    /// Set a custom source for reading.
+    pub fn set_source(&mut self, source: Box<dyn Source>) {
+        self.base.set_source(source);
+    }
+
+    /// Set a custom sink for writing.
+    pub fn set_sink(&mut self, sink: Box<dyn Sink>) {
+        self.base.set_sink(sink);
+    }
+
+    /// The SourceFile attribute: the name of a text file from which the
+    /// YamlChan reads, or `None` when unset.
+    ///
+    /// Default: unset, when the text comes from the [source](Self::set_source),
+    /// or from standard input if there is none.
+    ///
+    /// When it is set, the file is used in place of the source.
+    /// It is opened by the first read after the attribute is set, which
+    /// fails if the file cannot be opened.
+    /// Setting the attribute again or clearing it closes the file.
+    /// A clone does not inherit it.
+    #[doc(alias = "SourceFile")]
+    pub fn source_file(&self) -> Option<&str> {
+        self.base.source_file()
+    }
+
+    /// Set [`source_file`](Self::source_file), closing any file open for the
+    /// last value.
+    pub fn set_source_file(&mut self, source_file: &str) {
+        self.base.set_source_file(source_file);
+    }
+
+    /// Whether [`source_file`](Self::source_file) is set.
+    pub fn test_source_file(&self) -> bool {
+        self.base.source_file().is_some()
+    }
+
+    /// Clear [`source_file`](Self::source_file), closing any file open for it.
+    /// Reads then return to the source, or to standard input if there is
+    /// none.
+    pub fn clear_source_file(&mut self) {
+        self.base.clear_source_file();
+    }
+
+    /// The SinkFile attribute: the name of a text file to which the YamlChan
+    /// writes, or `None` when unset.
+    ///
+    /// Default: unset, when the text goes to the [sink](Self::set_sink), or
+    /// to standard output if there is none.
+    ///
+    /// When it is set, the file is used in place of the sink.
+    /// It is created, replacing any file of that name, by the first write
+    /// after the attribute is set, which fails if it cannot be created.
+    /// Setting the attribute again or clearing it closes the file.
+    /// A clone does not inherit it.
+    #[doc(alias = "SinkFile")]
+    pub fn sink_file(&self) -> Option<&str> {
+        self.base.sink_file()
+    }
+
+    /// Set [`sink_file`](Self::sink_file), closing any file open for the
+    /// last value.
+    pub fn set_sink_file(&mut self, sink_file: &str) {
+        self.base.set_sink_file(sink_file);
+    }
+
+    /// Whether [`sink_file`](Self::sink_file) is set.
+    pub fn test_sink_file(&self) -> bool {
+        self.base.sink_file().is_some()
+    }
+
+    /// Clear [`sink_file`](Self::sink_file), closing any file open for it.
+    /// Writes then return to the sink, or to standard output if there is
+    /// none.
+    pub fn clear_sink_file(&mut self) {
+        self.base.clear_sink_file();
+    }
+
+    /// The Ident attribute: a permanent string identifying this YamlChan.
+    ///
+    /// A clone keeps it, and it is written to and read back from a Native
+    /// dump.
+    /// Default: an empty string.
+    #[doc(alias = "Ident")]
+    pub fn ident(&self) -> &str {
+        self.base.ident.as_deref().unwrap_or("")
+    }
+
+    /// Set [`ident`](Self::ident).
+    pub fn set_ident(&mut self, ident: &str) {
+        self.base.ident = Some(ident.to_string());
+    }
+
+    /// Whether [`ident`](Self::ident) is set.
+    pub fn test_ident(&self) -> bool {
+        self.base.ident.is_some()
+    }
+
+    /// Clear [`ident`](Self::ident).
+    pub fn clear_ident(&mut self) {
+        self.base.ident = None;
+    }
+
+    /// The ID attribute: a string identifying this YamlChan, which the library
+    /// does not use.
+    ///
+    /// It is written to and read back from a Native dump, but unlike
+    /// [`ident`](Self::ident) a clone does not keep it.
+    /// Default: an empty string.
+    // C's `astCopy` does not copy the ID.
+    #[doc(alias = "ID")]
+    pub fn id(&self) -> &str {
+        self.base.id.get()
+    }
+
+    /// Set [`id`](Self::id).
+    pub fn set_id(&mut self, id: &str) {
+        self.base.id.set(id);
+    }
+
+    /// Whether [`id`](Self::id) is set.
+    pub fn test_id(&self) -> bool {
+        self.base.id.test()
+    }
+
+    /// Clear [`id`](Self::id).
+    pub fn clear_id(&mut self) {
+        self.base.id.clear();
+    }
+
+    /// Set the [Indent](ChannelConfig::indent) attribute, which for a
+    /// YamlChan must be 1 to 10.
+    ///
+    /// This is the checked setter for a YamlChan.
+    /// `config_mut().set_indent` stores any value without the check, as the
+    /// library itself does when it loads a YamlChan from a dump.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Atser`] for a value outside 1 to 10; Indent is left as
+    /// it was.
+    // C: yamlchan.c `SetIndent` (:1444-1484), which overrides the Channel
+    // setter.
+    pub fn set_indent(&mut self, indent: i32) -> AstResult<()> {
+        if !(1..=10).contains(&indent) {
+            return Err(AstError::new(
+                ErrorCode::Atser,
+                format!(
+                    "astSetIndent(YamlChan): Supplied Indent value ({indent}) is illegal for a \
+                     YamlChan."
+                ),
+            )
+            .with_context("Indent must be in the range 1 to 10 inclusive."));
+        }
+        self.base.config.set_indent(indent);
+        Ok(())
+    }
+
+    /// The `YamlEncoding` attribute: the system by which Objects are
+    /// formatted as YAML; see [`YamlEncoding`].
+    ///
+    /// Default: the encoding the last read found, and ASDF before any read
+    /// has found one.
+    #[doc(alias = "YamlEncoding")]
+    pub fn yaml_encoding(&self) -> YamlEncoding {
+        self.yaml_encoding
+            .or(self.default_encoding)
+            .unwrap_or(YamlEncoding::Asdf)
+    }
+
+    /// Set the [YamlEncoding](Self::yaml_encoding) attribute.
+    pub fn set_yaml_encoding(&mut self, encoding: YamlEncoding) {
+        self.yaml_encoding = Some(encoding);
+    }
+
+    /// Whether the [YamlEncoding](Self::yaml_encoding) attribute is set.
+    pub fn test_yaml_encoding(&self) -> bool {
+        self.yaml_encoding.is_some()
+    }
+
+    /// Clear the [YamlEncoding](Self::yaml_encoding) attribute.
+    pub fn clear_yaml_encoding(&mut self) {
+        self.yaml_encoding = None;
+    }
+
+    /// The `VerboseRead` attribute: whether a read echoes the YAML text it
+    /// reads, to help locate syntax errors.
+    ///
+    /// Default: false.
+    #[doc(alias = "VerboseRead")]
+    pub fn verbose_read(&self) -> bool {
+        self.verbose_read.unwrap_or(false)
+    }
+
+    /// Set the [VerboseRead](Self::verbose_read) attribute.
+    pub fn set_verbose_read(&mut self, verbose: bool) {
+        self.verbose_read = Some(verbose);
+    }
+
+    /// Whether the [VerboseRead](Self::verbose_read) attribute is set.
+    pub fn test_verbose_read(&self) -> bool {
+        self.verbose_read.is_some()
+    }
+
+    /// Clear the [VerboseRead](Self::verbose_read) attribute.
+    pub fn clear_verbose_read(&mut self) {
+        self.verbose_read = None;
+    }
+
+    /// The `PreserveName` attribute: whether a read stores the `name` of each
+    /// ASDF transform as the `Ident` of the Mapping it makes, rather than as
+    /// its `ID`.
+    /// A Mapping whose `Ident` is set cannot be simplified.
+    ///
+    /// Default: false.
+    #[doc(alias = "PreserveName")]
+    pub fn preserve_name(&self) -> bool {
+        self.preserve_name.unwrap_or(false)
+    }
+
+    /// Set the [PreserveName](Self::preserve_name) attribute.
+    pub fn set_preserve_name(&mut self, preserve: bool) {
+        self.preserve_name = Some(preserve);
+    }
+
+    /// Whether the [PreserveName](Self::preserve_name) attribute is set.
+    pub fn test_preserve_name(&self) -> bool {
+        self.preserve_name.is_some()
+    }
+
+    /// Clear the [PreserveName](Self::preserve_name) attribute.
+    pub fn clear_preserve_name(&mut self) {
+        self.preserve_name = None;
+    }
+}
+
+impl Channel for YamlChan {
+    /// Reading through a YamlChan is not supported yet.
+    ///
+    /// # Errors
+    ///
+    /// Always [`ErrorCode::Noyaml`].
+    fn read(&mut self) -> AstResult<Option<AnyObject>> {
+        self.base.take_read_error()?;
+        Err(AstError::new(
+            ErrorCode::Noyaml,
+            "astRead(YamlChan): Reading is not yet supported by this port.",
+        ))
+    }
+
+    /// Writing through a YamlChan is not supported yet.
+    ///
+    /// # Errors
+    ///
+    /// Always [`ErrorCode::Noyaml`].
+    fn write(&mut self, _obj: &AnyObject) -> AstResult<usize> {
+        Err(AstError::new(
+            ErrorCode::Noyaml,
+            "astWrite(YamlChan): Writing is not yet supported by this port.",
+        ))
+    }
+
+    fn register_intra(&mut self, transform: Arc<dyn IntraTransform>) -> AstResult<()> {
+        self.base.intra.register(transform)
+    }
+
+    fn warning_texts(&self) -> &[String] {
+        &self.base.warnings
+    }
+
+    fn config(&self) -> &ChannelConfig {
+        &self.base.config
+    }
+
+    fn config_mut(&mut self) -> &mut ChannelConfig {
+        &mut self.base.config
+    }
+}
+
+impl Serializable for YamlChan {
+    fn class_name(&self) -> &'static str {
+        "YamlChan"
+    }
+
+    // C: yamlchan.c `Dump` (:19709), after the Object and Channel parts.
+    fn to_node(&self) -> AstResult<Node> {
+        let mut node = Node::new("YamlChan");
+        node.class_comment = Some("YAML I/O Channel".to_string());
+        self.base.write_parts(&mut node, false);
+        let verbose = self.verbose_read();
+        node.write_int(
+            "VerboseRead",
+            self.test_verbose_read(),
+            false,
+            i64::from(verbose),
+            if verbose {
+                "Echo YAML as it is read"
+            } else {
+                "Do not echo YAML as it is read"
+            },
+        );
+        let preserve = self.preserve_name();
+        node.write_int(
+            "PreserveName",
+            self.test_preserve_name(),
+            false,
+            i64::from(preserve),
+            if preserve {
+                "Store ASDF 'name' as AST 'Ident'"
+            } else {
+                "Store ASDF 'name' as AST 'Id'"
+            },
+        );
+        node.write_string(
+            "YamlEnc",
+            self.test_yaml_encoding(),
+            true,
+            self.yaml_encoding().name(),
+            "Encoding system",
+        );
+        Ok(node)
+    }
+
+    /// An `Indnt` is stored whatever its value, as C's Channel loader stores
+    /// it with the Channel's own setter and not the YamlChan's check.
+    /// A `YamlEnc` of exactly `UNKNOWN` leaves the encoding unset; otherwise
+    /// it is `ASDF` or `NATIVE` in any case, and any other value fails the
+    /// read with [`ErrorCode::Rderr`].
+    // C: yamlchan.c `astLoadYamlChan` (:20555); the YamlEnc test is a
+    // case-sensitive strcmp against "UNKNOWN" followed by `FindString`, whose
+    // message names the class of the reading Channel (`astGetClass( channel
+    // )`).
+    fn from_node(node: &Node) -> AstResult<Self> {
+        let mut ch = YamlChan::new();
+        (ch.base.id, ch.base.ident) = super::base::read_parts(node, &mut ch.base.config);
+        let part = node.section("YamlChan");
+        // The two flags cannot be reached from text: `Dump` writes item names
+        // of 11 and 12 characters and a Channel reads names of at most 8
+        // (channel.c `MAX_NAME`), so C cannot read them back either.
+        if let Some(v) = part.get_int_any_if_set("VerboseRead") {
+            ch.verbose_read = Some(v != 0);
+        }
+        if let Some(v) = part.get_int_any_if_set("PreserveName") {
+            ch.preserve_name = Some(v != 0);
+        }
+        if let Some(v) = part.get_string_if_set("YamlEnc")
+            && v != "UNKNOWN"
+        {
+            ch.yaml_encoding = Some(YamlEncoding::from_name(&v).ok_or_else(|| {
+                crate::serial::node::read_error_with_code(
+                    ErrorCode::Rderr,
+                    &format!("Illegal value '{v}' supplied for the YamlChan component 'YamlEnc'."),
+                )
+            })?);
+        }
+        Ok(ch)
+    }
+}

@@ -202,6 +202,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan refuses the `barycentricmeanecliptic` reference frame it documents](#yamlchan-refuses-the-barycentricmeanecliptic-reference-frame-it-documents)
 - [YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
 - [YamlChan reports a minor version that is too new as one that is too old](#yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
+- [A YamlChan dump with VerboseRead or PreserveName set cannot be read back](#a-yamlchan-dump-with-verboseread-or-preservename-set-cannot-be-read-back)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -2796,6 +2797,19 @@ A leaf class is refused when the minor version of its tag is greater than the la
 The test of the classes with subclasses (:5543-5547) refuses a minor version smaller than its number with the same text, which is right there.
 The port is to give C's text, as the error texts are C's verbatim.
 A C fix: say "at most" in the leaf-class message; the row's `.error` would change with it.
+
+### A YamlChan dump with VerboseRead or PreserveName set cannot be read back
+
+C location: `yamlchan.c` `Dump` (:19709) and `astLoadYamlChan` (:20555), and `channel.c` `MAX_NAME` (:156), at upstream f0b825e2.
+
+`Dump` writes the items `VerboseRead` and `PreserveName`, names of 11 and 12 characters.
+A Channel reading Native text takes an item name of at most `MAX_NAME` (8) characters, so a line such as `VerboseRead = 1` is not an item: the read fails with `astRead(Channel): Cannot interpret the input data: "VerboseRead = 1".` (C's own text, confirmed with a probe against the reference build).
+A YamlChan with either attribute set therefore cannot be saved and loaded; the loader's reads of `verboseread` and `preservename` can never see a value from text.
+`YamlEnc` and the Channel items are short enough and round-trip.
+A C fix: names of at most 8 characters, with the loader reading the same names.
+
+**Rust behavior:** mirrored.
+`YamlChan::to_node` writes the full names and the Native reader refuses them as C's does; `items_with_names_over_eight_characters_do_not_read_back` in `crates/starlink-ast/tests/test_yamlchan.rs` pins the refusal, and `dump_matches_c` the text written.
 
 ## Addressed here, and not going upstream
 
