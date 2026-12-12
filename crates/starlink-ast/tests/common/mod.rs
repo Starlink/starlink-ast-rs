@@ -579,6 +579,7 @@ pub fn c_name(code: ErrorCode) -> &'static str {
         ErrorCode::Byaml => "AST__BYAML",
         ErrorCode::Notmp => "AST__NOTMP",
         ErrorCode::Mpger => "AST__MPGER",
+        ErrorCode::Mpper => "AST__MPPER",
         ErrorCode::Badat => "AST__BADAT",
         ErrorCode::Badni => "AST__BADNI",
         ErrorCode::Noyaml => "AST__NOYAML",
