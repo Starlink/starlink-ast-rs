@@ -42,16 +42,7 @@ use super::common::{c_name, error_text, line_tokens_astequal, native_dump};
 ///
 /// Each row's read must still fail, with the error a transform the port
 /// has no reader for gives.
-const NOT_YET_PORTED: &[(&str, &str)] = &[
-    (
-        "fitswcs_imaging",
-        "the fitswcs_imaging transform reader, which needs the Object's associated KeyMap",
-    ),
-    (
-        "corrupt-fitswcs-projection-version",
-        "the fitswcs_imaging transform reader, which needs the Object's associated KeyMap",
-    ),
-];
+const NOT_YET_PORTED: &[(&str, &str)] = &[];
 
 /// The rows whose result the port does not compare with C's, each with the
 /// reason and the error code the port's read gives.

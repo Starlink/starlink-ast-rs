@@ -1,0 +1,4 @@
+AST__BASDF
+astRead(YamlChan): ASDF class (gwcs/fitswcs_imaging-1.9.0) unsupported minor version number 9 (should be at least 0).
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.
