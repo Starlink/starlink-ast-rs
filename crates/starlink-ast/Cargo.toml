@@ -101,7 +101,7 @@ cdshealpix = "0.10.2"
 # for its error type.
 moc = "0.19"
 stc-s = "0.1"
-nom = "7"
+nom = "8"
 
 [features]
 # Opt-in prototypes used for measurement (cross-lane SIMD eval, etc.). Off by
