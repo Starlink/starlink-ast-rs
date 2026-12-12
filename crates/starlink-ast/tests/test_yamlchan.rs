@@ -632,7 +632,6 @@ fn a_celestial_frame_before_an_identity_step_matches_c() {
 }
 
 #[test]
-#[ignore = "needs the concatenate and shift transform readers"]
 fn a_celestial_frame_before_concatenated_shifts_matches_c() {
     let (got, want) = step_shape("mid-celestial-shift2");
     assert!(
@@ -642,7 +641,6 @@ fn a_celestial_frame_before_concatenated_shifts_matches_c() {
 }
 
 #[test]
-#[ignore = "needs the concatenate and polynomial transform readers"]
 fn a_celestial_frame_before_concatenated_polynomials_matches_c() {
     let (got, want) = step_shape("mid-celestial-poly2");
     assert!(
@@ -872,7 +870,6 @@ fn time_equinox() {
 /// of 90 degrees whose angle is a quantity.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-#[ignore = "needs the compose transform reader"]
 fn quantity() {
     let fs = read_program_fixture("quantity.asdf");
     let (x, y) = fs.tran2(&[1.0], &[0.0], true).expect("transform");
@@ -883,7 +880,6 @@ fn quantity() {
 /// A constant of 2.5, then `2x + 1`, then a factor of 3.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-#[ignore = "needs the compose transform reader"]
 fn transforms_1d() {
     let fs = read_program_fixture("transforms_1d.asdf");
     let out = fs.tran1(&[7.0], true).expect("transform");
@@ -894,7 +890,6 @@ fn transforms_1d() {
 /// `a + 2b + 3`.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-#[ignore = "needs the compose and fix_inputs transform readers"]
 fn transforms_2d() {
     let (s, c) = 30.0_f64.to_radians().sin_cos();
     let a = 1.5 * c - s;

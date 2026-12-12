@@ -8,6 +8,7 @@ pub(crate) mod rate;
 pub mod report;
 pub(crate) mod simplify;
 mod simplify_entry;
+pub(crate) use simplify_entry::SimplifyOutcome;
 pub use simplify_entry::ViaSimplify;
 mod unit;
 pub use unit::UnitMap;

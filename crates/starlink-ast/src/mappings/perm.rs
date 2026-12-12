@@ -223,6 +223,18 @@ impl PermMap {
         &self.inperm
     }
 
+    /// The forward permutation as C stores it: `None` for the null
+    /// permutation, which C holds as no array.
+    pub(crate) fn stored_outperm(&self) -> Option<&[i64]> {
+        (!self.out_is_copy).then_some(self.outperm.as_slice())
+    }
+
+    /// The inverse permutation as C stores it: `None` for the null
+    /// permutation, which C holds as no array.
+    pub(crate) fn stored_inperm(&self) -> Option<&[i64]> {
+        (!self.in_is_copy).then_some(self.inperm.as_slice())
+    }
+
     /// Canonicalize a lone PermMap to the form C `MapMerge` produces
     /// (permmap.c:741) and report whether that counts as a simplification.
     ///

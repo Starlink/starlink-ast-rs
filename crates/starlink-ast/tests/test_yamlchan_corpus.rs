@@ -40,46 +40,14 @@ use super::common::{error_text, line_tokens_astequal, native_dump};
 /// has no reader for gives, or, for the two rows that wait for the
 /// comparison of parser messages, with a YAML parser error.
 const NOT_YET_PORTED: &[(&str, &str)] = &[
-    ("fitswcs_imaging", "the fitswcs_imaging transform reader"),
     (
-        "imaging_wcs",
-        "the compose, concatenate and ortho_polynomial transform readers and the reading of an explicit inverse",
-    ),
-    ("quantity", "the compose transform reader"),
-    ("transforms_1d", "the compose transform reader"),
-    (
-        "transforms_2d",
-        "the compose and fix_inputs transform readers",
-    ),
-    ("compose", "the compose transform reader"),
-    ("concatenate", "the concatenate transform reader"),
-    ("divide", "the divide transform reader"),
-    (
-        "fix-inputs",
-        "the fix_inputs and concatenate transform readers",
+        "fitswcs_imaging",
+        "the fitswcs_imaging transform reader, which needs the Object's associated KeyMap",
     ),
     (
-        "ortho-polynomial-1d",
-        "the ortho_polynomial transform reader",
+        "divide",
+        "the divide transform reader, which needs the Object's associated KeyMap",
     ),
-    (
-        "ortho-polynomial-2d",
-        "the ortho_polynomial transform reader",
-    ),
-    ("polynomial-1d", "the polynomial transform reader"),
-    ("polynomial-separable", "the polynomial transform reader"),
-    ("polynomial-cross", "the polynomial transform reader"),
-    ("polynomial-constant", "the polynomial transform reader"),
-    ("value-ndarray-nodata", "the polynomial transform reader"),
-    ("value-quantity-vector", "the polynomial transform reader"),
-    ("alias", "the compose transform reader"),
-    ("inverse-permmap", "the reading of an explicit inverse"),
-    (
-        "inverse-polymap",
-        "the polynomial transform reader and the reading of an explicit inverse",
-    ),
-    ("inverse-tranmap", "the reading of an explicit inverse"),
-    ("inverse-mismatch", "the reading of an explicit inverse"),
     (
         "malformed-flow",
         "the comparison of YAML parser messages: the C message names libyaml",

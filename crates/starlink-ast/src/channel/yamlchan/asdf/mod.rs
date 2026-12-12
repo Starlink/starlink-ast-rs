@@ -24,6 +24,7 @@
 // first, `report_after` gives the first's message the second's code.
 
 mod class;
+mod compound;
 mod frames;
 mod simple;
 mod values;
@@ -33,8 +34,9 @@ use std::marker::PhantomData;
 use super::YamlEncoding;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::{AstType, KeyMap};
-use crate::mappings::{DynMapping, UnitMap};
+use crate::mappings::{ChebyMap, DynMapping, PermMap, PolyMap, TranMap, UnitMap};
 use crate::serial::AnyObject;
+use crate::serial::mapping_class_name;
 
 use simple::AngleUnit;
 
@@ -178,11 +180,11 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
     ),
     (&REMAP_AXES, Some(|_, km| simple::read_remap_axes(km))),
     (&SHIFT, Some(|_, km| simple::read_shift(km))),
-    (&COMPOSE, None),
-    (&CONCATENATE, None),
+    (&COMPOSE, Some(compound::read_compose)),
+    (&CONCATENATE, Some(compound::read_concatenate)),
     (&CONSTANT, Some(|_, km| simple::read_constant(km))),
     (&DIVIDE, None),
-    (&FIX_INPUTS, None),
+    (&FIX_INPUTS, Some(compound::read_fix_inputs)),
     (&AFFINE, Some(|_, km| simple::read_affine(km))),
     (&ROTATE2D, Some(|_, km| simple::read_rotate2d(km))),
     (
@@ -191,9 +193,9 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
     ),
     (&ROTATE3D, Some(|_, km| simple::read_rotate3d(km))),
     (&LINEAR1D, Some(|_, km| simple::read_linear1d(km))),
-    (&ORTHO_POLYNOMIAL, None),
+    (&ORTHO_POLYNOMIAL, Some(compound::read_ortho_polynomial)),
     (&PLANAR2D, Some(|_, km| simple::read_planar2d(km))),
-    (&POLYNOMIAL, None),
+    (&POLYNOMIAL, Some(compound::read_polynomial)),
     (
         &SPHERICAL_CARTESIAN,
         Some(|_, km| simple::read_spherical_cartesian(km)),
@@ -207,9 +209,9 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
 ///
 /// [`ErrorCode::Byaml`] if `km` is not a transform the reader knows, and the
 /// errors of the transform's reader.
-// C: ReadTransform (:10820). The explicit `inverse` of a transform is not
-// read yet, and neither are the classes whose readers are not yet ported:
-// each gives the error of `not_yet_ported`.
+// C: ReadTransform (:10820). The `divide` and `fitswcs_imaging` classes,
+// whose C readers keep their operands in the Object's associated KeyMap, have
+// no reader here: each gives the error of `not_yet_ported`.
 pub(super) fn read_transform(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMapping> {
     read_transform_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
@@ -256,10 +258,127 @@ fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<DynMap
         }
     }
 
-    if get0_a(km, "inverse", true, Some("transform"))?.is_some() {
-        return Err(not_yet_ported("inverse"));
+    match get0_a(km, "inverse", true, Some("transform"))? {
+        Some(subkm) => {
+            let inverse = read_transform(r, subkm)?;
+            with_inverse(result, inverse)
+        }
+        None => Ok(result),
     }
-    Ok(result)
+}
+
+/// The Mapping whose forward transformation is that of `result` and whose
+/// inverse is the forward transformation of `inverse`, the explicit inverse
+/// of the transform `result` was read from.
+///
+/// Two PermMaps become one PermMap, and two PolyMaps or two ChebyMaps one
+/// of that class; a `result` equal to `inverse` inverted is kept; any other
+/// pair becomes a TranMap.
+///
+/// # Errors
+///
+/// [`ErrorCode::Byaml`] if `inverse` does not have as many inputs as
+/// `result` has outputs and as many outputs as it has inputs.
+// C: the end of ReadTransform (:10820). The Mapping that is built from two
+// PermMaps or two polynomials is a new one, without the name set on
+// `result`.
+//
+// C makes the inverse permutation of the PermMap from the inverse
+// permutation of `inverse` after inverting it, which is the permutation
+// `inverse` was made with for its own inverse transformation, not its
+// forward one; the port does the same (docs/issues/c-library-quirks.md).
+fn with_inverse(result: DynMapping, mut inverse: DynMapping) -> AstResult<DynMapping> {
+    if result.nin() != inverse.nout() || result.nout() != inverse.nin() {
+        return Err(read_error(
+            ErrorCode::Byaml,
+            &format!(
+                "The number of inputs ({}) and outputs ({}) for the inverse Mapping (a {}) do \
+                 not match the numbers required by the parent Mapping (a {}).",
+                inverse.nin(),
+                inverse.nout(),
+                mapping_class_name(inverse.as_ref()),
+                mapping_class_name(result.as_ref())
+            ),
+        ));
+    }
+    inverse.invert();
+
+    let perms = (
+        result.as_any().downcast_ref::<PermMap>(),
+        inverse.as_any().downcast_ref::<PermMap>(),
+    );
+    if let (Some(fwd), Some(inv)) = perms {
+        // The outputs of the forward transformation are those of `result`,
+        // the inputs of the inverse those of `inverse`.
+        let outperm = compound::c_perm(fwd, true)?;
+        let inperm = compound::c_perm(inv, false)?;
+        check_ncoord("PermMap", inperm.len() as i64, outperm.len() as i64)?;
+        return Ok(Box::new(PermMap::new(&inperm, &outperm, &[])?));
+    }
+
+    let polys = (
+        compound::Poly::of(result.as_ref()),
+        compound::Poly::of(inverse.as_ref()),
+    );
+    if let (Some(fwd), Some(inv)) = polys {
+        let nin = result.nin();
+        let nout = inverse.nout();
+        let coeffs_f = fwd.coeffs(true);
+        let coeffs_i = inv.coeffs(false);
+        match (fwd, inv) {
+            (compound::Poly::Cheby(f), compound::Poly::Cheby(i)) => {
+                let (lbnd_f, ubnd_f) = f.domain(true);
+                let (lbnd_i, ubnd_i) = i.domain(false);
+                return Ok(Box::new(ChebyMap::new(
+                    nin,
+                    nout,
+                    &coeffs_f,
+                    Some(&coeffs_i),
+                    &lbnd_f,
+                    &ubnd_f,
+                    Some(&lbnd_i),
+                    Some(&ubnd_i),
+                )?));
+            }
+            (compound::Poly::Plain(_), compound::Poly::Plain(_)) => {
+                return Ok(Box::new(PolyMap::new(
+                    nin,
+                    nout,
+                    &coeffs_f,
+                    Some(&coeffs_i),
+                )?));
+            }
+            // A PolyMap and a ChebyMap are kept apart, in a TranMap.
+            _ => return tran_map(result, inverse),
+        }
+    }
+
+    if result.equal(inverse.as_ref()) {
+        return Ok(result);
+    }
+    tran_map(result, inverse)
+}
+
+/// The TranMap of `map1`, giving its forward transformation, and `map2`,
+/// giving its inverse, failing as C's constructor fails when either lacks
+/// the transformation it gives.
+fn tran_map(map1: DynMapping, map2: DynMapping) -> AstResult<DynMapping> {
+    let missing = |which: &str, direction: &str| {
+        AstError::new(
+            ErrorCode::Intrd,
+            format!(
+                "astInitTranMap(TranMap): The {which} supplied Mapping is not able to \
+                 transform coordinates in the {direction} direction."
+            ),
+        )
+    };
+    if !map1.has_forward() {
+        return Err(missing("first", "forward"));
+    }
+    if !map2.has_inverse() {
+        return Err(missing("second", "inverse"));
+    }
+    Ok(Box::new(TranMap::new(map1, map2)?))
 }
 
 /// Check numbers of input and output coordinates of a new Mapping of the
@@ -406,7 +525,7 @@ mod tests {
 
     #[test]
     fn a_transform_without_a_reader_is_marked_as_not_ported() {
-        let km = tree("t: !s!asdf/transform/compose-1.2.0 {forward: []}");
+        let km = tree("t: !s!asdf/transform/divide-1.2.0 {forward: []}");
         let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Inter);
         assert!(err.message().starts_with(NOT_YET_PORTED));
