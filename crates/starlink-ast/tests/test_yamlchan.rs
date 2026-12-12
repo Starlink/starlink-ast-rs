@@ -11,6 +11,7 @@
 //! `ndarray_without_data`, `time_equinox`, `quantity`, `transforms_1d`,
 //! `transforms_2d` and `fitswcs_imaging`; YamlChan does not write, so each
 //! checks only the first read of a round trip.
+//! Its test of a parser error (`test_parser_error`) is `parser_error`.
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
 
@@ -957,6 +958,27 @@ fn asdf_header() {
         .join("tests/fixtures/programs/testyamlchan/imaging_wcs.asdf");
     let text = std::fs::read_to_string(path).expect("the fixture");
     assert!(YamlChan::from_string(&text).read().expect("read").is_some());
+}
+
+/// A document the YAML parser refuses fails with `AST__LYAML` and a message
+/// that starts with the line naming the parser, followed by the parser's
+/// own text.
+///
+/// C reads the document from a file through SourceFile and compares the
+/// whole message, whose second line is libyaml's; the port reads it from
+/// memory and checks the code and the first line, its parser being another.
+#[test]
+fn parser_error() {
+    let err = YamlChan::from_string("%YAML 1.1\n---\nkey: [unclosed bracket\n")
+        .read()
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Lyaml, "{}", err.message());
+    assert!(
+        err.message()
+            .starts_with("astRead(YamlChan): saphyr parse error:\n"),
+        "{}",
+        err.message()
+    );
 }
 
 /// An ndarray with no `data` entry is reported as missing its data, not as
