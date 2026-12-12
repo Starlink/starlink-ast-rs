@@ -1113,3 +1113,82 @@ fn check_fitswcs_imaging(fs: &starlink_ast::frames::FrameSet) {
 fn fitswcs_imaging() {
     check_fitswcs_imaging(&read_program_fixture("fitswcs_imaging.asdf"));
 }
+
+/// Every message of `err`, its text and its context, one to a line.
+fn all_messages(err: &starlink_ast::error::AstError) -> String {
+    let mut messages = vec![err.message().to_string()];
+    messages.extend(err.context().iter().map(|m| m.to_string()));
+    messages.join("\n")
+}
+
+/// Read the program fixture `name`, which must fail with a message
+/// containing `expect`.
+fn read_corrupt_fixture(name: &str, expect: &str) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan")
+        .join(name);
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    let all = all_messages(&err);
+    assert!(all.contains(expect), "{name}: {all}");
+}
+
+/// A `rotate3d` with no `phi`.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn corrupt_rotate3d_without_phi() {
+    read_corrupt_fixture(
+        "corrupt_rotate3d_no_phi.asdf",
+        "Failed to find property 'phi'",
+    );
+}
+
+/// A `wcs` whose steps are not objects.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn corrupt_steps_that_are_not_objects() {
+    read_corrupt_fixture("corrupt_wcs_step_not_object.asdf", "KeyMap key \"steps\"");
+}
+
+/// A celestial frame whose equinox is a plain number rather than a time.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn corrupt_numerical_equinox() {
+    read_corrupt_fixture(
+        "corrupt_time_as_number.asdf",
+        "The format of the Time object 'equinox' is not supported",
+    );
+}
+
+/// The first WcsMap found by descending through the CmpMaps that make up
+/// `map`.
+fn find_wcsmap(map: &dyn Mapping) -> Option<&starlink_ast::mappings::WcsMap> {
+    if let Some(wcs) = map
+        .as_any()
+        .downcast_ref::<starlink_ast::mappings::WcsMap>()
+    {
+        return Some(wcs);
+    }
+    let cmp = map
+        .as_any()
+        .downcast_ref::<starlink_ast::mappings::CmpMap>()?;
+    let parts = cmp.decompose().0;
+    find_wcsmap(parts.map1).or_else(|| find_wcsmap(parts.map2))
+}
+
+/// A `zenithal_perspective` transform with mu = 2 and gamma = 30 degrees is
+/// an AZP projection with those two parameters.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn zenithal_perspective_fixture() {
+    use starlink_ast::frames::FrameRef;
+    use starlink_ast::mappings::WcsProjection;
+    let fs = read_program_fixture("zenithal_perspective.asdf");
+    let map = fs
+        .mapping(FrameRef::Base, FrameRef::Current)
+        .expect("the mapping");
+    let wcs = find_wcsmap(map.as_ref()).expect("a WcsMap");
+    assert_eq!(wcs.projection(), WcsProjection::Azp);
+    assert!((wcs.get_pv(2, 1).unwrap() - 2.0).abs() <= 1.0e-12);
+    assert!((wcs.get_pv(2, 2).unwrap() - 30.0).abs() <= 1.0e-12);
+}
