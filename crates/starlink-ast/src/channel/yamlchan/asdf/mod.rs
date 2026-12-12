@@ -594,6 +594,7 @@ pub(super) fn check_ncoord(class: &str, nin: i64, nout: i64) -> AstResult<()> {
 /// number that is negative or too large.
 fn unit_map(n: i32) -> AstResult<UnitMap> {
     check_ncoord("UnitMap", i64::from(n), i64::from(n))?;
+    // `check_ncoord` refused a negative `n`.
     UnitMap::new(n as usize)
 }
 

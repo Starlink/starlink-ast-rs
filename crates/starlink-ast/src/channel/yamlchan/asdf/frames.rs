@@ -86,7 +86,7 @@ fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
     let steps = get_steps(km, nstep)?;
 
     // The first step: a step reports a missing transform only if it is not
-    // the last.
+    // the last. `get_steps` gives at least one step.
     let first = read_step(r, steps[0], nstep > 1, 0)?;
     let mut result = FrameSet::new(first.frame);
     set_name(
@@ -366,7 +366,8 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
     let name = get0_c(km, "name", true, None)?;
 
     // Once one property gives the number of axes, every later one must have
-    // that many values, which a negative `mxdim` asks for.
+    // that many values, which a negative `mxdim` asks for. Each holds at most
+    // MXDIM values, so `ndim` fits an `i32`.
     let mxdim_max = MXDIM as i32;
     let mut ndim = 0_usize;
     let mut mxdim = mxdim_max;
@@ -416,6 +417,9 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
     if let Some(name) = &name {
         Frame::set_domain(&mut result, name)?;
     }
+    // Every property present holds exactly `ndim` values: the first one read
+    // set `ndim` and the later ones were held to it, and when none is present
+    // `ndim` is `nax` and no vector is indexed.
     for iaxis in 0..ndim {
         let axis = iaxis + 1;
         if let Some(names) = &axes_names {
@@ -471,6 +475,8 @@ fn read_celestial_frame_inner(km: &KeyMap) -> AstResult<(SkyFrame, Option<DynMap
     let system = read_base_frame(subkm, &mut result)?;
 
     let mut map = None;
+    // An `mxval` of -2 gives exactly two values, so `unit[0]`, `unit[1]`,
+    // `types[0]` and `types[1]` below exist.
     if let Some(unit) = get1_c(km, "unit", false, -2)? {
         let ndim = unit.len();
         let mut scale: [Option<f64>; 2] = [None; 2];

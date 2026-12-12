@@ -86,6 +86,7 @@ pub(super) fn read_compose(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nes
 
 fn read_compose_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
     let maps = tri!(compound_transforms(km, "compose"));
+    // `forward_transforms` refuses an empty list, so `maps[0]` exists.
     let mut result = tri!(read_transform(r, maps[0]));
     for sub in &maps[1..] {
         let next = tri!(read_transform(r, sub));
@@ -134,6 +135,7 @@ pub(super) fn read_concatenate(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult
 
 fn read_concatenate_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
     let maps = tri!(compound_transforms(km, "concatenate"));
+    // `forward_transforms` refuses an empty list, so `maps[0]` exists.
     let mut result = tri!(read_transform(r, maps[0]));
     for sub in &maps[1..] {
         let next = tri!(read_transform(r, sub));
@@ -307,6 +309,8 @@ fn is_poly_map(map: Nested) -> AstResult<Nested> {
             if i == 0 {
                 (lbnd, ubnd) = (this_lbnd, this_ubnd);
             } else {
+                // Each ChebyMap here has `nin_perm` inputs (`ok` checked it),
+                // so each domain, the first included, has `nin_perm` bounds.
                 for j in 0..nin_perm {
                     if this_lbnd[j] > lbnd[j] {
                         lbnd[j] = this_lbnd[j];
@@ -435,6 +439,9 @@ fn fix_inputs(km: &KeyMap, fixed: &KeyMap, map: Nested) -> AstResult<Nested> {
     // its value, and the others take the PermMap's inputs in order.
     const UNSET: i64 = i64::MIN;
     let mut outperm = vec![UNSET; nout];
+    // Each key was checked above to be in 0..nout and to differ from the
+    // others, so it indexes `outperm`, and there are no more keys than
+    // `nout`; `ikey` is below MXDIM.
     for (ikey, &key) in keys.iter().enumerate() {
         outperm[key as usize] = -(ikey as i64 + 1);
     }
@@ -670,6 +677,8 @@ pub(super) fn read_poly(
             Ok(Box::new(PolyMap::new(ndim, 1, &terms, None)?))
         }
     };
+    // `ndim` is 1 or 2 (checked above), so `[..ndim]` of a two-axis box
+    // is in range.
     let unit_box = ([-1.0; 2], [1.0; 2]);
 
     if domain.is_none() && window.is_none() {

@@ -697,6 +697,8 @@ fn store_anchor(
 // Port-only. `copied` is `ReadState::copied_values`, passed alone so that `km`
 // may be the anchors KeyMap.
 fn count_copy(copied: &mut usize, km: &KeyMap, key: &str) -> AstResult<usize> {
+    // `copied` only grows by counts within the budget, so it never exceeds
+    // MAX_COPIED_VALUES.
     let budget = MAX_COPIED_VALUES - *copied;
     let extent = entry_extent(km, key, budget);
     if extent.values > budget {
@@ -728,6 +730,7 @@ fn put_into_key_map(km: &mut KeyMap, id: &str, value: Value) -> AstResult<()> {
     let keydiff = match &pkey {
         Some(pkey) => {
             let (p, i) = (pkey.as_bytes(), id.as_bytes());
+            // The length test comes first, so both indices are in range.
             pkey != id && !(p.len() > i.len() + 2 && p[i.len()] == b'%' && p[p.len() - 1] == b'%')
         }
         None => true,
@@ -788,6 +791,7 @@ fn values_extent(nvalue: usize, key_maps: &[&KeyMap], limit: usize) -> Extent {
         values: nvalue,
         depth: 0,
     };
+    // The test before each subtraction keeps it from going below zero.
     for km in key_maps {
         if extent.values > limit {
             break;

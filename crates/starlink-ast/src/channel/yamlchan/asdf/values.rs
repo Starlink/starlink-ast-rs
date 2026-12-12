@@ -253,6 +253,7 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
         }
 
         // The indices on each axis but the last, each after an underscore.
+        // `key` starts with `name`, so it has at least `nc` bytes.
         let mut pkey = &key.as_bytes()[nc..];
         let mut idim = 0;
         while idim < MXDIM {
@@ -304,6 +305,8 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
             &format!("The array has {ndim} axes - no more than {mxdim} are allowed."),
         ));
     }
+    // `ndim` is from 1 to `mxdim`, at most MXDIM, so `ndim - 1` and
+    // `ndim - idim - 1` below index `odims`.
     for odim in odims.iter_mut().take(ndim - 1) {
         *odim = odim.wrapping_add(1);
     }
@@ -321,6 +324,9 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
             ),
         ));
     }
+    // The product is C's wrapped count, so dimensions that overflow it can
+    // still match the number of values; each reader of `dims` checks them
+    // against `values` before it relies on them.
     let dims = dims
         .into_iter()
         .map(|d| usize::try_from(d).unwrap_or(usize::MAX))

@@ -228,6 +228,9 @@ fn read_remap_axes_inner(km: &KeyMap) -> AstResult<DynMapping> {
             }));
         };
         maxin = maxin.max(iin);
+        // `mapping` holds at most MXDIM values, so `iout` fits an `i32`, and
+        // `iin`, an index into `inperm`, is below MXDIM, so `maxin + 1`
+        // below cannot overflow.
         if *slot == -1 {
             *slot = iout as i32;
         } else {
@@ -247,6 +250,8 @@ fn read_remap_axes_inner(km: &KeyMap) -> AstResult<DynMapping> {
 
     let nout = mapping.len();
     check_ncoord("PermMap", i64::from(nin), nout as i64)?;
+    // `check_ncoord` refused a negative `nin`. With `ok`, `nin` is at most
+    // MXDIM (above), so `inperm[..nin]` is in range.
     let nin = nin as usize;
     // C's PermMap arrays count from zero, the Rust ones from one.
     let outperm: Vec<i64> = mapping.iter().map(|&i| i64::from(i) + 1).collect();
@@ -291,6 +296,7 @@ fn read_constant_inner(km: &KeyMap) -> AstResult<DynMapping> {
     // C allocates the array before the PermMap refuses a number of inputs
     // over the limit; the port checks first, so as not to allocate it.
     check_ncoord("PermMap", i64::from(ndim), 1)?;
+    // `ndim` is neither negative nor above MXAXES here.
 
     // Every input takes the value of an output that does not exist (bad),
     // and the one output takes the first constant.
@@ -543,6 +549,7 @@ fn read_rotate_sequence_3d_inner(km: &KeyMap) -> AstResult<DynMapping> {
             &format!(
                 "Expected {} characters in axes_order ('{axes_order}') but got {}.",
                 angles.len(),
+                // C's `int` of the string's length; it is only reported.
                 axes_order.len() as i32
             ),
         ));
@@ -614,6 +621,9 @@ fn read_affine_inner(km: &KeyMap) -> AstResult<DynMapping> {
         ));
     }
     check_ncoord("MatrixMap", i64::from(d0), i64::from(d1))?;
+    // `check_ncoord` refused a negative `d0`; `matrix_map` checks that the
+    // values fill an `n` by `n` matrix, since the dimensions of a sequence
+    // are C's wrapped counts and need not multiply to the number of values.
     let n = d0 as usize;
     let mm = matrix_map(n, n, values)?;
 
