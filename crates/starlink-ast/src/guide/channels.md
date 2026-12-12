@@ -781,3 +781,55 @@ To keep them, set the [StcsCoords](crate::StcsChan::set_stcs_coords) and [StcsPr
 
 By default the description is written as a single line, which ends in a space.
 Setting the Channel's [Indent](crate::ChannelConfig::set_indent) attribute to a non-zero value lays it out over lines of [StcsLength](crate::StcsChan::set_stcs_length) characters instead, where the values allow it, each sub-phrase starting a new line.
+
+## Reading ASDF WCS descriptions (YamlChan)
+
+The [`YamlChan`](crate::YamlChan) reads the description of a coordinate system from the YAML of an ASDF file, the format in which GWCS stores a WCS.
+The SUN/211 text this guide is ported from has no section on it.
+A read gives the FrameSet that the first `wcs` object of the document describes, the frames of its steps being the Frames of the FrameSet and the transforms between them its Mappings.
+Writing, and the AST Native encoding, are not available yet and fail with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml); neither are the `divide` and `fitswcs_imaging` transforms, which fail with [`ErrorCode::Inter`](crate::error::ErrorCode::Inter).
+A document beyond the limits of the [`constants`](crate::constants) module is refused with [`ErrorCode::Yaml`](crate::error::ErrorCode::Yaml).
+The [`yamlchan`](crate::channel::yamlchan) module lists the ASDF classes that are read.
+
+The `wcs` must be an entry of the document's top-level mapping.
+Here a document with a detector frame and an ICRS frame, joined by an identity transform, is read from a string:
+
+```rust
+use starlink_ast::frames::Frame;
+use starlink_ast::mappings::Mapping;
+use starlink_ast::{AnyObject, Channel, YamlChan};
+
+let text = "\
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: detector-to-sky
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.2.0>
+      axes_names: [x, y]
+      name: detector
+    transform: !transform/identity-1.2.0 {n_dims: 2}
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/celestial_frame-1.2.0>
+      axis_physical_types: [pos.eq.ra, pos.eq.dec]
+      reference_frame: !<tag:astropy.org:astropy/coordinates/frames/icrs-1.1.0>
+        frame_attributes: {}
+      unit: [deg, deg]
+    transform: null
+...
+";
+
+let mut channel = YamlChan::from_string(text);
+let Some(AnyObject::FrameSet(wcs)) = channel.read()? else {
+    panic!("the document describes a FrameSet");
+};
+assert_eq!(Frame::id(&wcs), "detector-to-sky");
+let (lon, lat) = wcs.tran2(&[180.0], &[45.0], true)?;
+assert!((lon[0] - std::f64::consts::PI).abs() < 1e-12);
+assert!((lat[0] - std::f64::consts::FRAC_PI_4).abs() < 1e-12);
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+To read an ASDF file, give the YamlChan the file with [`YamlChan::from_file`](crate::YamlChan::from_file); a read stops at the end of the YAML, so the binary blocks that follow it are not read.
