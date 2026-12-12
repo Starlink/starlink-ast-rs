@@ -319,7 +319,12 @@ impl Plot {
         upy: f32,
         boxes: &mut LabelBoxes,
     ) -> AstResult<bool> {
-        let b = self.render_text(grf, false, esc, text, x, y, just, upx, upy)?;
+        // A label that would not be drawn (no text, a bad position or a zero
+        // up-vector) occupies no space, so it overlaps nothing and is not
+        // stored.
+        let Some(b) = self.render_text_opt(grf, false, esc, text, x, y, just, upx, upy)? else {
+            return Ok(false);
+        };
         let mut new = [
             b.xbn[0], b.xbn[1], b.xbn[2], b.xbn[3], b.ybn[0], b.ybn[1], b.ybn[2], b.ybn[3],
         ];
@@ -691,8 +696,7 @@ impl Plot {
             (dx1, dy1)
         } else if dd1 > 100.0 * dd2 {
             (dx2, dy2)
-        } else if d.0 != BAD_VALUE {
-            // C tests *dx twice where it means *dx and *dy.
+        } else if d.0 != BAD_VALUE && d.1 != BAD_VALUE {
             if (dx1 * d.0 + dy1 * d.1) / dd1 > (dx2 * d.0 + dy2 * d.1) / dd2 {
                 (dx1, dy1)
             } else {
@@ -1011,5 +1015,89 @@ impl Plot {
             d.box_ubnd = d.boxp_ubnd;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frames::{FrameRef, FrameSet};
+    use crate::grf::LogGrf;
+    use crate::mappings::{PolyMap, PolyTerm};
+
+    /// A label that would not be drawn overlaps nothing, and neither its
+    /// box nor its extent is stored. A bad position cannot be given: no
+    /// `f32` equals the bad value, as no C `float` does.
+    #[test]
+    fn undrawable_label_overlaps_nothing() {
+        let mut p = Plot::default_frame([0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]).unwrap();
+        let mut grf = LogGrf::new(Vec::new());
+        let mut boxes = LabelBoxes::new();
+        assert!(
+            !p.overlap(&mut grf, false, "1", 0.5, 0.5, *b"CC", 0.0, 1.0, &mut boxes)
+                .unwrap()
+        );
+        assert_eq!(boxes.len(), 1);
+        let stored = boxes.clone();
+        let bounds = (p.draw.box_lbnd, p.draw.box_ubnd);
+        for (text, upx, upy) in [("", 0.0, 1.0), ("2", 0.0, 0.0)] {
+            assert!(
+                !p.overlap(
+                    &mut grf, false, text, 0.5, 0.5, *b"CC", upx, upy, &mut boxes
+                )
+                .unwrap(),
+                "{text:?} ({upx}, {upy})"
+            );
+            assert_eq!(boxes, stored);
+            assert_eq!((p.draw.box_lbnd, p.draw.box_ubnd), bounds);
+        }
+    }
+
+    /// A supplied tangent with one bad component is not used to choose
+    /// between the two estimates; the shorter estimate is taken.
+    #[test]
+    fn gvec_with_one_bad_component() {
+        // Graphics (x, y) to physical (x, y - x^2), whose inverse is
+        // (u, v + u^2), so the estimates either side of u = -1 along the
+        // first axis differ in length and direction.
+        let term = |coeff, powers: [usize; 2], out_axis| PolyTerm {
+            coeff,
+            powers: powers.to_vec(),
+            out_axis,
+        };
+        let forward = [
+            term(1.0, [1, 0], 1),
+            term(1.0, [0, 1], 2),
+            term(-1.0, [2, 0], 2),
+        ];
+        let inverse = [
+            term(1.0, [1, 0], 1),
+            term(1.0, [0, 1], 2),
+            term(1.0, [2, 0], 2),
+        ];
+        let map = PolyMap::new(2, 2, &forward, Some(&inverse)).unwrap();
+        let frame = || Box::new(crate::frames::BasicFrameBuilder::new(2).build().unwrap());
+        let mut fs = FrameSet::new(frame());
+        fs.add_frame(FrameRef::Base, Box::new(map), frame())
+            .unwrap();
+        let p = Plot::new(&fs, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]).unwrap();
+
+        // The estimate ahead, (0.1, -0.19), is shorter than the one behind,
+        // (0.1, -0.21).
+        let h1 = (0.1f64 * 0.1 + 0.19 * 0.19).sqrt();
+        let (dx1, dy1) = (0.1 / h1, -0.19 / h1);
+        for d0 in [(1.0, BAD_VALUE), (BAD_VALUE, 1.0)] {
+            let mut g = (0.0, 0.0);
+            let mut d = d0;
+            p.gvec(&[-1.0, 0.0], 0, 0.1, &mut g, &mut d).unwrap();
+            assert!(
+                (g.0 + 1.0).abs() < 1e-12 && (g.1 - 1.0).abs() < 1e-12,
+                "{g:?}"
+            );
+            assert!(
+                (d.0 - dx1).abs() < 1e-9 && (d.1 - dy1).abs() < 1e-9,
+                "{d0:?} gave {d:?}"
+            );
+        }
     }
 }
