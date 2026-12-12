@@ -1,0 +1,5 @@
+AST__INTRD
+astInitTranMap(TranMap): The first supplied Mapping is not able to transform coordinates in the forward direction.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.
