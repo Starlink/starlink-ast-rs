@@ -1234,7 +1234,8 @@ impl Serializable for FluxFrame {
             self.attrs.ident.as_deref(),
             self.attrs.use_defs,
             crate::frames::Frame::use_defs(self),
-        );
+            &self.attrs.assoc,
+        )?;
 
         // The Frame class's part, read through this class's getters
         // (frame.c:14250), then the Axis (frame.c:14777).
@@ -1371,6 +1372,12 @@ impl Serializable for FluxFrame {
         }
 
         Ok(ff)
+    }
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for FluxFrame {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.attrs.assoc
     }
 }
 

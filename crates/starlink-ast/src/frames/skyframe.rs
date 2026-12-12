@@ -3813,7 +3813,8 @@ impl Serializable for SkyFrame {
             self.attrs.ident.as_deref(),
             self.attrs.use_defs,
             crate::frames::Frame::use_defs(self),
-        );
+            &self.attrs.assoc,
+        )?;
 
         // The Frame class's part, read through the SkyFrame's getters
         // (frame.c:14250).
@@ -4150,6 +4151,12 @@ fn shapp(dist: f64, r0: &[f64; 3], r3: &[f64; 3], a0: f64) -> [f64; 2] {
     let lat = crate::math::asin(z);
 
     [lon, lat]
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for SkyFrame {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.attrs.assoc
+    }
 }
 
 #[cfg(test)]

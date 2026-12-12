@@ -1527,7 +1527,7 @@ impl Serializable for TimeMap {
         node.class_comment = Some("Conversion between time coordinate systems".to_string());
 
         // Mapping base attributes.
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         let ntime = self.conversions.len();
         if ntime > 0 {

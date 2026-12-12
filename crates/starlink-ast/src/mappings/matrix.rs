@@ -751,8 +751,16 @@ impl MatrixMap {
                 *i /= zoom;
             }
         }
-        let mut out = Self::compressed(f, i, true);
+        // C's result is a copy (astCopy) of the MatrixMap with its Invert set
+        // to `inv`, whose matrices are replaced, so it keeps the rest of the
+        // MatrixMap's state.
+        let scaled = Self::compressed(f, i, true);
+        let mut out = self.clone();
+        out.form = scaled.form;
+        out.f_matrix = scaled.f_matrix;
+        out.i_matrix = scaled.i_matrix;
         out.inverted = inv;
+        out.mapping_flags.invert_zero = !inv;
         out
     }
 
@@ -1547,7 +1555,7 @@ impl Serializable for MatrixMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Matrix transformation".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // The stored elements of each matrix, numbered from 0 as C's Dump
         // numbers them (matrixmap.c:5857): every element row by row for a
@@ -1937,6 +1945,35 @@ mod tests {
         let zoomed = map.mtr_zoom(3.0, true);
         assert!(zoomed.is_inverted());
         assert_eq!(zoomed.f_matrix, [2.0 / 3.0, 4.0 / 3.0]);
+    }
+
+    /// The zoomed copy keeps the record of which orientations of the
+    /// MatrixMap have been simplified, as C's copy does.
+    #[test]
+    fn mtr_zoom_keeps_the_record_of_simplification() {
+        let mut map = MatrixMap::diagonal(2, 2, &[2.0, 4.0]).unwrap();
+        assert!(!map.mtr_zoom(3.0, false).has_been_simplified());
+        map.set_has_been_simplified(true);
+        assert!(map.mtr_zoom(3.0, false).has_been_simplified());
+        assert!(!map.mtr_zoom(3.0, true).has_been_simplified());
+    }
+
+    /// The zoomed copy keeps the MatrixMap's Ident and simplification flags,
+    /// as C's copy does, and has its Invert set to the direction it is used
+    /// in.
+    #[test]
+    fn mtr_zoom_keeps_the_state_of_the_copy() {
+        let mut map = MatrixMap::new(array![[1.0, 2.0], [3.0, 4.0]]).unwrap();
+        map.set_ident("mtx");
+        map.set_allow_simplify(true);
+        map.set_restricted_simplify(true);
+        for inv in [false, true] {
+            let zoomed = map.mtr_zoom(3.0, inv);
+            assert_eq!(zoomed.ident(), "mtx");
+            assert!(zoomed.allow_simplify() && zoomed.restricted_simplify());
+            assert_eq!(zoomed.is_inverted(), inv);
+            assert!(zoomed.test_invert());
+        }
     }
 
     /// The stored elements of each form, and the matrix they expand to.

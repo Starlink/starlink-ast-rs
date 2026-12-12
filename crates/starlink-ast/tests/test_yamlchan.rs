@@ -1,0 +1,1326 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+//! YamlChan: its attributes, its own Native dump and load, and what it reads.
+//!
+//! C ancestor: `ast_tester/testyamlchan.c`, which has 26 test functions.
+//! Those with a counterpart here:
+//!
+//! - `test_yamlencoding_attribute` is `yaml_encoding_from_text`.
+//! - `test_yamlchan_dump` is `dump_matches_c`.
+//! - `test_parser_error` is `parser_error`.
+//! - `test_corrupt_asdf` is `corrupt_rotate3d_without_phi`,
+//!   `corrupt_steps_that_are_not_objects` and `corrupt_numerical_equinox`.
+//! - `test_zenithal_perspective_fixture` is `zenithal_perspective_fixture`.
+//! - `test_asdf_header`, `test_imaging_wcs_roundtrip`,
+//!   `test_rotate_sequence_3d_roundtrip`, `test_ndarray_without_data`,
+//!   `test_time_equinox`, `test_quantity`, `test_transforms_1d` and
+//!   `test_transforms_2d` are `asdf_header`, `imaging_wcs`,
+//!   `rotate_sequence_3d_roundtrip`, `ndarray_without_data`, `time_equinox`,
+//!   `quantity`, `transforms_1d` and `transforms_2d`; a YamlChan does not
+//!   write, so each of those that reads a fixture and writes it checks only
+//!   the first read.
+//!
+//! Those without one, and what each waits for:
+//!
+//! - Writing ASDF: `test_tansip_wcs_roundtrip`, `test_lsst_wcs_roundtrip`,
+//!   `test_sphmap_roundtrip`, `test_affine_roundtrip`,
+//!   `test_chebymap_roundtrips`, `test_constant_polynomial`,
+//!   `test_earthlocation`, `test_write_unsupported_frame` and
+//!   `test_zenithal_perspective_roundtrip`.
+//! - The NATIVE encoding: `test_native_encoding_roundtrip`.
+//! - Reading the transforms that need the Object's associated KeyMap, which
+//!   the port does not carry, and writing: `test_divide_roundtrip`,
+//!   `test_fitswcs_imaging_roundtrip` and `test_fitswcs_imaging_handbuilt`.
+//!   The read of `fitswcs_imaging.asdf` is `fitswcs_imaging`, which is ignored
+//!   for that reason.
+//!
+//! The expected dumps are the text the C library writes through a basic
+//! Channel for a YamlChan in the same state.
+
+use std::path::Path;
+
+use starlink_ast::error::ErrorCode;
+use starlink_ast::frames::Frame;
+use starlink_ast::mappings::Mapping;
+use starlink_ast::{AnyObject, Channel, FileSource, NativeChannel, YamlChan, YamlEncoding};
+
+/// The Native dump of `obj`.
+fn dump(obj: &AnyObject) -> String {
+    let mut ch = NativeChannel::with_string_sink();
+    ch.write(obj).expect("write");
+    ch.into_string()
+}
+
+/// The YamlChan the Native dump `text` describes.
+fn load(text: &str) -> YamlChan {
+    match NativeChannel::from_string(text)
+        .read()
+        .expect("read")
+        .expect("an object")
+    {
+        AnyObject::YamlChan(chan) => *chan,
+        other => panic!("not a YamlChan: {other:?}"),
+    }
+}
+
+fn all_set(encoding: YamlEncoding) -> YamlChan {
+    let mut chan = YamlChan::new();
+    chan.set_verbose_read(true);
+    chan.set_preserve_name(true);
+    chan.set_yaml_encoding(encoding);
+    chan
+}
+
+#[test]
+fn attribute_defaults() {
+    let chan = YamlChan::new();
+    assert!(!chan.test_yaml_encoding() && !chan.test_verbose_read() && !chan.test_preserve_name());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Asdf);
+    assert!(!chan.verbose_read());
+    assert!(!chan.preserve_name());
+    assert_eq!(chan.config().indent(), 2);
+}
+
+#[test]
+fn set_test_clear_cycle() {
+    let mut chan = all_set(YamlEncoding::Native);
+    assert!(chan.test_yaml_encoding() && chan.test_verbose_read() && chan.test_preserve_name());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Native);
+    chan.clear_yaml_encoding();
+    chan.clear_verbose_read();
+    chan.clear_preserve_name();
+    assert!(!chan.test_yaml_encoding() && !chan.test_verbose_read() && !chan.test_preserve_name());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Asdf);
+}
+
+#[test]
+fn yaml_encoding_from_text() {
+    assert_eq!("asdf".parse::<YamlEncoding>().unwrap(), YamlEncoding::Asdf);
+    assert_eq!(
+        "NATIVE".parse::<YamlEncoding>().unwrap(),
+        YamlEncoding::Native
+    );
+    assert_eq!(
+        "Native".parse::<YamlEncoding>().unwrap(),
+        YamlEncoding::Native
+    );
+    let err = "fits".parse::<YamlEncoding>().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Badat);
+}
+
+#[test]
+fn indent_range() {
+    let mut chan = YamlChan::new();
+    for ok in [1, 10] {
+        chan.set_indent(ok).expect("accepted");
+        assert_eq!(chan.config().indent(), ok);
+    }
+    for bad in [0, 11] {
+        let err = chan.set_indent(bad).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Atser);
+        assert_eq!(
+            err.message(),
+            format!(
+                "astSetIndent(YamlChan): Supplied Indent value ({bad}) is illegal for a YamlChan."
+            )
+        );
+        assert_eq!(
+            chan.config().indent(),
+            10,
+            "a refused value changes nothing"
+        );
+    }
+    chan.config_mut().set_indent(0);
+    assert_eq!(chan.config().indent(), 0, "the Channel setter is unchecked");
+}
+
+#[test]
+fn other_channels_accept_any_indent() {
+    let mut chan = NativeChannel::new();
+    chan.config_mut().set_indent(0);
+    chan.config_mut().set_indent(-5);
+    assert_eq!(chan.config().indent(), -5);
+}
+
+#[test]
+fn dump_matches_c() {
+    let default = " Begin YamlChan \t# YAML I/O Channel
+#   YamlEnc = \"ASDF\" \t# Encoding system
+ End YamlChan
+";
+    let native = " Begin YamlChan \t# YAML I/O Channel
+    VerboseRead = 1 \t# Echo YAML as it is read
+    PreserveName = 1 \t# Store ASDF 'name' as AST 'Ident'
+    YamlEnc = \"NATIVE\" \t# Encoding system
+ End YamlChan
+";
+    let asdf = " Begin YamlChan \t# YAML I/O Channel
+    VerboseRead = 1 \t# Echo YAML as it is read
+    PreserveName = 1 \t# Store ASDF 'name' as AST 'Ident'
+    YamlEnc = \"ASDF\" \t# Encoding system
+ End YamlChan
+";
+    assert_eq!(dump(&AnyObject::YamlChan(Box::default())), default);
+    let native_chan = all_set(YamlEncoding::Native);
+    assert_eq!(dump(&AnyObject::YamlChan(Box::new(native_chan))), native);
+    let asdf_chan = all_set(YamlEncoding::Asdf);
+    assert_eq!(dump(&AnyObject::YamlChan(Box::new(asdf_chan))), asdf);
+}
+
+#[test]
+fn dump_loads_back() {
+    for encoding in [None, Some(YamlEncoding::Native), Some(YamlEncoding::Asdf)] {
+        let mut chan = YamlChan::new();
+        if let Some(encoding) = encoding {
+            chan.set_yaml_encoding(encoding);
+        }
+        let back = load(&dump(&AnyObject::YamlChan(Box::new(chan.clone()))));
+        assert_eq!(back.test_yaml_encoding(), chan.test_yaml_encoding());
+        assert_eq!(back.yaml_encoding(), chan.yaml_encoding());
+        assert!(!back.test_verbose_read() && !back.test_preserve_name());
+    }
+}
+
+/// A basic Channel reads an item name of at most eight characters, so the
+/// `VerboseRead` and `PreserveName` lines C writes cannot be read back by C
+/// either; C reports exactly this message for them.
+#[test]
+fn items_with_names_over_eight_characters_do_not_read_back() {
+    let mut chan = YamlChan::new();
+    chan.set_verbose_read(true);
+    let text = dump(&AnyObject::YamlChan(Box::new(chan)));
+    let err = NativeChannel::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Badin);
+    assert_eq!(
+        err.message(),
+        "astRead(Channel): Cannot interpret the input data: \"VerboseRead = 1\"."
+    );
+    assert_eq!(
+        err.context(),
+        ["Error while reading a YamlChan from a Channel."]
+    );
+}
+
+#[test]
+fn load_accepts_any_indent() {
+    let mut original = YamlChan::new();
+    original.config_mut().set_indent(0);
+    let text = dump(&AnyObject::YamlChan(Box::new(original)));
+    assert!(text.contains("Indnt = 0"), "{text}");
+    let chan = load(&text);
+    assert!(chan.config().test_indent());
+    assert_eq!(chan.config().indent(), 0);
+}
+
+#[test]
+fn unknown_encoding_in_a_dump_is_unset() {
+    let text = " Begin YamlChan\n    YamlEnc = \"UNKNOWN\"\n End YamlChan\n";
+    let chan = load(text);
+    assert!(!chan.test_yaml_encoding());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Asdf);
+}
+
+#[test]
+fn encoding_name_in_a_dump_is_matched_without_regard_to_case() {
+    let text = " Begin YamlChan\n    YamlEnc = \"native\"\n End YamlChan\n";
+    let chan = load(text);
+    assert!(chan.test_yaml_encoding());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Native);
+}
+
+#[test]
+fn lower_case_unknown_is_not_the_unset_marker() {
+    let text = " Begin YamlChan\n    YamlEnc = \"unknown\"\n End YamlChan\n";
+    let err = NativeChannel::from_string(text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Rderr);
+}
+
+#[test]
+fn a_set_indent_survives_the_dump() {
+    let mut chan = YamlChan::new();
+    chan.config_mut().set_indent(5);
+    let back = load(&dump(&AnyObject::YamlChan(Box::new(chan))));
+    assert!(back.config().test_indent());
+    assert_eq!(back.config().indent(), 5);
+}
+
+#[test]
+fn an_illegal_encoding_name_fails_the_load() {
+    let mut chan = YamlChan::new();
+    chan.set_yaml_encoding(YamlEncoding::Asdf);
+    let text = dump(&AnyObject::YamlChan(Box::new(chan))).replace("\"ASDF\"", "\"FITS\"");
+    let err = NativeChannel::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Rderr);
+}
+
+#[test]
+fn write_is_an_error() {
+    let mut chan = YamlChan::with_string_sink();
+    let err = chan
+        .write(&AnyObject::YamlChan(Box::default()))
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Noyaml);
+    assert_eq!(
+        err.message(),
+        "astWrite(YamlChan): Writing is not yet supported by this port."
+    );
+}
+
+/// The start of an ASDF document, its directives and the top-level mapping.
+const HEADER: &str = "%YAML 1.1\n%TAG ! tag:stsci.edu:asdf/\n--- !core/asdf-1.1.0\n";
+
+/// A `wcs` of two steps named `name`: a 2-D pixel frame with the transform
+/// `transform`, and an ICRS celestial frame with the units `units`.
+fn sky_wcs(name: &str, transform: &str, units: &str) -> String {
+    format!(
+        "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: {name}
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.2.0>
+      axes_names: [x, y]
+      name: detector
+    transform: {transform}
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/celestial_frame-1.2.0>
+      axis_physical_types: [pos.eq.ra, pos.eq.dec]
+      reference_frame: !<tag:astropy.org:astropy/coordinates/frames/icrs-1.1.0>
+        frame_attributes: {{}}
+      unit: [{units}]
+    transform: null
+...
+"
+    )
+}
+
+/// The identity transform of two axes named `ident`.
+const IDENTITY: &str = "!transform/identity-1.2.0 {n_dims: 2, name: ident}";
+
+/// The FrameSet a YamlChan reads from `text`.
+fn read_frameset(chan: &mut YamlChan) -> starlink_ast::frames::FrameSet {
+    match chan.read().expect("read").expect("an object") {
+        AnyObject::FrameSet(fs) => fs,
+        other => panic!("not a FrameSet: {other:?}"),
+    }
+}
+
+/// The two scale factors of the Mapping from the base Frame to the current
+/// one, found by transforming the unit vectors.
+fn axis_scales(fs: &starlink_ast::frames::FrameSet) -> [f64; 2] {
+    let (x, y) = fs.tran2(&[1.0, 0.0], &[0.0, 1.0], true).expect("transform");
+    assert_eq!((x[1], y[0]), (0.0, 0.0));
+    [x[0], y[1]]
+}
+
+#[test]
+fn a_read_sets_an_unset_encoding() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "deg, deg"));
+    assert!(!chan.test_yaml_encoding());
+    read_frameset(&mut chan);
+    assert!(chan.test_yaml_encoding());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Asdf);
+}
+
+#[test]
+fn preserve_name_selects_ident() {
+    let text = sky_wcs("my wcs", IDENTITY, "deg, deg");
+    let mut chan = YamlChan::from_string(&text);
+    let fs = read_frameset(&mut chan);
+    assert_eq!((Mapping::id(&fs), Mapping::ident(&fs)), ("my wcs", ""));
+
+    let mut chan = YamlChan::from_string(&text);
+    chan.set_preserve_name(true);
+    let fs = read_frameset(&mut chan);
+    assert_eq!((Mapping::id(&fs), Mapping::ident(&fs)), ("", "my wcs"));
+}
+
+/// An empty name sets the ID to a single space, as the C library's
+/// attribute setting `ID=` does.
+#[test]
+fn an_empty_name_is_a_space() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "deg, deg"));
+    let fs = read_frameset(&mut chan);
+    assert_eq!(Mapping::id(&fs), " ");
+}
+
+#[test]
+fn a_document_with_no_known_tag_has_no_encoding() {
+    let mut chan = YamlChan::from_string("a: b\n");
+    let err = chan.read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Badat);
+    assert_eq!(
+        err.message(),
+        "astSetYamlEncoding: Unknown YAML formatting system -1 supplied."
+    );
+    assert!(!chan.test_yaml_encoding());
+}
+
+#[test]
+fn a_set_encoding_is_used_for_a_document_with_no_known_tag() {
+    let mut chan = YamlChan::from_string("a: b\n");
+    chan.set_yaml_encoding(YamlEncoding::Asdf);
+    let err = chan.read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Notmp);
+}
+
+#[test]
+fn the_native_encoding_is_not_read() {
+    let mut chan = YamlChan::from_string("a: {b: 1}\n");
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    let err = chan.read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Noyaml);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): Reading is not yet supported by this port."
+    );
+}
+
+#[test]
+fn a_nested_wcs_is_not_found() {
+    let text = format!(
+        "{HEADER}outer:\n  inner:\n    wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>\n      name: x\n      steps: []\n"
+    );
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Notmp);
+}
+
+#[test]
+fn a_wcs_in_a_top_level_sequence_is_found() {
+    let text = sky_wcs("''", IDENTITY, "deg, deg").replacen(
+        "wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>\n  name",
+        "wcs:\n- !<tag:stsci.edu:gwcs/wcs-1.4.0>\n  name",
+        1,
+    );
+    let mut chan = YamlChan::from_string(&text);
+    let fs = read_frameset(&mut chan);
+    assert_eq!(fs.nframe(), 2);
+}
+
+/// Read `text`, which ends with the `wcs` of [`sky_wcs`], and check that the
+/// read finds the `wcs` within `limit`.
+fn reads_within(text: &str, limit: std::time::Duration) {
+    let start = std::time::Instant::now();
+    let fs = read_frameset(&mut YamlChan::from_string(text));
+    let elapsed = start.elapsed();
+    assert_eq!(fs.nframe(), 2);
+    assert!(
+        elapsed < limit,
+        "the read took {elapsed:?}, more than {limit:?}"
+    );
+}
+
+/// The time the reads of large documents are given, many times what an
+/// unoptimized build needs for a read whose work grows linearly with the
+/// document, and far less than one whose work grows as its square needs.
+const LARGE_READ_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A document with 20,000 top-level keys before its `wcs` reads in time
+/// proportional to its length.
+#[test]
+fn many_top_level_keys_read_quickly() {
+    let wcs = sky_wcs("''", IDENTITY, "deg, deg");
+    let body = wcs.strip_prefix(HEADER).expect("the header");
+    let keys: String = (0..20_000).map(|i| format!("k{i}: {i}\n")).collect();
+    reads_within(&format!("{HEADER}{keys}{body}"), LARGE_READ_LIMIT);
+}
+
+/// A document with 20,000 anchors, each on a top-level key before its
+/// `wcs`, reads in time proportional to its length.
+#[test]
+fn many_anchors_read_quickly() {
+    let wcs = sky_wcs("''", IDENTITY, "deg, deg");
+    let body = wcs.strip_prefix(HEADER).expect("the header");
+    let keys: String = (0..20_000).map(|i| format!("k{i}: &a{i} {i}\n")).collect();
+    reads_within(&format!("{HEADER}{keys}{body}"), LARGE_READ_LIMIT);
+}
+
+/// The text of [`sky_wcs`] with its directives `HEADER` replaced by
+/// `header`.
+fn with_header(header: &str) -> String {
+    let wcs = sky_wcs("''", IDENTITY, "deg, deg");
+    format!("{header}{}", wcs.strip_prefix(HEADER).expect("the header"))
+}
+
+/// The error code the read of `text` gives, or `None` if it reads a
+/// FrameSet.
+fn read_code(text: &str) -> Option<ErrorCode> {
+    match YamlChan::from_string(text).read() {
+        Ok(Some(AnyObject::FrameSet(_))) => None,
+        Ok(other) => panic!("not a FrameSet: {other:?}"),
+        Err(err) => Some(err.code()),
+    }
+}
+
+/// The YAML parser the port uses accepts some text that libyaml, which the C
+/// library uses, refuses, and refuses some that libyaml accepts; each case
+/// here holds the port's side, with C's result in a comment (PLAN.md
+/// section 6).
+#[test]
+fn parser_acceptance_differs_from_c() {
+    // An unknown directive: C refuses each with AST__LYAML.
+    assert_eq!(
+        read_code(&with_header(&format!("%YML 1.1\n{HEADER}"))),
+        None
+    );
+    assert_eq!(
+        read_code(&with_header(&format!("%TTAG ! tag:x:\n{HEADER}"))),
+        None
+    );
+    // A YAML version of 0.0: C refuses it with AST__LYAML.
+    assert_eq!(
+        read_code(&with_header(&HEADER.replace("%YAML 1.1", "%YAML 0.0"))),
+        None
+    );
+    // `>` as an element of a flow sequence: C refuses it with AST__LYAML.
+    let text = sky_wcs("''", IDENTITY, "deg, deg").replacen(
+        "axes_names: [x, y]",
+        "axes_names: [x, y]\n      extra: [a, >, b]",
+        1,
+    );
+    assert_eq!(read_code(&text), None);
+    // An anchor followed directly by a colon on a value: C refuses it with
+    // AST__LYAML.
+    let text = sky_wcs("''", IDENTITY, "deg, deg").replacen("wcs: !<", "k: &a1: 5\nwcs: !<", 1);
+    assert_eq!(read_code(&text), None);
+    // The same on a top-level key: C reads the document, and the port's
+    // parser does not find the top-level mapping.
+    let text = sky_wcs("''", IDENTITY, "deg, deg").replacen("wcs: !<", "&a1: 5\nwcs: !<", 1);
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Yaml);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): Cannot interpret the supplied YAML text: expected a \
+         mapping-start event."
+    );
+    // A mapping before the directives: C reads it as a document of its own
+    // and refuses what follows with AST__YAML ("expected a stream-end
+    // event"); the port's parser refuses the directive that follows it with
+    // AST__LYAML.
+    assert_eq!(
+        read_code(&with_header(&format!("a: [1, 2]\n{HEADER}"))),
+        Some(ErrorCode::Lyaml)
+    );
+}
+
+/// The document of the corpus row `binary-trailer`, read through a file,
+/// whose reader stops at the line ending the YAML, gives what the same
+/// lines read from memory give.
+#[test]
+fn binary_trailer_through_a_file_source() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/binary-trailer.asdf");
+    let mut chan = YamlChan::new();
+    chan.set_source(Box::new(FileSource::open(&path).expect("the fixture")));
+    let from_file = chan.read();
+
+    let bytes = std::fs::read(&path).expect("the fixture");
+    let yaml_end = bytes
+        .windows(5)
+        .position(|w| w == b"\n...\n")
+        .expect("the end of the YAML")
+        + 5;
+    let text = String::from_utf8(bytes[..yaml_end].to_vec()).expect("YAML text");
+    let from_memory = YamlChan::from_string(&text).read();
+
+    match (from_file, from_memory) {
+        (Ok(Some(a)), Ok(Some(b))) => assert_eq!(dump(&a), dump(&b)),
+        (Err(a), Err(b)) => {
+            assert_eq!((a.code(), a.message()), (b.code(), b.message()));
+        }
+        (a, b) => panic!("from a file: {a:?}\nfrom memory: {b:?}"),
+    }
+}
+
+/// A file whose YAML holds a byte that is not UTF-8 is read with U+FFFD in
+/// place of the byte, as a [`FileSource`] gives the line: where the result
+/// is still YAML it reads, the value holding the replacement, and where it is
+/// not it is refused with `AST__LYAML`.
+///
+/// The C library refuses both files with `AST__LYAML`, its YAML parser
+/// reporting "invalid leading UTF-8 octet"; the port's source cannot tell
+/// its reader that bytes were replaced (PLAN.md section 6).
+#[test]
+fn a_byte_that_is_not_utf8_in_the_yaml_of_a_file_is_replaced() {
+    let doc = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/concatenate.asdf"),
+    )
+    .expect("the fixture");
+    let line = b"      axis_physical_types: ['custom:u', 'custom:v']";
+    let at = doc
+        .windows(line.len())
+        .position(|w| w == line)
+        .expect("the physical types of the last frame")
+        + line.len();
+    let read = |name: &str, offset: usize| {
+        let mut bad = doc.clone();
+        // 0x82 cannot start a UTF-8 sequence.
+        bad[at - offset] = 0x82;
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        std::fs::write(&path, &bad).expect("the file");
+        YamlChan::from_file(&path).expect("the file").read()
+    };
+
+    // The `u` of `custom:v`, in a quoted scalar: the label holds U+FFFD.
+    let obj = read("not-utf8-scalar.asdf", 9)
+        .expect("read")
+        .expect("an object");
+    assert!(dump(&obj).contains("\"c\u{fffd}stom:v\""), "{}", dump(&obj));
+
+    // The quote closing `'custom:v'`: the scalar runs on, and the YAML ends
+    // inside it.
+    let err = read("not-utf8-syntax.asdf", 2).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Lyaml, "{}", err.message());
+}
+
+/// An axis in arc-seconds is scaled as one in arc-minutes, as in the C
+/// library.
+#[test]
+fn arcsec_is_scaled_as_arcmin() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "arcsec, arcmin"));
+    let fs = read_frameset(&mut chan);
+    let [a, b] = axis_scales(&fs);
+    let arcmin = std::f64::consts::PI / 180.0 / 60.0;
+    assert_eq!(a, arcmin);
+    assert_eq!(b, arcmin);
+}
+
+#[test]
+fn degrees_are_scaled_to_radians() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "deg, deg"));
+    let fs = read_frameset(&mut chan);
+    let deg = std::f64::consts::PI / 180.0;
+    assert_eq!(axis_scales(&fs), [deg, deg]);
+}
+
+#[test]
+fn radians_on_both_axes_need_no_scaling() {
+    let mut chan = YamlChan::from_string(&sky_wcs("''", IDENTITY, "rad, rad"));
+    let fs = read_frameset(&mut chan);
+    assert_eq!(axis_scales(&fs), [1.0, 1.0]);
+}
+
+/// The C library scales a radian axis beside a scaled one by a factor it
+/// never sets; the port refuses the document.
+#[test]
+fn radians_beside_a_scaled_unit_are_refused() {
+    for (units, axis) in [("rad, deg", 1), ("deg, rad", 2)] {
+        let err = YamlChan::from_string(&sky_wcs("''", IDENTITY, units))
+            .read()
+            .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Basdf, "{units}");
+        assert_eq!(
+            err.message(),
+            format!(
+                "astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis \
+                 {axis} and a scaled unit on the other, which this port does not read."
+            )
+        );
+    }
+}
+
+#[test]
+fn an_unknown_unit_is_refused() {
+    let err = YamlChan::from_string(&sky_wcs("''", IDENTITY, "deg, mas"))
+        .read()
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Basdf);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): The supplied ASDF celestial_frame uses unsupported unit 'mas' on \
+         axis 2."
+    );
+    assert_eq!(
+        err.context(),
+        [
+            "Error occurred when reading an ASDF 'celestial_frame' object.",
+            "Error occurred when reading an ASDF 'frame' object.",
+            "Error occurred when reading an ASDF 'step' object.",
+            "Error occurred when reading an ASDF 'wcs' object.",
+        ]
+    );
+}
+
+#[test]
+fn swapped_axis_types_permute_the_axes() {
+    let text = sky_wcs("''", IDENTITY, "deg, deg")
+        .replace("[pos.eq.ra, pos.eq.dec]", "[pos.eq.dec, pos.eq.ra]");
+    let mut chan = YamlChan::from_string(&text);
+    let fs = read_frameset(&mut chan);
+    assert_eq!(fs.label(1).unwrap(), "Declination");
+}
+
+#[test]
+fn a_final_step_with_a_transform_is_refused() {
+    let text = sky_wcs("last", IDENTITY, "deg, deg")
+        .replace("transform: null", &format!("transform: {IDENTITY}"));
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Basdf);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): The final step in ASDF 'wcs' object named 'last' contained an \
+         unrequired mapping."
+    );
+}
+
+/// A name is kept whole, commas and `=` included, as the ID or, with
+/// PreserveName set, the Ident.
+#[test]
+fn a_name_with_commas_and_equals_signs_is_kept_whole() {
+    for name in ["a=b,Title=t", "a, b c", "a=b c", " x,y "] {
+        let text = sky_wcs(&format!("'{name}'"), IDENTITY, "deg, deg");
+        let fs = read_frameset(&mut YamlChan::from_string(&text));
+        assert_eq!(
+            (Mapping::id(&fs), Mapping::ident(&fs)),
+            (name, ""),
+            "{name}"
+        );
+        let mut chan = YamlChan::from_string(&text);
+        chan.set_preserve_name(true);
+        let fs = read_frameset(&mut chan);
+        assert_eq!(
+            (Mapping::id(&fs), Mapping::ident(&fs)),
+            ("", name),
+            "{name}"
+        );
+    }
+}
+
+/// A name changes as an attribute setting changes its value: a double quote
+/// that is its first character other than white space is dropped, with
+/// white space and one double quote at its end, and a carriage return
+/// becomes a comma, as in the C library.
+/// A comma, unlike a carriage return, ends the leading white space, so a
+/// double quote after it is kept.
+#[test]
+fn a_name_is_read_as_an_attribute_setting_reads_it() {
+    for (yaml, id) in [
+        (r#"'  "q"  '"#, "  q"),
+        (r#""a\rb""#, "a,b"),
+        (r#"',"x"'"#, r#","x""#),
+        (r#"'"x",'"#, r#"x","#),
+        (r#"'a,"b"'"#, r#"a,"b""#),
+        (r#"'a, "b" '"#, r#"a, "b" "#),
+        (r#""\"x\"\r""#, r#"x","#),
+        (r#""\",x\"""#, ",x"),
+    ] {
+        let text = sky_wcs(yaml, IDENTITY, "deg, deg");
+        let fs = read_frameset(&mut YamlChan::from_string(&text));
+        assert_eq!(Mapping::id(&fs), id, "{yaml}");
+    }
+}
+
+/// A newline in a name ends the setting of the ID; the C library applies
+/// the text after it as another attribute setting, which the port refuses.
+#[test]
+fn a_name_with_a_newline_starting_another_setting_is_refused() {
+    let err = YamlChan::from_string(&sky_wcs(r#""a\nTitle=t""#, IDENTITY, "deg, deg"))
+        .read()
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Inter);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): The name 'a\nTitle=t' of an ASDF 'wcs' object gives the attribute \
+         setting 'title=t', which this port does not apply."
+    );
+}
+
+/// A time whose class test fails is reported, as in the C library, with
+/// that failure's message under `AST__BYAML`, followed by the time reader's
+/// own error naming the class as a null string.
+#[test]
+fn a_time_of_an_unsupported_version_ends_as_a_time_error() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/frame-fk4.asdf");
+    let text = std::fs::read_to_string(path)
+        .expect("the fixture")
+        .replace("equinox: !time/time-1.1.0", "equinox: !time/time-2.0.0");
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Byaml);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): ASDF class (asdf/time/time-2.0.0) unsupported major version number \
+         2 (should be 1)."
+    );
+    assert_eq!(
+        err.context(),
+        [
+            "astRead(YamlChan): Expected KeyMap to hold a time but got a (null)",
+            "Error occurred when reading an ASDF 'base_frame' object.",
+            "Error occurred when reading an ASDF 'celestial_frame' object.",
+            "Error occurred when reading an ASDF 'frame' object.",
+            "Error occurred when reading an ASDF 'step' object.",
+            "Error occurred when reading an ASDF 'wcs' object.",
+        ]
+    );
+}
+
+/// The directory of the ASDF documents the C library has read, each beside
+/// what it gave; its `README.md` describes them.
+fn read_oracle_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/yamlchan_read_oracle")
+}
+
+/// The dump of the FrameSet a YamlChan reads from the document
+/// `yamlchan_read_oracle/step_shape/<name>.asdf`, and the C library's dump
+/// of it, `<name>.native`, captured on macOS aarch64 from the reference
+/// build.
+///
+/// Each document has a celestial frame on a step that is not the last, so
+/// the step's Mapping joins the inverse of the frame's unit scaling to the
+/// step's transform, the shape C builds with a shared, re-inverted Mapping.
+fn step_shape(name: &str) -> (String, String) {
+    let dir = read_oracle_dir().join("step_shape");
+    let text = std::fs::read_to_string(dir.join(format!("{name}.asdf"))).expect("the document");
+    let want = std::fs::read_to_string(dir.join(format!("{name}.native"))).expect("the dump");
+    let fs = read_frameset(&mut YamlChan::from_string(&text));
+    (dump(&AnyObject::FrameSet(fs)), want)
+}
+
+/// Whether dumps are compared byte for byte: on macOS aarch64, where the C
+/// dumps were captured.
+const BYTE_EXACT: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+/// Whether the dump `got` is the C dump `want`: byte for byte on macOS
+/// aarch64, where it was captured, and elsewhere with numbers by `astEQUAL`.
+fn same_dump(got: &str, want: &str) -> bool {
+    if BYTE_EXACT {
+        return got == want;
+    }
+    let got: Vec<&str> = got.split('\n').collect();
+    let want: Vec<&str> = want.split('\n').collect();
+    got.len() == want.len()
+        && got
+            .iter()
+            .zip(&want)
+            .all(|(g, w)| g == w || super::common::line_tokens_astequal(g, w))
+}
+
+#[test]
+fn a_celestial_frame_before_an_identity_step_matches_c() {
+    let (got, want) = step_shape("mid-celestial-identity");
+    assert!(
+        same_dump(&got, &want),
+        "--- got\n{got}\n--- expected\n{want}"
+    );
+}
+
+#[test]
+fn a_celestial_frame_before_concatenated_shifts_matches_c() {
+    let (got, want) = step_shape("mid-celestial-shift2");
+    assert!(
+        same_dump(&got, &want),
+        "--- got\n{got}\n--- expected\n{want}"
+    );
+}
+
+#[test]
+fn a_celestial_frame_before_concatenated_polynomials_matches_c() {
+    let (got, want) = step_shape("mid-celestial-poly2");
+    assert!(
+        same_dump(&got, &want),
+        "--- got\n{got}\n--- expected\n{want}"
+    );
+}
+
+#[test]
+fn a_celestial_frame_before_a_remap_matches_c() {
+    let (got, want) = step_shape("mid-celestial-remap");
+    assert!(
+        same_dump(&got, &want),
+        "--- got\n{got}\n--- expected\n{want}"
+    );
+}
+
+/// A constant of no dimensions is a PermMap of no inputs, which cannot join
+/// the frame of one axis before it.
+#[test]
+fn a_constant_of_no_dimensions_does_not_fit_its_frame() {
+    let text = format!(
+        "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [x]
+      name: pixel
+    transform: !transform/constant-1.4.0 {{dimensions: 0, value: 2.5}}
+  - !<tag:stsci.edu:gwcs/step-1.3.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
+      axes_names: [y]
+      name: world
+    transform: null
+...
+"
+    );
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Ncpin);
+    assert_eq!(
+        err.message(),
+        "astAddFrame(FrameSet): Bad number of PermMap input coordinate values (0)."
+    );
+    assert_eq!(
+        err.context(),
+        [
+            "The PermMap given should accept 1 coordinate value for each input point.",
+            "Error occurred when reading an ASDF 'wcs' object.",
+        ]
+    );
+}
+
+/// The directory of the documents that reach the branches of the transform
+/// readers the YAML corpus does not, each beside what the C library gives
+/// for it: `<name>.native`, the dump of the Object read, or `<name>.error`,
+/// the C name of the error code and then each message, one to a line.
+fn reader_branches_dir() -> std::path::PathBuf {
+    read_oracle_dir().join("reader_branches")
+}
+
+/// What the port gives for `doc`, in the form of its expectation file.
+fn reader_branch_result(doc: &Path) -> (String, String) {
+    let text = std::fs::read_to_string(doc).expect("the document");
+    match YamlChan::from_string(&text).read() {
+        Ok(Some(obj)) => ("native".to_string(), dump(&obj)),
+        Ok(None) => ("error".to_string(), "NULL\n".to_string()),
+        Err(err) => {
+            let mut got = format!("{}\n{}\n", super::common::c_name(err.code()), err.message());
+            for line in err.context() {
+                got.push_str(line);
+                got.push('\n');
+            }
+            ("error".to_string(), got)
+        }
+    }
+}
+
+/// The reader-branch documents whose result differs from C's in the last
+/// bit, each with the PLAN.md row that records the difference.
+///
+/// They are excluded only on macOS aarch64, where dumps are compared byte
+/// for byte; elsewhere `astEQUAL` admits the difference.
+const READER_BRANCHES_EXCLUDED: &[(&str, &str)] = &[(
+    "rotate3d-phi-zero",
+    "PLAN.md §2, the rotation MatrixMap a FitsChan reads for CRVAL1 = 0, CRVAL2 = -72.05 and \
+     LONPOLE = 180 has an inverse that differs from C's in the last bit",
+)];
+
+/// The documents of the reader-branch directory, in order.
+fn reader_branch_docs() -> Vec<std::path::PathBuf> {
+    let mut docs: Vec<_> = std::fs::read_dir(reader_branches_dir())
+        .expect("the fixture directory")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().is_some_and(|e| e == "asdf"))
+        .collect();
+    docs.sort();
+    assert!(!docs.is_empty());
+    docs
+}
+
+/// Compare what the port reads from `doc` with its expectation, giving
+/// what differs.
+fn compare_reader_branch(doc: &Path) -> Result<(), String> {
+    let (kind, got) = reader_branch_result(doc);
+    let name = doc.file_stem().unwrap().to_string_lossy();
+    let want = std::fs::read_to_string(doc.with_extension(&kind));
+    let same = match &want {
+        Ok(want) if kind == "native" => same_dump(&got, want),
+        Ok(want) => &got == want,
+        Err(_) => false,
+    };
+    if same {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name}: --- got ({kind})\n{got}--- expected\n{}",
+            want.unwrap_or_else(|_| format!("no {name}.{kind}\n"))
+        ))
+    }
+}
+
+fn reader_branch_excluded(doc: &Path) -> bool {
+    if !BYTE_EXACT {
+        return false;
+    }
+    let name = doc.file_stem().unwrap().to_string_lossy();
+    READER_BRANCHES_EXCLUDED.iter().any(|(n, _)| *n == name)
+}
+
+#[test]
+fn reader_branches_match_c() {
+    let failures: Vec<String> = reader_branch_docs()
+        .iter()
+        .filter(|doc| !reader_branch_excluded(doc))
+        .filter_map(|doc| compare_reader_branch(doc).err())
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Each document of the reader-branch directory has exactly one
+/// expectation, and each expectation a document; nothing else is there.
+#[test]
+fn reader_branches_have_their_files() {
+    let mut problems = Vec::new();
+    for entry in std::fs::read_dir(reader_branches_dir()).expect("the fixture directory") {
+        let path = entry.expect("an entry").path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("asdf") => {
+                let native = path.with_extension("native").exists();
+                let error = path.with_extension("error").exists();
+                if native == error {
+                    problems.push(format!("{name}: needs exactly one of .native and .error"));
+                }
+            }
+            Some("native" | "error") => {
+                if !path.with_extension("asdf").exists() {
+                    problems.push(format!("{name}: no document"));
+                }
+            }
+            _ => problems.push(format!("{name}: not a document or an expectation")),
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Each excluded document is in the directory and, where dumps are
+/// compared byte for byte, still differs from C.
+#[test]
+fn excluded_reader_branches_still_differ() {
+    for (name, reason) in READER_BRANCHES_EXCLUDED {
+        let doc = reader_branches_dir().join(format!("{name}.asdf"));
+        assert!(doc.exists(), "{name}: no document");
+        assert!(
+            !BYTE_EXACT || compare_reader_branch(&doc).is_err(),
+            "{name} now matches C; remove it from READER_BRANCHES_EXCLUDED ({reason})"
+        );
+    }
+}
+
+/// The FrameSet a YamlChan reads from `fixtures/programs/testyamlchan/<name>`.
+fn read_program_fixture(name: &str) -> starlink_ast::frames::FrameSet {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan")
+        .join(name);
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    read_frameset(&mut YamlChan::from_string(&text))
+}
+
+/// A Cartesian `rotate_sequence_3d` of 90 degrees about x.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn rotate_sequence_3d_roundtrip() {
+    let fs = read_program_fixture("rotate_seq3d_cartesian.asdf");
+    let pts = starlink_ast::coords::PointSet::from_columns(&[
+        &[1.0, 0.0, 0.0],
+        &[0.0, 1.0, 0.0],
+        &[0.0, 0.0, 1.0],
+    ])
+    .expect("points");
+    let out = fs.transform(&pts, true).expect("transform");
+    let expected = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]];
+    for (axis, want) in expected.iter().enumerate() {
+        for (got, want) in out.axis(axis).iter().zip(want) {
+            assert!((got - want).abs() <= 1.0e-10, "axis {axis}: {got} {want}");
+        }
+    }
+}
+
+/// An equinox given as a time with the value J2010.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn time_equinox() {
+    let fs = read_program_fixture("time_equinox.asdf");
+    let sky = fs
+        .current()
+        .as_any()
+        .downcast_ref::<starlink_ast::frames::SkyFrame>()
+        .expect("a SkyFrame");
+    assert_eq!(sky.system(), starlink_ast::frames::SkySystem::Fk5);
+    let equinox = sky.equinox_year();
+    assert!((equinox - 2010.0).abs() <= 0.01, "{equinox}");
+}
+
+/// An affine whose matrix and translation are quantities, then a rotate2d
+/// of 90 degrees whose angle is a quantity.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn quantity() {
+    let fs = read_program_fixture("quantity.asdf");
+    let (x, y) = fs.tran2(&[1.0], &[0.0], true).expect("transform");
+    assert!((x[0] - 49.2).abs() <= 1.0e-9, "{}", x[0]);
+    assert!((y[0] - 100.6).abs() <= 1.0e-9, "{}", y[0]);
+}
+
+/// A constant of 2.5, then `2x + 1`, then a factor of 3.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn transforms_1d() {
+    let fs = read_program_fixture("transforms_1d.asdf");
+    let out = fs.tran1(&[7.0], true).expect("transform");
+    assert!((out[0] - 18.0).abs() <= 1.0e-9, "{}", out[0]);
+}
+
+/// A rotation of 30 degrees with its first input fixed at 1.5, then
+/// `a + 2b + 3`.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn transforms_2d() {
+    let (s, c) = 30.0_f64.to_radians().sin_cos();
+    let a = 1.5 * c - s;
+    let b = 1.5 * s + c;
+    let expected = a + 2.0 * b + 3.0;
+    let fs = read_program_fixture("transforms_2d.asdf");
+    let out = fs.tran1(&[1.0], true).expect("transform");
+    assert!((out[0] - expected).abs() <= 1.0e-8, "{} {expected}", out[0]);
+}
+
+/// The positions `imaging_wcs.asdf` gives for six pixel positions, as
+/// `check_imaging_wcs` in the C test checks them.
+fn check_imaging_wcs(fs: &starlink_ast::frames::FrameSet) {
+    let xin = [-0.25, -2.0, -1.0, 0.1, 1.5, 1.0];
+    let yin = [0.0, 0.0, -2.5, -0.2, 2.5, 2.5];
+    let xwant = [
+        0.0964300052,
+        0.0964301088,
+        0.0964301532,
+        0.0964299927,
+        0.0964297983,
+        0.0964298276,
+    ];
+    let ywant = [
+        -1.2575438634,
+        -1.25754399404,
+        -1.25754387354,
+        -1.25754383357,
+        -1.25754377796,
+        -1.25754381562,
+    ];
+    let (x, y) = fs.tran2(&xin, &yin, true).expect("transform");
+    for i in 0..6 {
+        assert!(
+            (x[i] - xwant[i]).abs() <= 1.0e-10,
+            "x[{i}]: {} {}",
+            x[i],
+            xwant[i]
+        );
+        assert!(
+            (y[i] - ywant[i]).abs() <= 1.0e-10,
+            "y[{i}]: {} {}",
+            y[i],
+            ywant[i]
+        );
+    }
+}
+
+/// A gwcs imaging WCS: a pixel shift, an affine with an explicit inverse,
+/// a gnomonic projection and a rotate3d, with the inverse given as its own
+/// compose.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn imaging_wcs() {
+    check_imaging_wcs(&read_program_fixture("imaging_wcs.asdf"));
+}
+
+/// The document the C test writes its ASDF header from reads.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn asdf_header() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan/imaging_wcs.asdf");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    assert!(YamlChan::from_string(&text).read().expect("read").is_some());
+}
+
+/// A document the YAML parser refuses fails with `AST__LYAML` and a message
+/// that starts with the line naming the parser, followed by the parser's
+/// own text.
+///
+/// C reads the document from a file through SourceFile and compares the
+/// whole message, whose second line is libyaml's; the port reads it from
+/// memory and checks the code and the first line, its parser being another.
+#[test]
+fn parser_error() {
+    let err = YamlChan::from_string("%YAML 1.1\n---\nkey: [unclosed bracket\n")
+        .read()
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Lyaml, "{}", err.message());
+    assert!(
+        err.message()
+            .starts_with("astRead(YamlChan): saphyr parse error:\n"),
+        "{}",
+        err.message()
+    );
+}
+
+/// An ndarray with no `data` entry is reported as missing its data, not as
+/// an ndarray of the wrong type.
+#[test]
+fn ndarray_without_data() {
+    let text = "#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: pixel
+    transform: !transform/ortho_polynomial-1.0.0
+      polynomial_type: chebyshev
+      coefficients: !core/ndarray-1.0.0
+        datatype: float64
+        shape: [4]
+      domain:
+      - [0.0, 10.0]
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: world
+...
+";
+    let err = YamlChan::from_string(text).read().unwrap_err();
+    let mut messages = vec![err.message().to_string()];
+    messages.extend(err.context().iter().map(|m| m.to_string()));
+    let all = messages.join("\n");
+    assert!(all.contains("has no 'data' entry"), "{all}");
+    assert!(!all.contains("Expected type"), "{all}");
+}
+
+/// The positions `fitswcs_imaging.asdf` gives for six pixel positions, as
+/// `check_fitswcs_imaging` in the C test checks them, in radians, the
+/// longitude compared modulo a full turn.
+fn check_fitswcs_imaging(fs: &starlink_ast::frames::FrameSet) {
+    let xin = [0.0, 100.0, 2499.5, 1234.5, 4000.0, 4999.0];
+    let yin = [0.0, 4000.0, 2499.5, 678.25, 1000.0, 4999.0];
+    let lon = [
+        4.704472459148153,
+        4.704519279767015,
+        4.706098502804541,
+        4.705277294315075,
+        4.707086403913128,
+        4.707729398611457,
+    ];
+    let lat = [
+        1.1511598141523738,
+        1.1522259402330988,
+        1.1518302230206918,
+        1.151342819228696,
+        1.1514327418783765,
+        1.1524996269399377,
+    ];
+    let ang_diff = |a: f64, b: f64| {
+        let twopi = 2.0 * std::f64::consts::PI;
+        let mut d = a - b;
+        while d > twopi / 2.0 {
+            d -= twopi;
+        }
+        while d <= -twopi / 2.0 {
+            d += twopi;
+        }
+        d
+    };
+    let (x, y) = fs.tran2(&xin, &yin, true).expect("transform");
+    for i in 0..6 {
+        assert!(
+            ang_diff(x[i], lon[i]).abs() <= 1.0e-9,
+            "lon[{i}]: {} {}",
+            x[i],
+            lon[i]
+        );
+        assert!(
+            (y[i] - lat[i]).abs() <= 1.0e-9,
+            "lat[{i}]: {} {}",
+            y[i],
+            lat[i]
+        );
+    }
+}
+
+/// A gwcs `fitswcs_imaging` transform.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+#[cfg_attr(
+    not(ast_dist_tier = "cutdown"),
+    ignore = "the fitswcs_imaging transform reader needs the Object's associated KeyMap"
+)]
+fn fitswcs_imaging() {
+    check_fitswcs_imaging(&read_program_fixture("fitswcs_imaging.asdf"));
+}
+
+/// Every message of `err`, its text and its context, one to a line.
+fn all_messages(err: &starlink_ast::error::AstError) -> String {
+    let mut messages = vec![err.message().to_string()];
+    messages.extend(err.context().iter().map(|m| m.to_string()));
+    messages.join("\n")
+}
+
+/// Read the program fixture `name`, which must fail with a message
+/// containing `expect`.
+fn read_corrupt_fixture(name: &str, expect: &str) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan")
+        .join(name);
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    let all = all_messages(&err);
+    assert!(all.contains(expect), "{name}: {all}");
+}
+
+/// A `rotate3d` with no `phi`.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn corrupt_rotate3d_without_phi() {
+    read_corrupt_fixture(
+        "corrupt_rotate3d_no_phi.asdf",
+        "Failed to find property 'phi'",
+    );
+}
+
+/// A `wcs` whose steps are not objects.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn corrupt_steps_that_are_not_objects() {
+    read_corrupt_fixture("corrupt_wcs_step_not_object.asdf", "KeyMap key \"steps\"");
+}
+
+/// A celestial frame whose equinox is a plain number rather than a time.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn corrupt_numerical_equinox() {
+    read_corrupt_fixture(
+        "corrupt_time_as_number.asdf",
+        "The format of the Time object 'equinox' is not supported",
+    );
+}
+
+/// The first WcsMap found by descending through the CmpMaps that make up
+/// `map`.
+fn find_wcsmap(map: &dyn Mapping) -> Option<&starlink_ast::mappings::WcsMap> {
+    if let Some(wcs) = map
+        .as_any()
+        .downcast_ref::<starlink_ast::mappings::WcsMap>()
+    {
+        return Some(wcs);
+    }
+    let cmp = map
+        .as_any()
+        .downcast_ref::<starlink_ast::mappings::CmpMap>()?;
+    let parts = cmp.decompose().0;
+    find_wcsmap(parts.map1).or_else(|| find_wcsmap(parts.map2))
+}
+
+/// A `zenithal_perspective` transform with mu = 2 and gamma = 30 degrees is
+/// an AZP projection with those two parameters.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn zenithal_perspective_fixture() {
+    use starlink_ast::frames::FrameRef;
+    use starlink_ast::mappings::WcsProjection;
+    let fs = read_program_fixture("zenithal_perspective.asdf");
+    let map = fs
+        .mapping(FrameRef::Base, FrameRef::Current)
+        .expect("the mapping");
+    let wcs = find_wcsmap(map.as_ref()).expect("a WcsMap");
+    assert_eq!(wcs.projection(), WcsProjection::Azp);
+    assert!((wcs.get_pv(2, 1).unwrap() - 2.0).abs() <= 1.0e-12);
+    assert!((wcs.get_pv(2, 2).unwrap() - 30.0).abs() <= 1.0e-12);
+}

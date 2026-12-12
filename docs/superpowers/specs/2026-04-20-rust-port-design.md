@@ -2,6 +2,20 @@
 
 ## Revision history
 
+- **2026-12-12 (rev 48)**: every Object carries C's KeyMap of associated
+  data (`astGetKeyMap`, protected in C and crate-private here), one
+  pointer-sized field that holds no allocation until a reader asks for it;
+  "The associated KeyMap" under "Ownership, construction, and mutation"
+  says how C's shared-reference convention maps onto owned values.
+  `YamlChan` uses it to read the `divide` and `fitswcs_imaging` transforms,
+  so every ASDF transform its reader dispatches to is read; the KeyMap
+  design (`2026-08-06-keymap-port-design.md`), which listed it as a
+  non-goal, is amended.
+- **2026-12-12 (rev 47)**: status note on delivery step 8: `StcsChan` and
+  `XmlChan` are done, and `YamlChan` reads ASDF; it does not write or read
+  its NATIVE encoding yet, and two ASDF transforms (`divide` and
+  `fitswcs_imaging`) are not read, as
+  [`2026-12-11-yamlchan-design.md`](2026-12-11-yamlchan-design.md) records.
 - **2026-12-01 (rev 46)**: status notes on delivery steps 6a and 10, both
   done; [`docs/reports/2026-12-01-port-progress-report.md`](../../reports/2026-12-01-port-progress-report.md)
   is the current statement of where the port stands against this design.
@@ -914,6 +928,26 @@ This restores the SCUBA-2 hot path: each `set_epoch` is a single struct
 field update, same cost as the C version (minus the trailing-underscore
 variadic overhead).
 
+### The associated KeyMap
+
+C's Object holds a KeyMap of associated data that the library keeps with
+the Object for its own use; `YamlChan` stores there the operands of an
+ASDF transform it reads into a stand-in Mapping.
+The port carries it as a crate-private field of one pointer
+(`keymap::assoc::AssocKeyMap`, an `Option<Box<KeyMap>>`), on the Mapping
+flags of the classes that are Mappings, with the Frame attributes of the
+Frames that are not, and on KeyMaps, Channels and FitsChans.
+It has no public accessor, since C's is protected.
+`Clone` copies it, as `astCopy` does; a Native dump writes it, and a load
+reads it, as the `KeyMap` item of the Object part when it is not empty;
+equality ignores it.
+An operation that keeps an Object keeps its KeyMap, and one that makes a
+new Object, such as a simplification that merges Mappings or a split,
+gives the new Object none, which is where C's shared references put it.
+The module documentation of `keymap::assoc` records each case.
+A Frame's Axis and a Region's PointSet, Objects in C, carry none: they
+are parts of the Object that holds them here, and C never gives them one.
+
 ### Builders for construction
 
 Construction still goes through typestate builders — builders are the
@@ -1644,9 +1678,9 @@ progress the same way it tracks today's Fortran → C migrations.
    here.
 8. `Channel`, `FitsChan` (including FITS double formatter), `YamlChan`,
    `StcsChan`, `MocChan`.
-   *Status: `Channel`, `FitsChan` and `MocChan` are done; `YamlChan` and
-   `StcsChan` are not, nor is `XmlChan`, which this list never named and
-   which `teststc` needs.*
+   *Status: `Channel`, `FitsChan`, `MocChan`, `StcsChan` and `XmlChan` (which
+   this list never named and which `teststc` needs) are done; `YamlChan`
+   reads ASDF but does not write, or read its NATIVE encoding, yet.*
 9. Regions (including region integrity).
 10. `Plot` / `Plot3D`, with the logging and SVG backends in
     `starlink-ast` and backends that need other crates in `ast-plugins`.

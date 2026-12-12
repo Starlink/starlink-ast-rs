@@ -43,6 +43,7 @@ include = [
     "/tests/fixtures/programs/**",
     "/tests/fixtures/stcs/**",
     "/tests/fixtures/xml/**",
+    "/tests/fixtures/yaml/**",
     "/tests/fixtures/serialisation/c_dssmap.ast",
     "/tests/fixtures/plot/cases.txt",
     "/tests/fixtures/plot/expected/*.svg",
@@ -72,6 +73,7 @@ levenberg-marquardt.workspace = true
 nalgebra.workspace = true
 ndarray.workspace = true
 quick-xml.workspace = true
+saphyr-parser.workspace = true
 smallvec.workspace = true
 wide = { version = "0.7", optional = true }
 tracing = { workspace = true, optional = true }

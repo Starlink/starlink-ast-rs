@@ -592,7 +592,7 @@ impl Serializable for RateMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Differential Mapping".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // The 0-based input (ax2) and output (ax1) axes, and the
         // encapsulated Mapping's Invert flag, each set when not zero.

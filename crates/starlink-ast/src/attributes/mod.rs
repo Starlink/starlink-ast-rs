@@ -203,6 +203,19 @@ pub(crate) fn split_setting_c(name: &str, value: &str) -> (Vec<String>, String) 
     (assignments(&buf), text)
 }
 
+/// The assignments C's `astSet( obj, "<name>=%s", value )` makes: the value
+/// is put into the format as it is, so its commas stay in the value and a
+/// newline in it starts another assignment.
+// C: object.c VSet looks for separating commas in the format, which has a
+// single "=" and so has none, then expands the value into it and splits the
+// result at newlines only.
+pub(crate) fn split_formatted_setting(name: &str, value: &str) -> Vec<String> {
+    let mut buf = format!("{name}=").into_bytes();
+    mark_separators(&mut buf);
+    buf.extend_from_slice(value.as_bytes());
+    assignments(&buf)
+}
+
 /// The length of a string without its trailing white space.
 // C: memory.c astChrLen.
 pub(crate) fn chr_len(text: &str) -> usize {

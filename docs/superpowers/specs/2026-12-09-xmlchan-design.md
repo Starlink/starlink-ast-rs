@@ -18,6 +18,7 @@ The `within element` errors for text or an element inside an unwanted element at
 They are reached across reads when Skip changes: a read with Skip set that returns an Object from inside a wrapper leaves the wrapper open, and a read with Skip clear then meets the wrapper's content.
 The port carries C's five such errors, for character data (`xml.c:6314`), an element (`:7046`), a CDATA section (`:6920`), a processing instruction (`:6741`) and a comment (`:6881`), with a unit test in `tree.rs`.
 An element nested more than `MAX_XML_NESTING` deep, `MAX_NATIVE_NESTING + 1` so that Objects nested to the Native limit read, counting the wrappers open around it, is AST__LDERR, a port-only limit tested in `test_nesting_limits.rs`.
+Walking compound Mappings without recursion would let it be raised or removed; `PLAN.md` §6 records that as future work ("Future work: walk compound Mappings without recursion").
 `XMLNS` has no `#[doc(alias = "AST__XMLNS")]`: the C documentation audit (`test_c_docs_audit.rs`) requires a ledger row for every alias, and `docs/audits/c-docs/ledger.tsv` and `c-headers.tsv` have no row for the macro.
 The relaxation lists are named `XML_EXACT_EXCLUDED` and `XML_MESSAGE_EXCLUDED`, not `*_RELAXED`, as the repository's other lists are.
 `XML_MESSAGE_EXCLUDED` has two rows, `unclosed-tag` and `unterminated-quote`; `mismatched-end` matches C, because the end-tag messages of `xml.c` (`:6789`, `:6795`) are ported.

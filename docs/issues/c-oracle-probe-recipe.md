@@ -101,6 +101,7 @@ Check a build with `otool -tv libast.dylib | grep -c fmadd`, which is zero
 when contraction is off.
 A table that passes only against a contracted build was captured with the
 wrong oracle; regenerate it.
+A library built with `-ffp-contract=off` on macOS aarch64 fails seven `gridgeom_*-oblique-galactic` ctests that a default-flags build passes (`c-library-quirks.md`), so take C test-suite results from a default-flags build and use this one only as the oracle.
 
 ### Trap 1b — a `libast` older than the pinned source
 

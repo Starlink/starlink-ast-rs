@@ -418,7 +418,7 @@ impl Serializable for ZoomMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Zoom about the origin".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
         // zoommap.c Dump: Zoom is "helpful", so an unset value is written
         // commented, as its default 1.0.
         if self.test_zoom() {

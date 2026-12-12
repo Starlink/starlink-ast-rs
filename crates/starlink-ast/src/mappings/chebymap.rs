@@ -2151,7 +2151,7 @@ impl Serializable for ChebyMap {
         // to a segfault on first eval.
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Chebyshev polynomial transformation".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // Get the underlying (un-inverted) dimensions.
         let (base_nin, base_nout) = self.orig_dims();

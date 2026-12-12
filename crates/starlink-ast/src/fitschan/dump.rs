@@ -73,9 +73,10 @@ impl Serializable for FitsChan {
             &self.id,
             fc.ident.as_deref(),
             fc.use_defs,
+            &fc.assoc,
             &fc.config,
             false,
-        );
+        )?;
 
         let icard = fc.cards.get_card();
         node.push_int(

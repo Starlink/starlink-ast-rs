@@ -198,6 +198,26 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
 - [STC-X `StcMetadataReader` joins two literals of a warning with no space between them](#stc-x-stcmetadatareader-joins-two-literals-of-a-warning-with-no-space-between-them)
 - [STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole](#stc-x-readers-give-a-per-axis-unit-list-such-as-deg-deg-to-the-unit-mapper-whole)
+- [YamlChan refuses the `healpix` and `healpix_polar` projections it can read](#yamlchan-refuses-the-healpix-and-healpix_polar-projections-it-can-read)
+- [YamlChan refuses the `barycentricmeanecliptic` reference frame it documents](#yamlchan-refuses-the-barycentricmeanecliptic-reference-frame-it-documents)
+- [YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
+- [YamlChan reports a minor version that is too new as one that is too old](#yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
+- [A YamlChan dump with VerboseRead or PreserveName set cannot be read back](#a-yamlchan-dump-with-verboseread-or-preservename-set-cannot-be-read-back)
+- [YamlChan reports a property of the wrong length with its two numbers swapped](#yamlchan-reports-a-property-of-the-wrong-length-with-its-two-numbers-swapped)
+- [YamlChan scales an `arcsec` celestial axis as `arcmin`](#yamlchan-scales-an-arcsec-celestial-axis-as-arcmin)
+- [YamlChan class tests accept a class whose name starts the tested name](#yamlchan-class-tests-accept-a-class-whose-name-starts-the-tested-name)
+- [YamlChan reads an unset scale factor for a `rad` celestial axis beside a scaled one](#yamlchan-reads-an-unset-scale-factor-for-a-rad-celestial-axis-beside-a-scaled-one)
+- [YamlChan's `rotate_sequence_3d` skips an axis character it does not recognise](#yamlchans-rotate_sequence_3d-skips-an-axis-character-it-does-not-recognise)
+- [YamlChan refuses a sky projection class written other than in lower case](#yamlchan-refuses-a-sky-projection-class-written-other-than-in-lower-case)
+- [YamlChan's `affine` gives a scalar translation no coordinates, and a bad one the matrix's](#yamlchans-affine-gives-a-scalar-translation-no-coordinates-and-a-bad-one-the-matrixs)
+- [YamlChan reports a negative `constant` dimension as a failure to allocate memory](#yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
+- [YamlChan refuses a `rotate3d` that does not rotate](#yamlchan-refuses-a-rotate3d-that-does-not-rotate)
+- [YamlChan folds an explicit PermMap inverse with the wrong inverse permutation](#yamlchan-folds-an-explicit-permmap-inverse-with-the-wrong-inverse-permutation)
+- [YamlChan folds a `constant` with an explicit inverse into a PermMap with no constants](#yamlchan-folds-a-constant-with-an-explicit-inverse-into-a-permmap-with-no-constants)
+- [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
+- [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
+- [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
+- [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -221,6 +241,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ### [Resolved upstream](#resolved-upstream)
 
+- [RESOLVED (reference branch 77f751b4): YamlChan reads the rows of an array of more than ten rows out of order](#resolved-reference-branch-77f751b4-yamlchan-reads-the-rows-of-an-array-of-more-than-ten-rows-out-of-order)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
 - [RESOLVED (upstream cba0743a): DssMap's inverse gives a far-side sky position a pixel position](#resolved-upstream-cba0743a-dssmaps-inverse-gives-a-far-side-sky-position-a-pixel-position)
@@ -275,6 +296,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream c1a88658): `astRate` zero-range confirmation reads a stale array slot](#resolved-upstream-c1a88658-astrate-zero-range-confirmation-reads-a-stale-array-slot)
 - [RESOLVED (upstream 0fbd9cc3): `PermMap::Equal` skips constant-value comparison for matching indices](#resolved-upstream-0fbd9cc3-permmapequal-skips-constant-value-comparison-for-matching-indices)
 - [RESOLVED (upstream 69fd1e7b): MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does](#resolved-upstream-69fd1e7b-mathmap-overwrites-its-input-when-it-transforms-in-place-which-stc-x-circlereader-does)
+- [RESOLVED (upstream 6d8461fa): YamlChan read a `zenithal_perspective` projection as SZP](#resolved-upstream-6d8461fa-yamlchan-read-a-zenithal_perspective-projection-as-szp)
 - [~~TimeFrame `astUnformat` of a Besselian-epoch string is off by the leap-second offset~~ — RESOLVED: not a C bug](#timeframe-astunformat-of-a-besselian-epoch-string-is-off-by-the-leap-second-offset-resolved-not-a-c-bug)
 - [RESOLVED (upstream a3b9468c): SpecFluxFrame `astEqual` reports identical frames as unequal](#resolved-upstream-a3b9468c-specfluxframe-astequal-reports-identical-frames-as-unequal)
 - [RESOLVED (upstream 6301311f): duplicate-keyword consumption is inconsistent between `WcsFcRead` and `SpecTrans`](#resolved-upstream-6301311f-duplicate-keyword-consumption-is-inconsistent-between-wcsfcread-and-spectrans)
@@ -2169,6 +2191,7 @@ The port refuses a dump that nests Objects more than `constants::MAX_NATIVE_NEST
 The limit is set so that a dump nested to it loads on a 2 MiB stack, the default for a spawned thread, in an unoptimized build: the loaders keep their recursive frames small for that (`boxed_mapping` and its siblings in `serial/mod.rs`, and the KeyMap loader's split in `keymap/serial.rs`).
 So a dump nested between 131 and some thousands deep, which C reads, is refused by the port.
 `tests/test_nesting_limits.rs` holds both sides: a dump 100 000 deep is refused, and a dump of each class that holds others, nested to the limit, loads on a 2 MiB stack.
+The limit could be raised or removed by walking compound Mappings without recursion, recorded as future work in `PLAN.md` §6 ("Future work: walk compound Mappings without recursion").
 Question for upstream: should `Read` refuse nesting past a fixed depth?
 
 ### A units string nested deep enough crashes the unit parser
@@ -2755,6 +2778,229 @@ The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` are those o
 A C fix: split the attribute with `astChrSplit` as `Position2DReader` does and convert the n-th axis value with the n-th unit, the first unit for both axes when there is one, and the radius, the Ellipse's semi-axes and a Box's sides with the unit of the first axis.
 The `teststc-eg7` and `teststc-eg8` dumps would then hold a Circle centred at (0, 1.5707963267948966), pi/2, with a radius of 0.034906585039886591, 2 degrees, and regenerating them exposes the change; the port's five readers and its holding test change with it.
 
+### YamlChan refuses the `healpix` and `healpix_polar` projections it can read
+
+C location: `yamlchan.c` `IsASkyProjection` (:5618) and `IsACylindrical` (:5634), against `ReadSkyProjection` (:10149, :10155), at upstream f0b825e2.
+
+`ReadSkyProjection` makes an HPX WcsMap for `healpix` and an XPH WcsMap for `healpix_polar`, but the class test of the transforms, `IsATransform`, reaches projections through `IsASkyProjection`, whose six families (`IsAConic`, `IsACylindrical` and the rest) name neither class.
+So a step whose transform is either projection is refused before its reader is reached: `Property 'transform' in a 'gwcs/step-1.3.0' has class 'asdf/transform/healpix-1.2.0' which is not of the required class 'transform'.`, AST__BYAML.
+The YAML corpus rows `rejected/proj-healpix` and `rejected/proj-healpix-polar` in `crates/starlink-ast/tests/fixtures/yaml/` hold C's refusal; the port's class tests are to mirror it.
+A C fix: add the two classes to `IsACylindrical` (or a family of their own); the two rows would then read as WcsMaps and move to the object rows.
+
+Upstream pull request 91 (Starlink/ast, open, not merged) adds the two classes to `IsASkyProjection` (its commit `06241a57`), which changes this behavior; the port follows when the pin moves past it.
+
+### YamlChan refuses the `barycentricmeanecliptic` reference frame it documents
+
+C location: `yamlchan.c` `MAKE_TEST(Ecliptic,astropy/coordinates/frames,1,0)` (:5492) and `IsA` (:5339), at upstream f0b825e2.
+
+The class documentation lists `barycentricmeanecliptic` among the supported celestial frames, and `IsA` dispatches the name `barycentricmeanecliptic` to `IsAEcliptic`, but `IsAEcliptic` compares the tag with `astropy/coordinates/frames/Ecliptic`, so it accepts the tag `ecliptic-1.0.0` and not the tag astropy writes, `barycentricmeanecliptic-1.0.0`.
+A celestial frame whose reference frame has the astropy tag is refused: `Property 'reference_frame' in a 'gwcs/celestial_frame-1.2.0' has class 'astropy/coordinates/frames/barycentricmeanecliptic-1.0.0' which is not of the required class 'baseframe'.`, AST__BYAML.
+The YAML corpus row `rejected/frame-barycentricmeanecliptic` holds the refusal, and `frame-ecliptic`, with the tag `ecliptic-1.0.0`, reads as an ECLIPTIC SkyFrame; the port's class tests are to mirror both.
+A C fix: name the leaf class `Barycentricmeanecliptic` in its `MAKE_TEST`.
+
+### YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD
+
+C location: `yamlchan.c` `GetTime` (:5018-5030), at upstream f0b825e2.
+
+To turn a time value into text `astUnformat` reads, `GetTime` prefixes it with `B`, `J`, `JD` or `MJD` for the `byear`, `jyear`, `jd` and `mjd` formats unless it already starts with the prefix, but the test is made on the format name, not the value: `strncasecmp( format, "B", 1 )` and its siblings are always zero, as each format name starts with the letters tested, so no prefix is ever added.
+A value written as a number, as astropy writes these formats, is then read by the TimeFrame as an MJD: `{format: byear, scale: tt, value: '1960.5'}` as an FK4 obstime gives an Epoch of 1864.2447845195154 rather than 1960.5, `jyear` the same, and `{format: jd, value: '2437117.0'}` an Epoch of 8531.3415468857311.
+The `mjd` format is read correctly only because the number is an MJD, and a value that carries its own prefix with no `format`, as in `time_equinox.asdf`, is read correctly.
+The YAML corpus rows `obstime-byear`, `obstime-jyear` and `obstime-jd` hold C's Epochs, and `obstime-mjd` and `obstime-iso` the correct ones; the port's `get_time` is to mirror them.
+A C fix: test `value`, not `format`, in the four conditions; the three rows would then give Epochs of 1960.5 and the JD's date, and regenerating them exposes the change.
+
+Upstream pull request 91 (Starlink/ast, open, not merged) tests the value in the four conditions (its commit `e5372e0b`, comparing three letters for `MJD`), which changes this behavior; the port follows when the pin moves past it.
+
+### YamlChan reports a minor version that is too new as one that is too old
+
+C location: `yamlchan.c`, the leaf-class `MAKE_TEST` macro (:5414-5417), at upstream f0b825e2.
+
+A leaf class is refused when the minor version of its tag is greater than the largest the module handles, but the message says the minor version should be "at least" that number: `astRead(YamlChan): ASDF class (asdf/transform/shift-1.9.0) unsupported minor version number 9 (should be at least 4).`, AST__BASDF, in the YAML corpus row `rejected/bad-minor`.
+The test of the classes with subclasses (:5543-5547) refuses a minor version smaller than its number with the same text, which is right there.
+The port is to give C's text, as the error texts are C's verbatim.
+A C fix: say "at most" in the leaf-class message; the row's `.error` would change with it.
+
+Upstream pull request 91 (Starlink/ast, open, not merged) says "at most" in the leaf-class message (its commit `34837ad5`), which changes this behavior; the port follows when the pin moves past it. The same commit also changes the message of the classes with subclasses, where a minor version is refused for being too small, to "at most", which is not right there; no class with subclasses has a minimum minor version above 0, so no document reaches it.
+
+### A YamlChan dump with VerboseRead or PreserveName set cannot be read back
+
+C location: `yamlchan.c` `Dump` (:19709) and `astLoadYamlChan` (:20555), and `channel.c` `MAX_NAME` (:156), at upstream f0b825e2.
+
+`Dump` writes the items `VerboseRead` and `PreserveName`, names of 11 and 12 characters.
+A Channel reading Native text takes an item name of at most `MAX_NAME` (8) characters, so a line such as `VerboseRead = 1` is not an item: the read fails with `astRead(Channel): Cannot interpret the input data: "VerboseRead = 1".` (C's own text, confirmed with a probe against the reference build).
+A YamlChan with either attribute set therefore cannot be saved and loaded; the loader's reads of `verboseread` and `preservename` can never see a value from text.
+`YamlEnc` and the Channel items are short enough and round-trip.
+A C fix: names of at most 8 characters, with the loader reading the same names.
+
+**Rust behavior:** mirrored.
+`YamlChan::to_node` writes the full names and the Native reader refuses them as C's does; `items_with_names_over_eight_characters_do_not_read_back` in `crates/starlink-ast/tests/test_yamlchan.rs` pins the refusal, and `dump_matches_c` the text written.
+
+### YamlChan reports a property of the wrong length with its two numbers swapped
+
+C location: `yamlchan.c` `Get1A` (:3594), `Get1C` (:3711), `Get1D` (:3816) and `Get1I` (:3916), at upstream 36790646.
+
+When a caller asks for exactly n values (a negative `mxval`) and the property holds another number, the message is formatted with `mxval, *nval`, the number required first, against a text that says `(is %d, should be %d)`.
+So a `unit` of three values where two are required is reported as `astRead(YamlChan): Property 'unit' in a 'gwcs/celestial_frame-1.2.0' has wrong length (is 2, should be 3).`, AST__BYAML.
+A C fix: pass `*nval, mxval`.
+
+**Rust behavior:** mirrored.
+The port gives C's text, as the error texts are C's verbatim; `yamlchan::asdf::class::tests::the_wrong_length_message_swaps_its_numbers` pins it.
+
+### YamlChan scales an `arcsec` celestial axis as `arcmin`
+
+C location: `yamlchan.c` `ReadCelestialFrame` (:7251, :7254), at upstream 36790646.
+
+The scale factor from a celestial frame's units to radians is `AST__DD2R/60.0` for both `arcmin` and `arcsec`, so an axis in arc-seconds is read as one in arc-minutes, 60 times too large.
+No corpus row uses `arcsec`.
+A C fix: `AST__DD2R/3600.0` for `arcsec`; the pinning test would then fail and change with it.
+
+**Rust behavior:** mirrored.
+`test_yamlchan::arcsec_is_scaled_as_arcmin` pins it.
+
+### YamlChan class tests accept a class whose name starts the tested name
+
+C location: `yamlchan.c`, the two `MAKE_TEST` macros (:5443, :5574), at upstream 36790646.
+
+Each class test compares the tag's name, up to its version, with the tested `Schema/Class` by `strncasecmp( class, name, pversion - class )`, which compares only as many characters as the tag's name has.
+A tag whose name is a leading part of the tested name therefore passes: `gwcs/frame-1.0.0` passes the test for `gwcs/Frame2d`, and `astropy/coordinates/frames/fk-1.0.0` the test for `Fk4`.
+No tag of the ASDF schemas the module reads is such a prefix of another except `gwcs/frame` of `gwcs/frame2d`, so the effect is on a generic `frame` read where a `frame2d` is tested, which the reader treats alike.
+A C fix: also require the tested name to end where the tag's name does.
+
+**Rust behavior:** mirrored.
+`yamlchan::asdf::class::tests::the_class_tests_match_a_prefix_of_the_test_name` pins it.
+
+### YamlChan reads an unset scale factor for a `rad` celestial axis beside a scaled one
+
+C location: `yamlchan.c` `ReadCelestialFrame` (:7243-7282), at upstream 36790646.
+
+The loop over the two axes assigns `scale[ iaxis ]` for `deg`, `arcmin` and `arcsec` and assigns nothing for `rad`, then compares `scale[ iaxis ]` with the previous axis's factor and builds a MatrixMap from both elements whenever any axis is scaled.
+With `unit: [deg, rad]` or `[rad, deg]` the `rad` element is read uninitialized: probes against the reference build gave a MatrixMap whose `rad` diagonal element was 0 for `[rad, deg]`, and a different denormal on each run for `[deg, rad]` (2.556611326526717e-312, 2.6020352989270674e-312, 2.4894700534532065e-312), with an infinite inverse.
+`[rad, rad]` is well defined: no axis is scaled and no Mapping is made.
+A C fix: `scale[ iaxis ] = 1.0` for `rad`; the port would then read the mixed cases with a MatrixMap holding 1.0.
+
+**Rust behavior (no mirror):** the port cannot reproduce uninitialized memory, so it refuses the two mixed cases with AST__BASDF `astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis <n> and a scaled unit on the other, which this port does not read.`, and reads `[rad, rad]` as C does.
+`test_yamlchan::radians_beside_a_scaled_unit_are_refused` pins the refusal, and `PLAN.md` §6 records the difference.
+
+### YamlChan's `rotate_sequence_3d` skips an axis character it does not recognise
+
+C location: `yamlchan.c` `Deuler` (:2195-2224), at upstream 36790646.
+
+`Deuler` forms the rotation matrix of a `rotate_sequence_3d` from its `axes_order`, one rotation per character, and its prologue says, as palDeuler's does, that the order is terminated by the first unrecognised character.
+The `break` that was to do that is inside the `switch`, so it leaves only the `switch`: an unrecognised character gives no rotation, its angle is skipped, and the characters after it still rotate.
+`axes_order: z?x` with angles 10, 20 and 30 is read as a rotation of 10 degrees about z and then 30 about x, where the prologue promises 10 about z alone.
+A C fix: leave the loop at an unrecognised character, or correct the prologue to say the character is skipped.
+
+**Rust behavior (mirror):** the port's `deuler` skips the character as C does; `yamlchan::asdf::simple::tests::deuler_ignores_characters_naming_no_axis` pins it.
+
+### YamlChan refuses a sky projection class written other than in lower case
+
+C location: `yamlchan.c` `ReadSkyProjection` (:10223-10328), at upstream 36790646.
+
+The class tests accept a transform class whatever its case, as `asdf/transform/Gnomonic-1.2.0`, but `ReadSkyProjection` then finds the projection by searching the class for its name in lower case with `strstr`, so it finds none and refuses the projection: `astRead(YamlChan): Unsupported or illegal ASDF skyprojection class: asdf/transform/Gnomonic-1.2.0`, AST__BYAML.
+For a conic class written so, `IsA( km, "conic" )` matches without regard to case and its parameters are read before the projection is found missing.
+A C fix: compare the class without regard to case, as the class tests do.
+
+**Rust behavior (mirror):** the port searches the class as C does; `yamlchan::asdf::simple::tests::a_projection_class_in_capitals_is_unsupported` pins it.
+
+### YamlChan's `affine` gives a scalar translation no coordinates, and a bad one the matrix's
+
+C location: `yamlchan.c` `ReadAffine` (:6957-6982) and `GetQuantityV` (:4670-4682), at upstream 36790646.
+
+A `translation` held as a quantity is read with `GetQuantityV`, which for a scalar value sets the number of axes to 0 and the first axis length to 0, and for the bad value returns no array and leaves the axis lengths as they were.
+`ReadAffine` makes its ShiftMap from the first axis length either way, so a scalar translation such as `{value: 3.0, unit: m}` gives a ShiftMap of no coordinates, and the CmpMap with the matrix is refused with `astInitCmpMap(CmpMap): The number of output coordinates per point (2) for the first Mapping supplied does not match the number of input coordinates (0) for the second Mapping.`, AST__INNCO, where it could apply the value to every axis or say what is wrong.
+A translation whose value is the bad value takes the first axis length the matrix's read left, and becomes a ShiftMap of that many bad shifts, so the transform gives bad values without an error.
+A C fix: refuse a translation that is not an array of the matrix's size.
+
+**Rust behavior (mirror):** the port's `read_affine` does both; `yamlchan::asdf::simple::tests::a_scalar_affine_translation_has_no_coordinates` and `a_bad_affine_translation_shifts_each_axis_to_bad` pin them.
+
+### YamlChan reports a negative `constant` dimension as a failure to allocate memory
+
+C location: `yamlchan.c` `ReadConstant` (:7622), at upstream 36790646.
+
+`ReadConstant` allocates an array of `dimensions` ints without checking the number, so a negative `dimensions` asks `astMalloc` for a size that wraps to nearly 2^64 bytes, and the read fails with `malloc: Cannot allocate memory` and `Failed to allocate 18446744073709551612 bytes of memory.` (for -1), AST__NOMEM, rather than with an error naming the property.
+A C fix: refuse a negative `dimensions` with AST__BYAML.
+
+**Rust behavior (mirror):** the port's `read_constant` reports the same two messages without allocating; `yamlchan::asdf::simple::tests::a_negative_constant_dimension_fails_as_c_fails_to_allocate` pins it.
+
+### YamlChan refuses a `rotate3d` that does not rotate
+
+C location: `yamlchan.c` `ReadRotate3d` (:9586-9587 and :9636-9642), at upstream 36790646.
+
+For a `direction` of `native2celestial` or `celestial2native`, `ReadRotate3d` builds the rotation through a FitsChan, and when the FitsChan's Mapping ends at its WcsMap, as it does for `phi: 0`, `theta: 90` and `psi: 180`, it takes the rotation to be a UnitMap of 2 axes.
+It then puts that UnitMap between the inverted SphMap, which gives 3 Cartesian coordinates, and the SphMap, which takes them, so the CmpMap is refused with `astInitCmpMap(CmpMap): The number of output coordinates per point (3) for the first Mapping supplied does not match the number of input coordinates (2) for the second Mapping.`, AST__INNCO.
+A C fix: use a UnitMap of 3 axes, or return the identity without the SphMaps.
+
+**Rust behavior (mirror):** the port's `read_rotate3d` builds the same UnitMap and fails the same way; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/rotate3d-identity.asdf`.
+
+### YamlChan folds an explicit PermMap inverse with the wrong inverse permutation
+
+C location: `yamlchan.c` `ReadTransform` (:11084-11134), at upstream 36790646.
+
+When a transform and its explicit `inverse` are both PermMaps, `ReadTransform` inverts the inverse and builds one PermMap from the forward Mapping's `astGetOutPerm` and the inverted inverse's `astGetInPerm`.
+`astGetInPerm` returns the permutation the PermMap stored, not the one its Invert flag selects, so the folded PermMap's inverse permutation is the inverse document's own inverse rather than its forward permutation.
+A `remap_axes` of `[1, 2, 0]` whose inverse is a `remap_axes` of `[2, 0, 1]`, its true inverse, gives a PermMap with `Out` 2, 3, 1 and `In` 2, 3, 1, whose inverse does not undo its forward transformation (the true inverse has `In` 3, 1, 2).
+A C fix: take the inverse permutation from `astGetOutPerm( inverse )` before inverting it.
+
+**Rust behavior (mirror):** the port's `with_inverse` takes the stored permutation as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/inverse-permmap-cyclic.asdf`.
+
+### YamlChan folds a `constant` with an explicit inverse into a PermMap with no constants
+
+C location: `yamlchan.c` `ReadTransform` (:11128-11129), at upstream 36790646.
+
+A `constant` is read as a PermMap whose permutations name constants, and when its explicit `inverse` is also a PermMap the fold builds one PermMap from the two permutations with no array of constants.
+Each permutation entry that named a constant then names one that does not exist, which the PermMap treats as bad, so a `constant` of 2.5 whose inverse is a `constant` of 7.0 gives `Out1 = -1` and `In1 = 0`, bad both ways, rather than 2.5 and 7.0.
+A C fix: carry both PermMaps' constants into the new one, renumbering the inverse's.
+
+**Rust behavior (mirror):** the port's `with_inverse` builds the PermMap with no constants as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/inverse-permmap-constants.asdf`.
+
+### YamlChan loses the domain of an `ortho_polynomial` read with a WinMap
+
+C location: `yamlchan.c` `ReadPoly` (:9137-9151), at upstream 36790646.
+
+`ReadPoly` reads an `ortho_polynomial` whose window is not [-1, 1] as a WinMap from the domain to the window followed by a ChebyMap on [-1, 1].
+It sets the ChebyMap's bounds by overwriting the domain corners with -1 and 1 before it builds the WinMap from them, so the WinMap maps [-1, 1] onto the window and the domain is lost.
+A domain of [0, 10] and [0, 20] with a window of [0, 1] and [-1, 1] gives a ChebyMap scaled as if the domain were [-1, 1] on each axis.
+For one input the window's single axis decides, so the corpus row `ortho-polynomial-1d-window`, whose window is not [-1, 1], is read on this path with the domain lost.
+A C fix: build the WinMap before resetting the corners, or use separate arrays for the ChebyMap's bounds.
+
+**Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d-window`.
+
+### YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial
+
+C location: `yamlchan.c` `ReadOrthoPolynomial` (:8716) and `ReadPoly` (:8861), at upstream 8a8f7e80.
+
+An ASDF `ortho_polynomial` names its kind in `polynomial_type`: `chebyshev`, `legendre` or `hermite`.
+The reader never reads that property and always builds a ChebyMap, so a Legendre or Hermite polynomial is read as a Chebyshev polynomial with the same coefficients, a different transformation, without an error.
+The writer always writes `polynomial_type: chebyshev`, so a document the C library wrote reads back correctly.
+A C fix: refuse a `polynomial_type` other than `chebyshev` with `AST__BYAML`, since AST has no Mapping for the other kinds.
+
+**Rust behavior (mirror):** the port's `read_ortho_polynomial` ignores `polynomial_type` as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-legendre.asdf`, which C and the port both read to the ChebyMap of the corpus row `ortho-polynomial-1d`.
+
+Upstream pull request 91 (Starlink/ast, open, not merged) refuses an `ortho_polynomial` whose `polynomial_type` is not `chebyshev` with AST__BYAML, taking a missing one as `chebyshev` (its commit `e9f9eabe`), which changes this behavior; the port follows when the pin moves past it.
+
+### YamlChan reports a `frame` or `baseframe` with no version number twice
+
+C location: `yamlchan.c` the `MAKE_TEST` of classes with subclasses (:5553), expanded for `Frame` (:5614) and `Baseframe` (:5617), at upstream 4202290b.
+
+The class test of a class with subclasses first tries each subclass's test, then, if none passes, tests the class itself.
+A class name with no version makes the first subclass test report "has no version number" and return 0, the later subclass tests return at once since the status is set, and the class's own test reports the same message again, since its branch for a name with no `-` does not check the status first.
+So a step whose `frame` is tagged `gwcs/frame` with no version gives `astRead(YamlChan): ASDF class (gwcs/frame) has no version number.` twice before the step's and the wcs's context lines; a reference frame with no version does the same through `Baseframe`.
+A C fix: test `astOK` before reporting in that branch, or return once a subclass test has reported.
+
+**Rust behavior (mirror):** the port's `with_subclasses` in `asdf/class.rs` adds the message a second time as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/step-frame-no-version.asdf`.
+
+### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
+
+C location: `plot.c`, the curve drawer's break detection (`Crv`, which stops at `CRV_MXBRK` breaks), reached from `astGrid` in `ast_tester/testgridgeom.c`, at upstream 4202290b.
+
+The seven rows `cyp-oblique-galactic`, `mer-oblique-galactic`, `cop-oblique-galactic`, `cod-oblique-galactic`, `coo-oblique-galactic`, `pco-oblique-galactic` and `hpx-oblique-galactic` of `ast_tester/fixtures/plot/geometry.txt` (attributes `Grid=1,System=Galactic`, headers `plot/proj/<prj>-oblique.head`) fail their `gridgeom_*` ctests on macOS aarch64 when the library is built with `-ffp-contract=off`, as this repository's reference build is (`docs/issues/c-oracle-probe-recipe.md`).
+Each fails at its `astGrid` call with `astGrid(Plot): Number of breaks in plotted curve exceeds 1000.` and `astGrid(Plot): Number of breaks in curve exceeds 1000.`
+The same commit built with default flags (Release, Apple clang), as upstream CI builds it, passes all 146 `gridgeom_*` tests, and upstream CI passes on Linux x86-64, which does not fuse multiply-adds by default, as well as on macOS.
+So on aarch64 these seven grids are drawn only with fused multiply-adds, and the trigger is not simply contraction on or off; the failures are the same with and without the reference branch's own changes.
+Where in `plot.c` the two builds diverge has not been found; the break detection for curves along the projections' native seam in Galactic coordinates, sitting on a rounding edge, is the likely place, and `PLAN.md` §6 records the port's matching analysis for six of the rows (the Galactic meridian at longitude 120 lies on the native seam, so the edge a point lands on is the sign of a rounding residual).
+A C fix is not yet known.
+
+**Rust behavior (follows the arithmetic the source writes, as the no-contraction build does):** in the port's ordinary build on macOS six of the rows (`cyp`, `mer`, `cop`, `cod`, `coo`, `hpx`) abort with `ErrorCode::Cvbrk`, which `GRIDGEOM_EXCLUDED_OFF_LINUX` in `crates/starlink-ast/tests/test_gridgeom.rs` records and `excluded_geometry_rows_still_fail_off_linux` pins, and `pco-oblique-galactic` draws and passes `every_grid_line_lies_on_its_curve_and_is_drawn_where_visible`; on Linux all seven draw and pass (`excluded_geometry_rows_pass_on_linux`).
+
 ## Addressed here, and not going upstream
 
 Each of these was investigated to a conclusion: the C behavior is deliberate, or is inherent to a representation C has chosen, and no upstream change is expected.
@@ -3263,6 +3509,30 @@ The port refuses, with `AST__BDFTS` "... holds 'é' (U+00E9), but a FITS header 
 
 Each entry names the commit that fixed it.
 Where the port mirrored the defect, the entry also records the inversion, because a mirror of a fixed bug is a bug.
+
+### RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9
+
+`ReadRemapAxes` reads at most ten input indices from the `mapping` property and records, for each, the first output it feeds in `inperm[ MXDIM ]`, indexed by the input index itself.
+Nothing checked the index, so an index below 0 or above 9, such as `mapping: [0, -1]` or `mapping: [0, 12]`, read and wrote outside the array, with no defined result.
+The port refused such an index with a message of its own.
+
+Fixed upstream in `ad35a285`: `ReadRemapAxes` reports the first index outside 0 to 9 with AST__BYAML `astRead(YamlChan): Property 'mapping' in a '<class>' holds <i>, which is not an input axis index from 0 to 9.`, and the port's `read_remap_axes` in `crates/starlink-ast/src/channel/yamlchan/asdf/simple.rs` gives the same error.
+The corpus row `corrupt-remap-axes-index` pins it, with `yamlchan::asdf::simple::tests::a_remap_index_outside_the_array_is_refused`.
+
+### RESOLVED (reference branch 77f751b4): YamlChan reads the rows of an array of more than ten rows out of order
+
+C location: `yamlchan.c` `ReadSequence` (:9859, the `SortBy=KeyUp` at :9953), at upstream 4202290b.
+
+The YAML reader stores each row of a nested sequence under its own key, `data_0`, `data_1` and so on, and `ReadSequence` copied the rows while walking the keys with the KeyMap sorted by `SortBy=KeyUp`.
+That sort compares the keys as strings, so `data_10` and `data_11` came before `data_2`, and an array of more than ten rows was read with its rows in the order 0, 1, 10, 11, 2, 3, ….
+An ndarray of polynomial coefficients of shape [12, 2] whose rows are `[1, 0]` to `[12, 0]` gave a PolyMap whose first coefficients were 1, 2, 11, 12, 3, … rather than 1 to 12.
+Every array read through `ReadSequence` was affected: an ndarray's `data`, a sequence of sequences given as an affine `matrix`, and a quantity's value; a polynomial's coefficients given as a list of lists are read by `ReadPoly` itself, row by row by index, and were not.
+In practice only polynomial coefficients reach eleven rows, since a frame, a `remap_axes` and an affine translation given as a list hold at most ten axes.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `77f751b4`, not yet upstream: `ReadSequence` still checks the keys in alphabetical order, so a wrong shape is reported as before, and then copies the rows in the order of their indices, each key made from its indices.
+A row whose values cannot be converted is now reported after the shape checks, not when the walk reaches it, so a document with both faults reports the wrong shape.
+The port's `read_sequence_inner` in `crates/starlink-ast/src/channel/yamlchan/asdf/values.rs` does the same.
+The corpus row `polynomial-ndarray-twelve-rows`, whose coefficients each encode their row and column, and the reader-branch capture `tests/yamlchan_read_oracle/reader_branches/polynomial-twelve-rows.asdf` pin it.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 
@@ -6572,3 +6842,14 @@ So C's dumps of `teststc-eg7` and `teststc-eg8` at 9b7bba62 held that constant f
 Fixed in `69fd1e7b` (Starlink/ast PR 133, merged as `25a8d20c`): `Transform` finds each output array that is also an input array, evaluates that output into workspace, and copies it to the output array once every function has been evaluated; `ast_tester/testmathmap.c` holds a MathMap to the same results in place as out of place through `astTran1`, `astTranN` and `astTran2`, and the two dumps were regenerated with the out-of-place values.
 The same pull request (`acf3ee2c`) says in the `astTran1`, `astTran2`, `astTranN` and `astTranP` prologues when the output array may be the input array: always for `astTran1`, for a Mapping of one input and one output for `astTranN` and `astTranP`, and never for `astTran2`.
 The port never mirrored this: its Mappings never transform in place, so it gave the out-of-place values throughout, held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`; `teststc-eg7` and `teststc-eg8` sat in `XML_IVOA_EXCLUDED` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs` until the sync to `25a8d20c` mirrored the regenerated dumps, and the list has been empty since.
+
+### RESOLVED (upstream 6d8461fa): YamlChan read a `zenithal_perspective` projection as SZP
+
+C location: `yamlchan.c` `ReadSkyProjection` (:10136) and `WcsMapAsdfClass` (:17360), at upstream 25a8d20c; `ReadSkyProjection` (:10143) at upstream f0b825e2.
+
+`zenithal_perspective` is the FITS AZP projection, whose parameters are `mu` and `gamma`, but `ReadSkyProjection` made an SZP WcsMap and stored `mu` and `gamma` as its first two parameters, where SZP holds `mu` and `phi_c`; the writer wrote an SZP WcsMap as `zenithal_perspective` in the same way.
+At 25a8d20c the YAML corpus row `proj-zenithal-perspective` (`mu: 1.5`, `gamma: 20.0`) held `Type = "SZP"`, `PV2_1 = 1.5` and `PV2_2 = 20`.
+
+Fixed in `6d8461fa` (Starlink/ast PR 132, merged as `f0b825e2`): both directions use AZP, and `ast_tester/testyamlchan.c` reads `fixtures/programs/testyamlchan/zenithal_perspective.asdf` as an AZP WcsMap and round-trips one.
+The corpus row was regenerated at `f0b825e2` and now holds `Type = "AZP"`, and the row `zenithal-perspective-fixture` mirrors the upstream fixture.
+The port's YamlChan reader was written after the fix and reads `zenithal_perspective` as AZP, so it never mirrored the SZP reading; `test_yamlchan::zenithal_perspective_fixture` and the corpus rows `proj-zenithal-perspective` and `zenithal-perspective-fixture` compare it with C.

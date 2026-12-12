@@ -956,7 +956,7 @@ impl Serializable for MathMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("MathMap");
         node.class_comment = Some("Transformation using mathematical functions".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // mathmap.c `Dump`: Nfwd and Ninv are set when they differ from the
         // number of outputs and inputs.

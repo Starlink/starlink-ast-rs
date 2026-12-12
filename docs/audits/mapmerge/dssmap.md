@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/dssmap.c
 Rust: crates/starlink-ast/src/mappings/dssmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin f0b825e2
+Citations: verified against pin e8281a16
 Extension points: classified
 
 Uncited C steps:

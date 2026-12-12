@@ -9,6 +9,18 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: `YamlChan`, a Channel for YAML, with the `YamlEncoding`, `VerboseRead` and `PreserveName` attributes (`YamlChan::yaml_encoding`, `verbose_read` and `preserve_name`, with their `set_`, `test_` and `clear_` forms) and the `YamlEncoding` enum.
+  A YamlChan is saved and loaded in the Native encoding as the C library writes it (`AnyObject::YamlChan`); its `Indent` defaults to 2, and `YamlChan::set_indent` refuses a value outside 1 to 10 with `ErrorCode::Atser`.
+  A read gives the FrameSet that the first GWCS `wcs` object of an ASDF document describes, its frames read as SkyFrames (ICRS, FK4, FK4-NO-E, FK5, galactic, supergalactic, ecliptic and AzEl, with their epochs, equinoxes and observatory positions) and basic Frames; the ASDF transforms are read (`identity`, `scale`, `multiplyscale`, `shift`, `remap_axes`, `constant`, `linear1d`, `planar2d`, `rotate2d`, `rotate3d`, `rotate_sequence_3d`, `affine`, `spherical_cartesian`, the sky projections, `compose`, `concatenate`, `fix_inputs`, `polynomial` and `ortho_polynomial`), with an explicit `inverse` folded into its transform as the C library folds it, and a step with a `divide` or `fitswcs_imaging` transform fails with `ErrorCode::Inter` for now.
+  Errors are reported with the C library's codes and messages, including its known slips (`docs/issues/c-library-quirks.md`).
+  A class whose name is known and whose version is refused fails with `ErrorCode::Basdf` and the version message alone, wherever it appears, as in the C library; a class with no version is reported as the class tests report it, followed, where a reader expected the class, by that reader's `ErrorCode::Byaml` message.
+  A step whose transform does not fit the frame of the next step, or the units of its own celestial frame, fails with `ErrorCode::Innco` and the C library's CmpMap message.
+  Reading the NATIVE encoding, and writing Objects, fail with `ErrorCode::Noyaml` for now.
+  Anchors and aliases that copy more than `constants::MAX_YAML_COPIED_VALUES` (100000) values between them fail with `ErrorCode::Yaml`, a limit of the port that the C library does not have.
+  The guide's chapter on channels has a section on reading ASDF WCS descriptions, with an example that reads a document from a string; it is written for this crate, SUN/211 having none.
+- `starlink-ast`: `constants::MAX_YAML_NESTING`, the deepest a YAML document a YamlChan reads may nest.
+- `starlink-ast`: `constants::MAX_YAML_COPIED_VALUES`, the most values the anchors and aliases of a YAML document a YamlChan reads may copy between them.
+- `starlink-ast`: `constants::MAX_YAML_MAPPING_NESTING` and `constants::MAX_YAML_MAPPINGS`, the deepest a Mapping a YamlChan read builds may nest and the most Mappings that hold no other it may combine; a document that would exceed either fails with `ErrorCode::Yaml`, and each Mapping the FrameSet read holds between two Frames dumps no deeper than a Native dump may; the largest documents within the limits that have been measured are read, simplified, copied, dropped and dumped within 497 KiB of stack in an unoptimized build on macOS aarch64.
 - `starlink-ast`: `Plot3D::frameset`, the FrameSet a Plot3D is, as `Plot::frameset` gives a Plot's.
 - `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.
 - `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.
@@ -161,6 +173,15 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: an Object keeps the KeyMap of associated data a Native dump (or an XmlChan or FitsChan NATIVE dump) gives it, and writes it back as the C library does, where it was read and dropped; copying, inverting and simplifying keep it or lose it as in the C library.
+  A KeyMap item on a Frame's Axis or a Region's PointSet is still dropped, and one that is a Table fails to load with `ErrorCode::Lderr`; the C library gives neither, so only an edited dump has one.
+- `starlink-ast`: `FileSource` gives a line that is not UTF-8 with each such sequence replaced by U+FFFD, as a Channel's `SourceFile` does, where it ended the text at that line, so a Native dump or FITS header with, say, a Latin-1 byte in a comment was read only up to it.
+  A YamlChan reading such a file now reads the whole document with U+FFFD in place of those bytes: it gives an Object where the result is still valid YAML, a value holding U+FFFD where the bytes were in it, and fails with `ErrorCode::Lyaml` where the replacement breaks the YAML.
+  The C library refuses every such file with `AST__LYAML`.
+- `starlink-ast`: a Mapping with no inputs leaves `Nin` out of its Native dump, as the C library does; it wrote `Nin = 0`.
+- `starlink-ast`: simplifying a ZoomMap into a neighboring MatrixMap keeps the MatrixMap's `Ident`, its simplification flags and its record of having been simplified, so its Native dump writes them, `IsSimp = 1` among them, as the C library's does.
+- `starlink-ast`: a PermMap whose permutation names an input or output it does not have writes that entry in its Native dump as `0`, "bad", as the C library does; it wrote the number it was given.
+- `starlink-ast`: `FrameSet::add_frame` given a Mapping whose number of inputs or outputs does not fit the Frames reports the C library's two messages, naming the Mapping's class and the number of coordinate values it should accept or generate for each point; its message named no class and had no second line.
 - `starlink-ast`: a Plot label that would not be drawn (empty text or a zero up-vector) no longer fails the test of whether it overlaps the labels already drawn with `ErrorCode::Inter`; it overlaps nothing and is not kept, as in the C library since Starlink/ast PR 132.
 - `starlink-ast`: reading an IntraMap dump through an XmlChan no longer reports its Purp, Auth and Cntact as unrecognized.
 - `starlink-ast`: a PolyMap read from a Full=1 dump no longer has IterInv set from the default value the dump records.

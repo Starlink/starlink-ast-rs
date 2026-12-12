@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/matrixmap.c
 Rust: crates/starlink-ast/src/mappings/matrix.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin f0b825e2
+Citations: verified against pin e8281a16
 Extension points: classified
 
 Uncited C steps:
@@ -16,7 +16,7 @@ something simpler; merge it directly with a neighbor; swap it toward the nearest
 Mapping it could merge with; and, failing that, swap speculatively with either
 neighbor if the swap itself simplifies something.
 
-`MatrixMap::map_merge` (`matrix.rs:1325-1332 (fn map_merge)`) delegates to
+`MatrixMap::map_merge` (`matrix.rs:1333-1337 (fn map_merge)`) delegates to
 `matrix_merge::matrix_map_merge` (`matrix_merge.rs:45-103 (fn matrix_map_merge)`), so Rust sites are
 in `matrix_merge.rs` unless stated.
 

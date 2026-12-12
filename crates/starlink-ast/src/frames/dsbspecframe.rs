@@ -1434,6 +1434,12 @@ impl Serializable for DSBSpecFrame {
     }
 }
 
+impl crate::keymap::assoc::HasAssocKeyMap for DSBSpecFrame {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        crate::keymap::assoc::HasAssocKeyMap::assoc_keymap_mut(&mut self.spec)
+    }
+}
+
 #[cfg(test)]
 mod find_frame_tests {
     use super::*;

@@ -1,0 +1,89 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "3-d coordinate system" 	# Title of coordinate system
+#   Naxes = 3 	# Number of coordinate axes
+#   Domain = "WORLD" 	# Coordinate system domain
+#   Lbl1 = "custom:y0" 	# Label for axis 1
+#   Lbl2 = "custom:y1" 	# Label for axis 2
+#   Lbl3 = "custom:y2" 	# Label for axis 3
+#   Uni1 = "pixel" 	# Units for axis 1
+#   Uni2 = "pixel" 	# Units for axis 2
+#   Uni3 = "pixel" 	# Units for axis 3
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "PIXEL" 	# Coordinate system domain
+#         Lbl1 = "custom:x0" 	# Label for axis 1
+#         Lbl2 = "custom:x1" 	# Label for axis 2
+#         Lbl3 = "custom:x2" 	# Label for axis 3
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+#         Uni3 = "pixel" 	# Units for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x0" 	# Axis Label
+                Symbol = "x0" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x1" 	# Axis Label
+                Symbol = "x1" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x2" 	# Axis Label
+                Symbol = "x2" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "WORLD" 	# Coordinate system domain
+#         Lbl1 = "custom:y0" 	# Label for axis 1
+#         Lbl2 = "custom:y1" 	# Label for axis 2
+#         Lbl3 = "custom:y2" 	# Label for axis 3
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+#         Uni3 = "pixel" 	# Units for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y0" 	# Axis Label
+                Symbol = "y0" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y1" 	# Axis Label
+                Symbol = "y1" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y2" 	# Axis Label
+                Symbol = "y2" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin PermMap 	# Coordinate permutation
+          Nin = 3 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          Out1 = 2 	# Output coordinate 1 = input coordinate 2
+          Out2 = 3 	# Output coordinate 2 = input coordinate 3
+          Out3 = 1 	# Output coordinate 3 = input coordinate 1
+          In1 = 2 	# Input coordinate 1 = output coordinate 2
+          In2 = 3 	# Input coordinate 2 = output coordinate 3
+          In3 = 1 	# Input coordinate 3 = output coordinate 1
+       End PermMap
+ End FrameSet

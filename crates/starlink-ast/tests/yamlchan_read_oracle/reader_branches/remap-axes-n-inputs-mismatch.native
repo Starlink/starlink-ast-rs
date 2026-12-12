@@ -1,0 +1,77 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "2-d coordinate system" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "FOCAL" 	# Coordinate system domain
+#   Lbl1 = "custom:u" 	# Label for axis 1
+#   Lbl2 = "custom:v" 	# Label for axis 2
+#   Uni1 = "pixel" 	# Units for axis 1
+#   Uni2 = "pixel" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "CARTESIAN_IN" 	# Coordinate system domain
+#         Lbl1 = "custom:x" 	# Label for axis 1
+#         Lbl2 = "custom:y" 	# Label for axis 2
+#         Lbl3 = "custom:z" 	# Label for axis 3
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+#         Uni3 = "pixel" 	# Units for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "custom:z" 	# Axis Label
+                Symbol = "z" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "FOCAL" 	# Coordinate system domain
+#         Lbl1 = "custom:u" 	# Label for axis 1
+#         Lbl2 = "custom:v" 	# Label for axis 2
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:u" 	# Axis Label
+                Symbol = "u" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:v" 	# Axis Label
+                Symbol = "v" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin PermMap 	# Coordinate permutation
+          Nin = 3 	# Number of input coordinates
+          Nout = 2 	# Number of output coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          Out1 = 2 	# Output coordinate 1 = input coordinate 2
+          Out2 = 1 	# Output coordinate 2 = input coordinate 1
+          InCpy = 1 	# Input coordinates = output coordinates
+       End PermMap
+ End FrameSet

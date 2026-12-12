@@ -33,7 +33,8 @@ impl Serializable for KeyMap {
             self.ident.as_deref(),
             None,
             true,
-        );
+            &self.assoc,
+        )?;
 
         // The five attributes, each active when set and otherwise the
         // default its getter gives, none of them helpful (keymap.c `Dump`).

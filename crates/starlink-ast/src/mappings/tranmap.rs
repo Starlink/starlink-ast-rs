@@ -795,7 +795,7 @@ impl Serializable for TranMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Compound Transformation Mapping".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // The component Invert flags, each set when true.
         node.write_int(

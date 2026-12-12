@@ -1,0 +1,6 @@
+AST__MPGER
+astMapGet1D(KeyMap): The value of element 1 of KeyMap key "values" cannot be read using the requested data type.
+Error occurred when reading an ASDF 'fix_inputs' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

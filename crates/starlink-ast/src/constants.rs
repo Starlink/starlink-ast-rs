@@ -58,6 +58,78 @@ pub const MAX_NATIVE_NESTING: usize = 130;
 /// The C library has no such limit.
 pub const MAX_XML_NESTING: usize = MAX_NATIVE_NESTING + 1;
 
+/// The deepest the mappings and sequences of a YAML document read by a
+/// [`YamlChan`](crate::YamlChan) may nest, counting the top-level mapping.
+///
+/// It is the same as [`MAX_XML_NESTING`], one more than
+/// [`MAX_NATIVE_NESTING`].
+/// A document that nests deeper fails to read with `ErrorCode::Yaml`, rather
+/// than recursing without bound.
+/// So does one whose aliases would place a copy deeper.
+/// A tree this deep is read, copied and dropped within 512 KiB of stack in an
+/// unoptimized build.
+/// The C library has no such limit.
+pub const MAX_YAML_NESTING: usize = MAX_NATIVE_NESTING + 1;
+
+/// The deepest a Mapping that a [`YamlChan`](crate::YamlChan) read builds
+/// may nest, counting a Mapping that holds no other as 1 and a CmpMap or
+/// TranMap as one more than its deeper component.
+///
+/// A read that would build a Mapping nested deeper fails with
+/// `ErrorCode::Yaml`, and so does one whose own simplification of a Mapping
+/// would give one nested deeper.
+/// It is one less than [`MAX_NATIVE_NESTING`]: a Native dump nests each
+/// component of a Mapping as an Object inside it, and the FrameSet a read
+/// gives holds each Mapping between two of its Frames the same way, so the
+/// Objects of that FrameSet nest no deeper than a Native dump may.
+/// The limit is on each of those Mappings, not on the Mapping
+/// [`FrameSet::mapping`](crate::frames::FrameSet::mapping) joins from
+/// several of them, and not on what simplifying a Mapping later gives (see
+/// [`MAX_YAML_MAPPINGS`]).
+/// The largest documents within this limit, [`MAX_YAML_MAPPINGS`] and
+/// [`MAX_YAML_NESTING`] that have been measured are read, and the FrameSet's
+/// Mapping simplified, copied, dropped and written to a Native dump, within
+/// 497 KiB of stack in an unoptimized build on macOS aarch64, 15 KiB less
+/// than half of a 1 MiB thread stack; reading the dump back needs 1235 KiB.
+/// Those figures are measured, not derived, and other platforms and
+/// compilers differ.
+/// The C library has no such limit.
+pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
+
+/// The most Mappings that hold no other a Mapping that a
+/// [`YamlChan`](crate::YamlChan) read builds may combine.
+///
+/// A CmpMap or TranMap holds exactly two Mappings, so a Mapping that
+/// combines `n` Mappings holding no other has at most `n - 1` CmpMaps and
+/// TranMaps on any path from it to one of them, and nests at most `n` deep
+/// as [`MAX_YAML_MAPPING_NESTING`] counts. Simplifying it can flatten it and
+/// rebuild it as a chain of the `n`, which nests exactly `n` deep.
+/// So this is [`MAX_YAML_MAPPING_NESTING`]: a simplification that adds no
+/// Mappings leaves the Mapping nested within that limit, however it
+/// rearranges it.
+/// A simplification can add Mappings: a linear PolyMap becomes a MatrixMap
+/// and a ShiftMap, and a WinMap beside a parallel CmpMap is split among the
+/// CmpMap's components.
+/// A read that would build a Mapping combining more, or whose own
+/// simplification of a Mapping would give one combining more, fails with
+/// `ErrorCode::Yaml`; a later simplification by the caller can give one that
+/// combines more.
+/// The C library has no such limit.
+pub const MAX_YAML_MAPPINGS: usize = MAX_YAML_MAPPING_NESTING;
+
+/// The most values the anchors and aliases of a YAML document read by a
+/// [`YamlChan`](crate::YamlChan) may copy between them.
+///
+/// Each element of a vector counts as a value, as does each entry of a
+/// mapping, and a copied mapping counts every value it holds, however deeply.
+/// An anchor copies the value it names once that value has been read, and an
+/// alias copies the anchor's copy.
+/// A document whose anchors and aliases copy more fails to read with
+/// `ErrorCode::Yaml`, rather than growing exponentially when its anchors
+/// alias one another.
+/// The C library has no such limit, and makes the same copies.
+pub const MAX_YAML_COPIED_VALUES: usize = 100_000;
+
 /// The deepest a MathMap expression may nest parentheses, function
 /// arguments, unary operators and the right operands of `**`.
 ///

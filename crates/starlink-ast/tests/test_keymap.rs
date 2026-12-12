@@ -2243,3 +2243,23 @@ fn a_huge_size_guess_in_a_dump_sizes_nothing() {
     assert_eq!(km.size_guess(), 2147483647);
     assert_eq!(km.get_0i("a").unwrap(), Some(3));
 }
+
+/// Appending a value that cannot be converted to the entry's type fails
+/// with `AST__MPPER` and adds no element: the scalar string is held as a
+/// vector of length 1 afterwards, as C holds it since `astMapPutElem<X>`
+/// removes the element it added for the value.
+#[test]
+fn a_failed_append_adds_no_element() {
+    let mut km = KeyMap::new();
+    km.put_0c("S", "text", None).unwrap();
+    let object = AnyObject::KeyMap(Box::new(KeyMap::new()));
+    let err = km.put_elem_a("S", 1, Some(object)).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Mpper);
+    assert_eq!(
+        err.message(),
+        "astMapPutElemA(KeyMap): The supplied value cannot be converted to \
+         the data type of KeyMap key \"S\"."
+    );
+    assert_eq!(km.map_length("S").unwrap(), 1);
+    assert_eq!(km.get_elem_c("S", 0).unwrap().as_deref(), Some("text"));
+}

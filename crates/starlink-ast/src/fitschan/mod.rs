@@ -521,6 +521,8 @@ pub struct FitsChan {
     use_defs: Option<bool>,
     /// The Object-class ID attribute, which a clone does not inherit.
     id: crate::object_id::ObjectId,
+    /// The FitsChan's KeyMap of associated data, as an Object.
+    pub(crate) assoc: crate::keymap::assoc::AssocKeyMap,
     /// The TabOK attribute, when set.
     tab_ok: Option<i32>,
     /// The ForceTab attribute, when set.
@@ -612,6 +614,7 @@ impl FitsChan {
             ident: None,
             use_defs: None,
             id: Default::default(),
+            assoc: Default::default(),
             tab_ok: None,
             force_tab: None,
             source: SourceCell::default(),
@@ -3313,6 +3316,7 @@ impl Clone for FitsChan {
             ident: self.ident.clone(),
             use_defs: self.use_defs,
             id: Default::default(),
+            assoc: self.assoc.clone(),
             tab_ok: self.tab_ok,
             force_tab: self.force_tab,
             source: self.source.clone(),
@@ -3966,6 +3970,12 @@ fn extract_naxis_dims(cards: &CardList, naxis: usize) -> AstResult<Vec<Option<f6
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+impl crate::keymap::assoc::HasAssocKeyMap for FitsChan {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.assoc
+    }
+}
 
 #[cfg(test)]
 mod tests {

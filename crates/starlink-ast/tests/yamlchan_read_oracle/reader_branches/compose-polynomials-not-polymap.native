@@ -1,0 +1,116 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "3-d coordinate system" 	# Title of coordinate system
+#   Naxes = 3 	# Number of coordinate axes
+#   Domain = "WORLD" 	# Coordinate system domain
+#   Lbl1 = "custom:y0" 	# Label for axis 1
+#   Lbl2 = "custom:y1" 	# Label for axis 2
+#   Lbl3 = "custom:y2" 	# Label for axis 3
+#   Uni1 = "pixel" 	# Units for axis 1
+#   Uni2 = "pixel" 	# Units for axis 2
+#   Uni3 = "pixel" 	# Units for axis 3
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "PIXEL" 	# Coordinate system domain
+#         Lbl1 = "custom:x0" 	# Label for axis 1
+#         Lbl2 = "custom:x1" 	# Label for axis 2
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x0" 	# Axis Label
+                Symbol = "x0" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:x1" 	# Axis Label
+                Symbol = "x1" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "3-d coordinate system" 	# Title of coordinate system
+          Naxes = 3 	# Number of coordinate axes
+          Domain = "WORLD" 	# Coordinate system domain
+#         Lbl1 = "custom:y0" 	# Label for axis 1
+#         Lbl2 = "custom:y1" 	# Label for axis 2
+#         Lbl3 = "custom:y2" 	# Label for axis 3
+#         Uni1 = "pixel" 	# Units for axis 1
+#         Uni2 = "pixel" 	# Units for axis 2
+#         Uni3 = "pixel" 	# Units for axis 3
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y0" 	# Axis Label
+                Symbol = "y0" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y1" 	# Axis Label
+                Symbol = "y1" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "custom:y2" 	# Axis Label
+                Symbol = "y2" 	# Axis symbol
+                Unit = "pixel" 	# Axis units
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+          Nout = 3 	# Number of output coordinates
+          Inv = 0 	# Inverse transformation not defined
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin PermMap 	# Coordinate permutation
+                Nin = 2 	# Number of input coordinates
+                Nout = 4 	# Number of output coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Out1 = 1 	# Output coordinate 1 = input coordinate 1
+                Out2 = 2 	# Output coordinate 2 = input coordinate 2
+                Out3 = 1 	# Output coordinate 3 = input coordinate 1
+                Out4 = 2 	# Output coordinate 4 = input coordinate 2
+                InCpy = 1 	# Input coordinates = output coordinates
+             End PermMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 4 	# Number of input coordinates
+                Nout = 3 	# Number of output coordinates
+                IsSimp = 1 	# Mapping has been simplified
+                Inv = 0 	# Inverse transformation not defined
+             IsA Mapping 	# Mapping between coordinate systems
+                Series = 0 	# Component Mappings applied in parallel
+                MapA = 	# First component Mapping
+                   Begin PolyMap 	# Polynomial transformation
+                      Nin = 2 	# Number of input coordinates
+                      Nout = 1 	# Number of output coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+                      MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+                      NCF1 = 3 	# No. of coeff.s for forward polynomial 1
+                      CF1 = 1 	# Coeff 1 of forward polynomial 1
+                      CF2 = 2 	# Coeff 2 of forward polynomial 1
+                      CF3 = 3 	# Coeff 3 of forward polynomial 1
+                      PF4 = 1 	# Power of i/p 2 for coeff 2 of fwd poly 1
+                      PF5 = 1 	# Power of i/p 1 for coeff 3 of fwd poly 1
+                   End PolyMap
+                MapB = 	# Second component Mapping
+                   Begin UnitMap 	# Unit (null) Mapping
+                      Nin = 2 	# Number of input coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                   End UnitMap
+             End CmpMap
+       End CmpMap
+ End FrameSet
