@@ -138,6 +138,8 @@ pub(crate) struct ChannelBase {
     pub(crate) ident: Option<String>,
     /// The Object-class ID attribute, which a clone does not inherit.
     pub(crate) id: crate::object_id::ObjectId,
+    /// The Channel's KeyMap of associated data, as an Object.
+    pub(crate) assoc: crate::keymap::assoc::AssocKeyMap,
     source: Option<Arc<Mutex<LineSource>>>,
     sink: Option<Arc<Mutex<SinkKind>>>,
     /// The SourceFile attribute, which a clone does not inherit.
@@ -437,15 +439,16 @@ impl ChannelBase {
     /// Write the Object and Channel parts of a dump: the Object's `Ident`,
     /// then the Channel attributes that are set, in the order of channel.c
     /// `Dump`, each with its marker only if something came before it.
-    pub(crate) fn write_parts(&self, node: &mut Node, own_class: bool) {
+    pub(crate) fn write_parts(&self, node: &mut Node, own_class: bool) -> AstResult<()> {
         write_parts(
             node,
             &self.id,
             self.ident.as_deref(),
             None,
+            &self.assoc,
             &self.config,
             own_class,
-        );
+        )
     }
 
     /// Read the Object and Channel parts of a dump, applying each Channel
@@ -465,10 +468,11 @@ pub(crate) fn write_parts(
     id: &ObjectId,
     ident: Option<&str>,
     use_defs: Option<bool>,
+    assoc: &crate::keymap::assoc::AssocKeyMap,
     c: &ChannelConfig,
     own_class: bool,
-) {
-    crate::frames::frame_attrs::write_object_part(node, id, ident, use_defs, true);
+) -> AstResult<()> {
+    crate::frames::frame_attrs::write_object_part(node, id, ident, use_defs, true, assoc)?;
     // channel.c `Dump`: each attribute active when set and otherwise the
     // default the class's getter gives, none of them helpful.
     node.write_int(
@@ -534,6 +538,7 @@ pub(crate) fn write_parts(
     if !own_class {
         node.push_isa("Channel", Some("Basic I/O Channel".to_string()));
     }
+    Ok(())
 }
 
 /// Read the Object and Channel parts of the dump of a Channel of any class

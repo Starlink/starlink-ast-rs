@@ -462,7 +462,7 @@ impl Serializable for MocChan {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("MocChan");
         node.class_comment = Some("STC-S I/O Channel".to_string());
-        self.base.write_parts(&mut node, false);
+        self.base.write_parts(&mut node, false)?;
         // C writes MocEnc even when unset, as a comment.
         let name = self.moc_format.dump_name();
         let comment = Some(self.moc_format.dump_comment().to_string());
@@ -509,5 +509,11 @@ impl Serializable for MocChan {
             ch.set_moc_line_len(len as i32);
         }
         Ok(ch)
+    }
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for MocChan {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.base.assoc
     }
 }

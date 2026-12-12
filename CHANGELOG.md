@@ -173,6 +173,8 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: an Object keeps the KeyMap of associated data a Native dump (or an XmlChan or FitsChan NATIVE dump) gives it, and writes it back as the C library does, where it was read and dropped; copying, inverting and simplifying keep it or lose it as in the C library.
+  A KeyMap item on a Frame's Axis or a Region's PointSet is still dropped, and one that is a Table fails to load with `ErrorCode::Lderr`; the C library gives neither, so only an edited dump has one.
 - `starlink-ast`: `FileSource` gives a line that is not UTF-8 with each such sequence replaced by U+FFFD, as a Channel's `SourceFile` does, where it ended the text at that line, so a Native dump or FITS header with, say, a Latin-1 byte in a comment was read only up to it.
   A YamlChan reading such a file now reads the whole document with U+FFFD in place of those bytes: it gives an Object where the result is still valid YAML, a value holding U+FFFD where the bytes were in it, and fails with `ErrorCode::Lyaml` where the replacement breaks the YAML.
   The C library refuses every such file with `AST__LYAML`.

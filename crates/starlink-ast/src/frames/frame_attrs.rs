@@ -43,6 +43,9 @@ pub(crate) struct FrameAttrs {
     pub id: crate::object_id::ObjectId,
     /// The Object-class UseDefs attribute.
     pub use_defs: Option<bool>,
+    /// The Object's KeyMap of associated data, for a Frame class that is
+    /// not a Mapping (a CmpFrame keeps its own with its Mapping flags).
+    pub assoc: crate::keymap::assoc::AssocKeyMap,
     /// C's frame flags (frame.h `flags`, `astGetFrameFlags`): transient
     /// markers such as [`INTFLAG`](super::INTFLAG), not an attribute, so
     /// never dumped.
@@ -535,17 +538,18 @@ pub(crate) fn mark_frame_axes_read(frame_part: &Node) {
 /// Write the Object part of a dump as object.c `Dump` does: ID and Ident,
 /// helpful when unset only if not blank; UseDefs, never helpful, unset
 /// giving `use_defs_default`, the value the class's `astGetUseDefs` gives;
-/// and the `IsA Object` marker. C also writes `RefCnt` and `Nobj` here, the
-/// count of pointers to the Object and of Objects of its class in the
-/// process, both unset and not helpful; the port has neither count, so
-/// writes neither.
+/// the associated KeyMap, when it holds an entry; and the `IsA Object`
+/// marker. C also writes `RefCnt` and `Nobj` before the KeyMap, the count of
+/// pointers to the Object and of Objects of its class in the process, both
+/// unset and not helpful; the port has neither count, so writes neither.
 pub(crate) fn write_object_part(
     node: &mut Node,
     id: &crate::object_id::ObjectId,
     ident: Option<&str>,
     use_defs: Option<bool>,
     use_defs_default: bool,
-) {
+    assoc: &crate::keymap::assoc::AssocKeyMap,
+) -> AstResult<()> {
     let id = id.as_option();
     node.write_string(
         "ID",
@@ -573,7 +577,11 @@ pub(crate) fn write_object_part(
             "Default values cannot be used"
         },
     );
+    // C writes RefCnt and Nobj here, which the port does not have, and then
+    // the associated KeyMap.
+    assoc.write(node)?;
     node.push_isa("Object", Some("AST Object".to_string()));
+    Ok(())
 }
 
 /// Read the System item `key` (`System` or `AlSys`), naming the attribute
@@ -731,6 +739,9 @@ pub(crate) fn read_frame_attrs(whole: &Node) -> FrameAttrs {
             .map(|_| object.get_int("UseDfs", 1) != 0),
         // A loaded Frame starts with no flags (frame.c:15179).
         flags: 0,
+        // The loader sets the associated KeyMap, read with the Object part
+        // before the Frame's (`serial::load_object`).
+        assoc: Default::default(),
     }
 }
 

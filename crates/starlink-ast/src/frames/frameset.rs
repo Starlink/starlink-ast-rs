@@ -2921,7 +2921,8 @@ impl Serializable for FrameSet {
             self.ident.as_deref(),
             self.use_defs,
             crate::frames::Frame::use_defs(self),
-        );
+            &self.mapping_flags.assoc,
+        )?;
         // The Mapping and Frame parts, read through the FrameSet's getters,
         // which give the current Frame's values (frame.c Dump on the
         // FrameSet). The FrameSet's own Frame structure holds no attribute

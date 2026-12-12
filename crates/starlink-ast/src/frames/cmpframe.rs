@@ -1274,7 +1274,8 @@ impl Serializable for CmpFrame {
             self.attrs.ident.as_deref(),
             self.attrs.use_defs,
             crate::frames::Frame::use_defs(self),
-        );
+            &self.mapping_flags.assoc,
+        )?;
 
         let naxes = self.naxes();
 

@@ -415,7 +415,7 @@ impl Serializable for ShiftMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Shift each coordinate axis".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
         // Each shift, set when not zero.
         for (i, &s) in self.shift.iter().enumerate() {
             node.write_double(

@@ -869,7 +869,7 @@ impl crate::serial::Serializable for SwitchMap {
 
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Alternate regionalised Mapping".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         if let Some(fs) = self.forward_selector() {
             let fs_node = MappingToNode::to_node(fs)?;

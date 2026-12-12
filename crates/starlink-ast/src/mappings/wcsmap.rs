@@ -1400,7 +1400,7 @@ impl Serializable for WcsMap {
         node.class_comment = Some("FITS-WCS sky projection".to_string());
 
         // Mapping base attributes.
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // Type — 3-letter FITS projection code, always written. The comment
         // is "<desc> projection" with the first character upper-cased,

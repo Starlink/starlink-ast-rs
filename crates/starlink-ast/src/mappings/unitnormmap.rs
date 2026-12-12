@@ -754,7 +754,7 @@ impl Serializable for UnitNormMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Compute unit vector and norm relative to a centre".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // Each center value, set when not zero.
         for (axis, &c) in self.centre.iter().enumerate() {

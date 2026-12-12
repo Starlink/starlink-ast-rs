@@ -265,6 +265,9 @@ pub struct MappingFlags {
     /// again. It stays with the Mapping, as C's stays with the object, until
     /// a simplification clears it on the Mappings it starts with.
     pub(crate) frozen: bool,
+    /// The Object's KeyMap of associated data (object.c `keymap`), which a
+    /// copy deep-copies (see [`crate::keymap::assoc`]).
+    pub(crate) assoc: crate::keymap::assoc::AssocKeyMap,
 }
 
 impl Clone for MappingFlags {
@@ -281,6 +284,7 @@ impl Clone for MappingFlags {
             origin: 0,
             invert_zero: self.invert_zero,
             frozen: self.frozen,
+            assoc: self.assoc.clone(),
         }
     }
 }

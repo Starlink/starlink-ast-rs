@@ -18,6 +18,7 @@ use crate::frames::{
     BasicFrame, BasicFrameBuilder, CmpFrame, DSBSpecFrame, DynFrame, FluxFrame, Frame, FrameRef,
     FrameSet, SkyFrame, SpecFluxFrame, SpecFrame, TimeFrame,
 };
+use crate::keymap::assoc::{AssocKeyMap, HasAssocKeyMap};
 use crate::mappings::{
     ChebyMap, CmpMap, DssMap, DynMapping, GrismMap, LutMap, Mapping, MathMap, MatrixMap, NormMap,
     PcdMap, PermMap, PolyMap, RateMap, SelectorMap, ShiftMap, SlaMap, SpecMap, SphMap, SplineMap,
@@ -79,13 +80,20 @@ pub(crate) fn too_many_values(loader: &str, class: &str, claim: &str) -> AstErro
 /// active when set, even blank, and the `IsA Object` marker only when
 /// something was written, matching C's `astWriteString` / `astWriteIsA`
 /// rules.
-pub(crate) fn write_object_base(node: &mut Node, mapping: &dyn Mapping) {
+pub(crate) fn write_object_base(node: &mut Node, mapping: &dyn Mapping) -> AstResult<()> {
     let mut id = crate::object_id::ObjectId::default();
     if mapping.test_id() {
         id.set(mapping.id());
     }
     let ident = mapping.test_ident().then(|| mapping.ident());
-    crate::frames::frame_attrs::write_object_part(node, &id, ident, None, true);
+    crate::frames::frame_attrs::write_object_part(
+        node,
+        &id,
+        ident,
+        None,
+        true,
+        &mapping.mapping_flags().assoc,
+    )
 }
 
 /// The values mapping.c `Dump` writes for a Mapping.
@@ -142,8 +150,8 @@ impl MappingPart {
 
 /// Write the Object part and then the Mapping part, as mapping.c `Dump`
 /// does.
-pub(crate) fn write_mapping_base(node: &mut Node, mapping: &dyn Mapping) {
-    write_object_base(node, mapping);
+pub(crate) fn write_mapping_base(node: &mut Node, mapping: &dyn Mapping) -> AstResult<()> {
+    write_object_base(node, mapping)?;
     // C writes the intrinsic (forward-direction) Nin and Nout, the instance
     // variables Invert does not swap.
     let inverted = mapping.is_inverted();
@@ -177,6 +185,7 @@ pub(crate) fn write_mapping_base(node: &mut Node, mapping: &dyn Mapping) {
             report: mapping.report_attr(),
         },
     );
+    Ok(())
 }
 
 /// Write the Mapping part of mapping.c `Dump`: Nin, Nout, IsSimp, ReSimp,
@@ -307,6 +316,9 @@ pub(crate) fn read_mapping_flags(whole: &Node) -> crate::mappings::MappingFlags 
         // (mapping.c:24130), so an `Invert = 0` card leaves it set to 0.
         invert_zero: node.get("Invert").is_some() && node.get_int("Invert", 0) == 0,
         frozen: false,
+        // The loader sets the associated KeyMap, read with the Object part
+        // (`load_object`).
+        assoc: Default::default(),
     }
 }
 
@@ -423,21 +435,32 @@ fn boxed_mapping<T: Serializable + Mapping + 'static>(node: &Node) -> AstResult<
 
 /// Load a `T` and box it as a Frame.
 #[inline(never)]
-fn boxed_frame<T: Serializable + Frame + 'static>(node: &Node) -> AstResult<DynFrame> {
-    Ok(Box::new(T::from_node(node)?))
+fn boxed_frame<T: Serializable + Frame + HasAssocKeyMap + 'static>(
+    node: &Node,
+    assoc: AssocKeyMap,
+) -> AstResult<DynFrame> {
+    let mut frame = T::from_node(node)?;
+    *frame.assoc_keymap_mut() = assoc;
+    Ok(Box::new(frame))
 }
 
 /// Load a `T` and box it as a Region.
 #[inline(never)]
-fn boxed_region<T: Serializable + Region + 'static>(node: &Node) -> AstResult<DynRegion> {
-    Ok(Box::new(T::from_node(node)?))
+fn boxed_region<T: Serializable + Region + 'static>(
+    node: &Node,
+    assoc: AssocKeyMap,
+) -> AstResult<DynRegion> {
+    let mut region = T::from_node(node)?;
+    *region.assoc_keymap_mut() = assoc;
+    Ok(Box::new(region))
 }
 
 /// Reconstruct a concrete Mapping from a Node tree, dispatching by class name.
 pub(crate) fn mapping_from_node(node: &Node) -> AstResult<DynMapping> {
-    load_object(node, || {
+    load_object(node, |assoc| {
         let mut result = mapping_from_node_inner(node)?;
         apply_mapping_object_items(result.as_mut(), node);
+        result.mapping_flags_mut().assoc = assoc;
         Ok(result)
     })
 }
@@ -853,37 +876,37 @@ pub(crate) fn frame_class_name(frame: &dyn std::any::Any) -> &'static str {
 
 /// Reconstruct a concrete Frame from a Node tree, dispatching by class name.
 pub(crate) fn frame_from_node(node: &Node) -> AstResult<DynFrame> {
-    load_object(node, || frame_from_node_inner(node))
+    load_object(node, |assoc| frame_from_node_inner(node, assoc))
 }
 
-fn frame_from_node_inner(node: &Node) -> AstResult<DynFrame> {
+fn frame_from_node_inner(node: &Node, assoc: AssocKeyMap) -> AstResult<DynFrame> {
     match node.class.as_str() {
-        "Frame" => boxed_frame::<BasicFrame>(node),
-        "SkyFrame" => boxed_frame::<SkyFrame>(node),
-        "DSBSpecFrame" => boxed_frame::<DSBSpecFrame>(node),
-        "SpecFrame" => boxed_frame::<SpecFrame>(node),
-        "TimeFrame" => boxed_frame::<TimeFrame>(node),
-        "FluxFrame" => boxed_frame::<FluxFrame>(node),
-        "SpecFluxFrame" => boxed_frame::<SpecFluxFrame>(node),
-        "CmpFrame" => boxed_frame::<CmpFrame>(node),
-        "FrameSet" => boxed_frame::<FrameSet>(node),
-        "Plot" => boxed_frame::<Plot>(node),
-        "Plot3D" => boxed_frame::<Plot3D>(node),
+        "Frame" => boxed_frame::<BasicFrame>(node, assoc),
+        "SkyFrame" => boxed_frame::<SkyFrame>(node, assoc),
+        "DSBSpecFrame" => boxed_frame::<DSBSpecFrame>(node, assoc),
+        "SpecFrame" => boxed_frame::<SpecFrame>(node, assoc),
+        "TimeFrame" => boxed_frame::<TimeFrame>(node, assoc),
+        "FluxFrame" => boxed_frame::<FluxFrame>(node, assoc),
+        "SpecFluxFrame" => boxed_frame::<SpecFluxFrame>(node, assoc),
+        "CmpFrame" => boxed_frame::<CmpFrame>(node, assoc),
+        "FrameSet" => boxed_frame::<FrameSet>(node, assoc),
+        "Plot" => boxed_frame::<Plot>(node, assoc),
+        "Plot3D" => boxed_frame::<Plot3D>(node, assoc),
         // Regions implement Frame.
-        "Circle" => boxed_frame::<Circle>(node),
-        "Box" => boxed_frame::<BoxRegion>(node),
-        "Ellipse" => boxed_frame::<Ellipse>(node),
-        "Polygon" => boxed_frame::<Polygon>(node),
-        "Interval" => boxed_frame::<Interval>(node),
-        "NullRegion" => boxed_frame::<NullRegion>(node),
-        "CmpRegion" => boxed_frame::<CmpRegion>(node),
-        "PointList" => boxed_frame::<PointList>(node),
-        "Prism" => boxed_frame::<Prism>(node),
-        "Moc" => boxed_frame::<Moc>(node),
-        "StcResourceProfile" => boxed_frame::<StcResourceProfile>(node),
-        "StcSearchLocation" => boxed_frame::<StcSearchLocation>(node),
-        "StcCatalogEntryLocation" => boxed_frame::<StcCatalogEntryLocation>(node),
-        "StcObsDataLocation" => boxed_frame::<StcObsDataLocation>(node),
+        "Circle" => boxed_frame::<Circle>(node, assoc),
+        "Box" => boxed_frame::<BoxRegion>(node, assoc),
+        "Ellipse" => boxed_frame::<Ellipse>(node, assoc),
+        "Polygon" => boxed_frame::<Polygon>(node, assoc),
+        "Interval" => boxed_frame::<Interval>(node, assoc),
+        "NullRegion" => boxed_frame::<NullRegion>(node, assoc),
+        "CmpRegion" => boxed_frame::<CmpRegion>(node, assoc),
+        "PointList" => boxed_frame::<PointList>(node, assoc),
+        "Prism" => boxed_frame::<Prism>(node, assoc),
+        "Moc" => boxed_frame::<Moc>(node, assoc),
+        "StcResourceProfile" => boxed_frame::<StcResourceProfile>(node, assoc),
+        "StcSearchLocation" => boxed_frame::<StcSearchLocation>(node, assoc),
+        "StcCatalogEntryLocation" => boxed_frame::<StcCatalogEntryLocation>(node, assoc),
+        "StcObsDataLocation" => boxed_frame::<StcObsDataLocation>(node, assoc),
         other => Err(AstError::new(
             ErrorCode::Lderr,
             format!("unknown or unsupported Frame class: {other}"),
@@ -911,13 +934,17 @@ fn write_pointset_node(points: &[Vec<f64>]) -> Node {
 
     let mut node = Node::new("PointSet");
     node.class_comment = Some("Container for a set of points".to_string());
+    // The port has no PointSet object, so a PointSet carries no associated
+    // KeyMap of its own.
     crate::frames::frame_attrs::write_object_part(
         &mut node,
         &crate::object_id::ObjectId::default(),
         None,
         None,
         true,
-    );
+        &crate::keymap::assoc::AssocKeyMap::default(),
+    )
+    .expect("an absent associated KeyMap writes nothing");
     node.push_int(
         "Npoint",
         npoint as i64,
@@ -1405,7 +1432,8 @@ fn read_region_before_unc(whole: &Node) -> AstResult<RegionBeforeUnc> {
     // neither `Frm` nor `FrmSet` is present.
     let (points, naxpt) = match node.get_object("Points") {
         Some(pts_node) if node_is_a(pts_node, "PointSet") => {
-            let points = load_object(pts_node, || read_pointset_node(pts_node))?;
+            // The port has no PointSet object to keep an associated KeyMap.
+            let points = load_object(pts_node, |_| read_pointset_node(pts_node))?;
             let ncoord = usize::try_from(pts_node.get_int("Ncoord", 1).max(1)).unwrap_or(1);
             (points, ncoord)
         }
@@ -1672,25 +1700,25 @@ impl RegionToNode for dyn Region {
 
 /// Reconstruct a concrete Region from a Node tree, dispatching by class name.
 pub(crate) fn region_from_node(node: &Node) -> AstResult<DynRegion> {
-    load_object(node, || region_from_node_inner(node))
+    load_object(node, |assoc| region_from_node_inner(node, assoc))
 }
 
-fn region_from_node_inner(node: &Node) -> AstResult<DynRegion> {
+fn region_from_node_inner(node: &Node, assoc: AssocKeyMap) -> AstResult<DynRegion> {
     match node.class.as_str() {
-        "Circle" => boxed_region::<Circle>(node),
-        "Box" => boxed_region::<BoxRegion>(node),
-        "Ellipse" => boxed_region::<Ellipse>(node),
-        "Polygon" => boxed_region::<Polygon>(node),
-        "Interval" => boxed_region::<Interval>(node),
-        "NullRegion" => boxed_region::<NullRegion>(node),
-        "CmpRegion" => boxed_region::<CmpRegion>(node),
-        "PointList" => boxed_region::<PointList>(node),
-        "Prism" => boxed_region::<Prism>(node),
-        "Moc" => boxed_region::<Moc>(node),
-        "StcResourceProfile" => boxed_region::<StcResourceProfile>(node),
-        "StcSearchLocation" => boxed_region::<StcSearchLocation>(node),
-        "StcCatalogEntryLocation" => boxed_region::<StcCatalogEntryLocation>(node),
-        "StcObsDataLocation" => boxed_region::<StcObsDataLocation>(node),
+        "Circle" => boxed_region::<Circle>(node, assoc),
+        "Box" => boxed_region::<BoxRegion>(node, assoc),
+        "Ellipse" => boxed_region::<Ellipse>(node, assoc),
+        "Polygon" => boxed_region::<Polygon>(node, assoc),
+        "Interval" => boxed_region::<Interval>(node, assoc),
+        "NullRegion" => boxed_region::<NullRegion>(node, assoc),
+        "CmpRegion" => boxed_region::<CmpRegion>(node, assoc),
+        "PointList" => boxed_region::<PointList>(node, assoc),
+        "Prism" => boxed_region::<Prism>(node, assoc),
+        "Moc" => boxed_region::<Moc>(node, assoc),
+        "StcResourceProfile" => boxed_region::<StcResourceProfile>(node, assoc),
+        "StcSearchLocation" => boxed_region::<StcSearchLocation>(node, assoc),
+        "StcCatalogEntryLocation" => boxed_region::<StcCatalogEntryLocation>(node, assoc),
+        "StcObsDataLocation" => boxed_region::<StcObsDataLocation>(node, assoc),
         other => Err(AstError::new(
             ErrorCode::Lderr,
             format!("unknown Region class: {other}"),
@@ -1724,7 +1752,8 @@ fn region_to_node_skeleton(
         data.ident.as_deref(),
         data.use_defs,
         true,
-    );
+        &data.mapping_flags.assoc,
+    )?;
     let naxes = data.frameset.current().naxes();
     write_frame_inheritance_for_region(
         &mut node,
@@ -2129,8 +2158,10 @@ impl<K: crate::regions::StcKind> Serializable for crate::regions::Stc<K> {
                 "AstroCoords KeyMap",
             )?
             .expect("a needed component is there");
-            let mut keymap = load_object(km_node, || {
-                <crate::keymap::KeyMap as Serializable>::from_node(km_node)
+            let mut keymap = load_object(km_node, |assoc| {
+                let mut km = <crate::keymap::KeyMap as Serializable>::from_node(km_node)?;
+                km.assoc = assoc;
+                Ok(km)
             })?;
             if !data.dummy_fs {
                 crate::regions::stc_set_coord_frames(&mut keymap, f1.as_ref())?;
@@ -2984,10 +3015,16 @@ pub(crate) fn any_object_from_node(node: &Node) -> AstResult<AnyObject> {
 /// AnyObjects: the Objects in a KeyMap load through here, so KeyMaps nested
 /// in KeyMaps recurse through it.
 pub(crate) fn boxed_any_object_from_node(node: &Node) -> AstResult<Box<AnyObject>> {
-    load_object(node, || any_object_from_node_inner(node).map(Box::new))
+    load_object(node, |assoc| {
+        any_object_from_node_inner(node, assoc).map(Box::new)
+    })
 }
 
 /// Load `node` with `load` as C loads an Object, giving C's error.
+///
+/// The Object part's associated KeyMap, if the description holds one, is
+/// read first, as C reads it before the rest of the Object, and given to
+/// `load` to keep with the Object it makes.
 ///
 /// A typed read that fails records its error and lets the loader go on
 /// (see [`node::record_read_error`]), where C's loader, the status set,
@@ -2995,20 +3032,13 @@ pub(crate) fn boxed_any_object_from_node(node: &Node) -> AstResult<Box<AnyObject
 /// reported, ahead of any the loader went on to raise. An Object read as an
 /// item's value adds C's `Failed to read the "<item>" Object value.`, once,
 /// for the innermost such Object.
-pub(crate) fn load_object<T>(node: &Node, load: impl FnOnce() -> AstResult<T>) -> AstResult<T> {
+pub(crate) fn load_object<T>(
+    node: &Node,
+    load: impl FnOnce(AssocKeyMap) -> AstResult<T>,
+) -> AstResult<T> {
     let outer = node::take_read_error();
-    // object.c `astLoadObject`, which every loader runs first, reads the
-    // Object's associated KeyMap and checks it is one.
-    let object_part = node.section("Object");
-    let keymap = check_loaded(
-        object_part.get_object("KeyMap"),
-        "KeyMap",
-        false,
-        &node.class,
-        "associated KeyMap",
-    );
-    let result = match keymap.and_then(|km| km.map(any_object_from_node).transpose()) {
-        Ok(_) => load(),
+    let result = match read_assoc_keymap(node) {
+        Ok(assoc) => load(assoc),
         Err(e) => Err(e),
     };
     let recorded = node::take_read_error();
@@ -3020,6 +3050,43 @@ pub(crate) fn load_object<T>(node: &Node, load: impl FnOnce() -> AstResult<T>) -
     match (&node.item.0, result) {
         (Some(name), Err(e)) => Err(e.in_object_value(name)),
         (_, result) => result,
+    }
+}
+
+/// The associated KeyMap the Object part of `node` holds, read and checked
+/// as object.c `astLoadObject`, which every loader runs first, reads it.
+///
+/// # Errors
+///
+/// - The errors of loading the KeyMap, and C's error for an Object of a
+///   class that is not a KeyMap.
+/// - [`ErrorCode::Lderr`] for a Table or FitsTable, which C keeps as the
+///   KeyMap and the port cannot.
+// Port-only: C keeps any Object of a class derived from KeyMap there; the
+// port's associated KeyMap is a plain KeyMap. No C code stores a Table there.
+#[inline(never)]
+fn read_assoc_keymap(node: &Node) -> AstResult<AssocKeyMap> {
+    let object_part = node.section("Object");
+    let keymap = check_loaded(
+        object_part.get_object("KeyMap"),
+        "KeyMap",
+        false,
+        &node.class,
+        "associated KeyMap",
+    )?;
+    let Some(km_node) = keymap else {
+        return Ok(AssocKeyMap::default());
+    };
+    match *boxed_any_object_from_node(km_node)? {
+        AnyObject::KeyMap(km) => Ok(AssocKeyMap::loaded(Some(*km))),
+        _ => Err(AstError::new(
+            ErrorCode::Lderr,
+            format!(
+                "astLoad({}): The associated KeyMap read is a {}, which this port cannot keep \
+                 as one.",
+                node.class, km_node.class
+            ),
+        )),
     }
 }
 
@@ -3071,101 +3138,123 @@ pub(crate) fn check_loaded<'a>(
 /// Load a `T` and wrap it as an [`AnyObject`], in a frame of its own, as
 /// [`boxed_mapping`] does for the Mapping dispatch.
 #[inline(never)]
-fn wrapped<T: Serializable>(node: &Node, wrap: fn(T) -> AnyObject) -> AstResult<AnyObject> {
-    Ok(wrap(T::from_node(node)?))
+fn wrapped<T: Serializable + HasAssocKeyMap>(
+    node: &Node,
+    assoc: AssocKeyMap,
+    wrap: fn(T) -> AnyObject,
+) -> AstResult<AnyObject> {
+    let mut object = T::from_node(node)?;
+    *object.assoc_keymap_mut() = assoc;
+    Ok(wrap(object))
 }
 
 /// [`wrapped`] for a Mapping, applying the items every Mapping shares.
 #[inline(never)]
 fn wrapped_mapping<T: Serializable + Mapping>(
     node: &Node,
+    assoc: AssocKeyMap,
     wrap: fn(T) -> AnyObject,
 ) -> AstResult<AnyObject> {
-    Ok(wrap(load_mapping::<T>(node)?))
+    let mut map = load_mapping::<T>(node)?;
+    map.mapping_flags_mut().assoc = assoc;
+    Ok(wrap(map))
 }
 
-fn any_object_from_node_inner(node: &Node) -> AstResult<AnyObject> {
+fn any_object_from_node_inner(node: &Node, assoc: AssocKeyMap) -> AstResult<AnyObject> {
     match node.class.as_str() {
-        "UnitMap" => wrapped_mapping::<UnitMap>(node, AnyObject::UnitMap),
-        "ZoomMap" => wrapped_mapping::<ZoomMap>(node, AnyObject::ZoomMap),
-        "ShiftMap" => wrapped_mapping::<ShiftMap>(node, AnyObject::ShiftMap),
-        "MatrixMap" => wrapped_mapping::<MatrixMap>(node, AnyObject::MatrixMap),
-        "PermMap" => wrapped_mapping::<PermMap>(node, AnyObject::PermMap),
-        "WinMap" => wrapped_mapping::<WinMap>(node, AnyObject::WinMap),
-        "LutMap" => wrapped_mapping::<LutMap>(node, AnyObject::LutMap),
-        "PolyMap" => wrapped_mapping::<PolyMap>(node, AnyObject::PolyMap),
-        "ChebyMap" => wrapped_mapping::<ChebyMap>(node, AnyObject::ChebyMap),
-        "CmpMap" => wrapped_mapping::<CmpMap>(node, AnyObject::CmpMap),
-        "WcsMap" => wrapped_mapping::<WcsMap>(node, AnyObject::WcsMap),
-        "SlaMap" => wrapped_mapping::<SlaMap>(node, AnyObject::SlaMap),
-        "SpecMap" => wrapped_mapping::<SpecMap>(node, AnyObject::SpecMap),
-        "TimeMap" => wrapped_mapping::<TimeMap>(node, AnyObject::TimeMap),
-        "PcdMap" => wrapped_mapping::<PcdMap>(node, AnyObject::PcdMap),
-        "GrismMap" => wrapped_mapping::<GrismMap>(node, AnyObject::GrismMap),
-        "SphMap" => wrapped_mapping::<SphMap>(node, AnyObject::SphMap),
-        "UnitNormMap" => wrapped_mapping::<UnitNormMap>(node, AnyObject::UnitNormMap),
-        "XphMap" => wrapped_mapping::<XphMap>(node, AnyObject::XphMap),
-        "IntraMap" => wrapped_mapping::<IntraMap>(node, AnyObject::IntraMap),
-        "TranMap" => wrapped_mapping::<TranMap>(node, AnyObject::TranMap),
-        "RateMap" => wrapped_mapping::<RateMap>(node, AnyObject::RateMap),
-        "MathMap" => wrapped_mapping::<MathMap>(node, AnyObject::MathMap),
-        "SplineMap" => wrapped_mapping::<SplineMap>(node, AnyObject::SplineMap),
-        "DssMap" => wrapped_mapping::<DssMap>(node, AnyObject::DssMap),
-        "NormMap" => wrapped_mapping::<NormMap>(node, AnyObject::NormMap),
-        "SelectorMap" => wrapped_mapping::<SelectorMap>(node, AnyObject::SelectorMap),
-        "SwitchMap" => wrapped_mapping::<SwitchMap>(node, AnyObject::SwitchMap),
-        "Frame" => wrapped::<BasicFrame>(node, AnyObject::BasicFrame),
-        "SkyFrame" => wrapped::<SkyFrame>(node, AnyObject::SkyFrame),
-        "SpecFrame" => wrapped::<SpecFrame>(node, AnyObject::SpecFrame),
-        "DSBSpecFrame" => wrapped::<DSBSpecFrame>(node, AnyObject::DSBSpecFrame),
-        "TimeFrame" => wrapped::<TimeFrame>(node, AnyObject::TimeFrame),
-        "FluxFrame" => wrapped::<FluxFrame>(node, AnyObject::FluxFrame),
+        "UnitMap" => wrapped_mapping::<UnitMap>(node, assoc, AnyObject::UnitMap),
+        "ZoomMap" => wrapped_mapping::<ZoomMap>(node, assoc, AnyObject::ZoomMap),
+        "ShiftMap" => wrapped_mapping::<ShiftMap>(node, assoc, AnyObject::ShiftMap),
+        "MatrixMap" => wrapped_mapping::<MatrixMap>(node, assoc, AnyObject::MatrixMap),
+        "PermMap" => wrapped_mapping::<PermMap>(node, assoc, AnyObject::PermMap),
+        "WinMap" => wrapped_mapping::<WinMap>(node, assoc, AnyObject::WinMap),
+        "LutMap" => wrapped_mapping::<LutMap>(node, assoc, AnyObject::LutMap),
+        "PolyMap" => wrapped_mapping::<PolyMap>(node, assoc, AnyObject::PolyMap),
+        "ChebyMap" => wrapped_mapping::<ChebyMap>(node, assoc, AnyObject::ChebyMap),
+        "CmpMap" => wrapped_mapping::<CmpMap>(node, assoc, AnyObject::CmpMap),
+        "WcsMap" => wrapped_mapping::<WcsMap>(node, assoc, AnyObject::WcsMap),
+        "SlaMap" => wrapped_mapping::<SlaMap>(node, assoc, AnyObject::SlaMap),
+        "SpecMap" => wrapped_mapping::<SpecMap>(node, assoc, AnyObject::SpecMap),
+        "TimeMap" => wrapped_mapping::<TimeMap>(node, assoc, AnyObject::TimeMap),
+        "PcdMap" => wrapped_mapping::<PcdMap>(node, assoc, AnyObject::PcdMap),
+        "GrismMap" => wrapped_mapping::<GrismMap>(node, assoc, AnyObject::GrismMap),
+        "SphMap" => wrapped_mapping::<SphMap>(node, assoc, AnyObject::SphMap),
+        "UnitNormMap" => wrapped_mapping::<UnitNormMap>(node, assoc, AnyObject::UnitNormMap),
+        "XphMap" => wrapped_mapping::<XphMap>(node, assoc, AnyObject::XphMap),
+        "IntraMap" => wrapped_mapping::<IntraMap>(node, assoc, AnyObject::IntraMap),
+        "TranMap" => wrapped_mapping::<TranMap>(node, assoc, AnyObject::TranMap),
+        "RateMap" => wrapped_mapping::<RateMap>(node, assoc, AnyObject::RateMap),
+        "MathMap" => wrapped_mapping::<MathMap>(node, assoc, AnyObject::MathMap),
+        "SplineMap" => wrapped_mapping::<SplineMap>(node, assoc, AnyObject::SplineMap),
+        "DssMap" => wrapped_mapping::<DssMap>(node, assoc, AnyObject::DssMap),
+        "NormMap" => wrapped_mapping::<NormMap>(node, assoc, AnyObject::NormMap),
+        "SelectorMap" => wrapped_mapping::<SelectorMap>(node, assoc, AnyObject::SelectorMap),
+        "SwitchMap" => wrapped_mapping::<SwitchMap>(node, assoc, AnyObject::SwitchMap),
+        "Frame" => wrapped::<BasicFrame>(node, assoc, AnyObject::BasicFrame),
+        "SkyFrame" => wrapped::<SkyFrame>(node, assoc, AnyObject::SkyFrame),
+        "SpecFrame" => wrapped::<SpecFrame>(node, assoc, AnyObject::SpecFrame),
+        "DSBSpecFrame" => wrapped::<DSBSpecFrame>(node, assoc, AnyObject::DSBSpecFrame),
+        "TimeFrame" => wrapped::<TimeFrame>(node, assoc, AnyObject::TimeFrame),
+        "FluxFrame" => wrapped::<FluxFrame>(node, assoc, AnyObject::FluxFrame),
         "SpecFluxFrame" => {
-            wrapped::<SpecFluxFrame>(node, |v| AnyObject::SpecFluxFrame(Box::new(v)))
+            wrapped::<SpecFluxFrame>(node, assoc, |v| AnyObject::SpecFluxFrame(Box::new(v)))
         }
-        "CmpFrame" => wrapped::<CmpFrame>(node, AnyObject::CmpFrame),
-        "FrameSet" => wrapped::<FrameSet>(node, AnyObject::FrameSet),
-        "Plot" => wrapped::<Plot>(node, |v| AnyObject::Plot(Box::new(v))),
-        "Plot3D" => wrapped::<Plot3D>(node, |v| AnyObject::Plot3D(Box::new(v))),
+        "CmpFrame" => wrapped::<CmpFrame>(node, assoc, AnyObject::CmpFrame),
+        "FrameSet" => wrapped::<FrameSet>(node, assoc, AnyObject::FrameSet),
+        "Plot" => wrapped::<Plot>(node, assoc, |v| AnyObject::Plot(Box::new(v))),
+        "Plot3D" => wrapped::<Plot3D>(node, assoc, |v| AnyObject::Plot3D(Box::new(v))),
         // Regions.
-        "Circle" => wrapped::<Circle>(node, AnyObject::Circle),
-        "Box" => wrapped::<BoxRegion>(node, AnyObject::BoxRegion),
-        "Ellipse" => wrapped::<Ellipse>(node, AnyObject::Ellipse),
-        "Polygon" => wrapped::<Polygon>(node, AnyObject::Polygon),
-        "Interval" => wrapped::<Interval>(node, AnyObject::Interval),
-        "NullRegion" => wrapped::<NullRegion>(node, AnyObject::NullRegion),
-        "CmpRegion" => wrapped::<CmpRegion>(node, AnyObject::CmpRegion),
-        "PointList" => wrapped::<PointList>(node, AnyObject::PointList),
-        "Prism" => wrapped::<Prism>(node, AnyObject::Prism),
-        "Moc" => wrapped::<Moc>(node, AnyObject::Moc),
-        "StcResourceProfile" => wrapped::<StcResourceProfile>(node, AnyObject::StcResourceProfile),
-        "StcSearchLocation" => wrapped::<StcSearchLocation>(node, AnyObject::StcSearchLocation),
+        "Circle" => wrapped::<Circle>(node, assoc, AnyObject::Circle),
+        "Box" => wrapped::<BoxRegion>(node, assoc, AnyObject::BoxRegion),
+        "Ellipse" => wrapped::<Ellipse>(node, assoc, AnyObject::Ellipse),
+        "Polygon" => wrapped::<Polygon>(node, assoc, AnyObject::Polygon),
+        "Interval" => wrapped::<Interval>(node, assoc, AnyObject::Interval),
+        "NullRegion" => wrapped::<NullRegion>(node, assoc, AnyObject::NullRegion),
+        "CmpRegion" => wrapped::<CmpRegion>(node, assoc, AnyObject::CmpRegion),
+        "PointList" => wrapped::<PointList>(node, assoc, AnyObject::PointList),
+        "Prism" => wrapped::<Prism>(node, assoc, AnyObject::Prism),
+        "Moc" => wrapped::<Moc>(node, assoc, AnyObject::Moc),
+        "StcResourceProfile" => {
+            wrapped::<StcResourceProfile>(node, assoc, AnyObject::StcResourceProfile)
+        }
+        "StcSearchLocation" => {
+            wrapped::<StcSearchLocation>(node, assoc, AnyObject::StcSearchLocation)
+        }
         "StcCatalogEntryLocation" => {
-            wrapped::<StcCatalogEntryLocation>(node, AnyObject::StcCatalogEntryLocation)
+            wrapped::<StcCatalogEntryLocation>(node, assoc, AnyObject::StcCatalogEntryLocation)
         }
-        "StcObsDataLocation" => wrapped::<StcObsDataLocation>(node, AnyObject::StcObsDataLocation),
-        "KeyMap" => wrapped::<crate::keymap::KeyMap>(node, |v| AnyObject::KeyMap(Box::new(v))),
-        "Table" => wrapped::<crate::table::Table>(node, |v| AnyObject::Table(Box::new(v))),
-        "FitsTable" => {
-            wrapped::<crate::fitstable::FitsTable>(node, |v| AnyObject::FitsTable(Box::new(v)))
+        "StcObsDataLocation" => {
+            wrapped::<StcObsDataLocation>(node, assoc, AnyObject::StcObsDataLocation)
         }
-        "Channel" => wrapped::<crate::channel::NativeChannel>(node, |v| {
+        "KeyMap" => {
+            wrapped::<crate::keymap::KeyMap>(node, assoc, |v| AnyObject::KeyMap(Box::new(v)))
+        }
+        "Table" => wrapped::<crate::table::Table>(node, assoc, |v| AnyObject::Table(Box::new(v))),
+        "FitsTable" => wrapped::<crate::fitstable::FitsTable>(node, assoc, |v| {
+            AnyObject::FitsTable(Box::new(v))
+        }),
+        "Channel" => wrapped::<crate::channel::NativeChannel>(node, assoc, |v| {
             AnyObject::NativeChannel(Box::new(v))
         }),
-        "MocChan" => wrapped::<crate::channel::MocChan>(node, |v| AnyObject::MocChan(Box::new(v))),
-        "StcsChan" => {
-            wrapped::<crate::channel::StcsChan>(node, |v| AnyObject::StcsChan(Box::new(v)))
+        "MocChan" => {
+            wrapped::<crate::channel::MocChan>(node, assoc, |v| AnyObject::MocChan(Box::new(v)))
         }
-        "XmlChan" => wrapped::<crate::channel::XmlChan>(node, |v| AnyObject::XmlChan(Box::new(v))),
+        "StcsChan" => {
+            wrapped::<crate::channel::StcsChan>(node, assoc, |v| AnyObject::StcsChan(Box::new(v)))
+        }
+        "XmlChan" => {
+            wrapped::<crate::channel::XmlChan>(node, assoc, |v| AnyObject::XmlChan(Box::new(v)))
+        }
         "YamlChan" => {
-            wrapped::<crate::channel::YamlChan>(node, |v| AnyObject::YamlChan(Box::new(v)))
+            wrapped::<crate::channel::YamlChan>(node, assoc, |v| AnyObject::YamlChan(Box::new(v)))
         }
         "FitsChan" => {
-            wrapped::<crate::fitschan::FitsChan>(node, |v| AnyObject::FitsChan(Box::new(v)))
+            wrapped::<crate::fitschan::FitsChan>(node, assoc, |v| AnyObject::FitsChan(Box::new(v)))
         }
         // A PointSet, which the port does not load as an object of its own,
         // is still checked as C's loader checks it.
         "PointSet" => {
+            drop(assoc);
             read_pointset_node(node)?;
             Err(AstError::new(
                 ErrorCode::Lderr,

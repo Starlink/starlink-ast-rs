@@ -770,7 +770,7 @@ impl Serializable for DssMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("DSS plate fit mapping".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         node.push_double(
             "PltRA",
