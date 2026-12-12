@@ -1,0 +1,6 @@
+AST__BYAML
+astRead(YamlChan): Failed to find property 'crval' in a 'gwcs/fitswcs_imaging-1.0.0'.
+Error occurred when reading an ASDF 'fitswcs_imaging' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

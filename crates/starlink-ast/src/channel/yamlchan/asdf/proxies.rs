@@ -1,20 +1,28 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! The ASDF transforms read as a stand-in Mapping: `divide`.
+//! The ASDF transforms read as a stand-in Mapping: `divide` and
+//! `fitswcs_imaging`.
 //!
-//! AST has no Mapping that divides one transform by another, so a `divide`
-//! is read as a compound Mapping that does the same, and the transform's own
-//! description is kept in the Mapping's associated KeyMap under the key
-//! `PROXY_TYPE` and the keys of its operands, from which a writer can give
-//! back the transform rather than the Mappings that stand in for it.
+//! AST has no Mapping that divides one transform by another, or that is a
+//! FITS-WCS imaging projection with its parameters, so each is read as a
+//! compound Mapping that does the same, and the transform's own description
+//! is kept in the Mapping's associated KeyMap under the key `PROXY_TYPE` and
+//! the keys of its parameters, from which a writer can give back the
+//! transform rather than the Mappings that stand in for it.
 //!
 //! A `divide` of transforms A and B copies its inputs to both, applies the
 //! two in parallel, interleaves their outputs and divides each output of A
 //! by the matching output of B with a MathMap; A and B are kept as
 //! `DIVIDE_MAPA` and `DIVIDE_MAPB`.
+//! A `fitswcs_imaging` subtracts `crpix`, applies `pc` and `cdelt`, projects
+//! with its sky projection and rotates to `crval`, the native longitude of
+//! the celestial pole being 180 degrees; the simplified Mapping carries the
+//! Ident `fitswcs_imaging`, which keeps it whole when the Mapping that holds
+//! it is simplified, and its parameters are kept as `FITSWCS_CRPIX`,
+//! `FITSWCS_CRVAL`, `FITSWCS_CDELT`, `FITSWCS_PC` and `FITSWCS_PROJ`.
 
-// C: yamlchan.c `ReadDivide` (:7662).
+// C: yamlchan.c `ReadDivide` (:7662) and `ReadFitswcsImaging` (:10557).
 //
 // C stores the operands in the KeyMap by reference, shared with the CmpMap
 // that applies them; the port stores copies, which are never changed through
@@ -22,21 +30,36 @@
 // size of the Mapping (`Size::holding`), as the walks that copy, drop and
 // dump it visit them.
 
-use crate::error::{AstResult, ErrorCode};
+use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::KeyMap;
 use crate::keymap::assoc::HasAssocKeyMap;
-use crate::mappings::{CmpMap, Composition, DynMapping, MathMap, PermMap};
+use crate::mappings::{
+    CmpMap, Composition, DynMapping, Mapping, MathMap, MatrixMap, PermMap, ShiftMap, SphMap,
+};
+use crate::pal;
 use crate::serial::AnyObject;
 
-use super::class::get1_a;
-use super::simple::{fits_in_series, in_context, series};
-use super::{AsdfReader, Nested, Size, expect_class, read_error, read_transform};
+use super::class::{get0_a, get1_a};
+use super::simple::{
+    AngleUnit, fits_in_series, in_context, matrix_map, read_sky_projection, required, series,
+    zoom_map,
+};
+use super::values::read_ndarray;
+use super::{AsdfReader, DD2R, DR2D, Nested, Size, expect_class, read_error, read_transform};
 
 /// The function a `divide` applies to each pair of outputs, and its inverse,
 /// which is not defined.
 // C: DIVIDE_1D_FWD and DIVIDE_1D_INV.
 const DIVIDE_1D_FWD: [&str; 1] = ["q=p/r"];
 const DIVIDE_1D_INV: [&str; 2] = ["p", "r"];
+
+/// The Ident of the Mapping a `fitswcs_imaging` is read as.
+// C: FITSWCS_IDENT.
+const FITSWCS_IDENT: &str = "fitswcs_imaging";
+
+/// `pi / 2`.
+// C: AST__DPIBY2.
+const DPIBY2: f64 = std::f64::consts::FRAC_PI_2;
 
 /// The Mapping the ASDF `divide` transform `km` describes: the outputs of
 /// its first transform divided by those of its second, both applied to the
@@ -71,8 +94,10 @@ fn divide_operands(km: &KeyMap) -> AstResult<(&KeyMap, &KeyMap)> {
     let maps = get1_a(km, "forward", false, 2)?.unwrap_or_default();
     match maps[..] {
         [a, b] => Ok((a, b)),
-        // Port-only: `forward` has two values, and `get1_a` has given an
-        // error unless both are mappings.
+        // Port-only, for a state that cannot occur: `forward` has been found
+        // to hold two values, and `get1_a`, asked for two, gives both or an
+        // error, as C's `Get1A` fills both elements of `map_kms` or reports
+        // an error (yamlchan.c:7744-7753, :3515).
         _ => Err(read_error(
             ErrorCode::Inter,
             "A divide's 'forward' property does not hold two transforms (internal AST \
@@ -121,6 +146,10 @@ fn divided(mapa: Nested, mapb: Nested) -> AstResult<Nested> {
         AnyObject::from_mapping(mapa.map.as_ref()),
         AnyObject::from_mapping(mapb.map.as_ref()),
     );
+    // Port-only, for a state that cannot occur: C stores any Object in a
+    // KeyMap (yamlchan.c:7849-7850), and `AnyObject::from_mapping` wraps
+    // every Mapping but one of a class defined outside this library, which
+    // no transform reader builds.
     let (Some(copy_a), Some(copy_b)) = copies else {
         return Err(read_error(
             ErrorCode::Inter,
@@ -165,6 +194,129 @@ fn division_map() -> AstResult<MathMap> {
     mm.set_simp_fi(false);
     mm.set_simp_if(false);
     Ok(mm)
+}
+
+/// The Mapping the gwcs `fitswcs_imaging` transform `km` describes: the
+/// FITS-WCS celestial transformation from pixel coordinates to longitude and
+/// latitude in degrees, with the parameters kept in its associated KeyMap.
+///
+/// # Errors
+///
+/// - [`ErrorCode::Byaml`] if `km` is not a `fitswcs_imaging`, if `crpix`,
+///   `crval` or `cdelt` is not an array of two values, or `pc` not a 2x2
+///   matrix, and for the errors of reading each and the projection.
+/// - [`ErrorCode::Mtrmt`] if `pc` or `cdelt` holds only bad values.
+// C: ReadFitswcsImaging (:10557). A KeyMap of another class gives C's error
+// without the context of the reader, as C returns before adding it.
+pub(super) fn read_fitswcs_imaging(km: &KeyMap) -> AstResult<DynMapping> {
+    expect_class(km, "fitswcs_imaging", |class| {
+        format!("Expected KeyMap to hold an ASDF fitswcs_imaging transform but got a {class}")
+    })?;
+    in_context("fitswcs_imaging", read_fitswcs_imaging_inner(km))
+}
+
+fn read_fitswcs_imaging_inner(km: &KeyMap) -> AstResult<DynMapping> {
+    let crpix = fitswcs_vector(km, "crpix")?;
+    let crval = fitswcs_vector(km, "crval")?;
+    let cdelt = fitswcs_vector(km, "cdelt")?;
+    let pc = read_ndarray(property(km, "pc")?, 2)?;
+    if pc.dims != [2, 2] {
+        return Err(read_error(
+            ErrorCode::Byaml,
+            "'pc' in an ASDF fitswcs_imaging transform must be a 2x2 matrix.",
+        ));
+    }
+
+    let shift = ShiftMap::new(vec![-crpix[0], -crpix[1]])?;
+    let pcmap = matrix_map(2, 2, pc.values.clone())?;
+    let scale = diagonal_matrix_map(&cdelt)?;
+    let proj = read_sky_projection(property(km, "projection")?, AngleUnit::Rad, AngleUnit::Rad)?;
+
+    // The rotation from native spherical coordinates to celestial ones, the
+    // ZXZ Euler rotation of GWCS's RotateNative2Celestial with the native
+    // longitude of the celestial pole at 180 degrees.
+    let phi = DPIBY2;
+    let theta = (crval[1] * DD2R) - DPIBY2;
+    let psi = -(DPIBY2 + (crval[0] * DD2R));
+    let n2cmat = pal::deuler("ZXZ", phi, theta, psi);
+
+    let zmin = zoom_map(2, DD2R)?;
+    let mut sphinv = SphMap::new();
+    sphinv.invert();
+    let n2cmap = matrix_map(3, 3, n2cmat.concat())?;
+    let sphfwd = SphMap::new();
+    let zmout = zoom_map(2, DR2D)?;
+    let rot = series(Box::new(sphinv), Box::new(n2cmap))?;
+    let rot = series(Box::new(rot), Box::new(sphfwd))?;
+    let rot = series(Box::new(rot), Box::new(zmout))?;
+
+    // Port-only, for a state that cannot occur: C stores the projection
+    // Mapping in a KeyMap whatever it is (yamlchan.c:10811), and
+    // `AnyObject::from_mapping` wraps every Mapping but one of a class
+    // defined outside this library, which `read_sky_projection` never builds.
+    let proj_copy = AnyObject::from_mapping(proj.as_ref()).ok_or_else(|| {
+        read_error(
+            ErrorCode::Inter,
+            "A sky projection cannot be stored in a KeyMap (internal AST programming error).",
+        )
+    })?;
+    let result = series(Box::new(shift), Box::new(pcmap))?;
+    let result = series(Box::new(result), Box::new(scale))?;
+    let result = series(Box::new(result), Box::new(zmin))?;
+    let result = series(Box::new(result), proj)?;
+    let result: DynMapping = Box::new(series(Box::new(result), Box::new(rot))?);
+    let mut result = result.simplify()?;
+
+    let pkm = result.assoc_keymap_mut().get_or_create();
+    pkm.put_0c("PROXY_TYPE", "fitswcs_imaging", None)?;
+    pkm.put_1d("FITSWCS_CRPIX", &crpix, None)?;
+    pkm.put_1d("FITSWCS_CRVAL", &crval, None)?;
+    pkm.put_1d("FITSWCS_CDELT", &cdelt, None)?;
+    pkm.put_1d("FITSWCS_PC", &pc.values, None)?;
+    pkm.put_0a("FITSWCS_PROJ", proj_copy, None)?;
+    result.set_ident(FITSWCS_IDENT);
+    Ok(result)
+}
+
+/// The mapping held as the property `name` of `km`, which must be there.
+fn property<'k>(km: &'k KeyMap, name: &str) -> AstResult<&'k KeyMap> {
+    required(get0_a(km, name, false, None)?)
+}
+
+/// The two values of the ndarray held as the property `name` (`crpix`,
+/// `crval` or `cdelt`) of the `fitswcs_imaging` `km`.
+fn fitswcs_vector(km: &KeyMap, name: &str) -> AstResult<Vec<f64>> {
+    let array = read_ndarray(property(km, name)?, 1)?;
+    // C tests the length of the first axis, which a read array of one axis
+    // always has.
+    if array.dims.first() != Some(&2) {
+        return Err(read_error(
+            ErrorCode::Byaml,
+            &format!(
+                "'{name}' in an ASDF fitswcs_imaging transform must be a 1-D array of length 2."
+            ),
+        ));
+    }
+    Ok(array.values)
+}
+
+/// The diagonal 2x2 MatrixMap whose diagonal is `diag`, an element that is
+/// not finite stored as bad.
+///
+/// # Errors
+///
+/// [`ErrorCode::Mtrmt`] if every element is bad, with C's message.
+fn diagonal_matrix_map(diag: &[f64]) -> AstResult<MatrixMap> {
+    if diag
+        .iter()
+        .all(|&v| !v.is_finite() || v == crate::constants::BAD_VALUE)
+    {
+        return Err(AstError::new(
+            ErrorCode::Mtrmt,
+            "astInitMatrixMap(MatrixMap): Supplied matrix contains only bad values.",
+        ));
+    }
+    MatrixMap::diagonal(2, 2, diag)
 }
 
 #[cfg(test)]

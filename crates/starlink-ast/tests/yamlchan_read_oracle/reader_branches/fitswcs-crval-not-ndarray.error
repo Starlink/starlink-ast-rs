@@ -1,0 +1,7 @@
+AST__BYAML
+astRead(YamlChan): Expected KeyMap to hold an ASDF ndarray but got a 
+Error occurred when reading an ASDF 'ndarray' object.
+Error occurred when reading an ASDF 'fitswcs_imaging' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

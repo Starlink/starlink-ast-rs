@@ -1,0 +1,6 @@
+AST__BYAML
+astRead(YamlChan): 'pc' in an ASDF fitswcs_imaging transform must be a 2x2 matrix.
+Error occurred when reading an ASDF 'fitswcs_imaging' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

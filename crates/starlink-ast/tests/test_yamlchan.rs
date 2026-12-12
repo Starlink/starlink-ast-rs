@@ -29,13 +29,12 @@
 //!   `test_earthlocation`, `test_write_unsupported_frame` and
 //!   `test_zenithal_perspective_roundtrip`.
 //! - The NATIVE encoding: `test_native_encoding_roundtrip`.
-//! - `test_divide_roundtrip` is `divide`, without the writes: it reads the
+//! - `test_divide_roundtrip`, `test_fitswcs_imaging_roundtrip` and
+//!   `test_fitswcs_imaging_handbuilt` are `divide`, `fitswcs_imaging` and
+//!   `fitswcs_imaging_handbuilt`, each without the writes: `divide` reads the
 //!   divide C builds by hand, as an ASDF document of the same transforms,
-//!   and checks its outputs as C checks the Mapping read back.
-//! - Reading the transform that needs the Object's associated KeyMap, and
-//!   writing: `test_fitswcs_imaging_roundtrip` and
-//!   `test_fitswcs_imaging_handbuilt`. The read of `fitswcs_imaging.asdf` is
-//!   `fitswcs_imaging`, which is ignored for that reason.
+//!   and checks its outputs as C checks the Mapping read back;
+//!   `fitswcs_imaging_handbuilt` checks the Mapping C builds by hand.
 //!
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
@@ -1240,12 +1239,63 @@ fn check_fitswcs_imaging(fs: &starlink_ast::frames::FrameSet) {
 /// A gwcs `fitswcs_imaging` transform.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-#[cfg_attr(
-    not(ast_dist_tier = "cutdown"),
-    ignore = "the fitswcs_imaging transform reader needs the Object's associated KeyMap"
-)]
 fn fitswcs_imaging() {
     check_fitswcs_imaging(&read_program_fixture("fitswcs_imaging.asdf"));
+}
+
+/// A chain of Mappings of the same form as a `fitswcs_imaging` (shift by
+/// -crpix, the pc matrix, the cdelt scale, a TAN projection and the native
+/// to celestial rotation), built by hand with the parameters of
+/// `fitswcs_imaging.asdf`, gives the same positions.
+#[test]
+fn fitswcs_imaging_handbuilt() {
+    use ndarray::Array2;
+    use starlink_ast::frames::{BasicFrameBuilder, FrameSet, SkyFrame, SkySystem};
+    use starlink_ast::mappings::{
+        CmpMap, Composition, DynMapping, MatrixMap, ShiftMap, SphMap, WcsMap, WcsProjection,
+        ZoomMap,
+    };
+    let dd2r = std::f64::consts::PI / 180.0;
+    let cdelt = [1.5277777777777777e-05, 1.5277777777777777e-05];
+    let crval = [270.0_f64, 64.6023730065];
+    let negcrpix = vec![-12099.5, 88700.5];
+    let pc = [1.0, 0.0, -0.0, 1.0];
+
+    // The native to celestial rotation for a native longitude of the
+    // celestial pole of 180 degrees is Rz(crval[0]) * Ry(90 - crval[1]),
+    // acting on unit Cartesian vectors.
+    let (sa, ca) = (crval[0] * dd2r).sin_cos();
+    let (sd, cd) = (crval[1] * dd2r).sin_cos();
+    let rot = [ca * sd, -sa, ca * cd, sa * sd, ca, sa * cd, -cd, 0.0, sd];
+
+    let mut tan = WcsMap::new(2, WcsProjection::Tan, 1, 2).unwrap();
+    tan.invert();
+    let mut sphinv = SphMap::new();
+    sphinv.invert();
+    let parts: Vec<DynMapping> = vec![
+        Box::new(ShiftMap::new(negcrpix).unwrap()),
+        Box::new(MatrixMap::new(Array2::from_shape_vec((2, 2), pc.to_vec()).unwrap()).unwrap()),
+        Box::new(MatrixMap::diagonal(2, 2, &cdelt).unwrap()),
+        Box::new(ZoomMap::new(2, dd2r).unwrap()),
+        Box::new(tan),
+        Box::new(sphinv),
+        Box::new(MatrixMap::new(Array2::from_shape_vec((3, 3), rot.to_vec()).unwrap()).unwrap()),
+        Box::new(SphMap::new()),
+    ];
+    let map = parts
+        .into_iter()
+        .reduce(|a, b| Box::new(CmpMap::new(a, b, Composition::Series).unwrap()))
+        .unwrap();
+
+    let pix = BasicFrameBuilder::new(2).domain("PIXEL").build().unwrap();
+    let mut fs = FrameSet::new(Box::new(pix));
+    fs.add_frame(
+        starlink_ast::frames::FrameRef::Base,
+        map,
+        Box::new(SkyFrame::new(SkySystem::Icrs)),
+    )
+    .unwrap();
+    check_fitswcs_imaging(&fs);
 }
 
 /// The divide the C test builds by hand, A / B with A the identity on

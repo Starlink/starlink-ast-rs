@@ -18,7 +18,10 @@ use crate::keymap::{AstType, KeyMap, SortBy};
 use crate::units::unit_mapper;
 
 use super::super::tree::SEQ_TYPE;
-use super::class::{NULL_TEXT, get0_a, get0_c, get0_d, get1_d, map_get0a, scan_int, starts_like};
+use super::class::{
+    NULL_TEXT, error_naming_class, get0_a, get0_c, get0_d, get1_d, is_a, map_get0a, scan_int,
+    starts_like,
+};
 use super::{MXDIM, c_int, expect_class, read_error, report_after};
 
 /// An array of numbers: its values, the first axis varying fastest, and the
@@ -160,10 +163,40 @@ pub(super) fn read_ndarray(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'ndarray' object."))
 }
 
+/// The text of the error for an ndarray without inline values.
+const NO_DATA: &str = "ndarray has no 'data' entry - AST can only handle ndarrays that are \
+    defined inline.";
+
+// C carries on after a class test that passes with an error (an ndarray of a
+// version it refuses): its tests for `source` and `data` then find neither,
+// as KeyMap lookups report no key once the status is set, and it reports the
+// missing `data` after the class test's error.
 fn read_ndarray_inner(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
-    expect_class(km, "ndarray", |class| {
-        format!("Expected KeyMap to hold an ASDF ndarray but got a {class}")
-    })?;
+    match is_a(km, "ndarray") {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(error_naming_class(km, ErrorCode::Byaml, |class| {
+                format!("Expected KeyMap to hold an ASDF ndarray but got a {class}")
+            }));
+        }
+        Err(e) if e.passed => {
+            return Err(report_after(
+                e.err,
+                ErrorCode::Byaml,
+                &format!("astRead(YamlChan): {NO_DATA}"),
+            ));
+        }
+        Err(e) => {
+            return Err(report_after(
+                e.err,
+                ErrorCode::Byaml,
+                &format!(
+                    "astRead(YamlChan): Expected KeyMap to hold an ASDF ndarray but got a \
+                     {NULL_TEXT}"
+                ),
+            ));
+        }
+    }
     if km.map_has_key("source")? {
         return Err(read_error(
             ErrorCode::Byaml,
@@ -172,11 +205,7 @@ fn read_ndarray_inner(km: &KeyMap, mxdim: usize) -> AstResult<NdArray> {
         ));
     }
     if !km.map_has_key("data")? {
-        return Err(read_error(
-            ErrorCode::Byaml,
-            "ndarray has no 'data' entry - AST can only handle ndarrays that are defined \
-             inline.",
-        ));
+        return Err(read_error(ErrorCode::Byaml, NO_DATA));
     }
     if km.map_type("data")? == AstType::Object {
         match get0_a(km, "data", true, None)? {

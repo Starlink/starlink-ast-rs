@@ -316,64 +316,44 @@ pub(super) fn yaml_to_ast(
     ))
 }
 
-/// The start of the message of the error for a transform whose reader this
-/// port does not have yet.
-pub(super) const NOT_YET_PORTED: &str = "astRead(YamlChan): This port cannot yet read";
-
-/// The error for an ASDF transform of the class `class` whose reader this
-/// port does not have yet, [`ErrorCode::Inter`] with a message no C error
-/// has.
-fn not_yet_ported(class: &str) -> AstError {
-    AstError::new(
-        ErrorCode::Inter,
-        format!("{NOT_YET_PORTED} an ASDF '{class}'."),
-    )
-}
-
 /// A reader of one class of ASDF transform.
 type TransformReader = fn(&mut AsdfReader, &KeyMap) -> AstResult<Nested>;
 
 /// The transform classes other than the sky projections, in the order the
-/// reader tests them, each with its reader, or `None` for a class whose
-/// reader this port does not have yet.
+/// reader tests them, each with its reader.
 // C: the chain of class tests in ReadTransform (:10985), after
 // IsASkyProjection.
-const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
-    (&IDENTITY, Some(|_, km| leaf(read_identity(km)))),
-    (&SCALE, Some(|_, km| leaf(simple::read_scale(km)))),
-    (
-        &MULTIPLY_SCALE,
-        Some(|_, km| leaf(simple::read_multiply_scale(km))),
-    ),
-    (&REMAP_AXES, Some(|_, km| leaf(simple::read_remap_axes(km)))),
-    (&SHIFT, Some(|_, km| leaf(simple::read_shift(km)))),
-    (&COMPOSE, Some(compound::read_compose)),
-    (&CONCATENATE, Some(compound::read_concatenate)),
-    (&CONSTANT, Some(|_, km| leaf(simple::read_constant(km)))),
-    (&DIVIDE, Some(proxies::read_divide)),
-    (&FIX_INPUTS, Some(compound::read_fix_inputs)),
-    (&AFFINE, Some(|_, km| leaf(simple::read_affine(km)))),
-    (&ROTATE2D, Some(|_, km| leaf(simple::read_rotate2d(km)))),
-    (
-        &ROTATE_SEQUENCE_3D,
-        Some(|_, km| leaf(simple::read_rotate_sequence_3d(km))),
-    ),
-    (&ROTATE3D, Some(|_, km| leaf(simple::read_rotate3d(km)))),
-    (&LINEAR1D, Some(|_, km| leaf(simple::read_linear1d(km)))),
-    (
-        &ORTHO_POLYNOMIAL,
-        Some(|_, km| leaf(compound::read_ortho_polynomial(km))),
-    ),
-    (&PLANAR2D, Some(|_, km| leaf(simple::read_planar2d(km)))),
-    (
-        &POLYNOMIAL,
-        Some(|_, km| leaf(compound::read_polynomial(km))),
-    ),
-    (
-        &SPHERICAL_CARTESIAN,
-        Some(|_, km| leaf(simple::read_spherical_cartesian(km))),
-    ),
-    (&FITSWCS_IMAGING, None),
+const TRANSFORM_READERS: &[(&ClassTest, TransformReader)] = &[
+    (&IDENTITY, |_, km| leaf(read_identity(km))),
+    (&SCALE, |_, km| leaf(simple::read_scale(km))),
+    (&MULTIPLY_SCALE, |_, km| {
+        leaf(simple::read_multiply_scale(km))
+    }),
+    (&REMAP_AXES, |_, km| leaf(simple::read_remap_axes(km))),
+    (&SHIFT, |_, km| leaf(simple::read_shift(km))),
+    (&COMPOSE, compound::read_compose),
+    (&CONCATENATE, compound::read_concatenate),
+    (&CONSTANT, |_, km| leaf(simple::read_constant(km))),
+    (&DIVIDE, proxies::read_divide),
+    (&FIX_INPUTS, compound::read_fix_inputs),
+    (&AFFINE, |_, km| leaf(simple::read_affine(km))),
+    (&ROTATE2D, |_, km| leaf(simple::read_rotate2d(km))),
+    (&ROTATE_SEQUENCE_3D, |_, km| {
+        leaf(simple::read_rotate_sequence_3d(km))
+    }),
+    (&ROTATE3D, |_, km| leaf(simple::read_rotate3d(km))),
+    (&LINEAR1D, |_, km| leaf(simple::read_linear1d(km))),
+    (&ORTHO_POLYNOMIAL, |_, km| {
+        leaf(compound::read_ortho_polynomial(km))
+    }),
+    (&PLANAR2D, |_, km| leaf(simple::read_planar2d(km))),
+    (&POLYNOMIAL, |_, km| leaf(compound::read_polynomial(km))),
+    (&SPHERICAL_CARTESIAN, |_, km| {
+        leaf(simple::read_spherical_cartesian(km))
+    }),
+    (&FITSWCS_IMAGING, |_, km| {
+        leaf(proxies::read_fitswcs_imaging(km))
+    }),
 ];
 
 /// The Mapping the ASDF transform `km` describes, named by its `name`.
@@ -384,8 +364,7 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
 /// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
 /// - The errors of the transform's reader.
-// C: ReadTransform (:10985). The `fitswcs_imaging` class has no reader here
-// yet: it gives the error of `not_yet_ported`.
+// C: ReadTransform (:10985).
 pub(super) fn read_transform(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     read_transform_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
@@ -411,35 +390,24 @@ fn transform_reader(km: &KeyMap) -> AstResult<TransformReader> {
     })?;
     let class = get_asdf_class(km)?;
     let c = class.as_str();
-    let reader: Option<TransformReader> = if is_a_sky_projection(c)? {
-        Some(|_, km| {
+    if is_a_sky_projection(c)? {
+        return Ok(|_, km| {
             leaf(simple::read_sky_projection(
                 km,
                 AngleUnit::Deg,
                 AngleUnit::Deg,
             ))
-        })
-    } else {
-        let mut found = None;
-        for (test, reader) in TRANSFORM_READERS {
-            if is_a_leaf(test, c)? {
-                found = Some(*reader);
-                break;
-            }
+        });
+    }
+    for (test, reader) in TRANSFORM_READERS {
+        if is_a_leaf(test, c)? {
+            return Ok(*reader);
         }
-        match found {
-            Some(reader) => reader,
-            None => {
-                return Err(read_error(
-                    ErrorCode::Byaml,
-                    &format!(
-                        "The '{c}' class of ASDF transform is not currently supported by AST."
-                    ),
-                ));
-            }
-        }
-    };
-    reader.ok_or_else(|| not_yet_ported(c))
+    }
+    Err(read_error(
+        ErrorCode::Byaml,
+        &format!("The '{c}' class of ASDF transform is not currently supported by AST."),
+    ))
 }
 
 /// Give `result`, read from the transform `km`, the transform's `name`, and
@@ -747,14 +715,6 @@ mod tests {
             "astRead(YamlChan): Expected KeyMap to hold a transform but got a \
              asdf/transform/healpix-1.2.0"
         );
-    }
-
-    #[test]
-    fn a_transform_without_a_reader_is_marked_as_not_ported() {
-        let km = tree("t: !s!gwcs/fitswcs_imaging-1.0.0 {}");
-        let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
-        assert_eq!(err.code(), ErrorCode::Inter);
-        assert!(err.message().starts_with(NOT_YET_PORTED));
     }
 
     #[test]

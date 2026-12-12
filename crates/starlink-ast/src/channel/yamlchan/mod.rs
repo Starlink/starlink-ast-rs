@@ -81,11 +81,15 @@
 //!   `fix_inputs`, `affine`, `rotate2d`, `rotate_sequence_3d`, `rotate3d`,
 //!   `linear1d`, `ortho_polynomial`, `planar2d`,
 //!   `polynomial` and `spherical_cartesian`, and every sky projection.
-//! - A `divide` or `fitswcs_imaging` transform is not read yet: a step that
-//!   has one fails with [`ErrorCode::Inter`], whose message says that the
-//!   port cannot yet read it.
-//!   Both keep their operands in the Object's associated KeyMap, which this
-//!   port does not carry.
+//! - A `divide` or `fitswcs_imaging` transform, which AST has no Mapping
+//!   for, is read as Mappings that do the same: a `divide` as its two
+//!   transforms applied to copies of the inputs and their outputs divided
+//!   pair by pair, and a `fitswcs_imaging` as the shift, matrices, sky
+//!   projection and rotation of the FITS-WCS celestial transformation,
+//!   simplified, with the Ident `fitswcs_imaging`.
+//!   Each Mapping keeps the transform's description in its associated
+//!   KeyMap, the copies of a `divide`'s two transforms counting towards the
+//!   limits on the Mappings a read builds.
 //! - An `ortho_polynomial` is read as a Chebyshev polynomial whatever its
 //!   `polynomial_type`: a Legendre or Hermite polynomial is read, without an
 //!   error, as the Chebyshev polynomial with the same coefficients, as in the

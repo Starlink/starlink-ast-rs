@@ -63,13 +63,6 @@ pub(super) enum AngleUnit {
     /// Degrees, as ASDF gives angles.
     Deg,
     /// Radians, as a WcsMap gives them.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "only the reader of fitswcs_imaging asks for radians"
-        )
-    )]
     Rad,
 }
 
@@ -89,7 +82,7 @@ pub(super) fn in_context<T>(class: &str, result: AstResult<T>) -> AstResult<T> {
 
 /// A ZoomMap of `ncoord` coordinates and the factor `factor`, failing as C's
 /// constructor fails for a factor of zero.
-fn zoom_map(ncoord: usize, factor: f64) -> AstResult<ZoomMap> {
+pub(super) fn zoom_map(ncoord: usize, factor: f64) -> AstResult<ZoomMap> {
     if factor == 0.0 {
         return Err(AstError::new(
             ErrorCode::Zoomi,
@@ -366,7 +359,7 @@ fn read_planar2d_inner(km: &KeyMap) -> AstResult<DynMapping> {
 /// # Errors
 ///
 /// [`ErrorCode::Mtrmt`] if every element is bad, with C's message.
-fn matrix_map(nout: usize, nin: usize, values: Vec<f64>) -> AstResult<MatrixMap> {
+pub(super) fn matrix_map(nout: usize, nin: usize, values: Vec<f64>) -> AstResult<MatrixMap> {
     let values: Vec<f64> = values
         .into_iter()
         .map(|v| if v.is_finite() { v } else { BAD_VALUE })
@@ -659,6 +652,10 @@ fn read_affine_inner(km: &KeyMap) -> AstResult<DynMapping> {
 
 /// The mapping a required property holds, which a getter asked to report
 /// its absence never leaves absent.
+// Port-only, for a state that cannot occur: every caller passes the result
+// of `get0_a` with `usedef` false, which gives an error for an absent
+// property as C's `Get0A` reports one when `usedef` is zero
+// (yamlchan.c:3204, :3268), so C has no absent value to handle.
 pub(super) fn required(km: Option<&KeyMap>) -> AstResult<&KeyMap> {
     km.ok_or_else(|| {
         read_error(
