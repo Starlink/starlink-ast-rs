@@ -73,6 +73,7 @@ levenberg-marquardt.workspace = true
 nalgebra.workspace = true
 ndarray.workspace = true
 quick-xml.workspace = true
+saphyr-parser.workspace = true
 smallvec.workspace = true
 wide = { version = "0.7", optional = true }
 tracing = { workspace = true, optional = true }
