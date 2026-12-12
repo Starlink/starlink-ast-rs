@@ -14,7 +14,8 @@
 use starlink_ast::AnyObject;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::constants::{
-    MAX_EXPRESSION_NESTING, MAX_NATIVE_NESTING, MAX_STCS_NESTING, MAX_UNIT_NESTING, MAX_XML_NESTING,
+    MAX_EXPRESSION_NESTING, MAX_NATIVE_NESTING, MAX_STCS_NESTING, MAX_UNIT_NESTING,
+    MAX_XML_NESTING, MAX_YAML_NESTING,
 };
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, FluxFrame, Frame};
@@ -22,7 +23,7 @@ use starlink_ast::from_native_string;
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{CmpMap, Composition, MathMap, TranMap, UnitMap};
 use starlink_ast::regions::{CircleBuilder, CmpOperator, CmpRegionBuilder};
-use starlink_ast::{Channel, Encoding, FitsChan, StcsChan, XmlChan};
+use starlink_ast::{Channel, Encoding, FitsChan, StcsChan, XmlChan, YamlChan};
 
 /// Far deeper than any reader's limit.
 const DEEP: usize = 100_000;
@@ -396,4 +397,35 @@ fn an_xml_document_nested_to_the_limit_reads() {
         read_xml(text, false),
         Ok(Some(AnyObject::CmpMap(_)))
     ));
+}
+
+/// An ASDF document whose mappings, the top-level one included, nest
+/// `depth` deep; its tagged mapping makes it ASDF.
+fn nested_yaml(depth: usize) -> String {
+    format!(
+        "%YAML 1.1\n---\nb: !<tag:stsci.edu:asdf/core/software-1.0.0> {{name: x}}\na: {}1{}\n...\n",
+        "{a: ".repeat(depth - 1),
+        "}".repeat(depth - 1)
+    )
+}
+
+/// What a YamlChan reading `text` gives, read on a small stack.
+fn read_yaml(text: String) -> AstResult<Option<AnyObject>> {
+    on_small_stack(move || YamlChan::from_string(&text).read())
+}
+
+#[test]
+fn a_yaml_document_nested_beyond_the_limit_is_refused() {
+    let err = read_yaml(nested_yaml(MAX_YAML_NESTING + 1)).unwrap_err();
+    assert_refused(&err, ErrorCode::Yaml, MAX_YAML_NESTING);
+    let err = read_yaml(nested_yaml(DEEP)).unwrap_err();
+    assert_refused(&err, ErrorCode::Yaml, MAX_YAML_NESTING);
+}
+
+/// A document nested to the limit is read; it holds no `wcs`, so the read
+/// finds no Object.
+#[test]
+fn a_yaml_document_nested_to_the_limit_reads() {
+    let err = read_yaml(nested_yaml(MAX_YAML_NESTING)).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Notmp, "{err}");
 }
