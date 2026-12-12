@@ -102,19 +102,24 @@ fn zoom_map(ncoord: usize, factor: f64) -> AstResult<ZoomMap> {
 /// The CmpMap applying `first` and then `second`, failing as C's
 /// constructor fails when their numbers of coordinates differ.
 pub(super) fn series(first: DynMapping, second: DynMapping) -> AstResult<CmpMap> {
-    if first.nout() != second.nin() {
+    fits_in_series(first.nout(), second.nin())?;
+    CmpMap::new(first, second, Composition::Series)
+}
+
+/// Check that a Mapping of `nout` outputs can be followed by one of `nin`
+/// inputs, failing as C's CmpMap constructor fails when it cannot.
+pub(super) fn fits_in_series(nout: usize, nin: usize) -> AstResult<()> {
+    if nout != nin {
         return Err(AstError::new(
             ErrorCode::Innco,
             format!(
-                "astInitCmpMap(CmpMap): The number of output coordinates per point ({}) for \
+                "astInitCmpMap(CmpMap): The number of output coordinates per point ({nout}) for \
                  the first Mapping supplied does not match the number of input coordinates \
-                 ({}) for the second Mapping.",
-                first.nout(),
-                second.nin()
+                 ({nin}) for the second Mapping."
             ),
         ));
     }
-    CmpMap::new(first, second, Composition::Series)
+    Ok(())
 }
 
 /// The index, among the space-separated words of `options`, of the option

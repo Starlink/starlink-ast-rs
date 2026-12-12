@@ -48,18 +48,6 @@ const NOT_YET_PORTED: &[(&str, &str)] = &[
         "the fitswcs_imaging transform reader, which needs the Object's associated KeyMap",
     ),
     (
-        "divide",
-        "the divide transform reader, which needs the Object's associated KeyMap",
-    ),
-    (
-        "corrupt-divide-no-forward",
-        "the divide transform reader, which needs the Object's associated KeyMap",
-    ),
-    (
-        "corrupt-divide-no-outputs",
-        "the divide transform reader, which needs the Object's associated KeyMap",
-    ),
-    (
         "corrupt-fitswcs-projection-version",
         "the fitswcs_imaging transform reader, which needs the Object's associated KeyMap",
     ),
