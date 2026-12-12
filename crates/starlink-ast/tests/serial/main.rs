@@ -80,3 +80,5 @@ mod test_table_oracle;
 mod test_xmlchan;
 #[path = "../test_xmlchan_corpus.rs"]
 mod test_xmlchan_corpus;
+#[path = "../test_yamlchan.rs"]
+mod test_yamlchan;

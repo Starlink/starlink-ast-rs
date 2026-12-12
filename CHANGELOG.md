@@ -9,6 +9,9 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: `YamlChan`, a Channel for YAML, with the `YamlEncoding`, `VerboseRead` and `PreserveName` attributes (`YamlChan::yaml_encoding`, `verbose_read` and `preserve_name`, with their `set_`, `test_` and `clear_` forms) and the `YamlEncoding` enum.
+  A YamlChan is saved and loaded in the Native encoding as the C library writes it (`AnyObject::YamlChan`); its `Indent` defaults to 2, and `YamlChan::set_indent` refuses a value outside 1 to 10 with `ErrorCode::Atser`.
+  Reading and writing Objects through it fail with `ErrorCode::Noyaml` for now.
 - `starlink-ast`: `Plot3D::frameset`, the FrameSet a Plot3D is, as `Plot::frameset` gives a Plot's.
 - `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.
 - `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.
