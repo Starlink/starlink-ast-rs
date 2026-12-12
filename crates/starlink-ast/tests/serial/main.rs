@@ -16,6 +16,8 @@ mod common;
 #[path = "../fuzz_entry/mod.rs"]
 mod fuzz_entry;
 
+#[path = "../test_assoc_keymap_oracle.rs"]
+mod test_assoc_keymap_oracle;
 #[path = "../test_channel.rs"]
 mod test_channel;
 #[path = "../test_channel_dump_oracle.rs"]

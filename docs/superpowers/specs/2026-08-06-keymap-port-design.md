@@ -25,6 +25,7 @@ It is a useful reference for API shape but not a basis for the port: it hand-rol
 
 - `Table` / `FitsTable` (`table.h:98` embeds `AstKeyMap` by value; designed-for, not built).
 - The Object-associated retained KeyMap (`object.c:1736`, `object.c:2480`).
+  Amended 2026-12-12: it was ported with the YamlChan readers that use it (`keymap::assoc`; rev 48 of `2026-04-20-rust-port-design.md`).
 - The C-ABI shim. `crates/starlink-ast-capi/src/lib.rs` is a one-line stub; there is nothing to extend yet.
 - Patching the C library. Three C bugs are recorded below and in `docs/issues/c-library-quirks.md`; the C patches are a separate follow-up.
 - Deciding whether the `Channel` subclasses carry `KeyMap` or `Node`. See "Deferred decisions".
@@ -441,6 +442,7 @@ Following the multi-file pattern already used by `regions/`.
   - the `map_len_c` expectations 4 / 0 / 5;
   - the `ConvertValue` conversion cases the C test exercises.
 - **`crates/starlink-ast/tests/test_objectkeymap.rs`** — port of `ast_tester/testobjectkeymap.c` (190 lines).
+  Amended 2026-12-12: the creation, copy and dump of the associated KeyMap that the C test checks are held by `test_assoc_keymap_oracle.rs` against a C probe, and by the unit tests of `keymap::assoc`, since the KeyMap has no public accessor to test through; `astGetObjSize` and `astSame` have no counterpart in the owned-value port.
 - **Round-trip property tests** asserting the two properties C lacks:
   - **idempotence** — `dump(read(dump(km))) == dump(km)`;
   - **insertion-order independence** — two KeyMaps built from the same entries in different orders dump identically.

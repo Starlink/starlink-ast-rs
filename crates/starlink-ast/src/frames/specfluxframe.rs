@@ -106,12 +106,15 @@ impl SpecFluxFrame {
     /// This SpecFluxFrame as the CmpFrame it is in C, for the methods it
     /// inherits from CmpFrame.
     pub(crate) fn as_cmp_frame(&self) -> super::CmpFrame {
-        super::CmpFrame::with_parts(
+        let mut cmp = super::CmpFrame::with_parts(
             Box::new(self.spec_frame.clone()),
             Box::new(self.flux_frame.clone()),
             self.perm(),
             self.attrs.clone(),
-        )
+        );
+        // A CmpFrame keeps its associated KeyMap with its Mapping flags.
+        cmp.mapping_flags.assoc = self.attrs.assoc.clone();
+        cmp
     }
 
     /// The SpecFrame and FluxFrame components.
@@ -903,6 +906,12 @@ impl Serializable for SpecFluxFrame {
         sff.swap = perm == [1, 0];
         sff.attrs = attrs;
         Ok(sff)
+    }
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for SpecFluxFrame {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.attrs.assoc
     }
 }
 

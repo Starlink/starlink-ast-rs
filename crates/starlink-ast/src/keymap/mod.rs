@@ -12,6 +12,7 @@
 // bucket table. C's table arithmetic survives only in `table`, which
 // reconstructs the `MapSz` card at dump time.
 
+pub(crate) mod assoc;
 pub(crate) mod convert;
 pub(crate) mod entry;
 pub(crate) mod serial;
@@ -166,6 +167,8 @@ pub struct KeyMap {
     ident: Option<String>,
     /// The Object-class ID attribute, which a clone does not inherit.
     id: crate::object_id::ObjectId,
+    /// The KeyMap of associated data the KeyMap, as an Object, may carry.
+    pub(crate) assoc: assoc::AssocKeyMap,
     /// The cursor [`KeyMap::map_iterate`] resumes from. An index into
     /// [`KeyMap::sorted_keys`] rather than C's saved hash-table/list
     /// position, which is what keeps a walk bounded even when `SortBy`
@@ -2501,6 +2504,12 @@ fn view_of(value: &EntryValue) -> (usize, Vec<&KeyMap>) {
         _ => Vec::new(),
     };
     (value.len(), key_maps)
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for KeyMap {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.assoc
+    }
 }
 
 #[cfg(test)]

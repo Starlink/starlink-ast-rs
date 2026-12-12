@@ -1545,6 +1545,12 @@ impl Table {
     }
 }
 
+impl crate::keymap::assoc::HasAssocKeyMap for Table {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.map.assoc
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

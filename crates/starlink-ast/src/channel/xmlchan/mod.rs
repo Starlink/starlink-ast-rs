@@ -834,7 +834,7 @@ impl Serializable for XmlChan {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("XmlChan");
         node.class_comment = Some("XML I/O channel".to_string());
-        self.base.write_parts(&mut node, false);
+        self.base.write_parts(&mut node, false)?;
         node.write_int(
             "XmlLen",
             self.test_xml_length(),
@@ -889,5 +889,11 @@ impl Serializable for XmlChan {
             })?);
         }
         Ok(ch)
+    }
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for XmlChan {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.base.assoc
     }
 }
