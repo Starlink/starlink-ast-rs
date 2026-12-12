@@ -79,7 +79,7 @@ const MXANG: i32 = 100;
 
 /// `result`, with the context C adds to an error of the reader of the ASDF
 /// class `class`.
-fn in_context<T>(class: &str, result: AstResult<T>) -> AstResult<T> {
+pub(super) fn in_context<T>(class: &str, result: AstResult<T>) -> AstResult<T> {
     result.map_err(|e| {
         e.with_context(format!(
             "Error occurred when reading an ASDF '{class}' object."
@@ -101,7 +101,7 @@ fn zoom_map(ncoord: usize, factor: f64) -> AstResult<ZoomMap> {
 
 /// The CmpMap applying `first` and then `second`, failing as C's
 /// constructor fails when their numbers of coordinates differ.
-fn series(first: DynMapping, second: DynMapping) -> AstResult<CmpMap> {
+pub(super) fn series(first: DynMapping, second: DynMapping) -> AstResult<CmpMap> {
     if first.nout() != second.nin() {
         return Err(AstError::new(
             ErrorCode::Innco,
@@ -652,7 +652,7 @@ fn read_affine_inner(km: &KeyMap) -> AstResult<DynMapping> {
 
 /// The mapping a required property holds, which a getter asked to report
 /// its absence never leaves absent.
-fn required(km: Option<&KeyMap>) -> AstResult<&KeyMap> {
+pub(super) fn required(km: Option<&KeyMap>) -> AstResult<&KeyMap> {
     km.ok_or_else(|| {
         read_error(
             ErrorCode::Inter,

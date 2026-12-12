@@ -328,6 +328,103 @@ fn read_sequence_inner(km: &KeyMap, name: &str, mxdim: usize) -> AstResult<NdArr
     Ok(NdArray { values, dims })
 }
 
+/// The array of numbers held as the property `name` of `km`: a sequence of
+/// sequences of at most `mxdim` axes, read by [`read_sequence`], or a flat
+/// sequence of numbers, an array of one axis (or, for an `mxdim` of zero, a
+/// scalar).
+///
+/// `None` if the property is absent, or holds no values, and `usedef` is
+/// true.
+///
+/// # Errors
+///
+/// [`ErrorCode::Byaml`], following any error that is its cause, if the
+/// property is absent or empty and `usedef` is false, if a scalar is asked
+/// for and a vector found, and for the errors of [`read_sequence`] and of
+/// reading the numbers.
+// C: GetSequence (:4686). C allocates the flat sequence's values by its
+// length, so a sequence of no values gives no array, as an absent one does.
+pub(super) fn get_sequence(
+    km: &KeyMap,
+    name: &str,
+    usedef: bool,
+    mxdim: usize,
+) -> AstResult<Option<NdArray>> {
+    get_sequence_inner(km, name, usedef, mxdim).map_err(|e| {
+        // C asks for the class after the error, and so finds none.
+        report_after(
+            e,
+            ErrorCode::Byaml,
+            &format!(
+                "astRead(YamlChan): Failed to get a sequence from property '{name}' in a \
+                 '{NULL_TEXT}'."
+            ),
+        )
+    })
+}
+
+fn get_sequence_inner(
+    km: &KeyMap,
+    name: &str,
+    usedef: bool,
+    mxdim: usize,
+) -> AstResult<Option<NdArray>> {
+    if mxdim > MXDIM {
+        return Err(read_error(
+            ErrorCode::Inter,
+            &format!(
+                "mxdim value ({mxdim}) passed to GetSequence is too large - (internal AST \
+                 programming error)."
+            ),
+        ));
+    }
+    if km.map_type(name)? == AstType::Object {
+        let Some(sub) = map_get0a(km, name)? else {
+            return Ok(None);
+        };
+        return read_sequence(sub, name, mxdim).map(Some);
+    }
+    let len = if km.map_has_key(name)? {
+        km.map_length(name)?
+    } else {
+        0
+    };
+    let values = if len > 0 {
+        km.get_1d_max(name, len)?
+    } else {
+        None
+    };
+    match values {
+        Some(values) if !values.is_empty() => {
+            if mxdim == 0 {
+                if values.len() > 1 {
+                    return Err(read_error(
+                        ErrorCode::Byaml,
+                        &format!(
+                            "Expected a scalar - found a vector of length {}.",
+                            c_int(values.len())
+                        ),
+                    ));
+                }
+                Ok(Some(NdArray {
+                    values,
+                    dims: Vec::new(),
+                }))
+            } else {
+                Ok(Some(NdArray {
+                    dims: vec![values.len()],
+                    values,
+                }))
+            }
+        }
+        _ if !usedef => Err(read_error(
+            ErrorCode::Byaml,
+            &format!("Failed to find property '{name}'."),
+        )),
+        _ => Ok(None),
+    }
+}
+
 /// The `int` C holds a KeyMap entry's length in.
 fn c_int(n: usize) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
