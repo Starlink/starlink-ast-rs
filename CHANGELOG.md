@@ -16,9 +16,10 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   A class whose name is known and whose version is refused fails with `ErrorCode::Basdf` and the version message alone, wherever it appears, as in the C library; a class with no version is reported as the class tests report it, followed, where a reader expected the class, by that reader's `ErrorCode::Byaml` message.
   A step whose transform does not fit the frame of the next step, or the units of its own celestial frame, fails with `ErrorCode::Innco` and the C library's CmpMap message.
   Reading the NATIVE encoding, and writing Objects, fail with `ErrorCode::Noyaml` for now.
-  Anchors and aliases that copy more than 100000 values between them fail with `ErrorCode::Yaml`, a limit of the port that the C library does not have.
+  Anchors and aliases that copy more than `constants::MAX_YAML_COPIED_VALUES` (100000) values between them fail with `ErrorCode::Yaml`, a limit of the port that the C library does not have.
   The guide's chapter on channels has a section on reading ASDF WCS descriptions, with an example that reads a document from a string; it is written for this crate, SUN/211 having none.
 - `starlink-ast`: `constants::MAX_YAML_NESTING`, the deepest a YAML document a YamlChan reads may nest.
+- `starlink-ast`: `constants::MAX_YAML_COPIED_VALUES`, the most values the anchors and aliases of a YAML document a YamlChan reads may copy between them.
 - `starlink-ast`: `constants::MAX_YAML_MAPPING_NESTING` and `constants::MAX_YAML_MAPPINGS`, the deepest a Mapping a YamlChan read builds may nest and the most Mappings that hold no other it may combine; a document that would exceed either fails with `ErrorCode::Yaml`, and each Mapping the FrameSet read holds between two Frames dumps no deeper than a Native dump may; the largest documents within the limits that have been measured are read, simplified, copied, dropped and dumped within 497 KiB of stack in an unoptimized build on macOS aarch64.
 - `starlink-ast`: `Plot3D::frameset`, the FrameSet a Plot3D is, as `Plot::frameset` gives a Plot's.
 - `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.

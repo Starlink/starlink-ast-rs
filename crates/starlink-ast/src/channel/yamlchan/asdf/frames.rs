@@ -49,12 +49,12 @@ use super::{AsdfReader, DD2R, MXDIM, Nested, Size, expect_class, read_error, rea
 ///   and for the other errors of reading the steps.
 /// - The KeyMap's error if a step is not a mapping.
 // C: ReadWcs (:11359).
-pub(super) fn read_wcs(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
+pub(super) fn read_wcs(r: &mut AsdfReader, km: &KeyMap) -> AstResult<FrameSet> {
     read_wcs_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'wcs' object."))
 }
 
-fn read_wcs_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<FrameSet> {
+fn read_wcs_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<FrameSet> {
     if !is_a(km, "wcs")? {
         // C names another class in this message.
         return Err(error_naming_class_in(
@@ -237,7 +237,7 @@ pub(super) struct Step {
 // that asks for it; the port always returns it and the first step's caller
 // drops it.
 pub(super) fn read_step(
-    r: &mut AsdfReader<'_>,
+    r: &mut AsdfReader,
     km: &KeyMap,
     report: bool,
     nax_hint: usize,
@@ -247,7 +247,7 @@ pub(super) fn read_step(
 }
 
 fn read_step_inner(
-    r: &mut AsdfReader<'_>,
+    r: &mut AsdfReader,
     km: &KeyMap,
     report: bool,
     nax_hint: usize,

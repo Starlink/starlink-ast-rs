@@ -117,6 +117,19 @@ pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
 /// The C library has no such limit.
 pub const MAX_YAML_MAPPINGS: usize = MAX_YAML_MAPPING_NESTING;
 
+/// The most values the anchors and aliases of a YAML document read by a
+/// [`YamlChan`](crate::YamlChan) may copy between them.
+///
+/// Each element of a vector counts as a value, as does each entry of a
+/// mapping, and a copied mapping counts every value it holds, however deeply.
+/// An anchor copies the value it names once that value has been read, and an
+/// alias copies the anchor's copy.
+/// A document whose anchors and aliases copy more fails to read with
+/// `ErrorCode::Yaml`, rather than growing exponentially when its anchors
+/// alias one another.
+/// The C library has no such limit, and makes the same copies.
+pub const MAX_YAML_COPIED_VALUES: usize = 100_000;
+
 /// The deepest a MathMap expression may nest parentheses, function
 /// arguments, unary operators and the right operands of `**`.
 ///

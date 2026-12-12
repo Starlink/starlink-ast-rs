@@ -93,12 +93,12 @@
 //! [`ErrorCode::Yaml`] a document that goes beyond the limits of the
 //! [`constants`](crate::constants) module, which the C library does not have:
 //! [`MAX_YAML_NESTING`](crate::constants::MAX_YAML_NESTING) for the nesting
-//! of the YAML itself, and
+//! of the YAML itself,
+//! [`MAX_YAML_COPIED_VALUES`](crate::constants::MAX_YAML_COPIED_VALUES) for
+//! the values its anchors and aliases copy, and
 //! [`MAX_YAML_MAPPING_NESTING`](crate::constants::MAX_YAML_MAPPING_NESTING)
 //! and [`MAX_YAML_MAPPINGS`](crate::constants::MAX_YAML_MAPPINGS) for the
 //! Mappings it builds.
-//! The anchors and aliases of a document may also copy no more than 100000
-//! values between them, a bound that has no constant of its own.
 //!
 //! # Attributes
 //!
@@ -147,7 +147,7 @@
 // keeps only `defenc`'s lasting role on the YamlChan, as `default_encoding`.
 // C's `astMapCopyEntry` copies the KeyMaps an anchored or aliased entry holds
 // with `astCopy` (keymap.c `CopyMapEntry`), and so does the port, bounded by
-// `tree::MAX_COPIED_VALUES`.
+// `constants::MAX_YAML_COPIED_VALUES`.
 
 use std::io;
 use std::path::Path;
@@ -565,6 +565,12 @@ impl events::LineSource for ChannelLines<'_> {
     }
 }
 
+/// An error of a read with the code `code`, its message `text` after the
+/// prefix every message of a read has.
+fn read_error(code: ErrorCode, text: &str) -> AstError {
+    AstError::new(code, format!("astRead(YamlChan): {text}"))
+}
+
 /// The error for a read in the NATIVE encoding, which this port does not
 /// read yet.
 fn native_not_ported() -> AstError {
@@ -606,7 +612,6 @@ impl YamlChan {
         };
         let mut reader = asdf::AsdfReader {
             preserve_name: self.preserve_name(),
-            _read: std::marker::PhantomData,
         };
         asdf::yaml_to_ast(&mut reader, &values, enc)
     }

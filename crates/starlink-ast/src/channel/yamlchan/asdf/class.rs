@@ -366,9 +366,9 @@ fn scan_version(text: &[u8]) -> Option<(i32, i32, i32)> {
 }
 
 /// Whether the first `n` bytes of `class` equal those of `name`, ignoring
-/// ASCII case, as C's `strncasecmp( class, name, n )` decides: a `name`
-/// shorter than `n` differs.
-fn starts_like(class: &[u8], name: &[u8], n: usize) -> bool {
+/// ASCII case, as C's `strncasecmp( class, name, n ) == 0` decides: a
+/// `name` shorter than `n` differs.
+pub(super) fn starts_like(class: &[u8], name: &[u8], n: usize) -> bool {
     (0..n).all(|i| {
         let a = class.get(i).map_or(0, u8::to_ascii_lowercase);
         let b = name.get(i).map_or(0, u8::to_ascii_lowercase);

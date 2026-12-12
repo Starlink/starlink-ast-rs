@@ -54,7 +54,7 @@ use super::class::{
     is_a,
 };
 use super::values::{get_quantity_v, read_ndarray, read_sequence};
-use super::{DD2R, DR2D, MXDIM, check_ncoord, expect_class, read_error, report_after};
+use super::{DD2R, DR2D, MXDIM, c_dim, check_ncoord, expect_class, read_error, report_after};
 
 /// The units of the angles at one end of a sky projection.
 // C: UNIT_DEG and UNIT_RAD.
@@ -561,12 +561,6 @@ fn read_rotate_sequence_3d_inner(km: &KeyMap) -> AstResult<DynMapping> {
     } else {
         spherical_rotation(Box::new(mm))
     }
-}
-
-/// The C `int` of an axis length of an array read from a document.
-fn c_dim(dim: usize) -> i32 {
-    // The length is C's `int` sign-extended, so truncation recovers it.
-    dim as u64 as i32
 }
 
 /// The Mapping the ASDF `affine` transform `km` describes: its square

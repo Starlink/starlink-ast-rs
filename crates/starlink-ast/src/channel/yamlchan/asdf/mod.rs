@@ -45,9 +45,7 @@ mod frames;
 mod simple;
 mod values;
 
-use std::marker::PhantomData;
-
-use super::YamlEncoding;
+use super::{YamlEncoding, read_error};
 use crate::constants::{MAX_YAML_MAPPING_NESTING, MAX_YAML_MAPPINGS};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::{AstType, KeyMap};
@@ -79,11 +77,10 @@ pub(super) const MXDIM: usize = 10;
 /// The state of the readers through one read of a document.
 // C: the YamlChan whose read calls the readers; of its attributes they use
 // only PreserveName.
-pub(in crate::channel::yamlchan) struct AsdfReader<'a> {
+pub(in crate::channel::yamlchan) struct AsdfReader {
     /// Whether a transform's `name` becomes the Ident of its Mapping, rather
     /// than its ID.
     pub(in crate::channel::yamlchan) preserve_name: bool,
-    pub(in crate::channel::yamlchan) _read: PhantomData<&'a ()>,
 }
 
 /// How a Mapping is put together: how deep its Mappings nest, and how many
@@ -196,9 +193,15 @@ pub(super) fn leaf(map: AstResult<DynMapping>) -> AstResult<Nested> {
     Nested::leaf(map?)
 }
 
-/// An error of the read, its text after the read's prefix.
-pub(super) fn read_error(code: ErrorCode, text: &str) -> AstError {
-    AstError::new(code, format!("astRead(YamlChan): {text}"))
+/// The `int` C holds a count or a KeyMap entry's length in.
+pub(super) fn c_int(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+/// The C `int` of an axis length of an array read from a document.
+pub(super) fn c_dim(dim: usize) -> i32 {
+    // The length is C's `int` sign-extended, so truncation recovers it.
+    dim as u64 as i32
 }
 
 /// The error C's status ends with when, after `err`, it reports another
@@ -251,7 +254,7 @@ pub(super) fn expect_class(
 /// - The errors of the class tests and of reading the `wcs`.
 // C: YamlToAst (:19558), after it has settled the encoding.
 pub(super) fn yaml_to_ast(
-    r: &mut AsdfReader<'_>,
+    r: &mut AsdfReader,
     km: &KeyMap,
     enc: YamlEncoding,
 ) -> AstResult<AnyObject> {
@@ -296,7 +299,7 @@ fn not_yet_ported(class: &str) -> AstError {
 }
 
 /// A reader of one class of ASDF transform.
-type TransformReader = fn(&mut AsdfReader<'_>, &KeyMap) -> AstResult<Nested>;
+type TransformReader = fn(&mut AsdfReader, &KeyMap) -> AstResult<Nested>;
 
 /// The transform classes other than the sky projections, in the order the
 /// reader tests them, each with its reader, or `None` for a class whose
@@ -327,12 +330,12 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
     (&LINEAR1D, Some(|_, km| leaf(simple::read_linear1d(km)))),
     (
         &ORTHO_POLYNOMIAL,
-        Some(|r, km| leaf(compound::read_ortho_polynomial(r, km))),
+        Some(|_, km| leaf(compound::read_ortho_polynomial(km))),
     ),
     (&PLANAR2D, Some(|_, km| leaf(simple::read_planar2d(km)))),
     (
         &POLYNOMIAL,
-        Some(|r, km| leaf(compound::read_polynomial(r, km))),
+        Some(|_, km| leaf(compound::read_polynomial(km))),
     ),
     (
         &SPHERICAL_CARTESIAN,
@@ -352,12 +355,12 @@ const TRANSFORM_READERS: &[(&ClassTest, Option<TransformReader>)] = &[
 // C: ReadTransform (:10925). The `divide` and `fitswcs_imaging` classes,
 // whose C readers keep their operands in the Object's associated KeyMap, have
 // no reader here: each gives the error of `not_yet_ported`.
-pub(super) fn read_transform(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+pub(super) fn read_transform(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     read_transform_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
 }
 
-fn read_transform_inner(r: &mut AsdfReader<'_>, km: &KeyMap) -> AstResult<Nested> {
+fn read_transform_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     let reader = tri!(transform_reader(km));
     let mut result = tri!(reader(r, km));
     match tri!(name_and_inverse(r, km, &mut result)) {
@@ -412,7 +415,7 @@ fn transform_reader(km: &KeyMap) -> AstResult<TransformReader> {
 /// return the transform's explicit `inverse`, if it has one.
 #[inline(never)]
 fn name_and_inverse<'k>(
-    r: &AsdfReader<'_>,
+    r: &AsdfReader,
     km: &'k KeyMap,
     result: &mut Nested,
 ) -> AstResult<Option<&'k KeyMap>> {
@@ -652,10 +655,9 @@ mod tests {
     use super::test_support::{sub, tree};
     use super::*;
 
-    fn reader() -> AsdfReader<'static> {
+    fn reader() -> AsdfReader {
         AsdfReader {
             preserve_name: false,
-            _read: PhantomData,
         }
     }
 
