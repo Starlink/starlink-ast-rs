@@ -208,14 +208,14 @@ fn division_map() -> AstResult<MathMap> {
 /// - [`ErrorCode::Mtrmt`] if `pc` or `cdelt` holds only bad values.
 // C: ReadFitswcsImaging (:10557). A KeyMap of another class gives C's error
 // without the context of the reader, as C returns before adding it.
-pub(super) fn read_fitswcs_imaging(km: &KeyMap) -> AstResult<DynMapping> {
+pub(super) fn read_fitswcs_imaging(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     expect_class(km, "fitswcs_imaging", |class| {
         format!("Expected KeyMap to hold an ASDF fitswcs_imaging transform but got a {class}")
     })?;
-    in_context("fitswcs_imaging", read_fitswcs_imaging_inner(km))
+    in_context("fitswcs_imaging", read_fitswcs_imaging_inner(r, km))
 }
 
-fn read_fitswcs_imaging_inner(km: &KeyMap) -> AstResult<DynMapping> {
+fn read_fitswcs_imaging_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     let crpix = fitswcs_vector(km, "crpix")?;
     let crval = fitswcs_vector(km, "crval")?;
     let cdelt = fitswcs_vector(km, "cdelt")?;
@@ -265,6 +265,7 @@ fn read_fitswcs_imaging_inner(km: &KeyMap) -> AstResult<DynMapping> {
     let result = series(Box::new(result), Box::new(zmin))?;
     let result = series(Box::new(result), proj)?;
     let result: DynMapping = Box::new(series(Box::new(result), Box::new(rot))?);
+    r.simplifying(km, result.as_ref())?;
     let mut result = result.simplify()?;
 
     let pkm = result.assoc_keymap_mut().get_or_create();
@@ -337,9 +338,7 @@ mod tests {
         let outer = format!("!s!asdf/transform/divide-1.2.0 {{forward: [{inner}, {concat}]}}");
         for text in [inner, outer] {
             let km = tree(&format!("t: {text}"));
-            let mut r = AsdfReader {
-                preserve_name: false,
-            };
+            let mut r = AsdfReader::new(false);
             let nested = read_divide(&mut r, sub(&km, "t")).unwrap();
             assert_eq!(nested.size, Size::of(nested.map.as_ref()), "{text}");
         }

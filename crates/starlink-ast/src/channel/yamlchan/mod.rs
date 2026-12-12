@@ -112,6 +112,19 @@
 //! and [`MAX_YAML_MAPPINGS`](crate::constants::MAX_YAML_MAPPINGS) for the
 //! Mappings it builds.
 //!
+//! Two more limits bound the time and memory a small document can cost.
+//! A read simplifies some of the Mappings it builds, as the C library does,
+//! and a transform nested in others or named by several YAML aliases is
+//! simplified again for each, so the work can grow as a product while the
+//! document grows as a sum:
+//! [`MAX_YAML_SIMPLIFIED_VALUES`](crate::constants::MAX_YAML_SIMPLIFIED_VALUES)
+//! bounds what the simplifications of one read are given.
+//! A frame that lists no axis properties takes its axes from its transform,
+//! and [`MAX_YAML_FRAME_AXES`](crate::constants::MAX_YAML_FRAME_AXES) bounds
+//! how many it may take.
+//! Both are counts that depend on the document alone, so a document that is
+//! read is read on every platform.
+//!
 //! # Attributes
 //!
 //! - [YamlEncoding](YamlChan::yaml_encoding): the system by which Objects are
@@ -622,9 +635,7 @@ impl YamlChan {
                 enc
             }
         };
-        let mut reader = asdf::AsdfReader {
-            preserve_name: self.preserve_name(),
-        };
+        let mut reader = asdf::AsdfReader::new(self.preserve_name());
         asdf::yaml_to_ast(&mut reader, &values, enc)
     }
 }
@@ -650,6 +661,8 @@ impl Channel for YamlChan {
     ///   one is looked for.
     /// - [`ErrorCode::Basdf`] and [`ErrorCode::Byaml`] for ASDF the reader
     ///   cannot use, such as an unsupported version or a missing property.
+    /// - [`ErrorCode::Yaml`] for ASDF beyond the other limits of the
+    ///   [module documentation](crate::channel::yamlchan#limits).
     /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does
     ///   not read yet.
     // C: yamlchan.c `Read` (:1283) and `YamlToAst` (:19618).

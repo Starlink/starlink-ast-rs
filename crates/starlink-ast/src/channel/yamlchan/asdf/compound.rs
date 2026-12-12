@@ -131,14 +131,15 @@ fn read_concatenate_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> 
         let next = tri!(read_transform(r, sub));
         result = tri!(in_parallel(result, next));
     }
-    simplified_concatenate(result)
+    simplified_concatenate(r, km, result)
 }
 
 /// The Mapping a `concatenate` gives for its transforms applied in parallel,
 /// `result`: `result`, or its simplification if that is a single Mapping that
 /// is not a CmpMap.
 #[inline(never)]
-fn simplified_concatenate(result: Nested) -> AstResult<Nested> {
+fn simplified_concatenate(r: &mut AsdfReader, km: &KeyMap, result: Nested) -> AstResult<Nested> {
+    r.simplifying(km, result.map.as_ref())?;
     let (smap, map) = simplify_keeping(result.map)?;
     if smap.as_any().is::<CmpMap>() {
         // The Mapping as built, whose size is known.
@@ -461,28 +462,28 @@ fn fix_inputs(km: &KeyMap, fixed: &KeyMap, map: Nested) -> AstResult<Nested> {
 
 /// The Mapping the ASDF `polynomial` transform `km` describes.
 // C: ReadPolynomial (:9206).
-pub(super) fn read_polynomial(km: &KeyMap) -> AstResult<DynMapping> {
-    in_context("polynomial", read_polynomial_inner(km))
+pub(super) fn read_polynomial(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
+    in_context("polynomial", read_polynomial_inner(r, km))
 }
 
-fn read_polynomial_inner(km: &KeyMap) -> AstResult<DynMapping> {
+fn read_polynomial_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     expect_class(km, "polynomial", |class| {
         format!("Expected KeyMap to hold an ASDF polynomial but got a {class}")
     })?;
-    read_poly(km, false)
+    read_poly(r, km, false)
 }
 
 /// The Mapping the ASDF `ortho_polynomial` transform `km` describes.
 // C: ReadOrthoPolynomial (:8729).
-pub(super) fn read_ortho_polynomial(km: &KeyMap) -> AstResult<DynMapping> {
-    in_context("ortho_polynomial", read_ortho_polynomial_inner(km))
+pub(super) fn read_ortho_polynomial(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
+    in_context("ortho_polynomial", read_ortho_polynomial_inner(r, km))
 }
 
-fn read_ortho_polynomial_inner(km: &KeyMap) -> AstResult<DynMapping> {
+fn read_ortho_polynomial_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     expect_class(km, "ortho_polynomial", |class| {
         format!("Expected KeyMap to hold an ASDF ortho_polynomial but got a {class}")
     })?;
-    read_poly(km, true)
+    read_poly(r, km, true)
 }
 
 /// The coefficients of a polynomial given as a sequence of sequences in
@@ -603,7 +604,7 @@ fn corners(array: &NdArray, what: &str, ndim: usize) -> AstResult<([f64; 2], [f6
 // builds from the corners it has just reset to [-1,1] rather than from the
 // domain, so the domain is lost (docs/issues/c-library-quirks.md); the port
 // does the same.
-pub(super) fn read_poly(km: &KeyMap, is_ortho: bool) -> AstResult<DynMapping> {
+pub(super) fn read_poly(r: &mut AsdfReader, km: &KeyMap, is_ortho: bool) -> AstResult<DynMapping> {
     let subkm = required(get0_a(km, "coefficients", false, None)?)?;
 
     // The coefficients, the first axis varying fastest, and C's number of
@@ -704,6 +705,7 @@ pub(super) fn read_poly(km: &KeyMap, is_ortho: bool) -> AstResult<DynMapping> {
         &outa[..ndim],
         &outb[..ndim],
     )?);
+    r.simplifying(km, wm.as_ref())?;
     let (sm, wm) = simplify_keeping(wm)?;
     if sm.as_any().is::<UnitMap>() {
         Ok(pm)
@@ -732,9 +734,7 @@ mod tests {
 
     fn read(text: &str) -> AstResult<DynMapping> {
         let km = tree(text);
-        let mut r = AsdfReader {
-            preserve_name: false,
-        };
+        let mut r = AsdfReader::new(false);
         read_transform(&mut r, sub(&km, "t")).map(|n| n.map)
     }
 

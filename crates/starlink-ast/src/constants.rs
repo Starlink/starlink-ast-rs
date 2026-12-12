@@ -117,6 +117,41 @@ pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
 /// The C library has no such limit.
 pub const MAX_YAML_MAPPINGS: usize = MAX_YAML_MAPPING_NESTING;
 
+/// The most axes a frame read by a [`YamlChan`](crate::YamlChan) may take
+/// from the transform it follows or precedes.
+///
+/// A GWCS frame that lists no axis names, units, physical types or axis
+/// order has as many axes as the transform beside it gives, and that can be
+/// up to [`MXAXES`] from a single value, such as the `n_dims` of an
+/// `identity`.
+/// A frame whose axes would number more fails to read with
+/// `ErrorCode::Yaml`, rather than allocating a Frame of tens of thousands of
+/// axes for each step.
+/// The C library reads at most ten axes for a frame that lists its axis
+/// properties, and this limit applies the same number to a frame that lists
+/// none, which the C library makes whatever its number of axes.
+pub const MAX_YAML_FRAME_AXES: usize = 10;
+
+/// The most a [`YamlChan`](crate::YamlChan) read may give the simplifications
+/// it makes, counted in values.
+///
+/// A read simplifies each `concatenate`, `affine` and `fitswcs_imaging` it
+/// reads, the domain and window of an `ortho_polynomial` or `polynomial`,
+/// and the Mapping of each step, as the C library does.
+/// Each simplification counts every value of the transform or step the
+/// Mapping is read from, as [`MAX_YAML_COPIED_VALUES`] counts values, and
+/// every input and output of each Mapping in it that holds no other.
+/// A `concatenate` nested in another is simplified again as part of it, and
+/// a transform that YAML aliases name is read, and simplified, once for each
+/// alias, so the work grows as the product of the nesting and the aliases
+/// while the document grows as their sum.
+/// A read whose simplifications would count more fails with
+/// `ErrorCode::Yaml`, before the simplification that would exceed it is
+/// made.
+/// The count is deterministic: it depends on the document alone.
+/// The C library has no such limit, and makes the same simplifications.
+pub const MAX_YAML_SIMPLIFIED_VALUES: usize = 20_000;
+
 /// The most values the anchors and aliases of a YAML document read by a
 /// [`YamlChan`](crate::YamlChan) may copy between them.
 ///
