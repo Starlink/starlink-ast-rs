@@ -435,6 +435,74 @@ fn many_anchors_read_quickly() {
     reads_within(&format!("{HEADER}{keys}{body}"), LARGE_READ_LIMIT);
 }
 
+/// The text of [`sky_wcs`] with its directives `HEADER` replaced by
+/// `header`.
+fn with_header(header: &str) -> String {
+    let wcs = sky_wcs("''", IDENTITY, "deg, deg");
+    format!("{header}{}", wcs.strip_prefix(HEADER).expect("the header"))
+}
+
+/// The error code the read of `text` gives, or `None` if it reads a
+/// FrameSet.
+fn read_code(text: &str) -> Option<ErrorCode> {
+    match YamlChan::from_string(text).read() {
+        Ok(Some(AnyObject::FrameSet(_))) => None,
+        Ok(other) => panic!("not a FrameSet: {other:?}"),
+        Err(err) => Some(err.code()),
+    }
+}
+
+/// The YAML parser the port uses accepts some text that libyaml, which the C
+/// library uses, refuses, and refuses some that libyaml accepts; each case
+/// here holds the port's side, with C's result in a comment (PLAN.md
+/// section 6).
+#[test]
+fn parser_acceptance_differs_from_c() {
+    // An unknown directive: C refuses each with AST__LYAML.
+    assert_eq!(
+        read_code(&with_header(&format!("%YML 1.1\n{HEADER}"))),
+        None
+    );
+    assert_eq!(
+        read_code(&with_header(&format!("%TTAG ! tag:x:\n{HEADER}"))),
+        None
+    );
+    // A YAML version of 0.0: C refuses it with AST__LYAML.
+    assert_eq!(
+        read_code(&with_header(&HEADER.replace("%YAML 1.1", "%YAML 0.0"))),
+        None
+    );
+    // `>` as an element of a flow sequence: C refuses it with AST__LYAML.
+    let text = sky_wcs("''", IDENTITY, "deg, deg").replacen(
+        "axes_names: [x, y]",
+        "axes_names: [x, y]\n      extra: [a, >, b]",
+        1,
+    );
+    assert_eq!(read_code(&text), None);
+    // An anchor followed directly by a colon on a value: C refuses it with
+    // AST__LYAML.
+    let text = sky_wcs("''", IDENTITY, "deg, deg").replacen("wcs: !<", "k: &a1: 5\nwcs: !<", 1);
+    assert_eq!(read_code(&text), None);
+    // The same on a top-level key: C reads the document, and the port's
+    // parser does not find the top-level mapping.
+    let text = sky_wcs("''", IDENTITY, "deg, deg").replacen("wcs: !<", "&a1: 5\nwcs: !<", 1);
+    let err = YamlChan::from_string(&text).read().unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Yaml);
+    assert_eq!(
+        err.message(),
+        "astRead(YamlChan): Cannot interpret the supplied YAML text: expected a \
+         mapping-start event."
+    );
+    // A mapping before the directives: C reads it as a document of its own
+    // and refuses what follows with AST__YAML ("expected a stream-end
+    // event"); the port's parser refuses the directive that follows it with
+    // AST__LYAML.
+    assert_eq!(
+        read_code(&with_header(&format!("a: [1, 2]\n{HEADER}"))),
+        Some(ErrorCode::Lyaml)
+    );
+}
+
 /// The document of the corpus row `binary-trailer`, read through a file,
 /// whose reader stops at the line ending the YAML, gives what the same
 /// lines read from memory give.

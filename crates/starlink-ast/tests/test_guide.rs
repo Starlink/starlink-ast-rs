@@ -244,3 +244,33 @@ fn readme_records_every_section() {
         "lower GUIDE_SECTIONS_PENDING to {pending} when sections are ported; it may never rise"
     );
 }
+
+/// What the C library has and the port does not, named as the guide would
+/// name it: the PGPLOT and PLplot graphics backends of a Plot (PLAN.md,
+/// "Absent classes"). An entry leaves this list when the port gains it, and
+/// one joins it whenever something the C library has is found to be absent.
+const ABSENT_FROM_THE_PORT: [&str; 2] = ["PGPLOT", "PLplot"];
+
+#[test]
+fn guide_names_nothing_the_port_lacks() {
+    // Code blocks show the library's own output, whose comments may name
+    // something the port lacks; only the prose is checked.
+    let mut found = Vec::new();
+    for name in chapter_files() {
+        let mut fenced = false;
+        for (i, line) in read(&name).lines().enumerate() {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+                continue;
+            }
+            if fenced {
+                continue;
+            }
+            let words = line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            for word in words.filter(|w| ABSENT_FROM_THE_PORT.contains(w)) {
+                found.push(format!("{name}:{}: {word}", i + 1));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
