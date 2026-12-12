@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/permmap.c
 Rust: crates/starlink-ast/src/mappings/perm.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin f0b825e2
+Citations: verified against pin ab71e918
 Extension points: classified
 
 Uncited C steps:

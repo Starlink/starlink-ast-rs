@@ -198,6 +198,10 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
 - [STC-X `StcMetadataReader` joins two literals of a warning with no space between them](#stc-x-stcmetadatareader-joins-two-literals-of-a-warning-with-no-space-between-them)
 - [STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole](#stc-x-readers-give-a-per-axis-unit-list-such-as-deg-deg-to-the-unit-mapper-whole)
+- [YamlChan refuses the `healpix` and `healpix_polar` projections it can read](#yamlchan-refuses-the-healpix-and-healpix_polar-projections-it-can-read)
+- [YamlChan refuses the `barycentricmeanecliptic` reference frame it documents](#yamlchan-refuses-the-barycentricmeanecliptic-reference-frame-it-documents)
+- [YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
+- [YamlChan reports a minor version that is too new as one that is too old](#yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -275,6 +279,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream c1a88658): `astRate` zero-range confirmation reads a stale array slot](#resolved-upstream-c1a88658-astrate-zero-range-confirmation-reads-a-stale-array-slot)
 - [RESOLVED (upstream 0fbd9cc3): `PermMap::Equal` skips constant-value comparison for matching indices](#resolved-upstream-0fbd9cc3-permmapequal-skips-constant-value-comparison-for-matching-indices)
 - [RESOLVED (upstream 69fd1e7b): MathMap overwrites its input when it transforms in place, which STC-X `CircleReader` does](#resolved-upstream-69fd1e7b-mathmap-overwrites-its-input-when-it-transforms-in-place-which-stc-x-circlereader-does)
+- [RESOLVED (upstream 6d8461fa): YamlChan read a `zenithal_perspective` projection as SZP](#resolved-upstream-6d8461fa-yamlchan-read-a-zenithal_perspective-projection-as-szp)
 - [~~TimeFrame `astUnformat` of a Besselian-epoch string is off by the leap-second offset~~ — RESOLVED: not a C bug](#timeframe-astunformat-of-a-besselian-epoch-string-is-off-by-the-leap-second-offset-resolved-not-a-c-bug)
 - [RESOLVED (upstream a3b9468c): SpecFluxFrame `astEqual` reports identical frames as unequal](#resolved-upstream-a3b9468c-specfluxframe-astequal-reports-identical-frames-as-unequal)
 - [RESOLVED (upstream 6301311f): duplicate-keyword consumption is inconsistent between `WcsFcRead` and `SpecTrans`](#resolved-upstream-6301311f-duplicate-keyword-consumption-is-inconsistent-between-wcsfcread-and-spectrans)
@@ -2754,6 +2759,43 @@ The port mirrors it in all five readers (`to_radians` in `crates/starlink-ast/sr
 The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` are those of the pin `25a8d20c`, past the MathMap fix of the entry "MathMap overwrites its input when it transforms in place" under Resolved upstream, so they hold these out-of-place values and the two rows read exactly.
 A C fix: split the attribute with `astChrSplit` as `Position2DReader` does and convert the n-th axis value with the n-th unit, the first unit for both axes when there is one, and the radius, the Ellipse's semi-axes and a Box's sides with the unit of the first axis.
 The `teststc-eg7` and `teststc-eg8` dumps would then hold a Circle centred at (0, 1.5707963267948966), pi/2, with a radius of 0.034906585039886591, 2 degrees, and regenerating them exposes the change; the port's five readers and its holding test change with it.
+
+### YamlChan refuses the `healpix` and `healpix_polar` projections it can read
+
+C location: `yamlchan.c` `IsASkyProjection` (:5618) and `IsACylindrical` (:5634), against `ReadSkyProjection` (:10149, :10155), at upstream f0b825e2.
+
+`ReadSkyProjection` makes an HPX WcsMap for `healpix` and an XPH WcsMap for `healpix_polar`, but the class test of the transforms, `IsATransform`, reaches projections through `IsASkyProjection`, whose six families (`IsAConic`, `IsACylindrical` and the rest) name neither class.
+So a step whose transform is either projection is refused before its reader is reached: `Property 'transform' in a 'gwcs/step-1.3.0' has class 'asdf/transform/healpix-1.2.0' which is not of the required class 'transform'.`, AST__BYAML.
+The YAML corpus rows `rejected/proj-healpix` and `rejected/proj-healpix-polar` in `crates/starlink-ast/tests/fixtures/yaml/` hold C's refusal; the port's class tests are to mirror it.
+A C fix: add the two classes to `IsACylindrical` (or a family of their own); the two rows would then read as WcsMaps and move to the object rows.
+
+### YamlChan refuses the `barycentricmeanecliptic` reference frame it documents
+
+C location: `yamlchan.c` `MAKE_TEST(Ecliptic,astropy/coordinates/frames,1,0)` (:5492) and `IsA` (:5339), at upstream f0b825e2.
+
+The class documentation lists `barycentricmeanecliptic` among the supported celestial frames, and `IsA` dispatches the name `barycentricmeanecliptic` to `IsAEcliptic`, but `IsAEcliptic` compares the tag with `astropy/coordinates/frames/Ecliptic`, so it accepts the tag `ecliptic-1.0.0` and not the tag astropy writes, `barycentricmeanecliptic-1.0.0`.
+A celestial frame whose reference frame has the astropy tag is refused: `Property 'reference_frame' in a 'gwcs/celestial_frame-1.2.0' has class 'astropy/coordinates/frames/barycentricmeanecliptic-1.0.0' which is not of the required class 'baseframe'.`, AST__BYAML.
+The YAML corpus row `rejected/frame-barycentricmeanecliptic` holds the refusal, and `frame-ecliptic`, with the tag `ecliptic-1.0.0`, reads as an ECLIPTIC SkyFrame; the port's class tests are to mirror both.
+A C fix: name the leaf class `Barycentricmeanecliptic` in its `MAKE_TEST`.
+
+### YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD
+
+C location: `yamlchan.c` `GetTime` (:5018-5030), at upstream f0b825e2.
+
+To turn a time value into text `astUnformat` reads, `GetTime` prefixes it with `B`, `J`, `JD` or `MJD` for the `byear`, `jyear`, `jd` and `mjd` formats unless it already starts with the prefix, but the test is made on the format name, not the value: `strncasecmp( format, "B", 1 )` and its siblings are always zero, as each format name starts with the letters tested, so no prefix is ever added.
+A value written as a number, as astropy writes these formats, is then read by the TimeFrame as an MJD: `{format: byear, scale: tt, value: '1960.5'}` as an FK4 obstime gives an Epoch of 1864.2447845195154 rather than 1960.5, `jyear` the same, and `{format: jd, value: '2437117.0'}` an Epoch of 8531.3415468857311.
+The `mjd` format is read correctly only because the number is an MJD, and a value that carries its own prefix with no `format`, as in `time_equinox.asdf`, is read correctly.
+The YAML corpus rows `obstime-byear`, `obstime-jyear` and `obstime-jd` hold C's Epochs, and `obstime-mjd` and `obstime-iso` the correct ones; the port's `get_time` is to mirror them.
+A C fix: test `value`, not `format`, in the four conditions; the three rows would then give Epochs of 1960.5 and the JD's date, and regenerating them exposes the change.
+
+### YamlChan reports a minor version that is too new as one that is too old
+
+C location: `yamlchan.c`, the leaf-class `MAKE_TEST` macro (:5414-5417), at upstream f0b825e2.
+
+A leaf class is refused when the minor version of its tag is greater than the largest the module handles, but the message says the minor version should be "at least" that number: `astRead(YamlChan): ASDF class (asdf/transform/shift-1.9.0) unsupported minor version number 9 (should be at least 4).`, AST__BASDF, in the YAML corpus row `rejected/bad-minor`.
+The test of the classes with subclasses (:5543-5547) refuses a minor version smaller than its number with the same text, which is right there.
+The port is to give C's text, as the error texts are C's verbatim.
+A C fix: say "at most" in the leaf-class message; the row's `.error` would change with it.
 
 ## Addressed here, and not going upstream
 
@@ -6572,3 +6614,14 @@ So C's dumps of `teststc-eg7` and `teststc-eg8` at 9b7bba62 held that constant f
 Fixed in `69fd1e7b` (Starlink/ast PR 133, merged as `25a8d20c`): `Transform` finds each output array that is also an input array, evaluates that output into workspace, and copies it to the output array once every function has been evaluated; `ast_tester/testmathmap.c` holds a MathMap to the same results in place as out of place through `astTran1`, `astTranN` and `astTran2`, and the two dumps were regenerated with the out-of-place values.
 The same pull request (`acf3ee2c`) says in the `astTran1`, `astTran2`, `astTranN` and `astTranP` prologues when the output array may be the input array: always for `astTran1`, for a Mapping of one input and one output for `astTranN` and `astTranP`, and never for `astTran2`.
 The port never mirrored this: its Mappings never transform in place, so it gave the out-of-place values throughout, held by `a_deg_deg_circle_takes_the_out_of_place_unit_mapping` in `crates/starlink-ast/src/channel/xmlchan/ivoa/regions.rs`; `teststc-eg7` and `teststc-eg8` sat in `XML_IVOA_EXCLUDED` in `crates/starlink-ast/tests/test_xmlchan_corpus.rs` until the sync to `25a8d20c` mirrored the regenerated dumps, and the list has been empty since.
+
+### RESOLVED (upstream 6d8461fa): YamlChan read a `zenithal_perspective` projection as SZP
+
+C location: `yamlchan.c` `ReadSkyProjection` (:10136) and `WcsMapAsdfClass` (:17360), at upstream 25a8d20c; `ReadSkyProjection` (:10143) at upstream f0b825e2.
+
+`zenithal_perspective` is the FITS AZP projection, whose parameters are `mu` and `gamma`, but `ReadSkyProjection` made an SZP WcsMap and stored `mu` and `gamma` as its first two parameters, where SZP holds `mu` and `phi_c`; the writer wrote an SZP WcsMap as `zenithal_perspective` in the same way.
+At 25a8d20c the YAML corpus row `proj-zenithal-perspective` (`mu: 1.5`, `gamma: 20.0`) held `Type = "SZP"`, `PV2_1 = 1.5` and `PV2_2 = 20`.
+
+Fixed in `6d8461fa` (Starlink/ast PR 132, merged as `f0b825e2`): both directions use AZP, and `ast_tester/testyamlchan.c` reads `fixtures/programs/testyamlchan/zenithal_perspective.asdf` as an AZP WcsMap and round-trips one.
+The corpus row was regenerated at `f0b825e2` and now holds `Type = "AZP"`, and the row `zenithal-perspective-fixture` mirrors the upstream fixture.
+The port has no YamlChan reader yet, so it never mirrored the SZP reading.
