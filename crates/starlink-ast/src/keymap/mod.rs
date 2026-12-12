@@ -546,6 +546,23 @@ impl KeyMap {
         }
     }
 
+    /// The number of values stored under `key` and the KeyMaps among them,
+    /// or `None` if `key` is not in the KeyMap: a view of one entry for a
+    /// walk of a tree of KeyMaps that does not copy it.
+    pub(crate) fn entry_view(&self, key: &str) -> Option<(usize, Vec<&KeyMap>)> {
+        let nkey = table::convert_key(key, self.key_case(), "astMapGet0A").ok()?;
+        self.lookup(&nkey).map(|entry| view_of(&entry.value))
+    }
+
+    /// [`entry_view`](Self::entry_view) for every entry, in no particular
+    /// order.
+    pub(crate) fn entry_views(&self) -> Vec<(usize, Vec<&KeyMap>)> {
+        self.entries
+            .values()
+            .map(|entry| view_of(&entry.value))
+            .collect()
+    }
+
     /// Stores the scalar `value` under `key`, with an optional comment.
     ///
     /// Any entry already stored under `key`, of whatever type, is replaced.
@@ -2426,6 +2443,23 @@ impl KeyMap {
             }
         }
     }
+}
+
+/// The number of values `value` holds, a scalar counting as one, and the
+/// KeyMaps among them.
+fn view_of(value: &EntryValue) -> (usize, Vec<&KeyMap>) {
+    let key_maps = match value {
+        EntryValue::Object(objs) => objs
+            .as_slice()
+            .iter()
+            .filter_map(|obj| match obj.as_deref() {
+                Some(AnyObject::KeyMap(km)) => Some(km.as_ref()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    (value.len(), key_maps)
 }
 
 #[cfg(test)]

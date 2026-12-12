@@ -26,22 +26,45 @@
 //! [`YamlChan::set_indent`] accepts only the values 1 to 10 and reports any
 //! other value as [`ErrorCode::Atser`].
 //!
+//! # The state of a read
+//!
+//! Reading YAML builds a tree of [`KeyMap`](crate::KeyMap)s from it, and the
+//! state that building needs belongs to one read, not to the YamlChan: the
+//! values of the YAML anchors met so far, whether the WCS has been read, and
+//! the encoding the tags read so far indicate.
+//! It is held in a value made at the start of the read and dropped at its end,
+//! so no read sees what an earlier one left.
+//! Only the encoding outlives the read, as the value an unset
+//! [YamlEncoding](YamlChan::yaml_encoding) takes.
+//! An anchor keeps a copy of the value it names and an alias stores a copy of
+//! that copy, as in the C library; the port limits how much they may copy.
+//!
 //! # See also
 //!
 //! `astYamlChan`.
 
 // C: yamlchan.c. The attributes are :19570-19700, Dump :19709 and the
 // loader :20555; `GetIndent` is :955 and `SetIndent` :1444.
+//
+// C keeps the state of a read in YamlChan fields that `Read` (:1233) resets:
+// `anchors`, `gotwcs` and `defenc`. The port holds them in `tree::ReadState`
+// (`anchors`, `got_wcs`, `default_encoding`), which lives for one read, and
+// keeps only `defenc`'s lasting role on the YamlChan, as `default_encoding`.
+// C's `astMapCopyEntry` copies the KeyMaps an anchored or aliased entry holds
+// with `astCopy` (keymap.c `CopyMapEntry`), and so does the port, bounded by
+// `tree::MAX_COPIED_VALUES`.
 
 use std::io;
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
 
-// Nothing outside the event layer's own tests uses it yet; the tree builder
-// that reads Objects is its caller.
-#[expect(dead_code)]
+// Nothing outside the module's own tests calls the tree builder yet, so it and
+// the event layer it reads from are unused in other builds.
+#[cfg_attr(not(test), expect(dead_code))]
 mod events;
+#[cfg_attr(not(test), expect(dead_code))]
+mod tree;
 
 use super::base::ChannelBase;
 use super::source_sink::{FileSink, FileSource};
