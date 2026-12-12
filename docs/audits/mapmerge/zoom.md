@@ -43,11 +43,11 @@ must discard the simplified record.
 | 16 | Free the zoom factor array | zoommap.c:958-961 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 17 | Replace the condensed run with the new Mapping, close the gap, and return the first modified index | zoommap.c:962-994 (fn MapMerge) | mappings/simplify.rs:1175-1176 (fn zoom_map_merge) | architecture | ported |
 | 18 | If nothing condensed, and the ZoomMap is not first, try merging it with the previous Mapping | zoommap.c:1001-1011 (fn MapMerge) | mappings/simplify.rs:1089-1097 (fn zoom_map_merge) | architecture | ported |
-| 19 | Absorb into a previous MatrixMap by scaling its elements | zoommap.c:1012-1027 (fn MapMerge) | matrix.rs:1225-1242 (fn try_merge) | architecture | ported |
+| 19 | Absorb into a previous MatrixMap by scaling its elements | zoommap.c:1012-1027 (fn MapMerge) | matrix.rs:1233-1247 (fn try_merge) | architecture | ported |
 | 20 | Absorb into a previous WinMap by scaling its coefficients | zoommap.c:1028-1044 (fn MapMerge) | zoom.rs:354-368 (fn try_merge) | architecture | ported |
 | 21 | Absorb into a previous ShiftMap, producing a WinMap | zoommap.c:1045-1073 (fn MapMerge) | zoom.rs:354-368 (fn try_merge) | architecture | ported |
 | 22 | If the previous Mapping absorbed nothing, and the ZoomMap is not last, consider the next Mapping | zoommap.c:1075-1080 (fn MapMerge) | mappings/simplify.rs:1097 (fn zoom_map_merge) | architecture | ported |
-| 23 | Absorb into a following MatrixMap by scaling its elements | zoommap.c:1081-1094 (fn MapMerge) | matrix.rs:1225-1242 (fn try_merge) | architecture | ported |
+| 23 | Absorb into a following MatrixMap by scaling its elements | zoommap.c:1081-1094 (fn MapMerge) | matrix.rs:1233-1247 (fn try_merge) | architecture | ported |
 | 24 | Absorb into a following WinMap by scaling its coefficients | zoommap.c:1095-1110 (fn MapMerge) | zoom.rs:354-368 (fn try_merge) | architecture | ported |
 | 25 | Absorb into a following ShiftMap, producing a WinMap | zoommap.c:1111-1137 (fn MapMerge) | zoom.rs:354-368 (fn try_merge) | architecture | ported |
 | 26 | If anything absorbed, annul the neighbor and the ZoomMap, and store the new Mapping over the neighbor with its Invert flag | zoommap.c:1139-1152 (fn MapMerge) | mappings/simplify.rs:1770-1775 (fn default_map_merge) | architecture | ported |
