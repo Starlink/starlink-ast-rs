@@ -2191,6 +2191,7 @@ The port refuses a dump that nests Objects more than `constants::MAX_NATIVE_NEST
 The limit is set so that a dump nested to it loads on a 2 MiB stack, the default for a spawned thread, in an unoptimized build: the loaders keep their recursive frames small for that (`boxed_mapping` and its siblings in `serial/mod.rs`, and the KeyMap loader's split in `keymap/serial.rs`).
 So a dump nested between 131 and some thousands deep, which C reads, is refused by the port.
 `tests/test_nesting_limits.rs` holds both sides: a dump 100 000 deep is refused, and a dump of each class that holds others, nested to the limit, loads on a 2 MiB stack.
+The limit could be raised or removed by walking compound Mappings without recursion, recorded as future work in `PLAN.md` §6 ("Future work: walk compound Mappings without recursion").
 Question for upstream: should `Read` refuse nesting past a fixed depth?
 
 ### A units string nested deep enough crashes the unit parser
