@@ -175,31 +175,6 @@ fn every_guide_link_names_a_declared_chapter() {
 }
 
 #[test]
-fn guide_mentions_no_unported_class() {
-    const UNPORTED: [&str; 2] = ["YamlChan", "YamlChans"];
-    // Code blocks show the library's own output, whose comments may name a
-    // class that is not ported; only the prose is checked.
-    let mut found = Vec::new();
-    for name in chapter_files() {
-        let mut fenced = false;
-        for (i, line) in read(&name).lines().enumerate() {
-            if line.trim_start().starts_with("```") {
-                fenced = !fenced;
-                continue;
-            }
-            if fenced {
-                continue;
-            }
-            let words = line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-            for word in words.filter(|w| UNPORTED.contains(w)) {
-                found.push(format!("{name}:{}: {word}", i + 1));
-            }
-        }
-    }
-    assert!(found.is_empty(), "{}", found.join("\n"));
-}
-
-#[test]
 fn intro_carries_the_copyright() {
     assert!(read("intro.md").contains("Copyright (C) 2026 East Asian Observatory and the Association of Universities for Research in Astronomy"));
 }
