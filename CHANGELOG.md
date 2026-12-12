@@ -168,6 +168,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 ### Fixed
 
 - `starlink-ast`: a PermMap whose permutation names an input or output it does not have writes that entry in its Native dump as `0`, "bad", as the C library does; it wrote the number it was given.
+- `starlink-ast`: `FrameSet::add_frame` given a Mapping whose number of inputs or outputs does not fit the Frames reports the C library's two messages, naming the Mapping's class and the number of coordinate values it should accept or generate for each point; its message named no class and had no second line.
 - `starlink-ast`: a Plot label that would not be drawn (empty text or a zero up-vector) no longer fails the test of whether it overlaps the labels already drawn with `ErrorCode::Inter`; it overlaps nothing and is not kept, as in the C library since Starlink/ast PR 132.
 - `starlink-ast`: reading an IntraMap dump through an XmlChan no longer reports its Purp, Auth and Cntact as unrecognized.
 - `starlink-ast`: a PolyMap read from a Full=1 dump no longer has IterInv set from the default value the dump records.
