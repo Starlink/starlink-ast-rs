@@ -1,15 +1,17 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! [`YamlChan`] — a Channel that reads Objects from YAML.
+//! [`YamlChan`] — a Channel that reads and writes Objects as YAML.
 //!
 //! YAML does not define a way to store coordinate systems or
-//! transformations, so a YamlChan reads the YAML of a schema that does: the
-//! [`YamlEncoding`] attribute names it.
+//! transformations, so a YamlChan reads and writes the YAML of a schema that
+//! does: the [`YamlEncoding`] attribute names it.
 //! The ASDF schemas of the Space Telescope Science Institute, which GWCS
-//! uses to describe the WCS of an ASDF file, are the one a YamlChan reads.
-//! The AST Native format, the other value of the attribute, is not read yet,
-//! and a YamlChan does not write yet: both fail with [`ErrorCode::Noyaml`].
+//! uses to describe the WCS of an ASDF file, are the one a YamlChan reads
+//! and writes.
+//! The AST Native format, the other value of the attribute, is neither read
+//! nor written yet, and a YamlChan does not yet write a Frame or FrameSet:
+//! each fails with [`ErrorCode::Noyaml`].
 //!
 //! # Reading ASDF
 //!
@@ -99,6 +101,37 @@
 //! [`ErrorCode::Basdf`] or [`ErrorCode::Byaml`], and text that is not YAML
 //! with [`ErrorCode::Lyaml`], each with the C library's message.
 //!
+//! # Writing ASDF
+//!
+//! A Mapping is written as the ASDF transform that describes it, under the
+//! root key `transform`, byte for byte as the C library built with libyaml
+//! writes it.
+//! The Mappings ASDF holds are the CmpMap, TranMap, UnitMap, ZoomMap,
+//! ShiftMap, WinMap, a MatrixMap of two inputs and outputs, PermMap, a
+//! PolyMap or ChebyMap of at most two inputs and outputs, a WcsMap whose
+//! projection ASDF has, and SphMap, and the Mappings a read makes for a
+//! `divide` or `fitswcs_imaging`.
+//! A Mapping that holds any other writes nothing, and the write gives 0.
+//! This port does not yet write a CmpMap as the single `affine`, `rotate3d`
+//! or `divide` transform the C library writes for some, but as the
+//! transforms of its components, and it refuses to write a Frame or a
+//! FrameSet.
+//! The `name` of each transform is the Mapping's ID, or with
+//! [PreserveName](YamlChan::preserve_name) set its Ident.
+//!
+//! ```
+//! use starlink_ast::mappings::{Mapping, ShiftMap, ZoomMap};
+//! use starlink_ast::{AnyObject, Channel, YamlChan};
+//!
+//! let map = ZoomMap::new(1, 2.0)?.then(Box::new(ShiftMap::new([1.5])?))?;
+//! let mut channel = YamlChan::with_string_sink();
+//! assert_eq!(channel.write(&AnyObject::CmpMap(map))?, 1);
+//! let text = channel.into_string();
+//! assert!(text.starts_with("#ASDF 1.0.0\n%YAML 1.1\n"));
+//! assert!(text.contains("transform: !transform/compose-1.2.0\n"));
+//! # Ok::<(), starlink_ast::error::AstError>(())
+//! ```
+//!
 //! # Limits
 //!
 //! A document is read recursively, so a read refuses with
@@ -124,6 +157,14 @@
 //! how many it may take.
 //! Both are counts that depend on the document alone, so a document that is
 //! read is read on every platform.
+//!
+//! A Mapping is written recursively too, so a write refuses with
+//! [`ErrorCode::Yaml`] a Mapping whose transforms would nest more deeply
+//! than [`MAX_YAML_WRITE_NESTING`](crate::constants::MAX_YAML_WRITE_NESTING),
+//! before anything is written.
+//! A Mapping with many axes counts too, since the C library writes, for
+//! instance, a ShiftMap of `n` axes as `n` shifts each in a `concatenate`
+//! inside the last.
 //!
 //! # Attributes
 //!
@@ -180,8 +221,6 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 mod asdf;
-// The emission layer of a write has no caller but its own unit tests.
-#[cfg(test)]
 mod emit;
 mod events;
 mod tree;
@@ -248,11 +287,10 @@ impl FromStr for YamlEncoding {
     }
 }
 
-/// A [`Channel`] that reads Objects from YAML.
+/// A [`Channel`] that reads and writes Objects as YAML.
 ///
-/// See the [module documentation](self) for what it reads, its limits and its
-/// attributes.
-/// Writing fails with [`ErrorCode::Noyaml`] for now.
+/// See the [module documentation](self) for what it reads and writes, its
+/// limits and its attributes.
 ///
 /// The text is read from a [source](Self::set_source) and written to a
 /// [sink](Self::set_sink).
@@ -641,6 +679,34 @@ impl YamlChan {
         let mut reader = asdf::AsdfReader::new(self.preserve_name());
         asdf::yaml_to_ast(&mut reader, &values, enc)
     }
+
+    /// Write `obj` as one document, in the encoding YamlEncoding names.
+    // C: Write (:2038), without the flush of the SinkFile. In the ASDF
+    // encoding (:2132-2164) C writes nothing for an Object that is not a
+    // Mapping, and otherwise tests for a FrameSet, then a Frame (a Region is
+    // one), then a Mapping.
+    fn write_object(&mut self, obj: &AnyObject) -> AstResult<usize> {
+        if self.yaml_encoding() == YamlEncoding::Native {
+            return Err(write_not_ported("the NATIVE encoding"));
+        }
+        if obj.as_frame().is_some() {
+            return Err(write_not_ported("a Frame or FrameSet"));
+        }
+        let Some(map) = obj.as_mapping() else {
+            return Ok(0);
+        };
+        let indent = self.base.config.indent();
+        let preserve_name = self.preserve_name();
+        asdf::write_mapping_document(&mut self.base, indent, preserve_name, map)
+    }
+}
+
+/// The error for a write this port does not make yet: `what` names it.
+fn write_not_ported(what: &str) -> AstError {
+    AstError::new(
+        ErrorCode::Noyaml,
+        format!("astWrite(YamlChan): Writing {what} is not yet supported by this port."),
+    )
 }
 
 impl Channel for YamlChan {
@@ -676,16 +742,33 @@ impl Channel for YamlChan {
         result.map(Some)
     }
 
-    /// Writing through a YamlChan is not supported yet.
+    /// Write `obj` as one YAML document in the encoding
+    /// [YamlEncoding](YamlChan::yaml_encoding) names.
+    ///
+    /// In the ASDF encoding a Mapping is written as an ASDF transform under
+    /// the root key `transform`; see the
+    /// [module documentation](crate::channel::yamlchan#writing-asdf).
+    /// Gives 1 if the document was written, and 0, with nothing written, if
+    /// `obj` is not a Mapping or ASDF cannot hold it.
     ///
     /// # Errors
     ///
-    /// Always [`ErrorCode::Noyaml`].
-    fn write(&mut self, _obj: &AnyObject) -> AstResult<usize> {
-        Err(AstError::new(
-            ErrorCode::Noyaml,
-            "astWrite(YamlChan): Writing is not yet supported by this port.",
-        ))
+    /// - [`ErrorCode::Noyaml`] for a Frame or FrameSet, and for the NATIVE
+    ///   encoding, which this port does not write yet.
+    /// - [`ErrorCode::Yaml`] for a Mapping beyond the limits of the
+    ///   [module documentation](crate::channel::yamlchan#limits).
+    /// - [`ErrorCode::Wrerr`] if the [SinkFile](YamlChan::set_sink_file) cannot
+    ///   be opened, with nothing written.
+    /// - [`ErrorCode::Lyaml`] if the sink fails part way through the
+    ///   document, the sink's messages coming first; the lines already
+    ///   given to the sink stay there.
+    /// - [`ErrorCode::Objin`] for a two-input PolyMap with two outputs, one
+    ///   of which has no terms, as in the C library.
+    // C: yamlchan.c `Write` (:2038).
+    fn write(&mut self, obj: &AnyObject) -> AstResult<usize> {
+        let result = self.write_object(obj);
+        self.base.flush();
+        result
     }
 
     fn register_intra(&mut self, transform: Arc<dyn IntraTransform>) -> AstResult<()> {

@@ -398,6 +398,36 @@ fn write_yaml_entry(
     let nel = km.map_length(kmkey)?;
     let ty = km.map_type(kmkey)?;
     let scalar = nel == 1 && !km.map_has_key(&format!("{kmkey}{SEQ_SUFFIX}"))?;
+    if ty != AstType::Object {
+        return write_yaml_value(out, km, kmkey, yaml_key, ty, scalar);
+    }
+    let children = key_maps(km, kmkey, nel)?;
+    if scalar {
+        return write_yaml_object(out, yaml_key, children[0]);
+    }
+    start_yaml_sequence(out, yaml_key, None)?;
+    for child in children {
+        write_yaml_object(out, None, child)?;
+    }
+    out.emit(Event::sequence_end())
+}
+
+/// Write the entry `kmkey` of `km`, of the type `ty` other than an Object,
+/// as [`write_yaml_entry`] does, a scalar if `scalar` is true.
+///
+/// [`write_yaml_entry`] and [`write_yaml_object`] recurse once for each
+/// level of the KeyMaps written, so the writing of the other entries is kept
+/// out of their stack frames.
+// C: the arms of `WriteYamlEntry`'s switch other than AST__OBJECTTYPE.
+#[inline(never)]
+fn write_yaml_value(
+    out: &mut Out<'_>,
+    km: &KeyMap,
+    kmkey: &str,
+    yaml_key: Option<&str>,
+    ty: AstType,
+    scalar: bool,
+) -> AstResult<()> {
     let (quote, tag) = if ty == AstType::String {
         (
             km.get_0i(&format!("{kmkey}{QUOTE_SUFFIX}"))?.unwrap_or(0) != 0,
@@ -419,10 +449,6 @@ fn write_yaml_entry(
             let value = km.get_0c(kmkey)?.ok_or_else(|| missing(kmkey))?;
             store_yaml_0c(out, yaml_key, quote, &value, tag.as_deref())
         }
-        AstType::Object if scalar => {
-            let child = key_maps(km, kmkey, nel)?;
-            write_yaml_object(out, yaml_key, child[0])
-        }
         AstType::Double => {
             let values = km.get_1d(kmkey)?.ok_or_else(|| missing(kmkey))?;
             store_yaml_1d(out, yaml_key, &values)
@@ -434,14 +460,6 @@ fn write_yaml_entry(
         AstType::String => {
             let values = km.get_1c(kmkey)?.ok_or_else(|| missing(kmkey))?;
             store_yaml_1c(out, yaml_key, quote, &values, tag.as_deref())
-        }
-        AstType::Object => {
-            let children = key_maps(km, kmkey, nel)?;
-            start_yaml_sequence(out, yaml_key, None)?;
-            for child in children {
-                write_yaml_object(out, None, child)?;
-            }
-            out.emit(Event::sequence_end())
         }
         _ => Err(AstError::new(
             ErrorCode::Inter,
@@ -1382,7 +1400,16 @@ x: !transform/a-1.0.0
         let mut base = ChannelBase::default();
         base.set_sink_file("/nonexistent-directory/out.asdf");
         let err = write_values(&mut base, 2, "transform", &scale(2.5)).unwrap_err();
-        assert_ne!(err.code(), ErrorCode::Lyaml);
+        assert_eq!(err.code(), ErrorCode::Wrerr);
+        assert!(
+            err.message().starts_with(
+                "astWrite(YamlChan): Failed to open output SinkFile \
+                 '/nonexistent-directory/out.asdf' - "
+            ),
+            "{}",
+            err.message()
+        );
+        assert!(err.context().is_empty(), "{:?}", err.context());
     }
 
     /// A sink that fails once the document has started makes the emitter

@@ -45,9 +45,6 @@ mod frames;
 mod proxies;
 mod simple;
 mod values;
-// The writers have no caller but their own unit tests until a write reaches
-// them.
-#[cfg(test)]
 mod write;
 
 use super::tree::key_map_values;
@@ -60,6 +57,8 @@ use crate::serial::AnyObject;
 use crate::serial::mapping_class_name;
 
 use simple::AngleUnit;
+
+pub(super) use write::write_mapping_document;
 
 use class::{
     AFFINE, COMPOSE, CONCATENATE, CONSTANT, ClassTest, DIVIDE, FITSWCS_IMAGING, FIX_INPUTS,

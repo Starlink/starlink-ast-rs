@@ -96,6 +96,27 @@ pub const MAX_YAML_NESTING: usize = MAX_NATIVE_NESTING + 1;
 /// The C library has no such limit.
 pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
 
+/// The deepest the ASDF transforms written by a [`YamlChan`](crate::YamlChan)
+/// may nest.
+///
+/// A transform that holds others, such as a `compose`, a `concatenate` or
+/// the custom inverse of a transform, nests them one level deeper than
+/// itself, and the transform written is the first level.
+/// A CmpMap or TranMap is one level deeper than the Mappings it holds, a
+/// ShiftMap or ZoomMap of several axes is written as a `concatenate` of its
+/// first axis and the rest, nesting one level for each axis, and a WinMap
+/// likewise for each two axes; a Mapping nested more than this limit, or
+/// whose transforms would nest more, fails to write with `ErrorCode::Yaml`
+/// and nothing written.
+/// The deepest transforms this limit admits, of each of those shapes, are
+/// written within 512 KiB of stack, half of a 1 MiB thread stack, in an
+/// unoptimized build on macOS aarch64; this is measured, not derived, and
+/// other platforms and compilers differ.
+/// This is less than [`MAX_YAML_MAPPING_NESTING`], so a Mapping that a
+/// [`YamlChan`](crate::YamlChan) reads may be too deep to write.
+/// The C library has no such limit.
+pub const MAX_YAML_WRITE_NESTING: usize = 40;
+
 /// The most Mappings that hold no other a Mapping that a
 /// [`YamlChan`](crate::YamlChan) read builds may combine.
 ///
