@@ -235,6 +235,7 @@ fn compare_rows(object: bool) -> usize {
 }
 
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn rows_read_as_their_expectations() {
     compare_rows(true);
 }
@@ -242,6 +243,7 @@ fn rows_read_as_their_expectations() {
 /// Each rejected row fails with the code and message of its `.error` file,
 /// a row of `YAML_PARSER_MESSAGE_RELAXED` with its code alone.
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn rejected_rows_fail_as_c_does() {
     compare_rows(false);
 }
@@ -249,6 +251,7 @@ fn rejected_rows_fail_as_c_does() {
 /// The rows the two comparing tests compare, together with the excluded
 /// rows, are every row of the corpus, each once.
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn every_row_is_compared_or_excluded_once() {
     let rows = rows();
     let compared = compare_rows(true) + compare_rows(false);
@@ -270,6 +273,7 @@ fn every_row_is_compared_or_excluded_once() {
 /// Every relaxed row's `.error` file names `AST__LYAML`, and no other
 /// rejected row's does but one in `YAML_EXCLUDED`.
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn relaxed_rows_are_parser_errors() {
     let mut wrong = Vec::new();
     for row in rows().iter().filter(|r| !r.object) {
@@ -293,6 +297,7 @@ fn relaxed_rows_are_parser_errors() {
 /// Each excluded row still fails its comparison, with the code the port is
 /// recorded as giving.
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn excluded_rows_still_differ() {
     let rows = rows();
     for (name, _, code) in YAML_EXCLUDED {
@@ -307,6 +312,7 @@ fn excluded_rows_still_differ() {
 }
 
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn every_row_has_its_files() {
     let rows = rows();
     let mut names = BTreeSet::new();

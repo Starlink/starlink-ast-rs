@@ -519,6 +519,7 @@ fn parser_acceptance_differs_from_c() {
 /// whose reader stops at the line ending the YAML, gives what the same
 /// lines read from memory give.
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn binary_trailer_through_a_file_source() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/binary-trailer.asdf");
@@ -553,6 +554,7 @@ fn binary_trailer_through_a_file_source() {
 /// reporting "invalid leading UTF-8 octet"; the port's source cannot tell
 /// its reader that bytes were replaced (PLAN.md section 6).
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn a_byte_that_is_not_utf8_in_the_yaml_of_a_file_is_replaced() {
     let doc = std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/concatenate.asdf"),
@@ -741,6 +743,7 @@ fn a_name_with_a_newline_starting_another_setting_is_refused() {
 /// that failure's message under `AST__BYAML`, followed by the time reader's
 /// own error naming the class as a null string.
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn a_time_of_an_unsupported_version_ends_as_a_time_error() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/frame-fk4.asdf");
     let text = std::fs::read_to_string(path)
