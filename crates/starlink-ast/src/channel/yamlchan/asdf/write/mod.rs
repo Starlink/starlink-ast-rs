@@ -1,0 +1,368 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+//! The writers of the ASDF encoding of a [`YamlChan`](super::super::YamlChan):
+//! each describes part of an Object as a tree of KeyMaps, which the emission
+//! layer then writes as an ASDF document.
+//!
+//! Each writer returns `Ok(None)` for what ASDF cannot hold, and a KeyMap
+//! that would hold such a part is itself `None`, so an Object with any part
+//! ASDF cannot hold writes nothing.
+//! The KeyMaps of the tree follow the conventions of the emission layer: the
+//! tag of each in its `YAMLTAG` entry, and the entries in the order they
+//! were stored.
+//!
+//! # Owned values
+//!
+//! A write takes the Object it writes by shared reference and changes nothing
+//! in it, neither while it writes nor after.
+//! What the writers need to know about a Mapping beyond the Mapping itself
+//! travels beside it, as a [`Proxy`] in a [`MapRef`]:
+//!
+//! - [`Proxy::NoInv`] says that the Mapping is written as the inverse of
+//!   another transform, or as an operand of a `divide`, and so is given no
+//!   inverse of its own.
+//!   A writer that would otherwise derive an inverse from the Mapping (a
+//!   PermMap or a PolyMap) derives none.
+//! - [`Proxy::NotAsdf`] says that the Mapping is a CmpMap already found not
+//!   to match a pattern of Mappings that one ASDF transform describes, so the
+//!   match is not tried again.
+//!   A CmpMap whose match fails passes it to each component that is a CmpMap,
+//!   and through them to every CmpMap nested in it by CmpMaps alone; a
+//!   Mapping of any other class passes [`Proxy::Unset`] to what it holds.
+//!   The left-nested chain of CmpMaps built after a successful match carries
+//!   it on each CmpMap of the chain, but not on the Mappings the chain joins.
+//! - [`Proxy::Unset`] is every other Mapping.
+//!
+//! A Mapping to be written with a different Invert from its own, as a
+//! component of a compound Mapping or as an inverse, is written as a clone
+//! with that Invert, made only when the two differ; the clone goes with the
+//! [`Proxy`] the Mapping would have had.
+//!
+//! The KeyMaps of the tree are owned by their parents.
+//! A KeyMap is given to a writer by value ([`Part::KeyMap`]) and moved into
+//! the tree; one that is to go to two places is cloned.
+//!
+//! Because the state travels with each call, two writes of the same Object
+//! give the same document.
+//!
+//! [`Writer`] holds what is fixed for the whole write: the channel's
+//! PreserveName, and the writer of a Mapping, which the writers of transforms
+//! that hold other transforms call back into.
+
+// C: yamlchan.c at a70e9e06. The tree builders are in `tree.rs`
+// (`StartAsdfKeyMap` :13062, `StartAsdfTransform` :13138, `Store0C` :13450,
+// `Store1C` :13677, `Store0D` :13762, `Store0I` :13802, `Store1D` :13842,
+// `Store1I` :13887, `StoreKeyMap` :14388, `GetName` :5055), the `WriteAsdf*`
+// leaf writers and `WcsMapAsdfClass` (:17883) in `leaf.rs`.
+//
+// C's writer changes the Objects it writes, and this is how each change maps
+// onto the owned values above.
+//
+// - Temporary Invert. `WriteCmpMap` (:16481) and `WriteTranMap` (:17641) set
+//   each component's Invert to the value `astDecompose` gives and restore it
+//   afterwards; `IsAsdfTransform` (:5902) and the finders do the same around
+//   `astCmpMap`; `WritePermMap` (:16898) and `WritePolyMap` (:17141) invert
+//   an `astCopy`. In the port the first three become a clone with that Invert
+//   (the components are borrowed, so they cannot be set), and the copies stay
+//   copies.
+// - Proxy NOINV (:434). `WritePermMap` and `WritePolyMap` set it on the
+//   inverted copy they pass as `mapinv`, and `WriteAsdfDivide` (:19577) sets
+//   it on each operand that has no Proxy, around its `WriteMapping`, and
+//   clears it after. Only `WritePermMap` and `WritePolyMap` read it, as "any
+//   Proxy" (`!astGetProxy( map )`), on the Mapping they are given; it has no
+//   effect on a CmpMap. In the port it is `Proxy::NoInv` on the `MapRef` of
+//   that copy or operand.
+// - Proxy NOTASDF (:421). `IsAsdfTransform` returns at once for a CmpMap
+//   holding it. After a failed match `SetNotAsdf` (:12501) sets it on the
+//   CmpMap and, through `astDecompose`, on every CmpMap component, and so on
+//   down; it does not descend through a Mapping of another class (a TranMap
+//   holding a CmpMap). After a successful match `IsAsdfTransform` sets it on
+//   each new CmpMap of the chain it builds, whose other Mappings are those
+//   of the flattened list and keep their own Proxy. An Object the port
+//   writes shares no part with another, so within one write C reaches a
+//   stamped CmpMap only through the CmpMap that stamped it, and passing
+//   `Proxy::NotAsdf` down with each component gives the same result with no
+//   Object to hold it. (A C caller can build a CmpMap holding one Mapping
+//   twice; C then skips the match for the second.) A Mapping the port
+//   writes has no Proxy before the write starts, as in C unless a caller of
+//   C (such as pyast) has set one.
+// - C's NOTASDF lasts after the write, and a later write of the same Object
+//   skips the match: the oracle case `notasdf-affine-after-inverted-write`
+//   writes, after one write of a CmpMap, a document that the port, whose
+//   write leaves nothing behind, does not.
+// - `WriteAsdfDivide` clears the NOINV it set, which also removes a NOTASDF
+//   that `SetNotAsdf` set on the operand in between; a lasting difference
+//   only, like the one above.
+// - KeyMaps. C shares a KeyMap between the places it is put (`astMapPut0A`
+//   and `astMapPut1A` clone the pointer) and changes some in place
+//   (`MergeAsdf`, :6659). The port's tree owns each KeyMap, so a KeyMap C
+//   puts in two places is cloned, and a writer that changes a KeyMap in
+//   place must change every copy C would have shared.
+
+mod leaf;
+mod tree;
+
+use crate::error::{AstError, AstResult, ErrorCode};
+use crate::keymap::KeyMap;
+use crate::mappings::Mapping;
+
+/// What the writers know about a Mapping that is not part of the Mapping.
+// C: the value of the Object's Proxy attribute as the writer sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Proxy {
+    /// Nothing is known.
+    Unset,
+    /// The Mapping is written with no inverse of its own.
+    // C: NOINV.
+    NoInv,
+    /// The Mapping is a CmpMap that matches no pattern of an ASDF transform.
+    // C: NOTASDF.
+    NotAsdf,
+}
+
+/// A Mapping to write, with what the writers know about it.
+#[derive(Clone, Copy)]
+pub(crate) struct MapRef<'a> {
+    /// The Mapping.
+    pub(crate) map: &'a dyn Mapping,
+    /// What the writers know about it.
+    pub(crate) proxy: Proxy,
+}
+
+impl<'a> MapRef<'a> {
+    /// `map`, of which nothing is known.
+    pub(crate) fn new(map: &'a dyn Mapping) -> Self {
+        MapRef {
+            map,
+            proxy: Proxy::Unset,
+        }
+    }
+}
+
+/// A transform given to a writer: a Mapping to write, or a KeyMap that
+/// already describes it.
+// C: an `AstObject *` that is either a Mapping or a KeyMap.
+pub(crate) enum Part<'a> {
+    /// A Mapping, written by the writer of a Mapping.
+    Mapping(MapRef<'a>),
+    /// The KeyMap of a transform already written.
+    KeyMap(KeyMap),
+}
+
+/// The custom inverse of a transform: none, a Mapping whose forward
+/// transformation is the inverse, or the KeyMap of the transform that is.
+// C: the `mapinv` argument of the writers, NULL or a Mapping or a KeyMap.
+pub(crate) type Inverse<'a> = Option<Part<'a>>;
+
+/// The writer of a Mapping: the KeyMap of the ASDF transform of a Mapping,
+/// with a custom inverse and a name if given, or `None` if ASDF cannot hold
+/// it.
+// C: the signature of `WriteMapping` (:16705).
+pub(crate) type WriteMappingFn =
+    fn(&mut Writer, MapRef<'_>, Inverse<'_>, Option<&str>) -> AstResult<Option<KeyMap>>;
+
+/// The state of the writers through one write.
+// C: the YamlChan whose write calls the writers; of its attributes they use
+// only PreserveName.
+pub(crate) struct Writer {
+    /// Whether a Mapping's Ident gives the `name` of its transform, rather
+    /// than its ID.
+    preserve_name: bool,
+    /// The writer of a Mapping.
+    write_mapping: WriteMappingFn,
+}
+
+impl Writer {
+    /// The state at the start of a write, with `preserve_name` the
+    /// PreserveName of the YamlChan and `write_mapping` the writer of a
+    /// Mapping.
+    pub(crate) fn new(preserve_name: bool, write_mapping: WriteMappingFn) -> Self {
+        Writer {
+            preserve_name,
+            write_mapping,
+        }
+    }
+
+    /// Whether a Mapping's Ident gives the `name` of its transform, rather
+    /// than its ID.
+    pub(crate) fn preserve_name(&self) -> bool {
+        self.preserve_name
+    }
+
+    /// The KeyMap of the ASDF transform of `map`, with the custom inverse
+    /// `mapinv` and the name `name` if given, or `None` if ASDF cannot hold
+    /// it.
+    pub(crate) fn write_mapping(
+        &mut self,
+        map: MapRef<'_>,
+        mapinv: Inverse<'_>,
+        name: Option<&str>,
+    ) -> AstResult<Option<KeyMap>> {
+        (self.write_mapping)(self, map, mapinv, name)
+    }
+}
+
+/// The error of storing into, or annulling, a KeyMap that is not there.
+// C: `astIsAObject` (object.c :5565) for a NULL pointer, as macOS's `%p`
+// prints it; C reaches it by passing a KeyMap that a writer has annulled.
+pub(crate) fn null_object_error() -> AstError {
+    AstError::new(
+        ErrorCode::Objin,
+        "astIsAObject(<NULL>): Invalid Object pointer given (points at address 0x0).",
+    )
+}
+
+#[cfg(test)]
+pub(super) mod test_support {
+    use std::path::PathBuf;
+
+    use super::{Inverse, MapRef, Writer};
+    use crate::channel::base::ChannelBase;
+    use crate::channel::yamlchan::emit::write_values;
+    use crate::channel::{Channel, NativeChannel};
+    use crate::error::{AstError, AstResult, ErrorCode};
+    use crate::keymap::KeyMap;
+    use crate::mappings::Mapping;
+    use crate::serial::AnyObject;
+
+    /// The directory of the write oracle.
+    fn oracle_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/yamlchan_write_oracle")
+    }
+
+    /// The document C wrote for the oracle case `name`.
+    pub(in crate::channel::yamlchan) fn oracle(name: &str) -> String {
+        let path = oracle_dir().join(format!("{name}.asdf"));
+        std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
+    }
+
+    /// Every document of the oracle.
+    pub(in crate::channel::yamlchan) fn oracle_documents() -> Vec<String> {
+        let mut docs = Vec::new();
+        for entry in std::fs::read_dir(oracle_dir()).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "asdf") {
+                docs.push(std::fs::read_to_string(&path).unwrap());
+            }
+        }
+        docs
+    }
+
+    /// The Object of the oracle case `name`, read from its Native input.
+    pub(in crate::channel::yamlchan) fn input(name: &str) -> AnyObject {
+        let path = oracle_dir().join(format!("inputs/{name}.native"));
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+        NativeChannel::from_string(&text)
+            .read()
+            .unwrap()
+            .unwrap_or_else(|| panic!("{name}: no Object"))
+    }
+
+    /// The document `write_values` writes for `tree` under the root key
+    /// `key`, at Indent 2.
+    pub(in crate::channel::yamlchan) fn written(key: &str, tree: &KeyMap) -> String {
+        let mut base = ChannelBase::with_string_sink();
+        write_values(&mut base, 2, key, tree).unwrap();
+        base.into_string()
+    }
+
+    /// Compare `text` with the document of the oracle case `name`, byte for
+    /// byte.
+    pub(in crate::channel::yamlchan) fn assert_matches(name: &str, text: &str) {
+        let expected = oracle(name);
+        assert_same(name, text, &expected);
+    }
+
+    /// Compare `text` with `expected`, byte for byte.
+    pub(in crate::channel::yamlchan) fn assert_same(name: &str, text: &str, expected: &str) {
+        if text != expected {
+            let line = text
+                .lines()
+                .zip(expected.lines())
+                .position(|(a, b)| a != b)
+                .map_or(String::from("(a length)"), |i| format!("line {}", i + 1));
+            panic!("{name}: differs at {line}\n--- port\n{text}\n--- C\n{expected}");
+        }
+    }
+
+    /// The lines of the entry `key` of the oracle case `name`, from its
+    /// `key:` line to the last line indented more deeply, with the
+    /// indentation of the `key:` line removed: the text that writing that
+    /// entry alone at the root, under the same key, puts between the
+    /// document's start and end lines.
+    pub(in crate::channel::yamlchan) fn oracle_fragment(name: &str, key: &str) -> String {
+        let doc = oracle(name);
+        let lines: Vec<&str> = doc.lines().collect();
+        let start = lines
+            .iter()
+            .position(|l| {
+                let t = l.trim_start();
+                t.starts_with(&format!("{key}:")) || t.starts_with(&format!("- {key}:"))
+            })
+            .unwrap_or_else(|| panic!("{name}: no entry '{key}'"));
+        let indent = lines[start].find(key).unwrap();
+        let mut fragment = vec![&lines[start][indent..]];
+        for line in &lines[start + 1..] {
+            let depth = line.len() - line.trim_start().len();
+            if depth <= indent {
+                break;
+            }
+            fragment.push(&line[indent..]);
+        }
+        fragment.join("\n") + "\n"
+    }
+
+    /// The body of a document `written` wrote: the lines between the
+    /// `--- !core/asdf-1.1.0` line and the `...` line.
+    pub(in crate::channel::yamlchan) fn body(text: &str) -> String {
+        let lines: Vec<&str> = text.lines().collect();
+        let start = lines.iter().position(|l| l.starts_with("---")).unwrap() + 1;
+        let end = lines.iter().rposition(|l| *l == "...").unwrap();
+        lines[start..end].join("\n") + "\n"
+    }
+
+    /// A writer of a Mapping for tests, which writes only the Mappings the
+    /// tests give it.
+    ///
+    /// A ZoomMap of one axis is a `scale`, and a PermMap given
+    /// [`Proxy::NoInv`](super::Proxy::NoInv) a `remap_axes` of its
+    /// permutation; anything else is an error.
+    pub(in crate::channel::yamlchan) fn write_mapping(
+        w: &mut Writer,
+        map: MapRef<'_>,
+        mapinv: Inverse<'_>,
+        name: Option<&str>,
+    ) -> AstResult<Option<KeyMap>> {
+        use super::Proxy;
+        use super::leaf::{write_asdf_remap_axes, write_asdf_scale};
+        use super::tree::get_name;
+        use crate::mappings::{PermMap, ZoomMap};
+        let name = get_name(w, name, map.map);
+        let any = map.map.as_any();
+        if let Some(zoom) = any.downcast_ref::<ZoomMap>()
+            && zoom.nin() == 1
+        {
+            return write_asdf_scale(w, zoom.zoom(), mapinv, name);
+        }
+        if let Some(perm) = any.downcast_ref::<PermMap>()
+            && map.proxy == Proxy::NoInv
+        {
+            // The permutation is 1-based, and an ASDF mapping 0-based.
+            let mapping: Vec<i32> = perm.outperm().iter().map(|&i| (i - 1) as i32).collect();
+            return write_asdf_remap_axes(w, perm.nin() as i32, &mapping, mapinv, name);
+        }
+        Err(AstError::new(
+            ErrorCode::Inter,
+            "not written by the test writer",
+        ))
+    }
+
+    /// A writer at PreserveName `preserve_name`, with the test writer of a
+    /// Mapping.
+    pub(in crate::channel::yamlchan) fn writer(preserve_name: bool) -> Writer {
+        Writer::new(preserve_name, write_mapping)
+    }
+}
