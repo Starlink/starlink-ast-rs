@@ -502,11 +502,13 @@ fn check_pass(pass: Pass) {
 }
 
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn mutated_documents_never_panic() {
     check_pass(Pass::Memory);
 }
 
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn mutated_files_never_panic() {
     check_pass(Pass::File);
 }

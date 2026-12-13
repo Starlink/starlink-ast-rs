@@ -1405,6 +1405,7 @@ d: *s1
     }
 
     #[test]
+    #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
     fn binary_trailer_through_a_file_source() {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml/binary-trailer.asdf");

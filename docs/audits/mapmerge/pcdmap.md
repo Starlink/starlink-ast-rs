@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/pcdmap.c
 Rust: crates/starlink-ast/src/mappings/pcdmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin ef9e3c8f
+Citations: verified against pin 2b02adc3
 Extension points: classified
 
 Uncited C steps:
