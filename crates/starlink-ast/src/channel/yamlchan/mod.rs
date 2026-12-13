@@ -180,6 +180,9 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 mod asdf;
+// The emission layer of a write has no caller but its own unit tests.
+#[cfg(test)]
+mod emit;
 mod events;
 mod tree;
 
