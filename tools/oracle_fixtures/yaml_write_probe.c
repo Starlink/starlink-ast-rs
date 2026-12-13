@@ -49,7 +49,9 @@
  * differs from the first, and text left in the sink by a failed write are
  * printed on standard output as lines starting "NOTE <case>:".
  * The outcome is printed as "OUTCOME <case> asdf|nothing|error", and the
- * probe exits 3 when it is not the row's expect= value, 0 when it is.
+ * probe exits 3 when it is not the row's expect= value, 0 when it is, and 2
+ * when a file cannot be written, including the Native dump of the Object
+ * read back.
  *
  * recapture_yamlchan_write_oracle.sh runs --dump and --case.
  */
@@ -1787,6 +1789,7 @@ static int run_case( const char *cases, const char *name, const char *outdir ) {
    const char *got;
    const char *got2;
    int code, code2, nobj, nobj2;
+   int ok;
    int i;
 
    if( !find_row( cases, name, &row ) ) {
@@ -1894,9 +1897,14 @@ static int run_case( const char *cases, const char *name, const char *outdir ) {
          snprintf( path, sizeof path, "%s/%s.readback.native", outdir, name );
          ch = astChannel( NULL, NULL, " " );
          astSetC( ch, "SinkFile", path );
-         astWrite( ch, back );
+         ok = astWrite( ch, back ) == 1 && astOK;
          astAnnul( ch );
          astAnnul( back );
+         if( !ok ) {
+            fprintf( stderr, "%s: the Object read back could not be written "
+                     "to %s\n", name, path );
+            return 2;
+         }
       }
    }
 
