@@ -127,4 +127,5 @@ pub const CASES: &[(&str, &[Read])] = &[
     ("./wcsconv/expected/zopt-frq.native", &[(233933202, &[]), ]),
     ("./wcsconv/expected/zpn.native", &[(233933202, &[]), ]),
     ("./wcsconv/expected/zpx.native", &[(233933202, &[]), ]),
+    ("./yaml/value-nan-inf.native", &[(233933202, &[]), ]),
 ];
