@@ -321,7 +321,7 @@ impl Serializable for NativeChannel {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("Channel");
         node.class_comment = Some("Basic I/O Channel".to_string());
-        self.base.write_parts(&mut node, true);
+        self.base.write_parts(&mut node, true)?;
         Ok(node)
     }
 
@@ -337,6 +337,12 @@ impl Serializable for NativeChannel {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+impl crate::keymap::assoc::HasAssocKeyMap for NativeChannel {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.base.assoc
+    }
+}
 
 #[cfg(test)]
 mod tests {

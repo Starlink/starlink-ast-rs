@@ -1005,7 +1005,7 @@ impl Serializable for GrismMap {
 
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Map 1-d coordinates using a spectral disperser".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // Helper: write a double attribute, picking commented vs uncommented
         // by the per-attribute "set" flag (mirrors C's `Test*` predicate).

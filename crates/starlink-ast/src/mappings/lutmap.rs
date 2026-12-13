@@ -890,7 +890,7 @@ impl Serializable for LutMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Map 1-d coordinates using a lookup table".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         node.push_int(
             "Nlut",

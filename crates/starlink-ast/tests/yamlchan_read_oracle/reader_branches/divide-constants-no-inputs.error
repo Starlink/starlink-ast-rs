@@ -1,0 +1,4 @@
+AST__NCPIN
+astAddFrame(FrameSet): Bad number of CmpMap input coordinate values (0).
+The CmpMap given should accept 1 coordinate value for each input point.
+Error occurred when reading an ASDF 'wcs' object.

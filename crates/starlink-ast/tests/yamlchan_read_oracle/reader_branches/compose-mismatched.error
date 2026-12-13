@@ -1,0 +1,6 @@
+AST__INNCO
+astInitCmpMap(CmpMap): The number of output coordinates per point (1) for the first Mapping supplied does not match the number of input coordinates (2) for the second Mapping.
+Error occurred when reading an ASDF 'compose' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

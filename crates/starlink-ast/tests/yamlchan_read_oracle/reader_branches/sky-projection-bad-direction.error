@@ -1,0 +1,6 @@
+AST__BYAML
+astRead(YamlChan): Found 'direction: sideways' in a asdf/transform/gnomonic-1.2.0. Direction should be 'pix2sky' or 'sky2pix'.
+Error occurred when reading an ASDF 'sky_projection' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

@@ -1,0 +1,4 @@
+AST__BASDF
+astRead(YamlChan): ASDF class (gwcs/fitswcs_imaging) has no version number.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

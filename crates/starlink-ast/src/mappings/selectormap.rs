@@ -513,7 +513,7 @@ impl crate::serial::Serializable for SelectorMap {
 
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Region identification Mapping".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // The first Region's Frame is the Frame of them all, so the second
         // and later Regions are written without theirs (selectormap.c Dump

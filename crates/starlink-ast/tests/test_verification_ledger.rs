@@ -671,6 +671,33 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          compared. Gated by relaxed_messages_still_differ",
     ),
     (
+        "test_yamlchan_corpus.rs",
+        "YAML_EXCLUDED",
+        1,
+        "undefined-alias: the port's YAML parser refuses an alias to an \
+         undefined anchor itself (AST__LYAML), where libyaml lets C's reader \
+         report it (AST__BASDF). Gated by excluded_rows_still_differ",
+    ),
+    (
+        "test_yamlchan_corpus.rs",
+        "YAML_PARSER_MESSAGE_RELAXED",
+        2,
+        "malformed-flow and bad-indent: YAML the parser refuses (AST__LYAML), \
+         whose message names the parser, libyaml in C's .error file and saphyr \
+         in the port; the code is still compared. Gated by \
+         relaxed_rows_are_parser_errors",
+    ),
+    (
+        "test_yamlchan.rs",
+        "READER_BRANCHES_EXCLUDED",
+        1,
+        "rotate3d-phi-zero, on macOS aarch64 only: a rotate3d with phi 0 is \
+         read through the rotation MatrixMap a FitsChan reads for CRVAL1 = 0, \
+         CRVAL2 = -72.05 and LONPOLE = 180, whose inverse differs from C's in \
+         the last bit (PLAN.md section 2). Gated by \
+         excluded_reader_branches_still_differ",
+    ),
+    (
         "test_xmlchan_corpus.rs",
         "XML_IVOA_EXCLUDED",
         0,

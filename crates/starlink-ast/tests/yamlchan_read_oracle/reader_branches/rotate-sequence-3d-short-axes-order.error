@@ -1,0 +1,6 @@
+AST__BYAML
+astRead(YamlChan): Expected 3 characters in axes_order ('zy') but got 2.
+Error occurred when reading an ASDF 'rotate_sequence_3d' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

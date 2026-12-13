@@ -536,7 +536,7 @@ impl Serializable for StcsChan {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("StcsChan");
         node.class_comment = Some("STC-S I/O Channel".to_string());
-        self.base.write_parts(&mut node, false);
+        self.base.write_parts(&mut node, false)?;
         let area = self.stcs_area();
         node.write_int(
             "StcsArea",
@@ -603,5 +603,11 @@ impl Serializable for StcsChan {
             ch.stcs_length = Some(v as i32);
         }
         Ok(ch)
+    }
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for StcsChan {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.base.assoc
     }
 }

@@ -1,0 +1,7 @@
+AST__BASDF
+astRead(YamlChan): ASDF class (asdf/transform/shift-1.x.0) has unexpected version number format.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'concatenate' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

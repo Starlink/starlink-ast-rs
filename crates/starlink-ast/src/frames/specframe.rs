@@ -2837,7 +2837,8 @@ impl Serializable for SpecFrame {
             self.attrs.ident.as_deref(),
             self.attrs.use_defs,
             crate::frames::Frame::use_defs(self),
-        );
+            &self.attrs.assoc,
+        )?;
 
         // The Frame class's part, read through the SpecFrame's getters
         // (frame.c:14250).
@@ -3184,6 +3185,12 @@ pub(crate) fn rest_freq_hz(value: f64, unit: &str, class: &str) -> AstResult<f64
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+impl crate::keymap::assoc::HasAssocKeyMap for SpecFrame {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.attrs.assoc
+    }
+}
 
 #[cfg(test)]
 mod tests {
