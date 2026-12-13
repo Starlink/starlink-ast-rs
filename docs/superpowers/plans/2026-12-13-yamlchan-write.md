@@ -15,7 +15,7 @@ Read both, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comparat
 ## Global Constraints
 
 - Branch `u/timj/yamlchan-write` in the superproject, stacked on `u/timj/yamlchan-read`; `u/timj/yaml-corpus` in the submodule, to which commits are only added. Never push either.
-- The port does what `yamlchan.c` does at pin `2b02adc3`. All line numbers below are that file at that pin.
+- The port does what `yamlchan.c` does at pin `05c6b26e`, which fixes the five crashes of the writer that Task 1 found. All line numbers below are that file at that pin.
 - Every writer is a port of the C function of the same name; none is written from the ASDF schemas.
 - The bytes are C's: key order, tag versions, quoting, number text, line folds, the final empty line.
 - The exception, decided by the user: the line breaks C adds where libyaml's 16 KB output buffer flushes are reproduced only if `libyaml-safer` makes that easy. Otherwise the cases longer than the buffer are listed in `WRITE_ORACLE_FLUSH_BREAKS`, compared byte for byte after C's flush breaks are removed from C's text, and counted in `PLAN.md` §6; a companion test fails if a listed case matches C's text unaltered.
@@ -48,14 +48,14 @@ Read both, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comparat
 | `tools/oracle_fixtures/yaml_write_probe.c` (extended) | writes each oracle case with the reference library | — |
 | `tools/oracle_fixtures/recapture_yamlchan_write_oracle.sh` | builds the probe, rewrites the oracle, `--check` compares | — |
 | `crates/starlink-ast/tests/yamlchan_write_oracle/` | `cases.txt`, each case's input and C's output, `README.md` | — |
-| `src/channel/yamlchan/emit.rs` | document start and end, events, `fmt_double`, sink line splitting, the tree walk | `StartYamlDoc` :12847, `EndYamlDoc` :2260s, `StartYamlMapping` :12932, `StartYamlSequence` :13011, `StoreYaml0C/0D/0I/1C/1D/1I` :13163-14003, `FmtDouble` :3123, `AstYamlWriter` :6384, `WriteValues` :17427, `WriteYamlObject` :17975, `WriteYamlEntry` :18107 |
-| `src/channel/yamlchan/asdf/write/mod.rs` | module doc (owned values where C mutates), `write_object` entry | `Write` :1981-2013 |
-| `…/write/tree.rs` | `start_asdf_keymap`, `start_asdf_transform`, `store_*`, `store_keymap`, `get_name`, tag table | :12695, :12771, :13080-13559, :14006, :4874 |
-| `…/write/leaf.rs` | the `WriteAsdf*` leaf writers, `wcsmap_asdf_class` | :14138-15772 (but Frame, BaseFrame, CelestialFrame, Step), :15879, :17494, :19068-19350 |
-| `…/write/mappings.rs` | `write_mapping`, per-class writers, `write_proxy*`, `add_r2d` | :16313, :16089, :16429-16948, :16957-17158, :17160-17425, :17660-17973, :19352-19545, :2037 |
-| `…/write/patterns.rs` | `is_asdf_transform`, `find_affine`, `find_rotate3d`, `find_divide`, `compact_map_list` | :5721, :2477, :2709, :2900, :2655, :2432, :12237 |
-| `…/write/frames.rs` | `write_frame`, `write_asdf_frame`, `write_asdf_celestial_frame`, `write_asdf_base_frame`, `write_asdf_step`, `write_asdf_wcs`, `write_frameset` | :16201, :14830, :14364, :14230, :15774, :15960, :16256 |
-| `…/write/simplify.rs` | `simplify_asdf`, `expand_asdf`, `merge_asdf` | :12295, :2282, :6479 |
+| `src/channel/yamlchan/emit.rs` | document start and end, events, `fmt_double`, sink line splitting, the tree walk | `StartYamlDoc` :12973, `EndYamlDoc` :2285s, `StartYamlMapping` :13058, `StartYamlSequence` :13137, `StoreYaml0C/0D/0I/1C/1D/1I` :13289-14129, `FmtDouble` :3148, `AstYamlWriter` :6409, `WriteValues` :17581, `WriteYamlObject` :18129, `WriteYamlEntry` :18261 |
+| `src/channel/yamlchan/asdf/write/mod.rs` | module doc (owned values where C mutates), `write_object` entry | `Write` :2006-2038 |
+| `…/write/tree.rs` | `start_asdf_keymap`, `start_asdf_transform`, `store_*`, `store_keymap`, `get_name`, tag table | :12821, :12897, :13206-13685, :14132, :4899 |
+| `…/write/leaf.rs` | the `WriteAsdf*` leaf writers, `wcsmap_asdf_class` | :14264-15902 (but Frame, BaseFrame, CelestialFrame, Step), :16015, :17648, :19222-19504 |
+| `…/write/mappings.rs` | `write_mapping`, per-class writers, `write_proxy*`, `add_r2d` | :16449, :16225, :16565-17102, :17111-17312, :17314-17579, :17814-18127, :19506-19699, :2062 |
+| `…/write/patterns.rs` | `is_asdf_transform`, `find_affine`, `find_rotate3d`, `find_divide`, `compact_map_list` | :5746, :2502, :2734, :2925, :2680, :2457, :12262 |
+| `…/write/frames.rs` | `write_frame`, `write_asdf_frame`, `write_asdf_celestial_frame`, `write_asdf_base_frame`, `write_asdf_step`, `write_asdf_wcs`, `write_frameset` | :16337, :14960, :14490, :14356, :15904, :16096, :16392 |
+| `…/write/simplify.rs` | `simplify_asdf`, `expand_asdf`, `merge_asdf` | :12395, :2307, :6504 |
 | `tests/test_yamlchan_write.rs` | the oracle test, read-back, the ported `testyamlchan.c` writing tests | — |
 
 A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot be written", and it propagates as C's does through `store_keymap`.
@@ -166,7 +166,7 @@ A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot b
 - Modify: `asdf/write/mappings.rs`
 
 **Interfaces:**
-- Consumes: Task 4; the port's `simplify::map_list`; the port's equivalent of `astMtrEuler` (port it beside MatrixMap if absent); the reference MathMap of `GetRefMap` (:1080-1282).
+- Consumes: Task 4; the port's `simplify::map_list`; the port's equivalent of `astMtrEuler` (port it beside MatrixMap if absent); the reference MathMap of `GetRefMap` (:1105-1307).
 - Produces: `is_asdf_transform(w: &mut Writer, map: &CmpMap, inverted: bool) -> AstResult<Matched>` where `Matched` is none, a single proxy to write, or the left-nested replacement chain.
 
 - [ ] **Step 1:** Move the affine, rotate3d and divide cases and their near misses out of `PENDING`; they fail.
@@ -185,7 +185,7 @@ A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot b
 
 - [ ] **Step 1:** Move every remaining case out of `PENDING`.
 - [ ] **Step 2:** Port the frame writers, then `expand_asdf`, `merge_asdf`, `simplify_asdf`, then `write_asdf_step`, `write_asdf_wcs`, `write_frameset`.
-- [ ] **Step 3:** The C crash of an unwritable step Mapping between plain Frames: the port does what the fixed C does.
+- [ ] **Step 3:** The five C crashes fixed at pin `05c6b26e` (`docs/issues/c-library-quirks.md`): the port does what the fixed C does.
 - [ ] **Step 4:** Replace `write_is_an_error` with tests that the NATIVE encoding alone is refused. Commit.
 
 ### Task 7: Read-back, the C tests and the records

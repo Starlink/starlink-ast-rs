@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/sphmap.c
 Rust: crates/starlink-ast/src/mappings/sphmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 2b02adc3
+Citations: verified against pin 05c6b26e
 Extension points: classified
 
 Uncited C steps:
