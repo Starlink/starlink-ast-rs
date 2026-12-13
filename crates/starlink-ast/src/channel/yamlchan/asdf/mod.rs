@@ -45,6 +45,10 @@ mod frames;
 mod proxies;
 mod simple;
 mod values;
+// The writers have no caller but their own unit tests until a write reaches
+// them.
+#[cfg(test)]
+mod write;
 
 use super::tree::key_map_values;
 use super::{YamlEncoding, read_error};
