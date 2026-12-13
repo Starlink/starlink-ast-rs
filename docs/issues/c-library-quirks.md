@@ -3076,7 +3076,7 @@ Every document also ends with an empty line, the empty remainder after the final
 The cases `size-poly-*` and `size-chain-120` of `tests/yamlchan_write_oracle/` cover each kind, with what C reads back from each.
 A C fix: keep the partial line between calls and send it with the next chunk, or at the end of the document.
 
-**Rust behavior:** the write design (`docs/superpowers/specs/2026-12-13-yamlchan-write-design.md`) leaves this to the user before anything is mirrored.
+**Rust behavior (divergence, decided 2026-12-13):** the write design (`docs/superpowers/specs/2026-12-13-yamlchan-write-design.md`) does not reproduce the breaks unless the emitter makes that easy; the cases longer than the buffer are compared with C's text once its flush breaks are taken out.
 
 ### YamlChan writes `.0` after a number in exponent form, `<bad>`, `nan` and `inf`, and cannot read them
 
