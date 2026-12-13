@@ -6,4 +6,3 @@ frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
   name: pixel
   axes_names: [x, y]
 ...
-

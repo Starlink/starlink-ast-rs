@@ -17,4 +17,3 @@ transform: !transform/compose-1.2.0
     - !transform/shift-1.2.0
       offset: 2.0
 ...
-

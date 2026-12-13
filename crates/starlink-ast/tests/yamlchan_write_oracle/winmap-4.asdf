@@ -19,4 +19,3 @@ transform: !transform/concatenate-1.2.0
     translation: !core/ndarray-1.0.0
       data: [3.0, 4.25]
 ...
-

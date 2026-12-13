@@ -6,4 +6,3 @@ transform: !transform/scale-1.2.0
   name: 'trail  '
   factor: 2.0
 ...
-

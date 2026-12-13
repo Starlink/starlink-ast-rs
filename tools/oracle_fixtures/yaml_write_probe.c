@@ -695,6 +695,10 @@ static const char *fixed_names[] = {
    "plain-zoommap-2-dd2r", "plain-zoommap-1-inverted", "pixsky-zoommap-2",
    "skypix-zoommap-2",
 
+   "plain-zoommap-dr2d-dd2r", "plain-concatenate-of-compose-with-unitmap",
+   "pixsky-parallel-zoommaps", "skypix-parallel-shiftmaps",
+   "plain-permmap-constants",
+
    "shiftmap-1", "shiftmap-3", "shiftmap-1-inverted", "shiftmap-3-inverted",
    "plain-shiftmap-3", "pixsky-shiftmap-2",
 
@@ -1005,6 +1009,28 @@ static AstObject *build( const char *n ) {
    if( IS( "plain-zoommap-1-inverted" ) ) return plain( inverted( zoom( 1, 4.0 ) ) );
    if( IS( "pixsky-zoommap-2" ) ) return pixsky( zoom( 2, 3.0 ) );
    if( IS( "skypix-zoommap-2" ) ) return skypix( zoom( 2, 3.0 ) );
+
+/* Steps that reach the less common paths of the writer's simplification:
+   conversions from radians to degrees and back that cancel, leaving
+   nothing; a concatenate holding a compose that simplifies; and
+   conversions next to a concatenate that can absorb them. */
+   if( IS( "plain-zoommap-dr2d-dd2r" ) ) {
+      return plain( cmp( zoom( 2, AST__DR2D ), zoom( 2, AST__DD2R ), 1 ) );
+   }
+   if( IS( "plain-concatenate-of-compose-with-unitmap" ) ) {
+      return plain( cmp( cmp( zoom( 1, 2.0 ),
+                              (AstMapping *) astUnitMap( 1, " " ), 1 ),
+                         shift1( 3.0 ), 0 ) );
+   }
+   if( IS( "pixsky-parallel-zoommaps" ) ) {
+      return pixsky( cmp( zoom( 1, 0.5 ), zoom( 1, 2.0 ), 0 ) );
+   }
+   if( IS( "skypix-parallel-shiftmaps" ) ) {
+      return skypix( cmp( shift1( 1.0 ), shift1( 2.0 ), 0 ) );
+   }
+   if( IS( "plain-permmap-constants" ) ) {
+      return plain( (AstMapping *) build( "permmap-constants" ) );
+   }
 
 /* ShiftMap */
    s[ 0 ] = 1.5;
@@ -1691,8 +1717,6 @@ static int find_row( const char *path, const char *name, Row *row ) {
             row->indent = atoi( tok + 7 );
          } else if( !strncmp( tok, "preservename=", 13 ) ) {
             row->preservename = atoi( tok + 13 );
-         } else if( !strncmp( tok, "crash=", 6 ) ) {
-            /* Read by the recapture script, which skips the row. */
          } else {
             fprintf( stderr, "%s: case %s: unknown field %s\n", path, name, tok );
             exit( 2 );

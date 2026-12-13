@@ -27,4 +27,3 @@ transform: !transform/compose-1.2.0
     translation: !core/ndarray-1.0.0
       data: [-1.0, 0.5]
 ...
-

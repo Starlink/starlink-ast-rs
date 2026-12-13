@@ -23,4 +23,3 @@ transform: !transform/compose-1.2.0
       n_inputs: 3
       mapping: [0, 0, 0]
 ...
-

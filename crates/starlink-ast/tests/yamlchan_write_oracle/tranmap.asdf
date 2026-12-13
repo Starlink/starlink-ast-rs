@@ -7,4 +7,3 @@ transform: !transform/scale-1.2.0
     offset: -3.0
   factor: 2.0
 ...
-

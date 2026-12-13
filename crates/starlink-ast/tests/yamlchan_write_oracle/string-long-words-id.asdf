@@ -7,4 +7,3 @@ transform: !transform/scale-1.2.0
     YAML emitter may fold it in two
   factor: 2.0
 ...
-

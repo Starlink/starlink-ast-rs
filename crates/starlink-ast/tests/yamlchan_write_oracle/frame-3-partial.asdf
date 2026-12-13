@@ -8,4 +8,3 @@ frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
   unit: [!unit/unit-1.0.0 '', !unit/unit-1.0.0 '', !unit/unit-1.0.0 Hz]
   axis_physical_types: ['pos.x', 'Axis 3', 'Axis 3']
 ...
-

@@ -1,7 +1,0 @@
-AST__BYAML
-astMapGet0D(KeyMap): The value of KeyMap key "offset" cannot be read using the requested data type.
-astRead(YamlChan): Failed to find property 'offset' in a '(null)'.
-Error occurred when reading an ASDF 'shift' object.
-Error occurred when reading an ASDF 'transform' object.
-Error occurred when reading an ASDF 'step' object.
-Error occurred when reading an ASDF 'wcs' object.

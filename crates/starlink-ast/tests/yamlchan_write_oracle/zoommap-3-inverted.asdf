@@ -5,12 +5,11 @@
 transform: !transform/concatenate-1.2.0
   forward:
   - !transform/scale-1.2.0
-    factor: 4.0
+    factor: 0.25
   - !transform/concatenate-1.2.0
     forward:
     - !transform/scale-1.2.0
-      factor: 4.0
+      factor: 0.25
     - !transform/scale-1.2.0
-      factor: 4.0
+      factor: 0.25
 ...
-

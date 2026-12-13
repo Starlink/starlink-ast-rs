@@ -207,7 +207,5 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
           2457.25, 2458.75, 2460.25]
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
-      name: worl
-d
+      name: world
 ...
-

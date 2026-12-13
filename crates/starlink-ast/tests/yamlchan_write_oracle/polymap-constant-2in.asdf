@@ -7,4 +7,3 @@ transform: !transform/polynomial-1.2.0
     data:
     - [5.0, 0.0]
 ...
-

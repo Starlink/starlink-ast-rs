@@ -9,4 +9,3 @@ transform: !transform/polynomial-1.2.0
   coefficients: !core/ndarray-1.0.0
     data: [-0.5, 0.5]
 ...
-

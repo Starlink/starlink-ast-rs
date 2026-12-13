@@ -14,4 +14,3 @@ frame: !<tag:stsci.edu:gwcs/celestial_frame-1.0.0>
   unit: [!unit/unit-1.0.0 deg, !unit/unit-1.0.0 deg]
   axis_physical_types: ['pos.eq.ra', 'pos.eq.dec']
 ...
-

@@ -4,10 +4,10 @@
 corpus-fitswcs_imaging input=native:../fixtures/yaml/fitswcs_imaging.native root=frameset expect=asdf
 corpus-imaging_wcs input=native:../fixtures/yaml/imaging_wcs.native root=frameset expect=asdf
 corpus-quantity input=native:../fixtures/yaml/quantity.native root=frameset expect=asdf
-corpus-rotate_seq3d_cartesian input=native:../fixtures/yaml/rotate_seq3d_cartesian.native root=frameset expect=error crash=simplifyasdf-null-keymap
-corpus-time_equinox input=native:../fixtures/yaml/time_equinox.native root=frameset expect=error crash=simplifyasdf-clone-null
+corpus-rotate_seq3d_cartesian input=native:../fixtures/yaml/rotate_seq3d_cartesian.native root=frameset expect=nothing
+corpus-time_equinox input=native:../fixtures/yaml/time_equinox.native root=frameset expect=asdf
 corpus-transforms_1d input=native:../fixtures/yaml/transforms_1d.native root=frameset expect=asdf
-corpus-transforms_2d input=native:../fixtures/yaml/transforms_2d.native root=frameset expect=error crash=simplifyasdf-null-keymap
+corpus-transforms_2d input=native:../fixtures/yaml/transforms_2d.native root=frameset expect=nothing
 corpus-zenithal-perspective-fixture input=native:../fixtures/yaml/zenithal-perspective-fixture.native root=frameset expect=asdf
 corpus-identity input=native:../fixtures/yaml/identity.native root=frameset expect=asdf
 corpus-scale input=native:../fixtures/yaml/scale.native root=frameset expect=asdf
@@ -22,14 +22,14 @@ corpus-fix-inputs input=native:../fixtures/yaml/fix-inputs.native root=frameset 
 corpus-affine input=native:../fixtures/yaml/affine.native root=frameset expect=asdf
 corpus-rotate2d input=native:../fixtures/yaml/rotate2d.native root=frameset expect=asdf
 corpus-rotate-sequence-3d-spherical input=native:../fixtures/yaml/rotate-sequence-3d-spherical.native root=frameset expect=asdf
-corpus-rotate-sequence-3d-cartesian input=native:../fixtures/yaml/rotate-sequence-3d-cartesian.native root=frameset expect=error crash=simplifyasdf-null-keymap
+corpus-rotate-sequence-3d-cartesian input=native:../fixtures/yaml/rotate-sequence-3d-cartesian.native root=frameset expect=nothing
 corpus-rotate3d input=native:../fixtures/yaml/rotate3d.native root=frameset expect=asdf
 corpus-rotate3d-zxz input=native:../fixtures/yaml/rotate3d-zxz.native root=frameset expect=asdf
 corpus-linear1d input=native:../fixtures/yaml/linear1d.native root=frameset expect=asdf
 corpus-ortho-polynomial-1d input=native:../fixtures/yaml/ortho-polynomial-1d.native root=frameset expect=asdf
 corpus-ortho-polynomial-1d-window input=native:../fixtures/yaml/ortho-polynomial-1d-window.native root=frameset expect=asdf
 corpus-ortho-polynomial-2d input=native:../fixtures/yaml/ortho-polynomial-2d.native root=frameset expect=asdf
-corpus-planar2d input=native:../fixtures/yaml/planar2d.native root=frameset expect=error crash=simplifyasdf-null-keymap
+corpus-planar2d input=native:../fixtures/yaml/planar2d.native root=frameset expect=nothing
 corpus-polynomial-1d input=native:../fixtures/yaml/polynomial-1d.native root=frameset expect=asdf
 corpus-polynomial-separable input=native:../fixtures/yaml/polynomial-separable.native root=frameset expect=asdf
 corpus-polynomial-cross input=native:../fixtures/yaml/polynomial-cross.native root=frameset expect=asdf
@@ -61,30 +61,34 @@ corpus-proj-stereographic input=native:../fixtures/yaml/proj-stereographic.nativ
 corpus-proj-zenithal-equal-area input=native:../fixtures/yaml/proj-zenithal-equal-area.native root=frameset expect=asdf
 corpus-proj-zenithal-equidistant input=native:../fixtures/yaml/proj-zenithal-equidistant.native root=frameset expect=asdf
 corpus-proj-zenithal-perspective input=native:../fixtures/yaml/proj-zenithal-perspective.native root=frameset expect=asdf
-corpus-frame-icrs input=native:../fixtures/yaml/frame-icrs.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-frame-fk4 input=native:../fixtures/yaml/frame-fk4.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-frame-fk4noeterms input=native:../fixtures/yaml/frame-fk4noeterms.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-frame-fk5 input=native:../fixtures/yaml/frame-fk5.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-frame-galactic input=native:../fixtures/yaml/frame-galactic.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-frame-supergalactic input=native:../fixtures/yaml/frame-supergalactic.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-frame-altaz input=native:../fixtures/yaml/frame-altaz.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-frame-earth-location input=native:../fixtures/yaml/frame-earth-location.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-frame-ecliptic input=native:../fixtures/yaml/frame-ecliptic.native root=frameset expect=error crash=simplifyasdf-clone-null
+corpus-frame-icrs input=native:../fixtures/yaml/frame-icrs.native root=frameset expect=asdf
+corpus-frame-fk4 input=native:../fixtures/yaml/frame-fk4.native root=frameset expect=asdf
+corpus-frame-fk4noeterms input=native:../fixtures/yaml/frame-fk4noeterms.native root=frameset expect=asdf
+corpus-frame-fk5 input=native:../fixtures/yaml/frame-fk5.native root=frameset expect=asdf
+corpus-frame-galactic input=native:../fixtures/yaml/frame-galactic.native root=frameset expect=asdf
+corpus-frame-supergalactic input=native:../fixtures/yaml/frame-supergalactic.native root=frameset expect=asdf
+corpus-frame-altaz input=native:../fixtures/yaml/frame-altaz.native root=frameset expect=asdf
+corpus-frame-earth-location input=native:../fixtures/yaml/frame-earth-location.native root=frameset expect=asdf
+corpus-frame-ecliptic input=native:../fixtures/yaml/frame-ecliptic.native root=frameset expect=asdf
 corpus-frame2d input=native:../fixtures/yaml/frame2d.native root=frameset expect=asdf
-corpus-obstime-iso input=native:../fixtures/yaml/obstime-iso.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-obstime-byear input=native:../fixtures/yaml/obstime-byear.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-obstime-jyear input=native:../fixtures/yaml/obstime-jyear.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-obstime-jd input=native:../fixtures/yaml/obstime-jd.native root=frameset expect=error crash=simplifyasdf-clone-null
-corpus-obstime-mjd input=native:../fixtures/yaml/obstime-mjd.native root=frameset expect=error crash=simplifyasdf-clone-null
+corpus-obstime-iso input=native:../fixtures/yaml/obstime-iso.native root=frameset expect=asdf
+corpus-obstime-byear input=native:../fixtures/yaml/obstime-byear.native root=frameset expect=asdf
+corpus-obstime-jyear input=native:../fixtures/yaml/obstime-jyear.native root=frameset expect=asdf
+corpus-obstime-jd input=native:../fixtures/yaml/obstime-jd.native root=frameset expect=asdf
+corpus-obstime-mjd input=native:../fixtures/yaml/obstime-mjd.native root=frameset expect=asdf
 corpus-value-ndarray input=native:../fixtures/yaml/value-ndarray.native root=frameset expect=asdf
 corpus-value-sequence input=native:../fixtures/yaml/value-sequence.native root=frameset expect=asdf
 corpus-value-quantity-scalar input=native:../fixtures/yaml/value-quantity-scalar.native root=frameset expect=asdf
 corpus-value-quantity-vector input=native:../fixtures/yaml/value-quantity-vector.native root=frameset expect=asdf
+# value-nan-inf has no case: a Channel writes its infinite shifts as "inf",
+# which a Channel cannot read, so its Native file gives no Object.  The
+# value-inf-shift and value-minus-inf-shift cases build such ShiftMaps.
+corpus-value-exponent input=native:../fixtures/yaml/value-exponent.native root=frameset expect=asdf
 corpus-alias input=native:../fixtures/yaml/alias.native root=frameset expect=asdf
 corpus-inverse-permmap input=native:../fixtures/yaml/inverse-permmap.native root=frameset expect=asdf
 corpus-inverse-polymap input=native:../fixtures/yaml/inverse-polymap.native root=frameset expect=asdf
 corpus-inverse-permmap-more-outputs input=native:../fixtures/yaml/inverse-permmap-more-outputs.native root=frameset expect=asdf
-corpus-inverse-permmap-more-outputs-folded input=native:../fixtures/yaml/inverse-permmap-more-outputs-folded.native root=frameset expect=error crash=writepermmap-null-constants
+corpus-inverse-permmap-more-outputs-folded input=native:../fixtures/yaml/inverse-permmap-more-outputs-folded.native root=frameset expect=asdf
 corpus-inverse-tranmap input=native:../fixtures/yaml/inverse-tranmap.native root=frameset expect=asdf
 corpus-name-id input=native:../fixtures/yaml/name-id.native root=frameset expect=asdf preservename=0
 corpus-name-ident input=native:../fixtures/yaml/name-ident.native root=frameset expect=asdf preservename=1
@@ -129,7 +133,7 @@ unitmap-3 input=native:inputs/unitmap-3.native root=mapping expect=asdf
 unitmap-2-inverted input=native:inputs/unitmap-2-inverted.native root=mapping expect=asdf
 plain-unitmap-2 input=native:inputs/plain-unitmap-2.native root=frameset expect=asdf
 pixsky-unitmap input=native:inputs/pixsky-unitmap.native root=frameset expect=asdf
-skysky-unitmap input=native:inputs/skysky-unitmap.native root=frameset expect=error crash=simplifyasdf-clone-null
+skysky-unitmap input=native:inputs/skysky-unitmap.native root=frameset expect=asdf
 skypix-unitmap input=native:inputs/skypix-unitmap.native root=frameset expect=asdf
 
 # ZoomMap
@@ -182,15 +186,15 @@ skypix-matrixmap-2x2 input=native:inputs/skypix-matrixmap-2x2.native root=frames
 permmap-swap input=native:inputs/permmap-swap.native root=mapping expect=asdf
 permmap-cycle-3 input=native:inputs/permmap-cycle-3.native root=mapping expect=asdf
 permmap-duplicate input=native:inputs/permmap-duplicate.native root=mapping expect=asdf
-permmap-one-constant input=native:inputs/permmap-one-constant.native root=mapping expect=error crash=permmap-getoutperm-overflow
-permmap-constants input=native:inputs/permmap-constants.native root=mapping expect=error crash=permmap-getoutperm-overflow
-permmap-single-constant input=native:inputs/permmap-single-constant.native root=mapping expect=error crash=permmap-getoutperm-overflow
-permmap-all-constant input=native:inputs/permmap-all-constant.native root=mapping expect=error crash=permmap-getoutperm-overflow
+permmap-one-constant input=native:inputs/permmap-one-constant.native root=mapping expect=asdf
+permmap-constants input=native:inputs/permmap-constants.native root=mapping expect=asdf
+permmap-single-constant input=native:inputs/permmap-single-constant.native root=mapping expect=asdf
+permmap-all-constant input=native:inputs/permmap-all-constant.native root=mapping expect=error
 permmap-bad-output input=native:inputs/permmap-bad-output.native root=mapping expect=asdf
 permmap-swap-inverted input=native:inputs/permmap-swap-inverted.native root=mapping expect=asdf
-permmap-one-constant-inverted input=native:inputs/permmap-one-constant-inverted.native root=mapping expect=error crash=permmap-getoutperm-overflow
-permmap-drop input=native:inputs/permmap-drop.native root=mapping expect=error crash=permmap-getoutperm-overflow
-plain-permmap-one-constant input=native:inputs/plain-permmap-one-constant.native root=frameset expect=error crash=permmap-getoutperm-overflow
+permmap-one-constant-inverted input=native:inputs/permmap-one-constant-inverted.native root=mapping expect=asdf
+permmap-drop input=native:inputs/permmap-drop.native root=mapping expect=asdf
+plain-permmap-one-constant input=native:inputs/plain-permmap-one-constant.native root=frameset expect=asdf
 
 # PolyMap
 polymap-1d input=native:inputs/polymap-1d.native root=mapping expect=asdf
@@ -229,8 +233,8 @@ wcsmap-tan-swapped input=native:inputs/wcsmap-tan-swapped.native root=mapping ex
 plain-wcsmap-tan input=native:inputs/plain-wcsmap-tan.native root=frameset expect=asdf
 plain-wcsmap-tan-3axis input=native:inputs/plain-wcsmap-tan-3axis.native root=frameset expect=asdf
 pixsky-wcsmap-tan-swapped input=native:inputs/pixsky-wcsmap-tan-swapped.native root=frameset expect=asdf
-plain-wcsmap-zpn input=native:inputs/plain-wcsmap-zpn.native root=frameset expect=error crash=simplifyasdf-null-keymap
-skysky-wcsmap-zpn input=native:inputs/skysky-wcsmap-zpn.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+plain-wcsmap-zpn input=native:inputs/plain-wcsmap-zpn.native root=frameset expect=nothing
+skysky-wcsmap-zpn input=native:inputs/skysky-wcsmap-zpn.native root=frameset expect=nothing
 wcsmap-tan input=native:inputs/wcsmap-tan.native root=mapping expect=asdf
 pixsky-wcsmap-tan input=native:inputs/pixsky-wcsmap-tan.native root=frameset expect=asdf
 wcsmap-air input=native:inputs/wcsmap-air.native root=mapping expect=asdf
@@ -286,13 +290,13 @@ pixsky-wcsmap-qsc input=native:inputs/pixsky-wcsmap-qsc.native root=frameset exp
 wcsmap-tsc input=native:inputs/wcsmap-tsc.native root=mapping expect=asdf
 pixsky-wcsmap-tsc input=native:inputs/pixsky-wcsmap-tsc.native root=frameset expect=asdf
 wcsmap-zpn input=native:inputs/wcsmap-zpn.native root=mapping expect=nothing
-pixsky-wcsmap-zpn input=native:inputs/pixsky-wcsmap-zpn.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+pixsky-wcsmap-zpn input=native:inputs/pixsky-wcsmap-zpn.native root=frameset expect=nothing
 wcsmap-ncp input=native:inputs/wcsmap-ncp.native root=mapping expect=nothing
-pixsky-wcsmap-ncp input=native:inputs/pixsky-wcsmap-ncp.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+pixsky-wcsmap-ncp input=native:inputs/pixsky-wcsmap-ncp.native root=frameset expect=nothing
 wcsmap-gls input=native:inputs/wcsmap-gls.native root=mapping expect=nothing
-pixsky-wcsmap-gls input=native:inputs/pixsky-wcsmap-gls.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+pixsky-wcsmap-gls input=native:inputs/pixsky-wcsmap-gls.native root=frameset expect=nothing
 wcsmap-tpn input=native:inputs/wcsmap-tpn.native root=mapping expect=nothing
-pixsky-wcsmap-tpn input=native:inputs/pixsky-wcsmap-tpn.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+pixsky-wcsmap-tpn input=native:inputs/pixsky-wcsmap-tpn.native root=frameset expect=nothing
 
 # SphMap
 sphmap input=native:inputs/sphmap.native root=mapping expect=asdf
@@ -305,9 +309,9 @@ rotate3d input=native:inputs/rotate3d.native root=mapping expect=asdf
 skysky-rotate3d input=native:inputs/skysky-rotate3d.native root=frameset expect=asdf
 rotate3d-unit-matrix input=native:inputs/rotate3d-unit-matrix.native root=mapping expect=asdf
 rotate3d-not-rotation input=native:inputs/rotate3d-not-rotation.native root=mapping expect=nothing
-skysky-rotate3d-not-rotation input=native:inputs/skysky-rotate3d-not-rotation.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+skysky-rotate3d-not-rotation input=native:inputs/skysky-rotate3d-not-rotation.native root=frameset expect=nothing
 rotate3d-in-chain input=native:inputs/rotate3d-in-chain.native root=mapping expect=asdf
-skyconvert-fk5-galactic input=native:inputs/skyconvert-fk5-galactic.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+skyconvert-fk5-galactic input=native:inputs/skyconvert-fk5-galactic.native root=frameset expect=nothing
 
 # TranMap
 tranmap input=native:inputs/tranmap.native root=mapping expect=asdf
@@ -334,9 +338,19 @@ cmpmap-with-unitmap input=native:inputs/cmpmap-with-unitmap.native root=mapping 
 plain-cmpmap-with-unitmap input=native:inputs/plain-cmpmap-with-unitmap.native root=frameset expect=asdf
 plain-cmpmap-series input=native:inputs/plain-cmpmap-series.native root=frameset expect=asdf
 cmpmap-only-unitmaps input=native:inputs/cmpmap-only-unitmaps.native root=mapping expect=asdf
-plain-cmpmap-only-unitmaps input=native:inputs/plain-cmpmap-only-unitmaps.native root=frameset expect=error crash=simplifyasdf-clone-null
+plain-cmpmap-only-unitmaps input=native:inputs/plain-cmpmap-only-unitmaps.native root=frameset expect=asdf
 pixsky-cmpmap-only-unitmaps input=native:inputs/pixsky-cmpmap-only-unitmaps.native root=frameset expect=asdf
 affine-inverted-cmpmap input=native:inputs/affine-inverted-cmpmap.native root=mapping expect=asdf
+
+# The writer's simplification: conversions between radians and degrees that
+# cancel, leaving nothing; a concatenate holding a compose that simplifies;
+# conversions next to a concatenate that absorbs them; and a PermMap of
+# several constants, between plain Frames.
+plain-zoommap-dr2d-dd2r input=native:inputs/plain-zoommap-dr2d-dd2r.native root=frameset expect=asdf
+plain-concatenate-of-compose-with-unitmap input=native:inputs/plain-concatenate-of-compose-with-unitmap.native root=frameset expect=asdf
+pixsky-parallel-zoommaps input=native:inputs/pixsky-parallel-zoommaps.native root=frameset expect=asdf
+skypix-parallel-shiftmaps input=native:inputs/skypix-parallel-shiftmaps.native root=frameset expect=asdf
+plain-permmap-constants input=native:inputs/plain-permmap-constants.native root=frameset expect=asdf
 
 # affine: MatrixMap then ShiftMap, and near misses
 affine-bare input=native:inputs/affine-bare.native root=mapping expect=asdf
@@ -586,29 +600,31 @@ box input=native:inputs/box.native root=frame expect=nothing
 fluxframe input=native:inputs/fluxframe.native root=frame expect=nothing
 mathmap input=native:inputs/mathmap.native root=mapping expect=nothing
 lutmap input=native:inputs/lutmap.native root=mapping expect=nothing
-plain-mathmap input=native:inputs/plain-mathmap.native root=frameset expect=error crash=simplifyasdf-null-keymap
-pixsky-mathmap input=native:inputs/pixsky-mathmap.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
-skysky-mathmap input=native:inputs/skysky-mathmap.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
-plain-lutmap input=native:inputs/plain-lutmap.native root=frameset expect=error crash=simplifyasdf-null-keymap
-skysky-lutmap input=native:inputs/skysky-lutmap.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+plain-mathmap input=native:inputs/plain-mathmap.native root=frameset expect=nothing
+pixsky-mathmap input=native:inputs/pixsky-mathmap.native root=frameset expect=nothing
+skysky-mathmap input=native:inputs/skysky-mathmap.native root=frameset expect=nothing
+plain-lutmap input=native:inputs/plain-lutmap.native root=frameset expect=nothing
+skysky-lutmap input=native:inputs/skysky-lutmap.native root=frameset expect=nothing
 plain-specframe-middle input=native:inputs/plain-specframe-middle.native root=frameset expect=nothing
 plain-timeframe-middle input=native:inputs/plain-timeframe-middle.native root=frameset expect=nothing
-skysky-specframe-middle input=native:inputs/skysky-specframe-middle.native root=frameset expect=nothing crash=permmap-getoutperm-overflow
-skysky-timeframe-middle input=native:inputs/skysky-timeframe-middle.native root=frameset expect=nothing crash=permmap-getoutperm-overflow
+skysky-specframe-middle input=native:inputs/skysky-specframe-middle.native root=frameset expect=nothing
+skysky-timeframe-middle input=native:inputs/skysky-timeframe-middle.native root=frameset expect=nothing
 plain-cmpframe-middle input=native:inputs/plain-cmpframe-middle.native root=frameset expect=nothing
 skysky-cmpframe-middle input=native:inputs/skysky-cmpframe-middle.native root=frameset expect=nothing
-plain-box-middle input=native:inputs/plain-box-middle.native root=frameset expect=error crash=simplifyasdf-null-keymap
-skysky-box-middle input=native:inputs/skysky-box-middle.native root=frameset expect=error crash=writeasdfcompose-uninitialised-annul
+plain-box-middle input=native:inputs/plain-box-middle.native root=frameset expect=nothing
+skysky-box-middle input=native:inputs/skysky-box-middle.native root=frameset expect=nothing
 fs-specframe-only input=native:inputs/fs-specframe-only.native root=frameset expect=nothing
 plain-specframe-last input=native:inputs/plain-specframe-last.native root=frameset expect=nothing
 
-# (i) Documents longer than the 16384-byte output buffer of libyaml, and just shorter.
-size-poly-1639 input=native:inputs/size-poly-1639.native root=frameset expect=asdf
-size-poly-1640 input=native:inputs/size-poly-1640.native root=frameset expect=asdf
-size-poly-1641 input=native:inputs/size-poly-1641.native root=frameset expect=asdf
-size-poly-1642 input=native:inputs/size-poly-1642.native root=frameset expect=asdf
-size-poly-1700 input=native:inputs/size-poly-1700.native root=frameset expect=asdf
-size-poly-1700-dom4 input=native:inputs/size-poly-1700-dom4.native root=frameset expect=asdf
-size-poly-1650-dom7 input=native:inputs/size-poly-1650-dom7.native root=frameset expect=asdf
-size-poly-5000 input=native:inputs/size-poly-5000.native root=frameset expect=asdf
-size-chain-120 input=native:inputs/size-chain-120.native root=frameset expect=asdf
+# (i) Documents about as long as the output buffer of libyaml, which it flushes
+# at 16379 bytes, and longer.  C gives its sink whole lines whatever the
+# flushes, and reads every one of these documents back.
+size-poly-1639 input=built root=frameset expect=asdf
+size-poly-1640 input=built root=frameset expect=asdf
+size-poly-1641 input=built root=frameset expect=asdf
+size-poly-1642 input=built root=frameset expect=asdf
+size-poly-1700 input=built root=frameset expect=asdf
+size-poly-1700-dom4 input=built root=frameset expect=asdf
+size-poly-1650-dom7 input=built root=frameset expect=asdf
+size-poly-5000 input=built root=frameset expect=asdf
+size-chain-120 input=built root=frameset expect=asdf

@@ -4,6 +4,5 @@
 --- !core/asdf-1.1.0
 transform: !transform/scale-1.2.0
   name: AST__DR2D
-  factor: 0.017453292519943295
+  factor: 57.295779513082323
 ...
-

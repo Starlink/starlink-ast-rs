@@ -297,7 +297,6 @@ The script builds the probe against the reference build, dumps the inputs the ca
 ./tools/oracle_fixtures/recapture_yamlchan_write_oracle.sh --notes   # also what each write changed in the Object's dump, and second writes that differ
 ```
 
-A case marked `crash=` in `cases.txt` is a C defect and is not run; the script names it and the reason.
 To run the cases against a sanitizer build of the library, name its build directory and the flags:
 
 ```shell

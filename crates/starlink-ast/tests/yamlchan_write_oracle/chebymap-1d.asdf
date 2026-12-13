@@ -9,4 +9,3 @@ transform: !transform/ortho_polynomial-1.0.0
   domain:
   - [-1.0, 3.0]
 ...
-
