@@ -1,0 +1,975 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+//! The writer of a Mapping, and the writers of the Mapping classes ASDF
+//! holds.
+//!
+//! A Mapping whose associated KeyMap describes the ASDF transform it stands
+//! in for (a `divide` or a `fitswcs_imaging` read from ASDF, or a sequence
+//! of Mappings that one transform describes) is written as that transform.
+//! Any other is written by the writer of its class: a CmpMap as a `compose`
+//! or `concatenate` of its components, a TranMap as the transform of its
+//! forward Mapping with the inverse Mapping as its custom inverse, a UnitMap
+//! as an `identity`, a ZoomMap as a `scale`, a ShiftMap as a `shift`, a
+//! WinMap as a `scale` and a `shift` or an `affine`, a MatrixMap of two axes
+//! as an `affine`, a PermMap as a `remap_axes` or with `constant`s, a PolyMap
+//! or ChebyMap of at most two inputs and outputs as polynomials, a WcsMap as
+//! a sky projection and a SphMap as a `spherical_cartesian`.
+//! A Mapping of one of these classes with more axes than the transform holds
+//! is written as a `concatenate` of the transforms of its first axes and of
+//! the rest.
+//! Any other Mapping, and a Mapping of these classes that ASDF cannot hold,
+//! cannot be written.
+//!
+//! The sky projections and the `spherical_cartesian` work in degrees, where
+//! the Mappings work in radians, so each is written between scalings named
+//! `AST__DR2D` and `AST__DD2R` that convert between the two.
+
+// C: yamlchan.c at a70e9e06: `WriteMapping` (:16705) and the writers it
+// dispatches to, in its order: `WriteProxy` (:17429) with
+// `WriteProxyRotate3d` (:17346), `WriteProxyAffine` (:17363),
+// `WriteProxyDivide` (:17378) and `WriteProxyFitswcsImaging` (:17395);
+// `WriteCmpMap` (:16481), `WriteTranMap` (:17641), `WriteUnitMap` (:17752),
+// `WriteZoomMap` (:19849), `WriteShiftMap` (:17549), `WriteWinMap` (:18243),
+// `WriteMatrixMap` (:16821), `WritePermMap` (:16898), `WritePolyMap`
+// (:17141), `WriteWcsMap` (:18049) and `WriteSphMap` (:19754); and `AddR2D`
+// (:2188).
+//
+// C's `astOK` checks become `?`: an error ends the write at once.
+//
+// Where C passes a NULL KeyMap to `WriteAsdfCompose` or
+// `WriteAsdfConcatenate`, its `astIsAKeyMap( NULL )` reports an invalid
+// Object pointer; `keymap_part` gives that error.
+
+use super::leaf::{
+    wcsmap_asdf_params, write_asdf_affine, write_asdf_compose, write_asdf_concatenate,
+    write_asdf_constant, write_asdf_divide, write_asdf_fitswcs_imaging, write_asdf_identity,
+    write_asdf_polynomial, write_asdf_projection, write_asdf_remap_axes, write_asdf_rotate3d,
+    write_asdf_scale, write_asdf_shift, write_asdf_spherical_cartesian,
+};
+use super::patterns::is_asdf_transform;
+use super::tree::get_name;
+use super::{Inverse, MapRef, Part, Proxy, Writer, null_object_error};
+use crate::channel::yamlchan::asdf::{DD2R, DR2D, c_int};
+use crate::constants::BAD_VALUE;
+use crate::error::{AstError, AstResult, ErrorCode};
+use crate::keymap::KeyMap;
+use crate::mappings::{
+    ChebyMap, CmpMap, Composition, DynMapping, Mapping, MatrixMap, PermMap, PolyMap, PolyTerm,
+    ShiftMap, SphMap, TranMap, UnitMap, WcsMap, WinMap, ZoomMap,
+};
+
+/// The key of the associated KeyMap entry naming the ASDF transform a
+/// Mapping stands in for.
+const PROXY_TYPE: &str = "PROXY_TYPE";
+
+/// The Ident of the Mapping a `fitswcs_imaging` is read as, which is not
+/// written as the transform's name.
+// C: FITSWCS_IDENT.
+const FITSWCS_IDENT: &str = "fitswcs_imaging";
+
+/// An internal error of a writer.
+fn internal(what: &str) -> AstError {
+    AstError::new(
+        ErrorCode::Inter,
+        format!("astWrite(YamlChan): {what} (internal AST programming error)."),
+    )
+}
+
+/// `km` as a transform given to a writer, or the error C reports for the
+/// NULL KeyMap it would pass.
+fn keymap_part<'a>(km: Option<KeyMap>) -> AstResult<Part<'a>> {
+    km.map(Part::KeyMap).ok_or_else(null_object_error)
+}
+
+/// `map` applied with the Invert `invert`: `None` if that is its own Invert,
+/// else a clone with that Invert and `map`'s ID.
+// C sets the Invert of the Mapping itself for the duration of the write,
+// which keeps its ID; a clone does not inherit one.
+fn oriented(map: &dyn Mapping, invert: bool) -> Option<DynMapping> {
+    (map.is_inverted() != invert).then(|| {
+        let mut copy = map.clone_box();
+        copy.set_invert(invert);
+        if map.test_id() {
+            copy.set_id(map.id());
+        }
+        copy
+    })
+}
+
+/// A copy of the custom inverse `mapinv`, for a writer that may give it
+/// back unused.
+fn duplicate<'a>(mapinv: &Inverse<'a>) -> Inverse<'a> {
+    mapinv.as_ref().map(|part| match part {
+        Part::Mapping(map) => Part::Mapping(*map),
+        Part::KeyMap(km) => Part::KeyMap(km.clone()),
+    })
+}
+
+/// The KeyMap of the ASDF transform of `map`, with the custom inverse
+/// `mapinv` and the name `name` if given, or `None` if ASDF cannot hold it.
+///
+/// A Mapping whose associated KeyMap describes the transform it stands in
+/// for is written as that transform; any other Mapping by the writer of its
+/// class.
+// C: WriteMapping (:16705). C tests for an associated KeyMap holding
+// PROXY_TYPE and then `WriteProxy` tests for the KeyMap again; the port
+// tests once.
+pub(super) fn write_mapping(
+    w: &mut Writer,
+    map: MapRef<'_>,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    if let Some(km) = map.map.mapping_flags().assoc.get()
+        && km.map_has_key(PROXY_TYPE)?
+        && let Some(ret) = write_proxy(w, map, km, &mapinv, name)?
+    {
+        return Ok(Some(ret));
+    }
+
+    let any = map.map.as_any();
+    if let Some(m) = any.downcast_ref::<CmpMap>() {
+        write_cmpmap(w, m, map.proxy, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<TranMap>() {
+        write_tranmap(w, m, mapinv, name)
+    } else {
+        write_other_mapping(w, map, mapinv, name)
+    }
+}
+
+/// The KeyMap of the ASDF transform of `map`, a Mapping that is neither a
+/// CmpMap nor a TranMap, as [`write_mapping`] gives it.
+///
+/// The writers of a CmpMap and a TranMap recurse through [`write_mapping`]
+/// once for each level of the Mappings they hold, so the dispatch to the
+/// other writers is kept out of its stack frame.
+#[inline(never)]
+fn write_other_mapping(
+    w: &mut Writer,
+    map: MapRef<'_>,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let any = map.map.as_any();
+    if let Some(m) = any.downcast_ref::<UnitMap>() {
+        write_unitmap(w, m, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<ZoomMap>() {
+        write_zoommap(w, m, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<ShiftMap>() {
+        write_shiftmap(w, m, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<WinMap>() {
+        write_winmap(w, m, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<MatrixMap>() {
+        write_matrixmap(w, m, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<PermMap>() {
+        write_permmap(w, m, map.proxy, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<PolyMap>() {
+        let poly = Poly {
+            map: m,
+            coeffs: m.coeffs(true),
+            iter_inverse: m.iter_inverse(),
+            cheby: None,
+        };
+        write_polymap(w, poly, map.proxy, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<ChebyMap>() {
+        let poly = Poly {
+            map: m,
+            coeffs: m.coeffs(true),
+            iter_inverse: m.iter_inverse(),
+            cheby: Some(m),
+        };
+        write_polymap(w, poly, map.proxy, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<WcsMap>() {
+        write_wcsmap(w, m, mapinv, name)
+    } else if let Some(m) = any.downcast_ref::<SphMap>() {
+        write_sphmap(w, m, mapinv, name)
+    } else {
+        Ok(None)
+    }
+}
+
+/// The KeyMap of the ASDF transform the associated KeyMap `km` of `map`
+/// describes, or `None` if it describes none that can be written.
+///
+/// # Errors
+///
+/// [`ErrorCode::Inter`] for a transform type the writers do not know.
+// C: WriteProxy (:17429). Each handler is given a copy of the custom
+// inverse, since `write_mapping` writes the Mapping by its class, with the
+// same inverse, when a handler gives none: C passes the same pointer to
+// both.
+fn write_proxy(
+    w: &mut Writer,
+    map: MapRef<'_>,
+    km: &KeyMap,
+    mapinv: &Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let Some(proxy_type) = km.get_0c(PROXY_TYPE)? else {
+        return Ok(None);
+    };
+    let name = get_name(w, name, map.map);
+    match proxy_type.as_str() {
+        "rotate3d" => write_proxy_rotate3d(w, km, duplicate(mapinv), name),
+        "affine" => write_proxy_affine(w, km, duplicate(mapinv), name),
+        "divide" => write_proxy_divide(w, km, duplicate(mapinv), name),
+        "fitswcs_imaging" => write_proxy_fitswcs_imaging(w, km, map.map, duplicate(mapinv), name),
+        _ => Err(AstError::new(
+            ErrorCode::Inter,
+            format!(
+                "WriteProxy(YamlChan): KeyMap has unrecognised PROXY_TYPE \"{proxy_type}\" -- \
+                 was it added to the proxy_writers table? (internal AST programming error)"
+            ),
+        )),
+    }
+}
+
+/// The first `N` numbers of the entry `key` of `km`, or `None` if `km` has
+/// no such entry.
+// C: `astMapGet1D( km, key, N, &nval, values )`, which leaves the elements
+// past the entry's length unset; the port reports an entry that is too
+// short.
+fn get_numbers<const N: usize>(km: &KeyMap, key: &str) -> AstResult<Option<[f64; N]>> {
+    let Some(values) = km.get_1d(key)? else {
+        return Ok(None);
+    };
+    let values: [f64; N] = values
+        .get(..N)
+        .and_then(|v| v.try_into().ok())
+        .ok_or_else(|| internal(&format!("the ASDF summary entry {key} is too short")))?;
+    Ok(Some(values))
+}
+
+/// A `rotate3d` by the Euler angles of the summary `km`, between scalings
+/// from radians to degrees and back.
+// C: WriteProxyRotate3d (:17346).
+fn write_proxy_rotate3d(
+    w: &mut Writer,
+    km: &KeyMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let Some(angles) = get_numbers::<3>(km, "ANGLES")? else {
+        return Ok(None);
+    };
+    let ret = write_asdf_rotate3d(w, angles, mapinv, name)?;
+    // The rotate3d takes and gives degrees, and the Mappings beside it
+    // radians.
+    let ret = add_r2d(w, ret, true, true, 2)?;
+    add_r2d(w, Some(ret), false, false, 2).map(Some)
+}
+
+/// An `affine` with the matrix and shift of the summary `km`.
+// C: WriteProxyAffine (:17363). An ASDF affine has two axes.
+fn write_proxy_affine(
+    w: &mut Writer,
+    km: &KeyMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let Some(shift) = get_numbers::<2>(km, "AFFINE_SHIFT")? else {
+        return Ok(None);
+    };
+    let Some(matrix) = get_numbers::<4>(km, "AFFINE_MATRIX")? else {
+        return Ok(None);
+    };
+    write_asdf_affine(w, 2, &matrix, Some(&shift), mapinv, name)
+}
+
+/// The Mapping held as the entry `key` of `km`, if there is one.
+///
+/// # Errors
+///
+/// [`ErrorCode::Inter`] if the entry holds an Object that is not a Mapping.
+// C casts what `astMapGet0A` gives to a Mapping whatever it is.
+fn get_mapping<'k>(km: &'k KeyMap, key: &str) -> AstResult<Option<&'k dyn Mapping>> {
+    match km.object(key) {
+        None => Ok(None),
+        Some(obj) => obj
+            .as_mapping()
+            .map(Some)
+            .ok_or_else(|| internal(&format!("the ASDF summary entry {key} is not a Mapping"))),
+    }
+}
+
+/// A `divide` of the two Mappings of the summary `km`.
+// C: WriteProxyDivide (:17378).
+fn write_proxy_divide(
+    w: &mut Writer,
+    km: &KeyMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let oa = get_mapping(km, "DIVIDE_MAPA")?;
+    let ob = get_mapping(km, "DIVIDE_MAPB")?;
+    let (Some(oa), Some(ob)) = (oa, ob) else {
+        return Ok(None);
+    };
+    write_asdf_divide(w, MapRef::new(oa), MapRef::new(ob), mapinv, name)
+}
+
+/// A `fitswcs_imaging` with the parameters of the summary `km`, or `None`
+/// if `map` is inverted.
+// C: WriteProxyFitswcsImaging (:17395).
+fn write_proxy_fitswcs_imaging(
+    w: &mut Writer,
+    km: &KeyMap,
+    map: &dyn Mapping,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    // The parameters describe the transformation from pixels to the sky, so
+    // an inverted Mapping is written in some other way.
+    if map.is_inverted() {
+        return Ok(None);
+    }
+    // The Ident a read gives the Mapping keeps it whole when it is
+    // simplified, and is not the transform's name.
+    let name = name.filter(|n| *n != FITSWCS_IDENT);
+    let (Some(crpix), Some(crval), Some(cdelt), Some(pc)) = (
+        get_numbers::<2>(km, "FITSWCS_CRPIX")?,
+        get_numbers::<2>(km, "FITSWCS_CRVAL")?,
+        get_numbers::<2>(km, "FITSWCS_CDELT")?,
+        get_numbers::<4>(km, "FITSWCS_PC")?,
+    ) else {
+        return Ok(None);
+    };
+    let Some(proj) = get_mapping(km, "FITSWCS_PROJ")? else {
+        return Ok(None);
+    };
+    // C casts the Object to a WcsMap whatever it is.
+    let proj = proj
+        .as_any()
+        .downcast_ref::<WcsMap>()
+        .ok_or_else(|| internal("the ASDF summary entry FITSWCS_PROJ is not a WcsMap"))?;
+    write_asdf_fitswcs_imaging(w, &crpix, &crval, &cdelt, &pc, proj, mapinv, name)
+}
+
+/// The `compose` or `concatenate` of the two components of the CmpMap
+/// `map`, unless one ASDF transform describes it.
+///
+/// The components that are CmpMaps are written knowing that they too match
+/// no pattern of an ASDF transform.
+// C: WriteCmpMap (:16481). `IsAsdfTransform` matched nothing, and after it
+// `SetNotAsdf` has stamped every CmpMap reached through CmpMaps from `map`
+// (or `map` was stamped already, and they with it).
+fn write_cmpmap(
+    w: &mut Writer,
+    map: &CmpMap,
+    proxy: Proxy,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    if let Some(ret) = is_asdf_transform(w, map, proxy, &mapinv, name)? {
+        return Ok(Some(ret));
+    }
+    let (parts, kind) = map.decompose();
+    let held1 = oriented(parts.map1, parts.invert1);
+    let held2 = oriented(parts.map2, parts.invert2);
+    let map1 = held1.as_deref().unwrap_or(parts.map1);
+    let map2 = held2.as_deref().unwrap_or(parts.map2);
+    let not_asdf = |m: &dyn Mapping| {
+        if m.as_any().is::<CmpMap>() {
+            Proxy::NotAsdf
+        } else {
+            Proxy::Unset
+        }
+    };
+    let map1 = Part::Mapping(MapRef {
+        map: map1,
+        proxy: not_asdf(map1),
+    });
+    let map2 = Part::Mapping(MapRef {
+        map: map2,
+        proxy: not_asdf(map2),
+    });
+    let name = get_name(w, name, map);
+    match kind {
+        Composition::Series => write_asdf_compose(w, map1, map2, mapinv, name),
+        Composition::Parallel => write_asdf_concatenate(w, map1, map2, mapinv, name),
+    }
+}
+
+/// The transform of the forward Mapping of the TranMap `map`, with its
+/// inverse Mapping as the custom inverse unless `mapinv` is given, named by
+/// `name` or by `map`.
+// C: WriteTranMap (:17641).
+fn write_tranmap(
+    w: &mut Writer,
+    map: &TranMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let parts = map.decompose();
+    let held1 = oriented(parts.map1, parts.invert1);
+    let map1 = held1.as_deref().unwrap_or(parts.map1);
+    // The custom inverse is a transform whose forward direction is the
+    // inverse, so the inverse Mapping is inverted.
+    let held2;
+    let mapinv = match mapinv {
+        Some(mapinv) => Some(mapinv),
+        None => {
+            held2 = oriented(parts.map2, !parts.invert2);
+            let map2 = held2.as_deref().unwrap_or(parts.map2);
+            Some(Part::Mapping(MapRef::new(map2)))
+        }
+    };
+    let name = get_name(w, name, map);
+    w.write_mapping(MapRef::new(map1), mapinv, name)
+}
+
+/// An `identity` of the axes of the UnitMap `map`.
+// C: WriteUnitMap (:17752).
+fn write_unitmap(
+    w: &mut Writer,
+    map: &UnitMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let name = get_name(w, name, map);
+    write_asdf_identity(w, c_int(map.nin()), mapinv, name)
+}
+
+/// A `scale` by the factor the ZoomMap `map` applies, or a `concatenate`
+/// of the scalings of its first axis and of the rest.
+///
+/// A ZoomMap converting between degrees and radians with no other name is
+/// named `AST__DD2R` or `AST__DR2D`.
+// C: WriteZoomMap (:19849).
+fn write_zoommap(
+    w: &mut Writer,
+    map: &ZoomMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let zoom = map.zoom();
+    let inverted = map.is_inverted();
+    let mut name = name;
+    if name.is_none() {
+        // C: the tolerances of WriteZoomMap (:19916 and :19918).
+        if (zoom - DD2R).abs() < 1.0e-12 {
+            name = Some(if inverted { "AST__DR2D" } else { "AST__DD2R" });
+        } else if (zoom - DR2D).abs() < 1.0e-8 {
+            name = Some(if inverted { "AST__DD2R" } else { "AST__DR2D" });
+        }
+    }
+    let factor = if inverted { 1.0 / zoom } else { zoom };
+    let name = get_name(w, name, map);
+    let nin = map.nin();
+    if nin == 1 {
+        write_asdf_scale(w, factor, mapinv, name)
+    } else {
+        let map1 = ZoomMap::new(1, factor)?;
+        let map2 = ZoomMap::new(nin - 1, factor)?;
+        write_asdf_concatenate(
+            w,
+            Part::Mapping(MapRef::new(&map1)),
+            Part::Mapping(MapRef::new(&map2)),
+            mapinv,
+            name,
+        )
+    }
+}
+
+/// A `shift` by the offset the ShiftMap `map` applies, or a `concatenate`
+/// of the shifts of its first axis and of the rest.
+// C: WriteShiftMap (:17549), with `astGetShifts`, which negates the shifts
+// of an inverted ShiftMap.
+fn write_shiftmap(
+    w: &mut Writer,
+    map: &ShiftMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let sign = if map.is_inverted() { -1.0 } else { 1.0 };
+    let shifts: Vec<f64> = map.shifts().iter().map(|s| s * sign).collect();
+    let name = get_name(w, name, map);
+    let Some((&first, rest)) = shifts.split_first() else {
+        return Err(internal("a ShiftMap has no axes"));
+    };
+    if rest.is_empty() {
+        write_asdf_shift(w, first, mapinv, name)
+    } else {
+        let map1 = ShiftMap::new(vec![first])?;
+        let map2 = ShiftMap::new(rest.to_vec())?;
+        write_asdf_concatenate(
+            w,
+            Part::Mapping(MapRef::new(&map1)),
+            Part::Mapping(MapRef::new(&map2)),
+            mapinv,
+            name,
+        )
+    }
+}
+
+/// The WinMap `map` as a `compose` of a `scale` and a `shift` for one axis,
+/// an `affine` for two, and a `concatenate` of the WinMaps of its first two
+/// axes and of the rest for more.
+// C: WriteWinMap (:18243), with `astWinTerms`, which gives the terms of the
+// transformation the WinMap applies.
+fn write_winmap(
+    w: &mut Writer,
+    map: &WinMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let (shifts, scales) = map.terms(map.is_inverted());
+    let name = get_name(w, name, map);
+    match shifts.len() {
+        0 => Err(internal("a WinMap has no axes")),
+        1 | 2 => write_winmap_axes(w, &shifts, &scales, mapinv, name),
+        _ => {
+            let map1 = WinMap::new(&shifts[..2], &scales[..2])?;
+            let map2 = WinMap::new(&shifts[2..], &scales[2..])?;
+            write_asdf_concatenate(
+                w,
+                Part::Mapping(MapRef::new(&map1)),
+                Part::Mapping(MapRef::new(&map2)),
+                mapinv,
+                name,
+            )
+        }
+    }
+}
+
+/// The transform of a WinMap of one or two axes with the terms `shifts` and
+/// `scales`, as [`write_winmap`] writes it.
+///
+/// A WinMap of more axes recurses through [`write_winmap`] once for each
+/// two, so these are kept out of its stack frame.
+#[inline(never)]
+fn write_winmap_axes(
+    w: &mut Writer,
+    shifts: &[f64],
+    scales: &[f64],
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    if let [shift] = shifts {
+        let zoom = ZoomMap::new(1, scales[0])?;
+        let shift = ShiftMap::new(vec![*shift])?;
+        write_asdf_compose(
+            w,
+            Part::Mapping(MapRef::new(&zoom)),
+            Part::Mapping(MapRef::new(&shift)),
+            mapinv,
+            name,
+        )
+    } else {
+        let mtr = [scales[0], 0.0, 0.0, scales[1]];
+        write_asdf_affine(w, 2, &mtr, Some(shifts), mapinv, name)
+    }
+}
+
+/// An `affine` with the matrix the MatrixMap `map` applies, if it has two
+/// inputs and two outputs.
+///
+/// # Errors
+///
+/// [`ErrorCode::Inter`] if `map` is inverted and its inverse matrix is not
+/// defined.
+// C: WriteMatrixMap (:16821), with `astMtrGet( map, 1, 1, &form )`, the
+// full matrix of the transformation the MatrixMap applies. C copies a NULL
+// matrix for a MatrixMap whose inverse is not defined and then reads it.
+fn write_matrixmap(
+    w: &mut Writer,
+    map: &MatrixMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    if map.nin() != 2 || map.nout() != 2 {
+        return Ok(None);
+    }
+    let matrix = map
+        .expanded(map.is_inverted())
+        .ok_or_else(|| internal("an inverted MatrixMap has no inverse matrix"))?;
+    let matrix: Vec<f64> = matrix.iter().copied().collect();
+    let name = get_name(w, name, map);
+    write_asdf_affine(w, 2, &matrix, None, mapinv, name)
+}
+
+/// A transform of the `concatenate` a PermMap with constant outputs is
+/// written with.
+enum Run {
+    /// A constant output.
+    Constant(f64),
+    /// This many outputs in a row, each fed by an input.
+    Identity(usize),
+}
+
+/// What gives one output of a PermMap.
+#[derive(Clone, Copy, PartialEq)]
+enum PermOutput {
+    /// The input of this 0-based index.
+    Input(usize),
+    /// This constant.
+    Constant(f64),
+}
+
+/// The outputs of the transformation the PermMap `map` applies.
+// C: the part of WritePermMap (:16898) that reads the arrays of an
+// uninverted copy when the PermMap is inverted, and the tests of each
+// output. The port's arrays are 1-based, with 0 for an output with no value,
+// where C's are 0-based, with an index past the last input for that; and
+// C's `astGetConstants` gives NULL for a PermMap with no constants.
+fn perm_outputs(map: &PermMap) -> Vec<PermOutput> {
+    let perm = if map.is_inverted() {
+        map.inperm()
+    } else {
+        map.outperm()
+    };
+    let nin = map.nin();
+    let constants = map.constants();
+    perm.iter()
+        .map(|&p| match p {
+            p if p > 0 && (p as usize) <= nin => PermOutput::Input(p as usize - 1),
+            p if p < 0 => {
+                // C reads past the end of the constants for an index beyond
+                // them; the PermMap itself gives such an output no value.
+                let i = p.unsigned_abs() as usize - 1;
+                PermOutput::Constant(constants.get(i).copied().unwrap_or(BAD_VALUE))
+            }
+            _ => PermOutput::Constant(BAD_VALUE),
+        })
+        .collect()
+}
+
+/// The PermMap `map` as a `remap_axes`, as a `constant` if it has one
+/// output, which is constant, and one or two inputs, or as a `compose` of a
+/// `remap_axes` and a `concatenate` of an `identity` for each run of outputs
+/// fed by inputs and a `constant` of one input for each constant output.
+///
+/// Unless `mapinv` is given, or `proxy` says it is to have none, the
+/// transform's custom inverse is the inverse of the PermMap.
+/// A PermMap with constant outputs and no inputs cannot be written.
+///
+/// # Errors
+///
+/// [`ErrorCode::Yaml`] if the `concatenate` would nest its transforms more
+/// deeply than the writer allows.
+// C: WritePermMap (:16898).
+fn write_permmap(
+    w: &mut Writer,
+    map: &PermMap,
+    proxy: Proxy,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let inverse;
+    let mapinv = match mapinv {
+        None if proxy == Proxy::Unset => {
+            let mut copy = map.clone();
+            copy.invert();
+            inverse = copy;
+            Some(Part::Mapping(MapRef {
+                map: &inverse,
+                proxy: Proxy::NoInv,
+            }))
+        }
+        mapinv => mapinv,
+    };
+
+    let outputs = perm_outputs(map);
+    let nin = map.nin();
+    let nout = outputs.len();
+    let mut nfixed = 0;
+    let mut con = BAD_VALUE;
+    for out in &outputs {
+        if let PermOutput::Constant(c) = *out {
+            nfixed += 1;
+            con = c;
+        }
+    }
+
+    if nfixed == 1 && nout == 1 && (nin == 1 || nin == 2) {
+        let name = get_name(w, name, map);
+        write_asdf_constant(w, c_int(nin), con, mapinv, name)
+    } else if nfixed > 0 {
+        if nin == 0 {
+            return Ok(None);
+        }
+        let remap: Vec<i32> = outputs
+            .iter()
+            .map(|out| match *out {
+                PermOutput::Input(i) => c_int(i),
+                PermOutput::Constant(_) => 0,
+            })
+            .collect();
+        let kmremap = write_asdf_remap_axes(w, c_int(nin), &remap, None, None)?;
+
+        // Each constant output and each run of outputs fed by inputs is a
+        // transform of the concatenate, which nests one more deeply for
+        // each after the first.
+        let mut runs = Vec::new();
+        let mut i = 0;
+        while i < nout {
+            match outputs[i] {
+                PermOutput::Constant(c) => {
+                    runs.push(Run::Constant(c));
+                    i += 1;
+                }
+                PermOutput::Input(_) => {
+                    let j = outputs[i + 1..]
+                        .iter()
+                        .position(|o| matches!(o, PermOutput::Constant(_)))
+                        .map_or(nout, |k| i + 1 + k);
+                    runs.push(Run::Identity(j - i));
+                    i = j;
+                }
+            }
+        }
+        w.check_nesting(runs.len())?;
+        let mut kmcat: Option<KeyMap> = None;
+        for run in runs {
+            let kmnew = match run {
+                Run::Constant(c) => write_asdf_constant(w, 1, c, None, None)?,
+                Run::Identity(n) => write_asdf_identity(w, c_int(n), None, None)?,
+            };
+            kmcat = match kmcat {
+                Some(cat) => {
+                    write_asdf_concatenate(w, Part::KeyMap(cat), keymap_part(kmnew)?, None, None)?
+                }
+                None => kmnew,
+            };
+        }
+        let (Some(kmremap), Some(kmcat)) = (kmremap, kmcat) else {
+            return Ok(None);
+        };
+        let name = get_name(w, name, map);
+        write_asdf_compose(w, Part::KeyMap(kmremap), Part::KeyMap(kmcat), mapinv, name)
+    } else {
+        let mapping: Vec<i32> = outputs
+            .iter()
+            .map(|out| match *out {
+                PermOutput::Input(i) => c_int(i),
+                PermOutput::Constant(_) => 0,
+            })
+            .collect();
+        let name = get_name(w, name, map);
+        write_asdf_remap_axes(w, c_int(nin), &mapping, mapinv, name)
+    }
+}
+
+/// What the writer of a PolyMap or ChebyMap needs to know of it.
+struct Poly<'a> {
+    /// The Mapping.
+    map: &'a dyn Mapping,
+    /// The terms of the transformation it applies.
+    coeffs: Vec<PolyTerm>,
+    /// Whether its inverse is found by iteration.
+    iter_inverse: bool,
+    /// The ChebyMap, for a ChebyMap.
+    cheby: Option<&'a ChebyMap>,
+}
+
+/// The PolyMap or ChebyMap `poly`, with at most two inputs and two outputs,
+/// as a polynomial for one output, or for two as a `compose` of a
+/// `remap_axes` copying the inputs and a `concatenate` of a polynomial for
+/// each output.
+///
+/// Unless `mapinv` is given, or `proxy` says it is to have none, the
+/// transform's custom inverse is the inverse of the Mapping if that is
+/// defined by polynomials.
+/// A Mapping whose transformation has no terms cannot be written.
+///
+/// # Errors
+///
+/// [`ErrorCode::Objin`] if there are two outputs and one has no terms and
+/// two inputs, as in the C library.
+// C: WritePolyMap (:17141). C passes the KeyMap of each output's
+// polynomial to `WriteAsdfConcatenate` whether or not it exists, and its
+// `astIsAKeyMap` reports a NULL one.
+fn write_polymap(
+    w: &mut Writer,
+    poly: Poly<'_>,
+    proxy: Proxy,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let map = poly.map;
+    let nin = map.nin();
+    let nout = map.nout();
+    if nin >= 3 || nout >= 3 {
+        return Ok(None);
+    }
+    let domain = poly.cheby.map(|c| c.domain(true));
+    let cheby = domain
+        .as_ref()
+        .map(|(lbnd, ubnd)| (lbnd.as_slice(), ubnd.as_slice()));
+
+    let inverse;
+    let mapinv = match mapinv {
+        None if proxy == Proxy::Unset && map.has_inverse() && !poly.iter_inverse => {
+            let mut copy = map.clone_box();
+            copy.invert();
+            inverse = copy;
+            Some(Part::Mapping(MapRef {
+                map: inverse.as_ref(),
+                proxy: Proxy::NoInv,
+            }))
+        }
+        mapinv => mapinv,
+    };
+
+    let coeffs = &poly.coeffs;
+    if coeffs.is_empty() {
+        return Ok(None);
+    }
+    if nout == 1 {
+        let name = get_name(w, name, map);
+        return write_asdf_polynomial(w, nin, 0, coeffs, cheby, mapinv, name);
+    }
+
+    let mut km_all = write_asdf_polynomial(w, nin, 0, coeffs, cheby, None, None)?;
+    for iout in 1..nout {
+        let km_op = write_asdf_polynomial(w, nin, iout, coeffs, cheby, None, None)?;
+        let all = keymap_part(km_all)?;
+        let op = keymap_part(km_op)?;
+        km_all = write_asdf_concatenate(w, all, op, None, None)?;
+    }
+    let outperm: Vec<i32> = (0..nout).flat_map(|_| 0..c_int(nin)).collect();
+    let km_ra = write_asdf_remap_axes(w, c_int(nin), &outperm, None, None)?;
+    let name = get_name(w, name, map);
+    write_asdf_compose(w, keymap_part(km_ra)?, keymap_part(km_all)?, mapinv, name)
+}
+
+/// The WcsMap `map` as the sky projection of its class, between scalings
+/// from radians to degrees and back, if ASDF has one: alone for two axes,
+/// and for more in a `concatenate` with an `identity` of the other axes,
+/// between `remap_axes` that move the longitude and latitude axes first and
+/// back.
+// C: WriteWcsMap (:18049). The PermMap C writes is made with no inverse
+// array, so its inverse is the identity permutation.
+fn write_wcsmap(
+    w: &mut Writer,
+    map: &WcsMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let nax = map.nin();
+    let Some((class, pv)) = wcsmap_asdf_params(map)? else {
+        return Ok(None);
+    };
+    // A WcsMap goes from the sky to pixels, and an inverted one the other
+    // way.
+    let pix2sky = map.is_inverted();
+    let ret = if nax == 2 {
+        let name = get_name(w, name, map);
+        write_asdf_projection(w, Some(class), pix2sky, &pv, mapinv, name)?
+    } else {
+        let km_proj = write_asdf_projection(w, Some(class), pix2sky, &pv, None, None)?;
+        let um = UnitMap::new(nax - 2)?;
+        let km_conc = write_asdf_concatenate(
+            w,
+            keymap_part(km_proj)?,
+            Part::Mapping(MapRef::new(&um)),
+            None,
+            None,
+        )?;
+
+        // Output 1 is fed by the longitude axis, output 2 by the latitude
+        // axis, and the others by the other axes in order (1-based).
+        let (ilon, ilat) = (map.lonax(), map.latax());
+        let mut outperm = vec![0_i64; nax];
+        let mut iout = 2;
+        for iin in 1..=nax {
+            if iin == ilon {
+                outperm[0] = iin as i64;
+            } else if iin == ilat {
+                outperm[1] = iin as i64;
+            } else if let Some(slot) = outperm.get_mut(iout) {
+                *slot = iin as i64;
+                iout += 1;
+            }
+        }
+        let mut pm = PermMap::with_null_perms(nax, None, nax, Some(&outperm), &[])?;
+        let km_comp = write_asdf_compose(
+            w,
+            Part::Mapping(MapRef::new(&pm)),
+            keymap_part(km_conc)?,
+            None,
+            None,
+        )?;
+        // Inverted, the PermMap puts the outputs back in their order.
+        pm.invert();
+        let name = get_name(w, name, map);
+        write_asdf_compose(
+            w,
+            keymap_part(km_comp)?,
+            Part::Mapping(MapRef::new(&pm)),
+            mapinv,
+            name,
+        )?
+    };
+    // The projection takes and gives degrees, and the WcsMap radians.
+    let Some(ret) = ret else {
+        return Ok(None);
+    };
+    let ret = add_r2d(w, Some(ret), true, true, nax)?;
+    add_r2d(w, Some(ret), false, false, nax).map(Some)
+}
+
+/// The SphMap `map` as a `spherical_cartesian`, with a scaling from degrees
+/// to radians after it, or from radians to degrees before it if `map` is
+/// inverted.
+// C: WriteSphMap (:19754).
+fn write_sphmap(
+    w: &mut Writer,
+    map: &SphMap,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    // A SphMap goes from Cartesian to spherical coordinates, and an inverted
+    // one the other way.
+    let spherical_to_cartesian = map.is_inverted();
+    let name = get_name(w, name, map);
+    let ret = write_asdf_spherical_cartesian(w, spherical_to_cartesian, mapinv, name)?;
+    // The spherical coordinates of the transform are in degrees, and those
+    // of the SphMap in radians.
+    if spherical_to_cartesian {
+        add_r2d(w, ret, true, true, 2).map(Some)
+    } else {
+        add_r2d(w, ret, false, false, 2).map(Some)
+    }
+}
+
+/// A `compose` of the transform `km` and a `scale` of `nax` axes, from
+/// radians to degrees if `r2d` is true, else from degrees to radians, which
+/// comes first if `before` is true, else last.
+///
+/// The `scale` is named `AST__DR2D` or `AST__DD2R`.
+///
+/// # Errors
+///
+/// [`ErrorCode::Objin`] if `km` is `None`, as in the C library.
+// C: AddR2D (:2188). The ZoomMap is given the name as its Ident if the write
+// preserves names, else as its ID, as C does, though the writer of a
+// ZoomMap names a ZoomMap of either factor so whatever its Ident and ID.
+pub(super) fn add_r2d(
+    w: &mut Writer,
+    km: Option<KeyMap>,
+    r2d: bool,
+    before: bool,
+    nax: usize,
+) -> AstResult<KeyMap> {
+    let (factor, label) = if r2d {
+        (DR2D, "AST__DR2D")
+    } else {
+        (DD2R, "AST__DD2R")
+    };
+    let mut zm = ZoomMap::new(nax, factor)?;
+    if w.preserve_name() {
+        zm.set_ident(label);
+    } else {
+        zm.set_id(label);
+    }
+    let zm = Part::Mapping(MapRef::new(&zm));
+    let km = keymap_part(km)?;
+    let ret = if before {
+        write_asdf_compose(w, zm, km, None, None)?
+    } else {
+        write_asdf_compose(w, km, zm, None, None)?
+    };
+    ret.ok_or_else(|| internal("a compose of a scale could not be written"))
+}

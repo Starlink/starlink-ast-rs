@@ -53,7 +53,7 @@ use std::path::Path;
 
 use starlink_ast::constants::{MAX_YAML_FRAME_AXES, MAX_YAML_SIMPLIFIED_VALUES};
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::Frame;
+use starlink_ast::frames::{BasicFrameBuilder, Frame};
 use starlink_ast::mappings::Mapping;
 use starlink_ast::{AnyObject, Channel, FileSource, NativeChannel, YamlChan, YamlEncoding};
 
@@ -266,17 +266,21 @@ fn an_illegal_encoding_name_fails_the_load() {
     assert_eq!(err.code(), ErrorCode::Rderr);
 }
 
+/// A YamlChan writes Mappings; writing a Frame is refused, and an Object
+/// that is neither is not written. `test_yamlchan_write` compares what it
+/// writes with C.
 #[test]
-fn write_is_an_error() {
+fn writing_a_frame_is_an_error() {
     let mut chan = YamlChan::with_string_sink();
-    let err = chan
-        .write(&AnyObject::YamlChan(Box::default()))
-        .unwrap_err();
+    assert_eq!(chan.write(&AnyObject::YamlChan(Box::default())).unwrap(), 0);
+    let frame = BasicFrameBuilder::new(2).build().unwrap();
+    let err = chan.write(&AnyObject::BasicFrame(frame)).unwrap_err();
     assert_eq!(err.code(), ErrorCode::Noyaml);
     assert_eq!(
         err.message(),
-        "astWrite(YamlChan): Writing is not yet supported by this port."
+        "astWrite(YamlChan): Writing a Frame or FrameSet is not yet supported by this port."
     );
+    assert_eq!(chan.into_string(), "");
 }
 
 /// The start of an ASDF document, its directives and the top-level mapping.

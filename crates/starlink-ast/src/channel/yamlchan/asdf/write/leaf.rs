@@ -55,6 +55,43 @@ fn object(km: KeyMap) -> Option<AnyObject> {
     Some(AnyObject::KeyMap(Box::new(km)))
 }
 
+/// Store the transforms `km0` and `km1` as the `forward` list of `ret`.
+///
+/// The writers of a `compose`, a `concatenate` and a `divide` recurse
+/// through the transforms they hold, and the list is built from two
+/// Objects, each over a kilobyte, so it is built here, outside their stack
+/// frames.
+#[inline(never)]
+fn store_forward(ret: &mut KeyMap, km0: KeyMap, km1: KeyMap) -> AstResult<()> {
+    ret.put_1a("forward", vec![object(km0), object(km1)], None)
+}
+
+/// The transform tagged `tag` whose `forward` list is `km0` and `km1`, with
+/// the custom inverse `mapinv` and the name `name` if given, or `None` if
+/// either is `None`: the end of [`write_asdf_compose`] and
+/// [`write_asdf_concatenate`].
+///
+/// Those two recurse through the transforms they hold, so the rest is done
+/// here, outside their stack frames.
+#[inline(never)]
+fn finish_pair(
+    w: &mut Writer,
+    tag: &str,
+    km0: Option<KeyMap>,
+    km1: Option<KeyMap>,
+    mapinv: Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Option<KeyMap>> {
+    let (Some(km0), Some(km1)) = (km0, km1) else {
+        return Ok(None);
+    };
+    let mut ret = start_asdf_transform(w, Some(tag), name, mapinv)?;
+    if let Some(ret) = ret.as_mut() {
+        store_forward(ret, km0, km1)?;
+    }
+    Ok(ret)
+}
+
 /// The KeyMap of `part`: the KeyMap given, or the transform of the Mapping
 /// given, named `name` if a name is given.
 fn part_keymap(w: &mut Writer, part: Part<'_>, name: Option<&str>) -> AstResult<Option<KeyMap>> {
@@ -117,6 +154,8 @@ pub(super) fn write_asdf_ndarray(ndim: i32, dims: &[usize], vals: &[f64]) -> Ast
 /// An ASDF `quantity` holding `vals` in `units`: a number for `ndim` 0, else
 /// an [ndarray](write_asdf_ndarray) of `ndim` dimensions `dims`.
 // C: WriteAsdfQuantity (:15803).
+// Called by the writers of Frames.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn write_asdf_quantity(
     ndim: i32,
     dims: &[usize],
@@ -136,6 +175,8 @@ pub(super) fn write_asdf_quantity(
 
 /// Store the geocentric coordinates `obsgeo`, in metres, as the quantities
 /// `x`, `y` and `z` of `ret`.
+// Called by the writers of Frames.
+#[cfg_attr(not(test), allow(dead_code))]
 fn store_geocentric(ret: Option<KeyMap>, obsgeo: &[f64; 3]) -> AstResult<Option<KeyMap>> {
     let mut ret = ret;
     for (key, value) in ["x", "y", "z"].into_iter().zip(obsgeo) {
@@ -148,6 +189,8 @@ fn store_geocentric(ret: Option<KeyMap>, obsgeo: &[f64; 3]) -> AstResult<Option<
 /// An astropy `earthlocation` at the geocentric coordinates `obsgeo`, in
 /// metres, on the WGS84 ellipsoid.
 // C: WriteAsdfEarthLocation (:15147).
+// Called by the writers of Frames.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<KeyMap>> {
     let mut ret = start_asdf_keymap(Some(tags::EARTH_LOCATION), false)?;
     store_0c(Some(&mut ret), "ellipsoid", false, "WGS84", None)?;
@@ -158,6 +201,8 @@ pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<K
 /// coordinates `obsgeo`, in metres, unless one of them is
 /// [`BAD_VALUE`].
 // C: WriteAsdfTime (:16271).
+// Called by the writers of Frames.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn write_asdf_time(time: f64, obsgeo: &[f64; 3]) -> AstResult<Option<KeyMap>> {
     let mut ret = start_asdf_keymap(Some(tags::TIME), false)?;
     store_0d(Some(&mut ret), "value", time)?;
@@ -209,14 +254,7 @@ pub(super) fn write_asdf_compose(
 ) -> AstResult<Option<KeyMap>> {
     let km0 = part_keymap(w, map1, None)?;
     let km1 = part_keymap(w, map2, None)?;
-    let (Some(km0), Some(km1)) = (km0, km1) else {
-        return Ok(None);
-    };
-    let mut ret = start_asdf_transform(w, Some(tags::COMPOSE), name, mapinv)?;
-    if let Some(ret) = ret.as_mut() {
-        ret.put_1a("forward", vec![object(km0), object(km1)], None)?;
-    }
-    Ok(ret)
+    finish_pair(w, tags::COMPOSE, km0, km1, mapinv, name)
 }
 
 /// An ASDF `concatenate` applying `map1` to the first inputs and `map2` to
@@ -235,14 +273,7 @@ pub(super) fn write_asdf_concatenate(
     let cname = name.filter(|n| R2D_NAMES.contains(n));
     let km0 = part_keymap(w, map1, cname)?;
     let km1 = part_keymap(w, map2, cname)?;
-    let (Some(km0), Some(km1)) = (km0, km1) else {
-        return Ok(None);
-    };
-    let mut ret = start_asdf_transform(w, Some(tags::CONCATENATE), name, mapinv)?;
-    if let Some(ret) = ret.as_mut() {
-        ret.put_1a("forward", vec![object(km0), object(km1)], None)?;
-    }
-    Ok(ret)
+    finish_pair(w, tags::CONCATENATE, km0, km1, mapinv, name)
 }
 
 /// An ASDF `constant` transform of `nin` inputs whose output is `con`.
@@ -508,7 +539,7 @@ pub(super) fn write_asdf_divide(
         let Some(ret) = ret.as_mut() else {
             return Err(null_object_error());
         };
-        ret.put_1a("forward", vec![object(kma), object(kmb)], None)?;
+        store_forward(ret, kma, kmb)?;
     }
     Ok(ret)
 }

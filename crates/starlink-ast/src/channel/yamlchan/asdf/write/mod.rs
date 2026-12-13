@@ -8,6 +8,9 @@
 //! Each writer returns `Ok(None)` for what ASDF cannot hold, and a KeyMap
 //! that would hold such a part is itself `None`, so an Object with any part
 //! ASDF cannot hold writes nothing.
+//! The exception is [`write_asdf_divide`](leaf::write_asdf_divide), which, as
+//! in the C library, gives a `divide` with no `forward` property when either
+//! of its Mappings cannot be written.
 //! The KeyMaps of the tree follow the conventions of the emission layer: the
 //! tag of each in its `YAMLTAG` entry, and the entries in the order they
 //! were stored.
@@ -24,6 +27,7 @@
 //!   inverse of its own.
 //!   A writer that would otherwise derive an inverse from the Mapping (a
 //!   PermMap or a PolyMap) derives none.
+//!   A CmpMap does not pass it on to the Mappings it holds.
 //! - [`Proxy::NotAsdf`] says that the Mapping is a CmpMap already found not
 //!   to match a pattern of Mappings that one ASDF transform describes, so the
 //!   match is not tried again.
@@ -48,9 +52,23 @@
 //!
 //! [`Writer`] holds what is fixed for the whole write: the channel's
 //! PreserveName, and the writer of a Mapping, which the writers of transforms
-//! that hold other transforms call back into.
+//! that hold other transforms call back into; and how deeply those calls
+//! nest.
+//!
+//! # Limits
+//!
+//! The writers recurse once for each transform they write inside another,
+//! so a write refuses, with [`ErrorCode::Yaml`], a Mapping nested more deeply
+//! than [`MAX_YAML_WRITE_NESTING`] and a Mapping whose transforms would nest
+//! more deeply, before anything is written.
+//! The KeyMaps of the tree nest as deeply as its transforms, and one level
+//! more for an `ndarray` inside a transform; the emission layer recurses
+//! once for each, with less stack a level than the writers.
 
-// C: yamlchan.c at a70e9e06. The tree builders are in `tree.rs`
+// C: yamlchan.c at a70e9e06. `write_object` is the ASDF branch of `Write`
+// (:2132-2164) for a Mapping. The writer of a Mapping and the writers of its
+// classes are in `mappings.rs`, the matching of patterns in `patterns.rs`.
+// The tree builders are in `tree.rs`
 // (`StartAsdfKeyMap` :13062, `StartAsdfTransform` :13138, `Store0C` :13450,
 // `Store1C` :13677, `Store0D` :13762, `Store0I` :13802, `Store1D` :13842,
 // `Store1I` :13887, `StoreKeyMap` :14388, `GetName` :5055), the `WriteAsdf*`
@@ -101,8 +119,14 @@
 //   place must change every copy C would have shared.
 
 mod leaf;
+mod mappings;
+mod patterns;
 mod tree;
 
+use super::Size;
+use crate::channel::base::ChannelBase;
+use crate::channel::yamlchan::emit::write_values;
+use crate::constants::MAX_YAML_WRITE_NESTING;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::KeyMap;
 use crate::mappings::Mapping;
@@ -171,6 +195,9 @@ pub(crate) struct Writer {
     preserve_name: bool,
     /// The writer of a Mapping.
     write_mapping: WriteMappingFn,
+    /// How many calls of the writer of a Mapping are under way, each inside
+    /// the last.
+    depth: usize,
 }
 
 impl Writer {
@@ -181,6 +208,7 @@ impl Writer {
         Writer {
             preserve_name,
             write_mapping,
+            depth: 0,
         }
     }
 
@@ -193,19 +221,88 @@ impl Writer {
     /// The KeyMap of the ASDF transform of `map`, with the custom inverse
     /// `mapinv` and the name `name` if given, or `None` if ASDF cannot hold
     /// it.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Yaml`] if the calls of the writer of a Mapping would
+    /// nest more deeply than [`MAX_YAML_WRITE_NESTING`].
     pub(crate) fn write_mapping(
         &mut self,
         map: MapRef<'_>,
         mapinv: Inverse<'_>,
         name: Option<&str>,
     ) -> AstResult<Option<KeyMap>> {
-        (self.write_mapping)(self, map, mapinv, name)
+        self.check_nesting(1)?;
+        self.depth += 1;
+        let ret = (self.write_mapping)(self, map, mapinv, name);
+        self.depth -= 1;
+        ret
+    }
+
+    /// Check that `levels` more levels of transforms, inside those the calls
+    /// of the writer of a Mapping under way are writing, are within
+    /// [`MAX_YAML_WRITE_NESTING`].
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Yaml`] if they are not.
+    // Port-only limit: C's writers recurse without bound.
+    pub(crate) fn check_nesting(&self, levels: usize) -> AstResult<()> {
+        if self.depth.saturating_add(levels) > MAX_YAML_WRITE_NESTING {
+            return Err(nesting_error());
+        }
+        Ok(())
     }
 }
 
+/// The error of a write nested more deeply than the writers allow.
+fn nesting_error() -> AstError {
+    AstError::new(
+        ErrorCode::Yaml,
+        format!(
+            "astWrite(YamlChan): Transforms nested more than {MAX_YAML_WRITE_NESTING} deep \
+             cannot be written."
+        ),
+    )
+}
+
+/// Write the Mapping `map` as an ASDF document whose root key is
+/// `transform`, through the channel `base` at the indentation `indent`, the
+/// `name` of each transform being the Ident of its Mapping if
+/// `preserve_name` is true, else its ID.
+///
+/// Gives 1 if the document was written, and 0, with nothing written, if
+/// ASDF cannot hold the Mapping.
+///
+/// # Errors
+///
+/// - [`ErrorCode::Yaml`] for a Mapping nested beyond the
+///   [limits](self#limits).
+/// - The errors of the writers and of the emission layer.
+// C: the ASDF branch of `Write` (:2132-2164) for a Mapping that is not a
+// Frame.
+pub(in crate::channel::yamlchan) fn write_mapping_document(
+    base: &mut ChannelBase,
+    indent: i32,
+    preserve_name: bool,
+    map: &dyn Mapping,
+) -> AstResult<usize> {
+    // Port-only limit: C writes a Mapping however deeply it nests.
+    if Size::of(map).depth > MAX_YAML_WRITE_NESTING {
+        return Err(nesting_error());
+    }
+    let mut w = Writer::new(preserve_name, mappings::write_mapping);
+    let Some(tree) = w.write_mapping(MapRef::new(map), None, None)? else {
+        return Ok(0);
+    };
+    write_values(base, indent, "transform", &tree)?;
+    Ok(1)
+}
+
 /// The error of storing into, or annulling, a KeyMap that is not there.
-// C: `astIsAObject` (object.c :5565) for a NULL pointer, as macOS's `%p`
-// prints it; C reaches it by passing a KeyMap that a writer has annulled.
+// C: `astIsAObject` (object.c :5565) for a NULL pointer; C reaches it by
+// passing a KeyMap that a writer has annulled. `0x0` is how macOS prints a
+// NULL `%p`; glibc prints `(nil)`, so on Linux C's text differs.
 pub(crate) fn null_object_error() -> AstError {
     AstError::new(
         ErrorCode::Objin,
