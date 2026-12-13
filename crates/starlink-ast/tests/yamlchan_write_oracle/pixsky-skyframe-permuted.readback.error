@@ -1,0 +1,7 @@
+233933626
+astPermAxes(SkyFrame): Invalid axis permutation array.
+Each axis index should lie in the range 1 to 2 and should occur only once.
+Error occurred when reading an ASDF 'celestial_frame' object.
+Error occurred when reading an ASDF 'frame' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

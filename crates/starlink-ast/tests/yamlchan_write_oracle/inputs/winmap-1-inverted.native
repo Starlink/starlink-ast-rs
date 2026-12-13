@@ -1,0 +1,7 @@
+ Begin WinMap 	# Map one window on to another
+    Nin = 1 	# Number of input coordinates
+    Invert = 1 	# Mapping inverted
+ IsA Mapping 	# Mapping between coordinate systems
+    Sft1 = -1 	# Shift for axis 1
+    Scl1 = 5 	# Scale factor for axis 1
+ End WinMap

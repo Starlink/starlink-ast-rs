@@ -1,0 +1,8 @@
+ Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 2 	# Number of input coordinates
+    Invert = 1 	# Mapping inverted
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "HPX" 	# HEALPix projection
+    PV2_1 = 4 	# Projection parameter 1 for axis 2
+    PV2_2 = 3 	# Projection parameter 2 for axis 2
+ End WcsMap

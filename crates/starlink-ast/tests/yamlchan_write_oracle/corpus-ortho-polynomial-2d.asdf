@@ -1,0 +1,30 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
+      name: detector
+      axes_names: [x, y]
+      unit: [!unit/unit-1.0.0 pixel, !unit/unit-1.0.0 pixel]
+      axis_physical_types: ['custom:x', 'custom:y']
+    transform: !transform/ortho_polynomial-1.0.0
+      polynomial_type: chebyshev
+      coefficients: !core/ndarray-1.0.0
+        data:
+        - [1.0, 0.5]
+        - [0.25, 0.125]
+      domain:
+      - [0.0, 10.0]
+      - [0.0, 20.0]
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: world
+      axes_names: y
+      unit: !unit/unit-1.0.0 pixel
+      axis_physical_types: 'custom:y'
+...
+

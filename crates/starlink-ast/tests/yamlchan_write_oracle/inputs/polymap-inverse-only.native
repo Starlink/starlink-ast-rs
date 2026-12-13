@@ -1,0 +1,10 @@
+ Begin PolyMap 	# Polynomial transformation
+    Nin = 1 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPI1 = 3 	# Max. power of output 1 in any inverse polynomial
+    NCI1 = 2 	# No. of coeff.s for inverse polynomial 1
+    CI1 = 1 	# Coeff 1 of inverse polynomial 1
+    CI2 = 0.10000000000000001 	# Coeff 2 of inverse polynomial 1
+    PI1 = 1 	# Power of o/p 1 for coeff 1 of inv poly 1
+    PI2 = 3 	# Power of o/p 1 for coeff 2 of inv poly 1
+ End PolyMap

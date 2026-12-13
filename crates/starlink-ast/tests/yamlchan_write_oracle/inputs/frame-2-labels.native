@@ -1,0 +1,15 @@
+ Begin Frame 	# Coordinate system description
+#   Title = "2-d coordinate system" 	# Title of coordinate system
+    Naxes = 2 	# Number of coordinate axes
+    Domain = "PIXEL" 	# Coordinate system domain
+#   Lbl1 = "custom:x" 	# Label for axis 1
+#   Lbl2 = "custom:y" 	# Label for axis 2
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+          Label = "custom:x" 	# Axis Label
+       End Axis
+    Ax2 = 	# Axis number 2
+       Begin Axis 	# Coordinate axis
+          Label = "custom:y" 	# Axis Label
+       End Axis
+ End Frame

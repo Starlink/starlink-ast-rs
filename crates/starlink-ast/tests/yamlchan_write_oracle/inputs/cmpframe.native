@@ -1,0 +1,26 @@
+ Begin CmpFrame 	# Compound coordinate system description
+#   Title = "2-d compound coordinate system" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SPECTRUM-TIME" 	# Coordinate system domain
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   Lbl2 = "Modified Julian Date" 	# Label for axis 2
+#   Uni1 = "Angstrom" 	# Units for axis 1
+#   Uni2 = "d" 	# Units for axis 2 (day)
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin SpecFrame 	# Description of spectral coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End SpecFrame
+    FrameB = 	# Second component Frame
+       Begin TimeFrame 	# Description of time coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End TimeFrame
+ End CmpFrame

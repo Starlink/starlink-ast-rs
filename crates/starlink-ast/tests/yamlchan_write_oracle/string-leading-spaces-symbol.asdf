@@ -1,0 +1,14 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps: !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
+      name: pixel
+      axes_names: ['  lead', b]
+      unit: [!unit/unit-1.0.0 a, !unit/unit-1.0.0 b]
+      axis_physical_types: ['a', 'b']
+...
+

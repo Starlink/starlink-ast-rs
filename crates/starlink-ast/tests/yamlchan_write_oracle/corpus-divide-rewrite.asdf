@@ -1,0 +1,27 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: pixel
+      axes_names: x
+      unit: !unit/unit-1.0.0 pixel
+      axis_physical_types: 'custom:x'
+    transform: !transform/divide-1.2.0
+      forward:
+      - !transform/shift-1.2.0
+        offset: 4.0
+      - !transform/scale-1.2.0
+        factor: 2.5
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: world
+      axes_names: y
+      unit: !unit/unit-1.0.0 pixel
+      axis_physical_types: 'custom:y'
+...
+

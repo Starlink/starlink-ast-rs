@@ -1,0 +1,8 @@
+ Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 2 	# Number of input coordinates
+    Invert = 1 	# Mapping inverted
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "SIN" 	# Orthographic projection
+    PV2_1 = 0.10000000000000001 	# Projection parameter 1 for axis 2
+    PV2_2 = 0.20000000000000001 	# Projection parameter 2 for axis 2
+ End WcsMap

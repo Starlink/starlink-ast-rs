@@ -6,7 +6,7 @@
  *
  *   ./yaml_write_probe <case> <document.asdf>
  *   ./yaml_write_probe --list
- *   ./yaml_write_probe --dump <directory>
+ *   ./yaml_write_probe --dump <directory> <name>...
  *   ./yaml_write_probe --case <cases.txt> <case> <directory>
  *
  * The first form writes, with a default YamlChan through SinkFile, one of
@@ -21,8 +21,8 @@
  *
  * --list prints the name of each Object the probe builds, one to a line.
  *
- * --dump writes each Object the probe builds as <name>.native in the
- * directory, as a default Channel writes it.
+ * --dump writes each named Object the probe builds as <name>.native in
+ * the directory, as a default Channel writes it.
  *
  * --case runs one row of the write oracle's cases.txt (its README gives the
  * form of a row).  The Object is read from the Native file the row names
@@ -102,7 +102,9 @@ static const struct {
    { "AST__MPKER", AST__MPKER },
    { "AST__MTRMT", AST__MTRMT },
    { "AST__NCPIN", AST__NCPIN },
+   { "AST__NELIN", AST__NELIN },
    { "AST__NOMEM", AST__NOMEM },
+   { "AST__NOTMP", AST__NOTMP },
    { "AST__NOYAML", AST__NOYAML },
    { "AST__OBJIN", AST__OBJIN },
    { "AST__PTRIN", AST__PTRIN },
@@ -517,7 +519,8 @@ static AstMapping *pix2sky( int iproj ) {
    return inverted( map );
 }
 
-/* Numbers written by the writer. */
+/* Numbers written by the writer, as the offset of a ShiftMap and the first
+   element of a MatrixMap, each between plain Frames. */
 static const struct {
    const char *name;
    double value;
@@ -572,9 +575,12 @@ static const struct {
 };
 #define NSTRING ( (int) ( sizeof strings / sizeof strings[ 0 ] ) )
 
-/* The attributes the strings are given. */
+/* The attributes the strings are given: Domain, Label(1), Symbol(1) and
+   Unit(1) of the only Frame of a FrameSet, the ID of a ZoomMap written
+   alone (a FrameSet holds a copy of its Mapping, and a copy has no ID),
+   and the Ident of a ZoomMap between plain Frames. */
 static const char *string_attributes[] = {
-   "domain", "label", "symbol", "unit", "id", "ident", "fsid", "fsident"
+   "domain", "label", "symbol", "unit", "id", "ident"
 };
 #define NSTRATT ( (int) ( sizeof string_attributes / sizeof string_attributes[ 0 ] ) )
 
@@ -582,23 +588,24 @@ static AstObject *string_object( const char *att, const char *value ) {
    AstFrame *frame;
    AstMapping *map;
    AstObject *fs;
-   if( !strcmp( att, "domain" ) || !strcmp( att, "label" ) ||
-       !strcmp( att, "symbol" ) || !strcmp( att, "unit" ) ) {
-      frame = astFrame( 2, "Domain=PIXEL,Symbol(2)=b,Unit(2)=b,Label(2)=b,"
-                        "Symbol(1)=a,Unit(1)=a,Label(1)=a" );
-      if( !strcmp( att, "domain" ) ) astSetC( frame, "Domain", value );
-      if( !strcmp( att, "label" ) ) astSetC( frame, "Label(1)", value );
-      if( !strcmp( att, "symbol" ) ) astSetC( frame, "Symbol(1)", value );
-      if( !strcmp( att, "unit" ) ) astSetC( frame, "Unit(1)", value );
-      return (AstObject *) frame;
-   }
-   if( !strcmp( att, "id" ) || !strcmp( att, "ident" ) ) {
+   if( !strcmp( att, "id" ) ) {
       map = zoom( 1, 2.0 );
-      astSetC( map, !strcmp( att, "id" ) ? "ID" : "Ident", value );
+      astSetC( map, "ID", value );
       return (AstObject *) map;
    }
-   fs = plain( zoom( 1, 2.0 ) );
-   astSetC( fs, !strcmp( att, "fsid" ) ? "ID" : "Ident", value );
+   if( !strcmp( att, "ident" ) ) {
+      map = zoom( 1, 2.0 );
+      astSetC( map, "Ident", value );
+      return plain( map );
+   }
+   frame = astFrame( 2, "Domain=PIXEL,Symbol(2)=b,Unit(2)=b,Label(2)=b,"
+                     "Symbol(1)=a,Unit(1)=a,Label(1)=a" );
+   if( !strcmp( att, "domain" ) ) astSetC( frame, "Domain", value );
+   if( !strcmp( att, "label" ) ) astSetC( frame, "Label(1)", value );
+   if( !strcmp( att, "symbol" ) ) astSetC( frame, "Symbol(1)", value );
+   if( !strcmp( att, "unit" ) ) astSetC( frame, "Unit(1)", value );
+   fs = (AstObject *) astFrameSet( frame, " " );
+   astAnnul( frame );
    return fs;
 }
 
@@ -637,7 +644,10 @@ static const char *lower( const char *text ) {
 }
 
 /* A PolyMap of one input and output with "n" coefficients, of powers 0 to
-   n-1, whose values are 1.5 times their power plus 0.25. */
+   n-1, whose values are 1.5 times their power plus 0.25.  As size-poly-<n>
+   it is written between plain Frames, and as size-poly-<n>-dom<m> the
+   Domain of the first Frame has m more characters, which moves the text
+   that follows the Frame's name by m bytes. */
 static AstMapping *size_poly( int n ) {
    double *c = malloc( 3*n*sizeof( *c ) );
    AstMapping *map;
@@ -653,7 +663,8 @@ static AstMapping *size_poly( int n ) {
 }
 
 /* A series CmpMap of "n" one-dimensional ShiftMaps and ZoomMaps in turn,
-   each new one added after the CmpMap of the ones before. */
+   each new one added after the CmpMap of the ones before.  As
+   size-chain-<n> it is written between plain Frames. */
 static AstMapping *size_chain( int n ) {
    AstMapping *map;
    int i;
@@ -733,7 +744,7 @@ static const char *fixed_names[] = {
    "plain-cmpmap-with-unitmap", "plain-cmpmap-series", "cmpmap-only-unitmaps",
    "plain-cmpmap-only-unitmaps", "pixsky-cmpmap-only-unitmaps",
 
-   "affine-inverted-matrix", "affine-in-chain", "affine-shift-first",
+   "affine-bare", "affine-inverted-matrix", "affine-in-chain", "affine-shift-first",
    "affine-3d", "affine-parallel", "affine-inverted-cmpmap", "affine-two",
    "pixsky-affine", "plain-affine-in-chain", "plain-affine-parallel",
 
@@ -757,8 +768,11 @@ static const char *fixed_names[] = {
 
    "names-none", "names-id", "names-ident", "names-both",
 
-   "size-poly-1365", "size-poly-1366", "size-poly-1367", "size-poly-4600",
-   "size-chain-120",
+   "notasdf-affine-after-inverted-write",
+
+   "size-poly-1639", "size-poly-1640", "size-poly-1641", "size-poly-1642",
+   "size-poly-1700", "size-poly-1700-dom4", "size-poly-1650-dom7",
+   "size-poly-5000", "size-chain-120",
 };
 #define NFIXED ( (int) ( sizeof fixed_names / sizeof fixed_names[ 0 ] ) )
 
@@ -796,6 +810,10 @@ static void for_each_name( void (*fn)( const char * ) ) {
    for( i = 0; i < NOTHERSYS; i++ ) {
       snprintf( name, sizeof name, "skyframe-%s-plain",
                 lower( other_systems[ i ] ) );
+      fn( name );
+   }
+   for( i = 0; i < NFULLSYS; i++ ) {
+      snprintf( name, sizeof name, "fs1-skyframe-%s-all", lower( full_systems[ i ] ) );
       fn( name );
    }
 }
@@ -880,6 +898,11 @@ static AstObject *names( int id, int ident ) {
    if( id ) astSetC( fs, "ID", "fs-id" );
    if( ident ) astSetC( fs, "Ident", "fs-ident" );
    return fs;
+}
+
+/* A sink that keeps nothing. */
+static void discard( const char *line ) {
+   (void) line;
 }
 
 /* Build the Object of the given name, or return NULL. */
@@ -1350,6 +1373,9 @@ static AstObject *build( const char *n ) {
 /* affine */
    s[ 0 ] = 100.0;
    s[ 1 ] = -50.0;
+   if( IS( "affine-bare" ) ) {
+      return (AstObject *) cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 );
+   }
    if( IS( "affine-inverted-matrix" ) ) {
       return (AstObject *) cmp( inverted( matrix2( 1.0, 2.0, 3.0, 4.0 ) ), shiftn( 2, s ), 1 );
    }
@@ -1431,6 +1457,15 @@ static AstObject *build( const char *n ) {
          }
       }
    }
+   for( i = 0; i < NFULLSYS; i++ ) {
+      snprintf( name, sizeof name, "fs1-skyframe-%s-all", lower( full_systems[ i ] ) );
+      if( IS( name ) ) {
+         AstFrame *sky = (AstFrame *) build( name + 4 );
+         AstObject *fs = (AstObject *) astFrameSet( sky, " " );
+         astAnnul( sky );
+         return fs;
+      }
+   }
    for( i = 0; i < NOTHERSYS; i++ ) {
       snprintf( name, sizeof name, "skyframe-%s-plain", lower( other_systems[ i ] ) );
       if( IS( name ) ) return (AstObject *) astSkyFrame( "System=%s", other_systems[ i ] );
@@ -1509,6 +1544,21 @@ static AstObject *build( const char *n ) {
       return (AstObject *) fs;
    }
 
+/* A CmpMap written once while inverted, which leaves the CmpMap marked as
+   not equivalent to a single ASDF transform, and then inverted back. */
+   if( IS( "notasdf-affine-after-inverted-write" ) ) {
+      AstMapping *map;
+      AstYamlChan *ch;
+      s[ 0 ] = 100.0;
+      s[ 1 ] = -50.0;
+      map = inverted( cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 ) );
+      ch = astYamlChan( NULL, discard, " " );
+      astWrite( ch, map );
+      astAnnul( ch );
+      astInvert( map );
+      return (AstObject *) map;
+   }
+
 /* ID and Ident */
    if( IS( "names-none" ) ) return names( 0, 0 );
    if( IS( "names-id" ) ) return names( 1, 0 );
@@ -1518,9 +1568,9 @@ static AstObject *build( const char *n ) {
 /* Numbers */
    for( i = 0; i < NVALUE; i++ ) {
       snprintf( name, sizeof name, "value-%s-shift", values[ i ].name );
-      if( IS( name ) ) return (AstObject *) shift1( value_of( i ) );
+      if( IS( name ) ) return plain( shift1( value_of( i ) ) );
       snprintf( name, sizeof name, "value-%s-matrix", values[ i ].name );
-      if( IS( name ) ) return (AstObject *) matrix2( value_of( i ), 1.0, -1.0, 2.0 );
+      if( IS( name ) ) return plain( matrix2( value_of( i ), 1.0, -1.0, 2.0 ) );
    }
 
 /* Strings */
@@ -1534,8 +1584,20 @@ static AstObject *build( const char *n ) {
    }
 
 /* Sizes */
-   if( !strncmp( n, "size-poly-", 10 ) ) return (AstObject *) size_poly( atoi( n + 10 ) );
-   if( !strncmp( n, "size-chain-", 11 ) ) return (AstObject *) size_chain( atoi( n + 11 ) );
+   if( !strncmp( n, "size-poly-", 10 ) ) {
+      char *end;
+      AstMapping *map = size_poly( (int) strtol( n + 10, &end, 10 ) );
+      AstFrame *base = pixel( 1 );
+      if( !strncmp( end, "-dom", 4 ) ) {
+         int len = atoi( end + 4 );
+         strcpy( name, "PIXEL" );
+         memset( name + 5, 'X', len );
+         name[ 5 + len ] = 0;
+         astSetC( base, "Domain", name );
+      }
+      return fs2( base, map, world( 1 ) );
+   }
+   if( !strncmp( n, "size-chain-", 11 ) ) return plain( size_chain( atoi( n + 11 ) ) );
 
 #undef IS
    return NULL;
@@ -1825,6 +1887,7 @@ static int run_case( const char *cases, const char *name, const char *outdir ) {
 }
 
 int main( int argc, char **argv ) {
+   int i;
    int ok;
    int result;
    int status = 0;
@@ -1833,9 +1896,9 @@ int main( int argc, char **argv ) {
       for_each_name( print_name );
       return 0;
    }
-   if( argc == 3 && !strcmp( argv[ 1 ], "--dump" ) ) {
+   if( argc >= 3 && !strcmp( argv[ 1 ], "--dump" ) ) {
       dump_dir = argv[ 2 ];
-      for_each_name( dump_one );
+      for( i = 3; i < argc; i++ ) dump_one( argv[ i ] );
       return dump_failed ? 1 : 0;
    }
    if( argc == 5 && !strcmp( argv[ 1 ], "--case" ) ) {
@@ -1847,7 +1910,7 @@ int main( int argc, char **argv ) {
    if( argc != 3 || argv[ 1 ][ 0 ] == '-' ) {
       fprintf( stderr, "usage: %s <case> <document.asdf>\n"
                        "       %s --list\n"
-                       "       %s --dump <directory>\n"
+                       "       %s --dump <directory> <name>...\n"
                        "       %s --case <cases.txt> <case> <directory>\n",
                argv[ 0 ], argv[ 0 ], argv[ 0 ], argv[ 0 ] );
       return 2;

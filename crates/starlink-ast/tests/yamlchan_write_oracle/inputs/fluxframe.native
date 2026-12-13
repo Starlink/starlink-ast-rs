@@ -1,0 +1,14 @@
+ Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density at = 1E+09 Hz" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+    DfSpc = 1000000000 	# Default spectral position
+ End FluxFrame

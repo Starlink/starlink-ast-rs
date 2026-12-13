@@ -1,0 +1,8 @@
+ Begin MathMap 	# Transformation using mathematical functions
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Fwd1 = "y1=x1+x2" 	# Forward function 1
+    Fwd2 = "y2=x1-x2" 	# Forward function 2
+    Inv1 = "x1=(y1+y2)/2" 	# Inverse function 1
+    Inv2 = "x2=(y1-y2)/2" 	# Inverse function 2
+ End MathMap
