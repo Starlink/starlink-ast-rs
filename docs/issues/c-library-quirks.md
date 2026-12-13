@@ -218,6 +218,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
+- [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -3003,6 +3004,35 @@ Where in `plot.c` the two builds diverge has not been found; the break detection
 A C fix is not yet known.
 
 **Rust behavior (follows the arithmetic the source writes, as the no-contraction build does):** in the port's ordinary build on macOS six of the rows (`cyp`, `mer`, `cop`, `cod`, `coo`, `hpx`) abort with `ErrorCode::Cvbrk`, which `GRIDGEOM_EXCLUDED_OFF_LINUX` in `crates/starlink-ast/tests/test_gridgeom.rs` records and `excluded_geometry_rows_still_fail_off_linux` pins, and `pco-oblique-galactic` draws and passes `every_grid_line_lies_on_its_curve_and_is_drawn_where_visible`; on Linux all seven draw and pass (`excluded_geometry_rows_pass_on_linux`).
+
+### WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap
+
+C location: `winmap.c` `MapMerge` (:1265-1280, the series test at :1299, and the `else` at :1424 that guards the swaps), at upstream ef9e3c8f.
+
+The comment above the branch says "If one of the neighbours is a (parallel) CmpMap", but the code takes the lower neighbor whenever it is a CmpMap of either kind, and looks at the upper one only when the lower is not a CmpMap.
+It then distributes the WinMap only if the CmpMap it chose is parallel (`!ser`).
+So a WinMap between a series CmpMap below and a parallel CmpMap above is left alone, although the parallel one could take it.
+And because the swaps sit in the `else` of that branch, a WinMap with a CmpMap of either kind beside it never tries to swap with its other neighbor.
+A series CmpMap is normally flattened out of the list, so the case needs one that stays whole, such as a frozen one.
+
+Observed in the simplification traces of the YamlChan reads of `gen_yaml_alias_doc.py 32 L 1` (nested single-transform `concatenate`s), which first differ at a ShiftMap, delegating to WinMap, at index 1 between a frozen series CmpMap at 0 and a parallel CmpMap at 2: C does nothing and moves on, and the port distributes the ShiftMap into the parallel CmpMap.
+The port then reaches the same result in slightly fewer steps:
+
+| nesting `L` | C `MapMerge` calls / merge lists | port `MapMerge` calls / merge lists |
+|---|---|---|
+| 1 | 10761 / 7935 | 10752 / 7840 |
+| 5 | 52653 / 38907 | 52608 / 38432 |
+| 20 | 209748 / 155052 | 209568 / 153152 |
+
+The saving is about 0.1% of the calls and 1% of the lists, so this is a tidier rule rather than a faster one on these documents.
+The FrameSets read are the same byte for byte in Native dumps for `L` of 1 and 5; `L` of 20 and other documents were not compared, so equal results in general are not established.
+
+**Question for the maintainer:** should `MapMerge` choose the neighbor by whether it is a parallel CmpMap, as its comment describes, taking the upper one when the lower is a series CmpMap, and try the swaps when neither is parallel?
+If so the same change could go into the C library and the Java port (`~/work/astjava`).
+
+**Rust behavior (differs from C, not by design):** `try_distribute_into_parallel` in `crates/starlink-ast/src/mappings/winmap_merge.rs` takes the lower neighbor only if it is a parallel CmpMap, else the upper one if parallel, and otherwise falls through to the swaps.
+The simplify corpus passes with it.
+`PLAN.md` §6 row "WinMap's merge picks a neighbouring CmpMap differently from C" tracks it; whichever rule is kept, the two sides should end up the same.
 
 ## Addressed here, and not going upstream
 
