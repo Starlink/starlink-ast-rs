@@ -163,10 +163,10 @@
 //!
 //! `astYamlChan`.
 
-// C: yamlchan.c. The attributes are :19933-20060, Dump :20072 and the
-// loader :20791; `GetIndent` is :1033 and `SetIndent` :1519.
+// C: yamlchan.c. The attributes are :20068-20195, Dump :20207 and the
+// loader :20928; `GetIndent` is :1059 and `SetIndent` :1546.
 //
-// C keeps the state of a read in YamlChan fields that `Read` (:1308) resets:
+// C keeps the state of a read in YamlChan fields that `Read` (:1335) resets:
 // `anchors`, `gotwcs` and `defenc`. The port holds them in `tree::ReadState`
 // (`anchors`, `got_wcs`, `default_encoding`), which lives for one read, and
 // keeps only `defenc`'s lasting role on the YamlChan, as `default_encoding`.
@@ -211,7 +211,7 @@ impl YamlEncoding {
 
     /// The encoding a Native dump names, matched without regard to case;
     /// `None` for any other name.
-    // C: yamlchan.c `FindString` (:841), which compares with `Ustrcmp`,
+    // C: yamlchan.c `FindString` (:867), which compares with `Ustrcmp`,
     // upper-casing both strings.
     fn from_name(name: &str) -> Option<Self> {
         [YamlEncoding::Asdf, YamlEncoding::Native]
@@ -228,7 +228,7 @@ impl FromStr for YamlEncoding {
     /// # Errors
     ///
     /// [`ErrorCode::Badat`] for any other text.
-    // C: yamlchan.c `SetAttrib` (:1495-1508). C's attribute-string setter
+    // C: yamlchan.c `SetAttrib` (:1522-1535). C's attribute-string setter
     // also accepts any leading abbreviation of a name, the empty string
     // meaning ASDF, because it compares only as many characters as the text
     // has (`Ustrncmp`); the attribute-strings layer must port that rule when
@@ -486,7 +486,7 @@ impl YamlChan {
     ///
     /// [`ErrorCode::Atser`] for a value outside 1 to 10; Indent is left as
     /// it was.
-    // C: yamlchan.c `SetIndent` (:1519-1559), which overrides the Channel
+    // C: yamlchan.c `SetIndent` (:1546-1586), which overrides the Channel
     // setter.
     pub fn set_indent(&mut self, indent: i32) -> AstResult<()> {
         if !(1..=10).contains(&indent) {
@@ -608,7 +608,7 @@ fn native_not_ported() -> AstError {
 impl YamlChan {
     /// Read the KeyMap tree of the next document and make an Object from
     /// it.
-    // C: Read (:1308), then the encoding rule of YamlToAst (:19772).
+    // C: Read (:1335), then the encoding rule of YamlToAst (:19907).
     fn read_object(&mut self) -> AstResult<AnyObject> {
         let mut state = tree::ReadState::new();
         let values = {
@@ -665,7 +665,7 @@ impl Channel for YamlChan {
     ///   [module documentation](crate::channel::yamlchan#limits).
     /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does
     ///   not read yet.
-    // C: yamlchan.c `Read` (:1308) and `YamlToAst` (:19772).
+    // C: yamlchan.c `Read` (:1335) and `YamlToAst` (:19907).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
         self.base.take_read_error()?;
         let result = self.read_object();
@@ -707,7 +707,7 @@ impl Serializable for YamlChan {
         "YamlChan"
     }
 
-    // C: yamlchan.c `Dump` (:20072), after the Object and Channel parts.
+    // C: yamlchan.c `Dump` (:20207), after the Object and Channel parts.
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("YamlChan");
         node.class_comment = Some("YAML I/O Channel".to_string());
@@ -751,7 +751,7 @@ impl Serializable for YamlChan {
     /// A `YamlEnc` of exactly `UNKNOWN` leaves the encoding unset; otherwise
     /// it is `ASDF` or `NATIVE` in any case, and any other value fails the
     /// read with [`ErrorCode::Rderr`].
-    // C: yamlchan.c `astLoadYamlChan` (:20791); the YamlEnc test is a
+    // C: yamlchan.c `astLoadYamlChan` (:20928); the YamlEnc test is a
     // case-sensitive strcmp against "UNKNOWN" followed by `FindString`, whose
     // message names the class of the reading Channel (`astGetClass( channel
     // )`).
