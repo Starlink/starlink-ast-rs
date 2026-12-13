@@ -14,7 +14,8 @@ Each row of `cases.txt` is a case name, then `key=value` fields; text from a `#`
 - `indent=<n>` sets the YamlChan's Indent, and `preservename=1` its PreserveName, for the write and for the read back.
 - `expect=asdf|nothing|error` is the outcome: `astWrite` returned 1, returned 0 with no error, or set an error.
 - `crash=<reason>` marks a case where the C library crashes or a sanitizer reports a defect in it during the write.
-  Such a case has no files, the recapture script names it and the reason instead of running it, and its `expect=` is what the port is to give, the defect being C's.
+  Such a case has no files, and the recapture script names it and the reason instead of running it.
+  Its `expect=` is provisional, since C gives nothing defined: `nothing` for the two cases the reference build returned 0 for, and `error` for the rest.
   The reasons are `simplifyasdf-clone-null`, `simplifyasdf-null-keymap`, `permmap-getoutperm-overflow`, `writepermmap-null-constants` and `writeasdfcompose-uninitialised-annul`, each an entry in `docs/issues/c-library-quirks.md`.
 
 ## Files
