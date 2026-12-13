@@ -16,12 +16,12 @@
 //! the KeyMap that holds the property and a property of the wrong class with
 //! its own message.
 
-// C: yamlchan.c `GetAsdfClass` (:4020), `IsA` (:5256), the two `MAKE_TEST`
-// macros (:5516 and :5640) and their invocations (:5571-5633 and
-// :5701-5712), `IsATransform` (:5727) and the families under
-// `IsASkyProjection` (:5751-5792), and the getters `Get0A` (:3286), `Get0C`
-// (:3378), `Get0D` (:3455), `Get0I` (:3530), `Get1A` (:3597), `Get1C`
-// (:3698), `Get1D` (:3820) and `Get1I` (:3920).
+// C: yamlchan.c `GetAsdfClass` (:4119), `IsA` (:5355), the two `MAKE_TEST`
+// macros (:5615 and :5739) and their invocations (:5670-5732 and
+// :5800-5811), `IsATransform` (:5826) and the families under
+// `IsASkyProjection` (:5850-5891), and the getters `Get0A` (:3385), `Get0C`
+// (:3477), `Get0D` (:3554), `Get0I` (:3629), `Get1A` (:3696), `Get1C`
+// (:3797), `Get1D` (:3919) and `Get1I` (:4019).
 //
 // C's getters return a cloned pointer to the KeyMap a property holds
 // (`astMapGet0A`); nothing a read does changes those KeyMaps, so the port

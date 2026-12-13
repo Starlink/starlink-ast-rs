@@ -15,7 +15,7 @@ Read both, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comparat
 ## Global Constraints
 
 - Branch `u/timj/yamlchan-write` in the superproject, stacked on `u/timj/yamlchan-read`; `u/timj/yaml-corpus` in the submodule, to which commits are only added. Never push either.
-- The port does what `yamlchan.c` does at pin `e199c00f`, which fixes the five crashes of the writer that Task 1 found, gives the sink whole lines, writes numbers as YAML 1.1 spells them and writes an inverted ZoomMap with the factor it applies. All line numbers below are that file at that pin.
+- The port does what `yamlchan.c` does at pin `a70e9e06`, which fixes the five crashes of the writer that Task 1 found, gives the sink whole lines, writes numbers as YAML 1.1 spells them, writes an inverted ZoomMap with the factor it applies, writes a PermMap with constant outputs as astropy writes the same model, and writes the `mapping` of a `remap_axes` with one output as a sequence. All line numbers below are that file at that pin.
 - Every writer is a port of the C function of the same name; none is written from the ASDF schemas.
 - The bytes are C's: key order, tag versions, quoting, number text, line folds.
 - The KeyMap tree is built in C's shape (the same keys in the same order, the same nesting of compose and concatenate), not an equivalent one.
@@ -47,14 +47,14 @@ Read both, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comparat
 | `tools/oracle_fixtures/yaml_write_probe.c` (extended) | writes each oracle case with the reference library | — |
 | `tools/oracle_fixtures/recapture_yamlchan_write_oracle.sh` | builds the probe, rewrites the oracle, `--check` compares | — |
 | `crates/starlink-ast/tests/yamlchan_write_oracle/` | `cases.txt`, each case's input and C's output, `README.md` | — |
-| `src/channel/yamlchan/emit.rs` | document start and end, events, `fmt_double`, sink line splitting, the tree walk | `StartYamlDoc` :13102, `EndYamlDoc` :2312s, `StartYamlMapping` :13190, `StartYamlSequence` :13269, `StoreYaml0C/0D/0I/1C/1D/1I` :13421-14261, `FmtDouble` :3184, `AstYamlWriter` :6466, `WriteValues` :17713, `WriteYamlObject` :18261, `WriteYamlEntry` :18393 |
-| `src/channel/yamlchan/asdf/write/mod.rs` | module doc (owned values where C mutates), `write_object` entry | `Write` :2033-2065 |
-| `…/write/tree.rs` | `start_asdf_keymap`, `start_asdf_transform`, `store_*`, `store_keymap`, `get_name`, tag table | :12950, :13026, :13338-13817, :14264, :4956 |
-| `…/write/leaf.rs` | the `WriteAsdf*` leaf writers, `wcsmap_asdf_class` | :14396-16034 (but Frame, BaseFrame, CelestialFrame, Step), :16147, :17780, :19354-19636 |
-| `…/write/mappings.rs` | `write_mapping`, per-class writers, `write_proxy*`, `add_r2d` | :16581, :16357, :16697-17234, :17243-17444, :17446-17711, :17946-18259, :19638-19834, :2089 |
-| `…/write/patterns.rs` | `is_asdf_transform`, `find_affine`, `find_rotate3d`, `find_divide`, `compact_map_list` | :5803, :2538, :2770, :2961, :2716, :2493, :12391 |
-| `…/write/frames.rs` | `write_frame`, `write_asdf_frame`, `write_asdf_celestial_frame`, `write_asdf_base_frame`, `write_asdf_step`, `write_asdf_wcs`, `write_frameset` | :16469, :15092, :14622, :14488, :16036, :16228, :16524 |
-| `…/write/simplify.rs` | `simplify_asdf`, `expand_asdf`, `merge_asdf` | :12524, :2343, :6560 |
+| `src/channel/yamlchan/emit.rs` | document start and end, events, `fmt_double`, sink line splitting, the tree walk | `StartYamlDoc` :13214, `EndYamlDoc` :2411s, `StartYamlMapping` :13302, `StartYamlSequence` :13381, `StoreYaml0C/0D/0I/1C/1D/1I` :13533-14385, `FmtDouble` :3283, `AstYamlWriter` :6565, `WriteValues` :17816, `WriteYamlObject` :18364, `WriteYamlEntry` :18503 |
+| `src/channel/yamlchan/asdf/write/mod.rs` | module doc (owned values where C mutates), `write_object` entry | `Write` :2132-2164 |
+| `…/write/tree.rs` | `start_asdf_keymap`, `start_asdf_transform`, `store_*`, `store_keymap`, `get_name`, tag table | :13062, :13138, :13450-13941, :14388, :5055 |
+| `…/write/leaf.rs` | the `WriteAsdf*` leaf writers, `wcsmap_asdf_class` | :14520-16158 (but Frame, BaseFrame, CelestialFrame, Step), :16271, :17883, :19470-19752 |
+| `…/write/mappings.rs` | `write_mapping`, per-class writers, `write_proxy*`, `add_r2d` | :16705, :16481, :16821-17337, :17346-17547, :17549-17814, :18049-18362, :19754-19954, :2188 |
+| `…/write/patterns.rs` | `is_asdf_transform`, `find_affine`, `find_rotate3d`, `find_divide`, `compact_map_list` | :5902, :2637, :2869, :3060, :2815, :2592, :12501 |
+| `…/write/frames.rs` | `write_frame`, `write_asdf_frame`, `write_asdf_celestial_frame`, `write_asdf_base_frame`, `write_asdf_step`, `write_asdf_wcs`, `write_frameset` | :16593, :15216, :14746, :14612, :16160, :16352, :16648 |
+| `…/write/simplify.rs` | `simplify_asdf`, `expand_asdf`, `merge_asdf` | :12634, :2442, :6659 |
 | `tests/test_yamlchan_write.rs` | the oracle test, read-back, the ported `testyamlchan.c` writing tests | — |
 
 A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot be written", and it propagates as C's does through `store_keymap`.
@@ -165,7 +165,7 @@ A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot b
 - Modify: `asdf/write/mappings.rs`
 
 **Interfaces:**
-- Consumes: Task 4; the port's `simplify::map_list`; the port's equivalent of `astMtrEuler` (port it beside MatrixMap if absent); the reference MathMap of `GetRefMap` (:1132-1334).
+- Consumes: Task 4; the port's `simplify::map_list`; the port's equivalent of `astMtrEuler` (port it beside MatrixMap if absent); the reference MathMap of `GetRefMap` (:1230-1433).
 - Produces: `is_asdf_transform(w: &mut Writer, map: &CmpMap, inverted: bool) -> AstResult<Matched>` where `Matched` is none, a single proxy to write, or the left-nested replacement chain.
 
 - [ ] **Step 1:** Move the affine, rotate3d and divide cases and their near misses out of `PENDING`; they fail.

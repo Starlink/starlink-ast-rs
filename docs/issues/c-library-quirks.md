@@ -218,7 +218,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
 - [YamlChan writes documents its reader refuses](#yamlchan-writes-documents-its-reader-refuses)
-- [YamlChan writes a PermMap that mixes constants with inputs with too many inputs](#yamlchan-writes-a-permmap-that-mixes-constants-with-inputs-with-too-many-inputs)
+- [YamlChan reads a quoted number as a number](#yamlchan-reads-a-quoted-number-as-a-number)
+- [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan reports an invalid NULL Object for some Objects it cannot write](#yamlchan-reports-an-invalid-null-object-for-some-objects-it-cannot-write)
 - [A YamlChan write leaves a mark on a CmpMap that changes a later write](#a-yamlchan-write-leaves-a-mark-on-a-cmpmap-that-changes-a-later-write)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
@@ -254,6 +255,10 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch 7bce633c): YamlChan breaks a line wherever libyaml flushes its output buffer](#resolved-reference-branch-7bce633c-yamlchan-breaks-a-line-wherever-libyaml-flushes-its-output-buffer)
 - [RESOLVED (reference branch c601f99a): YamlChan writes `.0` after a number in exponent form, `<bad>`, `nan` and `inf`, and cannot read them](#resolved-reference-branch-c601f99a-yamlchan-writes-0-after-a-number-in-exponent-form-bad-nan-and-inf-and-cannot-read-them)
 - [RESOLVED (reference branch e199c00f): YamlChan writes an inverted ZoomMap with its uninverted factor](#resolved-reference-branch-e199c00f-yamlchan-writes-an-inverted-zoommap-with-its-uninverted-factor)
+- [RESOLVED (reference branch a70e9e06): YamlChan writes a PermMap that mixes constants with inputs with too many inputs](#resolved-reference-branch-a70e9e06-yamlchan-writes-a-permmap-that-mixes-constants-with-inputs-with-too-many-inputs)
+- [RESOLVED (reference branch 8cf7887c): YamlChan reads a hexadecimal number with a fraction as an integer](#resolved-reference-branch-8cf7887c-yamlchan-reads-a-hexadecimal-number-with-a-fraction-as-an-integer)
+- [RESOLVED (reference branch b76a9990): YamlChan reads a quoted YAML spelling of NaN or infinity as a number](#resolved-reference-branch-b76a9990-yamlchan-reads-a-quoted-yaml-spelling-of-nan-or-infinity-as-a-number)
+- [RESOLVED (reference branch 80092066): A copy of a YamlChan shares its buffers with the original](#resolved-reference-branch-80092066-a-copy-of-a-yamlchan-shares-its-buffers-with-the-original)
 - [RESOLVED (reference branch 77f751b4): YamlChan reads the rows of an array of more than ten rows out of order](#resolved-reference-branch-77f751b4-yamlchan-reads-the-rows-of-an-array-of-more-than-ten-rows-out-of-order)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
@@ -3006,25 +3011,34 @@ A C fix: test `astOK` before reporting in that branch, or return once a subclass
 
 ### YamlChan writes documents its reader refuses
 
-C location: `yamlchan.c`, the writers `WriteAsdfCelestialFrame`, `WriteAsdfProjection` and `WriteAsdfRemapAxes`, against the readers cited in the entries above, at the reference branch e199c00f.
+C location: `yamlchan.c`, the writers `WriteAsdfCelestialFrame`, `WriteAsdfProjection` and `WriteAsdfRemapAxes`, against the readers cited in the entries above, at the reference branch a70e9e06.
 
-C writes and then refuses to read: an ECLIPTIC SkyFrame, written with the reference frame `barycentricmeanecliptic` the reader refuses (`fs1-skyframe-ecliptic-all`); HPX and XPH WcsMaps, written as `healpix` and `healpix_polar`, which the reader refuses (`pixsky-wcsmap-hpx`, `pixsky-wcsmap-xph`); the YAML corpus row `fix-inputs`, whose inverse PermMap the reader finds of the wrong size; and a SkyFrame whose axes are permuted, which the reader passes to `astPermAxes` as an invalid permutation (`pixsky-skyframe-permuted`).
+C writes and then refuses to read: an ECLIPTIC SkyFrame, written with the reference frame `barycentricmeanecliptic` the reader refuses (`fs1-skyframe-ecliptic-all`); HPX and XPH WcsMaps, written as `healpix` and `healpix_polar`, which the reader refuses (`pixsky-wcsmap-hpx`, `pixsky-wcsmap-xph`); and a SkyFrame whose axes are permuted, which the reader passes to `astPermAxes` as an invalid permutation (`pixsky-skyframe-permuted`).
+The YAML corpus row `fix-inputs`, refused before a70e9e06 because its inverse PermMap mixes constants with inputs, now reads back (see the resolved entry on such PermMaps).
+The Python asdf package and gwcs 1.0.4 do read the HPX and XPH documents, given an `#ASDF_STANDARD` line, and transform points as AST does.
 And a document whose root is `transform` or `frame`, which C writes for a Mapping or Frame written alone, is never read back: the reader looks only for `wcs` and reports `AST__NOTMP`.
 `tests/yamlchan_write_oracle/` holds each document beside C's read-back error.
 
 **Rust behavior:** not yet ported.
 
-### YamlChan writes a PermMap that mixes constants with inputs with too many inputs
+### YamlChan reads a quoted number as a number
 
-C location: `yamlchan.c` `WritePermMap` (:16936-16998), at the reference branch e199c00f.
+C location: `yamlchan.c` `ReadYAMLEvent` (:11907), at the reference branch a70e9e06.
 
-For a PermMap some of whose outputs are constants and some inputs, `WritePermMap` builds a parallel CmpMap of one constant PermMap per constant output and a PermMap of the other outputs, then a PermMap that puts the outputs in order.
-Each constant PermMap is given all `nin` inputs, so the parallel CmpMap has `nin` inputs for each of its parts where the PermMap has `nin` in all, and the document's transform takes more inputs than the step's frame has.
-C reads back none of the write oracle's FrameSets that hold one: `plain-permmap-constants` (two inputs, four outputs, two of them constants), `plain-permmap-one-constant` (two inputs, three outputs, one a constant) and `corpus-inverse-permmap-more-outputs-folded` (whose PermMap's inverse has one input and two outputs, one of them bad); each gives `AST__BYAML`, "The number of inputs (2) and outputs (2) for the inverse Mapping (a CmpMap) do not match the numbers required by the parent Mapping (a PermMap)".
-A PermMap whose outputs are all constants is refused with `AST__NELIN` (`permmap-all-constant`).
-The fix needs a choice of how ASDF should express such a PermMap (a `fix_inputs`, or constants of no inputs joined by a `remap_axes` that drops the inputs), which is for the user.
+`ReadYAMLEvent` reads any scalar that `astChr2Double` reads as a number, whatever its quotes, so `'2.5'` is read as the double 2.5 and `"-3"` as the integer -3.
+YAML, and so the Python asdf package, takes a quoted scalar to be a string, so a frame name written `'2024'` is a string to astropy and an integer to AST.
+A quoted `.nan` or `.inf` is a string since a70e9e06 (see the resolved entry), and the YAML corpus row `value-quoted-special` holds both behaviours.
 
-**Rust behavior:** not yet ported.
+**Rust behavior (mirrors):** `store_scalar` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` reads a quoted number as a number; `tree::tests::quoted_scalars` holds it.
+
+### YamlChan would pass a NULL key to `strlen` writing a string in a sequence
+
+C location: `yamlchan.c` `WriteYamlObject` (:18364), which passes a NULL key to `WriteYamlEntry` for the entries of a KeyMap holding `YAMLSEQ`, and `StoreYaml0C` (:13603) and `StoreYaml1C` (:14205), which pass `strlen(key)` to the emitter without testing the key, at the reference branch a70e9e06.
+
+The numeric `StoreYaml*` functions emit no key when it is NULL, but the string ones do not test it, so a string, or a vector of strings, stored in a KeyMap written as a YAML sequence would call `strlen(NULL)`.
+No ASDF writer stores a string in such a KeyMap, so the defect is latent: no document the YamlChan writes reaches it.
+
+**Rust behavior:** not yet ported; the writer will emit no key for an entry of a sequence, whatever its type.
 
 ### YamlChan reports an invalid NULL Object for some Objects it cannot write
 
@@ -3706,6 +3720,7 @@ The cases `value-*` of `tests/yamlchan_write_oracle/` hold each.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `c601f99a`, not yet upstream, as the Python asdf package writes them: `AST__BAD` and NaN are written `.nan`, the infinities `.inf` and `-.inf`, and an exponent form gets its `.0` in the mantissa (`1.0e+20`); a mantissa with a point is left alone, and `-0.0` is still written `0.0`.
 The reader reads `.nan`, `.NaN` and `.NAN` as `AST__BAD` and the YAML 1.1 spellings of infinity, signed or not, as infinities, and reads a number with an exponent or too large for an `int` as a double; it had cast such a number without a point, and `nan` and `inf`, to `int`, which is undefined out of range, and now takes `nan` and `inf` to be strings, as YAML does.
+YAML 1.1, and so PyYAML, takes a number with an exponent and no decimal point, such as `1e+20`, to be a string; reading it as a double is an extension, as YAML 1.2's core schema reads it (`b0c6ee06`).
 A MatrixMap holds a NaN or an infinity as `AST__BAD`, so its elements are written `.nan` and read back bad.
 `testyamlchan.c` `test_number_text` and the corpus rows `value-nan-inf` and `value-exponent` pin it in C; the write oracle's `value-*` cases now read back.
 
@@ -3719,10 +3734,62 @@ C location: `yamlchan.c` `WriteZoomMap` (:19447-19545), at the reference branch 
 The name it gives a degree or radian factor does test `Invert`, so an inverted ZoomMap of `AST__DD2R` is written `name: AST__DR2D` with `factor: 0.017453292519943295`, the opposite of the other scales of that name, and `SimplifyAsdf`, which cancels scales by name, takes it for a conversion it is not.
 An inverted ShiftMap, by contrast, is written with negated offsets.
 
-Fixed on the reference branch `u/timj/yaml-corpus` in `e199c00f`, not yet upstream: `WriteZoomMap` writes `1 / Zoom` for an inverted ZoomMap, the factor it applies, and names a degree or radian conversion from that factor, which gives the same names as before.
+Fixed on the reference branch `u/timj/yaml-corpus` in `e199c00f` and `4b58fac5`, not yet upstream: `WriteZoomMap` writes `1 / Zoom` for an inverted ZoomMap, the factor it applies, and still names a degree or radian conversion from `Zoom`, with the direction swapped when the ZoomMap is inverted, so the names and their tolerances are those of before.
+Naming from `1 / Zoom`, as `e199c00f` did, moved the tolerance band, so an inverted ZoomMap of Zoom `AST__DR2D + 5e-9` lost its name; `testyamlchan.c` `test_write_zoommap_angle_name` pins the names.
 `testyamlchan.c` `test_write_zoommap_inverted` pins it in C, and the write oracle's `zoommap-*-inverted` cases hold the documents; `plain-zoommap-1-inverted` reads back as a ZoomMap of 0.25.
 
 **Rust behavior:** not yet ported; the writer will do what the fixed C does.
+
+### RESOLVED (reference branch a70e9e06): YamlChan writes a PermMap that mixes constants with inputs with too many inputs
+
+C location: `yamlchan.c` `WritePermMap` (:16774), at the reference branch e199c00f.
+
+For a PermMap some of whose outputs are constants and some inputs, `WritePermMap` built a parallel CmpMap of one constant PermMap per constant output and a PermMap of the other outputs, then a PermMap that put the outputs in order.
+Each constant PermMap was given all `nin` inputs, so the parallel CmpMap had `nin` inputs for each of its parts where the PermMap has `nin` in all, and the document's transform took more inputs than the step's frame has.
+C read back none of the write oracle's FrameSets that hold one: `plain-permmap-constants`, `plain-permmap-one-constant` and `corpus-inverse-permmap-more-outputs-folded` each gave `AST__BYAML`, "The number of inputs (2) and outputs (2) for the inverse Mapping (a CmpMap) do not match the numbers required by the parent Mapping (a PermMap)", and a PermMap whose outputs are all constants was refused with `AST__NELIN` (`permmap-all-constant`).
+The `remap_axes` of a PermMap with one output was also written with a scalar `mapping`, which the ASDF schema forbids and astropy cannot read.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `a70e9e06` and `34475bc7`, not yet upstream, as astropy writes the same model, `Mapping((...)) | (Identity(n) & Const1D(c) & ...)`: a `remap_axes` that gives each output the input that feeds it, or the first input for a constant output, then a left-nested `concatenate` of an `identity` per run of non-constant outputs and a one-input `constant` per constant output.
+A single constant output of one or two inputs is still one `constant`, since astropy's `constant` has one or two inputs only; a PermMap with no inputs is not written (0, with no error), since no input can feed its constants.
+`Store1I` records a vector of one element with a `<key>_SEQ` entry, and `WriteYamlEntry` writes such an entry as a sequence.
+`testyamlchan.c` `test_write_permmap_constants` and `test_write_remap_axes_one_output` pin it in C, and the write oracle's `permmap-*` and `plain-permmap-*` cases and `corpus-inverse-permmap-more-outputs-folded` now read back as PermMaps that transform as the originals do.
+`tools/oracle_fixtures/check_yamlchan_gwcs.py` writes seventeen shapes of PermMap (one constant and several, constants first, last and between, more and fewer outputs than inputs, inverted, with and without an inverse) and checks with asdf and astropy that each document transforms points as the PermMap does in both directions; all seventeen agree.
+
+**Rust behavior:** not yet ported; the writer will do what the fixed C does.
+
+### RESOLVED (reference branch 8cf7887c): YamlChan reads a hexadecimal number with a fraction as an integer
+
+C location: `yamlchan.c` `ReadYAMLEvent` (:11808), at the reference branch e199c00f.
+
+`ReadYAMLEvent` took a number to be a double if it held a decimal point or an exponent, but disregarded both in a hexadecimal number, whose digits may include `e`, so `0x1.8p0` was read as the integer 1.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `8cf7887c`, not yet upstream: a decimal point makes any number a double, and an `e` or `E` does so only outside a hexadecimal number.
+`testyamlchan.c` `test_hex_number` and the corpus row `value-hex-number` pin it in C.
+
+**Rust behavior (follows the fix):** `store_scalar` in `crates/starlink-ast/src/channel/yamlchan/tree.rs`; `tree::tests::hexadecimal_numbers` and the corpus row hold it.
+
+### RESOLVED (reference branch b76a9990): YamlChan reads a quoted YAML spelling of NaN or infinity as a number
+
+C location: `yamlchan.c` `ReadYAMLEvent` (:11808), at the reference branch e199c00f.
+
+`ReadYAMLEvent` read `.nan` and the spellings of infinity as numbers whatever their quotes, so a frame named `'.inf'`, which YAML takes to be a string, was read with an infinite name.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `b76a9990`, not yet upstream: they are numbers only in a plain scalar, and `yaml_backend.h` gives a scalar event's style for both libyaml and libfyaml.
+A quoted number is still a number (see the open entry on quoted numbers).
+`testyamlchan.c` `test_quoted_special` and the corpus row `value-quoted-special` pin it in C.
+
+**Rust behavior (follows the fix):** the event carries whether the scalar was quoted, and `store_scalar` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` reads the spellings as numbers only when it was not; `tree::tests::quoted_scalars` and the corpus row hold it.
+
+### RESOLVED (reference branch 80092066): A copy of a YamlChan shares its buffers with the original
+
+C location: `yamlchan.c`, which had no copy constructor, at the reference branch e199c00f.
+
+`astCopy` copied a YamlChan byte for byte, so the copy shared the input and output line buffers, the cache of reference Mappings, and any anchors, KeyMap and emitter of a read or write in progress; deleting the copy freed them, and the original then read freed memory and failed when deleted.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `80092066`, not yet upstream: `Copy` (:1140 at a70e9e06) starts the copy with none of them.
+`testyamlchan.c` `test_copy_yamlchan` pins it in C.
+
+**Rust behavior (no counterpart):** `YamlChan` holds its attributes alone, and a read or write keeps its state in locals, so `Clone` has nothing to share.
 
 ### RESOLVED (reference branch 77f751b4): YamlChan reads the rows of an array of more than ten rows out of order
 

@@ -189,12 +189,15 @@ permmap-duplicate input=native:inputs/permmap-duplicate.native root=mapping expe
 permmap-one-constant input=native:inputs/permmap-one-constant.native root=mapping expect=asdf
 permmap-constants input=native:inputs/permmap-constants.native root=mapping expect=asdf
 permmap-single-constant input=native:inputs/permmap-single-constant.native root=mapping expect=asdf
-permmap-all-constant input=native:inputs/permmap-all-constant.native root=mapping expect=error
+permmap-all-constant input=native:inputs/permmap-all-constant.native root=mapping expect=asdf
 permmap-bad-output input=native:inputs/permmap-bad-output.native root=mapping expect=asdf
 permmap-swap-inverted input=native:inputs/permmap-swap-inverted.native root=mapping expect=asdf
 permmap-one-constant-inverted input=native:inputs/permmap-one-constant-inverted.native root=mapping expect=asdf
 permmap-drop input=native:inputs/permmap-drop.native root=mapping expect=asdf
 plain-permmap-one-constant input=native:inputs/plain-permmap-one-constant.native root=frameset expect=asdf
+permmap-one-output input=native:inputs/permmap-one-output.native root=mapping expect=asdf
+permmap-no-inputs input=native:inputs/permmap-no-inputs.native root=mapping expect=nothing
+plain-permmap-more-outputs input=native:inputs/plain-permmap-more-outputs.native root=frameset expect=asdf
 
 # PolyMap
 polymap-1d input=native:inputs/polymap-1d.native root=mapping expect=asdf

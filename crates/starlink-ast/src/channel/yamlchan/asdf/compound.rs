@@ -13,9 +13,9 @@
 //! one output applied in parallel, the form in which a polynomial of several
 //! outputs is written, is read back as that one PolyMap or ChebyMap.
 
-// C: yamlchan.c `ReadCompose` (:7434), `ReadConcatenate` (:7540),
-// `ReadFixInputs` (:8038), `ReadPoly` (:8955), `ReadPolynomial` (:9287),
-// `ReadOrthoPolynomial` (:8810) and the helper `IsPolyMap` (:6018). The
+// C: yamlchan.c `ReadCompose` (:7533), `ReadConcatenate` (:7639),
+// `ReadFixInputs` (:8137), `ReadPoly` (:9054), `ReadPolynomial` (:9386),
+// `ReadOrthoPolynomial` (:8909) and the helper `IsPolyMap` (:6117). The
 // fold of an explicit inverse into its transform is in `ReadTransform`,
 // ported in `mod.rs`.
 //

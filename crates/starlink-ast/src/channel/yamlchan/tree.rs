@@ -12,10 +12,16 @@
 //! A scalar is stored as a double, an integer, a byte (`True` and `False`) or
 //! a string.
 //! A number is a double if it has a decimal point or an exponent, or is too
-//! large for an integer, and an integer otherwise.
-//! The YAML 1.1 spellings of NaN (`.nan`, `.NaN`, `.NAN`) are a double that is
-//! bad, and those of the infinities (`.inf`, `.Inf`, `.INF`, signed or not)
-//! are infinite doubles; `nan` and `inf` are strings, as YAML takes them to be.
+//! large for an integer, and an integer otherwise; an `e` in a hexadecimal
+//! number is a digit, not an exponent.
+//! YAML 1.1, and so PyYAML, takes a number with an exponent but no decimal
+//! point, such as `1e+20`, to be a string; reading it as a double is AST's
+//! extension, as YAML 1.2's core schema reads it.
+//! The YAML 1.1 spellings of NaN (`.nan`, `.NaN`, `.NAN`) in a plain scalar
+//! are a double that is bad, and those of the infinities (`.inf`, `.Inf`,
+//! `.INF`, signed or not) are infinite doubles; quoted, they are strings, and
+//! `nan` and `inf` are strings, as YAML takes them to be.
+//! A quoted number is read as a number, although YAML takes it to be a string.
 //! A sequence of numbers or of strings becomes a vector entry, a sequence of
 //! mappings a vector of KeyMaps, and any other sequence a KeyMap of its own.
 //! An anchor keeps a copy of the entry it names, under the anchor's name, and
@@ -30,9 +36,9 @@
 //! deep, and its anchors and aliases may copy at most [`MAX_YAML_COPIED_VALUES`]
 //! values in all; both limits are the port's own.
 
-// C: yamlchan.c ReadValues (:11362), ReadYAMLMapping (:12038), ReadYAMLItem
-// (:11976), ReadYAMLEvent (:11808), ReadYAMLSequence (:12143), ReadYAMLAlias
-// (:11683), StoreAnchor (:13507) and PutIntoKeyMap (:6793), one function each.
+// C: yamlchan.c ReadValues (:11461), ReadYAMLMapping (:12148), ReadYAMLItem
+// (:12086), ReadYAMLEvent (:11907), ReadYAMLSequence (:12253), ReadYAMLAlias
+// (:11782), StoreAnchor (:13619) and PutIntoKeyMap (:6892), one function each.
 // The work the recursive ones do around their recursive calls is in functions
 // of its own, kept out of line, so that the frames held across the recursion
 // stay small enough for YAML nested `MAX_YAML_NESTING` deep to be read on a
@@ -357,8 +363,13 @@ fn start_value(
             note_encoding(state, tag.as_deref());
             Ok(Start::Mapping { anchor, tag })
         }
-        YamlEvent::Scalar { anchor, value, .. } => {
-            store_scalar(km, id, value)?;
+        YamlEvent::Scalar {
+            anchor,
+            value,
+            quoted,
+            ..
+        } => {
+            store_scalar(km, id, value, quoted)?;
             Ok(Start::Stored(anchor))
         }
         YamlEvent::SequenceStart { anchor, .. } => Ok(Start::Sequence(anchor)),
@@ -423,15 +434,21 @@ fn read_special_double(text: &str) -> Option<f64> {
 }
 
 /// Store under `id` in `km` the scalar `text`, typed as described in the
-/// module documentation.
+/// module documentation; `quoted` says whether the scalar was quoted.
 // Part of C's ReadYAMLEvent.
-fn store_scalar(km: &mut KeyMap, id: &str, text: String) -> AstResult<()> {
+fn store_scalar(km: &mut KeyMap, id: &str, text: String, quoted: bool) -> AstResult<()> {
     let dval = chr2double(&text);
-    let value = if let Some(special) = read_special_double(&text) {
+    let special = if quoted {
+        None
+    } else {
+        read_special_double(&text)
+    };
+    let value = if let Some(special) = special {
         Value::Double(special)
     } else if dval != BAD_VALUE && dval.is_finite() {
         // `chr2double` reads hexadecimal, whose digits may include `e`.
-        if (text.contains(['.', 'e', 'E']) && !text.contains(['x', 'X']))
+        if text.contains('.')
+            || (text.contains(['e', 'E']) && !text.contains(['x', 'X']))
             || dval < f64::from(i32::MIN)
             || dval > f64::from(i32::MAX)
         {
@@ -931,6 +948,52 @@ mod tests {
         }
         assert_eq!(km.map_type("m").unwrap(), AstType::Int);
         assert_eq!(km.get_0i("m").unwrap(), Some(30));
+    }
+
+    #[test]
+    fn hexadecimal_numbers() {
+        // A fraction makes a hexadecimal number a double; without one it is
+        // an integer, although `e` is one of its digits.
+        let (km, _) = tree_of(
+            "a: 0x1.8p0
+b: 0x1.8
+c: 0x10
+d: 0x1e
+",
+        )
+        .unwrap();
+        for (key, value) in [("a", 1.5), ("b", 1.5)] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::Double, "{key}");
+            assert_eq!(km.get_0d(key).unwrap(), Some(value), "{key}");
+        }
+        for (key, value) in [("c", 16), ("d", 30)] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::Int, "{key}");
+            assert_eq!(km.get_0i(key).unwrap(), Some(value), "{key}");
+        }
+    }
+
+    #[test]
+    fn quoted_scalars() {
+        // A quoted spelling of NaN or infinity is a string; a quoted number
+        // is a number, as in C, although YAML takes it to be a string.
+        let (km, _) = tree_of(
+            "a: '.nan'
+b: \".inf\"
+c: '-.Inf'
+d: '2.5'
+e: \"-3\"
+f: .nan
+",
+        )
+        .unwrap();
+        for (key, text) in [("a", ".nan"), ("b", ".inf"), ("c", "-.Inf")] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::String, "{key}");
+            assert_eq!(km.get_0c(key).unwrap().as_deref(), Some(text), "{key}");
+        }
+        assert_eq!(km.get_0d("d").unwrap(), Some(2.5));
+        assert_eq!(km.map_type("e").unwrap(), AstType::Int);
+        assert_eq!(km.get_0i("e").unwrap(), Some(-3));
+        assert_eq!(km.get_0d("f").unwrap(), Some(BAD_VALUE));
     }
 
     #[test]

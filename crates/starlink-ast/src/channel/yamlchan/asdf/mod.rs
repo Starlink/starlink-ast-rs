@@ -12,8 +12,8 @@
 //! by its `name` property: the Mapping's Ident with
 //! [PreserveName](super::YamlChan::preserve_name) set, else its ID.
 
-// C: yamlchan.c `YamlToAst` (:19907), `ReadTransform` (:11066) and
-// `ReadIdentity` (:8403); the class tests and getters are in `class.rs`, the
+// C: yamlchan.c `YamlToAst` (:20027), `ReadTransform` (:11165) and
+// `ReadIdentity` (:8502); the class tests and getters are in `class.rs`, the
 // value readers in `values.rs`, the frames in `frames.rs` and the other
 // transforms that hold no transform in `simple.rs`.
 //

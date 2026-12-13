@@ -1,9 +1,0 @@
-AST__BYAML
-astRead(YamlChan): The number of inputs (2) and outputs (2) for the inverse Mapping (a CmpMap) do not match the numbers required by the parent Mapping (a PermMap).
-Error occurred when reading an ASDF 'transform' object.
-Error occurred when reading an ASDF 'concatenate' object.
-Error occurred when reading an ASDF 'transform' object.
-Error occurred when reading an ASDF 'compose' object.
-Error occurred when reading an ASDF 'transform' object.
-Error occurred when reading an ASDF 'step' object.
-Error occurred when reading an ASDF 'wcs' object.

@@ -5,9 +5,9 @@
 //! arrays (an ndarray, or a sequence of sequences), quantities with units,
 //! times and positions on the Earth.
 
-// C: yamlchan.c `ReadNDArray` (:8694), `ReadSequence` (:9953),
-// `GetQuantity` (:4540), `GetQuantityV` (:4647), `GetTime` (:5020) and
-// `ReadEarthLocation` (:7949). C passes the YamlChan to the array readers but
+// C: yamlchan.c `ReadNDArray` (:8793), `ReadSequence` (:10052),
+// `GetQuantity` (:4639), `GetQuantityV` (:4746), `GetTime` (:5119) and
+// `ReadEarthLocation` (:8048). C passes the YamlChan to the array readers but
 // none of them uses it, so the port does not.
 
 use crate::constants::BAD_VALUE;

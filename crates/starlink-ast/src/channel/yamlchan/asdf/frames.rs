@@ -9,9 +9,9 @@
 //! the frame's are in degrees, so a step's transform is joined to the
 //! scaling between the two; any other frame becomes a basic Frame.
 
-// C: yamlchan.c `ReadWcs` (:11500), `ReadStep` (:10921), `ReadFrame`
-// (:8217), `ReadBaseFrame` (:7101), `ReadCelestialFrame` (:7234) and
-// `GetUCD` (:5191).
+// C: yamlchan.c `ReadWcs` (:11599), `ReadStep` (:11020), `ReadFrame`
+// (:8316), `ReadBaseFrame` (:7200), `ReadCelestialFrame` (:7333) and
+// `GetUCD` (:5290).
 //
 // C composes a step's transform with the inverse of the unit-scaling Mapping
 // by inverting that shared Mapping, building the CmpMap, which records the

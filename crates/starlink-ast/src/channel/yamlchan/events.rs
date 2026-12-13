@@ -14,9 +14,9 @@
 //!
 //! An anchor or alias is given by its name, as written in the document.
 
-// C: yamlchan.c `AstYamlReader` (:6347) does the same for the YAML library C
+// C: yamlchan.c `AstYamlReader` (:6446) does the same for the YAML library C
 // drives: one line at a time, empty lines dropped, a newline appended, and
-// the end of input handed over once. `YamlEventType` (:19836) names the event
+// the end of input handed over once. `YamlEventType` (:19956) names the event
 // types.
 //
 // Anchor names. saphyr-parser 0.4.1 reports an anchor as a number, not a name:
@@ -77,7 +77,7 @@ use std::rc::Rc;
 use std::vec;
 
 use saphyr_parser::input::BufferedInput;
-use saphyr_parser::{Event, Parser, Span};
+use saphyr_parser::{Event, Parser, ScalarStyle, Span};
 
 use super::Source;
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -107,6 +107,8 @@ pub(super) enum YamlEvent {
         anchor: Option<String>,
         tag: Option<String>,
         value: String,
+        /// Whether the scalar is single- or double-quoted.
+        quoted: bool,
     },
     Alias {
         anchor: String,
@@ -289,10 +291,11 @@ impl<'a> EventReader<'a> {
                 tag: tag.map(|t| format!("{}{}", t.handle, t.suffix)),
             },
             Event::SequenceEnd => YamlEvent::SequenceEnd,
-            Event::Scalar(value, _style, anchor, tag) => YamlEvent::Scalar {
+            Event::Scalar(value, style, anchor, tag) => YamlEvent::Scalar {
                 anchor: self.anchor_name(anchor, &span)?,
                 tag: tag.map(|t| format!("{}{}", t.handle, t.suffix)),
                 value: value.into_owned(),
+                quoted: matches!(style, ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted),
             },
             Event::Alias(anchor) => YamlEvent::Alias {
                 anchor: self.alias_name(anchor, &span)?,
@@ -486,6 +489,7 @@ mod tests {
             anchor: None,
             tag: None,
             value: value.to_string(),
+            quoted: false,
         }
     }
 
