@@ -6,4 +6,3 @@ transform: !transform/scale-1.2.0
   name: 12
   factor: 2.0
 ...
-

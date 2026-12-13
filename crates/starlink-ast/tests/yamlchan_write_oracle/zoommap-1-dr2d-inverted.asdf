@@ -4,6 +4,5 @@
 --- !core/asdf-1.1.0
 transform: !transform/scale-1.2.0
   name: AST__DD2R
-  factor: 57.295779513082323
+  factor: 0.017453292519943295
 ...
-

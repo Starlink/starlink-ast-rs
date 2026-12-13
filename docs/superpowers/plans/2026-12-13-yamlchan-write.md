@@ -17,7 +17,7 @@ Read both, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comparat
 - Branch `u/timj/yamlchan-write` in the superproject, stacked on `u/timj/yamlchan-read`; `u/timj/yaml-corpus` in the submodule, to which commits are only added. Never push either.
 - The port does what `yamlchan.c` does at pin `e199c00f`, which fixes the five crashes of the writer that Task 1 found, gives the sink whole lines, writes numbers as YAML 1.1 spells them and writes an inverted ZoomMap with the factor it applies. All line numbers below are that file at that pin.
 - Every writer is a port of the C function of the same name; none is written from the ASDF schemas.
-- The bytes are C's: key order, tag versions, quoting, number text, line folds, the final empty line.
+- The bytes are C's: key order, tag versions, quoting, number text, line folds.
 - The KeyMap tree is built in C's shape (the same keys in the same order, the same nesting of compose and concatenate), not an equivalent one.
 - No tolerance, threshold or iteration count that `yamlchan.c` does not have (C's own, such as the `1e-12` and `1e-8` of `WriteZoomMap`, are ported with a comment citing the line).
 - `write` changes nothing in the Object it is given.
@@ -63,7 +63,7 @@ A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot b
 
 - `cases.txt` has one row per case: a name, then `key=value` fields.
   `input=native:<file>` (a Native dump read with a `Channel`) or `input=built` (the probe and the Rust test each build it, under the case's name); `root=frameset|frame|mapping`; optional `indent=<n>`, `preservename=1`; `expect=asdf|nothing|error`.
-- For `expect=asdf` the oracle holds `<name>.asdf` (C's bytes, final empty line included) and `<name>.readback.native` (what C reads back from them, or `<name>.readback.error`).
+- For `expect=asdf` the oracle holds `<name>.asdf` (C's bytes) and `<name>.readback.native` (what C reads back from them, or `<name>.readback.error`).
   For `expect=error`, `<name>.error` holds C's status name and message.
 - The Rust test compares bytes exactly on macOS aarch64 and, elsewhere, token by token with numbers within libm rounding, using the comparison `test_stcschan_corpus.rs` uses for written text (`corpus_text_eq`), moved to a shared test helper if it is not one already.
 - `WRITE_ORACLE_EXCLUDED: &[(&str, &str)]` (name, reason) is the only exclusion list; `excluded_cases_still_differ` fails when a listed case matches.
@@ -116,7 +116,7 @@ A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot b
 - Consumes: Task 1's oracle and its answers 1, 2 and 6.
 - Produces:
   - `pub(crate) fn fmt_double(value: f64) -> String` (`FmtDouble` with `AST__DBL_DIG` 17).
-  - `pub(crate) fn write_values(base: &mut ChannelBase, indent: i32, key: &str, tree: &KeyMap) -> AstResult<()>`: the whole ASDF document for a root key and its tree, header line to final empty line, into the channel's sink.
+  - `pub(crate) fn write_values(base: &mut ChannelBase, indent: i32, key: &str, tree: &KeyMap) -> AstResult<()>`: the whole ASDF document for a root key and its tree, header line to the `...` line, into the channel's sink.
   - The tree conventions as `pub(crate) const YAMLTAG`, `YAMLSEQ`, `QUOTE_SUFFIX`, `TAG_SUFFIX`, with C's spellings.
 
 - [ ] **Step 1:** Tests first: `fmt_double` on the values of Task 1 (e) with C's text from the captures; a hand-built tree for one small oracle case (`scale` as a bare Mapping) giving the oracle's bytes.

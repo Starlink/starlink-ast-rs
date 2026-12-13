@@ -13,7 +13,7 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
       axis_physical_types: 'custom:x'
     transform: !transform/constant-1.4.0
       inverse: !transform/constant-1.4.0
-        value: 2.5
+        value: .nan
         dimensions: 1
       value: 2.5
       dimensions: 1
@@ -24,4 +24,3 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
       unit: !unit/unit-1.0.0 pixel
       axis_physical_types: 'custom:y'
 ...
-

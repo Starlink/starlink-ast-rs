@@ -13,4 +13,3 @@ transform: !transform/concatenate-1.2.0
   - !transform/shift-1.2.0
     offset: 5.0
 ...
-

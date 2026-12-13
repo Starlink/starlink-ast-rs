@@ -11,4 +11,3 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
       unit: [!unit/unit-1.0.0 a, !unit/unit-1.0.0 b]
       axis_physical_types: ['say "hi"', 'b']
 ...
-

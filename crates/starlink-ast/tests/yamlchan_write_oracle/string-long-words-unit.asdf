@@ -12,4 +12,3 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
           with spaces so that a YAML emitter may fold it in two', !unit/unit-1.0.0 b]
       axis_physical_types: ['a', 'b']
 ...
-

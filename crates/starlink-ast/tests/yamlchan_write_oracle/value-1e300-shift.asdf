@@ -9,9 +9,8 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
       name: pixel
     transform: !transform/shift-1.2.0
-      offset: 1e+300.0
+      offset: 1.0e+300
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
       name: world
 ...
-

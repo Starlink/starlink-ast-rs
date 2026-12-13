@@ -217,15 +217,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
-- [YamlChan crashes writing a FrameSet with an identity step between two SkyFrames](#yamlchan-crashes-writing-a-frameset-with-an-identity-step-between-two-skyframes)
-- [YamlChan crashes writing a step whose Mapping it cannot write between Frames that are not SkyFrames](#yamlchan-crashes-writing-a-step-whose-mapping-it-cannot-write-between-frames-that-are-not-skyframes)
-- [YamlChan annuls an uninitialised pointer writing a step it cannot write next to a SkyFrame](#yamlchan-annuls-an-uninitialised-pointer-writing-a-step-it-cannot-write-next-to-a-skyframe)
-- [YamlChan reads past a PermMap's arrays writing a PermMap with constants](#yamlchan-reads-past-a-permmaps-arrays-writing-a-permmap-with-constants)
-- [YamlChan dereferences a NULL constants array writing a PermMap with a bad output](#yamlchan-dereferences-a-null-constants-array-writing-a-permmap-with-a-bad-output)
-- [YamlChan breaks a line wherever libyaml flushes its output buffer](#yamlchan-breaks-a-line-wherever-libyaml-flushes-its-output-buffer)
-- [YamlChan writes `.0` after a number in exponent form, `<bad>`, `nan` and `inf`, and cannot read them](#yamlchan-writes-0-after-a-number-in-exponent-form-bad-nan-and-inf-and-cannot-read-them)
-- [YamlChan writes an inverted ZoomMap with its uninverted factor](#yamlchan-writes-an-inverted-zoommap-with-its-uninverted-factor)
 - [YamlChan writes documents its reader refuses](#yamlchan-writes-documents-its-reader-refuses)
+- [YamlChan writes a PermMap that mixes constants with inputs with too many inputs](#yamlchan-writes-a-permmap-that-mixes-constants-with-inputs-with-too-many-inputs)
 - [YamlChan reports an invalid NULL Object for some Objects it cannot write](#yamlchan-reports-an-invalid-null-object-for-some-objects-it-cannot-write)
 - [A YamlChan write leaves a mark on a CmpMap that changes a later write](#a-yamlchan-write-leaves-a-mark-on-a-cmpmap-that-changes-a-later-write)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
@@ -253,6 +246,14 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ### [Resolved upstream](#resolved-upstream)
 
+- [RESOLVED (reference branch b431c141): YamlChan crashes writing a FrameSet with an identity step between two SkyFrames](#resolved-reference-branch-b431c141-yamlchan-crashes-writing-a-frameset-with-an-identity-step-between-two-skyframes)
+- [RESOLVED (reference branch 9dfab813): YamlChan crashes writing a step whose Mapping it cannot write between Frames that are not SkyFrames](#resolved-reference-branch-9dfab813-yamlchan-crashes-writing-a-step-whose-mapping-it-cannot-write-between-frames-that-are-not-skyframes)
+- [RESOLVED (reference branch e33f29e2): YamlChan annuls an uninitialised pointer writing a step it cannot write next to a SkyFrame](#resolved-reference-branch-e33f29e2-yamlchan-annuls-an-uninitialised-pointer-writing-a-step-it-cannot-write-next-to-a-skyframe)
+- [RESOLVED (reference branch 9588edc3): YamlChan reads past a PermMap's arrays writing a PermMap with constants](#resolved-reference-branch-9588edc3-yamlchan-reads-past-a-permmaps-arrays-writing-a-permmap-with-constants)
+- [RESOLVED (reference branch 05c6b26e): YamlChan dereferences a NULL constants array writing a PermMap with a bad output](#resolved-reference-branch-05c6b26e-yamlchan-dereferences-a-null-constants-array-writing-a-permmap-with-a-bad-output)
+- [RESOLVED (reference branch 7bce633c): YamlChan breaks a line wherever libyaml flushes its output buffer](#resolved-reference-branch-7bce633c-yamlchan-breaks-a-line-wherever-libyaml-flushes-its-output-buffer)
+- [RESOLVED (reference branch c601f99a): YamlChan writes `.0` after a number in exponent form, `<bad>`, `nan` and `inf`, and cannot read them](#resolved-reference-branch-c601f99a-yamlchan-writes-0-after-a-number-in-exponent-form-bad-nan-and-inf-and-cannot-read-them)
+- [RESOLVED (reference branch e199c00f): YamlChan writes an inverted ZoomMap with its uninverted factor](#resolved-reference-branch-e199c00f-yamlchan-writes-an-inverted-zoommap-with-its-uninverted-factor)
 - [RESOLVED (reference branch 77f751b4): YamlChan reads the rows of an array of more than ten rows out of order](#resolved-reference-branch-77f751b4-yamlchan-reads-the-rows-of-an-array-of-more-than-ten-rows-out-of-order)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
@@ -3003,112 +3004,25 @@ A C fix: test `astOK` before reporting in that branch, or return once a subclass
 
 **Rust behavior (mirror):** the port's `with_subclasses` in `asdf/class.rs` adds the message a second time as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/step-frame-no-version.asdf`.
 
-### YamlChan crashes writing a FrameSet with an identity step between two SkyFrames
-
-C location: `yamlchan.c` `SimplifyAsdf` (:12651-12654, the `astClone( *(pkm++) )` after the cancellation passes), reached from `WriteAsdfStep` (:15854), at the reference branch 2b02adc3.
-
-`WriteAsdfStep` wraps the transform of a step between two SkyFrames in a degrees-to-radians scale before it and a radians-to-degrees scale after it, and `SimplifyAsdf` then cancels each such pair it finds in the flattened compose.
-When the step's own transform is an identity, every element cancels, the list is empty, and the code that rebuilds the compose clones the first element of the empty list, `astClone( NULL )`, which dereferences NULL: a segmentation fault in the reference build, and a null member access under UBSan (`object.c:1322`).
-Any FrameSet whose Frames include two SkyFrames joined by a UnitMap does this, which covers every YAML corpus row that reads as an ICRS-to-ICRS or similar FrameSet: `time_equinox`, `frame-icrs`, `frame-fk4`, `frame-fk4noeterms`, `frame-fk5`, `frame-galactic`, `frame-supergalactic`, `frame-altaz`, `frame-earth-location`, `frame-ecliptic` and the five `obstime-*` rows.
-Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt skysky-unitmap <dir>`.
-A C fix: when the list is empty, return an identity transform of the right number of axes in place of the compose.
-
-**Rust behavior:** not yet ported; the cases are marked `crash=simplifyasdf-clone-null` in `tests/yamlchan_write_oracle/cases.txt`.
-
-### YamlChan crashes writing a step whose Mapping it cannot write between Frames that are not SkyFrames
-
-C location: `yamlchan.c` `WriteAsdfStep` (:15832, :15854) and `SimplifyAsdf` (:12365), at the reference branch 2b02adc3.
-
-`WriteMapping` returns NULL, without an error, for a Mapping it cannot write, such as a MathMap, a LutMap, a ZPN WcsMap or a Region.
-`WriteAsdfStep` passes that NULL to `SimplifyAsdf` without testing it, and `SimplifyAsdf` reads the tag of the NULL KeyMap with `astMapGet0C`, which dereferences NULL (`keymap.c:11632`): a segmentation fault in the reference build.
-When either Frame is a SkyFrame the NULL goes first to `AddR2D` instead, the entry below.
-The YAML corpus rows `rotate_seq3d_cartesian`, `transforms_2d`, `rotate-sequence-3d-cartesian` and `planar2d` do this, their FrameSets holding Mappings the reader built that the writer does not recognise.
-Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt plain-mathmap <dir>`.
-A C fix: return NULL from `WriteAsdfStep` when `WriteMapping` does, so that `astWrite` returns 0 as it does for an unwritable Mapping written alone.
-
-**Rust behavior:** not yet ported; the cases are marked `crash=simplifyasdf-null-keymap`.
-
-### YamlChan annuls an uninitialised pointer writing a step it cannot write next to a SkyFrame
-
-C location: `yamlchan.c` `AddR2D` (:2120-2125) and `WriteAsdfCompose` (:14528-14564), at the reference branch 2b02adc3.
-
-When the step's transform is NULL (an unwritable Mapping, as above) and a Frame of the step is a SkyFrame, `WriteAsdfStep` passes the NULL to `AddR2D`, which composes it with a scale.
-`WriteAsdfCompose` tests the NULL with `astIsAKeyMap` and `astIsAMapping`, which report `AST__OBJIN` ("astIsAObject(<NULL>): Invalid Object pointer given"), so `km[ 1 ]` is never assigned, and then annuls it: an uninitialised pointer.
-The reference build usually survives with the `AST__OBJIN` error; under AddressSanitizer it is a bus error in `astIsAObject_`.
-Reached by a MathMap, LutMap, Region or ZPN, NCP, GLS or TPN WcsMap from a plain Frame to a SkyFrame or between SkyFrames, by a SlaMap between SkyFrames of different systems (`skyconvert-fk5-galactic`), and by a `rotate3d`-shaped chain that does not rotate.
-Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt skysky-mathmap <dir>` with the sanitizer build.
-A C fix: initialise `km` to NULLs, and test for a NULL transform before `AddR2D`.
-
-**Rust behavior:** not yet ported; the cases are marked `crash=writeasdfcompose-uninitialised-annul`.
-
-### YamlChan reads past a PermMap's arrays writing a PermMap with constants
-
-C location: `yamlchan.c` `WritePermMap` (:16597-16628), and `permmap.c` `GetOutPerm` (:667) and `GetConstants`, at the reference branch 2b02adc3.
-
-`WritePermMap` writes the inverse of a PermMap by writing an inverted copy, and reads each PermMap with `astGetOutPerm`, `astGetConstants` and `astGetNout`.
-`astGetNout` honors the Invert flag but `astGetOutPerm` and `astGetConstants` do not, so for an inverted PermMap whose two sides differ in length the loop over `nout` reads past the end of the out-permutation, and the generated constant PermMaps, written with their own inverses, do the same.
-AddressSanitizer reports a heap-buffer-overflow in `astStore_` called from `GetOutPerm`; the reference build writes a document of nested `constant` and `remap_axes` transforms with garbage in it (`mapping: 0` where a list is due, `<bad>.0` constants), and two writes of the same PermMap can differ.
-Every PermMap with a constant output does this, through the auto-written inverse, as do a SpecFrame or TimeFrame step between SkyFrames, whose Mappings hold such PermMaps.
-Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt permmap-one-constant <dir>` with the sanitizer build.
-A C fix: read the permutation of the direction in use with `astGetInPerm` when the PermMap is inverted, or write the inverse from an uninverted PermMap built from the inverse arrays.
-
-**Rust behavior:** not yet ported; the cases are marked `crash=permmap-getoutperm-overflow`.
-
-### YamlChan dereferences a NULL constants array writing a PermMap with a bad output
-
-C location: `yamlchan.c` `WritePermMap` (:16621), at the reference branch 2b02adc3.
-
-A PermMap output with a negative index and no constants array is a bad value (`AST__BAD`), but `WritePermMap` reads `constants[ -outperm[ i ] - 1 ]` without testing for NULL: a segmentation fault in the reference build, "load of null pointer of type 'double'" under UBSan.
-The YAML corpus row `inverse-permmap-more-outputs-folded`, whose FrameSet holds a PermMap of two inputs and one output with `Out1 = -1` and no constants, does this.
-Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt corpus-inverse-permmap-more-outputs-folded <dir>`.
-A C fix: take `AST__BAD` when `constants` is NULL, as `permmap.c` does.
-
-**Rust behavior:** not yet ported; the case is marked `crash=writepermmap-null-constants`.
-
-### YamlChan breaks a line wherever libyaml flushes its output buffer
-
-C location: `yamlchan.c` `AstYamlWriter` (:6384), with libyaml's `yaml_emitter_flush`, which writes when its 16384-byte buffer has fewer than 5 bytes free, at the reference branch 2b02adc3 with libyaml 0.2.7.
-
-libyaml hands the output handler whatever its buffer holds, which in a document longer than about 16 KB ends part way through a line.
-`AstYamlWriter` splits each chunk at its newlines and sends the trailing partial line to the sink as a line of its own, so a newline is inserted at every 16379 bytes of libyaml output (the first at byte 16391 of the document, after the 12-byte `#ASDF` line the writer sends itself).
-What that does depends on where the boundary falls: inside a flow sequence of numbers between two elements (`2475.25\n, 2476.75`) it is harmless; inside a number (`247\n5.25`) the element is no longer a number and the read fails with `AST__BYAML`; inside a key (`worl\nd`, `fac\ntor`) or a tag (`!<t\nag:`) it is a libyaml parse error; and after a key's indentation it moves the key, so a different property is read.
-Every document also ends with an empty line, the empty remainder after the final newline.
-The cases `size-poly-*` and `size-chain-120` of `tests/yamlchan_write_oracle/` cover each kind, with what C reads back from each.
-A C fix: keep the partial line between calls and send it with the next chunk, or at the end of the document.
-
-**Rust behavior (divergence, decided 2026-12-13):** the write design (`docs/superpowers/specs/2026-12-13-yamlchan-write-design.md`) does not reproduce the breaks unless the emitter makes that easy; the cases longer than the buffer are compared with C's text once its flush breaks are taken out.
-
-### YamlChan writes `.0` after a number in exponent form, `<bad>`, `nan` and `inf`, and cannot read them
-
-C location: `yamlchan.c` `FmtDouble` (:3123), at the reference branch 2b02adc3.
-
-`FmtDouble` formats a value with `%.15g` (or `%.17g` when that does not round-trip) and appends `.0` to text with no `.`, to mark it as a float.
-Text in exponent form without a point gets the suffix too, so `1e+20` is written `1e+20.0`, `1e-20` `1e-20.0` and `1e+15` `1e+15.0`; `AST__BAD` is written `<bad>.0`, and NaN and the infinities `nan.0`, `inf.0` and `-inf.0`, except as a MatrixMap element, where they are `<bad>.0`.
-None is a YAML float, and C's own reader refuses each: as a `shift` offset with `AST__BYAML` ("The value of KeyMap key "offset" cannot be read using the requested data type"), and as an `affine` matrix element with "Key 'data_1' has wrong length: expected 1 but found 2".
-`4.9406564584124654e-324` has a point and is written and read correctly; `-0.0` is written `0.0`.
-The cases `value-*` of `tests/yamlchan_write_oracle/` hold each.
-A C fix: append `.0` only to text of digits and an optional sign, and write the YAML 1.1 `.nan`, `.inf` and `-.inf` for the non-finite values.
-
-**Rust behavior:** not yet ported.
-
-### YamlChan writes an inverted ZoomMap with its uninverted factor
-
-C location: `yamlchan.c` `WriteZoomMap` (:19447-19545), at the reference branch 2b02adc3.
-
-`WriteZoomMap` writes the ZoomMap's `Zoom` as the `scale` factor without testing `Invert`, so an inverted ZoomMap of Zoom 4 is written as `factor: 4.0` where it scales by 0.25, and reads back as an uninverted ZoomMap of Zoom 4 (`plain-zoommap-1-inverted`).
-The name it gives a degree or radian factor does test `Invert`, so an inverted ZoomMap of `AST__DD2R` is written `name: AST__DR2D` with `factor: 0.017453292519943295`, the opposite of the other scales of that name, and `SimplifyAsdf`, which cancels scales by name, takes it for a conversion it is not.
-An inverted ShiftMap, by contrast, is written with negated offsets.
-A C fix: write `1 / Zoom` when the ZoomMap is inverted, as `WriteShiftMap` negates.
-
-**Rust behavior:** not yet ported.
-
 ### YamlChan writes documents its reader refuses
 
-C location: `yamlchan.c`, the writers `WriteAsdfCelestialFrame`, `WriteAsdfProjection` and `WriteAsdfRemapAxes`, against the readers cited in the entries above, at the reference branch 2b02adc3.
+C location: `yamlchan.c`, the writers `WriteAsdfCelestialFrame`, `WriteAsdfProjection` and `WriteAsdfRemapAxes`, against the readers cited in the entries above, at the reference branch e199c00f.
 
-Besides the numbers of the entry above, C writes and then refuses to read: an ECLIPTIC SkyFrame, written with the reference frame `barycentricmeanecliptic` the reader refuses (`fs1-skyframe-ecliptic-all`); HPX and XPH WcsMaps, written as `healpix` and `healpix_polar`, which the reader refuses (`pixsky-wcsmap-hpx`, `pixsky-wcsmap-xph`); the YAML corpus row `fix-inputs`, whose inverse PermMap the reader finds of the wrong size; and a SkyFrame whose axes are permuted, which the reader passes to `astPermAxes` as an invalid permutation (`pixsky-skyframe-permuted`).
+C writes and then refuses to read: an ECLIPTIC SkyFrame, written with the reference frame `barycentricmeanecliptic` the reader refuses (`fs1-skyframe-ecliptic-all`); HPX and XPH WcsMaps, written as `healpix` and `healpix_polar`, which the reader refuses (`pixsky-wcsmap-hpx`, `pixsky-wcsmap-xph`); the YAML corpus row `fix-inputs`, whose inverse PermMap the reader finds of the wrong size; and a SkyFrame whose axes are permuted, which the reader passes to `astPermAxes` as an invalid permutation (`pixsky-skyframe-permuted`).
 And a document whose root is `transform` or `frame`, which C writes for a Mapping or Frame written alone, is never read back: the reader looks only for `wcs` and reports `AST__NOTMP`.
 `tests/yamlchan_write_oracle/` holds each document beside C's read-back error.
+
+**Rust behavior:** not yet ported.
+
+### YamlChan writes a PermMap that mixes constants with inputs with too many inputs
+
+C location: `yamlchan.c` `WritePermMap` (:16936-16998), at the reference branch e199c00f.
+
+For a PermMap some of whose outputs are constants and some inputs, `WritePermMap` builds a parallel CmpMap of one constant PermMap per constant output and a PermMap of the other outputs, then a PermMap that puts the outputs in order.
+Each constant PermMap is given all `nin` inputs, so the parallel CmpMap has `nin` inputs for each of its parts where the PermMap has `nin` in all, and the document's transform takes more inputs than the step's frame has.
+C reads back none of the write oracle's FrameSets that hold one: `plain-permmap-constants` (two inputs, four outputs, two of them constants), `plain-permmap-one-constant` (two inputs, three outputs, one a constant) and `corpus-inverse-permmap-more-outputs-folded` (whose PermMap's inverse has one input and two outputs, one of them bad); each gives `AST__BYAML`, "The number of inputs (2) and outputs (2) for the inverse Mapping (a CmpMap) do not match the numbers required by the parent Mapping (a PermMap)".
+A PermMap whose outputs are all constants is refused with `AST__NELIN` (`permmap-all-constant`).
+The fix needs a choice of how ASDF should express such a PermMap (a `fix_inputs`, or constants of no inputs joined by a `remap_axes` that drops the inputs), which is for the user.
 
 **Rust behavior:** not yet ported.
 
@@ -3127,7 +3041,7 @@ C location: `yamlchan.c` `WriteCmpMap` and `IsAsdfTransform` (:5721), which reco
 
 The mark records the result for the CmpMap's direction at the time, but it is consulted whatever the direction later is, and a Native dump does not show it.
 So an affine CmpMap (a MatrixMap then a ShiftMap) written once while inverted and then inverted back is written as a `compose` of an `affine` and a `concatenate` of shifts (`notasdf-affine-after-inverted-write`), where the same CmpMap never written before is written as one `affine` (`affine-bare`).
-A write also sets `IsSimp` on an inverted ChebyMap (`chebymap-1d-inverted`), which the dump does show; no other written Object's dump changes, and a second write gives the same bytes as the first for every case but those of the PermMap entry above.
+A write also sets `IsSimp` on an inverted ChebyMap (`chebymap-1d-inverted`), which the dump does show; no other written Object's dump changes, and a second write gives the same bytes as the first for every case.
 
 **Rust behavior:** not yet ported; the case is `input=built`, since no Native dump carries the mark.
 
@@ -3690,6 +3604,125 @@ The port refused such an index with a message of its own.
 
 Fixed upstream in `ad35a285`: `ReadRemapAxes` reports the first index outside 0 to 9 with AST__BYAML `astRead(YamlChan): Property 'mapping' in a '<class>' holds <i>, which is not an input axis index from 0 to 9.`, and the port's `read_remap_axes` in `crates/starlink-ast/src/channel/yamlchan/asdf/simple.rs` gives the same error.
 The corpus row `corrupt-remap-axes-index` pins it, with `yamlchan::asdf::simple::tests::a_remap_index_outside_the_array_is_refused`.
+
+### RESOLVED (reference branch b431c141): YamlChan crashes writing a FrameSet with an identity step between two SkyFrames
+
+C location: `yamlchan.c` `SimplifyAsdf` (:12651-12654, the `astClone( *(pkm++) )` after the cancellation passes), reached from `WriteAsdfStep` (:15854), at the reference branch 2b02adc3.
+
+`WriteAsdfStep` wraps the transform of a step between two SkyFrames in a degrees-to-radians scale before it and a radians-to-degrees scale after it, and `SimplifyAsdf` then cancels each such pair it finds in the flattened compose.
+When the step's own transform is an identity, every element cancels, the list is empty, and the code that rebuilds the compose clones the first element of the empty list, `astClone( NULL )`, which dereferences NULL: a segmentation fault in the reference build, and a null member access under UBSan (`object.c:1322`).
+Any FrameSet whose Frames include two SkyFrames joined by a UnitMap does this, which covers every YAML corpus row that reads as an ICRS-to-ICRS or similar FrameSet: `time_equinox`, `frame-icrs`, `frame-fk4`, `frame-fk4noeterms`, `frame-fk5`, `frame-galactic`, `frame-supergalactic`, `frame-altaz`, `frame-earth-location`, `frame-ecliptic` and the five `obstime-*` rows.
+Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt skysky-unitmap <dir>`.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `b431c141`, not yet upstream: when every element of the compose cancels or is an identity, `SimplifyAsdf` writes an `identity` transform of as many axes as the conversions it removed, with the compose's name and inverse, and the FrameSet reads back with a UnitMap.
+`testyamlchan.c` `test_write_identity_step` pins it in C, and the write oracle's `skysky-unitmap` and the corpus rows listed above hold the documents.
+
+**Rust behavior:** not yet ported; the writer will do what the fixed C does.
+
+### RESOLVED (reference branch 9dfab813): YamlChan crashes writing a step whose Mapping it cannot write between Frames that are not SkyFrames
+
+C location: `yamlchan.c` `WriteAsdfStep` (:15832, :15854) and `SimplifyAsdf` (:12365), at the reference branch 2b02adc3.
+
+`WriteMapping` returns NULL, without an error, for a Mapping it cannot write, such as a MathMap, a LutMap, a ZPN WcsMap or a Region.
+`WriteAsdfStep` passes that NULL to `SimplifyAsdf` without testing it, and `SimplifyAsdf` reads the tag of the NULL KeyMap with `astMapGet0C`, which dereferences NULL (`keymap.c:11632`): a segmentation fault in the reference build.
+When either Frame is a SkyFrame the NULL goes first to `AddR2D` instead, the entry below.
+The YAML corpus rows `rotate_seq3d_cartesian`, `transforms_2d`, `rotate-sequence-3d-cartesian` and `planar2d` do this, their FrameSets holding Mappings the reader built that the writer does not recognise.
+Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt plain-mathmap <dir>`.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `9dfab813`, not yet upstream: `WriteAsdfStep` returns NULL, without an error, when `WriteMapping` does, so the FrameSet is unwritable and `astWrite` returns 0 with no error and writes nothing, as for an unwritable Mapping written alone.
+`testyamlchan.c` `test_write_unwritable_step` pins it in C, and the write oracle's `plain-mathmap` and the four corpus rows above now expect `nothing`.
+
+**Rust behavior:** not yet ported; the writer will do what the fixed C does.
+
+### RESOLVED (reference branch e33f29e2): YamlChan annuls an uninitialised pointer writing a step it cannot write next to a SkyFrame
+
+C location: `yamlchan.c` `AddR2D` (:2120-2125) and `WriteAsdfCompose` (:14528-14564), at the reference branch 2b02adc3.
+
+When the step's transform is NULL (an unwritable Mapping, as above) and a Frame of the step is a SkyFrame, `WriteAsdfStep` passes the NULL to `AddR2D`, which composes it with a scale.
+`WriteAsdfCompose` tests the NULL with `astIsAKeyMap` and `astIsAMapping`, which report `AST__OBJIN` ("astIsAObject(<NULL>): Invalid Object pointer given"), so `km[ 1 ]` is never assigned, and then annuls it: an uninitialised pointer.
+The reference build usually survives with the `AST__OBJIN` error; under AddressSanitizer it is a bus error in `astIsAObject_`.
+Reached by a MathMap, LutMap, Region or ZPN, NCP, GLS or TPN WcsMap from a plain Frame to a SkyFrame or between SkyFrames, by a SlaMap between SkyFrames of different systems (`skyconvert-fk5-galactic`), and by a `rotate3d`-shaped chain that does not rotate.
+Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt skysky-mathmap <dir>` with the sanitizer build.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `e33f29e2`, not yet upstream: `WriteAsdfCompose` and `WriteAsdfConcatenate` start their component pointers NULL; and since `9dfab813` (the entry above) a step whose Mapping cannot be written never reaches `AddR2D`, so these cases give 0 with no error too.
+`testyamlchan.c` `test_write_unwritable_sky_step` pins it in C, and the write oracle's `skysky-mathmap` and its kin now expect `nothing`.
+
+**Rust behavior:** not yet ported; the writer will do what the fixed C does.
+
+### RESOLVED (reference branch 9588edc3): YamlChan reads past a PermMap's arrays writing a PermMap with constants
+
+C location: `yamlchan.c` `WritePermMap` (:16597-16628), and `permmap.c` `GetOutPerm` (:667) and `GetConstants`, at the reference branch 2b02adc3.
+
+`WritePermMap` writes the inverse of a PermMap by writing an inverted copy, and reads each PermMap with `astGetOutPerm`, `astGetConstants` and `astGetNout`.
+`astGetNout` honors the Invert flag but `astGetOutPerm` and `astGetConstants` do not, so for an inverted PermMap whose two sides differ in length the loop over `nout` reads past the end of the out-permutation, and the generated constant PermMaps, written with their own inverses, do the same.
+AddressSanitizer reports a heap-buffer-overflow in `astStore_` called from `GetOutPerm`; the reference build writes a document of nested `constant` and `remap_axes` transforms with garbage in it (`mapping: 0` where a list is due, `<bad>.0` constants), and two writes of the same PermMap can differ.
+Every PermMap with a constant output does this, through the auto-written inverse, as do a SpecFrame or TimeFrame step between SkyFrames, whose Mappings hold such PermMaps.
+Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt permmap-one-constant <dir>` with the sanitizer build.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `9588edc3`, not yet upstream: for an inverted PermMap, `WritePermMap` takes the permutation, constants and numbers of inputs and outputs from an uninverted copy's inverse arrays, so it reads within them, and an inverted PermMap is written with the permutation it uses; two writes give the same bytes.
+`testyamlchan.c` `test_write_permmap_inverted` pins it in C, and the write oracle's `permmap-*` cases hold the documents.
+A PermMap that mixes constants with inputs is still written with the wrong number of inputs, which is a separate open entry above.
+
+**Rust behavior:** not yet ported; the writer will do what the fixed C does.
+
+### RESOLVED (reference branch 05c6b26e): YamlChan dereferences a NULL constants array writing a PermMap with a bad output
+
+C location: `yamlchan.c` `WritePermMap` (:16621), at the reference branch 2b02adc3.
+
+A PermMap output with a negative index and no constants array is a bad value (`AST__BAD`), but `WritePermMap` reads `constants[ -outperm[ i ] - 1 ]` without testing for NULL: a segmentation fault in the reference build, "load of null pointer of type 'double'" under UBSan.
+The YAML corpus row `inverse-permmap-more-outputs-folded`, whose FrameSet holds a PermMap of two inputs and one output with `Out1 = -1` and no constants, does this.
+Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt corpus-inverse-permmap-more-outputs-folded <dir>`.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `05c6b26e`, not yet upstream: an output with a negative index and no constants is written as a `constant` of `AST__BAD`, as an output index beyond the inputs already was.
+`testyamlchan.c` `test_write_permmap_bad_output` pins it in C, and the write oracle's `corpus-inverse-permmap-more-outputs-folded` holds the document.
+
+**Rust behavior:** not yet ported; the writer will do what the fixed C does.
+
+### RESOLVED (reference branch 7bce633c): YamlChan breaks a line wherever libyaml flushes its output buffer
+
+C location: `yamlchan.c` `AstYamlWriter` (:6384), with libyaml's `yaml_emitter_flush`, which writes when its 16384-byte buffer has fewer than 5 bytes free, at the reference branch 2b02adc3 with libyaml 0.2.7.
+
+libyaml hands the output handler whatever its buffer holds, which in a document longer than about 16 KB ends part way through a line.
+`AstYamlWriter` splits each chunk at its newlines and sends the trailing partial line to the sink as a line of its own, so a newline is inserted at every 16379 bytes of libyaml output (the first at byte 16391 of the document, after the 12-byte `#ASDF` line the writer sends itself).
+What that does depends on where the boundary falls: inside a flow sequence of numbers between two elements (`2475.25\n, 2476.75`) it is harmless; inside a number (`247\n5.25`) the element is no longer a number and the read fails with `AST__BYAML`; inside a key (`worl\nd`, `fac\ntor`) or a tag (`!<t\nag:`) it is a libyaml parse error; and after a key's indentation it moves the key, so a different property is read.
+Every document also ends with an empty line, the empty remainder after the final newline.
+The cases `size-poly-*` and `size-chain-120` of `tests/yamlchan_write_oracle/` were chosen to reach each kind.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `7bce633c`, not yet upstream: `AstYamlWriter` holds the text after the last newline of each chunk in the YamlChan and sends it as the start of the next line, and `EndYamlDoc` sends any text left at the end, so the sink is given whole lines and no document ends with an empty line.
+The libfyaml adapter in `yaml_backend.h`, which already assembled whole lines, passes them with their newlines, so the two backends give the sink the same lines.
+`testyamlchan.c` `test_write_long_document` pins it in C, and the write oracle's `size-*` cases, which C now reads back, hold the documents.
+
+**Rust behavior:** not yet ported; the write design was amended to follow the fixed C, so the documents longer than the buffer are compared byte for byte.
+
+### RESOLVED (reference branch c601f99a): YamlChan writes `.0` after a number in exponent form, `<bad>`, `nan` and `inf`, and cannot read them
+
+C location: `yamlchan.c` `FmtDouble` (:3123), at the reference branch 2b02adc3.
+
+`FmtDouble` formats a value with `%.15g` (or `%.17g` when that does not round-trip) and appends `.0` to text with no `.`, to mark it as a float.
+Text in exponent form without a point gets the suffix too, so `1e+20` is written `1e+20.0`, `1e-20` `1e-20.0` and `1e+15` `1e+15.0`; `AST__BAD` is written `<bad>.0`, and NaN and the infinities `nan.0`, `inf.0` and `-inf.0`, except as a MatrixMap element, where they are `<bad>.0`.
+None is a YAML float, and C's own reader refuses each: as a `shift` offset with `AST__BYAML` ("The value of KeyMap key "offset" cannot be read using the requested data type"), and as an `affine` matrix element with "Key 'data_1' has wrong length: expected 1 but found 2".
+`4.9406564584124654e-324` has a point and is written and read correctly; `-0.0` is written `0.0`.
+The cases `value-*` of `tests/yamlchan_write_oracle/` hold each.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `c601f99a`, not yet upstream, as the Python asdf package writes them: `AST__BAD` and NaN are written `.nan`, the infinities `.inf` and `-.inf`, and an exponent form gets its `.0` in the mantissa (`1.0e+20`); a mantissa with a point is left alone, and `-0.0` is still written `0.0`.
+The reader reads `.nan`, `.NaN` and `.NAN` as `AST__BAD` and the YAML 1.1 spellings of infinity, signed or not, as infinities, and reads a number with an exponent or too large for an `int` as a double; it had cast such a number without a point, and `nan` and `inf`, to `int`, which is undefined out of range, and now takes `nan` and `inf` to be strings, as YAML does.
+A MatrixMap holds a NaN or an infinity as `AST__BAD`, so its elements are written `.nan` and read back bad.
+`testyamlchan.c` `test_number_text` and the corpus rows `value-nan-inf` and `value-exponent` pin it in C; the write oracle's `value-*` cases now read back.
+
+**Rust behavior (follows the fix):** the reader's `store_scalar` and `read_special_double` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` read as the fixed C does, and the corpus rows hold it; the writer is not yet ported.
+
+### RESOLVED (reference branch e199c00f): YamlChan writes an inverted ZoomMap with its uninverted factor
+
+C location: `yamlchan.c` `WriteZoomMap` (:19447-19545), at the reference branch 2b02adc3.
+
+`WriteZoomMap` writes the ZoomMap's `Zoom` as the `scale` factor without testing `Invert`, so an inverted ZoomMap of Zoom 4 is written as `factor: 4.0` where it scales by 0.25, and reads back as an uninverted ZoomMap of Zoom 4 (`plain-zoommap-1-inverted`).
+The name it gives a degree or radian factor does test `Invert`, so an inverted ZoomMap of `AST__DD2R` is written `name: AST__DR2D` with `factor: 0.017453292519943295`, the opposite of the other scales of that name, and `SimplifyAsdf`, which cancels scales by name, takes it for a conversion it is not.
+An inverted ShiftMap, by contrast, is written with negated offsets.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `e199c00f`, not yet upstream: `WriteZoomMap` writes `1 / Zoom` for an inverted ZoomMap, the factor it applies, and names a degree or radian conversion from that factor, which gives the same names as before.
+`testyamlchan.c` `test_write_zoommap_inverted` pins it in C, and the write oracle's `zoommap-*-inverted` cases hold the documents; `plain-zoommap-1-inverted` reads back as a ZoomMap of 0.25.
+
+**Rust behavior:** not yet ported; the writer will do what the fixed C does.
 
 ### RESOLVED (reference branch 77f751b4): YamlChan reads the rows of an array of more than ten rows out of order
 

@@ -12,8 +12,6 @@
 # Then each case is run in its own process, which writes the case's files
 # (<name>.asdf with <name>.readback.native or <name>.readback.error, or
 # <name>.error, or nothing) into the oracle directory.
-# A case whose row has a crash=<reason> field is not run: the script names it
-# and the reason.
 #
 #   ./tools/oracle_fixtures/recapture_yamlchan_write_oracle.sh [--check] [--notes]
 #
@@ -96,12 +94,6 @@ fi
 
 mkdir "$work/out"
 while read -r name fields; do
-   case " $fields " in
-      *" crash="*)
-         reason=$(echo " $fields " | sed 's/.* crash=\([^ ]*\) .*/\1/')
-         echo "skipped $name: C crashes ($reason)"
-         continue ;;
-   esac
    if [ "$check" = 1 ]; then
       out=$work/out
    else

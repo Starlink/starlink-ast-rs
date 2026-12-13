@@ -100,7 +100,7 @@
           IsSimp = 1 	# Mapping has been simplified
           ReSimp = 1 	# Simplify restricted to allowed Mappings
        IsA Mapping 	# Mapping between coordinate systems
-          Zoom = 0.001 	# Zoom factor
+          Zoom = 1000 	# Zoom factor
        End ZoomMap
     Map4 = 	# Mapping between nodes 3 and 4
        Begin ShiftMap 	# Shift each coordinate axis

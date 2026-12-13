@@ -28,4 +28,3 @@ transform: !transform/compose-1.2.0
       - [0.0, 10.0]
       - [-5.0, 5.0]
 ...
-

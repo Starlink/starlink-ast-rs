@@ -6,4 +6,3 @@ transform: !transform/scale-1.2.0
   name: AST__DD2R
   factor: 0.017453292519943295
 ...
-

@@ -16,4 +16,3 @@ transform: !transform/compose-1.2.0
       coefficients: !core/ndarray-1.0.0
         data: [0.0, 0.0, 2.0]
 ...
-

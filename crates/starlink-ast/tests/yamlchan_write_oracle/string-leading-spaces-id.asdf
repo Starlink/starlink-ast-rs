@@ -6,4 +6,3 @@ transform: !transform/scale-1.2.0
   name: '  lead'
   factor: 2.0
 ...
-
