@@ -3020,8 +3020,8 @@ C location: `yamlchan.c` `WritePermMap` (:16936-16998), at the reference branch 
 
 For a PermMap some of whose outputs are constants and some inputs, `WritePermMap` builds a parallel CmpMap of one constant PermMap per constant output and a PermMap of the other outputs, then a PermMap that puts the outputs in order.
 Each constant PermMap is given all `nin` inputs, so the parallel CmpMap has `nin` inputs for each of its parts where the PermMap has `nin` in all, and the document's transform takes more inputs than the step's frame has.
-C reads it back with `AST__BYAML` ("The number of inputs (2) and outputs (2) for the inverse Mapping (a CmpMap) do not match the numbers required by the parent Mapping (a PermMap)"), for the write oracle's `plain-permmap-constants`, a PermMap of two inputs and four outputs, two of them constants.
-A PermMap whose outputs are all constants is refused with `AST__NELIN` (`permmap-all-constant`), and one with a single constant output and one input is written correctly.
+C reads back none of the write oracle's FrameSets that hold one: `plain-permmap-constants` (two inputs, four outputs, two of them constants), `plain-permmap-one-constant` (two inputs, three outputs, one a constant) and `corpus-inverse-permmap-more-outputs-folded` (whose PermMap's inverse has one input and two outputs, one of them bad); each gives `AST__BYAML`, "The number of inputs (2) and outputs (2) for the inverse Mapping (a CmpMap) do not match the numbers required by the parent Mapping (a PermMap)".
+A PermMap whose outputs are all constants is refused with `AST__NELIN` (`permmap-all-constant`).
 The fix needs a choice of how ASDF should express such a PermMap (a `fix_inputs`, or constants of no inputs joined by a `remap_axes` that drops the inputs), which is for the user.
 
 **Rust behavior:** not yet ported.
