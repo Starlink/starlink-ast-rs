@@ -1,0 +1,108 @@
+# YamlChan design: writing ASDF
+
+Project 2 of the three in [`2026-12-11-yamlchan-design.md`](2026-12-11-yamlchan-design.md), which this document sits under and does not repeat.
+C citations are `reference/starlink-ast/src/yamlchan.c` at pin `2b02adc3`.
+
+## Intent
+
+`YamlChan::write` writes a FrameSet, Frame or Mapping as ASDF, giving the bytes the C library gives when built with libyaml.
+Matching C is the baseline.
+Roman and gwcs support is improved afterwards, in step with C, starting from that baseline.
+
+## Goals
+
+- Every writer `Write` reaches for the ASDF encoding (:1981-2013): `WriteFrameSet`, `WriteFrame`, `WriteMapping`, every `WriteAsdf*`, `Write<Class>Map` and `WriteProxy*`, the CmpMap pattern matching (`IsAsdfTransform`, `FindAffine`, `FindRotate3d`, `FindDivide`) and `SimplifyAsdf` with `ExpandAsdf` and `MergeAsdf`.
+- Output byte for byte what C writes, held by a capture of C's output for a set of Objects that reaches every writer and every branch a capture can reach.
+- Every document the port writes reads back, through the port's reader, to what C reads back from the same bytes.
+- An Object ASDF cannot hold writes nothing and returns `Ok(0)` with no error, as in C.
+- The writing tests of `testyamlchan.c` that do not need the NATIVE encoding, ported.
+
+## Non-goals
+
+- The NATIVE encoding in either direction: project 3.
+  The emission layer is written so that project 3 can use it, but nothing of `WriteBegin` to `WriteString` (:18269-19067), `StoreYaml0K` or `Use` is ported here.
+- The libfyaml layout.
+  C built with libfyaml writes different bytes; the port matches the libyaml build, as the reader's error corpus does.
+- The `#ASDF_STANDARD` line of upstream pull request 91: it arrives when the pin moves past it, and every capture is then recaptured.
+- Writing what C does not write (SpecFrame, TimeFrame, CmpFrame, Regions, the Mapping classes with no writer).
+
+## Anti-goals
+
+- Output that is valid ASDF but not C's bytes.
+  A different key order, tag version, number format or line fold is a failure even when a reader accepts it.
+- A writer derived from the ASDF schemas rather than from C's writer.
+- A panic, or partial text left in the sink, for any Object.
+
+## Approaches
+
+The approach was settled in the parent design: `libyaml-safer`'s emitter writes the events, since it is a line-by-line port of libyaml and gave C's bytes for the seven fixtures tried.
+It is still at 0.3.0, the version tried.
+The fallback, if it cannot give C's bytes for some output C produces, is to port the emitter in-tree; it is taken only for a difference shown by a capture.
+
+Two further choices are made here.
+
+1. **The tree the writers build is a KeyMap, as in C.**
+   `SimplifyAsdf` and `MergeAsdf` work on that tree by tag and by `name`, and rebuild parts of it; a typed tree would be a second design that has to give the same results.
+   The KeyMap is `SortBy=AgeDown`, whose order after a key is put again the port's KeyMap already matches.
+   Chosen.
+2. **C's captured output lives in a port-only oracle, `tests/yamlchan_write_oracle/`, not in the C corpus.**
+   The C corpus under `ast_tester/fixtures/yaml/` holds no writing expectations, and its form is under discussion upstream.
+   A probe in `tools/oracle_fixtures/` writes each Object with the reference library, and a recapture script with a `--check` mode keeps the files honest, as `tests/yamlchan_read_oracle/` does.
+   The alternative, adding `--write` expectations to the C corpus as the XML corpus has, can follow later by moving the files; it is not needed to hold the port to C.
+   Chosen by me; the user may prefer the corpus.
+
+## Design
+
+### Module layout
+
+- `channel/yamlchan/emit.rs`: the emission layer.
+  A document writer over `libyaml-safer` with C's settings (line break LN, the Indent attribute, width and unicode left at libyaml's defaults; `%YAML 1.1`, one `%TAG`, explicit `---` and `...`), the `#ASDF 1.0.0` line written to the sink directly, C's splitting of the emitter's output into sink lines (`AstYamlWriter`, :6384), `FmtDouble` (:3123), and the walk of a KeyMap tree into events (`WriteValues`, `WriteYamlObject`, `WriteYamlEntry`, `StoreYaml*`).
+- `channel/yamlchan/asdf/write/`: the writers, beside the readers.
+  `tree.rs` (`StartAsdfKeyMap`, `StartAsdfTransform`, `Store*`, `StoreKeyMap`, `GetName`, the tag table with the versions C writes), `leaf.rs` (the `WriteAsdf*` functions), `mappings.rs` (`WriteMapping` and the per-class writers, `WriteProxy*`, `AddR2D`), `patterns.rs` (`IsAsdfTransform` and the three finders), `frames.rs` (`WriteFrame`, `WriteAsdfFrame`, `WriteAsdfCelestialFrame`, `WriteAsdfBaseFrame`, `WriteAsdfStep`, `WriteAsdfWcs`, `WriteFrameSet`), `simplify.rs` (`SimplifyAsdf`, `ExpandAsdf`, `MergeAsdf`).
+
+### Owned values where C mutates
+
+C's writer changes the Objects it is given: it sets Invert flags and restores them, sets the Proxy value `NOINV` on copies, and leaves `NOTASDF` on the caller's CmpMap and every CmpMap inside it after a failed pattern match (`SetNotAsdf`, :12237).
+The port's `write` takes the Object by shared reference and changes nothing in it.
+A temporary Invert becomes a direction passed down or a copy; `NOINV` and `NOTASDF` become arguments or per-write state.
+Whether C's lasting `NOTASDF` is visible to a caller (in a dump, or in a later write of the same Object) is settled by a probe in the first task; if it is, the difference is recorded in `docs/issues/c-library-quirks.md` and `PLAN.md` §6.
+The module doc of `asdf/write/mod.rs` states the mapping before the first writer that depends on it.
+
+### C's defects
+
+- A crash or sanitizer error in C is fixed in C on the submodule branch, with a test, and the port follows the fixed behavior.
+  The survey found one by reading: an unwritable Mapping in a step between two Frames that are not SkyFrames reaches `SimplifyAsdf` with a NULL KeyMap, which then tests an uninitialized tag (:12365-12373).
+- Any other defect is mirrored and recorded in `docs/issues/c-library-quirks.md`, with a companion test that holds the mirrored bytes.
+  Known by reading, to be confirmed by capture: `.0` appended to exponent forms and to `<bad>`, `nan` and `inf`; an inverted ZoomMap written with its uninverted factor; projection parameters in the hash order of a KeyMap; HPX, XPH and ecliptic written with tags C's reader refuses.
+- One suspected defect is neither a crash nor harmless: C splits the emitter's output into sink lines at each flush of libyaml's 16 KB buffer, which would put a line break in the middle of a line of any document longer than that.
+  The first task captures a document over 16 KB to see.
+  If C corrupts such a document, that is put to the user before anything is mirrored.
+
+### Limits
+
+The writer recurses over the Mapping it is given.
+The reader's limits bound what a read can build, but a caller can build a deeper Mapping; the writer refuses with an error, rather than overflowing the stack, at the nesting the port's other recursive code already refuses or survives.
+The builder finds which, and records any new limit in `constants.rs` and `PLAN.md` §6 as the reader's are.
+
+## Tests and gates
+
+1. **The write oracle.** Each case is an Object (a Native dump, or one the probe builds) and what C writes for it: the `.asdf` text, or a marker that C writes nothing and returns 0, or C's error.
+   The port writes the same Object and must give the same bytes on macOS aarch64, where the capture is made; elsewhere numbers are compared within libm rounding, as the STC-S corpus's written text is.
+   Cases: every object row of the YAML corpus (its `.native`), the hand-built Objects of `testyamlchan.c`, `tanSipWcs.txt` and `lsst_wcs.txt`, and cases aimed at each writer branch.
+   No skip mode: a case the port cannot match is in a named exclusion list with its reason, and a companion test fails when it starts to match.
+2. **Read-back.** Every document the oracle holds is read by the port and compared with the Native dump C reads back from it.
+3. **`testyamlchan.c`.** The writing tests listed as waiting in `PLAN.md`'s tracker are ported.
+4. **Settings.** Indent at its bounds and PreserveName on and off are oracle cases.
+5. The gates of the project: `cargo fmt`, clippy, docs, `cargo test -p starlink-ast`, the fixture mirror, the archive build's tests, and `ast-bench bits --base main` if any transform path is touched (none should be).
+
+## Left to the builder
+
+- The exact set of targeted oracle cases, found by walking each writer's branches.
+- Whether `libyaml-safer` is driven event by event or through a small adapter, and how its output buffer is turned into C's sink lines.
+- The Rust names of what C calls `astMtrEuler` and `astFrameChain`, or their ports if they do not exist.
+
+## Calls made in writing this, for the user to check
+
+- The port-only oracle rather than C corpus expectations ("Approaches", 2).
+- `write` never changes the Object written, where C leaves `NOTASDF` set.
+- Defects other than crashes are mirrored, except output C itself would corrupt, which is brought to the user first.
