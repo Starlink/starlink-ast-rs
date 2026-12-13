@@ -30,6 +30,7 @@ Roman and gwcs support is improved afterwards, in step with C, starting from tha
 
 - Output that is valid ASDF but not C's bytes.
   A different key order, tag version, number format or line fold is a failure even when a reader accepts it.
+  The one exception is the line breaks C adds where its output buffer flushes ("C's defects").
 - A writer derived from the ASDF schemas rather than from C's writer.
 - A panic, or partial text left in the sink, for any Object.
 
@@ -74,9 +75,10 @@ The module doc of `asdf/write/mod.rs` states the mapping before the first writer
   The survey found one by reading: an unwritable Mapping in a step between two Frames that are not SkyFrames reaches `SimplifyAsdf` with a NULL KeyMap, which then tests an uninitialized tag (:12365-12373).
 - Any other defect is mirrored and recorded in `docs/issues/c-library-quirks.md`, with a companion test that holds the mirrored bytes.
   Known by reading, to be confirmed by capture: `.0` appended to exponent forms and to `<bad>`, `nan` and `inf`; an inverted ZoomMap written with its uninverted factor; projection parameters in the hash order of a KeyMap; HPX, XPH and ecliptic written with tags C's reader refuses.
-- One suspected defect is neither a crash nor harmless: C splits the emitter's output into sink lines at each flush of libyaml's 16 KB buffer, which would put a line break in the middle of a line of any document longer than that.
+- C splits the emitter's output into sink lines at each flush of libyaml's 16 KB buffer, which may put a line break in a document longer than that where the emitter put none.
   The first task captures a document over 16 KB to see.
-  If C corrupts such a document, that is put to the user before anything is mirrored.
+  The port does not reproduce those breaks unless the emitter crate makes that easy: the user decided on 2026-12-13 that where a line break falls is not worth contortions when the content is the same.
+  The port then writes the lines the emitter gives, and the oracle cases longer than the buffer are compared as one named, counted class: byte for byte once the breaks C adds at its flush points are taken out of C's text, and by reading back to the same Object.
 
 ### Limits
 
@@ -105,4 +107,4 @@ The builder finds which, and records any new limit in `constants.rs` and `PLAN.m
 
 - The port-only oracle rather than C corpus expectations ("Approaches", 2).
 - `write` never changes the Object written, where C leaves `NOTASDF` set.
-- Defects other than crashes are mirrored, except output C itself would corrupt, which is brought to the user first.
+- Defects other than crashes are mirrored.

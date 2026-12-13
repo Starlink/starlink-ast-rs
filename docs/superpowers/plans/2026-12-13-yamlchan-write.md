@@ -18,6 +18,7 @@ Read both, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comparat
 - The port does what `yamlchan.c` does at pin `2b02adc3`. All line numbers below are that file at that pin.
 - Every writer is a port of the C function of the same name; none is written from the ASDF schemas.
 - The bytes are C's: key order, tag versions, quoting, number text, line folds, the final empty line.
+- The exception, decided by the user: the line breaks C adds where libyaml's 16 KB output buffer flushes are reproduced only if `libyaml-safer` makes that easy. Otherwise the cases longer than the buffer are listed in `WRITE_ORACLE_FLUSH_BREAKS`, compared byte for byte after C's flush breaks are removed from C's text, and counted in `PLAN.md` §6; a companion test fails if a listed case matches C's text unaltered.
 - The KeyMap tree is built in C's shape (the same keys in the same order, the same nesting of compose and concatenate), not an equivalent one.
 - No tolerance, threshold or iteration count that `yamlchan.c` does not have (C's own, such as the `1e-12` and `1e-8` of `WriteZoomMap`, are ported with a comment citing the line).
 - `write` changes nothing in the Object it is given.
@@ -35,7 +36,7 @@ Read both, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comparat
 ## Review Focus
 
 - A Mapping nested deeper than the stack allows: an error, not an overflow.
-- A document longer than libyaml's 16 KB output buffer: the lines C gives, whatever Task 1 finds them to be.
+- A document longer than libyaml's 16 KB output buffer: valid YAML that reads back to the same Object, with C's lines apart from C's flush breaks.
 - A number that is `AST__BAD`, NaN, infinite, negative zero or needs an exponent: C's text.
 - A string value that libyaml must quote or fold (empty, with a colon, longer than the width, not ASCII): C's text.
 - An Object written twice, and an Object written after a failed write: the same bytes, and the Object unchanged.
@@ -120,7 +121,7 @@ A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot b
   - The tree conventions as `pub(crate) const YAMLTAG`, `YAMLSEQ`, `QUOTE_SUFFIX`, `TAG_SUFFIX`, with C's spellings.
 
 - [ ] **Step 1:** Tests first: `fmt_double` on the values of Task 1 (e) with C's text from the captures; a hand-built tree for one small oracle case (`scale` as a bare Mapping) giving the oracle's bytes.
-- [ ] **Step 2:** Port the layer. `libyaml-safer`'s emitter writes into a buffer the port owns; the port hands that buffer to the sink as C's `AstYamlWriter` does, at the points C's libyaml would have flushed if Task 1 found those points visible.
+- [ ] **Step 2:** Port the layer. `libyaml-safer`'s emitter writes into a buffer the port owns; the port hands that buffer to the sink a line at a time, with the final empty line C gives. C's flush breaks are reproduced only if that takes no more than counting bytes on the way to the sink; otherwise use `WRITE_ORACLE_FLUSH_BREAKS`.
 - [ ] **Step 3:** If `libyaml-safer` gives different bytes from C for any capture, find the line in its emitter that differs from libyaml's; report it before porting the emitter in-tree.
 - [ ] **Step 4:** Commit.
 
