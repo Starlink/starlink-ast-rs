@@ -717,6 +717,7 @@ static const char *fixed_names[] = {
    "permmap-one-constant", "permmap-constants", "permmap-single-constant",
    "permmap-all-constant", "permmap-bad-output", "permmap-swap-inverted",
    "permmap-one-constant-inverted", "permmap-drop", "plain-permmap-one-constant",
+   "permmap-one-output", "permmap-no-inputs", "plain-permmap-more-outputs",
 
    "polymap-1d", "polymap-1d-inverse", "polymap-1d-inverted",
    "polymap-2in-1out", "polymap-2in-2out", "polymap-2in-2out-inverse",
@@ -1153,6 +1154,28 @@ static AstObject *build( const char *n ) {
       inperm[ 1 ] = -1;
       inperm[ 2 ] = 2;
       return (AstObject *) astPermMap( 3, inperm, 2, outperm, c, " " );
+   }
+   if( IS( "permmap-one-output" ) ) {
+      outperm[ 0 ] = 2;
+      inperm[ 0 ] = 0;
+      inperm[ 1 ] = 1;
+      return (AstObject *) astPermMap( 2, inperm, 1, outperm, NULL, " " );
+   }
+   if( IS( "permmap-no-inputs" ) ) {
+      c[ 0 ] = 3.25;
+      c[ 1 ] = 4.5;
+      outperm[ 0 ] = -1;
+      outperm[ 1 ] = -2;
+      return (AstObject *) astPermMap( 0, NULL, 2, outperm, c, " " );
+   }
+   if( IS( "plain-permmap-more-outputs" ) ) {
+      c[ 0 ] = 7.5;
+      c[ 1 ] = -1.25;
+      outperm[ 0 ] = -1;
+      outperm[ 1 ] = 1;
+      outperm[ 2 ] = -2;
+      inperm[ 0 ] = 2;
+      return plain( (AstMapping *) astPermMap( 1, inperm, 3, outperm, c, " " ) );
    }
 
 /* PolyMap */

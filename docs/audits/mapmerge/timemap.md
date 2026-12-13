@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/timemap.c
 Rust: crates/starlink-ast/src/mappings/timemap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin e199c00f
+Citations: verified against pin a70e9e06
 Extension points: classified
 
 Uncited C steps:

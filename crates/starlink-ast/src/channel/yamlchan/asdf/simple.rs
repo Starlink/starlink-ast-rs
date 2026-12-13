@@ -13,12 +13,12 @@
 //! the two; those ZoomMaps allow the restricted simplification of a read to
 //! merge them into their neighbours.
 
-// C: yamlchan.c `ReadScale` (:9886), `ReadMultiplyScale` (:8554),
-// `ReadShift` (:10215), `ReadRemapAxes` (:9352), `ReadConstant` (:7653),
-// `ReadLinear1d` (:8466), `ReadPlanar2d` (:8875), `ReadRotate2d` (:9491),
-// `ReadRotate3d` (:9572), `ReadRotateSequence3d` (:9762), `ReadAffine`
-// (:6948), `ReadSphericalCartesian` (:10537) and `ReadSkyProjection`
-// (:10282), with the helpers `GetChoice` (:4108) and `Deuler` (:2192).
+// C: yamlchan.c `ReadScale` (:9985), `ReadMultiplyScale` (:8653),
+// `ReadShift` (:10314), `ReadRemapAxes` (:9451), `ReadConstant` (:7752),
+// `ReadLinear1d` (:8565), `ReadPlanar2d` (:8974), `ReadRotate2d` (:9590),
+// `ReadRotate3d` (:9671), `ReadRotateSequence3d` (:9861), `ReadAffine`
+// (:7047), `ReadSphericalCartesian` (:10636) and `ReadSkyProjection`
+// (:10381), with the helpers `GetChoice` (:4207) and `Deuler` (:2291).
 // C passes the YamlChan to `ReadAffine` only for the array readers, which do
 // not use it, so the port does not.
 //
@@ -658,7 +658,7 @@ fn read_affine_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
 // Port-only, for a state that cannot occur: every caller passes the result
 // of `get0_a` with `usedef` false, which gives an error for an absent
 // property as C's `Get0A` reports one when `usedef` is zero
-// (yamlchan.c:3286, :3350), so C has no absent value to handle.
+// (yamlchan.c:3286, :3449), so C has no absent value to handle.
 pub(super) fn required(km: Option<&KeyMap>) -> AstResult<&KeyMap> {
     km.ok_or_else(|| {
         read_error(

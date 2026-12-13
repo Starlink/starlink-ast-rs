@@ -68,8 +68,8 @@ Branches: `u/timj/yamlchan-read`, then `u/timj/yamlchan-write`, then `u/timj/yam
 
 ## Goals of project 1
 
-- `YamlChan`, a `Channel`, with the attributes YamlEncoding, VerboseRead and PreserveName, C's defaults, and C's rule for the YamlEncoding default, which follows the tags of the last document read (`ReadYAMLEvent`, `yamlchan.c:11875`; `YamlToAst`, `:19907`).
-- Reading: `read` returns the FrameSet described by the first `gwcs/wcs` object of an ASDF document, built by ports of every reader `ReadTransform` (`:11066`) dispatches to and of `ReadWcs`, `ReadStep`, `ReadFrame`, `ReadBaseFrame`, `ReadCelestialFrame`, `ReadEarthLocation`, `ReadNDArray` and the quantity, time and unit helpers they use.
+- `YamlChan`, a `Channel`, with the attributes YamlEncoding, VerboseRead and PreserveName, C's defaults, and C's rule for the YamlEncoding default, which follows the tags of the last document read (`ReadYAMLEvent`, `yamlchan.c:11875`; `YamlToAst`, `:20027`).
+- Reading: `read` returns the FrameSet described by the first `gwcs/wcs` object of an ASDF document, built by ports of every reader `ReadTransform` (`:11165`) dispatches to and of `ReadWcs`, `ReadStep`, `ReadFrame`, `ReadBaseFrame`, `ReadCelestialFrame`, `ReadEarthLocation`, `ReadNDArray` and the quantity, time and unit helpers they use.
   This includes the ASDF changes of the `73965fec` sync that waited for the class (one-input and separable polynomials, the ndarray with no data entry), and whatever the pin holds when the work starts.
 - YAML anchors and aliases resolve as C resolves them: an alias takes a copy of the entry its anchor named.
 - C's errors, with C's codes and text, for every condition `yamlchan.c` itself detects (AST__YAML, AST__BYAML, AST__BASDF, AST__NOTMP and the rest).
@@ -88,7 +88,7 @@ Branches: `u/timj/yamlchan-read`, then `u/timj/yamlchan-write`, then `u/timj/yam
 - ASDF features the C class does not have: the `spectral_frame`, `temporal_frame` and `composite_frame` classes, JSON `$ref` references, binary blocks as ndarray sources, and transforms outside C's list (`yamlchan.c:20149-20159`).
   The port fails on them as C fails.
 - Anything Roman files need that the C class lacks, decided by the user on 2026-12-11.
-  In particular C looks for the `gwcs/wcs` object only among the entries of the top-level mapping (`YamlToAst`, `:19907`), and the port does the same; a WCS nested deeper is not found by either.
+  In particular C looks for the `gwcs/wcs` object only among the entries of the top-level mapping (`YamlToAst`, `:20027`), and the port does the same; a WCS nested deeper is not found by either.
   No change is made to the ASDF handling of the C library in this project.
 - A new public `Source` over bytes.
   The existing sources are used; a caller with a whole ASDF file in memory passes its YAML text.
@@ -155,7 +155,7 @@ Three stacked projects, chosen by the user on 2026-12-11, over one project of ab
 
 ## Background: how C reads
 
-`yamlchan.c` is 21,105 lines at pin `e199c00f`, on the corpus branch `u/timj/yaml-corpus`; `yaml_backend.h`, which hides libyaml or libfyaml behind one event interface, is 1,072.
+`yamlchan.c` is 21,225 lines at pin `a70e9e06`, on the corpus branch `u/timj/yaml-corpus`; `yaml_backend.h`, which hides libyaml or libfyaml behind one event interface, is 1,112.
 
 `Read` (`:1335`) makes an empty anchors KeyMap, clears `gotwcs` and the default encoding, and calls `ReadValues` (`:11362`), which drives the parser through a five-state check: stream start, document start, the top-level mapping, document end, stream end.
 Text reaches the parser through `AstYamlReader` (`:6347`), which takes one line at a time from the Channel's source, drops empty lines, and appends a newline to each.

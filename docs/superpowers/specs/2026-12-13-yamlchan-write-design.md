@@ -1,7 +1,7 @@
 # YamlChan design: writing ASDF
 
 Project 2 of the three in [`2026-12-11-yamlchan-design.md`](2026-12-11-yamlchan-design.md), which this document sits under and does not repeat.
-C citations are `reference/starlink-ast/src/yamlchan.c` at pin `e199c00f`.
+C citations are `reference/starlink-ast/src/yamlchan.c` at pin `a70e9e06`.
 
 ## Intent
 
@@ -11,7 +11,7 @@ Roman and gwcs support is improved afterwards, in step with C, starting from tha
 
 ## Goals
 
-- Every writer `Write` reaches for the ASDF encoding (:2033-2065): `WriteFrameSet`, `WriteFrame`, `WriteMapping`, every `WriteAsdf*`, `Write<Class>Map` and `WriteProxy*`, the CmpMap pattern matching (`IsAsdfTransform`, `FindAffine`, `FindRotate3d`, `FindDivide`) and `SimplifyAsdf` with `ExpandAsdf` and `MergeAsdf`.
+- Every writer `Write` reaches for the ASDF encoding (:2132-2164): `WriteFrameSet`, `WriteFrame`, `WriteMapping`, every `WriteAsdf*`, `Write<Class>Map` and `WriteProxy*`, the CmpMap pattern matching (`IsAsdfTransform`, `FindAffine`, `FindRotate3d`, `FindDivide`) and `SimplifyAsdf` with `ExpandAsdf` and `MergeAsdf`.
 - Output byte for byte what C writes, held by a capture of C's output for a set of Objects that reaches every writer and every branch a capture can reach.
 - Every document the port writes reads back, through the port's reader, to what C reads back from the same bytes.
 - An Object ASDF cannot hold writes nothing and returns `Ok(0)` with no error, as in C.
@@ -20,7 +20,7 @@ Roman and gwcs support is improved afterwards, in step with C, starting from tha
 ## Non-goals
 
 - The NATIVE encoding in either direction: project 3.
-  The emission layer is written so that project 3 can use it, but nothing of `WriteBegin` to `WriteString` (:18555-19353), `StoreYaml0K` or `Use` is ported here.
+  The emission layer is written so that project 3 can use it, but nothing of `WriteBegin` to `WriteString` (:18671-19469), `StoreYaml0K` or `Use` is ported here.
 - The libfyaml layout.
   C built with libfyaml writes different bytes; the port matches the libyaml build, as the reader's error corpus does.
 - The `#ASDF_STANDARD` line of upstream pull request 91: it arrives when the pin moves past it, and every capture is then recaptured.
@@ -56,13 +56,13 @@ Two further choices are made here.
 ### Module layout
 
 - `channel/yamlchan/emit.rs`: the emission layer.
-  A document writer over `libyaml-safer` with C's settings (line break LN, the Indent attribute, width and unicode left at libyaml's defaults; `%YAML 1.1`, one `%TAG`, explicit `---` and `...`), the `#ASDF 1.0.0` line written to the sink directly, C's splitting of the emitter's output into sink lines (`AstYamlWriter`, :6466), `FmtDouble` (:3184), and the walk of a KeyMap tree into events (`WriteValues`, `WriteYamlObject`, `WriteYamlEntry`, `StoreYaml*`).
+  A document writer over `libyaml-safer` with C's settings (line break LN, the Indent attribute, width and unicode left at libyaml's defaults; `%YAML 1.1`, one `%TAG`, explicit `---` and `...`), the `#ASDF 1.0.0` line written to the sink directly, C's splitting of the emitter's output into sink lines (`AstYamlWriter`, :6565), `FmtDouble` (:3283), and the walk of a KeyMap tree into events (`WriteValues`, `WriteYamlObject`, `WriteYamlEntry`, `StoreYaml*`).
 - `channel/yamlchan/asdf/write/`: the writers, beside the readers.
   `tree.rs` (`StartAsdfKeyMap`, `StartAsdfTransform`, `Store*`, `StoreKeyMap`, `GetName`, the tag table with the versions C writes), `leaf.rs` (the `WriteAsdf*` functions), `mappings.rs` (`WriteMapping` and the per-class writers, `WriteProxy*`, `AddR2D`), `patterns.rs` (`IsAsdfTransform` and the three finders), `frames.rs` (`WriteFrame`, `WriteAsdfFrame`, `WriteAsdfCelestialFrame`, `WriteAsdfBaseFrame`, `WriteAsdfStep`, `WriteAsdfWcs`, `WriteFrameSet`), `simplify.rs` (`SimplifyAsdf`, `ExpandAsdf`, `MergeAsdf`).
 
 ### Owned values where C mutates
 
-C's writer changes the Objects it is given: it sets Invert flags and restores them, sets the Proxy value `NOINV` on copies, and leaves `NOTASDF` on the caller's CmpMap and every CmpMap inside it after a failed pattern match (`SetNotAsdf`, :12391).
+C's writer changes the Objects it is given: it sets Invert flags and restores them, sets the Proxy value `NOINV` on copies, and leaves `NOTASDF` on the caller's CmpMap and every CmpMap inside it after a failed pattern match (`SetNotAsdf`, :12501).
 The port's `write` takes the Object by shared reference and changes nothing in it.
 A temporary Invert becomes a direction passed down or a copy; `NOINV` and `NOTASDF` become arguments or per-write state.
 Whether C's lasting `NOTASDF` is visible to a caller (in a dump, or in a later write of the same Object) is settled by a probe in the first task; if it is, the difference is recorded in `docs/issues/c-library-quirks.md` and `PLAN.md` §6.
@@ -74,6 +74,8 @@ The module doc of `asdf/write/mod.rs` states the mapping before the first writer
   The capture found five, fixed at pin `05c6b26e`: an identity step between SkyFrames is written as an `identity`; a step whose Mapping cannot be written makes the FrameSet unwritable, with no error; `WriteAsdfCompose` and `WriteAsdfConcatenate` start their components null; an inverted PermMap is written with the permutation it uses; and a PermMap output with a negative index and no constants is written as a constant of `AST__BAD`.
 - Three other defects the capture confirmed were fixed in C at the user's request, at pin `e199c00f`: the sink is given whole lines, where C wrote the text at each flush of libyaml's 16 KB buffer as a line of its own and ended each document with an empty line; numbers are written as YAML 1.1 spells them (`.nan` for `AST__BAD` and NaN, `.inf` and `-.inf`, `1.0e+20`), where C appended `.0` to `<bad>`, `nan`, `inf` and exponent forms, and the reader reads those spellings; and an inverted ZoomMap is written with the factor it applies.
   The port writes and reads as the fixed C does, so the oracle's documents longer than 16 KB are compared byte for byte like any other.
+- At pin `a70e9e06` C also writes a PermMap that mixes constant outputs with outputs fed by inputs as astropy writes the same model, a `remap_axes` followed by a `concatenate` of `identity` and one-input `constant` transforms, where it wrote a transform with several times the PermMap's inputs; writes the `mapping` of a `remap_axes` with one output as a sequence; and refuses, with no error, a PermMap with no inputs.
+  `tools/oracle_fixtures/check_yamlchan_gwcs.py` checks the PermMap documents against astropy.
 - Any other defect is mirrored and recorded in `docs/issues/c-library-quirks.md`, with a companion test that holds the mirrored bytes.
   The capture confirmed projection parameters in the hash order of a KeyMap, and HPX, XPH and ecliptic written with tags C's reader refuses.
 

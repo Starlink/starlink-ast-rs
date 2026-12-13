@@ -22,7 +22,7 @@
 //! it is simplified, and its parameters are kept as `FITSWCS_CRPIX`,
 //! `FITSWCS_CRVAL`, `FITSWCS_CDELT`, `FITSWCS_PC` and `FITSWCS_PROJ`.
 
-// C: yamlchan.c `ReadDivide` (:7743) and `ReadFitswcsImaging` (:10638).
+// C: yamlchan.c `ReadDivide` (:7842) and `ReadFitswcsImaging` (:10737).
 //
 // C stores the operands in the KeyMap by reference, shared with the CmpMap
 // that applies them; the port stores copies, which are never changed through
@@ -97,7 +97,7 @@ fn divide_operands(km: &KeyMap) -> AstResult<(&KeyMap, &KeyMap)> {
         // Port-only, for a state that cannot occur: `forward` has been found
         // to hold two values, and `get1_a`, asked for two, gives both or an
         // error, as C's `Get1A` fills both elements of `map_kms` or reports
-        // an error (yamlchan.c:7825-7834, :3597).
+        // an error (yamlchan.c:7825-7834, :3696).
         _ => Err(read_error(
             ErrorCode::Inter,
             "A divide's 'forward' property does not hold two transforms (internal AST \
