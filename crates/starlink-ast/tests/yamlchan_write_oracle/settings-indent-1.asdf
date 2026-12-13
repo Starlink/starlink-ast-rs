@@ -1,0 +1,81 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
+      name: detector
+      axes_names: [x, y]
+      unit: [!unit/unit-1.0.0 pixel, !unit/unit-1.0.0 pixel]
+      axis_physical_types: ['custom:x', 'custom:y']
+    transform: !transform/compose-1.2.0
+      forward:
+      - !transform/remap_axes-1.3.0
+        n_inputs: 2
+        mapping: [0, 1, 0, 1]
+      - !transform/concatenate-1.2.0
+        forward:
+        - !transform/ortho_polynomial-1.0.0
+          polynomial_type: chebyshev
+          coefficients: !core/ndarray-1.0.0
+            data:
+            - [-2.0, -0.2]
+            - [0.11, 0.0]
+            - [0.0, 0.001]
+          domain:
+          - [-2.0, 1.5]
+          - [-2.5, 2.5]
+        - !transform/ortho_polynomial-1.0.0
+          polynomial_type: chebyshev
+          coefficients: !core/ndarray-1.0.0
+            data:
+            - [5.1, 0.13, 0.0]
+            - [-0.55, 0.0, -0.002]
+          domain:
+          - [-2.0, 1.5]
+          - [-2.5, 2.5]
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
+      name: undistorted_frame
+      axes_names: [undist_x, undist_y]
+      unit: [!unit/unit-1.0.0 pixel, !unit/unit-1.0.0 pixel]
+      axis_physical_types: ['custom:undist_x', 'custom:undist_y']
+    transform: !transform/compose-1.2.0
+      forward:
+      - !transform/compose-1.2.0
+        forward:
+        - !transform/compose-1.2.0
+          forward:
+          - !transform/concatenate-1.2.0
+            forward:
+            - !transform/shift-1.2.0
+              offset: -2048.0
+            - !transform/shift-1.2.0
+              offset: -1024.0
+          - !transform/affine-1.3.0
+            matrix: !core/ndarray-1.0.0
+              data:
+              - [1.2905515697359999e-05, 5.9525007864732012e-06]
+              - [5.0226382102764998e-06, -1.2644844123757001e-05]
+            translation: !core/ndarray-1.0.0
+              data: [0.0, 0.0]
+        - !transform/gnomonic-1.2.0
+          direction: pix2sky
+      - !transform/rotate3d-1.2.0
+        phi: 107.74366031214785
+        theta: 161.21975751091983
+        psi: -73.146083865496408
+        direction: xzx
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/celestial_frame-1.0.0>
+      name: icrs
+      axes_names: [lon, lat]
+      reference_frame: !<tag:astropy.org:astropy/coordinates/frames/icrs-1.1.0>
+        frame_attributes: {}
+      unit: [!unit/unit-1.0.0 deg, !unit/unit-1.0.0 deg]
+      axis_physical_types: ['pos.eq.ra', 'pos.eq.dec']
+...
+

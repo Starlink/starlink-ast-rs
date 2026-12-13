@@ -1,0 +1,8 @@
+ Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 2 	# Number of input coordinates
+    Invert = 1 	# Mapping inverted
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "TAN" 	# Gnomonic projection
+    WcsAx1 = 2 	# Index of celestial longitude axis
+    WcsAx2 = 1 	# Index of celestial latitude axis
+ End WcsMap

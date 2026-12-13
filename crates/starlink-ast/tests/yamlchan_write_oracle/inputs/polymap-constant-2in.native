@@ -1,0 +1,9 @@
+ Begin PolyMap 	# Polynomial transformation
+    Nin = 2 	# Number of input coordinates
+    Nout = 1 	# Number of output coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 0 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 0 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    CF1 = 5 	# Coeff 1 of forward polynomial 1
+ End PolyMap

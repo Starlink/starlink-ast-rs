@@ -1,0 +1,10 @@
+ Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 3 	# Number of input coordinates
+    Invert = 1 	# Mapping inverted
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "AZP" 	# Zenithal perspective projection
+    PV3_1 = 2 	# Projection parameter 1 for axis 3
+    PV3_2 = 30 	# Projection parameter 2 for axis 3
+    WcsAx1 = 2 	# Index of celestial longitude axis
+    WcsAx2 = 3 	# Index of celestial latitude axis
+ End WcsMap

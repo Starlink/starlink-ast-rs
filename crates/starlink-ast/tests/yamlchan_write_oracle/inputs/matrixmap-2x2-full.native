@@ -1,0 +1,13 @@
+ Begin MatrixMap 	# Matrix transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    M0 = 0.59999999999999998 	# Forward matrix value
+    M1 = -0.80000000000000004 	# Forward matrix value
+    M2 = 0.80000000000000004 	# Forward matrix value
+    M3 = 0.59999999999999998 	# Forward matrix value
+    IM0 = 0.60000000000000009 	# Inverse matrix value
+    IM1 = 0.79999999999999993 	# Inverse matrix value
+    IM2 = -0.80000000000000004 	# Inverse matrix value
+    IM3 = 0.60000000000000009 	# Inverse matrix value
+    Form = "Full" 	# Matrix storage form
+ End MatrixMap

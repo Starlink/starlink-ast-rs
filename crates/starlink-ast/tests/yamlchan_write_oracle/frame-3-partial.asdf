@@ -1,0 +1,11 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+  name: cube
+  axes_names: [CUBE3, y, CUBE3]
+  unit: [!unit/unit-1.0.0 '', !unit/unit-1.0.0 '', !unit/unit-1.0.0 Hz]
+  axis_physical_types: ['pos.x', 'Axis 3', 'Axis 3']
+...
+

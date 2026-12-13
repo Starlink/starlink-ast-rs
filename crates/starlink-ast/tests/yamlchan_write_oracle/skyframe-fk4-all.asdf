@@ -1,0 +1,39 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+frame: !<tag:stsci.edu:gwcs/celestial_frame-1.0.0>
+  name: fk4
+  axes_names: [lon, lat]
+  reference_frame: !<tag:astropy.org:astropy/coordinates/frames/fk4-1.0.0>
+    frame_attributes:
+      obstime: !time/time-1.1.0
+        value: 59032.125
+        format: mjd
+        scale: tdb
+        x: !unit/quantity-1.1.0
+          value: -5466432.445373469
+          unit: m
+        y: !unit/quantity-1.1.0
+          value: -2491196.7894518822
+          unit: m
+        z: !unit/quantity-1.1.0
+          value: 2148300.9462303012
+          unit: m
+      equinox: !time/time-1.1.0
+        value: 55197.0
+        format: mjd
+        scale: tdb
+        x: !unit/quantity-1.1.0
+          value: -5466432.445373469
+          unit: m
+        y: !unit/quantity-1.1.0
+          value: -2491196.7894518822
+          unit: m
+        z: !unit/quantity-1.1.0
+          value: 2148300.9462303012
+          unit: m
+  unit: [!unit/unit-1.0.0 deg, !unit/unit-1.0.0 deg]
+  axis_physical_types: ['pos.eq.ra', 'pos.eq.dec']
+...
+

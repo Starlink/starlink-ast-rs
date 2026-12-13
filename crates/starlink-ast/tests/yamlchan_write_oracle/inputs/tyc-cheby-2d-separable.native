@@ -1,0 +1,60 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "2-d coordinate system" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "WORLD" 	# Coordinate system domain
+#   Lbl1 = "Axis 1" 	# Label for axis 1
+#   Lbl2 = "Axis 2" 	# Label for axis 2
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "PIXEL" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+#         Lbl2 = "Axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "WORLD" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+#         Lbl2 = "Axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin ChebyMap 	# Chebyshev polynomial transformation
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          MPF1 = 3 	# Max. power of input 1 in any forward polynomial
+          MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+          NCF1 = 2 	# No. of coeff.s for forward polynomial 1
+          NCF2 = 1 	# No. of coeff.s for forward polynomial 2
+          CF1 = 1 	# Coeff 1 of forward polynomial 1
+          CF2 = 0.25 	# Coeff 2 of forward polynomial 1
+          CF3 = 1 	# Coeff 1 of forward polynomial 2
+          PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+          PF3 = 3 	# Power of i/p 1 for coeff 2 of fwd poly 1
+          PF6 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+       IsA PolyMap 	# Polynomial transformation
+          FSCL1 = -0.20000000000000001 	# Scale factor on input 1
+          FSCL2 = 1 	# Scale factor on input 2
+          FOFF1 = 1 	# Offset on input 1
+          FOFF2 = 0 	# Offset on input 2
+       End ChebyMap
+ End FrameSet
