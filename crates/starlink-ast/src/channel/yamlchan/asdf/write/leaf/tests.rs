@@ -310,6 +310,9 @@ fn projections_match_the_oracle() {
         // A WcsMap of more axes is written with permutations around the
         // projection, by the writer of a WcsMap.
         if map.nin() != 2 {
+            if name == "wcsmap-azp-3axis" {
+                assert_eq!(pv, [("mu", 2.0), ("gamma", 30.0)]);
+            }
             continue;
         }
         let proj = some(write_asdf_projection(
@@ -482,7 +485,8 @@ fn an_output_with_no_terms() {
 /// The Mappings given to `compose` and `concatenate` are written by the
 /// writer of a Mapping, and a `concatenate` named as a conversion between
 /// radians and degrees names them so: `wcsmap-tan` from two one-axis
-/// ZoomMaps on each side, only the first of which is named.
+/// ZoomMaps on each side. Only the first ZoomMap has an ID of its own, and
+/// the `concatenate`'s name names both.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn compounds_of_mappings_match_the_oracle() {
