@@ -1175,40 +1175,32 @@ pub(crate) fn zoom_map_merge(
     Some(imap1)
 }
 
-/// `map_merge` for a nominated `PermMap`, mirroring C `permmap.c::MapMerge`
-/// (1362-1373): a direct merge with the upper neighbor, then the rebuild into
-/// the PermMap's canonical stored form.
+/// `map_merge` for a nominated `PermMap`, C's `permmap.c` `MapMerge`
+/// (:776-1492): the run of PermMaps and UnitMaps adjacent to the nominated
+/// PermMap on both sides, in series or in parallel, is merged into one
+/// PermMap or UnitMap, and a PermMap alone is rebuilt in its canonical form
+/// when that is simpler.
 ///
-/// The CmpMap-past-PermMap swap is not here. C runs it from the nominated
-/// parallel CmpMap (`cmpmap.c:1816-2125`) and `permmap.c` never mentions
-/// `CmpMap` at all, so it lives in [`cmp_map_merge`].
+/// A nominated PermMap merges with nothing else: C swaps or merges it with a
+/// MatrixMap, WinMap, WcsMap or CmpMap from the other class's `MapMerge`.
 pub(crate) fn perm_map_merge(
     _perm: &PermMap,
     ctx: &mut MergeCtx,
     where_: usize,
     series: bool,
 ) -> Option<usize> {
-    if let Some(modified) = default_map_merge(ctx, where_, series) {
-        return Some(modified);
+    let is_run = |m: &DynMapping| m.as_any().is::<PermMap>() || m.as_any().is::<UnitMap>();
+    let mut imap1 = where_;
+    while imap1 >= 1 && is_run(&ctx.entry(imap1 - 1).0) {
+        imap1 -= 1;
     }
-
-    // C `permmap.c::MapMerge` rebuilds a nominated PermMap into its canonical
-    // stored form — dropping a now-redundant stored permutation array (→
-    // `OutCpy`/`InCpy`), clearing a set Invert flag, or collapsing to a
-    // UnitMap — and reports this as a simplification even when no neighbor
-    // merged (permmap.c:1362-1373). Mirror that here so the surrounding tree
-    // is reconstructed with the canonical leaf rather than the stored form.
-    let (m, eff_inv, _) = ctx.entry(where_);
-    let eff_inv = *eff_inv;
-    let canon = m
-        .as_any()
-        .downcast_ref::<PermMap>()?
-        .canonical_null_form(eff_inv)?;
-    // The rebuild resolves the applied direction into the permutation arrays,
-    // so the replacement enters the list forward with both flags cleared
-    // (C `(*invert_list)[imap1] = 0`, permmap.c:1420).
-    ctx.set_pair_single(where_, (canon, false, false));
-    Some(where_)
+    let mut imap2 = where_;
+    while imap2 + 1 < ctx.len() && is_run(&ctx.entry(imap2 + 1).0) {
+        imap2 += 1;
+    }
+    let new = PermMap::c_map_merge(&ctx.list, imap1, imap2, where_, series)?;
+    ctx.replace_range_with(imap1, imap2, new);
+    Some(imap1)
 }
 
 /// Per-class `map_merge` for a nominated `WcsMap`, mirroring the merge and
