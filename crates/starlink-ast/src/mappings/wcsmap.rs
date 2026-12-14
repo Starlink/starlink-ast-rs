@@ -783,25 +783,6 @@ impl WcsMap {
     ) -> AstResult<()> {
         let n = lon.len();
         let lat = &mut lat[..n];
-        self.project_slices(lon, lat, fwd, bad, lon_redo)?;
-        // An infinite coordinate is a number, as in C (wcsmap.c Map tests
-        // for AST__BAD only); a NaN its arithmetic makes is bad.
-        for v in lon.iter_mut().chain(lat.iter_mut()) {
-            *v = if v.is_nan() { bad } else { *v };
-        }
-        Ok(())
-    }
-
-    /// The projection of [`project_in_place_with`](WcsMap::project_in_place_with),
-    /// before a NaN result is made bad.
-    fn project_slices(
-        &self,
-        lon: &mut [f64],
-        lat: &mut [f64],
-        fwd: bool,
-        bad: f64,
-        lon_redo: bool,
-    ) -> AstResult<()> {
         // The WcsMap input and output values are normally in radians, but if
         // TPNTan has been cleared they are in degrees; WCSLIB always works in
         // degrees. `factor` scales the WcsMap input into radians
@@ -829,7 +810,14 @@ impl WcsMap {
                     if x == BAD_VALUE && y == BAD_VALUE {
                         (bad, bad)
                     } else {
-                        (x * to_output, y * to_output)
+                        // An infinite coordinate is a number, as in C
+                        // (wcsmap.c Map tests for AST__BAD only); a NaN its
+                        // arithmetic makes is bad.
+                        let (x, y) = (x * to_output, y * to_output);
+                        (
+                            if x.is_nan() { bad } else { x },
+                            if y.is_nan() { bad } else { y },
+                        )
                     }
                 },
             );
@@ -1150,8 +1138,15 @@ impl Mapping for WcsMap {
         // and latitude axes are projected in place.
         out.copy_from(&pts);
         let n = pts.npoint();
-        crate::mappings::nan_to_bad(self, forward, n, &mut out);
-        if self.proj == WcsProjection::Unknown {
+        let projected = self.proj != WcsProjection::Unknown;
+        for (axis, values) in out.axes_iter_mut().enumerate() {
+            if !projected || (axis != self.lonax && axis != self.latax) {
+                for v in &mut values[..n] {
+                    *v = if v.is_nan() { BAD_VALUE } else { *v };
+                }
+            }
+        }
+        if !projected {
             return Ok(());
         }
         let (olon, olat) = out.axis_pair_mut(self.lonax, self.latax);
@@ -1716,7 +1711,9 @@ fn inverse_finish(
         abslat = 90.0;
     }
     let (accepted, longitude) = range.decide(longitude);
-    if accepted && abslat <= 90.0 {
+    // A NaN latitude fails the test of its size; a NaN longitude, which
+    // arithmetic on an infinite coordinate can make, is bad too.
+    if accepted && abslat <= 90.0 && !longitude.is_nan() {
         (to_output * longitude, to_output * latitude)
     } else {
         (bad, bad)
