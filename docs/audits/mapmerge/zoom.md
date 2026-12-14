@@ -50,8 +50,8 @@ must discard the simplified record.
 | 23 | Absorb into a following MatrixMap by scaling its elements | zoommap.c:1081-1094 (fn MapMerge) | matrix.rs:1236-1250 (fn try_merge) | architecture | ported |
 | 24 | Absorb into a following WinMap by scaling its coefficients | zoommap.c:1095-1110 (fn MapMerge) | zoom.rs:354-368 (fn try_merge) | architecture | ported |
 | 25 | Absorb into a following ShiftMap, producing a WinMap | zoommap.c:1111-1137 (fn MapMerge) | zoom.rs:354-368 (fn try_merge) | architecture | ported |
-| 26 | If anything absorbed, annul the neighbor and the ZoomMap, and store the new Mapping over the neighbor with its Invert flag | zoommap.c:1139-1152 (fn MapMerge) | mappings/simplify.rs:1770-1775 (fn default_map_merge) | architecture | ported |
-| 27 | Shuffle the later Mappings down, clear the vacated element, decrement the count and return the lower of the two indices | zoommap.c:1154-1168 (fn MapMerge) | mappings/simplify.rs:1775-1776 (fn default_map_merge) | architecture | ported |
+| 26 | If anything absorbed, annul the neighbor and the ZoomMap, and store the new Mapping over the neighbor with its Invert flag | zoommap.c:1139-1152 (fn MapMerge) | mappings/simplify.rs:1762-1767 (fn default_map_merge) | architecture | ported |
+| 27 | Shuffle the later Mappings down, clear the vacated element, decrement the count and return the lower of the two indices | zoommap.c:1154-1168 (fn MapMerge) | mappings/simplify.rs:1767-1768 (fn default_map_merge) | architecture | ported |
 | 28 | Clear the returned result if an error occurred | zoommap.c:1172-1173 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
 | 29 | Return the result | zoommap.c:1175-1176 (fn MapMerge) | mappings/simplify.rs:1093-1097 (fn zoom_map_merge) | architecture | ported |
 | 30 | Setting or clearing Zoom clears the simplified record, both orientations | zoommap.c:1707 (fn astMAKE_CLEAR1),1713 (fn astMAKE_SET1) | zoom.rs:107-146 (fn set_zoom) | ceremony | ported |

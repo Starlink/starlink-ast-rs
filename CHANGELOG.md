@@ -192,6 +192,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: Simplifying merges the whole run of PermMaps and UnitMaps on both sides of a PermMap, as the C library does, so a UnitMap beside a PermMap in parallel, to its left, is merged with it where it was left as a parallel CmpMap; and a PermMap merged in parallel keeps bad an index that names none of its own coordinates, where it was moved onto a coordinate of the Mapping beside it, giving an inverse that fed an input from the wrong output.
 - `starlink-ast`: `MatrixMap::new` stores an infinite or NaN element of the matrix as `BAD_VALUE`, as the C library's MatrixMap does, before it builds the inverse, so such a matrix has no inverse and is written and dumped with a bad element, where the port kept the value; a matrix with no other element fails with `ErrorCode::Mtrmt`.
 - `starlink-ast`: an Object keeps the KeyMap of associated data a Native dump (or an XmlChan or FitsChan NATIVE dump) gives it, and writes it back as the C library does, where it was read and dropped; copying, inverting and simplifying keep it or lose it as in the C library.
   A KeyMap item on a Frame's Axis or a Region's PointSet is still dropped, and one that is a Table fails to load with `ErrorCode::Lderr`; the C library gives neither, so only an edited dump has one.

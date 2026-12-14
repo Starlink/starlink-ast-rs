@@ -708,13 +708,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_yamlchan_write.rs",
         "WRITE_READ_BACK_EXCLUDED",
-        8,
+        4,
         "documents of the write oracle the port reads back differently from C: \
-         four where the PermMap of a `constant` beside an `identity` is simplified \
-         differently (C merges a UnitMap and the PermMap into one PermMap, or has an \
-         input bad that the port feeds from an output), three where C's dump has an \
-         IsSimp the port's lacks, and size-chain-120, nested deeper than the \
-         port's reader admits (MAX_YAML_NESTING). Gated by \
+         three where C's dump has an IsSimp the port's lacks, and size-chain-120, \
+         nested deeper than the port's reader admits (MAX_YAML_NESTING). Gated by \
          excluded_read_backs_still_differ",
     ),
     (

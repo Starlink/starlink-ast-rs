@@ -561,28 +561,6 @@ fn compare_read_back(case: &Case) -> Result<Option<AnyObject>, String> {
 /// reason.
 const WRITE_READ_BACK_EXCLUDED: &[(&str, &str)] = &[
     (
-        "corpus-fix-inputs",
-        "a `concatenate` of an `identity` and a `constant`: C simplifies the UnitMap and \
-         the PermMap of the constant in parallel into one PermMap, the port leaves a \
-         parallel CmpMap of the two",
-    ),
-    (
-        "plain-permmap-one-constant",
-        "as corpus-fix-inputs, a UnitMap and the PermMap of a constant in parallel that C \
-         simplifies into one PermMap and the port does not",
-    ),
-    (
-        "plain-permmap-more-outputs",
-        "the PermMap C and the port simplify from `constant`s and an `identity` in \
-         parallel has its first input bad in C and fed from its third output in the port",
-    ),
-    (
-        "plain-permmap-constants",
-        "as plain-permmap-more-outputs, the first input of the PermMap simplified from \
-         `constant`s and `identity`s in parallel is bad in C and fed from an output in the \
-         port",
-    ),
-    (
         "pixsky-winmap-2",
         "the WinMap of an `affine` to a celestial frame carries IsSimp in C's dump and not \
          in the port's",
