@@ -865,4 +865,7 @@ assert!((lon[0] - lon2[0]).abs() < 1e-12 && (lat[0] - lat2[0]).abs() < 1e-12);
 # Ok::<(), starlink_ast::error::AstError>(())
 ```
 
-The C library reads only a `wcs`, and the port reads as it does, so the document written for a Frame or a Mapping that is not a FrameSet is not read back.
+The FrameSet read back transforms points as the one written does to the last few bits, since the write merges and simplifies Mappings, each step rounding once more; for a FrameSet from fine pixels to the sky its inverse magnifies that by the reciprocal of the pixel scale.
+Two kinds of document written are not read back.
+The C library reads only a `wcs`, and the port reads as it does, so the document written for a Frame or a Mapping that is not a FrameSet is refused.
+And a FrameSet whose transforms nest more deeply than a read admits, such as a chain of more than about 60 Mappings in series, is refused, where the C library reads it ([`MAX_YAML_WRITE_NESTING`](crate::constants::MAX_YAML_WRITE_NESTING)).
