@@ -1,7 +1,7 @@
 # YamlChan fixes on the C reference branch
 
 The port of the YamlChan ASDF writer was compared with the C library case by case (`crates/starlink-ast/tests/yamlchan_write_oracle/`), and every document C wrote was read back by C.
-Each defect that comparison found in C was fixed on the reference branch, in the 43 commits `ef9e3c8f..a5263afb` of `reference/starlink-ast`, and the port follows each.
+Each defect that comparison found in C was fixed on the reference branch, in the 52 commits `ef9e3c8f..734d68ef` of `reference/starlink-ast`, and the port follows each.
 This note lists them for the maintainer, grouped by what they change, one line each.
 The entries of `docs/issues/c-library-quirks.md` named after a commit hold the details: the C location, what was observed and the test that holds it.
 The defects still open, each with a question for the maintainer, are the YamlChan entries in the first section of that file.
@@ -41,6 +41,12 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `ed58908c` Match an `affine` or `rotate3d` only among Mappings in series, not among Mappings in parallel.
 - `ed58908c` A fixup of `ed58908c`.
 - `a5263afb` Check a CmpMap again for an ASDF transform once it is inverted: a mark left by one write changed a later write of the same CmpMap.
+- `d7ab7ea1` Mark after a failed ASDF match only the CmpMaps whose Mappings it searched, for the direction it searched them in: a component marked for the wrong direction, or never searched, was written differently as built, read from a Native dump, or after another write.
+- `543e5e81` Keep the custom inverse of a conversion between radians and degrees, or of an identity, in an ASDF step: such a step was cancelled, merged or removed, and its inverse lost.
+- `4cddbd61` Write each Frame axis's own default Symbol and Label: every axis with none set was given the default of the last such axis.
+- `b8663202` Write a vector of one element, and the steps of a FrameSet of one Frame, as a sequence, as the schemas require.
+- `90911314` Write the number of axes of a frame that lists no axis property as `naxes`, and read it: a FrameSet of one Frame read back with no axes.
+- `2e257883` Write a WcsMap's axes in its own order: a WcsMap whose longitude axis is not its first was written with its axes in another order.
 
 ## Reader fixes
 
@@ -51,6 +57,8 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `95bf93f0` Read a `celestial_frame` whose latitude axis comes first, which C read with an invalid permutation.
 - `7683f234` Read the `healpix` and `healpix_polar` projections, which C refused although it can read them.
 - `0bd2b965` Read the `barycentricmeanecliptic` reference frame, which C documented and refused.
+- `b49dac6d` Fold a PermMap with its custom inverse's own permutation and with the constants of both: the folded PermMap's inverse did not undo its forward transformation, and its constants were lost.
+- `734d68ef` Match the whole of an ASDF class name, not its start: a truncated class name such as `shif` was read as the class it starts.
 
 ## Test, corpus, documentation and build changes
 
@@ -60,5 +68,6 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `b0c6ee06` Say that reading `1e+20` as a number is an extension of YAML 1.1.
 - `f20cccc8` Describe all that `SimplifyAsdf` does, in its prologue.
 - `7683f234` A fixup of `7683f234`, to the YAML corpus README.
+- `ce4a698a` Test a conversion that cannot be merged into a custom inverse that is a `compose`, in `test_write_merged_scaling`.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus, and all but `4b58fac5` carry a news fragment; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.

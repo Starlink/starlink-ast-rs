@@ -13,9 +13,6 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
       axis_physical_types: ['custom:x0', 'custom:x1']
     transform: !transform/constant-1.4.0
       inverse: !transform/remap_axes-1.3.0
-        inverse: !transform/constant-1.4.0
-          value: .nan
-          dimensions: 2
         n_inputs: 1
         mapping: [0, 0]
       value: 1.0
@@ -23,7 +20,7 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
       name: world
-      axes_names: y0
-      unit: !unit/unit-1.0.0 pixel
-      axis_physical_types: 'custom:y0'
+      axes_names: [y0]
+      unit: [!unit/unit-1.0.0 pixel]
+      axis_physical_types: ['custom:y0']
 ...

@@ -1,7 +1,7 @@
 # YamlChan design: writing ASDF
 
 Project 2 of the three in [`2026-12-11-yamlchan-design.md`](2026-12-11-yamlchan-design.md), which this document sits under and does not repeat.
-C citations are `reference/starlink-ast/src/yamlchan.c` at pin `a5263afb`.
+C citations are `reference/starlink-ast/src/yamlchan.c` at pin `734d68ef`.
 
 ## Intent
 
@@ -11,7 +11,7 @@ Roman and gwcs support is improved afterwards, in step with C, starting from tha
 
 ## Goals
 
-- Every writer `Write` reaches for the ASDF encoding (:2248-2280): `WriteFrameSet`, `WriteFrame`, `WriteMapping`, every `WriteAsdf*`, `Write<Class>Map` and `WriteProxy*`, the CmpMap pattern matching (`IsAsdfTransform`, `FindAffine`, `FindRotate3d`, `FindDivide`) and `SimplifyAsdf` with `ExpandAsdf` and `MergeAsdf`.
+- Every writer `Write` reaches for the ASDF encoding (:2320-2352): `WriteFrameSet`, `WriteFrame`, `WriteMapping`, every `WriteAsdf*`, `Write<Class>Map` and `WriteProxy*`, the CmpMap pattern matching (`IsAsdfTransform`, `FindAffine`, `FindRotate3d`, `FindDivide`) and `SimplifyAsdf` with `ExpandAsdf` and `MergeAsdf`.
 - Output byte for byte what C writes, held by a capture of C's output for a set of Objects that reaches every writer and every branch a capture can reach.
 - Every document the port writes reads back, through the port's reader, to what C reads back from the same bytes, but for the named exceptions of `WRITE_READ_BACK_EXCLUDED` (revision 1).
 - An Object ASDF cannot hold writes nothing and returns `Ok(0)` with no error, as in C.
@@ -20,7 +20,7 @@ Roman and gwcs support is improved afterwards, in step with C, starting from tha
 ## Non-goals
 
 - The NATIVE encoding in either direction: project 3.
-  The emission layer is written so that project 3 can use it, but nothing of `WriteBegin` to `WriteString` (:19112-19910), `StoreYaml0K` or `Use` is ported here.
+  The emission layer is written so that project 3 can use it, but nothing of `WriteBegin` to `WriteString` (:19469-20267), `StoreYaml0K` or `Use` is ported here.
 - The libfyaml layout.
   C built with libfyaml writes different bytes; the port matches the libyaml build, as the reader's error corpus does.
 - The `#ASDF_STANDARD` line of upstream pull request 91: it arrives when the pin moves past it, and every capture is then recaptured.
@@ -56,13 +56,13 @@ Two further choices are made here.
 ### Module layout
 
 - `channel/yamlchan/emit.rs`: the emission layer.
-  A document writer over `libyaml-safer` with C's settings (line break LN, the Indent attribute, width and unicode left at libyaml's defaults; `%YAML 1.1`, one `%TAG`, explicit `---` and `...`), the `#ASDF 1.0.0` line written to the sink directly, C's splitting of the emitter's output into sink lines (`AstYamlWriter`, :6617), `FmtDouble` (:3627), and the walk of a KeyMap tree into events (`WriteValues`, `WriteYamlObject`, `WriteYamlEntry`, `StoreYaml*`).
+  A document writer over `libyaml-safer` with C's settings (line break LN, the Indent attribute, width and unicode left at libyaml's defaults; `%YAML 1.1`, one `%TAG`, explicit `---` and `...`), the `#ASDF 1.0.0` line written to the sink directly, C's splitting of the emitter's output into sink lines (`AstYamlWriter`, :6996), `FmtDouble` (:3699), and the walk of a KeyMap tree into events (`WriteValues`, `WriteYamlObject`, `WriteYamlEntry`, `StoreYaml*`).
 - `channel/yamlchan/asdf/write/`: the writers, beside the readers.
   `tree.rs` (`StartAsdfKeyMap`, `StartAsdfTransform`, `Store*`, `StoreKeyMap`, `GetName`, the tag table with the versions C writes), `leaf.rs` (the `WriteAsdf*` functions), `mappings.rs` (`WriteMapping` and the per-class writers, `WriteProxy*`, `AddR2D`), `patterns.rs` (`IsAsdfTransform` and the three finders), `frames.rs` (`WriteFrame`, `WriteAsdfFrame`, `WriteAsdfCelestialFrame`, `WriteAsdfBaseFrame`, `WriteAsdfStep`, `WriteAsdfWcs`, `WriteFrameSet`), `simplify.rs` (`SimplifyAsdf`, `ExpandAsdf`, `MergeAsdf`).
 
 ### Owned values where C mutates
 
-C's writer changes the Objects it is given: it sets Invert flags and restores them, sets the Proxy value `NOINV` on copies, and leaves `NOTASDF` on the caller's CmpMap and every CmpMap inside it after a failed pattern match (`SetNotAsdf`, :12553).
+C's writer changes the Objects it is given: it sets Invert flags and restores them, sets the Proxy value `NOINV` on copies, and leaves `NOTASDF` on the caller's CmpMap, and on each CmpMap inside it whose Mappings the failed pattern match searched, after that match (`SetNotAsdf`, :13007).
 The port's `write` takes the Object by shared reference and changes nothing in it.
 A temporary Invert becomes a direction passed down or a copy; `NOINV` and `NOTASDF` become arguments or per-write state.
 Whether C's lasting `NOTASDF` is visible to a caller (in a dump, or in a later write of the same Object) is settled by a probe in the first task; if it is, the difference is recorded in `docs/issues/c-library-quirks.md` and `PLAN.md` §6.
@@ -82,10 +82,11 @@ The module doc of `asdf/write/mod.rs` states the mapping before the first writer
   Such a Mapping cannot be written, and the write gives nothing and no error.
 - At pin `1341fe18` C writes a basic Frame of more than ten axes with the symbol, unit and label of every axis, where it wrote past the end of an array of ten.
 - At pin `459ccd91` a write that fails matching a CmpMap as one ASDF transform stops with that error, where C went on to annul component pointers it had not set.
-- At pin `a5263afb` C writes a `wcs` that transforms points as the FrameSet does, but for the two open defects below, after the fixes recorded as resolved in `docs/issues/c-library-quirks.md` (the scalings merged in the right direction and into a custom inverse, the name and inverse of a `compose` simplified to one transform, the direction of each Mapping on a path, the permutations of a `divide`, sequences matched only in series, a MatrixMap whose bad value stands for a lost inverse, a SkyFrame or PolyMap ASDF cannot describe giving 0, and a NOTASDF mark that records its direction); the reader reads frames of more than ten axes, a celestial frame whose latitude comes first, the HEALPix projections and `barycentricmeanecliptic`.
+- At pin `a5263afb` C writes a `wcs` that transforms points as the FrameSet does, but for the two defects fixed at `734d68ef`, after the fixes recorded as resolved in `docs/issues/c-library-quirks.md` (the scalings merged in the right direction and into a custom inverse, the name and inverse of a `compose` simplified to one transform, the direction of each Mapping on a path, the permutations of a `divide`, sequences matched only in series, a MatrixMap whose bad value stands for a lost inverse, a SkyFrame or PolyMap ASDF cannot describe giving 0, and a NOTASDF mark that records its direction); the reader reads frames of more than ten axes, a celestial frame whose latitude comes first, the HEALPix projections and `barycentricmeanecliptic`.
 - Any other defect is mirrored and recorded in `docs/issues/c-library-quirks.md`, with a companion test that holds the mirrored bytes.
   The capture confirmed projection parameters in the hash order of a KeyMap.
-- Two defects found by reading the oracle back are open and mirrored (revision 1): a FrameSet of one Frame with no axis properties is written with `steps` not a sequence and reads back with no axes, and a two-axis WcsMap whose latitude axis is first is written as if its longitude axis were (`WriteWcsMap`, :18563).
+- At pin `734d68ef` C marks after a failed pattern match only the CmpMaps whose Mappings it searched, for the direction it searched them in, so a document depends only on the Mapping written; keeps a conversion between radians and degrees, or an identity, that has a custom inverse; gives each axis of a Frame its own default Symbol and Label; writes a vector of one value, and the steps of a FrameSet of one Frame, as a sequence, and the number of axes of a frame that lists no axis property as `naxes`; writes a WcsMap whose longitude axis is not its first with its axes in its own order; and its reader takes `naxes`, folds a PermMap with its custom inverse's own permutation and constants, and matches the whole of a class name.
+- The two defects found by reading the oracle back (revision 1), a FrameSet of one Frame with no axis properties that read back with no axes and a two-axis WcsMap whose latitude axis is first written as if its longitude axis were, are among those fixed at `734d68ef` (revision 2).
   C's reader reads only a `wcs`, so the documents written for a Frame or a Mapping that is not a FrameSet read back, in C and the port, as `AST__NOTMP`.
 
 ### Limits
@@ -115,7 +116,7 @@ The builder finds which, and records any new limit in `constants.rs` and `PLAN.m
 ## Calls made in writing this, for the user to check
 
 - The port-only oracle rather than C corpus expectations ("Approaches", 2).
-- `write` never changes the Object written, where C leaves `NOTASDF` set; since `a5263afb` the mark records its direction, and changes no document.
+- `write` never changes the Object written, where C leaves `NOTASDF` set; since `a5263afb` the mark records its direction and since `734d68ef` it is set only on the CmpMaps searched, and it changes no document.
 - Defects other than crashes are mirrored.
 
 ## Revision history
@@ -127,3 +128,9 @@ A round trip of points was added to test 2: 333 of the 338 FrameSets read back t
 "C reads back what it writes" in "C's defects" was false for those two and is corrected.
 The writing tests of `testyamlchan.c` are ported under their C names (test 3); `test_native_encoding_roundtrip` alone waits for project 3, and four ported tests diverge from C in ways their file's header records.
 The C fixes `ef9e3c8f..a5263afb` are listed for the maintainer in `docs/issues/2026-12-13-yamlchan-c-fixes.md`.
+
+### Revision 2, 2026-12-13: the second defect round
+
+The pin moved to `734d68ef`, whose nine commits after `a5263afb` fix the defects listed under "C's defects" at that pin; the port follows each, and the write oracle has 641 cases.
+The read-back holds for 553 documents with 8 excluded, and the round trip of points for 346 of the 347 FrameSets read back, with `size-chain-120` excluded.
+The two open defects of revision 1 are fixed, and "Two defects ... are open and mirrored" is replaced.

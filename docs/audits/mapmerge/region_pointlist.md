@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/pointlist.c
 Rust: crates/starlink-ast/src/regions/pointlist.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin a5263afb
+Citations: verified against pin 734d68ef
 Extension points: classified
 
 Uncited C steps:

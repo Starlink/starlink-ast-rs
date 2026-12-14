@@ -708,9 +708,9 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_yamlchan_write.rs",
         "WRITE_READ_BACK_EXCLUDED",
-        9,
+        8,
         "documents of the write oracle the port reads back differently from C: \
-         five where the PermMap of a `constant` beside an `identity` is simplified \
+         four where the PermMap of a `constant` beside an `identity` is simplified \
          differently (C merges a UnitMap and the PermMap into one PermMap, or has an \
          input bad that the port feeds from an output), three where C's dump has an \
          IsSimp the port's lacks, and size-chain-120, nested deeper than the \
@@ -720,14 +720,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_yamlchan_write.rs",
         "TRANSFORM_ROUND_TRIP_EXCLUDED",
-        5,
+        1,
         "FrameSets whose read-back transforms points differently from the FrameSet \
-         written: corpus-constant and corpus-transforms_1d, a constant with an \
-         explicit inverse that C's reader folds into a PermMap with no constants; \
-         fs1-frame, one basic Frame that reads back with no axes; \
-         pixsky-wcsmap-tan-swapped, a WcsMap of two axes whose longitude is its \
-         second written as if it were its first; and size-chain-120, which the \
-         port does not read back. Gated by excluded_round_trips_still_differ",
+         written: size-chain-120, which the port does not read back. Gated by \
+         excluded_round_trips_still_differ",
     ),
     (
         "test_yamlchan_write.rs",

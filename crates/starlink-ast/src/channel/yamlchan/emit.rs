@@ -37,12 +37,12 @@
 //! [SortBy]: crate::keymap::SortBy
 //! [`SortBy::AgeDown`]: crate::keymap::SortBy::AgeDown
 
-// C: yamlchan.c at a5263afb. `WriteValues` :17883, `WriteYamlObject` :18431,
-// `WriteYamlEntry` :18570, `StartYamlDoc` :13266, `EndYamlDoc` :2422,
-// `StartYamlMapping` :13354, `StartYamlSequence` :13433, `StoreYaml0C` :13585,
-// `StoreYaml0D` :13995, `StoreYaml0I` :14062, `StoreYaml1C` :14196,
-// `StoreYaml1D` :14290, `StoreYaml1I` :14365, `FmtDouble` :3335,
-// `AstYamlWriter` :6617, `AstYamlEmitterError` :6419; the libyaml adapter is
+// C: yamlchan.c at 734d68ef. `WriteValues` :18227, `WriteYamlObject` :18775,
+// `WriteYamlEntry` :18915, `StartYamlDoc` :13560, `EndYamlDoc` :2494,
+// `StartYamlMapping` :13638, `StartYamlSequence` :13717, `StoreYaml0C` :13869,
+// `StoreYaml0D` :14279, `StoreYaml0I` :14346, `StoreYaml1C` :14482,
+// `StoreYaml1D` :14577, `StoreYaml1I` :14689, `FmtDouble` :3407,
+// `AstYamlWriter` :6693, `AstYamlEmitterError` :6495; the libyaml adapter is
 // yaml_backend.h :190-419.
 //
 // Only the ASDF encoding is ported: `StartYamlDoc` and `StartYamlMapping` take
@@ -95,19 +95,19 @@ pub(crate) const SEQ_SUFFIX: &str = "_SEQ";
 const CLASS: &str = "YamlChan";
 
 /// The prefix of a tag that is not given in full.
-// C: STSCI_TAG, yamlchan.c :455.
+// C: STSCI_TAG, yamlchan.c :523.
 const STSCI_TAG: &str = "tag:stsci.edu:";
 
 /// The prefix of a tag that is not given in full and starts with `astropy`.
-// C: ASTROPY_TAG, yamlchan.c :486.
+// C: ASTROPY_TAG, yamlchan.c :554.
 const ASTROPY_TAG: &str = "tag:astropy.org:";
 
 /// The tag of the root mapping of the document.
-// C: ROOT_TAG, yamlchan.c :489.
+// C: ROOT_TAG, yamlchan.c :557.
 const ROOT_TAG: &str = "tag:stsci.edu:asdf/core/asdf-1.1.0";
 
 /// The first line of an ASDF document.
-// C: ASDF_HEADER, yamlchan.c :492.
+// C: ASDF_HEADER, yamlchan.c :560.
 const ASDF_HEADER: &str = "#ASDF 1.0.0";
 
 /// The directives of the document: YAML 1.1, and `!` for the ASDF tags.
@@ -139,7 +139,7 @@ static DIRECTIVES: LazyLock<Option<(VersionDirective, Vec<TagDirective>)>> = Laz
 /// in the mantissa (`1.0e+20`, `3.0`).
 /// [`BAD_VALUE`] and NaN are written `.nan`, and the infinities `.inf` and
 /// `-.inf`.
-// C: yamlchan.c `FmtDouble` (:3627), with the 100-character buffer of every
+// C: yamlchan.c `FmtDouble` (:3699), with the 100-character buffer of every
 // caller (`StoreYaml0D`, `StoreYaml1D`), so `nc` is AST__DBL_DIG (17) and
 // the short-buffer branch is never taken.
 pub(crate) fn fmt_double(value: f64) -> String {
@@ -183,8 +183,8 @@ pub(crate) fn fmt_double(value: f64) -> String {
 ///
 /// The lines sent before an error stay in the sink, so an Object that cannot
 /// be written must be refused before this is called.
-// C: yamlchan.c `WriteValues` (:18257), `StartYamlDoc` (:13630) and
-// `EndYamlDoc` (:2503).
+// C: yamlchan.c `WriteValues` (:18601), `StartYamlDoc` (:13914) and
+// `EndYamlDoc` (:2575).
 pub(crate) fn write_values(
     base: &mut ChannelBase,
     indent: i32,
@@ -266,7 +266,7 @@ struct Out<'w> {
 impl Out<'_> {
     /// Emit `event`, reporting a refusal as [`ErrorCode::Lyaml`] with the
     /// emitter's description of the problem.
-    // C: `EMIT_CHECK` (yamlchan.c :473) and `AstYamlEmitterError` (:6722).
+    // C: `EMIT_CHECK` (yamlchan.c :541) and `AstYamlEmitterError` (:6798).
     fn emit(&mut self, event: Event) -> AstResult<()> {
         self.emitter.emit(event).map_err(|e| {
             AstError::new(
@@ -327,7 +327,7 @@ fn full_tag(tag: &str, astropy: bool) -> String {
 
 /// Start a block mapping, as the value of `key` if one is given and as a
 /// sequence element otherwise, with the tag `tag`.
-// C: yamlchan.c `StartYamlMapping` (:13718), ASDF encoding.
+// C: yamlchan.c `StartYamlMapping` (:14002), ASDF encoding.
 fn start_yaml_mapping(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) -> AstResult<()> {
     if let Some(key) = key {
         out.node_key(key)?;
@@ -343,7 +343,7 @@ fn start_yaml_mapping(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) -
 
 /// Start a block sequence, as the value of `key` if one is given and as a
 /// sequence element otherwise, with the tag `tag`.
-// C: yamlchan.c `StartYamlSequence` (:13797).
+// C: yamlchan.c `StartYamlSequence` (:14081).
 fn start_yaml_sequence(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) -> AstResult<()> {
     if let Some(key) = key {
         out.node_key(key)?;
@@ -363,7 +363,7 @@ fn start_yaml_sequence(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) 
 /// This and [`write_yaml_entry`] recurse once for each level of the KeyMaps
 /// written, so what they do at each level that does not recurse is done in
 /// functions of its own, outside their stack frames.
-// C: yamlchan.c `WriteYamlObject` (:18805).
+// C: yamlchan.c `WriteYamlObject` (:19162).
 fn write_yaml_object(out: &mut Out<'_>, key: Option<&str>, obj: &KeyMap) -> AstResult<()> {
     let (is_seq, entries) = start_yaml_object(out, key, obj)?;
     for entry in &entries {
@@ -413,7 +413,7 @@ fn end_yaml_node(out: &mut Out<'_>, is_seq: bool) -> AstResult<()> {
 
 /// Write the entry `kmkey` of `km` as the value of `yaml_key` if one is
 /// given, and as a sequence element otherwise.
-// C: yamlchan.c `WriteYamlEntry` (:18944). Every caller passes `kmkey` as
+// C: yamlchan.c `WriteYamlEntry` (:19301). Every caller passes `kmkey` as
 // C's `base` too, so the two are one argument here.
 fn write_yaml_entry(
     out: &mut Out<'_>,
@@ -543,7 +543,7 @@ fn string_key(yaml_key: Option<&str>) -> AstResult<&str> {
 
 /// Write a string scalar, single-quoted if `quote` is `true`, and tagged if
 /// `tag` is given.
-// C: yamlchan.c `StoreYaml0C` (:13949), with `set` non-zero.
+// C: yamlchan.c `StoreYaml0C` (:14233), with `set` non-zero.
 fn store_yaml_0c(
     out: &mut Out<'_>,
     yaml_key: Option<&str>,
@@ -586,7 +586,7 @@ fn number(out: &mut Out<'_>, text: &str) -> AstResult<()> {
 }
 
 /// Write a double scalar.
-// C: yamlchan.c `StoreYaml0D` (:14359), with `set` non-zero.
+// C: yamlchan.c `StoreYaml0D` (:14683), with `set` non-zero.
 fn store_yaml_0d(out: &mut Out<'_>, yaml_key: Option<&str>, value: f64) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
@@ -595,7 +595,7 @@ fn store_yaml_0d(out: &mut Out<'_>, yaml_key: Option<&str>, value: f64) -> AstRe
 }
 
 /// Write an integer scalar.
-// C: yamlchan.c `StoreYaml0I` (:14426), with `set` non-zero.
+// C: yamlchan.c `StoreYaml0I` (:14750), with `set` non-zero.
 fn store_yaml_0i(out: &mut Out<'_>, yaml_key: Option<&str>, value: i32) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
@@ -605,7 +605,7 @@ fn store_yaml_0i(out: &mut Out<'_>, yaml_key: Option<&str>, value: i32) -> AstRe
 
 /// Write strings as a flow sequence, each single-quoted if `quote` is `true`
 /// and tagged if `tag` is given.
-// C: yamlchan.c `StoreYaml1C` (:14560).
+// C: yamlchan.c `StoreYaml1C` (:14884).
 fn store_yaml_1c(
     out: &mut Out<'_>,
     yaml_key: Option<&str>,
@@ -631,7 +631,7 @@ fn store_yaml_1c(
 }
 
 /// Write doubles as a flow sequence.
-// C: yamlchan.c `StoreYaml1D` (:14654).
+// C: yamlchan.c `StoreYaml1D` (:14978).
 fn store_yaml_1d(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[f64]) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
@@ -644,7 +644,7 @@ fn store_yaml_1d(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[f64]) -> A
 }
 
 /// Write integers as a flow sequence.
-// C: yamlchan.c `StoreYaml1I` (:14729).
+// C: yamlchan.c `StoreYaml1I` (:15053).
 fn store_yaml_1i(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[i32]) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
@@ -661,7 +661,7 @@ fn store_yaml_1i(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[i32]) -> A
 /// The text after the last newline is held until a newline completes it;
 /// the caller writes whatever is held when the document ends.
 /// An error of the sink is kept, and ends the write.
-// C: yamlchan.c `AstYamlWriter` (:6920), the YamlChan's `writebuf` being
+// C: yamlchan.c `AstYamlWriter` (:6996), the YamlChan's `writebuf` being
 // `line` here.
 struct LineSink<'a> {
     base: &'a ChannelBase,
@@ -767,10 +767,19 @@ mod tests {
         }
     }
 
-    /// A vector string entry, with its quote and tag entries.
+    /// The entry marking the vector `key` of one value as a sequence.
+    // C: `MarkSequence`.
+    fn mark_sequence(km: &mut KeyMap, key: &str, nval: usize) {
+        if nval == 1 {
+            km.put_0i(&format!("{key}{SEQ_SUFFIX}"), 1, None).unwrap();
+        }
+    }
+
+    /// A vector string entry, with its sequence, quote and tag entries.
     // C: `Store1C`.
     fn put_strs(km: &mut KeyMap, key: &str, values: &[&str], quote: bool, tag: Option<&str>) {
         km.put_1c(key, values, None).unwrap();
+        mark_sequence(km, key, values.len());
         if quote {
             km.put_0i(&format!("{key}{QUOTE_SUFFIX}"), 1, None).unwrap();
         }
@@ -784,7 +793,9 @@ mod tests {
         let mut nd = node(Some("tag:stsci.edu:asdf/core/ndarray-1.0.0"));
         let mut data = seq();
         for (i, row) in rows.iter().enumerate() {
-            data.put_1d(&format!("data_{i}"), row, None).unwrap();
+            let key = format!("data_{i}");
+            data.put_1d(&key, row, None).unwrap();
+            mark_sequence(&mut data, &key, row.len());
         }
         put_km(&mut nd, "data", data);
         nd
@@ -794,6 +805,7 @@ mod tests {
     fn ndarray_1d(values: &[f64]) -> KeyMap {
         let mut nd = node(Some("tag:stsci.edu:asdf/core/ndarray-1.0.0"));
         nd.put_1d("data", values, None).unwrap();
+        mark_sequence(&mut nd, "data", values.len());
         nd
     }
 
@@ -836,17 +848,14 @@ mod tests {
         step
     }
 
-    /// A GWCS `wcs` with an empty name, which C always quotes, of `steps`:
-    /// one step is stored as a scalar entry and so written as a mapping,
-    /// several as a sequence.
+    /// A GWCS `wcs` with an empty name, which C always quotes, of `steps`,
+    /// a sequence however many there are.
     fn wcs(steps: Vec<KeyMap>) -> KeyMap {
         let mut wcs = node(Some(&format!("{GWCS}wcs-1.0.0")));
         put_str(&mut wcs, "name", "", true, None);
-        if steps.len() == 1 {
-            put_km(&mut wcs, "steps", steps.into_iter().next().unwrap());
-        } else {
-            put_kms(&mut wcs, "steps", steps);
-        }
+        let nstep = steps.len();
+        put_kms(&mut wcs, "steps", steps);
+        mark_sequence(&mut wcs, "steps", nstep);
         wcs
     }
 
@@ -854,6 +863,14 @@ mod tests {
     fn frame(name: &str) -> KeyMap {
         let mut frame = node(Some(&format!("{GWCS}frame-1.0.0")));
         put_str(&mut frame, "name", name, false, None);
+        frame
+    }
+
+    /// A basic GWCS `frame` named `name` of one axis that lists no axis
+    /// property, so gives its number of axes.
+    fn frame_1d(name: &str) -> KeyMap {
+        let mut frame = frame(name);
+        frame.put_0i("naxes", 1, None).unwrap();
         frame
     }
 
@@ -1182,8 +1199,8 @@ mod tests {
         put_km(&mut poly, "coefficients", ndarray_1d(&coeffs));
         let first = format!("pixel{}", "x".repeat(pad));
         wcs(vec![
-            step(frame(&first), Some(poly)),
-            step(frame("world"), None),
+            step(frame_1d(&first), Some(poly)),
+            step(frame_1d("world"), None),
         ])
     }
 
@@ -1218,8 +1235,8 @@ mod tests {
             chain = compound("compose", vec![chain, scale(2.0 * j + 3.0)]);
         }
         let doc = wcs(vec![
-            step(frame("pixel"), Some(chain)),
-            step(frame("world"), None),
+            step(frame_1d("pixel"), Some(chain)),
+            step(frame_1d("world"), None),
         ]);
         assert_matches("size-chain-120", &written(2, "wcs", &doc));
     }
@@ -1312,18 +1329,18 @@ mod tests {
     }
 
     /// `corpus-alias`: one-dimensional frames, whose axis name, tagged unit
-    /// and quoted physical type are scalar strings.
+    /// and quoted physical type are sequences of one string.
     #[test]
     #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-    fn scalar_strings_match_the_oracle() {
+    fn one_string_sequences_match_the_oracle() {
         let frame1d = |name: &str, axis: &str| {
             let mut frame = frame(name);
-            put_str(&mut frame, "axes_names", axis, false, None);
-            put_str(&mut frame, "unit", "pixel", false, Some(UNIT));
-            put_str(
+            put_strs(&mut frame, "axes_names", &[axis], false, None);
+            put_strs(&mut frame, "unit", &["pixel"], false, Some(UNIT));
+            put_strs(
                 &mut frame,
                 "axis_physical_types",
-                &format!("custom:{axis}"),
+                &[&format!("custom:{axis}")],
                 true,
                 None,
             );

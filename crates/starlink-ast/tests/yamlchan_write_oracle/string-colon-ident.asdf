@@ -8,10 +8,12 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
       name: pixel
+      naxes: 1
     transform: !transform/scale-1.2.0
       name: a:b
       factor: 2.0
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
       name: world
+      naxes: 1
 ...

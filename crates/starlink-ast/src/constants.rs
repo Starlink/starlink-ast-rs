@@ -192,21 +192,23 @@ pub const MAX_YAML_WRITE_STEP_DEPTH: usize = MAX_YAML_WRITE_NESTING + 6;
 pub const MAX_YAML_MAPPINGS: usize = MAX_YAML_MAPPING_NESTING;
 
 /// The most axes a frame read by a [`YamlChan`](crate::YamlChan) may take
-/// from the transform it follows or precedes.
+/// from its `naxes` property or from the transform it follows or precedes.
 ///
 /// A GWCS frame that lists no axis names, units, physical types or axis
-/// order has as many axes as the transform beside it gives, and that can be
-/// up to [`MXAXES`] from a single value, such as the `n_dims` of an
-/// `identity`.
+/// order has as many axes as its `naxes` gives, or failing that as the
+/// transform beside it gives, and either can be up to [`MXAXES`] from a
+/// single value, such as the `n_dims` of an `identity`.
 /// A frame whose axes would number more fails to read with
 /// `ErrorCode::Yaml` before it is made, rather than allocating a Frame of
 /// tens of thousands of axes for each step.
-/// The read simplifies that transform, counting each of its inputs and
-/// outputs against [`MAX_YAML_SIMPLIFIED_VALUES`], so this limit refuses no
-/// document that would otherwise be read.
+/// The read simplifies the transform beside a frame, counting each of its
+/// inputs and each of its outputs against [`MAX_YAML_SIMPLIFIED_VALUES`], so
+/// a transform of more than half that many axes is refused anyway, and this
+/// limit refuses no document with such a transform that would otherwise be
+/// read.
 /// A frame that lists its axis properties may have any number of axes.
 /// The C library has no such limit.
-pub const MAX_YAML_FRAME_AXES: usize = MAX_YAML_SIMPLIFIED_VALUES;
+pub const MAX_YAML_FRAME_AXES: usize = MAX_YAML_SIMPLIFIED_VALUES / 2;
 
 /// The most a [`YamlChan`](crate::YamlChan) read may give the simplifications
 /// it makes, counted in values.

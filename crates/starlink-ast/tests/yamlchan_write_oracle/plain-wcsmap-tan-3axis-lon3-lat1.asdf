@@ -1,0 +1,72 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: pixel
+      naxes: 3
+    transform: !transform/compose-1.2.0
+      forward:
+      - !transform/compose-1.2.0
+        forward:
+        - !transform/concatenate-1.2.0
+          name: AST__DR2D
+          forward:
+          - !transform/scale-1.2.0
+            name: AST__DR2D
+            factor: 57.295779513082323
+          - !transform/concatenate-1.2.0
+            name: AST__DR2D
+            forward:
+            - !transform/scale-1.2.0
+              name: AST__DR2D
+              factor: 57.295779513082323
+            - !transform/scale-1.2.0
+              name: AST__DR2D
+              factor: 57.295779513082323
+        - !transform/compose-1.2.0
+          forward:
+          - !transform/compose-1.2.0
+            forward:
+            - !transform/remap_axes-1.3.0
+              inverse: !transform/remap_axes-1.3.0
+                n_inputs: 3
+                mapping: [1, 2, 0]
+              n_inputs: 3
+              mapping: [2, 0, 1]
+            - !transform/concatenate-1.2.0
+              forward:
+              - !transform/gnomonic-1.2.0
+                direction: pix2sky
+              - !transform/identity-1.2.0
+                n_dims: 1
+          - !transform/remap_axes-1.3.0
+            inverse: !transform/remap_axes-1.3.0
+              n_inputs: 3
+              mapping: [2, 0, 1]
+            n_inputs: 3
+            mapping: [1, 2, 0]
+      - !transform/concatenate-1.2.0
+        name: AST__DD2R
+        forward:
+        - !transform/scale-1.2.0
+          name: AST__DD2R
+          factor: 0.017453292519943295
+        - !transform/concatenate-1.2.0
+          name: AST__DD2R
+          forward:
+          - !transform/scale-1.2.0
+            name: AST__DD2R
+            factor: 0.017453292519943295
+          - !transform/scale-1.2.0
+            name: AST__DD2R
+            factor: 0.017453292519943295
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: world
+      naxes: 3
+...
