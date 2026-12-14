@@ -12,7 +12,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::mappings::{Mapping, substitute_nan_to_bad_in_place};
+use crate::mappings::{Mapping, nonfinite_to_bad_in_place};
 use crate::pal;
 
 /// The result of [`Mapping::quad_approx`].
@@ -77,7 +77,7 @@ pub(crate) fn quad_approx<M: Mapping + ?Sized>(
     }
 
     let mut pset2 = map.transform(&pset1, true)?;
-    substitute_nan_to_bad_in_place(&mut pset2);
+    nonfinite_to_bad_in_place(&mut pset2);
 
     let mut coeffs = vec![BAD_VALUE; 6 * nout];
     let mut fitted = true;

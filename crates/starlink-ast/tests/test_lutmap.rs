@@ -688,20 +688,24 @@ fn lutmap_has_been_simplified_respected() {
 // Inf handling
 // ---------------------------------------------------------------------------
 
+/// An infinite input is a number, as in the C library: linear interpolation
+/// extrapolates from the end entries to an infinity, the inverse gives an
+/// infinity, and nearest-neighbor interpolation finds no entry and gives a
+/// bad value. The values are those the C library gives for the same table.
 #[test]
-fn lutmap_treats_inf_as_bad() {
+fn lutmap_takes_inf_as_a_number() {
     let lut = vec![0.0, 1.0, 2.0, 3.0];
     let lm = LutMap::new(&lut, 0.0, 1.0).unwrap();
-
-    // Inf input should produce BAD output
-    let pts = PointSet::from_rows([[f64::INFINITY]]);
+    let pts = PointSet::from_rows([[f64::INFINITY], [f64::NEG_INFINITY]]);
     let out = lm.transform(&pts, true).unwrap();
-    assert_eq!(out.point(0)[0], BAD_VALUE);
+    assert_eq!(out.axis(0), [f64::INFINITY, f64::NEG_INFINITY]);
+    let out = lm.transform(&pts, false).unwrap();
+    assert_eq!(out.axis(0), [f64::INFINITY, f64::NEG_INFINITY]);
 
-    // Negative Inf too
-    let pts_neg = PointSet::from_rows([[f64::NEG_INFINITY]]);
-    let out_neg = lm.transform(&pts_neg, true).unwrap();
-    assert_eq!(out_neg.point(0)[0], BAD_VALUE);
+    let mut nearest = lm.clone();
+    nearest.set_interp(LutInterp::Nearest);
+    let out = nearest.transform(&pts, true).unwrap();
+    assert_eq!(out.axis(0), [BAD_VALUE, BAD_VALUE]);
 }
 
 /// Infinite and NaN entries are stored as bad values, as C's `astInitLutMap`

@@ -395,6 +395,11 @@ impl Mapping for UnitNormMap {
             }
         }
 
+        // An infinite coordinate is a number, as in C; where its arithmetic
+        // gives NaN (an infinite largest offset over itself), the output is
+        // bad.
+        let npoint = pts.npoint();
+        crate::mappings::nan_to_bad(self, forward, npoint, &mut out);
         Ok(())
     }
 

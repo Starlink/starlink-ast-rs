@@ -33,7 +33,7 @@ use crate::coords::PointSet;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::resample::kernels::{self, Builtin, KernelFn};
 use crate::mappings::resample::matrix_det;
-use crate::mappings::{DynMapping, Mapping, substitute_nan_to_bad_in_place};
+use crate::mappings::{DynMapping, Mapping, nonfinite_to_bad_in_place};
 use crate::pixel::RebinValue;
 
 /// The pixel spreading scheme of [`rebin`].
@@ -1395,7 +1395,7 @@ impl<T: RebinValue> Rebinner<'_, '_, T> {
                 }
             }
             let mut pset_out = self.map.transform(&pset_in, true)?;
-            substitute_nan_to_bad_in_place(&mut pset_out);
+            nonfinite_to_bad_in_place(&mut pset_out);
             let v = pset_out.view();
             for (coord_out, column) in coords.iter_mut().enumerate() {
                 for (point, c) in column.iter_mut().enumerate() {

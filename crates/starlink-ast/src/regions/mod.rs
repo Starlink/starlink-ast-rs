@@ -1402,12 +1402,11 @@ pub trait Region: Frame + Mapping + AsDynRegion {
         let nax = lbnd.len();
         let bfrm = self.get_region_frameset().base().snapshot();
         for i in 0..nax {
-            // C tests the two bounds asymmetrically (`region.c:3564`): an axis is
+            // C tests the two bounds asymmetrically (`region.c:3704`): an axis is
             // unbounded when its upper bound is `+DBL_MAX` or its lower bound is
-            // `-DBL_MAX`. `AST__BAD` *is* `-DBL_MAX`, so `is_bad(lbnd[i])` already
-            // covers the lower half; the upper half needs its own test because
-            // `+DBL_MAX` is an ordinary finite number.
-            if !is_bad(ubnd[i]) && !is_bad(lbnd[i]) && ubnd[i] != f64::MAX && lbnd[i] != -f64::MAX {
+            // `-DBL_MAX` (which is `AST__BAD`). An infinite bound is a number, and
+            // the bounds made from it can be infinite or NaN, as in C.
+            if ubnd[i] != f64::MAX && lbnd[i] != -f64::MAX {
                 let mut hw = (0.5e-6 * (ubnd[i] - lbnd[i])).abs();
                 let c = 0.5 * (ubnd[i] + lbnd[i]);
                 if hw == 0.0 {

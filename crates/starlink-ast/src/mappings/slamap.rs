@@ -1536,6 +1536,11 @@ impl Mapping for SlaMap {
             }
         }
 
+        // An infinite coordinate is a number, as in C (slamap.c TRAN_ARRAY
+        // tests for AST__BAD only); a NaN its arithmetic makes is bad.
+        for v in oa.iter_mut().chain(od.iter_mut()) {
+            *v = if v.is_nan() { BAD_VALUE } else { *v };
+        }
         Ok(())
     }
 

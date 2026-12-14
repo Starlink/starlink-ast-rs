@@ -91,7 +91,7 @@ lives once.
 | 51 | Allocate memory to store the bounds of the returned Interval | interval.c:1421-1424 (fn MergeInterval) | -- | ceremony | n/a: a `Vec` grows as the bounds are appended |
 | 52 | Get the bounds from the Interval into its part of those arrays | interval.c:1425-1431 (fn MergeInterval) | interval.rs:1661-1662 (fn region_merge) | architecture | ported |
 | 53 | Copy the center and corner from the supplied Box into the other part | interval.c:1432-1442 (fn MergeInterval) | interval.rs:1660 (fn region_merge) | architecture | ported |
-| 54 | Convert those center and corner positions into upper and lower bounds, swapping any pair the conversion inverts | interval.c:1443-1454 (fn MergeInterval) | box_region.rs:980 (fn reg_base_box) | architecture | ported |
+| 54 | Convert those center and corner positions into upper and lower bounds, swapping any pair the conversion inverts | interval.c:1443-1454 (fn MergeInterval) | box_region.rs:993 (fn reg_base_box) | architecture | ported |
 | 55 | Create the new Interval, initially with no uncertainty | interval.c:1455-1458 (fn MergeInterval) | merge_util.rs:163-167 (fn finish_region_merge) | architecture | ported |
 | 56 | Free the bounds arrays | interval.c:1459-1462 (fn MergeInterval) | -- | ceremony | n/a: owned values are dropped |
 | 57 | Now attempt to merge with a NullRegion, giving an Interval; the NullRegion must be negated and the Interval must not | interval.c:1463-1466 (fn MergeInterval) | interval.rs:1665-1669 (fn region_merge) | architecture | ported |
@@ -229,7 +229,7 @@ reduces to, and `astRegOverlay` never installs an uncertainty of its own — its
 only uncertainty action is to *clear* one (`region.c:10252 (fn RegOverlay)`) — so a
 Box built without it stays without it. The port passes the same Region
 (`interval.rs:826-832 (fn simplify_remapped)`), read through `get_unc_frm`
-(`regions/mod.rs:1464 (fn get_unc_frm)`), which is `astGetUncFrm`.
+(`regions/mod.rs:1463 (fn get_unc_frm)`), which is `astGetUncFrm`.
 
 ## Rows 113 and 114 — "was it simplified?"
 

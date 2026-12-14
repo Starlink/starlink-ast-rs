@@ -32,6 +32,8 @@ mod test_dssmap;
 mod test_equal;
 #[path = "../test_grismmap.rs"]
 mod test_grismmap;
+#[path = "../test_infinity_oracle.rs"]
+mod test_infinity_oracle;
 #[path = "../test_intramap.rs"]
 mod test_intramap;
 #[path = "../test_is_linear.rs"]

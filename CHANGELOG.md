@@ -136,8 +136,15 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Changed
 
-- `starlink-ast`: WinMap, ShiftMap and ZoomMap transforms, PermMap's copying of an input, and the merges of WinMaps in a simplification treat an infinite shift, scale or coordinate as a number, as the C library does, where they made it bad; a coordinate is bad if it is `BAD_VALUE` or NaN, and a NaN result, such as infinity less infinity, is bad.
+- `starlink-ast`: every Mapping's transform, rate and the merges of terms in a simplification treat an infinite coordinate, shift, scale, matrix element or constant as a number, as the C library does, where they made it bad; a coordinate is bad if it is `BAD_VALUE` or NaN, and a NaN result, such as infinity less infinity or infinity times zero, is bad.
+  Where the C library itself takes a non-finite value to be bad (a WinMap's corners, a MatrixMap's or LutMap's elements when it is made, the results of a SpecMap or DssMap), so does the port.
+  `transform_nan_protocol` gives the same results as `transform`: it no longer makes an infinite input bad, and keeps an infinite output.
+  A Region on the sky given an infinite longitude takes it to be outside, where the C library never returns.
+  A Region with an infinite defining point is equal to itself, and its default uncertainty is made from its infinite bounds, as in the C library; a Polygon counts a bad point it is asked to pin as on its boundary, as the C library does.
+  A PolyMap's iterative inverse of a bad target gives the infinity the C library's iteration gives, where it gave `BAD_VALUE`.
+  A PermMap's infinite constant, a SelectorMap's infinite `BadVal` and a TimeMap's infinite argument are written to a Native dump as `inf`, as the C library writes them, which the Native reader refuses, as the C library's does; they were written as bad.
   An ASDF `affine` with an infinite translation that a YamlChan reads, for example, now gives an infinite output, as in the C library.
+- `starlink-ast`: a WcsMap no longer passes a NaN input on an axis it does not project, or on any axis of a WcsMap with no projection, through to its output; it gives `BAD_VALUE`.
 - `starlink-ast`: `regions::mask` no longer copies the whole data array when it masks the outside of a Region or the inside of a negated one.
   It classifies the pixel centers within the Region's bounding box about 260000 at a time, whole planes along the last axis, and writes into the supplied array, so its workspace is a fixed size however large the array, as the C library at `8f08a9bd` does; the Region is simplified once when there is more than one chunk.
 - `starlink-ast`: `PolyMap::set_tol_inverse` and `ChebyMap::set_tol_inverse` return `AstResult<()>`, failing with `ErrorCode::Attin` for a value that is not positive and finite, as the C library at `73965fec` refuses one; `set_niter_inverse` takes a `usize`, so the negative count the C library refuses cannot be passed.

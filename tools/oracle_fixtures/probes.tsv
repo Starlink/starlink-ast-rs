@@ -65,6 +65,7 @@ frameset_variants_probe	make	tools	-	-	crates/starlink-ast/tests/frameset_varian
 grf3d_log_probe	grf3dlog	build	-	-	crates/starlink-ast/tests/grf3d_log_oracle/cases.rs	-
 grf_log_probe	grflog	tools	-	-	crates/starlink-ast/tests/grf_log_oracle/cases.rs	-
 ident_probe	make	tools	-	-	crates/starlink-ast/tests/ident_oracle/cases.rs	-
+infinity_probe	make	tools	-	-	crates/starlink-ast/tests/infinity_oracle/cases.rs	-
 integrity_probe	make	tools	-	-	crates/starlink-ast/tests/integrity_oracle/cases.rs	-
 intramap_probe	make	tools	-	-	crates/starlink-ast/tests/intramap_oracle/cases.rs	-
 line_geometry_probe	plain	tools	-	-	crates/starlink-ast/tests/line_geometry_oracle/cases.rs	-
@@ -97,7 +98,7 @@ plot_methods_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_methods_oracl
 plot_native_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_native_oracle/cases.rs	-
 plot_text_probe	grflog	build	-	-	crates/starlink-ast/tests/plot_text_oracle/cases.rs	-
 poly_bad_probe	make	tools	-	-	crates/starlink-ast/tests/poly_bad_oracle/cases.rs	-
-poly_iter_inverse_probe	make	tools	-	-	crates/starlink-ast/tests/poly_iter_inverse_oracle/cases.rs	-inf written as BAD_VALUE after capture
+poly_iter_inverse_probe	make	tools	-	-	crates/starlink-ast/tests/poly_iter_inverse_oracle/cases.rs	-
 rate_probe	make	tools	-	-	crates/starlink-ast/tests/rate_oracle/cases.rs	-
 rebin_probe	make	tools	AST_REPLACE_NAN=1	-	crates/starlink-ast/tests/rebin_oracle/cases.rs	-
 rebinseq_probe	make	tools	AST_REPLACE_NAN=1	-	crates/starlink-ast/tests/rebinseq_oracle/cases.rs	-

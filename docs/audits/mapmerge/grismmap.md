@@ -16,7 +16,7 @@ C's `MapMerge` body runs `grismmap.c:1216-1294 (fn MapMerge)` and is thin: it as
 comes back. The rule itself lives in `CanMerge`
 (`grismmap.c:501-637 (fn CanMerge)`), so both are audited here.
 
-`GrismMap::map_merge` (`grismmap.rs:909-916 (fn map_merge)`) delegates to
+`GrismMap::map_merge` (`grismmap.rs:913-920 (fn map_merge)`) delegates to
 `simplify::grism_map_merge` (`mappings/simplify.rs:3153-3171 (fn grism_map_merge)`),
 whose per-pair body is
 `grism_zoom_merge_at` (`mappings/simplify.rs:3067-3127 (fn grism_zoom_merge_at)`).
@@ -40,10 +40,10 @@ whose per-pair body is
 | 15 | Check the global error status and bail out | grismmap.c:514-515 (fn CanMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 16 | Initialize the GrismMap pointer and the invert flag to silence compiler warnings | grismmap.c:517-520 (fn CanMerge) | -- | ceremony | n/a: the Rust locals are initialized where they are declared |
 | 17 | Initialize the adjacent ZoomMap's factor to mean "none found" | grismmap.c:522-524 (fn CanMerge) | -- | ceremony | n/a: each pattern reads its own zoom factor inside the branch that matched, so there is no sentinel spanning the branches |
-| 18 | If the first Mapping is a GrismMap | grismmap.c:526-529 (fn CanMerge) | mappings/simplify.rs:3073 (fn grism_zoom_merge_at), grismmap.rs:935 (fn try_merge) | architecture | ported |
-| 19 | Two GrismMaps merge to a UnitMap when one is the inverse of the other | grismmap.c:530-534 (fn CanMerge) | grismmap.rs:935 (fn try_merge) | architecture | ported |
-| 20 | Check that the two GrismMaps describe the same grism (`SameGrism`: every attribute within a relative tolerance, the order exactly) and that they are applied in opposite senses | grismmap.c:535-537 (fn CanMerge) | grismmap.rs:936-937 (fn try_merge), via grismmap.rs:720 (fn same_grism) | architecture | ported |
-| 21 | Replace the pair with a UnitMap only if the first GrismMap gives values: `k1`, `k2` and `k3` defined and `k2` not zero, since a pair that is bad everywhere is not the identity | grismmap.c:539-549 (fn CanMerge) | grismmap.rs:938-943 (fn try_merge) | architecture | ported |
+| 18 | If the first Mapping is a GrismMap | grismmap.c:526-529 (fn CanMerge) | mappings/simplify.rs:3073 (fn grism_zoom_merge_at), grismmap.rs:939 (fn try_merge) | architecture | ported |
+| 19 | Two GrismMaps merge to a UnitMap when one is the inverse of the other | grismmap.c:530-534 (fn CanMerge) | grismmap.rs:939 (fn try_merge) | architecture | ported |
+| 20 | Check that the two GrismMaps describe the same grism (`SameGrism`: every attribute within a relative tolerance, the order exactly) and that they are applied in opposite senses | grismmap.c:535-537 (fn CanMerge) | grismmap.rs:940-941 (fn try_merge), via grismmap.rs:720 (fn same_grism) | architecture | ported |
+| 21 | Replace the pair with a UnitMap only if the first GrismMap gives values: `k1`, `k2` and `k3` defined and `k2` not zero, since a pair that is bad everywhere is not the identity | grismmap.c:539-549 (fn CanMerge) | grismmap.rs:942-947 (fn try_merge) | architecture | ported |
 | 22 | A GrismMap followed by a non-GrismMap merges only if the GrismMap is un-inverted, so its output is the wavelength | grismmap.c:552-560 (fn CanMerge) | mappings/simplify.rs:3073-3076 (fn grism_zoom_merge_at) | architecture | ported |
 | 23 | Note that the merged Mapping will not need inverting | grismmap.c:561-564 (fn CanMerge) | mappings/simplify.rs:3090 (fn grism_zoom_merge_at) | architecture | ported |
 | 24 | Require the second Mapping to be a ZoomMap, and take its zoom factor at the right Invert setting | grismmap.c:565-575 (fn CanMerge) | mappings/simplify.rs:3074-3087 (fn grism_zoom_merge_at) | architecture | ported |
@@ -74,7 +74,7 @@ ZoomMap case lives in `grism_zoom_merge_at` because C's rule is
 order-sensitive — an un-inverted GrismMap must come *before* the ZoomMap, and the
 mirror case is re-expressed into that form — and `try_merge` is called without
 telling the callee which side of the pair it is. The comment at
-`grismmap.rs:948-951 (fn try_merge)` records that.
+`grismmap.rs:952-955 (fn try_merge)` records that.
 
 ## Rows 6 and 7 — the order is observable
 

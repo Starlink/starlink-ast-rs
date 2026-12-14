@@ -609,9 +609,10 @@ fn an_inverted_non_square_matrixmap_equals_its_copy() {
     assert!(!m.equal(&other));
 }
 
-/// A diagonal MatrixMap over a long array: a bad, NaN or infinite input
-/// gives a bad output, and a finite input whose product overflows gives the
-/// infinite product, wherever in the array they fall.
+/// A diagonal MatrixMap over a long array: a bad or NaN input gives a bad
+/// output, an infinite input gives its product with the element (bad for a
+/// zero element, whose product is NaN), and a finite input whose product
+/// overflows gives the infinite product, wherever in the array they fall.
 #[test]
 fn matrix_diagonal_long_array_with_non_finite_inputs() {
     let diag = [2.0, 0.0, 1e300];
@@ -637,7 +638,10 @@ fn matrix_diagonal_long_array_with_non_finite_inputs() {
     for i in 0..n {
         for (a, &d) in diag.iter().enumerate() {
             let v = value(a, i);
-            let want = if v == BAD_VALUE || !v.is_finite() {
+            // C's diagonal kernel tests only for the bad value, so an
+            // infinite input is multiplied too; a NaN input, and the NaN of
+            // infinity times zero, are bad.
+            let want = if v == BAD_VALUE || (d * v).is_nan() {
                 BAD_VALUE
             } else {
                 d * v

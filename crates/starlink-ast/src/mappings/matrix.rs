@@ -17,7 +17,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{MXLOADEL, Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, ast_equal_rel, is_bad};
+use super::helpers::{ast_equal, ast_equal_rel, is_bad, is_bad_or_nonfinite};
 use super::perm::PermMap;
 use super::unit::UnitMap;
 use super::winmap::WinMap;
@@ -29,7 +29,9 @@ const BLOCK: usize = 64;
 /// One output axis of a full matrix with few input axes: `out[i]` is the
 /// sum over the inputs, in order, of coefficient times value, or BAD when an
 /// input with a non-zero coefficient is BAD (a BAD input through a zero
-/// coefficient is ignored). With the input axes known, each point's sum
+/// coefficient is ignored) or the sum is NaN. An infinite input is a number,
+/// as in C: through a zero coefficient it makes the sum NaN, and so BAD,
+/// where C's sum is NaN. With the input axes known, each point's sum
 /// unrolls and the loop over points vectorizes. Adding 0.0 for a BAD input
 /// leaves the sum unchanged, since it is never -0.0.
 ///
@@ -53,7 +55,7 @@ macro_rules! full_row_fixed {
                 bad |= v_bad & (coeffs[$c] != 0.0);
                 sum += if v_bad { 0.0 } else { coeffs[$c] * v };
             )+
-            *o = if bad { BAD_VALUE } else { sum };
+            *o = if bad | sum.is_nan() { BAD_VALUE } else { sum };
         }
     }};
 }
@@ -507,7 +509,7 @@ impl MatrixMap {
     pub(crate) fn mtr_usable(&self, invert: bool) -> bool {
         // Every stored element must have a value; a unit matrix stores none.
         self.stored(invert)
-            .is_some_and(|m| m.elems.iter().all(|&v| v.is_finite() && !is_bad(v)))
+            .is_some_and(|m| m.elems.iter().all(|&v| !is_bad_or_nonfinite(v)))
     }
 
     /// The inputs on which the given outputs depend, in ascending order, if
@@ -636,7 +638,7 @@ impl MatrixMap {
         Ok(product
             .f_matrix
             .iter()
-            .all(|&v| v.is_finite() && !is_bad(v))
+            .all(|&v| !is_bad_or_nonfinite(v))
             .then_some(product))
     }
 
@@ -947,8 +949,15 @@ impl MatrixMap {
                         o.fill(BAD_VALUE);
                         continue;
                     }
+                    // An infinite input is a number; times a zero element
+                    // it is NaN, as in C, and so BAD.
                     for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
-                        *o = if is_bad(v) { BAD_VALUE } else { diag * v };
+                        let r = diag * v;
+                        *o = if (v == BAD_VALUE) | r.is_nan() {
+                            BAD_VALUE
+                        } else {
+                            r
+                        };
                     }
                 }
                 for j in nax..m.nrow {
@@ -994,8 +1003,8 @@ impl MatrixMap {
 }
 
 /// `full_row_fixed` for any number of input axes, a block of points at a time:
-/// the output block holds the sums, then each input with a non-zero
-/// coefficient marks its BAD points.
+/// the output block holds the sums, a NaN sum is marked BAD, then each input
+/// with a non-zero coefficient marks its BAD points.
 fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
     let n = out.len();
     for (start, sum) in (0..n).step_by(BLOCK).zip(out.chunks_mut(BLOCK)) {
@@ -1007,6 +1016,9 @@ fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
             for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
                 *s += if is_bad(v) { 0.0 } else { coeff * v };
             }
+        }
+        for s in sum.iter_mut() {
+            *s = if s.is_nan() { BAD_VALUE } else { *s };
         }
         for (&coeff, x) in coeffs.iter().zip(pin) {
             if coeff == 0.0 {
@@ -1124,8 +1136,10 @@ impl Mapping for MatrixMap {
     /// `apply_matrix` is preserved by keeping the `coeff != 0.0` guard:
     /// a NaN input in a column whose row has zero coefficient never
     /// participates in the dot product, so the row's output stays valid
-    /// (matching the BAD-checked path). When the coefficient is non-zero,
-    /// `coeff * NaN = NaN` and the row accumulator becomes NaN naturally.
+    /// (matching the BAD-checked path), while an infinite input there makes
+    /// the row NaN, as C's `value * 0.0` does. When the coefficient is
+    /// non-zero, `coeff * NaN = NaN` and the row accumulator becomes NaN
+    /// naturally.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
@@ -1167,7 +1181,13 @@ impl Mapping for MatrixMap {
                     let sum = &mut out.axis_mut(row)[..n];
                     sum.fill(0.0);
                     for (col, &coeff) in coeffs.iter().enumerate() {
+                        // A bad (NaN) input through a zero element is
+                        // ignored, but an infinite one makes the sum NaN, as
+                        // C's `sum += value * 0.0` does.
                         if coeff == 0.0 {
+                            for (s, &v) in sum.iter_mut().zip(pts.axis(col)) {
+                                *s = if v.is_infinite() { f64::NAN } else { *s };
+                            }
                             continue;
                         }
                         for (s, &v) in sum.iter_mut().zip(pts.axis(col)) {
@@ -1451,9 +1471,9 @@ impl Mapping for MatrixMap {
                 kept_outs.push(j);
                 // A BAD element does not count as a dependency above, so a
                 // kept row can have one in a selected column; C declines the
-                // split then, rather than build a matrix with a gap in it.
+                // split then, as it does for a non-finite element (astISGOOD).
                 for &i in in_axes {
-                    if is_bad(m.get(j, i)) {
+                    if is_bad_or_nonfinite(m.get(j, i)) {
                         return Ok(None);
                     }
                     good = true;

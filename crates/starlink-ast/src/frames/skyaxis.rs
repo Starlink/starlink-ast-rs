@@ -791,7 +791,7 @@ impl Serializable for SkyAxis {
 /// formatter, which reads the Axis's own Format rather than the SkyAxis one
 /// and so always uses its default, `%1.<Digits>G` (axis.c:731, :2673).
 pub(crate) fn sky_format(fmt: &str, digits: i32, value: f64) -> AstResult<String> {
-    if crate::mappings::helpers::is_bad(value) {
+    if crate::mappings::helpers::is_bad_or_nonfinite(value) {
         return Ok("<bad>".to_string());
     }
     if fmt.starts_with('%') {
@@ -1549,8 +1549,14 @@ fn parse_sexagesimal_fields(text: &str, first: f64, sep_pos: usize) -> AstResult
 /// Whether the angle `val` lies between `lo` and `hi`, including the limits
 /// when `closed`, after moving it by whole turns into the range. Mirrors
 /// skyaxis.c `AxisIn`.
+///
+/// An infinite angle is in no range. C moves it by whole turns forever,
+/// since subtracting a turn leaves an infinity unchanged.
 pub(crate) fn axis_in(lo: f64, hi: f64, val: f64, closed: bool) -> bool {
     let turn = 2.0 * std::f64::consts::PI;
+    if val.is_infinite() {
+        return false;
+    }
     let mut val = val;
     if closed {
         while val > hi {

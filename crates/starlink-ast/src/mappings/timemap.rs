@@ -1374,7 +1374,11 @@ impl Mapping for TimeMap {
                 apply_step_inverse(cvt, times);
             }
         }
-
+        // An infinite time is a number, as in C; a NaN its arithmetic makes
+        // is bad.
+        for t in times.iter_mut() {
+            *t = if t.is_nan() { BAD_VALUE } else { *t };
+        }
         Ok(())
     }
 
@@ -1556,7 +1560,7 @@ impl Serializable for TimeMap {
                 for ext_j in 0..szargs {
                     let int_j = order.map_or(ext_j, |o| o[ext_j]);
                     let val = cvt.args[int_j];
-                    if !is_bad(val) {
+                    if val != BAD_VALUE {
                         let letter = arg_letter(ext_j);
                         let comment = arg_descs
                             .get(ext_j)

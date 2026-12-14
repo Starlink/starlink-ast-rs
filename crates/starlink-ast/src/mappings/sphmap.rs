@@ -393,6 +393,9 @@ impl Mapping for SphMap {
             }
             crate::call_counts::hit_n("astPalDcs2c", calls);
         }
+        // An infinite coordinate is a number, as in C; a NaN the arithmetic
+        // makes from one is bad.
+        crate::mappings::nan_to_bad(self, forward, n, &mut out);
         Ok(())
     }
 

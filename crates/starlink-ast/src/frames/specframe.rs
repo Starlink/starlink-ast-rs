@@ -2967,7 +2967,7 @@ impl Serializable for SpecFrame {
 
         // SpOrg, unless it is bad.
         let spec_origin = self.spec_origin();
-        if !is_bad(spec_origin) {
+        if !crate::mappings::helpers::is_bad_or_nonfinite(spec_origin) {
             node.write_double(
                 "SpOrg",
                 self.spec_origin.is_some(),

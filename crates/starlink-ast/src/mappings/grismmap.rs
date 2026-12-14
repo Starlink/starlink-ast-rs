@@ -829,11 +829,14 @@ impl Mapping for GrismMap {
             // Forward: grism parameter → wavelength
             for i in 0..n {
                 let value_in = xin[i];
+                // An infinite input is a number, as in C (atan gives pi/2);
+                // a NaN result is bad.
                 if is_bad(value_in) || self.k2 == 0.0 {
                     xout[i] = BAD_VALUE;
                 } else {
-                    xout[i] = (self.k1 + crate::math::sin(crate::math::atan(value_in) + self.k3))
+                    let r = (self.k1 + crate::math::sin(crate::math::atan(value_in) + self.k3))
                         / self.k2;
+                    xout[i] = if r.is_nan() { BAD_VALUE } else { r };
                 }
             }
         } else {
@@ -847,7 +850,8 @@ impl Mapping for GrismMap {
                     if !(-1.0..=1.0).contains(&sinbeta) {
                         xout[i] = BAD_VALUE;
                     } else {
-                        xout[i] = crate::math::tan(crate::math::asin(sinbeta) - self.k3);
+                        let r = crate::math::tan(crate::math::asin(sinbeta) - self.k3);
+                        xout[i] = if r.is_nan() { BAD_VALUE } else { r };
                     }
                 }
             }
