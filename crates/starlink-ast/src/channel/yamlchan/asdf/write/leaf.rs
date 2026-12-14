@@ -31,7 +31,7 @@ use super::tree::{
 };
 use super::{Ahead, Inverse, MapRef, Part, Proxy, Tree, Writer};
 use crate::channel::yamlchan::emit::YAMLSEQ;
-use crate::constants::BAD_VALUE;
+use crate::constants::{BAD_VALUE, MAX_YAML_WRITE_POLYNOMIAL_VALUES};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::{KeyMap, SortBy};
 use crate::mappings::{Mapping, PolyTerm, WcsMap, WcsProjection};
@@ -327,33 +327,38 @@ pub(super) fn write_asdf_polynomial(
     };
     let terms = || coeffs.iter().filter(|t| t.out_axis == iout + 1);
 
-    // The highest power of each input, or -1 if there is none.
-    let mut mxpow = [-1i64, -1];
+    // The number of powers of each input up to the highest used, 0 if there
+    // is no term; C's `mxpow` plus one. A power too large for the table is
+    // refused before any size is computed from it.
+    let mut npow = [0usize, 0];
     for term in terms() {
-        mxpow[0] = mxpow[0].max(power(term, 0)? as i64);
-        if nin > 1 {
-            mxpow[1] = mxpow[1].max(power(term, 1)? as i64);
+        for (i, n) in npow.iter_mut().enumerate().take(nin.min(2)) {
+            let p = power(term, i)?;
+            if p >= MAX_YAML_WRITE_POLYNOMIAL_VALUES {
+                return Err(polynomial_size_error());
+            }
+            *n = (*n).max(p + 1);
         }
     }
-    if nin > 1 && mxpow[1] < 1 {
-        mxpow[1] = 1;
+    if nin > 1 && npow[1] < 2 {
+        npow[1] = 2;
     }
-    if nin == 1 && mxpow[0] < 1 {
-        mxpow[0] = 1;
+    if nin == 1 && npow[0] < 2 {
+        npow[0] = 2;
     }
-    let nrow = (mxpow[0] + 1) as usize;
-    let ncol = if nin > 1 {
-        (mxpow[1] + 1) as usize
-    } else {
-        mxpow[1] = 0;
-        1
-    };
-    if nrow * ncol == 0 {
+    let nrow = npow[0];
+    let ncol = if nin > 1 { npow[1] } else { 1 };
+    let size = nrow
+        .checked_mul(ncol)
+        .filter(|&n| n <= MAX_YAML_WRITE_POLYNOMIAL_VALUES)
+        .ok_or_else(polynomial_size_error)?;
+    if size == 0 {
         return Ok(None);
     }
-    let mut cofs = vec![0.0; nrow * ncol];
+    let mut cofs = vec![0.0; size];
     for term in terms() {
-        let mut pc = power(term, 0)? * (mxpow[1] + 1) as usize;
+        // Each power is below its count, so the index is below `size`.
+        let mut pc = power(term, 0)? * ncol;
         if nin > 1 {
             pc += power(term, 1)?;
         }
@@ -397,6 +402,18 @@ pub(super) fn write_asdf_polynomial(
         ret = store_keymap(ret, "domain", Some(km))?;
     }
     Ok(ret)
+}
+
+/// The error of a polynomial whose table of coefficients would hold more
+/// than [`MAX_YAML_WRITE_POLYNOMIAL_VALUES`].
+fn polynomial_size_error() -> AstError {
+    AstError::new(
+        ErrorCode::Yaml,
+        format!(
+            "astWrite(YamlChan): A polynomial whose table of coefficients would hold more \
+             than {MAX_YAML_WRITE_POLYNOMIAL_VALUES} values cannot be written."
+        ),
+    )
 }
 
 /// An ASDF sky projection tagged `class`, if a tag is given, from pixels to

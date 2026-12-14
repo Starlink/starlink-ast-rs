@@ -239,6 +239,10 @@
 //! levels into a chain of a level for each Mapping it combines, is refused
 //! with [`ErrorCode::Yaml`] if the transform would nest more deeply than
 //! [`MAX_YAML_WRITE_STEP_DEPTH`](crate::constants::MAX_YAML_WRITE_STEP_DEPTH).
+//! A PolyMap or ChebyMap whose `polynomial` table of coefficients would hold
+//! more than
+//! [`MAX_YAML_WRITE_POLYNOMIAL_VALUES`](crate::constants::MAX_YAML_WRITE_POLYNOMIAL_VALUES)
+//! values is refused with [`ErrorCode::Yaml`] too.
 //! Nothing is written when a write is refused.
 //!
 //! The write limits count transforms and the read limit counts YAML levels,
