@@ -708,9 +708,9 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_yamlchan_write.rs",
         "WRITE_READ_BACK_EXCLUDED",
-        4,
+        2,
         "documents of the write oracle the port reads back differently from C: \
-         three where C's dump has an IsSimp the port's lacks, and size-chain-120, \
+         one where C's dump has an IsSimp the port's lacks, and size-chain-120, \
          nested deeper than the port's reader admits (MAX_YAML_NESTING). Gated by \
          excluded_read_backs_still_differ",
     ),

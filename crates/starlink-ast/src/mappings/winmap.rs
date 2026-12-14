@@ -250,6 +250,22 @@ impl WinMap {
             })
             .unzip()
     }
+
+    /// Store the shifts and scales this WinMap is to apply in its current
+    /// orientation, as C's `astWinTerms` stores them: inverted, the stored
+    /// scale is `1/b` and the stored shift `-a/b`, bad where `a` is bad or
+    /// `b` is zero or bad.
+    pub(crate) fn set_terms(&mut self, shifts: &[f64], scales: &[f64]) {
+        for (i, (&a, &b)) in shifts.iter().zip(scales).enumerate() {
+            (self.shifts[i], self.scales[i]) = if !self.inverted {
+                (a, b)
+            } else if a != BAD_VALUE && b != 0.0 && b != BAD_VALUE {
+                (-a / b, 1.0 / b)
+            } else {
+                (BAD_VALUE, BAD_VALUE)
+            };
+        }
+    }
 }
 
 impl Mapping for WinMap {

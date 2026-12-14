@@ -25,7 +25,7 @@ its current Frame by way of a fully-bounded Box.
 
 `Interval::get_def_unc` (`interval.rs:1484-1527 (fn get_def_unc)`) is `GetDefUnc`.
 `Interval::map_merge` (`interval.rs:2072-2075 (fn map_merge)`) delegates to
-`simplify::region_map_merge` (`mappings/simplify.rs:1797-1864 (fn region_map_merge)`),
+`simplify::region_map_merge` (`mappings/simplify.rs:1840-1907 (fn region_map_merge)`),
 which every Region shares. `Interval::region_merge`
 (`interval.rs:1614-1801 (fn region_merge)`) is `MergeInterval`, and
 `Interval::simplified` (`interval.rs:1973-2035 (fn simplified)`) is `Simplify`, with
@@ -58,20 +58,20 @@ lives once.
 | 18 | Check the global error status and bail out | interval.c:1175-1177 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 19 | Get a pointer to the Interval | interval.c:1178-1180 (fn MapMerge) | -- | ceremony | n/a: the Rust function already has `this: &dyn Region` |
 | 20 | Banner: first see whether the Interval reduces on its own, without reference to its neighbors | interval.c:1181-1184 (fn MapMerge) | -- | ceremony | n/a: a section banner, not a step |
-| 21 | Simplify the Interval, assuming a changed pointer means something happened | interval.c:1185-1188 (fn MapMerge) | mappings/simplify.rs:1811-1812 (fn region_map_merge) | architecture | ported |
-| 22 | Annul the Interval pointer in the list, replace it with the new Region, and mark it forward | interval.c:1189-1195 (fn MapMerge) | mappings/simplify.rs:1813 (fn region_map_merge) | architecture | ported |
-| 23 | Return the index of the first modified element | interval.c:1196-1199 (fn MapMerge) | mappings/simplify.rs:1814 (fn region_map_merge) | architecture | ported |
-| 24 | Failing that, merge with the Regions on either side — which is possible in parallel only | interval.c:1200-1204 (fn MapMerge) | mappings/simplify.rs:1824 (fn region_map_merge) | architecture | ported |
+| 21 | Simplify the Interval, assuming a changed pointer means something happened | interval.c:1185-1188 (fn MapMerge) | mappings/simplify.rs:1854-1855 (fn region_map_merge) | architecture | ported |
+| 22 | Annul the Interval pointer in the list, replace it with the new Region, and mark it forward | interval.c:1189-1195 (fn MapMerge) | mappings/simplify.rs:1856 (fn region_map_merge) | architecture | ported |
+| 23 | Return the index of the first modified element | interval.c:1196-1199 (fn MapMerge) | mappings/simplify.rs:1857 (fn region_map_merge) | architecture | ported |
+| 24 | Failing that, merge with the Regions on either side — which is possible in parallel only | interval.c:1200-1204 (fn MapMerge) | mappings/simplify.rs:1867 (fn region_map_merge) | architecture | ported |
 | 25 | Annul the unwanted simplified pointer | interval.c:1205-1206 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 26 | Attempt to merge the Interval with its lower neighbor, if that neighbor is a Region | interval.c:1207-1215 (fn MapMerge) | mappings/simplify.rs:1827-1841 (fn region_map_merge) | architecture | ported |
-| 27 | Failing that, attempt the upper neighbor the same way | interval.c:1216-1226 (fn MapMerge) | mappings/simplify.rs:1845-1860 (fn region_map_merge) | architecture | ported |
-| 28 | Act only if one of the two produced a merged Region | interval.c:1227-1229 (fn MapMerge) | mappings/simplify.rs:1835 (fn region_map_merge),1838 (fn region_map_merge) | architecture | ported |
+| 26 | Attempt to merge the Interval with its lower neighbor, if that neighbor is a Region | interval.c:1207-1215 (fn MapMerge) | mappings/simplify.rs:1870-1884 (fn region_map_merge) | architecture | ported |
+| 27 | Failing that, attempt the upper neighbor the same way | interval.c:1216-1226 (fn MapMerge) | mappings/simplify.rs:1888-1903 (fn region_map_merge) | architecture | ported |
+| 28 | Act only if one of the two produced a merged Region | interval.c:1227-1229 (fn MapMerge) | mappings/simplify.rs:1878 (fn region_map_merge),1880 (fn region_map_merge) | architecture | ported |
 | 29 | Annul the first of the two Mappings, replace it with the merged Region, and clear its invert flag | interval.c:1230-1235 (fn MapMerge) | mappings/simplify.rs:702 (fn replace_pair_with) | architecture | ported |
 | 30 | Annul the second and shuffle the rest of the list down to fill the gap | interval.c:1236-1243 (fn MapMerge) | mappings/simplify.rs:702 (fn replace_pair_with) | architecture | ported |
 | 31 | Clear the vacated element at the end | interval.c:1244-1247 (fn MapMerge) | -- | ceremony | n/a: the list is a `Vec`, so the removed entry leaves no slot to blank |
-| 32 | Decrement the Mapping count and return the index of the first modified element | interval.c:1248-1253 (fn MapMerge) | mappings/simplify.rs:1837 (fn region_map_merge),1840 (fn region_map_merge) | architecture | ported |
+| 32 | Decrement the Mapping count and return the index of the first modified element | interval.c:1248-1253 (fn MapMerge) | mappings/simplify.rs:1880 (fn region_map_merge),1882 (fn region_map_merge) | architecture | ported |
 | 33 | In series, annul the simplified pointer and do nothing | interval.c:1254-1257 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped, and the series case falls through to `None` |
-| 34 | Return the result | interval.c:1258-1260 (fn MapMerge) | mappings/simplify.rs:1863 (fn region_map_merge) | architecture | ported |
+| 34 | Return the result | interval.c:1258-1260 (fn MapMerge) | mappings/simplify.rs:1906 (fn region_map_merge) | architecture | ported |
 | 35 | `MergeInterval`: initialize the returned pointer and the bounds arrays | interval.c:1347-1351 (fn MergeInterval) | -- | ceremony | n/a: the Rust returns `Option<DynMapping>`, so "no merge" is `None` |
 | 36 | Check the local error status and bail out | interval.c:1352-1354 (fn MergeInterval) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 37 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | interval.c:1355-1361 (fn MergeInterval) | interval.rs:1619-1623 (fn region_merge) | architecture | ported |
