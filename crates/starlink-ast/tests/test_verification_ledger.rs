@@ -708,10 +708,20 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_yamlchan_write.rs",
         "WRITE_READ_BACK_EXCLUDED",
-        2,
+        1,
         "documents of the write oracle the port reads back differently from C: \
-         one where C's dump has an IsSimp the port's lacks, and size-chain-120, \
-         nested deeper than the port's reader admits (MAX_YAML_NESTING). Gated by \
+         size-chain-120, nested 243 YAML levels deep where the port's reader \
+         admits 131 (MAX_YAML_NESTING), which the port refuses and C reads. Gated \
+         by excluded_read_backs_still_differ, which pins the port's AST__YAML",
+    ),
+    (
+        "test_yamlchan_write.rs",
+        "READ_BACK_ISSIMP_LICENSED",
+        1,
+        "documents of the write oracle whose read-back is compared without its \
+         IsSimp cards, their counts pinned: simplify-parallel-tranmap-zoom, where \
+         C's TranMap merge leaves the record of an abandoned simplification on the \
+         TranMap's own ZoomMap (tranmap.c:861). Gated by \
          excluded_read_backs_still_differ",
     ),
     (
