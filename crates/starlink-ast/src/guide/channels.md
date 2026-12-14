@@ -788,6 +788,7 @@ The [`YamlChan`](crate::YamlChan) reads the description of a coordinate system f
 The SUN/211 text this guide is ported from has no section on it.
 A read gives the FrameSet that the first `wcs` object of the document describes, the frames of its steps being the Frames of the FrameSet and the transforms between them its Mappings.
 A write gives the ASDF document of a FrameSet, a Frame or a Mapping, as the C library writes it; the module documentation describes what is written.
+Like the C library, it writes some FrameSets as a `wcs` that transforms points differently from the FrameSet: a step from a SkyFrame whose scaling to radians is merged into the transform after it, as in a FrameSet from sky to pixel coordinates, and a path from the base Frame to the current Frame whose Mappings are not all used in the same direction; the module documentation's "Differences inherited from the C library" gives the details.
 The AST Native encoding is not available yet, and reading or writing it fails with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml).
 A document beyond the limits of the [`constants`](crate::constants) module is refused with [`ErrorCode::Yaml`](crate::error::ErrorCode::Yaml).
 The [`yamlchan`](crate::channel::yamlchan) module lists the ASDF classes that are read.
