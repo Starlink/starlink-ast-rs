@@ -76,6 +76,7 @@ map_split_probe	make	tools	-	-	crates/starlink-ast/tests/map_split_oracle/cases.
 mapping_bad_probe	make	tools	-	-	crates/starlink-ast/tests/mapping_bad_oracle/cases.rs	-
 mapping_load_probe	make	tools	-	-	crates/starlink-ast/tests/mapping_load_oracle/cases.rs	-
 match_axes_probe	make	tools	-	-	crates/starlink-ast/tests/match_axes_oracle/cases.rs	-
+merge_rules_probe	make	tools	-	-	crates/starlink-ast/tests/merge_rules_oracle/cases.rs	-
 min_max_axes_probe	make	tools	-	-	crates/starlink-ast/tests/min_max_axes_oracle/cases.rs	-
 mocchan_probe	make	tools	-	-	crates/starlink-ast/tests/mocchan_oracle/cases.rs	-
 new_unit_probe	make	tools	-	-	crates/starlink-ast/tests/new_unit_oracle/cases.rs	-
