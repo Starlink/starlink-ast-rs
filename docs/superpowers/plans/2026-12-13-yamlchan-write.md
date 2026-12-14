@@ -15,7 +15,7 @@ Read both, then `CLAUDE.md` ("Before porting a class", "Stop signals", "Comparat
 ## Global Constraints
 
 - Branch `u/timj/yamlchan-write` in the superproject, stacked on `u/timj/yamlchan-read`; `u/timj/yaml-corpus` in the submodule, to which commits are only added. Never push either.
-- The port does what `yamlchan.c` does at pin `459ccd91`, which fixes the five crashes of the writer that Task 1 found, gives the sink whole lines, writes numbers as YAML 1.1 spells them, writes an inverted ZoomMap with the factor it applies, writes a PermMap with constant outputs as astropy writes the same model, writes the `mapping` of a `remap_axes` with one output as a sequence, and writes a `divide` only when its operands and inverse can be written, with its operands in the directions it uses them and never for an inverted Mapping, writes no MatrixMap in a direction for which it has no matrix, writes every axis of a Frame of more than ten, and stops a write at an error from matching a CmpMap as one transform. All line numbers below are that file at that pin.
+- The port does what `yamlchan.c` does at pin `a5263afb`, which fixes the five crashes of the writer that Task 1 found, gives the sink whole lines, writes numbers as YAML 1.1 spells them, writes an inverted ZoomMap with the factor it applies, writes a PermMap with constant outputs as astropy writes the same model, writes the `mapping` of a `remap_axes` with one output as a sequence, and writes a `divide` only when its operands and inverse can be written, with its operands in the directions it uses them and never for an inverted Mapping, writes no MatrixMap in a direction for which it has no matrix, writes every axis of a Frame of more than ten, stops a write at an error from matching a CmpMap as one transform, and fixes the defects of the defect round: the direction of a merged conversion between radians and degrees, the custom inverse of a merged `scale` or `affine`, the name and inverse of a `compose` simplified to one transform, the direction of each Mapping of a FrameSet's path, the permutations of a `divide`, a SkyFrame or PolyMap ASDF cannot describe, a MatrixMap whose bad value stands for a lost inverse, the matching of an `affine` or `rotate3d` in parallel, and a CmpMap written after an inverted write. All line numbers below are that file at that pin.
 - Every writer is a port of the C function of the same name; none is written from the ASDF schemas.
 - The bytes are C's: key order, tag versions, quoting, number text, line folds.
 - The KeyMap tree is built in C's shape (the same keys in the same order, the same nesting of compose and concatenate), not an equivalent one.
@@ -165,7 +165,7 @@ A writer returns `AstResult<Option<KeyMap>>`: `None` is C's NULL, "this cannot b
 - Modify: `asdf/write/mappings.rs`
 
 **Interfaces:**
-- Consumes: Task 4; the port's `simplify::map_list`; the port's equivalent of `astMtrEuler` (port it beside MatrixMap if absent); the reference MathMap of `GetRefMap` (:1265-1468).
+- Consumes: Task 4; the port's `simplify::map_list`; the port's equivalent of `astMtrEuler` (port it beside MatrixMap if absent); the reference MathMap of `GetRefMap` (:1346-1549).
 - Produces: `is_asdf_transform(w: &mut Writer, map: &CmpMap, inverted: bool) -> AstResult<Matched>` where `Matched` is none, a single proxy to write, or the left-nested replacement chain.
 
 - [ ] **Step 1:** Move the affine, rotate3d and divide cases and their near misses out of `PENDING`; they fail.

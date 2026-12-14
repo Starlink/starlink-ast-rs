@@ -46,16 +46,11 @@ use super::common::{c_name, tokens_within_libm_rounding};
 
 /// The cases whose outcome the port does not compare with C's, each with the
 /// reason.
-const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[(
-    "notasdf-affine-after-inverted-write",
-    "C's failed match of the CmpMap in an earlier write marks it as matching nothing, and the \
-     mark lasts, so C writes it as a compose; a write in the port changes nothing in the Object, \
-     so it writes the affine",
-)];
+const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[];
 
 /// The number of cases that are compared with C's outcome: those of
 /// `cases.txt`, less the excluded ones.
-const COMPARED: usize = 617;
+const COMPARED: usize = 629;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
@@ -396,17 +391,6 @@ fn excluded_cases_still_differ() {
             "{name} gives what C gave; take it off its list"
         );
     }
-    // C writes the CmpMap as a compose, the port as the affine it matches.
-    let case = cases
-        .iter()
-        .find(|c| c.name == "notasdf-affine-after-inverted-write")
-        .unwrap();
-    let want = fs::read_to_string(oracle_dir().join(format!("{}.asdf", case.name))).unwrap();
-    assert!(want.contains("transform: !transform/compose-"), "{want}");
-    let (result, text) = write(case, &object(case));
-    assert_eq!(result.unwrap(), 1);
-    assert!(text.contains("transform: !transform/affine-"), "{text}");
-    assert!(!text.contains("compose"), "{text}");
 }
 
 /// Every case of `cases.txt` is named once, with a root the oracle knows,

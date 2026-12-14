@@ -56,7 +56,7 @@
              Begin ZoomMap 	# Zoom about the origin
                 Nin = 2 	# Number of input coordinates
              IsA Mapping 	# Mapping between coordinate systems
-                Zoom = 9848.4190500352324 	# Zoom factor
+                Zoom = 3.0000000000000004 	# Zoom factor
              End ZoomMap
           MapB = 	# Second component Mapping
              Begin CmpMap 	# Compound Mapping

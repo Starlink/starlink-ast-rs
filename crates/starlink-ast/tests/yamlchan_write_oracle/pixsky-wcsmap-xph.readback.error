@@ -1,7 +1,0 @@
-AST__BYAML
-astRead(YamlChan): Expected KeyMap to hold a transform but got a asdf/transform/healpix_polar-1.2.0
-Error occurred when reading an ASDF 'transform' object.
-Error occurred when reading an ASDF 'compose' object.
-Error occurred when reading an ASDF 'transform' object.
-Error occurred when reading an ASDF 'step' object.
-Error occurred when reading an ASDF 'wcs' object.

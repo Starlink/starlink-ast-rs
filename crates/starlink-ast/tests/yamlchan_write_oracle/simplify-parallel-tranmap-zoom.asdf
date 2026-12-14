@@ -16,11 +16,11 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
     transform: !transform/concatenate-1.2.0
       forward:
       - !transform/scale-1.2.0
+        factor: 0.05235987755982989
         inverse: !transform/scale-1.2.0
-          factor: 2.0
-        factor: 171.88733853924697
+          factor: 114.59155902616465
       - !transform/scale-1.2.0
-        factor: 229.18311805232929
+        factor: 0.069813170079773182
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
       name: pixel

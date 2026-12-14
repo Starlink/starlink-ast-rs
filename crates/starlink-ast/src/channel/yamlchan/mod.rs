@@ -72,9 +72,8 @@
 //! - The `spectral_frame`, `temporal_frame` and `composite_frame` classes are
 //!   not read.
 //! - The celestial frames read are `icrs`, `fk4`, `fk4noeterms`, `fk5`,
-//!   `galactic`, `supergalactic`, `altaz` and `ecliptic`, each a SkyFrame; a
-//!   `barycentricmeanecliptic` reference frame is refused, as in the C
-//!   library, and any other frame is a basic Frame.
+//!   `galactic`, `supergalactic`, `altaz`, and `barycentricmeanecliptic` or
+//!   `ecliptic`, each a SkyFrame; any other frame is a basic Frame.
 //! - Earth locations must be on the WGS84 ellipsoid, and times in one of the
 //!   formats `iso`, `byear`, `jyear`, `jd` and `mjd`.
 //! - The transforms read are `identity`, `scale`, `multiplyscale`,
@@ -119,10 +118,8 @@
 //!   `fk4`, `fk4noeterms`, `fk5`, `galactic`, `supergalactic`,
 //!   `barycentricmeanecliptic` or `altaz`) holding its equinox, epoch and
 //!   observatory position as that reference frame has them; a SkyFrame of
-//!   the J2000 or GAPPT System, which astropy has no reference frame for,
-//!   cannot be written, and one of the HELIOECLIPTIC or UNKNOWN System fails
-//!   with [`ErrorCode::Objin`], written alone or on the path of a FrameSet,
-//!   as in the C library.
+//!   the J2000, GAPPT, HELIOECLIPTIC or UNKNOWN System, which astropy has
+//!   no reference frame for, cannot be written.
 //!   A basic Frame is a `frame2d`, or a `frame` of any other number of
 //!   axes, named by its Domain in lower case, with its Symbols as the axis
 //!   names, its Units as the units and its Labels as the physical types, each
@@ -133,52 +130,28 @@
 //! - A Mapping that is not a Frame is written under the root key
 //!   `transform` as the ASDF transform that describes it.
 //!   The Mappings ASDF holds are the CmpMap, TranMap, UnitMap, ZoomMap,
-//!   ShiftMap, WinMap, a MatrixMap of two inputs and outputs, PermMap, a
+//!   ShiftMap, WinMap, a MatrixMap of two inputs and outputs that has a
+//!   matrix in the direction it is applied in, PermMap, a
 //!   PolyMap or ChebyMap of at most two inputs and outputs, a WcsMap whose
 //!   projection ASDF has, and SphMap, and the Mappings a read makes for a
-//!   `divide` or `fitswcs_imaging`; a CmpMap of a MatrixMap followed by a
-//!   ShiftMap, of a SphMap, MatrixMap and SphMap, or of the Mappings a read
+//!   `divide` or `fitswcs_imaging`; a CmpMap applying in series a MatrixMap
+//!   and a ShiftMap, a SphMap, MatrixMap and SphMap, or the Mappings a read
 //!   makes for a `divide`, is one `affine`, `rotate3d` or `divide`.
-//!   A Mapping that holds any other cannot be written.
+//!   A Mapping that holds a Mapping of any other class cannot be written,
+//!   and nor can a MatrixMap whose matrix holds a bad value standing for the
+//!   reciprocal of a zero in its other direction, which ASDF cannot
+//!   describe.
 //!
 //! The transform of a step from a SkyFrame starts with a scaling from
 //! degrees to radians, and that of a step to a SkyFrame ends with one from
 //! radians to degrees; the transform is then simplified as the C library
 //! simplifies it, which cancels such scalings against each other, merges
-//! them into a `scale`, `affine` or `concatenate` beside them, and removes
-//! `identity` transforms.
+//! them into a `scale`, `affine` or `concatenate` beside them, and into its
+//! custom inverse, and removes `identity` transforms.
 //! The `name` of each transform is the Mapping's ID, or with
 //! [PreserveName](YamlChan::preserve_name) set its Ident.
 //! A write changes nothing in the Object it writes, so writing an Object
 //! twice gives the same document.
-//!
-//! ## Differences inherited from the C library
-//!
-//! A YamlChan writes what the C library writes, including two defects that
-//! give a `wcs` which transforms points differently from the FrameSet
-//! written; a document read back from it gives the different FrameSet.
-//!
-//! - A scaling from degrees to radians at the start of a step from a
-//!   SkyFrame that is merged into the transform after it, rather than
-//!   cancelled against a scaling to degrees, is merged as a scaling the
-//!   other way: the step's transform is written multiplied by the square of
-//!   the degrees in a radian, about 3283, and a custom inverse of a
-//!   `concatenate` divided by it.
-//!   This happens, for instance, when the base Frame is a SkyFrame and the
-//!   Mapping to the next Frame starts with a ZoomMap, WinMap, MatrixMap or
-//!   Mappings in parallel, as in a FrameSet from sky to pixel coordinates.
-//!   A merged scaling also leaves the custom inverse of a `scale` or
-//!   `affine` as it was, so that inverse no longer inverts the transform,
-//!   and a step whose transform simplifies to a single transform loses the
-//!   custom inverse it had.
-//! - The Mappings on the path from the base Frame to the current Frame are
-//!   all written in the direction the first of them is used in.
-//!   When the path goes up the FrameSet's tree of Frames and then down,
-//!   as when the base and current Frames were each added to a third, or
-//!   follows a link that a merged FrameSet stores the other way round, the
-//!   Mappings used in the other direction are written inverted.
-//!   A FrameSet whose Frames were each added to the one before, with the
-//!   base Frame first, is written right.
 //!
 //! ```
 //! use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem};
@@ -292,7 +265,7 @@
 // C: yamlchan.c. The attributes are :20261-20388, Dump :20400 and the
 // loader :21121; `GetIndent` is :1136 and `SetIndent` :1680.
 //
-// C keeps the state of a read in YamlChan fields that `Read` (:1370) resets:
+// C keeps the state of a read in YamlChan fields that `Read` (:1451) resets:
 // `anchors`, `gotwcs` and `defenc`. The port holds them in `tree::ReadState`
 // (`anchors`, `got_wcs`, `default_encoding`), which lives for one read, and
 // keeps only `defenc`'s lasting role on the YamlChan, as `default_encoding`.
@@ -338,7 +311,7 @@ impl YamlEncoding {
 
     /// The encoding a Native dump names, matched without regard to case;
     /// `None` for any other name.
-    // C: yamlchan.c `FindString` (:944), which compares with `Ustrcmp`,
+    // C: yamlchan.c `FindString` (:1025), which compares with `Ustrcmp`,
     // upper-casing both strings.
     fn from_name(name: &str) -> Option<Self> {
         [YamlEncoding::Asdf, YamlEncoding::Native]
@@ -355,7 +328,7 @@ impl FromStr for YamlEncoding {
     /// # Errors
     ///
     /// [`ErrorCode::Badat`] for any other text.
-    // C: yamlchan.c `SetAttrib` (:1656-1669). C's attribute-string setter
+    // C: yamlchan.c `SetAttrib` (:1737-1750). C's attribute-string setter
     // also accepts any leading abbreviation of a name, the empty string
     // meaning ASDF, because it compares only as many characters as the text
     // has (`Ustrncmp`); the attribute-strings layer must port that rule when
@@ -612,7 +585,7 @@ impl YamlChan {
     ///
     /// [`ErrorCode::Atser`] for a value outside 1 to 10; Indent is left as
     /// it was.
-    // C: yamlchan.c `SetIndent` (:1680-1720), which overrides the Channel
+    // C: yamlchan.c `SetIndent` (:1761-1801), which overrides the Channel
     // setter.
     pub fn set_indent(&mut self, indent: i32) -> AstResult<()> {
         if !(1..=10).contains(&indent) {
@@ -734,7 +707,7 @@ fn native_not_ported() -> AstError {
 impl YamlChan {
     /// Read the KeyMap tree of the next document and make an Object from
     /// it.
-    // C: Read (:1370), then the encoding rule of YamlToAst (:19980).
+    // C: Read (:1451), then the encoding rule of YamlToAst (:20354).
     fn read_object(&mut self) -> AstResult<AnyObject> {
         let mut state = tree::ReadState::new();
         let values = {
@@ -766,8 +739,8 @@ impl YamlChan {
     }
 
     /// Write `obj` as one document, in the encoding YamlEncoding names.
-    // C: Write (:2073), without the flush of the SinkFile. In the ASDF
-    // encoding (:2167-2199) C writes nothing for an Object that is not a
+    // C: Write (:2154), without the flush of the SinkFile. In the ASDF
+    // encoding (:2248-2280) C writes nothing for an Object that is not a
     // Mapping, and otherwise tests for a FrameSet, then a Frame (a Region is
     // one), then a Mapping.
     fn write_object(&mut self, obj: &AnyObject) -> AstResult<usize> {
@@ -819,7 +792,7 @@ impl Channel for YamlChan {
     ///   [module documentation](crate::channel::yamlchan#limits).
     /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does
     ///   not read yet.
-    // C: yamlchan.c `Read` (:1469) and `YamlToAst` (:20100).
+    // C: yamlchan.c `Read` (:1550) and `YamlToAst` (:20474).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
         self.base.take_read_error()?;
         let result = self.read_object();
@@ -838,10 +811,6 @@ impl Channel for YamlChan {
     /// Gives 1 if the document was written, and 0, with nothing written, if
     /// `obj` is not a Mapping or ASDF cannot describe it.
     /// The write changes nothing in `obj`.
-    /// As in the C library, some FrameSets are written as a `wcs` that
-    /// transforms points differently from the FrameSet; the
-    /// [module documentation](crate::channel::yamlchan#differences-inherited-from-the-c-library)
-    /// says which.
     ///
     /// # Errors
     ///
@@ -853,11 +822,7 @@ impl Channel for YamlChan {
     /// - [`ErrorCode::Wrerr`] if the [SinkFile](YamlChan::set_sink_file) cannot
     ///   be opened, with nothing written. A failure to write a line to an
     ///   open SinkFile or to standard output is ignored, as in the C library.
-    /// - [`ErrorCode::Objin`] for a two-input PolyMap with two outputs, one
-    ///   of which has no terms, and for a SkyFrame of the HELIOECLIPTIC or
-    ///   UNKNOWN System, or a FrameSet with one on the path from its base
-    ///   Frame to its current Frame, as in the C library.
-    // C: yamlchan.c `Write` (:2073).
+    // C: yamlchan.c `Write` (:2154).
     fn write(&mut self, obj: &AnyObject) -> AstResult<usize> {
         let result = self.write_object(obj);
         self.base.flush();
@@ -886,7 +851,7 @@ impl Serializable for YamlChan {
         "YamlChan"
     }
 
-    // C: yamlchan.c `Dump` (:20400), after the Object and Channel parts.
+    // C: yamlchan.c `Dump` (:20774), after the Object and Channel parts.
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new("YamlChan");
         node.class_comment = Some("YAML I/O Channel".to_string());
@@ -930,7 +895,7 @@ impl Serializable for YamlChan {
     /// A `YamlEnc` of exactly `UNKNOWN` leaves the encoding unset; otherwise
     /// it is `ASDF` or `NATIVE` in any case, and any other value fails the
     /// read with [`ErrorCode::Rderr`].
-    // C: yamlchan.c `astLoadYamlChan` (:21121); the YamlEnc test is a
+    // C: yamlchan.c `astLoadYamlChan` (:21495); the YamlEnc test is a
     // case-sensitive strcmp against "UNKNOWN" followed by `FindString`, whose
     // message names the class of the reading Channel (`astGetClass( channel
     // )`).

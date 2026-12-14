@@ -69,6 +69,6 @@
           IsSimp = 1 	# Mapping has been simplified
           ReSimp = 1 	# Simplify restricted to allowed Mappings
        IsA Mapping 	# Mapping between coordinate systems
-          Zoom = 0.33333333333333331 	# Zoom factor
+          Zoom = 3 	# Zoom factor
        End ZoomMap
  End FrameSet

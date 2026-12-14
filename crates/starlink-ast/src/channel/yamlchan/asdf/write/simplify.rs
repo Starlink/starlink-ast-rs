@@ -18,8 +18,8 @@
 //! A transform that is unchanged is left as it is, and a KeyMap of the tree
 //! is never changed in place: a transform that is changed is a changed copy.
 
-// C: yamlchan.c at 459ccd91: `SimplifyAsdf` (:12686), `ExpandAsdf` (:2477),
-// `MergeAsdf` (:6711) and `AsdfConversionAxes` (:12611). C replaces the
+// C: yamlchan.c at a5263afb: `SimplifyAsdf` (:13037), `ExpandAsdf` (:2558),
+// `MergeAsdf` (:7014) and `AsdfConversionAxes` (:12962). C replaces the
 // KeyMap pointer it is given when it simplifies; `simplify` returns the
 // replacement, or `None` where C leaves the pointer as it is. C's list of
 // KeyMap pointers holds clones of the pointers to the KeyMaps of the tree;
@@ -27,6 +27,7 @@
 // one. C changes a KeyMap only after `astCopy`, a deep copy.
 
 use super::leaf::{write_asdf_compose, write_asdf_concatenate, write_asdf_identity};
+use super::tree::store_0c;
 use super::{Part, Tree, Writer};
 use crate::channel::yamlchan::asdf::{DD2R, DR2D, MXDIM};
 use crate::channel::yamlchan::emit::YAMLTAG;
@@ -156,7 +157,7 @@ pub(super) fn step_depth_error() -> AstError {
 /// [`ErrorCode::Yaml`](crate::error::ErrorCode::Yaml) for a transform that
 /// would nest, simplified, more deeply than [`MAX_YAML_WRITE_STEP_DEPTH`],
 /// before it is made.
-// C: SimplifyAsdf (:12686).
+// C: SimplifyAsdf (:13037).
 pub(super) fn simplify_asdf(w: &mut Writer, tree: Tree) -> AstResult<(Tree, bool)> {
     Ok(match simplify(w, &tree)? {
         Some(new) => (new, true),
@@ -165,7 +166,7 @@ pub(super) fn simplify_asdf(w: &mut Writer, tree: Tree) -> AstResult<(Tree, bool
 }
 
 /// The transform `km` simplified, or `None` if nothing was simplified.
-// C: SimplifyAsdf (:12686).
+// C: SimplifyAsdf (:13037).
 fn simplify(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
     let Some(tag) = tag_of(km)? else {
         return Err(internal("Supplied ASDF object has no tag in SimplfyAsdf"));
@@ -181,7 +182,7 @@ fn simplify(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
 
 /// The `concatenate` `km` with its custom inverse and the two transforms it
 /// holds each simplified, or `None` if none of them was simplified.
-// C: the concatenate branch of SimplifyAsdf (:12686).
+// C: the concatenate branch of SimplifyAsdf (:13037).
 #[inline(never)]
 fn simplify_concatenate(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
     let inv = inverse_of(km);
@@ -215,7 +216,7 @@ fn simplify_concatenate(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> 
 /// custom inverse too if `ignore_inverse` is true, or `km` itself.
 ///
 /// A `compose` inside it is flattened unless it has a custom inverse.
-// C: ExpandAsdf (:2477), whose recursion is a loop here.
+// C: ExpandAsdf (:2558), whose recursion is a loop here.
 fn expand_asdf(km: &KeyMap, ignore_inverse: bool) -> AstResult<Vec<&KeyMap>> {
     let mut list = Vec::new();
     // The transforms still to expand, the next last.
@@ -238,7 +239,7 @@ fn expand_asdf(km: &KeyMap, ignore_inverse: bool) -> AstResult<Vec<&KeyMap>> {
 /// Whether the transform `km` is named as a scaling from radians to degrees
 /// (1), from degrees to radians (-1), or neither (0), and whether it is
 /// named at all.
-// C: the tests of the name of each transform in SimplifyAsdf (:12686).
+// C: the tests of the name of each transform in SimplifyAsdf (:13037).
 fn r2d_of(km: &KeyMap) -> AstResult<(i32, bool)> {
     Ok(match name_of(km)?.as_deref() {
         Some("AST__DR2D") => (1, true),
@@ -250,13 +251,13 @@ fn r2d_of(km: &KeyMap) -> AstResult<(i32, bool)> {
 
 /// Shuffle the transforms of `list` down to fill the gaps left by those
 /// removed.
-// C: the `fillgaps` loops of SimplifyAsdf (:12686).
+// C: the `fillgaps` loops of SimplifyAsdf (:13037).
 fn fill_gaps(list: &mut Vec<Option<Slot<'_>>>) {
     list.retain(Option::is_some);
 }
 
 /// The `compose` `km` simplified, or `None` if nothing was simplified.
-// C: the compose branch of SimplifyAsdf (:12686).
+// C: the compose branch of SimplifyAsdf (:13037).
 #[inline(never)]
 fn simplify_compose(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
     let mut ret = false;
@@ -330,7 +331,8 @@ fn simplify_compose(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
     }
 
     // Merge each scaling left into the transform before it, or failing that
-    // the transform after it.
+    // the transform after it. `merge_asdf` is told whether the scaling is
+    // from radians to degrees (1) or from degrees to radians (0).
     let mut fillgaps = false;
     let mut ikm = 0;
     while ikm < list.len() && nr2d_removed < nr2d_found {
@@ -339,7 +341,7 @@ fn simplify_compose(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
             let mut merged = false;
             if ikm > 0 {
                 let before = list[ikm - 1].as_ref().map(Slot::km);
-                if let Some(new) = merge_asdf(w, before, r2d, false)? {
+                if let Some(new) = merge_asdf(w, before, i32::from(r2d == 1), false)? {
                     list[ikm - 1] = Some(Slot::Owned(new));
                     list[ikm] = None;
                     ret = true;
@@ -350,7 +352,7 @@ fn simplify_compose(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
             }
             if !merged && ikm + 1 < list.len() {
                 let after = list[ikm + 1].as_ref().map(Slot::km);
-                if let Some(new) = merge_asdf(w, after, r2d, true)? {
+                if let Some(new) = merge_asdf(w, after, i32::from(r2d == 1), true)? {
                     list[ikm] = None;
                     list[ikm + 1] = Some(Slot::Owned(new));
                     ret = true;
@@ -389,7 +391,7 @@ fn simplify_compose(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
     // first deepest and the last, with the custom inverse, a level below
     // the top.
     let n = rest.len();
-    if n > 0 {
+    if n > 0 || inv.is_some() {
         let mut depth = tree_depth(first.km()) + n;
         for (i, slot) in rest.iter().enumerate() {
             depth = depth.max(tree_depth(slot.km()) + n - i);
@@ -399,9 +401,18 @@ fn simplify_compose(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
         }
         check_depth(depth)?;
     }
-    // C keeps the first transform alone, without the name and custom inverse
-    // of the compose, when it is the only one left.
     let mut new = first.into_tree();
+    if n == 0 {
+        // A single transform left stands for the whole compose, so it is
+        // given the compose's name and custom inverse, if it has them.
+        if let Some(name) = &name {
+            store_0c(Some(&mut new), "name", false, name, None)?;
+        }
+        if let Some(inv) = inv {
+            new.put_0a("inverse", AnyObject::KeyMap(inv), None)?;
+        }
+        return Ok(Some(new));
+    }
     let nrest = rest.len();
     for (i, slot) in rest.into_iter().enumerate() {
         let last = i + 1 == nrest;
@@ -425,7 +436,7 @@ fn simplify_compose(w: &mut Writer, km: &KeyMap) -> AstResult<Option<Tree>> {
 /// The number of axes of the transform `km`: the `n_dims` of an `identity`,
 /// 1 for a `scale`, and for a `concatenate` the sum of those of its two
 /// transforms; 0 for any other transform, or a `concatenate` of one.
-// C: AsdfConversionAxes (:12611).
+// C: AsdfConversionAxes (:12962).
 fn asdf_conversion_axes(km: Option<&KeyMap>) -> AstResult<i32> {
     let Some(km) = km else { return Ok(0) };
     let Some(tag) = tag_of(km)? else {
@@ -461,14 +472,12 @@ fn asdf_conversion_axes(km: Option<&KeyMap>) -> AstResult<i32> {
 /// not zero, else by the number of radians in a degree.
 /// A `scale` merges it into its factor, an `affine` into its matrix, and its
 /// translation if the scaling is after it, and a `concatenate` into both its
-/// transforms, and its custom inverse, if it has one, with the opposite
-/// scaling.
-/// The custom inverse of a `scale` or an `affine` is kept unchanged.
-// C: MergeAsdf (:6711). C's callers pass `r2d` 1 for a scaling to degrees
-// and -1 for one to radians, and its custom inverse 0; C multiplies by
-// AST__DR2D for any value but 0. A matrix or translation of an `affine` is
-// read at most MXDIM rows of MXDIM values, as C reads it, and the values
-// read are stored back.
+/// transforms; any of them with a custom inverse merges the opposite
+/// scaling, on the other side, into the inverse, and cannot be merged if the
+/// inverse cannot.
+// C: MergeAsdf (:7014). A matrix or translation of an `affine` is read at
+// most MXDIM rows of MXDIM values, as C reads it, and the values read are
+// stored back.
 fn merge_asdf(
     w: &mut Writer,
     km: Option<&KeyMap>,
@@ -480,13 +489,13 @@ fn merge_asdf(
         return Err(internal("Supplied ASDF object has no tag in MergeAsdf"));
     };
     let dval = if r2d != 0 { DR2D } else { DD2R };
-    if tag.contains("/concatenate") {
-        merge_concatenate(w, km, r2d, before)
+    let mut ret = if tag.contains("/concatenate") {
+        return merge_concatenate(w, km, r2d, before);
     } else if tag.contains("/scale") {
         let mut ret = Box::new(km.clone());
         let factor = ret.get_0d("factor")?.unwrap_or(0.0);
         ret.put_0d("factor", factor * dval, None)?;
-        Ok(Some(ret))
+        ret
     } else if tag.contains("/affine") {
         let mut ret = Box::new(km.clone());
         if !before && let Some(AnyObject::KeyMap(subkm)) = ret.object_mut("translation") {
@@ -501,10 +510,18 @@ fn merge_asdf(
                 }
             }
         }
-        Ok(Some(ret))
+        ret
     } else {
-        Ok(None)
+        return Ok(None);
+    };
+    // A scale or affine with a custom inverse.
+    if let Some(inv) = inverse_of(&ret) {
+        match merge_asdf(w, Some(inv), i32::from(r2d == 0), !before)? {
+            Some(new) => ret.put_0a("inverse", AnyObject::KeyMap(new), None)?,
+            None => return Ok(None),
+        }
     }
+    Ok(Some(ret))
 }
 
 /// Multiply the first [`MXDIM`] values of the entry `key` of `km` by `dval`
@@ -522,7 +539,7 @@ fn scale_values(km: &mut KeyMap, key: &str, dval: f64) -> AstResult<bool> {
 
 /// The `concatenate` `km` with a scaling merged into both its transforms,
 /// as [`merge_asdf`] merges it.
-// C: the concatenate branch of MergeAsdf (:6711).
+// C: the concatenate branch of MergeAsdf (:7014).
 #[inline(never)]
 fn merge_concatenate(
     w: &mut Writer,

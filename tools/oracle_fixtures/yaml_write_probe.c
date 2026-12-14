@@ -929,6 +929,10 @@ static const char *fixed_names[] = {
    "fs-merged-reversed-link", "fs-region-then-up", "fs-variants",
    "fs-variants-other",
    "simplify-compose-one-left-inverse",
+   "simplify-compose-one-left-ident", "simplify-tranmap-affine-affine",
+   "fs-tree-reversed", "fs-tree-deep",
+   "matrixmap-diag-zero-inverted", "plain-matrixmap-diag-zero-inverted",
+   "plain-affine-diag-zero-inverted", "plain-matrixmap-diag-zero",
 
    "names-none", "names-id", "names-ident", "names-both",
 
@@ -1993,6 +1997,69 @@ static AstObject *build( const char *n ) {
       astAnnul( fwd );
       astAnnul( inv );
       return plain( map );
+   }
+
+/* A CmpMap of a UnitMap and a ZoomMap with an Ident, written with
+   PreserveName as the name of the compose that simplifies to the ZoomMap's
+   scale. */
+   if( IS( "simplify-compose-one-left-ident" ) ) {
+      AstMapping *map = cmp( (AstMapping *) astUnitMap( 1, " " ), zoom( 1, 3.0 ), 1 );
+      astSetC( map, "Ident", "named" );
+      return plain( map );
+   }
+
+/* A TranMap of two affine CmpMaps from a SkyFrame, the inverse used
+   forward, so that the custom inverse is an affine too and both take a
+   conversion between degrees and radians. */
+   if( IS( "simplify-tranmap-affine-affine" ) ) {
+      AstMapping *a, *b, *map;
+      s[ 0 ] = 1.0;
+      s[ 1 ] = -2.0;
+      a = cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 );
+      b = inverted( cmp( matrix2( 2.0, 0.0, 0.0, 2.0 ), shiftn( 2, s ), 1 ) );
+      map = (AstMapping *) astTranMap( a, b, " " );
+      astAnnul( a );
+      astAnnul( b );
+      return skypix( map );
+   }
+
+/* fs-tree with its base and current Frames swapped, so the path goes up
+   the ZoomMap and down the ShiftMap, and a tree whose path goes up one
+   link and down two. */
+   if( IS( "fs-tree-reversed" ) || IS( "fs-tree-deep" ) ) {
+      AstFrameSet *fs = astFrameSet( pixel( 2 ), " " );
+      s[ 0 ] = 1.0;
+      s[ 1 ] = 2.0;
+      astAddFrame( fs, 1, shiftn( 2, s ), astFrame( 2, "Domain=LEFT" ) );
+      astAddFrame( fs, 1, zoom( 2, 3.0 ), astFrame( 2, "Domain=RIGHT" ) );
+      if( IS( "fs-tree-reversed" ) ) {
+         astSetI( fs, "Base", 3 );
+         astSetI( fs, "Current", 2 );
+      } else {
+         astAddFrame( fs, 3, matrix2( 0.6, -0.8, 0.8, 0.6 ), astFrame( 2, "Domain=LEAF" ) );
+         astSetI( fs, "Base", 2 );
+         astSetI( fs, "Current", 4 );
+      }
+      return (AstObject *) fs;
+   }
+
+/* An inverted diagonal MatrixMap with a zero on its diagonal, whose
+   matrix holds a bad value for the reciprocal of the zero; alone, in a
+   FrameSet, and before a ShiftMap; and the same MatrixMap uninverted, whose
+   matrix holds the zero. */
+   if( !strncmp( n, "matrixmap-diag-zero", 19 ) ||
+       !strncmp( n, "plain-matrixmap-diag-zero", 25 ) ||
+       IS( "plain-affine-diag-zero-inverted" ) ) {
+      double diag[ 2 ] = { 2.0, 0.0 };
+      AstMapping *map = (AstMapping *) astMatrixMap( 2, 2, 1, diag, " " );
+      if( strstr( n, "-inverted" ) ) astInvert( map );
+      if( IS( "plain-affine-diag-zero-inverted" ) ) {
+         s[ 0 ] = 1.0;
+         s[ 1 ] = 2.0;
+         map = cmp( map, shiftn( 2, s ), 1 );
+      }
+      if( !strncmp( n, "plain-", 6 ) ) return plain( map );
+      return (AstObject *) map;
    }
 
 /* A CmpMap written once while inverted, which leaves the CmpMap marked as

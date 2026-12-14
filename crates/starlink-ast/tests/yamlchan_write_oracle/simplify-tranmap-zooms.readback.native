@@ -68,14 +68,14 @@
                       Nin = 2 	# Number of input coordinates
                       IsSimp = 1 	# Mapping has been simplified
                    IsA Mapping 	# Mapping between coordinate systems
-                      Zoom = 171.88733853924697 	# Zoom factor
+                      Zoom = 0.05235987755982989 	# Zoom factor
                    End ZoomMap
                 MapB = 	# Mapping for inverse transformation
                    Begin ZoomMap 	# Zoom about the origin
                       Nin = 2 	# Number of input coordinates
                       Invert = 1 	# Mapping inverted
                    IsA Mapping 	# Mapping between coordinate systems
-                      Zoom = 0.034906585039886591 	# Zoom factor
+                      Zoom = 114.59155902616465 	# Zoom factor
                    End ZoomMap
              End TranMap
        End CmpMap

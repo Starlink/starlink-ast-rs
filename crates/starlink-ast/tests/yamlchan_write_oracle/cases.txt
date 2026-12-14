@@ -44,6 +44,8 @@ corpus-proj-cylindrical-equal-area input=native:../fixtures/yaml/proj-cylindrica
 corpus-proj-cylindrical-perspective input=native:../fixtures/yaml/proj-cylindrical-perspective.native root=frameset expect=asdf
 corpus-proj-mercator input=native:../fixtures/yaml/proj-mercator.native root=frameset expect=asdf
 corpus-proj-plate-carree input=native:../fixtures/yaml/proj-plate-carree.native root=frameset expect=asdf
+corpus-proj-healpix input=native:../fixtures/yaml/proj-healpix.native root=frameset expect=asdf
+corpus-proj-healpix-polar input=native:../fixtures/yaml/proj-healpix-polar.native root=frameset expect=asdf
 corpus-proj-bonne-equal-area input=native:../fixtures/yaml/proj-bonne-equal-area.native root=frameset expect=asdf
 corpus-proj-polyconic input=native:../fixtures/yaml/proj-polyconic.native root=frameset expect=asdf
 corpus-proj-hammer-aitoff input=native:../fixtures/yaml/proj-hammer-aitoff.native root=frameset expect=asdf
@@ -69,6 +71,7 @@ corpus-frame-galactic input=native:../fixtures/yaml/frame-galactic.native root=f
 corpus-frame-supergalactic input=native:../fixtures/yaml/frame-supergalactic.native root=frameset expect=asdf
 corpus-frame-altaz input=native:../fixtures/yaml/frame-altaz.native root=frameset expect=asdf
 corpus-frame-earth-location input=native:../fixtures/yaml/frame-earth-location.native root=frameset expect=asdf
+corpus-frame-barycentricmeanecliptic input=native:../fixtures/yaml/frame-barycentricmeanecliptic.native root=frameset expect=asdf
 corpus-frame-ecliptic input=native:../fixtures/yaml/frame-ecliptic.native root=frameset expect=asdf
 corpus-frame2d input=native:../fixtures/yaml/frame2d.native root=frameset expect=asdf
 corpus-obstime-iso input=native:../fixtures/yaml/obstime-iso.native root=frameset expect=asdf
@@ -220,7 +223,7 @@ polymap-2in-1out input=native:inputs/polymap-2in-1out.native root=mapping expect
 polymap-2in-2out input=native:inputs/polymap-2in-2out.native root=mapping expect=asdf
 polymap-2in-2out-inverse input=native:inputs/polymap-2in-2out-inverse.native root=mapping expect=asdf
 polymap-1in-2out input=native:inputs/polymap-1in-2out.native root=mapping expect=asdf
-polymap-2out-empty-output input=native:inputs/polymap-2out-empty-output.native root=mapping expect=error
+polymap-2out-empty-output input=native:inputs/polymap-2out-empty-output.native root=mapping expect=nothing
 polymap-constant-2in input=native:inputs/polymap-constant-2in.native root=mapping expect=asdf
 polymap-3in-1out input=native:inputs/polymap-3in-1out.native root=mapping expect=nothing
 polymap-1in-3out input=native:inputs/polymap-1in-3out.native root=mapping expect=nothing
@@ -328,7 +331,7 @@ rotate3d-not-rotation input=native:inputs/rotate3d-not-rotation.native root=mapp
 skysky-rotate3d-not-rotation input=native:inputs/skysky-rotate3d-not-rotation.native root=frameset expect=nothing
 rotate3d-in-chain input=native:inputs/rotate3d-in-chain.native root=mapping expect=asdf
 # The three Mappings are matched in a parallel CmpMap too.
-rotate3d-parallel input=native:inputs/rotate3d-parallel.native root=mapping expect=asdf
+rotate3d-parallel input=native:inputs/rotate3d-parallel.native root=mapping expect=nothing
 # Inverted, the three Mappings are matched in the order they apply.
 rotate3d-inverted input=native:inputs/rotate3d-inverted.native root=mapping expect=asdf
 # In parallel with the SphMaps the other way round they match nothing, and
@@ -391,7 +394,7 @@ plain-affine-singular-inverted-matrix input=native:inputs/plain-affine-singular-
 notasdf-affine-after-inverted-write input=built root=mapping expect=asdf
 # The two Mappings are matched in a parallel CmpMap too, a MatrixMap of
 # three outputs failing when the two are joined in series.
-affine-parallel-3-outputs input=native:inputs/affine-parallel-3-outputs.native root=mapping expect=error
+affine-parallel-3-outputs input=native:inputs/affine-parallel-3-outputs.native root=mapping expect=nothing
 affine-inverted-matrix-in-chain input=native:inputs/affine-inverted-matrix-in-chain.native root=mapping expect=asdf
 affine-in-chain-id input=native:inputs/affine-in-chain-id.native root=mapping expect=asdf
 # The affine a whole CmpMap is written as is not given the CmpMap's ID.
@@ -425,8 +428,8 @@ plain-divide-hidden-ab input=native:inputs/plain-divide-hidden-ab.native root=fr
 divide-inverted input=native:inputs/divide-inverted.native root=mapping expect=nothing
 plain-divide-inverted input=native:inputs/plain-divide-inverted.native root=frameset expect=nothing
 # The fork and interleaving PermMaps are checked by their sizes alone.
-divide-wrong-fork input=native:inputs/divide-wrong-fork.native root=mapping expect=asdf
-divide-wrong-interleave input=native:inputs/divide-wrong-interleave.native root=mapping expect=asdf
+divide-wrong-fork input=native:inputs/divide-wrong-fork.native root=mapping expect=nothing
+divide-wrong-interleave input=native:inputs/divide-wrong-interleave.native root=mapping expect=nothing
 divide-in-chain-unwritable-a input=native:inputs/divide-in-chain-unwritable-a.native root=mapping expect=nothing
 
 # Frames and SkyFrames
@@ -485,8 +488,8 @@ skyframe-galactic-plain input=native:inputs/skyframe-galactic-plain.native root=
 skyframe-supergalactic-plain input=native:inputs/skyframe-supergalactic-plain.native root=frame expect=asdf
 skyframe-j2000-plain input=native:inputs/skyframe-j2000-plain.native root=frame expect=nothing
 skyframe-gappt-plain input=native:inputs/skyframe-gappt-plain.native root=frame expect=nothing
-skyframe-helioecliptic-plain input=native:inputs/skyframe-helioecliptic-plain.native root=frame expect=error
-skyframe-unknown-plain input=native:inputs/skyframe-unknown-plain.native root=frame expect=error
+skyframe-helioecliptic-plain input=native:inputs/skyframe-helioecliptic-plain.native root=frame expect=nothing
+skyframe-unknown-plain input=native:inputs/skyframe-unknown-plain.native root=frame expect=nothing
 fs1-skyframe-icrs-all input=native:inputs/fs1-skyframe-icrs-all.native root=frameset expect=asdf
 fs1-skyframe-fk5-all input=native:inputs/fs1-skyframe-fk5-all.native root=frameset expect=asdf
 fs1-skyframe-fk4-all input=native:inputs/fs1-skyframe-fk4-all.native root=frameset expect=asdf
@@ -705,12 +708,20 @@ simplify-tranmap-affine input=native:inputs/simplify-tranmap-affine.native root=
 # UCDs as the base and as the current Frame; a link stored the other way
 # round by a merge; a path up the tree through a Region; Frame variants; and
 # a compose with a custom inverse left with one transform.
-fs-helioecliptic-base input=native:inputs/fs-helioecliptic-base.native root=frameset expect=error
-fs-helioecliptic-current input=native:inputs/fs-helioecliptic-current.native root=frameset expect=error
-fs-unknown-base input=native:inputs/fs-unknown-base.native root=frameset expect=error
-fs-unknown-current input=native:inputs/fs-unknown-current.native root=frameset expect=error
+fs-helioecliptic-base input=native:inputs/fs-helioecliptic-base.native root=frameset expect=nothing
+fs-helioecliptic-current input=native:inputs/fs-helioecliptic-current.native root=frameset expect=nothing
+fs-unknown-base input=native:inputs/fs-unknown-base.native root=frameset expect=nothing
+fs-unknown-current input=native:inputs/fs-unknown-current.native root=frameset expect=nothing
 fs-merged-reversed-link input=native:inputs/fs-merged-reversed-link.native root=frameset expect=asdf
 fs-region-then-up input=native:inputs/fs-region-then-up.native root=frameset expect=nothing
 fs-variants input=native:inputs/fs-variants.native root=frameset expect=asdf
 fs-variants-other input=native:inputs/fs-variants-other.native root=frameset expect=asdf
 simplify-compose-one-left-inverse input=native:inputs/simplify-compose-one-left-inverse.native root=frameset expect=asdf
+simplify-compose-one-left-ident input=native:inputs/simplify-compose-one-left-ident.native root=frameset expect=asdf preservename=1
+simplify-tranmap-affine-affine input=native:inputs/simplify-tranmap-affine-affine.native root=frameset expect=asdf
+fs-tree-reversed input=native:inputs/fs-tree-reversed.native root=frameset expect=asdf
+fs-tree-deep input=native:inputs/fs-tree-deep.native root=frameset expect=asdf
+matrixmap-diag-zero-inverted input=native:inputs/matrixmap-diag-zero-inverted.native root=mapping expect=nothing
+plain-matrixmap-diag-zero-inverted input=native:inputs/plain-matrixmap-diag-zero-inverted.native root=frameset expect=nothing
+plain-affine-diag-zero-inverted input=native:inputs/plain-affine-diag-zero-inverted.native root=frameset expect=nothing
+plain-matrixmap-diag-zero input=native:inputs/plain-matrixmap-diag-zero.native root=frameset expect=asdf

@@ -3362,20 +3362,13 @@ impl FrameSet {
     /// A Frame on the path that is not equivalent to a UnitMap, such as a
     /// Region, is also a Mapping on the path, joined to the Mapping that
     /// follows it.
-    ///
-    /// The Mappings are built as the C library builds them, which differs
-    /// from [`mapping`](FrameSet::mapping) when the Mappings on the path
-    /// are not all used in the same direction: each Mapping that starts the
-    /// Mapping to the next Frame is used in the direction the first Mapping
-    /// of the whole path is used, not its own.
+    /// Each Mapping is used in the direction the path uses it.
     ///
     /// # Errors
     ///
     /// Passes on the errors of joining the Mappings and adding the Frames.
-    // C: frameset.c `FrameChain` (:4082) with method 1, from the lists
-    // `Span` (:10318) makes. C's `!forward[ 0 ]` (:4232) for the copy that
-    // starts each Mapping is mirrored: it is `forward[ ipath ]` that would
-    // give the Mapping between the two Frames.
+    // C: frameset.c `FrameChain` (:4088) with method 1, from the lists
+    // `Span` (:10324) makes.
     //
     // `Span` lists each Mapping object as the FrameSet stores it, with its
     // own Invert attribute (an `Edge`'s `object_invert`), and a direction
@@ -3428,22 +3421,14 @@ impl FrameSet {
         }
 
         let mut result = FrameSet::new(self.frames[self.base_idx].snapshot());
-        let first_forward = steps.first().is_none_or(|s| s.1);
         let mut totmap: Option<DynMapping> = None;
         for (mut map, forward, frame) in steps {
+            if !forward {
+                map.invert();
+            }
             totmap = Some(match totmap {
-                Some(totmap) => {
-                    if !forward {
-                        map.invert();
-                    }
-                    Box::new(CmpMap::new(totmap, map, Composition::Series)?)
-                }
-                None => {
-                    if !first_forward {
-                        map.invert();
-                    }
-                    map
-                }
+                Some(totmap) => Box::new(CmpMap::new(totmap, map, Composition::Series)?),
+                None => map,
             });
             if let Some(idx) = frame
                 && let Some(map) = totmap.take()

@@ -199,12 +199,14 @@ pub const MAX_YAML_MAPPINGS: usize = MAX_YAML_MAPPING_NESTING;
 /// up to [`MXAXES`] from a single value, such as the `n_dims` of an
 /// `identity`.
 /// A frame whose axes would number more fails to read with
-/// `ErrorCode::Yaml`, rather than allocating a Frame of tens of thousands of
-/// axes for each step.
-/// The C library reads at most ten axes for a frame that lists its axis
-/// properties, and this limit applies the same number to a frame that lists
-/// none, which the C library makes whatever its number of axes.
-pub const MAX_YAML_FRAME_AXES: usize = 10;
+/// `ErrorCode::Yaml` before it is made, rather than allocating a Frame of
+/// tens of thousands of axes for each step.
+/// The read simplifies that transform, counting each of its inputs and
+/// outputs against [`MAX_YAML_SIMPLIFIED_VALUES`], so this limit refuses no
+/// document that would otherwise be read.
+/// A frame that lists its axis properties may have any number of axes.
+/// The C library has no such limit.
+pub const MAX_YAML_FRAME_AXES: usize = MAX_YAML_SIMPLIFIED_VALUES;
 
 /// The most a [`YamlChan`](crate::YamlChan) read may give the simplifications
 /// it makes, counted in values.

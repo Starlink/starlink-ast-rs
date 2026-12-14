@@ -14,9 +14,9 @@
 //!
 //! An anchor or alias is given by its name, as written in the document.
 
-// C: yamlchan.c `AstYamlReader` (:6498) does the same for the YAML library C
+// C: yamlchan.c `AstYamlReader` (:6801) does the same for the YAML library C
 // drives: one line at a time, empty lines dropped, a newline appended, and
-// the end of input handed over once. `YamlEventType` (:20029) names the event
+// the end of input handed over once. `YamlEventType` (:20403) names the event
 // types.
 //
 // Anchor names. saphyr-parser 0.4.1 reports an anchor as a number, not a name:
@@ -55,7 +55,7 @@
 //   one an earlier event was made from (parser.rs:650-1282; the empty scalars
 //   at :874, :1079, :1088, :1114, :1123, :1161, :1169, :1196, :1215, :1276,
 //   :1309, :1331, :1349 and :1357 take the span of the token just skipped or
-//   about to be read, and `flow_sequence_entry_mapping_end` (:1363) the end of
+//   about to be read, and `flow_sequence_entry_mapping_end` (:1444) the end of
 //   the token after the value indicator);
 // - the queue is in the order of the tokens' positions: the scanner inserts
 //   the tokens it decides on late, a simple key's KEY and its FLOW- or

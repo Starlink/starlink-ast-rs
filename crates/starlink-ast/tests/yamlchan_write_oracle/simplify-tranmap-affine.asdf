@@ -13,28 +13,39 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
         frame_attributes: {}
       unit: [!unit/unit-1.0.0 deg, !unit/unit-1.0.0 deg]
       axis_physical_types: ['pos.eq.ra', 'pos.eq.dec']
-    transform: !transform/affine-1.3.0
-      inverse: !transform/compose-1.2.0
+    transform: !transform/compose-1.2.0
+      forward:
+      - !transform/concatenate-1.2.0
+        name: AST__DD2R
         forward:
-        - !transform/concatenate-1.2.0
+        - !transform/scale-1.2.0
+          name: AST__DD2R
+          factor: 0.017453292519943295
+        - !transform/scale-1.2.0
+          name: AST__DD2R
+          factor: 0.017453292519943295
+      - !transform/affine-1.3.0
+        inverse: !transform/compose-1.2.0
           forward:
-          - !transform/shift-1.2.0
-            offset: -1.0
-          - !transform/shift-1.2.0
-            offset: 2.0
-        - !transform/affine-1.3.0
-          matrix: !core/ndarray-1.0.0
-            data:
-            - [0.5, 0.0]
-            - [0.0, 0.5]
-          translation: !core/ndarray-1.0.0
-            data: [0.0, 0.0]
-      matrix: !core/ndarray-1.0.0
-        data:
-        - [34.377467707849391, -45.836623610465864]
-        - [45.836623610465864, 34.377467707849391]
-      translation: !core/ndarray-1.0.0
-        data: [1.0, -2.0]
+          - !transform/concatenate-1.2.0
+            forward:
+            - !transform/shift-1.2.0
+              offset: -1.0
+            - !transform/shift-1.2.0
+              offset: 2.0
+          - !transform/affine-1.3.0
+            matrix: !core/ndarray-1.0.0
+              data:
+              - [0.5, 0.0]
+              - [0.0, 0.5]
+            translation: !core/ndarray-1.0.0
+              data: [0.0, 0.0]
+        matrix: !core/ndarray-1.0.0
+          data:
+          - [0.6, -0.8]
+          - [0.8, 0.6]
+        translation: !core/ndarray-1.0.0
+          data: [1.0, -2.0]
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
       name: pixel

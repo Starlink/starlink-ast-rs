@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/box.c
 Rust: crates/starlink-ast/src/regions/box_region.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 459ccd91
+Citations: verified against pin a5263afb
 Extension points: classified
 
 Uncited C steps:

@@ -29,10 +29,10 @@
 //! Mapping, and the simplification of a step's transform works on the
 //! KeyMaps of the tree, never on the Mappings.
 
-// C: yamlchan.c at 459ccd91: `WriteFrame` (:16651), `WriteAsdfFrame`
-// (:15268), `WriteAsdfCelestialFrame` (:14798), `WriteAsdfBaseFrame`
-// (:14664), `WriteAsdfStep` (:16218), `WriteAsdfWcs` (:16410) and
-// `WriteFrameSet` (:16706), which calls `astFrameChain` (frameset.c :4082).
+// C: yamlchan.c at a5263afb: `WriteFrame` (:17015), `WriteAsdfFrame`
+// (:15632), `WriteAsdfCelestialFrame` (:15162), `WriteAsdfBaseFrame`
+// (:15028), `WriteAsdfStep` (:16582), `WriteAsdfWcs` (:16774) and
+// `WriteFrameSet` (:17070), which calls `astFrameChain` (frameset.c :4088).
 //
 // C's `astOK` checks become `?`: an error ends the write at once.
 
@@ -40,7 +40,7 @@ use super::leaf::{write_asdf_earth_location, write_asdf_time};
 use super::mappings::add_r2d;
 use super::simplify::simplify_asdf;
 use super::tree::{start_asdf_keymap, store_0c, store_1c, store_keymap, tags};
-use super::{MapRef, Tree, Writer, nesting_error, null_object_error};
+use super::{MapRef, Tree, Writer, nesting_error};
 use crate::channel::yamlchan::asdf::Size;
 use crate::channel::yamlchan::asdf::frames::get_ucd;
 use crate::constants::{BAD_VALUE, MAX_YAML_WRITE_NESTING};
@@ -51,7 +51,7 @@ use crate::serial::AnyObject;
 
 /// The GWCS frame of `frame`, or `None` if it is neither a SkyFrame nor a
 /// basic Frame.
-// C: WriteFrame (:16651), whose test for a SkyFrame takes any subclass and
+// C: WriteFrame (:17015), whose test for a SkyFrame takes any subclass and
 // whose test for a basic Frame is of the class name "Frame".
 pub(super) fn write_frame(frame: &dyn Frame) -> AstResult<Option<Tree>> {
     let any = frame.as_any();
@@ -69,7 +69,7 @@ pub(super) fn write_frame(frame: &dyn Frame) -> AstResult<Option<Tree>> {
 ///
 /// A value that is not set is replaced by the default of the last axis
 /// whose value is not set.
-// C: the loops of WriteAsdfFrame (:15268), which keep the pointers
+// C: the loops of WriteAsdfFrame (:15632), which keep the pointers
 // `astGetSymbol` and `astGetLabel` return. For an axis whose attribute is
 // not set the pointer is to the Frame class's static buffer of the default
 // (frame.c `GetDefaultSymbol` :5590, `GetDefaultLabel` :5550), which the
@@ -109,7 +109,7 @@ fn axis_values(
 /// The axis names are the Symbols, the units the Units and the physical
 /// types the Labels; an axis whose Symbol or Label is not set is given the
 /// default of the last such axis, as the C library gives it.
-// C: WriteAsdfFrame (:15268). C collects the values in an array of MXDIM
+// C: WriteAsdfFrame (:15632). C collects the values in an array of MXDIM
 // (10) elements, which a Frame of more axes overruns; the port collects
 // every axis's.
 fn write_asdf_frame(frame: &BasicFrame) -> AstResult<Tree> {
@@ -163,16 +163,8 @@ fn string_case_lower(text: &str) -> String {
 }
 
 /// The GWCS `celestial_frame` of `sky`, or `None` if its System has no
-/// astropy reference frame.
-///
-/// # Errors
-///
-/// [`ErrorCode::Objin`](crate::error::ErrorCode::Objin) for a System that
-/// has neither an astropy reference frame nor physical types for its axes
-/// (HELIOECLIPTIC and UNKNOWN), as in the C library.
-// C: WriteAsdfCelestialFrame (:14798). When the reference frame cannot be
-// written the KeyMap is NULL, and when the System has no UCDs C annuls it;
-// a System with neither annuls a NULL KeyMap, which reports AST__OBJIN.
+/// astropy reference frame or no physical types for its axes.
+// C: WriteAsdfCelestialFrame (:15162).
 fn write_asdf_celestial_frame(sky: &SkyFrame) -> AstResult<Option<Tree>> {
     let system = sky.system();
     let mut ret = Some(start_asdf_keymap(Some(tags::CELESTIAL_FRAME), false)?);
@@ -211,10 +203,7 @@ fn write_asdf_celestial_frame(sky: &SkyFrame) -> AstResult<Option<Tree>> {
             )?;
             Ok(ret)
         }
-        None => match ret {
-            Some(_) => Ok(None),
-            None => Err(null_object_error()),
-        },
+        None => Ok(None),
     }
 }
 
@@ -225,7 +214,7 @@ fn write_asdf_celestial_frame(sky: &SkyFrame) -> AstResult<Option<Tree>> {
 /// System astropy has no reference frame for.
 ///
 /// The times carry the observer's location if it is set.
-// C: WriteAsdfBaseFrame (:14664).
+// C: WriteAsdfBaseFrame (:15028).
 fn write_asdf_base_frame(sky: &SkyFrame) -> AstResult<Option<Tree>> {
     let system = sky.system();
     let class = match system {
@@ -295,7 +284,7 @@ fn is_sky_frame(frame: &dyn Frame) -> bool {
 /// the limits of the writer of a Mapping, and for a transform that would
 /// nest, simplified, more deeply than
 /// [`MAX_YAML_WRITE_STEP_DEPTH`](crate::constants::MAX_YAML_WRITE_STEP_DEPTH).
-// C: WriteAsdfStep (:16218), which writes the Frame before the Mapping, and
+// C: WriteAsdfStep (:16582), which writes the Frame before the Mapping, and
 // the Mapping whatever the Frame gave.
 //
 // The writer of a Mapping recurses below this, so the work that does not
@@ -320,7 +309,7 @@ fn write_asdf_step(
 
 /// The transform of the Mapping of a step, or `None` if it cannot be
 /// written.
-// C: the `WriteMapping` call of WriteAsdfStep (:16218).
+// C: the `WriteMapping` call of WriteAsdfStep (:16582).
 #[inline(never)]
 fn write_step_mapping(w: &mut Writer, map: &dyn Mapping) -> AstResult<Option<Tree>> {
     // Port-only limit: C writes a Mapping however deeply it nests.
@@ -332,7 +321,7 @@ fn write_step_mapping(w: &mut Writer, map: &dyn Mapping) -> AstResult<Option<Tre
 
 /// The transform `km` of the Mapping of the step from `frame` to
 /// `nextframe`, with its scalings, simplified.
-// C: the `AddR2D` and `SimplifyAsdf` calls of WriteAsdfStep (:16218).
+// C: the `AddR2D` and `SimplifyAsdf` calls of WriteAsdfStep (:16582).
 #[inline(never)]
 fn scale_and_simplify(
     w: &mut Writer,
@@ -353,7 +342,7 @@ fn scale_and_simplify(
 
 /// The `step` holding the frame `km_frame` and the transform
 /// `km_transform`, if given; `None` if the frame is `None`.
-// C: the end of WriteAsdfStep (:16218).
+// C: the end of WriteAsdfStep (:16582).
 #[inline(never)]
 fn finish_step(km_frame: Option<Tree>, km_transform: Option<Tree>) -> AstResult<Option<Tree>> {
     let Some(km_frame) = km_frame else {
@@ -373,7 +362,7 @@ fn finish_step(km_frame: Option<Tree>, km_transform: Option<Tree>) -> AstResult<
 ///
 /// It is named with the Ident of `fs` if the write preserves names, else
 /// with its ID, set or not.
-// C: WriteAsdfWcs (:16410), which writes every step, whether or not an
+// C: WriteAsdfWcs (:16774), which writes every step, whether or not an
 // earlier one could be written.
 fn write_asdf_wcs(w: &mut Writer, fs: &FrameSet) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_keymap(Some(tags::WCS), false)?;
@@ -405,7 +394,7 @@ fn write_asdf_wcs(w: &mut Writer, fs: &FrameSet) -> AstResult<Option<Tree>> {
 /// The `step` of the Frame `ifrm` of `fs`, whose Frames are each joined to
 /// the next, with the transform of the Mapping to the next Frame unless it
 /// is the last.
-// C: the body of the loop of WriteAsdfWcs (:16410), and the last step.
+// C: the body of the loop of WriteAsdfWcs (:16774), and the last step.
 #[inline(never)]
 fn write_step_of(w: &mut Writer, fs: &FrameSet, ifrm: usize) -> AstResult<Option<Tree>> {
     let frame = fs.frame(FrameRef::Index(ifrm))?;
@@ -419,7 +408,7 @@ fn write_step_of(w: &mut Writer, fs: &FrameSet, ifrm: usize) -> AstResult<Option
 
 /// The GWCS `wcs` of the Frames of `fs` on the path from its base Frame to
 /// its current Frame, or `None` if it cannot be written.
-// C: WriteFrameSet (:16706).
+// C: WriteFrameSet (:17070).
 pub(super) fn write_frameset(w: &mut Writer, fs: &FrameSet) -> AstResult<Option<Tree>> {
     let chain = fs.frame_chain()?;
     write_asdf_wcs(w, &chain)

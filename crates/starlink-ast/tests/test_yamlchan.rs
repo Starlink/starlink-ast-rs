@@ -1683,12 +1683,14 @@ fn identity_steps(ndim: usize, nsteps: usize) -> String {
     text
 }
 
+/// A frame taking more than ten axes from its transform is read, as a
+/// FrameSet of such Frames is written.
 #[test]
-fn a_frame_taking_the_most_axes_from_its_transform_is_read() {
-    let text = identity_steps(MAX_YAML_FRAME_AXES, 3);
+fn a_frame_taking_many_axes_from_its_transform_is_read() {
+    let text = identity_steps(15, 3);
     let fs = read_frameset(&mut YamlChan::from_string(&text));
     assert_eq!(fs.nframe(), 4);
-    assert_eq!(Frame::naxes(&fs), MAX_YAML_FRAME_AXES);
+    assert_eq!(Frame::naxes(&fs), 15);
 }
 
 /// A frame that would take more axes from its transform is refused, before
