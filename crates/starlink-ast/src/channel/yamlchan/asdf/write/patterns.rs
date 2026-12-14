@@ -630,8 +630,8 @@ mod tests {
 
     #[test]
     fn map_list_keeps_each_mapping_with_its_own_invert() {
-        // ((z2 . z3^-1) . z5)^-1, the middle ZoomMap inverted after it was
-        // put into the CmpMap.
+        // ((z2 . z3^-1) . z5)^-1, the middle ZoomMap put into the CmpMap
+        // inverted.
         let mut z3 = ZoomMap::new(1, 3.0).unwrap();
         z3.invert();
         let mut inner = CmpMap::new(zoom(2.0), Box::new(z3), Composition::Series).unwrap();

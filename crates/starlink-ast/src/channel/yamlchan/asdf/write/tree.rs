@@ -71,83 +71,49 @@ pub(super) mod tags {
     pub(in super::super) const NDARRAY: &str = "asdf/core/ndarray-1.0.0";
     /// A number with a unit.
     // C: `WriteAsdfQuantity` (:15900).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const QUANTITY: &str = "asdf/unit/quantity-1.1.0";
     /// A unit, the tag of a string.
     // C: `WriteAsdfCelestialFrame` (:14870) and `WriteAsdfFrame` (:15344).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const UNIT: &str = "asdf/unit/unit-1.0.0";
     /// A time.
     // C: `WriteAsdfTime` (:16365).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const TIME: &str = "asdf/time/time-1.1.0";
     /// A place on the Earth.
     // C: `WriteAsdfEarthLocation` (:15237).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const EARTH_LOCATION: &str = "astropy/coordinates/earthlocation-1.0.0";
     /// The ICRS reference frame.
     // C: `WriteAsdfBaseFrame` (:14713-14727), for this and the next seven.
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const ICRS: &str = "astropy/coordinates/frames/icrs-1.1.0";
     /// The FK4 reference frame.
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const FK4: &str = "astropy/coordinates/frames/fk4-1.0.0";
     /// The FK4 reference frame without E-terms.
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const FK4_NOETERMS: &str = "astropy/coordinates/frames/fk4noeterms-1.0.0";
     /// The FK5 reference frame.
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const FK5: &str = "astropy/coordinates/frames/fk5-1.0.0";
     /// The galactic reference frame.
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const GALACTIC: &str = "astropy/coordinates/frames/galactic-1.0.0";
     /// The supergalactic reference frame.
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const SUPERGALACTIC: &str =
         "astropy/coordinates/frames/supergalactic-1.0.0";
     /// The ecliptic reference frame.
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const ECLIPTIC: &str =
         "astropy/coordinates/frames/barycentricmeanecliptic-1.0.0";
     /// The horizon reference frame.
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const ALTAZ: &str = "astropy/coordinates/frames/altaz-1.0.0";
     /// A celestial frame.
     // C: `WriteAsdfCelestialFrame` (:14843).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const CELESTIAL_FRAME: &str = "gwcs/celestial_frame-1.0.0";
     /// A frame of two axes.
     // C: `WriteAsdfFrame` (:15314).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const FRAME2D: &str = "gwcs/frame2d-1.0.0";
     /// A frame of any other number of axes.
     // C: `WriteAsdfFrame` (:15316).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const FRAME: &str = "gwcs/frame-1.0.0";
     /// A step of a GWCS.
     // C: `WriteAsdfStep` (:16298).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const STEP: &str = "gwcs/step-1.0.0";
     /// A GWCS.
     // C: `WriteAsdfWcs` (:16455).
-    // Used by the writers of Frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const WCS: &str = "gwcs/wcs-1.0.0";
     /// A FITS-WCS imaging transform.
     // C: `WriteAsdfFitswcsImaging` (:19592).
@@ -262,8 +228,6 @@ pub(super) fn store_0c(
 /// Store the strings `values` as the entry `key` of `km`, if `km` is given,
 /// as [`store_0c`] stores one.
 // C: Store1C (:13721).
-// Called by the writers of Frames.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn store_1c(
     km: Option<&mut KeyMap>,
     key: &str,

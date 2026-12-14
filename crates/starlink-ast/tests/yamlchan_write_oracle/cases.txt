@@ -329,6 +329,11 @@ skysky-rotate3d-not-rotation input=native:inputs/skysky-rotate3d-not-rotation.na
 rotate3d-in-chain input=native:inputs/rotate3d-in-chain.native root=mapping expect=asdf
 # The three Mappings are matched in a parallel CmpMap too.
 rotate3d-parallel input=native:inputs/rotate3d-parallel.native root=mapping expect=asdf
+# Inverted, the three Mappings are matched in the order they apply.
+rotate3d-inverted input=native:inputs/rotate3d-inverted.native root=mapping expect=asdf
+# In parallel with the SphMaps the other way round they match nothing, and
+# the MatrixMap of three axes has no transform.
+rotate3d-parallel-sphmaps-reversed input=native:inputs/rotate3d-parallel-sphmaps-reversed.native root=mapping expect=nothing
 skyconvert-fk5-galactic input=native:inputs/skyconvert-fk5-galactic.native root=frameset expect=nothing
 
 # TranMap
@@ -678,3 +683,16 @@ size-poly-1700-dom4 input=built root=frameset expect=asdf
 size-poly-1650-dom7 input=built root=frameset expect=asdf
 size-poly-5000 input=built root=frameset expect=asdf
 size-chain-120 input=built root=frameset expect=asdf
+
+# (j) The simplification of a step's transform.  A compose left with one
+# transform is that transform, without the compose's name; a compose inside
+# another is flattened and loses its name, and a named transform that is not
+# a scaling between degrees and radians still counts as one in C's merge
+# loop; a scaling merges into a concatenate, a scale and an affine that have
+# custom inverses, the custom inverse of a concatenate merging the opposite
+# scaling and those of a scale and an affine kept unchanged.
+simplify-named-compose-one-left input=native:inputs/simplify-named-compose-one-left.native root=frameset expect=asdf
+simplify-named-inner-compose input=native:inputs/simplify-named-inner-compose.native root=frameset expect=asdf
+simplify-tranmap-zooms input=native:inputs/simplify-tranmap-zooms.native root=frameset expect=asdf
+simplify-parallel-tranmap-zoom input=native:inputs/simplify-parallel-tranmap-zoom.native root=frameset expect=asdf
+simplify-tranmap-affine input=native:inputs/simplify-tranmap-affine.native root=frameset expect=asdf

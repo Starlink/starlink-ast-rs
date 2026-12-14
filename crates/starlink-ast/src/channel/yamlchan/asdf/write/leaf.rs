@@ -155,8 +155,6 @@ pub(super) fn write_asdf_ndarray(ndim: i32, dims: &[usize], vals: &[f64]) -> Ast
 /// An ASDF `quantity` holding `vals` in `units`: a number for `ndim` 0, else
 /// an [ndarray](write_asdf_ndarray) of `ndim` dimensions `dims`.
 // C: WriteAsdfQuantity (:15847).
-// Called by the writers of Frames.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn write_asdf_quantity(
     ndim: i32,
     dims: &[usize],
@@ -176,8 +174,6 @@ pub(super) fn write_asdf_quantity(
 
 /// Store the geocentric coordinates `obsgeo`, in metres, as the quantities
 /// `x`, `y` and `z` of `ret`.
-// Called by the writers of Frames.
-#[cfg_attr(not(test), allow(dead_code))]
 fn store_geocentric(ret: Option<Tree>, obsgeo: &[f64; 3]) -> AstResult<Option<Tree>> {
     let mut ret = ret;
     for (key, value) in ["x", "y", "z"].into_iter().zip(obsgeo) {
@@ -190,8 +186,6 @@ fn store_geocentric(ret: Option<Tree>, obsgeo: &[f64; 3]) -> AstResult<Option<Tr
 /// An astropy `earthlocation` at the geocentric coordinates `obsgeo`, in
 /// metres, on the WGS84 ellipsoid.
 // C: WriteAsdfEarthLocation (:15191).
-// Called by the writers of Frames.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_keymap(Some(tags::EARTH_LOCATION), false)?;
     store_0c(Some(&mut *ret), "ellipsoid", false, "WGS84", None)?;
@@ -202,8 +196,6 @@ pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<T
 /// coordinates `obsgeo`, in metres, unless one of them is
 /// [`BAD_VALUE`].
 // C: WriteAsdfTime (:16315).
-// Called by the writers of Frames.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn write_asdf_time(time: f64, obsgeo: &[f64; 3]) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_keymap(Some(tags::TIME), false)?;
     store_0d(Some(&mut *ret), "value", time)?;

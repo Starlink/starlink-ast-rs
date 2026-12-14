@@ -98,9 +98,28 @@
 //! builds as new CmpMaps and writes, built here in a loop, the levels of the
 //! chain counted as C's recursion through it counts them
 //! ([`Writer::write_mapping_below`]).
+//!
+//! The Mapping of each step of a FrameSet is written under the same limit,
+//! a level below the step, two below the `wcs`.
+//! The simplification of a step's transform recurses through the
+//! `concatenate`s and the `compose`s with custom inverses it holds, which
+//! nest no more deeply than the tree the writers built, and joins the
+//! transforms of a flattened `compose` in a loop; a chain it would join more
+//! deeply than [`MAX_YAML_WRITE_STEP_DEPTH`] is refused before it is made.
+//! The deepest Mapping of each shape above, as the Mapping of a step, is
+//! written within 512 KiB too: 450 KiB for the deepest chain of CmpMaps,
+//! 466 KiB for the deepest ending in a PolyMap with an inverse, and 306 KiB
+//! for a step whose simplified transform nests as deeply as
+//! [`MAX_YAML_WRITE_STEP_DEPTH`] allows.
+//! A FrameSet of many Frames is written in loops, a step at a time, and a
+//! Frame of many axes in a loop over its axes; a CmpFrame nested many deep
+//! on the path is copied by the writer as a clone copies it, with no more
+//! stack.
 
-// C: yamlchan.c at d1d070fb. `write_object` is the ASDF branch of `Write`
-// (:2159-2191) for a Mapping. The writer of a Mapping and the writers of its
+// C: yamlchan.c at d1d070fb. `write_mapping_document` and
+// `write_frame_document` are the ASDF branch of `Write` (:2159-2191). The
+// writers of Frames and FrameSets are in `frames.rs`, `SimplifyAsdf` in
+// `simplify.rs`. The writer of a Mapping and the writers of its
 // classes are in `mappings.rs`, the matching of patterns in `patterns.rs`.
 // The tree builders are in `tree.rs`
 // (`StartAsdfKeyMap` :13106, `StartAsdfTransform` :13182, `Store0C` :13494,
@@ -156,16 +175,21 @@
 //   puts in two places is cloned, and a writer that changes a KeyMap in
 //   place must change every copy C would have shared.
 
+mod frames;
 mod leaf;
 mod mappings;
 mod patterns;
+mod simplify;
 mod tree;
 
 use super::Size;
 use crate::channel::base::ChannelBase;
 use crate::channel::yamlchan::emit::write_values;
 use crate::constants::MAX_YAML_WRITE_NESTING;
+#[cfg(doc)]
+use crate::constants::MAX_YAML_WRITE_STEP_DEPTH;
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::frames::Frame;
 use crate::keymap::KeyMap;
 use crate::mappings::{DynMapping, Mapping};
 use std::rc::Rc;
@@ -433,6 +457,39 @@ pub(in crate::channel::yamlchan) fn write_mapping_document(
         return Ok(0);
     };
     write_values(base, indent, "transform", &tree)?;
+    Ok(1)
+}
+
+/// Write the Frame `frame` as an ASDF document, through the channel `base`
+/// at the indentation `indent`, the `name` of each transform being the
+/// Ident of its Mapping if `preserve_name` is true, else its ID: a FrameSet
+/// as a GWCS `wcs` under the root key `wcs`, and any other Frame as a GWCS
+/// frame under the root key `frame`.
+///
+/// Gives 1 if the document was written, and 0, with nothing written, if
+/// ASDF cannot hold the Frame.
+///
+/// # Errors
+///
+/// - [`ErrorCode::Yaml`] for a Mapping of a FrameSet beyond the
+///   [limits](self#limits).
+/// - The errors of the writers and of the emission layer.
+// C: the ASDF branch of `Write` (:2159-2191) for a FrameSet and a Frame.
+pub(in crate::channel::yamlchan) fn write_frame_document(
+    base: &mut ChannelBase,
+    indent: i32,
+    preserve_name: bool,
+    frame: &dyn Frame,
+) -> AstResult<usize> {
+    let mut w = Writer::new(preserve_name, mappings::write_mapping);
+    let (key, tree) = match frame.as_frameset() {
+        Some(fs) => ("wcs", frames::write_frameset(&mut w, fs)?),
+        None => ("frame", frames::write_frame(frame)?),
+    };
+    let Some(tree) = tree else {
+        return Ok(0);
+    };
+    write_values(base, indent, key, &tree)?;
     Ok(1)
 }
 

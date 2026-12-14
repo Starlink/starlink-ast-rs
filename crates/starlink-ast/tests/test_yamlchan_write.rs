@@ -7,19 +7,16 @@
 //! `cases.txt`, whose layout the directory's `README.md` describes: each case
 //! is an Object, the settings of the YamlChan that writes it, and what the C
 //! library built with libyaml gave, a document, nothing, or an error.
-//! A case whose root is a Mapping is written here through the public API and
-//! must give C's outcome: the same document, compared byte for byte on macOS
-//! aarch64, where the oracle was captured, and elsewhere line by line and
-//! token by token with numbers within libm rounding; 0 with nothing written;
-//! or C's error code and messages.
+//! Each case, whose root is a Mapping, a Frame or a FrameSet, is written here
+//! through the public API and must give C's outcome: the same document,
+//! compared byte for byte on macOS aarch64, where the oracle was captured,
+//! and elsewhere line by line and token by token with numbers within libm
+//! rounding; 0 with nothing written; or C's error code and messages.
 //! Each is written twice, and the second write must give the same document.
 //!
-//! A case whose writer the port does not have yet is listed in `PENDING`
-//! with the missing piece, and a case whose outcome differs from C's for a
-//! reason the port keeps in `WRITE_ORACLE_EXCLUDED`; a companion test fails
-//! once a listed case gives C's outcome.
-//! The cases whose root is a Frame or FrameSet wait for the writers of
-//! Frames.
+//! A case whose outcome differs from C's for a reason the port keeps is
+//! listed in `WRITE_ORACLE_EXCLUDED`; a companion test checks that it still
+//! differs, and how.
 //!
 //! C ancestor: none; the oracle is captured by
 //! `tools/oracle_fixtures/yaml_write_probe.c`.
@@ -28,9 +25,14 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-use starlink_ast::constants::{MAX_YAML_MAPPING_NESTING, MAX_YAML_WRITE_NESTING};
+use starlink_ast::constants::BAD_VALUE;
+use starlink_ast::constants::{
+    MAX_YAML_MAPPING_NESTING, MAX_YAML_WRITE_NESTING, MAX_YAML_WRITE_STEP_DEPTH,
+};
 use starlink_ast::error::{AstError, AstResult, ErrorCode};
-use starlink_ast::frames::{BasicFrameBuilder, FrameRef};
+use starlink_ast::frames::{
+    BasicFrame, BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem,
+};
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{
     CmpMap, Composition, DynMapping, Mapping, MatrixMap, PermMap, PolyMap, PolyTerm, ShiftMap,
@@ -39,10 +41,6 @@ use starlink_ast::mappings::{
 use starlink_ast::{AnyObject, Channel, NativeChannel, YamlChan, YamlEncoding};
 
 use super::common::{c_name, tokens_within_libm_rounding};
-
-/// The cases whose writer the port does not have yet, each with what is
-/// missing.
-const PENDING: &[(&str, &str)] = &[];
 
 /// The cases whose outcome the port does not compare with C's, each with the
 /// reason.
@@ -53,9 +51,9 @@ const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[(
      so it writes the affine",
 )];
 
-/// The number of cases whose root is a Mapping that are compared with C's
-/// outcome: those of `cases.txt`, less the pending and excluded ones.
-const COMPARED: usize = 187;
+/// The number of cases that are compared with C's outcome: those of
+/// `cases.txt`, less the excluded ones.
+const COMPARED: usize = 604;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
@@ -135,16 +133,94 @@ fn cases() -> Vec<Case> {
     cases
 }
 
-/// The cases whose root is a Mapping.
-fn mapping_cases() -> Vec<Case> {
-    cases()
-        .into_iter()
-        .filter(|c| c.root == "mapping")
-        .collect()
+/// A FrameSet of the Frames `f1` and `f2` joined by `map`, as the probe
+/// builds one.
+fn fs2(f1: BasicFrame, map: DynMapping, f2: BasicFrame) -> AnyObject {
+    let mut fs = FrameSet::new(Box::new(f1));
+    fs.add_frame(FrameRef::Base, map, Box::new(f2)).unwrap();
+    AnyObject::FrameSet(fs)
+}
+
+/// A basic Frame of `naxes` axes in the Domain `domain`.
+fn domain_frame(naxes: usize, domain: &str) -> BasicFrame {
+    BasicFrameBuilder::new(naxes)
+        .domain(domain)
+        .build()
+        .unwrap()
+}
+
+/// `map` between Frames of the Domains PIXEL and WORLD.
+fn plain(map: DynMapping) -> AnyObject {
+    let (nin, nout) = (map.nin(), map.nout());
+    fs2(domain_frame(nin, "PIXEL"), map, domain_frame(nout, "WORLD"))
+}
+
+/// The value the probe names `name`.
+fn value_of(name: &str) -> f64 {
+    match name {
+        "bad" => BAD_VALUE,
+        "nan" => f64::NAN,
+        "inf" => f64::INFINITY,
+        "minus-inf" => f64::NEG_INFINITY,
+        "minus-zero" => -0.0,
+        _ => panic!("{name}: no value"),
+    }
+}
+
+/// A PolyMap of one input and output with `n` terms, of powers 0 to n - 1,
+/// whose coefficients are 1.5 times their power plus 0.25.
+fn size_poly(n: usize) -> DynMapping {
+    let terms: Vec<PolyTerm> = (0..n)
+        .map(|i| PolyTerm {
+            coeff: 1.5 * i as f64 + 0.25,
+            powers: vec![i],
+            out_axis: 1,
+        })
+        .collect();
+    Box::new(PolyMap::new(1, 1, &terms, None).unwrap())
+}
+
+/// A series CmpMap of `n` ShiftMaps and ZoomMaps of one axis in turn, each
+/// added after the CmpMap of the ones before.
+fn size_chain(n: usize) -> DynMapping {
+    let mut map: DynMapping = Box::new(ShiftMap::new([0.5]).unwrap());
+    for i in 1..n {
+        let next: DynMapping = if i % 2 == 1 {
+            Box::new(ZoomMap::new(1, i as f64 + 2.0).unwrap())
+        } else {
+            Box::new(ShiftMap::new([i as f64 + 0.5]).unwrap())
+        };
+        map = Box::new(CmpMap::new(map, next, Composition::Series).unwrap());
+    }
+    map
 }
 
 /// The Object of a case built in code, as the probe builds it.
 fn built(name: &str) -> AnyObject {
+    if let Some(rest) = name.strip_prefix("value-") {
+        if let Some(value) = rest.strip_suffix("-shift") {
+            return plain(Box::new(ShiftMap::new([value_of(value)]).unwrap()));
+        }
+        if let Some(value) = rest.strip_suffix("-matrix") {
+            let matrix = ndarray::array![[value_of(value), 1.0], [-1.0, 2.0]];
+            return plain(Box::new(MatrixMap::new(matrix).unwrap()));
+        }
+    }
+    if let Some(rest) = name.strip_prefix("size-poly-") {
+        let (n, dom) = match rest.split_once("-dom") {
+            Some((n, dom)) => (n, dom.parse().unwrap()),
+            None => (rest, 0),
+        };
+        let base = domain_frame(1, &format!("PIXEL{}", "X".repeat(dom)));
+        return fs2(
+            base,
+            size_poly(n.parse().unwrap()),
+            domain_frame(1, "WORLD"),
+        );
+    }
+    if let Some(n) = name.strip_prefix("size-chain-") {
+        return plain(size_chain(n.parse().unwrap()));
+    }
     match name {
         // A CmpMap the probe writes once while inverted, then inverts back.
         "notasdf-affine-after-inverted-write" => {
@@ -254,15 +330,14 @@ fn listed(list: &[(&str, &str)], name: &str) -> bool {
     list.iter().any(|(n, _)| *n == name)
 }
 
-/// Every case whose root is a Mapping, neither pending nor excluded, gives
-/// what C gave.
+/// Every case that is not excluded gives what C gave.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-fn mapping_cases_match_c() {
+fn cases_match_c() {
     let mut failures = Vec::new();
     let mut compared = 0;
-    for case in mapping_cases() {
-        if listed(PENDING, &case.name) || listed(WRITE_ORACLE_EXCLUDED, &case.name) {
+    for case in cases() {
+        if listed(WRITE_ORACLE_EXCLUDED, &case.name) {
             continue;
         }
         compared += 1;
@@ -282,27 +357,36 @@ fn mapping_cases_match_c() {
     );
 }
 
-/// Every pending and excluded case still differs from C, so a list holds
-/// only cases it has to.
+/// Each excluded case still differs from C, in the way its reason says.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-fn pending_and_excluded_cases_still_differ() {
-    let cases = mapping_cases();
-    for (name, _) in PENDING.iter().chain(WRITE_ORACLE_EXCLUDED) {
+fn excluded_cases_still_differ() {
+    let cases = cases();
+    for (name, _) in WRITE_ORACLE_EXCLUDED {
         let case = cases
             .iter()
             .find(|c| c.name == *name)
-            .unwrap_or_else(|| panic!("{name} is not a case whose root is a Mapping"));
+            .unwrap_or_else(|| panic!("{name} is not a case"));
         assert!(
             compare(case).is_err(),
             "{name} gives what C gave; take it off its list"
         );
     }
+    // C writes the CmpMap as a compose, the port as the affine it matches.
+    let case = cases
+        .iter()
+        .find(|c| c.name == "notasdf-affine-after-inverted-write")
+        .unwrap();
+    let want = fs::read_to_string(oracle_dir().join(format!("{}.asdf", case.name))).unwrap();
+    assert!(want.contains("transform: !transform/compose-"), "{want}");
+    let (result, text) = write(case, &object(case));
+    assert_eq!(result.unwrap(), 1);
+    assert!(text.contains("transform: !transform/affine-"), "{text}");
+    assert!(!text.contains("compose"), "{text}");
 }
 
-/// Every case of `cases.txt` is named once, and each listed case is a case
-/// whose root is a Mapping, listed once: so every case is compared, pending,
-/// excluded, or waits for the writers of Frames.
+/// Every case of `cases.txt` is named once, with a root the oracle knows,
+/// and each excluded case is a case, listed once, with a reason.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn every_case_is_accounted_for() {
@@ -317,24 +401,19 @@ fn every_case_is_accounted_for() {
             case.root
         );
     }
-    let mapping: BTreeSet<&str> = cases
-        .iter()
-        .filter(|c| c.root == "mapping")
-        .map(|c| c.name.as_str())
-        .collect();
     let mut listed = BTreeSet::new();
-    for (name, reason) in PENDING.iter().chain(WRITE_ORACLE_EXCLUDED) {
-        assert!(mapping.contains(name), "{name} is not a Mapping case");
+    for (name, reason) in WRITE_ORACLE_EXCLUDED {
+        assert!(names.contains(name), "{name} is not a case");
         assert!(listed.insert(*name), "{name} is listed twice");
         assert!(!reason.is_empty(), "{name} has no reason");
     }
+    assert_eq!(cases.len(), COMPARED + WRITE_ORACLE_EXCLUDED.len());
 }
 
-/// A YamlChan writes a Mapping that is not a Frame, and nothing for an
-/// Object that is not a Mapping; a Frame, a FrameSet and the NATIVE
-/// encoding are not written yet.
+/// A YamlChan writes a Mapping, a Frame and a FrameSet, and nothing for an
+/// Object that is not a Mapping; the NATIVE encoding alone is not written.
 #[test]
-fn what_is_written_and_what_is_not_yet() {
+fn the_native_encoding_alone_is_refused() {
     let mut chan = YamlChan::with_string_sink();
     assert_eq!(
         chan.write(&AnyObject::KeyMap(Box::new(KeyMap::new())))
@@ -343,33 +422,44 @@ fn what_is_written_and_what_is_not_yet() {
     );
     assert_eq!(chan.into_string(), "");
 
-    let frame = AnyObject::BasicFrame(BasicFrameBuilder::new(2).build().unwrap());
-    let mut chan = YamlChan::with_string_sink();
-    let err = chan.write(&frame).unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Noyaml);
-    assert_eq!(
-        err.message(),
-        "astWrite(YamlChan): Writing a Frame or FrameSet is not yet supported by this port."
-    );
-    assert_eq!(chan.into_string(), "");
+    let frame = BasicFrameBuilder::new(2).build().unwrap();
+    let zoom = ZoomMap::new(1, 2.0).unwrap();
+    let frameset = FrameSet::new(Box::new(frame.clone()));
+    let objects = [
+        (
+            AnyObject::ZoomMap(zoom),
+            "transform: !transform/scale-1.2.0\n",
+        ),
+        (
+            AnyObject::BasicFrame(frame),
+            "frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>\n",
+        ),
+        (
+            AnyObject::FrameSet(frameset),
+            "wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n",
+        ),
+    ];
+    for (obj, root) in &objects {
+        let mut chan = YamlChan::with_string_sink();
+        chan.set_yaml_encoding(YamlEncoding::Native);
+        let err = chan.write(obj).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Noyaml);
+        assert_eq!(
+            err.message(),
+            "astWrite(YamlChan): Writing the NATIVE encoding is not yet supported by this port."
+        );
+        assert_eq!(chan.into_string(), "");
 
-    let zoom = AnyObject::ZoomMap(ZoomMap::new(1, 2.0).unwrap());
-    let mut chan = YamlChan::with_string_sink();
-    chan.set_yaml_encoding(YamlEncoding::Native);
-    let err = chan.write(&zoom).unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Noyaml);
-    assert_eq!(
-        err.message(),
-        "astWrite(YamlChan): Writing the NATIVE encoding is not yet supported by this port."
-    );
-    assert_eq!(chan.into_string(), "");
-
-    let mut chan = YamlChan::with_string_sink();
-    assert_eq!(chan.write(&zoom).unwrap(), 1);
-    assert!(
-        chan.into_string()
-            .contains("transform: !transform/scale-1.2.0\n")
-    );
+        for encoding in [None, Some(YamlEncoding::Asdf)] {
+            let mut chan = YamlChan::with_string_sink();
+            if let Some(encoding) = encoding {
+                chan.set_yaml_encoding(encoding);
+            }
+            assert_eq!(chan.write(obj).unwrap(), 1);
+            let text = chan.into_string();
+            assert!(text.contains(root), "{text}");
+        }
+    }
 }
 
 /// An inverted MatrixMap whose inverse transformation is not defined, a
@@ -826,4 +916,101 @@ fn a_permmap_of_too_many_runs_is_refused() {
             assert_refused(obj);
         }
     }
+}
+
+/// `map` as the Mapping of a FrameSet from a Frame of the Domain PIXEL, or
+/// an ICRS SkyFrame if `sky`, to one of the Domain WORLD, or an ICRS
+/// SkyFrame if `sky`.
+fn in_frameset(map: DynMapping, sky: bool) -> AnyObject {
+    let frame = |naxes: usize, domain: &str| -> Box<dyn starlink_ast::frames::Frame> {
+        if sky {
+            Box::new(SkyFrame::new(SkySystem::Icrs))
+        } else {
+            Box::new(domain_frame(naxes, domain))
+        }
+    };
+    let mut fs = FrameSet::new(frame(map.nin(), "PIXEL"));
+    let nout = map.nout();
+    fs.add_frame(FrameRef::Base, map, frame(nout, "WORLD"))
+        .unwrap();
+    AnyObject::FrameSet(fs)
+}
+
+/// The Mapping of a FrameSet nested as deeply as a write allows is written
+/// on a [`SMALL_STACK`], and one nested a level more is refused with nothing
+/// written: a chain of CmpMaps, a chain ending in PolyMaps written with a
+/// level below their own, and a chain of ZoomMaps of two axes, each written
+/// a level below, between SkyFrames, whose step adds and then merges the
+/// scalings between degrees and radians.
+#[test]
+fn a_frameset_whose_mapping_is_nested_beyond_the_limit_is_refused() {
+    let limit = MAX_YAML_WRITE_NESTING;
+    let zoom2 = |i: usize| -> DynMapping { Box::new(ZoomMap::new(2, i as f64 + 2.0).unwrap()) };
+    // `chain(depth)` nests `depth + 1` deep.
+    let shapes: [(usize, Composition, &dyn Fn(usize) -> DynMapping, bool); 3] = [
+        (limit - 1, Composition::Series, &shift_leaf, false),
+        (limit - 2, Composition::Parallel, &polymap_leaf, false),
+        (limit - 2, Composition::Series, &zoom2, true),
+    ];
+    for (deepest, composition, leaf, sky) in shapes {
+        for depth in [deepest, deepest + 1] {
+            let obj = in_frameset(chain(depth, composition, leaf), sky);
+            if depth == deepest {
+                assert_written_on_a_small_stack(obj);
+            } else {
+                assert_refused(obj);
+            }
+        }
+    }
+}
+
+/// A CmpMap of `nleaf` ZoomMaps of two axes in series, split into two
+/// halves at each level.
+fn balanced_zooms(nleaf: usize) -> DynMapping {
+    fn build(leaves: &mut Vec<DynMapping>, n: usize) -> DynMapping {
+        if n == 1 {
+            return leaves.remove(0);
+        }
+        let first = build(leaves, n / 2);
+        let second = build(leaves, n - n / 2);
+        Box::new(CmpMap::new(first, second, Composition::Series).unwrap())
+    }
+    let mut leaves: Vec<DynMapping> = (0..nleaf)
+        .map(|i| -> DynMapping { Box::new(ZoomMap::new(2, i as f64 + 2.0).unwrap()) })
+        .collect();
+    build(&mut leaves, nleaf)
+}
+
+/// The step between two SkyFrames of a CmpMap of a few levels combining many
+/// ZoomMaps merges its scalings between degrees and radians into the first
+/// and last ZoomMaps, and is written as a chain of a `compose` for each
+/// ZoomMap after the first, each ZoomMap a `concatenate` of two `scale`s:
+/// one whose chain nests as deeply as a write allows is written on a
+/// [`SMALL_STACK`], and one of a ZoomMap more is refused with nothing
+/// written, though the CmpMap nests only nine levels.
+#[test]
+fn a_step_whose_simplified_transform_is_beyond_the_limit_is_refused() {
+    let limit = MAX_YAML_WRITE_STEP_DEPTH;
+    // A chain of n concatenates nests n + 1 deep.
+    let deepest = limit - 1;
+    let obj = in_frameset(balanced_zooms(deepest), true);
+    let (result, text) = write_on_stack(obj, SMALL_STACK);
+    assert_eq!(result.unwrap(), 1);
+    assert!(
+        !text.contains("AST__DR2D") && !text.contains("AST__DD2R"),
+        "{text}"
+    );
+
+    let obj = in_frameset(balanced_zooms(deepest + 1), true);
+    let (result, text) = write_on_stack(obj, SMALL_STACK);
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Yaml);
+    assert_eq!(
+        err.message(),
+        format!(
+            "astWrite(YamlChan): A step whose transform nests more than {limit} deep when \
+             simplified cannot be written."
+        )
+    );
+    assert_eq!(text, "");
 }

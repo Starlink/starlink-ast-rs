@@ -10,8 +10,7 @@
 //! uses to describe the WCS of an ASDF file, are the one a YamlChan reads
 //! and writes.
 //! The AST Native format, the other value of the attribute, is neither read
-//! nor written yet, and a YamlChan does not yet write a Frame or FrameSet:
-//! each fails with [`ErrorCode::Noyaml`].
+//! nor written yet: each fails with [`ErrorCode::Noyaml`].
 //!
 //! # Reading ASDF
 //!
@@ -103,23 +102,57 @@
 //!
 //! # Writing ASDF
 //!
-//! A Mapping is written as the ASDF transform that describes it, under the
-//! root key `transform`, byte for byte as the C library built with libyaml
-//! writes it.
-//! The Mappings ASDF holds are the CmpMap, TranMap, UnitMap, ZoomMap,
-//! ShiftMap, WinMap, a MatrixMap of two inputs and outputs, PermMap, a
-//! PolyMap or ChebyMap of at most two inputs and outputs, a WcsMap whose
-//! projection ASDF has, and SphMap, and the Mappings a read makes for a
-//! `divide` or `fitswcs_imaging`.
-//! A Mapping that holds any other writes nothing, and the write gives 0.
-//! This port does not yet write a CmpMap as the single `affine`, `rotate3d`
-//! or `divide` transform the C library writes for some, but as the
-//! transforms of its components, and it refuses to write a Frame or a
-//! FrameSet.
+//! A write gives the ASDF document that describes the Object, byte for byte
+//! as the C library built with libyaml writes it, and returns 1; for an
+//! Object ASDF cannot describe it writes nothing and returns 0, and so it
+//! does for an Object that is not a Mapping, such as a KeyMap.
+//!
+//! - A FrameSet is written under the root key `wcs` as a GWCS `wcs` of the
+//!   Frames on the path from its base Frame to its current Frame, each a
+//!   `step` holding the Frame and the transform of the Mapping to the next
+//!   Frame, the last holding the Frame alone.
+//!   The `wcs` is named with an empty string, as the C library names it.
+//!   A Frame off the path is not written.
+//! - A Frame that is not a FrameSet is written under the root key `frame`.
+//!   A SkyFrame is a `celestial_frame` in degrees, named by its System in
+//!   lower case, with the astropy reference frame of its System (`icrs`,
+//!   `fk4`, `fk4noeterms`, `fk5`, `galactic`, `supergalactic`,
+//!   `barycentricmeanecliptic` or `altaz`) holding its equinox, epoch and
+//!   observatory position as that reference frame has them; a SkyFrame of
+//!   the J2000 or GAPPT System, which astropy has no reference frame for,
+//!   cannot be written, and one of the HELIOECLIPTIC or UNKNOWN System fails
+//!   with [`ErrorCode::Objin`], as in the C library.
+//!   A basic Frame is a `frame2d`, or a `frame` of any other number of
+//!   axes, named by its Domain in lower case, with its Symbols as the axis
+//!   names, its Units as the units and its Labels as the physical types, each
+//!   if any axis has it set; an axis whose Symbol or Label is not set is
+//!   given the default of the last such axis, as in the C library.
+//!   Any other Frame, such as a SpecFrame, CmpFrame or Region, cannot be
+//!   written, and nor can a FrameSet with one on that path.
+//! - A Mapping that is not a Frame is written under the root key
+//!   `transform` as the ASDF transform that describes it.
+//!   The Mappings ASDF holds are the CmpMap, TranMap, UnitMap, ZoomMap,
+//!   ShiftMap, WinMap, a MatrixMap of two inputs and outputs, PermMap, a
+//!   PolyMap or ChebyMap of at most two inputs and outputs, a WcsMap whose
+//!   projection ASDF has, and SphMap, and the Mappings a read makes for a
+//!   `divide` or `fitswcs_imaging`; a CmpMap of a MatrixMap followed by a
+//!   ShiftMap, of a SphMap, MatrixMap and SphMap, or of the Mappings a read
+//!   makes for a `divide`, is one `affine`, `rotate3d` or `divide`.
+//!   A Mapping that holds any other cannot be written.
+//!
+//! The transform of a step from a SkyFrame starts with a scaling from
+//! degrees to radians, and that of a step to a SkyFrame ends with one from
+//! radians to degrees; the transform is then simplified as the C library
+//! simplifies it, which cancels such scalings against each other, merges
+//! them into a `scale`, `affine` or `concatenate` beside them, and removes
+//! `identity` transforms.
 //! The `name` of each transform is the Mapping's ID, or with
 //! [PreserveName](YamlChan::preserve_name) set its Ident.
+//! A write changes nothing in the Object it writes, so writing an Object
+//! twice gives the same document.
 //!
 //! ```
+//! use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem};
 //! use starlink_ast::mappings::{Mapping, ShiftMap, ZoomMap};
 //! use starlink_ast::{AnyObject, Channel, YamlChan};
 //!
@@ -129,6 +162,17 @@
 //! let text = channel.into_string();
 //! assert!(text.starts_with("#ASDF 1.0.0\n%YAML 1.1\n"));
 //! assert!(text.contains("transform: !transform/compose-1.2.0\n"));
+//!
+//! // Pixel coordinates to ICRS, through a scaling to radians.
+//! let pixel = BasicFrameBuilder::new(2).domain("PIXEL").build()?;
+//! let mut wcs = FrameSet::new(Box::new(pixel));
+//! let to_radians = ZoomMap::new(2, 1e-4)?;
+//! wcs.add_frame(FrameRef::Base, Box::new(to_radians), Box::new(SkyFrame::new(SkySystem::Icrs)))?;
+//! let mut channel = YamlChan::with_string_sink();
+//! assert_eq!(channel.write(&AnyObject::FrameSet(wcs))?, 1);
+//! let text = channel.into_string();
+//! assert!(text.contains("wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n"));
+//! assert!(text.contains("frame: !<tag:stsci.edu:gwcs/celestial_frame-1.0.0>\n"));
 //! # Ok::<(), starlink_ast::error::AstError>(())
 //! ```
 //!
@@ -171,6 +215,12 @@
 //! [`MAX_YAML_MAPPING_NESTING`](crate::constants::MAX_YAML_MAPPING_NESTING),
 //! the limit on the Mappings a read builds, can still be refused, as the
 //! documentation of the write limit describes.
+//! The same limit applies to the Mapping of each step of a FrameSet, and the
+//! simplification of a step's transform, which can turn a CmpMap of a few
+//! levels into a chain of a level for each Mapping it combines, is refused
+//! with [`ErrorCode::Yaml`] if the transform would nest more deeply than
+//! [`MAX_YAML_WRITE_STEP_DEPTH`](crate::constants::MAX_YAML_WRITE_STEP_DEPTH).
+//! Nothing is written when a write is refused.
 //!
 //! # Attributes
 //!
@@ -695,14 +745,14 @@ impl YamlChan {
         if self.yaml_encoding() == YamlEncoding::Native {
             return Err(write_not_ported("the NATIVE encoding"));
         }
-        if obj.as_frame().is_some() {
-            return Err(write_not_ported("a Frame or FrameSet"));
+        let indent = self.base.config.indent();
+        let preserve_name = self.preserve_name();
+        if let Some(frame) = obj.as_frame() {
+            return asdf::write_frame_document(&mut self.base, indent, preserve_name, frame);
         }
         let Some(map) = obj.as_mapping() else {
             return Ok(0);
         };
-        let indent = self.base.config.indent();
-        let preserve_name = self.preserve_name();
         asdf::write_mapping_document(&mut self.base, indent, preserve_name, map)
     }
 }
@@ -751,23 +801,29 @@ impl Channel for YamlChan {
     /// Write `obj` as one YAML document in the encoding
     /// [YamlEncoding](YamlChan::yaml_encoding) names.
     ///
-    /// In the ASDF encoding a Mapping is written as an ASDF transform under
-    /// the root key `transform`; see the
+    /// In the ASDF encoding a FrameSet is written as a GWCS `wcs` under the
+    /// root key `wcs`, any other Frame as a GWCS frame under the root key
+    /// `frame`, and any other Mapping as an ASDF transform under the root key
+    /// `transform`; see the
     /// [module documentation](crate::channel::yamlchan#writing-asdf).
     /// Gives 1 if the document was written, and 0, with nothing written, if
-    /// `obj` is not a Mapping or ASDF cannot hold it.
+    /// `obj` is not a Mapping or ASDF cannot describe it.
+    /// The write changes nothing in `obj`.
     ///
     /// # Errors
     ///
-    /// - [`ErrorCode::Noyaml`] for a Frame or FrameSet, and for the NATIVE
-    ///   encoding, which this port does not write yet.
-    /// - [`ErrorCode::Yaml`] for a Mapping beyond the limits of the
+    /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does
+    ///   not write yet.
+    /// - [`ErrorCode::Yaml`] for a Mapping, or the transform of a step of a
+    ///   FrameSet, beyond the limits of the
     ///   [module documentation](crate::channel::yamlchan#limits).
     /// - [`ErrorCode::Wrerr`] if the [SinkFile](YamlChan::set_sink_file) cannot
     ///   be opened, with nothing written. A failure to write a line to an
     ///   open SinkFile or to standard output is ignored, as in the C library.
     /// - [`ErrorCode::Objin`] for a two-input PolyMap with two outputs, one
-    ///   of which has no terms, as in the C library.
+    ///   of which has no terms, and for a SkyFrame of the HELIOECLIPTIC or
+    ///   UNKNOWN System, or a FrameSet with one on the path from its base
+    ///   Frame to its current Frame, as in the C library.
     // C: yamlchan.c `Write` (:2065).
     fn write(&mut self, obj: &AnyObject) -> AstResult<usize> {
         let result = self.write_object(obj);

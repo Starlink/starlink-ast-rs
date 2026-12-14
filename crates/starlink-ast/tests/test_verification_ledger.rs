@@ -699,21 +699,13 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_yamlchan_write.rs",
-        "PENDING",
-        0,
-        "empty: every write oracle case whose root is a Mapping has its \
-         writer ported; pending_and_excluded_cases_still_differ fails when a \
-         listed case matches",
-    ),
-    (
-        "test_yamlchan_write.rs",
         "WRITE_ORACLE_EXCLUDED",
         1,
         "notasdf-affine-after-inverted-write: C's failed match of a CmpMap \
          marks it NOTASDF and the mark outlasts the write, so C writes the \
          same CmpMap as a compose on a later write after its Invert is \
          changed back; a write in the port leaves nothing in the Object and \
-         writes the affine. Gated by pending_and_excluded_cases_still_differ",
+         writes the affine. Gated by excluded_cases_still_differ",
     ),
     (
         "test_xmlchan_corpus.rs",

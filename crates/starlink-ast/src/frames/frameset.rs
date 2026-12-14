@@ -3346,3 +3346,111 @@ impl Serializable for FrameSet {
         })
     }
 }
+
+// ====================================================================== //
+// The chain of Frames from the base Frame to the current Frame           //
+// ====================================================================== //
+
+impl FrameSet {
+    /// A FrameSet whose Frames are copies of those on the path from the base
+    /// Frame to the current Frame, in order along it, each joined to the
+    /// next by the Mapping between them: its base Frame is a copy of the
+    /// base Frame, and its current Frame a copy of the current Frame.
+    ///
+    /// Frames off the path are left out, and so are the IDs and Idents of
+    /// the FrameSet.
+    /// A Frame on the path that is not equivalent to a UnitMap, such as a
+    /// Region, is also a Mapping on the path, joined to the Mapping that
+    /// follows it.
+    ///
+    /// The Mappings are built as the C library builds them, which differs
+    /// from [`mapping`](FrameSet::mapping) when the Mappings on the path
+    /// are not all used in the same direction: each Mapping that starts the
+    /// Mapping to the next Frame is used in the direction the first Mapping
+    /// of the whole path is used, not its own.
+    ///
+    /// # Errors
+    ///
+    /// Passes on the errors of joining the Mappings and adding the Frames.
+    // C: frameset.c `FrameChain` (:4082) with method 1, from the lists
+    // `Span` (:10318) makes. C's `!forward[ 0 ]` (:4232) for the copy that
+    // starts each Mapping is mirrored: it is `forward[ ipath ]` that would
+    // give the Mapping between the two Frames.
+    //
+    // `Span` lists each Mapping object as the FrameSet stores it, with its
+    // own Invert attribute (an `Edge`'s `object_invert`), and a direction
+    // that allows for the link's flag differing from it; the frame at a node
+    // is the last of the FrameSet's Frames at the node, as in C's `frames`
+    // array. Where C inverts a shared Mapping around `astCmpMap`, the port
+    // joins a copy with the Invert C's CmpMap records; the CmpMap's
+    // component then has that Invert itself, where C's keeps its own, which
+    // gives the same transformations and the same decomposition.
+    pub(crate) fn frame_chain(&self) -> AstResult<FrameSet> {
+        let from_node = self.node_map[self.base_idx];
+        let to_node = self.node_map[self.current_idx];
+        // The frame C's `Span` sees at a node: the last Frame there.
+        let frame_at = |node: usize| self.node_map.iter().rposition(|&n| n == node);
+        // A Frame at `node` that is not equivalent to a UnitMap, as a step
+        // of the path used forward that leads to no Frame.
+        let frame_step = |node: usize| -> AstResult<Option<(DynMapping, bool, Option<usize>)>> {
+            let Some(idx) = frame_at(node) else {
+                return Ok(None);
+            };
+            Ok(self.frame_as_mapping(idx)?.map(|map| (map, true, None)))
+        };
+
+        // Each step of the path: the Mapping object, whether it is used
+        // forward, and the Frame its outputs describe, if any.
+        let mut steps: Vec<(DynMapping, bool, Option<usize>)> = Vec::new();
+        if from_node == to_node {
+            steps.extend(frame_step(from_node)?);
+        } else {
+            let path = self.find_path(from_node, to_node)?;
+            for pair in path.windows(2) {
+                steps.extend(frame_step(pair[0])?);
+                let (a, b) = (pair[0], pair[1]);
+                let edge = self
+                    .edges
+                    .iter()
+                    .find(|e| (e.from == a && e.to == b) || (e.from == b && e.to == a))
+                    .ok_or_else(|| {
+                        AstError::new_tracked(
+                            ErrorCode::Frsin,
+                            format!("no edge between nodes {} and {} in FrameSet", a + 1, b + 1),
+                        )
+                    })?;
+                let mut object = edge.mapping.clone_box();
+                object.set_invert(edge.object_invert);
+                let forward = (edge.from == a) ^ (edge.mapping.is_inverted() != edge.object_invert);
+                steps.push((object, forward, frame_at(b)));
+            }
+            steps.extend(frame_step(to_node)?);
+        }
+
+        let mut result = FrameSet::new(self.frames[self.base_idx].snapshot());
+        let first_forward = steps.first().is_none_or(|s| s.1);
+        let mut totmap: Option<DynMapping> = None;
+        for (mut map, forward, frame) in steps {
+            totmap = Some(match totmap {
+                Some(totmap) => {
+                    if !forward {
+                        map.invert();
+                    }
+                    Box::new(CmpMap::new(totmap, map, Composition::Series)?)
+                }
+                None => {
+                    if !first_forward {
+                        map.invert();
+                    }
+                    map
+                }
+            });
+            if let Some(idx) = frame
+                && let Some(map) = totmap.take()
+            {
+                result.add_frame(FrameRef::Current, map, self.frames[idx].snapshot())?;
+            }
+        }
+        Ok(result)
+    }
+}

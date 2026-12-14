@@ -138,6 +138,38 @@ pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
 /// The C library has no such limit.
 pub const MAX_YAML_WRITE_NESTING: usize = MAX_YAML_MAPPING_NESTING + 3;
 
+/// The deepest the transform of a GWCS step written by a
+/// [`YamlChan`](crate::YamlChan) may nest once simplified, counted as
+/// levels of ASDF objects: 1 for a transform that holds no other object.
+///
+/// A step's transform is that of its Mapping, with a scaling between
+/// degrees and radians before it if the step's Frame is a SkyFrame and
+/// after it if the next step's Frame is, and the write simplifies it as the
+/// C library does: the `compose`s it holds are flattened into the list of
+/// transforms they apply in series, scalings are cancelled against each
+/// other or merged into the transforms beside them, identities removed, and
+/// if anything changed the list is joined again as a chain of `compose`s, a
+/// level for each transform.
+/// The chain can nest far more deeply than the Mapping: a CmpMap of a few
+/// levels that combines a few hundred Mappings in series becomes a chain of
+/// a few hundred levels.
+/// A FrameSet a step of which would simplify to a transform nesting more
+/// deeply than this fails to write with `ErrorCode::Yaml` and nothing
+/// written, before the transform is made.
+///
+/// It is six more than [`MAX_YAML_WRITE_NESTING`]: the transforms written
+/// for the Mappings that limit admits nest, as measured, up to four levels
+/// more than their calls of the writer of a Mapping (the coefficients of a
+/// `polynomial` in the custom inverse of a PolyMap deepest in a chain), and
+/// a step adds a level for each of its two scalings.
+/// A step whose transform the simplification leaves as it is is never
+/// refused by this limit.
+/// The deepest transform this limit admits, in a FrameSet, is built,
+/// emitted and dropped within 512 KiB of stack in an unoptimized build on
+/// macOS aarch64, as for [`MAX_YAML_WRITE_NESTING`].
+/// The C library has no such limit.
+pub const MAX_YAML_WRITE_STEP_DEPTH: usize = MAX_YAML_WRITE_NESTING + 6;
+
 /// The most Mappings that hold no other a Mapping that a
 /// [`YamlChan`](crate::YamlChan) read builds may combine.
 ///
