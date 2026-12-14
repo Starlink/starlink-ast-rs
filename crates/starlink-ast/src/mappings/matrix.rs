@@ -208,6 +208,7 @@ impl MatrixMap {
     /// whatever its shape.
     /// Transforming in a direction that is not available is an
     /// `ErrorCode::Trnnd` error.
+    /// An infinite or NaN element is stored as [`BAD_VALUE`].
     ///
     /// ```
     /// use starlink_ast::mappings::{Mapping, MatrixMap};
@@ -234,8 +235,10 @@ impl MatrixMap {
             return Err(AstError::new(ErrorCode::Mtrmt, "matrix must not be empty"));
         }
 
-        // C reports AST__MTRMT when the whole supplied matrix is unusable
+        // C stores an infinite or NaN element as AST__BAD before it builds
+        // the inverse, and reports AST__MTRMT when no element is usable
         // (matrixmap.c:6046-6061).
+        let matrix = matrix.mapv(|v| if v.is_finite() { v } else { BAD_VALUE });
         if !matrix.iter().any(|&v| !is_bad(v)) {
             return Err(AstError::new(
                 ErrorCode::Mtrmt,
@@ -2054,6 +2057,19 @@ mod tests {
     fn gauss_jordan_singular() {
         let m = array![[1.0_f64, 2.0], [2.0, 4.0]];
         assert!(gauss_jordan_inverse_array(&m).is_err());
+    }
+
+    /// An infinite or NaN element of a full matrix is stored as bad, and
+    /// the matrix then has no inverse.
+    #[test]
+    fn a_non_finite_element_is_stored_as_bad() {
+        for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            let map = MatrixMap::new(array![[value, 1.0], [-1.0, 2.0]]).unwrap();
+            assert_eq!(map.f_matrix, [BAD_VALUE, 1.0, -1.0, 2.0]);
+            assert!(map.i_matrix.is_none());
+        }
+        let err = MatrixMap::new(array![[f64::NAN, f64::INFINITY]]).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Mtrmt);
     }
 
     /// A diagonal matrix that is not square is scaled like any other.
