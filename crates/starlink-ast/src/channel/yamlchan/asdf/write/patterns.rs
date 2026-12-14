@@ -38,10 +38,10 @@
 //!
 //! [`ErrorCode::Innco`]: crate::error::ErrorCode::Innco
 
-// C: yamlchan.c at d1d070fb: `IsAsdfTransform` (:5946), and, called from
-// it, `FindRotate3d` (:2901), `FindAffine` (:2664), `FindDivide` (:3092),
-// `CompactMapList` (:2847), `CopyProxyKeyMap` (:2619), `GetRefMap` (:1257)
-// and `SetNotAsdf` (:12545); with `astMapList` (cmpmap.c:1237) and
+// C: yamlchan.c at 459ccd91: `IsAsdfTransform` (:5954), and, called from
+// it, `FindRotate3d` (:2909), `FindAffine` (:2672), `FindDivide` (:3100),
+// `CompactMapList` (:2855), `CopyProxyKeyMap` (:2627), `GetRefMap` (:1265)
+// and `SetNotAsdf` (:12553); with `astMapList` (cmpmap.c:1237) and
 // `astMtrEuler` (matrixmap.c:4505).
 //
 // How C's changes to the Objects map onto the port (see also the module
@@ -150,7 +150,7 @@ pub(super) enum Matched<'a> {
 ///
 /// [`ErrorCode::Innco`] for an `affine` matched in parallel whose MatrixMap
 /// does not have two outputs, as in the C library.
-// C: IsAsdfTransform (:5946), up to the writing of what it found.
+// C: IsAsdfTransform (:5954), up to the writing of what it found.
 #[inline(never)]
 pub(super) fn is_asdf_transform(map: &CmpMap, proxy: Proxy) -> AstResult<Matched<'_>> {
     if proxy == Proxy::NotAsdf {
@@ -272,7 +272,7 @@ fn with_invert(map: &dyn Mapping, invert: bool) -> DynMapping {
 ///
 /// [`ErrorCode::Innco`] if two Mappings cannot be joined in series, with the
 /// C library's message.
-// C: the astCmpMap calls of the Find* functions and CopyProxyKeyMap (:2619).
+// C: the astCmpMap calls of the Find* functions and CopyProxyKeyMap (:2627).
 fn stand_in(maps: &[(&dyn Mapping, bool)], summary: KeyMap) -> AstResult<Element<'static>> {
     let mut joined = with_invert(maps[0].0, maps[0].1);
     for &(map, invert) in &maps[1..] {
@@ -291,7 +291,7 @@ fn stand_in(maps: &[(&dyn Mapping, bool)], summary: KeyMap) -> AstResult<Element
 ///
 /// The Mapping standing in for a sequence keeps the Invert the list gave
 /// the first Mapping of the sequence.
-// C: the loops of the Find* functions and CompactMapList (:2847), which
+// C: the loops of the Find* functions and CompactMapList (:2855), which
 // keeps that Invert for the slot of the first Mapping.
 fn replace_runs<'a>(
     list: &mut Vec<Element<'a>>,
@@ -335,7 +335,7 @@ fn replace_runs<'a>(
 /// of the sphere, the first SphMap inverted and the second not, by a CmpMap
 /// whose associated KeyMap holds the Euler angles of the rotation, in
 /// degrees; whether any was found.
-// C: FindRotate3d (:2901). C does not test whether the list is in series.
+// C: FindRotate3d (:2909). C does not test whether the list is in series.
 fn find_rotate3d(list: &mut Vec<Element<'_>>) -> AstResult<bool> {
     replace_runs(list, 3, |run| {
         let [sph0, mtx, sph2] = run else {
@@ -384,7 +384,7 @@ fn find_rotate3d(list: &mut Vec<Element<'_>>) -> AstResult<bool> {
 /// # Errors
 ///
 /// [`ErrorCode::Innco`] if the MatrixMap does not have two outputs.
-// C: FindAffine (:2664). C does not test whether the list is in series, or
+// C: FindAffine (:2672). C does not test whether the list is in series, or
 // the number of outputs of the MatrixMap.
 fn find_affine(list: &mut Vec<Element<'_>>) -> AstResult<bool> {
     replace_runs(list, 2, |run| {
@@ -419,7 +419,7 @@ fn find_affine(list: &mut Vec<Element<'_>>) -> AstResult<bool> {
 
 /// Whether `map` can be the PermMap of a `divide` that copies each of its
 /// `nin` inputs to the two transforms.
-// C: the tests of the ForkMap in FindDivide (:3189-3194), which test the
+// C: the tests of the ForkMap in FindDivide (:3197-3202), which test the
 // numbers of inputs and outputs and not the permutation.
 fn is_fork(map: &PermMap, invert: bool, nin: usize) -> bool {
     !invert && map.nout() == 2 * nin
@@ -427,7 +427,7 @@ fn is_fork(map: &PermMap, invert: bool, nin: usize) -> bool {
 
 /// Whether `map` can be the PermMap of a `divide` that interleaves the
 /// `nout` outputs of each of its two transforms.
-// C: the tests of the IntrlvMap in FindDivide (:3209-3213), which test the
+// C: the tests of the IntrlvMap in FindDivide (:3217-3221), which test the
 // numbers of inputs and outputs and not the permutation.
 fn is_interleave(map: &PermMap, nout: usize) -> bool {
     map.nin() == 2 * nout && map.nout() == 2 * nout
@@ -441,7 +441,7 @@ fn is_interleave(map: &PermMap, nout: usize) -> bool {
 /// whether any was found.
 ///
 /// Only a list in series is searched.
-// C: FindDivide (:3092). Each test is of the Mapping with its own Invert,
+// C: FindDivide (:3100). Each test is of the Mapping with its own Invert,
 // as C's are, but where C says otherwise.
 fn find_divide(series: bool, list: &mut Vec<Element<'_>>) -> AstResult<bool> {
     if !series {
@@ -498,7 +498,7 @@ fn find_divide(series: bool, list: &mut Vec<Element<'_>>) -> AstResult<bool> {
 
         // Each of the Mappings the MathMaps are flattened into, with its own
         // Invert, divides its first input by its second.
-        // C: GetRefMap (:1257) for REFMAP_DIVIDE_1D.
+        // C: GetRefMap (:1265) for REFMAP_DIVIDE_1D.
         let reference = division_map()?;
         let mut leaves = Vec::new();
         map_list(divmap, false, div.invert, &mut leaves)?;
@@ -550,7 +550,7 @@ fn find_divide(series: bool, list: &mut Vec<Element<'_>>) -> AstResult<bool> {
 /// A `concatenate` named as a scaling between radians and degrees passes its
 /// name to the transforms it holds, and each inner `concatenate` takes it as
 /// its own.
-// C: WriteCmpMap (:16525) of the chain IsAsdfTransform builds, each of whose
+// C: WriteCmpMap (:16539) of the chain IsAsdfTransform builds, each of whose
 // CmpMaps holds the CmpMap of the Mappings before the last and the last,
 // and recursing through WriteAsdfCompose or WriteAsdfConcatenate and
 // WriteMapping into the CmpMaps, which are marked NOTASDF and named by the

@@ -1,0 +1,14 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+  name: pixel
+  axes_names: [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15]
+  unit: [!unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m,
+    !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m,
+    !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m,
+    !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m]
+  axis_physical_types: ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 'l10',
+    'l11', 'l12', 'l13', 'l14', 'l15']
+...

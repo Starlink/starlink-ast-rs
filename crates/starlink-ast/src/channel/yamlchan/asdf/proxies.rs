@@ -22,7 +22,7 @@
 //! it is simplified, and its parameters are kept as `FITSWCS_CRPIX`,
 //! `FITSWCS_CRVAL`, `FITSWCS_CDELT`, `FITSWCS_PC` and `FITSWCS_PROJ`.
 
-// C: yamlchan.c `ReadDivide` (:7886) and `ReadFitswcsImaging` (:10781).
+// C: yamlchan.c `ReadDivide` (:7894) and `ReadFitswcsImaging` (:10789).
 //
 // C stores the operands in the KeyMap by reference, shared with the CmpMap
 // that applies them; the port stores copies, which are never changed through
@@ -64,7 +64,7 @@ const DPIBY2: f64 = std::f64::consts::FRAC_PI_2;
 /// The Mapping the ASDF `divide` transform `km` describes: the outputs of
 /// its first transform divided by those of its second, both applied to the
 /// same inputs.
-// C: ReadDivide (:7787). C reports the wrong length of `forward` and then
+// C: ReadDivide (:7795). C reports the wrong length of `forward` and then
 // carries on with the status set, which adds no other message; the port
 // returns there.
 pub(super) fn read_divide(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
@@ -97,7 +97,7 @@ fn divide_operands(km: &KeyMap) -> AstResult<(&KeyMap, &KeyMap)> {
         // Port-only, for a state that cannot occur: `forward` has been found
         // to hold two values, and `get1_a`, asked for two, gives both or an
         // error, as C's `Get1A` fills both elements of `map_kms` or reports
-        // an error (yamlchan.c:7869-7878, :3740).
+        // an error (yamlchan.c:7877-7886, :3748).
         _ => Err(read_error(
             ErrorCode::Inter,
             "A divide's 'forward' property does not hold two transforms (internal AST \
@@ -147,7 +147,7 @@ fn divided(mapa: Nested, mapb: Nested) -> AstResult<Nested> {
         AnyObject::from_mapping(mapb.map.as_ref()),
     );
     // Port-only, for a state that cannot occur: C stores any Object in a
-    // KeyMap (yamlchan.c:7974-7975), and `AnyObject::from_mapping` wraps
+    // KeyMap (yamlchan.c:7982-7983), and `AnyObject::from_mapping` wraps
     // every Mapping but one of a class defined outside this library, which
     // no transform reader builds.
     let (Some(copy_a), Some(copy_b)) = copies else {
@@ -206,7 +206,7 @@ pub(super) fn division_map() -> AstResult<MathMap> {
 ///   `crval` or `cdelt` is not an array of two values, or `pc` not a 2x2
 ///   matrix, and for the errors of reading each and the projection.
 /// - [`ErrorCode::Mtrmt`] if `pc` or `cdelt` holds only bad values.
-// C: ReadFitswcsImaging (:10682). A KeyMap of another class gives C's error
+// C: ReadFitswcsImaging (:10690). A KeyMap of another class gives C's error
 // without the context of the reader, as C returns before adding it.
 pub(super) fn read_fitswcs_imaging(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     expect_class(km, "fitswcs_imaging", |class| {
@@ -251,7 +251,7 @@ fn read_fitswcs_imaging_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynM
     let rot = series(Box::new(rot), Box::new(zmout))?;
 
     // Port-only, for a state that cannot occur: C stores the projection
-    // Mapping in a KeyMap whatever it is (yamlchan.c:10936), and
+    // Mapping in a KeyMap whatever it is (yamlchan.c:10944), and
     // `AnyObject::from_mapping` wraps every Mapping but one of a class
     // defined outside this library, which `read_sky_projection` never builds.
     let proj_copy = AnyObject::from_mapping(proj.as_ref()).ok_or_else(|| {

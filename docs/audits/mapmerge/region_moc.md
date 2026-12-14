@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/moc.c
 Rust: crates/starlink-ast/src/regions/moc.rs
 Audited: 2026-10-09 against pin c95aa801
-Citations: verified against pin d1d070fb
+Citations: verified against pin 459ccd91
 Extension points: classified
 
 Uncited C steps:
