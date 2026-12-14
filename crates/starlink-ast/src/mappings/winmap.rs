@@ -26,6 +26,11 @@ use crate::mappings::SimplifiedRecord;
 /// coordinate axes.
 /// Its forward transformation is `output[i] = shift[i] + scale[i] * input[i]`.
 ///
+/// A shift, scale or coordinate is bad only if it is [`BAD_VALUE`] (or, for
+/// an input coordinate, NaN); an infinite one is a number like any other.
+/// Where the arithmetic gives NaN, as infinity less infinity or zero times
+/// infinity do, the output is [`BAD_VALUE`].
+///
 /// A WinMap is specified either by the coordinates of two opposite corners of
 /// the window in both the input and output coordinate systems
 /// ([`from_corners`](WinMap::from_corners)), or by the shift and scale of each
@@ -288,32 +293,33 @@ impl Mapping for WinMap {
         for (j, (&shift, &scale)) in axes.enumerate() {
             let o = &mut out.axis_mut(j)[..n];
             let x = pts.axis(j);
-            if fwd {
-                // forward: output = shift + scale * input
-                if is_bad(shift) || is_bad(scale) {
+            // As winmap.c `Transform`: a term is bad only if it is
+            // `BAD_VALUE`, and so is an input coordinate (or NaN), so
+            // infinite terms and coordinates are numbers. A result that is
+            // NaN (infinity less infinity, zero times infinity) is bad.
+            let (a, bb) = if fwd {
+                if shift == BAD_VALUE || scale == BAD_VALUE {
                     o.fill(BAD_VALUE);
                     continue;
                 }
-                for (o, &v) in o.iter_mut().zip(x) {
-                    *o = if is_bad(v) {
-                        BAD_VALUE
-                    } else {
-                        shift + scale * v
-                    };
-                }
+                (shift, scale)
             } else {
-                // inverse: output = -shift/scale + input/scale, with the
-                // coefficients inverted first as winmap.c `Transform` does,
-                // so the rounding matches C's.
-                if is_bad(shift) || is_bad(scale) || scale == 0.0 {
+                // The coefficients are inverted first as winmap.c
+                // `Transform` does, so the rounding matches C's.
+                if shift == BAD_VALUE || scale == BAD_VALUE || scale == 0.0 {
                     o.fill(BAD_VALUE);
                     continue;
                 }
                 let bb = 1.0 / scale;
-                let a = -shift * bb;
-                for (o, &v) in o.iter_mut().zip(x) {
-                    *o = if is_bad(v) { BAD_VALUE } else { a + bb * v };
-                }
+                (-shift * bb, bb)
+            };
+            for (o, &v) in o.iter_mut().zip(x) {
+                let r = a + bb * v;
+                *o = if (v == BAD_VALUE) | r.is_nan() {
+                    BAD_VALUE
+                } else {
+                    r
+                };
             }
         }
         Ok(())
@@ -343,7 +349,7 @@ impl Mapping for WinMap {
             let x = pts.axis(j);
             // A channel with a bad shift or scale, or a zero scale on the
             // inverse, is NaN throughout.
-            if is_bad(shift) || is_bad(scale) || (!fwd && scale == 0.0) {
+            if shift == BAD_VALUE || scale == BAD_VALUE || (!fwd && scale == 0.0) {
                 o.fill(f64::NAN);
                 continue;
             }
@@ -495,7 +501,7 @@ impl Mapping for WinMap {
         if ax1 == ax2 {
             let idx = ax1 - 1;
             let scale = self.scales[idx];
-            if is_bad(scale) {
+            if scale == BAD_VALUE {
                 return Ok(BAD_VALUE);
             }
             if self.inverted {
@@ -656,7 +662,9 @@ fn compose_linear_terms(
     let mut new_shifts = vec![0.0; n];
     let mut new_scales = vec![0.0; n];
     for i in 0..n {
-        if is_bad(s1[i]) || is_bad(c1[i]) || is_bad(s2[i]) || is_bad(c2[i]) {
+        // winmap.c `WinWin` and `WinZoom`: a term is bad only if it is
+        // `BAD_VALUE`; an infinite term is composed as a number.
+        if [s1[i], c1[i], s2[i], c2[i]].contains(&BAD_VALUE) {
             new_shifts[i] = BAD_VALUE;
             new_scales[i] = BAD_VALUE;
             continue;

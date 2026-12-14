@@ -488,8 +488,9 @@ impl PermMap {
             // NULL-constants path uses AST__BAD for any negative entry, so
             // an out-of-range constant index resolves to BAD here too.
             if p > 0 && ((p as usize) - 1) < ncoord_in {
+                // An infinite input is copied, as C copies it; NaN is bad.
                 for (o, &v) in o.iter_mut().zip(pts.axis((p as usize) - 1)) {
-                    *o = if is_bad(v) { BAD_VALUE } else { v };
+                    *o = if v.is_nan() { BAD_VALUE } else { v };
                 }
             } else if p < 0 {
                 o.fill(
@@ -745,11 +746,12 @@ impl Mapping for PermMap {
         } else {
             self.inperm.as_slice()
         };
-        // Convert any BAD_VALUE constants to NaN once at the start.
+        // Convert any BAD_VALUE constants to NaN once at the start; an
+        // infinite constant is a number, as in `transform_into`.
         let constants_nan: Vec<f64> = self
             .constants
             .iter()
-            .map(|&c| if is_bad(c) { f64::NAN } else { c })
+            .map(|&c| if c == BAD_VALUE { f64::NAN } else { c })
             .collect();
         let ncoord_in = pts.ncoord();
         let n = pts.npoint();

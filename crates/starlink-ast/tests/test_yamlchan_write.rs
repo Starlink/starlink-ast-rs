@@ -57,10 +57,6 @@
 //! - `write_long_document` checks that the port refuses to read back the
 //!   document of its chain of 120 Mappings, nested more deeply than the
 //!   port's reader admits, which C reads back.
-//! - `number_text` does not check the second output of the `affine` of
-//!   Python asdf spellings, which the port reads differently from C;
-//!   `asdf_spellings_of_an_affine_read_differently_from_c` holds the
-//!   difference.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -2344,10 +2340,11 @@ fn number_text() {
     }
 
     // The affine maps (0, 0) to the translation, (.nan, .inf), so to (bad,
-    // inf); C gives inf for the second output, which the port does not
-    // (`asdf_spellings_of_an_affine_read_differently_from_c`).
-    let (x, _) = asdf_spellings_affine();
+    // inf), and (1, 0) to (bad, inf) too: C reads it as a WinMap whose
+    // second axis has the scale 3 and the shift infinity.
+    let (x, y) = asdf_spellings_affine();
     assert_eq!(x, [BAD_VALUE, BAD_VALUE]);
+    assert_eq!(y, [f64::INFINITY, f64::INFINITY]);
 
     let spellings = [
         ".nan", ".NaN", ".NAN", ".inf", ".Inf", ".INF", "+.inf", "-.inf", "-.Inf", "-.INF",
@@ -2382,20 +2379,6 @@ fn asdf_spellings_affine() -> (Vec<f64>, Vec<f64>) {
     read_back_frameset(&doc)
         .tran2(&[0.0, 1.0], &[0.0, 0.0], true)
         .unwrap()
-}
-
-/// The `affine` of the document of Python asdf spellings in
-/// `test_number_text` reads in C as a WinMap whose second axis has the
-/// scale 3 and the shift infinity, so its second output is infinite; the
-/// port reads a WinMap whose second axis is bad, so its second output is
-/// bad (`PLAN.md` §2, "A YamlChan `affine` with an infinite translation
-/// reads with a bad axis"). This fails when the port gives C's outputs, and
-/// `number_text` should then check them.
-#[test]
-fn asdf_spellings_of_an_affine_read_differently_from_c() {
-    let (x, y) = asdf_spellings_affine();
-    assert_eq!(x, [BAD_VALUE, BAD_VALUE]);
-    assert_eq!(y, [BAD_VALUE, BAD_VALUE], "C gives [inf, inf]");
 }
 
 /// `test_write_zoommap_inverted`: an inverted ZoomMap of factor 4 is

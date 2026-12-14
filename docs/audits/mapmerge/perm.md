@@ -16,7 +16,7 @@ replaces the run in a single step. Series and parallel are separate
 accumulations of the same shape, sharing the tail that decides whether anything
 was actually simplified.
 
-`PermMap::map_merge` (`perm.rs:774-781 (fn map_merge)`) delegates to `simplify::perm_map_merge`
+`PermMap::map_merge` (`perm.rs:776-783 (fn map_merge)`) delegates to `simplify::perm_map_merge`
 (`mappings/simplify.rs:1186-1204 (fn perm_map_merge)`), which brackets the run of PermMaps and UnitMaps
 on both sides of the nominated PermMap and hands it to `PermMap::c_map_merge`
 (`perm.rs:248-416 (fn c_map_merge)`), a port of C's body.
