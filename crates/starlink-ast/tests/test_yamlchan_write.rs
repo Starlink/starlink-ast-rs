@@ -23,7 +23,8 @@
 //!
 //! A case whose outcome differs from C's for a reason the port keeps is
 //! listed in `WRITE_ORACLE_EXCLUDED`, a document the port reads back
-//! differently from C in `WRITE_READ_BACK_EXCLUDED`, and a FrameSet whose
+//! differently from C in `WRITE_READ_BACK_EXCLUDED`, or with only its
+//! `IsSimp` cards different in `READ_BACK_ISSIMP_LICENSED`, and a FrameSet whose
 //! read-back transforms differently in `TRANSFORM_ROUND_TRIP_EXCLUDED` or,
 //! within a wider tolerance, `TRANSFORM_INVERSE_RELAXED`; a companion test
 //! checks that each listed case still differs.
@@ -538,6 +539,20 @@ fn compare_read_back(case: &Case) -> Result<Option<AnyObject>, String> {
     let name = &case.name;
     let (kind, got, obj) = read_back(case);
     let want = fs::read_to_string(oracle_dir().join(format!("{name}.readback.{kind}")));
+    let (got, want) = match (want, licensed_issimp(name)) {
+        (Ok(want), Some((port, c, _))) if kind == "native" => {
+            let count = |text: &str| text.lines().filter(|l| is_issimp_line(l)).count();
+            if (count(&got), count(&want)) != (port, c) {
+                return Err(format!(
+                    "{name}: {} IsSimp lines read back and {} in C's, licensed as {port} and {c}",
+                    count(&got),
+                    count(&want)
+                ));
+            }
+            (strip_issimp(&got), Ok(strip_issimp(&want)))
+        }
+        (want, _) => (got, want),
+    };
     let same = match &want {
         Ok(want) if kind == "native" => super::test_yamlchan::same_dump(&got, want),
         Ok(want) => &got == want,
@@ -553,20 +568,58 @@ fn compare_read_back(case: &Case) -> Result<Option<AnyObject>, String> {
     }
 }
 
+/// Whether `line` of a Native dump is an `IsSimp` card.
+fn is_issimp_line(line: &str) -> bool {
+    line.trim_start().starts_with("IsSimp = ")
+}
+
+/// `text` without its `IsSimp` cards.
+fn strip_issimp(text: &str) -> String {
+    text.split_inclusive('\n')
+        .filter(|l| !is_issimp_line(l))
+        .collect()
+}
+
+/// The documents whose read-back is compared without its `IsSimp` cards,
+/// whose numbers in the port's dump and C's are pinned instead.
+///
+/// C's merge of a TranMap simplifies the TranMap's own component Mappings
+/// before it knows whether anything will change (`tranmap.c` `MapMerge`,
+/// :861-862), and `astSimplify` records the simplification on a component
+/// it hands back unchanged, so the record stays on the component when the
+/// merge abandons the probe: `docs/issues/c-library-quirks.md`, "An `IsSimp`
+/// card can record a merge probe C threw away, because the probe shares its
+/// sub-Mappings with the live tree". The port's components are owned values,
+/// and its probe leaves no record on the TranMap's own. Every other line is
+/// compared, so a difference in the Mapping's shape cannot hide behind the
+/// license.
+///
+/// Fields: case, `IsSimp` cards in the port's dump, in C's, and the reason.
+const READ_BACK_ISSIMP_LICENSED: &[(&str, usize, usize, &str)] = &[(
+    "simplify-parallel-tranmap-zoom",
+    0,
+    1,
+    "the forward ZoomMap of the TranMap carries the record of C's abandoned probe at tranmap.c:861",
+)];
+
+/// The pinned counts of `name` if it is in [`READ_BACK_ISSIMP_LICENSED`].
+fn licensed_issimp(name: &str) -> Option<(usize, usize, &'static str)> {
+    READ_BACK_ISSIMP_LICENSED
+        .iter()
+        .find(|(n, ..)| *n == name)
+        .map(|&(_, port, c, reason)| (port, c, reason))
+}
+
 /// The documents the port reads back differently from C, each with the
-/// reason.
-const WRITE_READ_BACK_EXCLUDED: &[(&str, &str)] = &[
-    (
-        "simplify-parallel-tranmap-zoom",
-        "a Mapping of one axis in the read back FrameSet carries IsSimp in C's dump and not \
-         in the port's",
-    ),
-    (
-        "size-chain-120",
-        "the document nests its `compose`s more deeply than the port's reader admits \
-         (MAX_YAML_NESTING), so the port refuses it with AST__YAML where C reads it",
-    ),
-];
+/// reason and the first line of what the port reads back, which
+/// `excluded_read_backs_still_differ` pins.
+const WRITE_READ_BACK_EXCLUDED: &[(&str, &str, &str)] = &[(
+    "size-chain-120",
+    "the document nests its `compose`s 243 YAML levels deep, more deeply than the \
+         port's reader admits (MAX_YAML_NESTING, 131 levels), so the port refuses it with \
+         AST__YAML where C reads it to a FrameSet",
+    "AST__YAML",
+)];
 
 /// The number of documents of the oracle, the cases of `expect=asdf`, each
 /// of which is read back.
@@ -584,7 +637,11 @@ fn documents_read_back_as_c_reads_them() {
     let mut failures = Vec::new();
     let (mut compared, mut objects) = (0, 0);
     for case in cases() {
-        if case.expect != Expect::Asdf || listed(WRITE_READ_BACK_EXCLUDED, &case.name) {
+        if case.expect != Expect::Asdf
+            || WRITE_READ_BACK_EXCLUDED
+                .iter()
+                .any(|(n, ..)| *n == case.name)
+        {
             continue;
         }
         compared += 1;
@@ -613,7 +670,7 @@ fn documents_read_back_as_c_reads_them() {
 fn excluded_read_backs_still_differ() {
     let cases = cases();
     let mut names = BTreeSet::new();
-    for (name, reason) in WRITE_READ_BACK_EXCLUDED {
+    for (name, reason, port_gives) in WRITE_READ_BACK_EXCLUDED {
         assert!(names.insert(*name), "{name} is listed twice");
         assert!(!reason.is_empty());
         let case = cases
@@ -623,6 +680,28 @@ fn excluded_read_backs_still_differ() {
         assert!(
             compare_read_back(case).is_err(),
             "{name} now reads back as C reads it; take it off WRITE_READ_BACK_EXCLUDED"
+        );
+        let (_, got, _) = read_back(case);
+        assert_eq!(
+            got.lines().next(),
+            Some(*port_gives),
+            "{name} reads back differently from C in another way"
+        );
+    }
+    for (name, _, _, reason) in READ_BACK_ISSIMP_LICENSED {
+        assert!(names.insert(*name), "{name} is listed twice");
+        assert!(!reason.is_empty());
+        let case = cases
+            .iter()
+            .find(|c| c.name == *name && c.expect == Expect::Asdf)
+            .unwrap_or_else(|| panic!("{name} is not a document of the oracle"));
+        let (_, got, _) = read_back(case);
+        let want =
+            fs::read_to_string(oracle_dir().join(format!("{name}.readback.native"))).unwrap();
+        assert!(
+            !super::test_yamlchan::same_dump(&got, &want),
+            "{name} now reads back as C reads it, IsSimp included; take it off \
+             READ_BACK_ISSIMP_LICENSED"
         );
     }
 }
@@ -718,9 +797,11 @@ const TRANSFORM_ROUND_TRIP_EXCLUDED: &[(&str, &str)] = &[(
 /// a wider tolerance than [`ROUND_TRIP_RTOL`], each with the tolerance and
 /// the reason.
 ///
-/// Each is a FrameSet from pixel to sky coordinates of fine pixels, so its
-/// inverse turns a difference in the last place of a sky coordinate, some
-/// 2e-16 radians, into one of 2e-16 divided by the pixel scale; the
+/// Each is a FrameSet from pixel to sky coordinates of fine pixels. Both
+/// inverses are applied to the same sky positions, but the Mapping read
+/// back holds coefficients that differ from those written in the last bits,
+/// and its inverse turns a difference in the last place of a sky coordinate,
+/// some 2e-16 radians, into one of 2e-16 divided by the pixel scale; the
 /// tolerance of each is that bound with a margin, and the
 /// `excluded_round_trips_still_differ` test fails when a case needs it no
 /// longer.
