@@ -1,0 +1,52 @@
+ Begin CmpMap 	# Compound Mapping
+    Nin = 8 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Series = 0 	# Component Mappings applied in parallel
+    InvB = 1 	# Second Mapping used in inverse direction
+    MapA = 	# First component Mapping
+       Begin CmpMap 	# Compound Mapping
+          Nin = 6 	# Number of input coordinates
+          Nout = 5 	# Number of output coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          Series = 0 	# Component Mappings applied in parallel
+          MapA = 	# First component Mapping
+             Begin SphMap 	# Cartesian to Spherical mapping
+                Nin = 3 	# Number of input coordinates
+                Nout = 2 	# Number of output coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+#               PlrLg = 0 	# Polar longitude (rad.s)
+             End SphMap
+          MapB = 	# Second component Mapping
+             Begin MatrixMap 	# Matrix transformation
+                Nin = 3 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                M0 = -1.6594326449983215e-16 	# Forward matrix value
+                M1 = 1 	# Forward matrix value
+                M2 = 0 	# Forward matrix value
+                M3 = -0.9033530571991224 	# Forward matrix value
+                M4 = -1.8369701987210297e-16 	# Forward matrix value
+                M5 = -0.42889771979925373 	# Forward matrix value
+                M6 = -0.42889771979925373 	# Forward matrix value
+                M7 = 0 	# Forward matrix value
+                M8 = 0.9033530571991224 	# Forward matrix value
+                IM0 = -1.6594326449983213e-16 	# Inverse matrix value
+                IM1 = -0.90335305719912229 	# Inverse matrix value
+                IM2 = -0.42889771979925367 	# Inverse matrix value
+                IM3 = 1 	# Inverse matrix value
+                IM4 = -1.4990535530752594e-16 	# Inverse matrix value
+                IM5 = -7.1172687760022448e-17 	# Inverse matrix value
+                IM6 = -7.8787232957063149e-17 	# Inverse matrix value
+                IM7 = -0.42889771979925367 	# Inverse matrix value
+                IM8 = 0.90335305719912229 	# Inverse matrix value
+                Form = "Full" 	# Matrix storage form
+             End MatrixMap
+       End CmpMap
+    MapB = 	# Second component Mapping
+       Begin SphMap 	# Cartesian to Spherical mapping
+          Nin = 3 	# Number of input coordinates
+          Nout = 2 	# Number of output coordinates
+          Invert = 1 	# Mapping inverted
+       IsA Mapping 	# Mapping between coordinate systems
+#         PlrLg = 0 	# Polar longitude (rad.s)
+       End SphMap
+ End CmpMap

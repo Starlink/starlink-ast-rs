@@ -266,19 +266,27 @@ fn an_illegal_encoding_name_fails_the_load() {
     assert_eq!(err.code(), ErrorCode::Rderr);
 }
 
-/// A YamlChan writes Mappings; writing a Frame is refused, and an Object
-/// that is neither is not written. `test_yamlchan_write` compares what it
-/// writes with C.
+/// A YamlChan writes Mappings, Frames and FrameSets in the ASDF encoding,
+/// and refuses the NATIVE encoding; an Object that is not a Mapping is not
+/// written. `test_yamlchan_write` compares what it writes with C.
 #[test]
-fn writing_a_frame_is_an_error() {
+fn writing_the_native_encoding_is_an_error() {
     let mut chan = YamlChan::with_string_sink();
     assert_eq!(chan.write(&AnyObject::YamlChan(Box::default())).unwrap(), 0);
-    let frame = BasicFrameBuilder::new(2).build().unwrap();
-    let err = chan.write(&AnyObject::BasicFrame(frame)).unwrap_err();
+    let frame = AnyObject::BasicFrame(BasicFrameBuilder::new(2).build().unwrap());
+    assert_eq!(chan.write(&frame).unwrap(), 1);
+    assert!(
+        chan.into_string()
+            .contains("frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>")
+    );
+
+    let mut chan = YamlChan::with_string_sink();
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    let err = chan.write(&frame).unwrap_err();
     assert_eq!(err.code(), ErrorCode::Noyaml);
     assert_eq!(
         err.message(),
-        "astWrite(YamlChan): Writing a Frame or FrameSet is not yet supported by this port."
+        "astWrite(YamlChan): Writing the NATIVE encoding is not yet supported by this port."
     );
     assert_eq!(chan.into_string(), "");
 }

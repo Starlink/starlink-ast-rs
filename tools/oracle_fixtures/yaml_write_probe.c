@@ -876,7 +876,11 @@ static const char *fixed_names[] = {
    "divide-wrong-fork", "divide-wrong-interleave",
    "divide-in-chain-unwritable-a",
 
-   "rotate3d-parallel", "affine-parallel-3-outputs",
+   "rotate3d-parallel", "rotate3d-inverted", "rotate3d-parallel-sphmaps-reversed",
+   "simplify-named-compose-one-left", "simplify-named-inner-compose",
+   "simplify-tranmap-zooms", "simplify-parallel-tranmap-zoom",
+   "simplify-tranmap-affine",
+   "affine-parallel-3-outputs",
    "affine-inverted-matrix-in-chain", "affine-in-chain-id", "affine-bare-id",
    "affine-parallel-chain-named", "notasdf-affine-in-parallel",
    "notasdf-stops-at-tranmap",
@@ -1472,6 +1476,55 @@ static AstObject *build( const char *n ) {
       return (AstObject *) cmp( cmp( (AstMapping *) astSphMap( "Invert=1" ),
                                      (AstMapping *) astMatrixMap( 3, 3, 0, rot, " " ), 0 ),
                                 (AstMapping *) astSphMap( " " ), 0 );
+   }
+   if( IS( "rotate3d-inverted" ) ) return (AstObject *) inverted( rotation( 1.0 ) );
+   if( IS( "rotate3d-parallel-sphmaps-reversed" ) ) {
+      double rot[ 9 ];
+      sky_rotation( 270.0, 64.6023730065, rot );
+      return (AstObject *) cmp( cmp( (AstMapping *) astSphMap( " " ),
+                                     (AstMapping *) astMatrixMap( 3, 3, 0, rot, " " ), 0 ),
+                                (AstMapping *) astSphMap( "Invert=1" ), 0 );
+   }
+/* SimplifyAsdf */
+   if( IS( "simplify-named-compose-one-left" ) ) {
+      AstMapping *map = cmp( (AstMapping *) astUnitMap( 1, " " ), zoom( 1, 3.0 ), 1 );
+      astSetC( map, "ID", "named" );
+      return plain( map );
+   }
+   if( IS( "simplify-named-inner-compose" ) ) {
+      AstMapping *inner, *shift;
+      s[ 0 ] = 0.1;
+      s[ 1 ] = 0.2;
+      shift = shiftn( 2, s );
+      astSetC( shift, "ID", "s" );
+      inner = cmp( zoom( 2, 3.0 ), shift, 1 );
+      astSetC( inner, "ID", "inner" );
+      return skypix( cmp( inner, zoom( 2, 2.0 ), 1 ) );
+   }
+   if( IS( "simplify-tranmap-zooms" ) ) {
+      AstMapping *a = zoom( 2, 3.0 ), *b = zoom( 2, 0.5 );
+      AstMapping *map = (AstMapping *) astTranMap( a, b, " " );
+      astAnnul( a );
+      astAnnul( b );
+      return skypix( map );
+   }
+   if( IS( "simplify-parallel-tranmap-zoom" ) ) {
+      AstMapping *a = zoom( 1, 3.0 ), *b = zoom( 1, 0.5 );
+      AstMapping *map = (AstMapping *) astTranMap( a, b, " " );
+      astAnnul( a );
+      astAnnul( b );
+      return skypix( cmp( map, zoom( 1, 4.0 ), 0 ) );
+   }
+   if( IS( "simplify-tranmap-affine" ) ) {
+      AstMapping *a, *b, *map;
+      s[ 0 ] = 1.0;
+      s[ 1 ] = -2.0;
+      a = cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 );
+      b = cmp( matrix2( 2.0, 0.0, 0.0, 2.0 ), shiftn( 2, s ), 1 );
+      map = (AstMapping *) astTranMap( a, b, " " );
+      astAnnul( a );
+      astAnnul( b );
+      return skypix( map );
    }
    if( IS( "rotate3d-not-rotation" ) ) return (AstObject *) rotation( 2.0 );
    if( IS( "skysky-rotate3d-not-rotation" ) ) return skysky( rotation( 2.0 ) );

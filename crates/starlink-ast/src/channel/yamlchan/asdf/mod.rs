@@ -58,7 +58,7 @@ use crate::serial::mapping_class_name;
 
 use simple::AngleUnit;
 
-pub(super) use write::write_mapping_document;
+pub(super) use write::{write_frame_document, write_mapping_document};
 
 use class::{
     AFFINE, COMPOSE, CONCATENATE, CONSTANT, ClassTest, DIVIDE, FITSWCS_IMAGING, FIX_INPUTS,
