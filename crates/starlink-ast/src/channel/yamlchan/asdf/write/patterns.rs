@@ -45,6 +45,9 @@
 //   `astCmpMap` and restores it; the CmpMap keeps the Invert it was given.
 //   The port builds each CmpMap from clones with that Invert, keeping the
 //   ID of the Mapping, as C's CmpMap holds the Mapping itself.
+// - C gives each later appearance of one Object in the list a copy of its
+//   own, so that each can be given its own Invert; the port's elements each
+//   carry their own Invert, so a Mapping held twice needs no copy.
 // - C's `FindDivide` stores copies (`astCopy`) of the operands, which have
 //   no ID; the port stores clones, which have none either.
 // - `IsAsdfTransform` builds the left-nested chain of new CmpMaps and marks
@@ -154,7 +157,11 @@ pub(super) fn is_asdf_transform(map: &CmpMap, proxy: Proxy) -> AstResult<Matched
     }
     let series = map.composition() == Composition::Series;
     let mut list = Vec::new();
-    map_list(map, series, map.is_inverted(), &mut list)?;
+    // The CmpMap itself is always expanded, even one that may not be
+    // simplified (one with an Ident), so that its own Ident does not hide
+    // the sequences formed by the Mappings it holds.
+    // C: IsAsdfTransform expands such a CmpMap with astDecompose.
+    map_list_components(map, series, map.is_inverted(), &mut list)?;
 
     let mut changed = find_rotate3d(series, &mut list)?;
     changed |= find_affine(series, &mut list)?;
@@ -189,6 +196,29 @@ fn internal(what: &str) -> AstError {
     )
 }
 
+/// Append to `list` the Mappings applied by the two components of the CmpMap
+/// `cmp`, applied with the Invert `invert`, each flattened by [`map_list`]
+/// into the Mappings it applies in series if `series` is true, else in
+/// parallel.
+fn map_list_components<'a>(
+    cmp: &'a CmpMap,
+    series: bool,
+    invert: bool,
+    list: &mut Vec<Element<'a>>,
+) -> AstResult<()> {
+    // The Invert values the CmpMap was made with, applied to the CmpMap
+    // applied with `invert`; inverted in series the second applies first.
+    let invert1 = cmp.inv_a() != invert;
+    let invert2 = cmp.inv_b() != invert;
+    if series && invert {
+        map_list(cmp.second(), series, invert2, list)?;
+        map_list(cmp.first(), series, invert1, list)
+    } else {
+        map_list(cmp.first(), series, invert1, list)?;
+        map_list(cmp.second(), series, invert2, list)
+    }
+}
+
 /// Append to `list` the Mappings `map`, applied with the Invert `invert`,
 /// applies in series if `series` is true, else in parallel.
 ///
@@ -215,19 +245,7 @@ fn map_list<'a>(
         && cmp.composition() == kind
         && !map.do_not_simplify()
     {
-        // The Invert values the CmpMap was made with, applied to the CmpMap
-        // applied with `invert`; inverted in series the second applies
-        // first.
-        let invert1 = cmp.inv_a() != invert;
-        let invert2 = cmp.inv_b() != invert;
-        if series && invert {
-            map_list(cmp.second(), series, invert2, list)?;
-            map_list(cmp.first(), series, invert1, list)?;
-        } else {
-            map_list(cmp.first(), series, invert1, list)?;
-            map_list(cmp.second(), series, invert2, list)?;
-        }
-        return Ok(());
+        return map_list_components(cmp, series, invert, list);
     }
     if let Some(components) = map.map_list_decompose(invert != map.is_inverted(), series) {
         for (component, component_invert) in components {
@@ -709,6 +727,33 @@ mod tests {
         let mut list = Vec::new();
         map_list(&map, false, false, &mut list).unwrap();
         assert_eq!(list.len(), 1);
+    }
+
+    #[test]
+    fn a_cmpmap_with_an_ident_is_searched_for_the_sequences_it_holds() {
+        let matrix = MatrixMap::new(ndarray::array![[0.6, -0.8], [0.8, 0.6]]).unwrap();
+        let shift = ShiftMap::new([1.0, 2.0]).unwrap();
+        let mut map = CmpMap::new(Box::new(matrix), Box::new(shift), Composition::Series).unwrap();
+        map.set_ident("keep");
+        assert!(matches!(
+            is_asdf_transform(&map, Proxy::Unset).unwrap(),
+            Matched::Whole(_)
+        ));
+        // A CmpMap with an Ident inside one being searched is not expanded,
+        // as no such CmpMap is, and is matched when it is written.
+        let zoom2 = || -> DynMapping { Box::new(ZoomMap::new(2, 2.0).unwrap()) };
+        let outer = CmpMap::new(Box::new(map.clone()), zoom2(), Composition::Series).unwrap();
+        assert!(matches!(
+            is_asdf_transform(&outer, Proxy::Unset).unwrap(),
+            Matched::Nothing
+        ));
+        map.clear_ident();
+        let mut outer = CmpMap::new(Box::new(map), zoom2(), Composition::Series).unwrap();
+        outer.set_ident("outer");
+        let Matched::Chain(chain) = is_asdf_transform(&outer, Proxy::Unset).unwrap() else {
+            panic!("the affine in a CmpMap with an Ident was not found");
+        };
+        assert_eq!(chain.elements.len(), 2);
     }
 
     #[test]

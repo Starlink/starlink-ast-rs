@@ -419,6 +419,23 @@ notasdf-stops-at-tranmap input=native:inputs/notasdf-stops-at-tranmap.native roo
 notasdf-component-affine input=native:inputs/notasdf-component-affine.native root=mapping expect=asdf
 notasdf-component-affine-reset input=native:inputs/notasdf-component-affine-reset.native root=mapping expect=asdf
 notasdf-component-after-write input=built root=mapping expect=asdf
+# A rotation and an affine in a CmpMap with an Ident, which the list
+# searched holds expanded by one level, as it holds any other CmpMap; a
+# rotation whose own CmpMap has an Ident; and a CmpMap with an Ident written
+# after it and another CmpMap holding its affine the other way round have
+# been written, which must write what its first write did.
+ident-rotate3d-outer input=native:inputs/ident-rotate3d-outer.native root=frameset expect=asdf
+ident-rotate3d-own input=native:inputs/ident-rotate3d-own.native root=frameset expect=asdf
+ident-affine-outer input=native:inputs/ident-affine-outer.native root=frameset expect=asdf
+ident-affine-after-write input=built root=mapping expect=asdf
+# One MatrixMap held twice, in its two directions, by a CmpMap, which a
+# Native dump would make two MatrixMaps: it is written once in each.
+repeated-matrixmap input=built root=mapping expect=asdf
+# The Mapping a fitswcs_imaging is read as, inverted, whose KeyMap describes
+# its forward transformation only: the CmpMap read for the fitswcs_imaging,
+# which has an Ident, is searched for the sequences of Mappings it holds, and
+# is written as its parts.
+fitswcs-imaging-inverted input=built root=mapping expect=asdf
 
 # divide, and near misses
 divide-bare input=native:inputs/divide-bare.native root=mapping expect=asdf

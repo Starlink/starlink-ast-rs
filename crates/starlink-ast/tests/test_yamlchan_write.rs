@@ -55,6 +55,11 @@
 //!   for the same reason `write_component_affine` leaves out C's write
 //!   after the parallel CmpMap's own Invert attribute is changed back,
 //!   which the oracle case `notasdf-component-affine-reset` holds.
+//! - `write_repeated_mapping` holds two MatrixMaps where C's CmpMap holds
+//!   one MatrixMap twice, since a CmpMap of the port owns each component.
+//! - `write_keeps_invert` compares Native dumps only; C also asks whether
+//!   each Invert attribute is set, which a write through `&AnyObject` cannot
+//!   change.
 //! - `write_long_document` checks that the port refuses to read back the
 //!   document of its chain of 120 Mappings, nested more deeply than the
 //!   port's reader admits, which C reads back.
@@ -88,7 +93,7 @@ const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[];
 
 /// The number of cases that are compared with C's outcome: those of
 /// `cases.txt`, less the excluded ones.
-const COMPARED: usize = 641;
+const COMPARED: usize = 647;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
@@ -295,6 +300,54 @@ fn built(name: &str) -> AnyObject {
             let mut g = g;
             g.invert();
             AnyObject::CmpMap(g)
+        }
+        // A CmpMap with an Ident holding an inverted affine, which the probe
+        // writes, then writes another CmpMap holding the affine forward.
+        "ident-affine-after-write" => {
+            let shift = ShiftMap::new([1.0, 2.0]).unwrap();
+            let matrix = MatrixMap::new(ndarray::array![[0.6, -0.8], [0.8, 0.6]]).unwrap();
+            let g = CmpMap::new(Box::new(shift), Box::new(matrix), Composition::Series).unwrap();
+            let mut inverse = g.clone();
+            inverse.invert();
+            let mut p = CmpMap::new(
+                Box::new(inverse),
+                Box::new(ZoomMap::new(2, 2.0).unwrap()),
+                Composition::Series,
+            )
+            .unwrap();
+            p.set_ident("keep");
+            let q = CmpMap::new(
+                Box::new(g),
+                Box::new(ZoomMap::new(2, 3.0).unwrap()),
+                Composition::Series,
+            )
+            .unwrap();
+            let mut chan = YamlChan::with_string_sink();
+            chan.write(&AnyObject::CmpMap(p.clone())).unwrap();
+            chan.write(&AnyObject::CmpMap(q)).unwrap();
+            AnyObject::CmpMap(p)
+        }
+        // One diagonal MatrixMap held twice, in its two directions, which the
+        // probe's CmpMap holds as one Object.
+        "repeated-matrixmap" => {
+            let d = MatrixMap::diagonal(2, 2, &[2.0, 3.0]).unwrap();
+            let mut dinv = d.clone();
+            dinv.invert();
+            let rotation = MatrixMap::new(ndarray::array![[0.6, -0.8], [0.8, 0.6]]).unwrap();
+            let h1 = CmpMap::new(Box::new(dinv), Box::new(rotation), Composition::Series).unwrap();
+            let h = CmpMap::new(
+                Box::new(h1),
+                Box::new(ShiftMap::new([1.0, 2.0]).unwrap()),
+                Composition::Series,
+            )
+            .unwrap();
+            AnyObject::CmpMap(CmpMap::new(Box::new(d), Box::new(h), Composition::Series).unwrap())
+        }
+        // The Mapping of the corpus fitswcs_imaging, as read, inverted.
+        "fitswcs-imaging-inverted" => {
+            let mut map = corpus_mapping("fitswcs_imaging");
+            map.invert();
+            AnyObject::from_mapping(map.as_ref()).unwrap()
         }
         _ => panic!("{name}: no builder"),
     }
@@ -618,11 +671,11 @@ const WRITE_READ_BACK_EXCLUDED: &[(&str, &str, &str)] = &[(
 
 /// The number of documents of the oracle, the cases of `expect=asdf`, each
 /// of which is read back.
-const READ_BACK: usize = 553;
+const READ_BACK: usize = 559;
 
 /// The number of documents that read back to an Object: those whose root
 /// is a `wcs`; C reads no other root.
-const READ_BACK_OBJECTS: usize = 347;
+const READ_BACK_OBJECTS: usize = 350;
 
 /// Every document C wrote reads back, through the port, to the Object C
 /// reads back from it, or fails as C's read fails.
@@ -894,7 +947,7 @@ fn written_framesets() -> Vec<Case> {
 
 /// The number of FrameSets whose transformation is compared with that of
 /// the FrameSet read back: every FrameSet written but the excluded ones.
-const ROUND_TRIP: usize = 346;
+const ROUND_TRIP: usize = 349;
 
 /// Each FrameSet read back from the document C wrote for it transforms
 /// points as the FrameSet written does, forward and, where it has one,
@@ -1106,21 +1159,6 @@ fn a_mapping_described_by_its_associated_keymap_is_written_as_it_was_read() {
             "{HEADER}transform: !transform/compose-1.2.0\n  forward:\n  - {tag}\n{body}{to_radians}...\n"
         )
     );
-}
-
-/// Inverted, the Mapping a `fitswcs_imaging` is read as is not written, as
-/// the C library does not write it: its KeyMap describes its forward
-/// transformation only, and the Mappings it holds cannot be written
-/// inverted.
-#[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-fn an_inverted_fitswcs_imaging_is_not_written() {
-    let mut map = corpus_mapping("fitswcs_imaging");
-    map.invert();
-    let obj = AnyObject::from_mapping(map.as_ref()).unwrap();
-    let mut chan = YamlChan::with_string_sink();
-    assert_eq!(chan.write(&obj).unwrap(), 0);
-    assert_eq!(chan.into_string(), "");
 }
 
 /// A SinkFile that cannot be created fails the write on the document's
@@ -3124,8 +3162,10 @@ fn holding_affine(g: DynMapping) -> DynMapping {
 /// CmpMap, inverted, written alone after the series CmpMap is an `affine`.
 ///
 /// C also writes the series CmpMap after changing back the parallel
-/// CmpMap's own Invert attribute, which a CmpMap of the port, owning its
-/// components, cannot have changed behind it.
+/// CmpMap's own Invert attribute, which the public API of the port cannot
+/// do to a component a CmpMap holds.
+/// The series CmpMap so changed has a Native dump, which the write oracle's
+/// case `notasdf-component-affine-reset` reads and writes.
 #[test]
 fn write_component_affine() {
     let p = holding_affine(shift_matrix());
@@ -3281,5 +3321,103 @@ fn write_wcsmap_axes() {
         fs.add_frame(FrameRef::Base, Box::new(map), current)
             .unwrap();
         check_written_fs(&fs, &format!("A WcsMap of {nax} axes, longitude {lon}"));
+    }
+}
+
+/// A rotation of the sphere: a SphMap inverted, a MatrixMap that rotates
+/// about the third axis and a SphMap.
+fn sky_rotation() -> CmpMap {
+    let r = MatrixMap::new(ndarray::array![
+        [0.0, 1.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0]
+    ])
+    .unwrap();
+    let first = CmpMap::new(
+        inverted(Box::new(SphMap::new())),
+        Box::new(r),
+        Composition::Series,
+    )
+    .unwrap();
+    CmpMap::new(
+        Box::new(first),
+        Box::new(SphMap::new()),
+        Composition::Series,
+    )
+    .unwrap()
+}
+
+/// `test_write_ident_cmpmap`: a rotation in a CmpMap with an Ident, or
+/// whose own CmpMap has one, is written as a `rotate3d`, and a MatrixMap
+/// and ShiftMap in a CmpMap with an Ident as one `affine`; and a CmpMap
+/// with an Ident holding an inverted affine is written alike before and
+/// after another CmpMap holding the affine forward is written.
+#[test]
+fn write_ident_cmpmap() {
+    for own in [false, true] {
+        let mut rot = sky_rotation();
+        if own {
+            rot.set_ident("rotation");
+        }
+        let mut map = CmpMap::new(Box::new(rot), zoom(2, 2.0), Composition::Series).unwrap();
+        if !own {
+            map.set_ident("outer");
+        }
+        let text = written(&AnyObject::CmpMap(map));
+        assert!(text.contains("rotate3d"), "{text}");
+    }
+
+    let affine = series(matrix2([0.6, -0.8, 0.8, 0.6]), shift(&[1.0, 2.0]));
+    let mut map = CmpMap::new(affine, zoom(2, 2.0), Composition::Series).unwrap();
+    map.set_ident("outer");
+    let text = written(&AnyObject::CmpMap(map));
+    assert!(
+        text.contains("affine") && !text.contains("shift-"),
+        "{text}"
+    );
+
+    let g = shift_matrix();
+    let mut p = CmpMap::new(inverted(g.clone()), zoom(2, 2.0), Composition::Series).unwrap();
+    p.set_ident("keep");
+    let q = AnyObject::CmpMap(CmpMap::new(g, zoom(2, 3.0), Composition::Series).unwrap());
+    let p = AnyObject::CmpMap(p);
+    let first = written(&p);
+    written(&q);
+    assert_eq!(written(&p), first);
+}
+
+/// `test_write_repeated_mapping`: one diagonal MatrixMap held twice, in
+/// its two directions, next to each other, then a MatrixMap and ShiftMap
+/// that form an affine, is written once with each matrix.
+#[test]
+fn write_repeated_mapping() {
+    let d: DynMapping = Box::new(MatrixMap::diagonal(2, 2, &[2.0, 3.0]).unwrap());
+    let h = series(
+        series(inverted(d.clone()), matrix2([0.6, -0.8, 0.8, 0.6])),
+        shift(&[1.0, 2.0]),
+    );
+    let text = written(&AnyObject::from_mapping(series(d, h).as_ref()).unwrap());
+    assert_eq!(text.matches("[2.0, 0.0]").count(), 1, "{text}");
+    assert_eq!(text.matches("[0.5, 0.0]").count(), 1, "{text}");
+}
+
+/// `test_write_keeps_invert`: writing a CmpMap holding an affine, one
+/// holding a TranMap and one holding a rotation leaves their Native dumps
+/// as they were.
+#[test]
+fn write_keeps_invert() {
+    let maps: [DynMapping; 3] = [
+        series(shift_matrix(), zoom(2, 2.0)),
+        series(
+            Box::new(TranMap::new(zoom(2, 2.0), shift(&[1.0, 2.0])).unwrap()),
+            matrix2([0.6, -0.8, 0.8, 0.6]),
+        ),
+        Box::new(sky_rotation()),
+    ];
+    for map in maps {
+        let obj = AnyObject::from_mapping(map.as_ref()).unwrap();
+        let before = native_dump(&obj);
+        written(&obj);
+        assert_eq!(native_dump(&obj), before);
     }
 }

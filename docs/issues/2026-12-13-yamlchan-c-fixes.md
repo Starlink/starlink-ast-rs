@@ -39,7 +39,6 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `c6568f2f` Write nothing, without an error, for a PolyMap with an empty output.
 - `38140f2e` Do not write a matrix whose bad value stands for a lost inverse.
 - `ed58908c` Match an `affine` or `rotate3d` only among Mappings in series, not among Mappings in parallel.
-- `ed58908c` A fixup of `ed58908c`.
 - `a5263afb` Check a CmpMap again for an ASDF transform once it is inverted: a mark left by one write changed a later write of the same CmpMap.
 - `d7ab7ea1` Mark after a failed ASDF match only the CmpMaps whose Mappings it searched, for the direction it searched them in: a component marked for the wrong direction, or never searched, was written differently as built, read from a Native dump, or after another write.
 - `543e5e81` Keep the custom inverse of a conversion between radians and degrees, or of an identity, in an ASDF step: such a step was cancelled, merged or removed, and its inverse lost.
@@ -67,7 +66,6 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `b39a7deb` Add a YAML corpus row of hexadecimal numbers.
 - `b0c6ee06` Say that reading `1e+20` as a number is an extension of YAML 1.1.
 - `f20cccc8` Describe all that `SimplifyAsdf` does, in its prologue.
-- `7683f234` A fixup of `7683f234`, to the YAML corpus README.
 - `ce4a698a` Test a conversion that cannot be merged into a custom inverse that is a `compose`, in `test_write_merged_scaling`.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.

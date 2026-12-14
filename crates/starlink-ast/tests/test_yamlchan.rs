@@ -1524,7 +1524,6 @@ fn corrupt_numerical_equinox() {
 /// reference frame has a tag whose name is cut short, or lengthened, from
 /// the name of a class the reader reads are each refused for its class.
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn read_class_names() {
     for name in [
         "class-truncated-transform",
