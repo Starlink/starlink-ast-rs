@@ -183,6 +183,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Fixed
 
+- `starlink-ast`: `MatrixMap::new` stores an infinite or NaN element of the matrix as `BAD_VALUE`, as the C library's MatrixMap does, before it builds the inverse, so such a matrix has no inverse and is written and dumped with a bad element, where the port kept the value; a matrix with no other element fails with `ErrorCode::Mtrmt`.
 - `starlink-ast`: an Object keeps the KeyMap of associated data a Native dump (or an XmlChan or FitsChan NATIVE dump) gives it, and writes it back as the C library does, where it was read and dropped; copying, inverting and simplifying keep it or lose it as in the C library.
   A KeyMap item on a Frame's Axis or a Region's PointSet is still dropped, and one that is a Table fails to load with `ErrorCode::Lderr`; the C library gives neither, so only an edited dump has one.
 - `starlink-ast`: `FileSource` gives a line that is not UTF-8 with each such sequence replaced by U+FFFD, as a Channel's `SourceFile` does, where it ended the text at that line, so a Native dump or FITS header with, say, a Latin-1 byte in a comment was read only up to it.
