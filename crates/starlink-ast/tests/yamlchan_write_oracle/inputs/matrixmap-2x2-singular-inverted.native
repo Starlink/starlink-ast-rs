@@ -1,0 +1,10 @@
+ Begin MatrixMap 	# Matrix transformation
+    Nin = 2 	# Number of input coordinates
+    Invert = 1 	# Mapping inverted
+ IsA Mapping 	# Mapping between coordinate systems
+    M0 = 1 	# Forward matrix value
+    M1 = 2 	# Forward matrix value
+    M2 = 2 	# Forward matrix value
+    M3 = 4 	# Forward matrix value
+    Form = "Full" 	# Matrix storage form
+ End MatrixMap

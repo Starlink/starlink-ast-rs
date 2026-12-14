@@ -75,7 +75,7 @@ const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[];
 
 /// The number of cases whose root is a Mapping that are compared with C's
 /// outcome: those of `cases.txt`, less the pending and excluded ones.
-const COMPARED: usize = 160;
+const COMPARED: usize = 162;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
@@ -393,22 +393,14 @@ fn what_is_written_and_what_is_not_yet() {
 }
 
 /// An inverted MatrixMap whose inverse transformation is not defined, a
-/// singular matrix, cannot be written, and nothing is written.
-///
-/// The C library writes an `affine` holding whatever memory it was given for
-/// the inverse matrix (`docs/issues/c-library-quirks.md`).
+/// singular matrix, has no matrix to write: nothing is written, and the
+/// write reports no error.
 #[test]
 fn an_inverted_singular_matrixmap_is_not_written() {
     let mut matrix = MatrixMap::new(ndarray::array![[1.0, 2.0], [2.0, 4.0]]).unwrap();
     matrix.invert();
     let mut chan = YamlChan::with_string_sink();
-    let err = chan.write(&AnyObject::MatrixMap(matrix)).unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Trnnd);
-    assert_eq!(
-        err.message(),
-        "astWrite(YamlChan): The inverse transformation of the MatrixMap is not defined, so \
-         the inverted MatrixMap cannot be written."
-    );
+    assert_eq!(chan.write(&AnyObject::MatrixMap(matrix)).unwrap(), 0);
     assert_eq!(chan.into_string(), "");
 }
 
