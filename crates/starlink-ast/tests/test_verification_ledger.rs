@@ -698,6 +698,25 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          excluded_reader_branches_still_differ",
     ),
     (
+        "test_yamlchan_write.rs",
+        "PENDING",
+        15,
+        "the write oracle's cases whose root is a Mapping that C writes as one \
+         affine, rotate3d or divide transform matched from a CmpMap: the \
+         matching of those patterns (IsAsdfTransform) is not ported, so the \
+         port writes each as a compose or nothing. Gated by \
+         pending_and_excluded_cases_still_differ",
+    ),
+    (
+        "test_yamlchan_write.rs",
+        "WRITE_ORACLE_EXCLUDED",
+        0,
+        "empty: every write oracle case whose root is a Mapping and whose \
+         writer is ported gives C's document, nothing or error; \
+         pending_and_excluded_cases_still_differ fails when a listed case \
+         matches",
+    ),
+    (
         "test_xmlchan_corpus.rs",
         "XML_IVOA_EXCLUDED",
         0,
