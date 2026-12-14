@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/intramap.c
 Rust: crates/starlink-ast/src/mappings/intramap.rs
 Audited: 2026-10-08 against pin 3b9dc639
-Citations: verified against pin a70e9e06
+Citations: verified against pin 86c640e6
 Extension points: classified
 
 Uncited C steps:

@@ -19,6 +19,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   A step whose transform does not fit the frame of the next step, or the units of its own celestial frame, fails with `ErrorCode::Innco` and the C library's CmpMap message.
   A write of a Mapping that is not a Frame gives the ASDF document the C library built with libyaml writes, whose root key is `transform`, and returns 1, or writes nothing and returns 0 for a Mapping ASDF cannot describe; an Object that is not a Mapping writes nothing and returns 0.
   A CmpMap that the C library writes as one `affine`, `rotate3d` or `divide` transform is written as the transforms of its components for now.
+  A divide read from ASDF is written as a `divide` again, but not when it is inverted, since an ASDF `divide` has no inverse, nor when either of its operands or a custom inverse cannot be written; such a Mapping writes nothing and returns 0, as in the C library.
   Reading the NATIVE encoding, and writing a Frame, a FrameSet or the NATIVE encoding, fail with `ErrorCode::Noyaml` for now.
   Anchors and aliases that copy more than `constants::MAX_YAML_COPIED_VALUES` (100000) values between them fail with `ErrorCode::Yaml`, a limit of the port that the C library does not have.
   The guide's chapter on channels has a section on reading ASDF WCS descriptions, with an example that reads a document from a string; it is written for this crate, SUN/211 having none.

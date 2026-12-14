@@ -355,6 +355,93 @@ static AstMapping *divide( int n, const char *q, int cyclic, int ainv ) {
    return cmp( cmp( cmp( forkmap, abmap, 1 ), intrlvmap, 1 ), divmap, 1 );
 }
 
+/* A two-axis divide of "a" by "b", in the form of divide(): a fork
+   PermMap, "a" and "b" in parallel, an interleaving PermMap and two
+   MathMaps "q=p/r" in parallel. "hide" makes the direction of an operand
+   one that its own Invert attribute does not show: 1 has the parallel
+   CmpMap use "a" inverted while "a" is left uninverted, 2 does the same
+   with "b", and 3 has the chain use the parallel CmpMap inverted while it
+   is left uninverted. */
+static AstMapping *divide_of( AstMapping *a, AstMapping *b, int hide ) {
+   AstMapping *abmap;
+   AstMapping *t1;
+   const char *fwd[ 1 ] = { "q=p/r" };
+   static const char *inv[] = { "p", "r" };
+   int fork_perm[ 4 ] = { 1, 2, 1, 2 };
+   int intrlv_perm[ 4 ] = { 1, 3, 2, 4 };
+
+   if( hide == 1 ) astInvert( a );
+   if( hide == 2 ) astInvert( b );
+   abmap = (AstMapping *) astCmpMap( a, b, 0, " " );
+   if( hide == 1 ) astInvert( a );
+   if( hide == 2 ) astInvert( b );
+   astAnnul( a );
+   astAnnul( b );
+   if( hide == 3 ) astInvert( abmap );
+   t1 = (AstMapping *) astCmpMap( astPermMap( 2, NULL, 4, fork_perm, NULL, " " ),
+                                  abmap, 1, " " );
+   if( hide == 3 ) astInvert( abmap );
+   astAnnul( abmap );
+   return cmp( cmp( t1, (AstMapping *) astPermMap( 4, intrlv_perm, 4,
+                                                   intrlv_perm, NULL, " " ), 1 ),
+               cmp( (AstMapping *) astMathMap( 2, 1, 1, fwd, 2, inv,
+                                               "simpfi=0,simpif=0" ),
+                    (AstMapping *) astMathMap( 2, 1, 1, fwd, 2, inv,
+                                               "simpfi=0,simpif=0" ), 0 ),
+               1 );
+}
+
+/* The lines of an ASDF document holding a one-axis divide, as the YAML
+   corpus row "divide" holds it. */
+static const char *divide_doc[] = {
+   "#ASDF 1.0.0",
+   "#ASDF_STANDARD 1.6.0",
+   "%YAML 1.1",
+   "%TAG ! tag:stsci.edu:asdf/",
+   "--- !core/asdf-1.1.0",
+   "wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>",
+   "  name: ''",
+   "  steps:",
+   "  - !<tag:stsci.edu:gwcs/step-1.3.0>",
+   "    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>",
+   "      name: pixel",
+   "    transform: !transform/divide-1.2.0",
+   "      forward:",
+   "      - !transform/shift-1.2.0",
+   "        offset: 4.0",
+   "      - !transform/scale-1.2.0",
+   "        factor: 2.5",
+   "  - !<tag:stsci.edu:gwcs/step-1.3.0>",
+   "    frame: !<tag:stsci.edu:gwcs/frame-1.2.0>",
+   "      name: world",
+   "    transform: null",
+   "...",
+   NULL
+};
+static int divide_doc_line;
+
+static const char *divide_doc_source( void ) {
+   return divide_doc[ divide_doc_line ] ? divide_doc[ divide_doc_line++ ] : NULL;
+}
+
+/* The Mapping a YamlChan reads from divide_doc, inverted. The Mapping
+   carries the summary of the divide that the reader attaches. */
+static AstMapping *divide_read_inverted( void ) {
+   AstFrameSet *fs;
+   AstMapping *map;
+   AstYamlChan *ch;
+
+   divide_doc_line = 0;
+   ch = astYamlChan( divide_doc_source, NULL, " " );
+   fs = (AstFrameSet *) astRead( ch );
+   astAnnul( ch );
+   if( !fs ) return NULL;
+   map = astGetMapping( fs, AST__BASE, AST__CURRENT );
+   astAnnul( fs );
+   astInvert( map );
+   return map;
+}
+
 /* The FrameSet test_fitswcs_imaging_handbuilt builds. */
 static AstFrameSet *fitswcs_handbuilt( void ) {
    AstFrame *pixfrm;
@@ -757,6 +844,11 @@ static const char *fixed_names[] = {
 
    "divide-bare", "divide-2d", "divide-1d", "divide-wrong-expression",
    "divide-a-inverted", "divide-in-chain", "plain-divide-2d",
+   "divide-unwritable-a", "divide-unwritable-b", "plain-divide-unwritable-a",
+   "plain-divide-unwritable-b", "divide-unwritable-inverse",
+   "plain-divide-unwritable-inverse", "divide-hidden-a", "divide-hidden-b",
+   "divide-hidden-ab", "plain-divide-hidden-a", "plain-divide-hidden-b",
+   "plain-divide-hidden-ab", "divide-inverted", "plain-divide-inverted",
 
    "frame-1", "frame-2", "frame-3", "frame-2-nodomain", "frame-2-symbols",
    "frame-2-units", "frame-2-labels", "frame-3-all", "frame-3-partial",
@@ -1469,6 +1561,31 @@ static AstObject *build( const char *n ) {
    if( IS( "divide-1d" ) ) return (AstObject *) divide( 1, "q=p/r", 0, 0 );
    if( IS( "divide-wrong-expression" ) ) return (AstObject *) divide( 2, "q=p*r", 0, 0 );
    if( IS( "divide-a-inverted" ) ) return (AstObject *) divide( 3, "q=p/r", 1, 1 );
+   if( !strncmp( n, "divide-unwritable-", 18 ) ||
+       !strncmp( n, "plain-divide-unwritable-", 24 ) ||
+       !strncmp( n, "divide-hidden-", 14 ) ||
+       !strncmp( n, "plain-divide-hidden-", 20 ) ) {
+      double s2[ 2 ] = { 3.0, 5.0 };
+      const char *what = strrchr( n, '-' ) + 1;
+      AstMapping *map;
+      if( !strcmp( what, "a" ) && strstr( n, "unwritable" ) ) {
+         map = divide_of( cmp( lutmap(), lutmap(), 0 ), shiftn( 2, s2 ), 0 );
+      } else if( !strcmp( what, "b" ) && strstr( n, "unwritable" ) ) {
+         map = divide_of( zoom( 2, 2.0 ), cmp( lutmap(), lutmap(), 0 ), 0 );
+      } else if( !strcmp( what, "inverse" ) ) {
+         AstMapping *inv = inverted( cmp( lutmap(), lutmap(), 0 ) );
+         AstMapping *fwd = divide_of( zoom( 2, 2.0 ), shiftn( 2, s2 ), 0 );
+         map = (AstMapping *) astTranMap( fwd, inv, " " );
+         astAnnul( fwd );
+         astAnnul( inv );
+      } else {
+         map = divide_of( zoom( 2, 2.0 ), shiftn( 2, s2 ),
+                          !strcmp( what, "a" ) ? 1 : !strcmp( what, "b" ) ? 2 : 3 );
+      }
+      return !strncmp( n, "plain-", 6 ) ? plain( map ) : (AstObject *) map;
+   }
+   if( IS( "divide-inverted" ) ) return (AstObject *) divide_read_inverted();
+   if( IS( "plain-divide-inverted" ) ) return plain( divide_read_inverted() );
    if( IS( "divide-in-chain" ) ) {
       s[ 2 ] = 7.0;
       return (AstObject *) cmp( shiftn( 3, s ), divide( 3, "q=p/r", 0, 0 ), 1 );

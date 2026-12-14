@@ -10,9 +10,9 @@
 //! sequence, and is written as the `compose` or `concatenate` of its two
 //! components.
 
-// C: yamlchan.c at a70e9e06: `IsAsdfTransform` (:5902) and, called from it,
-// `FindRotate3d` (:2869), `FindAffine` (:2637), `FindDivide` (:3060) and
-// `SetNotAsdf` (:12501). When they are ported, a CmpMap that is one of the
+// C: yamlchan.c at 86c640e6: `IsAsdfTransform` (:5936) and, called from it,
+// `FindRotate3d` (:2891), `FindAffine` (:2659), `FindDivide` (:3082) and
+// `SetNotAsdf` (:12535). When they are ported, a CmpMap that is one of the
 // sequences is written here, and one that holds some among other Mappings is
 // rebuilt as a chain in which each such sequence is a CmpMap of its own,
 // whose components `write_cmpmap` then writes.
@@ -27,7 +27,7 @@ use crate::mappings::CmpMap;
 /// transform does.
 ///
 /// A CmpMap whose [`Proxy`] is [`Proxy::NotAsdf`] matches nothing.
-// C: IsAsdfTransform (:5902), without the matching.
+// C: IsAsdfTransform (:5936), without the matching.
 pub(super) fn is_asdf_transform(
     _w: &mut Writer,
     _map: &CmpMap,

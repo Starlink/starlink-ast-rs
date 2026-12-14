@@ -376,6 +376,20 @@ divide-wrong-expression input=native:inputs/divide-wrong-expression.native root=
 divide-a-inverted input=native:inputs/divide-a-inverted.native root=mapping expect=asdf
 divide-in-chain input=native:inputs/divide-in-chain.native root=mapping expect=asdf
 plain-divide-2d input=native:inputs/plain-divide-2d.native root=frameset expect=asdf
+divide-unwritable-a input=native:inputs/divide-unwritable-a.native root=mapping expect=nothing
+divide-unwritable-b input=native:inputs/divide-unwritable-b.native root=mapping expect=nothing
+plain-divide-unwritable-a input=native:inputs/plain-divide-unwritable-a.native root=frameset expect=nothing
+plain-divide-unwritable-b input=native:inputs/plain-divide-unwritable-b.native root=frameset expect=nothing
+divide-unwritable-inverse input=native:inputs/divide-unwritable-inverse.native root=mapping expect=nothing
+plain-divide-unwritable-inverse input=native:inputs/plain-divide-unwritable-inverse.native root=frameset expect=nothing
+divide-hidden-a input=native:inputs/divide-hidden-a.native root=mapping expect=asdf
+divide-hidden-b input=native:inputs/divide-hidden-b.native root=mapping expect=asdf
+divide-hidden-ab input=native:inputs/divide-hidden-ab.native root=mapping expect=asdf
+plain-divide-hidden-a input=native:inputs/plain-divide-hidden-a.native root=frameset expect=asdf
+plain-divide-hidden-b input=native:inputs/plain-divide-hidden-b.native root=frameset expect=asdf
+plain-divide-hidden-ab input=native:inputs/plain-divide-hidden-ab.native root=frameset expect=asdf
+divide-inverted input=native:inputs/divide-inverted.native root=mapping expect=nothing
+plain-divide-inverted input=native:inputs/plain-divide-inverted.native root=frameset expect=nothing
 
 # Frames and SkyFrames
 frame-1 input=native:inputs/frame-1.native root=frame expect=asdf

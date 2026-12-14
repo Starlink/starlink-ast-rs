@@ -63,6 +63,9 @@ const PENDING: &[(&str, &str)] = &[
     ("divide-2d", DIVIDE),
     ("divide-a-inverted", DIVIDE),
     ("divide-in-chain", DIVIDE),
+    ("divide-hidden-a", DIVIDE),
+    ("divide-hidden-b", DIVIDE),
+    ("divide-hidden-ab", DIVIDE),
 ];
 
 /// The cases whose outcome the port does not compare with C's, each with the
