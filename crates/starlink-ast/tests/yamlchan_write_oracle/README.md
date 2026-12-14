@@ -28,7 +28,7 @@ A `.readback.error` holding only `NULL` would mean the read returned no Object a
 
 ## Comparison and capture
 
-The files were captured on macOS aarch64 with the reference library at commit 86c640e6, built with cmake into `reference/starlink-ast/build/` (`-O3 -ffp-contract=off`), and libyaml 0.2.7.
+The files were captured on macOS aarch64 with the reference library at commit d1d070fb, built with cmake into `reference/starlink-ast/build/` (`-O3 -ffp-contract=off`), and libyaml 0.2.7.
 The numbers in a Native dump depend on the build: an AddressSanitizer build at `-O0` differs in the last digits of the inputs `affine-3d` and `matrixmap-3x3`, of eighteen read-back dumps, and of the times written by `corpus-frame-earth-location`, `corpus-obstime-byear` and `corpus-obstime-jyear`.
 
 To recapture, with the reference library built:

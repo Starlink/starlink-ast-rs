@@ -192,6 +192,8 @@ matrixmap-2x2-full-inverted input=native:inputs/matrixmap-2x2-full-inverted.nati
 matrixmap-2x2-diagonal-inverted input=native:inputs/matrixmap-2x2-diagonal-inverted.native root=mapping expect=asdf
 pixsky-matrixmap-2x2 input=native:inputs/pixsky-matrixmap-2x2.native root=frameset expect=asdf
 skypix-matrixmap-2x2 input=native:inputs/skypix-matrixmap-2x2.native root=frameset expect=asdf
+matrixmap-2x2-singular-inverted input=native:inputs/matrixmap-2x2-singular-inverted.native root=mapping expect=nothing
+plain-matrixmap-2x2-singular-inverted input=native:inputs/plain-matrixmap-2x2-singular-inverted.native root=frameset expect=nothing
 
 # PermMap
 permmap-swap input=native:inputs/permmap-swap.native root=mapping expect=asdf
@@ -377,6 +379,8 @@ affine-two input=native:inputs/affine-two.native root=mapping expect=asdf
 pixsky-affine input=native:inputs/pixsky-affine.native root=frameset expect=asdf
 plain-affine-in-chain input=native:inputs/plain-affine-in-chain.native root=frameset expect=asdf
 plain-affine-parallel input=native:inputs/plain-affine-parallel.native root=frameset expect=asdf
+affine-singular-inverted-matrix input=native:inputs/affine-singular-inverted-matrix.native root=mapping expect=nothing
+plain-affine-singular-inverted-matrix input=native:inputs/plain-affine-singular-inverted-matrix.native root=frameset expect=nothing
 notasdf-affine-after-inverted-write input=built root=mapping expect=asdf
 
 # divide, and near misses

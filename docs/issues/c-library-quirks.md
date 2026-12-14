@@ -223,7 +223,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan reports an invalid NULL Object for some Objects it cannot write](#yamlchan-reports-an-invalid-null-object-for-some-objects-it-cannot-write)
 - [A YamlChan write leaves a mark on a CmpMap that changes a later write](#a-yamlchan-write-leaves-a-mark-on-a-cmpmap-that-changes-a-later-write)
-- [YamlChan writes uninitialised memory as the matrix of an inverted MatrixMap with no inverse](#yamlchan-writes-uninitialised-memory-as-the-matrix-of-an-inverted-matrixmap-with-no-inverse)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 
@@ -261,6 +260,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch f61c467a): YamlChan crashes writing a divide whose inverse cannot be written](#resolved-reference-branch-f61c467a-yamlchan-crashes-writing-a-divide-whose-inverse-cannot-be-written)
 - [RESOLVED (reference branch 3e1b5c5c): YamlChan writes an operand of a divide in the direction its own Invert attribute gives](#resolved-reference-branch-3e1b5c5c-yamlchan-writes-an-operand-of-a-divide-in-the-direction-its-own-invert-attribute-gives)
 - [RESOLVED (reference branch 86c640e6): YamlChan writes an inverted divide as the divide it inverts](#resolved-reference-branch-86c640e6-yamlchan-writes-an-inverted-divide-as-the-divide-it-inverts)
+- [RESOLVED (reference branch d1d070fb): YamlChan writes uninitialized memory as the matrix of an inverted MatrixMap with no inverse](#resolved-reference-branch-d1d070fb-yamlchan-writes-uninitialized-memory-as-the-matrix-of-an-inverted-matrixmap-with-no-inverse)
 - [RESOLVED (reference branch a70e9e06): YamlChan writes a PermMap that mixes constants with inputs with too many inputs](#resolved-reference-branch-a70e9e06-yamlchan-writes-a-permmap-that-mixes-constants-with-inputs-with-too-many-inputs)
 - [RESOLVED (reference branch 8cf7887c): YamlChan reads a hexadecimal number with a fraction as an integer](#resolved-reference-branch-8cf7887c-yamlchan-reads-a-hexadecimal-number-with-a-fraction-as-an-integer)
 - [RESOLVED (reference branch b76a9990): YamlChan reads a quoted YAML spelling of NaN or infinity as a number](#resolved-reference-branch-b76a9990-yamlchan-reads-a-quoted-yaml-spelling-of-nan-or-infinity-as-a-number)
@@ -3039,7 +3039,7 @@ A quoted `.nan` or `.inf` is a string since a70e9e06 (see the resolved entry), a
 
 ### YamlChan writes as a divide a chain whose PermMaps do not fork and interleave
 
-C location: `yamlchan.c` `FindDivide` (:3082), at the reference branch 86c640e6.
+C location: `yamlchan.c` `FindDivide` (:3092), at the reference branch d1d070fb.
 
 `FindDivide` takes four Mappings in series to be a divide if the first is a PermMap of `n` inputs and `2n` outputs, the second a parallel CmpMap, the third a PermMap of `2m` inputs and outputs and the fourth `m` MathMaps equal to its reference `q=p/r`, but it tests only the numbers of inputs and outputs of the two PermMaps, not that the first copies its inputs to both halves and the third interleaves the outputs of the two operands.
 A chain whose first PermMap gives the numerator the inputs swapped (outputs `2, 1, 1, 2` of two inputs) is written as the `divide` of the same operands, which transforms points differently from the chain, and reads back so.
@@ -3075,17 +3075,6 @@ So an affine CmpMap (a MatrixMap then a ShiftMap) written once while inverted an
 A write also sets `IsSimp` on an inverted ChebyMap (`chebymap-1d-inverted`), which the dump does show; no other written Object's dump changes, and a second write gives the same bytes as the first for every case.
 
 **Rust behavior:** not yet ported; the case is `input=built`, since no Native dump carries the mark.
-
-### YamlChan writes uninitialised memory as the matrix of an inverted MatrixMap with no inverse
-
-C location: `yamlchan.c` `WriteMatrixMap` (:16855, its `astMtrGet` at :16914) and `matrixmap.c` `MtrGet` (:4710, its `astStore` at :4795), at upstream 86c640e6.
-
-A MatrixMap whose matrix is singular has no inverse matrix: its `i_matrix` is NULL.
-Inverted, `MtrGet` takes that NULL as the matrix of the transformation it applies and copies it with `astStore( NULL, NULL, n )`, which for a NULL source allocates `n` bytes and copies nothing, so the matrix it returns is uninitialised memory.
-`WriteMatrixMap` writes that memory as the `matrix` of an `affine` without an error; the reproducer `astMatrixMap( 2, 2, 0, { 1, 2, 2, 4 }, " " )`, inverted with `astInvert` and written by `astWrite` to a YamlChan, writes the matrix `[[0, 0], [0, 0]]` and translation `[0, 0]` on macOS aarch64, and whatever the allocation held elsewhere.
-A C fix: have `WriteMatrixMap` report AST__TRNND when `astMtrGet` gives no matrix, or have `MtrGet` return NULL for a matrix that is not defined.
-
-**Rust behavior (refuses):** the port's `write_matrixmap` fails with `ErrorCode::Trnnd` and `astWrite(YamlChan): The inverse transformation of the MatrixMap is not defined, so the inverted MatrixMap cannot be written.`, and writes nothing; `an_inverted_singular_matrixmap_is_not_written` in `crates/starlink-ast/tests/test_yamlchan_write.rs` pins it.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 
@@ -3815,6 +3804,21 @@ Fixed on the reference branch `u/timj/yaml-corpus` in `86c640e6`, not yet upstre
 `testyamlchan.c` `test_write_divide_inverted` pins it in C, and the write oracle's `divide-inverted` and `plain-divide-inverted` hold the outcome.
 
 **Rust behavior (follows the fix):** `write_proxy_divide` in `crates/starlink-ast/src/channel/yamlchan/asdf/write/mappings.rs` gives `None` for an inverted Mapping.
+
+### RESOLVED (reference branch d1d070fb): YamlChan writes uninitialized memory as the matrix of an inverted MatrixMap with no inverse
+
+C location: `yamlchan.c` `WriteMatrixMap` (:16855, its `astMtrGet` at :16914) and `FindAffine` (:2659, its `astMtrGet` at :2795), and `matrixmap.c` `MtrGet` (:4710, its `astStore` at :4795), at the reference branch 86c640e6.
+
+A MatrixMap whose matrix is singular has no inverse matrix: its `i_matrix` is NULL.
+Inverted, `MtrGet` took that NULL as the matrix of the transformation it applies and copied it with `astStore( NULL, NULL, n )`, which for a NULL source allocates `n` bytes and copies nothing, so the matrix it returned was uninitialized memory.
+`WriteMatrixMap` wrote that memory as the `matrix` of an `affine` without an error, and `FindAffine` did the same for such a MatrixMap followed by a ShiftMap; the reproducer `astMatrixMap( 2, 2, 0, { 1, 2, 2, 4 }, " " )`, inverted with `astInvert` and written by `astWrite` to a YamlChan, wrote the matrix `[[0, 0], [0, 0]]` and translation `[0, 0]` on macOS aarch64, and whatever the allocation held elsewhere.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `d1d070fb`, not yet upstream: `WriteMatrixMap` writes nothing unless the MatrixMap's forward transformation is defined, and `FindAffine` matches a MatrixMap and a ShiftMap only when the MatrixMap's transformation is defined in the direction the list uses it in.
+Such a Mapping, alone, in a FrameSet or as the matrix of an affine, cannot be written: `astWrite` returns 0 with no error, as for the other Mappings ASDF cannot describe.
+`MtrGet` itself is unchanged; its other caller, in `winmap.c`, is not on the write path, and `FindRotate3d` takes its matrix through `astMtrEuler`, which refuses a matrix whose determinant is not 1.
+`testyamlchan.c` `test_write_matrixmap_singular_inverted` pins it in C, beside a MatrixMap that is not singular written inverted in the same three ways, and the write oracle's `matrixmap-2x2-singular-inverted`, `plain-matrixmap-2x2-singular-inverted`, `affine-singular-inverted-matrix` and `plain-affine-singular-inverted-matrix` hold the outcome.
+
+**Rust behavior (follows the fix):** `write_matrixmap` in `crates/starlink-ast/src/channel/yamlchan/asdf/write/mappings.rs` gives `None` for a MatrixMap with no matrix in the direction it applies; `an_inverted_singular_matrixmap_is_not_written` in `crates/starlink-ast/tests/test_yamlchan_write.rs` pins it.
 
 ### RESOLVED (reference branch a70e9e06): YamlChan writes a PermMap that mixes constants with inputs with too many inputs
 

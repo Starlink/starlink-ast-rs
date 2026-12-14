@@ -800,7 +800,8 @@ static const char *fixed_names[] = {
    "matrixmap-2x2-full", "matrixmap-2x2-diagonal", "matrixmap-2x2-unit",
    "matrixmap-3x3", "matrixmap-2in-3out", "matrixmap-2x2-full-inverted",
    "matrixmap-2x2-diagonal-inverted", "pixsky-matrixmap-2x2",
-   "skypix-matrixmap-2x2",
+   "skypix-matrixmap-2x2", "matrixmap-2x2-singular-inverted",
+   "plain-matrixmap-2x2-singular-inverted",
 
    "permmap-swap", "permmap-cycle-3", "permmap-duplicate",
    "permmap-one-constant", "permmap-constants", "permmap-single-constant",
@@ -843,6 +844,7 @@ static const char *fixed_names[] = {
    "affine-bare", "affine-inverted-matrix", "affine-in-chain", "affine-shift-first",
    "affine-3d", "affine-parallel", "affine-inverted-cmpmap", "affine-two",
    "pixsky-affine", "plain-affine-in-chain", "plain-affine-parallel",
+   "affine-singular-inverted-matrix", "plain-affine-singular-inverted-matrix",
 
    "divide-bare", "divide-2d", "divide-1d", "divide-wrong-expression",
    "divide-a-inverted", "divide-in-chain", "plain-divide-2d",
@@ -1200,6 +1202,12 @@ static AstObject *build( const char *n ) {
    }
    if( IS( "pixsky-matrixmap-2x2" ) ) return pixsky( matrix2( 0.6, -0.8, 0.8, 0.6 ) );
    if( IS( "skypix-matrixmap-2x2" ) ) return skypix( matrix2( 0.6, -0.8, 0.8, 0.6 ) );
+   if( IS( "matrixmap-2x2-singular-inverted" ) ) {
+      return (AstObject *) inverted( matrix2( 1.0, 2.0, 2.0, 4.0 ) );
+   }
+   if( IS( "plain-matrixmap-2x2-singular-inverted" ) ) {
+      return plain( inverted( matrix2( 1.0, 2.0, 2.0, 4.0 ) ) );
+   }
 
 /* PermMap */
    if( IS( "permmap-swap" ) || IS( "permmap-swap-inverted" ) ) {
@@ -1567,6 +1575,11 @@ static AstObject *build( const char *n ) {
    if( IS( "affine-parallel" ) || IS( "plain-affine-parallel" ) ) {
       AstMapping *map = cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 0 );
       return IS( "affine-parallel" ) ? (AstObject *) map : plain( map );
+   }
+   if( IS( "affine-singular-inverted-matrix" ) ||
+       IS( "plain-affine-singular-inverted-matrix" ) ) {
+      AstMapping *map = cmp( inverted( matrix2( 1.0, 2.0, 2.0, 4.0 ) ), shiftn( 2, s ), 1 );
+      return IS( "affine-singular-inverted-matrix" ) ? (AstObject *) map : plain( map );
    }
    if( IS( "affine-inverted-cmpmap" ) ) {
       return (AstObject *) inverted( cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 ) );
