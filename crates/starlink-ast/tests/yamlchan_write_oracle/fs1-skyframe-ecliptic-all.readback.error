@@ -1,6 +1,0 @@
-AST__BYAML
-astRead(YamlChan): Property 'reference_frame' in a 'gwcs/celestial_frame-1.0.0' has class 'astropy/coordinates/frames/barycentricmeanecliptic-1.0.0' which is not of the required class 'baseframe'.
-Error occurred when reading an ASDF 'celestial_frame' object.
-Error occurred when reading an ASDF 'frame' object.
-Error occurred when reading an ASDF 'step' object.
-Error occurred when reading an ASDF 'wcs' object.

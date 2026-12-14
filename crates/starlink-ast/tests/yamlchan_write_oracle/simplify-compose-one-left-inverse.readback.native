@@ -31,9 +31,22 @@
              End Axis
        End Frame
     Map2 = 	# Mapping between nodes 1 and 2
-       Begin ZoomMap 	# Zoom about the origin
+       Begin TranMap 	# Compound Transformation Mapping
           Nin = 1 	# Number of input coordinates
        IsA Mapping 	# Mapping between coordinate systems
-          Zoom = 3 	# Zoom factor
-       End ZoomMap
+          InvB = 1 	# Second Mapping used in inverse direction
+          MapA = 	# Mapping for forward transformation
+             Begin ZoomMap 	# Zoom about the origin
+                Nin = 1 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Zoom = 3 	# Zoom factor
+             End ZoomMap
+          MapB = 	# Mapping for inverse transformation
+             Begin ZoomMap 	# Zoom about the origin
+                Nin = 1 	# Number of input coordinates
+                Invert = 1 	# Mapping inverted
+             IsA Mapping 	# Mapping between coordinate systems
+                Zoom = 4 	# Zoom factor
+             End ZoomMap
+       End TranMap
  End FrameSet

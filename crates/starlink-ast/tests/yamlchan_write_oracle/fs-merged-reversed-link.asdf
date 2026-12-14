@@ -20,9 +20,9 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
     transform: !transform/concatenate-1.2.0
       forward:
       - !transform/scale-1.2.0
-        factor: 3.0
+        factor: 0.33333333333333331
       - !transform/scale-1.2.0
-        factor: 3.0
+        factor: 0.33333333333333331
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
       name: b1

@@ -53,11 +53,10 @@
           Nin = 2 	# Number of input coordinates
        IsA Mapping 	# Mapping between coordinate systems
           MapA = 	# First component Mapping
-             Begin ZoomMap 	# Zoom about the origin
+             Begin UnitMap 	# Unit (null) Mapping
                 Nin = 2 	# Number of input coordinates
              IsA Mapping 	# Mapping between coordinate systems
-                Zoom = 57.295779513082323 	# Zoom factor
-             End ZoomMap
+             End UnitMap
           MapB = 	# Second component Mapping
              Begin TranMap 	# Compound Transformation Mapping
                 Nin = 2 	# Number of input coordinates
@@ -72,14 +71,14 @@
                          Begin MatrixMap 	# Matrix transformation
                             Nin = 2 	# Number of input coordinates
                          IsA Mapping 	# Mapping between coordinate systems
-                            M0 = 34.377467707849391 	# Forward matrix value
-                            M1 = -45.836623610465864 	# Forward matrix value
-                            M2 = 45.836623610465864 	# Forward matrix value
-                            M3 = 34.377467707849391 	# Forward matrix value
-                            IM0 = 0.010471975511965975 	# Inverse matrix value
-                            IM1 = 0.013962634015954637 	# Inverse matrix value
-                            IM2 = -0.013962634015954637 	# Inverse matrix value
-                            IM3 = 0.010471975511965975 	# Inverse matrix value
+                            M0 = 0.59999999999999998 	# Forward matrix value
+                            M1 = -0.80000000000000004 	# Forward matrix value
+                            M2 = 0.80000000000000004 	# Forward matrix value
+                            M3 = 0.59999999999999998 	# Forward matrix value
+                            IM0 = 0.60000000000000009 	# Inverse matrix value
+                            IM1 = 0.79999999999999993 	# Inverse matrix value
+                            IM2 = -0.80000000000000004 	# Inverse matrix value
+                            IM3 = 0.60000000000000009 	# Inverse matrix value
                             Form = "Full" 	# Matrix storage form
                          End MatrixMap
                       MapB = 	# Second component Mapping

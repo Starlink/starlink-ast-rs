@@ -13,9 +13,9 @@
 //! one output applied in parallel, the form in which a polynomial of several
 //! outputs is written, is read back as that one PolyMap or ChebyMap.
 
-// C: yamlchan.c `ReadCompose` (:7585), `ReadConcatenate` (:7691),
-// `ReadFixInputs` (:8189), `ReadPoly` (:9106), `ReadPolynomial` (:9438),
-// `ReadOrthoPolynomial` (:8961) and the helper `IsPolyMap` (:6169). The
+// C: yamlchan.c `ReadCompose` (:7909), `ReadConcatenate` (:8015),
+// `ReadFixInputs` (:8513), `ReadPoly` (:9452), `ReadPolynomial` (:9784),
+// `ReadOrthoPolynomial` (:9307) and the helper `IsPolyMap` (:6472). The
 // fold of an explicit inverse into its transform is in `ReadTransform`,
 // ported in `mod.rs`.
 //
@@ -69,7 +69,7 @@ fn forward_transforms(km: &KeyMap) -> AstResult<Vec<&KeyMap>> {
 
 /// The Mapping the ASDF `compose` transform `km` describes: its transforms
 /// applied in series, or the one PolyMap or ChebyMap they are equivalent to.
-// C: ReadCompose (:7486).
+// C: ReadCompose (:7810).
 pub(super) fn read_compose(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     in_context("compose", read_compose_inner(r, km))
 }
@@ -118,7 +118,7 @@ fn in_parallel(first: Nested, second: Nested) -> AstResult<Nested> {
 /// The Mapping the ASDF `concatenate` transform `km` describes: its
 /// transforms applied in parallel, simplified if that gives a single
 /// Mapping that is not a CmpMap.
-// C: ReadConcatenate (:7592).
+// C: ReadConcatenate (:7916).
 pub(super) fn read_concatenate(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     in_context("concatenate", read_concatenate_inner(r, km))
 }
@@ -240,7 +240,7 @@ impl<'a> Poly<'a> {
 /// `map`, or the PolyMap or ChebyMap it is equivalent to if it is a series
 /// CmpMap of a PermMap that copies its inputs to each of several polynomials
 /// of one output, of the same class, applied in parallel.
-// C: IsPolyMap (:6070).
+// C: IsPolyMap (:6373).
 #[inline(never)]
 fn is_poly_map(map: Nested) -> AstResult<Nested> {
     let Some(cmp) = map.map.as_any().downcast_ref::<CmpMap>() else {
@@ -355,7 +355,7 @@ fn is_poly_map(map: Nested) -> AstResult<Nested> {
 /// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`](crate::constants::MAX_YAML_MAPPING_NESTING) or
 ///   combine more than [`MAX_YAML_MAPPINGS`](crate::constants::MAX_YAML_MAPPINGS).
-// C: ReadFixInputs (:8090).
+// C: ReadFixInputs (:8414).
 pub(super) fn read_fix_inputs(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     in_context("fix_inputs", read_fix_inputs_inner(r, km))
 }
@@ -461,7 +461,7 @@ fn fix_inputs(km: &KeyMap, fixed: &KeyMap, map: Nested) -> AstResult<Nested> {
 }
 
 /// The Mapping the ASDF `polynomial` transform `km` describes.
-// C: ReadPolynomial (:9339).
+// C: ReadPolynomial (:9685).
 pub(super) fn read_polynomial(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     in_context("polynomial", read_polynomial_inner(r, km))
 }
@@ -474,7 +474,7 @@ fn read_polynomial_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMappin
 }
 
 /// The Mapping the ASDF `ortho_polynomial` transform `km` describes.
-// C: ReadOrthoPolynomial (:8862).
+// C: ReadOrthoPolynomial (:9208).
 pub(super) fn read_ortho_polynomial(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     in_context("ortho_polynomial", read_ortho_polynomial_inner(r, km))
 }
@@ -596,7 +596,7 @@ fn corners(array: &NdArray, what: &str, ndim: usize) -> AstResult<([f64; 2], [f6
 /// [`ErrorCode::Byaml`] if the coefficients are absent, are not an array of
 /// one or two axes, or have rows of differing lengths, or if the domain or
 /// window is not one pair of values per input.
-// C: ReadPoly (:9007).
+// C: ReadPoly (:9353).
 //
 // For an ortho_polynomial C builds the ChebyMap that has the domain only
 // when the window is [-1,1] on each axis of the polynomial. Otherwise C

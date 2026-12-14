@@ -1,7 +1,7 @@
 # YamlChan design: writing ASDF
 
 Project 2 of the three in [`2026-12-11-yamlchan-design.md`](2026-12-11-yamlchan-design.md), which this document sits under and does not repeat.
-C citations are `reference/starlink-ast/src/yamlchan.c` at pin `459ccd91`.
+C citations are `reference/starlink-ast/src/yamlchan.c` at pin `a5263afb`.
 
 ## Intent
 
@@ -11,7 +11,7 @@ Roman and gwcs support is improved afterwards, in step with C, starting from tha
 
 ## Goals
 
-- Every writer `Write` reaches for the ASDF encoding (:2167-2199): `WriteFrameSet`, `WriteFrame`, `WriteMapping`, every `WriteAsdf*`, `Write<Class>Map` and `WriteProxy*`, the CmpMap pattern matching (`IsAsdfTransform`, `FindAffine`, `FindRotate3d`, `FindDivide`) and `SimplifyAsdf` with `ExpandAsdf` and `MergeAsdf`.
+- Every writer `Write` reaches for the ASDF encoding (:2248-2280): `WriteFrameSet`, `WriteFrame`, `WriteMapping`, every `WriteAsdf*`, `Write<Class>Map` and `WriteProxy*`, the CmpMap pattern matching (`IsAsdfTransform`, `FindAffine`, `FindRotate3d`, `FindDivide`) and `SimplifyAsdf` with `ExpandAsdf` and `MergeAsdf`.
 - Output byte for byte what C writes, held by a capture of C's output for a set of Objects that reaches every writer and every branch a capture can reach.
 - Every document the port writes reads back, through the port's reader, to what C reads back from the same bytes.
 - An Object ASDF cannot hold writes nothing and returns `Ok(0)` with no error, as in C.
@@ -20,7 +20,7 @@ Roman and gwcs support is improved afterwards, in step with C, starting from tha
 ## Non-goals
 
 - The NATIVE encoding in either direction: project 3.
-  The emission layer is written so that project 3 can use it, but nothing of `WriteBegin` to `WriteString` (:18738-19536), `StoreYaml0K` or `Use` is ported here.
+  The emission layer is written so that project 3 can use it, but nothing of `WriteBegin` to `WriteString` (:19112-19910), `StoreYaml0K` or `Use` is ported here.
 - The libfyaml layout.
   C built with libfyaml writes different bytes; the port matches the libyaml build, as the reader's error corpus does.
 - The `#ASDF_STANDARD` line of upstream pull request 91: it arrives when the pin moves past it, and every capture is then recaptured.
@@ -56,7 +56,7 @@ Two further choices are made here.
 ### Module layout
 
 - `channel/yamlchan/emit.rs`: the emission layer.
-  A document writer over `libyaml-safer` with C's settings (line break LN, the Indent attribute, width and unicode left at libyaml's defaults; `%YAML 1.1`, one `%TAG`, explicit `---` and `...`), the `#ASDF 1.0.0` line written to the sink directly, C's splitting of the emitter's output into sink lines (`AstYamlWriter`, :6617), `FmtDouble` (:3335), and the walk of a KeyMap tree into events (`WriteValues`, `WriteYamlObject`, `WriteYamlEntry`, `StoreYaml*`).
+  A document writer over `libyaml-safer` with C's settings (line break LN, the Indent attribute, width and unicode left at libyaml's defaults; `%YAML 1.1`, one `%TAG`, explicit `---` and `...`), the `#ASDF 1.0.0` line written to the sink directly, C's splitting of the emitter's output into sink lines (`AstYamlWriter`, :6617), `FmtDouble` (:3627), and the walk of a KeyMap tree into events (`WriteValues`, `WriteYamlObject`, `WriteYamlEntry`, `StoreYaml*`).
 - `channel/yamlchan/asdf/write/`: the writers, beside the readers.
   `tree.rs` (`StartAsdfKeyMap`, `StartAsdfTransform`, `Store*`, `StoreKeyMap`, `GetName`, the tag table with the versions C writes), `leaf.rs` (the `WriteAsdf*` functions), `mappings.rs` (`WriteMapping` and the per-class writers, `WriteProxy*`, `AddR2D`), `patterns.rs` (`IsAsdfTransform` and the three finders), `frames.rs` (`WriteFrame`, `WriteAsdfFrame`, `WriteAsdfCelestialFrame`, `WriteAsdfBaseFrame`, `WriteAsdfStep`, `WriteAsdfWcs`, `WriteFrameSet`), `simplify.rs` (`SimplifyAsdf`, `ExpandAsdf`, `MergeAsdf`).
 
@@ -82,8 +82,9 @@ The module doc of `asdf/write/mod.rs` states the mapping before the first writer
   Such a Mapping cannot be written, and the write gives nothing and no error.
 - At pin `1341fe18` C writes a basic Frame of more than ten axes with the symbol, unit and label of every axis, where it wrote past the end of an array of ten.
 - At pin `459ccd91` a write that fails matching a CmpMap as one ASDF transform stops with that error, where C went on to annul component pointers it had not set.
+- At pin `a5263afb` C writes a `wcs` that transforms points as the FrameSet does, and reads back what it writes, after the fixes recorded as resolved in `docs/issues/c-library-quirks.md` (the scalings merged in the right direction and into a custom inverse, the name and inverse of a `compose` simplified to one transform, the direction of each Mapping on a path, the permutations of a `divide`, sequences matched only in series, a MatrixMap whose bad value stands for a lost inverse, a SkyFrame or PolyMap ASDF cannot describe giving 0, and a NOTASDF mark that records its direction); the reader reads frames of more than ten axes, a celestial frame whose latitude comes first, the HEALPix projections and `barycentricmeanecliptic`.
 - Any other defect is mirrored and recorded in `docs/issues/c-library-quirks.md`, with a companion test that holds the mirrored bytes.
-  The capture confirmed projection parameters in the hash order of a KeyMap, and HPX, XPH and ecliptic written with tags C's reader refuses.
+  The capture confirmed projection parameters in the hash order of a KeyMap.
 
 ### Limits
 
@@ -111,5 +112,5 @@ The builder finds which, and records any new limit in `constants.rs` and `PLAN.m
 ## Calls made in writing this, for the user to check
 
 - The port-only oracle rather than C corpus expectations ("Approaches", 2).
-- `write` never changes the Object written, where C leaves `NOTASDF` set.
+- `write` never changes the Object written, where C leaves `NOTASDF` set; since `a5263afb` the mark records its direction, and changes no document.
 - Defects other than crashes are mirrored.
