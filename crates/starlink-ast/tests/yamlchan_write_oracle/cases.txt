@@ -252,6 +252,8 @@ wcsmap-tan-swapped input=native:inputs/wcsmap-tan-swapped.native root=mapping ex
 plain-wcsmap-tan input=native:inputs/plain-wcsmap-tan.native root=frameset expect=asdf
 plain-wcsmap-tan-3axis input=native:inputs/plain-wcsmap-tan-3axis.native root=frameset expect=asdf
 pixsky-wcsmap-tan-swapped input=native:inputs/pixsky-wcsmap-tan-swapped.native root=frameset expect=asdf
+plain-wcsmap-tan-3axis-lon2-lat3 input=native:inputs/plain-wcsmap-tan-3axis-lon2-lat3.native root=frameset expect=asdf
+plain-wcsmap-tan-3axis-lon3-lat1 input=native:inputs/plain-wcsmap-tan-3axis-lon3-lat1.native root=frameset expect=asdf
 plain-wcsmap-zpn input=native:inputs/plain-wcsmap-zpn.native root=frameset expect=nothing
 skysky-wcsmap-zpn input=native:inputs/skysky-wcsmap-zpn.native root=frameset expect=nothing
 wcsmap-tan input=native:inputs/wcsmap-tan.native root=mapping expect=asdf
@@ -330,7 +332,8 @@ rotate3d-unit-matrix input=native:inputs/rotate3d-unit-matrix.native root=mappin
 rotate3d-not-rotation input=native:inputs/rotate3d-not-rotation.native root=mapping expect=nothing
 skysky-rotate3d-not-rotation input=native:inputs/skysky-rotate3d-not-rotation.native root=frameset expect=nothing
 rotate3d-in-chain input=native:inputs/rotate3d-in-chain.native root=mapping expect=asdf
-# The three Mappings are matched in a parallel CmpMap too.
+# In a parallel CmpMap the three Mappings are not matched, and the
+# MatrixMap of three axes, which has no transform of its own, writes nothing.
 rotate3d-parallel input=native:inputs/rotate3d-parallel.native root=mapping expect=nothing
 # Inverted, the three Mappings are matched in the order they apply.
 rotate3d-inverted input=native:inputs/rotate3d-inverted.native root=mapping expect=asdf
@@ -370,13 +373,14 @@ affine-inverted-cmpmap input=native:inputs/affine-inverted-cmpmap.native root=ma
 
 # The writer's simplification: conversions between radians and degrees that
 # cancel, leaving nothing; a concatenate holding a compose that simplifies;
-# conversions next to a concatenate that absorbs them; and a PermMap of
-# several constants, between plain Frames.
+# conversions next to a concatenate that absorbs them; and PermMaps of
+# several constants and of a cycle of three axes, between plain Frames.
 plain-zoommap-dr2d-dd2r input=native:inputs/plain-zoommap-dr2d-dd2r.native root=frameset expect=asdf
 plain-concatenate-of-compose-with-unitmap input=native:inputs/plain-concatenate-of-compose-with-unitmap.native root=frameset expect=asdf
 pixsky-parallel-zoommaps input=native:inputs/pixsky-parallel-zoommaps.native root=frameset expect=asdf
 skypix-parallel-shiftmaps input=native:inputs/skypix-parallel-shiftmaps.native root=frameset expect=asdf
 plain-permmap-constants input=native:inputs/plain-permmap-constants.native root=frameset expect=asdf
+plain-permmap-cycle-3 input=native:inputs/plain-permmap-cycle-3.native root=frameset expect=asdf
 
 # affine: MatrixMap then ShiftMap, and near misses
 affine-bare input=native:inputs/affine-bare.native root=mapping expect=asdf
@@ -392,18 +396,29 @@ plain-affine-parallel input=native:inputs/plain-affine-parallel.native root=fram
 affine-singular-inverted-matrix input=native:inputs/affine-singular-inverted-matrix.native root=mapping expect=nothing
 plain-affine-singular-inverted-matrix input=native:inputs/plain-affine-singular-inverted-matrix.native root=frameset expect=nothing
 notasdf-affine-after-inverted-write input=built root=mapping expect=asdf
-# The two Mappings are matched in a parallel CmpMap too, a MatrixMap of
-# three outputs failing when the two are joined in series.
+# In a parallel CmpMap the two Mappings are not matched, and the MatrixMap
+# of two inputs and three outputs, which has no transform of its own, writes
+# nothing.
 affine-parallel-3-outputs input=native:inputs/affine-parallel-3-outputs.native root=mapping expect=nothing
 affine-inverted-matrix-in-chain input=native:inputs/affine-inverted-matrix-in-chain.native root=mapping expect=asdf
 affine-in-chain-id input=native:inputs/affine-in-chain-id.native root=mapping expect=asdf
 # The affine a whole CmpMap is written as is not given the CmpMap's ID.
 affine-bare-id input=native:inputs/affine-bare-id.native root=mapping expect=asdf
 affine-parallel-chain-named input=native:inputs/affine-parallel-chain-named.native root=mapping expect=asdf
-# A CmpMap that matches nothing marks the CmpMaps inside it, of either
-# kind, as matching nothing, but not those inside a TranMap.
+# A CmpMap that matches nothing marks as matching nothing only the CmpMaps
+# inside it that were in the list searched, those combining their two in the
+# same way, so a series CmpMap in a parallel one, or one inside a TranMap, is
+# matched when it is written.
 notasdf-affine-in-parallel input=native:inputs/notasdf-affine-in-parallel.native root=mapping expect=asdf
 notasdf-stops-at-tranmap input=native:inputs/notasdf-stops-at-tranmap.native root=mapping expect=asdf
+# An affine in a parallel CmpMap, inverted, in a series CmpMap that matches
+# nothing: the parallel CmpMap is not in the list searched, so the affine is
+# matched when it is written; with the parallel CmpMap's Invert attribute
+# kept and changed back after the series CmpMap was made; and the affine
+# written alone, inverted, after the series CmpMap.
+notasdf-component-affine input=native:inputs/notasdf-component-affine.native root=mapping expect=asdf
+notasdf-component-affine-reset input=native:inputs/notasdf-component-affine-reset.native root=mapping expect=asdf
+notasdf-component-after-write input=built root=mapping expect=asdf
 
 # divide, and near misses
 divide-bare input=native:inputs/divide-bare.native root=mapping expect=asdf
@@ -427,7 +442,10 @@ plain-divide-hidden-b input=native:inputs/plain-divide-hidden-b.native root=fram
 plain-divide-hidden-ab input=native:inputs/plain-divide-hidden-ab.native root=frameset expect=asdf
 divide-inverted input=native:inputs/divide-inverted.native root=mapping expect=nothing
 plain-divide-inverted input=native:inputs/plain-divide-inverted.native root=frameset expect=nothing
-# The fork and interleaving PermMaps are checked by their sizes alone.
+# A first PermMap that does not copy each input to both operands, and a
+# last that does not interleave their outputs, are no divide, and the
+# MathMaps of the division, which have no transform of their own, write
+# nothing.
 divide-wrong-fork input=native:inputs/divide-wrong-fork.native root=mapping expect=nothing
 divide-wrong-interleave input=native:inputs/divide-wrong-interleave.native root=mapping expect=nothing
 divide-in-chain-unwritable-a input=native:inputs/divide-in-chain-unwritable-a.native root=mapping expect=nothing
@@ -499,6 +517,8 @@ fs1-skyframe-azel-all input=native:inputs/fs1-skyframe-azel-all.native root=fram
 
 # FrameSets of 1, 2 and 4 Frames
 fs1-frame input=native:inputs/fs1-frame.native root=frameset expect=asdf
+fs1-frame-3 input=native:inputs/fs1-frame-3.native root=frameset expect=asdf
+fs1-frame-1-axis input=native:inputs/fs1-frame-1-axis.native root=frameset expect=asdf
 fs1-sky input=native:inputs/fs1-sky.native root=frameset expect=asdf
 fs4 input=native:inputs/fs4.native root=frameset expect=asdf
 fs4-current-3 input=native:inputs/fs4-current-3.native root=frameset expect=asdf
@@ -693,16 +713,22 @@ size-chain-120 input=built root=frameset expect=asdf
 
 # (j) The simplification of a step's transform.  A compose left with one
 # transform is that transform, without the compose's name; a compose inside
-# another is flattened and loses its name, and a named transform that is not
-# a scaling between degrees and radians still counts as one in C's merge
-# loop; a scaling merges into a concatenate, a scale and an affine that have
-# custom inverses, the custom inverse of a concatenate merging the opposite
-# scaling and those of a scale and an affine kept unchanged.
+# another is flattened and loses its name; a scaling merges into a
+# concatenate, a scale and an affine that have custom inverses, each custom
+# inverse merging the opposite scaling, and is kept as a step of its own
+# beside a scale or affine whose custom inverse is a compose.  A conversion between radians
+# and degrees, or an identity, with a custom inverse is neither cancelled,
+# merged nor removed, and nor is a concatenate named as a conversion whose
+# members have custom inverses.
 simplify-named-compose-one-left input=native:inputs/simplify-named-compose-one-left.native root=frameset expect=asdf
 simplify-named-inner-compose input=native:inputs/simplify-named-inner-compose.native root=frameset expect=asdf
 simplify-tranmap-zooms input=native:inputs/simplify-tranmap-zooms.native root=frameset expect=asdf
 simplify-parallel-tranmap-zoom input=native:inputs/simplify-parallel-tranmap-zoom.native root=frameset expect=asdf
 simplify-tranmap-affine input=native:inputs/simplify-tranmap-affine.native root=frameset expect=asdf
+simplify-tranmap-zoom-compose-inverse input=native:inputs/simplify-tranmap-zoom-compose-inverse.native root=frameset expect=asdf
+conversion-inverse-sky input=native:inputs/conversion-inverse-sky.native root=frameset expect=asdf
+conversion-inverse-identity input=native:inputs/conversion-inverse-identity.native root=frameset expect=asdf
+conversion-inverse-named-concatenate input=native:inputs/conversion-inverse-named-concatenate.native root=frameset expect=asdf
 
 # (k) FrameSets: a SkyFrame of a System with no ASDF reference frame and no
 # UCDs as the base and as the current Frame; a link stored the other way

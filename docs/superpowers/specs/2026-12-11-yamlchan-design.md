@@ -40,6 +40,7 @@ Revision, 2026-12-12: two more port-only limits bound the time and memory a smal
 Before the limit, nested single-transform `concatenate`s aliased by many steps took 199 s for 28.5 KB, and the slowest documents found within the new limit take 0.6 s in a release build, where C takes 0.17 s.
 `constants::MAX_YAML_FRAME_AXES` (10) bounds the axes a frame that lists no axis properties takes from its transform, as C's `ReadFrame` bounds a frame that lists them; a 6 KB document of `identity` steps of 65536 axes allocated 655 MB, and C 930 MB.
 Both are in the YamlChan module docs and `PLAN.md` §6, with the measurements.
+Revision, 2026-12-13: the pin moved to `734d68ef`, whose `90911314` makes `ReadFrame` take the number of axes of a frame that lists no axis property from its `naxes`, or two for a `frame2d`, before its transform, `b49dac6d` makes `ReadTransform` fold a PermMap with its custom inverse's own permutation and with the constants of both, and `734d68ef` makes the class tests match the whole of a class name; the reader follows each, and `MAX_YAML_FRAME_AXES`, which also bounds `naxes`, is half `MAX_YAML_SIMPLIFIED_VALUES`.
 
 The first of three sequenced projects that port `YamlChan`, the last C class with no Rust counterpart.
 This document fixes the decisions that hold for all three and designs the first in full.
@@ -155,7 +156,7 @@ Three stacked projects, chosen by the user on 2026-12-11, over one project of ab
 
 ## Background: how C reads
 
-`yamlchan.c` is 21,672 lines at pin `a5263afb`, on the corpus branch `u/timj/yaml-corpus`; `yaml_backend.h`, which hides libyaml or libfyaml behind one event interface, is 1,112.
+`yamlchan.c` is 22,029 lines at pin `734d68ef`, on the corpus branch `u/timj/yaml-corpus`; `yaml_backend.h`, which hides libyaml or libfyaml behind one event interface, is 1,112.
 
 `Read` (`:1451`) makes an empty anchors KeyMap, clears `gotwcs` and the default encoding, and calls `ReadValues` (`:11760`), which drives the parser through a five-state check: stream start, document start, the top-level mapping, document end, stream end.
 Text reaches the parser through `AstYamlReader` (`:6702`), which takes one line at a time from the Channel's source, drops empty lines, and appends a newline to each.

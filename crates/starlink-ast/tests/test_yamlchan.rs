@@ -3,7 +3,7 @@
 
 //! YamlChan: its attributes, its own Native dump and load, and what it reads.
 //!
-//! C ancestor: `ast_tester/testyamlchan.c`, which has 59 test functions.
+//! C ancestor: `ast_tester/testyamlchan.c`, which has 67 test functions.
 //! Those that only read, or whose read half is here, and their
 //! counterparts:
 //!
@@ -14,6 +14,7 @@
 //! - `test_corrupt_asdf` is `corrupt_rotate3d_without_phi`,
 //!   `corrupt_steps_that_are_not_objects` and `corrupt_numerical_equinox`.
 //! - `test_zenithal_perspective_fixture` is `zenithal_perspective_fixture`.
+//! - `test_read_class_names` is `read_class_names`.
 //! - `test_asdf_header`, `test_ndarray_without_data`, `test_time_equinox`,
 //!   `test_quantity`, `test_transforms_1d`, `test_transforms_2d`,
 //!   `test_hex_number`, `test_quoted_special` and `test_copy_yamlchan` are
@@ -1519,6 +1520,30 @@ fn corrupt_numerical_equinox() {
     );
 }
 
+/// `test_read_class_names`: documents of the YAML corpus whose transform or
+/// reference frame has a tag whose name is cut short, or lengthened, from
+/// the name of a class the reader reads are each refused for its class.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn read_class_names() {
+    for name in [
+        "class-truncated-transform",
+        "class-truncated-reference-frame",
+        "class-longer-transform",
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/yaml/rejected")
+            .join(format!("{name}.asdf"));
+        let text = std::fs::read_to_string(path).expect("the fixture");
+        let err = YamlChan::from_string(&text).read().unwrap_err();
+        let all = all_messages(&err);
+        assert!(
+            all.contains("which is not of the required class"),
+            "{name} was not refused for its class: {all}"
+        );
+    }
+}
+
 /// The first WcsMap found by descending through the CmpMaps that make up
 /// `map`.
 pub(super) fn find_wcsmap(map: &dyn Mapping) -> Option<&starlink_ast::mappings::WcsMap> {
@@ -1702,6 +1727,37 @@ fn a_frame_taking_more_axes_from_its_transform_is_refused() {
             )
         );
     }
+}
+
+/// A frame that lists no axis properties has the number of axes its `naxes`
+/// gives, up to the same limit as one taken from its transform.
+#[test]
+fn a_frame_taking_its_axes_from_naxes_is_bounded() {
+    let doc = |naxes: usize| {
+        format!(
+            "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      naxes: {naxes}
+      name: pixel
+...
+"
+        )
+    };
+    let fs = read_frameset(&mut YamlChan::from_string(&doc(3)));
+    assert_eq!(Frame::naxes(&fs), 3);
+    let err = YamlChan::from_string(&doc(MAX_YAML_FRAME_AXES + 1))
+        .read()
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Yaml, "{err}");
+    assert_eq!(
+        err.message(),
+        format!(
+            "astRead(YamlChan): A frame with more than {MAX_YAML_FRAME_AXES} axes cannot be read."
+        )
+    );
 }
 
 /// A `wcs` of two steps between the frames `pixel` and `world`, the first

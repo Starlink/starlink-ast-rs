@@ -82,8 +82,8 @@
           Out1 = 2 	# Output coordinate 1 = input coordinate 2
           Out2 = 3 	# Output coordinate 2 = input coordinate 3
           Out3 = 1 	# Output coordinate 3 = input coordinate 1
-          In1 = 2 	# Input coordinate 1 = output coordinate 2
-          In2 = 3 	# Input coordinate 2 = output coordinate 3
-          In3 = 1 	# Input coordinate 3 = output coordinate 1
+          In1 = 3 	# Input coordinate 1 = output coordinate 3
+          In2 = 1 	# Input coordinate 2 = output coordinate 1
+          In3 = 2 	# Input coordinate 3 = output coordinate 2
        End PermMap
  End FrameSet

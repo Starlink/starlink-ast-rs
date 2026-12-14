@@ -38,7 +38,8 @@
 //! `affine_roundtrip`, `chebymap_roundtrips`, `constant_polynomial`,
 //! `earthlocation`, `fitswcs_imaging_roundtrip`,
 //! `fitswcs_imaging_handbuilt`, `write_unsupported_frame`,
-//! `zenithal_perspective_roundtrip`, `number_text` and every `write_*`.
+//! `zenithal_perspective_roundtrip`, `number_text`,
+//! `permmap_cycle_roundtrip` and every `write_*`.
 //! `test_yamlchan` has the reading tests and the read halves.
 //! They differ from C in these ways:
 //!
@@ -49,7 +50,10 @@
 //!   same.
 //! - `write_divide_hidden_inversion` reads its three FrameSets from the
 //!   Native dumps the oracle's probe made by C's steps, since a CmpMap of
-//!   the port owns its components and cannot have one inverted behind it.
+//!   the port owns its components and cannot have one inverted behind it;
+//!   for the same reason `write_component_affine` leaves out C's write
+//!   after the parallel CmpMap's own Invert attribute is changed back,
+//!   which the oracle case `notasdf-component-affine-reset` holds.
 //! - `write_long_document` checks that the port refuses to read back the
 //!   document of its chain of 120 Mappings, nested more deeply than the
 //!   port's reader admits, which C reads back.
@@ -87,7 +91,7 @@ const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[];
 
 /// The number of cases that are compared with C's outcome: those of
 /// `cases.txt`, less the excluded ones.
-const COMPARED: usize = 629;
+const COMPARED: usize = 641;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
@@ -268,6 +272,32 @@ fn built(name: &str) -> AnyObject {
                 .unwrap();
             map.invert();
             AnyObject::CmpMap(map)
+        }
+        // The affine of `notasdf-component-affine`, which the probe writes
+        // inverted alone after the series CmpMap holding it.
+        "notasdf-component-after-write" => {
+            let shift = ShiftMap::new([1.0, 2.0]).unwrap();
+            let matrix = MatrixMap::new(ndarray::array![[0.6, -0.8], [0.8, 0.6]]).unwrap();
+            let g = CmpMap::new(Box::new(shift), Box::new(matrix), Composition::Series).unwrap();
+            let mut c = CmpMap::new(
+                Box::new(g.clone()),
+                Box::new(UnitMap::new(1).unwrap()),
+                Composition::Parallel,
+            )
+            .unwrap();
+            c.invert();
+            let p = CmpMap::new(
+                Box::new(c),
+                Box::new(ZoomMap::new(3, 2.0).unwrap()),
+                Composition::Series,
+            )
+            .unwrap();
+            YamlChan::with_string_sink()
+                .write(&AnyObject::CmpMap(p))
+                .unwrap();
+            let mut g = g;
+            g.invert();
+            AnyObject::CmpMap(g)
         }
         _ => panic!("{name}: no builder"),
     }
@@ -537,11 +567,6 @@ const WRITE_READ_BACK_EXCLUDED: &[(&str, &str)] = &[
          parallel CmpMap of the two",
     ),
     (
-        "corpus-inverse-permmap-more-outputs-folded",
-        "as corpus-fix-inputs, a UnitMap and the PermMap of a constant in parallel that C \
-         simplifies into one PermMap and the port does not",
-    ),
-    (
         "plain-permmap-one-constant",
         "as corpus-fix-inputs, a UnitMap and the PermMap of a constant in parallel that C \
          simplifies into one PermMap and the port does not",
@@ -581,11 +606,11 @@ const WRITE_READ_BACK_EXCLUDED: &[(&str, &str)] = &[
 
 /// The number of documents of the oracle, the cases of `expect=asdf`, each
 /// of which is read back.
-const READ_BACK: usize = 541;
+const READ_BACK: usize = 553;
 
 /// The number of documents that read back to an Object: those whose root
 /// is a `wcs`; C reads no other root.
-const READ_BACK_OBJECTS: usize = 338;
+const READ_BACK_OBJECTS: usize = 347;
 
 /// Every document C wrote reads back, through the port, to the Object C
 /// reads back from it, or fails as C's read fails.
@@ -720,36 +745,10 @@ fn same_transformation(
 
 /// The FrameSets whose transformation read back is not compared with the
 /// one written, each with the reason.
-const TRANSFORM_ROUND_TRIP_EXCLUDED: &[(&str, &str)] = &[
-    (
-        "corpus-constant",
-        "C's reader folds a constant and its explicit inverse into a PermMap with no \
-         constants, so the constant reads back bad (c-library-quirks.md, \"YamlChan folds a \
-         `constant` with an explicit inverse into a PermMap with no constants\")",
-    ),
-    (
-        "corpus-transforms_1d",
-        "holds a constant with an explicit inverse, read back bad as corpus-constant's is",
-    ),
-    (
-        "fs1-frame",
-        "C writes the one step of a FrameSet of one basic Frame with no axis property set \
-         as a step rather than a sequence of one, and its frame lists no axes, so it reads \
-         back as a Frame of no axes (c-library-quirks.md, \"YamlChan writes a FrameSet of \
-         one Frame that reads back with no axes\")",
-    ),
-    (
-        "pixsky-wcsmap-tan-swapped",
-        "C writes a WcsMap of two axes whose longitude is its second axis as a projection \
-         of its axes in order, so the document gives longitude and latitude swapped \
-         (c-library-quirks.md, \"YamlChan writes a WcsMap of two axes as if its longitude \
-         axis were the first\")",
-    ),
-    (
-        "size-chain-120",
-        "the port does not read it back (WRITE_READ_BACK_EXCLUDED)",
-    ),
-];
+const TRANSFORM_ROUND_TRIP_EXCLUDED: &[(&str, &str)] = &[(
+    "size-chain-120",
+    "the port does not read it back (WRITE_READ_BACK_EXCLUDED)",
+)];
 
 /// The FrameSets whose inverse transformation read back is compared within
 /// a wider tolerance than [`ROUND_TRIP_RTOL`], each with the tolerance and
@@ -855,7 +854,7 @@ fn written_framesets() -> Vec<Case> {
 
 /// The number of FrameSets whose transformation is compared with that of
 /// the FrameSet read back: every FrameSet written but the excluded ones.
-const ROUND_TRIP: usize = 333;
+const ROUND_TRIP: usize = 346;
 
 /// Each FrameSet read back from the document C wrote for it transforms
 /// points as the FrameSet written does, forward and, where it has one,
@@ -2814,14 +2813,15 @@ fn from_sky(map: DynMapping) -> FrameSet {
 /// `test_write_merged_scaling`: steps from an ICRS SkyFrame whose
 /// transforms take the conversion from degrees to radians before them
 /// merged in, a ZoomMap, a TranMap of ZoomMaps, that TranMap of one axis
-/// beside a ZoomMap and a TranMap of `affine`s, read back transforming
-/// points as before both ways.
+/// beside a ZoomMap and a TranMap of `affine`s, and one into whose custom
+/// inverse, a `compose`, no conversion can be merged, read back
+/// transforming points as before both ways.
 #[test]
 fn write_merged_scaling() {
     let tranmap =
         |n: usize| -> DynMapping { Box::new(TranMap::new(zoom(n, 3.0), zoom(n, 0.5)).unwrap()) };
     let affine = |m: [f64; 4]| series(matrix2(m), shift(&[1.0, -2.0]));
-    let maps: [(&str, DynMapping); 4] = [
+    let maps: [(&str, DynMapping); 5] = [
         ("A ZoomMap from a SkyFrame", zoom(2, 3.0)),
         ("A TranMap of ZoomMaps from a SkyFrame", tranmap(2)),
         (
@@ -2832,6 +2832,12 @@ fn write_merged_scaling() {
             "A TranMap of affine CmpMaps from a SkyFrame",
             Box::new(
                 TranMap::new(affine([0.6, -0.8, 0.8, 0.6]), affine([2.0, 0.0, 0.0, 2.0])).unwrap(),
+            ),
+        ),
+        (
+            "A TranMap of a ZoomMap whose inverse is a compose from a SkyFrame",
+            Box::new(
+                TranMap::new(zoom(2, 3.0), series(zoom(2, 0.5), shift(&[1.0, -2.0]))).unwrap(),
             ),
         ),
     ];
@@ -3069,4 +3075,184 @@ fn write_affine_after_inverted_write() {
         text.contains("affine") && !text.contains("compose"),
         "{text}"
     );
+}
+
+/// A series CmpMap of a ShiftMap and a rotation MatrixMap, an `affine`, as
+/// C's `shift_matrix` builds it.
+fn shift_matrix() -> DynMapping {
+    series(shift(&[1.0, 2.0]), matrix2([0.6, -0.8, 0.8, 0.6]))
+}
+
+/// A series CmpMap of a parallel CmpMap, of the inverse of `g` and a
+/// UnitMap, and a ZoomMap, as C's `holding_affine` builds it without
+/// changing the parallel CmpMap's Invert back.
+fn holding_affine(g: DynMapping) -> DynMapping {
+    let c = inverted(parallel(g, Box::new(UnitMap::new(1).unwrap())));
+    series(c, zoom(3, 2.0))
+}
+
+/// `test_write_component_affine`: an `affine` held, through a parallel
+/// CmpMap, in a series CmpMap that is no ASDF transform is written as an
+/// `affine`, as built and read from a Native dump; and the `affine`'s
+/// CmpMap, inverted, written alone after the series CmpMap is an `affine`.
+///
+/// C also writes the series CmpMap after changing back the parallel
+/// CmpMap's own Invert attribute, which a CmpMap of the port, owning its
+/// components, cannot have changed behind it.
+#[test]
+fn write_component_affine() {
+    let p = holding_affine(shift_matrix());
+    let built = AnyObject::from_mapping(p.as_ref()).unwrap();
+    let dumped = NativeChannel::from_string(&native_dump(&built))
+        .read()
+        .unwrap()
+        .unwrap();
+    for (label, obj) in [("as built", built), ("read from a Native dump", dumped)] {
+        let text = written(&obj);
+        assert!(
+            text.contains("affine") && !text.contains("shift-"),
+            "An affine in a CmpMap {label} was not written as an affine:\n{text}"
+        );
+    }
+
+    let g = shift_matrix();
+    written(&AnyObject::from_mapping(holding_affine(g.clone()).as_ref()).unwrap());
+    let text = written(&AnyObject::from_mapping(inverted(g).as_ref()).unwrap());
+    assert!(
+        text.contains("affine") && !text.contains("compose"),
+        "{text}"
+    );
+}
+
+/// `test_write_conversion_inverse`: steps whose transform has a custom
+/// inverse that a simplification of the conversion or identity it is would
+/// lose, a TranMap of a ZoomMap of factor `AST__DR2D` from an ICRS SkyFrame
+/// and a ShiftMap and a TranMap of a UnitMap between plain Frames, read
+/// back transforming points as before both ways.
+#[test]
+fn write_conversion_inverse() {
+    let dr2d = 180.0 / std::f64::consts::PI;
+    let mut fs = FrameSet::new(icrs());
+    fs.add_frame(
+        FrameRef::Base,
+        Box::new(TranMap::new(zoom(2, dr2d), zoom(2, 0.5)).unwrap()),
+        Box::new(domain_frame(2, "WORLD")),
+    )
+    .unwrap();
+    check_written_fs(&fs, "A TranMap of an angle conversion from a SkyFrame");
+
+    let map = series(
+        shift(&[0.1, 0.2]),
+        Box::new(TranMap::new(Box::new(UnitMap::new(2).unwrap()), zoom(2, 0.5)).unwrap()),
+    );
+    let mut fs = FrameSet::new(Box::new(domain_frame(2, "PIXEL")));
+    fs.add_frame(FrameRef::Base, map, Box::new(domain_frame(2, "WORLD")))
+        .unwrap();
+    check_written_fs(&fs, "A ShiftMap and a TranMap of a UnitMap");
+}
+
+/// `test_write_frame_default_axes`: a Frame of three axes, only the second
+/// with a Symbol and a Label set, reads back with each axis's own Symbol
+/// and Label.
+#[test]
+fn write_frame_default_axes() {
+    let mut frame = domain_frame(3, "PIX");
+    frame.set_symbol(2, "b").unwrap();
+    frame.set_label(2, "Bee").unwrap();
+    let mut fs = FrameSet::new(Box::new(domain_frame(3, "GRID")));
+    fs.add_frame(
+        FrameRef::Base,
+        Box::new(UnitMap::new(3).unwrap()),
+        Box::new(frame.clone()),
+    )
+    .unwrap();
+    let back = read_back_frameset(&written(&AnyObject::FrameSet(fs)));
+    let frame2 = back.frame(FrameRef::Current).unwrap();
+    for axis in 1..=3 {
+        assert_eq!(frame2.symbol(axis).unwrap(), frame.symbol(axis).unwrap());
+        assert_eq!(frame2.label(axis).unwrap(), frame.label(axis).unwrap());
+    }
+}
+
+/// `test_write_one_element_sequences`: a FrameSet of one Frame of one axis,
+/// with its Symbol, Unit and Label set, is written with its steps and the
+/// axis properties as sequences of one element, and reads back with the
+/// Frame and its axis.
+#[test]
+fn write_one_element_sequences() {
+    let mut frame = domain_frame(1, "PIXEL");
+    frame.set_symbol(1, "p").unwrap();
+    frame.set_unit(1, "m").unwrap();
+    frame.set_label(1, "Pee").unwrap();
+    let text = written(&AnyObject::FrameSet(FrameSet::new(Box::new(frame))));
+    for needle in [
+        "  steps:\n  - !<tag:stsci.edu:gwcs/step-",
+        "axes_names: [p]",
+        "unit: [!unit/unit-1.0.0 m]",
+        "axis_physical_types: ['Pee']",
+    ] {
+        assert!(text.contains(needle), "{needle} is not in\n{text}");
+    }
+    let back = read_back_frameset(&text);
+    let frame = back.frame(FrameRef::Current).unwrap();
+    assert_eq!(back.nframe(), 1);
+    assert_eq!(frame.naxes(), 1);
+    assert_eq!(frame.symbol(1).unwrap(), "p");
+    assert_eq!(frame.unit(1).unwrap(), "m");
+    assert_eq!(frame.label(1).unwrap(), "Pee");
+}
+
+/// `test_write_one_frame`: FrameSets of one Frame of two and of three axes
+/// with no axis attributes set, and of two such Frames of three axes, read
+/// back with the axes and Domain of their Frames.
+#[test]
+fn write_one_frame() {
+    for i in 0..3 {
+        let nax = if i == 0 { 2 } else { 3 };
+        let mut fs = FrameSet::new(Box::new(domain_frame(nax, "PIXEL")));
+        if i == 2 {
+            fs.add_frame(
+                FrameRef::Base,
+                Box::new(UnitMap::new(3).unwrap()),
+                Box::new(domain_frame(3, "CUBE")),
+            )
+            .unwrap();
+        }
+        let back = read_back_frameset(&written(&AnyObject::FrameSet(fs)));
+        let frame = back.frame(FrameRef::Current).unwrap();
+        assert_eq!(back.nframe(), if i == 2 { 2 } else { 1 });
+        assert_eq!(frame.naxes(), nax);
+        assert_eq!(frame.domain(), if i == 2 { "CUBE" } else { "PIXEL" });
+    }
+}
+
+/// `test_permmap_cycle_roundtrip`: a PermMap that permutes three axes
+/// cyclically, which is not its own inverse, reads back transforming points
+/// as before both ways.
+#[test]
+fn permmap_cycle_roundtrip() {
+    let map = PermMap::new(&[3, 1, 2], &[2, 3, 1], &[]).unwrap();
+    check_written_fs(&plain_fs(Box::new(map)), "A cyclic PermMap");
+}
+
+/// `test_write_wcsmap_axes`: inverted TAN WcsMaps whose longitude axis is
+/// not their first, of two axes with the latitude first to an ICRS
+/// SkyFrame, and of three axes with the longitude and latitude the second
+/// and third and the third and first, read back transforming points as
+/// before both ways.
+#[test]
+fn write_wcsmap_axes() {
+    for (nax, lon, lat) in [(2, 2, 1), (3, 2, 3), (3, 3, 1)] {
+        let mut map = WcsMap::new(nax, WcsProjection::Tan, lon, lat).unwrap();
+        map.invert();
+        let current: Box<dyn Frame> = if nax == 2 {
+            icrs()
+        } else {
+            Box::new(domain_frame(3, "WORLD"))
+        };
+        let mut fs = FrameSet::new(Box::new(domain_frame(nax, "PIXEL")));
+        fs.add_frame(FrameRef::Base, Box::new(map), current)
+            .unwrap();
+        check_written_fs(&fs, &format!("A WcsMap of {nax} axes, longitude {lon}"));
+    }
 }

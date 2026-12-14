@@ -9,9 +9,9 @@
 //! the frame's are in degrees, so a step's transform is joined to the
 //! scaling between the two; any other frame becomes a basic Frame.
 
-// C: yamlchan.c `ReadWcs` (:11997), `ReadStep` (:11418), `ReadFrame`
-// (:8692), `ReadBaseFrame` (:7576), `ReadCelestialFrame` (:7709) and
-// `GetUCD` (:5634).
+// C: yamlchan.c `ReadWcs` (:12105), `ReadStep` (:11511), `ReadFrame`
+// (:8768), `ReadBaseFrame` (:7652), `ReadCelestialFrame` (:7785) and
+// `GetUCD` (:5706).
 //
 // C composes a step's transform with the inverse of the unit-scaling Mapping
 // by inverting that shared Mapping, building the CmpMap, which records the
@@ -30,8 +30,8 @@ use crate::keymap::{AstType, KeyMap};
 use crate::mappings::{DynMapping, Mapping, MatrixMap, ZoomMap};
 
 use super::class::{
-    error_naming_class, error_naming_class_in, get_asdf_class, get0_a, get0_c, get1_a, get1_c,
-    get1_i, is_a,
+    error_naming_class, error_naming_class_in, get_asdf_class, get0_a, get0_c, get0_i, get1_a,
+    get1_c, get1_i, is_a,
 };
 use super::simple::series;
 use super::values::{get_time, read_earth_location};
@@ -49,7 +49,7 @@ use super::{AsdfReader, DD2R, Nested, Size, expect_class, read_error, read_trans
 /// - [`ErrorCode::Byaml`] if a step that is not the last has no transform,
 ///   and for the other errors of reading the steps.
 /// - The KeyMap's error if a step is not a mapping.
-// C: ReadWcs (:11898).
+// C: ReadWcs (:12006).
 pub(super) fn read_wcs(r: &mut AsdfReader, km: &KeyMap) -> AstResult<FrameSet> {
     read_wcs_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'wcs' object."))
@@ -236,7 +236,7 @@ pub(super) struct Step {
 ///
 /// [`ErrorCode::Byaml`] for a transform that is required and absent, and the
 /// errors of reading the transform and the frame.
-// C: ReadStep (:11319). C returns the unit-scaling Mapping only to a caller
+// C: ReadStep (:11412). C returns the unit-scaling Mapping only to a caller
 // that asks for it; the port always returns it and the first step's caller
 // drops it.
 pub(super) fn read_step(
@@ -339,10 +339,25 @@ fn read_step_inner(
 ///   than a known `nax`.
 /// - [`ErrorCode::Byaml`] for a frame class the reader does not know, and
 ///   for properties of different lengths.
-// C: ReadFrame (:8593).
+// C: ReadFrame (:8669).
 pub(super) fn read_frame(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynMapping>)> {
     read_frame_inner(km, nax)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'frame' object."))
+}
+
+/// Refuse a frame of more than [`MAX_YAML_FRAME_AXES`] axes, given by its
+/// `naxes` or by the transform beside it.
+// Port-only limit: C makes a Frame of as many axes as either gives, however
+// many. A Frame of more axes taken from a transform would fail the limit on
+// the simplification of that transform.
+fn check_frame_axes(n: usize) -> AstResult<()> {
+    if n > MAX_YAML_FRAME_AXES {
+        return Err(read_error(
+            ErrorCode::Yaml,
+            &format!("A frame with more than {MAX_YAML_FRAME_AXES} axes cannot be read."),
+        ));
+    }
+    Ok(())
 }
 
 fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynMapping>)> {
@@ -399,16 +414,26 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
         mxdim = -(ndim as i32);
     }
 
-    if mxdim >= 0 {
-        // Port-only limit: C makes a Frame of as many axes as the transform
-        // gives, however many. A Frame of more axes would fail the limit on
-        // the simplification of that transform.
-        if nax > MAX_YAML_FRAME_AXES {
+    // Failing those, the number of axes is the `naxes` property, which gwcs
+    // writes, or two for a `frame2d`.
+    if mxdim >= 0 && km.map_has_key("naxes")? {
+        let naxes = get0_i(km, "naxes", false, 0)?;
+        let Ok(n) = usize::try_from(naxes) else {
             return Err(read_error(
-                ErrorCode::Yaml,
-                &format!("A frame with more than {MAX_YAML_FRAME_AXES} axes cannot be read."),
+                ErrorCode::Basdf,
+                &format!("The number of axes in an ASDF frame ({naxes}) is negative."),
             ));
-        }
+        };
+        check_frame_axes(n)?;
+        ndim = n;
+        mxdim = -naxes;
+    } else if mxdim >= 0 && nax == 0 && km_class.contains("/frame2d-") {
+        ndim = 2;
+        mxdim = -2;
+    }
+
+    if mxdim >= 0 {
+        check_frame_axes(nax)?;
         ndim = nax;
     } else if ndim != nax && nax > 0 {
         return Err(match &name {
@@ -436,7 +461,7 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
     }
     // Every property present holds exactly `ndim` values: the first one read
     // set `ndim` and the later ones were held to it, and when none is present
-    // `ndim` is `nax` and no vector is indexed.
+    // `ndim` is from `naxes`, the class or `nax`, and no vector is indexed.
     for iaxis in 0..ndim {
         let axis = iaxis + 1;
         if let Some(names) = &axes_names {
@@ -467,7 +492,7 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
 /// [`ErrorCode::Basdf`] for an unsupported unit or reference frame, or
 /// physical types that do not match the reference frame; and, a divergence
 /// of the port, for an axis in radians beside one in another unit.
-// C: ReadCelestialFrame (:7610). C gives `arcsec` the factor of `arcmin`
+// C: ReadCelestialFrame (:7686). C gives `arcsec` the factor of `arcmin`
 // (AST__DD2R/60.0). For `rad` C assigns no factor, and reads the
 // uninitialized element when the other axis has a unit that is scaled; the
 // port reports an error for that input rather than inventing a value.
@@ -591,7 +616,7 @@ fn read_celestial_frame_inner(km: &KeyMap) -> AstResult<(SkyFrame, Option<DynMap
 ///
 /// [`ErrorCode::Basdf`] for a reference frame the reader does not know, and
 /// the errors of reading its attributes.
-// C: ReadBaseFrame (:7477). Both `barycentricmeanecliptic` and `ecliptic`
+// C: ReadBaseFrame (:7553). Both `barycentricmeanecliptic` and `ecliptic`
 // are read as the ecliptic.
 pub(super) fn read_base_frame(km: &KeyMap, frm: &mut SkyFrame) -> AstResult<SkySystem> {
     read_base_frame_inner(km, frm)
@@ -659,7 +684,7 @@ fn read_base_frame_inner(km: &KeyMap, frm: &mut SkyFrame) -> AstResult<SkySystem
 
 /// The UCDs of the longitude and latitude axes of the sky system `system`,
 /// or `None` for a system that has none.
-// C: GetUCD (:5535).
+// C: GetUCD (:5607).
 pub(super) fn get_ucd(system: SkySystem) -> Option<(&'static str, &'static str)> {
     match system {
         SkySystem::Icrs

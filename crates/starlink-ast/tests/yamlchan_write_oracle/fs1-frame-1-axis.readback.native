@@ -1,0 +1,27 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "1-d coordinate system" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "PIXEL" 	# Coordinate system domain
+#   Lbl1 = "Pee" 	# Label for axis 1
+#   Uni1 = "m" 	# Units for axis 1 (metre)
+ IsA Frame 	# Coordinate system description
+    Nframe = 1 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+#   Currnt = 1 	# Index of current Frame
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "PIXEL" 	# Coordinate system domain
+#         Lbl1 = "Pee" 	# Label for axis 1
+#         Uni1 = "m" 	# Units for axis 1 (metre)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "Pee" 	# Axis Label
+                Symbol = "p" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+       End Frame
+ End FrameSet

@@ -244,6 +244,14 @@ static AstMapping *inverted( AstMapping *map ) {
    return map;
 }
 
+/* A series CmpMap of a ShiftMap and a rotation MatrixMap, an affine. */
+static AstMapping *affine_component( void ) {
+   double m[ 4 ] = { 0.6, -0.8, 0.8, 0.6 };
+   double shift[ 2 ] = { 1.0, 2.0 };
+   return cmp( (AstMapping *) astShiftMap( 2, shift, " " ),
+               (AstMapping *) astMatrixMap( 2, 2, 0, m, " " ), 1 );
+}
+
 static AstMapping *shift1( double value ) {
    return (AstMapping *) astShiftMap( 1, &value, " " );
 }
@@ -831,7 +839,7 @@ static const char *fixed_names[] = {
 
    "plain-zoommap-dr2d-dd2r", "plain-concatenate-of-compose-with-unitmap",
    "pixsky-parallel-zoommaps", "skypix-parallel-shiftmaps",
-   "plain-permmap-constants",
+   "plain-permmap-constants", "plain-permmap-cycle-3",
 
    "shiftmap-1", "shiftmap-3", "shiftmap-1-inverted", "shiftmap-3-inverted",
    "plain-shiftmap-3", "pixsky-shiftmap-2", "shiftmap-0", "shiftmap-8",
@@ -866,6 +874,7 @@ static const char *fixed_names[] = {
    "wcsmap-sin-default", "wcsmap-tan-3axis", "wcsmap-tan-3axis-lon3-lat1",
    "wcsmap-azp-3axis", "wcsmap-tan-swapped", "plain-wcsmap-tan",
    "plain-wcsmap-tan-3axis", "pixsky-wcsmap-tan-swapped",
+   "plain-wcsmap-tan-3axis-lon2-lat3", "plain-wcsmap-tan-3axis-lon3-lat1",
    "plain-wcsmap-zpn", "skysky-wcsmap-zpn",
 
    "sphmap", "sphmap-inverted", "skycart-sphmap", "plain-sphmap-inverted",
@@ -907,7 +916,11 @@ static const char *fixed_names[] = {
    "affine-parallel-3-outputs",
    "affine-inverted-matrix-in-chain", "affine-in-chain-id", "affine-bare-id",
    "affine-parallel-chain-named", "notasdf-affine-in-parallel",
-   "notasdf-stops-at-tranmap",
+   "notasdf-stops-at-tranmap", "notasdf-component-affine",
+   "notasdf-component-affine-reset",
+   "conversion-inverse-sky", "conversion-inverse-identity",
+   "conversion-inverse-named-concatenate",
+   "simplify-tranmap-zoom-compose-inverse",
 
    "frame-1", "frame-2", "frame-3", "frame-2-nodomain", "frame-2-symbols",
    "frame-2-units", "frame-2-labels", "frame-3-all", "frame-3-partial",
@@ -922,7 +935,7 @@ static const char *fixed_names[] = {
    "plain-cmpframe-middle", "skysky-cmpframe-middle", "plain-box-middle",
    "skysky-box-middle", "fs-specframe-only", "plain-specframe-last",
 
-   "fs1-frame", "fs1-sky", "fs4", "fs4-current-3", "fs4-base-2",
+   "fs1-frame", "fs1-sky", "fs1-frame-3", "fs1-frame-1-axis", "fs4", "fs4-current-3", "fs4-base-2",
    "fs4-reversed", "fs4-base-3-current-1", "fs-tree",
    "fs-helioecliptic-base", "fs-helioecliptic-current",
    "fs-unknown-base", "fs-unknown-current",
@@ -936,7 +949,7 @@ static const char *fixed_names[] = {
 
    "names-none", "names-id", "names-ident", "names-both",
 
-   "notasdf-affine-after-inverted-write",
+   "notasdf-affine-after-inverted-write", "notasdf-component-after-write",
 
    "size-poly-1639", "size-poly-1640", "size-poly-1641", "size-poly-1642",
    "size-poly-1700", "size-poly-1700-dom4", "size-poly-1650-dom7",
@@ -1199,6 +1212,9 @@ static AstObject *build( const char *n ) {
    }
    if( IS( "skypix-parallel-shiftmaps" ) ) {
       return skypix( cmp( shift1( 1.0 ), shift1( 2.0 ), 0 ) );
+   }
+   if( IS( "plain-permmap-cycle-3" ) ) {
+      return plain( (AstMapping *) build( "permmap-cycle-3" ) );
    }
    if( IS( "plain-permmap-constants" ) ) {
       return plain( (AstMapping *) build( "permmap-constants" ) );
@@ -1485,6 +1501,8 @@ static AstObject *build( const char *n ) {
    if( IS( "plain-wcsmap-tan" ) ) return plain( inverted( (AstMapping *) astWcsMap( 2, AST__TAN, 1, 2, " " ) ) );
    if( IS( "plain-wcsmap-tan-3axis" ) ) return plain( inverted( (AstMapping *) astWcsMap( 3, AST__TAN, 1, 2, " " ) ) );
    if( IS( "pixsky-wcsmap-tan-swapped" ) ) return pixsky( inverted( (AstMapping *) astWcsMap( 2, AST__TAN, 2, 1, " " ) ) );
+   if( IS( "plain-wcsmap-tan-3axis-lon2-lat3" ) ) return plain( inverted( (AstMapping *) astWcsMap( 3, AST__TAN, 2, 3, " " ) ) );
+   if( IS( "plain-wcsmap-tan-3axis-lon3-lat1" ) ) return plain( inverted( (AstMapping *) astWcsMap( 3, AST__TAN, 3, 1, " " ) ) );
    for( i = 0; i < NPROJ; i++ ) if( !strcmp( projections[ i ].name, "zpn" ) ) break;
    if( IS( "plain-wcsmap-zpn" ) ) return plain( pix2sky( i ) );
    if( IS( "skysky-wcsmap-zpn" ) ) return skysky( pix2sky( i ) );
@@ -1745,6 +1763,65 @@ static AstObject *build( const char *n ) {
       return (AstObject *) cmp( cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 ),
                                 shiftn( 2, s2 ), 0 );
    }
+/* An affine held, through a parallel CmpMap inverted when the series
+   CmpMap holding it is made, in a series CmpMap that is no ASDF transform;
+   with the parallel CmpMap's own Invert attribute kept, and changed back
+   after the series CmpMap is made. */
+   if( IS( "notasdf-component-affine" ) || IS( "notasdf-component-affine-reset" ) ) {
+      AstMapping *g = affine_component();
+      AstMapping *c = inverted( cmp( g, (AstMapping *) astUnitMap( 1, " " ), 0 ) );
+      AstMapping *z = zoom( 3, 2.0 );
+      AstMapping *p = (AstMapping *) astCmpMap( c, z, 1, " " );
+      if( IS( "notasdf-component-affine-reset" ) ) astInvert( c );
+      astAnnul( c );
+      astAnnul( z );
+      return (AstObject *) p;
+   }
+/* Steps whose transform has a custom inverse that differs from the inverse
+   of a conversion between radians and degrees, or of an identity, that the
+   transform is: from an ICRS SkyFrame, a TranMap of a ZoomMap of factor
+   AST__DR2D; between plain Frames, a ShiftMap and a TranMap of a UnitMap;
+   and from an ICRS SkyFrame, a parallel CmpMap named AST__DR2D of two
+   TranMaps of a ZoomMap of factor AST__DR2D of one axis. */
+   if( IS( "conversion-inverse-sky" ) ) {
+      AstMapping *a = zoom( 2, AST__DR2D ), *b = zoom( 2, 0.5 );
+      AstMapping *map = (AstMapping *) astTranMap( a, b, " " );
+      astAnnul( a );
+      astAnnul( b );
+      return fs2( icrs(), map, world( 2 ) );
+   }
+   if( IS( "conversion-inverse-identity" ) ) {
+      AstMapping *a = (AstMapping *) astUnitMap( 2, " " ), *b = zoom( 2, 0.5 );
+      AstMapping *map = (AstMapping *) astTranMap( a, b, " " );
+      astAnnul( a );
+      astAnnul( b );
+      s[ 0 ] = 0.1;
+      s[ 1 ] = 0.2;
+      return plain( cmp( shiftn( 2, s ), map, 1 ) );
+   }
+   if( IS( "conversion-inverse-named-concatenate" ) ) {
+      AstMapping *a = zoom( 1, AST__DR2D ), *b = zoom( 1, 0.5 );
+      AstMapping *map = (AstMapping *) astTranMap( a, b, " " );
+      AstMapping *par = (AstMapping *) astCmpMap( map, map, 0, "ID=AST__DR2D" );
+      astAnnul( a );
+      astAnnul( b );
+      astAnnul( map );
+      return fs2( icrs(), par, world( 2 ) );
+   }
+/* From an ICRS SkyFrame, a TranMap of a ZoomMap whose inverse Mapping is a
+   ZoomMap and a ShiftMap in series, into whose custom inverse no conversion
+   can be merged. */
+   if( IS( "simplify-tranmap-zoom-compose-inverse" ) ) {
+      AstMapping *a, *b, *map;
+      s[ 0 ] = 1.0;
+      s[ 1 ] = -2.0;
+      a = zoom( 2, 3.0 );
+      b = cmp( zoom( 2, 0.5 ), shiftn( 2, s ), 1 );
+      map = (AstMapping *) astTranMap( a, b, " " );
+      astAnnul( a );
+      astAnnul( b );
+      return skypix( map );
+   }
    if( IS( "notasdf-stops-at-tranmap" ) ) {
       double s2[ 2 ] = { 1.0, 2.0 };
       AstMapping *fwd = cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 );
@@ -1898,6 +1975,18 @@ static AstObject *build( const char *n ) {
    }
 
 /* FrameSets */
+   if( IS( "fs1-frame-3" ) ) {
+      AstFrame *frame = pixel( 3 );
+      AstObject *fs = (AstObject *) astFrameSet( frame, " " );
+      astAnnul( frame );
+      return fs;
+   }
+   if( IS( "fs1-frame-1-axis" ) ) {
+      AstFrame *frame = astFrame( 1, "Domain=PIXEL,Symbol(1)=p,Unit(1)=m,Label(1)=Pee" );
+      AstObject *fs = (AstObject *) astFrameSet( frame, " " );
+      astAnnul( frame );
+      return fs;
+   }
    if( IS( "fs1-frame" ) || IS( "fs1-sky" ) ) {
       AstFrame *frame = IS( "fs1-frame" ) ? pixel( 2 ) : icrs();
       AstObject *fs = (AstObject *) astFrameSet( frame, " " );
@@ -2075,6 +2164,20 @@ static AstObject *build( const char *n ) {
       astAnnul( ch );
       astInvert( map );
       return (AstObject *) map;
+   }
+
+/* The affine of notasdf-component-affine, written inverted alone after the
+   series CmpMap holding it has been written. */
+   if( IS( "notasdf-component-after-write" ) ) {
+      AstMapping *g = affine_component();
+      AstMapping *c = inverted( cmp( astClone( g ), (AstMapping *) astUnitMap( 1, " " ), 0 ) );
+      AstMapping *p = cmp( c, zoom( 3, 2.0 ), 1 );
+      AstYamlChan *ch = astYamlChan( NULL, discard, " " );
+      astWrite( ch, p );
+      astAnnul( ch );
+      astAnnul( p );
+      astInvert( g );
+      return (AstObject *) g;
    }
 
 /* ID and Ident */

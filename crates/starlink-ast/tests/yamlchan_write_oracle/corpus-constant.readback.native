@@ -43,7 +43,10 @@
        Begin PermMap 	# Coordinate permutation
           Nin = 1 	# Number of input coordinates
        IsA Mapping 	# Mapping between coordinate systems
-          Out1 = -1 	# Output coordinate 1 is "bad"
-          In1 = 0 	# Input coordinate 1 is "bad"
+          Out1 = -1 	# Output coordinate 1 = constant no. 1
+          In1 = -2 	# Input coordinate 1 = constant no. 2
+          Nconst = 2 	# Number of constants
+          Con1 = 2.5 	# Constant number 1
+#         Con2 = "<bad>" 	# Constant number 2
        End PermMap
  End FrameSet

@@ -8,16 +8,16 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
       name: pixel
-      axes_names: x
-      unit: !unit/unit-1.0.0 pixel
-      axis_physical_types: 'custom:x'
+      axes_names: [x]
+      unit: [!unit/unit-1.0.0 pixel]
+      axis_physical_types: ['custom:x']
     transform: !transform/polynomial-1.2.0
       coefficients: !core/ndarray-1.0.0
         data: [7.0, 0.0]
   - !<tag:stsci.edu:gwcs/step-1.0.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
       name: world
-      axes_names: y
-      unit: !unit/unit-1.0.0 pixel
-      axis_physical_types: 'custom:y'
+      axes_names: [y]
+      unit: [!unit/unit-1.0.0 pixel]
+      axis_physical_types: ['custom:y']
 ...

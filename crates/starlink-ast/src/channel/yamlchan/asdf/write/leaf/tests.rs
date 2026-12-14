@@ -307,9 +307,10 @@ fn projections_match_the_oracle() {
             continue;
         }
         let (class, pv) = class.unwrap_or_else(|| panic!("{name}: no ASDF class"));
-        // A WcsMap of more axes is written with permutations around the
-        // projection, by the writer of a WcsMap.
-        if map.nin() != 2 {
+        // A WcsMap of more axes, or whose longitude axis is not its first,
+        // is written with permutations around the projection, by the writer
+        // of a WcsMap.
+        if map.nin() != 2 || map.lonax() != 1 {
             if name == "wcsmap-azp-3axis" {
                 assert_eq!(pv, [("mu", 2.0), ("gamma", 30.0)]);
             }
@@ -327,8 +328,9 @@ fn projections_match_the_oracle() {
         assert_matches(&name, &written("transform", &km));
         compared += 1;
     }
-    // Every case but the three of three axes.
-    assert_eq!(compared, 31);
+    // Every case but the three of three axes and the one whose latitude
+    // axis is its first.
+    assert_eq!(compared, 30);
 }
 
 /// The djb2 hash of `key`, ignoring spaces, modulo the 16 buckets of a new
@@ -349,7 +351,7 @@ fn bucket(key: &str) -> u64 {
 /// gives keys stored in the order C stores them: by bucket, and the last
 /// stored first within a bucket.
 // C: the order is that of the `astMapPut0D` calls of `WcsMapAsdfClass`
-// (:17981-18039) and the iteration of keymap.c `GetKey` (:3669) over a table
+// (:18325-18383) and the iteration of keymap.c `GetKey` (:3669) over a table
 // whose buckets `AddTableEntry` (:708) fills at the head.
 #[test]
 fn wcsmap_parameters_are_in_cs_hash_order() {
@@ -771,11 +773,11 @@ fn an_ndarray_has_one_or_two_dimensions_or_none() {
         body(&written("a", &km)),
         "a: !core/ndarray-1.0.0\n  data: 4.0\n"
     );
-    // A row of one number is a scalar.
+    // A row of one number is a sequence of one.
     let km = write_asdf_ndarray(2, &[1, 2], &[1.0, 2.0]).unwrap();
     assert_eq!(
         body(&written("a", &km)),
-        "a: !core/ndarray-1.0.0\n  data:\n  - 1.0\n  - 2.0\n"
+        "a: !core/ndarray-1.0.0\n  data:\n  - [1.0]\n  - [2.0]\n"
     );
     let err = write_asdf_ndarray(3, &[1, 1, 1], &[1.0]).unwrap_err();
     assert_eq!(err.code(), ErrorCode::Inter);
