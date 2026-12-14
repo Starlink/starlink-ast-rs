@@ -181,6 +181,23 @@ pub const MAX_YAML_WRITE_NESTING: usize = MAX_YAML_MAPPING_NESTING + 3;
 /// The C library has no such limit.
 pub const MAX_YAML_WRITE_STEP_DEPTH: usize = MAX_YAML_WRITE_NESTING + 6;
 
+/// The most coefficients the table of a `polynomial` or `ortho_polynomial`
+/// written by a [`YamlChan`](crate::YamlChan) may hold.
+///
+/// A PolyMap or ChebyMap of one or two inputs is written with a table of
+/// every power of its inputs up to the highest it uses, one row for each
+/// power of the first input and one column for each power of the second, so
+/// a single term with a large power asks for a table of that many rows.
+/// An output whose table would hold more than this fails to write with
+/// `ErrorCode::Yaml` and nothing written, before the table is made, rather
+/// than allocating, or overflowing the size of, a table of up to 2^128
+/// coefficients.
+/// A table this large is written as about 25 MB of text.
+/// The C library holds powers as `int` and makes the table with
+/// `astCalloc`, so it reports `AST__NOMEM` for a table it cannot allocate
+/// and has no other limit.
+pub const MAX_YAML_WRITE_POLYNOMIAL_VALUES: usize = 1_000_000;
+
 /// The most Mappings that hold no other a Mapping that a
 /// [`YamlChan`](crate::YamlChan) read builds may combine.
 ///

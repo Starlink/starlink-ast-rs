@@ -70,7 +70,8 @@ use std::path::PathBuf;
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::constants::{
-    MAX_YAML_MAPPING_NESTING, MAX_YAML_WRITE_NESTING, MAX_YAML_WRITE_STEP_DEPTH,
+    MAX_YAML_MAPPING_NESTING, MAX_YAML_WRITE_NESTING, MAX_YAML_WRITE_POLYNOMIAL_VALUES,
+    MAX_YAML_WRITE_STEP_DEPTH,
 };
 use starlink_ast::coords::PointSet;
 use starlink_ast::error::{AstError, AstResult, ErrorCode};
@@ -3419,5 +3420,42 @@ fn write_keeps_invert() {
         let before = native_dump(&obj);
         written(&obj);
         assert_eq!(native_dump(&obj), before);
+    }
+}
+
+/// A PolyMap whose table of coefficients would hold more than
+/// `MAX_YAML_WRITE_POLYNOMIAL_VALUES` fails to write with `ErrorCode::Yaml`
+/// and nothing written, a limit of the port; one whose table holds as many
+/// is written.
+#[test]
+fn a_polynomial_table_is_bounded() {
+    let limit = MAX_YAML_WRITE_POLYNOMIAL_VALUES;
+    let poly = |nin: usize, powers: &[usize]| {
+        let map = PolyMap::new(nin, 1, &[term(1.0, 1, powers)], None).unwrap();
+        AnyObject::PolyMap(map)
+    };
+    let refused = [
+        (1, vec![limit]),
+        (1, vec![usize::MAX]),
+        (1, vec![1 << 40]),
+        (2, vec![1 << 33, 1 << 33]),
+        (2, vec![usize::MAX, usize::MAX]),
+        (2, vec![999, 1000]),
+        (2, vec![0, limit]),
+    ];
+    for (nin, powers) in refused {
+        let (result, text) = write_asdf(&poly(nin, &powers));
+        let err = result.expect_err(&format!("{powers:?} was written"));
+        assert_eq!(err.code(), ErrorCode::Yaml, "{err}");
+        assert!(
+            err.to_string()
+                .contains(&format!("more than {limit} values")),
+            "{err}"
+        );
+        assert_eq!(text, "");
+    }
+    for (nin, powers) in [(1, vec![limit - 1]), (2, vec![999, 999])] {
+        let text = written(&poly(nin, &powers));
+        assert!(text.contains("polynomial"));
     }
 }
