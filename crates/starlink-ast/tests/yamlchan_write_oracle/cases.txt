@@ -700,3 +700,17 @@ simplify-named-inner-compose input=native:inputs/simplify-named-inner-compose.na
 simplify-tranmap-zooms input=native:inputs/simplify-tranmap-zooms.native root=frameset expect=asdf
 simplify-parallel-tranmap-zoom input=native:inputs/simplify-parallel-tranmap-zoom.native root=frameset expect=asdf
 simplify-tranmap-affine input=native:inputs/simplify-tranmap-affine.native root=frameset expect=asdf
+
+# (k) FrameSets: a SkyFrame of a System with no ASDF reference frame and no
+# UCDs as the base and as the current Frame; a link stored the other way
+# round by a merge; a path up the tree through a Region; Frame variants; and
+# a compose with a custom inverse left with one transform.
+fs-helioecliptic-base input=native:inputs/fs-helioecliptic-base.native root=frameset expect=error
+fs-helioecliptic-current input=native:inputs/fs-helioecliptic-current.native root=frameset expect=error
+fs-unknown-base input=native:inputs/fs-unknown-base.native root=frameset expect=error
+fs-unknown-current input=native:inputs/fs-unknown-current.native root=frameset expect=error
+fs-merged-reversed-link input=native:inputs/fs-merged-reversed-link.native root=frameset expect=asdf
+fs-region-then-up input=native:inputs/fs-region-then-up.native root=frameset expect=nothing
+fs-variants input=native:inputs/fs-variants.native root=frameset expect=asdf
+fs-variants-other input=native:inputs/fs-variants-other.native root=frameset expect=asdf
+simplify-compose-one-left-inverse input=native:inputs/simplify-compose-one-left-inverse.native root=frameset expect=asdf

@@ -12,7 +12,9 @@
 //! compared byte for byte on macOS aarch64, where the oracle was captured,
 //! and elsewhere line by line and token by token with numbers within libm
 //! rounding; 0 with nothing written; or C's error code and messages.
-//! Each is written twice, and the second write must give the same document.
+//! Each case's `root` must name the class of its Object, and each Object is
+//! written twice, the second write giving the same outcome and text as the
+//! first.
 //!
 //! A case whose outcome differs from C's for a reason the port keeps is
 //! listed in `WRITE_ORACLE_EXCLUDED`; a companion test checks that it still
@@ -53,7 +55,7 @@ const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[(
 
 /// The number of cases that are compared with C's outcome: those of
 /// `cases.txt`, less the excluded ones.
-const COMPARED: usize = 608;
+const COMPARED: usize = 617;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
@@ -289,8 +291,26 @@ fn same_document(got: &str, want: &str) -> bool {
 /// differs.
 fn compare(case: &Case) -> Result<(), String> {
     let obj = object(case);
-    let (result, text) = write(case, &obj);
     let name = &case.name;
+    let class = match &obj {
+        AnyObject::FrameSet(_) => "frameset",
+        o if o.as_frame().is_some() => "frame",
+        o if o.as_mapping().is_some() => "mapping",
+        _ => "other",
+    };
+    if class != case.root {
+        return Err(format!(
+            "{name}: root={} but the Object is a {class}",
+            case.root
+        ));
+    }
+    let (result, text) = write(case, &obj);
+    // A write changes nothing in the Object, so a second write gives the
+    // same outcome and text, whatever the first gave.
+    let (again, text2) = write(case, &obj);
+    if outcome(&again) != outcome(&result) || text2 != text {
+        return Err(format!("{name}: a second write differs"));
+    }
     match case.expect {
         Expect::Asdf => {
             let want = fs::read_to_string(oracle_dir().join(format!("{name}.asdf"))).unwrap();
@@ -298,10 +318,6 @@ fn compare(case: &Case) -> Result<(), String> {
                 Ok(1) if same_document(&text, &want) => {}
                 Ok(1) => return Err(format!("{name}: differs\n--- port\n{text}--- C\n{want}")),
                 other => return Err(format!("{name}: gave {other:?}, C a document")),
-            }
-            let (again, text2) = write(case, &obj);
-            if !matches!(again, Ok(1)) || text2 != text {
-                return Err(format!("{name}: a second write differs"));
             }
         }
         Expect::Nothing => match result {
@@ -323,6 +339,14 @@ fn compare(case: &Case) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The result of a write as text, for comparing two writes.
+fn outcome(result: &AstResult<usize>) -> String {
+    match result {
+        Ok(n) => n.to_string(),
+        Err(err) => error_lines(err),
+    }
 }
 
 /// Whether `name` is listed in `list`.
