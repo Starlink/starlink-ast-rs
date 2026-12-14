@@ -22,7 +22,7 @@
 //! it is simplified, and its parameters are kept as `FITSWCS_CRPIX`,
 //! `FITSWCS_CRVAL`, `FITSWCS_CDELT`, `FITSWCS_PC` and `FITSWCS_PROJ`.
 
-// C: yamlchan.c `ReadDivide` (:8294) and `ReadFitswcsImaging` (:11228).
+// C: yamlchan.c `ReadDivide` (:8369) and `ReadFitswcsImaging` (:11305).
 //
 // C stores the operands in the KeyMap by reference, shared with the CmpMap
 // that applies them; the port stores copies, which are never changed through
@@ -64,7 +64,7 @@ const DPIBY2: f64 = std::f64::consts::FRAC_PI_2;
 /// The Mapping the ASDF `divide` transform `km` describes: the outputs of
 /// its first transform divided by those of its second, both applied to the
 /// same inputs.
-// C: ReadDivide (:8195). C reports the wrong length of `forward` and then
+// C: ReadDivide (:8369). C reports the wrong length of `forward` and then
 // carries on with the status set, which adds no other message; the port
 // returns there.
 pub(super) fn read_divide(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
@@ -97,7 +97,7 @@ fn divide_operands(km: &KeyMap) -> AstResult<(&KeyMap, &KeyMap)> {
         // Port-only, for a state that cannot occur: `forward` has been found
         // to hold two values, and `get1_a`, asked for two, gives both or an
         // error, as C's `Get1A` fills both elements of `map_kms` or reports
-        // an error (yamlchan.c:8277-8286, :3820).
+        // an error (yamlchan.c:8452-8460, :4226-4235).
         _ => Err(read_error(
             ErrorCode::Inter,
             "A divide's 'forward' property does not hold two transforms (internal AST \
@@ -206,7 +206,7 @@ pub(super) fn division_map() -> AstResult<MathMap> {
 ///   `crval` or `cdelt` is not an array of two values, or `pc` not a 2x2
 ///   matrix, and for the errors of reading each and the projection.
 /// - [`ErrorCode::Mtrmt`] if `pc` or `cdelt` holds only bad values.
-// C: ReadFitswcsImaging (:11129). A KeyMap of another class gives C's error
+// C: ReadFitswcsImaging (:11305). A KeyMap of another class gives C's error
 // without the context of the reader, as C returns before adding it.
 pub(super) fn read_fitswcs_imaging(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynMapping> {
     expect_class(km, "fitswcs_imaging", |class| {

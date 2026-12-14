@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/selectormap.c
 Rust: crates/starlink-ast/src/mappings/selectormap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 734d68ef
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -34,7 +34,7 @@ self-simplification itself, in `SelectorMap::reduced_children`
 | 9 | Check the higher neighbor first, noting the lower index of the pair | selectormap.c:739-745 (fn MapMerge) | mappings/simplify.rs:1770-1779 (fn default_map_merge) | architecture | ported |
 | 10 | Failing that, check the lower neighbor the same way | selectormap.c:746-756 (fn MapMerge) | mappings/simplify.rs:1783-1792 (fn default_map_merge) | architecture | ported |
 | 11 | Cancel the pair only if the two SelectorMaps are equal with opposite invert flags | selectormap.c:757-765 (fn MapMerge) | selectormap.rs:450-466 (fn try_merge) | architecture | ported |
-| 12 | Replace the first of the pair with a UnitMap and set its invert flag | selectormap.c:766-773 (fn MapMerge) | selectormap.rs:468 (fn try_merge) | architecture | ported |
+| 12 | Replace the first of the pair with a UnitMap and set its invert flag, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | selectormap.c:766-773 (fn MapMerge) | selectormap.rs:468 (fn try_merge) | architecture | ported |
 | 13 | Annul the second and shuffle the rest down, clearing the vacated slot | selectormap.c:774-785 (fn MapMerge) | mappings/simplify.rs:1848-1849 (fn default_map_merge) | architecture | ported |
 | 14 | Decrement the Mapping count and return the index of the first modified element | selectormap.c:786-793 (fn MapMerge) | mappings/simplify.rs:1849-1850 (fn default_map_merge) | architecture | ported |
 | 15 | Clear the result value if an error occurred | selectormap.c:794-796 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |

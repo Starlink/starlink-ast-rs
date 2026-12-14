@@ -918,6 +918,7 @@ static const char *fixed_names[] = {
    "affine-parallel-chain-named", "notasdf-affine-in-parallel",
    "notasdf-stops-at-tranmap", "notasdf-component-affine",
    "notasdf-component-affine-reset",
+   "ident-rotate3d-outer", "ident-rotate3d-own", "ident-affine-outer",
    "conversion-inverse-sky", "conversion-inverse-identity",
    "conversion-inverse-named-concatenate",
    "simplify-tranmap-zoom-compose-inverse",
@@ -950,6 +951,8 @@ static const char *fixed_names[] = {
    "names-none", "names-id", "names-ident", "names-both",
 
    "notasdf-affine-after-inverted-write", "notasdf-component-after-write",
+   "ident-affine-after-write", "repeated-matrixmap",
+   "fitswcs-imaging-inverted",
 
    "size-poly-1639", "size-poly-1640", "size-poly-1641", "size-poly-1642",
    "size-poly-1700", "size-poly-1700-dom4", "size-poly-1650-dom7",
@@ -1087,6 +1090,10 @@ static void discard( const char *line ) {
 }
 
 /* Build the Object of the given name, or return NULL. */
+/* The directory of cases.txt, ending in a slash, or empty, for a case
+   that reads a file of the repository. */
+static char case_dir[ 4096 ];
+
 static AstObject *build( const char *n ) {
    double c[ 64 ];
    double lb[ 4 ], ub[ 4 ];
@@ -1777,6 +1784,23 @@ static AstObject *build( const char *n ) {
       astAnnul( z );
       return (AstObject *) p;
    }
+/* A rotation and an affine in a CmpMap with an Ident, which stops the
+   CmpMap being expanded into the list searched for ASDF transforms, and a
+   rotation whose own CmpMap has an Ident. */
+   if( IS( "ident-rotate3d-outer" ) || IS( "ident-rotate3d-own" ) ) {
+      AstMapping *rot = rotation( 1.0 );
+      AstMapping *map;
+      if( IS( "ident-rotate3d-own" ) ) astSetC( rot, "Ident", "rotation" );
+      map = cmp( rot, zoom( 2, 2.0 ), 1 );
+      if( IS( "ident-rotate3d-outer" ) ) astSetC( map, "Ident", "outer" );
+      return plain( map );
+   }
+   if( IS( "ident-affine-outer" ) ) {
+      AstMapping *map = cmp( cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 ),
+                             zoom( 2, 2.0 ), 1 );
+      astSetC( map, "Ident", "outer" );
+      return plain( map );
+   }
 /* Steps whose transform has a custom inverse that differs from the inverse
    of a conversion between radians and degrees, or of an identity, that the
    transform is: from an ICRS SkyFrame, a TranMap of a ZoomMap of factor
@@ -2180,6 +2204,61 @@ static AstObject *build( const char *n ) {
       return (AstObject *) g;
    }
 
+/* A CmpMap with an Ident holding an inverted affine, written after it
+   has been written once and after another CmpMap holding the same affine
+   in its forward direction has been written. */
+   if( IS( "ident-affine-after-write" ) ) {
+      AstMapping *g = affine_component();
+      AstMapping *p, *q;
+      AstYamlChan *ch;
+      p = cmp( astClone( inverted( g ) ), zoom( 2, 2.0 ), 1 );
+      astSetC( p, "Ident", "keep" );
+      astInvert( g );
+      q = cmp( astClone( g ), zoom( 2, 3.0 ), 1 );
+      ch = astYamlChan( NULL, discard, " " );
+      astWrite( ch, p );
+      astWrite( ch, q );
+      astAnnul( ch );
+      astAnnul( q );
+      astAnnul( g );
+      return (AstObject *) p;
+   }
+
+/* A CmpMap holding one diagonal MatrixMap in two places, in its two
+   directions, next to each other, followed by a MatrixMap and a ShiftMap
+   that form an affine. */
+   if( IS( "repeated-matrixmap" ) ) {
+      double diag[ 2 ] = { 2.0, 3.0 };
+      AstMapping *d = (AstMapping *) astMatrixMap( 2, 2, 1, diag, " " );
+      AstMapping *h1, *h;
+      s[ 0 ] = 1.0;
+      s[ 1 ] = 2.0;
+      astInvert( d );
+      h1 = cmp( astClone( d ), matrix2( 0.6, -0.8, 0.8, 0.6 ), 1 );
+      astInvert( d );
+      h = cmp( h1, shiftn( 2, s ), 1 );
+      return (AstObject *) cmp( d, h, 1 );
+   }
+
+/* The Mapping of the FrameSet of the corpus document fitswcs_imaging.asdf,
+   as read, inverted. */
+   if( IS( "fitswcs-imaging-inverted" ) ) {
+      AstFrameSet *fs;
+      AstMapping *map = NULL;
+      AstYamlChan *ch = astYamlChan( NULL, NULL, " " );
+      char path[ 4200 ];
+      snprintf( path, sizeof path, "%s../fixtures/yaml/fitswcs_imaging.asdf", case_dir );
+      astSetC( ch, "SourceFile", path );
+      fs = (AstFrameSet *) astRead( ch );
+      astAnnul( ch );
+      if( fs ) {
+         map = astGetMapping( fs, AST__BASE, AST__CURRENT );
+         astAnnul( fs );
+         astInvert( map );
+      }
+      return (AstObject *) map;
+   }
+
 /* ID and Ident */
    if( IS( "names-none" ) ) return names( 0, 0 );
    if( IS( "names-id" ) ) return names( 1, 0 );
@@ -2405,6 +2484,13 @@ static int run_case( const char *cases, const char *name, const char *outdir ) {
       obj = astRead( ch );
       astAnnul( ch );
    } else if( !strcmp( row.input, "built" ) ) {
+      snprintf( case_dir, sizeof case_dir, "%s", cases );
+      slash = strrchr( case_dir, '/' );
+      if( slash ) {
+         slash[ 1 ] = 0;
+      } else {
+         case_dir[ 0 ] = 0;
+      }
       obj = build( name );
    } else {
       fprintf( stderr, "case %s: bad input %s\n", name, row.input );

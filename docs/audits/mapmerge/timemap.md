@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/timemap.c
 Rust: crates/starlink-ast/src/mappings/timemap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 734d68ef
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -65,7 +65,7 @@ pairs until nothing more goes, then rebuild one TimeMap or a UnitMap.
 | 40 | Determine whether the replacement can be a UnitMap, which needs every step eliminated | timemap.c:2407-2411 (fn MapMerge) | timemap.rs:1287 (fn time_map_merge) | architecture | ported |
 | 41 | Determine whether simplification is possible, on any of the four clauses | timemap.c:2412-2420 (fn MapMerge) | timemap.rs:1288 (fn time_map_merge) | architecture | ported |
 | 42 | Do nothing more unless simplification is possible | timemap.c:2421-2423 (fn MapMerge) | timemap.rs:1289-1291 (fn time_map_merge) | architecture | ported |
-| 43 | Create the UnitMap replacement where that is the answer | timemap.c:2424-2428 (fn MapMerge) | timemap.rs:1293-1294 (fn time_map_merge) | architecture | ported |
+| 43 | Create the UnitMap replacement where that is the answer, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | timemap.c:2424-2428 (fn MapMerge) | timemap.rs:1293-1294 (fn time_map_merge) | architecture | ported |
 | 44 | Otherwise create a replacement TimeMap and add each surviving step to it | timemap.c:2429-2438 (fn MapMerge) | timemap.rs:1295-1299 (fn time_map_merge) | architecture | ported |
 | 45 | Annul the pointers to the Mappings being eliminated | timemap.c:2439-2444 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 46 | Insert the replacement pointer with a cleared invert value | timemap.c:2445-2448 (fn MapMerge) | timemap.rs:1300 (fn time_map_merge) | architecture | ported |

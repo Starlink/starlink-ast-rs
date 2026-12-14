@@ -14,9 +14,9 @@
 //!
 //! An anchor or alias is given by its name, as written in the document.
 
-// C: yamlchan.c `AstYamlReader` (:6877) does the same for the YAML library C
+// C: yamlchan.c `AstYamlReader` (:6952) does the same for the YAML library C
 // drives: one line at a time, empty lines dropped, a newline appended, and
-// the end of input handed over once. `YamlEventType` (:20760) names the event
+// the end of input handed over once. `YamlEventType` (:20910) names the event
 // types.
 //
 // Anchor names. saphyr-parser 0.4.1 reports an anchor as a number, not a name:
