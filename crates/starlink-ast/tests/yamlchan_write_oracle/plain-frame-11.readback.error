@@ -1,0 +1,5 @@
+AST__BASDF
+astRead(YamlChan): The number of axes in the ASDF 'pixel' frame (10) is wrong - expected 11.
+Error occurred when reading an ASDF 'frame' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

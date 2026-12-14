@@ -262,6 +262,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch 3e1b5c5c): YamlChan writes an operand of a divide in the direction its own Invert attribute gives](#resolved-reference-branch-3e1b5c5c-yamlchan-writes-an-operand-of-a-divide-in-the-direction-its-own-invert-attribute-gives)
 - [RESOLVED (reference branch 86c640e6): YamlChan writes an inverted divide as the divide it inverts](#resolved-reference-branch-86c640e6-yamlchan-writes-an-inverted-divide-as-the-divide-it-inverts)
 - [RESOLVED (reference branch d1d070fb): YamlChan writes uninitialized memory as the matrix of an inverted MatrixMap with no inverse](#resolved-reference-branch-d1d070fb-yamlchan-writes-uninitialized-memory-as-the-matrix-of-an-inverted-matrixmap-with-no-inverse)
+- [RESOLVED (reference branch 1341fe18): YamlChan writes outside an array for a Frame of more than ten axes](#resolved-reference-branch-1341fe18-yamlchan-writes-outside-an-array-for-a-frame-of-more-than-ten-axes)
+- [RESOLVED (reference branch 459ccd91): YamlChan annuls unset component pointers after an error matching a CmpMap](#resolved-reference-branch-459ccd91-yamlchan-annuls-unset-component-pointers-after-an-error-matching-a-cmpmap)
 - [RESOLVED (reference branch a70e9e06): YamlChan writes a PermMap that mixes constants with inputs with too many inputs](#resolved-reference-branch-a70e9e06-yamlchan-writes-a-permmap-that-mixes-constants-with-inputs-with-too-many-inputs)
 - [RESOLVED (reference branch 8cf7887c): YamlChan reads a hexadecimal number with a fraction as an integer](#resolved-reference-branch-8cf7887c-yamlchan-reads-a-hexadecimal-number-with-a-fraction-as-an-integer)
 - [RESOLVED (reference branch b76a9990): YamlChan reads a quoted YAML spelling of NaN or infinity as a number](#resolved-reference-branch-b76a9990-yamlchan-reads-a-quoted-yaml-spelling-of-nan-or-infinity-as-a-number)
@@ -3040,7 +3042,7 @@ A quoted `.nan` or `.inf` is a string since a70e9e06 (see the resolved entry), a
 
 ### YamlChan writes as a divide a chain whose PermMaps do not fork and interleave
 
-C location: `yamlchan.c` `FindDivide` (:3092), at the reference branch d1d070fb.
+C location: `yamlchan.c` `FindDivide` (:3100), at the reference branch 459ccd91.
 
 `FindDivide` takes four Mappings in series to be a divide if the first is a PermMap of `n` inputs and `2n` outputs, the second a parallel CmpMap, the third a PermMap of `2m` inputs and outputs and the fourth `m` MathMaps equal to its reference `q=p/r`, but it tests only the numbers of inputs and outputs of the two PermMaps, not that the first copies its inputs to both halves and the third interleaves the outputs of the two operands.
 A chain whose first PermMap gives the numerator the inputs swapped (outputs `2, 1, 1, 2` of two inputs) is written as the `divide` of the same operands, which transforms points differently from the chain, and reads back so.
@@ -3079,12 +3081,12 @@ A write also sets `IsSimp` on an inverted ChebyMap (`chebymap-1d-inverted`), whi
 
 ### YamlChan matches an `affine` or `rotate3d` among Mappings in parallel
 
-C location: `yamlchan.c` `FindAffine` (:2664) and `FindRotate3d` (:2901), called from `IsAsdfTransform` (:5946), at the reference branch d1d070fb.
+C location: `yamlchan.c` `FindAffine` (:2672) and `FindRotate3d` (:2909), called from `IsAsdfTransform` (:5954), at the reference branch 459ccd91.
 
 `IsAsdfTransform` lists the Mappings a CmpMap combines in its own kind, series or parallel, and passes the list and its kind to the three finders, but only `FindDivide` tests that the list is in series.
 `FindAffine` takes a MatrixMap followed by a ShiftMap, and `FindRotate3d` a SphMap, a MatrixMap and a SphMap, wherever they sit in the list, and each builds a series CmpMap of them to stand for the transform.
 So a parallel CmpMap of a 2-by-2 MatrixMap and a ShiftMap of two axes, four inputs to four outputs, is written as one `affine` of two (`affine-parallel-chain-named`, inside a longer parallel chain), and a parallel chain of a SphMap, a MatrixMap and a SphMap as one `rotate3d` (`rotate3d-parallel`); each transforms points differently from the CmpMap.
-When the MatrixMap has a different number of outputs from the ShiftMap's inputs, the series CmpMap cannot be built and the write fails with `AST__INNCO` (`affine-parallel-3-outputs`).
+When the MatrixMap has a different number of outputs from the ShiftMap's inputs, the series CmpMap cannot be built and the write fails with `AST__INNCO` (`affine-parallel-3-outputs`); `WriteCmpMap` then stops with that error, as it has done since `459ccd91` (see the resolved entry "YamlChan annuls unset component pointers after an error matching a CmpMap").
 
 Two smaller effects of the same code:
 
@@ -3095,7 +3097,7 @@ Two smaller effects of the same code:
 
 ### YamlChan writes every Mapping after the first on a FrameSet's path in the direction of the first
 
-C location: `frameset.c` `FrameChain` (:4082, the `!forward[ 0 ]` at :4232), called by `yamlchan.c` `WriteAsdfWcs` (:16396), at the reference branch d1d070fb.
+C location: `frameset.c` `FrameChain` (:4082, the `!forward[ 0 ]` at :4232), called by `yamlchan.c` `WriteAsdfWcs` (:16410), at the reference branch 459ccd91.
 
 `FrameChain` copies the Mappings on the path from a FrameSet's base Frame to its current Frame into a new FrameSet of a Frame for each node of the path.
 Each Mapping that starts the Mapping to the next Frame is inverted when `forward[ 0 ]`, the direction of the first Mapping of the whole path, is false, where `forward[ ipath ]`, its own direction, would give the Mapping between the two Frames.
@@ -3105,7 +3107,7 @@ So when the path goes up the tree and then down, the Mappings on the way down ar
 
 ### YamlChan names every `wcs` with an empty string
 
-C location: `yamlchan.c` `WriteAsdfWcs` (:16396), at the reference branch d1d070fb.
+C location: `yamlchan.c` `WriteAsdfWcs` (:16410), at the reference branch 459ccd91.
 
 `WriteAsdfWcs` takes the `name` of the `wcs` from the ID, or with PreserveName the Ident, of the FrameSet `FrameChain` builds, which has neither, rather than of the FrameSet written, so every `wcs` is `name: ''`.
 The cases `names-none`, `names-id`, `names-ident` and `names-both` hold it.
@@ -3114,7 +3116,7 @@ The cases `names-none`, `names-id`, `names-ident` and `names-both` hold it.
 
 ### YamlChan scales a step from a SkyFrame by degrees per radian where it should scale by radians per degree
 
-C location: `yamlchan.c` `MergeAsdf` (:6703) and its calls in `SimplifyAsdf`, at the reference branch d1d070fb.
+C location: `yamlchan.c` `MergeAsdf` (:6711) and its calls in `SimplifyAsdf`, at the reference branch 459ccd91.
 
 `WriteAsdfStep` puts a scaling from degrees to radians, named `AST__DD2R`, before the transform of a step from a SkyFrame, and `SimplifyAsdf` merges it into the `scale`, `affine` or `concatenate` beside it with `MergeAsdf`, passing `r2d` -1; `MergeAsdf` tests only that `r2d` is not zero, and multiplies by `AST__DR2D`.
 So a step from a SkyFrame is written scaled by the square of the degrees in a radian, about 3283, more than the FrameSet's: `skypix-zoommap-2`, a ZoomMap of 3 from ICRS to pixels, is written as a `scale` of 171.887 where the FrameSet zooms the degrees by 0.0524, and reads back as a ZoomMap of 9848.
@@ -3125,26 +3127,16 @@ The cases `skypix-zoommap-2`, `skypix-winmap-2`, `skypix-matrixmap-2x2`, `skypix
 
 ### YamlChan gives an axis with no Symbol or Label the default of the last such axis
 
-C location: `yamlchan.c` `WriteAsdfFrame` (:15260, the loops at :15330 and :15351), at the reference branch d1d070fb.
+C location: `yamlchan.c` `WriteAsdfFrame` (:15268, the loops at :15341 and :15362), at the reference branch 459ccd91.
 
 `WriteAsdfFrame` collects the Symbols and Labels of a basic Frame's axes as the pointers `astGetSymbol` and `astGetLabel` return, and for an axis whose attribute is not set that pointer is to a static buffer the next default overwrites, so every such axis is written with the default of the last of them.
 `frame-3-partial`, a Frame of three axes with the Domain CUBE, the Symbol of its second axis set to `y` and the Label of its first to `pos.x`, is written with `axes_names: [CUBE3, y, CUBE3]` and `axis_physical_types: ['pos.x', 'Axis 3', 'Axis 3']`.
 
 **Rust behavior (mirrors C):** `axis_values` in `asdf/write/frames.rs` gives each unset value the last default; `frame-3-partial` compares byte for byte.
 
-### YamlChan writes outside an array for a Frame of more than ten axes
-
-C location: `yamlchan.c` `WriteAsdfFrame` (:15298, `const char *values[ MXDIM ]`, filled by the loops at :15330, :15340 and :15351), at the reference branch d1d070fb.
-
-`WriteAsdfFrame` collects the Symbols, Units and Labels of a basic Frame's axes in an array of `MXDIM` (10) pointers without testing the number of axes, so a Frame of more than ten axes writes past it.
-A probe that writes a `astFrame( n, " " )` with every Symbol set to a YamlChan, linked against the reference build, aborts with exit status 134 at `n` 15 and 40; at 11 it survives by chance.
-No oracle case holds such a Frame, since the probe would crash.
-
-**Rust behavior (no mirror):** `write_asdf_frame` in `asdf/write/frames.rs` writes every axis.
-
 ### YamlChan reads at most ten rows of ten values merging a scaling into an `affine`
 
-C location: `yamlchan.c` `MergeAsdf` (:6703), whose `astMapGet1D` calls read the `matrix` rows and the `translation` with a maximum of `MXDIM` (10) values, at the reference branch d1d070fb.
+C location: `yamlchan.c` `MergeAsdf` (:6711), whose `astMapGet1D` calls read the `matrix` rows and the `translation` with a maximum of `MXDIM` (10) values, at the reference branch 459ccd91.
 
 A scaling merged into an `affine` would scale only the first ten rows of its matrix, the first ten values of each row and of its translation, and store back what it read, truncating the rest.
 The defect is latent: the only `affine` a writer makes is that of a two-dimensional MatrixMap and ShiftMap, and no oracle case holds a larger one.
@@ -3894,6 +3886,35 @@ Such a Mapping, alone, in a FrameSet or as the matrix of an affine, cannot be wr
 `testyamlchan.c` `test_write_matrixmap_singular_inverted` pins it in C, beside a MatrixMap that is not singular written inverted in the same three ways, and the write oracle's `matrixmap-2x2-singular-inverted`, `plain-matrixmap-2x2-singular-inverted`, `affine-singular-inverted-matrix` and `plain-affine-singular-inverted-matrix` hold the outcome.
 
 **Rust behavior (follows the fix):** `write_matrixmap` in `crates/starlink-ast/src/channel/yamlchan/asdf/write/mappings.rs` gives `None` for a MatrixMap with no matrix in the direction it applies; `an_inverted_singular_matrixmap_is_not_written` in `crates/starlink-ast/tests/test_yamlchan_write.rs` pins it.
+
+### RESOLVED (reference branch 1341fe18): YamlChan writes outside an array for a Frame of more than ten axes
+
+C location: `yamlchan.c` `WriteAsdfFrame` (:15298, `const char *values[ MXDIM ]`, filled by the loops at :15330, :15340 and :15351), at the reference branch d1d070fb.
+
+`WriteAsdfFrame` collected the Symbols, Units and Labels of a basic Frame's axes in an array of `MXDIM` (10) pointers without testing the number of axes, so a Frame of more than ten axes wrote past it.
+A probe that writes a `astFrame( n, " " )` with every Symbol set to a YamlChan, linked against the reference build, aborted with exit status 134 at `n` 15 and 40, and the sanitizer build reported a stack-buffer-overflow in `WriteAsdfFrame`; at 11 it survived by chance.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `1341fe18`, not yet upstream: the array is allocated for the Frame's number of axes, and every axis is written.
+The other Frame writers hold no array indexed by axis: `WriteAsdfCelestialFrame` and `WriteAsdfBaseFrame` write the two axes of a SkyFrame, and `WriteAsdfStep`, `WriteAsdfWcs` and `WriteFrameSet` hold no per-axis array.
+`testyamlchan.c` `test_write_frame_many_axes` pins it in C for Frames of 11 and 15 axes, alone and as both Frames of a FrameSet, and the write oracle's `frame-11`, `frame-15`, `plain-frame-11` and `plain-frame-15` hold the documents.
+
+C's reader still keeps at most `MXDIM` items of a frame's `axes_names`, `unit` and `axis_physical_types` (`ReadFrame`, :8419 at 459ccd91, through `Get1C` with a maximum of `MXDIM`), so a FrameSet holding such a Frame does not read back: it fails with AST__BASDF, `The number of axes in the ASDF 'pixel' frame (10) is wrong - expected 11.`, naming ten axes where the document lists eleven.
+It is refused, not crashed, under the sanitizer build too, and the write oracle's `.readback.error` files of the two FrameSet cases hold the message.
+
+**Rust behavior (follows the fix):** `write_asdf_frame` in `crates/starlink-ast/src/channel/yamlchan/asdf/write/frames.rs` writes every axis; the four oracle cases compare byte for byte.
+
+### RESOLVED (reference branch 459ccd91): YamlChan annuls unset component pointers after an error matching a CmpMap
+
+C location: `yamlchan.c` `WriteCmpMap` (:16605, `if( !ret )`, and the `astAnnul` calls at :16635 and :16636), at the reference branch 1341fe18.
+
+When `IsAsdfTransform` reported an error and returned no KeyMap, `WriteCmpMap` went on to decompose the CmpMap and write its components.
+`astDecompose` does nothing once an error has been reported, so the two component pointers were left unset, and `WriteCmpMap` annulled whatever its stack held in them.
+The write oracle's `affine-parallel-3-outputs`, a parallel CmpMap of a MatrixMap of two inputs and three outputs and a ShiftMap of two axes, whose matching as an `affine` fails with `AST__INNCO`, aborted the sanitizer build's probe with a use of freed memory in `astAnnul`; the reference build happened to survive it.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `459ccd91`, not yet upstream: the components are written only if no error has been reported, so the write stops with the error.
+`testyamlchan.c` `test_write_cmpmap_pattern_error` pins it in C, and fails under the sanitizer build without the fix.
+
+**Rust behavior (follows the fix):** the port returns the error from `is_asdf_transform` and never reaches the components; `affine-parallel-3-outputs` compares its error.
 
 ### RESOLVED (reference branch a70e9e06): YamlChan writes a PermMap that mixes constants with inputs with too many inputs
 

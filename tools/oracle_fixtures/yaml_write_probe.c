@@ -252,6 +252,30 @@ static AstMapping *zoom( int n, double factor ) {
    return (AstMapping *) astZoomMap( n, factor, " " );
 }
 
+static AstMapping *shiftn( int n, const double *shifts );
+
+/* "frm" with the Symbol s<i>, the Unit m and the Label l<i> set on each
+   axis i. */
+static AstFrame *every_axis( AstFrame *frm ) {
+   char attr[ 80 ];
+   int i;
+   for( i = 1; i <= astGetI( frm, "Naxes" ); i++ ) {
+      snprintf( attr, sizeof( attr ), "Symbol(%d)=s%d,Unit(%d)=m,Label(%d)=l%d",
+                i, i, i, i, i );
+      astSet( frm, attr, " " );
+   }
+   return frm;
+}
+
+/* A FrameSet joining two Frames of "n" axes, each with every axis
+   attribute set, by a ShiftMap. */
+static AstObject *plain_many_axes( int n ) {
+   double s[ 15 ];
+   int i;
+   for( i = 0; i < n; i++ ) s[ i ] = i + 1.0;
+   return fs2( every_axis( pixel( n ) ), shiftn( n, s ), every_axis( world( n ) ) );
+}
+
 static AstMapping *shiftn( int n, const double *shifts ) {
    return (AstMapping *) astShiftMap( n, shifts, " " );
 }
@@ -887,6 +911,7 @@ static const char *fixed_names[] = {
 
    "frame-1", "frame-2", "frame-3", "frame-2-nodomain", "frame-2-symbols",
    "frame-2-units", "frame-2-labels", "frame-3-all", "frame-3-partial",
+   "frame-11", "frame-15", "plain-frame-11", "plain-frame-15",
    "skyframe-permuted", "pixsky-skyframe-permuted",
 
    "specframe", "timeframe", "cmpframe", "box", "fluxframe",
@@ -1792,6 +1817,10 @@ static AstObject *build( const char *n ) {
                                      "Unit(1)=pixel,Unit(2)=pixel,Unit(3)=Hz,"
                                      "Label(1)=pos.x,Label(2)=pos.y,Label(3)=em.freq" );
    }
+   if( IS( "frame-11" ) ) return (AstObject *) every_axis( pixel( 11 ) );
+   if( IS( "frame-15" ) ) return (AstObject *) every_axis( pixel( 15 ) );
+   if( IS( "plain-frame-11" ) ) return plain_many_axes( 11 );
+   if( IS( "plain-frame-15" ) ) return plain_many_axes( 15 );
    if( IS( "frame-3-partial" ) ) {
       return (AstObject *) astFrame( 3, "Domain=CUBE,Symbol(2)=y,Unit(3)=Hz,Label(1)=pos.x" );
    }

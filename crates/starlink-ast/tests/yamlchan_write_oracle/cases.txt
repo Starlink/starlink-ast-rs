@@ -439,6 +439,10 @@ frame-2-units input=native:inputs/frame-2-units.native root=frame expect=asdf
 frame-2-labels input=native:inputs/frame-2-labels.native root=frame expect=asdf
 frame-3-all input=native:inputs/frame-3-all.native root=frame expect=asdf
 frame-3-partial input=native:inputs/frame-3-partial.native root=frame expect=asdf
+frame-11 input=native:inputs/frame-11.native root=frame expect=asdf
+frame-15 input=native:inputs/frame-15.native root=frame expect=asdf
+plain-frame-11 input=native:inputs/plain-frame-11.native root=frameset expect=asdf
+plain-frame-15 input=native:inputs/plain-frame-15.native root=frameset expect=asdf
 skyframe-permuted input=native:inputs/skyframe-permuted.native root=frame expect=asdf
 pixsky-skyframe-permuted input=native:inputs/pixsky-skyframe-permuted.native root=frameset expect=asdf
 skyframe-icrs-plain input=native:inputs/skyframe-icrs-plain.native root=frame expect=asdf
