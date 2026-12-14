@@ -10,10 +10,10 @@
 //! storing into a missing KeyMap does nothing, and storing a missing KeyMap
 //! makes the KeyMap it was stored into missing too.
 
-// C: yamlchan.c at a70e9e06: `StartAsdfKeyMap` (:13062), `StartAsdfTransform`
-// (:13138), `Store0C` (:13450), `Store1C` (:13677), `Store0D` (:13762),
-// `Store0I` (:13802), `Store1D` (:13842), `Store1I` (:13887), `StoreKeyMap`
-// (:14388) and `GetName` (:5055). C's NULL KeyMap is `None`.
+// C: yamlchan.c at 86c640e6: `StartAsdfKeyMap` (:13096), `StartAsdfTransform`
+// (:13172), `Store0C` (:13484), `Store1C` (:13711), `Store0D` (:13796),
+// `Store0I` (:13836), `Store1D` (:13876), `Store1I` (:13921), `StoreKeyMap`
+// (:14422) and `GetName` (:5089). C's NULL KeyMap is `None`.
 
 use super::{Inverse, Part, Writer};
 use crate::channel::yamlchan::emit::{QUOTE_SUFFIX, SEQ_SUFFIX, TAG_SUFFIX, YAMLSEQ, YAMLTAG};
@@ -31,66 +31,66 @@ use crate::serial::AnyObject;
 // C: the tag strings of the writers, each given where it is used.
 pub(super) mod tags {
     /// An affine transform.
-    // C: `WriteAsdfAffine` (:14581).
+    // C: `WriteAsdfAffine` (:14615).
     pub(in super::super) const AFFINE: &str = "asdf/transform/affine-1.3.0";
     /// The serial composition of two transforms.
-    // C: `WriteAsdfCompose` (:14938).
+    // C: `WriteAsdfCompose` (:14972).
     pub(in super::super) const COMPOSE: &str = "asdf/transform/compose-1.2.0";
     /// The parallel composition of two transforms.
-    // C: `WriteAsdfConcatenate` (:15060).
+    // C: `WriteAsdfConcatenate` (:15094).
     pub(in super::super) const CONCATENATE: &str = "asdf/transform/concatenate-1.2.0";
     /// A transform with a constant output.
-    // C: `WriteAsdfConstant` (:15132).
+    // C: `WriteAsdfConstant` (:15166).
     pub(in super::super) const CONSTANT: &str = "asdf/transform/constant-1.4.0";
     /// The quotient of the outputs of two transforms.
-    // C: `WriteAsdfDivide` (:19644).
+    // C: `WriteAsdfDivide` (:19707).
     pub(in super::super) const DIVIDE: &str = "asdf/transform/divide-1.2.0";
     /// The identity transform.
-    // C: `WriteAsdfIdentity` (:15375).
+    // C: `WriteAsdfIdentity` (:15409).
     pub(in super::super) const IDENTITY: &str = "asdf/transform/identity-1.2.0";
     /// A Chebyshev polynomial.
-    // C: `WriteAsdfPolynomial` (:15665).
+    // C: `WriteAsdfPolynomial` (:15699).
     pub(in super::super) const ORTHO_POLYNOMIAL: &str = "asdf/transform/ortho_polynomial-1.0.0";
     /// A polynomial.
-    // C: `WriteAsdfPolynomial` (:15669).
+    // C: `WriteAsdfPolynomial` (:15703).
     pub(in super::super) const POLYNOMIAL: &str = "asdf/transform/polynomial-1.2.0";
     /// A permutation of axes.
-    // C: `WriteAsdfRemapAxes` (:15937).
+    // C: `WriteAsdfRemapAxes` (:15971).
     pub(in super::super) const REMAP_AXES: &str = "asdf/transform/remap_axes-1.3.0";
     /// A rotation in three dimensions.
-    // C: `WriteAsdfRotate3d` (:16008).
+    // C: `WriteAsdfRotate3d` (:16042).
     pub(in super::super) const ROTATE3D: &str = "asdf/transform/rotate3d-1.2.0";
     /// A scaling.
-    // C: `WriteAsdfScale` (:16078).
+    // C: `WriteAsdfScale` (:16112).
     pub(in super::super) const SCALE: &str = "asdf/transform/scale-1.2.0";
     /// A shift.
-    // C: `WriteAsdfShift` (:16148).
+    // C: `WriteAsdfShift` (:16182).
     pub(in super::super) const SHIFT: &str = "asdf/transform/shift-1.2.0";
     /// An array of numbers.
-    // C: `WriteAsdfNdArray` (:15443).
+    // C: `WriteAsdfNdArray` (:15477).
     pub(in super::super) const NDARRAY: &str = "asdf/core/ndarray-1.0.0";
     /// A number with a unit.
-    // C: `WriteAsdfQuantity` (:15856).
+    // C: `WriteAsdfQuantity` (:15890).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const QUANTITY: &str = "asdf/unit/quantity-1.1.0";
     /// A unit, the tag of a string.
-    // C: `WriteAsdfCelestialFrame` (:14826) and `WriteAsdfFrame` (:15300).
+    // C: `WriteAsdfCelestialFrame` (:14860) and `WriteAsdfFrame` (:15334).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const UNIT: &str = "asdf/unit/unit-1.0.0";
     /// A time.
-    // C: `WriteAsdfTime` (:16321).
+    // C: `WriteAsdfTime` (:16355).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const TIME: &str = "asdf/time/time-1.1.0";
     /// A place on the Earth.
-    // C: `WriteAsdfEarthLocation` (:15193).
+    // C: `WriteAsdfEarthLocation` (:15227).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const EARTH_LOCATION: &str = "astropy/coordinates/earthlocation-1.0.0";
     /// The ICRS reference frame.
-    // C: `WriteAsdfBaseFrame` (:14669-14683), for this and the next seven.
+    // C: `WriteAsdfBaseFrame` (:14703-14717), for this and the next seven.
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const ICRS: &str = "astropy/coordinates/frames/icrs-1.1.0";
@@ -125,35 +125,35 @@ pub(super) mod tags {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const ALTAZ: &str = "astropy/coordinates/frames/altaz-1.0.0";
     /// A celestial frame.
-    // C: `WriteAsdfCelestialFrame` (:14799).
+    // C: `WriteAsdfCelestialFrame` (:14833).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const CELESTIAL_FRAME: &str = "gwcs/celestial_frame-1.0.0";
     /// A frame of two axes.
-    // C: `WriteAsdfFrame` (:15270).
+    // C: `WriteAsdfFrame` (:15304).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const FRAME2D: &str = "gwcs/frame2d-1.0.0";
     /// A frame of any other number of axes.
-    // C: `WriteAsdfFrame` (:15272).
+    // C: `WriteAsdfFrame` (:15306).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const FRAME: &str = "gwcs/frame-1.0.0";
     /// A step of a GWCS.
-    // C: `WriteAsdfStep` (:16254).
+    // C: `WriteAsdfStep` (:16288).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const STEP: &str = "gwcs/step-1.0.0";
     /// A GWCS.
-    // C: `WriteAsdfWcs` (:16411).
+    // C: `WriteAsdfWcs` (:16445).
     // Used by the writers of Frames.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) const WCS: &str = "gwcs/wcs-1.0.0";
     /// A FITS-WCS imaging transform.
-    // C: `WriteAsdfFitswcsImaging` (:19539).
+    // C: `WriteAsdfFitswcsImaging` (:19579).
     pub(in super::super) const FITSWCS_IMAGING: &str = "gwcs/fitswcs_imaging-1.0.0";
     /// A conversion between spherical and Cartesian coordinates.
-    // C: `WriteAsdfSphericalCartesian` (:19739).
+    // C: `WriteAsdfSphericalCartesian` (:19785).
     pub(in super::super) const SPHERICAL_CARTESIAN: &str = "gwcs/spherical_cartesian-1.3.0";
 }
 
@@ -175,7 +175,7 @@ fn full_tag(tag: &str, astropy: bool) -> String {
 ///
 /// A tag that does not start with `tag:` is given the astropy prefix if it
 /// starts with `astropy`, else the STScI prefix.
-// C: StartAsdfKeyMap (:13062).
+// C: StartAsdfKeyMap (:13096).
 pub(super) fn start_asdf_keymap(tag: Option<&str>, is_seq: bool) -> AstResult<KeyMap> {
     let mut km = KeyMap::new();
     km.set_sort_by(SortBy::AgeDown);
@@ -193,7 +193,7 @@ pub(super) fn start_asdf_keymap(tag: Option<&str>, is_seq: bool) -> AstResult<Ke
 /// custom inverse `inverse`, if one is given.
 ///
 /// The KeyMap is `None` if the inverse is a Mapping ASDF cannot hold.
-// C: StartAsdfTransform (:13138).
+// C: StartAsdfTransform (:13172).
 pub(super) fn start_asdf_transform(
     w: &mut Writer,
     tag: Option<&str>,
@@ -236,7 +236,7 @@ fn store_string_aux(km: &mut KeyMap, key: &str, quote: bool, tag: Option<&str>) 
 /// single-quoted if `quote` is true and tagged `tag` if a tag is given.
 ///
 /// A tag that does not start with `tag:` is given the STScI prefix.
-// C: Store0C (:13450).
+// C: Store0C (:13484).
 pub(super) fn store_0c(
     km: Option<&mut KeyMap>,
     key: &str,
@@ -251,7 +251,7 @@ pub(super) fn store_0c(
 
 /// Store the strings `values` as the entry `key` of `km`, if `km` is given,
 /// as [`store_0c`] stores one.
-// C: Store1C (:13677).
+// C: Store1C (:13711).
 // Called by the writers of Frames.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn store_1c(
@@ -267,14 +267,14 @@ pub(super) fn store_1c(
 }
 
 /// Store the number `value` as the entry `key` of `km`, if `km` is given.
-// C: Store0D (:13762).
+// C: Store0D (:13796).
 pub(super) fn store_0d(km: Option<&mut KeyMap>, key: &str, value: f64) -> AstResult<()> {
     let Some(km) = km else { return Ok(()) };
     km.put_0d(key, value, None)
 }
 
 /// Store the integer `value` as the entry `key` of `km`, if `km` is given.
-// C: Store0I (:13802).
+// C: Store0I (:13836).
 pub(super) fn store_0i(km: Option<&mut KeyMap>, key: &str, value: i32) -> AstResult<()> {
     let Some(km) = km else { return Ok(()) };
     km.put_0i(key, value, None)
@@ -283,7 +283,7 @@ pub(super) fn store_0i(km: Option<&mut KeyMap>, key: &str, value: i32) -> AstRes
 /// Store the numbers `values` as the entry `key` of `km`, if `km` is given.
 ///
 /// One number is written as a scalar.
-// C: Store1D (:13842).
+// C: Store1D (:13876).
 pub(super) fn store_1d(km: Option<&mut KeyMap>, key: &str, values: &[f64]) -> AstResult<()> {
     let Some(km) = km else { return Ok(()) };
     km.put_1d(key, values, None)
@@ -292,7 +292,7 @@ pub(super) fn store_1d(km: Option<&mut KeyMap>, key: &str, values: &[f64]) -> As
 /// Store the integers `values` as the entry `key` of `km`, if `km` is given.
 ///
 /// One integer is written as a sequence of one element.
-// C: Store1I (:13887).
+// C: Store1I (:13921).
 pub(super) fn store_1i(km: Option<&mut KeyMap>, key: &str, values: &[i32]) -> AstResult<()> {
     let Some(km) = km else { return Ok(()) };
     km.put_1i(key, values, None)?;
@@ -304,7 +304,7 @@ pub(super) fn store_1i(km: Option<&mut KeyMap>, key: &str, values: &[i32]) -> As
 
 /// `parent` with `child` stored as its entry `key`, or `None` if either is
 /// `None`.
-// C: StoreKeyMap (:14388). With `km` NULL C returns it without annulling the
+// C: StoreKeyMap (:14422). With `km` NULL C returns it without annulling the
 // value, which the port drops.
 pub(super) fn store_keymap(
     parent: Option<KeyMap>,
@@ -320,7 +320,7 @@ pub(super) fn store_keymap(
 
 /// The `name` of the transform of `map`: `name`, if given, else `map`'s
 /// Ident if the write preserves names, else its ID, if that is set.
-// C: GetName (:5055), whose Mapping is never NULL.
+// C: GetName (:5089), whose Mapping is never NULL.
 pub(super) fn get_name<'a>(
     w: &Writer,
     name: Option<&'a str>,

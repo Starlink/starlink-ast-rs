@@ -219,6 +219,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
 - [YamlChan writes documents its reader refuses](#yamlchan-writes-documents-its-reader-refuses)
 - [YamlChan reads a quoted number as a number](#yamlchan-reads-a-quoted-number-as-a-number)
+- [YamlChan writes as a divide a chain whose PermMaps do not fork and interleave](#yamlchan-writes-as-a-divide-a-chain-whose-permmaps-do-not-fork-and-interleave)
 - [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan reports an invalid NULL Object for some Objects it cannot write](#yamlchan-reports-an-invalid-null-object-for-some-objects-it-cannot-write)
 - [A YamlChan write leaves a mark on a CmpMap that changes a later write](#a-yamlchan-write-leaves-a-mark-on-a-cmpmap-that-changes-a-later-write)
@@ -255,6 +256,10 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch 7bce633c): YamlChan breaks a line wherever libyaml flushes its output buffer](#resolved-reference-branch-7bce633c-yamlchan-breaks-a-line-wherever-libyaml-flushes-its-output-buffer)
 - [RESOLVED (reference branch c601f99a): YamlChan writes `.0` after a number in exponent form, `<bad>`, `nan` and `inf`, and cannot read them](#resolved-reference-branch-c601f99a-yamlchan-writes-0-after-a-number-in-exponent-form-bad-nan-and-inf-and-cannot-read-them)
 - [RESOLVED (reference branch e199c00f): YamlChan writes an inverted ZoomMap with its uninverted factor](#resolved-reference-branch-e199c00f-yamlchan-writes-an-inverted-zoommap-with-its-uninverted-factor)
+- [RESOLVED (reference branch efc8ced3): YamlChan writes a divide with no `forward` when an operand cannot be written](#resolved-reference-branch-efc8ced3-yamlchan-writes-a-divide-with-no-forward-when-an-operand-cannot-be-written)
+- [RESOLVED (reference branch f61c467a): YamlChan crashes writing a divide whose inverse cannot be written](#resolved-reference-branch-f61c467a-yamlchan-crashes-writing-a-divide-whose-inverse-cannot-be-written)
+- [RESOLVED (reference branch 3e1b5c5c): YamlChan writes an operand of a divide in the direction its own Invert attribute gives](#resolved-reference-branch-3e1b5c5c-yamlchan-writes-an-operand-of-a-divide-in-the-direction-its-own-invert-attribute-gives)
+- [RESOLVED (reference branch 86c640e6): YamlChan writes an inverted divide as the divide it inverts](#resolved-reference-branch-86c640e6-yamlchan-writes-an-inverted-divide-as-the-divide-it-inverts)
 - [RESOLVED (reference branch a70e9e06): YamlChan writes a PermMap that mixes constants with inputs with too many inputs](#resolved-reference-branch-a70e9e06-yamlchan-writes-a-permmap-that-mixes-constants-with-inputs-with-too-many-inputs)
 - [RESOLVED (reference branch 8cf7887c): YamlChan reads a hexadecimal number with a fraction as an integer](#resolved-reference-branch-8cf7887c-yamlchan-reads-a-hexadecimal-number-with-a-fraction-as-an-integer)
 - [RESOLVED (reference branch b76a9990): YamlChan reads a quoted YAML spelling of NaN or infinity as a number](#resolved-reference-branch-b76a9990-yamlchan-reads-a-quoted-yaml-spelling-of-nan-or-infinity-as-a-number)
@@ -3031,6 +3036,17 @@ A quoted `.nan` or `.inf` is a string since a70e9e06 (see the resolved entry), a
 
 **Rust behavior (mirrors):** `store_scalar` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` reads a quoted number as a number; `tree::tests::quoted_scalars` holds it.
 
+### YamlChan writes as a divide a chain whose PermMaps do not fork and interleave
+
+C location: `yamlchan.c` `FindDivide` (:3082), at the reference branch 86c640e6.
+
+`FindDivide` takes four Mappings in series to be a divide if the first is a PermMap of `n` inputs and `2n` outputs, the second a parallel CmpMap, the third a PermMap of `2m` inputs and outputs and the fourth `m` MathMaps equal to its reference `q=p/r`, but it tests only the numbers of inputs and outputs of the two PermMaps, not that the first copies its inputs to both halves and the third interleaves the outputs of the two operands.
+A chain whose first PermMap gives the numerator the inputs swapped (outputs `2, 1, 1, 2` of two inputs) is written as the `divide` of the same operands, which transforms points differently from the chain, and reads back so.
+A probe built on `divide_of` of `ast_tester/testyamlchan.c`, with that PermMap, gives AST's (0.714, 0.16) at (0.5, 1.25) and the read-back divide's (0.286, 0.4).
+No write-oracle case holds such a chain yet.
+
+**Rust behavior:** not yet ported; `FindDivide` is ported with the other pattern matchers.
+
 ### YamlChan would pass a NULL key to `strlen` writing a string in a sequence
 
 C location: `yamlchan.c` `WriteYamlObject` (:18364), which passes a NULL key to `WriteYamlEntry` for the entries of a KeyMap holding `YAMLSEQ`, and `StoreYaml0C` (:13603) and `StoreYaml1C` (:14205), which pass `strlen(key)` to the emitter without testing the key, at the reference branch a70e9e06.
@@ -3739,6 +3755,54 @@ Naming from `1 / Zoom`, as `e199c00f` did, moved the tolerance band, so an inver
 `testyamlchan.c` `test_write_zoommap_inverted` pins it in C, and the write oracle's `zoommap-*-inverted` cases hold the documents; `plain-zoommap-1-inverted` reads back as a ZoomMap of 0.25.
 
 **Rust behavior:** not yet ported; the writer will do what the fixed C does.
+
+### RESOLVED (reference branch efc8ced3): YamlChan writes a divide with no `forward` when an operand cannot be written
+
+C location: `yamlchan.c` `WriteAsdfDivide` (:19577), at the reference branch a70e9e06.
+
+`WriteAsdfDivide` created the `divide` KeyMap first and stored its two operands only if both could be written, so a divide whose numerator or denominator has no ASDF form (`FindDivide` does not constrain their class; a LutMap has none) was written with no `forward` property, which the schema requires, and could not be read back.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `efc8ced3`, not yet upstream: the divide is created only once both operands are written, and is otherwise NULL, as a `compose` and a `concatenate` are.
+`WriteMapping` and `WriteCmpMap` then write the matched chain as its components, which fails too, since its last component is a parallel CmpMap of MathMaps; so the whole Mapping cannot be written, and `astWrite` returns 0 with no error.
+`testyamlchan.c` `test_write_divide_unwritable_operand` pins it in C, and the write oracle's `divide-unwritable-a`, `divide-unwritable-b` and their `plain-` FrameSets hold the outcome.
+
+**Rust behavior (follows the fix):** `write_asdf_divide` in `crates/starlink-ast/src/channel/yamlchan/asdf/write/leaf.rs` writes both operands first and gives `None` unless both are written.
+
+### RESOLVED (reference branch f61c467a): YamlChan crashes writing a divide whose inverse cannot be written
+
+C location: `yamlchan.c` `WriteAsdfDivide` (:19577), at the reference branch a70e9e06.
+
+`StartAsdfTransform` returns NULL when the custom inverse given for a transform cannot be written, and the other writers then return NULL with no error, but `WriteAsdfDivide` stored its operands in the NULL KeyMap regardless: `astMapPut1A` reported `AST__OBJIN` and then dereferenced the NULL pointer.
+A TranMap whose forward transformation is a divide and whose inverse is a LutMap reaches it.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `f61c467a`, not yet upstream: the divide is NULL, with no error, and the Mapping cannot be written.
+`testyamlchan.c` `test_write_divide_unwritable_inverse` pins it in C, alone and in a FrameSet, and the write oracle's `divide-unwritable-inverse` and `plain-divide-unwritable-inverse` hold the outcome.
+
+**Rust behavior (follows the fix):** `write_asdf_divide` gives `None`; it had given C's `AST__OBJIN` error.
+
+### RESOLVED (reference branch 3e1b5c5c): YamlChan writes an operand of a divide in the direction its own Invert attribute gives
+
+C location: `yamlchan.c` `FindDivide` (:3060), at the reference branch a70e9e06.
+
+`FindDivide` recorded each operand by setting its Invert attribute to the direction the parallel CmpMap uses it in, cloning it, and restoring the attribute; a clone is the same Object, so the recorded operand kept its own Invert attribute, which a CmpMap does not follow (it records the direction of each component separately).
+The direction in which the chain uses the parallel CmpMap was also taken from the CmpMap's own Invert attribute, through `astDecompose`, rather than from the list.
+A divide whose numerator, denominator or parallel CmpMap was inverted in a way its own attribute did not show was written with the operand in the wrong direction: a ZoomMap of 2 used inverted was written `factor: 2.0`, and the document read back, by C and by astropy, transformed points differently.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `3e1b5c5c`, not yet upstream: the operands are recorded as copies whose Invert attributes give the directions the divide uses them in, taking the direction of the parallel CmpMap from the list.
+`testyamlchan.c` `test_write_divide_hidden_inversion` pins it in C, and the write oracle's `divide-hidden-*` and `plain-divide-hidden-*` cases hold the documents, which astropy evaluates as AST does.
+
+**Rust behavior:** not yet ported; `FindDivide` is ported with the other pattern matchers, and the oracle cases are pending until then.
+
+### RESOLVED (reference branch 86c640e6): YamlChan writes an inverted divide as the divide it inverts
+
+C location: `yamlchan.c` `WriteProxyDivide` (:17378), at the reference branch a70e9e06.
+
+A Mapping that carries the summary of a divide, as one read from ASDF does, was written as that divide whatever its Invert attribute, so an inverted divide, alone or in a chain, was written as the divide it inverts.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `86c640e6`, not yet upstream: `WriteProxyDivide` leaves an inverted Mapping to be written in some other way, as `WriteProxyFitswcsImaging` does; for a divide that fails, since an ASDF divide has no inverse and its MathMaps have no ASDF form, and `astWrite` returns 0 with no error.
+`testyamlchan.c` `test_write_divide_inverted` pins it in C, and the write oracle's `divide-inverted` and `plain-divide-inverted` hold the outcome.
+
+**Rust behavior (follows the fix):** `write_proxy_divide` in `crates/starlink-ast/src/channel/yamlchan/asdf/write/mappings.rs` gives `None` for an inverted Mapping.
 
 ### RESOLVED (reference branch a70e9e06): YamlChan writes a PermMap that mixes constants with inputs with too many inputs
 

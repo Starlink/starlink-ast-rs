@@ -14,9 +14,9 @@
 //!
 //! An anchor or alias is given by its name, as written in the document.
 
-// C: yamlchan.c `AstYamlReader` (:6446) does the same for the YAML library C
+// C: yamlchan.c `AstYamlReader` (:6480) does the same for the YAML library C
 // drives: one line at a time, empty lines dropped, a newline appended, and
-// the end of input handed over once. `YamlEventType` (:19956) names the event
+// the end of input handed over once. `YamlEventType` (:20002) names the event
 // types.
 //
 // Anchor names. saphyr-parser 0.4.1 reports an anchor as a number, not a name:
@@ -26,10 +26,10 @@
 //
 // - Every event that carries an anchor number is made by `Parser::parse_node`
 //   (parser.rs:871-970), whose span starts at `start_mark`, the start of the
-//   first token of the node (parser.rs:880, :1023). With an anchor, that token
+//   first token of the node (parser.rs:880, :1045). With an anchor, that token
 //   is either the anchor or a tag followed by the anchor (parser.rs:897-926).
 // - An anchor token is `&` and then the characters `is_anchor_char` accepts
-//   (scanner.rs `scan_anchor`, :1513; char_traits.rs:106).
+//   (scanner.rs `scan_anchor`, :1535; char_traits.rs:106).
 // - A tag token followed by an anchor token ends at the first blank or line
 //   break: `scan_tag` (scanner.rs:1207) takes only URI characters, which
 //   include no blank or break, and accepts the tag only if a blank, a break or,
@@ -53,15 +53,15 @@
 //   queue (or that span's end, or the scanner's position at the end of the
 //   input), and an event is never made from a token earlier in the queue than
 //   one an earlier event was made from (parser.rs:650-1282; the empty scalars
-//   at :839, :1044, :1053, :1079, :1088, :1126, :1134, :1161, :1180, :1241,
-//   :1274, :1296, :1314 and :1322 take the span of the token just skipped or
-//   about to be read, and `flow_sequence_entry_mapping_end` (:1328) the end of
+//   at :861, :1066, :1075, :1101, :1110, :1148, :1156, :1183, :1202, :1263,
+//   :1296, :1318, :1336 and :1344 take the span of the token just skipped or
+//   about to be read, and `flow_sequence_entry_mapping_end` (:1350) the end of
 //   the token after the value indicator);
 // - the queue is in the order of the tokens' positions: the scanner inserts
 //   the tokens it decides on late, a simple key's KEY and its FLOW- or
 //   BLOCK-MAPPING-START, immediately before the key's first token and with
 //   that token's start as their position (scanner.rs `save_simple_key`,
-//   :2791, `fetch_value`, :2603-2661, and `roll_indent`, :2708); and a node's
+//   :2813, `fetch_value`, :2625-2683, and `roll_indent`, :2730); and a node's
 //   event starts at its first property, which is no later than its content
 //   (parser.rs:879).
 // The characters kept are therefore those from the start of the latest event

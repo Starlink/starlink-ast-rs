@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/cmpregion.c
 Rust: crates/starlink-ast/src/regions/cmpregion.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin a70e9e06
+Citations: verified against pin 86c640e6
 Extension points: classified
 
 Uncited C steps:

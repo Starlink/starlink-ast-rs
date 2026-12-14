@@ -349,7 +349,7 @@ fn bucket(key: &str) -> u64 {
 /// gives keys stored in the order C stores them: by bucket, and the last
 /// stored first within a bucket.
 // C: the order is that of the `astMapPut0D` calls of `WcsMapAsdfClass`
-// (:17941-17999) and the iteration of keymap.c `GetKey` (:3669) over a table
+// (:17981-18039) and the iteration of keymap.c `GetKey` (:3669) over a table
 // whose buckets `AddTableEntry` (:708) fills at the head.
 #[test]
 fn wcsmap_parameters_are_in_cs_hash_order() {
@@ -617,8 +617,8 @@ fn divide_matches_the_oracle() {
     assert_matches("divide-bare", &written("transform", &km));
 }
 
-/// A `divide` whose operand cannot be written has no `forward`; one whose
-/// inverse cannot be written, of operands that can, is an error.
+/// A `divide` whose operand, or whose inverse, cannot be written cannot be
+/// written itself.
 #[test]
 fn a_divide_holding_what_cannot_be_written() {
     // The test writer of a Mapping, which cannot write a ZoomMap.
@@ -631,33 +631,24 @@ fn a_divide_holding_what_cannot_be_written() {
     });
     let perm = PermMap::new(&[1, 2], &[1, 2], &[]).unwrap();
     let zoom = ZoomMap::new(1, 2.0).unwrap();
-    let km = some(write_asdf_divide(
-        &mut w,
-        MapRef::new(&perm),
-        MapRef::new(&zoom),
-        None,
-        Some("d"),
-    ));
-    let text = written("transform", &km);
-    assert_same(
-        "divide",
-        &body(&text),
-        "transform: !transform/divide-1.2.0\n  name: d\n",
-    );
+    for (a, b) in [
+        (&perm as &dyn Mapping, &zoom as &dyn Mapping),
+        (&zoom, &perm),
+    ] {
+        let km =
+            write_asdf_divide(&mut w, MapRef::new(a), MapRef::new(b), None, Some("d")).unwrap();
+        assert!(km.is_none());
+    }
 
-    let err = write_asdf_divide(
+    let km = write_asdf_divide(
         &mut w,
         MapRef::new(&perm),
         MapRef::new(&perm),
         Some(Part::Mapping(MapRef::new(&zoom))),
         None,
     )
-    .unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Objin);
-    assert_eq!(
-        err.message(),
-        "astIsAObject(<NULL>): Invalid Object pointer given (points at address 0x0)."
-    );
+    .unwrap();
+    assert!(km.is_none());
 }
 
 /// An operand already known to be something keeps what is known about it.
