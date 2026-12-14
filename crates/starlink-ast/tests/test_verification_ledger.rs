@@ -727,11 +727,12 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_yamlchan_write.rs",
         "READ_BACK_ISSIMP_LICENSED",
-        1,
+        0,
         "documents of the write oracle whose read-back is compared without its \
-         IsSimp cards, their counts pinned: simplify-parallel-tranmap-zoom, where \
-         C's TranMap merge leaves the record of an abandoned simplification on the \
-         TranMap's own ZoomMap (tranmap.c:861). Gated by \
+         IsSimp cards, their counts pinned: none. simplify-parallel-tranmap-zoom \
+         left when the port carried the records a TranMap merge writes on its \
+         components back to the CmpMap that yamlchan.c ReadConcatenate keeps \
+         after discarding its simplification. Gated by \
          excluded_read_backs_still_differ",
     ),
     (
@@ -805,12 +806,12 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_map_split_oracle.rs",
         "ISSIMP_COMPONENT_EXCLUDED",
-        2,
-        "two full permuted splits whose simplified PermMap-and-Mapping CmpMap \
-         C dumps with one IsSimp card more, on a component; compared with \
-         IsSimp lines set aside, every other line byte for byte. Why C stamps \
-         the component is not established. Gated by \
-         issimp_component_exclusions_still_differ",
+        1,
+        "a full permuted split whose simplified PermMap-and-RateMap CmpMap C \
+         dumps with one IsSimp card more, on the RateMap's ZoomMap, which C's \
+         RateMap merge records as simplified and the port does not carry back; \
+         compared with IsSimp lines set aside, every other line byte for byte. \
+         Gated by issimp_component_exclusions_still_differ",
     ),
     (
         "test_c_docs_audit.rs",

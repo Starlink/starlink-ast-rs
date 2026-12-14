@@ -663,6 +663,35 @@ impl MergeCtx {
         self.list[index] = entry;
     }
 
+    /// Put `mapping` in place of the entry at `index` as the same Mapping
+    /// changed in place, keeping the entry's directions and the identity
+    /// flags that stand in for C's pointer, and keep the records of
+    /// simplification it carries for the component it came from.
+    ///
+    /// This is a merge that C makes by writing on the Mapping the list
+    /// shares with the tree, and reports as no change: a TranMap's records
+    /// on its own components (`tranmap.c:859-860`).
+    pub(crate) fn record_in_place(&mut self, index: usize, mut mapping: DynMapping) {
+        let (old, eff, orig) = &self.list[index];
+        let (eff, orig) = (*eff, *orig);
+        let flags = old.mapping_flags();
+        let (merge_tag, origin) = (flags.merge_tag, flags.origin);
+        let new_flags = mapping.mapping_flags_mut();
+        new_flags.merge_tag = merge_tag;
+        new_flags.origin = origin;
+        self.list[index] = (mapping, eff, orig);
+        self.record_component_stamp(index);
+    }
+
+    /// Keep the records of simplification on `mapping`, the entry at `index`
+    /// as a merge wrote on it before replacing it, for the component the
+    /// entry came from; C's entry is that component, so the records stay on
+    /// it though the list moves on.
+    pub(crate) fn record_on_component(&mut self, index: usize, mapping: &dyn Mapping) {
+        let origin = self.list[index].0.mapping_flags().origin;
+        self.record_tags(origin, TagTree::of(mapping));
+    }
+
     /// Record that the component at `index` has been simplified.
     ///
     /// Mirrors the stamp C's `astSimplify` leaves on a nominated component even
@@ -1536,7 +1565,17 @@ pub(crate) fn base_simplify(this: &dyn Mapping) -> AstResult<(DynMapping, bool)>
     // driver has nowhere to put: C returns the original even though the loop
     // reported a change (`mapping.c:16891`).
     if !simpler || ctx.len() > 1 {
-        return Ok((this.clone_box(), false));
+        // C's list entry is `this` itself, so what a merge wrote on the entry
+        // in place without reporting a change, such as a TranMap's records on
+        // its components, is on the Mapping C returns.
+        let mut unchanged = this.clone_box();
+        if !simpler && ctx.len() == 1 {
+            let own = TagTree::of(this);
+            TagTree::of(ctx.entry(0).0.as_ref())
+                .written_onto(&own)
+                .apply_to(unchanged.as_mut());
+        }
+        return Ok((unchanged, false));
     }
 
     // The one remaining element, brought to the orientation the list asks for.
@@ -3827,7 +3866,8 @@ fn reconstruct_inner(list: Vec<(DynMapping, bool, bool)>, series: bool) -> AstRe
 /// Mappings.
 #[derive(Clone, Debug)]
 pub(crate) enum TagTree {
-    /// Anything other than a CmpMap, which carries no record here.
+    /// Anything other than a CmpMap or a TranMap, which carries no record
+    /// here.
     Other,
     /// A CmpMap: its record at its own orientation, that orientation, and the
     /// records of its two components.
@@ -3836,11 +3876,66 @@ pub(crate) enum TagTree {
         inverted: bool,
         components: Box<[TagTree; 2]>,
     },
+    /// A TranMap: the records of its two components, on which C's TranMap
+    /// merge writes when they do not reduce (`tranmap.c:859-860`).
+    Tran { components: Box<[ComponentTags; 2]> },
+}
+
+/// The records on a TranMap's component: its own record at its own
+/// orientation, that orientation, and the records within it.
+#[derive(Clone, Debug)]
+pub(crate) struct ComponentTags {
+    simplified: bool,
+    inverted: bool,
+    within: TagTree,
+}
+
+impl ComponentTags {
+    fn of(m: &dyn Mapping) -> Self {
+        ComponentTags {
+            simplified: m.has_been_simplified(),
+            inverted: m.is_inverted(),
+            within: TagTree::of(m),
+        }
+    }
+
+    /// These records written onto `dst`'s, as [`TagTree::written_onto`]
+    /// writes them: only when the two are held at the same orientation.
+    fn written_onto(&self, dst: &ComponentTags) -> ComponentTags {
+        if self.inverted != dst.inverted {
+            return dst.clone();
+        }
+        ComponentTags {
+            simplified: self.simplified,
+            inverted: dst.inverted,
+            within: self.within.written_onto(&dst.within),
+        }
+    }
+
+    fn apply_to(&self, dst: &mut dyn Mapping) {
+        if self.inverted != dst.is_inverted() {
+            return;
+        }
+        // A CmpMap's own record is part of `within`.
+        if !matches!(self.within, TagTree::Cmp { .. }) {
+            dst.set_has_been_simplified(self.simplified);
+        }
+        self.within.apply_to(dst);
+    }
 }
 
 impl TagTree {
     /// The records on `m` and its components.
     pub(crate) fn of(m: &dyn Mapping) -> Self {
+        if let Some(t) = m.as_any().downcast_ref::<super::TranMap>() {
+            let (map1, map2) = t.components();
+            return TagTree::Tran {
+                components: Box::new([
+                    ComponentTags::of(map1.as_ref()),
+                    ComponentTags::of(map2.as_ref()),
+                ]),
+            };
+        }
         match m.as_any().downcast_ref::<CmpMap>() {
             None => TagTree::Other,
             Some(c) => TagTree::Cmp {
@@ -3879,6 +3974,14 @@ impl TagTree {
                     d_c.clone()
                 },
             },
+            (TagTree::Tran { components: s_c }, TagTree::Tran { components: d_c }) => {
+                TagTree::Tran {
+                    components: Box::new([
+                        s_c[0].written_onto(&d_c[0]),
+                        s_c[1].written_onto(&d_c[1]),
+                    ]),
+                }
+            }
             _ => dst.clone(),
         }
     }
@@ -3886,6 +3989,14 @@ impl TagTree {
     /// Write these records onto `dst`, which has the shape they were taken
     /// from.
     pub(crate) fn apply_to(&self, dst: &mut dyn Mapping) {
+        if let TagTree::Tran { components } = self {
+            if let Some(t) = dst.as_any_mut().downcast_mut::<super::TranMap>() {
+                let (map1, map2) = t.components_mut();
+                components[0].apply_to(map1.as_mut());
+                components[1].apply_to(map2.as_mut());
+            }
+            return;
+        }
         let TagTree::Cmp {
             tag,
             inverted,

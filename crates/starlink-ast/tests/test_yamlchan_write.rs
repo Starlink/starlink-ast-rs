@@ -583,24 +583,19 @@ fn strip_issimp(text: &str) -> String {
 /// The documents whose read-back is compared without its `IsSimp` cards,
 /// whose numbers in the port's dump and C's are pinned instead.
 ///
-/// C's merge of a TranMap simplifies the TranMap's own component Mappings
-/// before it knows whether anything will change (`tranmap.c` `MapMerge`,
-/// :861-862), and `astSimplify` records the simplification on a component
-/// it hands back unchanged, so the record stays on the component when the
-/// merge abandons the probe: `docs/issues/c-library-quirks.md`, "An `IsSimp`
-/// card can record a merge probe C threw away, because the probe shares its
-/// sub-Mappings with the live tree". The port's components are owned values,
-/// and its probe leaves no record on the TranMap's own. Every other line is
-/// compared, so a difference in the Mapping's shape cannot hide behind the
-/// license.
+/// Empty: every read-back gives C's `IsSimp` cards.
+/// `simplify-parallel-tranmap-zoom` was listed while the port lost a record
+/// C keeps: C's reader simplifies the `concatenate` it builds and, finding a
+/// CmpMap, discards the simplification and keeps the CmpMap as built
+/// (`yamlchan.c` `ReadConcatenate`), on whose TranMap the TranMap merge had
+/// already recorded that it simplified the forward ZoomMap
+/// (`tranmap.c` `MapMerge`, the `astSimplify` of each component). The port
+/// now carries the records a TranMap merge writes on its components back to
+/// the Mapping as built. The table survives so a newly diagnosed difference
+/// has a home.
 ///
 /// Fields: case, `IsSimp` cards in the port's dump, in C's, and the reason.
-const READ_BACK_ISSIMP_LICENSED: &[(&str, usize, usize, &str)] = &[(
-    "simplify-parallel-tranmap-zoom",
-    0,
-    1,
-    "the forward ZoomMap of the TranMap carries the record of C's abandoned probe at tranmap.c:861",
-)];
+const READ_BACK_ISSIMP_LICENSED: &[(&str, usize, usize, &str)] = &[];
 
 /// The pinned counts of `name` if it is in [`READ_BACK_ISSIMP_LICENSED`].
 fn licensed_issimp(name: &str) -> Option<(usize, usize, &'static str)> {

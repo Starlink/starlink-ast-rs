@@ -66,6 +66,11 @@ pub struct TranMap {
 }
 
 impl TranMap {
+    /// The two component Mappings, `map1` (forward) and `map2` (inverse).
+    pub(crate) fn components(&self) -> (&DynMapping, &DynMapping) {
+        (&self.map1, &self.map2)
+    }
+
     /// Mutable access to the two component Mappings, `map1` (forward) and
     /// `map2` (inverse), as C's `astDecompose` hands them out.
     pub(crate) fn components_mut(&mut self) -> (&mut DynMapping, &mut DynMapping) {
@@ -342,13 +347,14 @@ impl TranMap {
         }
     }
 
-    /// C's "simplify the TranMap on its own" (`tranmap.c:834-897`): the list
-    /// entry that replaces this TranMap, applied in direction `applied_inv`,
-    /// or `None` when nothing reduces.
+    /// C's "simplify the TranMap on its own" (`tranmap.c:834-897`), applied
+    /// in direction `applied_inv`: the list entry that replaces this TranMap,
+    /// or this TranMap with the records of simplification C writes on its
+    /// components.
     ///
     /// The three cases are an either/or, and the applied inversion decides
     /// which of them can run.
-    fn reduced_on_own(&self, applied_inv: bool) -> AstResult<Option<(DynMapping, bool, bool)>> {
+    fn reduced_on_own(&self, applied_inv: bool) -> AstResult<OnOwn> {
         // Case 1: an inverted TranMap equals a forward one whose components are
         // inverted and swapped, so replace it with that and clear the invert
         // flag (`tranmap.c:837-850`). C stops there — an inverted TranMap never
@@ -359,57 +365,79 @@ impl TranMap {
             new_map1.invert();
             new_map2.invert();
             let normalized = TranMap::new(new_map1, new_map2)?;
-            return Ok(Some((Box::new(normalized), false, false)));
+            return Ok(OnOwn::Replaced((Box::new(normalized), false, false), None));
         }
 
         // Case 2: simplify both encapsulated Mappings and replace the TranMap
-        // when either reduced (`tranmap.c:851-863`). `astSimplify` returns the
-        // object it was given when it cannot reduce it, recording *that* object
-        // (`mapping.c:24763`), so both components end up recorded either way and
-        // only a real reduction is reported as a change. Owned values make the
-        // record an explicit rebuild rather than a side effect on a shared
-        // pointer.
-        let simp1 = self.map1.simplify()?;
-        let simp2 = self.map2.simplify()?;
-        let reduced = simp1.is_inverted() != self.map1.is_inverted()
-            || !simp1.equal(self.map1.as_ref())
-            || simp2.is_inverted() != self.map2.is_inverted()
-            || !simp2.equal(self.map2.as_ref());
-
-        if reduced {
+        // when either reduced (`tranmap.c:851-863`). C tests whether the
+        // pointer `astSimplify` returns is the one it was given, which is the
+        // change `simplify_reporting_change` reports. When a component does
+        // not reduce, `astSimplify` returns that component itself and records
+        // on it that it has been simplified (`mapping.c:24763`), so the
+        // TranMap's own components carry the records whatever happens next;
+        // the unchanged result here is the copy that carries them.
+        // A component that reduces is replaced by a new Mapping, and C's
+        // record is on that, so this TranMap keeps the component as it was.
+        let (simp1, changed1) = self.map1.simplify_reporting_change()?;
+        let (simp2, changed2) = self.map2.simplify_reporting_change()?;
+        let mut recorded = self.clone();
+        if !changed1 {
+            recorded.map1 = simp1.clone();
+        }
+        if !changed2 {
+            recorded.map2 = simp2.clone();
+        }
+        if changed1 || changed2 {
             let tm = TranMap::new(simp1, simp2)?;
-            return Ok(Some((Box::new(tm), false, false)));
+            return Ok(OnOwn::Replaced(
+                (Box::new(tm), false, false),
+                Some(recorded),
+            ));
         }
 
         // Case 3: when both components are defined in both directions, compose
         // the first with the inverse of the second; if that reduces to a UnitMap
         // the two are equal, so either one can stand for the whole TranMap
         // (`tranmap.c:864-887`).
-        if self.map1.has_forward()
-            && self.map1.has_inverse()
-            && self.map2.has_forward()
-            && self.map2.has_inverse()
+        if recorded.map1.has_forward()
+            && recorded.map1.has_inverse()
+            && recorded.map2.has_forward()
+            && recorded.map2.has_inverse()
         {
-            let mut map2_inv = self.map2.clone();
+            let mut map2_inv = recorded.map2.clone();
             map2_inv.invert();
-            let cmp = CmpMap::new(self.map1.clone(), map2_inv, Composition::Series)?;
+            let cmp = CmpMap::new(recorded.map1.clone(), map2_inv, Composition::Series)?;
             let simp_cmp = <dyn Mapping>::simplify(&cmp)?;
             if simp_cmp.as_any().is::<UnitMap>() {
-                // C copies the component as it was when the TranMap was created
-                // and leaves the list's invert flag alone (`tranmap.c:881-886`).
+                // C copies the component as it was when the TranMap was created,
+                // with the record case 2 wrote on it, and leaves the list's
+                // invert flag alone (`tranmap.c:881-886`).
                 // The list holds every entry in its forward state with the
                 // intrinsic flag beside it, so an inverted component is stored
                 // the way [`simplify::default_map_merge`] stores a merge result.
-                let mut m1 = self.map1.clone();
+                let mut m1 = recorded.map1.clone();
                 let orig = m1.is_inverted();
                 if orig {
                     m1.invert();
                 }
-                return Ok(Some((m1, orig, orig)));
+                return Ok(OnOwn::Replaced((m1, orig, orig), Some(recorded)));
             }
         }
-        Ok(None)
+        Ok(OnOwn::Recorded(recorded))
     }
+}
+
+/// What simplifying a TranMap on its own gives (`tranmap.c:834-897`).
+enum OnOwn {
+    /// A new list entry, `(mapping, effective_inv, orig_inv)`, in place of the
+    /// TranMap: C's merge reports a change. The TranMap replaced, with the
+    /// records C wrote on its components first, comes with it when there
+    /// are any.
+    Replaced((DynMapping, bool, bool), Option<TranMap>),
+    /// The TranMap with the records of simplification on its components: C
+    /// reports no change, but wrote the records on the TranMap's own
+    /// components.
+    Recorded(TranMap),
 }
 
 impl Mapping for TranMap {
@@ -534,17 +562,27 @@ impl Mapping for TranMap {
         // there, such as one simplifying a component, ends the merge, as C
         // leaves it in the global status.
         let applied_inv = ctx.entry(where_).1;
-        match self.reduced_on_own(applied_inv) {
-            Ok(Some(entry)) => {
+        // The records case 2 writes on the components are on the TranMap C
+        // goes on to merge, so the merge below starts from the recorded one.
+        let recorded = match self.reduced_on_own(applied_inv) {
+            Ok(OnOwn::Replaced(entry, recorded)) => {
+                // C wrote the records on the TranMap the list shares with the
+                // tree before replacing it in the list.
+                if let Some(recorded) = recorded {
+                    ctx.record_on_component(where_, &recorded);
+                }
                 ctx.set_pair_single(where_, entry);
                 return Some(where_);
             }
-            Ok(None) => {}
+            Ok(OnOwn::Recorded(recorded)) => {
+                ctx.record_in_place(where_, Box::new(recorded.clone()));
+                recorded
+            }
             Err(e) => {
                 ctx.fail(e);
                 return None;
             }
-        }
+        };
 
         // Nothing changed above, so merge with a higher neighbor that is a
         // TranMap, in series only (`tranmap.c:902-1008`). An error simplifying
@@ -554,7 +592,7 @@ impl Mapping for TranMap {
             && where_ + 1 < ctx.len()
             && let Some(higher) = ctx.entry(where_ + 1).0.as_any().downcast_ref::<TranMap>()
         {
-            let merged = self.merge_with_higher(higher, applied_inv, ctx.entry(where_ + 1).1);
+            let merged = recorded.merge_with_higher(higher, applied_inv, ctx.entry(where_ + 1).1);
             match merged {
                 Ok(Some(merged)) => {
                     ctx.replace_pair_with(where_, merged, false);
