@@ -13,7 +13,7 @@ Roman and gwcs support is improved afterwards, in step with C, starting from tha
 
 - Every writer `Write` reaches for the ASDF encoding (:2248-2280): `WriteFrameSet`, `WriteFrame`, `WriteMapping`, every `WriteAsdf*`, `Write<Class>Map` and `WriteProxy*`, the CmpMap pattern matching (`IsAsdfTransform`, `FindAffine`, `FindRotate3d`, `FindDivide`) and `SimplifyAsdf` with `ExpandAsdf` and `MergeAsdf`.
 - Output byte for byte what C writes, held by a capture of C's output for a set of Objects that reaches every writer and every branch a capture can reach.
-- Every document the port writes reads back, through the port's reader, to what C reads back from the same bytes.
+- Every document the port writes reads back, through the port's reader, to what C reads back from the same bytes, but for the named exceptions of `WRITE_READ_BACK_EXCLUDED` (revision 1).
 - An Object ASDF cannot hold writes nothing and returns `Ok(0)` with no error, as in C.
 - The writing tests of `testyamlchan.c` that do not need the NATIVE encoding, ported.
 
@@ -82,9 +82,11 @@ The module doc of `asdf/write/mod.rs` states the mapping before the first writer
   Such a Mapping cannot be written, and the write gives nothing and no error.
 - At pin `1341fe18` C writes a basic Frame of more than ten axes with the symbol, unit and label of every axis, where it wrote past the end of an array of ten.
 - At pin `459ccd91` a write that fails matching a CmpMap as one ASDF transform stops with that error, where C went on to annul component pointers it had not set.
-- At pin `a5263afb` C writes a `wcs` that transforms points as the FrameSet does, and reads back what it writes, after the fixes recorded as resolved in `docs/issues/c-library-quirks.md` (the scalings merged in the right direction and into a custom inverse, the name and inverse of a `compose` simplified to one transform, the direction of each Mapping on a path, the permutations of a `divide`, sequences matched only in series, a MatrixMap whose bad value stands for a lost inverse, a SkyFrame or PolyMap ASDF cannot describe giving 0, and a NOTASDF mark that records its direction); the reader reads frames of more than ten axes, a celestial frame whose latitude comes first, the HEALPix projections and `barycentricmeanecliptic`.
+- At pin `a5263afb` C writes a `wcs` that transforms points as the FrameSet does, but for the two open defects below, after the fixes recorded as resolved in `docs/issues/c-library-quirks.md` (the scalings merged in the right direction and into a custom inverse, the name and inverse of a `compose` simplified to one transform, the direction of each Mapping on a path, the permutations of a `divide`, sequences matched only in series, a MatrixMap whose bad value stands for a lost inverse, a SkyFrame or PolyMap ASDF cannot describe giving 0, and a NOTASDF mark that records its direction); the reader reads frames of more than ten axes, a celestial frame whose latitude comes first, the HEALPix projections and `barycentricmeanecliptic`.
 - Any other defect is mirrored and recorded in `docs/issues/c-library-quirks.md`, with a companion test that holds the mirrored bytes.
   The capture confirmed projection parameters in the hash order of a KeyMap.
+- Two defects found by reading the oracle back are open and mirrored (revision 1): a FrameSet of one Frame with no axis properties is written with `steps` not a sequence and reads back with no axes, and a two-axis WcsMap whose latitude axis is first is written as if its longitude axis were (`WriteWcsMap`, :18563).
+  C's reader reads only a `wcs`, so the documents written for a Frame or a Mapping that is not a FrameSet read back, in C and the port, as `AST__NOTMP`.
 
 ### Limits
 
@@ -98,10 +100,11 @@ The builder finds which, and records any new limit in `constants.rs` and `PLAN.m
    The port writes the same Object and must give the same bytes on macOS aarch64, where the capture is made; elsewhere numbers are compared within libm rounding, as the STC-S corpus's written text is.
    Cases: every object row of the YAML corpus (its `.native`), the hand-built Objects of `testyamlchan.c`, `tanSipWcs.txt` and `lsst_wcs.txt`, and cases aimed at each writer branch.
    No skip mode: a case the port cannot match is in a named exclusion list with its reason, and a companion test fails when it starts to match.
-2. **Read-back.** Every document the oracle holds is read by the port and compared with the Native dump C reads back from it.
+2. **Read-back.** Every document the oracle holds is read by the port and compared with the Native dump C reads back from it, or C's error.
+   Every FrameSet read back also transforms points as the FrameSet written does, forward and inverse, within a stated tolerance (revision 1).
 3. **`testyamlchan.c`.** The writing tests listed as waiting in `PLAN.md`'s tracker are ported.
 4. **Settings.** Indent at its bounds and PreserveName on and off are oracle cases.
-5. The gates of the project: `cargo fmt`, clippy, docs, `cargo test -p starlink-ast`, the fixture mirror, the archive build's tests, and `ast-bench bits --base main` if any transform path is touched (none should be).
+5. The gates of the project: `cargo fmt`, clippy, docs, `cargo test -p starlink-ast`, the fixture mirror, the archive build's tests, and `ast-bench bits --base main`, since the project touches FrameSet and MatrixMap (it reports every transform's output bits matching `main`).
 
 ## Left to the builder
 
@@ -114,3 +117,13 @@ The builder finds which, and records any new limit in `constants.rs` and `PLAN.m
 - The port-only oracle rather than C corpus expectations ("Approaches", 2).
 - `write` never changes the Object written, where C leaves `NOTASDF` set; since `a5263afb` the mark records its direction, and changes no document.
 - Defects other than crashes are mirrored.
+
+## Revision history
+
+### Revision 1, 2026-12-13: the read-back and the C tests landed
+
+The read-back of goal 3 and test 2 holds for 532 of the 541 documents; the 9 others are named in `WRITE_READ_BACK_EXCLUDED` with their reasons, differences of the port's reader and simplifier from C's on documents the read corpus does not hold, and a chain of 120 Mappings the port's `MAX_YAML_NESTING` refuses.
+A round trip of points was added to test 2: 333 of the 338 FrameSets read back transform points as written within a relative 1e-12, 11 of them on the inverse within a measured wider tolerance (`TRANSFORM_INVERSE_RELAXED`), and 5 are excluded (`TRANSFORM_ROUND_TRIP_EXCLUDED`), two by the open C defects recorded above.
+"C reads back what it writes" in "C's defects" was false for those two and is corrected.
+The writing tests of `testyamlchan.c` are ported under their C names (test 3); `test_native_encoding_roundtrip` alone waits for project 3, and four ported tests diverge from C in ways their file's header records.
+The C fixes `ef9e3c8f..a5263afb` are listed for the maintainer in `docs/issues/2026-12-13-yamlchan-c-fixes.md`.

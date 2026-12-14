@@ -153,6 +153,15 @@
 //! A write changes nothing in the Object it writes, so writing an Object
 //! twice gives the same document.
 //!
+//! The document written for a FrameSet reads back as a FrameSet that
+//! transforms points as the one written does, but for two defects of the C
+//! library that the port keeps, so as to write what C writes: a FrameSet of
+//! one Frame none of whose axes has a Symbol, Unit or Label set reads back
+//! with a Frame of no axes, and a two-axis WcsMap whose latitude axis is its
+//! first is written as if its longitude axis were.
+//! A read finds only a `wcs`, so the document written for a Frame or a
+//! Mapping that is not a FrameSet is not read back, as in the C library.
+//!
 //! ```
 //! use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem};
 //! use starlink_ast::mappings::{Mapping, ShiftMap, ZoomMap};

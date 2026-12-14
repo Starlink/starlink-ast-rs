@@ -706,6 +706,42 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          fails when an entry matches",
     ),
     (
+        "test_yamlchan_write.rs",
+        "WRITE_READ_BACK_EXCLUDED",
+        9,
+        "documents of the write oracle the port reads back differently from C: \
+         five where the PermMap of a `constant` beside an `identity` is simplified \
+         differently (C merges a UnitMap and the PermMap into one PermMap, or has an \
+         input bad that the port feeds from an output), three where C's dump has an \
+         IsSimp the port's lacks, and size-chain-120, nested deeper than the \
+         port's reader admits (MAX_YAML_NESTING). Gated by \
+         excluded_read_backs_still_differ",
+    ),
+    (
+        "test_yamlchan_write.rs",
+        "TRANSFORM_ROUND_TRIP_EXCLUDED",
+        5,
+        "FrameSets whose read-back transforms points differently from the FrameSet \
+         written: corpus-constant and corpus-transforms_1d, a constant with an \
+         explicit inverse that C's reader folds into a PermMap with no constants; \
+         fs1-frame, one basic Frame that reads back with no axes; \
+         pixsky-wcsmap-tan-swapped, a WcsMap of two axes whose longitude is its \
+         second written as if it were its first; and size-chain-120, which the \
+         port does not read back. Gated by excluded_round_trips_still_differ",
+    ),
+    (
+        "test_yamlchan_write.rs",
+        "TRANSFORM_INVERSE_RELAXED",
+        11,
+        "FrameSets from pixel to sky coordinates of fine pixels, whose inverse \
+         turns a last-place difference in a sky coordinate into 2e-16 divided by \
+         the pixel scale: imaging_wcs (5e-8) and its five Indent cases, the \
+         hand-built fitswcs_imaging chain (5e-9) and its two Indent cases, and \
+         tanSipWcs and lsst_wcs (1e-9), whose fitted inverses are themselves \
+         approximate. Forward transformations are held at 1e-12. Gated by \
+         excluded_round_trips_still_differ",
+    ),
+    (
         "test_xmlchan_corpus.rs",
         "XML_IVOA_EXCLUDED",
         0,

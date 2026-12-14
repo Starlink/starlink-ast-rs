@@ -219,6 +219,11 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan does not read a document whose root is a `transform` or `frame`](#yamlchan-does-not-read-a-document-whose-root-is-a-transform-or-frame)
 - [YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`](#yamlchan-does-not-name-the-transform-of-a-cmpmap-that-is-wholly-one-affine-or-rotate3d)
+- [YamlChan names every `wcs` with an empty string](#yamlchan-names-every-wcs-with-an-empty-string)
+- [YamlChan gives an axis with no Symbol or Label the default of the last such axis](#yamlchan-gives-an-axis-with-no-symbol-or-label-the-default-of-the-last-such-axis)
+- [YamlChan reads at most ten rows of ten values merging a scaling into an `affine`](#yamlchan-reads-at-most-ten-rows-of-ten-values-merging-a-scaling-into-an-affine)
+- [YamlChan writes a FrameSet of one Frame that reads back with no axes](#yamlchan-writes-a-frameset-of-one-frame-that-reads-back-with-no-axes)
+- [YamlChan writes a WcsMap of two axes as if its longitude axis were the first](#yamlchan-writes-a-wcsmap-of-two-axes-as-if-its-longitude-axis-were-the-first)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 
@@ -244,6 +249,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ### [Resolved upstream](#resolved-upstream)
 
+- [RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9](#resolved-upstream-ad35a285-yamlchan-writes-outside-an-array-for-a-remap_axes-input-index-outside-0-to-9)
 - [RESOLVED (reference branch b431c141): YamlChan crashes writing a FrameSet with an identity step between two SkyFrames](#resolved-reference-branch-b431c141-yamlchan-crashes-writing-a-frameset-with-an-identity-step-between-two-skyframes)
 - [RESOLVED (reference branch 9dfab813): YamlChan crashes writing a step whose Mapping it cannot write between Frames that are not SkyFrames](#resolved-reference-branch-9dfab813-yamlchan-crashes-writing-a-step-whose-mapping-it-cannot-write-between-frames-that-are-not-skyframes)
 - [RESOLVED (reference branch e33f29e2): YamlChan annuls an uninitialised pointer writing a step it cannot write next to a SkyFrame](#resolved-reference-branch-e33f29e2-yamlchan-annuls-an-uninitialised-pointer-writing-a-step-it-cannot-write-next-to-a-skyframe)
@@ -3023,6 +3029,8 @@ C location: `yamlchan.c` `WriteYamlObject` (:18364), which passes a NULL key to 
 The numeric `StoreYaml*` functions emit no key when it is NULL, but the string ones do not test it, so a string, or a vector of strings, stored in a KeyMap written as a YAML sequence would call `strlen(NULL)`.
 No ASDF writer stores a string in such a KeyMap, so the defect is latent: no document the YamlChan writes reaches it.
 
+**Question for the maintainer:** should `StoreYaml0C` and `StoreYaml1C` emit no key when it is NULL, as the numeric `StoreYaml*` functions do, so that a future writer storing a string in a sequence is safe?
+
 **Rust behavior (no mirror, unreachable):** `string_key` in `crates/starlink-ast/src/channel/yamlchan/emit.rs` reports `AST__INTER` for a string with no key; no writer of the port stores one.
 
 ### YamlChan does not read a document whose root is a `transform` or `frame`
@@ -3032,6 +3040,8 @@ C location: `yamlchan.c` `YamlToAst` (:20474), which searches for the first `wcs
 C writes a Mapping written alone as a document whose root is `transform`, and a Frame as one whose root is `frame`, but its reader looks only for a `wcs` and reports `AST__NOTMP`, "No suitable object was found in the supplied YAML text", for either.
 The documents are valid ASDF, and the Python asdf package reads them; the write oracle's `.readback.error` files of the cases whose root is a Mapping or a Frame hold C's refusal.
 Reading them would be a new feature of the reader, a Mapping read from a `frame` document having no transform to take.
+
+**Question for the maintainer:** should the reader read a document whose root is `transform` as a Mapping, so that what the YamlChan writes for a Mapping can be read back, or should the writer refuse a Mapping that is not a FrameSet, as it can write nothing the reader takes?
 
 **Rust behavior (mirrors C):** the port's reader looks only for a `wcs`, as C does.
 
@@ -3043,6 +3053,8 @@ A CmpMap that is wholly one such sequence is written as the transform of the ser
 `IsAsdfTransform` also sets the Invert of the CmpMap standing for a sequence to the flag the list holds for the sequence's first Mapping, 1 for a `rotate3d`, whose first SphMap is inverted; `WriteProxyAffine` and `WriteProxyRotate3d` ignore that Invert, so no document shows it (`rotate3d-in-chain`, `affine-inverted-matrix-in-chain`).
 Neither changes how the written document transforms points.
 
+**Question for the maintainer:** should a CmpMap that is wholly one `affine` or `rotate3d` give its ID, or Ident, as the `name` of that transform, as one holding the sequence among other Mappings gives its name to the outer transform?
+
 **Rust behavior (mirrors C):** the port writes the transform of a whole CmpMap with the name given to the writer and not the CmpMap's, and keeps the first Mapping's flag; every case above compares byte for byte.
 
 ### YamlChan names every `wcs` with an empty string
@@ -3051,6 +3063,8 @@ C location: `yamlchan.c` `WriteAsdfWcs` (:16410), at the reference branch 459ccd
 
 `WriteAsdfWcs` takes the `name` of the `wcs` from the ID, or with PreserveName the Ident, of the FrameSet `FrameChain` builds, which has neither, rather than of the FrameSet written, so every `wcs` is `name: ''`.
 The cases `names-none`, `names-id`, `names-ident` and `names-both` hold it.
+
+**Question for the maintainer:** should the `name` of the `wcs` be the ID, or Ident, of the FrameSet written, as the prologue of `WriteAsdfWcs` describes?
 
 **Rust behavior (mirrors C):** `write_asdf_wcs` in `asdf/write/frames.rs` takes the name from the new FrameSet as C does; the four cases compare byte for byte.
 
@@ -3061,6 +3075,8 @@ C location: `yamlchan.c` `WriteAsdfFrame` (:15268, the loops at :15341 and :1536
 `WriteAsdfFrame` collects the Symbols and Labels of a basic Frame's axes as the pointers `astGetSymbol` and `astGetLabel` return, and for an axis whose attribute is not set that pointer is to a static buffer the next default overwrites, so every such axis is written with the default of the last of them.
 `frame-3-partial`, a Frame of three axes with the Domain CUBE, the Symbol of its second axis set to `y` and the Label of its first to `pos.x`, is written with `axes_names: [CUBE3, y, CUBE3]` and `axis_physical_types: ['pos.x', 'Axis 3', 'Axis 3']`.
 
+**Question for the maintainer:** should each value be copied (`astStore`) as it is collected, so that an unset axis is written with its own default (`CUBE1`, `Axis 2`)?
+
 **Rust behavior (mirrors C):** `axis_values` in `asdf/write/frames.rs` gives each unset value the last default; `frame-3-partial` compares byte for byte.
 
 ### YamlChan reads at most ten rows of ten values merging a scaling into an `affine`
@@ -3070,7 +3086,35 @@ C location: `yamlchan.c` `MergeAsdf` (:6711), whose `astMapGet1D` calls read the
 A scaling merged into an `affine` would scale only the first ten rows of its matrix, the first ten values of each row and of its translation, and store back what it read, truncating the rest.
 The defect is latent: the only `affine` a writer makes is that of a two-dimensional MatrixMap and ShiftMap, and no oracle case holds a larger one.
 
+**Question for the maintainer:** should `MergeAsdf` size its arrays from the `affine` it merges into, or refuse one of more than `MXDIM` rows, rather than truncate it?
+
 **Rust behavior (mirrors C):** `merge_asdf` in `asdf/write/simplify.rs` reads at most `MXDIM` rows of `MXDIM` values, as C does.
+
+### YamlChan writes a FrameSet of one Frame that reads back with no axes
+
+C location: `yamlchan.c` `WriteAsdfWcs` (:16890), which stores the steps with `astMapPut1A`, and `WriteAsdfFrame` (:15632), at the reference branch a5263afb.
+
+A FrameSet holding one Frame is written with its one step stored as a vector of one KeyMap, which the emitter writes as a mapping rather than a sequence, so `steps:` holds the step itself where the GWCS schema requires a sequence of steps.
+The step has no transform, and a basic Frame none of whose axes has a Symbol, Unit or Label set is written with no axis properties, so nothing in the document gives its number of axes: the reader takes `steps` as a step and reads a Frame of 0 axes.
+The write oracle's `fs1-frame`, a FrameSet of one two-axis basic Frame with the Domain PIXEL, writes `steps: !<tag:stsci.edu:gwcs/step-1.0.0>` and reads back, in C and in the port, as a FrameSet whose Frame has `Naxes = 0`; its `.readback.native` holds C's result.
+A FrameSet of two or more Frames writes `steps` as a sequence, and a Frame that lists any axis property reads back with its axes.
+
+**Question for the maintainer:** should `WriteAsdfWcs` write `steps` as a sequence whatever its length (as `Store1I` marks a vector of one integer), and should a frame with no axis properties be written with `axes_names` so that its number of axes survives?
+
+**Rust behavior (mirrors C):** `write_asdf_wcs` in `asdf/write/frames.rs` writes the step as C does, and `fs1-frame` compares byte for byte; `test_yamlchan_write::TRANSFORM_ROUND_TRIP_EXCLUDED` lists it, since the FrameSet read back has no axes to transform.
+
+### YamlChan writes a WcsMap of two axes as if its longitude axis were the first
+
+C location: `yamlchan.c` `WriteWcsMap` (:18563-18587), at the reference branch a5263afb.
+
+`WriteWcsMap` finds the longitude and latitude axes of the WcsMap (`astGetWcsAxis`), but uses them only when the WcsMap has more than two axes, to build the PermMaps around the projection.
+A WcsMap of two axes is written as the bare ASDF projection, whose first input and output are the longitude, so a WcsMap whose latitude axis is its first (`WcsAx1 = 2`, `WcsAx2 = 1`) is written as the projection with its axes swapped.
+The write oracle's `pixsky-wcsmap-tan-swapped`, an inverted TAN WcsMap with its axes swapped from pixel coordinates to an ICRS SkyFrame, writes a plain `gnomonic`; read back, in C and in the port, it is a WcsMap with the default axes, so the FrameSet read back gives the longitude where the one written gives the latitude.
+A two-axis WcsMap that a FitsChan or a YamlChan read builds has its longitude axis first, which is why no reading test shows it.
+
+**Question for the maintainer:** should a two-axis WcsMap with its latitude axis first be written with a `remap_axes` swapping its inputs before the projection and its outputs after it, as the path for more than two axes does?
+
+**Rust behavior (mirrors C):** `write_wcsmap` in `asdf/write/mappings.rs` writes the bare projection as C does, and `pixsky-wcsmap-tan-swapped` compares byte for byte; `test_yamlchan_write::TRANSFORM_ROUND_TRIP_EXCLUDED` lists it.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 
