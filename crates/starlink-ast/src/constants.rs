@@ -135,6 +135,17 @@ pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
 /// deepest chains ending in a Mapping written with levels below its own.
 /// Those figures are measured, not derived, and other platforms and
 /// compilers differ.
+///
+/// The levels counted here are not those [`MAX_YAML_NESTING`] counts, so a
+/// document written within this limit can nest more deeply than a read
+/// admits, and is not read back: each transform is two YAML levels or more
+/// (a `compose` holds its `forward` sequence), and a FrameSet adds four
+/// above the transforms of its steps, so a chain of `compose`s within this
+/// limit can nest about 268 YAML levels, where a read admits 131, enough
+/// for 63 nested `compose`s.
+/// A read costs about 3.3 KiB of stack a YAML level in an unoptimized build
+/// on macOS aarch64, 483 KiB for 63 nested `compose`s, so the reader cannot
+/// admit the writer's deepest documents within 512 KiB as it is.
 /// The C library has no such limit.
 pub const MAX_YAML_WRITE_NESTING: usize = MAX_YAML_MAPPING_NESTING + 3;
 

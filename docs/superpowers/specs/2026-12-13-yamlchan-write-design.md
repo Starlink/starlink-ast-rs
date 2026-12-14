@@ -65,7 +65,7 @@ Two further choices are made here.
 C's writer changes the Objects it is given: it sets Invert flags and restores them, sets the Proxy value `NOINV` on copies, and leaves `NOTASDF` on the caller's CmpMap, and on each CmpMap inside it whose Mappings the failed pattern match searched, after that match (`SetNotAsdf`, :13007).
 The port's `write` takes the Object by shared reference and changes nothing in it.
 A temporary Invert becomes a direction passed down or a copy; `NOINV` and `NOTASDF` become arguments or per-write state.
-Whether C's lasting `NOTASDF` is visible to a caller (in a dump, or in a later write of the same Object) is settled by a probe in the first task; if it is, the difference is recorded in `docs/issues/c-library-quirks.md` and `PLAN.md` §6.
+Whether C's lasting `NOTASDF` is visible to a caller (in a dump, or in a later write of the same Object) was settled by probes: before `a5263afb` a later write of the same Object could differ, and since `734d68ef` the mark records the direction it was searched in and is set only on the CmpMaps searched, so it changes no document and appears in no dump; the port keeps no mark, and the oracle's cases that write one Object twice compare byte for byte (`docs/issues/c-library-quirks.md`, "YamlChan keeps its marks in the public Proxy slot of the Objects it writes").
 The module doc of `asdf/write/mod.rs` states the mapping before the first writer that depends on it.
 
 ### C's defects
@@ -83,8 +83,8 @@ The module doc of `asdf/write/mod.rs` states the mapping before the first writer
 - At pin `1341fe18` C writes a basic Frame of more than ten axes with the symbol, unit and label of every axis, where it wrote past the end of an array of ten.
 - At pin `459ccd91` a write that fails matching a CmpMap as one ASDF transform stops with that error, where C went on to annul component pointers it had not set.
 - At pin `a5263afb` C writes a `wcs` that transforms points as the FrameSet does, but for the two defects fixed at `734d68ef`, after the fixes recorded as resolved in `docs/issues/c-library-quirks.md` (the scalings merged in the right direction and into a custom inverse, the name and inverse of a `compose` simplified to one transform, the direction of each Mapping on a path, the permutations of a `divide`, sequences matched only in series, a MatrixMap whose bad value stands for a lost inverse, a SkyFrame or PolyMap ASDF cannot describe giving 0, and a NOTASDF mark that records its direction); the reader reads frames of more than ten axes, a celestial frame whose latitude comes first, the HEALPix projections and `barycentricmeanecliptic`.
-- Any other defect is mirrored and recorded in `docs/issues/c-library-quirks.md`, with a companion test that holds the mirrored bytes.
-  The capture confirmed projection parameters in the hash order of a KeyMap.
+- The defects found were fixed in C at the pins above, and the port follows each fix.
+  What remains of C's behavior that is questionable but not a crash is mirrored, each recorded in `docs/issues/c-library-quirks.md` with a question for the maintainer and held by oracle cases compared byte for byte: projection parameters written in the hash order of a KeyMap, a `wcs` named with an empty string, the transform of a CmpMap that is wholly one `affine` or `rotate3d` not named after the CmpMap, at most ten rows of ten values read merging a scaling into an `affine`, and a reader that reads only a `wcs`.
 - At pin `734d68ef` C marks after a failed pattern match only the CmpMaps whose Mappings it searched, for the direction it searched them in, so a document depends only on the Mapping written; keeps a conversion between radians and degrees, or an identity, that has a custom inverse; gives each axis of a Frame its own default Symbol and Label; writes a vector of one value, and the steps of a FrameSet of one Frame, as a sequence, and the number of axes of a frame that lists no axis property as `naxes`; writes a WcsMap whose longitude axis is not its first with its axes in its own order; and its reader takes `naxes`, folds a PermMap with its custom inverse's own permutation and constants, and matches the whole of a class name.
 - The two defects found by reading the oracle back (revision 1), a FrameSet of one Frame with no axis properties that read back with no axes and a two-axis WcsMap whose latitude axis is first written as if its longitude axis were, are among those fixed at `734d68ef` (revision 2).
   C's reader reads only a `wcs`, so the documents written for a Frame or a Mapping that is not a FrameSet read back, in C and the port, as `AST__NOTMP`.
@@ -92,8 +92,9 @@ The module doc of `asdf/write/mod.rs` states the mapping before the first writer
 ### Limits
 
 The writer recurses over the Mapping it is given.
-The reader's limits bound what a read can build, but a caller can build a deeper Mapping; the writer refuses with an error, rather than overflowing the stack, at the nesting the port's other recursive code already refuses or survives.
-The builder finds which, and records any new limit in `constants.rs` and `PLAN.md` §6 as the reader's are.
+The reader's limits bound what a read can build, but a caller can build a deeper Mapping; the writer refuses with `ErrorCode::Yaml`, rather than overflowing the stack, a Mapping whose ASDF transforms would nest more than 132 levels (`MAX_YAML_WRITE_NESTING`, three more than the 129 of `MAX_YAML_MAPPING_NESTING`), and a step of a FrameSet whose simplified transform would nest more than 138 (`MAX_YAML_WRITE_STEP_DEPTH`).
+Both are recorded in `constants.rs` and `PLAN.md` §6 as the reader's limits are.
+A transform level is more than one YAML level (a `compose` holds its `forward` sequence, which holds the transforms), and the reader admits 131 YAML levels (`MAX_YAML_NESTING`), so a document the writer gives can nest more deeply than the reader reads; `size-chain-120`, a chain of 120 Mappings, is such a document, which C reads back and the port refuses.
 
 ## Tests and gates
 
@@ -117,7 +118,7 @@ The builder finds which, and records any new limit in `constants.rs` and `PLAN.m
 
 - The port-only oracle rather than C corpus expectations ("Approaches", 2).
 - `write` never changes the Object written, where C leaves `NOTASDF` set; since `a5263afb` the mark records its direction and since `734d68ef` it is set only on the CmpMaps searched, and it changes no document.
-- Defects other than crashes are mirrored.
+- Defects found were fixed in C at the user's request; the questionable behaviors that remain, none a crash, are mirrored and recorded ("C's defects").
 
 ## Revision history
 
@@ -126,7 +127,7 @@ The builder finds which, and records any new limit in `constants.rs` and `PLAN.m
 The read-back of goal 3 and test 2 holds for 532 of the 541 documents; the 9 others are named in `WRITE_READ_BACK_EXCLUDED` with their reasons, differences of the port's reader and simplifier from C's on documents the read corpus does not hold, and a chain of 120 Mappings the port's `MAX_YAML_NESTING` refuses.
 A round trip of points was added to test 2: 333 of the 338 FrameSets read back transform points as written within a relative 1e-12, 11 of them on the inverse within a measured wider tolerance (`TRANSFORM_INVERSE_RELAXED`), and 5 are excluded (`TRANSFORM_ROUND_TRIP_EXCLUDED`), two by the open C defects recorded above.
 "C reads back what it writes" in "C's defects" was false for those two and is corrected.
-The writing tests of `testyamlchan.c` are ported under their C names (test 3); `test_native_encoding_roundtrip` alone waits for project 3, and four ported tests diverge from C in ways their file's header records.
+The writing tests of `testyamlchan.c` are ported under their C names (test 3); `test_native_encoding_roundtrip` alone waits for project 3, and the ported tests diverge from C in the ways their file's header records (revision 3).
 The C fixes `ef9e3c8f..a5263afb` are listed for the maintainer in `docs/issues/2026-12-13-yamlchan-c-fixes.md`.
 
 ### Revision 2, 2026-12-13: the second defect round
@@ -134,3 +135,11 @@ The C fixes `ef9e3c8f..a5263afb` are listed for the maintainer in `docs/issues/2
 The pin moved to `734d68ef`, whose nine commits after `a5263afb` fix the defects listed under "C's defects" at that pin; the port follows each, and the write oracle has 641 cases.
 The read-back holds for 553 documents with 8 excluded, and the round trip of points for 346 of the 347 FrameSets read back, with `size-chain-120` excluded.
 The two open defects of revision 1 are fixed, and "Two defects ... are open and mirrored" is replaced.
+
+### Revision 3, 2026-12-13: the review of revision 2
+
+"Any other defect is mirrored" and "Defects other than crashes are mirrored" are replaced by what was done: the defects found were fixed in C, and the questionable behaviors that remain are listed under "C's defects".
+"Limits" gives the limits the writer has, 132 and 138 levels, and the asymmetry with the reader's 131 YAML levels.
+The probe outcome for `NOTASDF` is stated.
+The count of divergences of the ported tests, given in revision 1 as four, is left to the header of `test_yamlchan_write.rs`, which lists them: strings in place of files, the hidden inversions of `write_divide_hidden_inversion` and `write_component_affine`, and the refusal of `write_long_document`.
+The read-back now excludes 4 documents, 3 for an `IsSimp` card and `size-chain-120`, after the port's PermMap merge and its WinMap's treatment of infinite values were made C's.

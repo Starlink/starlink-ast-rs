@@ -70,4 +70,15 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `7683f234` A fixup of `7683f234`, to the YAML corpus README.
 - `ce4a698a` Test a conversion that cannot be merged into a custom inverse that is a `compose`, in `test_write_merged_scaling`.
 
-Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus, and all but `4b58fac5` carry a news fragment; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
+Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
+
+## News fragments
+
+Read from `git -C reference/starlink-ast show --stat` for each of the 52 commits: 36 add or change a file under `newsfragments/` and 16 do not.
+`b0c6ee06` changes the fragment `c601f99a` added (`+yaml-number-text.bugfix`) rather than adding one.
+The 16 without one:
+
+- Changes of behavior with no fragment of their own: `05c6b26e` (a PermMap output bad for want of constants), `4b58fac5` (the change it corrects being unreleased), `34475bc7` (the `mapping` of a one-output `remap_axes` as a sequence), `d1d070fb` (no MatrixMap written without a matrix in the direction used), `e6288bd7` (the permutations of a divide's PermMaps checked), `c6568f2f` (a PolyMap with an empty output), `38140f2e` (a matrix whose bad value stands for a lost inverse), `0bd2b965` (`barycentricmeanecliptic` read) and `543e5e81` (the custom inverse of a conversion or identity kept).
+  The maintainer may want a fragment for each, or to extend a related one.
+- Fixups, to be squashed into the commit they amend, whose fragment then covers them: `7683f234` (of `7683f234`) and `ed58908c` (of `ed58908c`).
+- Tests, corpus, documentation and build only: `2b02adc3`, `23bdd0a9`, `b39a7deb`, `f20cccc8` and `ce4a698a`.

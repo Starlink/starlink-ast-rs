@@ -156,9 +156,19 @@
 //! twice gives the same document.
 //!
 //! The document written for a FrameSet reads back as a FrameSet that
-//! transforms points as the one written does.
+//! transforms points as the one written does, to the last few bits: the
+//! write merges and simplifies Mappings, each step rounding once more, and
+//! for a FrameSet from fine pixels to the sky the inverse magnifies that by
+//! the reciprocal of the pixel scale.
+//! Two kinds of document written are not read back.
 //! A read finds only a `wcs`, so the document written for a Frame or a
-//! Mapping that is not a FrameSet is not read back, as in the C library.
+//! Mapping that is not a FrameSet is refused with
+//! [`ErrorCode::Notmp`], as in the C
+//! library.
+//! And a FrameSet whose transforms nest more deeply than a read admits, such
+//! as a chain of more than about 60 Mappings in series, is refused with
+//! [`ErrorCode::Yaml`], where the C library
+//! reads it (see "Limits").
 //!
 //! ```
 //! use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem};
@@ -230,6 +240,13 @@
 //! with [`ErrorCode::Yaml`] if the transform would nest more deeply than
 //! [`MAX_YAML_WRITE_STEP_DEPTH`](crate::constants::MAX_YAML_WRITE_STEP_DEPTH).
 //! Nothing is written when a write is refused.
+//!
+//! The write limits count transforms and the read limit counts YAML levels,
+//! of which a transform takes two or more, so a document a write gives can
+//! nest more deeply than a read admits: a chain of more than about 60
+//! Mappings in series, written as nested `compose`s, is written but not read
+//! back, where the C library reads it (see
+//! [`MAX_YAML_WRITE_NESTING`](crate::constants::MAX_YAML_WRITE_NESTING)).
 //!
 //! # Attributes
 //!
