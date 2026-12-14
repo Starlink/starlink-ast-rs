@@ -1062,6 +1062,10 @@ impl Mapping for SplineMap {
             // Inverse: iterative Newton-Raphson
             self.iter_inverse(&pts, &mut out);
         }
+        // An infinite coordinate is a number, as in C (outside the knots it
+        // takes the default); a NaN its arithmetic makes is bad.
+        let npoint = pts.npoint();
+        crate::mappings::nan_to_bad(self, forward, npoint, &mut out);
         Ok(())
     }
 

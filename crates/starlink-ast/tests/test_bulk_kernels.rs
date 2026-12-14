@@ -24,12 +24,6 @@ fn run(map: &dyn Mapping, forward: bool) -> [Vec<f64>; 2] {
     out
 }
 
-fn assert_bad_then(axis: &[f64], good: f64) {
-    assert!(axis[..4].iter().all(|&v| v == BAD_VALUE), "{axis:?}");
-    assert_eq!(axis[4], good);
-    assert_eq!(axis[5], 7.0, "a point past the input was written");
-}
-
 /// BAD and NaN give bad, the two infinities give `infinities`, and the
 /// number gives `good`, for a kernel that takes an infinity as a number as
 /// the C library does.
@@ -101,8 +95,8 @@ use starlink_ast::mappings::MatrixMap;
 fn diagonal_matrixmap_kernel() {
     let m = MatrixMap::diagonal(2, 2, &[2.0, -1.0]).unwrap();
     let [a, b] = run(&m, true);
-    assert_bad_then(&a, 4.0);
-    assert_bad_then(&b, -2.0);
+    assert_bad_then_numbers(&a, [f64::INFINITY, f64::NEG_INFINITY], 4.0);
+    assert_bad_then_numbers(&b, [f64::NEG_INFINITY, f64::INFINITY], -2.0);
 }
 
 #[test]
@@ -344,17 +338,19 @@ fn unitnormmap_inverse_kernel_keeps_each_points_state() {
 /// with a non-zero coefficient is bad, otherwise the sum, in input order, of
 /// coefficient times value over the good inputs.
 fn matrix_row(coeffs: &[f64], p: &[f64]) -> f64 {
-    let bad = |v: f64| !v.is_finite() || v == BAD_VALUE;
+    // A NaN input is a bad one; an infinite input is a number, and a NaN sum
+    // (an infinity times zero, or opposite infinities) is a bad output.
+    let bad = |v: f64| v.is_nan() || v == BAD_VALUE;
     if coeffs.iter().zip(p).any(|(&c, &v)| c != 0.0 && bad(v)) {
         return BAD_VALUE;
     }
     let mut sum = 0.0;
     for (&c, &v) in coeffs.iter().zip(p) {
         if !bad(v) {
-            sum += c * v;
+            sum += v * c;
         }
     }
-    sum
+    if sum.is_nan() { BAD_VALUE } else { sum }
 }
 
 #[test]

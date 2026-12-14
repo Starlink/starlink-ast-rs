@@ -9,7 +9,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal_rel, is_bad};
+use super::helpers::{ast_equal_rel, is_bad_or_nonfinite};
 use super::matrix::MatrixMap;
 use super::shift::ShiftMap;
 use super::unit::UnitMap;
@@ -159,7 +159,13 @@ impl WinMap {
             let c2i = corner2_in[i];
             let c1o = corner1_out[i];
             let c2o = corner2_out[i];
-            if is_bad(c1i) || is_bad(c2i) || is_bad(c1o) || is_bad(c2o) {
+            if is_bad_or_nonfinite(c1i)
+                || is_bad_or_nonfinite(c2i)
+                || is_bad_or_nonfinite(c1o)
+                || is_bad_or_nonfinite(c2o)
+            {
+                // C tests the corners with astISGOOD, so a non-finite corner
+                // leaves the axis undefined (winmap.c astInitWinMap).
                 shifts[i] = BAD_VALUE;
                 scales[i] = BAD_VALUE;
             } else {

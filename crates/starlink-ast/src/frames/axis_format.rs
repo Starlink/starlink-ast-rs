@@ -191,7 +191,7 @@ fn c_int(x: f64) -> i32 {
 /// Port of `AxisFormat` (axis.c:637): format `value` with the Format `fmt`
 /// and the axis Digits `digits`.
 pub(crate) fn format_value(fmt: &str, digits: i32, value: f64) -> AstResult<String> {
-    if crate::mappings::helpers::is_bad(value) {
+    if crate::mappings::helpers::is_bad_or_nonfinite(value) {
         return Ok("<bad>".to_string());
     }
     let p = parse_axis_format(fmt, digits)?;

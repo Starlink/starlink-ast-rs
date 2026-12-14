@@ -706,6 +706,16 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          fails when an entry matches",
     ),
     (
+        "test_infinity_oracle.rs",
+        "POINT_COUNT_EXCLUDED",
+        3,
+        "simplification-corpus Mappings whose transformation of an infinite \
+         coordinate depends on the other points transformed with it, as it does in \
+         C: three SplineMap inverses, whose iteration moves converged guesses into \
+         the knot domain while other points iterate (splinemap.c Transform). Gated \
+         by point_count_excluded_mappings_still_differ",
+    ),
+    (
         "test_yamlchan_write.rs",
         "WRITE_READ_BACK_EXCLUDED",
         1,

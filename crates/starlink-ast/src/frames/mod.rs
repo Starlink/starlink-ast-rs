@@ -157,7 +157,7 @@ impl AxisKind {
         // +1E6 radians, are returned unchanged, which keeps DBL_MAX-style
         // sentinels intact.
         fn val_ok(v: f64) -> bool {
-            !crate::mappings::helpers::is_bad(v) && v.abs() < 1.0e6
+            !crate::mappings::helpers::is_bad_or_nonfinite(v) && v.abs() < 1.0e6
         }
 
         // Oper 0 mirrors AxisNorm, so it follows Centerzero.
@@ -471,7 +471,7 @@ pub trait Frame: AsAny + AsDynFrame + Send + fmt::Debug {
             ));
         }
         // C `AxisFormat` returns "<bad>" for the bad value (axis.c:704).
-        if crate::mappings::helpers::is_bad(value) {
+        if crate::mappings::helpers::is_bad_or_nonfinite(value) {
             return Ok("<bad>".to_string());
         }
         // The Format, set or default, and the Digits it defaults from

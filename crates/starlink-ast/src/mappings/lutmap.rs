@@ -11,7 +11,7 @@ use crate::serial::{
 };
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{ast_equal, is_bad, is_bad_or_nonfinite};
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
 use super::winmap::WinMap;
@@ -622,12 +622,13 @@ struct InverseTable {
 
 /// Find the monotonicity of a lookup table, ignoring bad entries and runs of
 /// equal values (lutmap.c `GetMonotonic`): +1 if increasing, -1 if
-/// decreasing, 0 if neither or there are fewer than two distinct good values.
+/// decreasing, 0 if neither or there are fewer than two distinct good values
+/// (good as C's `astISBAD` tests it, lutmap.c GetMonotonic).
 /// Also returns the [`InverseTable`] when the table has bad entries.
 fn get_monotonic(lut: &[f64]) -> (i8, Option<InverseTable>) {
     let mut result: i8 = 0;
     let mut lval: Option<f64> = None;
-    for &v in lut.iter().filter(|v| !is_bad(**v)) {
+    for &v in lut.iter().filter(|v| !is_bad_or_nonfinite(**v)) {
         match lval {
             None => lval = Some(v),
             Some(prev) if v != prev => {
@@ -643,16 +644,23 @@ fn get_monotonic(lut: &[f64]) -> (i8, Option<InverseTable>) {
         }
     }
 
-    if !lut.iter().any(|v| is_bad(*v)) {
+    if !lut.iter().any(|v| is_bad_or_nonfinite(*v)) {
         return (result, None);
     }
-    let bad_at = |i: Option<usize>| i.and_then(|i| lut.get(i)).is_some_and(|v| is_bad(*v));
+    let bad_at = |i: Option<usize>| {
+        i.and_then(|i| lut.get(i))
+            .is_some_and(|v| is_bad_or_nonfinite(*v))
+    };
     let mut table = InverseTable {
         lut: Vec::new(),
         flags: Vec::new(),
         index: Vec::new(),
     };
-    for (i, &v) in lut.iter().enumerate().filter(|(_, v)| !is_bad(**v)) {
+    for (i, &v) in lut
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| !is_bad_or_nonfinite(**v))
+    {
         table.lut.push(v);
         table
             .flags
@@ -726,6 +734,11 @@ impl Mapping for LutMap {
             }
         } else {
             self.inverse_slice(input, output);
+        }
+        // An infinite value is a number, as in C (lutmap.c Transform tests
+        // for AST__BAD only); a NaN its arithmetic makes is bad.
+        for o in output.iter_mut() {
+            *o = if o.is_nan() { BAD_VALUE } else { *o };
         }
         Ok(())
     }

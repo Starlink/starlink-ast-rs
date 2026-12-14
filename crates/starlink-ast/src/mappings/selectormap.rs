@@ -530,7 +530,7 @@ impl crate::serial::Serializable for SelectorMap {
             node.push_object(&key, reg_node, Some("Region of input space".to_string()));
         }
 
-        if !is_bad(self.badval) {
+        if self.badval != BAD_VALUE {
             node.push_double(
                 "BadVal",
                 self.badval,

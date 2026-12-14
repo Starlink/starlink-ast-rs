@@ -1340,13 +1340,12 @@ impl dyn Mapping {
 // NaN-as-bad protocol: boundary substitution helpers
 // ---------------------------------------------------------------------------
 
-/// Copy `pts`, substituting `BAD_VALUE` (and any other non-finite value) with
-/// `f64::NAN`. Used by [`dyn Mapping::transform_nan_protocol`] to set up the
-/// internal NaN-as-bad protocol once at the boundary of a transform pipeline.
+/// Copy `pts`, substituting `BAD_VALUE` with `f64::NAN`. Used by
+/// [`dyn Mapping::transform_nan_protocol`] to set up the internal NaN-as-bad
+/// protocol once at the boundary of a transform pipeline.
 ///
-/// We substitute *any* non-finite value (matches what [`helpers::is_bad`]
-/// already considers BAD) so that pipelines accepting NaN or ±∞ inputs from
-/// callers behave the same as those receiving the canonical `BAD_VALUE`.
+/// A NaN input is already bad under the protocol and stays NaN. An infinite
+/// input is a number, as it is for [`Mapping::transform`], and is passed on.
 fn substitute_bad_to_nan(pts: &PointSet) -> PointSet {
     use crate::constants::BAD_VALUE;
     let mut out = PointSet::zeros(pts.npoint(), pts.ncoord());
@@ -1355,22 +1354,33 @@ fn substitute_bad_to_nan(pts: &PointSet) -> PointSet {
     let mut out_view = out.view_mut();
     let out_flat: &mut [f64] = out_view.as_slice_mut().expect("PointSet is C-contiguous");
     for (o, &v) in out_flat.iter_mut().zip(in_flat.iter()) {
-        *o = if v == BAD_VALUE || !v.is_finite() {
-            f64::NAN
-        } else {
-            v
-        };
+        *o = if v == BAD_VALUE { f64::NAN } else { v };
     }
     out
 }
 
-/// Replace every `f64::NAN` (and ±∞) value in `pts` with `BAD_VALUE` in
-/// place, as C's `astReplaceNaN` does with AST_REPLACE_NAN set, which C's
-/// `astTransform` applies to every result (mapping.c `astTransform_`). Used
-/// at the output boundary of [`dyn Mapping::transform_nan_protocol`] to
-/// restore the canonical sentinel value before returning to the caller, and
-/// wherever a port follows C through an internal `astTransform`.
+/// Replace every NaN in `pts` with `BAD_VALUE` in place. Used at the output
+/// boundary of [`dyn Mapping::transform_nan_protocol`] to restore the
+/// canonical sentinel before returning to the caller, and by the PolyMap
+/// iterative inverse after each internal transform. An infinite value is a
+/// number and is kept.
 pub(crate) fn substitute_nan_to_bad_in_place(pts: &mut PointSet) {
+    use crate::constants::BAD_VALUE;
+    let mut view = pts.view_mut();
+    let flat: &mut [f64] = view.as_slice_mut().expect("PointSet is C-contiguous");
+    for v in flat.iter_mut() {
+        *v = if v.is_nan() { BAD_VALUE } else { *v };
+    }
+}
+
+/// Replace every value in `pts` that is not finite, NaN or infinite, with
+/// `BAD_VALUE` in place: C's `astReplaceNaN` with AST_REPLACE_NAN set, which
+/// C's `astTransform` applies to every result (mapping.c `astTransform_`).
+/// The resampling and rebinning code, and the grid and quadratic fits that
+/// serve them, apply it to the positions they transform, which they then
+/// turn into pixel indices; C converts a non-finite position to an `int`,
+/// which is undefined.
+pub(crate) fn nonfinite_to_bad_in_place(pts: &mut PointSet) {
     use crate::constants::BAD_VALUE;
     let mut view = pts.view_mut();
     let flat: &mut [f64] = view.as_slice_mut().expect("PointSet is C-contiguous");
@@ -1473,6 +1483,28 @@ pub(crate) fn bad_to_nan<M: Mapping + ?Sized>(
             if *v == crate::constants::BAD_VALUE {
                 *v = f64::NAN;
             }
+        }
+    }
+}
+
+/// Set each NaN that `map` wrote for `npoint` points in direction `forward`
+/// to `BAD_VALUE`: the end of a `transform_into` whose arithmetic can make a
+/// NaN from an infinite input, as C's arithmetic does, since an output never
+/// holds NaN. Only the points and axes the transformation writes are touched.
+pub(crate) fn nan_to_bad<M: Mapping + ?Sized>(
+    map: &M,
+    forward: bool,
+    npoint: usize,
+    out: &mut PointsMut<'_>,
+) {
+    let nout = if forward { map.nout() } else { map.nin() };
+    for axis in out.axes_iter_mut().take(nout) {
+        for v in &mut axis[..npoint] {
+            *v = if v.is_nan() {
+                crate::constants::BAD_VALUE
+            } else {
+                *v
+            };
         }
     }
 }

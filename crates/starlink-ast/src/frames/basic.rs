@@ -6,7 +6,6 @@
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::DynMapping;
-use crate::mappings::helpers::is_bad;
 use crate::serial::{Node, Serializable};
 
 use super::axis::{Axis, FrameAxis};
@@ -932,7 +931,7 @@ impl Frame for BasicFrame {
         let digits = self.digits();
         match self.axis_object(axis)? {
             FrameAxis::Plain(a) => {
-                if is_bad(value) {
+                if crate::mappings::helpers::is_bad_or_nonfinite(value) {
                     return Ok("<bad>".to_string());
                 }
                 let d = a.digits.unwrap_or(digits);

@@ -225,9 +225,12 @@ mod tests {
 
     #[test]
     fn tan_over_large_box_is_not_linear() {
-        // TAN over [-1, 1] rad is highly non-linear.
+        // TAN over a radian of longitude and of native latitude is highly
+        // non-linear. The box stays clear of the native equator, where TAN
+        // overflows to an infinite projected coordinate, whose output range
+        // is then infinite.
         let wm = WcsMap::new(2, WcsProjection::Tan, 1, 2).unwrap();
-        let r = is_map_linear(&wm, &[-1.0, -1.0], &[1.0, 1.0], 0).unwrap();
+        let r = is_map_linear(&wm, &[-1.0, 0.5], &[1.0, 1.5], 0).unwrap();
         assert!(!r);
     }
 

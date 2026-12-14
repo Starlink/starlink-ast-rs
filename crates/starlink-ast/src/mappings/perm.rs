@@ -16,7 +16,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, NodeValue, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::ast_equal;
 use super::unit::UnitMap;
 use super::{DynMapping, Mapping};
 use crate::mappings::SimplifiedRecord;
@@ -1549,7 +1549,9 @@ impl Serializable for PermMap {
         }
 
         // Constants. A bad constant is written unset, so it reads back as
-        // the bad default (permmap.c Dump and Load).
+        // the bad default (permmap.c Dump and Load). Any other value is a
+        // number, an infinite one included: it is written as `inf` or
+        // `-inf`, which the Native reader refuses, as C's does.
         if self.constants.is_empty() {
             nconst = 0;
         }
@@ -1557,7 +1559,7 @@ impl Serializable for PermMap {
         for (i, &c) in self.constants.iter().take(nconst as usize).enumerate() {
             let key = format!("Con{}", i + 1);
             let comment = format!("Constant number {}", i + 1);
-            if is_bad(c) {
+            if c == BAD_VALUE {
                 node.push_unset(&key, NodeValue::String("<bad>".to_string()), Some(comment));
             } else {
                 node.push_double(&key, c, Some(comment));

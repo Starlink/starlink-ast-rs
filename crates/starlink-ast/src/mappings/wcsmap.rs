@@ -783,7 +783,25 @@ impl WcsMap {
     ) -> AstResult<()> {
         let n = lon.len();
         let lat = &mut lat[..n];
+        self.project_slices(lon, lat, fwd, bad, lon_redo)?;
+        // An infinite coordinate is a number, as in C (wcsmap.c Map tests
+        // for AST__BAD only); a NaN its arithmetic makes is bad.
+        for v in lon.iter_mut().chain(lat.iter_mut()) {
+            *v = if v.is_nan() { bad } else { *v };
+        }
+        Ok(())
+    }
 
+    /// The projection of [`project_in_place_with`](WcsMap::project_in_place_with),
+    /// before a NaN result is made bad.
+    fn project_slices(
+        &self,
+        lon: &mut [f64],
+        lat: &mut [f64],
+        fwd: bool,
+        bad: f64,
+        lon_redo: bool,
+    ) -> AstResult<()> {
         // The WcsMap input and output values are normally in radians, but if
         // TPNTan has been cleared they are in degrees; WCSLIB always works in
         // degrees. `factor` scales the WcsMap input into radians
@@ -1127,15 +1145,15 @@ impl Mapping for WcsMap {
     ) -> AstResult<()> {
         crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
         self.check_transformable()?;
-        // Unknown/blank projection acts as identity — pass through all coords.
-        if self.proj == WcsProjection::Unknown {
-            out.copy_from(&pts);
-            return Ok(());
-        }
-        // Every axis passes through, then the longitude and latitude axes are
-        // projected in place.
+        // Every axis passes through, a NaN becoming bad; then, unless the
+        // projection is Unknown (blank), which is the identity, the longitude
+        // and latitude axes are projected in place.
         out.copy_from(&pts);
         let n = pts.npoint();
+        crate::mappings::nan_to_bad(self, forward, n, &mut out);
+        if self.proj == WcsProjection::Unknown {
+            return Ok(());
+        }
         let (olon, olat) = out.axis_pair_mut(self.lonax, self.latax);
         self.project_in_place(
             &mut olon[..n],

@@ -14,7 +14,7 @@ SpecMap: gather the conversion steps of a run of adjacent TimeMaps, normalize
 each for its applied direction, drop no-effect steps and cancel adjacent inverse
 pairs until nothing more goes, then rebuild one TimeMap or a UnitMap.
 
-`TimeMap::map_merge` (`timemap.rs:1405-1412 (fn map_merge)`) delegates to `time_map_merge`
+`TimeMap::map_merge` (`timemap.rs:1409-1416 (fn map_merge)`) delegates to `time_map_merge`
 (`timemap.rs:1252-1302 (fn time_map_merge)`); the helpers are `time_normalized_steps`
 (`timemap.rs:1102-1141 (fn time_normalized_steps)`), `time_steps_cancel`
 (`timemap.rs:1144-1181 (fn time_steps_cancel)`), `time_step_is_no_effect`

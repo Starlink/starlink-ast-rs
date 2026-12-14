@@ -423,14 +423,16 @@ impl Mapping for PcdMap {
             let out1 = &mut out1[..n];
             // Every point takes the arithmetic and a bad one then takes
             // BAD_VALUE, as selects rather than a branch, so the loop
-            // vectorizes.
+            // vectorizes. An infinite coordinate is a number, as in C; a
+            // NaN result is bad.
             for (((o0, o1), &x), &y) in out0.iter_mut().zip(out1.iter_mut()).zip(in0).zip(in1) {
                 let bad = is_bad(x) | is_bad(y);
                 let dx = x - cen0;
                 let dy = y - cen1;
                 let f = 1.0 + disco * (dx * dx + dy * dy);
-                *o0 = if bad { BAD_VALUE } else { dx * f + cen0 };
-                *o1 = if bad { BAD_VALUE } else { dy * f + cen1 };
+                let (r0, r1) = (dx * f + cen0, dy * f + cen1);
+                *o0 = if bad | r0.is_nan() { BAD_VALUE } else { r0 };
+                *o1 = if bad | r1.is_nan() { BAD_VALUE } else { r1 };
             }
         } else {
             // Inverse: remove distortion (SLA_UNPCD approximation)
@@ -451,8 +453,9 @@ impl Mapping for PcdMap {
                 let a = (2.0 * cr2 + 1.0) / (3.0 * cr2 + 1.0);
                 let cr2a2 = cr2 * a * a;
                 let f = (2.0 * cr2a2 * a + 1.0) / (3.0 * cr2a2 + 1.0);
-                out0[i] = if bad { BAD_VALUE } else { dxp * f + cen0 };
-                out1[i] = if bad { BAD_VALUE } else { dyp * f + cen1 };
+                let (r0, r1) = (dxp * f + cen0, dyp * f + cen1);
+                out0[i] = if bad | r0.is_nan() { BAD_VALUE } else { r0 };
+                out1[i] = if bad | r1.is_nan() { BAD_VALUE } else { r1 };
             }
         }
         Ok(())

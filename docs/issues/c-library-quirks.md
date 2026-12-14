@@ -221,6 +221,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan keeps its marks in the public Proxy slot of the Objects it writes](#yamlchan-keeps-its-marks-in-the-public-proxy-slot-of-the-objects-it-writes)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
+- [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -3102,6 +3103,14 @@ If so the same change could go into the C library and the Java port (`~/work/ast
 **Rust behavior (differs from C, not by design):** `try_distribute_into_parallel` in `crates/starlink-ast/src/mappings/winmap_merge.rs` takes the lower neighbor only if it is a parallel CmpMap, else the upper one if parallel, and otherwise falls through to the swaps.
 The simplify corpus passes with it.
 `PLAN.md` §6 row "WinMap's merge picks a neighbouring CmpMap differently from C" tracks it; whichever rule is kept, the two sides should end up the same.
+
+### SkyAxis `AxisIn` never returns for an infinite angle
+
+`skyaxis.c` `AxisIn` (:1007) moves a value into the interval it tests by subtracting or adding 2π until it lies there.
+An infinite value is unchanged by either, so the loop never ends; a finite value too large for 2π to change it (beyond about 1e17) loops for ever in the same way.
+`AxisIn` is how a Region on a SkyFrame (a Box, Interval or PointList, for example) decides whether a longitude is inside, so transforming an infinite longitude through such a Region hangs the C library, once an infinite coordinate is a number rather than bad.
+The port's `axis_in` (`crates/starlink-ast/src/frames/skyaxis.rs`) takes an infinite angle to be in no range; it keeps C's loop for a large finite value.
+A fix in C would test the value with `astISFINITE` first, or reduce it with `fmod`.
 
 ## Addressed here, and not going upstream
 

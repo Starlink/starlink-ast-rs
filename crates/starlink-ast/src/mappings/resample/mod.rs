@@ -30,7 +30,7 @@ pub(crate) mod kernels;
 use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::mappings::{DynMapping, Mapping, substitute_nan_to_bad_in_place};
+use crate::mappings::{DynMapping, Mapping, nonfinite_to_bad_in_place};
 use crate::pixel::PixelValue;
 
 use kernels::Builtin;
@@ -895,7 +895,7 @@ impl<T: PixelValue> Resampler<'_, '_, T> {
                 }
             }
             let mut pset_in = self.map.transform(&pset_out, false)?;
-            substitute_nan_to_bad_in_place(&mut pset_in);
+            nonfinite_to_bad_in_place(&mut pset_in);
             let v = pset_in.view();
             for (coord_in, column) in coords.iter_mut().enumerate() {
                 for (point, c) in column.iter_mut().enumerate() {
