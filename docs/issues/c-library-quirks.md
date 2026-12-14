@@ -223,6 +223,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan reports an invalid NULL Object for some Objects it cannot write](#yamlchan-reports-an-invalid-null-object-for-some-objects-it-cannot-write)
 - [A YamlChan write leaves a mark on a CmpMap that changes a later write](#a-yamlchan-write-leaves-a-mark-on-a-cmpmap-that-changes-a-later-write)
+- [YamlChan matches an `affine` or `rotate3d` among Mappings in parallel](#yamlchan-matches-an-affine-or-rotate3d-among-mappings-in-parallel)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 
@@ -3044,9 +3045,9 @@ C location: `yamlchan.c` `FindDivide` (:3092), at the reference branch d1d070fb.
 `FindDivide` takes four Mappings in series to be a divide if the first is a PermMap of `n` inputs and `2n` outputs, the second a parallel CmpMap, the third a PermMap of `2m` inputs and outputs and the fourth `m` MathMaps equal to its reference `q=p/r`, but it tests only the numbers of inputs and outputs of the two PermMaps, not that the first copies its inputs to both halves and the third interleaves the outputs of the two operands.
 A chain whose first PermMap gives the numerator the inputs swapped (outputs `2, 1, 1, 2` of two inputs) is written as the `divide` of the same operands, which transforms points differently from the chain, and reads back so.
 A probe built on `divide_of` of `ast_tester/testyamlchan.c`, with that PermMap, gives AST's (0.714, 0.16) at (0.5, 1.25) and the read-back divide's (0.286, 0.4).
-No write-oracle case holds such a chain yet.
+The write-oracle cases `divide-wrong-fork` (outputs `2, 1, 1, 2`) and `divide-wrong-interleave` (an interleave that keeps the operands' outputs in order) hold such chains, which C writes as `divide`s.
 
-**Rust behavior:** not yet ported; `FindDivide` is ported with the other pattern matchers.
+**Rust behavior (mirrors C):** the port tests the two PermMaps by their sizes alone, in two functions of their own (`is_fork` and `is_interleave` in `asdf/write/patterns.rs`), so that a C fix is a change to them; both cases compare byte for byte.
 
 ### YamlChan would pass a NULL key to `strlen` writing a string in a sequence
 
@@ -3074,7 +3075,23 @@ The mark records the result for the CmpMap's direction at the time, but it is co
 So an affine CmpMap (a MatrixMap then a ShiftMap) written once while inverted and then inverted back is written as a `compose` of an `affine` and a `concatenate` of shifts (`notasdf-affine-after-inverted-write`), where the same CmpMap never written before is written as one `affine` (`affine-bare`).
 A write also sets `IsSimp` on an inverted ChebyMap (`chebymap-1d-inverted`), which the dump does show; no other written Object's dump changes, and a second write gives the same bytes as the first for every case.
 
-**Rust behavior:** not yet ported; the case is `input=built`, since no Native dump carries the mark.
+**Rust behavior (differs from C after a write):** within one write the port behaves as C does, passing the mark down with each component, but a write leaves nothing in the Object, so the port writes `notasdf-affine-after-inverted-write` as one `affine`; the case is `input=built`, since no Native dump carries the mark, and is in `WRITE_ORACLE_EXCLUDED` of `crates/starlink-ast/tests/test_yamlchan_write.rs`, whose companion test fails when it gives C's document.
+
+### YamlChan matches an `affine` or `rotate3d` among Mappings in parallel
+
+C location: `yamlchan.c` `FindAffine` (:2664) and `FindRotate3d` (:2901), called from `IsAsdfTransform` (:5946), at the reference branch d1d070fb.
+
+`IsAsdfTransform` lists the Mappings a CmpMap combines in its own kind, series or parallel, and passes the list and its kind to the three finders, but only `FindDivide` tests that the list is in series.
+`FindAffine` takes a MatrixMap followed by a ShiftMap, and `FindRotate3d` a SphMap, a MatrixMap and a SphMap, wherever they sit in the list, and each builds a series CmpMap of them to stand for the transform.
+So a parallel CmpMap of a 2-by-2 MatrixMap and a ShiftMap of two axes, four inputs to four outputs, is written as one `affine` of two (`affine-parallel-chain-named`, inside a longer parallel chain), and a parallel chain of a SphMap, a MatrixMap and a SphMap as one `rotate3d` (`rotate3d-parallel`); each transforms points differently from the CmpMap.
+When the MatrixMap has a different number of outputs from the ShiftMap's inputs, the series CmpMap cannot be built and the write fails with `AST__INNCO` (`affine-parallel-3-outputs`).
+
+Two smaller effects of the same code:
+
+- A CmpMap that is wholly one such sequence is written as the transform of the series CmpMap built for it, which has no ID, so the transform is not named after the CmpMap (`affine-bare-id`), where a CmpMap holding the sequence among other Mappings gives its name to the outer transform (`affine-in-chain-id`).
+- `IsAsdfTransform` sets the Invert of the CmpMap standing for a sequence to the flag the list holds for the sequence's first Mapping, 1 for a `rotate3d`, whose first SphMap is inverted; `WriteProxyAffine` and `WriteProxyRotate3d` ignore that Invert, so no document shows it (`rotate3d-in-chain`, `affine-inverted-matrix-in-chain`).
+
+**Rust behavior (mirrors C):** the port's finders (`asdf/write/patterns.rs`) do not test the kind of the list, give the same `AST__INNCO` message, write the transform of a whole CmpMap with the name given to the writer and not the CmpMap's, and keep the first Mapping's flag; every case above compares byte for byte.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 
