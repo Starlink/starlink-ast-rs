@@ -1909,6 +1909,131 @@ fn gauss_jordan_inverse_array(m: &Array2<f64>) -> AstResult<Array2<f64>> {
     Ok(Array2::from_shape_vec((n, n), inv).expect("an n by n inverse"))
 }
 
+/// The determinant of a matrix that has none, as C's `NODET`.
+const NODET: f64 = BAD_VALUE / 2.0;
+
+/// The axes about which the three Euler angles of
+/// [`MatrixMap::mtr_euler`] rotate, in turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EulerOrder {
+    /// The first, second and third axes.
+    // C: order 0.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Xyz,
+    /// The first, third and first axes.
+    // C: order 1.
+    Xzx,
+}
+
+impl MatrixMap {
+    /// The determinant of the forward matrix: 1 for a unit matrix, the
+    /// product of the diagonal for a diagonal one, and for a full one the
+    /// determinant found in inverting it, or [`NODET`] if it is not square,
+    /// holds a bad element or is singular.
+    // C: GetDet (matrixmap.c:1227), whose determinant is the one InvertMatrix
+    // (matrixmap.c:1556) finds for the storage form; C caches it.
+    fn determinant(&self) -> f64 {
+        match self.form {
+            MatrixForm::Unit => 1.0,
+            MatrixForm::Diagonal => self.f_matrix.iter().product(),
+            MatrixForm::Full => {
+                if self.nrow != self.ncol || self.f_matrix.contains(&BAD_VALUE) {
+                    return NODET;
+                }
+                let mut a = self.f_matrix.clone();
+                let mut y = vec![0.0; self.nrow];
+                match crate::pal::dmat_det(self.nrow, &mut a, &mut y) {
+                    (true, det) => det,
+                    (false, _) => NODET,
+                }
+            }
+        }
+    }
+
+    /// The three Euler angles, in radians, of the rotation this MatrixMap
+    /// applies, if it is a rotation of three axes: a 3x3 matrix whose
+    /// determinant is 1 and whose rows are orthonormal, each within 1e-5.
+    ///
+    /// The angles are the rotations of the coordinate system, about the axes
+    /// `order` names in turn, that give the transformation the MatrixMap
+    /// applies in the direction its Invert says; a rotation is positive when
+    /// the system rotates anti-clockwise as seen looking towards the origin
+    /// from the positive side of its axis.
+    /// `None` if the MatrixMap is not such a rotation, and for
+    /// [`EulerOrder::Xyz`] also if the rotation about the second axis is a
+    /// right angle in the positive sense.
+    // C: the protected astMtrEuler (matrixmap.c:4505), with "order" 0 or 1.
+    // C expands the matrix to the full form before it tests the form, so its
+    // tests of the unit and diagonal forms are never reached, and only the
+    // test of the full form is ported. The 1e-5 tolerances are C's. The
+    // comparisons are C's, whose outcome for a NaN they keep.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    pub(crate) fn mtr_euler(&self, order: EulerOrder) -> Option<[f64; 3]> {
+        if self.nin() != 3 || self.nout() != 3 {
+            return None;
+        }
+        if !((self.determinant() - 1.0).abs() < 1.0e-5) {
+            return None;
+        }
+        let m = self.expanded(self.inverted)?;
+
+        // The matrix must be orthogonal: its product with its transpose is
+        // the unit matrix.
+        for row in 0..3 {
+            for col in 0..3 {
+                let sum: f64 = (0..3).map(|i| m[[row, i]] * m[[col, i]]).sum();
+                let off = if row == col { sum - 1.0 } else { sum };
+                if off.abs() > 1.0e-5 {
+                    return None;
+                }
+            }
+        }
+
+        // `e(j, i)` is the element of row j and column i, from 1.
+        let e = |j: usize, i: usize| m[[j - 1, i - 1]];
+        match order {
+            EulerOrder::Xyz => {
+                if e(3, 1) < 1.0 {
+                    if e(3, 1) > -1.0 {
+                        Some([
+                            crate::math::atan2(-e(3, 2), e(3, 3)),
+                            crate::math::asin(e(3, 1)),
+                            crate::math::atan2(-e(2, 1), e(1, 1)),
+                        ])
+                    } else {
+                        Some([
+                            -crate::math::atan2(e(1, 2), e(2, 2)),
+                            -std::f64::consts::FRAC_PI_2,
+                            0.0,
+                        ])
+                    }
+                } else {
+                    None
+                }
+            }
+            EulerOrder::Xzx => {
+                if e(1, 1) < 1.0 {
+                    if e(1, 1) > -1.0 {
+                        Some([
+                            crate::math::atan2(e(1, 3), e(1, 2)),
+                            crate::math::acos(e(1, 1)),
+                            crate::math::atan2(e(3, 1), -e(2, 1)),
+                        ])
+                    } else {
+                        Some([
+                            -crate::math::atan2(e(2, 3), e(3, 3)),
+                            std::f64::consts::PI,
+                            0.0,
+                        ])
+                    }
+                } else {
+                    Some([crate::math::atan2(e(2, 3), e(3, 3)), 0.0, 0.0])
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2053,5 +2178,108 @@ mod split_inputs_tests {
         // An output whose only element is bad depends on nothing.
         let m = MatrixMap::new(array![[BAD_VALUE, 0.0], [0.0, 2.0]]).unwrap();
         assert_eq!(m.mtr_split_inputs(&[0]), None);
+    }
+
+    /// The MatrixMap of the rotation `pal::deuler` gives for `order` and
+    /// `angles`, in radians.
+    fn euler_matrix(order: &str, angles: [f64; 3]) -> MatrixMap {
+        let m = crate::pal::deuler(order, angles[0], angles[1], angles[2]);
+        MatrixMap::new(Array2::from_shape_vec((3, 3), m.concat()).unwrap()).unwrap()
+    }
+
+    fn assert_angles(got: Option<[f64; 3]>, want: [f64; 3]) {
+        let got = got.expect("a rotation");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-12, "{got:?} is not {want:?}");
+        }
+    }
+
+    #[test]
+    fn mtr_euler_gives_back_the_angles_of_a_rotation() {
+        // The angles of the matrix palDeuler builds for the same axes, for
+        // angles inside the ranges the formulae give: the first and third in
+        // (-pi, pi], the second in (0, pi) about the third axis and in
+        // (-pi/2, pi/2) about the second.
+        for angles in [[0.3, 1.1, -2.0], [-2.5, 0.2, 0.7], [1.0, 3.0, 3.1]] {
+            assert_angles(
+                euler_matrix("xzx", angles).mtr_euler(EulerOrder::Xzx),
+                angles,
+            );
+        }
+        for angles in [[0.3, 1.1, -2.0], [-2.5, -0.2, 0.7], [1.0, 1.5, 3.1]] {
+            assert_angles(
+                euler_matrix("xyz", angles).mtr_euler(EulerOrder::Xyz),
+                angles,
+            );
+        }
+    }
+
+    #[test]
+    fn mtr_euler_of_an_inverted_matrixmap_is_that_of_the_inverse() {
+        // The rotation the returned angles give is the transpose of the
+        // forward matrix.
+        let mut map = euler_matrix("xzx", [0.3, 1.1, -2.0]);
+        let forward = map.expanded(false).unwrap();
+        map.invert();
+        let angles = map.mtr_euler(EulerOrder::Xzx).unwrap();
+        let back = euler_matrix("xzx", angles).expanded(false).unwrap();
+        for i in 0..3 {
+            for j in 0..3 {
+                assert!((back[[i, j]] - forward[[j, i]]).abs() < 1e-12);
+            }
+        }
+        assert!((angles[1] - 1.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mtr_euler_at_the_ends_of_the_range_of_the_second_angle() {
+        // No rotation about the third axis: one rotation about the first.
+        assert_angles(
+            euler_matrix("x", [0.4, 0.0, 0.0]).mtr_euler(EulerOrder::Xzx),
+            [0.4, 0.0, 0.0],
+        );
+        let unit = MatrixMap::diagonal(3, 3, &[1.0, 1.0, 1.0]).unwrap();
+        assert_angles(unit.mtr_euler(EulerOrder::Xzx), [0.0, 0.0, 0.0]);
+        // A half turn about the third axis.
+        let half = MatrixMap::diagonal(3, 3, &[-1.0, -1.0, 1.0]).unwrap();
+        assert_angles(
+            half.mtr_euler(EulerOrder::Xzx),
+            [0.0, std::f64::consts::PI, 0.0],
+        );
+        // A quarter turn about the second axis, negative and positive.
+        assert_angles(
+            euler_matrix("y", [-std::f64::consts::FRAC_PI_2, 0.0, 0.0]).mtr_euler(EulerOrder::Xyz),
+            [0.0, -std::f64::consts::FRAC_PI_2, 0.0],
+        );
+        let quarter =
+            MatrixMap::new(array![[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]).unwrap();
+        assert_eq!(quarter.mtr_euler(EulerOrder::Xyz), None);
+    }
+
+    #[test]
+    fn mtr_euler_refuses_what_is_not_a_rotation_of_three_axes() {
+        // Scaled: the determinant is 8.
+        let scaled = MatrixMap::diagonal(3, 3, &[2.0, 2.0, 2.0]).unwrap();
+        assert_eq!(scaled.mtr_euler(EulerOrder::Xzx), None);
+        // A reflection: the determinant is -1.
+        let reflection = MatrixMap::diagonal(3, 3, &[-1.0, 1.0, 1.0]).unwrap();
+        assert_eq!(reflection.mtr_euler(EulerOrder::Xzx), None);
+        // A shear: the determinant is 1, but the rows are not orthogonal.
+        let shear =
+            MatrixMap::new(array![[1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]).unwrap();
+        assert_eq!(shear.mtr_euler(EulerOrder::Xzx), None);
+        // Within 1e-5 of a rotation is a rotation.
+        let near = MatrixMap::diagonal(3, 3, &[1.0 + 2e-6, 1.0, 1.0]).unwrap();
+        assert!(near.mtr_euler(EulerOrder::Xzx).is_some());
+        // Not three axes.
+        let two = MatrixMap::diagonal(2, 2, &[1.0, 1.0]).unwrap();
+        assert_eq!(two.mtr_euler(EulerOrder::Xzx), None);
+        let rect = MatrixMap::diagonal(3, 2, &[1.0, 1.0]).unwrap();
+        assert_eq!(rect.mtr_euler(EulerOrder::Xzx), None);
+        // A singular matrix has no determinant.
+        let singular =
+            MatrixMap::new(array![[1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]).unwrap();
+        assert_eq!(singular.determinant(), NODET);
+        assert_eq!(singular.mtr_euler(EulerOrder::Xzx), None);
     }
 }

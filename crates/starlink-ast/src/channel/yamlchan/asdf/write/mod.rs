@@ -31,8 +31,11 @@
 //!   A CmpMap whose match fails passes it to each component that is a CmpMap,
 //!   and through them to every CmpMap nested in it by CmpMaps alone; a
 //!   Mapping of any other class passes [`Proxy::Unset`] to what it holds.
-//!   The left-nested chain of CmpMaps built after a successful match carries
-//!   it on each CmpMap of the chain, but not on the Mappings the chain joins.
+//!   After a successful match the chain of transforms of the Mappings the
+//!   CmpMap applies is written directly, with no CmpMap to carry it, and
+//!   each Mapping it joins is written as [`Proxy::Unset`].
+//!   A CmpMap that is wholly one sequence whose transform cannot be written
+//!   passes [`Proxy::Unset`] to its components, which are matched in turn.
 //! - [`Proxy::Unset`] is every other Mapping.
 //!
 //! A Mapping to be written with a different Invert from its own, as a
@@ -83,9 +86,18 @@
 //! The deepest Mapping of each shape the limit admits is written within
 //! 512 KiB of stack, half of a 1 MiB thread stack, in an unoptimized build
 //! on macOS aarch64 (the tests run them there): the writers need about
-//! 3.3 KiB a level for a CmpMap, and the emission layer about 2 KiB a level
-//! for the rest, a TranMap whose inverse Mapping is the next TranMap and
-//! the levels built in loops among them.
+//! 3.3 KiB a level for a CmpMap, 434 KiB for the deepest chain of CmpMaps
+//! and 449 KiB for the deepest ending in a Mapping written with levels below
+//! its own, and the emission layer about 2 KiB a level for the rest, a
+//! TranMap whose inverse Mapping is the next TranMap, the chain a CmpMap
+//! holding a sequence written as one transform is written as, and the
+//! levels built in loops among them.
+//!
+//! A CmpMap holding such a sequence among other Mappings is written as the
+//! chain of `compose`s or `concatenate`s of the Mappings it applies that C
+//! builds as new CmpMaps and writes, built here in a loop, the levels of the
+//! chain counted as C's recursion through it counts them
+//! ([`Writer::write_mapping_below`]).
 
 // C: yamlchan.c at d1d070fb. `write_object` is the ASDF branch of `Write`
 // (:2159-2191) for a Mapping. The writer of a Mapping and the writers of its
@@ -119,7 +131,11 @@
 //   down; it does not descend through a Mapping of another class (a TranMap
 //   holding a CmpMap). After a successful match `IsAsdfTransform` sets it on
 //   each new CmpMap of the chain it builds, whose other Mappings are those
-//   of the flattened list and keep their own Proxy. An Object the port
+//   of the flattened list and keep their own Proxy, which within one write
+//   is none, as a CmpMap is matched before any CmpMap inside it is
+//   written. The port writes the
+//   chain without building it, and writes each Mapping of the list with no
+//   Proxy. An Object the port
 //   writes shares no part with another, so within one write C reaches a
 //   stamped CmpMap only through the CmpMap that stamped it, and passing
 //   `Proxy::NotAsdf` down with each component gives the same result with no
@@ -151,7 +167,8 @@ use crate::channel::yamlchan::emit::write_values;
 use crate::constants::MAX_YAML_WRITE_NESTING;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::KeyMap;
-use crate::mappings::Mapping;
+use crate::mappings::{DynMapping, Mapping};
+use std::rc::Rc;
 
 /// What the writers know about a Mapping that is not part of the Mapping.
 // C: the value of the Object's Proxy attribute as the writer sees it.
@@ -201,11 +218,57 @@ pub(crate) enum Part<'a> {
     Mapping(MapRef<'a>),
     /// The KeyMap of a transform already written.
     KeyMap(Tree),
-    /// What the writer of a Mapping gave for a custom inverse written before
-    /// the writer it is given to needs it: its KeyMap, `None` if ASDF
-    /// cannot hold it, or the error that writing it gave, which that writer
-    /// gives when it comes to write the inverse.
-    Written(Box<AstResult<Option<Tree>>>),
+    /// A custom inverse written before the writer it is given to needs it.
+    Written(Rc<Ahead<'a>>),
+}
+
+/// A Mapping written as a custom inverse before the writer it is given to
+/// needs it, and what writing it gave: its KeyMap, `None` if ASDF cannot
+/// hold it, or the error that writing it gave, which that writer gives when
+/// it comes to write the inverse.
+///
+/// It was written with no name, as a custom inverse is; given a name, it is
+/// written again with that name, as it would have been had it not been
+/// written ahead.
+pub(crate) struct Ahead<'a> {
+    /// The Mapping, with the Invert it is written with: borrowed, or a copy
+    /// if its Invert is not the one it is written with.
+    map: Result<&'a dyn Mapping, DynMapping>,
+    /// What the writer of a Mapping gave for it, with no name.
+    result: AstResult<Option<Tree>>,
+}
+
+impl<'a> Ahead<'a> {
+    /// `map`, of which nothing is known, written now as a custom inverse.
+    pub(crate) fn write(w: &mut Writer, map: Result<&'a dyn Mapping, DynMapping>) -> Rc<Self> {
+        let result = {
+            let held = match &map {
+                Ok(map) => *map,
+                Err(map) => map.as_ref(),
+            };
+            w.write_mapping(MapRef::new(held), None, None)
+        };
+        Rc::new(Ahead { map, result })
+    }
+
+    /// The transform of the Mapping, named `name` if a name is given.
+    pub(crate) fn transform(
+        ahead: Rc<Self>,
+        w: &mut Writer,
+        name: Option<&str>,
+    ) -> AstResult<Option<Tree>> {
+        if name.is_some() {
+            let held = match &ahead.map {
+                Ok(map) => *map,
+                Err(map) => map.as_ref(),
+            };
+            return w.write_mapping(MapRef::new(held), None, name);
+        }
+        match Rc::try_unwrap(ahead) {
+            Ok(ahead) => ahead.result,
+            Err(shared) => shared.result.clone(),
+        }
+    }
 }
 
 /// The custom inverse of a transform: none, a Mapping whose forward
@@ -287,6 +350,30 @@ impl Writer {
         name: Option<&str>,
     ) -> AstResult<Option<Tree>> {
         (self.write_mapping)(self, map, mapinv, name)
+    }
+
+    /// The KeyMap of the ASDF transform of `map`, as
+    /// [`write_mapping`](Self::write_mapping) gives it, for a Mapping held
+    /// `levels` levels below the Mapping being written by transforms built
+    /// without a call of the writer of a Mapping for each: counted as that
+    /// many calls more.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Yaml`] if the calls would nest more deeply than
+    /// [`MAX_YAML_WRITE_NESTING`].
+    pub(crate) fn write_mapping_below(
+        &mut self,
+        levels: usize,
+        map: MapRef<'_>,
+        mapinv: Inverse<'_>,
+        name: Option<&str>,
+    ) -> AstResult<Option<Tree>> {
+        self.check_nesting(levels.saturating_add(1))?;
+        self.depth += levels;
+        let ret = self.write_mapping(map, mapinv, name);
+        self.depth -= levels;
+        ret
     }
 
     /// Check that `levels` more levels of transforms, inside those the calls

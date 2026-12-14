@@ -15,7 +15,7 @@
 // `Store0I` (:13846), `Store1D` (:13886), `Store1I` (:13931), `StoreKeyMap`
 // (:14432) and `GetName` (:5099). C's NULL KeyMap is `None`.
 
-use super::{Inverse, Part, Tree, Writer};
+use super::{Ahead, Inverse, Part, Tree, Writer};
 use crate::channel::yamlchan::emit::{QUOTE_SUFFIX, SEQ_SUFFIX, TAG_SUFFIX, YAMLSEQ, YAMLTAG};
 use crate::channel::yamlchan::tree::{ASTROPY_TAG, STSCI_TAG};
 use crate::error::AstResult;
@@ -205,7 +205,7 @@ pub(super) fn start_asdf_transform(
         None => return Ok(Some(ret)),
         Some(Part::Mapping(map)) => w.write_mapping(map, None, None)?,
         Some(Part::KeyMap(km)) => Some(km),
-        Some(Part::Written(written)) => (*written)?,
+        Some(Part::Written(ahead)) => Ahead::transform(ahead, w, None)?,
     };
     store_keymap(Some(ret), "inverse", km)
 }

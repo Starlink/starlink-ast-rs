@@ -29,7 +29,7 @@ use super::tree::{
     start_asdf_keymap, start_asdf_transform, store_0c, store_0d, store_0i, store_1d, store_1i,
     store_keymap, tags,
 };
-use super::{Inverse, MapRef, Part, Proxy, Tree, Writer};
+use super::{Ahead, Inverse, MapRef, Part, Proxy, Tree, Writer};
 use crate::channel::yamlchan::emit::YAMLSEQ;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -98,7 +98,7 @@ fn part_keymap(w: &mut Writer, part: Part<'_>, name: Option<&str>) -> AstResult<
     match part {
         Part::KeyMap(km) => Ok(Some(km)),
         Part::Mapping(map) => w.write_mapping(map, None, name),
-        Part::Written(written) => *written,
+        Part::Written(ahead) => Ahead::transform(ahead, w, name),
     }
 }
 

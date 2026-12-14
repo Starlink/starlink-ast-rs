@@ -47,9 +47,9 @@ use super::leaf::{
     write_asdf_polynomial, write_asdf_projection, write_asdf_remap_axes, write_asdf_rotate3d,
     write_asdf_scale, write_asdf_shift, write_asdf_spherical_cartesian,
 };
-use super::patterns::is_asdf_transform;
+use super::patterns::{Matched, is_asdf_transform, write_chain};
 use super::tree::get_name;
-use super::{Inverse, MapRef, Part, Proxy, Tree, Writer, null_object_error};
+use super::{Ahead, Inverse, MapRef, Part, Proxy, Tree, Writer, null_object_error};
 use crate::channel::yamlchan::asdf::{DD2R, DR2D, c_int, check_ncoord};
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -58,6 +58,7 @@ use crate::mappings::{
     ChebyMap, CmpMap, Composition, DynMapping, Mapping, MatrixMap, PermMap, PolyMap, PolyTerm,
     ShiftMap, SphMap, TranMap, UnitMap, WcsMap, WinMap, ZoomMap,
 };
+use std::rc::Rc;
 
 /// The key of the associated KeyMap entry naming the ASDF transform a
 /// Mapping stands in for.
@@ -86,7 +87,7 @@ fn keymap_part<'a>(km: Option<Tree>) -> AstResult<Part<'a>> {
 /// else a clone with that Invert and `map`'s ID.
 // C sets the Invert of the Mapping itself for the duration of the write,
 // which keeps its ID; a clone does not inherit one.
-fn oriented(map: &dyn Mapping, invert: bool) -> Option<DynMapping> {
+pub(super) fn oriented(map: &dyn Mapping, invert: bool) -> Option<DynMapping> {
     (map.is_inverted() != invert).then(|| {
         let mut copy = map.clone_box();
         copy.set_invert(invert);
@@ -103,7 +104,7 @@ fn duplicate<'a>(mapinv: &Inverse<'a>) -> Inverse<'a> {
     mapinv.as_ref().map(|part| match part {
         Part::Mapping(map) => Part::Mapping(*map),
         Part::KeyMap(km) => Part::KeyMap(km.clone()),
-        Part::Written(written) => Part::Written(written.clone()),
+        Part::Written(ahead) => Part::Written(Rc::clone(ahead)),
     })
 }
 
@@ -187,7 +188,7 @@ fn write_other_mapping(
 // so that its work is outside the stack frame of `write_mapping`, which
 // recurses once for each level of a CmpMap.
 #[inline(never)]
-fn write_proxy(
+pub(super) fn write_proxy(
     w: &mut Writer,
     map: MapRef<'_>,
     mapinv: &Inverse<'_>,
@@ -346,14 +347,24 @@ fn write_proxy_fitswcs_imaging(
     write_asdf_fitswcs_imaging(w, &crpix, &crval, &cdelt, &pc, proj, mapinv, name)
 }
 
-/// The `compose` or `concatenate` of the two components of the CmpMap
-/// `map`, unless one ASDF transform describes it.
+/// The CmpMap `map`, of which `proxy` is what is known, as the one ASDF
+/// transform it is a sequence of Mappings of, as a chain of transforms if it
+/// holds such sequences among other Mappings, or else as the `compose` or
+/// `concatenate` of its two components.
 ///
-/// The components that are CmpMaps are written knowing that they too match
-/// no pattern of an ASDF transform.
-// C: WriteCmpMap (:16525). `IsAsdfTransform` matched nothing, and after it
-// `SetNotAsdf` has stamped every CmpMap reached through CmpMaps from `map`
-// (or `map` was stamped already, and they with it).
+/// After a failed match the components that are CmpMaps are written
+/// knowing that they too match nothing.
+/// A CmpMap that is one sequence whose transform cannot be written, a
+/// `divide` whose transforms cannot be, is written as the `compose` or
+/// `concatenate` of its components, and those that are CmpMaps are matched
+/// in their turn.
+// C: WriteCmpMap (:16525) with what IsAsdfTransform (:5946) does with what
+// it finds. After a failed match `SetNotAsdf` (:12545) has stamped every
+// CmpMap reached through CmpMaps from `map` (or `map` was stamped already,
+// and they with it); after a match of the whole whose transform gives NULL,
+// nothing is stamped and C writes `map` itself, as the clone in `newmap`.
+// The transform of the whole is given `name`, not the name of `map`, as C's
+// WriteProxy names it from the new CmpMap.
 fn write_cmpmap(
     w: &mut Writer,
     map: &CmpMap,
@@ -361,9 +372,11 @@ fn write_cmpmap(
     mapinv: Inverse<'_>,
     name: Option<&str>,
 ) -> AstResult<Option<Tree>> {
-    if let Some(ret) = is_asdf_transform(w, map, proxy, &mapinv, name)? {
-        return Ok(Some(ret));
-    }
+    let mut mapinv = mapinv;
+    let components = match write_matched(w, map, proxy, &mut mapinv, name)? {
+        Matching::Written(ret) => return Ok(ret),
+        Matching::Components(components) => components,
+    };
     let (parts, kind) = map.decompose();
     let held1 = oriented(parts.map1, parts.invert1);
     let held2 = oriented(parts.map2, parts.invert2);
@@ -371,7 +384,7 @@ fn write_cmpmap(
     let map2 = held2.as_deref().unwrap_or(parts.map2);
     let not_asdf = |m: &dyn Mapping| {
         if m.as_any().is::<CmpMap>() {
-            Proxy::NotAsdf
+            components
         } else {
             Proxy::Unset
         }
@@ -388,6 +401,43 @@ fn write_cmpmap(
     match kind {
         Composition::Series => write_asdf_compose(w, map1, map2, mapinv, name),
         Composition::Parallel => write_asdf_concatenate(w, map1, map2, mapinv, name),
+    }
+}
+
+/// What [`write_matched`] did with a CmpMap.
+enum Matching {
+    /// It wrote the CmpMap, as this.
+    Written(Option<Tree>),
+    /// The CmpMap is to be written as the `compose` or `concatenate` of its
+    /// components, those that are CmpMaps with this known of them.
+    Components(Proxy),
+}
+
+/// Find the sequences of Mappings in the CmpMap `map`, of which `proxy` is
+/// what is known, and write `map` as what they make of it, if they make
+/// it more than the `compose` or `concatenate` of its components; `mapinv`
+/// is taken if it is written.
+///
+/// Not inlined, so that its work is outside the stack frame of
+/// [`write_cmpmap`], which recurses once for each level of a CmpMap.
+#[inline(never)]
+fn write_matched(
+    w: &mut Writer,
+    map: &CmpMap,
+    proxy: Proxy,
+    mapinv: &mut Inverse<'_>,
+    name: Option<&str>,
+) -> AstResult<Matching> {
+    match is_asdf_transform(map, proxy)? {
+        Matched::Nothing => Ok(Matching::Components(Proxy::NotAsdf)),
+        Matched::Chain(chain) => {
+            let name = get_name(w, name, map);
+            write_chain(w, *chain, mapinv.take(), name).map(Matching::Written)
+        }
+        Matched::Whole(whole) => match write_proxy(w, MapRef::new(whole.as_ref()), mapinv, name)? {
+            Some(ret) => Ok(Matching::Written(Some(ret))),
+            None => Ok(Matching::Components(Proxy::Unset)),
+        },
     }
 }
 
@@ -428,10 +478,12 @@ fn write_tranmap(
 // class; the writer it is given to gives what writing it gave when it comes
 // to write it, so the outcome, its errors included, is C's.
 #[inline(never)]
-fn write_tranmap_inverse(w: &mut Writer, map2: &dyn Mapping, invert2: bool) -> Part<'static> {
-    let held2 = oriented(map2, !invert2);
-    let map2 = held2.as_deref().unwrap_or(map2);
-    Part::Written(Box::new(w.write_mapping(MapRef::new(map2), None, None)))
+fn write_tranmap_inverse<'a>(w: &mut Writer, map2: &'a dyn Mapping, invert2: bool) -> Part<'a> {
+    let held2 = match oriented(map2, !invert2) {
+        Some(copy) => Err(copy),
+        None => Ok(map2),
+    };
+    Part::Written(Ahead::write(w, held2))
 }
 
 /// An `identity` of the axes of the UnitMap `map`.

@@ -189,7 +189,7 @@ fn divided(mapa: Nested, mapb: Nested) -> AstResult<Nested> {
 
 /// The MathMap that divides its first input by its second, simplified with
 /// no other MathMap.
-fn division_map() -> AstResult<MathMap> {
+pub(super) fn division_map() -> AstResult<MathMap> {
     let mut mm = MathMap::new(2, 1, &DIVIDE_1D_FWD, &DIVIDE_1D_INV)?;
     mm.set_simp_fi(false);
     mm.set_simp_if(false);

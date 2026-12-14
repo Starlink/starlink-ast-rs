@@ -115,16 +115,24 @@ pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
 /// A Mapping whose levels would be more than this fails to write with
 /// `ErrorCode::Yaml` and nothing written.
 ///
+/// A CmpMap holding a sequence of Mappings written as one transform is
+/// written as a chain of the Mappings it applies, a level for each, however
+/// shallow the CmpMap.
+///
 /// It is three more than [`MAX_YAML_MAPPING_NESTING`], the three levels a
-/// WcsMap of three axes adds below its own, so a Mapping that a
-/// [`YamlChan`](crate::YamlChan) reads, nested within that limit, is not
-/// refused for its nesting unless it holds a ShiftMap, ZoomMap, WinMap or
-/// WcsMap of more axes or a PermMap of many runs.
+/// WcsMap of three axes adds below its own.
+/// That does not make every Mapping a [`YamlChan`](crate::YamlChan) read
+/// builds writable: a read builds no WcsMap of three axes, and it builds
+/// Mappings written with more levels than they nest, such as the PermMap of
+/// a `remap_axes` that drops inputs, the Mapping of a `constant` of three or
+/// more inputs, and the ZoomMap, ShiftMap or WinMap an `affine` of many axes
+/// simplifies to, which deep in a chain nested to that limit pass this one.
 /// The deepest Mappings this limit admits, of each of the shapes above, have
 /// their tree built, emitted and dropped, and are themselves dropped, within
 /// 512 KiB of stack, half of a 1 MiB thread stack, in an unoptimized build
 /// on macOS aarch64: about 3.3 KiB a level for a CmpMap, the most of any
-/// shape, and 440 KiB for the deepest chain of CmpMaps.
+/// shape, 434 KiB for the deepest chain of CmpMaps, and 449 KiB for the
+/// deepest chains ending in a Mapping written with levels below its own.
 /// Those figures are measured, not derived, and other platforms and
 /// compilers differ.
 /// The C library has no such limit.
