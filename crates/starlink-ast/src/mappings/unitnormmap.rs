@@ -167,12 +167,20 @@ macro_rules! forward_fixed {
         let mut axes = $units.iter_mut();
         let u = ($( { let _ = $c; &mut axes.next().expect("one axis per coordinate")[..n] }, )+);
         for (k, norm_out) in $norms.iter_mut().enumerate() {
+            // `c_bad` is C's test of a bad input; `bad` adds an infinite
+            // offset from the center. An infinite coordinate is a number, as
+            // in C, but an infinite largest offset over itself gives a NaN
+            // norm and unit vector, which are bad; a finite largest offset
+            // gives no NaN.
+            let mut c_bad = false;
             let mut bad = false;
             let mut max = 0.0_f64;
             $(
                 let v = x.$c[k];
-                bad |= is_bad(v);
-                let abs_relin = (v - cen.$c).abs();
+                let rel = v - cen.$c;
+                c_bad |= is_bad(v);
+                bad |= (v == BAD_VALUE) | !rel.is_finite();
+                let abs_relin = rel.abs();
                 max = if abs_relin > max { abs_relin } else { max };
             )+
             let mut sum = 0.0;
@@ -181,26 +189,15 @@ macro_rules! forward_fixed {
                 sum += scaled * scaled;
             )+
             // As in C, only a good point with a non-zero norm takes a root.
-            let rooted = !bad && max != 0.0;
-            let norm = max * crate::math::sqrt_counted_if(sum, rooted);
-            // An infinite coordinate is a number, as in C; where its
-            // arithmetic gives NaN (an infinite largest offset over itself),
-            // the norm and unit vector are bad.
-            let good = rooted && !norm.is_nan();
+            let norm = max * crate::math::sqrt_counted_if(sum, !c_bad && max != 0.0);
+            let good = !bad && max != 0.0;
             $(
-                u.$c[k] = if good {
-                    let r = (x.$c[k] - cen.$c) / norm;
-                    if r.is_nan() { BAD_VALUE } else { r }
-                } else {
-                    BAD_VALUE
-                };
+                u.$c[k] = if good { (x.$c[k] - cen.$c) / norm } else { BAD_VALUE };
             )+
             *norm_out = if bad {
                 BAD_VALUE
             } else if max == 0.0 {
                 0.0
-            } else if norm.is_nan() {
-                BAD_VALUE
             } else {
                 norm
             };
@@ -365,12 +362,14 @@ impl Mapping for UnitNormMap {
                 for (m, &s) in norms.iter_mut().zip(sums.iter()) {
                     // A zero largest |v - c| leaves the norm 0. As in C,
                     // only a good, non-zero point takes a square root.
-                    // An infinite coordinate is a number, as in C; where its
-                    // arithmetic gives NaN (an infinite largest offset over
-                    // itself), the norm is bad, and so the unit vector.
-                    if *m != BAD_VALUE && *m != 0.0 {
-                        let r = *m * crate::math::sqrt(s);
-                        *m = if r.is_nan() { BAD_VALUE } else { r };
+                    // An infinite coordinate is a number, as in C; an
+                    // infinite largest offset over itself gives a NaN norm,
+                    // which is bad, and so is the unit vector. A finite
+                    // largest offset gives no NaN.
+                    if *m == f64::INFINITY {
+                        *m = BAD_VALUE;
+                    } else if *m != BAD_VALUE && *m != 0.0 {
+                        *m *= crate::math::sqrt(s);
                     }
                 }
 
@@ -380,11 +379,10 @@ impl Mapping for UnitNormMap {
                     for ((u, &v), &norm) in
                         unit[lo..hi].iter_mut().zip(&axis[lo..hi]).zip(norms.iter())
                     {
-                        let r = (v - c) / norm;
-                        *u = if norm == BAD_VALUE || norm == 0.0 || r.is_nan() {
+                        *u = if norm == BAD_VALUE || norm == 0.0 {
                             BAD_VALUE
                         } else {
-                            r
+                            (v - c) / norm
                         };
                     }
                 }
@@ -395,19 +393,18 @@ impl Mapping for UnitNormMap {
             let norms = &pin[ncoord][..n];
             for ((outp, axis), &c) in out.axes_iter_mut().zip(&pin[..ncoord]).zip(&self.centre) {
                 for ((o, &v), &norm) in outp[..n].iter_mut().zip(&axis[..n]).zip(norms) {
-                    *o = if is_bad(norm) {
-                        // Norm is bad: all outputs bad.
-                        BAD_VALUE
-                    } else if norm == 0.0 {
-                        // Norm is zero: output is the center.
+                    // Multiply unit vector by norm and add center. A zero
+                    // norm gives the center whatever the unit vector; a bad
+                    // norm or unit vector gives a bad output, as does a NaN
+                    // result, which a NaN input or infinite values make.
+                    let r = v * norm + c;
+                    let bad = (norm == BAD_VALUE) | (v == BAD_VALUE) | r.is_nan();
+                    *o = if norm == 0.0 {
                         c
-                    } else if is_bad(v) {
+                    } else if bad {
                         BAD_VALUE
                     } else {
-                        // Multiply unit vector by norm and add center; a NaN
-                        // from infinite values is bad.
-                        let r = v * norm + c;
-                        if r.is_nan() { BAD_VALUE } else { r }
+                        r
                     };
                 }
             }
