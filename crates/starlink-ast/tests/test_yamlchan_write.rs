@@ -33,49 +33,29 @@ use starlink_ast::error::{AstError, AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, FrameRef};
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{
-    CmpMap, Composition, DynMapping, Mapping, MatrixMap, PermMap, ShiftMap, TranMap, WcsMap,
-    WcsProjection, WinMap, ZoomMap,
+    CmpMap, Composition, DynMapping, Mapping, MatrixMap, PermMap, PolyMap, PolyTerm, ShiftMap,
+    SphMap, TranMap, WcsMap, WcsProjection, WinMap, ZoomMap,
 };
 use starlink_ast::{AnyObject, Channel, NativeChannel, YamlChan, YamlEncoding};
 
 use super::common::{c_name, tokens_within_libm_rounding};
 
-/// The matching of a sequence of Mappings as one affine transform.
-const AFFINE: &str =
-    "the matching of a MatrixMap and ShiftMap as one affine transform is not ported";
-/// The matching of a sequence of Mappings as one rotate3d transform.
-const ROTATE3D: &str =
-    "the matching of a SphMap, MatrixMap and SphMap as one rotate3d transform is not ported";
-/// The matching of a sequence of Mappings as one divide transform.
-const DIVIDE: &str = "the matching of the Mappings a divide is read as is not ported";
-
 /// The cases whose writer the port does not have yet, each with what is
 /// missing.
-const PENDING: &[(&str, &str)] = &[
-    ("rotate3d", ROTATE3D),
-    ("rotate3d-unit-matrix", ROTATE3D),
-    ("rotate3d-in-chain", ROTATE3D),
-    ("affine-bare", AFFINE),
-    ("affine-inverted-matrix", AFFINE),
-    ("affine-in-chain", AFFINE),
-    ("affine-parallel", AFFINE),
-    ("affine-two", AFFINE),
-    ("divide-bare", DIVIDE),
-    ("divide-2d", DIVIDE),
-    ("divide-a-inverted", DIVIDE),
-    ("divide-in-chain", DIVIDE),
-    ("divide-hidden-a", DIVIDE),
-    ("divide-hidden-b", DIVIDE),
-    ("divide-hidden-ab", DIVIDE),
-];
+const PENDING: &[(&str, &str)] = &[];
 
 /// The cases whose outcome the port does not compare with C's, each with the
 /// reason.
-const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[];
+const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[(
+    "notasdf-affine-after-inverted-write",
+    "C's failed match of the CmpMap in an earlier write marks it as matching nothing, and the \
+     mark lasts, so C writes it as a compose; a write in the port changes nothing in the Object, \
+     so it writes the affine",
+)];
 
 /// The number of cases whose root is a Mapping that are compared with C's
 /// outcome: those of `cases.txt`, less the pending and excluded ones.
-const COMPARED: usize = 162;
+const COMPARED: usize = 187;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
@@ -522,19 +502,10 @@ fn a_sink_file_that_cannot_be_created_fails_the_write() {
     assert_eq!(chan.into_string(), "");
 }
 
-/// How [`chain`] combines two Mappings.
-#[derive(Clone, Copy, Debug)]
-enum Combine {
-    /// A CmpMap of the two combined as the Composition.
-    CmpMap(Composition),
-    /// A TranMap whose forward transformation is the first's and whose
-    /// inverse is the second's.
-    TranMap,
-}
-
-/// A chain of `depth` Mappings combined as `combine`, each holding the last
-/// and a new Mapping `leaf` gives, around one more: nested `depth + 1` deep.
-fn chain(depth: usize, combine: Combine, leaf: impl Fn(usize) -> DynMapping) -> DynMapping {
+/// A chain of `depth` CmpMaps combining their two Mappings as
+/// `composition`, each holding the last and a new Mapping `leaf` gives,
+/// around one more: nested `depth + 1` deep.
+fn chain(depth: usize, composition: Composition, leaf: impl Fn(usize) -> DynMapping) -> DynMapping {
     let mut map = leaf(0);
     for i in 0..depth {
         let (a, b) = if i % 2 == 0 {
@@ -542,10 +513,7 @@ fn chain(depth: usize, combine: Combine, leaf: impl Fn(usize) -> DynMapping) -> 
         } else {
             (leaf(i), map)
         };
-        map = match combine {
-            Combine::CmpMap(composition) => Box::new(CmpMap::new(a, b, composition).unwrap()),
-            Combine::TranMap => Box::new(TranMap::new(a, b).unwrap()),
-        };
+        map = Box::new(CmpMap::new(a, b, composition).unwrap());
     }
     map
 }
@@ -619,7 +587,7 @@ fn a_mapping_nested_beyond_the_limit_is_refused() {
     for depth in [limit - 1, limit] {
         for composition in [Composition::Series, Composition::Parallel] {
             for inverted in [false, true] {
-                let mut map = chain(depth, Combine::CmpMap(composition), shift_leaf);
+                let mut map = chain(depth, composition, shift_leaf);
                 if inverted {
                     map.invert();
                 }
@@ -636,12 +604,142 @@ fn a_mapping_nested_beyond_the_limit_is_refused() {
 #[test]
 fn a_chain_of_custom_inverses_beyond_the_limit_is_refused() {
     let limit = MAX_YAML_WRITE_NESTING;
-    // A chain of an even number of TranMaps has the chain before it as the
-    // inverse Mapping of the last; `chain(n)` nests n + 1 deep.
-    for depth in [limit - 2, limit] {
-        let map = chain(depth, Combine::TranMap, shift_leaf);
+    // `depth` TranMaps around a ShiftMap nest `depth + 1` deep.
+    for depth in [limit - 1, limit] {
+        let mut map = shift_leaf(0);
+        for i in 0..depth {
+            map = Box::new(TranMap::new(shift_leaf(i + 1), map).unwrap());
+        }
         assert_written_to(depth < limit, map);
     }
+}
+
+/// A PolyMap of two inputs and two outputs with an inverse: a `compose` of a
+/// `remap_axes` and a `concatenate` of two `polynomial`s, with the same for
+/// the inverse as its custom inverse.
+fn polymap_leaf(_: usize) -> DynMapping {
+    let term = |coeff, out_axis, powers: Vec<usize>| PolyTerm {
+        coeff,
+        powers,
+        out_axis,
+    };
+    let forward = [term(2.0, 1, vec![1, 0]), term(4.0, 2, vec![0, 1])];
+    let inverse = [term(0.5, 1, vec![1, 0]), term(0.25, 2, vec![0, 1])];
+    Box::new(PolyMap::new(2, 2, &forward, Some(&inverse)).unwrap())
+}
+
+/// A SphMap, written as a `spherical_cartesian` and a scaling.
+fn sphmap_leaf(_: usize) -> DynMapping {
+    Box::new(SphMap::new())
+}
+
+/// A WcsMap of two axes, written as a projection between two scalings.
+fn wcsmap2_leaf(_: usize) -> DynMapping {
+    Box::new(WcsMap::new(2, WcsProjection::Tan, 1, 2).unwrap())
+}
+
+/// A chain of CmpMaps ending in Mappings that are written with transforms
+/// below them is written as deeply as the levels of those transforms allow,
+/// on a [`SMALL_STACK`], deeper than a read admits, and one nested a level
+/// more is refused with nothing written: a PolyMap with an inverse a level
+/// below, a SphMap and a WcsMap of two axes two levels below.
+#[test]
+fn a_chain_ending_in_mappings_written_with_levels_below_them_is_refused_beyond_the_limit() {
+    let limit = MAX_YAML_WRITE_NESTING;
+    let leaves = [
+        (polymap_leaf as fn(usize) -> DynMapping, 1),
+        (sphmap_leaf, 2),
+        (wcsmap2_leaf, 2),
+    ];
+    for (leaf, below) in leaves {
+        // `chain(depth)` nests `depth + 1` deep.
+        let deepest = limit - 1 - below;
+        assert!(deepest + 1 >= MAX_YAML_MAPPING_NESTING);
+        for depth in [deepest, deepest + 1] {
+            let map = chain(depth, Composition::Parallel, leaf);
+            assert_written_to(depth == deepest, map);
+        }
+    }
+}
+
+/// A MatrixMap and a ShiftMap of two axes, which a CmpMap holding them in
+/// series writes as an `affine`, in a chain of CmpMaps of `depth` levels in
+/// series, holding a ShiftMap of two axes beside each, the pair first in the
+/// order the Mappings apply if `first`, else last.
+fn affine_chain(depth: usize, first: bool) -> DynMapping {
+    let shift = |i: usize| -> DynMapping { Box::new(ShiftMap::new([i as f64, 1.0]).unwrap()) };
+    let matrix = MatrixMap::new(ndarray::array![[0.6, -0.8], [0.8, 0.6]]).unwrap();
+    let mut map: DynMapping =
+        Box::new(CmpMap::new(Box::new(matrix), shift(0), Composition::Series).unwrap());
+    for i in 1..depth {
+        let (a, b) = if first {
+            (map, shift(i))
+        } else {
+            (shift(i), map)
+        };
+        map = Box::new(CmpMap::new(a, b, Composition::Series).unwrap());
+    }
+    map
+}
+
+/// Write `map`, check that it is written on a [`SMALL_STACK`] and holds an
+/// `affine`.
+fn assert_written_with_an_affine(map: DynMapping) {
+    let obj = AnyObject::from_mapping(map.as_ref()).unwrap();
+    drop(map);
+    let (result, text) = write_on_stack(obj, SMALL_STACK);
+    assert_eq!(result.unwrap(), 1);
+    assert_eq!(text.matches("!transform/affine-").count(), 1, "{text}");
+}
+
+/// A chain of CmpMaps holding a sequence written as one transform is written
+/// as a chain of the Mappings it applies, each sequence replaced by its
+/// transform, and so is written on a [`SMALL_STACK`] when nested as deeply as
+/// a write allows, with the sequence at either end, and refused with nothing
+/// written when nested a level more.
+#[test]
+fn a_chain_holding_a_sequence_beyond_the_limit_is_refused() {
+    let limit = MAX_YAML_WRITE_NESTING;
+    for first in [true, false] {
+        // `affine_chain(depth)` nests `depth + 1` deep.
+        assert_written_with_an_affine(affine_chain(limit - 1, first));
+        assert_written_to(false, affine_chain(limit, first));
+    }
+}
+
+/// A CmpMap of `nleaf` Mappings in series, split into two halves at each
+/// level, whose first two are a MatrixMap and a ShiftMap that a CmpMap
+/// writes as an `affine`, the rest ShiftMaps of two axes.
+fn balanced_affine(nleaf: usize) -> DynMapping {
+    fn build(leaves: &mut Vec<DynMapping>, n: usize) -> DynMapping {
+        if n == 1 {
+            return leaves.remove(0);
+        }
+        let first = build(leaves, n / 2);
+        let second = build(leaves, n - n / 2);
+        Box::new(CmpMap::new(first, second, Composition::Series).unwrap())
+    }
+    let mut leaves: Vec<DynMapping> = vec![Box::new(
+        MatrixMap::new(ndarray::array![[0.6, -0.8], [0.8, 0.6]]).unwrap(),
+    )];
+    for i in 1..nleaf {
+        leaves.push(Box::new(ShiftMap::new([i as f64, 1.0]).unwrap()));
+    }
+    build(&mut leaves, nleaf)
+}
+
+/// A CmpMap holding a sequence written as one transform, among more
+/// Mappings than it nests levels, is written as a chain of the Mappings,
+/// which nests a level for each: one of as many Mappings as a write allows
+/// is written on a [`SMALL_STACK`], and one of a Mapping more is refused
+/// with nothing written, though the CmpMap nests only nine levels.
+#[test]
+fn a_cmpmap_whose_chain_of_mappings_is_beyond_the_limit_is_refused() {
+    let limit = MAX_YAML_WRITE_NESTING;
+    // The affine replaces two Mappings, and the ShiftMap of two axes the
+    // chain joins first is written as a `concatenate` of a level more.
+    assert_written_with_an_affine(balanced_affine(limit));
+    assert_written_to(false, balanced_affine(limit + 1));
 }
 
 /// A WcsMap of three axes is written with three levels of Mappings of its
@@ -653,7 +751,7 @@ fn a_chain_of_wcsmaps_beyond_the_limit_is_refused() {
     let read_limit = MAX_YAML_MAPPING_NESTING;
     assert_eq!(MAX_YAML_WRITE_NESTING, read_limit + 3);
     for depth in [read_limit - 1, read_limit] {
-        let map = chain(depth, Combine::CmpMap(Composition::Series), wcsmap_leaf);
+        let map = chain(depth, Composition::Series, wcsmap_leaf);
         assert_written_to(depth < read_limit, map);
     }
 }

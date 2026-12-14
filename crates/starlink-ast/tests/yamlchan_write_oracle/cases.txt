@@ -327,6 +327,8 @@ rotate3d-unit-matrix input=native:inputs/rotate3d-unit-matrix.native root=mappin
 rotate3d-not-rotation input=native:inputs/rotate3d-not-rotation.native root=mapping expect=nothing
 skysky-rotate3d-not-rotation input=native:inputs/skysky-rotate3d-not-rotation.native root=frameset expect=nothing
 rotate3d-in-chain input=native:inputs/rotate3d-in-chain.native root=mapping expect=asdf
+# The three Mappings are matched in a parallel CmpMap too.
+rotate3d-parallel input=native:inputs/rotate3d-parallel.native root=mapping expect=asdf
 skyconvert-fk5-galactic input=native:inputs/skyconvert-fk5-galactic.native root=frameset expect=nothing
 
 # TranMap
@@ -382,6 +384,18 @@ plain-affine-parallel input=native:inputs/plain-affine-parallel.native root=fram
 affine-singular-inverted-matrix input=native:inputs/affine-singular-inverted-matrix.native root=mapping expect=nothing
 plain-affine-singular-inverted-matrix input=native:inputs/plain-affine-singular-inverted-matrix.native root=frameset expect=nothing
 notasdf-affine-after-inverted-write input=built root=mapping expect=asdf
+# The two Mappings are matched in a parallel CmpMap too, a MatrixMap of
+# three outputs failing when the two are joined in series.
+affine-parallel-3-outputs input=native:inputs/affine-parallel-3-outputs.native root=mapping expect=error
+affine-inverted-matrix-in-chain input=native:inputs/affine-inverted-matrix-in-chain.native root=mapping expect=asdf
+affine-in-chain-id input=native:inputs/affine-in-chain-id.native root=mapping expect=asdf
+# The affine a whole CmpMap is written as is not given the CmpMap's ID.
+affine-bare-id input=native:inputs/affine-bare-id.native root=mapping expect=asdf
+affine-parallel-chain-named input=native:inputs/affine-parallel-chain-named.native root=mapping expect=asdf
+# A CmpMap that matches nothing marks the CmpMaps inside it, of either
+# kind, as matching nothing, but not those inside a TranMap.
+notasdf-affine-in-parallel input=native:inputs/notasdf-affine-in-parallel.native root=mapping expect=asdf
+notasdf-stops-at-tranmap input=native:inputs/notasdf-stops-at-tranmap.native root=mapping expect=asdf
 
 # divide, and near misses
 divide-bare input=native:inputs/divide-bare.native root=mapping expect=asdf
@@ -405,6 +419,10 @@ plain-divide-hidden-b input=native:inputs/plain-divide-hidden-b.native root=fram
 plain-divide-hidden-ab input=native:inputs/plain-divide-hidden-ab.native root=frameset expect=asdf
 divide-inverted input=native:inputs/divide-inverted.native root=mapping expect=nothing
 plain-divide-inverted input=native:inputs/plain-divide-inverted.native root=frameset expect=nothing
+# The fork and interleaving PermMaps are checked by their sizes alone.
+divide-wrong-fork input=native:inputs/divide-wrong-fork.native root=mapping expect=asdf
+divide-wrong-interleave input=native:inputs/divide-wrong-interleave.native root=mapping expect=asdf
+divide-in-chain-unwritable-a input=native:inputs/divide-in-chain-unwritable-a.native root=mapping expect=nothing
 
 # Frames and SkyFrames
 frame-1 input=native:inputs/frame-1.native root=frame expect=asdf

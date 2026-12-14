@@ -391,6 +391,26 @@ static AstMapping *divide_of( AstMapping *a, AstMapping *b, int hide ) {
                1 );
 }
 
+/* A two-axis divide of a ZoomMap by a ShiftMap in the form of divide_of(),
+   but with the fork PermMap "fork_perm" and the interleaving PermMap
+   "intrlv_perm" (its own inverse permutation). */
+static AstMapping *divide_permuted( const int fork_perm[ 4 ],
+                                    const int intrlv_perm[ 4 ] ) {
+   double s2[ 2 ] = { 3.0, 5.0 };
+   const char *fwd[ 1 ] = { "q=p/r" };
+   static const char *inv[] = { "p", "r" };
+   AstMapping *abmap = cmp( zoom( 2, 2.0 ), shiftn( 2, s2 ), 0 );
+   AstMapping *t1 = cmp( (AstMapping *) astPermMap( 2, NULL, 4, fork_perm, NULL, " " ),
+                         abmap, 1 );
+   return cmp( cmp( t1, (AstMapping *) astPermMap( 4, intrlv_perm, 4,
+                                                   intrlv_perm, NULL, " " ), 1 ),
+               cmp( (AstMapping *) astMathMap( 2, 1, 1, fwd, 2, inv,
+                                               "simpfi=0,simpif=0" ),
+                    (AstMapping *) astMathMap( 2, 1, 1, fwd, 2, inv,
+                                               "simpfi=0,simpif=0" ), 0 ),
+               1 );
+}
+
 /* The lines of an ASDF document holding a one-axis divide, as the YAML
    corpus row "divide" holds it. */
 static const char *divide_doc[] = {
@@ -853,6 +873,13 @@ static const char *fixed_names[] = {
    "plain-divide-unwritable-inverse", "divide-hidden-a", "divide-hidden-b",
    "divide-hidden-ab", "plain-divide-hidden-a", "plain-divide-hidden-b",
    "plain-divide-hidden-ab", "divide-inverted", "plain-divide-inverted",
+   "divide-wrong-fork", "divide-wrong-interleave",
+   "divide-in-chain-unwritable-a",
+
+   "rotate3d-parallel", "affine-parallel-3-outputs",
+   "affine-inverted-matrix-in-chain", "affine-in-chain-id", "affine-bare-id",
+   "affine-parallel-chain-named", "notasdf-affine-in-parallel",
+   "notasdf-stops-at-tranmap",
 
    "frame-1", "frame-2", "frame-3", "frame-2-nodomain", "frame-2-symbols",
    "frame-2-units", "frame-2-labels", "frame-3-all", "frame-3-partial",
@@ -1439,6 +1466,13 @@ static AstObject *build( const char *n ) {
                                      (AstMapping *) astMatrixMap( 3, 3, 2, NULL, " " ), 1 ),
                                 (AstMapping *) astSphMap( " " ), 1 );
    }
+   if( IS( "rotate3d-parallel" ) ) {
+      double rot[ 9 ];
+      sky_rotation( 270.0, 64.6023730065, rot );
+      return (AstObject *) cmp( cmp( (AstMapping *) astSphMap( "Invert=1" ),
+                                     (AstMapping *) astMatrixMap( 3, 3, 0, rot, " " ), 0 ),
+                                (AstMapping *) astSphMap( " " ), 0 );
+   }
    if( IS( "rotate3d-not-rotation" ) ) return (AstObject *) rotation( 2.0 );
    if( IS( "skysky-rotate3d-not-rotation" ) ) return skysky( rotation( 2.0 ) );
    if( IS( "rotate3d-in-chain" ) ) {
@@ -1590,6 +1624,49 @@ static AstObject *build( const char *n ) {
                                      matrix2( 2.0, 0.0, 0.0, 3.0 ), 1 ),
                                 shiftn( 2, s2 ), 1 );
    }
+   if( IS( "affine-parallel-3-outputs" ) ) {
+      double m6[ 6 ] = { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 };
+      return (AstObject *) cmp( (AstMapping *) astMatrixMap( 2, 3, 0, m6, " " ),
+                                shiftn( 2, s ), 0 );
+   }
+   if( IS( "affine-inverted-matrix-in-chain" ) ) {
+      return (AstObject *) cmp( cmp( zoom( 2, 2.0 ),
+                                     inverted( matrix2( 1.0, 2.0, 3.0, 4.0 ) ), 1 ),
+                                shiftn( 2, s ), 1 );
+   }
+   if( IS( "affine-bare-id" ) ) {
+      AstMapping *map = cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 );
+      astSetC( map, "ID", "whole" );
+      return (AstObject *) map;
+   }
+   if( IS( "affine-in-chain-id" ) ) {
+      AstMapping *map = cmp( cmp( cmp( zoom( 2, 2.0 ), matrix2( 0.6, -0.8, 0.8, 0.6 ), 1 ),
+                                  shiftn( 2, s ), 1 ),
+                             winmap( 2 ), 1 );
+      astSetC( map, "ID", "chain" );
+      return (AstObject *) map;
+   }
+   if( IS( "affine-parallel-chain-named" ) ) {
+      AstMapping *map = cmp( cmp( cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 0 ),
+                                  zoom( 1, 2.0 ), 0 ),
+                             shift1( 3.0 ), 0 );
+      astSetC( map, "ID", "AST__DR2D" );
+      return (AstObject *) map;
+   }
+   if( IS( "notasdf-affine-in-parallel" ) ) {
+      double s2[ 2 ] = { 1.0, 2.0 };
+      return (AstObject *) cmp( cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 ),
+                                shiftn( 2, s2 ), 0 );
+   }
+   if( IS( "notasdf-stops-at-tranmap" ) ) {
+      double s2[ 2 ] = { 1.0, 2.0 };
+      AstMapping *fwd = cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 );
+      AstMapping *inv = (AstMapping *) astUnitMap( 2, " " );
+      AstMapping *tran = (AstMapping *) astTranMap( fwd, inv, " " );
+      astAnnul( fwd );
+      astAnnul( inv );
+      return (AstObject *) cmp( tran, shiftn( 2, s2 ), 0 );
+   }
    if( IS( "pixsky-affine" ) ) {
       return pixsky( cmp( matrix2( 0.6, -0.8, 0.8, 0.6 ), shiftn( 2, s ), 1 ) );
    }
@@ -1626,6 +1703,24 @@ static AstObject *build( const char *n ) {
    }
    if( IS( "divide-inverted" ) ) return (AstObject *) divide_read_inverted();
    if( IS( "plain-divide-inverted" ) ) return plain( divide_read_inverted() );
+   if( IS( "divide-wrong-fork" ) ) {
+      int fork_perm[ 4 ] = { 2, 1, 1, 2 };
+      int intrlv_perm[ 4 ] = { 1, 3, 2, 4 };
+      return (AstObject *) divide_permuted( fork_perm, intrlv_perm );
+   }
+   if( IS( "divide-wrong-interleave" ) ) {
+      int fork_perm[ 4 ] = { 1, 2, 1, 2 };
+      int intrlv_perm[ 4 ] = { 1, 2, 3, 4 };
+      return (AstObject *) divide_permuted( fork_perm, intrlv_perm );
+   }
+   if( IS( "divide-in-chain-unwritable-a" ) ) {
+      double s2[ 2 ] = { 3.0, 5.0 };
+      s[ 0 ] = 1.0;
+      s[ 1 ] = 2.0;
+      return (AstObject *) cmp( shiftn( 2, s ),
+                                divide_of( cmp( lutmap(), lutmap(), 0 ),
+                                           shiftn( 2, s2 ), 0 ), 1 );
+   }
    if( IS( "divide-in-chain" ) ) {
       s[ 2 ] = 7.0;
       return (AstObject *) cmp( shiftn( 3, s ), divide( 3, "q=p/r", 0, 0 ), 1 );

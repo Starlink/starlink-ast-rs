@@ -797,3 +797,38 @@ fn the_test_writer_names_as_c_does() {
     zoom.set_ident("i");
     assert_eq!(get_name(&w, None, &zoom), Some("i"));
 }
+
+/// A Mapping written ahead as a custom inverse and given to the writer of a
+/// `concatenate` as a component named as the conversion between radians and
+/// degrees is written as it would have been as a Mapping: named, as both
+/// are, and the same tree as the one written ahead but for the name.
+#[test]
+fn a_component_written_ahead_is_named_as_a_mapping_is() {
+    let zoom = ZoomMap::new(1, DR2D).unwrap();
+    let mut w = writer(true);
+    let ahead = || Part::Written(Ahead::write(&mut writer(true), Ok(&zoom)));
+    let named = some(write_asdf_concatenate(
+        &mut w,
+        ahead(),
+        Part::Mapping(MapRef::new(&zoom)),
+        None,
+        Some("AST__DR2D"),
+    ));
+    let text = written("a", &named);
+    assert_eq!(text.matches("name: AST__DR2D").count(), 3, "{text}");
+    let unnamed = some(write_asdf_concatenate(
+        &mut w,
+        ahead(),
+        Part::Mapping(MapRef::new(&zoom)),
+        None,
+        None,
+    ));
+    let text = written("a", &unnamed);
+    assert_eq!(text.matches("name:").count(), 0, "{text}");
+    let parts = text.split("- !transform/scale").collect::<Vec<_>>();
+    assert_eq!(parts.len(), 3);
+    assert_eq!(
+        parts[1].trim_end(),
+        parts[2].trim_end().trim_end_matches("...").trim_end()
+    );
+}
