@@ -121,7 +121,8 @@
 //!   observatory position as that reference frame has them; a SkyFrame of
 //!   the J2000 or GAPPT System, which astropy has no reference frame for,
 //!   cannot be written, and one of the HELIOECLIPTIC or UNKNOWN System fails
-//!   with [`ErrorCode::Objin`], as in the C library.
+//!   with [`ErrorCode::Objin`], written alone or on the path of a FrameSet,
+//!   as in the C library.
 //!   A basic Frame is a `frame2d`, or a `frame` of any other number of
 //!   axes, named by its Domain in lower case, with its Symbols as the axis
 //!   names, its Units as the units and its Labels as the physical types, each
@@ -150,6 +151,34 @@
 //! [PreserveName](YamlChan::preserve_name) set its Ident.
 //! A write changes nothing in the Object it writes, so writing an Object
 //! twice gives the same document.
+//!
+//! ## Differences inherited from the C library
+//!
+//! A YamlChan writes what the C library writes, including two defects that
+//! give a `wcs` which transforms points differently from the FrameSet
+//! written; a document read back from it gives the different FrameSet.
+//!
+//! - A scaling from degrees to radians at the start of a step from a
+//!   SkyFrame that is merged into the transform after it, rather than
+//!   cancelled against a scaling to degrees, is merged as a scaling the
+//!   other way: the step's transform is written multiplied by the square of
+//!   the degrees in a radian, about 3283, and a custom inverse of a
+//!   `concatenate` divided by it.
+//!   This happens, for instance, when the base Frame is a SkyFrame and the
+//!   Mapping to the next Frame starts with a ZoomMap, WinMap, MatrixMap or
+//!   Mappings in parallel, as in a FrameSet from sky to pixel coordinates.
+//!   A merged scaling also leaves the custom inverse of a `scale` or
+//!   `affine` as it was, so that inverse no longer inverts the transform,
+//!   and a step whose transform simplifies to a single transform loses the
+//!   custom inverse it had.
+//! - The Mappings on the path from the base Frame to the current Frame are
+//!   all written in the direction the first of them is used in.
+//!   When the path goes up the FrameSet's tree of Frames and then down,
+//!   as when the base and current Frames were each added to a third, or
+//!   follows a link that a merged FrameSet stores the other way round, the
+//!   Mappings used in the other direction are written inverted.
+//!   A FrameSet whose Frames were each added to the one before, with the
+//!   base Frame first, is written right.
 //!
 //! ```
 //! use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem};
@@ -809,6 +838,10 @@ impl Channel for YamlChan {
     /// Gives 1 if the document was written, and 0, with nothing written, if
     /// `obj` is not a Mapping or ASDF cannot describe it.
     /// The write changes nothing in `obj`.
+    /// As in the C library, some FrameSets are written as a `wcs` that
+    /// transforms points differently from the FrameSet; the
+    /// [module documentation](crate::channel::yamlchan#differences-inherited-from-the-c-library)
+    /// says which.
     ///
     /// # Errors
     ///

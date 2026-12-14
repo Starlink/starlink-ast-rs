@@ -3064,10 +3064,14 @@ No ASDF writer stores a string in such a KeyMap, so the defect is latent: no doc
 
 C location: `yamlchan.c` `WriteAsdfCelestialFrame` and `WritePolyMap`, at the reference branch 2b02adc3.
 
-For most Objects it cannot write, `astWrite` returns 0 and sets no error, but for a HELIOECLIPTIC or UNKNOWN SkyFrame written alone, and for a PolyMap with an output that has no terms, a writer returns NULL into a caller that passes it on to `astIsAKeyMap`, which reports `AST__OBJIN`, "astIsAObject(<NULL>): Invalid Object pointer given (points at address 0x0)".
-The cases `skyframe-helioecliptic-plain`, `skyframe-unknown-plain` and `polymap-2out-empty-output` hold the error; the same SkyFrames of GAPPT and J2000 give 0 with no error.
+For most Objects it cannot write, `astWrite` returns 0 and sets no error, but for a HELIOECLIPTIC or UNKNOWN SkyFrame and for a PolyMap with an output that has no terms the write fails with `AST__OBJIN`, "astIsAObject(<NULL>): Invalid Object pointer given (points at address 0x0)".
+For the PolyMap, `WritePolyMap` returns NULL into a caller that passes it on to `astIsAKeyMap`.
+For the SkyFrame, which has neither an astropy reference frame nor UCDs, `WriteAsdfCelestialFrame` annuls its NULL result KeyMap itself (`astAnnul( ret )` with `ret` NULL), so the error is raised inside the frame writer and a FrameSet with such a SkyFrame on its path fails the same way, whether the SkyFrame is its base or its current Frame.
+The cases `skyframe-helioecliptic-plain`, `skyframe-unknown-plain`, `fs-helioecliptic-base`, `fs-helioecliptic-current`, `fs-unknown-base`, `fs-unknown-current` and `polymap-2out-empty-output` hold the error, under the reference and the sanitizer builds alike; the SkyFrames of GAPPT and J2000, for which the reference frame alone is missing, give 0 with no error.
 
-**Rust behavior (mirrors C):** the writers fail with the same code and message where C's writers return NULL into such a caller (`write_asdf_celestial_frame` in `asdf/write/frames.rs` for the SkyFrames), and give 0 where C gives 0; the three cases compare byte for byte, and a FrameSet holding such a SkyFrame on its path, whose step writer tests the NULL, gives 0 as C does.
+**Question for the maintainer:** should a SkyFrame or PolyMap that ASDF cannot describe give 0 with no error, as every other Object YamlChan cannot write does?
+
+**Rust behavior (mirrors C):** the writers fail with the same code and message (`write_asdf_celestial_frame` in `asdf/write/frames.rs` for the SkyFrames, propagated by the step writer), and give 0 where C gives 0; the seven cases compare byte for byte.
 
 ### A YamlChan write leaves a mark on a CmpMap that changes a later write
 
@@ -3101,9 +3105,15 @@ C location: `frameset.c` `FrameChain` (:4082, the `!forward[ 0 ]` at :4232), cal
 
 `FrameChain` copies the Mappings on the path from a FrameSet's base Frame to its current Frame into a new FrameSet of a Frame for each node of the path.
 Each Mapping that starts the Mapping to the next Frame is inverted when `forward[ 0 ]`, the direction of the first Mapping of the whole path, is false, where `forward[ ipath ]`, its own direction, would give the Mapping between the two Frames.
-So when the path goes up the tree and then down, the Mappings on the way down are written inverted: `fs-tree`, a FrameSet whose base Frame is joined to its root by a ShiftMap and whose current Frame by a ZoomMap of 3, is written with a `scale` of 1/3 where the FrameSet zooms by 3, and reads back so.
+So whenever the Mappings on the path are not all used in the same direction, those used in the other direction from the first are written inverted, and the written `wcs` transforms points differently from the FrameSet.
+When the path goes up the tree and then down, the Mappings on the way down are written inverted: `fs-tree`, a FrameSet whose base Frame is joined to its root by a ShiftMap and whose current Frame by a ZoomMap of 3, is written with a `scale` of 1/3 where the FrameSet zooms by 3, and reads back so.
+A link stored the other way round, as when a FrameSet is merged in by `astAddFrame` at a Frame that is not its base Frame, does the same going down it: `fs-merged-reversed-link`, whose path is a ShiftMap used forward and then a ZoomMap of 3 whose link records its inverse, is written with a `scale` of 3 where the FrameSet zooms by 1/3.
+`fs-region-then-up` takes the other branch of the loop, a Mapping joined to a Region before it, but its Region cannot be written, so it gives 0 and no document shows the direction.
+A C fix: invert the copy that starts each Mapping when `forward[ ipath ]` is false.
 
-**Rust behavior (mirrors C):** `FrameSet::frame_chain` in `crates/starlink-ast/src/frames/frameset.rs`, which only the writer calls, uses the first direction as C does; `fs-tree` compares byte for byte.
+**Question for the maintainer:** should `FrameChain` use each Mapping's own direction, so that the FrameSet it returns, and so the `wcs` YamlChan writes, transform points as the original does?
+
+**Rust behavior (mirrors C):** `FrameSet::frame_chain` in `crates/starlink-ast/src/frames/frameset.rs`, which only the writer calls, uses the first direction as C does; `fs-tree`, `fs-merged-reversed-link` and `fs-region-then-up` compare byte for byte.
 
 ### YamlChan names every `wcs` with an empty string
 
@@ -3114,16 +3124,49 @@ The cases `names-none`, `names-id`, `names-ident` and `names-both` hold it.
 
 **Rust behavior (mirrors C):** `write_asdf_wcs` in `asdf/write/frames.rs` takes the name from the new FrameSet as C does; the four cases compare byte for byte.
 
-### YamlChan scales a step from a SkyFrame by degrees per radian where it should scale by radians per degree
+### YamlChan scales a step from a SkyFrame, and its custom inverse, by the wrong conversion
 
-C location: `yamlchan.c` `MergeAsdf` (:6711) and its calls in `SimplifyAsdf`, at the reference branch 459ccd91.
+C location: `yamlchan.c` `SimplifyAsdf` (:12678, the calls of `MergeAsdf` at :13000 and :13017) and `MergeAsdf` (:6711, the tests of `r2d` at :6803, :6873 and :6885), at the reference branch 459ccd91.
 
-`WriteAsdfStep` puts a scaling from degrees to radians, named `AST__DD2R`, before the transform of a step from a SkyFrame, and `SimplifyAsdf` merges it into the `scale`, `affine` or `concatenate` beside it with `MergeAsdf`, passing `r2d` -1; `MergeAsdf` tests only that `r2d` is not zero, and multiplies by `AST__DR2D`.
-So a step from a SkyFrame is written scaled by the square of the degrees in a radian, about 3283, more than the FrameSet's: `skypix-zoommap-2`, a ZoomMap of 3 from ICRS to pixels, is written as a `scale` of 171.887 where the FrameSet zooms the degrees by 0.0524, and reads back as a ZoomMap of 9848.
-The custom inverse of a `concatenate` is merged with `r2d` 0, which scales by radians per degree, so it is the forward transform alone that is wrong; a step to a SkyFrame, whose scaling `AST__DR2D` is passed as 1, is right.
-The cases `skypix-zoommap-2`, `skypix-winmap-2`, `skypix-matrixmap-2x2`, `skypix-parallel-shiftmaps`, `simplify-tranmap-zooms`, `simplify-parallel-tranmap-zoom` and `simplify-tranmap-affine` hold it.
+`WriteAsdfStep` puts a scaling from degrees to radians, named `AST__DD2R`, before the transform of a step from a SkyFrame, and a scaling from radians to degrees, `AST__DR2D`, after that of a step to a SkyFrame.
+`SimplifyAsdf` merges each scaling it cannot cancel into the `scale`, `affine` or `concatenate` beside it with `MergeAsdf`, passing `r2d` as 1 for `AST__DR2D` and -1 for `AST__DD2R`, but `MergeAsdf` takes `r2d` to be a flag, non-zero for `AST__DR2D`:
 
-**Rust behavior (mirrors C):** `merge_asdf` in `asdf/write/simplify.rs` multiplies by `AST__DR2D` for any `r2d` but 0, as C does; every case compares byte for byte.
+- The `scale` and `affine` branches multiply by `r2d ? AST__DR2D : AST__DD2R`, so a merged `AST__DD2R` multiplies by the degrees in a radian, and the transform of a step from a SkyFrame is written scaled by the square of the degrees in a radian, about 3283, more than the FrameSet's.
+  `skypix-zoommap-2`, a ZoomMap of 3 from ICRS to pixels, is written as a `concatenate` of two `scale`s of 171.887 where the FrameSet zooms the degrees by 0.0524, and reads back as a ZoomMap of 9848.
+- A `concatenate`'s custom inverse is merged with `!r2d`, which is 0 for both 1 and -1, so it is always merged with the scaling to radians: right for a merged `AST__DR2D`, but for a merged `AST__DD2R` the inverse, which should multiply by the degrees in a radian, is written scaled by the square of the radians in a degree.
+  `simplify-tranmap-zooms`, a TranMap from ICRS to pixels whose inverse zooms by 2, is written with a custom inverse of `scale`s of 0.0349 (2 times the radians in a degree) where 114.59 (2 times the degrees in a radian) is due, and reads back so.
+
+A step to a SkyFrame alone, whose scaling is passed as 1, is written right.
+The cases `skypix-zoommap-2`, `skypix-winmap-2`, `skypix-matrixmap-2x2`, `skypix-parallel-shiftmaps`, `simplify-tranmap-zooms`, `simplify-parallel-tranmap-zoom` and `simplify-tranmap-affine` hold the forward defect, and `simplify-tranmap-zooms` the inverse one.
+A C fix belongs in the caller: pass `r2d == 1` to `MergeAsdf`, which then reads it as the flag it documents, in both directions.
+
+**Question for the maintainer:** should `SimplifyAsdf` pass `MergeAsdf` a flag, so that a step from a SkyFrame and its custom inverse are written with the scaling the FrameSet has?
+
+**Rust behavior (mirrors C):** `simplify_compose` in `asdf/write/simplify.rs` passes 1 and -1, and `merge_asdf` and `merge_concatenate` test them as C does (`r2d != 0`, and `i32::from(r2d == 0)` for the inverse); every case compares byte for byte.
+
+### YamlChan merges a scaling into a `scale` or `affine` but not into its custom inverse
+
+C location: `yamlchan.c` `MergeAsdf` (:6711), whose `scale` and `affine` branches copy the transform and rescale its `factor` or `matrix`, at the reference branch 459ccd91.
+
+Only the `concatenate` branch merges the opposite scaling into a custom inverse; a `scale` or `affine` with an `inverse` keeps it as it was while its forward transform is rescaled, so the written inverse no longer inverts the written forward transform.
+`simplify-parallel-tranmap-zoom`, a parallel CmpMap of a TranMap (forward a ZoomMap of 3, inverse one of 0.5) and a ZoomMap of 4 from ICRS to pixels, is written with a first `scale` of 171.887 whose custom inverse is still a `scale` of 2.0, and reads back so.
+The defect is independent of the entry above: a step to a SkyFrame, whose scaling is merged right, keeps the unscaled inverse too.
+
+**Question for the maintainer:** should `MergeAsdf` merge the opposite scaling into the custom inverse of a `scale` or `affine`, as it does for a `concatenate`, or refuse the merge when it cannot?
+
+**Rust behavior (mirrors C):** `merge_asdf` in `asdf/write/simplify.rs` keeps the custom inverse of a `scale` or `affine` unchanged; the case compares byte for byte.
+
+### YamlChan drops the name and custom inverse of a `compose` simplified to one transform
+
+C location: `yamlchan.c` `SimplifyAsdf` (:12678, the rebuild at :13073-13090, which adds the name and inverse only when `nkm > 1`), at the reference branch 459ccd91.
+
+When the identities removed and the scalings cancelled or merged leave a `compose` with one transform, `SimplifyAsdf` returns that transform alone, without the `compose`'s `name` or its custom `inverse`; for none left it writes an `identity` that keeps both, and for two or more the rebuilt `compose` keeps both.
+`simplify-named-compose-one-left`, a CmpMap of a UnitMap and a ZoomMap of 3 with the ID `named`, is written as a bare `scale` with no name.
+`simplify-compose-one-left-inverse`, a TranMap whose forward Mapping is that CmpMap and whose inverse is a ZoomMap of 0.25, is written as a `scale` of 3 with no `inverse`, and reads back as a ZoomMap of 3, whose inverse zooms by 1/3 where the FrameSet's zooms by 4.
+
+**Question for the maintainer:** should a `compose` simplified to one transform give that transform the `compose`'s name and custom inverse?
+
+**Rust behavior (mirrors C):** `simplify_compose` in `asdf/write/simplify.rs` returns the one transform alone; both cases compare byte for byte.
 
 ### YamlChan gives an axis with no Symbol or Label the default of the last such axis
 

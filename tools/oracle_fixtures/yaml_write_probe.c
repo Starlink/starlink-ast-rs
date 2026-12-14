@@ -924,6 +924,11 @@ static const char *fixed_names[] = {
 
    "fs1-frame", "fs1-sky", "fs4", "fs4-current-3", "fs4-base-2",
    "fs4-reversed", "fs4-base-3-current-1", "fs-tree",
+   "fs-helioecliptic-base", "fs-helioecliptic-current",
+   "fs-unknown-base", "fs-unknown-current",
+   "fs-merged-reversed-link", "fs-region-then-up", "fs-variants",
+   "fs-variants-other",
+   "simplify-compose-one-left-inverse",
 
    "names-none", "names-id", "names-ident", "names-both",
 
@@ -1927,6 +1932,67 @@ static AstObject *build( const char *n ) {
       astSetI( fs, "Base", 2 );
       astSetI( fs, "Current", 3 );
       return (AstObject *) fs;
+   }
+
+/* A SkyFrame that has no ASDF reference frame and no UCDs, in a FrameSet. */
+   if( IS( "fs-helioecliptic-base" ) || IS( "fs-unknown-base" ) ||
+       IS( "fs-helioecliptic-current" ) || IS( "fs-unknown-current" ) ) {
+      AstFrame *sky = (AstFrame *) astSkyFrame( "System=%s",
+                       strstr( n, "helio" ) ? "HELIOECLIPTIC" : "UNKNOWN" );
+      if( strstr( n, "-base" ) ) return fs2( sky, zoom( 2, 2.0 ), pixel( 2 ) );
+      return fs2( pixel( 2 ), zoom( 2, 2.0 ), sky );
+   }
+
+/* A FrameSet merged in at its current Frame, which is not its base Frame,
+   so the link from its base Frame is stored the other way round; the path
+   then goes down that link from the merged FrameSet's current Frame. */
+   if( IS( "fs-merged-reversed-link" ) ) {
+      AstFrameSet *fs, *other;
+      s[ 0 ] = 1.0;
+      s[ 1 ] = 2.0;
+      other = astFrameSet( astFrame( 2, "Domain=B1" ), " " );
+      astAddFrame( other, AST__BASE, zoom( 2, 3.0 ), astFrame( 2, "Domain=B2" ) );
+      fs = astFrameSet( pixel( 2 ), " " );
+      astAddFrame( fs, AST__BASE, shiftn( 2, s ), other );
+      astAnnul( other );
+      astSetI( fs, "Base", 1 );
+      astSetI( fs, "Current", 2 );
+      return (AstObject *) fs;
+   }
+
+/* A path up the tree through a Region, so the Mapping after the Region is
+   joined, inverted, to the Region's. */
+   if( IS( "fs-region-then-up" ) ) {
+      AstFrameSet *fs;
+      s[ 0 ] = 1.0;
+      s[ 1 ] = 2.0;
+      fs = astFrameSet( astFrame( 2, "Domain=TOP" ), " " );
+      astAddFrame( fs, AST__BASE, zoom( 2, 3.0 ), box2() );
+      astAddFrame( fs, AST__CURRENT, shiftn( 2, s ), astFrame( 2, "Domain=LEAF" ) );
+      astSetI( fs, "Base", 3 );
+      astSetI( fs, "Current", 1 );
+      return (AstObject *) fs;
+   }
+
+/* A FrameSet whose current Frame has variants, the second of them, or the
+   first, selected. */
+   if( IS( "fs-variants" ) || IS( "fs-variants-other" ) ) {
+      AstFrameSet *fs = (AstFrameSet *) plain( zoom( 2, 3.0 ) );
+      astSetC( fs, "Domain", "A" );
+      astAddVariant( fs, zoom( 2, 5.0 ), "B" );
+      if( IS( "fs-variants-other" ) ) astSetC( fs, "Variant", "A" );
+      return (AstObject *) fs;
+   }
+
+/* A compose with a custom inverse left with one transform once its identity
+   is removed. */
+   if( IS( "simplify-compose-one-left-inverse" ) ) {
+      AstMapping *fwd = cmp( (AstMapping *) astUnitMap( 1, " " ), zoom( 1, 3.0 ), 1 );
+      AstMapping *inv = zoom( 1, 0.25 );
+      AstMapping *map = (AstMapping *) astTranMap( fwd, inv, " " );
+      astAnnul( fwd );
+      astAnnul( inv );
+      return plain( map );
    }
 
 /* A CmpMap written once while inverted, which leaves the CmpMap marked as
