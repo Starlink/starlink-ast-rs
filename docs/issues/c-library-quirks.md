@@ -140,7 +140,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [`GetCDMatrix` puts back the card current before the source was read](#getcdmatrix-puts-back-the-card-current-before-the-source-was-read)
 - [`WriteData` never refuses a SinkFile that is the SourceFile in use](#writedata-never-refuses-a-sinkfile-that-is-the-sourcefile-in-use)
 - [`CnvType` leaves a partly read number in the caller's buffer when it fails](#cnvtype-leaves-a-partly-read-number-in-the-callers-buffer-when-it-fails)
-- [Simplifying an inverted WinMap with a subnormal scale gives a ShiftMap of NaN](#simplifying-an-inverted-winmap-with-a-subnormal-scale-gives-a-shiftmap-of-nan)
+- [Simplifying an inverted WinMap with a subnormal scale gives a WinMap of NaN and infinity](#simplifying-an-inverted-winmap-with-a-subnormal-scale-gives-a-winmap-of-nan-and-infinity)
 - [SUN/211 shows examples and output that the current library does not produce](#sun211-shows-examples-and-output-that-the-current-library-does-not-produce)
 - [A write keeps one list of replaced cards for every FitsChan in its thread](#a-write-keeps-one-list-of-replaced-cards-for-every-fitschan-in-its-thread)
 - [A Polygon with vertices near 1e308 contains positions outside it](#a-polygon-with-vertices-near-1e308-contains-positions-outside-it)
@@ -2102,8 +2102,8 @@ Consequence: `astSimplify` changes the inverse transformation of such a Mapping.
 The cause is `WinTerms` on the inverted WinMap, which gives a scale of 1/1e-320, infinity, and a shift of -0 times infinity, NaN, its guard testing only for `AST__BAD`.
 `WinZoom` keeps both.
 
-The port deliberately diverges: `compose_linear_terms` in `crates/starlink-ast/src/mappings/winmap.rs` treats any term that is not finite as bad, so the merged WinMap holds bad terms.
-Its result has the same forward and inverse transformations as C's (both bad) and is a WinMap as C's now is, and the same holds for any WinMap merge that meets a term overflowed to infinity; `winmap_with_a_subnormal_scale_beside_a_zoommap_simplifies` in `tests/test_winmap.rs`.
+The port mirrors it.
+A term is bad in the WinMap kernels and merges only if it is `AST__BAD`, as in C, since an infinite term is a number (`compose_linear_terms` and `transform_into` in `crates/starlink-ast/src/mappings/winmap.rs`), so the port's result is C's WinMap of a NaN shift and an infinite scale, whose transformations are both bad; `winmap_with_a_subnormal_scale_beside_a_zoommap_simplifies` in `tests/test_winmap.rs`.
 
 ### SUN/211 shows examples and output that the current library does not produce
 

@@ -7,7 +7,7 @@ use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{Points, PointsMut};
 use starlink_ast::mappings::{Mapping, ShiftMap, UnitMap, ZoomMap};
 
-/// Every non-finite input is bad: BAD, NaN, and both infinities.
+/// The odd inputs: BAD, NaN, both infinities, and a number.
 const ODD: [f64; 5] = [BAD_VALUE, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 2.0];
 
 /// Transform `ODD` on both axes into outputs one point longer, which must
@@ -30,14 +30,24 @@ fn assert_bad_then(axis: &[f64], good: f64) {
     assert_eq!(axis[5], 7.0, "a point past the input was written");
 }
 
+/// BAD and NaN give bad, the two infinities give `infinities`, and the
+/// number gives `good`, for a kernel that takes an infinity as a number as
+/// the C library does.
+fn assert_bad_then_numbers(axis: &[f64], infinities: [f64; 2], good: f64) {
+    assert_eq!(axis[..2], [BAD_VALUE, BAD_VALUE], "{axis:?}");
+    assert_eq!(axis[2..4], infinities, "{axis:?}");
+    assert_eq!(axis[4], good);
+    assert_eq!(axis[5], 7.0, "a point past the input was written");
+}
+
 #[test]
 fn zoommap_kernel() {
     let m = ZoomMap::new(2, 4.0).unwrap();
     for axis in run(&m, true) {
-        assert_bad_then(&axis, 8.0);
+        assert_bad_then_numbers(&axis, [f64::INFINITY, f64::NEG_INFINITY], 8.0);
     }
     for axis in run(&m, false) {
-        assert_bad_then(&axis, 0.5);
+        assert_bad_then_numbers(&axis, [f64::INFINITY, f64::NEG_INFINITY], 0.5);
     }
 }
 
@@ -45,8 +55,8 @@ fn zoommap_kernel() {
 fn shiftmap_kernel() {
     let m = ShiftMap::new(vec![1.0, -1.0]).unwrap();
     let [a, b] = run(&m, true);
-    assert_bad_then(&a, 3.0);
-    assert_bad_then(&b, 1.0);
+    assert_bad_then_numbers(&a, [f64::INFINITY, f64::NEG_INFINITY], 3.0);
+    assert_bad_then_numbers(&b, [f64::INFINITY, f64::NEG_INFINITY], 1.0);
 }
 
 #[test]
@@ -68,11 +78,11 @@ fn winmap_kernel() {
     // Axis 1 is scaled by 2; axis 2 is shifted by 1.
     let m = WinMap::new(&[0.0, 1.0], &[2.0, 1.0]).unwrap();
     let [a, b] = run(&m, true);
-    assert_bad_then(&a, 4.0);
-    assert_bad_then(&b, 3.0);
+    assert_bad_then_numbers(&a, [f64::INFINITY, f64::NEG_INFINITY], 4.0);
+    assert_bad_then_numbers(&b, [f64::INFINITY, f64::NEG_INFINITY], 3.0);
     let [a, b] = run(&m, false);
-    assert_bad_then(&a, 1.0);
-    assert_bad_then(&b, 1.0);
+    assert_bad_then_numbers(&a, [f64::INFINITY, f64::NEG_INFINITY], 1.0);
+    assert_bad_then_numbers(&b, [f64::INFINITY, f64::NEG_INFINITY], 1.0);
 }
 
 #[test]
@@ -80,7 +90,7 @@ fn permmap_kernel() {
     // Output 1 is input 2, output 2 is the constant 5.
     let m = PermMap::new(&[2, 1], &[2, -1], &[5.0]).unwrap();
     let [a, b] = run(&m, true);
-    assert_bad_then(&a, 2.0);
+    assert_bad_then_numbers(&a, [f64::INFINITY, f64::NEG_INFINITY], 2.0);
     assert!(b[..5].iter().all(|&v| v == 5.0), "{b:?}");
     assert_eq!(b[5], 7.0);
 }
@@ -487,4 +497,27 @@ fn transforms_that_fill_every_output_leave_surplus_axes_alone() {
     let frame = BasicFrameBuilder::new(2).build().unwrap();
     let null = NullRegionBuilder::new(frame).build().unwrap();
     assert_eq!(surplus_kept(&null, true), 2);
+}
+
+/// An infinite term of a WinMap is a number: a NaN result is bad and an
+/// infinite one is kept.
+#[test]
+fn winmap_kernel_with_an_infinite_term() {
+    // Axis 1 has an infinite scale, axis 2 an infinite shift.
+    let m = WinMap::new(&[0.0, f64::INFINITY], &[f64::INFINITY, 3.0]).unwrap();
+    let [a, b] = run(&m, true);
+    // inf * 2 = inf, 0 + inf * inf = inf, inf * -inf = -inf.
+    assert_eq!(a[2..5], [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY]);
+    assert_eq!(a[..2], [BAD_VALUE, BAD_VALUE]);
+    // inf + 3 * -inf is NaN, so bad.
+    assert_eq!(
+        b[..5],
+        [
+            BAD_VALUE,
+            BAD_VALUE,
+            f64::INFINITY,
+            BAD_VALUE,
+            f64::INFINITY
+        ]
+    );
 }

@@ -136,6 +136,8 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Changed
 
+- `starlink-ast`: WinMap, ShiftMap and ZoomMap transforms, PermMap's copying of an input, and the merges of WinMaps in a simplification treat an infinite shift, scale or coordinate as a number, as the C library does, where they made it bad; a coordinate is bad if it is `BAD_VALUE` or NaN, and a NaN result, such as infinity less infinity, is bad.
+  An ASDF `affine` with an infinite translation that a YamlChan reads, for example, now gives an infinite output, as in the C library.
 - `starlink-ast`: `regions::mask` no longer copies the whole data array when it masks the outside of a Region or the inside of a negated one.
   It classifies the pixel centers within the Region's bounding box about 260000 at a time, whole planes along the last axis, and writes into the supplied array, so its workspace is a fixed size however large the array, as the C library at `8f08a9bd` does; the Region is simplified once when there is more than one chunk.
 - `starlink-ast`: `PolyMap::set_tol_inverse` and `ChebyMap::set_tol_inverse` return `AstResult<()>`, failing with `ErrorCode::Attin` for a value that is not positive and finite, as the C library at `73965fec` refuses one; `set_niter_inverse` takes a `usize`, so the negative count the C library refuses cannot be passed.

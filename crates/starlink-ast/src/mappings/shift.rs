@@ -9,7 +9,7 @@ use crate::error::AstResult;
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal_rel, is_bad};
+use super::helpers::ast_equal_rel;
 use super::unit::UnitMap;
 use super::unitnormmap::try_merge_into_unitnormmap;
 use super::winmap::{compose_linear, extract_linear_params};
@@ -140,8 +140,16 @@ impl Mapping for ShiftMap {
                 continue;
             }
             let d = sign * shift;
+            // shiftmap.c `Transform`: an input is bad only if it is
+            // `BAD_VALUE` (or NaN), so an infinite one is shifted; a NaN
+            // result is bad.
             for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
-                *o = if is_bad(v) { BAD_VALUE } else { v + d };
+                let r = v + d;
+                *o = if (v == BAD_VALUE) | r.is_nan() {
+                    BAD_VALUE
+                } else {
+                    r
+                };
             }
         }
         Ok(())
