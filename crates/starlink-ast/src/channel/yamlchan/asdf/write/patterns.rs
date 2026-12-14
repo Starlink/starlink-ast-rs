@@ -17,9 +17,8 @@
 // rebuilt as a chain in which each such sequence is a CmpMap of its own,
 // whose components `write_cmpmap` then writes.
 
-use super::{Inverse, Proxy, Writer};
+use super::{Inverse, Proxy, Tree, Writer};
 use crate::error::AstResult;
-use crate::keymap::KeyMap;
 use crate::mappings::CmpMap;
 
 /// The KeyMap of the one ASDF transform that describes the CmpMap `map`,
@@ -34,6 +33,6 @@ pub(super) fn is_asdf_transform(
     _proxy: Proxy,
     _mapinv: &Inverse<'_>,
     _name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     Ok(None)
 }

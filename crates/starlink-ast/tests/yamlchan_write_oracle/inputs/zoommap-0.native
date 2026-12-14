@@ -1,0 +1,3 @@
+ Begin ZoomMap 	# Zoom about the origin
+    Zoom = 2 	# Zoom factor
+ End ZoomMap

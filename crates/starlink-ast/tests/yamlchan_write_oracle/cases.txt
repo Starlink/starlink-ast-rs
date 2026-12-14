@@ -151,6 +151,10 @@ plain-zoommap-2-dd2r input=native:inputs/plain-zoommap-2-dd2r.native root=frames
 plain-zoommap-1-inverted input=native:inputs/plain-zoommap-1-inverted.native root=frameset expect=asdf
 pixsky-zoommap-2 input=native:inputs/pixsky-zoommap-2.native root=frameset expect=asdf
 skypix-zoommap-2 input=native:inputs/skypix-zoommap-2.native root=frameset expect=asdf
+zoommap-0 input=native:inputs/zoommap-0.native root=mapping expect=error
+zoommap-6-dd2r input=native:inputs/zoommap-6-dd2r.native root=mapping expect=asdf
+zoommap-5-dr2d-inverted input=native:inputs/zoommap-5-dr2d-inverted.native root=mapping expect=asdf
+zoommap-4-inverted-id input=native:inputs/zoommap-4-inverted-id.native root=mapping expect=asdf
 
 # ShiftMap
 shiftmap-1 input=native:inputs/shiftmap-1.native root=mapping expect=asdf
@@ -159,6 +163,9 @@ shiftmap-1-inverted input=native:inputs/shiftmap-1-inverted.native root=mapping 
 shiftmap-3-inverted input=native:inputs/shiftmap-3-inverted.native root=mapping expect=asdf
 plain-shiftmap-3 input=native:inputs/plain-shiftmap-3.native root=frameset expect=asdf
 pixsky-shiftmap-2 input=native:inputs/pixsky-shiftmap-2.native root=frameset expect=asdf
+shiftmap-0 input=native:inputs/shiftmap-0.native root=mapping expect=error
+shiftmap-8 input=native:inputs/shiftmap-8.native root=mapping expect=asdf
+shiftmap-8-inverted-id input=native:inputs/shiftmap-8-inverted-id.native root=mapping expect=asdf
 
 # WinMap
 winmap-1 input=native:inputs/winmap-1.native root=mapping expect=asdf
@@ -170,6 +177,10 @@ winmap-2-inverted input=native:inputs/winmap-2-inverted.native root=mapping expe
 plain-winmap-3 input=native:inputs/plain-winmap-3.native root=frameset expect=asdf
 pixsky-winmap-2 input=native:inputs/pixsky-winmap-2.native root=frameset expect=asdf
 skypix-winmap-2 input=native:inputs/skypix-winmap-2.native root=frameset expect=asdf
+winmap-0 input=native:inputs/winmap-0.native root=mapping expect=error
+winmap-7 input=native:inputs/winmap-7.native root=mapping expect=asdf
+winmap-8 input=native:inputs/winmap-8.native root=mapping expect=asdf
+winmap-7-inverted-id input=native:inputs/winmap-7-inverted-id.native root=mapping expect=asdf
 
 # MatrixMap
 matrixmap-2x2-full input=native:inputs/matrixmap-2x2-full.native root=mapping expect=asdf

@@ -54,13 +54,38 @@
 //!
 //! # Limits
 //!
-//! The writers recurse once for each transform they write inside another,
-//! so a write refuses, with [`ErrorCode::Yaml`], a Mapping nested more deeply
-//! than [`MAX_YAML_WRITE_NESTING`] and a Mapping whose transforms would nest
-//! more deeply, before anything is written.
-//! The KeyMaps of the tree nest as deeply as its transforms, and one level
-//! more for an `ndarray` inside a transform; the emission layer recurses
-//! once for each, with less stack a level than the writers.
+//! The writers recurse through the writer of a Mapping once for each
+//! Mapping they write inside another, so a write refuses, with
+//! [`ErrorCode::Yaml`], a Mapping nested more deeply than
+//! [`MAX_YAML_WRITE_NESTING`] and a Mapping whose calls of the writer of a
+//! Mapping would nest more deeply, before anything is written.
+//! A level is a call of [`Writer::write_mapping`], or a level of the
+//! `concatenate`s a Mapping of many axes or a PermMap of many runs is
+//! written as, which are built in loops and counted with
+//! [`Writer::check_nesting`]; a TranMap's forward Mapping, whose transform
+//! is the TranMap's, is written at the TranMap's level
+//! ([`Writer::write_mapping_at_same_level`]).
+//!
+//! The KeyMaps of the tree can nest more deeply than the levels counted: a
+//! leaf writer nests some transforms inside others without a call of the
+//! writer of a Mapping (a PolyMap of two outputs is a `concatenate` of two
+//! `polynomial`s, a WcsMap of three or more axes wraps its projection in a
+//! `compose` and a `concatenate`), and an `ndarray` is a level below the
+//! transform that holds it. Those are a few levels below a counted level,
+//! never a chain of them, and the emission layer, which recurses through
+//! each KeyMap level after the tree is built, needs about 2 KiB of stack for
+//! each transform it holds in an unoptimized build, less than a counted
+//! level of the writers.
+//!
+//! The KeyMaps of the tree are boxed ([`Tree`]), and the work of each
+//! recursive writer that does not recurse is kept in functions of its own,
+//! so that a level costs little stack.
+//! The deepest Mapping of each shape the limit admits is written within
+//! 512 KiB of stack, half of a 1 MiB thread stack, in an unoptimized build
+//! on macOS aarch64 (the tests run them there): the writers need about
+//! 3.3 KiB a level for a CmpMap, and the emission layer about 2 KiB a level
+//! for the rest, a TranMap whose inverse Mapping is the next TranMap and
+//! the levels built in loops among them.
 
 // C: yamlchan.c at 86c640e6. `write_object` is the ASDF branch of `Write`
 // (:2154-2186) for a Mapping. The writer of a Mapping and the writers of its
@@ -161,6 +186,13 @@ impl<'a> MapRef<'a> {
     }
 }
 
+/// The KeyMap of an ASDF object of the tree, boxed.
+///
+/// The writers recurse once for each transform written inside another, and
+/// pass these KeyMaps up through each level; boxed, each is a pointer in
+/// their stack frames rather than the KeyMap itself.
+pub(crate) type Tree = Box<KeyMap>;
+
 /// A transform given to a writer: a Mapping to write, or a KeyMap that
 /// already describes it.
 // C: an `AstObject *` that is either a Mapping or a KeyMap.
@@ -168,7 +200,12 @@ pub(crate) enum Part<'a> {
     /// A Mapping, written by the writer of a Mapping.
     Mapping(MapRef<'a>),
     /// The KeyMap of a transform already written.
-    KeyMap(KeyMap),
+    KeyMap(Tree),
+    /// What the writer of a Mapping gave for a custom inverse written before
+    /// the writer it is given to needs it: its KeyMap, `None` if ASDF
+    /// cannot hold it, or the error that writing it gave, which that writer
+    /// gives when it comes to write the inverse.
+    Written(Box<AstResult<Option<Tree>>>),
 }
 
 /// The custom inverse of a transform: none, a Mapping whose forward
@@ -181,7 +218,7 @@ pub(crate) type Inverse<'a> = Option<Part<'a>>;
 /// it.
 // C: the signature of `WriteMapping` (:16739).
 pub(crate) type WriteMappingFn =
-    fn(&mut Writer, MapRef<'_>, Inverse<'_>, Option<&str>) -> AstResult<Option<KeyMap>>;
+    fn(&mut Writer, MapRef<'_>, Inverse<'_>, Option<&str>) -> AstResult<Option<Tree>>;
 
 /// The state of the writers through one write.
 // C: the YamlChan whose write calls the writers; of its attributes they use
@@ -228,12 +265,28 @@ impl Writer {
         map: MapRef<'_>,
         mapinv: Inverse<'_>,
         name: Option<&str>,
-    ) -> AstResult<Option<KeyMap>> {
+    ) -> AstResult<Option<Tree>> {
         self.check_nesting(1)?;
         self.depth += 1;
         let ret = (self.write_mapping)(self, map, mapinv, name);
         self.depth -= 1;
         ret
+    }
+
+    /// The KeyMap of the ASDF transform of `map`, as
+    /// [`write_mapping`](Self::write_mapping) gives it, for a Mapping whose
+    /// transform is that of the Mapping being written, at the same level.
+    ///
+    /// The call is not counted towards [`MAX_YAML_WRITE_NESTING`]; the
+    /// nesting of Mappings that are written so is bounded by the check of
+    /// the whole Mapping before its write.
+    pub(crate) fn write_mapping_at_same_level(
+        &mut self,
+        map: MapRef<'_>,
+        mapinv: Inverse<'_>,
+        name: Option<&str>,
+    ) -> AstResult<Option<Tree>> {
+        (self.write_mapping)(self, map, mapinv, name)
     }
 
     /// Check that `levels` more levels of transforms, inside those the calls
@@ -311,7 +364,7 @@ pub(crate) fn null_object_error() -> AstError {
 pub(super) mod test_support {
     use std::path::PathBuf;
 
-    use super::{Inverse, MapRef, Writer};
+    use super::{Inverse, MapRef, Tree, Writer};
     use crate::channel::base::ChannelBase;
     use crate::channel::yamlchan::emit::write_values;
     use crate::channel::{Channel, NativeChannel};
@@ -429,7 +482,7 @@ pub(super) mod test_support {
         map: MapRef<'_>,
         mapinv: Inverse<'_>,
         name: Option<&str>,
-    ) -> AstResult<Option<KeyMap>> {
+    ) -> AstResult<Option<Tree>> {
         use super::Proxy;
         use super::leaf::{write_asdf_remap_axes, write_asdf_scale};
         use super::tree::get_name;

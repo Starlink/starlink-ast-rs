@@ -782,18 +782,20 @@ static const char *fixed_names[] = {
    "zoommap-1-dd2r", "zoommap-1-dr2d", "zoommap-1-dd2r-inverted",
    "zoommap-1-dr2d-inverted", "zoommap-2-dd2r", "zoommap-1-dd2r-id",
    "plain-zoommap-2-dd2r", "plain-zoommap-1-inverted", "pixsky-zoommap-2",
-   "skypix-zoommap-2",
+   "skypix-zoommap-2", "zoommap-0", "zoommap-6-dd2r", "zoommap-5-dr2d-inverted",
+   "zoommap-4-inverted-id",
 
    "plain-zoommap-dr2d-dd2r", "plain-concatenate-of-compose-with-unitmap",
    "pixsky-parallel-zoommaps", "skypix-parallel-shiftmaps",
    "plain-permmap-constants",
 
    "shiftmap-1", "shiftmap-3", "shiftmap-1-inverted", "shiftmap-3-inverted",
-   "plain-shiftmap-3", "pixsky-shiftmap-2",
+   "plain-shiftmap-3", "pixsky-shiftmap-2", "shiftmap-0", "shiftmap-8",
+   "shiftmap-8-inverted-id",
 
    "winmap-1", "winmap-2", "winmap-3", "winmap-4", "winmap-1-inverted",
    "winmap-2-inverted", "plain-winmap-3", "pixsky-winmap-2",
-   "skypix-winmap-2",
+   "skypix-winmap-2", "winmap-0", "winmap-7", "winmap-8", "winmap-7-inverted-id",
 
    "matrixmap-2x2-full", "matrixmap-2x2-diagonal", "matrixmap-2x2-unit",
    "matrixmap-3x3", "matrixmap-2in-3out", "matrixmap-2x2-full-inverted",
@@ -1104,6 +1106,14 @@ static AstObject *build( const char *n ) {
    if( IS( "plain-zoommap-1-inverted" ) ) return plain( inverted( zoom( 1, 4.0 ) ) );
    if( IS( "pixsky-zoommap-2" ) ) return pixsky( zoom( 2, 3.0 ) );
    if( IS( "skypix-zoommap-2" ) ) return skypix( zoom( 2, 3.0 ) );
+   if( IS( "zoommap-0" ) ) return (AstObject *) zoom( 0, 2.0 );
+   if( IS( "zoommap-6-dd2r" ) ) return (AstObject *) zoom( 6, AST__DD2R );
+   if( IS( "zoommap-5-dr2d-inverted" ) ) return (AstObject *) inverted( zoom( 5, AST__DR2D ) );
+   if( IS( "zoommap-4-inverted-id" ) ) {
+      AstMapping *map = inverted( zoom( 4, 0.5 ) );
+      astSetC( map, "ID", "halve" );
+      return (AstObject *) map;
+   }
 
 /* Steps that reach the less common paths of the writer's simplification:
    conversions from radians to degrees and back that cancel, leaving
@@ -1137,6 +1147,15 @@ static AstObject *build( const char *n ) {
    if( IS( "shiftmap-3-inverted" ) ) return (AstObject *) inverted( shiftn( 3, s ) );
    if( IS( "plain-shiftmap-3" ) ) return plain( shiftn( 3, s ) );
    if( IS( "pixsky-shiftmap-2" ) ) return pixsky( shiftn( 2, s ) );
+   if( IS( "shiftmap-0" ) ) return (AstObject *) shiftn( 0, s );
+   if( IS( "shiftmap-8" ) || IS( "shiftmap-8-inverted-id" ) ) {
+      double s8[ 8 ] = { 1.5, -2.25, 10.0, 0.0, -7.5, 3.125, 1.0e6, -0.5 };
+      AstMapping *map = shiftn( 8, s8 );
+      if( IS( "shiftmap-8" ) ) return (AstObject *) map;
+      map = inverted( map );
+      astSetC( map, "ID", "offsets" );
+      return (AstObject *) map;
+   }
 
 /* WinMap */
    if( IS( "winmap-1" ) ) return (AstObject *) winmap( 1 );
@@ -1148,6 +1167,14 @@ static AstObject *build( const char *n ) {
    if( IS( "plain-winmap-3" ) ) return plain( winmap( 3 ) );
    if( IS( "pixsky-winmap-2" ) ) return pixsky( winmap( 2 ) );
    if( IS( "skypix-winmap-2" ) ) return skypix( winmap( 2 ) );
+   if( IS( "winmap-0" ) ) return (AstObject *) winmap( 0 );
+   if( IS( "winmap-7" ) ) return (AstObject *) winmap( 7 );
+   if( IS( "winmap-8" ) ) return (AstObject *) winmap( 8 );
+   if( IS( "winmap-7-inverted-id" ) ) {
+      AstMapping *map = inverted( winmap( 7 ) );
+      astSetC( map, "ID", "window" );
+      return (AstObject *) map;
+   }
 
 /* MatrixMap */
    if( IS( "matrixmap-2x2-full" ) ) return (AstObject *) matrix2( 0.6, -0.8, 0.8, 0.6 );

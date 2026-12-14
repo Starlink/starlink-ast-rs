@@ -359,8 +359,27 @@ fn start_yaml_sequence(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) 
 
 /// Write the KeyMap `obj` as a mapping or sequence, as the value of `key` if
 /// one is given and as a sequence element otherwise.
+///
+/// This and [`write_yaml_entry`] recurse once for each level of the KeyMaps
+/// written, so what they do at each level that does not recurse is done in
+/// functions of its own, outside their stack frames.
 // C: yamlchan.c `WriteYamlObject` (:18404).
 fn write_yaml_object(out: &mut Out<'_>, key: Option<&str>, obj: &KeyMap) -> AstResult<()> {
+    let (is_seq, entries) = start_yaml_object(out, key, obj)?;
+    for entry in &entries {
+        write_yaml_entry(out, obj, entry, (!is_seq).then_some(entry.as_str()))?;
+    }
+    end_yaml_node(out, is_seq)
+}
+
+/// Start the mapping or sequence of [`write_yaml_object`], and give whether
+/// it is a sequence and the keys of the entries of `obj` to write in it.
+#[inline(never)]
+fn start_yaml_object(
+    out: &mut Out<'_>,
+    key: Option<&str>,
+    obj: &KeyMap,
+) -> AstResult<(bool, Vec<String>)> {
     let tag = obj.get_0c(YAMLTAG)?;
     let is_seq = obj.map_has_key(YAMLSEQ)?;
     if is_seq {
@@ -368,16 +387,23 @@ fn write_yaml_object(out: &mut Out<'_>, key: Option<&str>, obj: &KeyMap) -> AstR
     } else {
         start_yaml_mapping(out, key, tag.as_deref())?;
     }
-    for entry in obj.sorted_keys() {
-        if entry != YAMLSEQ
-            && entry != YAMLTAG
-            && !entry.contains(QUOTE_SUFFIX)
-            && !entry.contains(TAG_SUFFIX)
-            && !entry.contains(SEQ_SUFFIX)
-        {
-            write_yaml_entry(out, obj, &entry, (!is_seq).then_some(entry.as_str()))?;
-        }
-    }
+    let entries = obj
+        .sorted_keys()
+        .into_iter()
+        .filter(|entry| {
+            entry != YAMLSEQ
+                && entry != YAMLTAG
+                && !entry.contains(QUOTE_SUFFIX)
+                && !entry.contains(TAG_SUFFIX)
+                && !entry.contains(SEQ_SUFFIX)
+        })
+        .collect();
+    Ok((is_seq, entries))
+}
+
+/// End a sequence if `is_seq` is true, else a mapping.
+#[inline(never)]
+fn end_yaml_node(out: &mut Out<'_>, is_seq: bool) -> AstResult<()> {
     if is_seq {
         out.emit(Event::sequence_end())
     } else {
@@ -395,13 +421,9 @@ fn write_yaml_entry(
     kmkey: &str,
     yaml_key: Option<&str>,
 ) -> AstResult<()> {
-    let nel = km.map_length(kmkey)?;
-    let ty = km.map_type(kmkey)?;
-    let scalar = nel == 1 && !km.map_has_key(&format!("{kmkey}{SEQ_SUFFIX}"))?;
-    if ty != AstType::Object {
-        return write_yaml_value(out, km, kmkey, yaml_key, ty, scalar);
-    }
-    let children = key_maps(km, kmkey, nel)?;
+    let Some((scalar, children)) = write_yaml_value_or_children(out, km, kmkey, yaml_key)? else {
+        return Ok(());
+    };
     if scalar {
         return write_yaml_object(out, yaml_key, children[0]);
     }
@@ -409,17 +431,32 @@ fn write_yaml_entry(
     for child in children {
         write_yaml_object(out, None, child)?;
     }
-    out.emit(Event::sequence_end())
+    end_yaml_node(out, true)
+}
+
+/// Write the entry `kmkey` of `km` as [`write_yaml_entry`] does if it is
+/// not an Object, giving `None`; else give whether it is written as a
+/// single value and the KeyMaps it holds.
+#[inline(never)]
+fn write_yaml_value_or_children<'a>(
+    out: &mut Out<'_>,
+    km: &'a KeyMap,
+    kmkey: &str,
+    yaml_key: Option<&str>,
+) -> AstResult<Option<(bool, Vec<&'a KeyMap>)>> {
+    let nel = km.map_length(kmkey)?;
+    let ty = km.map_type(kmkey)?;
+    let scalar = nel == 1 && !km.map_has_key(&format!("{kmkey}{SEQ_SUFFIX}"))?;
+    if ty != AstType::Object {
+        write_yaml_value(out, km, kmkey, yaml_key, ty, scalar)?;
+        return Ok(None);
+    }
+    Ok(Some((scalar, key_maps(km, kmkey, nel)?)))
 }
 
 /// Write the entry `kmkey` of `km`, of the type `ty` other than an Object,
 /// as [`write_yaml_entry`] does, a scalar if `scalar` is true.
-///
-/// [`write_yaml_entry`] and [`write_yaml_object`] recurse once for each
-/// level of the KeyMaps written, so the writing of the other entries is kept
-/// out of their stack frames.
 // C: the arms of `WriteYamlEntry`'s switch other than AST__OBJECTTYPE.
-#[inline(never)]
 fn write_yaml_value(
     out: &mut Out<'_>,
     km: &KeyMap,

@@ -21,7 +21,7 @@ use crate::channel::yamlchan::asdf::{DD2R, DR2D};
 use crate::mappings::{ChebyMap, PermMap, PolyMap, ShiftMap, UnitMap, ZoomMap};
 
 /// The KeyMap a writer gave, which must not be missing.
-fn some(km: AstResult<Option<KeyMap>>) -> KeyMap {
+fn some(km: AstResult<Option<Tree>>) -> Tree {
     km.unwrap().expect("the writer writes the transform")
 }
 
@@ -36,7 +36,7 @@ fn mapping<T: 'static + Clone>(name: &str) -> T {
 
 /// The `concatenate` of two scalings by `factor`, each named `name`, as the
 /// conversion between radians and degrees of two axes is written.
-fn r2d(w: &mut Writer, factor: f64, name: &str) -> KeyMap {
+fn r2d(w: &mut Writer, factor: f64, name: &str) -> Tree {
     let a = some(write_asdf_scale(w, factor, None, Some(name)));
     let b = some(write_asdf_scale(w, factor, None, Some(name)));
     some(write_asdf_concatenate(
@@ -50,7 +50,7 @@ fn r2d(w: &mut Writer, factor: f64, name: &str) -> KeyMap {
 
 /// `inner` between conversions of two axes from radians to degrees and back,
 /// as a transform between angles is written.
-fn in_radians(w: &mut Writer, inner: KeyMap) -> KeyMap {
+fn in_radians(w: &mut Writer, inner: Tree) -> Tree {
     let before = r2d(w, DR2D, "AST__DR2D");
     let first = some(write_asdf_compose(
         w,
@@ -555,7 +555,7 @@ fn a_compound_holding_what_cannot_be_written_is_missing() {
         _: MapRef<'_>,
         _: Inverse<'_>,
         _: Option<&str>,
-    ) -> AstResult<Option<KeyMap>> {
+    ) -> AstResult<Option<Tree>> {
         Ok(None)
     }
     let mut w = Writer::new(false, refuse);
@@ -660,7 +660,7 @@ fn a_divide_operand_keeps_what_is_known_about_it() {
         map: MapRef<'_>,
         _: Inverse<'_>,
         _: Option<&str>,
-    ) -> AstResult<Option<KeyMap>> {
+    ) -> AstResult<Option<Tree>> {
         Err(AstError::new(ErrorCode::Inter, format!("{:?}", map.proxy)))
     }
     let mut w = Writer::new(false, record);
