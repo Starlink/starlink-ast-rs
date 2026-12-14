@@ -3571,6 +3571,9 @@ The same Mapping, read from a header with a `-TAB` spectral axis, is the `mixed`
 Not a C defect: upstream removed these stamps in `654d43b7` and reverted that in `2beada8f`, because a probe does simplify the Mapping it stamps and the flag stays true after the probe is discarded.
 The difference is the port's ownership model, so it stays licensed here.
 
+A TranMap's merge records in the same way on the TranMap's own components: it simplifies each (`tranmap.c` `MapMerge`), and `astSimplify` records the simplification on a component it returns unchanged, whether or not the merge then replaces the TranMap.
+The port mirrors that one: the merge's records on the components are written back to the TranMap the merge was given (`simplify::TagTree::Tran`), as a CmpMap's are, so a TranMap left unreduced, and the CmpMap `yamlchan.c` `ReadConcatenate` keeps after discarding its simplification, carry C's cards.
+
 ---
 
 ### C treats a NaN input as a number, not as a bad value

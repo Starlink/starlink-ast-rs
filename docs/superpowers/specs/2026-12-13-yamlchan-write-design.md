@@ -122,6 +122,12 @@ A transform level is more than one YAML level (a `compose` holds its `forward` s
 
 ## Revision history
 
+### Amendments before revision 1, 2026-12-13
+
+The document was amended in place, without a revision entry, by these commits.
+`36290098`: the user decided that where C's output buffer flushes is not worth reproducing, so the line breaks C added at each flush are not held against the writer ("C's defects").
+`cc71cc88`, `3c77a8f6`, `4977bd9b`, `7eb8600a`, `2f5992a9`, `f4000135` and `c864ff33`: the pin moved through `05c6b26e`, `e199c00f`, `a70e9e06`, `86c640e6`, `d1d070fb`, `459ccd91` and `a5263afb` as C's defects were fixed, and each move updated the pin, the `yamlchan.c` line numbers cited and the list under "C's defects".
+
 ### Revision 1, 2026-12-13: the read-back and the C tests landed
 
 The read-back of goal 3 and test 2 holds for 532 of the 541 documents; the 9 others are named in `WRITE_READ_BACK_EXCLUDED` with their reasons, differences of the port's reader and simplifier from C's on documents the read corpus does not hold, and a chain of 120 Mappings the port's `MAX_YAML_NESTING` refuses.
@@ -142,4 +148,10 @@ The two open defects of revision 1 are fixed, and "Two defects ... are open and 
 "Limits" gives the limits the writer has, 132 and 138 levels, and the asymmetry with the reader's 131 YAML levels.
 The probe outcome for `NOTASDF` is stated.
 The count of divergences of the ported tests, given in revision 1 as four, is left to the header of `test_yamlchan_write.rs`, which lists them: strings in place of files, the hidden inversions of `write_divide_hidden_inversion` and `write_component_affine`, and the refusal of `write_long_document`.
-The read-back now excludes 4 documents, 3 for an `IsSimp` card and `size-chain-120`, after the port's PermMap merge and its WinMap's treatment of infinite values were made C's.
+The read-back now excludes 1 document, `size-chain-120`, and compares 1 without its `IsSimp` cards, `simplify-parallel-tranmap-zoom`, after the port's PermMap merge, its absorption of a ZoomMap into a neighbor and its WinMap's treatment of infinite values were made C's (corrected in revision 4).
+
+### Revision 4, 2026-12-14: the review of revision 3
+
+Revision 3 gave the read-back as excluding 4 documents, 3 of them for an `IsSimp` card, which were the counts before its fixes, and left out the ZoomMap fix; it is corrected in place.
+The read-back now compares every document but `size-chain-120` with its `IsSimp` cards: the port carries back to the Mapping as built the records a TranMap merge writes on its components, which C's `ReadConcatenate` keeps after discarding its simplification, so `READ_BACK_ISSIMP_LICENSED` is empty.
+Every Mapping takes an infinite value to be a number, as C does, where the earlier rounds had changed only WinMap, ShiftMap, ZoomMap and PermMap; this changes no document the oracle holds.
