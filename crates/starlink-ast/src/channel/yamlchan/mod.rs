@@ -162,6 +162,10 @@
 //! [`ErrorCode::Yaml`] a Mapping whose transforms would nest more deeply
 //! than [`MAX_YAML_WRITE_NESTING`](crate::constants::MAX_YAML_WRITE_NESTING),
 //! before anything is written.
+//! That limit admits every Mapping nested within
+//! [`MAX_YAML_MAPPING_NESTING`](crate::constants::MAX_YAML_MAPPING_NESTING),
+//! the limit on the Mappings a read builds, unless it holds a Mapping of
+//! many axes.
 //! A Mapping with many axes counts too, since the C library writes, for
 //! instance, a ShiftMap of `n` axes as `n` shifts each in a `concatenate`
 //! inside the last.
@@ -758,10 +762,8 @@ impl Channel for YamlChan {
     /// - [`ErrorCode::Yaml`] for a Mapping beyond the limits of the
     ///   [module documentation](crate::channel::yamlchan#limits).
     /// - [`ErrorCode::Wrerr`] if the [SinkFile](YamlChan::set_sink_file) cannot
-    ///   be opened, with nothing written.
-    /// - [`ErrorCode::Lyaml`] if the sink fails part way through the
-    ///   document, the sink's messages coming first; the lines already
-    ///   given to the sink stay there.
+    ///   be opened, with nothing written. A failure to write a line to an
+    ///   open SinkFile or to standard output is ignored, as in the C library.
     /// - [`ErrorCode::Objin`] for a two-input PolyMap with two outputs, one
     ///   of which has no terms, as in the C library.
     // C: yamlchan.c `Write` (:2060).

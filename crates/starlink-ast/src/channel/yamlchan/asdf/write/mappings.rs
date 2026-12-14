@@ -49,8 +49,8 @@ use super::leaf::{
 };
 use super::patterns::is_asdf_transform;
 use super::tree::get_name;
-use super::{Inverse, MapRef, Part, Proxy, Writer, null_object_error};
-use crate::channel::yamlchan::asdf::{DD2R, DR2D, c_int};
+use super::{Inverse, MapRef, Part, Proxy, Tree, Writer, null_object_error};
+use crate::channel::yamlchan::asdf::{DD2R, DR2D, c_int, check_ncoord};
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::keymap::KeyMap;
@@ -78,7 +78,7 @@ fn internal(what: &str) -> AstError {
 
 /// `km` as a transform given to a writer, or the error C reports for the
 /// NULL KeyMap it would pass.
-fn keymap_part<'a>(km: Option<KeyMap>) -> AstResult<Part<'a>> {
+fn keymap_part<'a>(km: Option<Tree>) -> AstResult<Part<'a>> {
     km.map(Part::KeyMap).ok_or_else(null_object_error)
 }
 
@@ -103,6 +103,7 @@ fn duplicate<'a>(mapinv: &Inverse<'a>) -> Inverse<'a> {
     mapinv.as_ref().map(|part| match part {
         Part::Mapping(map) => Part::Mapping(*map),
         Part::KeyMap(km) => Part::KeyMap(km.clone()),
+        Part::Written(written) => Part::Written(written.clone()),
     })
 }
 
@@ -112,22 +113,16 @@ fn duplicate<'a>(mapinv: &Inverse<'a>) -> Inverse<'a> {
 /// A Mapping whose associated KeyMap describes the transform it stands in
 /// for is written as that transform; any other Mapping by the writer of its
 /// class.
-// C: WriteMapping (:16739). C tests for an associated KeyMap holding
-// PROXY_TYPE and then `WriteProxy` tests for the KeyMap again; the port
-// tests once.
+// C: WriteMapping (:16739).
 pub(super) fn write_mapping(
     w: &mut Writer,
     map: MapRef<'_>,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
-    if let Some(km) = map.map.mapping_flags().assoc.get()
-        && km.map_has_key(PROXY_TYPE)?
-        && let Some(ret) = write_proxy(w, map, km, &mapinv, name)?
-    {
+) -> AstResult<Option<Tree>> {
+    if let Some(ret) = write_proxy(w, map, &mapinv, name)? {
         return Ok(Some(ret));
     }
-
     let any = map.map.as_any();
     if let Some(m) = any.downcast_ref::<CmpMap>() {
         write_cmpmap(w, m, map.proxy, mapinv, name)
@@ -150,7 +145,7 @@ fn write_other_mapping(
     map: MapRef<'_>,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let any = map.map.as_any();
     if let Some(m) = any.downcast_ref::<UnitMap>() {
         write_unitmap(w, m, mapinv, name)
@@ -165,21 +160,9 @@ fn write_other_mapping(
     } else if let Some(m) = any.downcast_ref::<PermMap>() {
         write_permmap(w, m, map.proxy, mapinv, name)
     } else if let Some(m) = any.downcast_ref::<PolyMap>() {
-        let poly = Poly {
-            map: m,
-            coeffs: m.coeffs(true),
-            iter_inverse: m.iter_inverse(),
-            cheby: None,
-        };
-        write_polymap(w, poly, map.proxy, mapinv, name)
+        write_polymap(w, Poly::plain(m), map.proxy, mapinv, name)
     } else if let Some(m) = any.downcast_ref::<ChebyMap>() {
-        let poly = Poly {
-            map: m,
-            coeffs: m.coeffs(true),
-            iter_inverse: m.iter_inverse(),
-            cheby: Some(m),
-        };
-        write_polymap(w, poly, map.proxy, mapinv, name)
+        write_polymap(w, Poly::chebyshev(m), map.proxy, mapinv, name)
     } else if let Some(m) = any.downcast_ref::<WcsMap>() {
         write_wcsmap(w, m, mapinv, name)
     } else if let Some(m) = any.downcast_ref::<SphMap>() {
@@ -189,23 +172,33 @@ fn write_other_mapping(
     }
 }
 
-/// The KeyMap of the ASDF transform the associated KeyMap `km` of `map`
-/// describes, or `None` if it describes none that can be written.
+/// The KeyMap of the ASDF transform the associated KeyMap of `map`
+/// describes, or `None` if it has none, or describes none that can be
+/// written.
 ///
 /// # Errors
 ///
 /// [`ErrorCode::Inter`] for a transform type the writers do not know.
-// C: WriteProxy (:17469). Each handler is given a copy of the custom
-// inverse, since `write_mapping` writes the Mapping by its class, with the
-// same inverse, when a handler gives none: C passes the same pointer to
-// both.
+// C: the test of WriteMapping (:16739) for an associated KeyMap holding
+// PROXY_TYPE, and WriteProxy (:17469), which tests for the KeyMap again; the
+// port tests once. Each handler is given a copy of the custom inverse, since
+// `write_mapping` writes the Mapping by its class, with the same inverse,
+// when a handler gives none: C passes the same pointer to both. Not inlined,
+// so that its work is outside the stack frame of `write_mapping`, which
+// recurses once for each level of a CmpMap.
+#[inline(never)]
 fn write_proxy(
     w: &mut Writer,
     map: MapRef<'_>,
-    km: &KeyMap,
     mapinv: &Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
+    let Some(km) = map.map.mapping_flags().assoc.get() else {
+        return Ok(None);
+    };
+    if !km.map_has_key(PROXY_TYPE)? {
+        return Ok(None);
+    }
     let Some(proxy_type) = km.get_0c(PROXY_TYPE)? else {
         return Ok(None);
     };
@@ -249,7 +242,7 @@ fn write_proxy_rotate3d(
     km: &KeyMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let Some(angles) = get_numbers::<3>(km, "ANGLES")? else {
         return Ok(None);
     };
@@ -267,7 +260,7 @@ fn write_proxy_affine(
     km: &KeyMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let Some(shift) = get_numbers::<2>(km, "AFFINE_SHIFT")? else {
         return Ok(None);
     };
@@ -302,7 +295,7 @@ fn write_proxy_divide(
     map: &dyn Mapping,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     // The Mappings describe the forward direction, so an inverted Mapping is
     // written in some other way.
     if map.is_inverted() {
@@ -325,7 +318,7 @@ fn write_proxy_fitswcs_imaging(
     map: &dyn Mapping,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     // The parameters describe the transformation from pixels to the sky, so
     // an inverted Mapping is written in some other way.
     if map.is_inverted() {
@@ -367,7 +360,7 @@ fn write_cmpmap(
     proxy: Proxy,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     if let Some(ret) = is_asdf_transform(w, map, proxy, &mapinv, name)? {
         return Ok(Some(ret));
     }
@@ -401,29 +394,44 @@ fn write_cmpmap(
 /// The transform of the forward Mapping of the TranMap `map`, with its
 /// inverse Mapping as the custom inverse unless `mapinv` is given, named by
 /// `name` or by `map`.
+///
+/// The transform is the TranMap's own, so the forward Mapping is written at
+/// the TranMap's level of nesting, and its inverse Mapping a level below.
 // C: WriteTranMap (:17681).
 fn write_tranmap(
     w: &mut Writer,
     map: &TranMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let parts = map.decompose();
     let held1 = oriented(parts.map1, parts.invert1);
     let map1 = held1.as_deref().unwrap_or(parts.map1);
-    // The custom inverse is a transform whose forward direction is the
-    // inverse, so the inverse Mapping is inverted.
-    let held2;
     let mapinv = match mapinv {
-        Some(mapinv) => Some(mapinv),
-        None => {
-            held2 = oriented(parts.map2, !parts.invert2);
-            let map2 = held2.as_deref().unwrap_or(parts.map2);
-            Some(Part::Mapping(MapRef::new(map2)))
-        }
+        Some(mapinv) => mapinv,
+        None => write_tranmap_inverse(w, parts.map2, parts.invert2),
     };
     let name = get_name(w, name, map);
-    w.write_mapping(MapRef::new(map1), mapinv, name)
+    w.write_mapping_at_same_level(MapRef::new(map1), Some(mapinv), name)
+}
+
+/// The custom inverse of the transform of a TranMap whose inverse Mapping
+/// is `map2` with the Invert `invert2`, written now.
+///
+/// The custom inverse is a transform whose forward direction is the
+/// inverse, so the inverse Mapping is inverted.
+// C passes the inverse Mapping to WriteMapping as `mapinv`, and the writer
+// of the forward Mapping's class writes it in StartAsdfTransform. The port
+// writes it here, so that the recursion through a chain of TranMaps, each
+// the inverse Mapping of the last, holds only the stack frames of the
+// TranMap writer and not those of the writer of each forward Mapping's
+// class; the writer it is given to gives what writing it gave when it comes
+// to write it, so the outcome, its errors included, is C's.
+#[inline(never)]
+fn write_tranmap_inverse(w: &mut Writer, map2: &dyn Mapping, invert2: bool) -> Part<'static> {
+    let held2 = oriented(map2, !invert2);
+    let map2 = held2.as_deref().unwrap_or(map2);
+    Part::Written(Box::new(w.write_mapping(MapRef::new(map2), None, None)))
 }
 
 /// An `identity` of the axes of the UnitMap `map`.
@@ -433,9 +441,96 @@ fn write_unitmap(
     map: &UnitMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let name = get_name(w, name, map);
     write_asdf_identity(w, c_int(map.nin()), mapinv, name)
+}
+
+/// The name a ZoomMap of the Zoom `zoom`, inverted if `inverted` is true,
+/// is given when it has no other: `AST__DD2R` or `AST__DR2D` if it converts
+/// between degrees and radians.
+// C: the tolerances of WriteZoomMap (:19962 and :19964), which test the Zoom
+// attribute and swap the direction of an inverted ZoomMap.
+fn zoom_name(zoom: f64, inverted: bool) -> Option<&'static str> {
+    if (zoom - DD2R).abs() < 1.0e-12 {
+        Some(if inverted { "AST__DR2D" } else { "AST__DD2R" })
+    } else if (zoom - DR2D).abs() < 1.0e-8 {
+        Some(if inverted { "AST__DD2R" } else { "AST__DR2D" })
+    } else {
+        None
+    }
+}
+
+/// The name a `concatenate` named `name` passes on to the Mappings it is
+/// given: its own name if that is a scaling between radians and degrees.
+// C: the `name` WriteAsdfConcatenate passes to WriteMapping.
+fn concatenate_name(name: Option<&str>) -> Option<&str> {
+    name.filter(|n| ["AST__DR2D", "AST__DD2R"].contains(n))
+}
+
+/// The `concatenate` of `levels` levels a ShiftMap, ZoomMap or WinMap of
+/// several axes is written as, with the custom inverse `mapinv` and the name
+/// `name`.
+///
+/// Each level is a `concatenate` of the transform of the axes of the first
+/// level and the levels after it; the last is the transform of its own axes
+/// alone. `leaf` gives the transform of the axes of the level of the index
+/// it is given (from 0), with the name it is given, and `named` the name the
+/// writer of the class gives a Mapping of the axes of a level and those
+/// after it when given the name the `concatenate` around it passes on.
+///
+/// # Errors
+///
+/// [`ErrorCode::Yaml`] if the levels would nest more deeply than the
+/// writers allow, counting a level after the first as a call of the writer
+/// of a Mapping, and `extra` more levels below the last.
+// C: WriteShiftMap (:17589), WriteZoomMap (:19895) and WriteWinMap (:18283)
+// write a Mapping of several axes as a concatenate of a new Mapping of the
+// axes of the first level and a new Mapping of the rest, through
+// WriteMapping, and so recurse once for each level. The port builds the same
+// right-nested tree of concatenates from the last level out, naming each
+// level as the recursion would.
+fn write_axis_levels<'a>(
+    w: &mut Writer,
+    levels: usize,
+    extra: usize,
+    name: Option<&'a str>,
+    named: impl Fn(Option<&'a str>) -> Option<&'a str>,
+    leaf: impl Fn(&mut Writer, usize, Option<&str>) -> AstResult<Option<Tree>>,
+    mapinv: Inverse<'_>,
+) -> AstResult<Option<Tree>> {
+    let (first, rest) = write_lower_axis_levels(w, levels, extra, name, named, leaf)?;
+    write_asdf_concatenate(w, keymap_part(first)?, keymap_part(rest)?, mapinv, name)
+}
+
+/// The transforms [`write_axis_levels`] concatenates at its first level:
+/// that of the axes of the first level, and that of the levels after it.
+///
+/// Not inlined, so that its work is outside the stack frames of the writers
+/// that call it, which recurse through the custom inverse.
+#[inline(never)]
+fn write_lower_axis_levels<'a>(
+    w: &mut Writer,
+    levels: usize,
+    extra: usize,
+    name: Option<&'a str>,
+    named: impl Fn(Option<&'a str>) -> Option<&'a str>,
+    leaf: impl Fn(&mut Writer, usize, Option<&str>) -> AstResult<Option<Tree>>,
+) -> AstResult<(Option<Tree>, Option<Tree>)> {
+    w.check_nesting(levels - 1 + extra)?;
+    // `names[i]` is the name of the concatenate of level i and those after
+    // it, and of the transform of the last level's axes.
+    let mut names = Vec::with_capacity(levels);
+    names.push(name);
+    for i in 1..levels {
+        names.push(named(concatenate_name(names[i - 1])));
+    }
+    let mut rest = leaf(w, levels - 1, names[levels - 1])?;
+    for i in (1..levels - 1).rev() {
+        let first = leaf(w, i, names[i + 1])?;
+        rest = write_asdf_concatenate(w, keymap_part(first)?, keymap_part(rest)?, None, names[i])?;
+    }
+    Ok((leaf(w, 0, names[1])?, rest))
 }
 
 /// A `scale` by the factor the ZoomMap `map` applies, or a `concatenate`
@@ -443,116 +538,132 @@ fn write_unitmap(
 ///
 /// A ZoomMap converting between degrees and radians with no other name is
 /// named `AST__DD2R` or `AST__DR2D`.
-// C: WriteZoomMap (:19895).
+///
+/// # Errors
+///
+/// [`ErrorCode::Badni`] for a ZoomMap of no axes, as in the C library.
+// C: WriteZoomMap (:19895), whose recursion for several axes is
+// `write_axis_levels`. For no axes C's `astZoomMap( -1, ... )` fails.
 fn write_zoommap(
     w: &mut Writer,
     map: &ZoomMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let zoom = map.zoom();
     let inverted = map.is_inverted();
-    let mut name = name;
-    if name.is_none() {
-        // C: the tolerances of WriteZoomMap (:19962 and :19964).
-        if (zoom - DD2R).abs() < 1.0e-12 {
-            name = Some(if inverted { "AST__DR2D" } else { "AST__DD2R" });
-        } else if (zoom - DR2D).abs() < 1.0e-8 {
-            name = Some(if inverted { "AST__DD2R" } else { "AST__DR2D" });
-        }
-    }
+    let name = name.or_else(|| zoom_name(zoom, inverted));
     let factor = if inverted { 1.0 / zoom } else { zoom };
     let name = get_name(w, name, map);
     let nin = map.nin();
     if nin == 1 {
-        write_asdf_scale(w, factor, mapinv, name)
-    } else {
-        let map1 = ZoomMap::new(1, factor)?;
-        let map2 = ZoomMap::new(nin - 1, factor)?;
-        write_asdf_concatenate(
-            w,
-            Part::Mapping(MapRef::new(&map1)),
-            Part::Mapping(MapRef::new(&map2)),
-            mapinv,
-            name,
-        )
+        return write_asdf_scale(w, factor, mapinv, name);
     }
+    if nin == 0 {
+        check_ncoord("ZoomMap", -1, -1)?;
+        return Ok(None);
+    }
+    write_axis_levels(
+        w,
+        nin,
+        0,
+        name,
+        |given| given.or_else(|| zoom_name(factor, false)),
+        |w, _, name| write_asdf_scale(w, factor, None, name),
+        mapinv,
+    )
 }
 
 /// A `shift` by the offset the ShiftMap `map` applies, or a `concatenate`
 /// of the shifts of its first axis and of the rest.
+///
+/// # Errors
+///
+/// [`ErrorCode::Badni`] for a ShiftMap of no axes, as in the C library.
 // C: WriteShiftMap (:17589), with `astGetShifts`, which negates the shifts
-// of an inverted ShiftMap.
+// of an inverted ShiftMap, and whose recursion for several axes is
+// `write_axis_levels`. For no axes C's `astShiftMap( -1, ... )` fails.
 fn write_shiftmap(
     w: &mut Writer,
     map: &ShiftMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let sign = if map.is_inverted() { -1.0 } else { 1.0 };
     let shifts: Vec<f64> = map.shifts().iter().map(|s| s * sign).collect();
     let name = get_name(w, name, map);
-    let Some((&first, rest)) = shifts.split_first() else {
-        return Err(internal("a ShiftMap has no axes"));
-    };
-    if rest.is_empty() {
-        write_asdf_shift(w, first, mapinv, name)
-    } else {
-        let map1 = ShiftMap::new(vec![first])?;
-        let map2 = ShiftMap::new(rest.to_vec())?;
-        write_asdf_concatenate(
-            w,
-            Part::Mapping(MapRef::new(&map1)),
-            Part::Mapping(MapRef::new(&map2)),
-            mapinv,
-            name,
-        )
+    let nin = shifts.len();
+    if nin == 1 {
+        return write_asdf_shift(w, shifts[0], mapinv, name);
     }
+    if nin == 0 {
+        check_ncoord("ShiftMap", -1, -1)?;
+        return Ok(None);
+    }
+    write_axis_levels(
+        w,
+        nin,
+        0,
+        name,
+        |given| given,
+        |w, i, name| write_asdf_shift(w, shifts[i], None, name),
+        mapinv,
+    )
 }
 
 /// The WinMap `map` as a `compose` of a `scale` and a `shift` for one axis,
 /// an `affine` for two, and a `concatenate` of the WinMaps of its first two
 /// axes and of the rest for more.
+///
+/// # Errors
+///
+/// [`ErrorCode::Badni`] for a WinMap of no axes, as in the C library.
 // C: WriteWinMap (:18283), with `astWinTerms`, which gives the terms of the
-// transformation the WinMap applies.
+// transformation the WinMap applies, and whose recursion for more than two
+// axes, a level for each two, is `write_axis_levels`. For no axes C's
+// `astWinMap( -2, ... )` fails.
 fn write_winmap(
     w: &mut Writer,
     map: &WinMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let (shifts, scales) = map.terms(map.is_inverted());
     let name = get_name(w, name, map);
-    match shifts.len() {
-        0 => Err(internal("a WinMap has no axes")),
-        1 | 2 => write_winmap_axes(w, &shifts, &scales, mapinv, name),
-        _ => {
-            let map1 = WinMap::new(&shifts[..2], &scales[..2])?;
-            let map2 = WinMap::new(&shifts[2..], &scales[2..])?;
-            write_asdf_concatenate(
-                w,
-                Part::Mapping(MapRef::new(&map1)),
-                Part::Mapping(MapRef::new(&map2)),
-                mapinv,
-                name,
-            )
-        }
+    let nin = shifts.len();
+    if nin == 1 || nin == 2 {
+        return write_winmap_axes(w, &shifts, &scales, mapinv, name);
     }
+    if nin == 0 {
+        check_ncoord("WinMap", -2, -2)?;
+        return Ok(None);
+    }
+    // A last level of a single axis is a compose of the transforms of a
+    // ZoomMap and a ShiftMap, written by calls of the writer of a Mapping
+    // inside it.
+    write_axis_levels(
+        w,
+        nin.div_ceil(2),
+        nin % 2,
+        name,
+        |given| given,
+        |w, i, name| {
+            let axes = 2 * i..(2 * i + 2).min(nin);
+            write_winmap_axes(w, &shifts[axes.clone()], &scales[axes], None, name)
+        },
+        mapinv,
+    )
 }
 
 /// The transform of a WinMap of one or two axes with the terms `shifts` and
 /// `scales`, as [`write_winmap`] writes it.
-///
-/// A WinMap of more axes recurses through [`write_winmap`] once for each
-/// two, so these are kept out of its stack frame.
-#[inline(never)]
 fn write_winmap_axes(
     w: &mut Writer,
     shifts: &[f64],
     scales: &[f64],
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     if let [shift] = shifts {
         let zoom = ZoomMap::new(1, scales[0])?;
         let shift = ShiftMap::new(vec![*shift])?;
@@ -574,23 +685,29 @@ fn write_winmap_axes(
 ///
 /// # Errors
 ///
-/// [`ErrorCode::Inter`] if `map` is inverted and its inverse matrix is not
-/// defined.
+/// [`ErrorCode::Trnnd`] if `map` is inverted and its inverse transformation
+/// is not defined.
 // C: WriteMatrixMap (:16855), with `astMtrGet( map, 1, 1, &form )`, the
-// full matrix of the transformation the MatrixMap applies. C copies a NULL
-// matrix for a MatrixMap whose inverse is not defined and then reads it.
+// full matrix of the transformation the MatrixMap applies. For a MatrixMap
+// whose inverse is not defined that matrix is NULL, and `astStore( NULL,
+// NULL, n )` gives uninitialised memory, which C writes as the matrix
+// (`c-library-quirks.md`); the port refuses the write.
 fn write_matrixmap(
     w: &mut Writer,
     map: &MatrixMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     if map.nin() != 2 || map.nout() != 2 {
         return Ok(None);
     }
-    let matrix = map
-        .expanded(map.is_inverted())
-        .ok_or_else(|| internal("an inverted MatrixMap has no inverse matrix"))?;
+    let matrix = map.expanded(map.is_inverted()).ok_or_else(|| {
+        AstError::new(
+            ErrorCode::Trnnd,
+            "astWrite(YamlChan): The inverse transformation of the MatrixMap is not \
+             defined, so the inverted MatrixMap cannot be written.",
+        )
+    })?;
     let matrix: Vec<f64> = matrix.iter().copied().collect();
     let name = get_name(w, name, map);
     write_asdf_affine(w, 2, &matrix, None, mapinv, name)
@@ -662,7 +779,7 @@ fn write_permmap(
     proxy: Proxy,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let inverse;
     let mapinv = match mapinv {
         None if proxy == Proxy::Unset => {
@@ -727,7 +844,7 @@ fn write_permmap(
             }
         }
         w.check_nesting(runs.len())?;
-        let mut kmcat: Option<KeyMap> = None;
+        let mut kmcat: Option<Tree> = None;
         for run in runs {
             let kmnew = match run {
                 Run::Constant(c) => write_asdf_constant(w, 1, c, None, None)?,
@@ -770,6 +887,30 @@ struct Poly<'a> {
     cheby: Option<&'a ChebyMap>,
 }
 
+impl<'a> Poly<'a> {
+    /// What the writer needs to know of the PolyMap `map`.
+    #[inline(never)]
+    fn plain(map: &'a PolyMap) -> Self {
+        Poly {
+            map,
+            coeffs: map.coeffs(true),
+            iter_inverse: map.iter_inverse(),
+            cheby: None,
+        }
+    }
+
+    /// What the writer needs to know of the ChebyMap `map`.
+    #[inline(never)]
+    fn chebyshev(map: &'a ChebyMap) -> Self {
+        Poly {
+            map,
+            coeffs: map.coeffs(true),
+            iter_inverse: map.iter_inverse(),
+            cheby: Some(map),
+        }
+    }
+}
+
 /// The PolyMap or ChebyMap `poly`, with at most two inputs and two outputs,
 /// as a polynomial for one output, or for two as a `compose` of a
 /// `remap_axes` copying the inputs and a `concatenate` of a polynomial for
@@ -793,7 +934,7 @@ fn write_polymap(
     proxy: Proxy,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let map = poly.map;
     let nin = map.nin();
     let nout = map.nout();
@@ -853,7 +994,7 @@ fn write_wcsmap(
     map: &WcsMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let nax = map.nin();
     let Some((class, pv)) = wcsmap_asdf_params(map)? else {
         return Ok(None);
@@ -926,7 +1067,7 @@ fn write_sphmap(
     map: &SphMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     // A SphMap goes from Cartesian to spherical coordinates, and an inverted
     // one the other way.
     let spherical_to_cartesian = map.is_inverted();
@@ -955,11 +1096,11 @@ fn write_sphmap(
 // ZoomMap names a ZoomMap of either factor so whatever its Ident and ID.
 pub(super) fn add_r2d(
     w: &mut Writer,
-    km: Option<KeyMap>,
+    km: Option<Tree>,
     r2d: bool,
     before: bool,
     nax: usize,
-) -> AstResult<KeyMap> {
+) -> AstResult<Tree> {
     let (factor, label) = if r2d {
         (DR2D, "AST__DR2D")
     } else {

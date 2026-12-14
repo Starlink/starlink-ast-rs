@@ -189,20 +189,24 @@ impl Size {
 
     /// The size of `map`, found by a walk that does not recurse.
     ///
+    /// It is given the Mappings the transform readers build, and the
+    /// Mappings a caller gives a write.
+    ///
     /// The walk looks inside CmpMaps and TranMaps only, so it counts a
     /// SwitchMap, RateMap or SelectorMap as one Mapping that holds no other,
-    /// whatever it holds. That is exact for what it is given: no transform
-    /// reader builds one of those classes, and no simplification of the
-    /// Mappings the readers build makes one, since the simplifier makes one
-    /// only from a Mapping of the same class, and the only other code that
-    /// makes one is a SpecFluxFrame's (a RateMap), which no ASDF frame
-    /// becomes.
+    /// whatever it holds. That is exact for the readers: no transform reader
+    /// builds one of those classes, and no simplification of the Mappings
+    /// the readers build makes one, since the simplifier makes one only from
+    /// a Mapping of the same class, and the only other code that makes one
+    /// is a SpecFluxFrame's (a RateMap), which no ASDF frame becomes. It is
+    /// exact for a write too, since the writers write none of those classes
+    /// and do not look inside one.
     ///
     /// Of an associated KeyMap, the walk counts the Mappings held directly
     /// in it, not those in a KeyMap nested in it or inside a Frame or
-    /// FrameSet it holds. That too is exact for what it is given: the
-    /// readers store Mappings directly in the associated KeyMap, and nothing
-    /// else that could hold one.
+    /// FrameSet it holds. That too is exact: only the readers set an
+    /// associated KeyMap, and they store Mappings directly in it, and
+    /// nothing else that could hold one.
     pub(super) fn of(map: &dyn Mapping) -> Self {
         let mut size = Size { depth: 0, count: 0 };
         let mut pending = vec![(map, 1)];

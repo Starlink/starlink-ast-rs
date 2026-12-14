@@ -29,7 +29,7 @@ use super::tree::{
     start_asdf_keymap, start_asdf_transform, store_0c, store_0d, store_0i, store_1d, store_1i,
     store_keymap, tags,
 };
-use super::{Inverse, MapRef, Part, Proxy, Writer};
+use super::{Inverse, MapRef, Part, Proxy, Tree, Writer};
 use crate::channel::yamlchan::emit::YAMLSEQ;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -51,8 +51,8 @@ fn internal(what: &str) -> AstError {
 }
 
 /// `km` as an entry value.
-fn object(km: KeyMap) -> Option<AnyObject> {
-    Some(AnyObject::KeyMap(Box::new(km)))
+fn object(km: Tree) -> Option<AnyObject> {
+    Some(AnyObject::KeyMap(km))
 }
 
 /// Store the transforms `km0` and `km1` as the `forward` list of `ret`.
@@ -62,7 +62,7 @@ fn object(km: KeyMap) -> Option<AnyObject> {
 /// Objects, each over a kilobyte, so it is built here, outside their stack
 /// frames.
 #[inline(never)]
-fn store_forward(ret: &mut KeyMap, km0: KeyMap, km1: KeyMap) -> AstResult<()> {
+fn store_forward(ret: &mut KeyMap, km0: Tree, km1: Tree) -> AstResult<()> {
     ret.put_1a("forward", vec![object(km0), object(km1)], None)
 }
 
@@ -77,16 +77,16 @@ fn store_forward(ret: &mut KeyMap, km0: KeyMap, km1: KeyMap) -> AstResult<()> {
 fn finish_pair(
     w: &mut Writer,
     tag: &str,
-    km0: Option<KeyMap>,
-    km1: Option<KeyMap>,
+    km0: Option<Tree>,
+    km1: Option<Tree>,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let (Some(km0), Some(km1)) = (km0, km1) else {
         return Ok(None);
     };
     let mut ret = start_asdf_transform(w, Some(tag), name, mapinv)?;
-    if let Some(ret) = ret.as_mut() {
+    if let Some(ret) = ret.as_deref_mut() {
         store_forward(ret, km0, km1)?;
     }
     Ok(ret)
@@ -94,10 +94,11 @@ fn finish_pair(
 
 /// The KeyMap of `part`: the KeyMap given, or the transform of the Mapping
 /// given, named `name` if a name is given.
-fn part_keymap(w: &mut Writer, part: Part<'_>, name: Option<&str>) -> AstResult<Option<KeyMap>> {
+fn part_keymap(w: &mut Writer, part: Part<'_>, name: Option<&str>) -> AstResult<Option<Tree>> {
     match part {
         Part::KeyMap(km) => Ok(Some(km)),
         Part::Mapping(map) => w.write_mapping(map, None, name),
+        Part::Written(written) => *written,
     }
 }
 
@@ -118,7 +119,7 @@ fn first(vals: &[f64], n: usize) -> AstResult<&[f64]> {
 ///
 /// [`ErrorCode::Inter`] if `ndim` is not 0, 1 or 2.
 // C: WriteAsdfNdArray (:15422).
-pub(super) fn write_asdf_ndarray(ndim: i32, dims: &[usize], vals: &[f64]) -> AstResult<KeyMap> {
+pub(super) fn write_asdf_ndarray(ndim: i32, dims: &[usize], vals: &[f64]) -> AstResult<Tree> {
     let mut ret = start_asdf_keymap(Some(tags::NDARRAY), false)?;
     let dim = |i: usize| {
         dims.get(i)
@@ -132,12 +133,12 @@ pub(super) fn write_asdf_ndarray(ndim: i32, dims: &[usize], vals: &[f64]) -> Ast
             let vals = first(vals, ncol * nrow)?;
             for irow in 0..nrow {
                 let row = &vals[irow * ncol..(irow + 1) * ncol];
-                store_1d(Some(&mut km), &format!("data_{irow}"), row)?;
+                store_1d(Some(&mut *km), &format!("data_{irow}"), row)?;
             }
-            ret.put_0a("data", AnyObject::KeyMap(Box::new(km)), None)?;
+            ret.put_0a("data", AnyObject::KeyMap(km), None)?;
         }
-        1 => store_1d(Some(&mut ret), "data", first(vals, dim(0)?)?)?,
-        0 => store_0d(Some(&mut ret), "data", first(vals, 1)?[0])?,
+        1 => store_1d(Some(&mut *ret), "data", first(vals, dim(0)?)?)?,
+        0 => store_0d(Some(&mut *ret), "data", first(vals, 1)?[0])?,
         _ => {
             return Err(AstError::new(
                 ErrorCode::Inter,
@@ -161,15 +162,15 @@ pub(super) fn write_asdf_quantity(
     dims: &[usize],
     vals: &[f64],
     units: &str,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = Some(start_asdf_keymap(Some(tags::QUANTITY), false)?);
     if ndim == 0 {
-        store_0d(ret.as_mut(), "value", first(vals, 1)?[0])?;
+        store_0d(ret.as_deref_mut(), "value", first(vals, 1)?[0])?;
     } else {
         let km = write_asdf_ndarray(ndim, dims, vals)?;
         ret = store_keymap(ret, "value", Some(km))?;
     }
-    store_0c(ret.as_mut(), "unit", false, units, None)?;
+    store_0c(ret.as_deref_mut(), "unit", false, units, None)?;
     Ok(ret)
 }
 
@@ -177,7 +178,7 @@ pub(super) fn write_asdf_quantity(
 /// `x`, `y` and `z` of `ret`.
 // Called by the writers of Frames.
 #[cfg_attr(not(test), allow(dead_code))]
-fn store_geocentric(ret: Option<KeyMap>, obsgeo: &[f64; 3]) -> AstResult<Option<KeyMap>> {
+fn store_geocentric(ret: Option<Tree>, obsgeo: &[f64; 3]) -> AstResult<Option<Tree>> {
     let mut ret = ret;
     for (key, value) in ["x", "y", "z"].into_iter().zip(obsgeo) {
         let km = write_asdf_quantity(0, &[], std::slice::from_ref(value), "m")?;
@@ -191,9 +192,9 @@ fn store_geocentric(ret: Option<KeyMap>, obsgeo: &[f64; 3]) -> AstResult<Option<
 // C: WriteAsdfEarthLocation (:15181).
 // Called by the writers of Frames.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<KeyMap>> {
+pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_keymap(Some(tags::EARTH_LOCATION), false)?;
-    store_0c(Some(&mut ret), "ellipsoid", false, "WGS84", None)?;
+    store_0c(Some(&mut *ret), "ellipsoid", false, "WGS84", None)?;
     store_geocentric(Some(ret), obsgeo)
 }
 
@@ -203,11 +204,11 @@ pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<K
 // C: WriteAsdfTime (:16305).
 // Called by the writers of Frames.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn write_asdf_time(time: f64, obsgeo: &[f64; 3]) -> AstResult<Option<KeyMap>> {
+pub(super) fn write_asdf_time(time: f64, obsgeo: &[f64; 3]) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_keymap(Some(tags::TIME), false)?;
-    store_0d(Some(&mut ret), "value", time)?;
-    store_0c(Some(&mut ret), "format", false, "mjd", None)?;
-    store_0c(Some(&mut ret), "scale", false, "tdb", None)?;
+    store_0d(Some(&mut *ret), "value", time)?;
+    store_0c(Some(&mut *ret), "format", false, "mjd", None)?;
+    store_0c(Some(&mut *ret), "scale", false, "tdb", None)?;
     if obsgeo.iter().all(|&v| v != BAD_VALUE) {
         store_geocentric(Some(ret), obsgeo)
     } else {
@@ -226,7 +227,7 @@ pub(super) fn write_asdf_affine(
     trans: Option<&[f64]>,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::AFFINE), name, mapinv)?;
     let km = write_asdf_ndarray(2, &[nin, nin], mat)?;
     ret = store_keymap(ret, "matrix", Some(km))?;
@@ -251,7 +252,7 @@ pub(super) fn write_asdf_compose(
     map2: Part<'_>,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let km0 = part_keymap(w, map1, None)?;
     let km1 = part_keymap(w, map2, None)?;
     finish_pair(w, tags::COMPOSE, km0, km1, mapinv, name)
@@ -269,7 +270,7 @@ pub(super) fn write_asdf_concatenate(
     map2: Part<'_>,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let cname = name.filter(|n| R2D_NAMES.contains(n));
     let km0 = part_keymap(w, map1, cname)?;
     let km1 = part_keymap(w, map2, cname)?;
@@ -284,10 +285,10 @@ pub(super) fn write_asdf_constant(
     con: f64,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::CONSTANT), name, mapinv)?;
-    store_0d(ret.as_mut(), "value", con)?;
-    store_0i(ret.as_mut(), "dimensions", nin)?;
+    store_0d(ret.as_deref_mut(), "value", con)?;
+    store_0i(ret.as_deref_mut(), "dimensions", nin)?;
     Ok(ret)
 }
 
@@ -298,9 +299,9 @@ pub(super) fn write_asdf_identity(
     ndim: i32,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::IDENTITY), name, mapinv)?;
-    store_0i(ret.as_mut(), "n_dims", ndim)?;
+    store_0i(ret.as_deref_mut(), "n_dims", ndim)?;
     Ok(ret)
 }
 
@@ -326,7 +327,7 @@ pub(super) fn write_asdf_polynomial(
     cheby: Option<(&[f64], &[f64])>,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let power = |term: &PolyTerm, i: usize| {
         term.powers
             .get(i)
@@ -371,7 +372,13 @@ pub(super) fn write_asdf_polynomial(
     let mut ret = match cheby {
         Some(_) => {
             let mut ret = start_asdf_transform(w, Some(tags::ORTHO_POLYNOMIAL), name, mapinv)?;
-            store_0c(ret.as_mut(), "polynomial_type", false, "chebyshev", None)?;
+            store_0c(
+                ret.as_deref_mut(),
+                "polynomial_type",
+                false,
+                "chebyshev",
+                None,
+            )?;
             ret
         }
         None => start_asdf_transform(w, Some(tags::POLYNOMIAL), name, mapinv)?,
@@ -389,7 +396,7 @@ pub(super) fn write_asdf_polynomial(
                 .copied()
                 .ok_or_else(|| internal("a Chebyshev domain has too few bounds"))
         };
-        let mut km = KeyMap::new();
+        let mut km = Box::new(KeyMap::new());
         km.set_sort_by(SortBy::AgeDown);
         km.put_0c(YAMLSEQ, "YES", None)?;
         km.put_1d("DOMAIN_1", &[bound(lbnd, 0)?, bound(ubnd, 0)?], None)?;
@@ -412,12 +419,12 @@ pub(super) fn write_asdf_projection(
     pv: &[(&str, f64)],
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, class, name, mapinv)?;
     let direction = if pix2sky { "pix2sky" } else { "sky2pix" };
-    store_0c(ret.as_mut(), "direction", false, direction, None)?;
+    store_0c(ret.as_deref_mut(), "direction", false, direction, None)?;
     for &(key, value) in pv {
-        store_0d(ret.as_mut(), key, value)?;
+        store_0d(ret.as_deref_mut(), key, value)?;
     }
     Ok(ret)
 }
@@ -431,10 +438,10 @@ pub(super) fn write_asdf_remap_axes(
     mapping: &[i32],
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::REMAP_AXES), name, mapinv)?;
-    store_0i(ret.as_mut(), "n_inputs", nin)?;
-    store_1i(ret.as_mut(), "mapping", mapping)?;
+    store_0i(ret.as_deref_mut(), "n_inputs", nin)?;
+    store_1i(ret.as_deref_mut(), "mapping", mapping)?;
     Ok(ret)
 }
 
@@ -446,12 +453,12 @@ pub(super) fn write_asdf_rotate3d(
     angles: [f64; 3],
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::ROTATE3D), name, mapinv)?;
-    store_0d(ret.as_mut(), "phi", angles[0])?;
-    store_0d(ret.as_mut(), "theta", angles[1])?;
-    store_0d(ret.as_mut(), "psi", angles[2])?;
-    store_0c(ret.as_mut(), "direction", false, "xzx", None)?;
+    store_0d(ret.as_deref_mut(), "phi", angles[0])?;
+    store_0d(ret.as_deref_mut(), "theta", angles[1])?;
+    store_0d(ret.as_deref_mut(), "psi", angles[2])?;
+    store_0c(ret.as_deref_mut(), "direction", false, "xzx", None)?;
     Ok(ret)
 }
 
@@ -462,9 +469,9 @@ pub(super) fn write_asdf_scale(
     factor: f64,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::SCALE), name, mapinv)?;
-    store_0d(ret.as_mut(), "factor", factor)?;
+    store_0d(ret.as_deref_mut(), "factor", factor)?;
     Ok(ret)
 }
 
@@ -475,9 +482,9 @@ pub(super) fn write_asdf_shift(
     offset: f64,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::SHIFT), name, mapinv)?;
-    store_0d(ret.as_mut(), "offset", offset)?;
+    store_0d(ret.as_deref_mut(), "offset", offset)?;
     Ok(ret)
 }
 
@@ -489,14 +496,14 @@ pub(super) fn write_asdf_spherical_cartesian(
     spherical_to_cartesian: bool,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::SPHERICAL_CARTESIAN), name, mapinv)?;
     let kind = if spherical_to_cartesian {
         "spherical_to_cartesian"
     } else {
         "cartesian_to_spherical"
     };
-    store_0c(ret.as_mut(), "transform_type", false, kind, None)?;
+    store_0c(ret.as_deref_mut(), "transform_type", false, kind, None)?;
     Ok(ret)
 }
 
@@ -516,7 +523,7 @@ pub(super) fn write_asdf_divide(
     mapb: MapRef<'_>,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     fn without_inverse(map: MapRef<'_>) -> MapRef<'_> {
         match map.proxy {
             Proxy::Unset => MapRef {
@@ -554,7 +561,7 @@ pub(super) fn write_asdf_fitswcs_imaging(
     wcsmap: &WcsMap,
     mapinv: Inverse<'_>,
     name: Option<&str>,
-) -> AstResult<Option<KeyMap>> {
+) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_transform(w, Some(tags::FITSWCS_IMAGING), name, mapinv)?;
     for (key, vals) in [("crpix", crpix), ("crval", crval), ("cdelt", cdelt)] {
         let km = write_asdf_ndarray(1, &[2], vals)?;

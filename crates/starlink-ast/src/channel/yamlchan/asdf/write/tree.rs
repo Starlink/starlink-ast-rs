@@ -5,7 +5,7 @@
 //! object, the properties every transform has, the entries that hold values
 //! and the entries that hold other objects, and the tags the writers give.
 //!
-//! An argument or result that is an `Option<KeyMap>` is a KeyMap that may be
+//! An argument or result that is an `Option<Tree>` is a KeyMap that may be
 //! missing because the part of the Object it describes cannot be written:
 //! storing into a missing KeyMap does nothing, and storing a missing KeyMap
 //! makes the KeyMap it was stored into missing too.
@@ -15,7 +15,7 @@
 // `Store0I` (:13836), `Store1D` (:13876), `Store1I` (:13921), `StoreKeyMap`
 // (:14422) and `GetName` (:5089). C's NULL KeyMap is `None`.
 
-use super::{Inverse, Part, Writer};
+use super::{Inverse, Part, Tree, Writer};
 use crate::channel::yamlchan::emit::{QUOTE_SUFFIX, SEQ_SUFFIX, TAG_SUFFIX, YAMLSEQ, YAMLTAG};
 use crate::channel::yamlchan::tree::{ASTROPY_TAG, STSCI_TAG};
 use crate::error::AstResult;
@@ -176,8 +176,8 @@ fn full_tag(tag: &str, astropy: bool) -> String {
 /// A tag that does not start with `tag:` is given the astropy prefix if it
 /// starts with `astropy`, else the STScI prefix.
 // C: StartAsdfKeyMap (:13096).
-pub(super) fn start_asdf_keymap(tag: Option<&str>, is_seq: bool) -> AstResult<KeyMap> {
-    let mut km = KeyMap::new();
+pub(super) fn start_asdf_keymap(tag: Option<&str>, is_seq: bool) -> AstResult<Tree> {
+    let mut km = Box::new(KeyMap::new());
     km.set_sort_by(SortBy::AgeDown);
     if let Some(tag) = tag {
         km.put_0c(YAMLTAG, &full_tag(tag, true), None)?;
@@ -199,19 +199,29 @@ pub(super) fn start_asdf_transform(
     tag: Option<&str>,
     name: Option<&str>,
     inverse: Inverse<'_>,
-) -> AstResult<Option<KeyMap>> {
-    let mut ret = start_asdf_keymap(tag, false)?;
-    if let Some(name) = name {
-        store_0c(Some(&mut ret), "name", false, name, None)?;
-    }
-    let Some(inverse) = inverse else {
-        return Ok(Some(ret));
-    };
+) -> AstResult<Option<Tree>> {
+    let ret = start_named_transform(tag, name)?;
     let km = match inverse {
-        Part::Mapping(map) => w.write_mapping(map, None, None)?,
-        Part::KeyMap(km) => Some(km),
+        None => return Ok(Some(ret)),
+        Some(Part::Mapping(map)) => w.write_mapping(map, None, None)?,
+        Some(Part::KeyMap(km)) => Some(km),
+        Some(Part::Written(written)) => (*written)?,
     };
     store_keymap(Some(ret), "inverse", km)
+}
+
+/// A new KeyMap for an ASDF transform tagged `tag`, if given, holding its
+/// `name`, if given.
+///
+/// [`start_asdf_transform`] recurses through the writer of a Mapping for a
+/// custom inverse, so this is kept out of its stack frame.
+#[inline(never)]
+fn start_named_transform(tag: Option<&str>, name: Option<&str>) -> AstResult<Tree> {
+    let mut ret = start_asdf_keymap(tag, false)?;
+    if let Some(name) = name {
+        store_0c(Some(&mut *ret), "name", false, name, None)?;
+    }
+    Ok(ret)
 }
 
 /// The key of the entry beside `key` that says something about it.
@@ -307,14 +317,14 @@ pub(super) fn store_1i(km: Option<&mut KeyMap>, key: &str, values: &[i32]) -> As
 // C: StoreKeyMap (:14422). With `km` NULL C returns it without annulling the
 // value, which the port drops.
 pub(super) fn store_keymap(
-    parent: Option<KeyMap>,
+    parent: Option<Tree>,
     key: &str,
-    child: Option<KeyMap>,
-) -> AstResult<Option<KeyMap>> {
+    child: Option<Tree>,
+) -> AstResult<Option<Tree>> {
     let (Some(mut parent), Some(child)) = (parent, child) else {
         return Ok(None);
     };
-    parent.put_0a(key, AnyObject::KeyMap(Box::new(child)), None)?;
+    parent.put_0a(key, AnyObject::KeyMap(child), None)?;
     Ok(Some(parent))
 }
 
@@ -377,8 +387,8 @@ mod tests {
     #[test]
     fn a_string_tag_is_always_given_the_stsci_prefix() {
         let mut km = start_asdf_keymap(None, false).unwrap();
-        store_0c(Some(&mut km), "a", true, "x", Some(tags::UNIT)).unwrap();
-        store_1c(Some(&mut km), "b", false, &["y", "z"], Some("astropy/u")).unwrap();
+        store_0c(Some(&mut *km), "a", true, "x", Some(tags::UNIT)).unwrap();
+        store_1c(Some(&mut *km), "b", false, &["y", "z"], Some("astropy/u")).unwrap();
         assert_eq!(keys(&km), ["a", "a_QUOTE", "a_TAG", "b", "b_TAG"]);
         assert_eq!(km.get_0i("a_QUOTE").unwrap(), Some(1));
         assert_eq!(
@@ -394,11 +404,11 @@ mod tests {
     #[test]
     fn one_integer_is_marked_as_a_sequence_and_one_number_is_not() {
         let mut km = start_asdf_keymap(None, false).unwrap();
-        store_1i(Some(&mut km), "one", &[3]).unwrap();
-        store_1i(Some(&mut km), "two", &[3, 4]).unwrap();
-        store_1d(Some(&mut km), "d", &[3.0]).unwrap();
-        store_0d(Some(&mut km), "s", 1.5).unwrap();
-        store_0i(Some(&mut km), "i", 2).unwrap();
+        store_1i(Some(&mut *km), "one", &[3]).unwrap();
+        store_1i(Some(&mut *km), "two", &[3, 4]).unwrap();
+        store_1d(Some(&mut *km), "d", &[3.0]).unwrap();
+        store_0d(Some(&mut *km), "s", 1.5).unwrap();
+        store_0i(Some(&mut *km), "i", 2).unwrap();
         assert_eq!(keys(&km), ["one", "one_SEQ", "two", "d", "s", "i"]);
         assert_eq!(km.map_type("d").unwrap(), AstType::Double);
         assert_eq!(km.map_type("i").unwrap(), AstType::Int);
@@ -582,7 +592,7 @@ mod tests {
         let mut km = start_asdf_transform(&mut w, Some(tags::SCALE), None, None)
             .unwrap()
             .unwrap();
-        store_0d(Some(&mut km), "factor", 2.5).unwrap();
+        store_0d(Some(&mut *km), "factor", 2.5).unwrap();
         assert_matches("zoommap-1", &written("transform", &km));
     }
 }

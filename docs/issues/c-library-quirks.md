@@ -223,6 +223,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan reports an invalid NULL Object for some Objects it cannot write](#yamlchan-reports-an-invalid-null-object-for-some-objects-it-cannot-write)
 - [A YamlChan write leaves a mark on a CmpMap that changes a later write](#a-yamlchan-write-leaves-a-mark-on-a-cmpmap-that-changes-a-later-write)
+- [YamlChan writes uninitialised memory as the matrix of an inverted MatrixMap with no inverse](#yamlchan-writes-uninitialised-memory-as-the-matrix-of-an-inverted-matrixmap-with-no-inverse)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 
@@ -3074,6 +3075,17 @@ So an affine CmpMap (a MatrixMap then a ShiftMap) written once while inverted an
 A write also sets `IsSimp` on an inverted ChebyMap (`chebymap-1d-inverted`), which the dump does show; no other written Object's dump changes, and a second write gives the same bytes as the first for every case.
 
 **Rust behavior:** not yet ported; the case is `input=built`, since no Native dump carries the mark.
+
+### YamlChan writes uninitialised memory as the matrix of an inverted MatrixMap with no inverse
+
+C location: `yamlchan.c` `WriteMatrixMap` (:16855, its `astMtrGet` at :16914) and `matrixmap.c` `MtrGet` (:4710, its `astStore` at :4795), at upstream 86c640e6.
+
+A MatrixMap whose matrix is singular has no inverse matrix: its `i_matrix` is NULL.
+Inverted, `MtrGet` takes that NULL as the matrix of the transformation it applies and copies it with `astStore( NULL, NULL, n )`, which for a NULL source allocates `n` bytes and copies nothing, so the matrix it returns is uninitialised memory.
+`WriteMatrixMap` writes that memory as the `matrix` of an `affine` without an error; the reproducer `astMatrixMap( 2, 2, 0, { 1, 2, 2, 4 }, " " )`, inverted with `astInvert` and written by `astWrite` to a YamlChan, writes the matrix `[[0, 0], [0, 0]]` and translation `[0, 0]` on macOS aarch64, and whatever the allocation held elsewhere.
+A C fix: have `WriteMatrixMap` report AST__TRNND when `astMtrGet` gives no matrix, or have `MtrGet` return NULL for a matrix that is not defined.
+
+**Rust behavior (refuses):** the port's `write_matrixmap` fails with `ErrorCode::Trnnd` and `astWrite(YamlChan): The inverse transformation of the MatrixMap is not defined, so the inverted MatrixMap cannot be written.`, and writes nothing; `an_inverted_singular_matrixmap_is_not_written` in `crates/starlink-ast/tests/test_yamlchan_write.rs` pins it.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 

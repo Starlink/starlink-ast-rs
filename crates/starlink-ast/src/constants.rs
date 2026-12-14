@@ -97,25 +97,38 @@ pub const MAX_YAML_NESTING: usize = MAX_NATIVE_NESTING + 1;
 pub const MAX_YAML_MAPPING_NESTING: usize = MAX_NATIVE_NESTING - 1;
 
 /// The deepest the ASDF transforms written by a [`YamlChan`](crate::YamlChan)
-/// may nest.
+/// may nest, counted as the nested calls of its writer of a Mapping.
 ///
-/// A transform that holds others, such as a `compose`, a `concatenate` or
-/// the custom inverse of a transform, nests them one level deeper than
-/// itself, and the transform written is the first level.
-/// A CmpMap or TranMap is one level deeper than the Mappings it holds, a
-/// ShiftMap or ZoomMap of several axes is written as a `concatenate` of its
-/// first axis and the rest, nesting one level for each axis, and a WinMap
-/// likewise for each two axes; a Mapping nested more than this limit, or
-/// whose transforms would nest more, fails to write with `ErrorCode::Yaml`
-/// and nothing written.
-/// The deepest transforms this limit admits, of each of those shapes, are
-/// written within 512 KiB of stack, half of a 1 MiB thread stack, in an
-/// unoptimized build on macOS aarch64; this is measured, not derived, and
-/// other platforms and compilers differ.
-/// This is less than [`MAX_YAML_MAPPING_NESTING`], so a Mapping that a
-/// [`YamlChan`](crate::YamlChan) reads may be too deep to write.
+/// A Mapping that holds no other is one level, and a CmpMap one more than
+/// its deeper component; a TranMap is the level of its forward Mapping,
+/// whose transform is its own, and its inverse Mapping is a level below.
+/// Some Mappings are written with Mappings of their own inside them, each a
+/// level deeper: a PermMap or PolyMap with an inverse holds a copy of
+/// itself, inverted, as its custom inverse, a WinMap of one axis holds a
+/// ZoomMap and a ShiftMap, and a WcsMap of three or more axes holds a
+/// UnitMap, a PermMap and ZoomMaps of all its axes, three levels below its
+/// own for three axes and one more for each further axis.
+/// A ShiftMap or ZoomMap of several axes is written as a `concatenate` of a
+/// Mapping of its first axis and a Mapping of the rest, a level for each
+/// axis, a WinMap likewise a level for each two axes, and a PermMap that
+/// alternates between inputs and constants a level for each run.
+/// A Mapping whose levels would be more than this fails to write with
+/// `ErrorCode::Yaml` and nothing written.
+///
+/// It is three more than [`MAX_YAML_MAPPING_NESTING`], the three levels a
+/// WcsMap of three axes adds below its own, so a Mapping that a
+/// [`YamlChan`](crate::YamlChan) reads, nested within that limit, is not
+/// refused for its nesting unless it holds a ShiftMap, ZoomMap, WinMap or
+/// WcsMap of more axes or a PermMap of many runs.
+/// The deepest Mappings this limit admits, of each of the shapes above, have
+/// their tree built, emitted and dropped, and are themselves dropped, within
+/// 512 KiB of stack, half of a 1 MiB thread stack, in an unoptimized build
+/// on macOS aarch64: about 3.3 KiB a level for a CmpMap, the most of any
+/// shape, and 440 KiB for the deepest chain of CmpMaps.
+/// Those figures are measured, not derived, and other platforms and
+/// compilers differ.
 /// The C library has no such limit.
-pub const MAX_YAML_WRITE_NESTING: usize = 40;
+pub const MAX_YAML_WRITE_NESTING: usize = MAX_YAML_MAPPING_NESTING + 3;
 
 /// The most Mappings that hold no other a Mapping that a
 /// [`YamlChan`](crate::YamlChan) read builds may combine.

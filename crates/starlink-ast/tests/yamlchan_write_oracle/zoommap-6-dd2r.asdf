@@ -1,0 +1,38 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+transform: !transform/concatenate-1.2.0
+  name: AST__DD2R
+  forward:
+  - !transform/scale-1.2.0
+    name: AST__DD2R
+    factor: 0.017453292519943295
+  - !transform/concatenate-1.2.0
+    name: AST__DD2R
+    forward:
+    - !transform/scale-1.2.0
+      name: AST__DD2R
+      factor: 0.017453292519943295
+    - !transform/concatenate-1.2.0
+      name: AST__DD2R
+      forward:
+      - !transform/scale-1.2.0
+        name: AST__DD2R
+        factor: 0.017453292519943295
+      - !transform/concatenate-1.2.0
+        name: AST__DD2R
+        forward:
+        - !transform/scale-1.2.0
+          name: AST__DD2R
+          factor: 0.017453292519943295
+        - !transform/concatenate-1.2.0
+          name: AST__DD2R
+          forward:
+          - !transform/scale-1.2.0
+            name: AST__DD2R
+            factor: 0.017453292519943295
+          - !transform/scale-1.2.0
+            name: AST__DD2R
+            factor: 0.017453292519943295
+...
