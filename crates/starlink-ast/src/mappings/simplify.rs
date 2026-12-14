@@ -1008,11 +1008,69 @@ pub(crate) fn cmp_map_merge(
 /// is folded into the stored factor rather than surfacing as an `InvA`/`InvB`
 /// on a parent CmpMap. This matches the C native dump (e.g. a degrees↔radians
 /// ZoomMap serializes as a forward `Zoom` value, never as an inverted one).
-/// Whether a ZoomMap can be absorbed into `m` as a neighbor (C
-/// zoommap.c::MapMerge handles MatrixMap, WinMap and ShiftMap neighbors).
-fn zoom_absorbable(m: &dyn Mapping) -> bool {
-    let a = m.as_any();
-    a.is::<super::MatrixMap>() || a.is::<super::WinMap>() || a.is::<ShiftMap>()
+/// Absorb the nominated ZoomMap at `where_`, of effective factor `zoom`,
+/// into the Mapping before it or, failing that, the one after it, in series,
+/// as C's `zoommap.c` `MapMerge` does (:1003-1158).
+///
+/// A MatrixMap neighbor is scaled by [`MatrixMap::mtr_zoom`]. A WinMap
+/// neighbor is copied in the orientation it is applied in, and its terms
+/// scaled: both terms when the ZoomMap follows it, the scales alone when it
+/// precedes it. A copy keeps the WinMap's records of simplification, as
+/// C's `astCopy` does. A ShiftMap neighbor becomes a new WinMap whose
+/// scales are the factor. The result takes the neighbor's place in the
+/// orientation it was made in, and the ZoomMap is removed.
+fn zoom_absorb(ctx: &mut MergeCtx, where_: usize, zoom: f64) -> Option<usize> {
+    let absorb = |entry: &(DynMapping, bool, bool), after: bool| -> Option<DynMapping> {
+        let (m, inv, _) = entry;
+        let any = m.as_any();
+        if let Some(mm) = any.downcast_ref::<MatrixMap>() {
+            return Some(Box::new(mm.mtr_zoom(zoom, *inv)));
+        }
+        if let Some(wm) = any.downcast_ref::<WinMap>() {
+            let mut new = wm.clone();
+            new.set_invert(*inv);
+            let (mut a, mut b) = new.terms(*inv);
+            for (a, b) in a.iter_mut().zip(b.iter_mut()) {
+                if after {
+                    *a *= zoom;
+                }
+                *b *= zoom;
+            }
+            new.set_terms(&a, &b);
+            return Some(Box::new(new));
+        }
+        if let Some(sm) = any.downcast_ref::<ShiftMap>() {
+            // astGetShifts negates every shift of an inverted ShiftMap.
+            let mut a: Vec<f64> = sm
+                .shifts()
+                .iter()
+                .map(|&s| if *inv { -s } else { s })
+                .collect();
+            if after {
+                a.iter_mut().for_each(|a| *a *= zoom);
+            }
+            let b = vec![zoom; a.len()];
+            return WinMap::new(&a, &b).ok().map(|w| Box::new(w) as DynMapping);
+        }
+        None
+    };
+    let mut found = None;
+    if where_ > 0 {
+        found = absorb(ctx.entry(where_ - 1), true).map(|new| (where_ - 1, new));
+    }
+    if found.is_none() && where_ + 1 < ctx.len() {
+        found = absorb(ctx.entry(where_ + 1), false).map(|new| (where_ + 1, new));
+    }
+    let (imod, mut new) = found?;
+    // The new Mapping is stored forward, with the orientation it was made
+    // in as its direction in the list.
+    let inverted = new.is_inverted();
+    if inverted {
+        new.invert();
+    }
+    ctx.list[imod] = (new, inverted, inverted);
+    ctx.list.remove(where_);
+    Some(where_.min(imod))
 }
 
 pub(crate) fn zoom_map_merge(
@@ -1077,23 +1135,7 @@ pub(crate) fn zoom_map_merge(
         let unit = (zoom_acc - 1.0).abs() <= 8.0 * f64::EPSILON;
         let simpler = ngone > 0 || unit || where_inv;
         if !simpler {
-            // No ZoomMap-run reduction: absorb the ZoomMap into a
-            // neighboring MatrixMap/WinMap/ShiftMap. Mirroring C
-            // zoommap.c::MapMerge (994-1122), the *previous* neighbor is
-            // tried before the *next* one — this ordering is observable when
-            // only one side is eligible (e.g. a restricted simplify where the
-            // trailing Mapping is not AllowSimplify-flagged). The pairwise
-            // fusion itself is done by ZoomMap::try_merge via
-            // `default_map_merge`.
-            if where_ > 0
-                && let Some(prev) = ctx.list.get(where_ - 1)
-                && zoom_absorbable(prev.0.as_ref())
-            {
-                if let Some(modified) = default_map_merge(ctx, where_ - 1, series) {
-                    return Some(modified);
-                }
-            }
-            return default_map_merge(ctx, where_, series);
+            return zoom_absorb(ctx, where_, zoom_acc);
         }
 
         // Input dimension of the (uniform) run — every element shares it.
@@ -1158,8 +1200,9 @@ pub(crate) fn zoom_map_merge(
     let single = minzoom == maxzoom;
     let unit = single && minzoom == 1.0;
     let simpler = ngone > 0 || unit || where_inv;
+    // zoommap.c absorbs a ZoomMap into a neighbor in series only (:1001).
     if !simpler {
-        return default_map_merge(ctx, where_, series);
+        return None;
     }
 
     let nin = zooms.len();

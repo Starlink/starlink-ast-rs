@@ -17,45 +17,45 @@ comes back. The rule itself lives in `CanMerge`
 (`grismmap.c:501-637 (fn CanMerge)`), so both are audited here.
 
 `GrismMap::map_merge` (`grismmap.rs:909-916 (fn map_merge)`) delegates to
-`simplify::grism_map_merge` (`mappings/simplify.rs:3110-3128 (fn grism_map_merge)`),
+`simplify::grism_map_merge` (`mappings/simplify.rs:3153-3171 (fn grism_map_merge)`),
 whose per-pair body is
-`grism_zoom_merge_at` (`mappings/simplify.rs:3024-3084 (fn grism_zoom_merge_at)`).
+`grism_zoom_merge_at` (`mappings/simplify.rs:3067-3127 (fn grism_zoom_merge_at)`).
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
 | 1 | Initialize the returned result to -1 | grismmap.c:1223-1224 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
 | 2 | Check the global error status and bail out | grismmap.c:1226-1227 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Initialize the pair indices to silence compiler warnings | grismmap.c:1229-1232 (fn MapMerge) | -- | ceremony | n/a: the Rust locals are initialized where they are declared |
-| 4 | A GrismMap can only merge in series, so do nothing in parallel | grismmap.c:1234-1238 (fn MapMerge) | mappings/simplify.rs:3115 (fn grism_map_merge) | architecture | ported |
+| 4 | A GrismMap can only merge in series, so do nothing in parallel | grismmap.c:1234-1238 (fn MapMerge) | mappings/simplify.rs:3158 (fn grism_map_merge) | architecture | ported |
 | 5 | Note that no mergeable neighbor has been found yet | grismmap.c:1239-1242 (fn MapMerge) | -- | ceremony | n/a: the Rust flow returns on the first success instead of carrying a found-flag |
-| 6 | Ask `CanMerge` about the lower neighbor first | grismmap.c:1243-1250 (fn MapMerge) | mappings/simplify.rs:3117-3120 (fn grism_map_merge) | architecture | ported |
-| 7 | If that failed, ask about the upper neighbor | grismmap.c:1251-1259 (fn MapMerge) | mappings/simplify.rs:3121-3124 (fn grism_map_merge) | architecture | ported |
-| 8 | Replace the merged pair with the single Mapping `CanMerge` returned | grismmap.c:1260-1264 (fn MapMerge) | mappings/simplify.rs:3024-3084 (fn grism_zoom_merge_at) | architecture | ported |
+| 6 | Ask `CanMerge` about the lower neighbor first | grismmap.c:1243-1250 (fn MapMerge) | mappings/simplify.rs:3160-3163 (fn grism_map_merge) | architecture | ported |
+| 7 | If that failed, ask about the upper neighbor | grismmap.c:1251-1259 (fn MapMerge) | mappings/simplify.rs:3164-3167 (fn grism_map_merge) | architecture | ported |
+| 8 | Replace the merged pair with the single Mapping `CanMerge` returned | grismmap.c:1260-1264 (fn MapMerge) | mappings/simplify.rs:3067-3127 (fn grism_zoom_merge_at) | architecture | ported |
 | 9 | Annul the two Mappings | grismmap.c:1265-1268 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 10 | Store the merged Mapping in place of the first of the pair | grismmap.c:1269-1273 (fn MapMerge) | mappings/simplify.rs:3098 (fn store_merged), via mappings/simplify.rs:3049 (fn grism_zoom_merge_at),3072 (fn grism_zoom_merge_at) | architecture | ported |
-| 11 | Shuffle the remaining Mappings down and clear the vacated slot | grismmap.c:1274-1284 (fn MapMerge) | mappings/simplify.rs:3099 (fn store_merged), via mappings/simplify.rs:3049 (fn grism_zoom_merge_at),3072 (fn grism_zoom_merge_at) | architecture | ported |
-| 12 | Decrement the Mapping count and return the index of the first modified element | grismmap.c:1285-1292 (fn MapMerge) | mappings/simplify.rs:3119 (fn grism_map_merge),3118 (fn grism_map_merge) | architecture | ported |
-| 13 | Return the result | grismmap.c:1293-1294 (fn MapMerge) | mappings/simplify.rs:3127 (fn grism_map_merge) | ceremony | ported |
+| 10 | Store the merged Mapping in place of the first of the pair | grismmap.c:1269-1273 (fn MapMerge) | mappings/simplify.rs:3141 (fn store_merged), via mappings/simplify.rs:3092 (fn grism_zoom_merge_at),3114 (fn grism_zoom_merge_at) | architecture | ported |
+| 11 | Shuffle the remaining Mappings down and clear the vacated slot | grismmap.c:1274-1284 (fn MapMerge) | mappings/simplify.rs:3142 (fn store_merged), via mappings/simplify.rs:3092 (fn grism_zoom_merge_at),3114 (fn grism_zoom_merge_at) | architecture | ported |
+| 12 | Decrement the Mapping count and return the index of the first modified element | grismmap.c:1285-1292 (fn MapMerge) | mappings/simplify.rs:3162 (fn grism_map_merge),3160 (fn grism_map_merge) | architecture | ported |
+| 13 | Return the result | grismmap.c:1293-1294 (fn MapMerge) | mappings/simplify.rs:3170 (fn grism_map_merge) | ceremony | ported |
 | 14 | `CanMerge`: initialize the returned Mapping to NULL | grismmap.c:511-513 (fn CanMerge) | -- | ceremony | n/a: "no merge" is `false` from `grism_zoom_merge_at`, not a null pointer |
 | 15 | Check the global error status and bail out | grismmap.c:514-515 (fn CanMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 16 | Initialize the GrismMap pointer and the invert flag to silence compiler warnings | grismmap.c:517-520 (fn CanMerge) | -- | ceremony | n/a: the Rust locals are initialized where they are declared |
 | 17 | Initialize the adjacent ZoomMap's factor to mean "none found" | grismmap.c:522-524 (fn CanMerge) | -- | ceremony | n/a: each pattern reads its own zoom factor inside the branch that matched, so there is no sentinel spanning the branches |
-| 18 | If the first Mapping is a GrismMap | grismmap.c:526-529 (fn CanMerge) | mappings/simplify.rs:3030 (fn grism_zoom_merge_at), grismmap.rs:935 (fn try_merge) | architecture | ported |
+| 18 | If the first Mapping is a GrismMap | grismmap.c:526-529 (fn CanMerge) | mappings/simplify.rs:3073 (fn grism_zoom_merge_at), grismmap.rs:935 (fn try_merge) | architecture | ported |
 | 19 | Two GrismMaps merge to a UnitMap when one is the inverse of the other | grismmap.c:530-534 (fn CanMerge) | grismmap.rs:935 (fn try_merge) | architecture | ported |
 | 20 | Check that the two GrismMaps describe the same grism (`SameGrism`: every attribute within a relative tolerance, the order exactly) and that they are applied in opposite senses | grismmap.c:535-537 (fn CanMerge) | grismmap.rs:936-937 (fn try_merge), via grismmap.rs:720 (fn same_grism) | architecture | ported |
 | 21 | Replace the pair with a UnitMap only if the first GrismMap gives values: `k1`, `k2` and `k3` defined and `k2` not zero, since a pair that is bad everywhere is not the identity | grismmap.c:539-549 (fn CanMerge) | grismmap.rs:938-943 (fn try_merge) | architecture | ported |
-| 22 | A GrismMap followed by a non-GrismMap merges only if the GrismMap is un-inverted, so its output is the wavelength | grismmap.c:552-560 (fn CanMerge) | mappings/simplify.rs:3030-3033 (fn grism_zoom_merge_at) | architecture | ported |
-| 23 | Note that the merged Mapping will not need inverting | grismmap.c:561-564 (fn CanMerge) | mappings/simplify.rs:3047 (fn grism_zoom_merge_at) | architecture | ported |
-| 24 | Require the second Mapping to be a ZoomMap, and take its zoom factor at the right Invert setting | grismmap.c:565-575 (fn CanMerge) | mappings/simplify.rs:3031-3044 (fn grism_zoom_merge_at) | architecture | ported |
-| 25 | A non-GrismMap followed by a GrismMap merges only if the GrismMap is inverted | grismmap.c:576-585 (fn CanMerge) | mappings/simplify.rs:3055-3058 (fn grism_zoom_merge_at) | architecture | ported |
-| 26 | Re-express that case as an un-inverted GrismMap followed by a ZoomMap, inverting the result at the end | grismmap.c:586-592 (fn CanMerge) | mappings/simplify.rs:3076 (fn grism_zoom_merge_at) | architecture | ported |
-| 27 | Require the first Mapping to be a ZoomMap at the opposite Invert setting, and take its factor | grismmap.c:593-603 (fn CanMerge) | mappings/simplify.rs:3059-3073 (fn grism_zoom_merge_at) | architecture | ported |
-| 28 | Build the merged Mapping by folding the zoom factor into the GrismMap's attributes | grismmap.c:604-608 (fn CanMerge) | grismmap.rs:680-712 (fn merge_with_zoom), via mappings/simplify.rs:3047 (fn grism_zoom_merge_at) | architecture | ported |
-| 29 | Ensure a forward GrismMap before doing so | grismmap.c:609-612 (fn CanMerge) | grismmap.rs:693 (fn merge_with_zoom), via mappings/simplify.rs:3030 (fn grism_zoom_merge_at) | architecture | ported |
-| 30 | Read the GrismMap attribute values the fold needs | grismmap.c:613-617 (fn CanMerge) | grismmap.rs:694-696 (fn merge_with_zoom), via mappings/simplify.rs:3047 (fn grism_zoom_merge_at) | architecture | ported |
-| 31 | Apply the zoom to the wavelength scale, producing the amended attributes | grismmap.c:618-630 (fn CanMerge) | grismmap.rs:694-700 (fn merge_with_zoom), via mappings/simplify.rs:3047 (fn grism_zoom_merge_at) | architecture | ported |
-| 32 | Invert the resulting GrismMap if the original pair required it | grismmap.c:631-635 (fn CanMerge) | grismmap.rs:702-704 (fn merge_with_zoom), via mappings/simplify.rs:3076 (fn grism_zoom_merge_at) | architecture | ported |
-| 33 | Return the merged Mapping, or NULL | grismmap.c:636-637 (fn CanMerge) | mappings/simplify.rs:3050 (fn grism_zoom_merge_at),3073 (fn grism_zoom_merge_at) | architecture | ported |
+| 22 | A GrismMap followed by a non-GrismMap merges only if the GrismMap is un-inverted, so its output is the wavelength | grismmap.c:552-560 (fn CanMerge) | mappings/simplify.rs:3073-3076 (fn grism_zoom_merge_at) | architecture | ported |
+| 23 | Note that the merged Mapping will not need inverting | grismmap.c:561-564 (fn CanMerge) | mappings/simplify.rs:3090 (fn grism_zoom_merge_at) | architecture | ported |
+| 24 | Require the second Mapping to be a ZoomMap, and take its zoom factor at the right Invert setting | grismmap.c:565-575 (fn CanMerge) | mappings/simplify.rs:3074-3087 (fn grism_zoom_merge_at) | architecture | ported |
+| 25 | A non-GrismMap followed by a GrismMap merges only if the GrismMap is inverted | grismmap.c:576-585 (fn CanMerge) | mappings/simplify.rs:3098-3101 (fn grism_zoom_merge_at) | architecture | ported |
+| 26 | Re-express that case as an un-inverted GrismMap followed by a ZoomMap, inverting the result at the end | grismmap.c:586-592 (fn CanMerge) | mappings/simplify.rs:3119 (fn grism_zoom_merge_at) | architecture | ported |
+| 27 | Require the first Mapping to be a ZoomMap at the opposite Invert setting, and take its factor | grismmap.c:593-603 (fn CanMerge) | mappings/simplify.rs:3102-3116 (fn grism_zoom_merge_at) | architecture | ported |
+| 28 | Build the merged Mapping by folding the zoom factor into the GrismMap's attributes | grismmap.c:604-608 (fn CanMerge) | grismmap.rs:680-712 (fn merge_with_zoom), via mappings/simplify.rs:3090 (fn grism_zoom_merge_at) | architecture | ported |
+| 29 | Ensure a forward GrismMap before doing so | grismmap.c:609-612 (fn CanMerge) | grismmap.rs:693 (fn merge_with_zoom), via mappings/simplify.rs:3073 (fn grism_zoom_merge_at) | architecture | ported |
+| 30 | Read the GrismMap attribute values the fold needs | grismmap.c:613-617 (fn CanMerge) | grismmap.rs:694-696 (fn merge_with_zoom), via mappings/simplify.rs:3090 (fn grism_zoom_merge_at) | architecture | ported |
+| 31 | Apply the zoom to the wavelength scale, producing the amended attributes | grismmap.c:618-630 (fn CanMerge) | grismmap.rs:694-700 (fn merge_with_zoom), via mappings/simplify.rs:3090 (fn grism_zoom_merge_at) | architecture | ported |
+| 32 | Invert the resulting GrismMap if the original pair required it | grismmap.c:631-635 (fn CanMerge) | grismmap.rs:702-704 (fn merge_with_zoom), via mappings/simplify.rs:3119 (fn grism_zoom_merge_at) | architecture | ported |
+| 33 | Return the merged Mapping, or NULL | grismmap.c:636-637 (fn CanMerge) | mappings/simplify.rs:3093 (fn grism_zoom_merge_at),3115 (fn grism_zoom_merge_at) | architecture | ported |
 
 ## A lone GrismMap has no reduction of its own
 
@@ -79,7 +79,7 @@ telling the callee which side of the pair it is. The comment at
 ## Rows 6 and 7 — the order is observable
 
 C asks about the lower neighbor first and only then the upper. The port keeps
-that order at `mappings/simplify.rs:3117-3124 (fn grism_map_merge)`, which
+that order at `mappings/simplify.rs:3160-3167 (fn grism_map_merge)`, which
 matters when both neighbors are eligible: the pair chosen decides the index
 reported and where the nominate loop resumes.
 

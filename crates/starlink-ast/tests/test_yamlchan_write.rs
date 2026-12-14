@@ -557,16 +557,6 @@ fn compare_read_back(case: &Case) -> Result<Option<AnyObject>, String> {
 /// reason.
 const WRITE_READ_BACK_EXCLUDED: &[(&str, &str)] = &[
     (
-        "pixsky-winmap-2",
-        "the WinMap of an `affine` to a celestial frame carries IsSimp in C's dump and not \
-         in the port's",
-    ),
-    (
-        "skypix-winmap-2",
-        "the WinMap of an `affine` from a celestial frame carries IsSimp in C's dump and not \
-         in the port's",
-    ),
-    (
         "simplify-parallel-tranmap-zoom",
         "a Mapping of one axis in the read back FrameSet carries IsSimp in C's dump and not \
          in the port's",
