@@ -1299,10 +1299,9 @@ impl dyn Mapping {
     /// `transform_into`, which re-imposes the BAD-check at that stage. The
     /// speedup scales with how many stages opt in.
     ///
-    /// Result is identical to [`Mapping::transform`] modulo NaN-input
-    /// handling: this variant converts any NaN output to `BAD_VALUE` (per
-    /// the CLAUDE.md output contract), whereas an arbitrary `transform`
-    /// implementation might pass NaN through.
+    /// The result is the same as [`Mapping::transform`]'s: a NaN output is
+    /// returned as `BAD_VALUE`, since no Mapping's output holds a NaN, and an
+    /// infinite output is kept.
     pub fn transform_nan_protocol(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
         validate_transform(self, pts, forward, None)?;
         // Boundary substitution: BAD_VALUE → NaN. Allocates a new PointSet

@@ -152,12 +152,13 @@ fn simplified_concatenate(r: &mut AsdfReader, km: &KeyMap, result: Nested) -> As
     }
 }
 
-/// C's `astSimplify( map )` by a caller that keeps `map`: the simplified
-/// Mapping, and `map` as the caller then holds it.
+// C: `astSimplify( map )` by a caller that keeps `map`.
+/// Simplify `map` for a caller that keeps it: the simplified Mapping, and
+/// `map` as the caller then holds it.
 ///
-/// C returns `map` itself when nothing reduces, so the record that it has
-/// been simplified is then on `map`; when something reduces, the records the
-/// reduction wrote on `map`'s components stay on them.
+/// When nothing reduces, the record that `map` has been simplified is on
+/// `map`; when something reduces, the records the reduction wrote on `map`'s
+/// components stay on them.
 fn simplify_keeping(map: DynMapping) -> AstResult<(DynMapping, DynMapping)> {
     let (simplified, outcome) = map.simplify_with_outcome()?;
     match outcome {
@@ -228,7 +229,8 @@ impl<'a> Poly<'a> {
         matches!(self, Poly::Cheby(_))
     }
 
-    /// C's astPolyCoeffs.
+    /// The polynomial's coefficients in the direction `forward`.
+    // C: astPolyCoeffs.
     pub(super) fn coeffs(&self, forward: bool) -> Vec<PolyTerm> {
         match self {
             Poly::Plain(pm) => pm.coeffs(forward),

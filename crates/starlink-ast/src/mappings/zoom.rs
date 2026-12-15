@@ -60,7 +60,7 @@ impl ZoomMap {
         if factor == 0.0 {
             return Err(AstError::new(
                 ErrorCode::Zoomi,
-                "zoom factor must not be zero",
+                "astInitZoomMap(ZoomMap): A zoom factor of zero is not allowed.",
             ));
         }
         Ok(Self {
@@ -123,7 +123,7 @@ impl ZoomMap {
         if factor == 0.0 {
             return Err(AstError::new(
                 ErrorCode::Zoomi,
-                "zoom factor must not be zero",
+                "astSetZoom(ZoomMap): A zoom factor of zero is not allowed.",
             ));
         }
         self.factor = factor;

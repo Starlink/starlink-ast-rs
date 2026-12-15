@@ -222,6 +222,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
+- [`IsMapLinear` takes an infinite output range to have zero width](#ismaplinear-takes-an-infinite-output-range-to-have-zero-width)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -3109,8 +3110,19 @@ The simplify corpus passes with it.
 `skyaxis.c` `AxisIn` (:1007) moves a value into the interval it tests by subtracting or adding 2π until it lies there.
 An infinite value is unchanged by either, so the loop never ends; a finite value too large for 2π to change it (beyond about 1e17) loops for ever in the same way.
 `AxisIn` is how a Region on a SkyFrame (a Box, Interval or PointList, for example) decides whether a longitude is inside, so transforming an infinite longitude through such a Region hangs the C library, once an infinite coordinate is a number rather than bad.
-The port's `axis_in` (`crates/starlink-ast/src/frames/skyaxis.rs`) takes an infinite angle to be in no range; it keeps C's loop for a large finite value.
+The port's `axis_in` (`crates/starlink-ast/src/frames/skyaxis.rs`) takes an infinite angle to be in no range; it keeps C's loop for a large finite value, so the port hangs on one as C does.
+Such a value reached `AxisIn` before infinities became numbers, and still does; only the infinite case is guarded.
 A fix in C would test the value with `astISFINITE` first, or reduce it with `fmod`.
+
+### `IsMapLinear` takes an infinite output range to have zero width
+
+`fitschan.c` `IsMapLinear` (:20083) asks `astMapBox` for the range of the output it tests and, when `astEQUAL` finds the two bounds equal, replaces them with a small range about their mean, or [-1, 1] when the mean is near zero.
+`astEQUAL(-inf, inf)` is true: the difference is infinite, and so is the tolerance, which scales with the sum of the magnitudes.
+The mean is then NaN, which fails the test against `1.0E-15`, and the range becomes [-1, 1].
+A TAN WcsMap over [-1, 1] radians in both inputs reaches the native equator, where the projection is infinite, so `astMapBox` gives its first output the range -inf to inf; along [-1, 1] the inverse gives both inputs as 0, which do not vary and are skipped, and the output is reported linear.
+The port's `is_map_linear` (`crates/starlink-ast/src/fitschan/fset_to_store/is_map_linear.rs`) mirrors this, and `tan_reaching_the_native_equator_is_found_linear_as_in_c` holds it there; `astMapBox`'s range is captured from C as `TAN_MAP_BOX` in `tools/oracle_fixtures/infinity_probe.c`.
+A fix in C would test the bounds with `astISFINITE` before the `astEQUAL` test and report a Mapping with an infinite output range as not linear.
+Question for the maintainer: should `IsMapLinear` treat an infinite output range as non-linear?
 
 ## Addressed here, and not going upstream
 
@@ -3573,6 +3585,10 @@ The difference is the port's ownership model, so it stays licensed here.
 
 A TranMap's merge records in the same way on the TranMap's own components: it simplifies each (`tranmap.c` `MapMerge`), and `astSimplify` records the simplification on a component it returns unchanged, whether or not the merge then replaces the TranMap.
 The port mirrors that one: the merge's records on the components are written back to the TranMap the merge was given (`simplify::TagTree::Tran`), as a CmpMap's are, so a TranMap left unreduced, and the CmpMap `yamlchan.c` `ReadConcatenate` keeps after discarding its simplification, carry C's cards.
+It cannot mirror one case: a TranMap simplified on its own that reduces to another Mapping.
+C records the simplification on the components of the TranMap the caller still holds; the port's caller holds an owned TranMap that the simplification did not touch, so a Native dump of it afterwards lacks the `IsSimp` cards C's has.
+No fixture dumps a TranMap after simplifying it alone.
+The RateMap, NormMap and SelectorMap merges likewise simplify what they encapsulate (`ratemap.c` `MapMerge`, `normmap.c` `MapMerge`, `selectormap.c` `MapMerge`) and C records that on an encapsulated Mapping returned unchanged; the port carries no record back to them (PLAN §2).
 
 ---
 

@@ -152,6 +152,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   `Mapping::tran_grid` and `Mapping::quad_approx` keep an infinite transformed position, as the C library does, where they made it bad; resampling and rebinning still make it bad.
   An IntraMap gives `BAD_VALUE` for a NaN its transformation gives, as every other Mapping does.
 - `starlink-ast`: simplifying a TranMap records on its component Mappings that they have been simplified, as the C library does, also when the TranMap does not reduce, so its Native dump carries the C library's `IsSimp` cards; a TranMap merge decides whether a component reduced as the C library does, by whether simplifying it gave a new Mapping.
+- `starlink-ast`: `ZoomMap::new` and `ZoomMap::set_zoom` report a zoom factor of zero with the C library's messages, as does a YamlChan writing a one-axis WinMap whose scale is zero.
 - `starlink-ast`: a WcsMap no longer passes a NaN input on an axis it does not project, or on any axis of a WcsMap with no projection, through to its output; it gives `BAD_VALUE`.
 - `starlink-ast`: `regions::mask` no longer copies the whole data array when it masks the outside of a Region or the inside of a negated one.
   It classifies the pixel centers within the Region's bounding box about 260000 at a time, whole planes along the last axis, and writes into the supplied array, so its workspace is a fixed size however large the array, as the C library at `8f08a9bd` does; the Region is simplified once when there is more than one chunk.

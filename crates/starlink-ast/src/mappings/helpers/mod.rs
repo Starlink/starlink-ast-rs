@@ -28,13 +28,14 @@ pub fn is_bad(v: f64) -> bool {
     (v == BAD_VALUE) | v.is_nan()
 }
 
-/// Whether `v` is bad or not finite: C's `astISBAD` (`!astISGOOD`), and the
-/// `== AST__BAD || !astISFINITE` pair.
+/// Whether `v` is bad or not finite.
 ///
-/// The places C makes this test, rather than `== AST__BAD`, use this. So do
+/// The places where C tests for a value that is bad or not finite, rather
+/// than for the bad value alone, use this. So do
 /// the Frame formatting and Native-writing code, which give a non-finite value
 /// the bad value's text (`<bad>`, or no item), since C's Channel cannot read
 /// a non-finite number back.
+// C: `astISBAD` (`!astISGOOD`), and the `== AST__BAD || !astISFINITE` pair.
 #[inline]
 pub fn is_bad_or_nonfinite(v: f64) -> bool {
     (v == BAD_VALUE) | !v.is_finite()

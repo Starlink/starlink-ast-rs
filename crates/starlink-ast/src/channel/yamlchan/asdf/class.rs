@@ -387,9 +387,10 @@ enum MinorRule {
     Below,
 }
 
-/// The test of `class` against `t` that both of C's `MAKE_TEST` macros make
-/// once they find no subclass: whether the name before the version matches,
-/// and if it does, whether the version is one the reader supports.
+// C: the test both `MAKE_TEST` macros make once they find no subclass.
+/// The test of `class` against `t` once no subclass matches: whether the
+/// name before the version matches, and if it does, whether the version is
+/// one the reader supports.
 ///
 /// The name before the first `-` matches if it is the whole of the test's
 /// name, ignoring ASCII case.
@@ -755,9 +756,9 @@ pub(super) fn is_a(km: &KeyMap, class: &str) -> ClassResult {
     }
 }
 
-/// The KeyMap `key` holds in `km`, read as C's `astMapGet0A` reads it:
-/// `None` if `km` has no such key, and the KeyMap's error if the value is
-/// not an Object.
+// C: read as `astMapGet0A` reads it.
+/// The KeyMap `key` holds in `km`: `None` if `km` has no such key, and the
+/// KeyMap's error if the value is not an Object.
 pub(super) fn map_get0a<'a>(km: &'a KeyMap, key: &str) -> AstResult<Option<&'a KeyMap>> {
     if km.map_type(key)? == AstType::Object {
         match km

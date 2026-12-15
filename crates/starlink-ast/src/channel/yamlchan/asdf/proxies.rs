@@ -35,6 +35,7 @@ use crate::keymap::KeyMap;
 use crate::keymap::assoc::HasAssocKeyMap;
 use crate::mappings::{
     CmpMap, Composition, DynMapping, Mapping, MathMap, MatrixMap, PermMap, ShiftMap, SphMap,
+    ZoomMap,
 };
 use crate::pal;
 use crate::serial::AnyObject;
@@ -42,7 +43,6 @@ use crate::serial::AnyObject;
 use super::class::{get0_a, get1_a};
 use super::simple::{
     AngleUnit, fits_in_series, in_context, matrix_map, read_sky_projection, required, series,
-    zoom_map,
 };
 use super::values::read_ndarray;
 use super::{AsdfReader, DD2R, DR2D, Nested, Size, expect_class, read_error, read_transform};
@@ -240,12 +240,12 @@ fn read_fitswcs_imaging_inner(r: &mut AsdfReader, km: &KeyMap) -> AstResult<DynM
     let psi = -(DPIBY2 + (crval[0] * DD2R));
     let n2cmat = pal::deuler("ZXZ", phi, theta, psi);
 
-    let zmin = zoom_map(2, DD2R)?;
+    let zmin = ZoomMap::new(2, DD2R)?;
     let mut sphinv = SphMap::new();
     sphinv.invert();
     let n2cmap = matrix_map(3, 3, n2cmat.concat())?;
     let sphfwd = SphMap::new();
-    let zmout = zoom_map(2, DR2D)?;
+    let zmout = ZoomMap::new(2, DR2D)?;
     let rot = series(Box::new(sphinv), Box::new(n2cmap))?;
     let rot = series(Box::new(rot), Box::new(sphfwd))?;
     let rot = series(Box::new(rot), Box::new(zmout))?;

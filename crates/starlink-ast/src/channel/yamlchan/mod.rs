@@ -262,7 +262,8 @@
 //!   Default: false.
 //! - [PreserveName](YamlChan::preserve_name): whether a read stores the `name`
 //!   of each ASDF transform as the `Ident` of the Mapping it makes, rather
-//!   than as its `ID`.
+//!   than as its `ID`, and whether a write takes each `name` from the
+//!   `Ident` of the Mapping or FrameSet it writes, rather than from its `ID`.
 //!   Default: false.
 //!
 //! A YamlChan's [`Indent`](ChannelConfig::indent) defaults to 2;
@@ -685,6 +686,10 @@ impl YamlChan {
     /// ASDF transform as the `Ident` of the Mapping it makes, rather than as
     /// its `ID`.
     /// A Mapping whose `Ident` is set cannot be simplified.
+    ///
+    /// On writing, it says where each `name` comes from: the `Ident` of the
+    /// Mapping or FrameSet written when it is set, its `ID` otherwise, so a
+    /// document read and written with the same setting keeps its names.
     ///
     /// Default: false.
     #[doc(alias = "PreserveName")]
