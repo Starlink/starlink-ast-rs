@@ -1375,7 +1375,9 @@ impl Mapping for TimeMap {
             }
         }
         // An infinite time is a number, as in C; a NaN its arithmetic makes
-        // is bad.
+        // is bad. One pass after the last step, rather than a select in
+        // each: every conversion is its own loop over the times, and a NaN
+        // made at an earlier step is bad to the next, which tests for it.
         for t in times.iter_mut() {
             *t = if t.is_nan() { BAD_VALUE } else { *t };
         }

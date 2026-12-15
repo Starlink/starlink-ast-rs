@@ -1003,8 +1003,8 @@ impl MatrixMap {
 }
 
 /// `full_row_fixed` for any number of input axes, a block of points at a time:
-/// the output block holds the sums, a NaN sum is marked BAD, then each input
-/// with a non-zero coefficient marks its BAD points.
+/// the output block holds the sums, then each input with a non-zero
+/// coefficient marks its BAD points, and a NaN sum is marked BAD.
 fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
     let n = out.len();
     for (start, sum) in (0..n).step_by(BLOCK).zip(out.chunks_mut(BLOCK)) {
@@ -1017,15 +1017,32 @@ fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
                 *s += if is_bad(v) { 0.0 } else { coeff * v };
             }
         }
-        for s in sum.iter_mut() {
-            *s = if s.is_nan() { BAD_VALUE } else { *s };
-        }
+        // A NaN sum, which infinities make, is marked in the first masking
+        // pass, so it costs no pass of its own; with no non-zero
+        // coefficient there is no masking pass, and one is made for it.
+        let mut nan_marked = false;
         for (&coeff, x) in coeffs.iter().zip(pin) {
             if coeff == 0.0 {
                 continue;
             }
-            for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
-                *s = if is_bad(v) { BAD_VALUE } else { *s };
+            if nan_marked {
+                for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
+                    *s = if is_bad(v) { BAD_VALUE } else { *s };
+                }
+            } else {
+                for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
+                    *s = if is_bad(v) || s.is_nan() {
+                        BAD_VALUE
+                    } else {
+                        *s
+                    };
+                }
+                nan_marked = true;
+            }
+        }
+        if !nan_marked {
+            for s in sum.iter_mut() {
+                *s = if s.is_nan() { BAD_VALUE } else { *s };
             }
         }
     }
@@ -1183,7 +1200,11 @@ impl Mapping for MatrixMap {
                     for (col, &coeff) in coeffs.iter().enumerate() {
                         // A bad (NaN) input through a zero element is
                         // ignored, but an infinite one makes the sum NaN, as
-                        // C's `sum += value * 0.0` does.
+                        // C's `sum += value * 0.0` does. That takes a pass
+                        // per zero element, a vectorized select costing what
+                        // a multiply-add pass does: a product cannot serve,
+                        // since a NaN input times zero is NaN where C
+                        // ignores the bad input.
                         if coeff == 0.0 {
                             for (s, &v) in sum.iter_mut().zip(pts.axis(col)) {
                                 *s = if v.is_infinite() { f64::NAN } else { *s };
