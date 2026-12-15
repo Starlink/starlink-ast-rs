@@ -351,7 +351,7 @@ fn bucket(key: &str) -> u64 {
 /// gives keys stored in the order C stores them: by bucket, and the last
 /// stored first within a bucket.
 // C: the order is that of the `astMapPut0D` calls of `WcsMapAsdfClass`
-// (:18325-18383) and the iteration of keymap.c `GetKey` (:3669) over a table
+// (:18878-18950) and the iteration of keymap.c `GetKey` (:3669) over a table
 // whose buckets `AddTableEntry` (:708) fills at the head.
 #[test]
 fn wcsmap_parameters_are_in_cs_hash_order() {

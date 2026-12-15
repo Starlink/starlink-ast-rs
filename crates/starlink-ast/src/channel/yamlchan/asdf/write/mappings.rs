@@ -25,15 +25,15 @@
 //! the Mappings work in radians, so each is written between scalings named
 //! `AST__DR2D` and `AST__DD2R` that convert between the two.
 
-// C: yamlchan.c at 734d68ef: `WriteMapping` (:17471) and the writers it
-// dispatches to, in its order: `WriteProxy` (:18214) with
-// `WriteProxyRotate3d` (:18125), `WriteProxyAffine` (:18142),
-// `WriteProxyDivide` (:18157) and `WriteProxyFitswcsImaging` (:18180);
-// `WriteCmpMap` (:17247), `WriteTranMap` (:18426), `WriteUnitMap` (:18537),
-// `WriteZoomMap` (:20653), `WriteShiftMap` (:18334), `WriteWinMap` (:19041),
-// `WriteMatrixMap` (:17587), `WritePermMap` (:17670), `WritePolyMap`
-// (:17913), `WriteWcsMap` (:18834) and `WriteSphMap` (:20558); and `AddR2D`
-// (:2376).
+// C: yamlchan.c at a58d9e63: `WriteMapping` (:17621) and the writers it
+// dispatches to, in its order: `WriteProxy` (:18364) with
+// `WriteProxyRotate3d` (:18275), `WriteProxyAffine` (:18292),
+// `WriteProxyDivide` (:18307) and `WriteProxyFitswcsImaging` (:18330);
+// `WriteCmpMap` (:17397), `WriteTranMap` (:18576), `WriteUnitMap` (:18687),
+// `WriteZoomMap` (:20803), `WriteShiftMap` (:18484), `WriteWinMap` (:19191),
+// `WriteMatrixMap` (:17737), `WritePermMap` (:17820), `WritePolyMap`
+// (:18063), `WriteWcsMap` (:18984) and `WriteSphMap` (:20708); and `AddR2D`
+// (:2415).
 //
 // C's `astOK` checks become `?`: an error ends the write at once.
 //
@@ -114,7 +114,7 @@ fn duplicate<'a>(mapinv: &Inverse<'a>) -> Inverse<'a> {
 /// A Mapping whose associated KeyMap describes the transform it stands in
 /// for is written as that transform; any other Mapping by the writer of its
 /// class.
-// C: WriteMapping (:17471).
+// C: WriteMapping (:17621).
 pub(super) fn write_mapping(
     w: &mut Writer,
     map: MapRef<'_>,
@@ -180,8 +180,8 @@ fn write_other_mapping(
 /// # Errors
 ///
 /// [`ErrorCode::Inter`] for a transform type the writers do not know.
-// C: the test of WriteMapping (:17471) for an associated KeyMap holding
-// PROXY_TYPE, and WriteProxy (:18214), which tests for the KeyMap again; the
+// C: the test of WriteMapping (:17621) for an associated KeyMap holding
+// PROXY_TYPE, and WriteProxy (:18364), which tests for the KeyMap again; the
 // port tests once. Each handler is given a copy of the custom inverse, since
 // `write_mapping` writes the Mapping by its class, with the same inverse,
 // when a handler gives none: C passes the same pointer to both. Not inlined,
@@ -237,7 +237,7 @@ fn get_numbers<const N: usize>(km: &KeyMap, key: &str) -> AstResult<Option<[f64;
 
 /// A `rotate3d` by the Euler angles of the summary `km`, between scalings
 /// from radians to degrees and back.
-// C: WriteProxyRotate3d (:18125).
+// C: WriteProxyRotate3d (:18275).
 fn write_proxy_rotate3d(
     w: &mut Writer,
     km: &KeyMap,
@@ -255,7 +255,7 @@ fn write_proxy_rotate3d(
 }
 
 /// An `affine` with the matrix and shift of the summary `km`.
-// C: WriteProxyAffine (:18142). An ASDF affine has two axes.
+// C: WriteProxyAffine (:18292). An ASDF affine has two axes.
 fn write_proxy_affine(
     w: &mut Writer,
     km: &KeyMap,
@@ -289,7 +289,7 @@ fn get_mapping<'k>(km: &'k KeyMap, key: &str) -> AstResult<Option<&'k dyn Mappin
 
 /// A `divide` of the two Mappings of the summary `km`, or `None` if `map` is
 /// inverted.
-// C: WriteProxyDivide (:18157).
+// C: WriteProxyDivide (:18307).
 fn write_proxy_divide(
     w: &mut Writer,
     km: &KeyMap,
@@ -312,7 +312,7 @@ fn write_proxy_divide(
 
 /// A `fitswcs_imaging` with the parameters of the summary `km`, or `None`
 /// if `map` is inverted.
-// C: WriteProxyFitswcsImaging (:18180).
+// C: WriteProxyFitswcsImaging (:18330).
 fn write_proxy_fitswcs_imaging(
     w: &mut Writer,
     km: &KeyMap,
@@ -360,8 +360,8 @@ fn write_proxy_fitswcs_imaging(
 /// `divide` whose transforms cannot be, is written as the `compose` or
 /// `concatenate` of its components, and those that are CmpMaps are matched
 /// in their turn.
-// C: WriteCmpMap (:17247) with what IsAsdfTransform (:6332) does with what
-// it finds. After a failed match `SetNotAsdf` (:13007) has stamped every
+// C: WriteCmpMap (:17397) with what IsAsdfTransform (:6371) does with what
+// it finds. After a failed match `SetNotAsdf` (:13084) has stamped every
 // CmpMap that `astMapList` expanded into the list searched (`Expanded`), for
 // the Invert `map` gives it (or `map` was stamped already, and they with
 // it); after a match of the whole whose transform gives NULL, nothing is
@@ -447,7 +447,7 @@ fn write_matched(
 ///
 /// The transform is the TranMap's own, so the forward Mapping is written at
 /// the TranMap's level of nesting, and its inverse Mapping a level below.
-// C: WriteTranMap (:18426).
+// C: WriteTranMap (:18576).
 fn write_tranmap(
     w: &mut Writer,
     map: &TranMap,
@@ -487,7 +487,7 @@ fn write_tranmap_inverse<'a>(w: &mut Writer, map2: &'a dyn Mapping, invert2: boo
 }
 
 /// An `identity` of the axes of the UnitMap `map`.
-// C: WriteUnitMap (:18537).
+// C: WriteUnitMap (:18687).
 fn write_unitmap(
     w: &mut Writer,
     map: &UnitMap,
@@ -501,7 +501,7 @@ fn write_unitmap(
 /// The name a ZoomMap of the Zoom `zoom`, inverted if `inverted` is true,
 /// is given when it has no other: `AST__DD2R` or `AST__DR2D` if it converts
 /// between degrees and radians.
-// C: the tolerances of WriteZoomMap (:20720 and :20348), which test the Zoom
+// C: the tolerances of WriteZoomMap (:20870 and :20872), which test the Zoom
 // attribute and swap the direction of an inverted ZoomMap.
 fn zoom_name(zoom: f64, inverted: bool) -> Option<&'static str> {
     if (zoom - DD2R).abs() < 1.0e-12 {
@@ -536,7 +536,7 @@ fn concatenate_name(name: Option<&str>) -> Option<&str> {
 /// [`ErrorCode::Yaml`] if the levels would nest more deeply than the
 /// writers allow, counting a level after the first as a call of the writer
 /// of a Mapping, and `extra` more levels below the last.
-// C: WriteShiftMap (:18334), WriteZoomMap (:20653) and WriteWinMap (:19041)
+// C: WriteShiftMap (:18484), WriteZoomMap (:20803) and WriteWinMap (:19191)
 // write a Mapping of several axes as a concatenate of a new Mapping of the
 // axes of the first level and a new Mapping of the rest, through
 // WriteMapping, and so recurse once for each level. The port builds the same
@@ -594,7 +594,7 @@ fn write_lower_axis_levels<'a>(
 /// # Errors
 ///
 /// [`ErrorCode::Badni`] for a ZoomMap of no axes, as in the C library.
-// C: WriteZoomMap (:20653), whose recursion for several axes is
+// C: WriteZoomMap (:20803), whose recursion for several axes is
 // `write_axis_levels`. For no axes C's `astZoomMap( -1, ... )` fails.
 fn write_zoommap(
     w: &mut Writer,
@@ -632,7 +632,7 @@ fn write_zoommap(
 /// # Errors
 ///
 /// [`ErrorCode::Badni`] for a ShiftMap of no axes, as in the C library.
-// C: WriteShiftMap (:18334), with `astGetShifts`, which negates the shifts
+// C: WriteShiftMap (:18484), with `astGetShifts`, which negates the shifts
 // of an inverted ShiftMap, and whose recursion for several axes is
 // `write_axis_levels`. For no axes C's `astShiftMap( -1, ... )` fails.
 fn write_shiftmap(
@@ -670,7 +670,7 @@ fn write_shiftmap(
 /// # Errors
 ///
 /// [`ErrorCode::Badni`] for a WinMap of no axes, as in the C library.
-// C: WriteWinMap (:19041), with `astWinTerms`, which gives the terms of the
+// C: WriteWinMap (:19191), with `astWinTerms`, which gives the terms of the
 // transformation the WinMap applies, and whose recursion for more than two
 // axes, a level for each two, is `write_axis_levels`. For no axes C's
 // `astWinMap( -2, ... )` fails.
@@ -738,7 +738,7 @@ fn write_winmap_axes(
 /// An inverted MatrixMap whose matrix is singular has no matrix to write,
 /// and gives `None`, as does one whose matrix holds a bad value standing
 /// for the reciprocal of a zero in its inverse matrix.
-// C: WriteMatrixMap (:17587), which writes nothing unless the MatrixMap's
+// C: WriteMatrixMap (:17737), which writes nothing unless the MatrixMap's
 // forward transformation is defined (`astGetTranForward`) and it has lost
 // no inverse (`LostInverse`), and then writes the full matrix
 // `astMtrGet( map, 1, 1, &form )` gives.
@@ -781,7 +781,7 @@ enum PermOutput {
 }
 
 /// The outputs of the transformation the PermMap `map` applies.
-// C: the part of WritePermMap (:17670) that reads the arrays of an
+// C: the part of WritePermMap (:17820) that reads the arrays of an
 // uninverted copy when the PermMap is inverted, and the tests of each
 // output. The port's arrays are 1-based, with 0 for an output with no value,
 // where C's are 0-based, with an index past the last input for that; and
@@ -821,7 +821,7 @@ fn perm_outputs(map: &PermMap) -> Vec<PermOutput> {
 ///
 /// [`ErrorCode::Yaml`] if the `concatenate` would nest its transforms more
 /// deeply than the writer allows.
-// C: WritePermMap (:17670).
+// C: WritePermMap (:17820).
 fn write_permmap(
     w: &mut Writer,
     map: &PermMap,
@@ -970,7 +970,7 @@ impl<'a> Poly<'a> {
 /// defined by polynomials.
 /// A Mapping with an output whose transformation has no terms cannot be
 /// written.
-// C: WritePolyMap (:17913).
+// C: WritePolyMap (:18063).
 fn write_polymap(
     w: &mut Writer,
     poly: Poly<'_>,
@@ -1039,7 +1039,7 @@ fn write_polymap(
 /// with the longitude first, and otherwise, in a `concatenate` with an
 /// `identity` of any other axes, between `remap_axes` that move the
 /// longitude and latitude axes first and back.
-// C: WriteWcsMap (:18834).
+// C: WriteWcsMap (:18984).
 fn write_wcsmap(
     w: &mut Writer,
     map: &WcsMap,
@@ -1122,7 +1122,7 @@ fn write_wcsmap(
 /// The SphMap `map` as a `spherical_cartesian`, with a scaling from degrees
 /// to radians after it, or from radians to degrees before it if `map` is
 /// inverted.
-// C: WriteSphMap (:20558).
+// C: WriteSphMap (:20708).
 fn write_sphmap(
     w: &mut Writer,
     map: &SphMap,
@@ -1152,7 +1152,7 @@ fn write_sphmap(
 /// # Errors
 ///
 /// [`ErrorCode::Objin`] if `km` is `None`, as in the C library.
-// C: AddR2D (:2376). The ZoomMap is given the name as its Ident if the write
+// C: AddR2D (:2415). The ZoomMap is given the name as its Ident if the write
 // preserves names, else as its ID, as C does, though the writer of a
 // ZoomMap names a ZoomMap of either factor so whatever its Ident and ID.
 pub(super) fn add_r2d(

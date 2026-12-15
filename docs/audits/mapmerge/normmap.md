@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/normmap.c
 Rust: crates/starlink-ast/src/mappings/normmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 734d68ef
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -28,14 +28,14 @@ basic-Frame test of row 6 only when the Frame did not reduce.
 | 3 | Get a typed pointer to this NormMap | normmap.c:617-619 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
 | 4 | Temporarily set its Invert flag to the requested value | normmap.c:620-623 (fn MapMerge) | -- | architecture | n/a: the requested orientation is a separate value in `MergeCtx`, so the object is never mutated to carry it |
 | 5 | Try to simplify the NormMap by simplifying its encapsulated Frame, taking that Frame's class | normmap.c:624-636 (fn MapMerge) | normmap.rs:223-227 (fn map_merge) | architecture | ported |
-| 6 | A basic Frame's `astNorm` does nothing, so the NormMap becomes a UnitMap | normmap.c:637-645 (fn MapMerge) | normmap.rs:231-234 (fn map_merge) | architecture | ported |
+| 6 | A basic Frame's `astNorm` does nothing, so the NormMap becomes a UnitMap, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | normmap.c:637-645 (fn MapMerge) | normmap.rs:231-234 (fn map_merge) | architecture | ported |
 | 7 | Otherwise: cancel with its own inverse in series, or drop duplicates | normmap.c:646-650 (fn MapMerge) | normmap.rs:244-279 (fn try_merge) | architecture | ported |
 | 8 | Start with nothing to cancel against | normmap.c:651-653 (fn MapMerge) | -- | architecture | n/a: the port's pairwise hook is asked about one neighbor at a time, so there is no candidate index to initialize |
 | 9 | Consider the lower neighbor | normmap.c:654-656 (fn MapMerge) | mappings/simplify.rs:1783-1792 (fn default_map_merge) | architecture | ported |
 | 10 | Require the two Invert flags to be opposite | normmap.c:657-661 (fn MapMerge) | normmap.rs:262-267 (fn try_merge) | architecture | ported |
 | 11 | Require the encapsulated Frames to be equal | normmap.c:662-669 (fn MapMerge) | normmap.rs:263 (fn try_merge) | architecture | ported |
 | 12 | Likewise consider the upper neighbor | normmap.c:670-683 (fn MapMerge) | mappings/simplify.rs:1770-1779 (fn default_map_merge) | architecture | ported |
-| 13 | On a cancel, replace both with UnitMaps and report the lower index | normmap.c:684-693 (fn MapMerge) | normmap.rs:264 (fn try_merge) | architecture | ported |
+| 13 | On a cancel, replace both with UnitMaps and report the lower index, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | normmap.c:684-693 (fn MapMerge) | normmap.rs:264 (fn try_merge) | architecture | ported |
 | 14 | Otherwise look for a run of identical NormMaps following the nominated one | normmap.c:694-698 (fn MapMerge) | normmap.rs:269-276 (fn try_merge) | architecture | ported |
 | 15 | Walk forward until the list ends or a non-NormMap is reached | normmap.c:699-706 (fn MapMerge) | -- | architecture | n/a: the run collapses a pair at a time, the driver re-nominating the survivor until a pass makes no change (`mappings/simplify.rs:2041-2103 (fn run_nominate_loop)`) |
 | 16 | Require the Invert flags to be equal | normmap.c:707-709 (fn MapMerge) | normmap.rs:262-272 (fn try_merge) | architecture | ported |

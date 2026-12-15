@@ -1,7 +1,7 @@
 # YamlChan design: writing ASDF
 
 Project 2 of the three in [`2026-12-11-yamlchan-design.md`](2026-12-11-yamlchan-design.md), which this document sits under and does not repeat.
-C citations are `reference/starlink-ast/src/yamlchan.c` at pin `734d68ef`.
+C citations are `reference/starlink-ast/src/yamlchan.c` at pin `a58d9e63`.
 
 ## Intent
 
