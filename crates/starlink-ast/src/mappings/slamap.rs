@@ -1537,7 +1537,10 @@ impl Mapping for SlaMap {
         }
 
         // An infinite coordinate is a number, as in C (slamap.c TRAN_ARRAY
-        // tests for AST__BAD only); a NaN its arithmetic makes is bad.
+        // tests for AST__BAD only); a NaN its arithmetic makes is bad. One
+        // pass after the last step, rather than a select in each: the FK and
+        // Hipparcos steps run their own loops, and a NaN made at an earlier
+        // step is bad to the next, which tests for it.
         for v in oa.iter_mut().chain(od.iter_mut()) {
             *v = if v.is_nan() { BAD_VALUE } else { *v };
         }

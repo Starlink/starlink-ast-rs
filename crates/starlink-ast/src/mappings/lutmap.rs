@@ -594,7 +594,10 @@ impl LutMap {
                 *f = search(y);
             }
             for ((o, &y), &i1) in outs.iter_mut().zip(ins).zip(&found) {
-                *o = one(y, i1);
+                // A NaN that the interpolation makes from an infinity is
+                // bad.
+                let v = one(y, i1);
+                *o = if v.is_nan() { BAD_VALUE } else { v };
             }
         }
     }
@@ -728,17 +731,15 @@ impl Mapping for LutMap {
         let n = pts.npoint();
         let input = &pts.axis(0)[..n];
         let output = &mut out.axis_mut(0)[..n];
+        // An infinite value is a number, as in C (lutmap.c Transform tests
+        // for AST__BAD only); a NaN its arithmetic makes is bad.
         if fwd {
             for (o, &x) in output.iter_mut().zip(input) {
-                *o = self.forward_one(x);
+                let v = self.forward_one(x);
+                *o = if v.is_nan() { BAD_VALUE } else { v };
             }
         } else {
             self.inverse_slice(input, output);
-        }
-        // An infinite value is a number, as in C (lutmap.c Transform tests
-        // for AST__BAD only); a NaN its arithmetic makes is bad.
-        for o in output.iter_mut() {
-            *o = if o.is_nan() { BAD_VALUE } else { *o };
         }
         Ok(())
     }
