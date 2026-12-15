@@ -224,49 +224,72 @@ fn check(failures: &mut Vec<String>, what: &str, case: &Case, got: &PointSet, wa
     }
 }
 
+/// The one case whose Mapping is read from a fixture that the crate archive
+/// does not carry; [`dss_mapping_gives_c_arithmetic_for_infinities`] checks
+/// it.
+const UNDISTRIBUTED_CASE: &str = "dss_zoom";
+
 #[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn mappings_give_c_arithmetic_for_infinities() {
     // The probe's cases, so a truncated capture fails.
     assert_eq!(cases::CASES.len(), 59);
     let mut failures = Vec::new();
-    for case in cases::CASES {
-        let map = build(case.name);
-        let pts = input(map.as_ref(), case.forward);
-        let direct = map.transform(&pts, case.forward).unwrap();
-        check(&mut failures, "transform", case, &direct, case.out);
-        let nan = map.transform_nan_protocol(&pts, case.forward).unwrap();
-        check(&mut failures, "NaN protocol", case, &nan, case.out);
-
-        let simp = <dyn Mapping>::simplify(map.as_ref()).unwrap();
-        let class = AnyObject::from_mapping(simp.as_ref())
-            .expect("a dumpable class")
-            .class_name();
-        if class != case.simplified_class {
-            failures.push(format!(
-                "{} simplified to {class}, C gives {}",
-                case.name, case.simplified_class
-            ));
-        }
-        let pts = input(simp.as_ref(), case.forward);
-        let simplified = simp.transform(&pts, case.forward).unwrap();
-        check(
-            &mut failures,
-            "simplified",
-            case,
-            &simplified,
-            case.simplified_out,
-        );
-        let simplified_nan = simp.transform_nan_protocol(&pts, case.forward).unwrap();
-        check(
-            &mut failures,
-            "simplified NaN protocol",
-            case,
-            &simplified_nan,
-            case.simplified_out,
-        );
+    for case in cases::CASES.iter().filter(|c| c.name != UNDISTRIBUTED_CASE) {
+        check_case(&mut failures, case);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn dss_mapping_gives_c_arithmetic_for_infinities() {
+    let mut failures = Vec::new();
+    let mut found = 0;
+    for case in cases::CASES.iter().filter(|c| c.name == UNDISTRIBUTED_CASE) {
+        check_case(&mut failures, case);
+        found += 1;
+    }
+    assert!(found > 0, "the probe has no {UNDISTRIBUTED_CASE} case");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Add to `failures` each way `case`'s Mapping, transformed directly, by the
+/// NaN protocol, and simplified, differs from C.
+fn check_case(failures: &mut Vec<String>, case: &Case) {
+    let map = build(case.name);
+    let pts = input(map.as_ref(), case.forward);
+    let direct = map.transform(&pts, case.forward).unwrap();
+    check(failures, "transform", case, &direct, case.out);
+    let nan = map.transform_nan_protocol(&pts, case.forward).unwrap();
+    check(failures, "NaN protocol", case, &nan, case.out);
+
+    let simp = <dyn Mapping>::simplify(map.as_ref()).unwrap();
+    let class = AnyObject::from_mapping(simp.as_ref())
+        .expect("a dumpable class")
+        .class_name();
+    if class != case.simplified_class {
+        failures.push(format!(
+            "{} simplified to {class}, C gives {}",
+            case.name, case.simplified_class
+        ));
+    }
+    let pts = input(simp.as_ref(), case.forward);
+    let simplified = simp.transform(&pts, case.forward).unwrap();
+    check(
+        failures,
+        "simplified",
+        case,
+        &simplified,
+        case.simplified_out,
+    );
+    let simplified_nan = simp.transform_nan_protocol(&pts, case.forward).unwrap();
+    check(
+        failures,
+        "simplified NaN protocol",
+        case,
+        &simplified_nan,
+        case.simplified_out,
+    );
 }
 
 /// Compare `got`, one row per axis, with C's values `want` bit for bit.
