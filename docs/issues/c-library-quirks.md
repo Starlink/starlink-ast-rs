@@ -3080,6 +3080,8 @@ Neither has been seen through pyast, which this repository does not test; the Pr
 
 **Question for the maintainer:** should the writer keep its marks somewhere of its own, such as a KeyMap in the YamlChan keyed by the Object's address or a private flag on the Object, rather than in the Proxy an interface may hold, and should `WritePermMap` and `WritePolyMap` test for `NOINV` rather than for any Proxy?
 
+The copy that the fix in `55315278` gives each later appearance of an Object held twice by a CmpMap is one more face of this: `astCopy` does not copy the Proxy, so where an interface's Proxy is on a PermMap or PolyMap held twice, the first appearance is written without its custom inverse and the copy with it.
+
 **Rust behavior (no counterpart):** the port's Objects have no Proxy slot; its writer carries the marks in the `Proxy` value of each `MapRef` it passes down (`asdf/write/mod.rs`), so they never reach the Object.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
@@ -3841,7 +3843,9 @@ Fixed on the reference branch `u/timj/yaml-corpus` in `3e1b5c5c`, not yet upstre
 C location: `yamlchan.c` `IsAsdfTransform` (:6371), at the reference branch a58d9e63.
 
 `astMapList` does not expand a CmpMap with an Ident, so `IsAsdfTransform` searched a list holding such a CmpMap alone, found no `affine`, `rotate3d` or `divide` in the Mappings it holds, and `SetNotAsdf` then marked its components as searched.
-A rotation or an affine held by a named CmpMap was written as the general transforms of its components rather than as one ASDF transform.
+A rotation held by a named CmpMap was not written at all: `astWrite` wrote nothing and returned 0, with no error.
+An affine held by one was written as the general transforms of its components rather than as one ASDF transform.
+Since the marks stayed on the components, a later write of the same Mapping could find a pattern the first had missed, so two writes of one Mapping could give different documents.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `f74e35c9`, not yet upstream: such a CmpMap is expanded by one level, with `astDecompose`, before the search.
 `testyamlchan.c` `test_write_ident_cmpmap` pins it in C, and the write oracle's `ident-*` cases hold the documents.
