@@ -94,7 +94,7 @@ const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[];
 
 /// The number of cases that are compared with C's outcome: those of
 /// `cases.txt`, less the excluded ones.
-const COMPARED: usize = 649;
+const COMPARED: usize = 650;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
