@@ -563,8 +563,8 @@ impl KeyMap {
     }
 
     /// The Object stored as the first value of `key`, or `None` if `key`
-    /// holds no Object: what C's `astMapGet0A` gives, without the copy
-    /// [`get_0a`](Self::get_0a) makes.
+    /// holds no Object, without the copy [`get_0a`](Self::get_0a) makes.
+    // C: what `astMapGet0A` gives.
     pub(crate) fn object(&self, key: &str) -> Option<&AnyObject> {
         let nkey = table::convert_key(key, self.key_case(), "astMapGet0A").ok()?;
         let entry = self.entries.get(nkey.trim_end_matches(' '))?;

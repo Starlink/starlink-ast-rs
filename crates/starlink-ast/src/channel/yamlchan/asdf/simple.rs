@@ -24,7 +24,7 @@
 //
 // C's constructors protect against bad arguments with errors of their own;
 // where the Rust constructor's message is not C's, a helper here gives C's
-// message for the arguments a document can reach (`zoom_map`, `series`,
+// message for the arguments a document can reach (`series`,
 // `check_ncoord`).
 //
 // Rotate3d and RotateSequence3d build `cm2 = CmpMap( cm, mm )` and then
@@ -82,18 +82,6 @@ pub(super) fn in_context<T>(class: &str, result: AstResult<T>) -> AstResult<T> {
     })
 }
 
-/// A ZoomMap of `ncoord` coordinates and the factor `factor`, failing as C's
-/// constructor fails for a factor of zero.
-pub(super) fn zoom_map(ncoord: usize, factor: f64) -> AstResult<ZoomMap> {
-    if factor == 0.0 {
-        return Err(AstError::new(
-            ErrorCode::Zoomi,
-            "astInitZoomMap(ZoomMap): A zoom factor of zero is not allowed.",
-        ));
-    }
-    ZoomMap::new(ncoord, factor)
-}
-
 /// The CmpMap applying `first` and then `second`, failing as C's
 /// constructor fails when their numbers of coordinates differ.
 pub(super) fn series(first: DynMapping, second: DynMapping) -> AstResult<CmpMap> {
@@ -148,7 +136,7 @@ fn get_choice(km: &KeyMap, name: &str, options: &str, usedef: bool, def: i32) ->
 /// The ZoomMap of a 1-D `scale` or `multiplyscale` transform: its `factor`.
 fn read_factor(km: &KeyMap) -> AstResult<DynMapping> {
     let factor = get0_d(km, "factor", false, BAD_VALUE)?;
-    Ok(Box::new(zoom_map(1, factor)?))
+    Ok(Box::new(ZoomMap::new(1, factor)?))
 }
 
 /// The ZoomMap the ASDF `scale` transform `km` describes.
@@ -404,7 +392,7 @@ fn read_rotate2d_inner(km: &KeyMap) -> AstResult<DynMapping> {
 // C: the chain ReadRotate3d and ReadRotateSequence3d build around their
 // MatrixMap.
 fn spherical_rotation(mm: DynMapping) -> AstResult<DynMapping> {
-    let mut zm = zoom_map(2, DD2R)?;
+    let mut zm = ZoomMap::new(2, DD2R)?;
     zm.set_allow_simplify(true);
     let mut sm = SphMap::new();
     sm.invert();
@@ -690,10 +678,10 @@ fn read_spherical_cartesian_inner(km: &KeyMap) -> AstResult<DynMapping> {
     let mut sm = SphMap::new();
     let cm = if spherical_to_cartesian {
         sm.invert();
-        let zm = zoom_map(2, DD2R)?;
+        let zm = ZoomMap::new(2, DD2R)?;
         series(Box::new(zm), Box::new(sm))?
     } else {
-        let zm = zoom_map(2, DR2D)?;
+        let zm = ZoomMap::new(2, DR2D)?;
         series(Box::new(sm), Box::new(zm))?
     };
     Ok(Box::new(cm))
@@ -856,12 +844,12 @@ fn read_sky_projection_inner(
 
     let mut result: DynMapping = Box::new(wcsmap);
     if in_unit == AngleUnit::Deg {
-        let mut zm = zoom_map(2, DD2R)?;
+        let mut zm = ZoomMap::new(2, DD2R)?;
         zm.set_allow_simplify(true);
         result = Box::new(series(Box::new(zm), result)?);
     }
     if out_unit == AngleUnit::Deg {
-        let mut zm = zoom_map(2, DR2D)?;
+        let mut zm = ZoomMap::new(2, DR2D)?;
         zm.set_allow_simplify(true);
         result = Box::new(series(result, Box::new(zm))?);
     }

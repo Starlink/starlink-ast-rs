@@ -499,7 +499,8 @@ fn get_sequence_inner(
     }
 }
 
-/// `text` without its leading white space, as C's `astFandl` finds it.
+/// `text` without its leading white space.
+// C: as `astFandl` finds it.
 fn skip_blanks(text: &str) -> &str {
     text.trim_start_matches(|c: char| c.is_ascii() && crate::attributes::is_space(c as u8))
 }
