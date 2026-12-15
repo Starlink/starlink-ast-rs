@@ -54,6 +54,8 @@ fn check(name: &str, map: &dyn Mapping, failures: &mut Vec<String>) {
 #[test]
 fn merges_match_the_c_library() {
     let mut failures = Vec::new();
+    // The probe's cases, so a truncated capture fails.
+    assert_eq!(cases::CASES.len(), 23);
     for &(name, input, _) in cases::CASES {
         let any = from_native_string(input).unwrap();
         let map = any.as_mapping().expect("a Mapping");

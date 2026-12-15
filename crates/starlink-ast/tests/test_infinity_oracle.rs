@@ -226,7 +226,8 @@ fn check(failures: &mut Vec<String>, what: &str, case: &Case, got: &PointSet, wa
 
 #[test]
 fn mappings_give_c_arithmetic_for_infinities() {
-    assert!(!cases::CASES.is_empty());
+    // The probe's cases, so a truncated capture fails.
+    assert_eq!(cases::CASES.len(), 59);
     let mut failures = Vec::new();
     for case in cases::CASES {
         let map = build(case.name);

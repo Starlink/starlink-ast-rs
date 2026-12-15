@@ -94,7 +94,7 @@ const WRITE_ORACLE_EXCLUDED: &[(&str, &str)] = &[];
 
 /// The number of cases that are compared with C's outcome: those of
 /// `cases.txt`, less the excluded ones.
-const COMPARED: usize = 647;
+const COMPARED: usize = 649;
 
 /// The directory of the write oracle.
 fn oracle_dir() -> PathBuf {
@@ -638,15 +638,10 @@ fn strip_issimp(text: &str) -> String {
 /// whose numbers in the port's dump and C's are pinned instead.
 ///
 /// Empty: every read-back gives C's `IsSimp` cards.
-/// `simplify-parallel-tranmap-zoom` was listed while the port lost a record
-/// C keeps: C's reader simplifies the `concatenate` it builds and, finding a
-/// CmpMap, discards the simplification and keeps the CmpMap as built
-/// (`yamlchan.c` `ReadConcatenate`), on whose TranMap the TranMap merge had
-/// already recorded that it simplified the forward ZoomMap
-/// (`tranmap.c` `MapMerge`, the `astSimplify` of each component). The port
-/// now carries the records a TranMap merge writes on its components back to
-/// the Mapping as built. The table survives so a newly diagnosed difference
-/// has a home.
+/// A document belongs here when its read-back differs from C's only in the
+/// `IsSimp` records a simplification leaves, and the port's ownership model
+/// is the reason, so the rest of the dump can still be compared exactly.
+/// `excluded_read_backs_still_differ` fails when a listed case matches.
 ///
 /// Fields: case, `IsSimp` cards in the port's dump, in C's, and the reason.
 const READ_BACK_ISSIMP_LICENSED: &[(&str, usize, usize, &str)] = &[];
@@ -672,11 +667,11 @@ const WRITE_READ_BACK_EXCLUDED: &[(&str, &str, &str)] = &[(
 
 /// The number of documents of the oracle, the cases of `expect=asdf`, each
 /// of which is read back.
-const READ_BACK: usize = 559;
+const READ_BACK: usize = 561;
 
 /// The number of documents that read back to an Object: those whose root
 /// is a `wcs`; C reads no other root.
-const READ_BACK_OBJECTS: usize = 350;
+const READ_BACK_OBJECTS: usize = 352;
 
 /// Every document C wrote reads back, through the port, to the Object C
 /// reads back from it, or fails as C's read fails.
@@ -948,7 +943,7 @@ fn written_framesets() -> Vec<Case> {
 
 /// The number of FrameSets whose transformation is compared with that of
 /// the FrameSet read back: every FrameSet written but the excluded ones.
-const ROUND_TRIP: usize = 349;
+const ROUND_TRIP: usize = 351;
 
 /// Each FrameSet read back from the document C wrote for it transforms
 /// points as the FrameSet written does, forward and, where it has one,
