@@ -193,9 +193,9 @@ pub const MAX_YAML_WRITE_STEP_DEPTH: usize = MAX_YAML_WRITE_NESTING + 6;
 /// than allocating, or overflowing the size of, a table of up to 2^128
 /// coefficients.
 /// A table this large is written as about 25 MB of text.
-/// The C library holds powers as `int` and makes the table with
-/// `astCalloc`, so it reports `AST__NOMEM` for a table it cannot allocate
-/// and has no other limit.
+/// The C library holds powers as `int` and has no other limit: it reports
+/// `AST__NOMEM` when it cannot allocate the table.
+// C: yamlchan.c makes the table with `astCalloc`.
 pub const MAX_YAML_WRITE_POLYNOMIAL_VALUES: usize = 1_000_000;
 
 /// The most Mappings that hold no other a Mapping that a
