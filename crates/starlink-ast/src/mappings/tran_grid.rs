@@ -21,7 +21,7 @@
 
 use crate::coords::PointSet;
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::mappings::{DynMapping, Mapping, nonfinite_to_bad_in_place};
+use crate::mappings::{DynMapping, Mapping};
 
 /// The most positions transformed at once (`mxpix` in `TranGridWithBlocking`).
 const MXPIX: i64 = 2 * 1024;
@@ -446,9 +446,9 @@ impl Grid<'_> {
                     }
                 }
             }
-            let mut ptr_out = this.transform(&ptr_in, true)?;
-            nonfinite_to_bad_in_place(&mut ptr_out);
-            ptr_out
+            // C copies the transformed positions as they are, so an infinite
+            // position is kept (`TranGridSection`).
+            this.transform(&ptr_in, true)?
         };
 
         // Copy the results to their positions in the whole grid.

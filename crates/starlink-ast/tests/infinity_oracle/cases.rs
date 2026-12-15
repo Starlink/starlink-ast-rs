@@ -234,4 +234,203 @@ pub const CASES: &[Case] = &[
         simplified_class: "WinMap",
         simplified_out: &[&[BAD, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], &[1.5, 2.0, f64::NEG_INFINITY, f64::INFINITY]],
     },
+    Case {
+        name: "wcs_tan",
+        forward: true,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "WcsMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "wcs_tan",
+        forward: false,
+        out: &[&[1.5707963267948966, -1.5707963267948966, 3.141592653589793, 0.0], &[0.0, 0.0, 0.0, 0.0]],
+        simplified_class: "WcsMap",
+        simplified_out: &[&[1.5707963267948966, -1.5707963267948966, 3.141592653589793, 0.0], &[0.0, 0.0, 0.0, 0.0]],
+    },
+    Case {
+        name: "wcs_car",
+        forward: true,
+        out: &[&[BAD, BAD, 2.0, 0.0], &[1.0, 0.0, BAD, BAD]],
+        simplified_class: "WcsMap",
+        simplified_out: &[&[BAD, BAD, 2.0, 0.0], &[1.0, 0.0, BAD, BAD]],
+    },
+    Case {
+        name: "wcs_car",
+        forward: false,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "WcsMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "wcs_cea",
+        forward: true,
+        out: &[&[BAD, BAD, 2.0, 0.0], &[0.8414709848078965, 0.0, BAD, BAD]],
+        simplified_class: "WcsMap",
+        simplified_out: &[&[BAD, BAD, 2.0, 0.0], &[0.8414709848078965, 0.0, BAD, BAD]],
+    },
+    Case {
+        name: "wcs_cea",
+        forward: false,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "WcsMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "sph",
+        forward: true,
+        out: &[&[0.0, 3.141592653589793, 1.5707963267948966, -1.5707963267948966], &[0.0, 0.7853981633974483, -0.7853981633974483, 0.0]],
+        simplified_class: "SphMap",
+        simplified_out: &[&[0.0, 3.141592653589793, 1.5707963267948966, -1.5707963267948966], &[0.0, 0.7853981633974483, -0.7853981633974483, 0.0]],
+    },
+    Case {
+        name: "sph",
+        forward: false,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[0.8414709848078965, 0.0, BAD, BAD]],
+        simplified_class: "SphMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[0.8414709848078965, 0.0, BAD, BAD]],
+    },
+    Case {
+        name: "sla_fk45z",
+        forward: true,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "SlaMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "sla_fk45z",
+        forward: false,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "SlaMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "time_mjdtojd",
+        forward: true,
+        out: &[&[f64::INFINITY, f64::NEG_INFINITY, 2400002.5, 2400000.5]],
+        simplified_class: "TimeMap",
+        simplified_out: &[&[f64::INFINITY, f64::NEG_INFINITY, 2400002.5, 2400000.5]],
+    },
+    Case {
+        name: "time_mjdtojd",
+        forward: false,
+        out: &[&[f64::INFINITY, f64::NEG_INFINITY, -2399998.5, -2400000.5]],
+        simplified_class: "TimeMap",
+        simplified_out: &[&[f64::INFINITY, f64::NEG_INFINITY, -2399998.5, -2400000.5]],
+    },
+    Case {
+        name: "pcd",
+        forward: true,
+        out: &[&[f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY]],
+        simplified_class: "PcdMap",
+        simplified_out: &[&[f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY]],
+    },
+    Case {
+        name: "pcd",
+        forward: false,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "PcdMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "grism",
+        forward: true,
+        out: &[&[0.001115174190189116, -0.000875873190489271, 0.0010459533496504398, 0.00019987925907726943]],
+        simplified_class: "GrismMap",
+        simplified_out: &[&[0.001115174190189116, -0.000875873190489271, 0.0010459533496504398, 0.00019987925907726943]],
+    },
+    Case {
+        name: "grism",
+        forward: false,
+        out: &[&[BAD, BAD, BAD, -0.20323505065823436]],
+        simplified_class: "GrismMap",
+        simplified_out: &[&[BAD, BAD, BAD, -0.20323505065823436]],
+    },
+    Case {
+        name: "lut",
+        forward: true,
+        out: &[&[f64::INFINITY, f64::NEG_INFINITY, 2.0, 0.0]],
+        simplified_class: "LutMap",
+        simplified_out: &[&[f64::INFINITY, f64::NEG_INFINITY, 2.0, 0.0]],
+    },
+    Case {
+        name: "lut",
+        forward: false,
+        out: &[&[f64::INFINITY, f64::NEG_INFINITY, 2.0, 0.0]],
+        simplified_class: "LutMap",
+        simplified_out: &[&[f64::INFINITY, f64::NEG_INFINITY, 2.0, 0.0]],
+    },
+    Case {
+        name: "spec_frtowv",
+        forward: true,
+        out: &[&[0.0, -0.0, 149896229.0, BAD]],
+        simplified_class: "SpecMap",
+        simplified_out: &[&[0.0, -0.0, 149896229.0, BAD]],
+    },
+    Case {
+        name: "spec_frtowv",
+        forward: false,
+        out: &[&[0.0, -0.0, 149896229.0, BAD]],
+        simplified_class: "SpecMap",
+        simplified_out: &[&[0.0, -0.0, 149896229.0, BAD]],
+    },
+    Case {
+        name: "dss_zoom",
+        forward: true,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "CmpMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "dss_zoom",
+        forward: false,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "CmpMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "spline",
+        forward: true,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "SplineMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "spline",
+        forward: false,
+        out: &[&[-1099.9999999999998, -1099.9999999999998, 1099.9999999999998, BAD], &[1099.9999999999998, -1099.9999999999998, -1099.9999999999998, BAD]],
+        simplified_class: "SplineMap",
+        simplified_out: &[&[-1099.9999999999998, -1099.9999999999998, 1099.9999999999998, BAD], &[1099.9999999999998, -1099.9999999999998, -1099.9999999999998, BAD]],
+    },
+    Case {
+        name: "unitnorm_4_inf_centre",
+        forward: true,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+        simplified_class: "UnitNormMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "unitnorm_4_inf_centre",
+        forward: false,
+        out: &[&[BAD, BAD, f64::INFINITY, f64::INFINITY], &[-2.0, 0.0, f64::INFINITY, f64::NEG_INFINITY], &[-9.0, f64::INFINITY, f64::NEG_INFINITY, 1.125], &[-1.0, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY]],
+        simplified_class: "UnitNormMap",
+        simplified_out: &[&[BAD, BAD, f64::INFINITY, f64::INFINITY], &[-2.0, 0.0, f64::INFINITY, f64::NEG_INFINITY], &[-9.0, f64::INFINITY, f64::NEG_INFINITY, 1.125], &[-1.0, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY]],
+    },
 ];
+
+/// The SplineMap's inverse of each point alone.
+pub const SPLINE_INVERSE_ALONE: &[&[f64]] = &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, BAD], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, BAD]];
+
+/// The SplineMap's inverse of the points together.
+pub const SPLINE_INVERSE_TOGETHER: &[&[f64]] = &[&[-1099.9999999999998, -1099.9999999999998, 1099.9999999999998, BAD], &[1099.9999999999998, -1099.9999999999998, -1099.9999999999998, BAD]];
+
+/// astTranGrid of the ShiftMap over [1, 2] x [1, 3].
+pub const SHIFT_INF_GRID: &[&[f64]] = &[&[f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY], &[2.0, 2.0, 3.0, 3.0, 4.0, 4.0]];
+
+/// astQuadApprox of the ShiftMap over [0, 2] x [0, 3]: its
+/// coefficients, RMS residual and whether it was fitted.
+pub const SHIFT_INF_QUAD: (&[f64], f64, bool) = (&[BAD, BAD, BAD, BAD, BAD, BAD, 0.9999999999999987, -4.662936703425662e-15, 1.000000000000002, -2.960594732333749e-16, 2.6645352591003777e-15, -3.9474596431116744e-16], 0.0, true);
+
+/// astMapBox of a TAN WcsMap over [-1, 1] x [-1, 1]: the lower and
+/// upper bound of each output.
+pub const TAN_MAP_BOX: &[(f64, f64)] = &[(f64::NEG_INFINITY, f64::INFINITY), (f64::NEG_INFINITY, -0.3469241209702248)];

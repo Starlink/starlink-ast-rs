@@ -1056,7 +1056,10 @@ fn slice_apply(
     let mut result = Ok(());
     for i in 0..n {
         let (u, v) = prep(a[i], b[i]);
-        let (p, q) = if u == BAD_VALUE || v == BAD_VALUE || u.is_nan() || v.is_nan() {
+        // A NaN that the preparation makes from an infinite coordinate is
+        // projected, as C projects it, and the finish makes each NaN result
+        // bad.
+        let (p, q) = if u == BAD_VALUE || v == BAD_VALUE {
             (BAD_VALUE, BAD_VALUE)
         } else {
             calls += 1;
@@ -1466,9 +1469,28 @@ fn kernel_slice_body<K: KernelBody, const FMA: bool, const BLOCK: usize>(
         let mut good = 0;
         for i in 0..a.len() {
             let (x, y) = (a[i], b[i]);
-            if x == BAD_VALUE || y == BAD_VALUE || x.is_nan() || y.is_nan() {
+            if x == BAD_VALUE || y == BAD_VALUE {
                 a[i] = BAD_VALUE;
                 b[i] = BAD_VALUE;
+            } else if x.is_nan() || y.is_nan() {
+                // A NaN that the preparation makes from an infinite
+                // coordinate is projected by the scalar body, as C projects
+                // it, rather than by the kernels.
+                calls += 1;
+                match K::libm(prm, x, y) {
+                    (Status::Ok, p, q) => {
+                        a[i] = p;
+                        b[i] = q;
+                    }
+                    (Status::BadPoint, ..) => {
+                        a[i] = BAD_VALUE;
+                        b[i] = BAD_VALUE;
+                    }
+                    (Status::BadParams, ..) => {
+                        result = Err(bad_params());
+                        break 'blocks;
+                    }
+                }
             } else {
                 index[good] = i;
                 u[good] = x;
@@ -1847,14 +1869,17 @@ mod tests {
 
     /// The largest ULP distance and relative difference of each output of a
     /// slice entry from the per-value entry where it projects the point, and
-    /// how many outputs differ; a bad point must be bad in both.
+    /// how many outputs differ; a bad point must be bad in both, and a pair
+    /// holding a NaN is projected and compared as any other.
     fn slice_drift(p: &Prj, pairs: &[(f64, f64)], fwd: bool) -> ([u64; 2], [f64; 2], usize) {
         let got = through_slice(p, pairs, fwd);
         let mut max = [0u64; 2];
         let mut rel = [0.0f64; 2];
         let mut differ = 0;
         for (&(u, v), &(x, y)) in pairs.iter().zip(&got) {
-            let bad_in = u == BAD_VALUE || v == BAD_VALUE || u.is_nan() || v.is_nan();
+            // A pair holding a NaN is projected, as C projects it; only the
+            // bad value is skipped.
+            let bad_in = u == BAD_VALUE || v == BAD_VALUE;
             let (status, wx, wy) = if fwd {
                 p.fwd_raw(u, v)
             } else {

@@ -145,7 +145,11 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   A Region with an infinite defining point is equal to itself, and its default uncertainty is made from its infinite bounds, as in the C library; a Polygon counts a bad point it is asked to pin as on its boundary, as the C library does.
   A PolyMap's iterative inverse of a bad target gives the infinity the C library's iteration gives, where it gave `BAD_VALUE`.
   A PermMap's infinite constant, a SelectorMap's infinite `BadVal` and a TimeMap's infinite argument are written to a Native dump as `inf`, as the C library writes them, which the Native reader refuses, as the C library's does; they were written as bad.
-  An ASDF `affine` with an infinite translation that a YamlChan reads, for example, now gives an infinite output, as in the C library.
+  An ASDF `affine` with an infinite translation that a YamlChan reads, for example, gives an infinite output, as in the C library.
+  A WcsMap projects a position whose infinite latitude its range reduction makes NaN, as the C library does, so a cylindrical projection such as CAR or CEA gives a good X beside a bad Y for it, where it gave both bad.
+  A UnitNormMap of more than three coordinates with an infinite center gives `BAD_VALUE`, where it gave NaN, for a point whose coordinate on that axis is infinite.
+  `Mapping::tran_grid` and `Mapping::quad_approx` keep an infinite transformed position, as the C library does, where they made it bad; resampling and rebinning still make it bad.
+  An IntraMap gives `BAD_VALUE` for a NaN its transformation gives, as every other Mapping does.
 - `starlink-ast`: simplifying a TranMap records on its component Mappings that they have been simplified, as the C library does, also when the TranMap does not reduce, so its Native dump carries the C library's `IsSimp` cards; a TranMap merge decides whether a component reduced as the C library does, by whether simplifying it gave a new Mapping.
 - `starlink-ast`: a WcsMap no longer passes a NaN input on an axis it does not project, or on any axis of a WcsMap with no projection, through to its output; it gives `BAD_VALUE`.
 - `starlink-ast`: `regions::mask` no longer copies the whole data array when it masks the outside of a Region or the inside of a negated one.

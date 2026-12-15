@@ -117,6 +117,9 @@ pub trait IntraTransform: Send + Sync {
     /// coordinates in that direction.
     ///
     /// Both hold one slice per axis.
+    /// A bad input value is [`BAD_VALUE`](crate::constants::BAD_VALUE) or a
+    /// NaN, as for any Mapping, and a NaN the transformation gives is
+    /// returned to the IntraMap's caller as `BAD_VALUE`.
     /// `map` is the IntraMap applying it, so its [`IntraMap::intra_flag`] can
     /// select a variant.
     /// An error returned here ends the operation that called the IntraMap and
@@ -475,6 +478,7 @@ impl Mapping for IntraMap {
         crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
         self.transform
             .transform(self, &pts, forward != self.inverted, &mut out)
+            .map(|()| crate::mappings::nan_to_bad(self, forward, pts.npoint(), &mut out))
             .map_err(|e| {
                 // C reports its message after any the function reported; a
                 // function that only set the status reported none.

@@ -1711,10 +1711,16 @@ fn inverse_finish(
         abslat = 90.0;
     }
     let (accepted, longitude) = range.decide(longitude);
-    // A NaN latitude fails the test of its size; a NaN longitude, which
-    // arithmetic on an infinite coordinate can make, is bad too.
-    if accepted && abslat <= 90.0 && !longitude.is_nan() {
-        (to_output * longitude, to_output * latitude)
+    // A NaN latitude fails the test of its size. A NaN longitude, which
+    // arithmetic on an infinite coordinate can make, fails the range test
+    // of a projection that is checked and not cyclic; otherwise C keeps the
+    // point, giving the NaN longitude, which is bad, beside its latitude.
+    if accepted && abslat <= 90.0 {
+        let longitude = to_output * longitude;
+        (
+            if longitude.is_nan() { bad } else { longitude },
+            to_output * latitude,
+        )
     } else {
         (bad, bad)
     }
@@ -1778,6 +1784,38 @@ pub(crate) fn check_axes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A NaN longitude from the reverse projection keeps its point where the
+    /// longitude is not tested, beside a good latitude, and makes it bad
+    /// where it is; a NaN latitude always makes the point bad. C's `Map`
+    /// stores the longitude of a point that passes `!docheck || cyclic ||
+    /// (longitude < longhi && longitude >= longlo)`, which a NaN passes only
+    /// by its first two terms.
+    #[test]
+    fn inverse_finish_takes_a_nan_longitude_as_c_does() {
+        let untested = LonRange {
+            tested: false,
+            lo: -180.0,
+            hi: 180.0,
+            tol: 1.0e-10,
+        };
+        let tested = LonRange {
+            tested: true,
+            ..untested
+        };
+        let to_output = std::f64::consts::PI / 180.0;
+        let (lon, lat) = inverse_finish(&untested, to_output, BAD_VALUE, f64::NAN, 30.0);
+        assert_eq!(lon, BAD_VALUE);
+        assert_eq!(lat, to_output * 30.0);
+        assert_eq!(
+            inverse_finish(&tested, to_output, BAD_VALUE, f64::NAN, 30.0),
+            (BAD_VALUE, BAD_VALUE)
+        );
+        assert_eq!(
+            inverse_finish(&untested, to_output, BAD_VALUE, 10.0, f64::NAN),
+            (BAD_VALUE, BAD_VALUE)
+        );
+    }
 
     /// A WcsMap of `proj` with the latitude-axis parameters `pv`, from `pv[0]`,
     /// on axes 1 and 2.
