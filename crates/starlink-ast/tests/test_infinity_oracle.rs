@@ -225,6 +225,7 @@ fn check(failures: &mut Vec<String>, what: &str, case: &Case, got: &PointSet, wa
 }
 
 #[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn mappings_give_c_arithmetic_for_infinities() {
     // The probe's cases, so a truncated capture fails.
     assert_eq!(cases::CASES.len(), 59);
