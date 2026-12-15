@@ -102,7 +102,7 @@ Since then (2026-12-08) Firefly has said it is considering dropping all its WCS 
   The class name of a bare `dyn Mapping` or `dyn Frame` comes from `serial::mapping_class_name` and `frame_class_name`, which give the name a dump's `Begin` line carries without dumping; both are crate-private.
 - Points as one slice per axis (`Points::new`), `Mapping::transform` and `transform_into`, `BAD_VALUE` of `-f64::MAX` on output and `NaN` accepted on input; and `Mapping::transform_into_nan`, the entry of the NaN-as-bad protocol, which expects `NaN` for a bad input and writes `NaN` for a bad output, so that a compound mapping substitutes once at each end of its chain rather than at every stage.
 - `AstError` with `code()`, `message()` and `context()`.
-- FitsChan: `put_cards`, `put_fits`, `find_fits`, `get_fits_*`, `set_fits_*`, `del_fits`, `purge_wcs`, `retain_fits`, `card`, `set_card`, `ncard`, `read`, `write`, `put_table`, `put_tables`, `get_tables`, `set_table_source` (a `TableSource: Send` trait), and warnings as `ASTWARN` cards, as in C.
+- FitsChan: `put_cards`, `put_fits`, `find_fits`, `get_fits_*`, `set_fits_*`, `del_fits`, `purge_wcs`, `retain_fits`, `card`, `set_card`, `ncard`, `read`, `write`, `put_table`, `put_tables`, `get_tables`, `set_table_source` (a `TableSource: Send` trait), and warnings as `ASTWARN` cards, as in C, and through `Channel::warnings`, the port of `astWarnings`, with the same texts as a list from `Channel::warning_texts`.
 - FitsTable: `add_column`, `put_column_data` and `get_column_data` over `ColumnData` (byte, short, int, 64-bit int, float, double and string columns).
 - `from_native_string` and `NativeChannel::with_string_sink` for Native text.
 - `crates/ast-plotter-wasm`: a narrow wasm-bindgen binding for the browser plotter, with `wasm-bindgen` pinned exactly at 0.2.130, built by `tools/build_plotter.sh` (rustup's cargo, `wasm32-unknown-unknown`, the pinned `wasm-bindgen-cli`, no `wasm-pack`), smoke-tested in Node, and built and clippy-checked for wasm32 in CI with its native tests run.
@@ -380,7 +380,7 @@ getFitsL(name?: string): boolean | null; getFitsCF(name?: string): [number, numb
 setFitsS(name, value, comment?, overwrite?): void;  setFitsF, setFitsI, setFitsL, setFitsCF, setFitsCN, setFitsCM, setFitsU likewise
 delFits(): void;  purgeWCS(): void;  retainFits(): void;
 cards(): string[];                                       // every card, leaving Card where it was
-warnings(): string[];                                    // the ASTWARN blocks, one string per warning
+warnings(): string[];                                    // astWarnings as a list: the most recent read or write's, in order
 putTable(table: FitsTable, extname: string): void;
 putTables(tables: Record<string, FitsTable>): void;
 getTables(): Record<string, FitsTable>;
@@ -516,8 +516,11 @@ Each is an addition to `starlink-ast`'s public API, with tests and a `CHANGELOG.
    The first release's constructors make three of them (ZoomMap, LutMap, WinMap), and a FitsChan or Native read returns any.
    A blanket implementation for `Mapping` cannot coexist with the one for `Frame` (a FrameSet is both), so the shape is for the builder; the chain is C's `mapping.c` and `object.c` functions, which the module already has for the Frame case, with each class's own link before them.
    The open `PLAN.md` row on `Invert` and `Report` on a Frame that is not a FrameSet is separate and stays open.
-2. **FitsChan warnings as a list.**
-   `FitsChan::warnings()` returning the `ASTWARN` blocks as strings, one per warning, so a Rust caller has it too.
+2. **Nothing for FitsChan warnings.**
+   The library has them as a list already: `Channel::warning_texts` gives the texts `Channel::warnings`, the port of `astWarnings`, returns as a KeyMap, in the order they were issued.
+   `warnings()` is that list, so it holds the warnings of the most recent read or write and is emptied by the next, and it is filled only when `ReportLevel` is at least 1, which is its default.
+   The `ASTWARN` cards are a separate record that stays among the cards, and a caller reads them with the card API.
+   An earlier draft had a new library method that collected the `ASTWARN` blocks; it was dropped on 2026-12-15, when the plan found the existing accessor.
 3. **A `TableSource` from a JavaScript function.**
    In the binding crate: a wrapper holding a `js_sys::Function`, calling it with `EXTNAME`, `EXTVER` and `EXTLEVEL` and taking back a `FitsTable` or nothing, with `unsafe impl Send` justified by wasm32's single thread and compiled for wasm32 only.
    The call is `Function::call3`, whose `Result` carries a thrown exception back as a value: the wrapper keeps the exception, returns an error from `read_table` so the read ends as the library ends it, and the binding's `read` throws the kept exception once the library has returned (section 8).
@@ -619,7 +622,7 @@ Direction, not scope, so that the first release's shape leaves room.
 - `getNumber` parses `get`'s text and so carries 15 significant digits.
 - `tran`'s bad-value contract is fixed, and which Rust transform entry delivers it waits on the NaN protocol's validation (section 9, item 7).
 - `putCards` accepts C's concatenated string or an array of cards.
-- `warnings()` lives in `starlink-ast`, not the binding.
+- `warnings()` is `astWarnings` as a list, from the library's `Channel::warning_texts`; the binding adds nothing (the user confirmed this on 2026-12-15).
 - Names are the C names in camelCase, without the `ast` prefix.
 - `findIdent` as the name and shape of the alternate-WCS helper.
 - `formatPoint`, which has no C counterpart: `format` on every axis in one call, for the mouse readout.
