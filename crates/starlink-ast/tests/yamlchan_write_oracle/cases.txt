@@ -83,6 +83,8 @@ corpus-value-ndarray input=native:../fixtures/yaml/value-ndarray.native root=fra
 corpus-value-sequence input=native:../fixtures/yaml/value-sequence.native root=frameset expect=asdf
 corpus-value-quantity-scalar input=native:../fixtures/yaml/value-quantity-scalar.native root=frameset expect=asdf
 corpus-value-quantity-vector input=native:../fixtures/yaml/value-quantity-vector.native root=frameset expect=asdf
+corpus-value-quoted-special input=native:../fixtures/yaml/value-quoted-special.native root=frameset expect=asdf
+corpus-value-hex-number input=native:../fixtures/yaml/value-hex-number.native root=frameset expect=asdf
 # value-nan-inf has no case: a Channel writes its infinite shifts as "inf",
 # which a Channel cannot read, so its Native file gives no Object.  The
 # value-inf-shift and value-minus-inf-shift cases build such ShiftMaps.
@@ -668,9 +670,6 @@ names-id input=native:inputs/names-id.native root=frameset expect=asdf
 names-ident input=native:inputs/names-ident.native root=frameset expect=asdf preservename=1
 names-both input=native:inputs/names-both.native root=frameset expect=asdf
 
-# (g) A CmpMap written once while inverted, then inverted back: C remembers that it
-# found no single ASDF transform for it, which no Native dump can carry.
-
 # (g) Indent and PreserveName.
 settings-indent-1 input=native:../fixtures/yaml/imaging_wcs.native root=frameset expect=asdf indent=1
 settings-indent-2 input=native:../fixtures/yaml/imaging_wcs.native root=frameset expect=asdf indent=2
@@ -750,7 +749,10 @@ conversion-inverse-named-concatenate input=native:inputs/conversion-inverse-name
 # (k) FrameSets: a SkyFrame of a System with no ASDF reference frame and no
 # UCDs as the base and as the current Frame; a link stored the other way
 # round by a merge; a path up the tree through a Region; Frame variants; and
-# a compose with a custom inverse left with one transform.
+# a compose with a custom inverse left with one transform; and a diagonal
+# MatrixMap with a zero on its diagonal, alone and in a FrameSet (as a
+# MatrixMap and as an affine), inverted, when it has no forward
+# transformation and nothing is written, and not.
 fs-helioecliptic-base input=native:inputs/fs-helioecliptic-base.native root=frameset expect=nothing
 fs-helioecliptic-current input=native:inputs/fs-helioecliptic-current.native root=frameset expect=nothing
 fs-unknown-base input=native:inputs/fs-unknown-base.native root=frameset expect=nothing

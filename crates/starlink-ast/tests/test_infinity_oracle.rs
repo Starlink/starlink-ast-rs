@@ -231,7 +231,8 @@ const UNDISTRIBUTED_CASE: &str = "dss_zoom";
 
 #[test]
 fn mappings_give_c_arithmetic_for_infinities() {
-    assert!(!cases::CASES.is_empty());
+    // The probe's cases, so a truncated capture fails.
+    assert_eq!(cases::CASES.len(), 59);
     let mut failures = Vec::new();
     for case in cases::CASES.iter().filter(|c| c.name != UNDISTRIBUTED_CASE) {
         check_case(&mut failures, case);

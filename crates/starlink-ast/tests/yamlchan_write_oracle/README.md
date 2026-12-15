@@ -51,4 +51,4 @@ C reads every one of them back.
 ## The crate's archive
 
 The oracle is not in the crate's archive (`include` in `../../Cargo.toml`), and the corpus inputs in `../fixtures/yaml/` are not there either, as the C distribution leaves its YAML corpus out.
-A test that reads the oracle therefore carries `#[cfg_attr(ast_dist_tier = "cutdown", ignore = "needs the source repository")]`.
+A test that reads the oracle therefore carries `#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]`.
