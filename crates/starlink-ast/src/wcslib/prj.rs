@@ -1437,8 +1437,9 @@ unsafe fn kernel_slice_avx2_fma<K: KernelBody>(
 /// of the block that are not bad are gathered, writing [`BAD_VALUE`] for the
 /// others, so the kernels run on good pairs only; `K` with [`Kernel`] runs over every
 /// gathered pair, branch-free so the loop vectorizes; then each result is
-/// completed by `K::finish`, redone with [`Libm`] where `K::needs_special`
-/// says, `K::finish` declines or `redo` asks, scattered back, and its status
+/// completed by `K::finish`, redone with [`Libm`] where a coordinate is NaN,
+/// `K::needs_special` says, `K::finish` declines or `redo` asks, scattered
+/// back, and its status
 /// mapped as [`slice_apply`] does.
 #[inline(always)]
 fn kernel_slice_body<K: KernelBody, const FMA: bool, const BLOCK: usize>(
@@ -1472,25 +1473,6 @@ fn kernel_slice_body<K: KernelBody, const FMA: bool, const BLOCK: usize>(
             if x == BAD_VALUE || y == BAD_VALUE {
                 a[i] = BAD_VALUE;
                 b[i] = BAD_VALUE;
-            } else if x.is_nan() || y.is_nan() {
-                // A NaN that the preparation makes from an infinite
-                // coordinate is projected by the scalar body, as C projects
-                // it, rather than by the kernels.
-                calls += 1;
-                match K::libm(prm, x, y) {
-                    (Status::Ok, p, q) => {
-                        a[i] = p;
-                        b[i] = q;
-                    }
-                    (Status::BadPoint, ..) => {
-                        a[i] = BAD_VALUE;
-                        b[i] = BAD_VALUE;
-                    }
-                    (Status::BadParams, ..) => {
-                        result = Err(bad_params());
-                        break 'blocks;
-                    }
-                }
             } else {
                 index[good] = i;
                 u[good] = x;
@@ -1510,7 +1492,11 @@ fn kernel_slice_body<K: KernelBody, const FMA: bool, const BLOCK: usize>(
         );
         for j in 0..good {
             (status[j], p[j], q[j], r[j]) = K::eval::<Kernel<FMA>>(prm, u[j], v[j]);
-            special[j] = K::needs_special::<Kernel<FMA>>(prm, u[j], v[j]);
+            // A NaN that the preparation makes from an infinite coordinate
+            // is projected by the scalar body, as C projects it, rather than
+            // by the kernels.
+            special[j] =
+                u[j].is_nan() | v[j].is_nan() | K::needs_special::<Kernel<FMA>>(prm, u[j], v[j]);
         }
         for j in 0..good {
             calls += 1;
