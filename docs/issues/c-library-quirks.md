@@ -222,6 +222,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
+- [OPEN: A PolyMap's iterative inverse gives minus infinity for a bad target](#open-a-polymaps-iterative-inverse-gives-minus-infinity-for-a-bad-target)
 - [`IsMapLinear` takes an infinite output range to have zero width](#ismaplinear-takes-an-infinite-output-range-to-have-zero-width)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
@@ -3113,6 +3114,16 @@ An infinite value is unchanged by either, so the loop never ends; a finite value
 The port's `axis_in` (`crates/starlink-ast/src/frames/skyaxis.rs`) takes an infinite angle to be in no range; it keeps C's loop for a large finite value, so the port hangs on one as C does.
 Such a value reached `AxisIn` before infinities became numbers, and still does; only the infinite case is guarded.
 A fix in C would test the value with `astISFINITE` first, or reduce it with `fmod`.
+
+### OPEN: A PolyMap's iterative inverse gives minus infinity for a bad target
+
+`polymap.c` `IterInverse` (:2561) starts from the inverse of the PolyMap's linear truncation (`astLinearGuess`), which gives `AST__BAD` on the axis of a bad target, and then sets each offset whose target or current output is bad to `AST__BAD` too.
+It passes those offsets to `palDmat` as numbers, so for a PolyMap whose outputs each depend on one input the solved step on that axis is `-DBL_MAX`, and the updated guess is `-DBL_MAX + -DBL_MAX`, minus infinity.
+The step and the guess are then both infinite, so the convergence test `vlensq <= maxerr*xlensq` passes and the point is kept, with minus infinity on the bad axis and the right value on the other.
+`shift_2d_one_axis_bad` in `tools/oracle_fixtures/poly_iter_inverse_probe.c` captures it: the inverse of (4, bad) and (bad, 6) through a PolyMap of `x + 1`, `y + 2` gives (3, -inf) and (-inf, 4).
+The port mirrors C, since an infinity is a number in a transform (`test_polymap.rs`, `crates/starlink-ast/tests/poly_iter_inverse_oracle/cases.rs`), so a bad input to this inverse does not always give a bad output, as it does for every other Mapping.
+A fix in C would mark a point with a bad target as converged and bad before the iteration, as `IterInverse` already does for a singular matrix.
+**Question for the maintainer:** should a bad target give a bad result from `IterInverse`, rather than the infinity its arithmetic on `AST__BAD` gives?
 
 ### `IsMapLinear` takes an infinite output range to have zero width
 
