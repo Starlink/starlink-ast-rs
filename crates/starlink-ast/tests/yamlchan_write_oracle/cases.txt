@@ -183,6 +183,7 @@ plain-winmap-3 input=native:inputs/plain-winmap-3.native root=frameset expect=as
 pixsky-winmap-2 input=native:inputs/pixsky-winmap-2.native root=frameset expect=asdf
 skypix-winmap-2 input=native:inputs/skypix-winmap-2.native root=frameset expect=asdf
 winmap-0 input=native:inputs/winmap-0.native root=mapping expect=error
+winmap-1-zero-scale input=native:inputs/winmap-1-zero-scale.native root=mapping expect=error
 winmap-7 input=native:inputs/winmap-7.native root=mapping expect=asdf
 winmap-8 input=native:inputs/winmap-8.native root=mapping expect=asdf
 winmap-7-inverted-id input=native:inputs/winmap-7-inverted-id.native root=mapping expect=asdf

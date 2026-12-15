@@ -848,6 +848,7 @@ static const char *fixed_names[] = {
    "winmap-1", "winmap-2", "winmap-3", "winmap-4", "winmap-1-inverted",
    "winmap-2-inverted", "plain-winmap-3", "pixsky-winmap-2",
    "skypix-winmap-2", "winmap-0", "winmap-7", "winmap-8", "winmap-7-inverted-id",
+   "winmap-1-zero-scale",
 
    "matrixmap-2x2-full", "matrixmap-2x2-diagonal", "matrixmap-2x2-unit",
    "matrixmap-3x3", "matrixmap-2in-3out", "matrixmap-2x2-full-inverted",
@@ -1258,6 +1259,11 @@ static AstObject *build( const char *n ) {
    if( IS( "pixsky-winmap-2" ) ) return pixsky( winmap( 2 ) );
    if( IS( "skypix-winmap-2" ) ) return skypix( winmap( 2 ) );
    if( IS( "winmap-0" ) ) return (AstObject *) winmap( 0 );
+   if( IS( "winmap-1-zero-scale" ) ) {
+      double ina[ 1 ] = { 0.0 }, inb[ 1 ] = { 1.0 };
+      double outa[ 1 ] = { 5.0 }, outb[ 1 ] = { 5.0 };
+      return (AstObject *) astWinMap( 1, ina, inb, outa, outb, " " );
+   }
    if( IS( "winmap-7" ) ) return (AstObject *) winmap( 7 );
    if( IS( "winmap-8" ) ) return (AstObject *) winmap( 8 );
    if( IS( "winmap-7-inverted-id" ) ) {
