@@ -521,6 +521,8 @@ impl LutMap {
             }
             i1
         };
+        // A NaN that the arithmetic below makes from an infinity is bad.
+        let nan_to_bad = |v: f64| if v.is_nan() { BAD_VALUE } else { v };
         let one = |y: f64, i1: isize| -> f64 {
             if i1 == isize::MIN {
                 return BAD_VALUE;
@@ -560,7 +562,7 @@ impl LutMap {
                 // table.
                 let Some(lut_lo) = lut_lo else {
                     return if lut[i2] == y {
-                        self.start + self.inc * table_index(i2) as f64
+                        nan_to_bad(self.start + self.inc * table_index(i2) as f64)
                     } else {
                         BAD_VALUE
                     };
@@ -571,14 +573,16 @@ impl LutMap {
                     return BAD_VALUE;
                 }
                 let nearest = if d1.abs() < d2.abs() { i1 as usize } else { i2 };
-                return self.start + self.inc * table_index(nearest) as f64;
+                return nan_to_bad(self.start + self.inc * table_index(nearest) as f64);
             }
 
             // Linear: interpolate within the bracketing pair, or extrapolate
             // from the first or last pair when `y` lies outside the table.
             let i1 = i1.clamp(0, nlutm1 as isize - 1) as usize;
-            self.start
-                + self.inc * (table_index(i1) as f64 + (y - lut[i1]) / (lut[i1 + 1] - lut[i1]))
+            nan_to_bad(
+                self.start
+                    + self.inc * (table_index(i1) as f64 + (y - lut[i1]) / (lut[i1 + 1] - lut[i1])),
+            )
         };
         // Each bisection is a chain of dependent loads, so its speed depends
         // on how many points' chains the processor runs at once. A loop
@@ -594,10 +598,7 @@ impl LutMap {
                 *f = search(y);
             }
             for ((o, &y), &i1) in outs.iter_mut().zip(ins).zip(&found) {
-                // A NaN that the interpolation makes from an infinity is
-                // bad.
-                let v = one(y, i1);
-                *o = if v.is_nan() { BAD_VALUE } else { v };
+                *o = one(y, i1);
             }
         }
     }
