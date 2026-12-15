@@ -364,12 +364,15 @@ impl Mapping for UnitNormMap {
                     // only a good, non-zero point takes a square root.
                     // An infinite coordinate is a number, as in C; an
                     // infinite largest offset over itself gives a NaN norm,
-                    // which is bad, and so is the unit vector. A finite
-                    // largest offset gives no NaN.
+                    // and so does an offset that is NaN, an infinite input
+                    // at an infinite centre coordinate, which the test of
+                    // the largest offset passes over. A NaN norm is bad,
+                    // and so is the unit vector.
                     if *m == f64::INFINITY {
                         *m = BAD_VALUE;
                     } else if *m != BAD_VALUE && *m != 0.0 {
-                        *m *= crate::math::sqrt(s);
+                        let norm = *m * crate::math::sqrt(s);
+                        *m = if norm.is_nan() { BAD_VALUE } else { norm };
                     }
                 }
 

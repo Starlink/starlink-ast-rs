@@ -1374,12 +1374,12 @@ pub(crate) fn substitute_nan_to_bad_in_place(pts: &mut PointSet) {
 }
 
 /// Replace every value in `pts` that is not finite, NaN or infinite, with
-/// `BAD_VALUE` in place: C's `astReplaceNaN` with AST_REPLACE_NAN set, which
-/// C's `astTransform` applies to every result (mapping.c `astTransform_`).
-/// The resampling and rebinning code, and the grid and quadratic fits that
-/// serve them, apply it to the positions they transform, which they then
-/// turn into pixel indices; C converts a non-finite position to an `int`,
-/// which is undefined.
+/// `BAD_VALUE` in place.
+/// The resampling and rebinning code apply it to the positions they
+/// transform, which they then turn into pixel indices: C converts such a
+/// position to an integer index, which is undefined for a value that is not
+/// finite, so the port takes the position to be bad. The grid and quadratic
+/// fits do not apply it, since C keeps an infinite position there.
 pub(crate) fn nonfinite_to_bad_in_place(pts: &mut PointSet) {
     use crate::constants::BAD_VALUE;
     let mut view = pts.view_mut();

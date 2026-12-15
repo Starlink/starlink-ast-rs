@@ -12,7 +12,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::mappings::{Mapping, nonfinite_to_bad_in_place};
+use crate::mappings::Mapping;
 use crate::pal;
 
 /// The result of [`Mapping::quad_approx`].
@@ -76,8 +76,10 @@ pub(crate) fn quad_approx<M: Mapping + ?Sized>(
         }
     }
 
-    let mut pset2 = map.transform(&pset1, true)?;
-    nonfinite_to_bad_in_place(&mut pset2);
+    // C fits every position whose value is not AST__BAD, so an infinite
+    // value is summed, as in C, and can make the coefficients infinite or
+    // NaN; a NaN coefficient is returned as `BAD_VALUE`.
+    let pset2 = map.transform(&pset1, true)?;
 
     let mut coeffs = vec![BAD_VALUE; 6 * nout];
     let mut fitted = true;
@@ -141,7 +143,9 @@ pub(crate) fn quad_approx<M: Mapping + ?Sized>(
             fitted = false;
             break;
         }
-        coeffs[6 * iout..6 * iout + 6].copy_from_slice(&o);
+        for (c, v) in coeffs[6 * iout..6 * iout + 6].iter_mut().zip(o) {
+            *c = if v.is_nan() { BAD_VALUE } else { v };
+        }
 
         // Add this output's sum of squared residuals.
         ntot += n;
