@@ -167,11 +167,14 @@ macro_rules! forward_fixed {
         let mut axes = $units.iter_mut();
         let u = ($( { let _ = $c; &mut axes.next().expect("one axis per coordinate")[..n] }, )+);
         for (k, norm_out) in $norms.iter_mut().enumerate() {
-            // `c_bad` is C's test of a bad input; `bad` adds an infinite
-            // offset from the center. An infinite coordinate is a number, as
-            // in C, but an infinite largest offset over itself gives a NaN
-            // norm and unit vector, which are bad; a finite largest offset
-            // gives no NaN.
+            // `c_bad` is C's test of a bad input; `bad` adds an offset from
+            // the center that is not finite. An infinite coordinate is a
+            // number, as in C. An infinite largest offset over itself, or a
+            // NaN offset (an infinite input at an infinite center
+            // coordinate) over any, gives a NaN norm and unit vector, which
+            // are bad, unless the largest offset is zero: a NaN offset is
+            // never the largest, so with every other offset zero the norm is
+            // 0 and the unit vector unknown, as for any zero norm.
             let mut c_bad = false;
             let mut bad = false;
             let mut max = 0.0_f64;
@@ -194,10 +197,12 @@ macro_rules! forward_fixed {
             $(
                 u.$c[k] = if good { (x.$c[k] - cen.$c) / norm } else { BAD_VALUE };
             )+
-            *norm_out = if bad {
+            *norm_out = if c_bad {
                 BAD_VALUE
             } else if max == 0.0 {
                 0.0
+            } else if bad {
+                BAD_VALUE
             } else {
                 norm
             };
@@ -363,11 +368,12 @@ impl Mapping for UnitNormMap {
                     // A zero largest |v - c| leaves the norm 0. As in C,
                     // only a good, non-zero point takes a square root.
                     // An infinite coordinate is a number, as in C; an
-                    // infinite largest offset over itself gives a NaN norm,
-                    // and so does an offset that is NaN, an infinite input
-                    // at an infinite centre coordinate, which the test of
-                    // the largest offset passes over. A NaN norm is bad,
-                    // and so is the unit vector.
+                    // infinite largest offset over itself gives a NaN norm.
+                    // So does an offset that is NaN, an infinite input at an
+                    // infinite center coordinate, when another offset is not
+                    // zero; the NaN offset is never the largest, so with
+                    // every other offset zero the norm stays 0. A NaN norm
+                    // is bad, and so is the unit vector.
                     if *m == f64::INFINITY {
                         *m = BAD_VALUE;
                     } else if *m != BAD_VALUE && *m != 0.0 {

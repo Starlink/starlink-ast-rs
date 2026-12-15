@@ -9,8 +9,8 @@
 //! bad. The cases cover the linear Mappings (UnitMap, ZoomMap, ShiftMap,
 //! WinMap, MatrixMap in its full, diagonal and unit forms, and PermMap), and
 //! the WcsMap (TAN, CAR and CEA), SphMap, SlaMap, TimeMap, PcdMap, GrismMap,
-//! LutMap, SpecMap, DssMap, SplineMap and a UnitNormMap of four coordinates
-//! with an infinite centre. Each case is checked through
+//! LutMap, SpecMap, DssMap, SplineMap and UnitNormMaps of four and three
+//! coordinates with an infinite center. Each case is checked through
 //! `Mapping::transform`, the NaN protocol and the simplified Mapping, which
 //! must all give C's values bit for bit, and the simplified Mapping must be
 //! of the class C's simplification gives.
@@ -182,6 +182,9 @@ fn build(name: &str) -> DynMapping {
         "unitnorm_4_inf_centre" => {
             Box::new(UnitNormMap::new(vec![f64::INFINITY, 0.0, 1.0, 0.0]).unwrap())
         }
+        "unitnorm_3_inf_centre" => {
+            Box::new(UnitNormMap::new(vec![f64::INFINITY, 1.0, 5.0]).unwrap())
+        }
         other => panic!("no Mapping for case {other}"),
     }
 }
@@ -232,7 +235,7 @@ const UNDISTRIBUTED_CASE: &str = "dss_zoom";
 #[test]
 fn mappings_give_c_arithmetic_for_infinities() {
     // The probe's cases, so a truncated capture fails.
-    assert_eq!(cases::CASES.len(), 59);
+    assert_eq!(cases::CASES.len(), 61);
     let mut failures = Vec::new();
     for case in cases::CASES.iter().filter(|c| c.name != UNDISTRIBUTED_CASE) {
         check_case(&mut failures, case);

@@ -416,6 +416,20 @@ pub const CASES: &[Case] = &[
         simplified_class: "UnitNormMap",
         simplified_out: &[&[BAD, BAD, f64::INFINITY, f64::INFINITY], &[-2.0, 0.0, f64::INFINITY, f64::NEG_INFINITY], &[-9.0, f64::INFINITY, f64::NEG_INFINITY, 1.125], &[-1.0, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY]],
     },
+    Case {
+        name: "unitnorm_3_inf_centre",
+        forward: true,
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[0.0, BAD, BAD, BAD]],
+        simplified_class: "UnitNormMap",
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD], &[0.0, BAD, BAD, BAD]],
+    },
+    Case {
+        name: "unitnorm_3_inf_centre",
+        forward: false,
+        out: &[&[f64::INFINITY, f64::INFINITY, f64::INFINITY, BAD], &[1.5, BAD, f64::INFINITY, f64::NEG_INFINITY], &[7.5, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY]],
+        simplified_class: "UnitNormMap",
+        simplified_out: &[&[f64::INFINITY, f64::INFINITY, f64::INFINITY, BAD], &[1.5, BAD, f64::INFINITY, f64::NEG_INFINITY], &[7.5, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY]],
+    },
 ];
 
 /// The SplineMap's inverse of each point alone.
