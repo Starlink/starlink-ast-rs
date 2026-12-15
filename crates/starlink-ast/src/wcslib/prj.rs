@@ -881,9 +881,10 @@ impl Prj {
     /// degrees to project from the pair on entry, and `finish` the pair to
     /// store from the projected (x, y).
     ///
-    /// A pair that `prep` gives as [`BAD_VALUE`] or NaN, and a point the
-    /// projection cannot project, give `finish(BAD_VALUE, BAD_VALUE)`.
-    /// Each pair projected counts one call of `wcs_fwd`.
+    /// A pair that `prep` gives as [`BAD_VALUE`], and a point the projection
+    /// cannot project, give `finish(BAD_VALUE, BAD_VALUE)`. A pair holding a
+    /// NaN, which `prep` makes from an infinite coordinate, is projected as
+    /// C projects it. Each pair projected counts one call of `wcs_fwd`.
     ///
     /// # Errors
     ///
@@ -1037,9 +1038,10 @@ fn bad_params() -> AstError {
 
 /// Apply the projection call `project` in place to every pair (`a[i]`,
 /// `b[i]`), in one pass: `prep` gives the pair to project, a pair holding
-/// [`BAD_VALUE`] or NaN and a point the call cannot project give
-/// ([`BAD_VALUE`], [`BAD_VALUE`]), and `finish` gives the pair stored from
-/// the result. One call of `counter` is counted per pair projected.
+/// [`BAD_VALUE`] and a point the call cannot project give ([`BAD_VALUE`],
+/// [`BAD_VALUE`]), a pair holding a NaN is projected as any other, and
+/// `finish` gives the pair stored from the result. One call of `counter` is
+/// counted per pair projected.
 #[inline(always)]
 fn slice_apply(
     a: &mut [f64],
