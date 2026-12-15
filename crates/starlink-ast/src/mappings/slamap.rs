@@ -1303,17 +1303,6 @@ const FK_BLOCK: usize = 32;
 /// points, whose buffers cost less to set up.
 const SHORT_FK_BLOCK: usize = 4;
 
-/// `v`, or [`BAD_VALUE`] if it is NaN.
-///
-/// An infinite coordinate is a number, as in C (slamap.c TRAN_ARRAY tests for
-/// AST__BAD only), and a NaN its arithmetic makes is bad. Each step writes
-/// its results through this, so a NaN made at one step is bad to the next,
-/// as it would be if it stayed NaN, which [`is_bad`] tests for.
-#[inline(always)]
-fn nan_to_bad(v: f64) -> f64 {
-    if v.is_nan() { BAD_VALUE } else { v }
-}
-
 /// An FK4/FK5 conversion step at the Besselian epoch `bepoch`, in place on
 /// `oa` and `od`, with C's per-point bad-value test: a point with either axis
 /// bad becomes bad on both, and the others go through `slice`, a block at a
@@ -1363,8 +1352,8 @@ fn apply_fk_step_blocks<const BLOCK: usize>(
         );
         crate::call_counts::hit_n(name, good as u64);
         for j in 0..good {
-            oa[index[j]] = nan_to_bad(ra[j]);
-            od[index[j]] = nan_to_bad(rd[j]);
+            oa[index[j]] = ra[j];
+            od[index[j]] = rd[j];
         }
     }
 }
@@ -1523,8 +1512,7 @@ impl Mapping for SlaMap {
                     (oa[i], od[i]) = if is_bad(alpha) || is_bad(delta) {
                         (BAD_VALUE, BAD_VALUE)
                     } else {
-                        let (a, d) = hipparcos.apply(alpha, delta);
-                        (nan_to_bad(a), nan_to_bad(d))
+                        hipparcos.apply(alpha, delta)
                     };
                 }
                 continue;
@@ -1543,16 +1531,20 @@ impl Mapping for SlaMap {
                 } else {
                     apply_step_inverse(cvt.cvt_type, &cvt.args, alpha, delta, &step)
                 };
-                oa[i] = nan_to_bad(a);
-                od[i] = nan_to_bad(d);
+                oa[i] = a;
+                od[i] = d;
             }
         }
 
-        // With no conversion the output is the input, whose NaN is bad.
-        if order.is_empty() {
-            for v in oa.iter_mut().chain(od.iter_mut()) {
-                *v = nan_to_bad(*v);
-            }
+        // An infinite coordinate is a number, as in C (slamap.c TRAN_ARRAY
+        // tests for AST__BAD only); a NaN its arithmetic makes is bad, as is
+        // a NaN input when there is no step. One pass after the last step:
+        // a NaN made at an earlier step is bad to the next, which tests for
+        // it, and a select on each result in a step's per-point loop slows a
+        // long conversion such as AMP by more than the pass costs.
+        for i in 0..npoint {
+            oa[i] = if oa[i].is_nan() { BAD_VALUE } else { oa[i] };
+            od[i] = if od[i].is_nan() { BAD_VALUE } else { od[i] };
         }
         Ok(())
     }
