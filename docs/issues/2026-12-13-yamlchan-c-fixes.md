@@ -1,20 +1,38 @@
 # YamlChan fixes on the C reference branch
 
-The port of the YamlChan ASDF writer was compared with the C library case by case (`crates/starlink-ast/tests/yamlchan_write_oracle/`), and every document C wrote was read back by C.
-Each defect that comparison found in C was fixed on the reference branch, in the 52 commits `ef9e3c8f..734d68ef` of `reference/starlink-ast`, and the port follows each.
+The port of the YamlChan ASDF writer was compared with the C library case by case (`crates/starlink-ast/tests/yamlchan_write_oracle/`), and every document C wrote for a FrameSet was read back by C; C's reader reads only a `wcs`, so a document written for a Frame or a Mapping alone cannot be read back.
+Each defect that comparison found in C was fixed on the reference branch, in the 57 commits `ef9e3c8f..a58d9e63` of `reference/starlink-ast`, and the port follows each.
 This note lists them for the maintainer, grouped by what they change, one line each.
 The entries of `docs/issues/c-library-quirks.md` named after a commit hold the details: the C location, what was observed and the test that holds it.
-The defects still open, each with a question for the maintainer, are the YamlChan entries in the first section of that file.
+The defects still open, each with a question for the maintainer, are the YamlChan entries in the first section of that file; the ones that most need a decision are listed below.
+
+## For the maintainer's decision
+
+- **The marks in the Proxy slot.**
+  The writer records which CmpMaps match no ASDF pattern in each Object's public Proxy slot (`c-library-quirks.md`, "YamlChan keeps its marks in the public Proxy slot of the Objects it writes").
+  pyast keeps its Python object in that slot, so a YamlChan write from pyast followed by any call that returns the same Object to Python dereferences `0x1` or `0x3`; and a PermMap or PolyMap carrying any Proxy is written without its custom inverse.
+  This predates the branch; a private record, such as a KeyMap of marked pointers held by the YamlChan, would remove it.
+- **Documents whose root is a `transform` or `frame`.**
+  The writer writes a Mapping or a Frame that is not a FrameSet under such a root, and the reader reads only a `wcs`, so neither reads back ("YamlChan does not read a document whose root is a `transform` or `frame`").
+  Whether to read such roots, or to stop writing them, is deferred to a later ticket.
+- **A PolyMap's iterative inverse of a bad target.**
+  It gives minus infinity rather than the bad value ("OPEN: A PolyMap's iterative inverse gives minus infinity for a bad target"); the port mirrors it until the maintainer rules.
+- **`IsMapLinear` and an infinite output range.**
+  It takes an infinite range to have zero width, so a projection that reaches infinity can be found linear ("`IsMapLinear` takes an infinite output range to have zero width").
+- **gwcs compatibility.**
+  The writer writes `naxes` alone for a frame that lists no axis property; gwcs reads `naxes` only with `axes_type`, so gwcs cannot build such a frame (`a58d9e63` says so in the comments).
+  The documents carry no `#ASDF_STANDARD` line, without which gwcs 1.0.4 does not recognize the `step-1.0.0` and `frame-1.0.0` tags; Starlink/ast pull request 91's `cfd280a2` adds the line.
+  Projection parameters are written in the hash order of a KeyMap ("YamlChan writes projection parameters in the hash order of a KeyMap"), which ASDF readers accept but makes the text depend on the hash.
 
 ## Crash and sanitizer fixes
 
 - `b431c141` Write an identity step between SkyFrames as an ASDF identity: writing such a step crashed.
 - `9dfab813` Make a step whose Mapping cannot be written unwritable: a step between Frames that are not SkyFrames whose Mapping could not be written crashed the write.
-- `e33f29e2` Initialise the component transforms of an ASDF compose or concatenate: a step that could not be written next to a SkyFrame annulled an uninitialised pointer.
+- `e33f29e2` Initialise the component transforms of an ASDF compose or concatenate: a step that could not be written next to a SkyFrame annulled an uninitialized pointer.
 - `9588edc3` Write an inverted PermMap with the permutation it uses: the writer read past a PermMap's arrays for a PermMap with constants, and wrote an inverted one with its stored permutation.
 - `05c6b26e` Write a PermMap output that is bad for want of constants: the writer dereferenced a NULL array of constants.
 - `f61c467a` Do not write a divide whose inverse cannot be written: writing such a divide crashed.
-- `d1d070fb` Do not write a MatrixMap that has no matrix in the direction used: the writer wrote uninitialised memory as the matrix of an inverted singular MatrixMap.
+- `d1d070fb` Do not write a MatrixMap that has no matrix in the direction used: the writer wrote uninitialized memory as the matrix of an inverted singular MatrixMap.
 - `1341fe18` Write a Frame of more than ten axes without overrunning an array.
 - `459ccd91` Do not write the components of a CmpMap after a pattern match fails: the writer annulled unset component pointers after an error.
 - `507074af` Return NULL from `astMtrGet` for a matrix that does not exist (`matrixmap.c`), which `38140f2e` relies on; adds `testmtrget`.
@@ -42,10 +60,13 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `a5263afb` Check a CmpMap again for an ASDF transform once it is inverted: a mark left by one write changed a later write of the same CmpMap.
 - `d7ab7ea1` Mark after a failed ASDF match only the CmpMaps whose Mappings it searched, for the direction it searched them in: a component marked for the wrong direction, or never searched, was written differently as built, read from a Native dump, or after another write.
 - `543e5e81` Keep the custom inverse of a conversion between radians and degrees, or of an identity, in an ASDF step: such a step was cancelled, merged or removed, and its inverse lost.
-- `4cddbd61` Write each Frame axis's own default Symbol and Label: every axis with none set was given the default of the last such axis.
+- `4cddbd61` Write each Frame axis's own default Symbol, Unit and Label: every axis with none set was given the default of the last such axis.
 - `b8663202` Write a vector of one element, and the steps of a FrameSet of one Frame, as a sequence, as the schemas require.
 - `90911314` Write the number of axes of a frame that lists no axis property as `naxes`, and read it: a FrameSet of one Frame read back with no axes.
 - `2e257883` Write a WcsMap's axes in its own order: a WcsMap whose longitude axis is not its first was written with its axes in another order.
+- `f74e35c9` Search the Mappings in an ASDF CmpMap that has an Ident: such a CmpMap was not expanded, so its components were marked as searched without being searched, and a later write could find a pattern the first missed.
+- `55315278` Write a Mapping held twice by an ASDF CmpMap in each direction: a Mapping used forward in one place and inverted in another was written in one direction at both.
+- `227c7ef9` Leave an unset Invert attribute unset after an ASDF write: `astTestInvert` reported it set after the write.
 
 ## Reader fixes
 
@@ -67,16 +88,19 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `b0c6ee06` Say that reading `1e+20` as a number is an extension of YAML 1.1.
 - `f20cccc8` Describe all that `SimplifyAsdf` does, in its prologue.
 - `ce4a698a` Test a conversion that cannot be merged into a custom inverse that is a `compose`, in `test_write_merged_scaling`.
+- `3701da26` Annul a concatenate's first transform only if it has one: latent, as the writer makes no empty concatenate.
+- `d819f35a` Correct two YamlChan news fragments: one said the reader holds at most ten axis properties, which `3e094d2f` removed, and one said the Native dump changed, where only `astTestInvert` did.
+- `90f49376` Mark the unused input YamlChan in `Copy`, which gave an unused-parameter warning under `-Wextra`.
+- `a58d9e63` Say what gwcs does with an ASDF frame's `naxes`, in the comments and the fragment of `90911314`.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
 
 ## News fragments
 
-Read from `git -C reference/starlink-ast show --stat` for each of the 52 commits: 36 add or change a file under `newsfragments/` and 16 do not.
-`b0c6ee06` changes the fragment `c601f99a` added (`+yaml-number-text.bugfix`) rather than adding one.
-The 16 without one:
+Read from `git -C reference/starlink-ast show --name-only` for each of the 57 commits `ef9e3c8f..a58d9e63` (`--stat` shortens the paths and hides fragments): 49 add or change a file under `newsfragments/` and 8 do not.
+`b0c6ee06` changes the fragment `c601f99a` added (`+yaml-number-text.bugfix`), `d819f35a` corrects those of `1341fe18` and `227c7ef9`, and `a58d9e63` that of `90911314`.
+The 8 without one:
 
-- Changes of behavior with no fragment of their own: `05c6b26e` (a PermMap output bad for want of constants), `4b58fac5` (the change it corrects being unreleased), `34475bc7` (the `mapping` of a one-output `remap_axes` as a sequence), `d1d070fb` (no MatrixMap written without a matrix in the direction used), `e6288bd7` (the permutations of a divide's PermMaps checked), `c6568f2f` (a PolyMap with an empty output), `38140f2e` (a matrix whose bad value stands for a lost inverse), `0bd2b965` (`barycentricmeanecliptic` read) and `543e5e81` (the custom inverse of a conversion or identity kept).
-  The maintainer may want a fragment for each, or to extend a related one.
-- Fixups, to be squashed into the commit they amend, whose fragment then covers them: `7683f234` (of `7683f234`) and `ed58908c` (of `ed58908c`).
+- `4b58fac5`, the only change of behavior without a fragment: it corrects a change of `e199c00f` that is unreleased.
+- `3701da26` and `90f49376`, which change no document and no result.
 - Tests, corpus, documentation and build only: `2b02adc3`, `23bdd0a9`, `b39a7deb`, `f20cccc8` and `ce4a698a`.

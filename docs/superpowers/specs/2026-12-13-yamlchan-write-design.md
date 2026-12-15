@@ -106,7 +106,7 @@ A transform level is more than one YAML level (a `compose` holds its `forward` s
    Every FrameSet read back also transforms points as the FrameSet written does, forward and inverse, within a stated tolerance (revision 1).
 3. **`testyamlchan.c`.** The writing tests listed as waiting in `PLAN.md`'s tracker are ported.
 4. **Settings.** Indent at its bounds and PreserveName on and off are oracle cases.
-5. The gates of the project: `cargo fmt`, clippy, docs, `cargo test -p starlink-ast`, the fixture mirror, the archive build's tests, and `ast-bench bits --base main`, since the project touches FrameSet and MatrixMap (it reports every transform's output bits matching `main`).
+5. The gates of the project: `cargo fmt`, clippy, docs, `cargo test -p starlink-ast`, the fixture mirror, the archive build's tests, `ast-bench bits --base main`, since the project touches FrameSet and MatrixMap (it reports every transform's output bits matching `main`), and `ast-bench compare --set bench --base main`, since it touches transform kernels (it reports no slowdown against `main`; `PLAN.md` §2 records where it stands).
 
 ## Left to the builder
 
@@ -148,6 +148,12 @@ The two open defects of revision 1 are fixed, and "Two defects ... are open and 
 "Limits" gives the limits the writer has, 132 and 138 levels, and the asymmetry with the reader's 131 YAML levels.
 The probe outcome for `NOTASDF` is stated.
 The count of divergences of the ported tests, given in revision 1 as four, is left to the header of `test_yamlchan_write.rs`, which lists them: strings in place of files, the hidden inversions of `write_divide_hidden_inversion` and `write_component_affine`, and the refusal of `write_long_document`.
+
+### Revision 4, 2026-12-15: the final review
+
+The pin moved to `a58d9e63`, whose seven commits after `734d68ef` search the Mappings of a CmpMap with an Ident (`f74e35c9`), write a Mapping held twice by a CmpMap in each of its directions (`55315278`), leave an unset Invert attribute unset after a write (`227c7ef9`), guard a concatenate's first transform (`3701da26`), correct two news fragments (`d819f35a`), mark an unused parameter (`90f49376`) and say what gwcs does with `naxes` (`a58d9e63`); the port follows each that it can express, and C citations follow the pin.
+The write oracle has 649 cases; the read-back holds for 560 of the 561 documents and the round trip of points for 351 of the 352 FrameSets read back, `size-chain-120` excluded from both.
+`ast-bench compare --set bench --base main` is a gate of the project (test 5), since the project changed transform kernels to treat an infinity as C does; where it stands is recorded in `PLAN.md` §2.
 The read-back now excludes 1 document, `size-chain-120`, and compares 1 without its `IsSimp` cards, `simplify-parallel-tranmap-zoom`, after the port's PermMap merge, its absorption of a ZoomMap into a neighbor and its WinMap's treatment of infinite values were made C's (corrected in revision 4).
 
 ### Revision 4, 2026-12-14: the review of revision 3
