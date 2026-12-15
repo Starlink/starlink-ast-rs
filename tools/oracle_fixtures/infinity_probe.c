@@ -182,14 +182,15 @@ int main( void ) {
                                    astShiftMap( 2, shift_inf, " " ), 1, " " ) );
 
 /* The other classes: projections, spherical, celestial, time, spectral,
-   distortion and look-up Mappings, and a UnitNormMap of four coordinates
-   with an infinite centre. */
+   distortion and look-up Mappings, and UnitNormMaps of four and three
+   coordinates with an infinite center. */
    {
       double bepoch[ 1 ] = { 1950.0 };
       double mjd[ 2 ] = { 0.0, 0.0 };
       double pcdcen[ 2 ] = { 0.5, -0.5 };
       double lut[ 4 ] = { 1.0, 2.0, 4.0, 8.0 };
       double centre[ 4 ] = { INFINITY, 0.0, 1.0, 0.0 };
+      double centre3[ 3 ] = { INFINITY, 1.0, 5.0 };
       AstSlaMap *sla;
       AstTimeMap *time;
       AstSpecMap *spec;
@@ -217,6 +218,7 @@ int main( void ) {
       emit( "dss_zoom", fixture( "dssmap_zoom_no_merge.map" ) );
       emit( "spline", spline() );
       emit( "unitnorm_4_inf_centre", (AstMapping *) astUnitNormMap( 4, centre, " " ) );
+      emit( "unitnorm_3_inf_centre", (AstMapping *) astUnitNormMap( 3, centre3, " " ) );
    }
 
    printf( "];\n" );
