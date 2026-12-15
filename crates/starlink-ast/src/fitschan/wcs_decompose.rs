@@ -36,11 +36,11 @@ pub(crate) struct BasisVectors {
     pub tol: Vec<f64>,
 }
 
-/// Probe the mapping at a candidate pixel `g0` and check that the
-/// transformed root and unit-step neighbors are all finite. Mirrors
-/// `MakeBasisVectors` (fitschan.c:10393-10516). Returns `Some((w0,
-/// step_iwc))` where `step_iwc[i]` is the IWC vector at `g0 + e_i`,
-/// or `None` if any output is non-finite.
+/// Probe the mapping at a candidate pixel `g0` and check that no output of
+/// the transformed root or unit-step neighbors is bad; an infinite one is a
+/// number, as C's `AST__BAD` test takes it. Mirrors `MakeBasisVectors`
+/// (fitschan.c:10861). Returns `Some((w0, step_iwc))` where `step_iwc[i]`
+/// is the IWC vector at `g0 + e_i`, or `None` if any output is bad.
 fn make_basis_vectors(
     mapping: &dyn Mapping,
     nin: usize,
