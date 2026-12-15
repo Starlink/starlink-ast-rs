@@ -144,7 +144,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   A Region on the sky given an infinite longitude takes it to be outside, where the C library never returns.
   An Interval given an infinite limit takes it to be a limit at infinity, as the C library does, so it contains no point and its bounds are infinite; `BAD_VALUE` still leaves an axis unbounded.
   A Region with an infinite defining point is equal to itself, and its default uncertainty is made from its infinite bounds, as in the C library; a Polygon counts a bad point it is asked to pin as on its boundary, as the C library does.
-  A PolyMap's iterative inverse of a bad target gives the infinity the C library's iteration gives, where it gave `BAD_VALUE`.
+  A PolyMap's iterative inverse of a bad target gives the infinity the C library's iteration gives, where it gave `BAD_VALUE`, so a bad input to that inverse can give an infinite output; whether the C library should give a bad value there is a question put to its maintainer.
   A PermMap's infinite constant, a SelectorMap's infinite `BadVal` and a TimeMap's infinite argument are written to a Native dump as `inf`, as the C library writes them, which the Native reader refuses, as the C library's does; they were written as bad.
   An ASDF `affine` with an infinite translation that a YamlChan reads, for example, gives an infinite output, as in the C library.
   A WcsMap projects a position whose infinite latitude its range reduction makes NaN, as the C library does, so a cylindrical projection such as CAR or CEA gives a good X beside a bad Y for it, where it gave both bad.
