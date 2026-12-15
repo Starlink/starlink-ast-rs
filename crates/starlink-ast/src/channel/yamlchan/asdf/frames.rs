@@ -414,8 +414,9 @@ fn read_frame_inner(km: &KeyMap, nax: usize) -> AstResult<(DynFrame, Option<DynM
         mxdim = -(ndim as i32);
     }
 
-    // Failing those, the number of axes is the `naxes` property, which gwcs
-    // writes, or two for a `frame2d`.
+    // Failing those, the number of axes is the `naxes` property, or two for
+    // a `frame2d`. The frame schema does not define `naxes`; gwcs writes it
+    // with `axes_type`, and the writer here writes it alone.
     if mxdim >= 0 && km.map_has_key("naxes")? {
         let naxes = get0_i(km, "naxes", false, 0)?;
         let Ok(n) = usize::try_from(naxes) else {

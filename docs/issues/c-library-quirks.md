@@ -204,7 +204,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan reports a property of the wrong length with its two numbers swapped](#yamlchan-reports-a-property-of-the-wrong-length-with-its-two-numbers-swapped)
 - [YamlChan scales an `arcsec` celestial axis as `arcmin`](#yamlchan-scales-an-arcsec-celestial-axis-as-arcmin)
 - [YamlChan reads an unset scale factor for a `rad` celestial axis beside a scaled one](#yamlchan-reads-an-unset-scale-factor-for-a-rad-celestial-axis-beside-a-scaled-one)
-- [YamlChan's `rotate_sequence_3d` skips an axis character it does not recognise](#yamlchans-rotate_sequence_3d-skips-an-axis-character-it-does-not-recognise)
+- [YamlChan's `rotate_sequence_3d` skips an axis character it does not recognize](#yamlchans-rotate_sequence_3d-skips-an-axis-character-it-does-not-recognize)
 - [YamlChan refuses a sky projection class written other than in lower case](#yamlchan-refuses-a-sky-projection-class-written-other-than-in-lower-case)
 - [YamlChan's `affine` gives a scalar translation no coordinates, and a bad one the matrix's](#yamlchans-affine-gives-a-scalar-translation-no-coordinates-and-a-bad-one-the-matrixs)
 - [YamlChan reports a negative `constant` dimension as a failure to allocate memory](#yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
@@ -213,6 +213,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
 - [YamlChan reads a quoted number as a number](#yamlchan-reads-a-quoted-number-as-a-number)
+- [YamlChan writes projection parameters in the hash order of a KeyMap](#yamlchan-writes-projection-parameters-in-the-hash-order-of-a-keymap)
 - [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan does not read a document whose root is a `transform` or `frame`](#yamlchan-does-not-read-a-document-whose-root-is-a-transform-or-frame)
 - [YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`](#yamlchan-does-not-name-the-transform-of-a-cmpmap-that-is-wholly-one-affine-or-rotate3d)
@@ -250,7 +251,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9](#resolved-upstream-ad35a285-yamlchan-writes-outside-an-array-for-a-remap_axes-input-index-outside-0-to-9)
 - [RESOLVED (reference branch b431c141): YamlChan crashes writing a FrameSet with an identity step between two SkyFrames](#resolved-reference-branch-b431c141-yamlchan-crashes-writing-a-frameset-with-an-identity-step-between-two-skyframes)
 - [RESOLVED (reference branch 9dfab813): YamlChan crashes writing a step whose Mapping it cannot write between Frames that are not SkyFrames](#resolved-reference-branch-9dfab813-yamlchan-crashes-writing-a-step-whose-mapping-it-cannot-write-between-frames-that-are-not-skyframes)
-- [RESOLVED (reference branch e33f29e2): YamlChan annuls an uninitialised pointer writing a step it cannot write next to a SkyFrame](#resolved-reference-branch-e33f29e2-yamlchan-annuls-an-uninitialised-pointer-writing-a-step-it-cannot-write-next-to-a-skyframe)
+- [RESOLVED (reference branch e33f29e2): YamlChan annuls an uninitialized pointer writing a step it cannot write next to a SkyFrame](#resolved-reference-branch-e33f29e2-yamlchan-annuls-an-uninitialized-pointer-writing-a-step-it-cannot-write-next-to-a-skyframe)
 - [RESOLVED (reference branch 9588edc3): YamlChan reads past a PermMap's arrays writing a PermMap with constants](#resolved-reference-branch-9588edc3-yamlchan-reads-past-a-permmaps-arrays-writing-a-permmap-with-constants)
 - [RESOLVED (reference branch 05c6b26e): YamlChan dereferences a NULL constants array writing a PermMap with a bad output](#resolved-reference-branch-05c6b26e-yamlchan-dereferences-a-null-constants-array-writing-a-permmap-with-a-bad-output)
 - [RESOLVED (reference branch 7bce633c): YamlChan breaks a line wherever libyaml flushes its output buffer](#resolved-reference-branch-7bce633c-yamlchan-breaks-a-line-wherever-libyaml-flushes-its-output-buffer)
@@ -259,6 +260,9 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch efc8ced3): YamlChan writes a divide with no `forward` when an operand cannot be written](#resolved-reference-branch-efc8ced3-yamlchan-writes-a-divide-with-no-forward-when-an-operand-cannot-be-written)
 - [RESOLVED (reference branch f61c467a): YamlChan crashes writing a divide whose inverse cannot be written](#resolved-reference-branch-f61c467a-yamlchan-crashes-writing-a-divide-whose-inverse-cannot-be-written)
 - [RESOLVED (reference branch 3e1b5c5c): YamlChan writes an operand of a divide in the direction its own Invert attribute gives](#resolved-reference-branch-3e1b5c5c-yamlchan-writes-an-operand-of-a-divide-in-the-direction-its-own-invert-attribute-gives)
+- [RESOLVED (reference branch f74e35c9): YamlChan does not search the Mappings of a CmpMap that has an Ident](#resolved-reference-branch-f74e35c9-yamlchan-does-not-search-the-mappings-of-a-cmpmap-that-has-an-ident)
+- [RESOLVED (reference branch 55315278): YamlChan writes a Mapping held twice by a CmpMap in one direction at both places](#resolved-reference-branch-55315278-yamlchan-writes-a-mapping-held-twice-by-a-cmpmap-in-one-direction-at-both-places)
+- [RESOLVED (reference branch 227c7ef9): YamlChan sets an Invert attribute that was not set](#resolved-reference-branch-227c7ef9-yamlchan-sets-an-invert-attribute-that-was-not-set)
 - [RESOLVED (reference branch 86c640e6): YamlChan writes an inverted divide as the divide it inverts](#resolved-reference-branch-86c640e6-yamlchan-writes-an-inverted-divide-as-the-divide-it-inverts)
 - [RESOLVED (reference branch d1d070fb): YamlChan writes uninitialized memory as the matrix of an inverted MatrixMap with no inverse](#resolved-reference-branch-d1d070fb-yamlchan-writes-uninitialized-memory-as-the-matrix-of-an-inverted-matrixmap-with-no-inverse)
 - [RESOLVED (reference branch 1341fe18): YamlChan writes outside an array for a Frame of more than ten axes](#resolved-reference-branch-1341fe18-yamlchan-writes-outside-an-array-for-a-frame-of-more-than-ten-axes)
@@ -2897,14 +2901,14 @@ The ASDF schema allows a unit per axis, so the document is valid; the port follo
 **Rust behavior (no mirror):** the port cannot reproduce uninitialized memory, so it refuses the two mixed cases with AST__BASDF `astRead(YamlChan): The supplied ASDF celestial_frame uses unit 'rad' on axis <n> and a scaled unit on the other, which this port does not read.`, and reads `[rad, rad]` as C does.
 `test_yamlchan::radians_beside_a_scaled_unit_are_refused` pins the refusal, and `PLAN.md` §6 records the difference.
 
-### YamlChan's `rotate_sequence_3d` skips an axis character it does not recognise
+### YamlChan's `rotate_sequence_3d` skips an axis character it does not recognize
 
 C location: `yamlchan.c` `Deuler` (:2195-2224), at upstream 36790646.
 
-`Deuler` forms the rotation matrix of a `rotate_sequence_3d` from its `axes_order`, one rotation per character, and its prologue says, as palDeuler's does, that the order is terminated by the first unrecognised character.
-The `break` that was to do that is inside the `switch`, so it leaves only the `switch`: an unrecognised character gives no rotation, its angle is skipped, and the characters after it still rotate.
+`Deuler` forms the rotation matrix of a `rotate_sequence_3d` from its `axes_order`, one rotation per character, and its prologue says, as palDeuler's does, that the order is terminated by the first unrecognized character.
+The `break` that was to do that is inside the `switch`, so it leaves only the `switch`: an unrecognized character gives no rotation, its angle is skipped, and the characters after it still rotate.
 `axes_order: z?x` with angles 10, 20 and 30 is read as a rotation of 10 degrees about z and then 30 about x, where the prologue promises 10 about z alone.
-A C fix: leave the loop at an unrecognised character, or correct the prologue to say the character is skipped.
+A C fix: leave the loop at an unrecognized character, or correct the prologue to say the character is skipped.
 
 **Rust behavior (mirror):** the port's `deuler` skips the character as C does; `yamlchan::asdf::simple::tests::deuler_ignores_characters_naming_no_axis` pins it.
 
@@ -2990,9 +2994,23 @@ C location: `yamlchan.c` `ReadYAMLEvent` (:11907), at the reference branch a70e9
 
 `ReadYAMLEvent` reads any scalar that `astChr2Double` reads as a number, whatever its quotes, so `'2.5'` is read as the double 2.5 and `"-3"` as the integer -3.
 YAML, and so the Python asdf package, takes a quoted scalar to be a string, so a frame name written `'2024'` is a string to astropy and an integer to AST.
-A quoted `.nan` or `.inf` is a string since a70e9e06 (see the resolved entry), and the YAML corpus row `value-quoted-special` holds both behaviours.
+A quoted `.nan` or `.inf` is a string since b76a9990 (see the resolved entry), and the YAML corpus row `value-quoted-special` holds both behaviors.
 
 **Rust behavior (mirrors):** `store_scalar` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` reads a quoted number as a number; `tree::tests::quoted_scalars` holds it.
+
+**Question for the maintainer:** should a quoted scalar be read as a string, as YAML and the Python asdf package read it, even when `astChr2Double` can read it as a number?
+
+### YamlChan writes projection parameters in the hash order of a KeyMap
+
+C location: `yamlchan.c` `WcsMapAsdfClass` (:18818), with `keymap.c` `GetKey` (:3669) and `AddTableEntry` (:708), at the reference branch a58d9e63.
+
+`WcsMapAsdfClass` stores the parameters of an ASDF projection in a KeyMap with no `SortBy`, and the writer emits a KeyMap's entries in the order its hash table holds them: by bucket, the djb2 hash of the key modulo 16, and within a bucket the last stored first.
+So the parameters are not in the order C stores them or the schema lists them: a `slant_zenithal_perspective` is written `phi0`, `mu`, `theta0`, and a `cylindrical_perspective` `lambda`, `mu`.
+ASDF readers look parameters up by name, so the document means the same; only its text depends on the hash, and would change with the table size or the hash function.
+
+**Rust behavior (mirrors):** `wcsmap_asdf_class` in `crates/starlink-ast/src/channel/yamlchan/asdf/write/leaf.rs` lists each projection's parameters in C's order, which `wcsmap_parameters_are_in_cs_hash_order` derives from the order C stores them; the write oracle's projection cases, compared byte for byte, hold it.
+
+**Question for the maintainer:** should the projection's KeyMap be given `SortBy=KeyUp`, or be filled in the schema's order with `SortBy=AgeUp`, so the order no longer depends on the hash?
 
 ### YamlChan would pass a NULL key to `strlen` writing a string in a sequence
 
@@ -3681,7 +3699,7 @@ C location: `yamlchan.c` `WriteAsdfStep` (:15832, :15854) and `SimplifyAsdf` (:1
 `WriteMapping` returns NULL, without an error, for a Mapping it cannot write, such as a MathMap, a LutMap, a ZPN WcsMap or a Region.
 `WriteAsdfStep` passes that NULL to `SimplifyAsdf` without testing it, and `SimplifyAsdf` reads the tag of the NULL KeyMap with `astMapGet0C`, which dereferences NULL (`keymap.c:11632`): a segmentation fault in the reference build.
 When either Frame is a SkyFrame the NULL goes first to `AddR2D` instead, the entry below.
-The YAML corpus rows `rotate_seq3d_cartesian`, `transforms_2d`, `rotate-sequence-3d-cartesian` and `planar2d` do this, their FrameSets holding Mappings the reader built that the writer does not recognise.
+The YAML corpus rows `rotate_seq3d_cartesian`, `transforms_2d`, `rotate-sequence-3d-cartesian` and `planar2d` do this, their FrameSets holding Mappings the reader built that the writer does not recognize.
 Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt plain-mathmap <dir>`.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `9dfab813`, not yet upstream: `WriteAsdfStep` returns NULL, without an error, when `WriteMapping` does, so the FrameSet is unwritable and `astWrite` returns 0 with no error and writes nothing, as for an unwritable Mapping written alone.
@@ -3689,12 +3707,12 @@ Fixed on the reference branch `u/timj/yaml-corpus` in `9dfab813`, not yet upstre
 
 **Rust behavior:** the port does what the fixed C does, and the write oracle's cases named above compare byte for byte.
 
-### RESOLVED (reference branch e33f29e2): YamlChan annuls an uninitialised pointer writing a step it cannot write next to a SkyFrame
+### RESOLVED (reference branch e33f29e2): YamlChan annuls an uninitialized pointer writing a step it cannot write next to a SkyFrame
 
 C location: `yamlchan.c` `AddR2D` (:2120-2125) and `WriteAsdfCompose` (:14528-14564), at the reference branch 2b02adc3.
 
 When the step's transform is NULL (an unwritable Mapping, as above) and a Frame of the step is a SkyFrame, `WriteAsdfStep` passes the NULL to `AddR2D`, which composes it with a scale.
-`WriteAsdfCompose` tests the NULL with `astIsAKeyMap` and `astIsAMapping`, which report `AST__OBJIN` ("astIsAObject(<NULL>): Invalid Object pointer given"), so `km[ 1 ]` is never assigned, and then annuls it: an uninitialised pointer.
+`WriteAsdfCompose` tests the NULL with `astIsAKeyMap` and `astIsAMapping`, which report `AST__OBJIN` ("astIsAObject(<NULL>): Invalid Object pointer given"), so `km[ 1 ]` is never assigned, and then annuls it: an uninitialized pointer.
 The reference build usually survives with the `AST__OBJIN` error; under AddressSanitizer it is a bus error in `astIsAObject_`.
 Reached by a MathMap, LutMap, Region or ZPN, NCP, GLS or TPN WcsMap from a plain Frame to a SkyFrame or between SkyFrames, by a SlaMap between SkyFrames of different systems (`skyconvert-fk5-galactic`), and by a `rotate3d`-shaped chain that does not rotate.
 Reproducer: `yaml_write_probe --case crates/starlink-ast/tests/yamlchan_write_oracle/cases.txt skysky-mathmap <dir>` with the sanitizer build.
@@ -3747,7 +3765,7 @@ Fixed on the reference branch `u/timj/yaml-corpus` in `7bce633c`, not yet upstre
 The libfyaml adapter in `yaml_backend.h`, which already assembled whole lines, passes them with their newlines, so the two backends give the sink the same lines.
 `testyamlchan.c` `test_write_long_document` pins it in C, and the write oracle's `size-*` cases, which C now reads back, hold the documents.
 
-**Rust behavior:** not yet ported; the write design was amended to follow the fixed C, so the documents longer than the buffer are compared byte for byte.
+**Rust behavior (follows the fix):** the writer's `LineSink` (`crates/starlink-ast/src/channel/yamlchan/emit.rs`) holds the text after the last newline until a newline completes it and sends what is left when the document ends, so the sink is given whole lines; the write oracle's `size-*` cases, compared byte for byte and read back by `test_yamlchan_write.rs`, hold it.
 
 ### RESOLVED (reference branch c601f99a): YamlChan writes `.0` after a number in exponent form, `<bad>`, `nan` and `inf`, and cannot read them
 
@@ -3765,7 +3783,7 @@ YAML 1.1, and so PyYAML, takes a number with an exponent and no decimal point, s
 A MatrixMap holds a NaN or an infinity as `AST__BAD`, so its elements are written `.nan` and read back bad.
 `testyamlchan.c` `test_number_text` and the corpus rows `value-nan-inf` and `value-exponent` pin it in C; the write oracle's `value-*` cases now read back.
 
-**Rust behavior (follows the fix):** the reader's `store_scalar` and `read_special_double` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` read as the fixed C does, and the corpus rows hold it; the writer is not yet ported.
+**Rust behavior (follows the fix):** the reader's `store_scalar` and `read_special_double` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` read as the fixed C does, and the corpus rows hold it; the writer's `fmt_double` (`crates/starlink-ast/src/channel/yamlchan/emit.rs`) writes as the fixed C does, held by the write oracle's `value-*` cases and `test_yamlchan_write.rs` `number_text`.
 
 ### RESOLVED (reference branch e199c00f): YamlChan writes an inverted ZoomMap with its uninverted factor
 
@@ -3816,7 +3834,42 @@ A divide whose numerator, denominator or parallel CmpMap was inverted in a way i
 Fixed on the reference branch `u/timj/yaml-corpus` in `3e1b5c5c`, not yet upstream: the operands are recorded as copies whose Invert attributes give the directions the divide uses them in, taking the direction of the parallel CmpMap from the list.
 `testyamlchan.c` `test_write_divide_hidden_inversion` pins it in C, and the write oracle's `divide-hidden-*` and `plain-divide-hidden-*` cases hold the documents, which astropy evaluates as AST does.
 
-**Rust behavior:** not yet ported; `FindDivide` is ported with the other pattern matchers, and the oracle cases are pending until then.
+**Rust behavior (follows the fix):** `find_divide` (`crates/starlink-ast/src/channel/yamlchan/asdf/write/patterns.rs`) records each operand with the direction the divide uses it in, taking the parallel CmpMap's direction from the list; the write oracle's `divide-hidden-*` and `plain-divide-hidden-*` cases hold it.
+
+### RESOLVED (reference branch f74e35c9): YamlChan does not search the Mappings of a CmpMap that has an Ident
+
+C location: `yamlchan.c` `IsAsdfTransform` (:6371), at the reference branch a58d9e63.
+
+`astMapList` does not expand a CmpMap with an Ident, so `IsAsdfTransform` searched a list holding such a CmpMap alone, found no `affine`, `rotate3d` or `divide` in the Mappings it holds, and `SetNotAsdf` then marked its components as searched.
+A rotation or an affine held by a named CmpMap was written as the general transforms of its components rather than as one ASDF transform.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `f74e35c9`, not yet upstream: such a CmpMap is expanded by one level, with `astDecompose`, before the search.
+`testyamlchan.c` `test_write_ident_cmpmap` pins it in C, and the write oracle's `ident-*` cases hold the documents.
+
+**Rust behavior (follows the fix):** `is_asdf_transform` (`crates/starlink-ast/src/channel/yamlchan/asdf/write/patterns.rs`) always expands the CmpMap it is given; `test_yamlchan_write.rs` `write_ident_cmpmap` and the `ident-*` cases hold it.
+
+### RESOLVED (reference branch 55315278): YamlChan writes a Mapping held twice by a CmpMap in one direction at both places
+
+C location: `yamlchan.c` `IsAsdfTransform` (:6371), at the reference branch a58d9e63.
+
+When a CmpMap held one Object in two places, used in different directions, `IsAsdfTransform`'s list held two pointers to it, and a CmpMap rebuilt from the two entries took the Invert attribute given to the second for both.
+A diagonal MatrixMap of 2 and 3 used forward in one place and inverted in the other was written as its inverse, `[0.5, 0.0]` and `[0.0, 0.333…]`, at both places, so the document transformed points differently from the Mapping.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `55315278`, not yet upstream: each later appearance of an Object in the list is given its own copy.
+`testyamlchan.c` `test_write_repeated_mapping` pins it in C, and the write oracle's `repeated-matrixmap` case holds the document.
+
+**Rust behavior (follows the fix):** a CmpMap of the port owns each component, so one Mapping cannot be held twice and the defect has no analogue; `test_yamlchan_write.rs` `write_repeated_mapping` builds the chain from two equal MatrixMaps, and the `repeated-matrixmap` case compares the document with C's.
+
+### RESOLVED (reference branch 227c7ef9): YamlChan sets an Invert attribute that was not set
+
+C location: `yamlchan.c` `SaveInvert` (:13166) and `RestoreInvert` (:13202), at the reference branch a58d9e63.
+
+The writer gave back each Invert attribute it changed while matching patterns with `astSetInvert`, which set an attribute that had not been set, so `astTestInvert` reported it set after a write.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `227c7ef9`, not yet upstream: `SaveInvert` records whether the attribute was set and `RestoreInvert` clears it if it was not.
+`testyamlchan.c` `test_write_keeps_invert` pins it in C.
+
+**Rust behavior (follows the fix):** the port's writer takes the Object by shared reference and changes no attribute of it; `test_yamlchan_write.rs` `write_keeps_invert` and the oracle's check that each Object's Native dump is the same after its two writes as before hold it.
 
 ### RESOLVED (reference branch 86c640e6): YamlChan writes an inverted divide as the divide it inverts
 
@@ -4035,7 +4088,7 @@ C location: `yamlchan.c` `WriteMatrixMap` (:17243), `FindAffine` (:2753) and `Lo
 
 A diagonal MatrixMap with a zero on its diagonal holds `AST__BAD` for the reciprocal in its inverse matrix, so inverted it applies a matrix holding a bad value, which YamlChan wrote as `.nan`.
 Read back, the forward transformation is the same, but the inverse is computed from the matrix read and gives (2, -AST__BAD) where the Mapping written gives (2, 0).
-Separately, `MtrGet` copied a missing matrix with `astStore( NULL, NULL, n )`, returning uninitialised memory rather than NULL.
+Separately, `MtrGet` copied a missing matrix with `astStore( NULL, NULL, n )`, returning uninitialized memory rather than NULL.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `507074af` (`MtrGet` returns NULL for a matrix that does not exist) and `38140f2e`, not yet upstream: `LostInverse` finds a matrix holding a bad value whose other direction holds none, and `WriteMatrixMap` and `FindAffine` write no such matrix, so the write gives 0 with no error.
 A matrix the caller gave a bad value is still written as `.nan`.
@@ -4155,7 +4208,8 @@ The step has no transform, and a basic Frame none of whose axes has a Symbol, Un
 gwcs refused both documents.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `b8663202`, not yet upstream: `MarkSequence` marks a vector of one value as a sequence for `steps` and in `Store1C`, `Store1D` and `Store1I`.
-And in `90911314`: `WriteAsdfFrame` writes the number of axes as `naxes`, as gwcs does, for a frame other than a `frame2d` that lists no axis property, and `ReadFrame` takes the number from `naxes`, or two for a `frame2d`, when no property gives it, before taking it from the transform.
+And in `90911314`: `WriteAsdfFrame` writes the number of axes as `naxes` for a frame other than a `frame2d` that lists no axis property, and `ReadFrame` takes the number from `naxes`, or two for a `frame2d`, when no property gives it, before taking it from the transform.
+`naxes` is not in the frame schema; gwcs writes it, but reads it only with an `axes_type`, which the writer does not store, so gwcs cannot build such a frame (`a58d9e63` says so in the C comments).
 The documents gwcs reads now fail only its requirement of `axes_type`, `naxes` and `axes_order` on a generic frame that lists its axes, which C does not write.
 `testyamlchan.c` `test_write_one_element_sequences` and `test_write_one_frame` pin them in C.
 

@@ -72,7 +72,7 @@ cargo test -p starlink-ast --test meta test_simplify_regression::  # tier 2: nat
 
 # Tiers requiring the submodule:
 git submodule update --init reference/starlink-ast
-cargo test -p ast-ffi-tests                  # tier 3: C tests vs Rust libast
+cargo test -p ast-ffi-tests                  # tier 3: C tests vs Rust libast (a stub: runs no test yet)
 cargo test -p ast-oracle-tests               # tier 4: bit/ULP comparison
 ./tools/oracle_fixtures/recapture_wcslib_golden.sh --compare  # native projections vs this platform's C, bit for bit
 ./tools/oracle_fixtures/recapture_erfa_pal_golden.sh --compare  # native PAL and ERFA vs this platform's C, bit for bit
@@ -122,8 +122,10 @@ The full design is in the spec; key load-bearing facts:
   `astStatus` all preserved exactly.
 - **Serialisation**: each class implements `to_node` / `from_node`
   on a private `Serializable` trait once. The Native renderer and
-  parser (`serial/`) and FitsChan's Native encoding walk the `Node`
-  tree; no JSON, XML or YAML renderer exists. Native output is
+  parser (`serial/`), FitsChan's Native encoding and XmlChan's
+  writer walk the `Node` tree. YamlChan writes ASDF YAML from a
+  KeyMap tree of its own, built by `channel/yamlchan/asdf/write/`, not
+  from the `Node` tree. No JSON renderer exists. Native output is
   byte-exact with the C library.
 
 ## Hot-path constraint (do not regress)
