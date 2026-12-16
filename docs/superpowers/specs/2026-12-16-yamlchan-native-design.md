@@ -151,8 +151,10 @@ The builder check read the code for this; the plan's first task confirms each po
 - **A string stays a string, and the reader stays lenient.**
   C writes a NATIVE number as a plain scalar and a NATIVE string as a quoted one, which is the right data model for a third-party tool and for the planned JSON schema.
   C's reading layer resolves a scalar to a typed value before the encoding is known to want one, so a string item whose text is `1.0` goes from text to a double and back to text, and comes back as `1` (inferred from the reading code; the C round-trip test will show it, with `programs/teststcschan/stcschan-test1-doc3-props.ast`, whose KeyMap has such strings).
-  If the test shows the loss, the fix, in C first, is that NATIVE reading hands the Channel each scalar's source text, quoted or not.
-  A numeric item written as `'2'` still reads as 2, since the Channel parses the text for the type the item needs; a string item keeps its exact text; a double is not converted twice.
+  The test shows the loss, and the fix, in C first, is that NATIVE reading hands the Channel a quoted scalar's source text, and a plain scalar's typed value spelled as the Channel itself would write it (a double at full precision, so the conversion is exact).
+  A numeric item written as `'2'` still reads as 2, since the Channel parses the text for the type the item needs; a string item keeps its exact text.
+  A plain scalar is not handed over as source text because PolyMap, ChebyMap and GrismMap write some integer items (`PF`, `PI`, `GrmM`) as doubles and read them as integers: YamlChan writes them `2.0`, which keeps the YAML type a float, and the Channel reads `2`, not `2.0`, as an integer.
+  The NATIVE writer writes a double at full precision; the shortening that drops trailing digits stays in the ASDF writer only.
   The ASDF reader is not changed: its reading of a quoted number as a number is defensive and stays, with its quirk entry.
   If the test shows no loss, nothing is changed.
 - **Typed scalars are kept typed.**
