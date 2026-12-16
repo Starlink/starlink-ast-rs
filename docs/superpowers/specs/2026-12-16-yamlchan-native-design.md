@@ -148,11 +148,13 @@ The builder check read the code for this; the plan's first task confirms each po
 
 ## Decided by the user
 
-- **A string stays a string.**
+- **A string stays a string, and the reader stays lenient.**
   C writes a NATIVE number as a plain scalar and a NATIVE string as a quoted one, which is the right data model for a third-party tool and for the planned JSON schema.
-  C's reading layer, however, resolves a quoted scalar that looks like a number to a number, so a string item whose text is `1.0` comes back as `1` (inferred from the reading code; the C round-trip test will show it, with `programs/teststcschan/stcschan-test1-doc3-props.ast`, whose KeyMap has such strings).
-  This is fixed in C, on the C branch, before the port: a quoted scalar read for the NATIVE encoding is a string.
-  Whether the ASDF reader's handling of a quoted number changes with it is settled when the fix is written, against the existing quirk entry "YamlChan reads a quoted number as a number" and the reading corpus, which must not change without a recorded reason.
+  C's reading layer resolves a scalar to a typed value before the encoding is known to want one, so a string item whose text is `1.0` goes from text to a double and back to text, and comes back as `1` (inferred from the reading code; the C round-trip test will show it, with `programs/teststcschan/stcschan-test1-doc3-props.ast`, whose KeyMap has such strings).
+  If the test shows the loss, the fix, in C first, is that NATIVE reading hands the Channel each scalar's source text, quoted or not.
+  A numeric item written as `'2'` still reads as 2, since the Channel parses the text for the type the item needs; a string item keeps its exact text; a double is not converted twice.
+  The ASDF reader is not changed: its reading of a quoted number as a number is defensive and stays, with its quirk entry.
+  If the test shows no loss, nothing is changed.
 - **Typed scalars are kept typed.**
   Anything else the C round-trip test shows C writing with the wrong YAML type (a number as a string, or a string plain) is a C defect of the same kind and is fixed there.
 - **The C round-trip test** reads fixtures already in `ast_tester`; it adds none, and whatever it reads that the distribution tarball does not carry is either left out of the tarball run or the test is skipped there, as the C build's existing tests do (the tarball must not grow by the fixture corpus).
