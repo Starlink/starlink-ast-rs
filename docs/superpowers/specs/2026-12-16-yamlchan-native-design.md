@@ -15,6 +15,8 @@ Matching C is the baseline.
 - `YamlChan::read` in the NATIVE encoding, for every document C reads, giving the Object C gives.
 - The encoding default C applies on a read: a document whose tags are Starlink tags is read as NATIVE when `YamlEncoding` is unset (`defenc`, :12558-12565), which the port already detects.
 - `test_native_encoding_roundtrip` of `testyamlchan.c` (:500) ported, the last test function of that file without a Rust counterpart.
+- A round-trip test in the C library, for XmlChan's NATIVE format and YamlChan's NATIVE encoding: Native text to Object, to XML or YAML, back to Object, to Native text, compared with the first dump, over the Native fixtures of `ast_tester`.
+  It lands on the C branch before the port's writer and reader, so that what C does with every fixture is known, and a defect it finds is fixed in C first (the user's decision).
 - The `AST__NOYAML` errors "not yet supported by this port" removed, with their `PLAN.md` rows and the temporary-divergence notes in the first design.
 - The NATIVE half of the YamlChan section of `guide::channels`, and a `CHANGELOG.md` entry.
 
@@ -120,11 +122,11 @@ The builder check read the code for this; the plan's first task confirms each po
 1. **Round trip over the Native fixtures** (the user's requirement, as XmlChan's NATIVE test does).
    Every `.map`, `.simp` and `.ast` fixture under `tests/fixtures/` (about 1070 files) is read by the Native reader, written by a YamlChan in the NATIVE encoding, read back by a YamlChan, and dumped to Native text, which must equal the dump of the Object first read, exactly.
    A fixture the Native reader itself refuses is not a case; one that reads and fails the round trip goes in a named exclusion list with its reason and a companion test, counted in `PLAN.md` §6.
-   An exclusion is allowed only where C's own NATIVE round trip loses the same information, shown by a case of the C capture with that fixture's shape; the probe gains no whole-corpus mode unless the exclusions outgrow the capture.
+   An exclusion is allowed only where C's own round-trip test fails the same fixture for the same reason and the maintainer has chosen not to fix it in C; the aim is an empty list.
    The test asserts its exact count of fixtures compared.
 2. **A representative C capture**, port-only, in its own directory beside the write oracle.
    A probe in `tools/oracle_fixtures/` writes a set of Objects with C in the NATIVE encoding and records the YAML and the Native dump of what C reads back.
-   The set is chosen for coverage of the writer's and reader's branches, not for count, on the order of thirty to forty documents: one Object of each scalar item type, strings that need quoting, a 64-bit integer, bad and extreme doubles, duplicate item names, nested and default Objects, a FrameSet, a CmpMap and CmpFrame tree, a Region, a KeyMap and a Table (whose dumps hold typed entries), a KeyMap string that looks like a number and a 64-bit integer above 2^53 (see the open point on quoted numbers), a Channel-family Object including a YamlChan, an Object with `ID` and `Ident`, and each of `Full` = -1, 0 and 1.
+   The set is chosen for coverage of the writer's and reader's branches, not for count, on the order of thirty to forty documents: one Object of each scalar item type, strings that need quoting, a 64-bit integer, bad and extreme doubles, duplicate item names, nested and default Objects, a FrameSet, a CmpMap and CmpFrame tree, a Region, a KeyMap and a Table (whose dumps hold typed entries), a KeyMap string that looks like a number and a 64-bit integer above 2^53, a Channel-family Object including a YamlChan, an Object with `ID` and `Ident`, and each of `Full` = -1, 0 and 1.
    The port must write the same bytes and read each captured document to the same dump.
    A `--check` mode recaptures and compares, as the other oracles have.
 3. **Documents C reads that C would not write**: hand-written NATIVE YAML for the reader's branches (an untagged or sequence entry before the Object, a flow-style mapping, keys in other cases, quoted numbers, an item of the wrong kind, a truncated Object, an unknown class), each with C's result or error captured by the probe.
@@ -143,8 +145,14 @@ The builder check read the code for this; the plan's first task confirms each po
 - Whether C's NATIVE output for an Object with a duplicate item name reads back correctly in C; if it does not, that is a C defect of the kind fixed on the C branch.
 - Whether a double survives C's NATIVE round trip bit for bit (`FmtDouble` out, YAML resolution and the KeyMap's string conversion back in); the round-trip test over the fixtures will show it for the port, and the capture for C.
   If C loses bits, the port matches C and the quirk is recorded for the maintainer.
-- A quoted number is read as a number.
-  The reading layer follows C in resolving a quoted scalar that looks like a number to a number, and the item text is then the KeyMap's conversion of that number.
-  Every NATIVE string is written quoted, so a string item whose text is `1.0` comes back as `1`, and a 64-bit integer above 2^53 comes back through a double.
-  One Native fixture has such strings (`programs/teststcschan/stcschan-test1-doc3-props.ast`, KeyMap `Val<n>` items).
-  Whether this is matched and recorded, or fixed in C first (a quoted scalar stays a string when read for NATIVE), is the maintainer's decision; the design is written for either, and the round trip's exclusion list is empty if C is fixed.
+
+## Decided by the user
+
+- **A string stays a string.**
+  C writes a NATIVE number as a plain scalar and a NATIVE string as a quoted one, which is the right data model for a third-party tool and for the planned JSON schema.
+  C's reading layer, however, resolves a quoted scalar that looks like a number to a number, so a string item whose text is `1.0` comes back as `1` (inferred from the reading code; the C round-trip test will show it, with `programs/teststcschan/stcschan-test1-doc3-props.ast`, whose KeyMap has such strings).
+  This is fixed in C, on the C branch, before the port: a quoted scalar read for the NATIVE encoding is a string.
+  Whether the ASDF reader's handling of a quoted number changes with it is settled when the fix is written, against the existing quirk entry "YamlChan reads a quoted number as a number" and the reading corpus, which must not change without a recorded reason.
+- **Typed scalars are kept typed.**
+  Anything else the C round-trip test shows C writing with the wrong YAML type (a number as a string, or a string plain) is a C defect of the same kind and is fixed there.
+- **The C round-trip test** reads fixtures already in `ast_tester`; it adds none, and whatever it reads that the distribution tarball does not carry is either left out of the tarball run or the test is skipped there, as the C build's existing tests do (the tarball must not grow by the fixture corpus).
