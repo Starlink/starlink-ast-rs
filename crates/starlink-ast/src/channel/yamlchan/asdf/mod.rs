@@ -47,7 +47,7 @@ mod simple;
 mod values;
 mod write;
 
-use super::tree::key_map_values;
+use super::tree::{SOURCE_TEXT, key_map_values};
 use super::{YamlEncoding, read_error};
 use crate::constants::{MAX_YAML_MAPPING_NESTING, MAX_YAML_MAPPINGS, MAX_YAML_SIMPLIFIED_VALUES};
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -375,8 +375,10 @@ pub(super) fn yaml_to_ast(
 ) -> AstResult<AnyObject> {
     // C asks the KeyMap for each key by its index; the keys are taken here
     // once, in the order that gives, since each such request sorts them all.
+    // The entry holding the texts of the quoted scalars is not an Object of
+    // the document.
     for key in km.sorted_keys() {
-        if km.map_type(&key)? != AstType::Object {
+        if km.map_type(&key)? != AstType::Object || key == SOURCE_TEXT {
             continue;
         }
         let Some((_, subkms)) = km.entry_view(&key) else {

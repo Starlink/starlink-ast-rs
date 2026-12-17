@@ -22,6 +22,10 @@
 //! `.INF`, signed or not) are infinite doubles; quoted, they are strings, and
 //! `nan` and `inf` are strings, as YAML takes them to be.
 //! A quoted number is read as a number, although YAML takes it to be a string.
+//! The text of each quoted scalar that is the value of a mapping's item is
+//! also kept, in a KeyMap under [`SOURCE_TEXT`] in the mapping's KeyMap,
+//! keyed by the entry the value is stored in, so that a NATIVE Object can be
+//! read from the text written rather than from the value read.
 //! A sequence of numbers or of strings becomes a vector entry, a sequence of
 //! mappings a vector of KeyMaps, and any other sequence a KeyMap of its own.
 //! An anchor keeps a copy of the entry it names, under the anchor's name, and
@@ -76,6 +80,11 @@ pub(super) const SEQ_TYPE: &str = "<sequence>";
 /// The key under which a KeyMap being filled records the key last stored by
 /// [`put_into_key_map`].
 const PREVIOUS_KEY: &str = "PREVIOUS_KEY";
+
+/// The key under which the KeyMap of a YAML mapping holds the text of each of
+/// its quoted scalars, keyed by the entry holding the value read from it.
+// C: SOURCE_TEXT.
+pub(super) const SOURCE_TEXT: &str = "SOURCE_TEXT";
 
 /// The text of a bad value.
 // C: AST__BAD_STRING (keymap.h).
@@ -307,7 +316,43 @@ fn read_yaml_item(
     id: &str,
 ) -> AstResult<()> {
     let event = events.next()?;
-    read_yaml_event(events, state, event, km, id)
+    let text = match &event {
+        YamlEvent::Scalar {
+            value,
+            quoted: true,
+            ..
+        } => Some(value.clone()),
+        _ => None,
+    };
+    read_yaml_event(events, state, event, km, id)?;
+    match text {
+        Some(text) => store_source_text(km, &text),
+        None => Ok(()),
+    }
+}
+
+/// Keep `text`, the text of the quoted scalar whose value has just been stored
+/// in `km`, in the KeyMap under [`SOURCE_TEXT`] in `km`, under the key of the
+/// entry the value was stored in, unless a text is already kept for that key.
+// C: StoreSourceText (:14535).
+#[inline(never)]
+fn store_source_text(km: &mut KeyMap, text: &str) -> AstResult<()> {
+    let Some(key) = km.get_0c(PREVIOUS_KEY)? else {
+        return Ok(());
+    };
+    if !km.map_has_key(SOURCE_TEXT)? {
+        km.put_0a(
+            SOURCE_TEXT,
+            AnyObject::KeyMap(Box::new(KeyMap::new())),
+            None,
+        )?;
+    }
+    if let Some(AnyObject::KeyMap(texts)) = km.object_mut(SOURCE_TEXT) {
+        if !texts.map_has_key(&key)? {
+            texts.put_0c(&key, text, None)?;
+        }
+    }
+    Ok(())
 }
 
 /// Store under `id` in `km` the value that `event` starts, reading the rest of
@@ -742,8 +787,8 @@ fn count_copy(copied: &mut usize, km: &KeyMap, key: &str) -> AstResult<usize> {
 /// Otherwise it is stored as a new entry, under `id` if that is free and else
 /// under the first free key of `id%1%`, `id%2%`, ….
 // C: PutIntoKeyMap (:7481). As in C, the last key stored counts as made from
-// `id` if it is at least three bytes longer than `id`, has a `%` at the length
-// of `id` and ends with `%`, whatever it starts with. Finding a free key tries
+// `id` if it is at least three bytes longer than `id`, starts with `id`, has a
+// `%` at the length of `id` and ends with `%`. Finding a free key tries
 // each candidate in turn, so storing a key repeated n times is quadratic in n,
 // as in C.
 fn put_into_key_map(km: &mut KeyMap, id: &str, value: Value) -> AstResult<()> {
@@ -752,7 +797,11 @@ fn put_into_key_map(km: &mut KeyMap, id: &str, value: Value) -> AstResult<()> {
         Some(pkey) => {
             let (p, i) = (pkey.as_bytes(), id.as_bytes());
             // The length test comes first, so both indices are in range.
-            pkey != id && !(p.len() > i.len() + 2 && p[i.len()] == b'%' && p[p.len() - 1] == b'%')
+            pkey != id
+                && !(p.len() > i.len() + 2
+                    && p.starts_with(i)
+                    && p[i.len()] == b'%'
+                    && p[p.len() - 1] == b'%')
         }
         None => true,
     };
@@ -994,6 +1043,49 @@ f: .nan
         assert_eq!(km.map_type("e").unwrap(), AstType::Int);
         assert_eq!(km.get_0i("e").unwrap(), Some(-3));
         assert_eq!(km.get_0d("f").unwrap(), Some(BAD_VALUE));
+    }
+
+    #[test]
+    fn quoted_scalars_keep_their_text() {
+        // The text of each quoted scalar is kept beside the value read from
+        // it, keyed by the entry the value is in; a plain scalar's is not,
+        // and only the first text of an entry that becomes a vector is kept.
+        let (km, _) = tree_of(
+            "a: '1.0'
+b: 1.0
+c: \"2300.0\"
+d: 'text'
+c: '7'
+e: '3'
+e: '4'
+",
+        )
+        .unwrap();
+        assert_eq!(km.get_0d("a").unwrap(), Some(1.0));
+        let texts = sub(&km, SOURCE_TEXT);
+        assert_eq!(keys(texts).len(), 5);
+        for (key, text) in [
+            ("a", "1.0"),
+            ("c", "2300.0"),
+            ("d", "text"),
+            ("c%1%", "7"),
+            ("e", "3"),
+        ] {
+            assert_eq!(texts.get_0c(key).unwrap().as_deref(), Some(text), "{key}");
+        }
+        assert!(!texts.map_has_key("b").unwrap());
+        assert_eq!(km.get_1i("e").unwrap(), Some(vec![3, 4]));
+    }
+
+    #[test]
+    fn a_key_continues_only_its_own_renamed_entry() {
+        // `IsA%1%` is the second `IsA`; `SoR`, as long as `IsA`, is a new
+        // entry, not the next element of `IsA%1%`.
+        let (km, _) = tree_of("IsA: Object\nNaxes: 1\nIsA: Frame\nSoR: Bary\n").unwrap();
+        assert_eq!(keys(&km), ["IsA", "Naxes", "IsA%1%", "SoR"]);
+        assert_eq!(km.get_0c("IsA%1%").unwrap().as_deref(), Some("Frame"));
+        assert_eq!(km.map_length("IsA%1%").unwrap(), 1);
+        assert_eq!(km.get_0c("SoR").unwrap().as_deref(), Some("Bary"));
     }
 
     #[test]
