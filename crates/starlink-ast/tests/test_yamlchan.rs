@@ -34,10 +34,11 @@
 //!   with what C reads, and `divide` reads a document of the same transforms
 //!   written by hand.
 //! - The other writing tests are in `test_yamlchan_write`, by C name.
-//! - `test_native_encoding_roundtrip` waits for the NATIVE encoding.
+//! - `test_native_encoding_roundtrip` is `native_encoding_roundtrip`.
 //!
 //! C reads and writes files through SourceFile and SinkFile; these tests
-//! read from strings but for `copy_yamlchan`, which reads a file as C does.
+//! read from strings but for `copy_yamlchan` and `native_encoding_roundtrip`,
+//! which use files as C does.
 //!
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
@@ -1835,4 +1836,66 @@ fn copy_yamlchan() {
         assert!(chan.read().expect("read").is_some());
         drop(chan.clone());
     }
+}
+
+/// A file in the temporary directory, named for this process, removed when
+/// the value is dropped, so that a test that panics leaves no file behind.
+struct TempFile(std::path::PathBuf);
+
+impl TempFile {
+    fn new(name: &str) -> Self {
+        TempFile(std::env::temp_dir().join(format!("ast_yamlchan_{}_{name}", std::process::id())))
+    }
+
+    fn path(&self) -> &str {
+        self.0.to_str().expect("a UTF-8 path")
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// `test_native_encoding_roundtrip`: the FrameSet of `lsst_wcs.txt`, written
+/// in the NATIVE encoding and read back by the same YamlChan with
+/// YamlEncoding cleared, is equal to the FrameSet written, and the read
+/// sets YamlEncoding to NATIVE from the document's tags.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn native_encoding_roundtrip() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan/lsst_wcs.txt");
+    let text = std::fs::read_to_string(&fixture).expect("the fixture");
+    let Some(AnyObject::FrameSet(fs)) = NativeChannel::from_string(&text).read().expect("read")
+    else {
+        panic!("lsst_wcs.txt holds a FrameSet");
+    };
+
+    let mut chan = YamlChan::new();
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Native);
+    assert!(chan.test_yaml_encoding());
+
+    let temp = TempFile::new("nativetest.yaml");
+    let file = temp.path();
+    chan.set_sink_file(file);
+    assert_eq!(
+        chan.write(&AnyObject::FrameSet(fs.clone())).expect("write"),
+        1
+    );
+
+    chan.clear_yaml_encoding();
+    chan.clear_sink_file();
+    chan.set_source_file(file);
+    let back = chan.read();
+    chan.clear_source_file();
+    let Some(AnyObject::FrameSet(back)) = back.expect("read back") else {
+        panic!("the document holds a FrameSet");
+    };
+
+    assert!(Mapping::equal(&back, &fs));
+    assert!(chan.test_yaml_encoding());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Native);
 }
