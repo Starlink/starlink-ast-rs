@@ -23,10 +23,13 @@ use starlink_ast::classes::{class_is_a, class_parents};
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{Points, PointsMut};
 use starlink_ast::error::{AstResult, ErrorCode};
-use starlink_ast::frames::{FrameSet, SkyFrame, SkySystem};
+use starlink_ast::frames::{
+    BasicFrameBuilder, CmpFrame, FrameSet, SkyFrame, SkySystem, SpecFrame, SpecSystem,
+};
 use starlink_ast::mappings::{
     IntraFlags, IntraMap, IntraRegistry, IntraTransform, Mapping, UnitMap,
 };
+use starlink_ast::regions::CircleBuilder;
 use starlink_ast::{AnyObject, from_native_string_with};
 use std::sync::Arc;
 
@@ -250,6 +253,60 @@ fn cases_with_no_rust_value_still_differ() {
             "{name} {op:?} now matches C; remove it from NO_RUST_VALUE_EXCLUDED ({reason})"
         );
     }
+}
+
+/// A Region held as a Mapping is refused by name, for a set, a get, a test
+/// and a clear alike, rather than answered by the Mapping attributes alone,
+/// since a Region's attribute strings are not yet ported.
+#[test]
+fn a_region_as_a_mapping_is_refused_by_name() {
+    let circle = CircleBuilder::new(BasicFrameBuilder::new(2).build().unwrap(), vec![0.0, 0.0])
+        .unwrap()
+        .radius(1.0)
+        .build()
+        .unwrap();
+    let mut map: Box<dyn Mapping> = Box::new(circle);
+    let refused = |method: &str| {
+        (
+            ErrorCode::Badat,
+            format!("{method}: Attribute strings are not yet supported for a Circle."),
+        )
+    };
+    let err = map.set_attributes("Invert=1").unwrap_err();
+    assert_eq!((err.code(), err.message().to_string()), refused("astSet"));
+    let err = map.get_attribute("Nin").unwrap_err();
+    assert_eq!((err.code(), err.message().to_string()), refused("astGet"));
+    let err = map.test_attribute("Invert").unwrap_err();
+    assert_eq!((err.code(), err.message().to_string()), refused("astTest"));
+    let err = map.clear_attributes("Invert").unwrap_err();
+    assert_eq!((err.code(), err.message().to_string()), refused("astClear"));
+    assert!(!map.has_attribute("Nin"));
+}
+
+/// A CmpFrame held as a Mapping answers by name as it does held as a Frame,
+/// its Frame attributes included.
+#[test]
+fn a_cmpframe_as_a_mapping_keeps_its_frame_chain() {
+    let cmp = CmpFrame::new(
+        Box::new(SkyFrame::new(SkySystem::Icrs)),
+        Box::new(SpecFrame::new(SpecSystem::Freq)),
+    )
+    .unwrap();
+    let mut frame = cmp.clone();
+    let mut map: Box<dyn Mapping> = Box::new(cmp);
+    for name in ["Class", "System", "Label(1)", "Label(3)", "Naxes", "Nin"] {
+        assert_eq!(
+            map.get_attribute(name).unwrap(),
+            frame.get_attribute(name).unwrap(),
+            "{name}"
+        );
+    }
+    map.set_attributes("Label(3)=Frequency axis").unwrap();
+    assert_eq!(map.get_attribute("Label(3)").unwrap(), "Frequency axis");
+    assert!(map.test_attribute("Label(3)").unwrap());
+    map.clear_attributes("Label(3)").unwrap();
+    assert!(!map.test_attribute("Label(3)").unwrap());
+    assert!(map.has_attribute("System"));
 }
 
 #[test]
