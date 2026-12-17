@@ -3098,7 +3098,8 @@ A Native dump writes such a value as `2`, which the Channel reads as an integer,
 A YamlChan in the NATIVE encoding writes every double with a decimal point (`2.0`), so that YAML takes it to be a floating point value, and the Channel does not read `2.0` as an integer.
 This is why the NATIVE reader hands the Channel a plain scalar as its value spelled as the Channel writes one, rather than as its text in the document (see the resolved entry for 1244193a); with the text, 56 of the 1072 fixtures `testchanroundtrip` reads could not be read back.
 
-**Question for the maintainer:** should these items be written with `astWriteInt`, as the integers they are? The NATIVE writer would then write them as YAML integers and a NATIVE plain scalar could be read from its text; Native dumps would not change, since `%d` and `%.*g` spell an integer value alike.
+**Question for the maintainer:** should these items be written with `astWriteInt`, as the integers they are?
+The NATIVE writer would then write them as YAML integers and a NATIVE plain scalar could be read from its text; Native dumps would not change, since `%d` and `%.*g` spell an integer value alike.
 
 **Rust behavior (mirrors):** `PolyMap` (`polymap.rs`) and `GrismMap` (`grismmap.rs`) write these items as doubles, as C does, so their Native dumps match C's; the NATIVE reader, still to be ported, will follow C's rule for plain scalars.
 
@@ -4282,7 +4283,7 @@ Every corpus row reads as before, and the rejected rows `class-truncated-transfo
 
 ### RESOLVED (reference branch 9207be24): YamlChan appends the item after a NATIVE Object's second IsA to that IsA
 
-C location: `yamlchan.c` `PutIntoKeyMap` (:7481), at the reference branch a58d9e63.
+C location: `yamlchan.c` `PutIntoKeyMap` (:7419), at the reference branch a58d9e63.
 
 `PutIntoKeyMap` takes a key to continue the entry stored before it, as the next element of a YAML sequence, when that entry's key is the new key made unique with a `%n%` suffix.
 It tested only that the previous key had a `%` at the new key's length and ended with `%`, not that it started with the new key.
@@ -4304,11 +4305,13 @@ A double also lost the last digits that the KeyMap's conversion drops as roundin
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `1244193a`, not yet upstream.
 `ReadYAMLItem` keeps the text of each quoted scalar of a mapping in a `SOURCE_TEXT` KeyMap beside the values, and `GetNextData` gives a quoted item as that text, and a plain double with `AST__DBL_DIG` digits as the Channel writes one; every other plain scalar is given as before.
+`37b056e8` keeps a text only for an entry's first value, the value `GetNextData` gives, where `1244193a` kept the first quoted one.
 A plain scalar is not given as its text because of the open entry "PolyMap, ChebyMap and GrismMap write integer items as doubles".
 A numeric item written quoted, such as `'2'`, still reads as the number, and the ASDF reader reads the values it read before ("YamlChan reads a quoted number as a number" stays open).
-`testyamlchan.c` `test_native_quoted_text` pins it in C.
+`testyamlchan.c` `test_native_quoted_text` pins both in C.
 
-**Rust behavior (follows the fix, in part):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` keeps the text of each quoted scalar under `SOURCE_TEXT`, and `yaml_to_ast` passes over that entry; `yamlchan::tree::tests::quoted_scalars_keep_their_text` pins it. The NATIVE reader that gives the Channel these texts is still to be ported.
+**Rust behavior (follows the fix, in part):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` keeps the text of an entry's first value, if it is quoted, under `SOURCE_TEXT`, and `yaml_to_ast` passes over that entry; `yamlchan::tree::tests::quoted_scalars_keep_their_text` pins it.
+The NATIVE reader that gives the Channel these texts is still to be ported.
 
 ### RESOLVED (reference branch 91e1655f): YamlChan writes a NATIVE double without its last two digits
 
