@@ -41,6 +41,7 @@
 //! The YAML may nest mappings and sequences at most [`MAX_YAML_NESTING`]
 //! deep, and its anchors and aliases may copy at most [`MAX_YAML_COPIED_VALUES`]
 //! values in all; both limits are the port's own.
+//! The texts kept for quoted scalars count towards neither.
 
 // C: yamlchan.c ReadValues (:12151), ReadYAMLMapping (:12843), ReadYAMLItem
 // (:12776), ReadYAMLEvent (:12597), ReadYAMLSequence (:12948), ReadYAMLAlias
@@ -900,14 +901,23 @@ fn values_extent(nvalue: usize, key_maps: &[&KeyMap], limit: usize) -> Extent {
 }
 
 /// The [`Extent`] of every entry of `km`, its depth counting `km` itself.
+/// The texts [`store_source_text`] keeps in `km` are not counted, so that
+/// they change neither which documents the limits admit nor what they
+/// measure.
 fn key_map_extent(km: &KeyMap, limit: usize) -> Extent {
     let mut extent = Extent {
         values: 0,
         depth: 0,
     };
+    let texts = source_texts(km);
     for (nvalue, key_maps) in km.entry_views() {
         if extent.values > limit {
             break;
+        }
+        if let (Some(texts), 1, [held]) = (texts, nvalue, key_maps.as_slice())
+            && std::ptr::eq(texts, *held)
+        {
+            continue;
         }
         let inner = values_extent(nvalue, &key_maps, limit - extent.values);
         extent.values += inner.values;
@@ -915,6 +925,29 @@ fn key_map_extent(km: &KeyMap, limit: usize) -> Extent {
     }
     extent.depth += 1;
     extent
+}
+
+/// The KeyMap of texts [`store_source_text`] keeps in `km`: the entry
+/// [`SOURCE_TEXT`] of `km`, if it is one KeyMap each of whose entries is one
+/// string under a key of `km`.
+/// A KeyMap a document gives under that key of its own is one only if it has
+/// that form, so it holds no more values than `km` has entries.
+fn source_texts(km: &KeyMap) -> Option<&KeyMap> {
+    let Some(AnyObject::KeyMap(texts)) = km.object(SOURCE_TEXT) else {
+        return None;
+    };
+    if km.entry_view(SOURCE_TEXT)?.0 != 1 {
+        return None;
+    }
+    let is_text = |key: &str| -> AstResult<bool> {
+        Ok(texts.map_type(key)? == AstType::String
+            && texts.map_length(key)? == 1
+            && km.map_has_key(key)?)
+    };
+    texts
+        .unordered_keys()
+        .all(|key| is_text(key).unwrap_or(false))
+        .then_some(texts.as_ref())
 }
 
 #[cfg(test)]
@@ -1623,6 +1656,46 @@ d: *s1
                 "astRead(YamlChan): YAML nested more than {MAX_YAML_NESTING} deep cannot be read."
             )
         );
+    }
+
+    #[test]
+    fn kept_texts_count_towards_no_limit() {
+        // The texts kept for quoted scalars add neither a level nor values
+        // to what an alias copies, so quoting a value changes neither which
+        // documents are read nor what they count.
+        let quoted = aliased_at(1).replace("a: 1\n", "a: '1'\n");
+        assert_ne!(quoted, aliased_at(1));
+        let (km, quoted_state) = tree_of(&quoted).unwrap();
+        let mut deepest = sub(&km, "c");
+        for _ in 1..ANCHORED_DEPTH {
+            deepest = sub(deepest, "a");
+        }
+        assert!(deepest.map_has_key(SOURCE_TEXT).unwrap());
+        let (_, state) = tree_of(&aliased_at(1)).unwrap();
+        assert_eq!(quoted_state.copied_values, state.copied_values);
+
+        let values = |entries: &str| {
+            let text = format!("a: &a\n{entries}b: *a\n");
+            tree_of(&text).unwrap().1.copied_values
+        };
+        assert_eq!(
+            values("  x: '1'\n  y: 'two'\n  z: 3\n"),
+            values("  x: 1\n  y: two\n  z: 3\n")
+        );
+    }
+
+    #[test]
+    fn an_item_of_a_documents_own_named_source_text_counts() {
+        // A mapping a document gives under SOURCE_TEXT holds no kept texts
+        // unless it has their form, so its values are counted.
+        let values = |entries: &str| {
+            let text = format!("a: &a\n{entries}b: *a\n");
+            tree_of(&text).unwrap().1.copied_values
+        };
+        let plain = values("  x: 1\n  SOURCE_TEXT: 1\n");
+        assert!(values("  x: 1\n  SOURCE_TEXT:\n    y: '1'\n") > plain);
+        assert!(values("  x: 1\n  SOURCE_TEXT:\n    x: [1, 2]\n") > plain);
+        assert!(values("  x: 1\n  SOURCE_TEXT:\n    x: [a]\n    y: b\n") > plain);
     }
 
     #[test]
