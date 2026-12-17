@@ -113,6 +113,46 @@ static const struct acase cases[] = {
       SEE( "LutInterp" ), SEE( "LutEpsilon" ),
       SEE( "Nout" ), SEE( "TranInverse" ), GET( "Class" ), SET( "Zoom=2" ),
    } },
+#define POLY_OPS \
+      SEE( "IterInverse" ), CYCLE( "IterInverse", "IterInverse=0" ), \
+      SET( "IterInverse=7" ), SEE( "IterInverse" ), SET( "IterInverse=x" ), \
+      SEE( "NiterInverse" ), CYCLE( "NiterInverse", "NiterInverse=9" ), \
+      SET( "NiterInverse=-1" ), SEE( "NiterInverse" ), SET( "NiterInverse=0" ), \
+      SEE( "NiterInverse" ), SET( "NiterInverse=2.5" ), \
+      SEE( "TolInverse" ), CYCLE( "TolInverse", "TolInverse=1.0E-9" ), \
+      SET( "TolInverse=0" ), SET( "TolInverse=-2.5" ), SET( "TolInverse=nan" ), \
+      SET( "TolInverse=inf" ), SEE( "TolInverse" ), \
+      CLEAR( "IterInverse,NiterInverse,TolInverse" ), SEE( "IterInverse" ), \
+      SEE( "NiterInverse" ), SEE( "TolInverse" ), SEE( "TranInverse" ), \
+      GET( "Class" ), SET( "Zoom=2" )
+   { "polymap", "polymap", { POLY_OPS } },
+   { "polymap_both", "polymap_both", { POLY_OPS } },
+   { "polymap_2_1", "polymap_2_1", {
+      SEE( "IterInverse" ), SET( "IterInverse=1" ), SEE( "IterInverse" ),
+      SET( "IterInverse=0" ), SEE( "IterInverse" ),
+   } },
+   { "chebymap", "chebymap", { POLY_OPS } },
+   { "chebymap_both", "chebymap_both", { POLY_OPS } },
+   { "sphmap", "sphmap", {
+      SEE( "UnitRadius" ), CYCLE( "UnitRadius", "UnitRadius=1" ),
+      SET( "UnitRadius=-3" ), SEE( "UnitRadius" ), SET( "UnitRadius=0" ),
+      SEE( "UnitRadius" ), SET( "UnitRadius=yes" ),
+      SEE( "PolarLong" ), CYCLE( "PolarLong", "PolarLong=1.25" ),
+      SET( " polarlong = -7.5e1 " ), SEE( "PolarLong" ), SET( "PolarLong=" ),
+      CLEAR( "UnitRadius,PolarLong" ), SEE( "UnitRadius" ), SEE( "PolarLong" ),
+      SEE( "Nin" ), SEE( "Nout" ), GET( "Class" ), SET( "Zoom=2" ),
+   } },
+/* An unset Seed reads as a value chosen at random, so it is only tested. */
+   { "mathmap", "mathmap", {
+      SEE( "SimpFI" ), CYCLE( "SimpFI", "SimpFI=1" ), SET( "SimpFI=-4" ),
+      SEE( "SimpFI" ), SET( "SimpFI=0" ), SEE( "SimpFI" ),
+      SEE( "SimpIF" ), CYCLE( "SimpIF", "SimpIF=1" ), SET( "SimpIF=12" ),
+      SEE( "SimpIF" ), SET( "SimpIF=1.0" ),
+      TEST( "Seed" ), SET( "Seed=1234" ), SEE( "Seed" ), SET( "Seed=-99" ),
+      SEE( "Seed" ), SET( "Seed=x" ), CLEAR( "Seed" ), TEST( "Seed" ),
+      CLEAR( "SimpFI,SimpIF" ), SEE( "SimpFI" ), SEE( "SimpIF" ),
+      SEE( "TranInverse" ), GET( "Class" ), SET( "Zoom=2" ),
+   } },
 };
 
 static AstObject *make( const char *id ) {
@@ -142,6 +182,36 @@ static AstObject *make( const char *id ) {
    if( !strcmp( id, "lutmap" ) ) {
       double lut[ 5 ] = { 1.0, 2.0, 4.0, 8.0, 16.0 };
       return (AstObject *) astLutMap( 5, lut, 0.0, 1.0, " " );
+   }
+   if( !strcmp( id, "polymap" ) ) {
+      double f[ 8 ] = { 1.0, 1, 1, 0,  1.0, 2, 0, 1 };
+      return (AstObject *) astPolyMap( 2, 2, 2, f, 0, NULL, " " );
+   }
+   if( !strcmp( id, "polymap_both" ) ) {
+      double f[ 8 ] = { 1.0, 1, 1, 0,  1.0, 2, 0, 1 };
+      return (AstObject *) astPolyMap( 2, 2, 2, f, 2, f, " " );
+   }
+   if( !strcmp( id, "polymap_2_1" ) ) {
+      double f[ 8 ] = { 1.0, 1, 1, 0,  1.0, 1, 0, 1 };
+      return (AstObject *) astPolyMap( 2, 1, 2, f, 0, NULL, " " );
+   }
+   if( !strcmp( id, "chebymap" ) ) {
+      double f[ 12 ] = { 1.0, 1, 1, 0,  1.0, 2, 0, 1,  0.25, 2, 1, 1 };
+      double lf[ 2 ] = { 0.0, -1.0 }, uf[ 2 ] = { 1.0, 2.0 };
+      return (AstObject *) astChebyMap( 2, 2, 3, f, 0, NULL, lf, uf, NULL,
+                                        NULL, " " );
+   }
+   if( !strcmp( id, "chebymap_both" ) ) {
+      double f[ 8 ] = { 1.0, 1, 1, 0,  1.0, 2, 0, 1 };
+      double lf[ 2 ] = { 0.0, -1.0 }, uf[ 2 ] = { 1.0, 2.0 };
+      return (AstObject *) astChebyMap( 2, 2, 2, f, 2, f, lf, uf, lf, uf,
+                                        " " );
+   }
+   if( !strcmp( id, "sphmap" ) ) return (AstObject *) astSphMap( " " );
+   if( !strcmp( id, "mathmap" ) ) {
+      const char *fwd[ 2 ] = { "r=sqrt(x*x+y*y)", "theta=atan2(y,x)" };
+      const char *inv[ 2 ] = { "x=r*cos(theta)", "y=r*sin(theta)" };
+      return (AstObject *) astMathMap( 2, 2, 2, fwd, 2, inv, " " );
    }
    if( !strcmp( id, "shiftmap_inverted" ) ) {
       AstShiftMap *map = astShiftMap( 2, shifts, " " );

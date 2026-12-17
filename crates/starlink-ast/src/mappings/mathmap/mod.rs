@@ -587,6 +587,26 @@ impl MathMap {
 }
 
 impl Mapping for MathMap {
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::mathmap_set(self, setting)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::mapping_classes::mathmap_get(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::mapping_classes::mathmap_test(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::mathmap_clear(self, name)
+    }
+
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
     }
