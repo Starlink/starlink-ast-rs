@@ -8,10 +8,14 @@
 // C: SetAttrib, GetAttrib, TestAttrib and ClearAttrib in each class's file.
 
 use super::mapping::{real_mapping_clear, real_mapping_get, real_mapping_set, real_mapping_test};
-use super::{axis_double_value, axis_name, double_value, fmt_double, fmt_int, int_value};
+use super::{
+    axis_double_value, axis_name, double_value, fmt_double, fmt_int, int_value, is_read_only,
+    read_only_clear, read_only_set,
+};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::{
-    ChebyMap, GrismMap, LutInterp, LutMap, Mapping, MathMap, PcdMap, PolyMap, SphMap, ZoomMap,
+    ChebyMap, GrismMap, LutInterp, LutMap, Mapping, MathMap, PcdMap, PolyMap, SphMap, SplineMap,
+    ZoomMap,
 };
 
 // ---------------------------------------------------------------------------
@@ -485,6 +489,74 @@ pub(crate) fn grismmap_clear(map: &mut GrismMap, name: &str) -> AstResult<()> {
         "grismm" => map.clear_grism_m(),
         "grismeps" => map.clear_grism_eps(),
         "grismtheta" => map.clear_grism_theta(),
+        _ => return real_mapping_clear(map, name),
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// SplineMap
+// C: splinemap.c.
+// ---------------------------------------------------------------------------
+
+/// SplineMap's read-only attributes: the orders and coefficient counts.
+const SPLINE_READ_ONLY: [&str; 4] = ["splinekx", "splineky", "splinenx", "splineny"];
+
+/// SplineMap's `SetAttrib`. `OutUnit` is set from any integer, non-zero being
+/// true.
+pub(crate) fn splinemap_set(map: &mut SplineMap, setting: &str) -> AstResult<()> {
+    if let Some(niter) = int_value(setting, "invniter") {
+        map.set_inv_niter(niter);
+    } else if let Some(tol) = double_value(setting, "invtol") {
+        map.set_inv_tol(tol);
+    } else if let Some(unit) = int_value(setting, "outunit") {
+        map.set_out_unit(unit != 0);
+    } else if SPLINE_READ_ONLY
+        .iter()
+        .any(|name| is_read_only(setting, name))
+    {
+        return Err(read_only_set(setting, "SplineMap"));
+    } else {
+        return real_mapping_set(map, setting);
+    }
+    Ok(())
+}
+
+/// SplineMap's `GetAttrib`.
+pub(crate) fn splinemap_get(map: &SplineMap, name: &str) -> AstResult<String> {
+    let value = match name {
+        "invniter" => map.inv_niter(),
+        "invtol" => return Ok(fmt_double(map.inv_tol())),
+        "outunit" => i32::from(map.out_unit()),
+        "splinekx" => map.kx() as i32,
+        "splineky" => map.ky() as i32,
+        "splinenx" => map.nx() as i32,
+        "splineny" => map.ny() as i32,
+        _ => return real_mapping_get(map, name),
+    };
+    Ok(fmt_int(value))
+}
+
+/// SplineMap's `TestAttrib`; a read-only attribute is never set.
+pub(crate) fn splinemap_test(map: &SplineMap, name: &str) -> AstResult<bool> {
+    match name {
+        "invniter" => Ok(map.test_inv_niter()),
+        "invtol" => Ok(map.test_inv_tol()),
+        "outunit" => Ok(map.test_out_unit()),
+        _ if SPLINE_READ_ONLY.contains(&name) => Ok(false),
+        _ => real_mapping_test(map, name),
+    }
+}
+
+/// SplineMap's `ClearAttrib`.
+pub(crate) fn splinemap_clear(map: &mut SplineMap, name: &str) -> AstResult<()> {
+    match name {
+        "invniter" => map.clear_inv_niter(),
+        "invtol" => map.clear_inv_tol(),
+        "outunit" => map.clear_out_unit(),
+        _ if SPLINE_READ_ONLY.contains(&name) => {
+            return Err(read_only_clear(name, "SplineMap"));
+        }
         _ => return real_mapping_clear(map, name),
     }
     Ok(())

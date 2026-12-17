@@ -16,7 +16,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 - `starlink-ast`: `Attributes` for a `dyn Mapping`, so a Mapping's attributes can be set, read, tested and cleared by name as a Frame's are: the Mapping attributes `Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`, `TranForward` and `TranInverse`, and `Class`, `ID`, `Ident` and `UseDefs`, with the C library's values and errors.
   A FrameSet, a Plot or a CmpFrame held as a `dyn Mapping` answers with its Frame attributes, as held as a `dyn Frame`; a Region's attributes cannot yet be reached.
   A Mapping stores no `UseDefs`: it reads as 1 and unset, and setting or clearing it is an error.
-  The classes' own attributes are reached too, with the C library's values and errors: a ZoomMap's `Zoom`, a LutMap's `LutInterp` and `LutEpsilon`, a PolyMap's and a ChebyMap's `IterInverse`, `NiterInverse` and `TolInverse`, a SphMap's `UnitRadius` and `PolarLong`, a MathMap's `Seed`, `SimpFI` and `SimpIF`, a PcdMap's `Disco` and `PcdCen`, and a GrismMap's eight `Grism` attributes.
+  The classes' own attributes are reached too, with the C library's values and errors: a ZoomMap's `Zoom`, a LutMap's `LutInterp` and `LutEpsilon`, a PolyMap's and a ChebyMap's `IterInverse`, `NiterInverse` and `TolInverse`, a SphMap's `UnitRadius` and `PolarLong`, a MathMap's `Seed`, `SimpFI` and `SimpIF`, a PcdMap's `Disco` and `PcdCen`, a GrismMap's eight `Grism` attributes, and a SplineMap's `InvNiter`, `InvTol` and `OutUnit`, with its read-only `SplineKx`, `SplineKy`, `SplineNx` and `SplineNy`.
 - `starlink-ast`: `AnyObject::from_frame`, which wraps a `dyn Frame` in its variant, as `AnyObject::from_mapping` wraps a `dyn Mapping`.
 - `starlink-ast`: `ErrorCode::c_name`, the name of an error code's C constant, such as `AST__BADIN`.
 - `starlink-ast`: `YamlChan`, a Channel for YAML, with the `YamlEncoding`, `VerboseRead` and `PreserveName` attributes (`YamlChan::yaml_encoding`, `verbose_read` and `preserve_name`, with their `set_`, `test_` and `clear_` forms) and the `YamlEncoding` enum.
@@ -154,6 +154,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Changed
 
+- `starlink-ast`: `SplineMap::inv_niter` and `set_inv_niter` use an `i32`, as the C library does: a count of zero or less makes no iterations, and a Native dump's negative `NiterInv` is kept rather than read as 0.
 - `starlink-ast`: `PcdMap::set_pcd_cen` given an axis other than 1 or 2 fails with the C library's message, as `test_pcd_cen` and `clear_pcd_cen` already did.
 - `starlink-ast`: every Mapping's transform, rate and the merges of terms in a simplification treat an infinite coordinate, shift, scale, matrix element or constant as a number, as the C library does, where they made it bad; a coordinate is bad if it is `BAD_VALUE` or NaN, and a NaN result, such as infinity less infinity or infinity times zero, is bad.
   Where the C library itself takes a non-finite value to be bad (a WinMap's corners, a MatrixMap's or LutMap's elements when it is made, the results of a SpecMap or DssMap), so does the port.
