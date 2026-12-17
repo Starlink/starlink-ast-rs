@@ -55,7 +55,7 @@ const DOC_WARNINGS_EXCLUDED: &[(&str, &str)] = &[(
     "C loads the WinMap as it reads the CmpMap's MapB and warns of the Nin \
      the WinMap left unread before the CmpMap's loader fails; the port \
      reads the whole description before loading it, and reports no unread \
-     item after a loader fails (PLAN.md section 1, the order of the errors \
+     item after a loader fails (PLAN.md section 5, the order of the errors \
      of a corrupt dump)",
 )];
 

@@ -208,6 +208,8 @@
 //! `IsA` entry.
 //! Strings are quoted and numbers plain, a double written with every
 //! significant digit.
+//! As in a Native dump, an infinite value is written though a read refuses
+//! it, and negative zero is written as zero.
 //! YAML has no comments, so a default value a Native dump writes as a
 //! comment is not written, and the [Comment](ChannelConfig::comment)
 //! attribute has no effect; [Full](ChannelConfig::full) decides which `IsA`
@@ -435,7 +437,9 @@ pub enum YamlEncoding {
     /// read.
     Asdf,
     /// The AST Native format: the Native dump of any Object, as YAML, which
-    /// reads back to the same Object.
+    /// reads back to an Object with the same Native dump.
+    /// As in a Native dump, an infinite value is written but cannot be read
+    /// back, and negative zero is written as zero.
     Native,
 }
 

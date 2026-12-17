@@ -221,6 +221,9 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan reads at most ten rows of ten values merging a scaling into an `affine`](#yamlchan-reads-at-most-ten-rows-of-ten-values-merging-a-scaling-into-an-affine)
 - [YamlChan keeps its marks in the public Proxy slot of the Objects it writes](#yamlchan-keeps-its-marks-in-the-public-proxy-slot-of-the-objects-it-writes)
 - [PolyMap, ChebyMap and GrismMap write integer items as doubles](#polymap-chebymap-and-grismmap-write-integer-items-as-doubles)
+- [A Channel writes an infinite double that no Channel reads back](#a-channel-writes-an-infinite-double-that-no-channel-reads-back)
+- [YamlChan reports a document whose root mapping is the tagged Object as an unknown formatting system](#yamlchan-reports-a-document-whose-root-mapping-is-the-tagged-object-as-an-unknown-formatting-system)
+- [YamlChan refuses an empty YAML stream as a parse error](#yamlchan-refuses-an-empty-yaml-stream-as-a-parse-error)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
@@ -3107,6 +3110,41 @@ The NATIVE writer would then write them as YAML integers and a NATIVE plain scal
 
 **Rust behavior (mirrors):** `PolyMap` (`polymap.rs`) and `GrismMap` (`grismmap.rs`) write these items as doubles, as C does, so their Native dumps match C's; the NATIVE reader (`item_text` in `crates/starlink-ast/src/channel/yamlchan/native/read.rs`) follows C's rule for plain scalars, and the oracle cases `polymap-integer-items` and `grismmap-integer-item` of `test_yamlchan_native` read these items back.
 
+### A Channel writes an infinite double that no Channel reads back
+
+C location: `channel.c` `WriteDouble` (:4463, the format at :4587) and `ReadDouble` (:2989, the test at :3083-3089), at the reference branch fb22aae3.
+
+`WriteDouble` formats a double with `%.*g`, so an infinite value is written `inf` or `-inf`, and `ReadDouble` refuses any value that is not finite with `AST__BADIN`, "Illegal double precision floating point value "inf" read for "sft1"."
+So an Object holding an infinite double, such as a ShiftMap with an infinite shift, is written by a Native Channel and cannot be read back.
+A YamlChan in the NATIVE encoding writes the value as `.inf` or `-.inf`, as YAML spells it, reads it back as the text `inf`, and gives the same error; the NATIVE oracle's `write-read-error` case `double-infinite` and its document case `double-infinite-items` hold it.
+
+**Question for the maintainer:** should a Channel read back the infinite values it writes, or refuse to write them?
+
+**Rust behavior (mirrors C):** the Native writer (`format_double_g` in `crates/starlink-ast/src/serial/native_write.rs`) writes `inf` and `-inf`, and `Node::get_double` (`serial/node.rs`) gives C's error; `test_yamlchan_native` compares both oracle cases with C.
+
+### YamlChan reports a document whose root mapping is the tagged Object as an unknown formatting system
+
+C location: `yamlchan.c` `ReadValues` (:12227-12236), `ReadYAMLEvent` (:12651-12667) and `YamlToAst` (:21257-21261), with the YamlEncoding setter (:21482), at the reference branch fb22aae3.
+
+`ReadYAMLEvent` sets the encoding a read detects from the tag of each mapping it meets as a value, but `ReadValues` reads the document's root mapping without looking at its tag.
+A document whose root mapping is itself the tagged Object, such as `--- !ZoomMap` followed by its items, therefore detects no encoding, and with YamlEncoding unset `YamlToAst` sets the attribute to the unknown value, which the setter reports as `AST__BADAT`, "astSetYamlEncoding: Unknown YAML formatting system -1 supplied."
+C writes no such document; the NATIVE oracle's document cases `root-tagged` and `truncated-at-tag` hold it.
+
+**Question for the maintainer:** should the root mapping's tag count towards the detected encoding, or should a document with no recognized tag be reported in terms of the document rather than of an attribute setting?
+
+**Rust behavior (mirrors C):** `YamlChan::read_object` (`crates/starlink-ast/src/channel/yamlchan/mod.rs`) gives C's error when no encoding was detected and YamlEncoding is unset.
+
+### YamlChan refuses an empty YAML stream as a parse error
+
+C location: `yamlchan.c` `ReadValues` (:12213-12221), at the reference branch fb22aae3.
+
+`ReadValues` requires a document-start event after the stream start, so an empty source, which is a valid YAML stream of no documents, fails with `AST__YAML`, "astRead(YamlChan): Cannot interpret the supplied YAML text: expected a document-start event.", where a document holding no Object fails with `AST__NOTMP`.
+The NATIVE oracle's document case `empty-stream` holds it.
+
+**Question for the maintainer:** should an empty stream be reported as no Object found (`AST__NOTMP`), or give no Object and no error, as a Native Channel does at the end of its input?
+
+**Rust behavior (mirrors C):** `read_values` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` gives C's error.
+
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 
 C location: `plot.c`, the curve drawer's break detection (`Crv`, which stops at `CRV_MXBRK` breaks), reached from `astGrid` in `ast_tester/testgridgeom.c`, at upstream 4202290b.
@@ -4322,7 +4360,7 @@ The NATIVE reader (`item_text` in `crates/starlink-ast/src/channel/yamlchan/nati
 C location: `yamlchan.c` `FmtDouble` (:3766), `StoreYaml0D` (:14978) and `WriteDouble` (:19844), at the reference branch 91e1655f.
 
 `FmtDouble` drops the last two of the `AST__DBL_DIG` significant digits as rounding error when that makes the value 10 or more characters shorter, and the NATIVE encoding used it as the ASDF writer does, so `0.50000000000000011` was written `0.5` and read back as another double.
-`testchanroundtrip` found it in 55 fixtures.
+`testchanroundtrip` found 55 fixtures whose doubles lost their last digits; this fix makes 50 of them read back, and the reader's full-precision spelling of a plain double (`1244193a`) the other five.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `91e1655f`, not yet upstream: `FmtDouble` and `StoreYaml0D` take an `exact` argument, which `WriteDouble` sets for the NATIVE encoding; ASDF documents are written as before.
 `testyamlchan.c` `test_native_double_digits` pins both.
@@ -4353,6 +4391,9 @@ The NATIVE oracle's document case `scalar-item-mapping` found it.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `f1061cc8`, not yet upstream: such an item is refused with `AST__BADIN`, "astRead(YamlChan): The value of "zoom" is a YAML mapping or sequence that is not tagged as an AST Object.", naming the item in lower case as the Channel's own messages do.
 `testyamlchan.c` `test_native_untagged_object` pins both kinds of item.
+
+**Question for the maintainer:** the message is new text, written for the fix; is its wording what the maintainer wants?
+The port copies it, so a change of wording is a recapture of the case and a change to the port's text.
 
 **Rust behavior (follows the fix):** the NATIVE reader (`crates/starlink-ast/src/channel/yamlchan/native/read.rs`) gives C's error; the oracle case `scalar-item-mapping` of `test_yamlchan_native` pins it.
 

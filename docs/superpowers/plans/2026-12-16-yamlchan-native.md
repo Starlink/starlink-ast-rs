@@ -33,7 +33,7 @@ C citations are `reference/starlink-ast/src/yamlchan.c` at pin `a58d9e63`; a tas
 ## Review Focus
 
 - A string item whose text looks like a number, a boolean or a YAML null (`1.0`, `0x10`, `true`, `~`, empty) must come back as the same text: Task 1 (C test and capture case), Task 4 (`strings_that_look_typed_keep_their_text`).
-- A double must come back with the same bits, including `AST__BAD`, the largest and smallest magnitudes and a negative zero: Task 2 capture cases, Task 5 round trip.
+- A finite double must come back with the same bits, including `AST__BAD` and the largest and smallest magnitudes, as in C; a negative zero is written as zero and an infinity is written but refused on reading, as in a Native dump: Task 2 capture cases, Task 5 round trip.
 - A NATIVE document read with `YamlEncoding` unset, and an ASDF document read with `YamlEncoding=NATIVE`, must give C's result (the default from the tags; no Object and C's error or none): Task 4 (`encoding_selects_what_is_read`).
 - A document holding something before the Object (a scalar, a sequence, an untagged mapping) or two Objects must read as C reads it, not fail: Task 2 hand-written documents, Task 4.
 - An Object nested to the Native reader's limit must write and read back, and one level more must fail with the reader's limit error, not a stack overflow: Task 5 (`test_nesting_limits.rs`).

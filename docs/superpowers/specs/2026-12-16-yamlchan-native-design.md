@@ -3,6 +3,24 @@
 Project 3 of the three in [`2026-12-11-yamlchan-design.md`](2026-12-11-yamlchan-design.md), which this document sits under and does not repeat.
 C citations are `reference/starlink-ast/src/yamlchan.c` at pin `a58d9e63`.
 
+Revision, 2026-12-16, after the build; the text below is otherwise left as approved.
+The C round-trip test (`ast_tester/testchanroundtrip.c`, `1b2e691f`) found no XmlChan failure among the 1072 Native fixtures and 75 YamlChan failures in three groups: 19 lost the item after an Object's second `IsA`, which the reading layer appended to that `IsA` (fixed in `9207be24`); 55 lost the last digits of a double, which the writer dropped as rounding error; and one string that looks like a number, `2300.0`, came back as `2300`.
+The fix first decided, handing the Channel every scalar's source text, quoted or not, broke 56 fixtures that C read before: PolyMap and ChebyMap write their powers (`PF`, `PI`) and GrismMap its order (`GrmM`) as doubles and read them as integers, and the writer spells a double `2.0`, which the Channel does not read as an integer.
+So the rule under "Decided by the user" replaced it, with the user's intent kept: a quoted scalar gives its text and a plain one its value spelled at full precision (`1244193a`, with `37b056e8` keeping the text of an item's first value only), and the NATIVE writer writes every significant digit (`91e1655f`); the integer items are a question for the maintainer.
+C's test then passes every fixture with an empty expected-failure table.
+The C capture found three more defects, fixed in C: a crash loading a YamlChan dump with a long item name (`97075067`), a crash on an untagged mapping as an item's value, now `AST__BADIN` (`f1061cc8`), and a 64-bit integer above an `int` read as a double (`fb22aae3`); `2fcc107d` corrects the test's report.
+The pin is `fb22aae3`.
+Both open points are settled: C reads back the duplicate item name (`Inv` of a RateMap, case `duplicate-name-ratemap`), and a double survives the round trip bit for bit once `91e1655f` writes all its digits.
+The reader feeds the Channel's own Native reader the items it decodes, as C's `GetNextData` does, rather than building a `Node` of its own, since C reports some errors partway through an Object; under "Reading", an item's value is no longer always `astMapGet0C`'s string.
+A NATIVE document is one mapping deeper than its Objects, so `MAX_YAML_NESTING` refuses Objects nested past `MAX_NATIVE_NESTING` before the Native reader's own limit can, and that limit, named under "Constraints", is not reached through a YamlChan.
+The port reads a whole Object before loading it, where C loads each class's part as it reaches it, so the oracle case `truncated-in-object` gives C's error but not the warning C gives for an item a nested Object left; it is excluded from the warnings comparison alone (`DOC_WARNINGS_EXCLUDED`), the only exclusion of the project, and the work is the `PLAN.md` row on the order of the errors of a corrupt dump.
+
+Revision, 2026-12-16, after the final review; the revision above is otherwise left as it was written.
+Of the 55 failures that lost the last digits of a double, `91e1655f` fixed 50; the other five, with the string `2300.0`, were the six that `1244193a` fixed, so 75 is 19, 6 and 50.
+A double survives the round trip bit for bit only if it is finite and not a negative zero: as in a Native dump, an infinite value is written but refused on reading, and a negative zero is written as zero.
+The review found a crash and a regression in C, both fixed on the reference branch: an item named `IsA` or `End` whose value is an Object crashed `ReadClassData` (`b224219e`), and a mapping with an item of its own named `SOURCE_TEXT` and a quoted scalar failed to read, ASDF documents too, since `1244193a` (`ebe5f3ce`).
+The pin is `f5ba2a05`.
+
 ## Intent
 
 A YamlChan whose `YamlEncoding` is `NATIVE` writes any AST Object as YAML and reads it back, giving the bytes and the Objects the C library gives when built with libyaml.

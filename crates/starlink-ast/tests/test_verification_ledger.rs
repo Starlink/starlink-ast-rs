@@ -804,7 +804,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          compared: truncated-in-object, whose CmpMap loader fails after C has \
          loaded its WinMap and warned of the item the WinMap left; the port \
          loads a whole description and reports nothing after a loader fails \
-         (PLAN.md section 1, the order of the errors of a corrupt dump). Gated by \
+         (PLAN.md section 5, the order of the errors of a corrupt dump). Gated by \
          excluded_document_warnings_still_differ",
     ),
     (
