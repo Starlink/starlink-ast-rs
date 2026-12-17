@@ -2,7 +2,7 @@
 
 The port of the YamlChan ASDF writer was compared with the C library case by case (`crates/starlink-ast/tests/yamlchan_write_oracle/`), and every document C wrote for a FrameSet was read back by C; C's reader reads only a `wcs`, so a document written for a Frame or a Mapping alone cannot be read back.
 Each defect that comparison found in C was fixed on the reference branch, in the 57 commits `ef9e3c8f..a58d9e63` of `reference/starlink-ast`, and the port follows each.
-The port of the NATIVE encoding added the nine commits `a58d9e63..fb22aae3`, listed under "NATIVE encoding fixes".
+The port of the NATIVE encoding added the thirteen commits `a58d9e63..f5ba2a05`, listed under "NATIVE encoding fixes".
 This note lists them for the maintainer, grouped by what they change, one line each.
 The entries of `docs/issues/c-library-quirks.md` named after a commit hold the details: the C location, what was observed and the test that holds it.
 The defects still open, each with a question for the maintainer, are the YamlChan entries in the first section of that file; the ones that most need a decision are listed below.
@@ -129,10 +129,14 @@ The NATIVE oracle (`crates/starlink-ast/tests/yamlchan_native_oracle/`), which r
 - `f1061cc8` Refuse an untagged mapping as the value of a NATIVE item: a mapping with no AST tag where an item's value was expected crashed the read.
 - `fb22aae3` Read a NATIVE 64-bit integer item from its text: an integer too large for an int was read as a double, so a KeyMap's int64 above 2^53 lost its last digits and one near the limits could not be read.
 
-The final review of the port found another crash and a regression, fixed in two commits each with a news fragment and checks in `ast_tester/`, and a news fragment to correct:
+The final review of the port found another crash and a regression, fixed in the first two commits below, each with a news fragment and checks in `ast_tester/`, and two commits that change no result:
 
 - `b224219e` Read an IsA or End item holding an Object as an Object item: an item named `IsA` or `End` whose value is an Object, in Native text or a NATIVE document, crashed `ReadClassData` (`channel.c`); a test in `testchannel.c` and `test_native_isa_end_object` in `testyamlchan.c`.
-The port follows them all: its reading layer follows `9207be24`, keeps the text of quoted scalars as `1244193a` and `37b056e8` do and that of a large plain integer as `fb22aae3` does, its NATIVE writer writes every digit as `91e1655f` does, and its NATIVE reader refuses an untagged item as `f1061cc8` does.
+- `ebe5f3ce` Read a document with an item named SOURCE_TEXT: since `1244193a` a mapping with an item of its own named `SOURCE_TEXT` and a quoted scalar failed with `AST__MPGER`, in an ASDF document as well as a NATIVE one; `test_source_text_key` in `testyamlchan.c`.
+- `26c2896f` Say that the PutIntoKeyMap fix also affects ASDF documents: rewrites the news fragment of `9207be24`.
+- `f5ba2a05` Tidy the comments of the NATIVE YAML changes: a Starlink prologue for `testchanroundtrip.c` and rewrapped comments in `yamlchan.c`; no fragment, as nothing changes.
+
+The port follows them all: its reading layer follows `9207be24`, keeps the text of quoted scalars as `1244193a` and `37b056e8` do and that of a large plain integer as `fb22aae3` does, its NATIVE writer writes every digit as `91e1655f` does, its NATIVE reader refuses an untagged item as `f1061cc8` does, its Native reader reads an `IsA` or `End` item holding an Object as `b224219e` does, and its reading layer keeps texts only in a `SOURCE_TEXT` entry holding a KeyMap as `ebe5f3ce` does.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
 

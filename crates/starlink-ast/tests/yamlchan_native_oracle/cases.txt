@@ -87,6 +87,7 @@ truncated-in-object doc 0 a document cut inside the second Mapping of a CmpMap, 
 corrupt-number doc 0 a double item whose value is not a number
 isa-item-object doc 0 a CmpMap whose item IsA, in place of its MapA, holds a ZoomMap: the item is read as an Object item, not as the end of a class, so the CmpMap has no MapA
 end-item-object doc 0 a CmpMap whose item End, in place of its MapA, holds a ZoomMap: the item is read as an Object item, not as the end of the CmpMap, so the CmpMap has no MapA
+source-text-key doc 0 a ZoomMap with an item of its own named SOURCE_TEXT, the key under which the reader keeps the texts of quoted scalars: no texts are kept for the mapping, so its quoted Ident '1.0' is read as the number it resolves to
 
 # Documents C reads more than once.
 two-documents doc-reads 0 two ZoomMaps written through one YamlChan, which writes two YAML documents in one stream: no read gives an Object
