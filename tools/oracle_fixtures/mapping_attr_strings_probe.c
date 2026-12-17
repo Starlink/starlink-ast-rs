@@ -1,0 +1,319 @@
+/* Copyright 2026 Association of Universities for Research in Astronomy (AURA) */
+/* SPDX-License-Identifier: LGPL-3.0-or-later */
+
+/* mapping_attr_strings_probe -- apply attribute strings to Mappings that
+ * are not Frames with astSet, astSetC, astGetC, astTest and astClear, and
+ * capture what the C library does with each: the value or flag returned, or
+ * the error status and every message reported, and the Mapping's Native
+ * dump afterwards. The case format is attr_strings_probe.c's, whose
+ * machinery this file repeats.
+ *
+ * Every value is text, so the file it writes is the same on every platform.
+ *
+ * Prints Rust source for
+ * crates/starlink-ast/tests/mapping_attr_strings_oracle/cases.rs.
+ * Build and run from reference/starlink-ast/build (configured with
+ * -DCMAKE_C_FLAGS=-ffp-contract=off):
+ *
+ *   cc -ffp-contract=off -O3 -DHAVE_CONFIG_H -I. -Isrc -I../src -I.. \
+ *      ../../../tools/oracle_fixtures/mapping_attr_strings_probe.c ../src/grf_log.c \
+ *      -L. -last -last_pal -last_cminpack -last_grf3d -lm -Wl,-rpath,$PWD \
+ *      -o ../../../tools/oracle_fixtures/mapping_attr_strings_probe
+ *   ../../../tools/oracle_fixtures/mapping_attr_strings_probe \
+ *      > ../../../crates/starlink-ast/tests/mapping_attr_strings_oracle/cases.rs
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ast.h"
+#include "ast_err.h"
+
+/* The messages reported since the last operation. */
+#define MAXMSG 16
+static char msgs[ MAXMSG ][ 1024 ];
+static int nmsg = 0;
+
+void astPutErr_( int status_value, const char *message ) {
+   (void) status_value;
+   if( !strncmp( message, "AST: Error", 10 ) ) return;
+   if( nmsg < MAXMSG ) {
+      snprintf( msgs[ nmsg ], sizeof( msgs[ nmsg ] ), "%s", message );
+      nmsg++;
+   }
+}
+
+enum { OP_END, OP_SET, OP_SETC, OP_GET, OP_TEST, OP_CLEAR };
+
+struct op { int kind; const char *a; const char *b; };
+
+#define SET( s ) { OP_SET, s, NULL }
+#define SETC( n, v ) { OP_SETC, n, v }
+#define GET( n ) { OP_GET, n, NULL }
+#define TEST( n ) { OP_TEST, n, NULL }
+#define CLEAR( n ) { OP_CLEAR, n, NULL }
+/* The value and set state of an attribute. */
+#define SEE( n ) GET( n ), TEST( n )
+/* Set an attribute, look at it, clear it and look again. */
+#define CYCLE( n, setting ) SET( setting ), SEE( n ), CLEAR( n ), SEE( n )
+
+
+/* The Mapping attributes, and the Object attributes a Mapping inherits:
+   their values and set states, each set and seen, each cleared and seen,
+   and the errors of a read-only name and a name the class lacks. */
+#define SEE_ALL \
+   SEE( "Class" ), SEE( "Nin" ), SEE( "Nout" ), SEE( "Invert" ), \
+   SEE( "Report" ), SEE( "IsLinear" ), SEE( "IsSimple" ), \
+   SEE( "TranForward" ), SEE( "TranInverse" ), SEE( "ID" ), SEE( "Ident" ), \
+   SEE( "UseDefs" )
+#define MAPPING_OPS \
+   SEE_ALL, \
+   SET( "Invert=1" ), SET( "Report=1" ), SET( "ID=x" ), SET( "Ident=y" ), \
+   SEE_ALL, \
+   CLEAR( "Invert" ), CLEAR( "Report" ), CLEAR( "ID" ), CLEAR( "Ident" ), \
+   SEE_ALL, \
+   SET( " invert = 1 " ), SET( "Report= 0" ), GET( "Invert" ), GET( "Nin" ), \
+   CLEAR( " Invert , report" ), SEE( "Invert" ), SEE( "Report" ), \
+   SET( "Nin=3" ), SET( "IsSimple=1" ), SET( "TranInverse=0" ), \
+   CLEAR( "Nout" ), CLEAR( "IsLinear" ), CLEAR( "TranForward" ), CLEAR( "Class" ), \
+   SET( "Invert=x" ), SET( "Zoom=2" ), GET( "Zoom" ), TEST( "Zoom" ), CLEAR( "Zoom" ), \
+   GET( "Equinox" ), GET( "" ), \
+   SETC( "Ident", "a, b=c" ), SEE( "Ident" ), SETC( " Report ", "1" ), SEE( "Report" )
+
+#define MAXOP 200
+struct acase {
+   const char *name;
+   const char *object;
+   struct op ops[ MAXOP ];
+};
+
+static const struct acase cases[] = {
+   { "unitmap", "unitmap", { MAPPING_OPS } },
+   { "shiftmap", "shiftmap", { MAPPING_OPS } },
+   { "permmap_2_3", "permmap_2_3", { MAPPING_OPS } },
+   { "matrixmap", "matrixmap", { MAPPING_OPS } },
+   { "cmpmap_series", "cmpmap_series", { MAPPING_OPS } },
+   { "shiftmap_inverted", "shiftmap_inverted", { MAPPING_OPS } },
+};
+
+static AstObject *make( const char *id ) {
+   double shifts[ 2 ] = { 1.5, -2.5 };
+   if( !strcmp( id, "unitmap" ) ) return (AstObject *) astUnitMap( 2, " " );
+   if( !strcmp( id, "shiftmap" ) ) return (AstObject *) astShiftMap( 2, shifts, " " );
+   if( !strcmp( id, "permmap_2_3" ) ) {
+      int inperm[ 2 ] = { 1, 2 };
+      int outperm[ 3 ] = { 1, 2, -1 };
+      double constants[ 1 ] = { 7.5 };
+      return (AstObject *) astPermMap( 2, inperm, 3, outperm, constants, " " );
+   }
+   if( !strcmp( id, "matrixmap" ) ) {
+      double matrix[ 4 ] = { 1.0, 2.0, 3.0, 4.0 };
+      return (AstObject *) astMatrixMap( 2, 2, 0, matrix, " " );
+   }
+   if( !strcmp( id, "cmpmap_series" ) ) {
+      double matrix[ 4 ] = { 2.0, 0.0, 0.0, 0.5 };
+      AstMapping *shift = (AstMapping *) astShiftMap( 2, shifts, " " );
+      AstMapping *mat = (AstMapping *) astMatrixMap( 2, 2, 0, matrix, " " );
+      AstObject *result = (AstObject *) astCmpMap( shift, mat, 1, " " );
+      shift = astAnnul( shift );
+      mat = astAnnul( mat );
+      return result;
+   }
+   if( !strcmp( id, "shiftmap_inverted" ) ) {
+      AstShiftMap *map = astShiftMap( 2, shifts, " " );
+      astInvert( map );
+      return (AstObject *) map;
+   }
+   fprintf( stderr, "unknown object %s\n", id );
+   exit( 1 );
+}
+
+/* The Rust name of an error status. */
+static const char *code_name( int status ) {
+   switch( status ) {
+      case AST__BADAT: return "Badat";
+      case AST__NOWRT: return "Nowrt";
+      case AST__ATTIN: return "Attin";
+      case AST__AXIIN: return "Axiin";
+      case AST__OPT: return "Opt";
+      case AST__BADOC: return "Badoc";
+      case AST__BADUN: return "Badun";
+      case AST__INTER: return "Inter";
+      case AST__SCSIN: return "Scsin";
+      case AST__DTERR: return "Dterr";
+      case AST__ILOST: return "Ilost";
+      case AST__PLFMT: return "Plfmt";
+      case AST__GRFER: return "Grfer";
+      case AST__ATGER: return "Atger";
+      case AST__ATSER: return "Atser";
+      case AST__BDFTS: return "Bdfts";
+      case AST__UNFER: return "Unfer";
+      case AST__BADIN: return "Badin";
+      case AST__OBJIN: return "Objin";
+      case AST__FRMIN: return "Frmin";
+      case AST__INNCO: return "Innco";
+      case AST__NOFTS: return "Nofts";
+      default:
+         fprintf( stderr, "status %d has no name in code_name\n", status );
+         exit( 1 );
+   }
+}
+
+/* A Rust string literal, with control characters escaped. */
+static void rs( const char *s ) {
+   putchar( '"' );
+   for( ; *s; s++ ) {
+      unsigned char c = (unsigned char) *s;
+      if( c == '"' || c == '\\' ) {
+         putchar( '\\' );
+         putchar( c );
+      } else if( c == '\n' ) {
+         fputs( "\\n", stdout );
+      } else if( c == '\r' ) {
+         fputs( "\\r", stdout );
+      } else if( c == '\t' ) {
+         fputs( "\\t", stdout );
+      } else if( c < 0x20 || c == 0x7f ) {
+         printf( "\\x%02x", c );
+      } else {
+         putchar( c );
+      }
+   }
+   putchar( '"' );
+}
+
+static char dumpbuf[ 1 << 20 ];
+static void sink( const char *line ) {
+   strncat( dumpbuf, line, sizeof( dumpbuf ) - strlen( dumpbuf ) - 2 );
+   strcat( dumpbuf, "\n" );
+}
+
+/* Print the Native dump of an object as a Rust raw string. */
+static void dump( AstObject *obj ) {
+   AstChannel *ch = astChannel( NULL, sink, " " );
+   dumpbuf[ 0 ] = '\0';
+   astWrite( ch, obj );
+   ch = astAnnul( ch );
+   printf( "r###\"%s\"###", dumpbuf );
+}
+
+/* Print the outcome of the operation just applied: the error if there was
+   one, and otherwise what "ok" prints. */
+static int failed( void ) {
+   int i;
+   if( astOK ) {
+      if( nmsg ) {
+         fprintf( stderr, "messages without an error status\n" );
+         exit( 1 );
+      }
+      return 0;
+   }
+   printf( "Out::Err(E::%s, &[", code_name( astStatus ) );
+   for( i = 0; i < nmsg; i++ ) {
+      if( i ) printf( ", " );
+      rs( msgs[ i ] );
+   }
+   printf( "])" );
+   astClearStatus;
+   nmsg = 0;
+   return 1;
+}
+
+int main( void ) {
+   int status = 0;
+   size_t c;
+   astWatch( &status );
+
+   printf( "// Generated by tools/oracle_fixtures/mapping_attr_strings_probe.c against\n"
+           "// the C library at the submodule pin. Do not edit.\n\n"
+           "use starlink_ast::error::ErrorCode as E;\n\n"
+           "/// One operation on a case's object.\n"
+           "#[derive(Debug, Clone, Copy, PartialEq)]\n"
+           "pub enum Op {\n"
+           "    /// `astSet( obj, \"%%s\", settings )`.\n"
+           "    Set(&'static str),\n"
+           "    /// `astSetC( obj, name, value )`.\n"
+           "    SetC(&'static str, &'static str),\n"
+           "    /// `astGetC( obj, name )`.\n"
+           "    Get(&'static str),\n"
+           "    /// `astTest( obj, name )`.\n"
+           "    Test(&'static str),\n"
+           "    /// `astClear( obj, names )`.\n"
+           "    Clear(&'static str),\n"
+           "}\n\n"
+           "/// What the C library did with an operation: an error is its\n"
+           "/// status and every message reported, in order.\n"
+           "#[derive(Debug, Clone, PartialEq)]\n"
+           "pub enum Out {\n"
+           "    Done,\n"
+           "    Value(&'static str),\n"
+           "    Flag(bool),\n"
+           "    Err(E, &'static [&'static str]),\n"
+           "}\n\n"
+           "/// A case: the Mapping as Native text, the operations with C's\n"
+           "/// outcomes, and the Native dump afterwards.\n"
+           "pub struct Case {\n"
+           "    pub name: &'static str,\n"
+           "    pub object: &'static str,\n"
+           "    pub ops: &'static [(Op, Out)],\n"
+           "    pub dump: &'static str,\n"
+           "}\n\n"
+           "pub const CASES: &[Case] = &[\n" );
+
+   for( c = 0; c < sizeof( cases ) / sizeof( cases[ 0 ] ); c++ ) {
+      const struct acase *ac = &cases[ c ];
+      const struct op *op;
+      AstObject *obj = make( ac->object );
+      if( !astOK ) {
+         fprintf( stderr, "case %s: cannot make the object\n", ac->name );
+         return 1;
+      }
+      printf( "    Case {\n        name: " );
+      rs( ac->name );
+      printf( ",\n        object: " );
+      dump( obj );
+      printf( ",\n        ops: &[\n" );
+      for( op = ac->ops; op->kind != OP_END; op++ ) {
+         const char *value;
+         int flag;
+         printf( "            (" );
+         fflush( stdout );
+         switch( op->kind ) {
+            case OP_SET:
+               printf( "Op::Set(" ); rs( op->a ); printf( "), " );
+               astSet( obj, "%s", op->a );
+               if( !failed() ) printf( "Out::Done" );
+               break;
+            case OP_SETC:
+               printf( "Op::SetC(" ); rs( op->a ); printf( ", " );
+               rs( op->b ); printf( "), " );
+               astSetC( obj, op->a, op->b );
+               if( !failed() ) printf( "Out::Done" );
+               break;
+            case OP_GET:
+               printf( "Op::Get(" ); rs( op->a ); printf( "), " );
+               value = astGetC( obj, op->a );
+               if( !failed() ) {
+                  printf( "Out::Value(" ); rs( value ); printf( ")" );
+               }
+               break;
+            case OP_TEST:
+               printf( "Op::Test(" ); rs( op->a ); printf( "), " );
+               flag = astTest( obj, op->a );
+               if( !failed() ) printf( "Out::Flag(%s)", flag ? "true" : "false" );
+               break;
+            default:
+               printf( "Op::Clear(" ); rs( op->a ); printf( "), " );
+               astClear( obj, op->a );
+               if( !failed() ) printf( "Out::Done" );
+               break;
+         }
+         printf( "),\n" );
+      }
+      printf( "        ],\n        dump: " );
+      dump( obj );
+      printf( ",\n    },\n" );
+      obj = astAnnul( obj );
+   }
+   printf( "];\n" );
+   return astOK ? 0 : 1;
+}
