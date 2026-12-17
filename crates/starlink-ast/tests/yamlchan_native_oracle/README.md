@@ -40,6 +40,8 @@ For a document case, in `docs/`:
 - `<name>.none`, an empty file, would mean the read gave no Object and no error; no case does that, as C reports `AST__NOTMP` when it finds no Object.
 - `<name>.encoding` holds the YamlChan's `YamlEncoding` after the read, `ASDF` or `NATIVE`, or `unset` when it is not set.
   A `doc` case read as NATIVE leaves it `NATIVE`: C sets the encoding it detected from the document's tags when the attribute is unset.
+- `<name>.warnings` holds the texts `astWarnings` returns for the YamlChan after the read, the value of `Warning_1`, then of `Warning_2`, and so on, each followed by a newline, for an item no class loader read.
+  It is present only when the read leaves at least one warning, which a read that fails can do too (`truncated-in-object`); a case without it is one whose read leaves none.
 
 Every document reaches the YamlChan through a source function, so no file name appears in a message.
 `string-newline` is a document, not a `write` case, because a Native dump cannot carry a newline; for the same reason the `.readback.native` of that case is not readable Native text.

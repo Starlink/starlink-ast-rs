@@ -16,7 +16,8 @@
 # and <name>.readback.native, a write-read-error case <name>.yaml and
 # <name>.readback.error, and a document case reads docs/<name>.yaml and
 # gives docs/<name>.encoding with one of docs/<name>.readback.native,
-# docs/<name>.error and docs/<name>.none.
+# docs/<name>.error and docs/<name>.none, and docs/<name>.warnings when the
+# read leaves warnings.
 #
 #   ./tools/oracle_fixtures/recapture_yamlchan_native_oracle.sh [--check]
 #
@@ -118,7 +119,7 @@ while read -r name kind _; do
       write) exts="yaml readback.native"; sub= ;;
       write-read-error) exts="yaml readback.error"; sub= ;;
       doc|doc-native|doc-asdf)
-         exts="readback.native error none encoding"; sub=docs/
+         exts="readback.native error none encoding warnings"; sub=docs/
          if [ ! -e "$ORACLE/docs/$name.yaml" ]; then
             echo "$name: docs/$name.yaml does not exist"
             failed=1
@@ -183,7 +184,7 @@ for file in "$ORACLE"/docs/*; do
    [ -e "$file" ] || continue
    base=$(basename "$file")
    name=$base
-   for ext in .readback.native .error .none .encoding .yaml; do
+   for ext in .readback.native .error .none .encoding .warnings .yaml; do
       name=${name%"$ext"}
    done
    if ! grep -qxF "$name" "$work/docs"; then

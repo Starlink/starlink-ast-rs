@@ -105,9 +105,11 @@ fn native_class(km: &KeyMap) -> AstResult<Option<String>> {
             "No ASDFclass found in KeyMap (internal AST programming error)",
         ));
     };
-    // C: `astChrLen`, the length without trailing white space.
+    // C: `astChrLen`, the length without the trailing characters that are
+    // white space or not printable (`isspace`, `!isprint` in the "C"
+    // locale): every character but an ASCII graphic one.
     if class
-        .trim_end_matches(|c: char| c.is_ascii_whitespace())
+        .trim_end_matches(|c: char| !c.is_ascii_graphic())
         .is_empty()
     {
         return Err(read_error(
@@ -244,4 +246,31 @@ fn item_text(km: &KeyMap, key: &str) -> AstResult<String> {
         return Ok(format_double_g_signed(value, DBL_DIG));
     }
     Ok(km.get_0c(key)?.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tag of `km` as [`native_class`] reads it.
+    fn class_of(tag: &str) -> AstResult<Option<String>> {
+        let mut km = KeyMap::new();
+        km.put_0c(ASDF_CLASS_KEY, tag, None)?;
+        native_class(&km)
+    }
+
+    /// A tag of nothing but white space, a vertical tab among it, or of
+    /// characters that are not printable, is blank, as `astChrLen` finds it.
+    #[test]
+    fn a_tag_of_space_or_unprintable_characters_is_blank() {
+        for tag in ["", " ", "\x0b", " \t\x0b\x0c\r\n", "\x01\x7f", "\u{e9}"] {
+            let err = class_of(tag).unwrap_err();
+            assert_eq!(err.code(), ErrorCode::Inter, "{tag:?}");
+            assert!(err.message().contains("Blank ASDFclass"), "{tag:?}");
+        }
+        assert_eq!(
+            class_of(&format!("{AST_TAG}ZoomMap\x0b")).unwrap(),
+            Some("ZoomMap\x0b".to_string())
+        );
+    }
 }
