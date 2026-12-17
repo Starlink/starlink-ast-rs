@@ -15,6 +15,12 @@ The reader feeds the Channel's own Native reader the items it decodes, as C's `G
 A NATIVE document is one mapping deeper than its Objects, so `MAX_YAML_NESTING` refuses Objects nested past `MAX_NATIVE_NESTING` before the Native reader's own limit can, and that limit, named under "Constraints", is not reached through a YamlChan.
 The port reads a whole Object before loading it, where C loads each class's part as it reaches it, so the oracle case `truncated-in-object` gives C's error but not the warning C gives for an item a nested Object left; it is excluded from the warnings comparison alone (`DOC_WARNINGS_EXCLUDED`), the only exclusion of the project, and the work is the `PLAN.md` row on the order of the errors of a corrupt dump.
 
+Revision, 2026-12-16, after the final review; the revision above is otherwise left as it was written.
+Of the 55 failures that lost the last digits of a double, `91e1655f` fixed 50; the other five, with the string `2300.0`, were the six that `1244193a` fixed, so 75 is 19, 6 and 50.
+A double survives the round trip bit for bit only if it is finite and not a negative zero: as in a Native dump, an infinite value is written but refused on reading, and a negative zero is written as zero.
+The review found a crash and a regression in C, both fixed on the reference branch: an item named `IsA` or `End` whose value is an Object crashed `ReadClassData` (`b224219e`), and a mapping with an item of its own named `SOURCE_TEXT` and a quoted scalar failed to read, ASDF documents too, since `1244193a` (`ebe5f3ce`).
+The pin is `f5ba2a05`.
+
 ## Intent
 
 A YamlChan whose `YamlEncoding` is `NATIVE` writes any AST Object as YAML and reads it back, giving the bytes and the Objects the C library gives when built with libyaml.
