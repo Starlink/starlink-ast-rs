@@ -879,7 +879,7 @@ Only AST reads it: the tags and the items are AST's own, not those of a schema o
 
 Set [YamlEncoding](crate::YamlChan::set_yaml_encoding) to [`YamlEncoding::Native`](crate::YamlEncoding::Native) to write in this encoding.
 A read needs no setting: when YamlEncoding is not set, the tags of the document decide, AST tags giving the NATIVE encoding and ASDF tags the ASDF encoding, and the read sets YamlEncoding to the one it used.
-A document with neither kind of tag is refused with [`ErrorCode::Badat`](crate::error::ErrorCode::Badat) unless YamlEncoding is set.
+A document with neither kind of tag is refused with [`ErrorCode::Badat`](crate::error::ErrorCode::Badat) unless YamlEncoding is set, and so is one whose only tag is that of its root mapping, as a document holding an Object at its root rather than under a key is: the tag of the root mapping does not decide the encoding.
 A YamlChan whose YamlEncoding is set reads in that encoding whatever the tags say, so one set to the NATIVE encoding finds no Object in an ASDF document and fails with [`ErrorCode::Notmp`](crate::error::ErrorCode::Notmp).
 Here the FrameSet of the last example is written in the NATIVE encoding and read back by a YamlChan whose YamlEncoding is not set:
 

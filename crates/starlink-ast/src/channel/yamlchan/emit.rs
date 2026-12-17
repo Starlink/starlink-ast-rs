@@ -44,10 +44,9 @@
 // `WriteYamlEntry` :19686, `StartYamlDoc` :14174, `EndYamlDoc` :2668,
 // `StartYamlMapping` :14262, `StartYamlSequence` :14341, `StoreYaml0C` :14493,
 // `StoreYaml0D` :15062, `StoreYaml0I` :15133, `StoreYaml0K` :15200,
-// `StoreYaml1C` :15267,
-// `StoreYaml1D` :15361, `StoreYaml1I` :15436, `FmtDouble` :3792,
-// `AstYamlWriter` :7176, `AstYamlEmitterError` :6978; the libyaml adapter is
-// yaml_backend.h :190-419.
+// `StoreYaml1C` :15267, `StoreYaml1D` :15361, `StoreYaml1I` :15436,
+// `FmtDouble` :3792, `AstYamlWriter` :7176, `AstYamlEmitterError` :6978; the
+// libyaml adapter is yaml_backend.h :190-419.
 //
 // `StartYamlDoc` and `StartYamlMapping` take the tag prefix from the
 // YamlEncoding, which `write_document` and `start_yaml_mapping` take as an
