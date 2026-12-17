@@ -877,4 +877,120 @@ pub const CASES: &[Case] = &[
  End ShiftMap
 "###,
     },
+    Case {
+        name: "zoommap",
+        object: r###" Begin ZoomMap 	# Zoom about the origin
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Zoom = 3 	# Zoom factor
+ End ZoomMap
+"###,
+        ops: &[
+            (Op::Get("Zoom"), Out::Value("3")),
+            (Op::Test("Zoom"), Out::Flag(true)),
+            (Op::Set("Zoom=2.5"), Out::Done),
+            (Op::Get("Zoom"), Out::Value("2.5")),
+            (Op::Test("Zoom"), Out::Flag(true)),
+            (Op::Clear("Zoom"), Out::Done),
+            (Op::Get("Zoom"), Out::Value("1")),
+            (Op::Test("Zoom"), Out::Flag(false)),
+            (Op::Set(" zoom = 0.25 "), Out::Done),
+            (Op::Get("Zoom"), Out::Value("0.25")),
+            (Op::Test("Zoom"), Out::Flag(true)),
+            (Op::Set("Zoom=0"), Out::Err(E::Zoomi, &["astSetZoom(ZoomMap): A zoom factor of zero is not allowed."])),
+            (Op::Get("Zoom"), Out::Value("0.25")),
+            (Op::Test("Zoom"), Out::Flag(true)),
+            (Op::Set("Zoom=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=x\" is invalid for a ZoomMap."])),
+            (Op::Set("Zoom=-4"), Out::Done),
+            (Op::Get("Zoom"), Out::Value("-4")),
+            (Op::Clear("Zoom"), Out::Done),
+            (Op::Get("Zoom"), Out::Value("1")),
+            (Op::Test("Zoom"), Out::Flag(false)),
+            (Op::Get("Nin"), Out::Value("2")),
+            (Op::Test("Nin"), Out::Flag(false)),
+            (Op::Get("Invert"), Out::Value("0")),
+            (Op::Test("Invert"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("ZoomMap")),
+            (Op::Set("LutInterp=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"lutinterp=1\" is invalid for a ZoomMap."])),
+        ],
+        dump: r###" Begin ZoomMap 	# Zoom about the origin
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+#   Zoom = 1 	# Zoom factor
+ End ZoomMap
+"###,
+    },
+    Case {
+        name: "lutmap",
+        object: r###" Begin LutMap 	# Map 1-d coordinates using a lookup table
+    Nin = 1 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Nlut = 5 	# Number of lookup table elements
+#   Start = 0 	# Input value at first element
+#   Incr = 1 	# Input value increment between elements
+    LutInt = 0 	# Interpolation method
+    L1 = 1 	# Lookup table elements...
+    L2 = 2
+    L3 = 4
+    L4 = 8
+    L5 = 16
+ End LutMap
+"###,
+        ops: &[
+            (Op::Get("LutInterp"), Out::Value("0")),
+            (Op::Test("LutInterp"), Out::Flag(true)),
+            (Op::Set("LutInterp=1"), Out::Done),
+            (Op::Get("LutInterp"), Out::Value("1")),
+            (Op::Test("LutInterp"), Out::Flag(true)),
+            (Op::Clear("LutInterp"), Out::Done),
+            (Op::Get("LutInterp"), Out::Value("0")),
+            (Op::Test("LutInterp"), Out::Flag(false)),
+            (Op::Set("LutInterp=5"), Out::Done),
+            (Op::Get("LutInterp"), Out::Value("1")),
+            (Op::Test("LutInterp"), Out::Flag(true)),
+            (Op::Set("LutInterp=0"), Out::Done),
+            (Op::Get("LutInterp"), Out::Value("0")),
+            (Op::Test("LutInterp"), Out::Flag(true)),
+            (Op::Set("LutInterp=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"lutinterp=x\" is invalid for a LutMap."])),
+            (Op::Set("LutInterp=1.5"), Out::Err(E::Badat, &["astSet: The attribute setting \"lutinterp=1.5\" is invalid for a LutMap."])),
+            (Op::Get("LutEpsilon"), Out::Value("2.2204460492503131e-16")),
+            (Op::Test("LutEpsilon"), Out::Flag(false)),
+            (Op::Set("LutEpsilon=0.25"), Out::Done),
+            (Op::Get("LutEpsilon"), Out::Value("0.25")),
+            (Op::Test("LutEpsilon"), Out::Flag(true)),
+            (Op::Clear("LutEpsilon"), Out::Done),
+            (Op::Get("LutEpsilon"), Out::Value("2.2204460492503131e-16")),
+            (Op::Test("LutEpsilon"), Out::Flag(false)),
+            (Op::Set("luteps ilon= 2"), Out::Done),
+            (Op::Get("LutEpsilon"), Out::Value("2")),
+            (Op::Test("LutEpsilon"), Out::Flag(true)),
+            (Op::Set("LutEpsilon=-1"), Out::Done),
+            (Op::Get("LutEpsilon"), Out::Value("-1")),
+            (Op::Clear("LutInterp,LutEpsilon"), Out::Done),
+            (Op::Get("LutInterp"), Out::Value("0")),
+            (Op::Test("LutInterp"), Out::Flag(false)),
+            (Op::Get("LutEpsilon"), Out::Value("2.2204460492503131e-16")),
+            (Op::Test("LutEpsilon"), Out::Flag(false)),
+            (Op::Get("Nout"), Out::Value("1")),
+            (Op::Test("Nout"), Out::Flag(false)),
+            (Op::Get("TranInverse"), Out::Value("1")),
+            (Op::Test("TranInverse"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("LutMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a LutMap."])),
+        ],
+        dump: r###" Begin LutMap 	# Map 1-d coordinates using a lookup table
+    Nin = 1 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Nlut = 5 	# Number of lookup table elements
+#   Start = 0 	# Input value at first element
+#   Incr = 1 	# Input value increment between elements
+#   LutInt = 0 	# Interpolation method
+    L1 = 1 	# Lookup table elements...
+    L2 = 2
+    L3 = 4
+    L4 = 8
+    L5 = 16
+ End LutMap
+"###,
+    },
 ];
