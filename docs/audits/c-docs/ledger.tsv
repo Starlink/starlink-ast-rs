@@ -313,7 +313,7 @@ function	astClone	object.c		c-api-only	yes	Handle management; no shared objects 
 function	astCopy	object.c	AnyObject		yes	Clone on every class is the deep copy; alias on AnyObject, as an impl Clone cannot carry one
 function	astDelete	object.c		c-api-only	yes	Handle management; an owned value is dropped
 function	astGet<X>	object.c	Attributes::get_attribute;Plot::get_attribute_with_grf		yes	With the attribute-strings feature, the value as text (astGetC); each attribute also has a typed getter
-function	astHasAttribute	object.c		c-api-only	yes	String-dispatch attribute access; Rust attributes are methods, checked at compile time
+function	astHasAttribute	object.c	Attributes::has_attribute		yes
 function	astToString	object.c	AnyObject::to_native_string; $ty::to_native_string		yes	$ty is every class the object_text! macro gives the method
 function	astSet	object.c	Attributes::set_attributes		yes	With the attribute-strings feature; the string is text, not a printf format; each attribute also has a typed setter
 function	astSame	object.c		c-api-only	yes	Pointer identity; std::ptr::eq in Rust
