@@ -2005,4 +2005,54 @@ pub const CASES: &[Case] = &[
  End SplineMap
 "###,
     },
+    Case {
+        name: "intramap",
+        object: r###" Begin IntraMap 	# Map points using a private transformation function
+    Nin = 1 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Fname = "double" 	# Name of transformation function
+    Purp = "Double the value" 	# Purpose of function
+    Auth = "AST test suite" 	# Author's name
+    Cntact = "starlink-ast" 	# Contact address
+ End IntraMap
+"###,
+        ops: &[
+            (Op::Get("IntraFlag"), Out::Value("")),
+            (Op::Test("IntraFlag"), Out::Flag(false)),
+            (Op::Set("IntraFlag=v1"), Out::Done),
+            (Op::Get("IntraFlag"), Out::Value("v1")),
+            (Op::Test("IntraFlag"), Out::Flag(true)),
+            (Op::Clear("IntraFlag"), Out::Done),
+            (Op::Get("IntraFlag"), Out::Value("")),
+            (Op::Test("IntraFlag"), Out::Flag(false)),
+            (Op::Set("IntraFlag= with spaces "), Out::Done),
+            (Op::Get("IntraFlag"), Out::Value(" with spaces ")),
+            (Op::Test("IntraFlag"), Out::Flag(true)),
+            (Op::Set("intraflag=UPPER case"), Out::Done),
+            (Op::Get("IntraFlag"), Out::Value("UPPER case")),
+            (Op::Test("IntraFlag"), Out::Flag(true)),
+            (Op::Set("IntraFlag="), Out::Done),
+            (Op::Get("IntraFlag"), Out::Value(" ")),
+            (Op::Test("IntraFlag"), Out::Flag(true)),
+            (Op::SetC("IntraFlag", "a, b=c"), Out::Done),
+            (Op::Get("IntraFlag"), Out::Value("a, b=c")),
+            (Op::Test("IntraFlag"), Out::Flag(true)),
+            (Op::Get("Nin"), Out::Value("1")),
+            (Op::Test("Nin"), Out::Flag(false)),
+            (Op::Get("TranForward"), Out::Value("1")),
+            (Op::Test("TranForward"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("IntraMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a IntraMap."])),
+        ],
+        dump: r###" Begin IntraMap 	# Map points using a private transformation function
+    Nin = 1 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Fname = "double" 	# Name of transformation function
+    Iflag = "a, b=c" 	# IntraMap identification string
+    Purp = "Double the value" 	# Purpose of function
+    Auth = "AST test suite" 	# Author's name
+    Cntact = "starlink-ast" 	# Contact address
+ End IntraMap
+"###,
+    },
 ];

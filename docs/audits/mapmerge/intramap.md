@@ -17,23 +17,23 @@ coordinates, and the function's flags say the direction pair is the
 identity (SIMPFI for forward then inverse, SIMPIF for inverse then forward);
 the pair becomes a UnitMap.
 
-`IntraMap::map_merge` (`intramap.rs:538-575 (fn map_merge)`) is the whole of it.
+`IntraMap::map_merge` (`intramap.rs:558-595 (fn map_merge)`) is the whole of it.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
 | 1 | Initialize the returned result | intramap.c:1507-1508 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
 | 2 | Check the global error status | intramap.c:1510-1511 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Further initialization | intramap.c:1516-1519 (fn MapMerge) | -- | ceremony | n/a: the Rust locals are initialized where they are declared |
-| 4 | Only IntraMaps in series, merging the nominated IntraMap with the Mapping that follows it | intramap.c:1521-1524 (fn MapMerge) | intramap.rs:544-546 (fn map_merge) | architecture | ported |
-| 5 | Obtain the indices of the two potential IntraMaps and a pointer to the first | intramap.c:1526-1530 (fn MapMerge) | intramap.rs:547-549 (fn map_merge) | architecture | ported |
-| 6 | Determine if the second Mapping is an IntraMap and obtain a pointer to it | intramap.c:1532-1538 (fn MapMerge) | intramap.rs:550 (fn map_merge) | architecture | ported |
-| 7 | Check that the two IntraMaps use the same transformation function and IntraFlag | intramap.c:1540-1544 (fn MapMerge) | intramap.rs:551-556 (fn map_merge) | architecture | ported |
-| 8 | Determine the number of input coordinates of the first IntraMap in the requested orientation | intramap.c:1546-1557 (fn MapMerge) | intramap.rs:559 (fn map_merge) | architecture | ported |
-| 9 | Similarly, the number of output coordinates of the second | intramap.c:1559-1568 (fn MapMerge) | intramap.rs:560 (fn map_merge) | architecture | ported |
-| 10 | Check that applying the two IntraMaps preserves the number of coordinates | intramap.c:1570-1572 (fn MapMerge) | intramap.rs:561-563 (fn map_merge) | architecture | ported |
-| 11 | Forward then inverse can be simplified with SIMPFI, inverse then forward with SIMPIF | intramap.c:1574-1588 (fn MapMerge) | intramap.rs:564-572 (fn map_merge) | architecture | ported |
-| 12 | If the two IntraMaps can be simplified, create a UnitMap to replace them | intramap.c:1590-1603 (fn MapMerge) | intramap.rs:573 (fn map_merge) | architecture | ported |
+| 4 | Only IntraMaps in series, merging the nominated IntraMap with the Mapping that follows it | intramap.c:1521-1524 (fn MapMerge) | intramap.rs:564-566 (fn map_merge) | architecture | ported |
+| 5 | Obtain the indices of the two potential IntraMaps and a pointer to the first | intramap.c:1526-1530 (fn MapMerge) | intramap.rs:567-569 (fn map_merge) | architecture | ported |
+| 6 | Determine if the second Mapping is an IntraMap and obtain a pointer to it | intramap.c:1532-1538 (fn MapMerge) | intramap.rs:570 (fn map_merge) | architecture | ported |
+| 7 | Check that the two IntraMaps use the same transformation function and IntraFlag | intramap.c:1540-1544 (fn MapMerge) | intramap.rs:571-576 (fn map_merge) | architecture | ported |
+| 8 | Determine the number of input coordinates of the first IntraMap in the requested orientation | intramap.c:1546-1557 (fn MapMerge) | intramap.rs:579 (fn map_merge) | architecture | ported |
+| 9 | Similarly, the number of output coordinates of the second | intramap.c:1559-1568 (fn MapMerge) | intramap.rs:580 (fn map_merge) | architecture | ported |
+| 10 | Check that applying the two IntraMaps preserves the number of coordinates | intramap.c:1570-1572 (fn MapMerge) | intramap.rs:581-583 (fn map_merge) | architecture | ported |
+| 11 | Forward then inverse can be simplified with SIMPFI, inverse then forward with SIMPIF | intramap.c:1574-1588 (fn MapMerge) | intramap.rs:584-592 (fn map_merge) | architecture | ported |
+| 12 | If the two IntraMaps can be simplified, create a UnitMap to replace them | intramap.c:1590-1603 (fn MapMerge) | intramap.rs:593 (fn map_merge) | architecture | ported |
 | 13 | Close the gap, clear the vacated elements and decrement the Mapping count | intramap.c:1605-1618 (fn MapMerge) | -- | ceremony | n/a: `MergeCtx::replace_pair_with` keeps the list compact itself |
-| 14 | Return the index of the first modified element | intramap.c:1619 (fn MapMerge) | intramap.rs:574 (fn map_merge) | ceremony | ported |
+| 14 | Return the index of the first modified element | intramap.c:1619 (fn MapMerge) | intramap.rs:594 (fn map_merge) | ceremony | ported |
 | 15 | If an error occurred, clear the returned result | intramap.c:1624-1625 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`; a merge cannot fail part-way |
-| 16 | Return the result | intramap.c:1627-1628 (fn MapMerge) | intramap.rs:574 (fn map_merge) | ceremony | ported |
+| 16 | Return the result | intramap.c:1627-1628 (fn MapMerge) | intramap.rs:594 (fn map_merge) | ceremony | ported |

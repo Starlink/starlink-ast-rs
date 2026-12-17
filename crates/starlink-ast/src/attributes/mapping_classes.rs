@@ -10,12 +10,12 @@
 use super::mapping::{real_mapping_clear, real_mapping_get, real_mapping_set, real_mapping_test};
 use super::{
     axis_double_value, axis_name, double_value, fmt_double, fmt_int, int_value, is_read_only,
-    read_only_clear, read_only_set,
+    read_only_clear, read_only_set, string_value,
 };
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::{
-    ChebyMap, GrismMap, LutInterp, LutMap, Mapping, MathMap, PcdMap, PolyMap, SphMap, SplineMap,
-    ZoomMap,
+    ChebyMap, GrismMap, IntraMap, LutInterp, LutMap, Mapping, MathMap, PcdMap, PolyMap, SphMap,
+    SplineMap, ZoomMap,
 };
 
 // ---------------------------------------------------------------------------
@@ -560,4 +560,48 @@ pub(crate) fn splinemap_clear(map: &mut SplineMap, name: &str) -> AstResult<()> 
         _ => return real_mapping_clear(map, name),
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// IntraMap
+// C: intramap.c.
+// ---------------------------------------------------------------------------
+
+/// IntraMap's `SetAttrib`: `IntraFlag` is the whole of the setting after its
+/// `=`.
+pub(crate) fn intramap_set(map: &mut IntraMap, setting: &str) -> AstResult<()> {
+    match string_value(setting, "intraflag") {
+        Some(flag) => {
+            map.set_intra_flag(flag);
+            Ok(())
+        }
+        None => real_mapping_set(map, setting),
+    }
+}
+
+/// IntraMap's `GetAttrib`; an unset `IntraFlag` reads as an empty string.
+pub(crate) fn intramap_get(map: &IntraMap, name: &str) -> AstResult<String> {
+    match name {
+        "intraflag" => Ok(map.intra_flag().unwrap_or_default().to_string()),
+        _ => real_mapping_get(map, name),
+    }
+}
+
+/// IntraMap's `TestAttrib`.
+pub(crate) fn intramap_test(map: &IntraMap, name: &str) -> AstResult<bool> {
+    match name {
+        "intraflag" => Ok(map.test_intra_flag()),
+        _ => real_mapping_test(map, name),
+    }
+}
+
+/// IntraMap's `ClearAttrib`.
+pub(crate) fn intramap_clear(map: &mut IntraMap, name: &str) -> AstResult<()> {
+    match name {
+        "intraflag" => {
+            map.clear_intra_flag();
+            Ok(())
+        }
+        _ => real_mapping_clear(map, name),
+    }
 }
