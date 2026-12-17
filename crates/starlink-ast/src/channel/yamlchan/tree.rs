@@ -25,7 +25,9 @@
 //! The text of a quoted scalar that is the first value of an entry of a
 //! mapping's KeyMap is also kept, in a KeyMap under [`SOURCE_TEXT`] in the
 //! mapping's KeyMap, keyed by the entry, so that a NATIVE Object can be read
-//! from the text written rather than from the value read.
+//! from the text written rather than from the value read; so is the text of
+//! a plain decimal integer too large for an integer, which is stored as a
+//! double, so that a NATIVE 64-bit integer keeps all its digits.
 //! A sequence of numbers or of strings becomes a vector entry, a sequence of
 //! mappings a vector of KeyMaps, and any other sequence a KeyMap of its own.
 //! An anchor keeps a copy of the entry it names, under the anchor's name, and
@@ -317,30 +319,42 @@ fn read_yaml_item(
     id: &str,
 ) -> AstResult<()> {
     let event = events.next()?;
-    let text = match &event {
-        YamlEvent::Scalar {
-            value,
-            quoted: true,
-            ..
-        } => Some(value.clone()),
+    let scalar = match &event {
+        YamlEvent::Scalar { value, quoted, .. } => Some((value.clone(), *quoted)),
         _ => None,
     };
     read_yaml_event(events, state, event, km, id)?;
-    match text {
-        Some(text) => store_source_text(km, &text),
+    match scalar {
+        Some((text, quoted)) => store_source_text(km, &text, quoted),
         None => Ok(()),
     }
 }
 
-/// Keep `text`, the text of the quoted scalar whose value has just been stored
-/// in `km`, in the KeyMap under [`SOURCE_TEXT`] in `km`, under the key of the
-/// entry the value was stored in, if the value is the entry's first.
+/// Whether `text` is a plain decimal integer: an optional sign and one or
+/// more digits.
+fn is_decimal_integer(text: &str) -> bool {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Keep `text`, the text of the scalar whose value has just been stored in
+/// `km`, in the KeyMap under [`SOURCE_TEXT`] in `km`, under the key of the
+/// entry the value was stored in, if the value is the entry's first and the
+/// scalar is quoted, or is a plain decimal integer stored as a double for
+/// being too large for an integer.
 // C: StoreSourceText (:14572).
 #[inline(never)]
-fn store_source_text(km: &mut KeyMap, text: &str) -> AstResult<()> {
+fn store_source_text(km: &mut KeyMap, text: &str, quoted: bool) -> AstResult<()> {
+    let integer = !quoted && is_decimal_integer(text);
+    if !quoted && !integer {
+        return Ok(());
+    }
     let Some(key) = km.get_0c(PREVIOUS_KEY)? else {
         return Ok(());
     };
+    if integer && km.map_type(&key)? != AstType::Double {
+        return Ok(());
+    }
     if km.map_length(&key)? != 1 {
         return Ok(());
     }
@@ -1114,6 +1128,32 @@ f: '6'
         assert!(!texts.map_has_key("b").unwrap());
         assert!(!texts.map_has_key("f").unwrap());
         assert_eq!(km.get_1i("e").unwrap(), Some(vec![3, 4]));
+    }
+
+    #[test]
+    fn plain_integers_too_large_for_an_int_keep_their_text() {
+        // A plain decimal integer stored as a double keeps its text; one
+        // stored as an integer, and any other plain number, does not.
+        let (km, _) = tree_of(
+            "a: 9007199254740993
+b: 12
+c: -9223372036854775808
+d: +2147483648
+e: 2147483647.0
+f: 1e10
+",
+        )
+        .unwrap();
+        assert_eq!(km.map_type("a").unwrap(), AstType::Double);
+        let texts = sub(&km, SOURCE_TEXT);
+        assert_eq!(keys(texts).len(), 3);
+        for (key, text) in [
+            ("a", "9007199254740993"),
+            ("c", "-9223372036854775808"),
+            ("d", "+2147483648"),
+        ] {
+            assert_eq!(texts.get_0c(key).unwrap().as_deref(), Some(text), "{key}");
+        }
     }
 
     #[test]

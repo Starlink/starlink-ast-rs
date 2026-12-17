@@ -9,9 +9,9 @@
 //! The ASDF schemas of the Space Telescope Science Institute, which GWCS
 //! uses to describe the WCS of an ASDF file, are the one a YamlChan reads
 //! and writes.
-//! The AST Native format, the other value of the attribute, is written for
-//! any Object (see "Writing the NATIVE encoding"), but not read yet: a read
-//! fails with [`ErrorCode::Noyaml`].
+//! The AST Native format, the other value of the attribute, is written and
+//! read for any Object (see "Writing the NATIVE encoding" and "Reading the
+//! NATIVE encoding").
 //!
 //! # Reading ASDF
 //!
@@ -235,6 +235,53 @@
 //! # Ok::<(), starlink_ast::error::AstError>(())
 //! ```
 //!
+//! # Reading the NATIVE encoding
+//!
+//! In the NATIVE encoding a read gives the Object of the first entry of the
+//! document's top-level mapping that is a mapping tagged with an AST class,
+//! or an element of an entry that is a sequence of mappings; entries before
+//! it that are not such mappings are passed over, and a document with none
+//! fails with [`ErrorCode::Notmp`].
+//! A document whose tags are AST tags is read in this encoding when
+//! [YamlEncoding](YamlChan::yaml_encoding) is not set, and the read sets it.
+//!
+//! The entries of a tagged mapping are the items of a Native dump, read as
+//! a [`NativeChannel`](super::NativeChannel) reads them, with the same
+//! errors and the same [warnings](Channel::warning_texts) for items no
+//! loader reads: each `IsA` entry ends the items of a class, an entry whose
+//! value is a mapping tagged with an AST class is a nested Object, and any
+//! other is an item read from its text.
+//! Item names are read without regard to case.
+//! A quoted scalar's text is the text the document writes, so a string that
+//! looks like a number keeps its text and a number written quoted is still
+//! read as the number; a plain scalar's is its value as a Native dump
+//! writes it, a plain `.nan` reading as a bad value and `.inf` refused as
+//! it is in a Native dump.
+//! A mapping or sequence where an item's value is expected that is not
+//! tagged with an AST class fails with [`ErrorCode::Badin`].
+//!
+//! ```
+//! use starlink_ast::{AnyObject, Channel, YamlChan, YamlEncoding};
+//!
+//! let text = "\
+//! %YAML 1.1
+//! %TAG ! tag:starlink.ac.uk:ast/
+//! ---
+//! ZoomMap: !ZoomMap
+//!   Nin: 2
+//!   IsA: Mapping
+//!   Zoom: 0.5
+//! ...
+//! ";
+//! let mut channel = YamlChan::from_string(text);
+//! let Some(AnyObject::ZoomMap(zoom)) = channel.read()? else {
+//!     panic!("the document describes a ZoomMap");
+//! };
+//! assert_eq!(zoom.zoom(), 0.5);
+//! assert_eq!(channel.yaml_encoding(), YamlEncoding::Native);
+//! # Ok::<(), starlink_ast::error::AstError>(())
+//! ```
+//!
 //! # Limits
 //!
 //! A document is read recursively, so a read refuses with
@@ -316,7 +363,7 @@
 //!
 //! # The state of a read
 //!
-//! Reading YAML builds a tree of [`KeyMap`](crate::KeyMap)s from it, and the
+//! Reading YAML builds a tree of [`KeyMap`]s from it, and the
 //! state that building needs belongs to one read, not to the YamlChan: the
 //! values of the YAML anchors met so far, whether the WCS has been read, and
 //! the encoding the tags read so far indicate.
@@ -357,6 +404,7 @@ use super::base::ChannelBase;
 use super::source_sink::{FileSink, FileSource};
 use super::{Channel, ChannelConfig, Sink, Source};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::keymap::KeyMap;
 use crate::mappings::IntraTransform;
 use crate::serial::{AnyObject, Node, Serializable, any_object_to_node};
 
@@ -769,15 +817,6 @@ fn read_error(code: ErrorCode, text: &str) -> AstError {
     AstError::new(code, format!("astRead(YamlChan): {text}"))
 }
 
-/// The error for a read in the NATIVE encoding, which this port does not
-/// read yet.
-fn native_not_ported() -> AstError {
-    AstError::new(
-        ErrorCode::Noyaml,
-        "astRead(YamlChan): Reading is not yet supported by this port.",
-    )
-}
-
 impl YamlChan {
     /// Read the KeyMap tree of the next document and make an Object from
     /// it.
@@ -809,7 +848,9 @@ impl YamlChan {
             }
         };
         let mut reader = asdf::AsdfReader::new(self.preserve_name());
-        asdf::yaml_to_ast(&mut reader, &values, enc)
+        let base = &mut self.base;
+        let mut native = |km: &KeyMap| native::read::read_native(base, km);
+        asdf::yaml_to_ast(&mut reader, &values, enc, &mut native)
     }
 
     /// Write `obj` as one document, in the encoding YamlEncoding names.
@@ -838,9 +879,12 @@ impl YamlChan {
 impl Channel for YamlChan {
     /// Read the Object the next YAML document describes: for the ASDF
     /// encoding, the FrameSet of the first GWCS `wcs` object among the
-    /// entries of the document's top-level mapping.
+    /// entries of the document's top-level mapping; for the NATIVE encoding,
+    /// the Object of the first of them tagged with an AST class (see the
+    /// [module documentation](crate::channel::yamlchan#reading-the-native-encoding)).
     ///
-    /// Reading stops at the end of that object, so nothing after it is read.
+    /// In the ASDF encoding reading stops at the end of the `wcs` object, so
+    /// nothing after it is read.
     /// If [YamlEncoding](YamlChan::yaml_encoding) is not set, the read sets
     /// it to the encoding the document's tags indicate.
     ///
@@ -852,16 +896,21 @@ impl Channel for YamlChan {
     ///   [`MAX_YAML_NESTING`](crate::constants::MAX_YAML_NESTING).
     /// - [`ErrorCode::Badat`] if no tag of the document indicates an
     ///   encoding and YamlEncoding is not set.
-    /// - [`ErrorCode::Notmp`] if the document holds no `wcs` object where
-    ///   one is looked for.
+    /// - [`ErrorCode::Notmp`] if the document holds no `wcs` object, or in
+    ///   the NATIVE encoding no Object, where one is looked for.
     /// - [`ErrorCode::Basdf`] and [`ErrorCode::Byaml`] for ASDF the reader
     ///   cannot use, such as an unsupported version or a missing property.
     /// - [`ErrorCode::Yaml`] for ASDF beyond the other limits of the
     ///   [module documentation](crate::channel::yamlchan#limits).
-    /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does
-    ///   not read yet.
+    /// - In the NATIVE encoding, the errors a [`NativeChannel`](super::NativeChannel)
+    ///   gives reading a Native dump, and [`ErrorCode::Badin`] for an item
+    ///   whose value is a mapping or sequence not tagged with an AST class,
+    ///   each followed by a message that the error occurred reading a native
+    ///   AST Object.
     // C: yamlchan.c `Read` (:1710) and `YamlToAst` (:21199).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
+        // C: channel.c `astRead_` clears the warnings of the last read.
+        self.base.warnings.clear();
         self.base.take_read_error()?;
         let result = self.read_object();
         self.base.take_read_error()?;

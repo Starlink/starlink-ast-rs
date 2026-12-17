@@ -1,8 +1,8 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! Writing the NATIVE encoding through a YamlChan, against what the C library
-//! writes.
+//! Writing and reading the NATIVE encoding through a YamlChan, against what
+//! the C library writes and reads.
 //!
 //! The oracle is `tests/yamlchan_native_oracle/`, indexed by its `cases.txt`,
 //! whose layout the directory's `README.md` describes.
@@ -10,6 +10,13 @@
 //! `inputs/<name>.native`, and the Full of the YamlChan that writes it; the
 //! port must write the lines C wrote, `<name>.yaml`, byte for byte, and leave
 //! the Object as it was.
+//! Each such document must read back, with YamlEncoding unset, to the Object
+//! C read, `<name>.readback.native`, or fail as C failed,
+//! `<name>.readback.error`.
+//! Each `doc`, `doc-native` and `doc-asdf` case is a document,
+//! `docs/<name>.yaml`, which must read, with YamlEncoding unset, NATIVE or
+//! ASDF, to the Object C read, fail with C's error code and messages, or give
+//! no Object, and leave YamlEncoding as C left it, `docs/<name>.encoding`.
 //!
 //! The input of `double-infinite` holds the text `inf`, which a Channel
 //! refuses, so its ShiftMap is built here, with the shifts the probe gives it.
@@ -20,13 +27,17 @@
 use std::fs;
 use std::path::PathBuf;
 
+use starlink_ast::error::AstResult;
 use starlink_ast::mappings::ShiftMap;
-use starlink_ast::{AnyObject, Channel, YamlChan, YamlEncoding};
+use starlink_ast::{AnyObject, Channel, KeyMap, YamlChan, YamlEncoding};
 
-use crate::common::{from_native_string, native_dump};
+use crate::common::{c_name, from_native_string, native_dump};
 
 /// The number of `write` and `write-read-error` rows of `cases.txt`.
 const WRITE_CASES: usize = 36;
+
+/// The number of `doc`, `doc-native` and `doc-asdf` rows of `cases.txt`.
+const DOC_CASES: usize = 27;
 
 fn oracle_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/yamlchan_native_oracle")
@@ -38,10 +49,10 @@ struct WriteCase {
     full: i32,
 }
 
-/// The `write` and `write-read-error` rows of `cases.txt`, in order.
-fn write_cases() -> Vec<WriteCase> {
+/// The name, kind and Full of each row of `cases.txt`, in order.
+fn rows() -> Vec<(String, String, i32)> {
     let text = fs::read_to_string(oracle_dir().join("cases.txt")).expect("cases.txt");
-    let mut cases = Vec::new();
+    let mut rows = Vec::new();
     for line in text.lines() {
         let line = line.trim_end();
         if line.is_empty() || line.starts_with('#') {
@@ -51,14 +62,22 @@ fn write_cases() -> Vec<WriteCase> {
         let name = fields.next().expect("a name");
         let kind = fields.next().expect("a kind");
         let full = fields.next().expect("a Full");
-        if kind == "write" || kind == "write-read-error" {
-            cases.push(WriteCase {
-                name: name.to_string(),
-                full: full.parse().expect("Full is an integer"),
-            });
-        }
+        rows.push((
+            name.to_string(),
+            kind.to_string(),
+            full.parse().expect("Full is an integer"),
+        ));
     }
-    cases
+    rows
+}
+
+/// The `write` and `write-read-error` rows of `cases.txt`, in order.
+fn write_cases() -> Vec<WriteCase> {
+    rows()
+        .into_iter()
+        .filter(|(_, kind, _)| kind == "write" || kind == "write-read-error")
+        .map(|(name, _, full)| WriteCase { name, full })
+        .collect()
 }
 
 /// The Object of the case `name`.
@@ -125,4 +144,174 @@ fn written_objects_are_unchanged() {
         compared += 1;
     }
     assert_eq!(compared, WRITE_CASES);
+}
+
+/// What a read gave, in the form of the oracle's files: the Native dump of
+/// the Object; for an error, the C name of its code and then each of its
+/// messages, one to a line; or an empty string for no Object.
+fn outcome(result: AstResult<Option<AnyObject>>) -> String {
+    match result {
+        Ok(Some(obj)) => native_dump(&obj).expect("a dump"),
+        Ok(None) => String::new(),
+        Err(err) => {
+            let mut text = format!("{}\n{}\n", c_name(err.code()), err.message());
+            for line in err.context() {
+                text.push_str(line);
+                text.push('\n');
+            }
+            text
+        }
+    }
+}
+
+/// YamlEncoding as the oracle's `.encoding` files give it.
+fn encoding_text(chan: &YamlChan) -> &'static str {
+    if !chan.test_yaml_encoding() {
+        "unset"
+    } else {
+        match chan.yaml_encoding() {
+            YamlEncoding::Asdf => "ASDF",
+            YamlEncoding::Native => "NATIVE",
+        }
+    }
+}
+
+/// The file of `dir` that holds what C read for the case `name`, the first
+/// of `<name>.<ext>` for the extensions `exts` that exists, and its text.
+fn c_outcome(dir: &std::path::Path, name: &str, exts: &[&str]) -> (String, String) {
+    for ext in exts {
+        let path = dir.join(format!("{name}.{ext}"));
+        if path.exists() {
+            let text = fs::read_to_string(&path).expect("the C outcome");
+            return ((*ext).to_string(), text);
+        }
+    }
+    panic!("{name}: no file of what C read");
+}
+
+/// Each document C wrote reads back, with YamlEncoding unset, to the Object
+/// C read from it, or fails as C failed; and the read leaves YamlEncoding
+/// set to NATIVE.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn every_written_document_reads_back_as_c_reads_it() {
+    let mut compared = 0;
+    let mut failures = Vec::new();
+    for case in write_cases() {
+        let text = fs::read_to_string(oracle_dir().join(format!("{}.yaml", case.name)))
+            .expect("the C document");
+        let mut chan = YamlChan::from_string(&text);
+        let got = outcome(chan.read());
+        let (_, want) = c_outcome(
+            &oracle_dir(),
+            &case.name,
+            &["readback.native", "readback.error"],
+        );
+        if got != want {
+            failures.push(format!("{}:\n--- C\n{want}--- port\n{got}", case.name));
+        }
+        if encoding_text(&chan) != "NATIVE" {
+            failures.push(format!(
+                "{}: YamlEncoding is {} after the read",
+                case.name,
+                encoding_text(&chan)
+            ));
+        }
+        compared += 1;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert_eq!(compared, WRITE_CASES);
+}
+
+/// Each document case reads, with YamlEncoding as its kind says, as C read
+/// it: the same Object, the same error code and messages, or no Object; and
+/// leaves YamlEncoding as C left it.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn every_document_reads_as_c_reads_it() {
+    let dir = oracle_dir().join("docs");
+    let mut compared = 0;
+    let mut failures = Vec::new();
+    for (name, kind, _) in rows() {
+        let encoding = match kind.as_str() {
+            "doc" => None,
+            "doc-native" => Some(YamlEncoding::Native),
+            "doc-asdf" => Some(YamlEncoding::Asdf),
+            _ => continue,
+        };
+        let text = fs::read_to_string(dir.join(format!("{name}.yaml"))).expect("the document");
+        let mut chan = YamlChan::from_string(&text);
+        if let Some(encoding) = encoding {
+            chan.set_yaml_encoding(encoding);
+        }
+        let got = outcome(chan.read());
+        let (_, want) = c_outcome(&dir, &name, &["readback.native", "error", "none"]);
+        if got != want {
+            failures.push(format!("{name}:\n--- C\n{want}--- port\n{got}"));
+        }
+        let want_encoding =
+            fs::read_to_string(dir.join(format!("{name}.encoding"))).expect("the encoding");
+        if encoding_text(&chan) != want_encoding.trim_end_matches('\n') {
+            failures.push(format!(
+                "{name}: YamlEncoding is {}, C left {want_encoding}",
+                encoding_text(&chan)
+            ));
+        }
+        compared += 1;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert_eq!(compared, DOC_CASES);
+}
+
+/// A string that YAML would read as another type if it were not quoted keeps
+/// its text through a write and a read in the NATIVE encoding.
+#[test]
+fn strings_that_look_typed_keep_their_text() -> AstResult<()> {
+    let texts = ["1.0", "0x10", "true", "~", " 2 ", ""];
+    let mut km = KeyMap::new();
+    for (i, text) in texts.iter().enumerate() {
+        km.put_0c(&format!("k{i}"), text, None)?;
+    }
+    let mut chan = YamlChan::with_string_sink();
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    assert_eq!(chan.write(&AnyObject::KeyMap(Box::new(km)))?, 1);
+    let document = chan.into_string();
+    let Some(AnyObject::KeyMap(back)) = YamlChan::from_string(&document).read()? else {
+        panic!("the document holds a KeyMap:\n{document}");
+    };
+    for (i, text) in texts.iter().enumerate() {
+        assert_eq!(
+            back.get_0c(&format!("k{i}"))?.as_deref(),
+            Some(*text),
+            "entry k{i} of\n{document}"
+        );
+    }
+    Ok(())
+}
+
+/// A NATIVE document read with YamlEncoding unset is read as NATIVE and
+/// leaves YamlEncoding NATIVE; an ASDF document read with YamlEncoding
+/// NATIVE has no Object C can read, as C's capture records.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn encoding_selects_what_is_read() -> AstResult<()> {
+    let native = "%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\n\
+                  ZoomMap: !ZoomMap\n  Nin: 2\n  IsA: Mapping\n  Zoom: 0.5\n...\n";
+    let mut chan = YamlChan::from_string(native);
+    assert!(!chan.test_yaml_encoding());
+    let Some(AnyObject::ZoomMap(zoom)) = chan.read()? else {
+        panic!("the document holds a ZoomMap");
+    };
+    assert_eq!(zoom.zoom(), 0.5);
+    assert!(chan.test_yaml_encoding());
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Native);
+
+    let dir = oracle_dir().join("docs");
+    let asdf = fs::read_to_string(dir.join("asdf-document.yaml")).expect("the document");
+    let mut chan = YamlChan::from_string(&asdf);
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    let want = fs::read_to_string(dir.join("asdf-document.error")).expect("C's error");
+    assert_eq!(outcome(chan.read()), want);
+    assert_eq!(chan.yaml_encoding(), YamlEncoding::Native);
+    Ok(())
 }

@@ -3105,7 +3105,7 @@ This is why the NATIVE reader hands the Channel a plain scalar as its value spel
 **Question for the maintainer:** should these items be written with `astWriteInt`, as the integers they are?
 The NATIVE writer would then write them as YAML integers and a NATIVE plain scalar could be read from its text; Native dumps would not change, since `%d` and `%.*g` spell an integer value alike.
 
-**Rust behavior (mirrors):** `PolyMap` (`polymap.rs`) and `GrismMap` (`grismmap.rs`) write these items as doubles, as C does, so their Native dumps match C's; the NATIVE reader, still to be ported, will follow C's rule for plain scalars.
+**Rust behavior (mirrors):** `PolyMap` (`polymap.rs`) and `GrismMap` (`grismmap.rs`) write these items as doubles, as C does, so their Native dumps match C's; the NATIVE reader (`item_text` in `crates/starlink-ast/src/channel/yamlchan/native/read.rs`) follows C's rule for plain scalars, and the oracle cases `polymap-integer-items` and `grismmap-integer-item` of `test_yamlchan_native` read these items back.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 
@@ -4314,8 +4314,8 @@ A plain scalar is not given as its text because of the open entry "PolyMap, Cheb
 A numeric item written quoted, such as `'2'`, still reads as the number, and the ASDF reader reads the values it read before ("YamlChan reads a quoted number as a number" stays open).
 `testyamlchan.c` `test_native_quoted_text` pins both in C.
 
-**Rust behavior (follows the fix, in part):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` keeps the text of an entry's first value, if it is quoted, under `SOURCE_TEXT`, and `yaml_to_ast` passes over that entry; `yamlchan::tree::tests::quoted_scalars_keep_their_text` pins it.
-The NATIVE reader that gives the Channel these texts is still to be ported.
+**Rust behavior (follows the fix):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` keeps the text of an entry's first value, if it is quoted, under `SOURCE_TEXT`, and `yaml_to_ast` passes over that entry; `yamlchan::tree::tests::quoted_scalars_keep_their_text` pins it.
+The NATIVE reader (`item_text` in `crates/starlink-ast/src/channel/yamlchan/native/read.rs`) gives the Channel these texts, and a plain double with 17 digits; `test_yamlchan_native::strings_that_look_typed_keep_their_text` and the oracle's `keymap-numeric-strings` and `quoted-number` cases pin it.
 
 ### RESOLVED (reference branch 91e1655f): YamlChan writes a NATIVE double without its last two digits
 
@@ -4327,7 +4327,7 @@ C location: `yamlchan.c` `FmtDouble` (:3766), `StoreYaml0D` (:14978) and `WriteD
 Fixed on the reference branch `u/timj/yaml-corpus` in `91e1655f`, not yet upstream: `FmtDouble` and `StoreYaml0D` take an `exact` argument, which `WriteDouble` sets for the NATIVE encoding; ASDF documents are written as before.
 `testyamlchan.c` `test_native_double_digits` pins both.
 
-**Rust behavior (no counterpart yet):** the port's `fmt_double` in `crates/starlink-ast/src/channel/yamlchan/emit.rs` serves the ASDF writer, which keeps the shortening; the NATIVE writer, still to be ported, will write every digit.
+**Rust behavior (follows the fix):** the port's `fmt_double` in `crates/starlink-ast/src/channel/yamlchan/emit.rs` takes the same `exact` argument; the ASDF writer keeps the shortening and the NATIVE writer writes every digit, as the oracle case `double-17-digits` of `test_yamlchan_native` shows.
 
 ### RESOLVED (reference branch 97075067): Loading a YamlChan dump with a long item name and a Channel item crashes
 
@@ -4354,7 +4354,7 @@ The NATIVE oracle's document case `scalar-item-mapping` found it.
 Fixed on the reference branch `u/timj/yaml-corpus` in `f1061cc8`, not yet upstream: such an item is refused with `AST__BADIN`, "astRead(YamlChan): The value of "zoom" is a YAML mapping or sequence that is not tagged as an AST Object.", naming the item in lower case as the Channel's own messages do.
 `testyamlchan.c` `test_native_untagged_object` pins both kinds of item.
 
-**Rust behavior (no counterpart yet):** the NATIVE reader, still to be ported, gives C's error; `crates/starlink-ast/tests/yamlchan_native_oracle/docs/scalar-item-mapping.error` holds it.
+**Rust behavior (follows the fix):** the NATIVE reader (`crates/starlink-ast/src/channel/yamlchan/native/read.rs`) gives C's error; the oracle case `scalar-item-mapping` of `test_yamlchan_native` pins it.
 
 ### RESOLVED (reference branch fb22aae3): YamlChan reads a NATIVE 64-bit integer above an int as a double
 
@@ -4368,7 +4368,7 @@ Fixed on the reference branch `u/timj/yaml-corpus` in `fb22aae3`, not yet upstre
 The value stored is unchanged, so the ASDF reader reads what it read before, and a plain integer within an int's range is given as before.
 `testyamlchan.c` `test_native_large_integer` pins it.
 
-**Rust behavior (no counterpart yet):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` keeps only quoted texts; the NATIVE reader, still to be ported, must also keep the text of a plain decimal integer the reading layer holds as a double.
+**Rust behavior (follows the fix):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` also keeps the text of a plain decimal integer stored as a double, and the NATIVE reader gives the item as that text; `yamlchan::tree::tests::plain_integers_too_large_for_an_int_keep_their_text` and the oracle cases `int64-above-2-53` and `int64-plain-integers` of `test_yamlchan_native` pin it.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 

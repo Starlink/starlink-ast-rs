@@ -390,14 +390,14 @@ fn a_set_encoding_is_used_for_a_document_with_no_known_tag() {
 }
 
 #[test]
-fn the_native_encoding_is_not_read() {
+fn a_native_read_passes_over_untagged_mappings() {
     let mut chan = YamlChan::from_string("a: {b: 1}\n");
     chan.set_yaml_encoding(YamlEncoding::Native);
     let err = chan.read().unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Noyaml);
+    assert_eq!(err.code(), ErrorCode::Notmp);
     assert_eq!(
         err.message(),
-        "astRead(YamlChan): Reading is not yet supported by this port."
+        "astRead(YamlChan): No suitable object was found in the supplied YAML text"
     );
 }
 
