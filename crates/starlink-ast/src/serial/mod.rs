@@ -872,7 +872,6 @@ pub(crate) fn mapping_class_name(mapping: &dyn Mapping) -> &'static str {
 /// The C class name of a Frame, as the `Begin` line of its dump gives it,
 /// from the Frame as [`AsAny`](crate::mappings::AsAny) gives it.
 /// A class the serialiser does not know is a plain "Frame".
-#[cfg_attr(not(feature = "attribute-strings"), allow(dead_code))]
 pub(crate) fn frame_class_name(frame: &dyn std::any::Any) -> &'static str {
     macro_rules! name_of {
         (mapping: [$($m:ident),*], frame: [$($f:ident),*], both: [$($b:ident),*], boxed: [$($x:ident),*],) => {
@@ -2618,9 +2617,9 @@ impl AnyObject {
     /// skip the object: a test that renders through this and ignores `None`
     /// stops checking whole classes without saying so.
     ///
-    /// Every variant for which `as_mapping` yields `Some` appears below, and
-    /// `any_object_from_mapping_covers_as_mapping` in `serial`'s tests asserts
-    /// the two lists stay the same length.
+    /// Every class for which `as_mapping` yields `Some` is converted, and
+    /// `class_lists::the_class_lookups_name_every_object_the_fixtures_dump`
+    /// in `serial`'s tests holds that to every object the fixtures dump.
     ///
     /// The wrapped object keeps the Mapping's [`report`](Mapping::report),
     /// which a clone clears, since wrapping it to write it is not a copy.
@@ -2634,6 +2633,32 @@ impl AnyObject {
         macro_rules! convert {
             (mapping: [$($m:ident),*], frame: [$($f:ident),*], both: [$($b:ident),*], boxed: [$($x:ident),*],) => {
                 $(if let Some(v) = any.downcast_ref::<$m>() { return Some(AnyObject::$m(wrapped(v))); })*
+                $(if let Some(v) = any.downcast_ref::<$b>() { return Some(AnyObject::$b(wrapped(v))); })*
+                $(if let Some(v) = any.downcast_ref::<$x>() { return Some(AnyObject::$x(Box::new(wrapped(v)))); })*
+            };
+        }
+        for_each_class!(convert);
+        None
+    }
+
+    /// Wrap a `&dyn Frame` in its matching variant: the inverse of
+    /// [`as_frame`](AnyObject::as_frame).
+    ///
+    /// `None` means the concrete class has no variant here, which callers
+    /// must treat as a failure, as for [`from_mapping`](AnyObject::from_mapping).
+    /// A FrameSet, CmpFrame or Region keeps its [`report`](Mapping::report),
+    /// as `from_mapping` keeps it.
+    pub fn from_frame(f: &dyn Frame) -> Option<Self> {
+        fn wrapped<T: Mapping + Clone>(x: &T) -> T {
+            let mut copy = x.clone();
+            copy.set_report_attr(x.report_attr());
+            copy
+        }
+        let any = f.as_any();
+        macro_rules! convert {
+            (mapping: [$($m:ident),*], frame: [$($f:ident),*], both: [$($b:ident),*], boxed: [$($x:ident),*],) => {
+                // `into` boxes the classes whose variant holds a Box.
+                $(if let Some(v) = any.downcast_ref::<$f>() { return Some(AnyObject::$f(v.clone().into())); })*
                 $(if let Some(v) = any.downcast_ref::<$b>() { return Some(AnyObject::$b(wrapped(v))); })*
                 $(if let Some(v) = any.downcast_ref::<$x>() { return Some(AnyObject::$x(Box::new(wrapped(v)))); })*
             };
@@ -3436,8 +3461,8 @@ mod class_lists {
 
     /// The class lookups are built from one list, and this holds them to the
     /// dumps: for every object any fixture dumps, `mapping_class_name` and
-    /// `AnyObject::from_mapping` name a Mapping, and `frame_class_name` a
-    /// Frame, as the object's own `Begin` line does. A class missing from the
+    /// `AnyObject::from_mapping` name a Mapping, and `frame_class_name` and
+    /// `AnyObject::from_frame` a Frame, as the object's own `Begin` line does. A class missing from the
     /// list fails here on the first fixture that holds one.
     #[test]
     #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
@@ -3516,6 +3541,19 @@ mod class_lists {
                             "{name}: frame_class_name gives {got} for {}",
                             node.class
                         ));
+                    }
+                    match AnyObject::from_frame(f) {
+                        None => failures
+                            .push(format!("{name}: from_frame gives None for {}", node.class)),
+                        Some(back) => {
+                            let got = any_object_to_node(&back).unwrap().class;
+                            if got != node.class {
+                                failures.push(format!(
+                                    "{name}: from_frame gives {got} for {}",
+                                    node.class
+                                ));
+                            }
+                        }
                     }
                 }
             });

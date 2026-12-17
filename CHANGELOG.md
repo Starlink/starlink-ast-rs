@@ -9,6 +9,9 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: the `classes` module, whose `mapping_class_name` and `frame_class_name` give the class of an object held as a bare `dyn Mapping` or `dyn Frame`, as the C library's `Class` attribute gives it.
+- `starlink-ast`: `AnyObject::from_frame`, which wraps a `dyn Frame` in its variant, as `AnyObject::from_mapping` wraps a `dyn Mapping`.
+- `starlink-ast`: `ErrorCode::c_name`, the name of an error code's C constant, such as `AST__BADIN`.
 - `starlink-ast`: `YamlChan`, a Channel for YAML, with the `YamlEncoding`, `VerboseRead` and `PreserveName` attributes (`YamlChan::yaml_encoding`, `verbose_read` and `preserve_name`, with their `set_`, `test_` and `clear_` forms) and the `YamlEncoding` enum.
   A YamlChan is saved and loaded in the Native encoding as the C library writes it (`AnyObject::YamlChan`); its `Indent` defaults to 2, and `YamlChan::set_indent` refuses a value outside 1 to 10 with `ErrorCode::Atser`.
   A read gives the FrameSet that the first GWCS `wcs` object of an ASDF document describes, its frames read as SkyFrames (ICRS, FK4, FK4-NO-E, FK5, galactic, supergalactic, ecliptic, under the tag `ecliptic` or `barycentricmeanecliptic`, and AzEl, with their epochs, equinoxes and observatory positions) and basic Frames; the ASDF transforms are read (`identity`, `scale`, `multiplyscale`, `shift`, `remap_axes`, `constant`, `linear1d`, `planar2d`, `rotate2d`, `rotate3d`, `rotate_sequence_3d`, `affine`, `spherical_cartesian`, the sky projections, `healpix` and `healpix_polar` among them, `compose`, `concatenate`, `fix_inputs`, `polynomial`, `ortho_polynomial`, `divide` and `fitswcs_imaging`), with an explicit `inverse` folded into its transform as the C library folds it; a `divide` or `fitswcs_imaging` is read as the Mappings the C library builds for it, with the transform's description in their associated KeyMap.
