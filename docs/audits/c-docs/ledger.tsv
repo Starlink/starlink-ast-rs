@@ -313,7 +313,7 @@ function	astClone	object.c		c-api-only	yes	Handle management; no shared objects 
 function	astCopy	object.c	AnyObject		yes	Clone on every class is the deep copy; alias on AnyObject, as an impl Clone cannot carry one
 function	astDelete	object.c		c-api-only	yes	Handle management; an owned value is dropped
 function	astGet<X>	object.c	Attributes::get_attribute;Plot::get_attribute_with_grf		yes	With the attribute-strings feature, the value as text (astGetC); each attribute also has a typed getter
-function	astHasAttribute	object.c		c-api-only	yes	String-dispatch attribute access; Rust attributes are methods, checked at compile time
+function	astHasAttribute	object.c	Attributes::has_attribute		yes
 function	astToString	object.c	AnyObject::to_native_string; $ty::to_native_string		yes	$ty is every class the object_text! macro gives the method
 function	astSet	object.c	Attributes::set_attributes		yes	With the attribute-strings feature; the string is text, not a printf format; each attribute also has a typed setter
 function	astSame	object.c		c-api-only	yes	Pointer identity; std::ptr::eq in Rust
@@ -323,14 +323,14 @@ function	astTest	object.c	Attributes::test_attribute		yes	With the attribute-str
 function	astTune	object.c		c-api-only	yes	Global tuning: ObjectCaching and MemoryCaching control C memory caching, which Rust allocation does not have
 function	astTuneC	object.c		c-api-only	yes	Global tuning of the Plot escape strings for sky formatting; graphical escapes are not ported
 function	astFromString	object.c	from_native_string; from_native_string_with		yes
-attribute	Class	object.c	AnyObject::class_name		yes
+attribute	Class	object.c	AnyObject::class_name; mapping_class_name; frame_class_name		yes
 attribute	ID	object.c	Mapping::id; Frame::id; KeyMap::id; NativeChannel::id; MocChan::id; StcsChan::id; XmlChan::id; FitsChan::id		yes	Table and FitsTable read it through their KeyMap
 attribute	Ident	object.c	Mapping::ident; Frame::ident; KeyMap::ident; NativeChannel::ident; MocChan::ident; StcsChan::ident; XmlChan::ident; FitsChan::ident		yes	Table and FitsTable read it through their KeyMap
 attribute	UseDefs	object.c	Frame::use_defs		yes	Only Frames expose it, the only classes C lets it affect; a FitsChan keeps one set through FITSCHAN_OPTIONS for its dump
 attribute	Nobject	object.c		c-api-only	yes	A count of live objects per class; starlink-ast keeps no object registry, so only the C interface can count its handles
 attribute	ObjSize	object.c		not-ported	yes	No in-memory size of an object; nothing in starlink-ast needs it (PLAN.md §7)
 attribute	RefCount	object.c		c-api-only	yes	Handle reference count; owned values have none
-function	astIsA<Class>	object.c	AnyObject::as_mapping; AnyObject::as_frame; AnyObject::as_region		yes	A plain Frame is not a Mapping (sibling traits), where astIsAMapping is true for any Frame
+function	astIsA<Class>	object.c	AnyObject::is_a; class_is_a; AnyObject::as_mapping; AnyObject::as_frame; AnyObject::as_region		yes	A plain Frame is not a Mapping (sibling traits), where astIsAMapping is true for any Frame
 function	astActiveObjects	object.c		c-api-only	yes	Handle bookkeeping
 function	astBegin	object.c		c-api-only	yes	Handle context
 function	astCreatedAt	object.c		c-api-only	yes	Handle bookkeeping

@@ -457,3 +457,23 @@ fn every_case_is_replayed() {
         );
     }
 }
+
+#[test]
+fn has_attribute_is_true_where_get_succeeds() {
+    use starlink_ast::frames::{BasicFrameBuilder, SkyFrame, SkySystem};
+    let mut sky = SkyFrame::new(SkySystem::Icrs);
+    assert!(sky.has_attribute("Equinox"));
+    assert!(sky.has_attribute(" equinox "));
+    assert!(sky.has_attribute("IsLatAxis(2)"));
+    let mut basic = BasicFrameBuilder::new(2).build().unwrap();
+    assert!(!basic.has_attribute("Equinox"));
+    assert!(!basic.has_attribute("Eqinox"));
+    assert!(!basic.has_attribute("IsLatAxis(1)"));
+    assert!(!basic.has_attribute(""));
+    assert!(!basic.has_attribute("   "));
+    // A get of RefCount fails in the port, which counts no handles.
+    assert!(!basic.has_attribute("RefCount"));
+    let mut chan = FitsChan::new().unwrap();
+    assert!(chan.has_attribute("Encoding"));
+    assert!(!chan.has_attribute("Equinox"));
+}

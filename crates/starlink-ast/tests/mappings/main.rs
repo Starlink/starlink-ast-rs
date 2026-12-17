@@ -50,6 +50,9 @@ mod test_map_split_oracle;
 mod test_mapmerge;
 #[path = "../test_mapping.rs"]
 mod test_mapping;
+#[cfg(feature = "attribute-strings")]
+#[path = "../test_mapping_attr_strings.rs"]
+mod test_mapping_attr_strings;
 #[path = "../test_mapping_bad.rs"]
 mod test_mapping_bad;
 #[path = "../test_mathmap.rs"]

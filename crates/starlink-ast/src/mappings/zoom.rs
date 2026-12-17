@@ -123,7 +123,7 @@ impl ZoomMap {
         if factor == 0.0 {
             return Err(AstError::new(
                 ErrorCode::Zoomi,
-                "zoom factor must not be zero",
+                "astSetZoom(ZoomMap): A zoom factor of zero is not allowed.",
             ));
         }
         self.factor = factor;
@@ -161,6 +161,26 @@ impl ZoomMap {
 }
 
 impl Mapping for ZoomMap {
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::zoommap_set(self, setting)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::mapping_classes::zoommap_get(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::mapping_classes::zoommap_test(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::zoommap_clear(self, name)
+    }
+
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
     }

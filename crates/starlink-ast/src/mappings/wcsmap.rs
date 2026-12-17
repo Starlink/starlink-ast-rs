@@ -309,48 +309,20 @@ impl WcsMap {
         // wcsmap.c SetPV: AST__AXIIN for an axis out of range, and for any
         // parameter on an axis other than the two celestial ones, where
         // `astGetPVMax` gives -1.
-        let prj_axis = if axis == 0 || axis > self.ncoord {
-            return Err(AstError::new(
-                ErrorCode::Axiin,
-                format!(
-                    "WcsMap: axis index ({axis}) is invalid in attribute PV{axis}_{m} - it \
-                     should be in the range 1 to {}",
-                    self.ncoord
-                ),
-            ));
-        } else if axis - 1 == self.latax {
-            0 // latitude -> p storage
-        } else if axis - 1 == self.lonax {
-            1 // longitude -> p2 storage
-        } else {
-            return Err(AstError::new(
-                ErrorCode::Axiin,
-                format!(
-                    "WcsMap: parameter index ({m}) is invalid in attribute PV{axis}_{m} for a \
-                     \"-{}\" projection - axis {axis} is neither the longitude ({}) nor the \
-                     latitude ({}) axis",
-                    self.proj.code(),
-                    self.lonax + 1,
-                    self.latax + 1,
-                ),
-            ));
-        };
-
         // Reject a parameter index the projection does not read, as C `SetPV`
         // does (wcsmap.c:3884-3890) — it raises AST__AXIIN naming the
-        // projection's ctype and the limit `astGetPVMax` reports.
-        let mxpar = self.pv_max(axis).unwrap_or(0);
-        if m > mxpar {
-            return Err(AstError::new(
-                ErrorCode::Axiin,
-                format!(
-                    "WcsMap set_pv parameter index ({m}) is invalid in attribute \
-                     PV{axis}_{m} for a \"-{}\" projection - it should be in the \
-                     range 0 to {mxpar}",
-                    self.proj.code()
-                ),
-            ));
+        // projection's ctype and the limit `astGetPVMax` reports, which is -1
+        // on an axis that is neither the longitude nor the latitude axis.
+        let (axis_c, m_c) = (pv_int(axis), pv_int(m));
+        if !self.pv_in_range("astSetPV", axis_c, m_c)? {
+            return Err(self.pv_param_invalid("astSetPV", axis_c, m_c));
         }
+        // Only the longitude and latitude axes have parameters.
+        let prj_axis = if axis - 1 == self.latax {
+            0 // latitude -> p storage
+        } else {
+            1 // longitude -> p2 storage
+        };
 
         // Grow the parameter vector if needed.
         let pv = &mut self.params[prj_axis];
@@ -427,25 +399,9 @@ impl WcsMap {
     #[doc(alias = "PVi_m")]
     pub fn get_pv(&self, axis: usize, m: usize) -> AstResult<f64> {
         // As C's astGetPV (wcsmap.c GetPV).
-        if axis == 0 || axis > self.ncoord {
-            return Err(AstError::new(
-                ErrorCode::Axiin,
-                format!(
-                    "WcsMap: axis index ({axis}) is invalid in PV{axis}_{m}; it should be in \
-                     the range 1 to {}",
-                    self.ncoord
-                ),
-            ));
-        }
-        if self.pv_max(axis).is_none_or(|max| m > max) {
-            return Err(AstError::new(
-                ErrorCode::Axiin,
-                format!(
-                    "WcsMap: parameter index ({m}) is invalid in PV{axis}_{m} for a \
-                     \"{}\" projection",
-                    self.proj.code()
-                ),
-            ));
+        let (axis_c, m_c) = (pv_int(axis), pv_int(m));
+        if !self.pv_in_range("astGetPV", axis_c, m_c)? {
+            return Err(self.pv_param_invalid("astGetPV", axis_c, m_c));
         }
         let mut value = if axis - 1 == self.latax {
             self.prj.get_param(0, m).unwrap_or(BAD_VALUE)
@@ -508,17 +464,8 @@ impl WcsMap {
     ///
     /// `ErrorCode::Axiin` if `axis` is not in `1..=ncoord`.
     pub fn clear_pv(&mut self, axis: usize, m: usize) -> AstResult<()> {
-        // As C's astClearPV.
-        if axis == 0 || axis > self.ncoord {
-            return Err(AstError::new(
-                ErrorCode::Axiin,
-                format!(
-                    "WcsMap: axis index ({axis}) is invalid in attribute PV{axis}_{m} - it \
-                     should be in the range 1 to {}",
-                    self.ncoord
-                ),
-            ));
-        }
+        // As C's astClearPV, which ignores a parameter index out of range.
+        self.pv_in_range("astClearPV", pv_int(axis), pv_int(m))?;
         let prj_axis = if axis - 1 == self.latax {
             Some(0)
         } else if axis - 1 == self.lonax {
@@ -540,6 +487,44 @@ impl WcsMap {
     /// set; see [`get_pv`](WcsMap::get_pv).
     pub fn test_pv(&self, axis: usize, m: usize) -> bool {
         self.stored_pv(axis, m).is_some()
+    }
+
+    /// Whether the parameter index `m` of the 1-based `axis` is one the
+    /// projection reads, from 0 to the axis's `PVMax`, after checking the
+    /// axis as the function `method` does: AST__AXIIN for an axis outside the
+    /// WcsMap.
+    pub(crate) fn pv_in_range(&self, method: &str, axis: i64, m: i64) -> AstResult<bool> {
+        let naxes = self.ncoord;
+        if axis < 1 || axis > naxes as i64 {
+            return Err(AstError::new(
+                ErrorCode::Axiin,
+                format!(
+                    "{method}(WcsMap): Axis index ({axis}) is invalid in attribute PV{axis}_{m}  \
+                     - it should be in the range 1 to {naxes}."
+                ),
+            ));
+        }
+        Ok(m >= 0 && m <= self.pv_max_c(axis as usize))
+    }
+
+    /// The error the function `method` gives for a parameter index outside
+    /// 0 to the axis's `PVMax`.
+    pub(crate) fn pv_param_invalid(&self, method: &str, axis: i64, m: i64) -> AstError {
+        let mxpar = usize::try_from(axis).map_or(-1, |axis| self.pv_max_c(axis));
+        AstError::new(
+            ErrorCode::Axiin,
+            format!(
+                "{method}(WcsMap): Parameter index ({m}) is invalid in attribute PV{axis}_{m} for \
+                 a \"-{}\" projection - it should be in the range 0 to {mxpar}.",
+                self.proj.code()
+            ),
+        )
+    }
+
+    /// [`pv_max`](WcsMap::pv_max) as C's `astGetPVMax` gives it: -1 for an
+    /// axis that is neither the longitude nor the latitude axis.
+    pub(crate) fn pv_max_c(&self, axis: usize) -> i64 {
+        self.pv_max(axis).map_or(-1, |max| max as i64)
     }
 
     /// The value set for projection parameter `m` of axis `axis` (1-based),
@@ -1062,7 +1047,32 @@ impl Clone for WcsMap {
     }
 }
 
+/// A PV axis or parameter index as the C int its messages print.
+fn pv_int(index: usize) -> i64 {
+    i64::try_from(index).unwrap_or(i64::MAX)
+}
+
 impl Mapping for WcsMap {
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::wcsmap_set(self, setting)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::mapping_classes::wcsmap_get(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::mapping_classes::wcsmap_test(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::wcsmap_clear(self, name)
+    }
+
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
     }

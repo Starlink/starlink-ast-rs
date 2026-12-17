@@ -1156,6 +1156,78 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
         self.set_report_attr(None);
     }
 
+    /// Apply the assignments of one settings string in turn, stopping at
+    /// the first that fails: the part of
+    /// [`Attributes`](crate::attributes::Attributes) on a `dyn Mapping` that
+    /// the class supplies. Each is a `name=value` as
+    /// `attributes::split_settings` gives it, and `text` is the string they
+    /// came from.
+    /// A FrameSet, a Plot, a Plot3D and a CmpFrame override these six methods with
+    /// their [`Frame`](crate::frames::Frame) twins.
+    // C: object.c VSet, after its splitting.
+    #[doc(hidden)]
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_vset(&mut self, assignments: &[String], _text: &str) -> AstResult<()> {
+        for assignment in assignments {
+            self.map_attr_set(assignment)?;
+        }
+        Ok(())
+    }
+
+    /// Apply one `name=value` setting, the name in lower case and without
+    /// white space: this class's part of the attribute-string chain, which
+    /// handles the names the class owns and passes the rest to the Mapping
+    /// link in `crate::attributes`.
+    /// A Region has no chain yet, and fails.
+    // C: astSetAttrib.
+    #[doc(hidden)]
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::mapping::region_unsupported(self, "astSet")?;
+        crate::attributes::mapping::real_mapping_set(self, setting)
+    }
+
+    /// The value of the attribute `name`, in lower case and without white
+    /// space, as text; see [`map_attr_set`](Self::map_attr_set).
+    // C: astGetAttrib.
+    #[doc(hidden)]
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::mapping::region_unsupported(self, "astGet")?;
+        crate::attributes::mapping::real_mapping_get(self, name)
+    }
+
+    /// Whether the attribute `name` is set; see
+    /// [`map_attr_set`](Self::map_attr_set).
+    // C: astTestAttrib.
+    #[doc(hidden)]
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::mapping::region_unsupported(self, "astTest")?;
+        crate::attributes::mapping::real_mapping_test(self, name)
+    }
+
+    /// Clear each attribute of a comma-separated list of names, stopping at
+    /// the first that fails.
+    // C: object.c Clear.
+    #[doc(hidden)]
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear_list(&mut self, names: &str) -> AstResult<()> {
+        for name in crate::attributes::split_names(names) {
+            self.map_attr_clear(&name)?;
+        }
+        Ok(())
+    }
+
+    /// Clear the attribute `name`; see [`map_attr_set`](Self::map_attr_set).
+    // C: astClearAttrib.
+    #[doc(hidden)]
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::mapping::region_unsupported(self, "astClear")?;
+        crate::attributes::mapping::real_mapping_clear(self, name)
+    }
+
     /// Write the effect of a transformation, `inp` mapped to `out`, to the
     /// thread's report writer.
     ///

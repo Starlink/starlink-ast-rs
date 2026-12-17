@@ -29,7 +29,7 @@ use crate::mappings::SimplifiedRecord;
 const MAX_K: usize = 6;
 
 /// Default maximum iterations for Newton-Raphson inverse.
-const DEFAULT_INV_NITER: usize = 6;
+const DEFAULT_INV_NITER: i32 = 6;
 
 /// Default relative error tolerance for the iterative inverse.
 const DEFAULT_INV_TOL: f64 = 1.0e-6;
@@ -107,7 +107,7 @@ pub struct SplineMap {
     /// Coefficients for the second (v) output (length nx * ny).
     cv: Vec<f64>,
     /// Maximum number of iterations for iterative inverse (None = default).
-    inv_niter: Option<usize>,
+    inv_niter: Option<i32>,
     /// Target relative error for iterative inverse (None = default).
     inv_tol: Option<f64>,
     /// How to handle out-of-bounds: false = BAD, true = unit (identity);
@@ -369,15 +369,18 @@ impl SplineMap {
     /// [`test_inv_niter`](SplineMap::test_inv_niter) and
     /// [`clear_inv_niter`](SplineMap::clear_inv_niter) set, test and clear it.
     #[doc(alias = "InvNiter")]
-    pub fn inv_niter(&self) -> usize {
+    pub fn inv_niter(&self) -> i32 {
         self.inv_niter.unwrap_or(DEFAULT_INV_NITER)
     }
 
     /// Set [`inv_niter`](SplineMap::inv_niter).
     ///
+    /// A count of zero or less makes no iterations, so that every position
+    /// the inverse transformation is given transforms to [`BAD_VALUE`];
+    /// `-i32::MAX` clears it instead.
     /// A value different from the one held clears the record that the
     /// SplineMap has been simplified.
-    pub fn set_inv_niter(&mut self, n: usize) {
+    pub fn set_inv_niter(&mut self, n: i32) {
         // `InvNiter` changes what the iterative inverse computes, so a
         // conclusion an earlier simplification reached about this SplineMap no
         // longer holds. SplineMap's own MapMerge does not read the attribute,
@@ -386,10 +389,13 @@ impl SplineMap {
         // convention at mapping.h:449-472). The clear is guarded on the value
         // differing, as C's is -- see `LutMap::set_interp` for why that guard
         // matters to the loader.
-        if Some(n) != self.inv_niter {
+        //
+        // C keeps any count, and its unset value is -INT_MAX, so a set to that
+        // value leaves it unset (splinemap.c:2726-2731).
+        if n != self.inv_niter.unwrap_or(-i32::MAX) {
             self.simplified.clear();
         }
-        self.inv_niter = Some(n);
+        self.inv_niter = (n != -i32::MAX).then_some(n);
     }
 
     /// The target relative error of the iterative inverse transformation: the
@@ -992,6 +998,26 @@ impl SplineMap {
 }
 
 impl Mapping for SplineMap {
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::splinemap_set(self, setting)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::mapping_classes::splinemap_get(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::mapping_classes::splinemap_test(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::splinemap_clear(self, name)
+    }
+
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
     }
@@ -1305,7 +1331,7 @@ impl Serializable for SplineMap {
             "NiterInv",
             self.inv_niter.is_some(),
             false,
-            self.inv_niter() as i64,
+            i64::from(self.inv_niter()),
             "Max number of iterations for iterative inverse",
         );
         node.write_int(
@@ -1387,12 +1413,10 @@ impl Serializable for SplineMap {
         check_knots("astLoadSplineMap", "Y", &ty)?;
 
         // Read optional attributes
-        let inv_niter_raw = node.get_int("NiterInv", i64::MIN);
-        let inv_niter = if inv_niter_raw == i64::MIN {
-            None
-        } else {
-            Some(inv_niter_raw.max(0) as usize)
-        };
+        // C reads the card as an int whose absence is -INT_MAX, its unset
+        // value, and keeps a negative count.
+        let inv_niter =
+            Some(node.get_int("NiterInv", i64::from(-i32::MAX)) as i32).filter(|&n| n != -i32::MAX);
 
         let out_unit_raw = node.get_int("OutUnit", i64::MIN);
         let out_unit = (out_unit_raw != i64::MIN).then_some(out_unit_raw != 0);

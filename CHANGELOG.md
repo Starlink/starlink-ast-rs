@@ -9,6 +9,16 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: the `classes` module, whose `mapping_class_name` and `frame_class_name` give the class of an object held as a bare `dyn Mapping` or `dyn Frame`, as the C library's `Class` attribute gives it.
+- `starlink-ast`: `classes::class_is_a` and `AnyObject::is_a`, which test a class against an ancestor through the C library's class tree, as `astIsA<Class>` does, so a DSBSpecFrame is a `SpecFrame` and a ChebyMap a `PolyMap`; a name that is no AST class gives `None`.
+  The tree is the C library's but for this library's sibling traits: a Frame is not a Mapping, and a FrameSet and a Region are both.
+- `starlink-ast`: `Attributes::has_attribute`, whether an object has an attribute of a given name, as the C library's `astHasAttribute` answers: whether a get of it succeeds.
+- `starlink-ast`: `Attributes` for a `dyn Mapping`, so a Mapping's attributes can be set, read, tested and cleared by name as a Frame's are: the Mapping attributes `Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`, `TranForward` and `TranInverse`, and `Class`, `ID`, `Ident` and `UseDefs`, with the C library's values and errors.
+  A FrameSet, a Plot or a CmpFrame held as a `dyn Mapping` answers with its Frame attributes, as held as a `dyn Frame`; a Region's attributes cannot yet be reached.
+  A Mapping stores no `UseDefs`: it reads as 1 and unset, and setting or clearing it is an error.
+  The classes' own attributes are reached too, with the C library's values and errors: a ZoomMap's `Zoom`, a LutMap's `LutInterp` and `LutEpsilon`, a PolyMap's and a ChebyMap's `IterInverse`, `NiterInverse` and `TolInverse`, a SphMap's `UnitRadius` and `PolarLong`, a MathMap's `Seed`, `SimpFI` and `SimpIF`, a PcdMap's `Disco` and `PcdCen`, a GrismMap's eight `Grism` attributes, and a SplineMap's `InvNiter`, `InvTol` and `OutUnit`, with its read-only `SplineKx`, `SplineKy`, `SplineNx` and `SplineNy`, an IntraMap's `IntraFlag`, and a WcsMap's `PVi_m` and `ProjP(m)`, with its read-only `WcsType`, `NatLat`, `NatLon`, `WcsAxis(i)` and `PVMax(i)`.
+- `starlink-ast`: `AnyObject::from_frame`, which wraps a `dyn Frame` in its variant, as `AnyObject::from_mapping` wraps a `dyn Mapping`.
+- `starlink-ast`: `ErrorCode::c_name`, the name of an error code's C constant, such as `AST__BADIN`.
 - `starlink-ast`: `Plot3D::frameset`, the FrameSet a Plot3D is, as `Plot::frameset` gives a Plot's.
 - `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.
 - `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.
@@ -105,6 +115,10 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Changed
 
+- `starlink-ast`: `SplineMap::inv_niter` and `set_inv_niter` use an `i32`, as the C library does: a count of zero or less makes no iterations, and a Native dump's negative `NiterInv` is kept rather than read as 0.
+- `starlink-ast`: `WcsMap::set_pv`, `get_pv` and `clear_pv` given an axis or parameter index the WcsMap does not have fail with the C library's messages.
+- `starlink-ast`: `ZoomMap::set_zoom` given a zero factor fails with the C library's message.
+- `starlink-ast`: `PcdMap::set_pcd_cen` given an axis other than 1 or 2 fails with the C library's message, as `test_pcd_cen` and `clear_pcd_cen` already did.
 - `starlink-ast`: `regions::mask` no longer copies the whole data array when it masks the outside of a Region or the inside of a negated one.
   It classifies the pixel centers within the Region's bounding box about 260000 at a time, whole planes along the last axis, and writes into the supplied array, so its workspace is a fixed size however large the array, as the C library at `8f08a9bd` does; the Region is simplified once when there is more than one chunk.
 - `starlink-ast`: `PolyMap::set_tol_inverse` and `ChebyMap::set_tol_inverse` return `AstResult<()>`, failing with `ErrorCode::Attin` for a value that is not positive and finite, as the C library at `73965fec` refuses one; `set_niter_inverse` takes a `usize`, so the negative count the C library refuses cannot be passed.

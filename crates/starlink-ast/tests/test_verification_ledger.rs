@@ -363,6 +363,16 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          fails when one starts to match C",
     ),
     (
+        "test_mapping_attr_strings.rs",
+        "NO_RUST_VALUE_EXCLUDED",
+        4,
+        "the set, get, test and clear of UseDefs on a ZoomMap: C stores it on \
+         every Object, and a Mapping that is not a Frame or a Region stores \
+         none, so the set and clear are errors and the value reads as its \
+         default; cases_with_no_rust_value_still_differ fails when one starts \
+         to match C",
+    ),
+    (
         "test_fitschan_errors.rs",
         "FITSCHAN_ERRORS_GAP_EXCLUDED",
         1,
