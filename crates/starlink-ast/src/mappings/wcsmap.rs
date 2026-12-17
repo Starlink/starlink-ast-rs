@@ -489,8 +489,6 @@ impl WcsMap {
         self.stored_pv(axis, m).is_some()
     }
 
-    /// The value set for projection parameter `m` of axis `axis` (1-based),
-    /// or `None` when it is unset or the axis has no parameters.
     /// Whether the parameter index `m` of the 1-based `axis` is one the
     /// projection reads, from 0 to the axis's `PVMax`, after checking the
     /// axis as the function `method` does: AST__AXIIN for an axis outside the
@@ -529,6 +527,8 @@ impl WcsMap {
         self.pv_max(axis).map_or(-1, |max| max as i64)
     }
 
+    /// The value set for projection parameter `m` of axis `axis` (1-based),
+    /// or `None` when it is unset or the axis has no parameters.
     pub(crate) fn stored_pv(&self, axis: usize, m: usize) -> Option<f64> {
         let prj_axis = if axis == 0 || axis > self.ncoord {
             return None;

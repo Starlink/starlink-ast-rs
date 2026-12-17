@@ -1162,7 +1162,7 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
     /// the class supplies. Each is a `name=value` as
     /// `attributes::split_settings` gives it, and `text` is the string they
     /// came from.
-    /// A FrameSet, a Plot and a CmpFrame override these six methods with
+    /// A FrameSet, a Plot, a Plot3D and a CmpFrame override these six methods with
     /// their [`Frame`](crate::frames::Frame) twins.
     // C: object.c VSet, after its splitting.
     #[doc(hidden)]

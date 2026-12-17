@@ -46,6 +46,13 @@
 // FrameSet overrides to restore its integrity once per call: those are the
 // hidden `attr_vset` and `attr_clear_list`.
 //
+// A Mapping held as a `dyn Mapping` is reached the same way through the
+// hidden `map_attr_*` methods of the `Mapping` trait: their defaults are the
+// Mapping class's functions and its Object link (`mapping.rs`), a class with
+// attributes of its own overrides them with its functions
+// (`mapping_classes.rs`), and a class that is also a Frame (FrameSet, Plot,
+// Plot3D, CmpFrame) overrides them with its Frame chain.
+//
 // C reports an error as a series of messages under one status. The first is
 // the `AstError`'s message and the others are its context, in order.
 

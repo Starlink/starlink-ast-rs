@@ -117,6 +117,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 - `starlink-ast`: `SplineMap::inv_niter` and `set_inv_niter` use an `i32`, as the C library does: a count of zero or less makes no iterations, and a Native dump's negative `NiterInv` is kept rather than read as 0.
 - `starlink-ast`: `WcsMap::set_pv`, `get_pv` and `clear_pv` given an axis or parameter index the WcsMap does not have fail with the C library's messages.
+- `starlink-ast`: `ZoomMap::set_zoom` given a zero factor fails with the C library's message.
 - `starlink-ast`: `PcdMap::set_pcd_cen` given an axis other than 1 or 2 fails with the C library's message, as `test_pcd_cen` and `clear_pcd_cen` already did.
 - `starlink-ast`: `regions::mask` no longer copies the whole data array when it masks the outside of a Region or the inside of a negated one.
   It classifies the pixel centers within the Region's bounding box about 260000 at a time, whole planes along the last axis, and writes into the supplied array, so its workspace is a fixed size however large the array, as the C library at `8f08a9bd` does; the Region is simplified once when there is more than one chunk.

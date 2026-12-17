@@ -426,8 +426,9 @@ type GrismSetter = (&'static str, fn(&mut GrismMap, f64));
 /// `GrismM` is the integer C's conversion makes of it, truncated toward zero.
 pub(crate) fn grismmap_set(map: &mut GrismMap, setting: &str) -> AstResult<()> {
     // C converts the double to int implicitly; for a value outside the int
-    // range that is undefined, and Rust's saturating `as` gives what clang's
-    // conversion gives on arm64 and x86-64 for the values a GrismM can take.
+    // range, or NaN, that is undefined. Rust's saturating `as` gives what the
+    // conversion gives on arm64; on x86-64 C gives INT_MIN for those values,
+    // where the port gives INT_MAX or 0.
     let setters: [GrismSetter; 8] = [
         ("grismnr", GrismMap::set_grism_nr),
         ("grismnrp", GrismMap::set_grism_nrp),
