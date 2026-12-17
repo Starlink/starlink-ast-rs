@@ -64,7 +64,7 @@ pub(crate) fn parse_scalar_value(s: &str) -> NodeValue {
     }
 
     // AST__BAD is written externally as the unquoted token `<bad>`
-    // (channel.c:146); read it back as the bad double so `get_double`
+    // (channel.c:167); read it back as the bad double so `get_double`
     // returns it directly.
     if s == "<bad>" {
         return NodeValue::Double(crate::constants::BAD_VALUE);

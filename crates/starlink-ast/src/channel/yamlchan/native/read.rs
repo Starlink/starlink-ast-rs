@@ -29,8 +29,8 @@
 //! the same loaders, with the same errors, and with the same warnings for
 //! items no loader reads.
 
-// C: yamlchan.c at fb22aae3. `ReadNative` :9389, `GetNativeClass` :4818,
-// `GetNextData` :4898, the Channel's `Read` and `ReadClassData` reached
+// C: yamlchan.c at f5ba2a05. `ReadNative` :9395, `GetNativeClass` :4823,
+// `GetNextData` :4903, the Channel's `Read` and `ReadClassData` reached
 // through `parent_read`.
 //
 // C walks the tree by storing in each nested KeyMap a pointer to its parent
@@ -73,7 +73,7 @@ const BOOKKEEPING: [&str; 5] = [
 /// [`ErrorCode::Badin`] for an item whose value is a mapping or sequence
 /// not tagged with an AST class; each followed by a message that the error
 /// occurred reading a native AST Object.
-// C: `ReadNative` (:9389).
+// C: `ReadNative` (:9395).
 pub(crate) fn read_native(base: &mut ChannelBase, km: &KeyMap) -> AstResult<Option<AnyObject>> {
     let result = (|| {
         let Some(class) = native_class(km)? else {
@@ -97,7 +97,7 @@ pub(crate) fn read_native(base: &mut ChannelBase, km: &KeyMap) -> AstResult<Opti
 /// # Errors
 ///
 /// [`ErrorCode::Inter`] if `km` records no tag, or a blank one.
-// C: `GetNativeClass` (:4818).
+// C: `GetNativeClass` (:4823).
 fn native_class(km: &KeyMap) -> AstResult<Option<String>> {
     let Some(class) = km.get_0c(ASDF_CLASS_KEY)? else {
         return Err(read_error(
@@ -135,7 +135,7 @@ struct Level<'a> {
 }
 
 /// The data items of an Object held in the tree, as a Channel reads them.
-// C: `GetNextData` (:4898), with `this->obj` and `this->index` the top of
+// C: `GetNextData` (:4903), with `this->obj` and `this->index` the top of
 // `stack`.
 struct Items<'a> {
     /// A mapping whose `begin` is the next item, with its class.
@@ -221,7 +221,7 @@ fn datum(name: String, val: Option<String>, key: String) -> Datum {
 
 /// The key `key` as the document wrote it, without the `%<n>%` suffix that
 /// the reading of the YAML adds to make a repeated key unique.
-// C: `GetNextData` (:5105-5108): a key whose first `%` comes before its
+// C: `GetNextData` (:5110-5113): a key whose first `%` comes before its
 // last character, which is a `%`, ends before that first `%`.
 fn item_key(key: &str) -> &str {
     match key.find('%') {
@@ -231,7 +231,7 @@ fn item_key(key: &str) -> &str {
 }
 
 /// The text of the item `key` of `km`, which does not hold an Object.
-// C: `GetNextData` (:5131-5143).
+// C: `GetNextData` (:5136-5149).
 fn item_text(km: &KeyMap, key: &str) -> AstResult<String> {
     if let Some(AnyObject::KeyMap(texts)) = km.object(SOURCE_TEXT)
         && let Some(text) = texts.get_0c(key)?

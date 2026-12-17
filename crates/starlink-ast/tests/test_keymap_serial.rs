@@ -590,7 +590,7 @@ fn a_null_object_entry_round_trips() {
 #[test]
 fn a_non_first_object_vector_element_has_no_trailing_space() {
     // `DumpEntry` (`keymap.c:2796-2801`) gives every element after the
-    // first an empty comment, and `WriteObject` (`channel.c:5106-5112`)
+    // first an empty comment, and `WriteObject` (`channel.c:5253-5260`)
     // appends `" ="` with no trailing space, only adding `" \t# "` when
     // `astGetComment(this) && *comment` is true. With an empty comment
     // that condition is false, so the card for a non-first element of an
