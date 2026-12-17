@@ -23,6 +23,10 @@ The defects still open, each with a question for the maintainer, are the YamlCha
   The writer writes `naxes` alone for a frame that lists no axis property; gwcs reads `naxes` only with `axes_type`, so gwcs cannot build such a frame (`a58d9e63` says so in the comments).
   The documents carry no `#ASDF_STANDARD` line, without which gwcs 1.0.4 does not recognize the `step-1.0.0` and `frame-1.0.0` tags; Starlink/ast pull request 91's `cfd280a2` adds the line.
   Projection parameters are written in the hash order of a KeyMap ("YamlChan writes projection parameters in the hash order of a KeyMap"), which ASDF readers accept but makes the text depend on the hash.
+- **Integer items written as doubles.**
+  A PolyMap or ChebyMap writes the powers of its terms (`PF<n>`, `PI<n>`), and a GrismMap its interference order (`GrmM`), with `astWriteDouble`, and reads them with `astReadInt` ("PolyMap, ChebyMap and GrismMap write integer items as doubles").
+  The NATIVE encoding writes them as `2.0`, which the Channel cannot read as an integer, so `1244193a` hands the Channel a plain scalar as its value rather than its text.
+  Should these items be written with `astWriteInt`? Native dumps would not change, and a NATIVE plain scalar could then be read from its text.
 
 ## Crash and sanitizer fixes
 
@@ -92,6 +96,18 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `d819f35a` Correct two YamlChan news fragments: one said the reader holds at most ten axis properties, which `3e094d2f` removed, and one said the Native dump changed, where only `astTestInvert` did.
 - `90f49376` Mark the unused input YamlChan in `Copy`, which gave an unused-parameter warning under `-Wextra`.
 - `a58d9e63` Say what gwcs does with an ASDF frame's `naxes`, in the comments and the fragment of `90911314`.
+
+## NATIVE encoding fixes
+
+The C round-trip test, added in the first commit below, reads each of the 1072 Native fixtures, writes it through an XmlChan and a YamlChan in their NATIVE encodings, reads it back, and compares the Native dumps; XmlChan passed every fixture, and the three YamlChan commits after it make YamlChan pass every one too.
+
+- `1b2e691f` Round-trip the Native fixtures through XmlChan and YamlChan: adds `ast_tester/testchanroundtrip.c`.
+- `9207be24` Keep the item after a NATIVE Object's second IsA: an item with a three-character name after it, such as a SpecFrame's `SoR`, was appended to the `IsA` and lost (19 fixtures).
+- `1244193a` Read a NATIVE item from its quoted text or at full precision: a string that looks like a number, such as `2300.0`, read back as `2300`, and a double lost its last digits.
+- `91e1655f` Write a NATIVE double with all its significant digits: `FmtDouble` dropped the last two as rounding error (55 fixtures); ASDF documents are written as before.
+
+Each adds a news fragment, and the last three a check in `ast_tester/testyamlchan.c`.
+The port reads no NATIVE document yet; its reading layer follows `9207be24` and keeps the text of quoted scalars as `1244193a` does, and the NATIVE reader and writer still to be ported will follow the rest.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
 
