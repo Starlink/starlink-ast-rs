@@ -182,7 +182,7 @@ impl ChannelBase {
     ///
     /// With Strict set, the condition is instead the error
     /// [`ErrorCode::Badin`], its message `<method>(<class>): <msg>`.
-    // C: channel.c `AddWarning` (:470-530). Its NULL-message form, which
+    // C: channel.c `AddWarning` (:431-533). Its NULL-message form, which
     // frees the warnings, is the `warnings.clear()` each read and write
     // starts with.
     pub(crate) fn add_warning(

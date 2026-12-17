@@ -232,7 +232,7 @@ fn all_zero_latitude_pv_warns_about_the_latitude_axis() {
 
 #[test]
 fn warnings_keymap_mirrors_c_astwarnings() {
-    // C `astWarnings` (channel.c:1582) builds a fresh KeyMap keyed
+    // C `astWarnings` (channel.c:1610) builds a fresh KeyMap keyed
     // `Warning_1`, `Warning_2`, … in issue order, one string entry per
     // warning, and returns NULL when none were issued.
     use starlink_ast::AstType;

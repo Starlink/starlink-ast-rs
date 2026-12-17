@@ -514,8 +514,8 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 
 ### Pending: the reference branch `u/timj/yaml-corpus` (YamlChan fixes)
 
-The pin, `fb22aae3`, is on the reference branch `u/timj/yaml-corpus`, not on upstream `main`.
-The branch's commits since `ef9e3c8f` are listed for the maintainer in `docs/issues/2026-12-13-yamlchan-c-fixes.md`: the 57 of `ef9e3c8f..a58d9e63`, for the ASDF writer and reader, and nine for the NATIVE encoding, `a58d9e63..fb22aae3`:
+The pin, `f5ba2a05`, is on the reference branch `u/timj/yaml-corpus`, not on upstream `main`.
+The branch's commits since `ef9e3c8f` are listed for the maintainer in `docs/issues/2026-12-13-yamlchan-c-fixes.md`: the 57 of `ef9e3c8f..a58d9e63`, for the ASDF writer and reader, and thirteen for the NATIVE encoding, `a58d9e63..f5ba2a05`:
 
 - `1b2e691f` adds `ast_tester/testchanroundtrip.c`, which round-trips the 1072 Native fixtures through XmlChan and YamlChan in their NATIVE encodings, and `2fcc107d` corrects its report of a difference.
 - `9207be24` keeps the item after a NATIVE Object's second `IsA`.
@@ -524,6 +524,10 @@ The branch's commits since `ef9e3c8f` are listed for the maintainer in `docs/iss
 - `97075067` stops a crash loading a YamlChan dump with a long item name.
 - `f1061cc8` refuses an untagged mapping as the value of a NATIVE item with `AST__BADIN`, where C crashed.
 - `fb22aae3` reads a NATIVE 64-bit integer from its text.
+- `b224219e` reads an `IsA` or `End` item whose value is an Object as an Object item, in a Channel and so in a NATIVE YamlChan, where C crashed.
+- `ebe5f3ce` reads a document whose mapping has an item of its own named `SOURCE_TEXT`, which failed with `AST__MPGER` since `1244193a`, ASDF documents too.
+- `26c2896f` corrects the news fragment of `9207be24`, which also changes how an ASDF document that repeats a key is read.
+- `f5ba2a05` tidies the comments of the NATIVE changes, without a change of behavior.
 
 The port follows every one; when they reach upstream, the pin moves to the merge with the checks of the upstream sync protocol in `CLAUDE.md`, among them the three YamlChan oracles' `--check` and `ctest -R testchanroundtrip`.
 The questions for the maintainer that the NATIVE work raised are in that note's "For the maintainer's decision" and in `docs/issues/c-library-quirks.md`.

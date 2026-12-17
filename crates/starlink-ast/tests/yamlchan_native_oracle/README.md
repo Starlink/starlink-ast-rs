@@ -49,7 +49,7 @@ C writes an infinite double as `.inf` or `-.inf`, and reads it as the text `inf`
 
 ## Comparison and capture
 
-The files were captured on macOS aarch64 with the reference library at commit fb22aae3, built with cmake into `reference/starlink-ast/build/` (`-O3 -ffp-contract=off`), and libyaml 0.2.7.
+The files were captured on macOS aarch64 with the reference library at commit f5ba2a05, built with cmake into `reference/starlink-ast/build/` (`-O3 -ffp-contract=off`), and libyaml 0.2.7.
 An AddressSanitizer build at `-O0` gives the same files.
 
 To recapture, with the reference library built:

@@ -42,9 +42,9 @@
 //! deep, and its anchors and aliases may copy at most [`MAX_YAML_COPIED_VALUES`]
 //! values in all; both limits are the port's own.
 
-// C: yamlchan.c ReadValues (:12145), ReadYAMLMapping (:12836), ReadYAMLItem
-// (:12770), ReadYAMLEvent (:12591), ReadYAMLSequence (:12941), ReadYAMLAlias
-// (:12466), StoreAnchor (:14681) and PutIntoKeyMap (:7518), one function each.
+// C: yamlchan.c ReadValues (:12151), ReadYAMLMapping (:12843), ReadYAMLItem
+// (:12776), ReadYAMLEvent (:12597), ReadYAMLSequence (:12948), ReadYAMLAlias
+// (:12472), StoreAnchor (:14698) and PutIntoKeyMap (:7524), one function each.
 // The work the recursive ones do around their recursive calls is in functions
 // of its own, kept out of line, so that the frames held across the recursion
 // stay small enough for YAML nested `MAX_YAML_NESTING` deep to be read on a
@@ -100,7 +100,7 @@ const GWCS_WCS_TAG: &str = "tag:stsci.edu:gwcs/wcs-";
 
 /// The state of one read.
 // C: the YamlChan fields `anchors`, `gotwcs` and `defenc`, which `Read`
-// (:1710) resets at the start of every read; `depth` and `copied_values` count
+// (:1715) resets at the start of every read; `depth` and `copied_values` count
 // towards the port's own limits.
 #[derive(Debug)]
 pub(super) struct ReadState {
@@ -148,7 +148,7 @@ enum Value {
 ///   whose top level is a mapping, or a limit is exceeded.
 /// - [`ErrorCode::Lyaml`] if the YAML parser fails.
 /// - [`ErrorCode::Basdf`] for an alias to an anchor that names no entry.
-// C: ReadValues (:12145).
+// C: ReadValues (:12151).
 pub(super) fn read_values(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -263,7 +263,7 @@ fn nested_too_deep() -> AstError {
 
 /// The KeyMap holding the YAML mapping whose start event has just been read,
 /// reading up to and including its end event.
-// C: ReadYAMLMapping (:12836). C's test for a key with no text cannot fail
+// C: ReadYAMLMapping (:12843). C's test for a key with no text cannot fail
 // here, as a scalar event always has a value.
 fn read_yaml_mapping(
     events: &mut EventReader<'_>,
@@ -310,7 +310,7 @@ fn sorted_key_map() -> Box<KeyMap> {
 
 /// Read the value of the item `id` of a YAML mapping, whose key has just been
 /// read, into `km`.
-// C: ReadYAMLItem (:12770).
+// C: ReadYAMLItem (:12776).
 fn read_yaml_item(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -341,7 +341,7 @@ fn is_decimal_integer(text: &str) -> bool {
 /// entry the value was stored in, if the value is the entry's first and the
 /// scalar is quoted, or is a plain decimal integer stored as a double for
 /// being too large for an integer.
-// C: StoreSourceText (:14572).
+// C: StoreSourceText (:14579).
 #[inline(never)]
 fn store_source_text(km: &mut KeyMap, text: &str, quoted: bool) -> AstResult<()> {
     let integer = !quoted && is_decimal_integer(text);
@@ -374,7 +374,7 @@ fn store_source_text(km: &mut KeyMap, text: &str, quoted: bool) -> AstResult<()>
 
 /// Store under `id` in `km` the value that `event` starts, reading the rest of
 /// it, and record it under the event's anchor if it has one.
-// C: ReadYAMLEvent (:12591).
+// C: ReadYAMLEvent (:12597).
 fn read_yaml_event(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -541,7 +541,7 @@ fn store_scalar(km: &mut KeyMap, id: &str, text: String, quoted: bool) -> AstRes
 /// element `i`, counted from zero, and [`ASDF_CLASS_KEY`] set to `<sequence>`.
 /// If `km` already holds `id`, the sequence is an element of an enclosing one,
 /// and is appended to it as such a KeyMap.
-// C: ReadYAMLSequence (:12941).
+// C: ReadYAMLSequence (:12948).
 fn read_yaml_sequence(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -732,7 +732,7 @@ fn missing_element(key: &str) -> AstError {
 }
 
 /// Store under `id` in `km` a copy of the entry `anchor` names.
-// C: ReadYAMLAlias (:12466). The copy is checked against the port's limits
+// C: ReadYAMLAlias (:12472). The copy is checked against the port's limits
 // before it is made.
 fn read_yaml_alias(
     state: &mut ReadState,
@@ -758,7 +758,7 @@ fn read_yaml_alias(
 
 /// Record a copy of the entry `id` of `km` as the value of `anchor`, replacing
 /// any value it had; nothing is done if `anchor` is `None`.
-// C: StoreAnchor (:14681). The copy is checked against the port's limit
+// C: StoreAnchor (:14698). The copy is checked against the port's limit
 // before it is made.
 fn store_anchor(
     state: &mut ReadState,
@@ -803,7 +803,7 @@ fn count_copy(copied: &mut usize, km: &KeyMap, key: &str) -> AstResult<usize> {
 /// as below, the value is appended to that entry, which becomes a vector.
 /// Otherwise it is stored as a new entry, under `id` if that is free and else
 /// under the first free key of `id%1%`, `id%2%`, ….
-// C: PutIntoKeyMap (:7518). As in C, the last key stored counts as made from
+// C: PutIntoKeyMap (:7524). As in C, the last key stored counts as made from
 // `id` if it is at least three bytes longer than `id`, starts with `id`, has a
 // `%` at the length of `id` and ends with `%`. Finding a free key tries
 // each candidate in turn, so storing a key repeated n times is quadratic in n,

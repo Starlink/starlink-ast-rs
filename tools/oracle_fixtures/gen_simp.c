@@ -20,7 +20,7 @@
 *     The output Channel's Comment and Indent attributes come from the two
 *     optional trailing arguments, so a reference captured with either turned
 *     off can be reproduced exactly. Their defaults are the Channel's own
-*     (channel.c:5501, channel.c:5630).
+*     (channel.c:5649, channel.c:5778).
 
 *     The corpus's IntraMap functions are registered on start-up, so an
 *     IntraMap fixture loads like any other.
