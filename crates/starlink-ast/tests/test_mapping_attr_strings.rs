@@ -19,6 +19,7 @@ mod cases;
 
 use cases::{CASES, Case, Op, Out};
 use starlink_ast::attributes::Attributes;
+use starlink_ast::classes::{class_is_a, class_parents};
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{Points, PointsMut};
 use starlink_ast::error::{AstResult, ErrorCode};
@@ -213,4 +214,105 @@ fn has_attribute_on_a_mapping() {
     assert!(m.has_attribute(" invert "));
     assert!(!m.has_attribute("Zoom"));
     assert!(!m.has_attribute("System"));
+}
+
+/// The attributes each Mapping class that is not a Frame adds to the
+/// Mapping class's, as its C attribute functions name them: one row per
+/// class, an empty list for a class whose C functions, if it has any, pass
+/// every name to its parent.
+const OWN_ATTRIBUTES: &[(&str, &[&str])] = &[
+    ("ChebyMap", &["IterInverse", "NiterInverse", "TolInverse"]),
+    ("CmpMap", &[]),
+    ("DssMap", &[]),
+    (
+        "GrismMap",
+        &[
+            "GrismNR",
+            "GrismNRP",
+            "GrismWaveR",
+            "GrismAlpha",
+            "GrismG",
+            "GrismM",
+            "GrismEps",
+            "GrismTheta",
+        ],
+    ),
+    ("IntraMap", &["IntraFlag"]),
+    ("LutMap", &["LutInterp", "LutEpsilon"]),
+    ("MathMap", &["Seed", "SimpFI", "SimpIF"]),
+    ("MatrixMap", &[]),
+    ("NormMap", &[]),
+    ("PcdMap", &["Disco", "PcdCen"]),
+    ("PermMap", &[]),
+    ("PolyMap", &["IterInverse", "NiterInverse", "TolInverse"]),
+    ("RateMap", &[]),
+    ("SelectorMap", &[]),
+    ("ShiftMap", &[]),
+    ("SlaMap", &[]),
+    ("SpecMap", &[]),
+    ("SphMap", &["UnitRadius", "PolarLong"]),
+    (
+        "SplineMap",
+        &[
+            "InvNiter", "InvTol", "OutUnit", "SplineKx", "SplineKy", "SplineNx", "SplineNy",
+        ],
+    ),
+    ("SwitchMap", &[]),
+    ("TimeMap", &[]),
+    ("TranMap", &[]),
+    ("UnitMap", &[]),
+    ("UnitNormMap", &[]),
+    (
+        "WcsMap",
+        &[
+            "PV", "ProjP", "WcsType", "NatLat", "NatLon", "WcsAxis", "PVMax",
+        ],
+    ),
+    ("WinMap", &[]),
+    ("XphMap", &[]),
+    ("ZoomMap", &["Zoom"]),
+];
+
+/// Every Mapping class that is not a Frame has a row in [`OWN_ATTRIBUTES`],
+/// and every attribute a row names is set, read, tested or cleared by name in
+/// a case of that class held to the C library, so a class or an attribute
+/// cannot be left out of the attribute strings without this failing.
+#[test]
+fn every_mapping_class_has_its_attributes_held_to_c() {
+    let mappings: Vec<&str> = class_parents()
+        .map(|(class, _)| class)
+        .filter(|class| {
+            *class != "Mapping"
+                && class_is_a(class, "Mapping") == Some(true)
+                && class_is_a(class, "Frame") == Some(false)
+        })
+        .collect();
+    let listed: Vec<&str> = OWN_ATTRIBUTES.iter().map(|(class, _)| *class).collect();
+    let mut sorted = mappings.clone();
+    sorted.sort_unstable();
+    assert_eq!(
+        listed, sorted,
+        "OWN_ATTRIBUTES has one row per Mapping class, in order"
+    );
+
+    for (class, names) in OWN_ATTRIBUTES {
+        let ops: Vec<String> = CASES
+            .iter()
+            .filter(|case| case.object.starts_with(&format!(" Begin {class} ")))
+            .flat_map(|case| case.ops.iter())
+            .map(|(op, _)| match op {
+                Op::Set(text) | Op::Get(text) | Op::Test(text) | Op::Clear(text) => {
+                    text.trim().to_lowercase()
+                }
+                Op::SetC(name, _) => name.trim().to_lowercase(),
+            })
+            .collect();
+        for name in *names {
+            let name = name.to_lowercase();
+            assert!(
+                ops.iter().any(|op| op.starts_with(&name)),
+                "{class}: no case of mapping_attr_strings_probe.c uses its attribute {name}"
+            );
+        }
+    }
 }
