@@ -233,6 +233,11 @@ static const struct acase cases[] = {
       CLEAR( "PV2_1,PV2_2" ), SEE( "PV2_1" ), SEE( "PV2_2" ),
       GET( "Class" ), SET( "Zoom=2" ),
    } },
+/* WinMap's attribute functions pass every name to the Mapping class. */
+   { "winmap", "winmap", {
+      SEE( "Nin" ), SEE( "IsLinear" ), SEE( "Invert" ), GET( "Class" ),
+      SET( "Zoom=2" ), GET( "Shift" ), CLEAR( "Scale" ),
+   } },
 /* A conic, whose native latitude is its PV2_1. */
    { "wcsmap_coe", "wcsmap_coe", {
       SEE( "WcsType" ), SEE( "NatLat" ), SEE( "NatLon" ), SEE( "PV1_1" ),
@@ -330,6 +335,11 @@ static AstObject *make( const char *id ) {
                                          "InvNiter=-2,OutUnit=1" );
    }
    if( !strcmp( id, "intramap" ) ) return (AstObject *) astIntraMap( "double", 1, 1, " " );
+   if( !strcmp( id, "winmap" ) ) {
+      double ina[ 2 ] = { 0.0, 1.0 }, inb[ 2 ] = { 2.0, 5.0 };
+      double outa[ 2 ] = { -1.0, 0.5 }, outb[ 2 ] = { 1.0, 2.5 };
+      return (AstObject *) astWinMap( 2, ina, inb, outa, outb, " " );
+   }
    if( !strcmp( id, "wcsmap" ) ) return (AstObject *) astWcsMap( 3, AST__AZP, 1, 2, " " );
    if( !strcmp( id, "wcsmap_coe" ) ) {
       return (AstObject *) astWcsMap( 2, AST__COE, 1, 2, "PV2_1=45" );

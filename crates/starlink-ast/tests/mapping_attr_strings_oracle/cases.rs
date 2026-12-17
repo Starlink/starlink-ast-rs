@@ -2153,6 +2153,35 @@ pub const CASES: &[Case] = &[
 "###,
     },
     Case {
+        name: "winmap",
+        object: r###" Begin WinMap 	# Map one window on to another
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Sft1 = -1 	# Shift for axis 1
+    Scl2 = 0.5 	# Scale factor for axis 2
+ End WinMap
+"###,
+        ops: &[
+            (Op::Get("Nin"), Out::Value("2")),
+            (Op::Test("Nin"), Out::Flag(false)),
+            (Op::Get("IsLinear"), Out::Value("1")),
+            (Op::Test("IsLinear"), Out::Flag(false)),
+            (Op::Get("Invert"), Out::Value("0")),
+            (Op::Test("Invert"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("WinMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a WinMap."])),
+            (Op::Get("Shift"), Out::Err(E::Badat, &["astGet: The WinMap given does not have an attribute called \"shift\"."])),
+            (Op::Clear("Scale"), Out::Err(E::Badat, &["astClear: The attribute name \"scale\" is invalid for a WinMap."])),
+        ],
+        dump: r###" Begin WinMap 	# Map one window on to another
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Sft1 = -1 	# Shift for axis 1
+    Scl2 = 0.5 	# Scale factor for axis 2
+ End WinMap
+"###,
+    },
+    Case {
         name: "wcsmap_coe",
         object: r###" Begin WcsMap 	# FITS-WCS sky projection
     Nin = 2 	# Number of input coordinates
