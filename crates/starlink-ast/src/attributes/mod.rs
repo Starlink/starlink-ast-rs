@@ -18,8 +18,10 @@
 //! `FitsChan`, and every Mapping held as a `dyn Mapping` through the Mapping
 //! attributes (`Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`,
 //! `TranForward`, `TranInverse`) and the Object ones (`Class`, `ID`, `Ident`,
-//! `UseDefs`); a Mapping stores no `UseDefs`, which reads as its default and
-//! cannot be set or cleared. A Plot3D also takes a Plot attribute name with a plane suffix,
+//! `UseDefs`), and the classes' own: `Zoom` on a ZoomMap, and `LutInterp`
+//! and `LutEpsilon` on a LutMap.
+//! A Mapping stores no `UseDefs`, which reads as its default and cannot be
+//! set or cleared. A Plot3D also takes a Plot attribute name with a plane suffix,
 //! `_XY`, `_XZ` or `_YZ` (`Grid_XY`, `Colour_YZ(Axes)`), which reaches the
 //! inner Plot of that plane alone; the suffix may name its axes in either
 //! order.
@@ -60,6 +62,8 @@ pub(crate) mod frame;
 pub(crate) mod frameset;
 #[cfg(feature = "attribute-strings")]
 pub(crate) mod mapping;
+#[cfg(feature = "attribute-strings")]
+pub(crate) mod mapping_classes;
 pub(crate) mod object;
 #[cfg(feature = "attribute-strings")]
 pub(crate) mod plot;

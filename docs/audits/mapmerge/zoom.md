@@ -15,7 +15,7 @@ C's body runs `zoommap.c:736-1174 (fn MapMerge)` in three parts: condense a run 
 and UnitMaps in series; the same in parallel; and, when neither condensed
 anything, absorb the ZoomMap into an adjacent MatrixMap, WinMap or ShiftMap.
 
-The Rust `ZoomMap::map_merge` (`zoom.rs:240-247 (fn map_merge)`) delegates to
+The Rust `ZoomMap::map_merge` (`zoom.rs:260-267 (fn map_merge)`) delegates to
 `simplify::zoom_map_merge` (`mappings/simplify.rs:1106-1248 (fn zoom_map_merge)`), so Rust sites below are in
 `mappings/simplify.rs` unless stated.
 

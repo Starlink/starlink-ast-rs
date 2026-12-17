@@ -93,6 +93,26 @@ static const struct acase cases[] = {
    { "matrixmap", "matrixmap", { MAPPING_OPS } },
    { "cmpmap_series", "cmpmap_series", { MAPPING_OPS } },
    { "shiftmap_inverted", "shiftmap_inverted", { MAPPING_OPS } },
+
+/* The classes' own attributes, each seen, set, seen, cleared and seen, with
+   the errors of values the class refuses, and a Mapping and an Object name
+   to show that the chain reaches its parents. */
+   { "zoommap", "zoommap", {
+      SEE( "Zoom" ), CYCLE( "Zoom", "Zoom=2.5" ), SET( " zoom = 0.25 " ),
+      SEE( "Zoom" ), SET( "Zoom=0" ), SEE( "Zoom" ), SET( "Zoom=x" ),
+      SET( "Zoom=-4" ), GET( "Zoom" ), CLEAR( "Zoom" ), SEE( "Zoom" ),
+      SEE( "Nin" ), SEE( "Invert" ), GET( "Class" ), SET( "LutInterp=1" ),
+   } },
+   { "lutmap", "lutmap", {
+      SEE( "LutInterp" ), CYCLE( "LutInterp", "LutInterp=1" ),
+      SET( "LutInterp=5" ), SEE( "LutInterp" ), SET( "LutInterp=0" ),
+      SEE( "LutInterp" ), SET( "LutInterp=x" ), SET( "LutInterp=1.5" ),
+      SEE( "LutEpsilon" ), CYCLE( "LutEpsilon", "LutEpsilon=0.25" ),
+      SET( "luteps ilon= 2" ), SEE( "LutEpsilon" ), SET( "LutEpsilon=-1" ),
+      GET( "LutEpsilon" ), CLEAR( "LutInterp,LutEpsilon" ),
+      SEE( "LutInterp" ), SEE( "LutEpsilon" ),
+      SEE( "Nout" ), SEE( "TranInverse" ), GET( "Class" ), SET( "Zoom=2" ),
+   } },
 };
 
 static AstObject *make( const char *id ) {
@@ -117,6 +137,11 @@ static AstObject *make( const char *id ) {
       shift = astAnnul( shift );
       mat = astAnnul( mat );
       return result;
+   }
+   if( !strcmp( id, "zoommap" ) ) return (AstObject *) astZoomMap( 2, 3.0, " " );
+   if( !strcmp( id, "lutmap" ) ) {
+      double lut[ 5 ] = { 1.0, 2.0, 4.0, 8.0, 16.0 };
+      return (AstObject *) astLutMap( 5, lut, 0.0, 1.0, " " );
    }
    if( !strcmp( id, "shiftmap_inverted" ) ) {
       AstShiftMap *map = astShiftMap( 2, shifts, " " );
@@ -152,6 +177,7 @@ static const char *code_name( int status ) {
       case AST__FRMIN: return "Frmin";
       case AST__INNCO: return "Innco";
       case AST__NOFTS: return "Nofts";
+      case AST__ZOOMI: return "Zoomi";
       default:
          fprintf( stderr, "status %d has no name in code_name\n", status );
          exit( 1 );
