@@ -181,6 +181,27 @@ static const struct acase cases[] = {
       CLEAR( "GrismG,GrismM" ), SEE( "GrismG" ), SEE( "GrismM" ),
       GET( "Class" ), SET( "Zoom=2" ),
    } },
+/* SplineKx, SplineKy, SplineNx and SplineNy are read-only. C stores a
+   negative InvNiter as it is given, and -INT_MAX, its unset value, as
+   unset. */
+   { "splinemap", "splinemap", {
+      SEE( "InvNiter" ), CYCLE( "InvNiter", "InvNiter=12" ),
+      SET( "InvNiter=-3" ), SEE( "InvNiter" ), SET( "InvNiter=-2147483647" ),
+      SEE( "InvNiter" ), SET( "InvNiter=0" ), SEE( "InvNiter" ),
+      SET( "InvNiter=1.5" ),
+      SEE( "InvTol" ), CYCLE( "InvTol", "InvTol=1.0E-9" ), SET( "InvTol=-1" ),
+      SEE( "InvTol" ),
+      SEE( "OutUnit" ), CYCLE( "OutUnit", "OutUnit=1" ), SET( "OutUnit=-6" ),
+      SEE( "OutUnit" ),
+      SEE( "SplineKx" ), SEE( "SplineKy" ), SEE( "SplineNx" ),
+      SEE( "SplineNy" ), SET( "SplineKx=2" ), SET( "splineny= 9" ),
+      SET( "SplineNx=" ), SET( "SplineKy" ), CLEAR( "SplineKx" ),
+      CLEAR( "splinenx" ), SET( "InvNiter=-3" ),
+      GET( "Class" ), SET( "Zoom=2" ),
+   } },
+   { "splinemap_negative", "splinemap_negative", {
+      SEE( "InvNiter" ), SEE( "OutUnit" ), SEE( "InvTol" ),
+   } },
 };
 
 static AstObject *make( const char *id ) {
@@ -246,6 +267,17 @@ static AstObject *make( const char *id ) {
       return (AstObject *) astPcdMap( 1.0E-5, cen, " " );
    }
    if( !strcmp( id, "grismmap" ) ) return (AstObject *) astGrismMap( " " );
+   if( !strcmp( id, "splinemap" ) || !strcmp( id, "splinemap_negative" ) ) {
+      double tx[ 8 ] = { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 };
+      double ty[ 6 ] = { 0.0, 0.0, 0.0, 2.0, 2.0, 2.0 };
+      double cu[ 12 ] = { 0.0, 0.1, 0.2, 0.3, 0.4, 0.5,
+                          0.6, 0.7, 0.8, 0.9, 1.0, 1.1 };
+      double cv[ 12 ] = { 1.0, 1.5, 2.0, 2.5, 3.0, 3.5,
+                          4.0, 4.5, 5.0, 5.5, 6.0, 6.5 };
+      return (AstObject *) astSplineMap( 3, 2, 4, 3, tx, ty, cu, cv,
+                                         !strcmp( id, "splinemap" ) ? " " :
+                                         "InvNiter=-2,OutUnit=1" );
+   }
    if( !strcmp( id, "shiftmap_inverted" ) ) {
       AstShiftMap *map = astShiftMap( 2, shifts, " " );
       astInvert( map );

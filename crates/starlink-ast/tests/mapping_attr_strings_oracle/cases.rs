@@ -1745,4 +1745,264 @@ pub const CASES: &[Case] = &[
  End GrismMap
 "###,
     },
+    Case {
+        name: "splinemap",
+        object: r###" Begin SplineMap 	# Map using a bi-cubic spline
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    KX = 3 	# Polynomial order in X direction
+    KY = 2 	# Polynomial order in Y direction
+    NX = 4 	# No. of coeffs in X direction
+    NY = 3 	# No. of coeffs in Y direction
+    TX1 = 0 	# Knot 1 x position
+    TX2 = 0 	# Knot 2 x position
+    TX3 = 0 	# Knot 3 x position
+    TX4 = 0 	# Knot 4 x position
+    TX5 = 1 	# Knot 5 x position
+    TX6 = 1 	# Knot 6 x position
+    TX7 = 1 	# Knot 7 x position
+    TY1 = 0 	# Knot 1 y position
+    TY2 = 0 	# Knot 2 y position
+    TY3 = 0 	# Knot 3 y position
+    TY4 = 2 	# Knot 4 y position
+    TY5 = 2 	# Knot 5 y position
+    CU1 = 0 	# X coeff 1
+    CU2 = 0.29999999999999999 	# X coeff 2
+    CU3 = 0.59999999999999998 	# X coeff 3
+    CU4 = 0.90000000000000002 	# X coeff 4
+    CU5 = 0.10000000000000001 	# X coeff 5
+    CU6 = 0.40000000000000002 	# X coeff 6
+    CU7 = 0.69999999999999996 	# X coeff 7
+    CU8 = 1 	# X coeff 8
+    CU9 = 0.20000000000000001 	# X coeff 9
+    CU10 = 0.5 	# X coeff 10
+    CU11 = 0.80000000000000004 	# X coeff 11
+    CU12 = 1.1000000000000001 	# X coeff 12
+    CV1 = 1 	# Y coeff 1
+    CV2 = 2.5 	# Y coeff 2
+    CV3 = 4 	# Y coeff 3
+    CV4 = 5.5 	# Y coeff 4
+    CV5 = 1.5 	# Y coeff 5
+    CV6 = 3 	# Y coeff 6
+    CV7 = 4.5 	# Y coeff 7
+    CV8 = 6 	# Y coeff 8
+    CV9 = 2 	# Y coeff 9
+    CV10 = 3.5 	# Y coeff 10
+    CV11 = 5 	# Y coeff 11
+    CV12 = 6.5 	# Y coeff 12
+ End SplineMap
+"###,
+        ops: &[
+            (Op::Get("InvNiter"), Out::Value("6")),
+            (Op::Test("InvNiter"), Out::Flag(false)),
+            (Op::Set("InvNiter=12"), Out::Done),
+            (Op::Get("InvNiter"), Out::Value("12")),
+            (Op::Test("InvNiter"), Out::Flag(true)),
+            (Op::Clear("InvNiter"), Out::Done),
+            (Op::Get("InvNiter"), Out::Value("6")),
+            (Op::Test("InvNiter"), Out::Flag(false)),
+            (Op::Set("InvNiter=-3"), Out::Done),
+            (Op::Get("InvNiter"), Out::Value("-3")),
+            (Op::Test("InvNiter"), Out::Flag(true)),
+            (Op::Set("InvNiter=-2147483647"), Out::Done),
+            (Op::Get("InvNiter"), Out::Value("6")),
+            (Op::Test("InvNiter"), Out::Flag(false)),
+            (Op::Set("InvNiter=0"), Out::Done),
+            (Op::Get("InvNiter"), Out::Value("0")),
+            (Op::Test("InvNiter"), Out::Flag(true)),
+            (Op::Set("InvNiter=1.5"), Out::Err(E::Badat, &["astSet: The attribute setting \"invniter=1.5\" is invalid for a SplineMap."])),
+            (Op::Get("InvTol"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("InvTol"), Out::Flag(false)),
+            (Op::Set("InvTol=1.0E-9"), Out::Done),
+            (Op::Get("InvTol"), Out::Value("1.0000000000000001e-09")),
+            (Op::Test("InvTol"), Out::Flag(true)),
+            (Op::Clear("InvTol"), Out::Done),
+            (Op::Get("InvTol"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("InvTol"), Out::Flag(false)),
+            (Op::Set("InvTol=-1"), Out::Done),
+            (Op::Get("InvTol"), Out::Value("-1")),
+            (Op::Test("InvTol"), Out::Flag(true)),
+            (Op::Get("OutUnit"), Out::Value("0")),
+            (Op::Test("OutUnit"), Out::Flag(false)),
+            (Op::Set("OutUnit=1"), Out::Done),
+            (Op::Get("OutUnit"), Out::Value("1")),
+            (Op::Test("OutUnit"), Out::Flag(true)),
+            (Op::Clear("OutUnit"), Out::Done),
+            (Op::Get("OutUnit"), Out::Value("0")),
+            (Op::Test("OutUnit"), Out::Flag(false)),
+            (Op::Set("OutUnit=-6"), Out::Done),
+            (Op::Get("OutUnit"), Out::Value("1")),
+            (Op::Test("OutUnit"), Out::Flag(true)),
+            (Op::Get("SplineKx"), Out::Value("3")),
+            (Op::Test("SplineKx"), Out::Flag(false)),
+            (Op::Get("SplineKy"), Out::Value("2")),
+            (Op::Test("SplineKy"), Out::Flag(false)),
+            (Op::Get("SplineNx"), Out::Value("4")),
+            (Op::Test("SplineNx"), Out::Flag(false)),
+            (Op::Get("SplineNy"), Out::Value("3")),
+            (Op::Test("SplineNy"), Out::Flag(false)),
+            (Op::Set("SplineKx=2"), Out::Err(E::Nowrt, &["astSet: The setting \"splinekx=2\" is invalid for a SplineMap.", "This is a read-only attribute."])),
+            (Op::Set("splineny= 9"), Out::Err(E::Nowrt, &["astSet: The setting \"splineny= 9\" is invalid for a SplineMap.", "This is a read-only attribute."])),
+            (Op::Set("SplineNx="), Out::Err(E::Nowrt, &["astSet: The setting \"splinenx= \" is invalid for a SplineMap.", "This is a read-only attribute."])),
+            (Op::Set("SplineKy"), Out::Err(E::Badat, &["astSet: The attribute setting \"splineky\" is invalid for a SplineMap."])),
+            (Op::Clear("SplineKx"), Out::Err(E::Nowrt, &["astClear: Invalid attempt to clear the \"splinekx\" value for a SplineMap.", "This is a read-only attribute."])),
+            (Op::Clear("splinenx"), Out::Err(E::Nowrt, &["astClear: Invalid attempt to clear the \"splinenx\" value for a SplineMap.", "This is a read-only attribute."])),
+            (Op::Set("InvNiter=-3"), Out::Done),
+            (Op::Get("Class"), Out::Value("SplineMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a SplineMap."])),
+        ],
+        dump: r###" Begin SplineMap 	# Map using a bi-cubic spline
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    KX = 3 	# Polynomial order in X direction
+    KY = 2 	# Polynomial order in Y direction
+    NX = 4 	# No. of coeffs in X direction
+    NY = 3 	# No. of coeffs in Y direction
+    TX1 = 0 	# Knot 1 x position
+    TX2 = 0 	# Knot 2 x position
+    TX3 = 0 	# Knot 3 x position
+    TX4 = 0 	# Knot 4 x position
+    TX5 = 1 	# Knot 5 x position
+    TX6 = 1 	# Knot 6 x position
+    TX7 = 1 	# Knot 7 x position
+    TY1 = 0 	# Knot 1 y position
+    TY2 = 0 	# Knot 2 y position
+    TY3 = 0 	# Knot 3 y position
+    TY4 = 2 	# Knot 4 y position
+    TY5 = 2 	# Knot 5 y position
+    CU1 = 0 	# X coeff 1
+    CU2 = 0.29999999999999999 	# X coeff 2
+    CU3 = 0.59999999999999998 	# X coeff 3
+    CU4 = 0.90000000000000002 	# X coeff 4
+    CU5 = 0.10000000000000001 	# X coeff 5
+    CU6 = 0.40000000000000002 	# X coeff 6
+    CU7 = 0.69999999999999996 	# X coeff 7
+    CU8 = 1 	# X coeff 8
+    CU9 = 0.20000000000000001 	# X coeff 9
+    CU10 = 0.5 	# X coeff 10
+    CU11 = 0.80000000000000004 	# X coeff 11
+    CU12 = 1.1000000000000001 	# X coeff 12
+    CV1 = 1 	# Y coeff 1
+    CV2 = 2.5 	# Y coeff 2
+    CV3 = 4 	# Y coeff 3
+    CV4 = 5.5 	# Y coeff 4
+    CV5 = 1.5 	# Y coeff 5
+    CV6 = 3 	# Y coeff 6
+    CV7 = 4.5 	# Y coeff 7
+    CV8 = 6 	# Y coeff 8
+    CV9 = 2 	# Y coeff 9
+    CV10 = 3.5 	# Y coeff 10
+    CV11 = 5 	# Y coeff 11
+    CV12 = 6.5 	# Y coeff 12
+    NiterInv = -3 	# Max number of iterations for iterative inverse
+    OutUnit = 1 	# How to handle out-of-bounds points
+    TolInv = -1 	# Target relative error for iterative inverse
+ End SplineMap
+"###,
+    },
+    Case {
+        name: "splinemap_negative",
+        object: r###" Begin SplineMap 	# Map using a bi-cubic spline
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    KX = 3 	# Polynomial order in X direction
+    KY = 2 	# Polynomial order in Y direction
+    NX = 4 	# No. of coeffs in X direction
+    NY = 3 	# No. of coeffs in Y direction
+    TX1 = 0 	# Knot 1 x position
+    TX2 = 0 	# Knot 2 x position
+    TX3 = 0 	# Knot 3 x position
+    TX4 = 0 	# Knot 4 x position
+    TX5 = 1 	# Knot 5 x position
+    TX6 = 1 	# Knot 6 x position
+    TX7 = 1 	# Knot 7 x position
+    TY1 = 0 	# Knot 1 y position
+    TY2 = 0 	# Knot 2 y position
+    TY3 = 0 	# Knot 3 y position
+    TY4 = 2 	# Knot 4 y position
+    TY5 = 2 	# Knot 5 y position
+    CU1 = 0 	# X coeff 1
+    CU2 = 0.29999999999999999 	# X coeff 2
+    CU3 = 0.59999999999999998 	# X coeff 3
+    CU4 = 0.90000000000000002 	# X coeff 4
+    CU5 = 0.10000000000000001 	# X coeff 5
+    CU6 = 0.40000000000000002 	# X coeff 6
+    CU7 = 0.69999999999999996 	# X coeff 7
+    CU8 = 1 	# X coeff 8
+    CU9 = 0.20000000000000001 	# X coeff 9
+    CU10 = 0.5 	# X coeff 10
+    CU11 = 0.80000000000000004 	# X coeff 11
+    CU12 = 1.1000000000000001 	# X coeff 12
+    CV1 = 1 	# Y coeff 1
+    CV2 = 2.5 	# Y coeff 2
+    CV3 = 4 	# Y coeff 3
+    CV4 = 5.5 	# Y coeff 4
+    CV5 = 1.5 	# Y coeff 5
+    CV6 = 3 	# Y coeff 6
+    CV7 = 4.5 	# Y coeff 7
+    CV8 = 6 	# Y coeff 8
+    CV9 = 2 	# Y coeff 9
+    CV10 = 3.5 	# Y coeff 10
+    CV11 = 5 	# Y coeff 11
+    CV12 = 6.5 	# Y coeff 12
+    NiterInv = -2 	# Max number of iterations for iterative inverse
+    OutUnit = 1 	# How to handle out-of-bounds points
+ End SplineMap
+"###,
+        ops: &[
+            (Op::Get("InvNiter"), Out::Value("-2")),
+            (Op::Test("InvNiter"), Out::Flag(true)),
+            (Op::Get("OutUnit"), Out::Value("1")),
+            (Op::Test("OutUnit"), Out::Flag(true)),
+            (Op::Get("InvTol"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("InvTol"), Out::Flag(false)),
+        ],
+        dump: r###" Begin SplineMap 	# Map using a bi-cubic spline
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    KX = 3 	# Polynomial order in X direction
+    KY = 2 	# Polynomial order in Y direction
+    NX = 4 	# No. of coeffs in X direction
+    NY = 3 	# No. of coeffs in Y direction
+    TX1 = 0 	# Knot 1 x position
+    TX2 = 0 	# Knot 2 x position
+    TX3 = 0 	# Knot 3 x position
+    TX4 = 0 	# Knot 4 x position
+    TX5 = 1 	# Knot 5 x position
+    TX6 = 1 	# Knot 6 x position
+    TX7 = 1 	# Knot 7 x position
+    TY1 = 0 	# Knot 1 y position
+    TY2 = 0 	# Knot 2 y position
+    TY3 = 0 	# Knot 3 y position
+    TY4 = 2 	# Knot 4 y position
+    TY5 = 2 	# Knot 5 y position
+    CU1 = 0 	# X coeff 1
+    CU2 = 0.29999999999999999 	# X coeff 2
+    CU3 = 0.59999999999999998 	# X coeff 3
+    CU4 = 0.90000000000000002 	# X coeff 4
+    CU5 = 0.10000000000000001 	# X coeff 5
+    CU6 = 0.40000000000000002 	# X coeff 6
+    CU7 = 0.69999999999999996 	# X coeff 7
+    CU8 = 1 	# X coeff 8
+    CU9 = 0.20000000000000001 	# X coeff 9
+    CU10 = 0.5 	# X coeff 10
+    CU11 = 0.80000000000000004 	# X coeff 11
+    CU12 = 1.1000000000000001 	# X coeff 12
+    CV1 = 1 	# Y coeff 1
+    CV2 = 2.5 	# Y coeff 2
+    CV3 = 4 	# Y coeff 3
+    CV4 = 5.5 	# Y coeff 4
+    CV5 = 1.5 	# Y coeff 5
+    CV6 = 3 	# Y coeff 6
+    CV7 = 4.5 	# Y coeff 7
+    CV8 = 6 	# Y coeff 8
+    CV9 = 2 	# Y coeff 9
+    CV10 = 3.5 	# Y coeff 10
+    CV11 = 5 	# Y coeff 11
+    CV12 = 6.5 	# Y coeff 12
+    NiterInv = -2 	# Max number of iterations for iterative inverse
+    OutUnit = 1 	# How to handle out-of-bounds points
+ End SplineMap
+"###,
+    },
 ];
