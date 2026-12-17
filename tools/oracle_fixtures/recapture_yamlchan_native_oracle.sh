@@ -18,6 +18,9 @@
 # gives docs/<name>.encoding with one of docs/<name>.readback.native,
 # docs/<name>.error and docs/<name>.none, and docs/<name>.warnings when the
 # read leaves warnings.
+# A doc-reads case reads its document three times through one YamlChan and
+# gives, for the n-th read, the files of a document case named
+# docs/<name>.read<n>.*, and docs/<name>.encoding once, after the last read.
 #
 #   ./tools/oracle_fixtures/recapture_yamlchan_native_oracle.sh [--check]
 #
@@ -118,8 +121,17 @@ while read -r name kind _; do
    case "$kind" in
       write) exts="yaml readback.native"; sub= ;;
       write-read-error) exts="yaml readback.error"; sub= ;;
-      doc|doc-native|doc-asdf)
-         exts="readback.native error none encoding warnings"; sub=docs/
+      doc|doc-native|doc-asdf|doc-reads)
+         case "$kind" in
+            doc-reads)
+               exts="encoding"
+               for n in 1 2 3; do
+                  exts="$exts read$n.readback.native read$n.error read$n.none read$n.warnings"
+               done
+               ;;
+            *) exts="readback.native error none encoding warnings" ;;
+         esac
+         sub=docs/
          if [ ! -e "$ORACLE/docs/$name.yaml" ]; then
             echo "$name: docs/$name.yaml does not exist"
             failed=1
@@ -187,6 +199,9 @@ for file in "$ORACLE"/docs/*; do
    for ext in .readback.native .error .none .encoding .warnings .yaml; do
       name=${name%"$ext"}
    done
+   case "$name" in
+      *.read[123]) name=${name%.read[123]} ;;
+   esac
    if ! grep -qxF "$name" "$work/docs"; then
       echo "docs/$base belongs to no document case"
       failed=1

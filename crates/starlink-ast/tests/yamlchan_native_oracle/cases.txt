@@ -2,8 +2,11 @@
 # <name> <kind> <full> <comment>
 # kind: write (an Object C writes and reads back), write-read-error (an Object
 # the probe builds, which C writes and cannot read back), doc (a document read
-# with YamlEncoding unset), doc-native (read with YamlEncoding NATIVE) or
-# doc-asdf (read with YamlEncoding ASDF). A write case's comment starts with
+# with YamlEncoding unset), doc-native (read with YamlEncoding NATIVE),
+# doc-asdf (read with YamlEncoding ASDF) or doc-reads (a document read with
+# YamlEncoding unset by three successive reads of one YamlChan, whose files
+# are docs/<name>.read<n>.* for the n-th read, and docs/<name>.encoding after
+# the last). A write case's comment starts with
 # from:<path> when its input is a copy of a Native fixture. A document case
 # whose read leaves warnings has docs/<name>.warnings, the texts astWarnings
 # returns, one to a line; one whose read leaves none has no such file.
@@ -84,3 +87,6 @@ truncated-in-object doc 0 a document cut inside the second Mapping of a CmpMap, 
 corrupt-number doc 0 a double item whose value is not a number
 isa-item-object doc 0 a CmpMap whose item IsA, in place of its MapA, holds a ZoomMap: the item is read as an Object item, not as the end of a class, so the CmpMap has no MapA
 end-item-object doc 0 a CmpMap whose item End, in place of its MapA, holds a ZoomMap: the item is read as an Object item, not as the end of the CmpMap, so the CmpMap has no MapA
+
+# Documents C reads more than once.
+two-documents doc-reads 0 two ZoomMaps written through one YamlChan, which writes two YAML documents in one stream: no read gives an Object

@@ -61,9 +61,17 @@
  *                            so on, each followed by a newline, written
  *                            only when there is at least one.
  *
+ * A "doc-reads" row is a document, such as a stream of several documents,
+ * read with YamlEncoding unset by three successive astRead calls on one
+ * YamlChan, the error of each read being cleared before the next.  For
+ * the n-th read, counting from 1, the probe writes the files of a
+ * document case above with <case>.read<n> in place of <case>, except
+ * <case>.encoding, which it writes once, after the last read.
+ *
  * Every document is given to the YamlChan by a source function, so that no
  * file name reaches an error message.  The outcome is printed as
- * "OUTCOME <case> yaml|object|error|none".  The probe exits 2 when a file
+ * "OUTCOME <case> yaml|object|error|none", with <case>.read<n> in place of
+ * <case> for each read of a "doc-reads" row.  The probe exits 2 when a file
  * cannot be read or written, and when an error has more messages, or a
  * longer message, than it can hold, or a code its table of names lacks.
  *
@@ -82,6 +90,9 @@
  * ---------------------------------------------------------------------- */
 
 #define MAXMSG 16
+
+/* The number of successive reads of a "doc-reads" case. */
+#define DOC_READS 3
 static char messages[ MAXMSG ][ 1024 ];
 static int nmsg;
 static int nreceived;
@@ -654,38 +665,24 @@ static int write_native( AstObject *obj, int full, Lines *lines, int *code ) {
    return nobj;
 }
 
-/* The texts astWarnings returned after the last read_native, in order. */
+/* The texts astWarnings returned after the last read_once, in order. */
 static Lines warnings;
 
-/* Read an Object from "lines" with a YamlChan whose YamlEncoding is set
-   to "encoding", or left unset if "encoding" is NULL. The status is
-   returned in "code" and cleared, the YamlEncoding after the read in
-   "after" ("unset" when it is not set), and the warnings of the read in
-   "warnings". */
-static AstObject *read_native( const Lines *lines, const char *encoding,
-                               int *code, char *after, size_t afterlen ) {
+/* Read the next Object with the YamlChan "ch", whose source is "lines".
+   The status is returned in "code" and cleared, and the warnings of the
+   read in "warnings". */
+static AstObject *read_once( AstYamlChan *ch, int *code ) {
    AstKeyMap *warn;
-   AstYamlChan *ch;
    AstObject *obj;
    char key[ 32 ];
    const char *text;
    int i;
    reset_err();
-   ch = astYamlChan( source, NULL, " " );
-   if( encoding ) astSetC( ch, "YamlEncoding", encoding );
-   source_lines = lines;
-   source_next = 0;
    astSetPutErr( capture_err );
    obj = astRead( ch );
    astSetPutErr( NULL );
    *code = astStatus;
    astClearStatus;
-   source_lines = NULL;
-   if( astTest( ch, "YamlEncoding" ) ) {
-      snprintf( after, afterlen, "%s", astGetC( ch, "YamlEncoding" ) );
-   } else {
-      snprintf( after, afterlen, "unset" );
-   }
    free_lines( &warnings );
    warn = astWarnings( ch );
    if( warn ) {
@@ -702,7 +699,45 @@ static AstObject *read_native( const Lines *lines, const char *encoding,
       warn = astAnnul( warn );
    }
    astClearStatus;
+   return obj;
+}
+
+/* A YamlChan reading "lines", with its YamlEncoding set to "encoding",
+   or left unset if "encoding" is NULL. */
+static AstYamlChan *open_reader( const Lines *lines, const char *encoding ) {
+   AstYamlChan *ch;
+   ch = astYamlChan( source, NULL, " " );
+   if( encoding ) astSetC( ch, "YamlEncoding", encoding );
+   source_lines = lines;
+   source_next = 0;
+   return ch;
+}
+
+/* Close a YamlChan of open_reader, giving its YamlEncoding in "after"
+   ("unset" when it is not set). */
+static void close_reader( AstYamlChan *ch, char *after, size_t afterlen ) {
+   source_lines = NULL;
+   if( astTest( ch, "YamlEncoding" ) ) {
+      snprintf( after, afterlen, "%s", astGetC( ch, "YamlEncoding" ) );
+   } else {
+      snprintf( after, afterlen, "unset" );
+   }
+   astClearStatus;
    astAnnul( ch );
+}
+
+/* Read an Object from "lines" with a YamlChan whose YamlEncoding is set
+   to "encoding", or left unset if "encoding" is NULL. The status is
+   returned in "code" and cleared, the YamlEncoding after the read in
+   "after" ("unset" when it is not set), and the warnings of the read in
+   "warnings". */
+static AstObject *read_native( const Lines *lines, const char *encoding,
+                               int *code, char *after, size_t afterlen ) {
+   AstYamlChan *ch;
+   AstObject *obj;
+   ch = open_reader( lines, encoding );
+   obj = read_once( ch, code );
+   close_reader( ch, after, afterlen );
    return obj;
 }
 
@@ -844,23 +879,77 @@ static int run_write( const char *inputs, const Row *row, const char *outdir ) {
    return defect ? 3 : 0;
 }
 
+/* Write the outcome of a read of the document case "name", whose files
+   are named "<stem>.<ext>" in "outdir": the Object "obj", the error
+   "code", or neither, and the warnings of the read. The outcome is
+   returned as "object", "error" or "none", or NULL when a file cannot be
+   written or the read gave both an Object and an error. */
+static const char *write_outcome( const char *name, const char *outdir,
+                                  const char *stem, AstObject *obj,
+                                  int code ) {
+   FILE *fd;
+   char path[ 4096 ];
+   const char *got;
+
+   if( code ) {
+      got = "error";
+      snprintf( path, sizeof path, "%s/%s.error", outdir, stem );
+      write_error( path, code );
+      if( obj ) {
+         fprintf( stderr, "case %s: astRead gave an Object and an error\n",
+                  name );
+         return NULL;
+      }
+   } else if( obj ) {
+      got = "object";
+      snprintf( path, sizeof path, "%s/%s.readback.native", outdir, stem );
+      if( !dump_to( obj, path ) ) {
+         fprintf( stderr, "case %s: cannot write %s\n", name, path );
+         return NULL;
+      }
+      astAnnul( obj );
+   } else {
+      got = "none";
+      snprintf( path, sizeof path, "%s/%s.none", outdir, stem );
+      fd = fopen( path, "w" );
+      if( !fd ) {
+         perror( path );
+         return NULL;
+      }
+      fclose( fd );
+   }
+   if( warnings.n > 0 ) {
+      snprintf( path, sizeof path, "%s/%s.warnings", outdir, stem );
+      write_lines( path, &warnings );
+   }
+   return got;
+}
+
 static int run_doc( const char *cases, const Row *row, const char *outdir ) {
    AstObject *obj;
+   AstYamlChan *ch;
    FILE *fd;
    Lines doc;
    char after[ 64 ];
    char path[ 4096 ];
+   char stem[ 256 ];
    char *slash;
    const char *encoding;
    const char *got;
    int code;
+   int nread;
+   int iread;
 
+   nread = 1;
    if( !strcmp( row->kind, "doc" ) ) {
       encoding = NULL;
    } else if( !strcmp( row->kind, "doc-native" ) ) {
       encoding = "NATIVE";
    } else if( !strcmp( row->kind, "doc-asdf" ) ) {
       encoding = "ASDF";
+   } else if( !strcmp( row->kind, "doc-reads" ) ) {
+      encoding = NULL;
+      nread = DOC_READS;
    } else {
       fprintf( stderr, "case %s: unknown kind %s\n", row->name, row->kind );
       return 2;
@@ -881,34 +970,20 @@ static int run_doc( const char *cases, const Row *row, const char *outdir ) {
              row->name );
    doc = read_lines( path );
 
-   obj = read_native( &doc, encoding, &code, after, sizeof after );
-   if( code ) {
-      got = "error";
-      snprintf( path, sizeof path, "%s/%s.error", outdir, row->name );
-      write_error( path, code );
-      if( obj ) {
-         fprintf( stderr, "case %s: astRead gave an Object and an error\n",
-                  row->name );
-         return 2;
+   ch = open_reader( &doc, encoding );
+   for( iread = 1; iread <= nread; iread++ ) {
+      obj = read_once( ch, &code );
+      if( nread == 1 ) {
+         snprintf( stem, sizeof stem, "%s", row->name );
+      } else {
+         snprintf( stem, sizeof stem, "%s.read%d", row->name, iread );
       }
-   } else if( obj ) {
-      got = "object";
-      snprintf( path, sizeof path, "%s/%s.readback.native", outdir, row->name );
-      if( !dump_to( obj, path ) ) {
-         fprintf( stderr, "case %s: cannot write %s\n", row->name, path );
-         return 2;
-      }
-      astAnnul( obj );
-   } else {
-      got = "none";
-      snprintf( path, sizeof path, "%s/%s.none", outdir, row->name );
-      fd = fopen( path, "w" );
-      if( !fd ) {
-         perror( path );
-         return 2;
-      }
-      fclose( fd );
+      got = write_outcome( row->name, outdir, stem, obj, code );
+      if( !got ) return 2;
+      printf( "OUTCOME %s %s\n", stem, got );
    }
+   close_reader( ch, after, sizeof after );
+
    snprintf( path, sizeof path, "%s/%s.encoding", outdir, row->name );
    fd = fopen( path, "w" );
    if( !fd ) {
@@ -917,12 +992,7 @@ static int run_doc( const char *cases, const Row *row, const char *outdir ) {
    }
    fprintf( fd, "%s\n", after );
    fclose( fd );
-   if( warnings.n > 0 ) {
-      snprintf( path, sizeof path, "%s/%s.warnings", outdir, row->name );
-      write_lines( path, &warnings );
-   }
 
-   printf( "OUTCOME %s %s\n", row->name, got );
    free_lines( &doc );
    return 0;
 }

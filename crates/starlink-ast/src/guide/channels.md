@@ -921,4 +921,5 @@ assert_eq!(native_dump(&back)?, native_dump(&wcs)?);
 The YAML is written as the C library built with libyaml writes it, byte for byte, and read as the C library reads it.
 Strings are quoted and numbers plain, every double with all its significant digits, so a string that looks like a number stays a string and a number keeps its value to the last bit.
 YAML has no comments, so the defaults a Native dump writes as comments are not written, while [Full](crate::ChannelConfig::set_full) decides which `IsA` entries are, as it does in a Native dump.
+Unlike Native text, a YamlChan's sink holds one Object: each write is a YAML document of its own, and a read of a stream of several documents fails, as does every read after it, so to save several Objects through one Channel and read them back, use a [`NativeChannel`](crate::NativeChannel).
 A read reports the errors a [`NativeChannel`](crate::NativeChannel) reports for the same items, and warns of the items no class reads.

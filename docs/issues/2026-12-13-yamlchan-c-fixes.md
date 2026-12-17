@@ -37,6 +37,9 @@ The defects still open, each with a question for the maintainer, are the YamlCha
   An empty source is an `AST__YAML` parse error, where a document with no Object is `AST__NOTMP` ("YamlChan refuses an empty YAML stream as a parse error").
 - **The wording of `f1061cc8`'s message.**
   "The value of "zoom" is a YAML mapping or sequence that is not tagged as an AST Object." is new text, which the port copies.
+- **Several Objects through one YamlChan.**
+  Each write to a YamlChan is a YAML document of its own, and a read of a stream of two documents fails, as does each read after it, where a Native Channel reads both Objects from the equivalent text ("A YamlChan writes each Object as a document of its own, and reads no stream of two").
+  Should a YamlChan read successive documents, one per read?
 
 ## Crash and sanitizer fixes
 

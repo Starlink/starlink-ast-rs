@@ -213,6 +213,11 @@
 //! attribute has no effect; [Full](ChannelConfig::full) decides which `IsA`
 //! entries are written, as it does in a Native dump.
 //! The write changes nothing in the Object.
+//! Each write is a YAML document of its own, so a sink that is to be read
+//! back holds one Object's document: as in the C library, a read of a
+//! stream of several documents fails, and so does each read after it,
+//! where a [`NativeChannel`](super::NativeChannel) reads several Objects
+//! one after another.
 //!
 //! ```
 //! use starlink_ast::mappings::ZoomMap;
@@ -956,6 +961,8 @@ impl Channel for YamlChan {
     /// In the NATIVE encoding any Object is written, as the
     /// [module documentation](crate::channel::yamlchan#writing-the-native-encoding)
     /// describes, and the write gives 1.
+    /// Each write is a document of its own, and a read of a stream of more
+    /// than one document fails, so a sink to be read back holds one Object.
     ///
     /// The write changes nothing in `obj`.
     ///

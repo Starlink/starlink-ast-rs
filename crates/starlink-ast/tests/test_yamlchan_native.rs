@@ -19,6 +19,10 @@
 //! no Object, leave the warnings C left, `docs/<name>.warnings` (no file when
 //! there are none), and leave YamlEncoding as C left it,
 //! `docs/<name>.encoding`.
+//! Each `doc-reads` case is a document read three times through one
+//! YamlChan with YamlEncoding unset; each read must give what C's read of the
+//! same number gave, `docs/<name>.read<n>.*`, and the last leave YamlEncoding
+//! as C left it.
 //!
 //! Every Native fixture is also written through a YamlChan in the NATIVE
 //! encoding and read back, and the Native dump of what is read must be the
@@ -46,6 +50,12 @@ const WRITE_CASES: usize = 36;
 
 /// The number of `doc`, `doc-native` and `doc-asdf` rows of `cases.txt`.
 const DOC_CASES: usize = 37;
+
+/// The number of `doc-reads` rows of `cases.txt`.
+const DOC_READS_CASES: usize = 1;
+
+/// The number of reads of a `doc-reads` case.
+const DOC_READS: usize = 3;
 
 /// Document cases whose warnings the port does not give as C does, each with
 /// the reason; their Object or error and YamlEncoding are still compared.
@@ -340,6 +350,44 @@ fn check_encoding(dir: &std::path::Path, name: &str, chan: &YamlChan, failures: 
             "{name}: YamlEncoding:\n--- C\n{want}--- port\n{got}"
         ));
     }
+}
+
+/// Each `doc-reads` case gives, at each of its reads through one YamlChan,
+/// what C's read of the same number gave: the same Object, the same error
+/// code and messages, or no Object, with the same warnings; and the last
+/// read leaves YamlEncoding as C left it.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn every_document_stream_reads_as_c_reads_it() {
+    let dir = oracle_dir().join("docs");
+    let mut compared = 0;
+    let mut failures = Vec::new();
+    for (name, kind, _) in rows() {
+        if kind != "doc-reads" {
+            continue;
+        }
+        let text = fs::read_to_string(dir.join(format!("{name}.yaml"))).expect("the document");
+        let mut chan = YamlChan::from_string(&text);
+        for n in 1..=DOC_READS {
+            let read = format!("{name}.read{n}");
+            let got = outcome(chan.read());
+            let (_, want) = c_outcome(&dir, &read, &["readback.native", "error", "none"]);
+            if got != want {
+                failures.push(format!("{read}:\n--- C\n{want}--- port\n{got}"));
+            }
+            let want_warnings = c_warnings(&read);
+            let got_warnings = warning_lines(&chan);
+            if got_warnings != want_warnings {
+                failures.push(format!(
+                    "{read}: warnings:\n--- C\n{want_warnings}--- port\n{got_warnings}"
+                ));
+            }
+        }
+        check_encoding(&dir, &name, &chan, &mut failures);
+        compared += 1;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert_eq!(compared, DOC_READS_CASES);
 }
 
 /// Each case of [`DOC_WARNINGS_EXCLUDED`] still leaves warnings other than
