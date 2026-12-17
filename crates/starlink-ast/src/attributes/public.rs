@@ -118,6 +118,21 @@ pub trait Attributes {
     /// object does not have, or a read-only attribute.
     #[doc(alias = "astClear")]
     fn clear_attributes(&mut self, names: &str) -> AstResult<()>;
+
+    /// Whether the object has an attribute of this name: whether
+    /// [`get_attribute`](Self::get_attribute) gives it a value.
+    ///
+    /// A blank name, a misspelled one and one that names an attribute of
+    /// another class are all `false`, as is a per-axis attribute the axis
+    /// does not have, such as `IsLatAxis(1)` on a Frame that is not a sky
+    /// Frame.
+    /// Since the answer is a get, it does the work a get does: a
+    /// `FitsChan`'s reads its cards.
+    #[doc(alias = "astHasAttribute")]
+    fn has_attribute(&mut self, name: &str) -> bool {
+        // C: astHasAttribute is astGet with error reporting off.
+        self.get_attribute(name).is_ok()
+    }
 }
 
 impl<T: Frame + ?Sized> Attributes for T {
