@@ -8,9 +8,11 @@
 // C: SetAttrib, GetAttrib, TestAttrib and ClearAttrib in each class's file.
 
 use super::mapping::{real_mapping_clear, real_mapping_get, real_mapping_set, real_mapping_test};
-use super::{double_value, fmt_double, fmt_int, int_value};
+use super::{axis_double_value, axis_name, double_value, fmt_double, fmt_int, int_value};
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::mappings::{ChebyMap, LutInterp, LutMap, Mapping, MathMap, PolyMap, SphMap, ZoomMap};
+use crate::mappings::{
+    ChebyMap, GrismMap, LutInterp, LutMap, Mapping, MathMap, PcdMap, PolyMap, SphMap, ZoomMap,
+};
 
 // ---------------------------------------------------------------------------
 // ZoomMap
@@ -329,6 +331,160 @@ pub(crate) fn mathmap_clear(map: &mut MathMap, name: &str) -> AstResult<()> {
         "seed" => map.clear_seed(),
         "simpfi" => map.clear_simp_fi(),
         "simpif" => map.clear_simp_if(),
+        _ => return real_mapping_clear(map, name),
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// PcdMap
+// C: pcdmap.c.
+// ---------------------------------------------------------------------------
+
+/// The 1-based `PcdCen` axis a name gives, checked as the function `method`
+/// checks it.
+fn pcd_axis(axis: i32, method: &str) -> AstResult<usize> {
+    usize::try_from(axis)
+        .ok()
+        .filter(|axis| (1..=2).contains(axis))
+        .ok_or_else(|| PcdMap::pcd_cen_invalid(method, axis))
+}
+
+/// PcdMap's `SetAttrib`. `PcdCen` without an axis sets both axes.
+pub(crate) fn pcdmap_set(map: &mut PcdMap, setting: &str) -> AstResult<()> {
+    if let Some(disc) = double_value(setting, "disco") {
+        map.set_disc(disc);
+        Ok(())
+    } else if let Some((axis, value)) = axis_double_value(setting, "pcdcen") {
+        map.set_pcd_cen(pcd_axis(axis, "astSetPcdCen")?, value)
+    } else if let Some(value) = double_value(setting, "pcdcen") {
+        map.set_pcd_cen(1, value)?;
+        map.set_pcd_cen(2, value)
+    } else {
+        real_mapping_set(map, setting)
+    }
+}
+
+/// PcdMap's `GetAttrib`. `PcdCen` without an axis is the first axis's.
+pub(crate) fn pcdmap_get(map: &PcdMap, name: &str) -> AstResult<String> {
+    if name == "disco" {
+        Ok(fmt_double(map.disc()))
+    } else if let Some(axis) = axis_name(name, "pcdcen") {
+        Ok(fmt_double(
+            map.pcdcen()[pcd_axis(axis, "astGetPcdCen")? - 1],
+        ))
+    } else if name == "pcdcen" {
+        Ok(fmt_double(map.pcdcen()[0]))
+    } else {
+        real_mapping_get(map, name)
+    }
+}
+
+/// PcdMap's `TestAttrib`. `PcdCen` without an axis tests the first axis.
+pub(crate) fn pcdmap_test(map: &PcdMap, name: &str) -> AstResult<bool> {
+    if name == "disco" {
+        Ok(map.test_disc())
+    } else if name == "pcdcen" {
+        map.test_pcd_cen(1)
+    } else if let Some(axis) = axis_name(name, "pcdcen") {
+        map.test_pcd_cen(pcd_axis(axis, "astTestPcdCen")?)
+    } else {
+        real_mapping_test(map, name)
+    }
+}
+
+/// PcdMap's `ClearAttrib`. `PcdCen` without an axis clears both axes.
+pub(crate) fn pcdmap_clear(map: &mut PcdMap, name: &str) -> AstResult<()> {
+    if let Some(axis) = axis_name(name, "pcdcen") {
+        map.clear_pcd_cen(pcd_axis(axis, "astClearPcdCen")?)
+    } else if name == "pcdcen" {
+        map.clear_pcd_cen(1)?;
+        map.clear_pcd_cen(2)
+    } else if name == "disco" {
+        map.clear_disc();
+        Ok(())
+    } else {
+        real_mapping_clear(map, name)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// GrismMap
+// C: grismmap.c.
+// ---------------------------------------------------------------------------
+
+/// A GrismMap attribute's name and the setter a floating point value of it
+/// goes to.
+type GrismSetter = (&'static str, fn(&mut GrismMap, f64));
+
+/// GrismMap's `SetAttrib`. Every value is read as floating point, and
+/// `GrismM` is the integer C's conversion makes of it, truncated toward zero.
+pub(crate) fn grismmap_set(map: &mut GrismMap, setting: &str) -> AstResult<()> {
+    // C converts the double to int implicitly; for a value outside the int
+    // range that is undefined, and Rust's saturating `as` gives what clang's
+    // conversion gives on arm64 and x86-64 for the values a GrismM can take.
+    let setters: [GrismSetter; 8] = [
+        ("grismnr", GrismMap::set_grism_nr),
+        ("grismnrp", GrismMap::set_grism_nrp),
+        ("grismwaver", GrismMap::set_grism_wave_r),
+        ("grismalpha", GrismMap::set_grism_alpha),
+        ("grismg", GrismMap::set_grism_g),
+        ("grismm", |map, value| map.set_grism_m(value as i32)),
+        ("grismeps", GrismMap::set_grism_eps),
+        ("grismtheta", GrismMap::set_grism_theta),
+    ];
+    for (name, set) in setters {
+        if let Some(value) = double_value(setting, name) {
+            set(map, value);
+            return Ok(());
+        }
+    }
+    real_mapping_set(map, setting)
+}
+
+/// GrismMap's `GetAttrib`; `GrismM` is formatted as floating point, as C
+/// formats it.
+pub(crate) fn grismmap_get(map: &GrismMap, name: &str) -> AstResult<String> {
+    let value = match name {
+        "grismnr" => map.grism_nr(),
+        "grismnrp" => map.grism_nrp(),
+        "grismwaver" => map.grism_wave_r(),
+        "grismalpha" => map.grism_alpha(),
+        "grismg" => map.grism_g(),
+        "grismm" => f64::from(map.grism_m()),
+        "grismeps" => map.grism_eps(),
+        "grismtheta" => map.grism_theta(),
+        _ => return real_mapping_get(map, name),
+    };
+    Ok(fmt_double(value))
+}
+
+/// GrismMap's `TestAttrib`.
+pub(crate) fn grismmap_test(map: &GrismMap, name: &str) -> AstResult<bool> {
+    match name {
+        "grismnr" => Ok(map.test_grism_nr()),
+        "grismnrp" => Ok(map.test_grism_nrp()),
+        "grismwaver" => Ok(map.test_grism_wave_r()),
+        "grismalpha" => Ok(map.test_grism_alpha()),
+        "grismg" => Ok(map.test_grism_g()),
+        "grismm" => Ok(map.test_grism_m()),
+        "grismeps" => Ok(map.test_grism_eps()),
+        "grismtheta" => Ok(map.test_grism_theta()),
+        _ => real_mapping_test(map, name),
+    }
+}
+
+/// GrismMap's `ClearAttrib`.
+pub(crate) fn grismmap_clear(map: &mut GrismMap, name: &str) -> AstResult<()> {
+    match name {
+        "grismnr" => map.clear_grism_nr(),
+        "grismnrp" => map.clear_grism_nrp(),
+        "grismwaver" => map.clear_grism_wave_r(),
+        "grismalpha" => map.clear_grism_alpha(),
+        "grismg" => map.clear_grism_g(),
+        "grismm" => map.clear_grism_m(),
+        "grismeps" => map.clear_grism_eps(),
+        "grismtheta" => map.clear_grism_theta(),
         _ => return real_mapping_clear(map, name),
     }
     Ok(())

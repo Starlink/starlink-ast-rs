@@ -1556,4 +1556,193 @@ pub const CASES: &[Case] = &[
  End MathMap
 "###,
     },
+    Case {
+        name: "pcdmap",
+        object: r###" Begin PcdMap 	# Apply pincushion distortion
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    PcdCn0 = 0.5 	# Distortion centre on first axis
+    PcdCn1 = -1.5 	# Distortion centre on second axis
+    Disco = 1.0000000000000001e-05 	# Distortion coefficient
+ End PcdMap
+"###,
+        ops: &[
+            (Op::Get("Disco"), Out::Value("1.0000000000000001e-05")),
+            (Op::Test("Disco"), Out::Flag(true)),
+            (Op::Set("Disco=2.5E-4"), Out::Done),
+            (Op::Get("Disco"), Out::Value("0.00025000000000000001")),
+            (Op::Test("Disco"), Out::Flag(true)),
+            (Op::Clear("Disco"), Out::Done),
+            (Op::Get("Disco"), Out::Value("0")),
+            (Op::Test("Disco"), Out::Flag(false)),
+            (Op::Set(" disco = -1 "), Out::Done),
+            (Op::Get("Disco"), Out::Value("-1")),
+            (Op::Test("Disco"), Out::Flag(true)),
+            (Op::Get("PcdCen"), Out::Value("0.5")),
+            (Op::Test("PcdCen"), Out::Flag(true)),
+            (Op::Get("PcdCen(1)"), Out::Value("0.5")),
+            (Op::Test("PcdCen(1)"), Out::Flag(true)),
+            (Op::Get("PcdCen(2)"), Out::Value("-1.5")),
+            (Op::Test("PcdCen(2)"), Out::Flag(true)),
+            (Op::Set("PcdCen(2)=7.5"), Out::Done),
+            (Op::Get("PcdCen(1)"), Out::Value("0.5")),
+            (Op::Test("PcdCen(1)"), Out::Flag(true)),
+            (Op::Get("PcdCen(2)"), Out::Value("7.5")),
+            (Op::Test("PcdCen(2)"), Out::Flag(true)),
+            (Op::Get("PcdCen"), Out::Value("0.5")),
+            (Op::Test("PcdCen"), Out::Flag(true)),
+            (Op::Clear("PcdCen(2)"), Out::Done),
+            (Op::Get("PcdCen(2)"), Out::Value("0")),
+            (Op::Test("PcdCen(2)"), Out::Flag(false)),
+            (Op::Set("PcdCen=-3.25"), Out::Done),
+            (Op::Get("PcdCen(1)"), Out::Value("-3.25")),
+            (Op::Test("PcdCen(1)"), Out::Flag(true)),
+            (Op::Get("PcdCen(2)"), Out::Value("-3.25")),
+            (Op::Test("PcdCen(2)"), Out::Flag(true)),
+            (Op::Clear("PcdCen"), Out::Done),
+            (Op::Get("PcdCen(1)"), Out::Value("0")),
+            (Op::Test("PcdCen(1)"), Out::Flag(false)),
+            (Op::Get("PcdCen(2)"), Out::Value("0")),
+            (Op::Test("PcdCen(2)"), Out::Flag(false)),
+            (Op::Set("PcdCen(1)=4"), Out::Done),
+            (Op::Get("PcdCen"), Out::Value("4")),
+            (Op::Test("PcdCen"), Out::Flag(true)),
+            (Op::Set("PcdCen(3)=1"), Out::Err(E::Axiin, &["astSetPcdCen(PcdMap): Index (3) is invalid for attribute PcdCen - it should be in the range 1 to 2."])),
+            (Op::Set("PcdCen(0)=1"), Out::Err(E::Axiin, &["astSetPcdCen(PcdMap): Index (0) is invalid for attribute PcdCen - it should be in the range 1 to 2."])),
+            (Op::Set("PcdCen(-1)=1"), Out::Err(E::Axiin, &["astSetPcdCen(PcdMap): Index (-1) is invalid for attribute PcdCen - it should be in the range 1 to 2."])),
+            (Op::Get("PcdCen(3)"), Out::Err(E::Axiin, &["astGetPcdCen(PcdMap): Index (3) is invalid for attribute PcdCen - it should be in the range 1 to 2."])),
+            (Op::Test("PcdCen(0)"), Out::Err(E::Axiin, &["astTestPcdCen(PcdMap): Index (0) is invalid for attribute PcdCen - it should be in the range 1 to 2."])),
+            (Op::Clear("PcdCen(3)"), Out::Err(E::Axiin, &["astClearPcdCen(PcdMap): Index (3) is invalid for attribute PcdCen - it should be in the range 1 to 2."])),
+            (Op::Set("PcdCen(1)=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"pcdcen(1)=x\" is invalid for a PcdMap."])),
+            (Op::Set("PcdCen()=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"pcdcen()=1\" is invalid for a PcdMap."])),
+            (Op::Get("PcdCen(1"), Out::Err(E::Badat, &["astGet: The PcdMap given does not have an attribute called \"pcdcen(1\"."])),
+            (Op::Clear("Disco,PcdCen(1)"), Out::Done),
+            (Op::Get("Disco"), Out::Value("0")),
+            (Op::Test("Disco"), Out::Flag(false)),
+            (Op::Get("PcdCen(1)"), Out::Value("0")),
+            (Op::Test("PcdCen(1)"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("PcdMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a PcdMap."])),
+        ],
+        dump: r###" Begin PcdMap 	# Apply pincushion distortion
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+#   PcdCn0 = 0 	# Distortion centre on first axis
+#   PcdCn1 = 0 	# Distortion centre on second axis
+#   Disco = 0 	# Distortion coefficient
+ End PcdMap
+"###,
+    },
+    Case {
+        name: "grismmap",
+        object: r###" Begin GrismMap 	# Map 1-d coordinates using a spectral disperser
+    Nin = 1 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+#   GrmNR = 1 	# Refractive index at the ref. wavelength
+#   GrmNRP = 0 	# Rate of change of refractive index
+#   GrmWR = 5000 	# Ref. wavelength
+#   GrmAlp = 0 	# Angle of incidence of incoming light
+#   GrmG = 0 	# Grating ruling density
+#   GrmM = 0 	# The interference order
+#   GrmEps = 0 	# Angle between grating normal and dispersion plane
+#   GrmTh = 0 	# Angle between detector normal and reference ray
+ End GrismMap
+"###,
+        ops: &[
+            (Op::Get("GrismNR"), Out::Value("1")),
+            (Op::Test("GrismNR"), Out::Flag(false)),
+            (Op::Set("GrismNR=1.5"), Out::Done),
+            (Op::Get("GrismNR"), Out::Value("1.5")),
+            (Op::Test("GrismNR"), Out::Flag(true)),
+            (Op::Clear("GrismNR"), Out::Done),
+            (Op::Get("GrismNR"), Out::Value("1")),
+            (Op::Test("GrismNR"), Out::Flag(false)),
+            (Op::Get("GrismNRP"), Out::Value("0")),
+            (Op::Test("GrismNRP"), Out::Flag(false)),
+            (Op::Set("GrismNRP=-0.25"), Out::Done),
+            (Op::Get("GrismNRP"), Out::Value("-0.25")),
+            (Op::Test("GrismNRP"), Out::Flag(true)),
+            (Op::Clear("GrismNRP"), Out::Done),
+            (Op::Get("GrismNRP"), Out::Value("0")),
+            (Op::Test("GrismNRP"), Out::Flag(false)),
+            (Op::Get("GrismWaveR"), Out::Value("5000")),
+            (Op::Test("GrismWaveR"), Out::Flag(false)),
+            (Op::Set("GrismWaveR=6.5E-7"), Out::Done),
+            (Op::Get("GrismWaveR"), Out::Value("6.5000000000000002e-07")),
+            (Op::Test("GrismWaveR"), Out::Flag(true)),
+            (Op::Clear("GrismWaveR"), Out::Done),
+            (Op::Get("GrismWaveR"), Out::Value("5000")),
+            (Op::Test("GrismWaveR"), Out::Flag(false)),
+            (Op::Get("GrismAlpha"), Out::Value("0")),
+            (Op::Test("GrismAlpha"), Out::Flag(false)),
+            (Op::Set("GrismAlpha=0.1"), Out::Done),
+            (Op::Get("GrismAlpha"), Out::Value("0.10000000000000001")),
+            (Op::Test("GrismAlpha"), Out::Flag(true)),
+            (Op::Clear("GrismAlpha"), Out::Done),
+            (Op::Get("GrismAlpha"), Out::Value("0")),
+            (Op::Test("GrismAlpha"), Out::Flag(false)),
+            (Op::Get("GrismG"), Out::Value("0")),
+            (Op::Test("GrismG"), Out::Flag(false)),
+            (Op::Set("GrismG=3.0E5"), Out::Done),
+            (Op::Get("GrismG"), Out::Value("300000")),
+            (Op::Test("GrismG"), Out::Flag(true)),
+            (Op::Clear("GrismG"), Out::Done),
+            (Op::Get("GrismG"), Out::Value("0")),
+            (Op::Test("GrismG"), Out::Flag(false)),
+            (Op::Get("GrismM"), Out::Value("0")),
+            (Op::Test("GrismM"), Out::Flag(false)),
+            (Op::Set("GrismM=2"), Out::Done),
+            (Op::Get("GrismM"), Out::Value("2")),
+            (Op::Test("GrismM"), Out::Flag(true)),
+            (Op::Clear("GrismM"), Out::Done),
+            (Op::Get("GrismM"), Out::Value("0")),
+            (Op::Test("GrismM"), Out::Flag(false)),
+            (Op::Set("GrismM=2.75"), Out::Done),
+            (Op::Get("GrismM"), Out::Value("2")),
+            (Op::Test("GrismM"), Out::Flag(true)),
+            (Op::Set("GrismM=-3.5"), Out::Done),
+            (Op::Get("GrismM"), Out::Value("-3")),
+            (Op::Test("GrismM"), Out::Flag(true)),
+            (Op::Get("GrismEps"), Out::Value("0")),
+            (Op::Test("GrismEps"), Out::Flag(false)),
+            (Op::Set("GrismEps=0.01"), Out::Done),
+            (Op::Get("GrismEps"), Out::Value("0.01")),
+            (Op::Test("GrismEps"), Out::Flag(true)),
+            (Op::Clear("GrismEps"), Out::Done),
+            (Op::Get("GrismEps"), Out::Value("0")),
+            (Op::Test("GrismEps"), Out::Flag(false)),
+            (Op::Get("GrismTheta"), Out::Value("0")),
+            (Op::Test("GrismTheta"), Out::Flag(false)),
+            (Op::Set("GrismTheta=0.2"), Out::Done),
+            (Op::Get("GrismTheta"), Out::Value("0.20000000000000001")),
+            (Op::Test("GrismTheta"), Out::Flag(true)),
+            (Op::Clear("GrismTheta"), Out::Done),
+            (Op::Get("GrismTheta"), Out::Value("0")),
+            (Op::Test("GrismTheta"), Out::Flag(false)),
+            (Op::Set("GrismNR=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"grismnr=x\" is invalid for a GrismMap."])),
+            (Op::Set(" grismg = 1E3 "), Out::Done),
+            (Op::Get("GrismG"), Out::Value("1000")),
+            (Op::Test("GrismG"), Out::Flag(true)),
+            (Op::Clear("GrismG,GrismM"), Out::Done),
+            (Op::Get("GrismG"), Out::Value("0")),
+            (Op::Test("GrismG"), Out::Flag(false)),
+            (Op::Get("GrismM"), Out::Value("0")),
+            (Op::Test("GrismM"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("GrismMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a GrismMap."])),
+        ],
+        dump: r###" Begin GrismMap 	# Map 1-d coordinates using a spectral disperser
+    Nin = 1 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+#   GrmNR = 1 	# Refractive index at the ref. wavelength
+#   GrmNRP = 0 	# Rate of change of refractive index
+#   GrmWR = 5000 	# Ref. wavelength
+#   GrmAlp = 0 	# Angle of incidence of incoming light
+#   GrmG = 0 	# Grating ruling density
+#   GrmM = 0 	# The interference order
+#   GrmEps = 0 	# Angle between grating normal and dispersion plane
+#   GrmTh = 0 	# Angle between detector normal and reference ray
+ End GrismMap
+"###,
+    },
 ];
