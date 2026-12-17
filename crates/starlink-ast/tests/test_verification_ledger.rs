@@ -707,6 +707,17 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_infinity_oracle.rs",
+        "OFF_PLATFORM_LIBM_LICENSED",
+        1,
+        "the GrismMap case of the infinity oracle, off the capture platform only: \
+         its values come from the C library's sines, arcsines, tangents and \
+         arctangents, which another libm rounds differently, by one unit in the \
+         last place in two finite values on Linux x86-64 (CI, 2026-12-16); finite \
+         values compare within libm rounding, infinite and bad values exactly, \
+         and every value exactly on the capture platform",
+    ),
+    (
+        "test_infinity_oracle.rs",
         "POINT_COUNT_EXCLUDED",
         3,
         "points of simplification-corpus Mappings whose transformation of an \
