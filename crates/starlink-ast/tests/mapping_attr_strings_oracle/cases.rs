@@ -912,6 +912,12 @@ pub const CASES: &[Case] = &[
             (Op::Test("Invert"), Out::Flag(false)),
             (Op::Get("Class"), Out::Value("ZoomMap")),
             (Op::Set("LutInterp=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"lutinterp=1\" is invalid for a ZoomMap."])),
+            (Op::Set("UseDefs=0"), Out::Done),
+            (Op::Get("UseDefs"), Out::Value("0")),
+            (Op::Test("UseDefs"), Out::Flag(true)),
+            (Op::Clear("UseDefs"), Out::Done),
+            (Op::Get("UseDefs"), Out::Value("1")),
+            (Op::Test("UseDefs"), Out::Flag(false)),
         ],
         dump: r###" Begin ZoomMap 	# Zoom about the origin
     Nin = 2 	# Number of input coordinates
