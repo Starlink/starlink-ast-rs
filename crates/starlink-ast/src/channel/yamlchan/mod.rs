@@ -260,6 +260,16 @@
 //! A mapping or sequence where an item's value is expected that is not
 //! tagged with an AST class fails with [`ErrorCode::Badin`].
 //!
+//! A [`NativeChannel`](super::NativeChannel) reads the whole description of
+//! an Object before any class loads its part of it, where the C library
+//! loads each class's part as the read reaches it, and a NATIVE read shares
+//! that reader.
+//! So the errors and warnings are the C library's for a document with one
+//! fault, but for one with more than one the error reported can be another
+//! of them; and when a class fails to load after a nested Object has been
+//! read, the warnings for the items that nested Object left, which the C
+//! library has already given, are not given.
+//!
 //! ```
 //! use starlink_ast::{AnyObject, Channel, YamlChan, YamlEncoding};
 //!
@@ -307,6 +317,14 @@
 //! how many it may take.
 //! Both are counts that depend on the document alone, so a document that is
 //! read is read on every platform.
+//!
+//! A NATIVE document nests one level deeper than the Objects it holds, for
+//! its top-level mapping, so Objects nested as deeply as a Native dump may
+//! hold them
+//! ([`MAX_NATIVE_NESTING`](crate::constants::MAX_NATIVE_NESTING)) are read,
+//! and Objects nested more deeply, which a NATIVE write writes as a Native
+//! write does, are refused on reading with [`ErrorCode::Yaml`] by
+//! [`MAX_YAML_NESTING`](crate::constants::MAX_YAML_NESTING).
 //!
 //! A Mapping is written recursively too, so a write refuses with
 //! [`ErrorCode::Yaml`] a Mapping whose transforms would nest more deeply
@@ -412,9 +430,12 @@ use crate::serial::{AnyObject, Node, Serializable, any_object_to_node};
 /// [`YamlChan`]: the systems by which an Object is formatted as YAML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum YamlEncoding {
-    /// The ASDF schemas of the Space Telescope Science Institute.
+    /// The ASDF schemas of the Space Telescope Science Institute, which
+    /// GWCS uses: a FrameSet, a Frame or a Mapping, for other software to
+    /// read.
     Asdf,
-    /// The AST Native format.
+    /// The AST Native format: the Native dump of any Object, as YAML, which
+    /// reads back to the same Object.
     Native,
 }
 
@@ -907,6 +928,10 @@ impl Channel for YamlChan {
     ///   whose value is a mapping or sequence not tagged with an AST class,
     ///   each followed by a message that the error occurred reading a native
     ///   AST Object.
+    ///   These are the C library's errors for a document with one fault; for
+    ///   one with more, the error reported can be another of them, as the
+    ///   [module documentation](crate::channel::yamlchan#reading-the-native-encoding)
+    ///   describes.
     // C: yamlchan.c `Read` (:1710) and `YamlToAst` (:21199).
     fn read(&mut self) -> AstResult<Option<AnyObject>> {
         // C: channel.c `astRead_` clears the warnings of the last read.

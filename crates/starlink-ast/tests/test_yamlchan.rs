@@ -274,7 +274,7 @@ fn an_illegal_encoding_name_fails_the_load() {
 /// the NATIVE encoding. `test_yamlchan_write` and `test_yamlchan_native`
 /// compare what it writes with C.
 #[test]
-fn the_native_encoding_writes_any_object() {
+fn the_encoding_decides_which_objects_are_written() {
     let mut chan = YamlChan::with_string_sink();
     assert_eq!(chan.write(&AnyObject::YamlChan(Box::default())).unwrap(), 0);
     let frame = AnyObject::BasicFrame(BasicFrameBuilder::new(2).build().unwrap());
