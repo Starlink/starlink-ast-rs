@@ -249,8 +249,13 @@ pub(crate) struct Datum {
     pub(crate) val: Option<String>,
     /// The item's name as written.
     pub(crate) key: String,
-    /// The item's value as written, quotes included, from which the value
-    /// the description holds is parsed (see [`parse_scalar_value`]).
+    /// The text from which the value the description holds is parsed (see
+    /// [`parse_scalar_value`]).
+    /// From Native text it is the item's value as written, quotes included.
+    /// From [`Input::Items`] it is the item's text as the class decoded it,
+    /// without quotes, so a string whose text is a number gives a numeric
+    /// value; the loaders read an item's text (`NodeItem::text`), not that
+    /// value, so they read such a string as a string.
     pub(crate) raw: String,
     /// The comment after the item.
     pub(crate) comment: Option<String>,

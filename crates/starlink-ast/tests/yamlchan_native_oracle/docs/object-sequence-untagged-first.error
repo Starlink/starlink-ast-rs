@@ -1,0 +1,4 @@
+AST__BADIN
+astRead(YamlChan): The value of "mapa" is a YAML mapping or sequence that is not tagged as an AST Object.
+Error while reading a CmpMap from a YamlChan.
+Error occurred when reading a native AST object.

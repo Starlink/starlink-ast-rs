@@ -16,7 +16,9 @@
 //! Each `doc`, `doc-native` and `doc-asdf` case is a document,
 //! `docs/<name>.yaml`, which must read, with YamlEncoding unset, NATIVE or
 //! ASDF, to the Object C read, fail with C's error code and messages, or give
-//! no Object, and leave YamlEncoding as C left it, `docs/<name>.encoding`.
+//! no Object, leave the warnings C left, `docs/<name>.warnings` (no file when
+//! there are none), and leave YamlEncoding as C left it,
+//! `docs/<name>.encoding`.
 //!
 //! Every Native fixture is also written through a YamlChan in the NATIVE
 //! encoding and read back, and the Native dump of what is read must be the
@@ -43,7 +45,19 @@ use crate::common::{c_name, from_native_string, native_dump, test_intra_transfor
 const WRITE_CASES: usize = 36;
 
 /// The number of `doc`, `doc-native` and `doc-asdf` rows of `cases.txt`.
-const DOC_CASES: usize = 27;
+const DOC_CASES: usize = 35;
+
+/// Document cases whose warnings the port does not give as C does, each with
+/// the reason; their Object or error and YamlEncoding are still compared.
+/// `excluded_document_warnings_still_differ` fails when one matches.
+const DOC_WARNINGS_EXCLUDED: &[(&str, &str)] = &[(
+    "truncated-in-object",
+    "C loads the WinMap as it reads the CmpMap's MapB and warns of the Nin \
+     the WinMap left unread before the CmpMap's loader fails; the port \
+     reads the whole description before loading it, and reports no unread \
+     item after a loader fails (PLAN.md section 1, the order of the errors \
+     of a corrupt dump)",
+)];
 
 fn oracle_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/yamlchan_native_oracle")
@@ -182,17 +196,39 @@ fn encoding_text(chan: &YamlChan) -> &'static str {
     }
 }
 
-/// The file of `dir` that holds what C read for the case `name`, the first
-/// of `<name>.<ext>` for the extensions `exts` that exists, and its text.
+/// The file of `dir` that holds what C read for the case `name`, the one of
+/// `<name>.<ext>` for the extensions `exts` that exists, and its text.
+/// Exactly one of them must exist.
 fn c_outcome(dir: &std::path::Path, name: &str, exts: &[&str]) -> (String, String) {
-    for ext in exts {
-        let path = dir.join(format!("{name}.{ext}"));
-        if path.exists() {
-            let text = fs::read_to_string(&path).expect("the C outcome");
-            return ((*ext).to_string(), text);
-        }
-    }
-    panic!("{name}: no file of what C read");
+    let found: Vec<&str> = exts
+        .iter()
+        .copied()
+        .filter(|ext| dir.join(format!("{name}.{ext}")).exists())
+        .collect();
+    let [ext] = found[..] else {
+        panic!("{name}: {} files of what C read, {found:?}", found.len());
+    };
+    let text = fs::read_to_string(dir.join(format!("{name}.{ext}"))).expect("the C outcome");
+    (ext.to_string(), text)
+}
+
+/// The warnings of `chan` as the oracle's `.warnings` files give them: the
+/// value of `Warning_1`, then of `Warning_2`, and so on, each followed by a
+/// newline.
+fn warning_lines(chan: &YamlChan) -> String {
+    let Some(map) = chan.warnings() else {
+        return String::new();
+    };
+    (1..=map.map_size())
+        .map(|i| {
+            let key = format!("Warning_{i}");
+            let text = map
+                .get_0c(&key)
+                .unwrap_or_else(|e| panic!("{key}: {e}"))
+                .unwrap_or_else(|| panic!("{key}: no value"));
+            format!("{text}\n")
+        })
+        .collect()
 }
 
 /// Each document C wrote reads back, with YamlEncoding unset, to the Object
@@ -229,9 +265,40 @@ fn every_written_document_reads_back_as_c_reads_it() {
     assert_eq!(compared, WRITE_CASES);
 }
 
+/// The YamlChan that reads the document case `name` of the kind `kind`, with
+/// YamlEncoding unset, NATIVE or ASDF as the kind says, and what it read;
+/// `None` for a row that is not a document case.
+fn read_document(name: &str, kind: &str) -> Option<(YamlChan, AstResult<Option<AnyObject>>)> {
+    let encoding = match kind {
+        "doc" => None,
+        "doc-native" => Some(YamlEncoding::Native),
+        "doc-asdf" => Some(YamlEncoding::Asdf),
+        _ => return None,
+    };
+    let path = oracle_dir().join(format!("docs/{name}.yaml"));
+    let text = fs::read_to_string(path).expect("the document");
+    let mut chan = YamlChan::from_string(&text);
+    if let Some(encoding) = encoding {
+        chan.set_yaml_encoding(encoding);
+    }
+    let result = chan.read();
+    Some((chan, result))
+}
+
+/// The warnings C's read of the document case `name` left, from its
+/// `.warnings` file; a case with no such file is one whose read left none.
+fn c_warnings(name: &str) -> String {
+    let path = oracle_dir().join(format!("docs/{name}.warnings"));
+    match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => panic!("{}: {e}", path.display()),
+    }
+}
+
 /// Each document case reads, with YamlEncoding as its kind says, as C read
-/// it: the same Object, the same error code and messages, or no Object; and
-/// leaves YamlEncoding as C left it.
+/// it: the same Object, the same error code and messages, or no Object; with
+/// the same warnings; and leaves YamlEncoding as C left it.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn every_document_reads_as_c_reads_it() {
@@ -239,21 +306,21 @@ fn every_document_reads_as_c_reads_it() {
     let mut compared = 0;
     let mut failures = Vec::new();
     for (name, kind, _) in rows() {
-        let encoding = match kind.as_str() {
-            "doc" => None,
-            "doc-native" => Some(YamlEncoding::Native),
-            "doc-asdf" => Some(YamlEncoding::Asdf),
-            _ => continue,
+        let Some((chan, result)) = read_document(&name, &kind) else {
+            continue;
         };
-        let text = fs::read_to_string(dir.join(format!("{name}.yaml"))).expect("the document");
-        let mut chan = YamlChan::from_string(&text);
-        if let Some(encoding) = encoding {
-            chan.set_yaml_encoding(encoding);
-        }
-        let got = outcome(chan.read());
+        let got = outcome(result);
         let (_, want) = c_outcome(&dir, &name, &["readback.native", "error", "none"]);
         if got != want {
             failures.push(format!("{name}:\n--- C\n{want}--- port\n{got}"));
+        }
+        let want_warnings = c_warnings(&name);
+        let got_warnings = warning_lines(&chan);
+        let excluded = DOC_WARNINGS_EXCLUDED.iter().any(|(n, _)| *n == name);
+        if got_warnings != want_warnings && !excluded {
+            failures.push(format!(
+                "{name}: warnings:\n--- C\n{want_warnings}--- port\n{got_warnings}"
+            ));
         }
         let want_encoding =
             fs::read_to_string(dir.join(format!("{name}.encoding"))).expect("the encoding");
@@ -267,6 +334,28 @@ fn every_document_reads_as_c_reads_it() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert_eq!(compared, DOC_CASES);
+}
+
+/// Each case of [`DOC_WARNINGS_EXCLUDED`] still leaves warnings other than
+/// C's.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn excluded_document_warnings_still_differ() {
+    let rows = rows();
+    for (name, reason) in DOC_WARNINGS_EXCLUDED {
+        assert!(!reason.is_empty(), "{name}: no reason");
+        let (_, kind, _) = rows
+            .iter()
+            .find(|(n, _, _)| n == name)
+            .unwrap_or_else(|| panic!("{name}: no row"));
+        let (chan, _) =
+            read_document(name, kind).unwrap_or_else(|| panic!("{name}: not a document row"));
+        assert_ne!(
+            warning_lines(&chan),
+            c_warnings(name),
+            "{name} now leaves C's warnings; remove it from DOC_WARNINGS_EXCLUDED"
+        );
+    }
 }
 
 /// A string that YAML would read as another type if it were not quoted keeps

@@ -797,6 +797,17 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          excluded_round_trips_still_differ",
     ),
     (
+        "test_yamlchan_native.rs",
+        "DOC_WARNINGS_EXCLUDED",
+        1,
+        "document cases of the NATIVE oracle whose warnings alone are not \
+         compared: truncated-in-object, whose CmpMap loader fails after C has \
+         loaded its WinMap and warned of the item the WinMap left; the port \
+         loads a whole description and reports nothing after a loader fails \
+         (PLAN.md section 1, the order of the errors of a corrupt dump). Gated by \
+         excluded_document_warnings_still_differ",
+    ),
+    (
         "test_xmlchan_corpus.rs",
         "XML_IVOA_CORNER_LICENSED",
         1,

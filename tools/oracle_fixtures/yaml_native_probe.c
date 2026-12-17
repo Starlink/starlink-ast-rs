@@ -55,7 +55,11 @@
  *   <case>.none              an empty file, when the read gives no Object
  *                            and no error;
  *   <case>.encoding          the YamlChan's YamlEncoding after the read,
- *                            "unset" when it is not set.
+ *                            "unset" when it is not set;
+ *   <case>.warnings          the texts astWarnings returns after the read,
+ *                            the value of Warning_1, then of Warning_2, and
+ *                            so on, each followed by a newline, written
+ *                            only when there is at least one.
  *
  * Every document is given to the YamlChan by a source function, so that no
  * file name reaches an error message.  The outcome is printed as
@@ -650,14 +654,22 @@ static int write_native( AstObject *obj, int full, Lines *lines, int *code ) {
    return nobj;
 }
 
+/* The texts astWarnings returned after the last read_native, in order. */
+static Lines warnings;
+
 /* Read an Object from "lines" with a YamlChan whose YamlEncoding is set
    to "encoding", or left unset if "encoding" is NULL. The status is
-   returned in "code" and cleared, and the YamlEncoding after the read in
-   "after" ("unset" when it is not set). */
+   returned in "code" and cleared, the YamlEncoding after the read in
+   "after" ("unset" when it is not set), and the warnings of the read in
+   "warnings". */
 static AstObject *read_native( const Lines *lines, const char *encoding,
                                int *code, char *after, size_t afterlen ) {
+   AstKeyMap *warn;
    AstYamlChan *ch;
    AstObject *obj;
+   char key[ 32 ];
+   const char *text;
+   int i;
    reset_err();
    ch = astYamlChan( source, NULL, " " );
    if( encoding ) astSetC( ch, "YamlEncoding", encoding );
@@ -673,6 +685,21 @@ static AstObject *read_native( const Lines *lines, const char *encoding,
       snprintf( after, afterlen, "%s", astGetC( ch, "YamlEncoding" ) );
    } else {
       snprintf( after, afterlen, "unset" );
+   }
+   free_lines( &warnings );
+   warn = astWarnings( ch );
+   if( warn ) {
+      for( i = 1; ; i++ ) {
+         snprintf( key, sizeof key, "Warning_%d", i );
+         if( !astMapGet0C( warn, key, &text ) ) break;
+         add_line( &warnings, text );
+      }
+      if( i - 1 != astMapSize( warn ) ) {
+         fprintf( stderr, "yaml_native_probe: astWarnings has %d entries "
+                  "but no Warning_%d\n", astMapSize( warn ), i );
+         exit( 2 );
+      }
+      warn = astAnnul( warn );
    }
    astClearStatus;
    astAnnul( ch );
@@ -890,6 +917,10 @@ static int run_doc( const char *cases, const Row *row, const char *outdir ) {
    }
    fprintf( fd, "%s\n", after );
    fclose( fd );
+   if( warnings.n > 0 ) {
+      snprintf( path, sizeof path, "%s/%s.warnings", outdir, row->name );
+      write_lines( path, &warnings );
+   }
 
    printf( "OUTCOME %s %s\n", row->name, got );
    free_lines( &doc );

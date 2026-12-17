@@ -1,0 +1,4 @@
+AST__BADIN
+astRead(YamlChan): The value "zoom = 0.5x" cannot be read as a double precision floating point number.
+Error while reading a ZoomMap from a YamlChan.
+Error occurred when reading a native AST object.
