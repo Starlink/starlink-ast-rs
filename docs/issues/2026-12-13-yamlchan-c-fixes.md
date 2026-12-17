@@ -2,6 +2,7 @@
 
 The port of the YamlChan ASDF writer was compared with the C library case by case (`crates/starlink-ast/tests/yamlchan_write_oracle/`), and every document C wrote for a FrameSet was read back by C; C's reader reads only a `wcs`, so a document written for a Frame or a Mapping alone cannot be read back.
 Each defect that comparison found in C was fixed on the reference branch, in the 57 commits `ef9e3c8f..a58d9e63` of `reference/starlink-ast`, and the port follows each.
+The port of the NATIVE encoding added the nine commits `a58d9e63..fb22aae3`, listed under "NATIVE encoding fixes".
 This note lists them for the maintainer, grouped by what they change, one line each.
 The entries of `docs/issues/c-library-quirks.md` named after a commit hold the details: the C location, what was observed and the test that holds it.
 The defects still open, each with a question for the maintainer, are the YamlChan entries in the first section of that file; the ones that most need a decision are listed below.
@@ -28,6 +29,14 @@ The defects still open, each with a question for the maintainer, are the YamlCha
   The NATIVE encoding writes them as `2.0`, which the Channel cannot read as an integer, so `1244193a` hands the Channel a plain scalar as its value rather than its text.
   Should these items be written with `astWriteInt`?
   Native dumps would not change, and a NATIVE plain scalar could then be read from its text.
+- **An infinite double.**
+  A Native Channel, and so a NATIVE YamlChan, writes an infinite double (`inf`, or `.inf` in YAML) that no Channel reads back ("A Channel writes an infinite double that no Channel reads back"); should it be read, or refused on writing?
+- **A document whose root mapping is the tagged Object.**
+  The root's tag is not looked at, so such a document detects no encoding and is reported as `AST__BADAT` "Unknown YAML formatting system -1" ("YamlChan reports a document whose root mapping is the tagged Object as an unknown formatting system").
+- **An empty stream.**
+  An empty source is an `AST__YAML` parse error, where a document with no Object is `AST__NOTMP` ("YamlChan refuses an empty YAML stream as a parse error").
+- **The wording of `f1061cc8`'s message.**
+  "The value of "zoom" is a YAML mapping or sequence that is not tagged as an AST Object." is new text, which the port copies.
 
 ## Crash and sanitizer fixes
 
