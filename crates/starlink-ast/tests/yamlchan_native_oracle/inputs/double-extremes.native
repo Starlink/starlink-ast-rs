@@ -1,0 +1,10 @@
+ Begin ShiftMap 	# Shift each coordinate axis
+    Nin = 6 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Sft1 = 1.7976931348623157e+308 	# Shift for axis 1
+    Sft2 = 2.2250738585072014e-308 	# Shift for axis 2
+    Sft3 = 4.9406564584124654e-324 	# Shift for axis 3
+    Sft4 = -2.2250738585072009e-308 	# Shift for axis 4
+    Sft5 = 1.0000000000000001e+300 	# Shift for axis 5
+    Sft6 = -1e-300 	# Shift for axis 6
+ End ShiftMap

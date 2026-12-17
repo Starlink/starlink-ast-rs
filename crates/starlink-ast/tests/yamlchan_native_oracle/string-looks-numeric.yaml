@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 22
+  Key1: 'Bad'
+  Typ1: 3
+  Val1: '<bad>'
+  Key2: 'Exp'
+  Typ2: 3
+  Val2: '1e5'
+  Key3: 'Float'
+  Typ3: 3
+  Val3: '1.0'
+  Key4: 'FloatPoint'
+  Typ4: 3
+  Val4: '1.50'
+  Key5: 'Hex'
+  Typ5: 3
+  Val5: '0x1F'
+  Key6: 'Inf'
+  Typ6: 3
+  Val6: '.inf'
+  Key7: 'Int'
+  Typ7: 3
+  Val7: '12'
+  Key8: 'LeadingZero'
+  Typ8: 3
+  Val8: '007'
+  Key9: 'NaN'
+  Typ9: 3
+  Val9: '.nan'
+  Key10: 'Octal'
+  Typ10: 3
+  Val10: '0o17'
+  Key11: 'Sexagesimal'
+  Typ11: 3
+  Val11: '1:30'
+...

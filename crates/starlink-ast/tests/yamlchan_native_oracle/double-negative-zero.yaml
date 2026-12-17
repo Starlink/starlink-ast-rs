@@ -1,0 +1,15 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 4
+  Key1: 'NegativeZero'
+  Typ1: 2
+  Val1: 0.0
+  Key2: 'Vector'
+  Typ2: 2
+  Nel2: 2
+  V2_1: 0.0
+  V2_2: 1.0
+...

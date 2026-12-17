@@ -1,0 +1,16 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 3
+  Key1: 'TwoTo53Plus1'
+  Typ1: 10
+  Val1: 9007199254740993
+  Key2: 'Max'
+  Typ2: 10
+  Val2: 9223372036854775807
+  Key3: 'Min'
+  Typ3: 10
+  Val3: -9223372036854775808
+...

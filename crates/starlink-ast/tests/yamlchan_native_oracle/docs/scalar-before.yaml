@@ -1,0 +1,9 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+Comment: 'a scalar before the Object'
+ZoomMap: !ZoomMap
+  Nin: 1
+  IsA: Mapping
+  Zoom: 2.5
+...

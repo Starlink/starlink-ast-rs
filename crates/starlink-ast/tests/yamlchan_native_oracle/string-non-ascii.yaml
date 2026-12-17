@@ -1,0 +1,13 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 4
+  Key1: 'Greek'
+  Typ1: 3
+  Val1: "\u03BCm"
+  Key2: 'Unit'
+  Typ2: 3
+  Val2: "\xC5ngstr\xF6m"
+...

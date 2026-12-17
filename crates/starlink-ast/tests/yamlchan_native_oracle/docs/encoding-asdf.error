@@ -1,0 +1,2 @@
+AST__BASDF
+astRead(YamlChan): ASDFclass (tag:starlink.ac.uk:ast/ZoomMap) has wrong prefix: should be 'tag:stsci.edu:...' or 'tag:astropy.org:...'

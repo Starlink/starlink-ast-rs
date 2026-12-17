@@ -1,0 +1,16 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 4
+  Key1: 'Empty'
+  Typ1: 3
+  Val1: ''
+  Key2: 'EmptyElements'
+  Typ2: 3
+  Nel2: 3
+  V2_1: ''
+  V2_2: 'x'
+  V2_3: ''
+...

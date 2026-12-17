@@ -1,0 +1,49 @@
+ Begin CmpFrame 	# Compound coordinate system description
+    Title = "A tree" 	# Title of coordinate system
+#   Naxes = 4 	# Number of coordinate axes
+#   Domain = "SKY-SPECTRUM-TIME" 	# Coordinate system domain
+#   Lbl1 = "Galactic longitude" 	# Label for axis 1
+#   Lbl2 = "Galactic latitude" 	# Label for axis 2
+#   Lbl3 = "Radio velocity" 	# Label for axis 3
+#   Lbl4 = "Modified Julian Date" 	# Label for axis 4
+#   Uni1 = "degrees" 	# Units for axis 1
+#   Uni2 = "degrees" 	# Units for axis 2
+#   Uni3 = "km/s" 	# Units for axis 3
+#   Uni4 = "d" 	# Units for axis 4 (day)
+#   Dir1 = 0 	# Plot axis 1 in reverse direction
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin CmpFrame 	# Compound coordinate system description
+          FrameA = 	# First component Frame
+             Begin SkyFrame 	# Description of celestial coordinate system
+                Naxes = 2 	# Number of coordinate axes
+                System = "GALACTIC" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin SkyAxis 	# Celestial coordinate axis
+                   End SkyAxis
+                Ax2 = 	# Axis number 2
+                   Begin SkyAxis 	# Celestial coordinate axis
+                   End SkyAxis
+             IsA Frame 	# Coordinate system description
+             End SkyFrame
+          FrameB = 	# Second component Frame
+             Begin SpecFrame 	# Description of spectral coordinate system
+                Naxes = 1 	# Number of coordinate axes
+                System = "VRAD" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                RstFrq = 1399999999.9999998 	# Rest frequency (Hz)
+             End SpecFrame
+       End CmpFrame
+    FrameB = 	# Second component Frame
+       Begin TimeFrame 	# Description of time coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          TmScl = "TAI" 	# Time scale
+       End TimeFrame
+ End CmpFrame

@@ -1,0 +1,4 @@
+AST__BADIN
+astRead(YamlChan): The value "mapa = 3" cannot be read as an Object.
+Error while reading a CmpMap from a YamlChan.
+Error occurred when reading a native AST object.

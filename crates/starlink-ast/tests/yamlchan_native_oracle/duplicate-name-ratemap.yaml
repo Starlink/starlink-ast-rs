@@ -1,0 +1,16 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+RateMap: !RateMap
+  Nin: 2
+  Nout: 1
+  Inv: 0
+  IsA: Mapping
+  IIn: 1
+  Inv: 1
+  Map: !ZoomMap
+    Nin: 2
+    Invert: 1
+    IsA: Mapping
+    Zoom: 4.0
+...

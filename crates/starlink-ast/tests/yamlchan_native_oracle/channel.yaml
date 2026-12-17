@@ -1,0 +1,11 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+Channel: !Channel
+  Indnt: 2
+  RpLev: 2
+  Skip: 1
+  Strict: 1
+  Full: 1
+  Comm: 0
+...

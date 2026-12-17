@@ -1,0 +1,13 @@
+ Begin KeyMap 	# Map of key/value pairs
+    MapSz = 16 	# Size of hash table
+    MemCnt = 6 	# Total member count
+    Key1 = "Max" 	# Item name
+    Typ1 = 10 	# Item data type (64 bit int)
+    Val1 = 9223372036854775807 	# Item value
+    Key2 = "Min" 	# Item name
+    Typ2 = 10 	# Item data type (64 bit int)
+    Val2 = -9223372036854775808 	# Item value
+    Key3 = "TwoTo53Plus1" 	# Item name
+    Typ3 = 10 	# Item data type (64 bit int)
+    Val3 = 9007199254740993 	# Item value
+ End KeyMap

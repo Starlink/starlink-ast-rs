@@ -1,0 +1,8 @@
+ Begin Channel 	# Basic I/O Channel
+    Indnt = 2 	# Indentation increment
+    RpLev = 2 	# Error reporting level
+    Skip = 1 	# Ignore data between Objects
+    Strict = 1 	# Report errors insead of warnings
+    Full = 1 	# Output maximum information
+    Comm = 0 	# Omit comments
+ End Channel

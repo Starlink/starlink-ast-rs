@@ -1,0 +1,99 @@
+ Begin Table 	# Two-dimensional table of data values
+    KyCas = 0 	# Are keys case sensitive?
+    MapSz = 16 	# Size of hash table
+    MemCnt = 12 	# Total member count
+    Key1 = "FLUX(1)" 	# Item name
+    Typ1 = 2 	# Item data type (double)
+    Val1 = 1.5 	# Item value
+    Key2 = "FLUX(2)" 	# Item name
+    Typ2 = 2 	# Item data type (double)
+    Val2 = -0.75 	# Item value
+    Key3 = "NAME(1)" 	# Item name
+    Typ3 = 3 	# Item data type (string)
+    Val3 = "first" 	# Item value
+    Key4 = "NAME(2)" 	# Item name
+    Typ4 = 3 	# Item data type (string)
+    Val4 = "2" 	# Item value
+    Key5 = "ORIGIN" 	# Item name
+    Typ5 = 3 	# Item data type (string)
+    Val5 = "probe" 	# Item value
+    Key6 = "POS(1)" 	# Item name
+    Typ6 = 1 	# Item data type (int)
+    Nel6 = 2 	# Vector length
+    V6_1 = 4 	# Item values
+    V6_2 = 5
+ IsA KeyMap 	# Map of key/value pairs
+    Nrow = 2 	# Number of rows in table
+    Columns = 	# KeyMap holding column definitions
+       Begin KeyMap 	# Map of key/value pairs
+          SortBy = "AgeDown" 	# Sorting scheme for keys
+          KyCas = 0 	# Are keys case sensitive?
+          MapSz = 16 	# Size of hash table
+          MemCnt = 6 	# Total member count
+          Key1 = "FLUX" 	# Item name
+          Typ1 = 4 	# Item data type (AST Object)
+          Val1 = 	# Item value
+             Begin KeyMap 	# Map of key/value pairs
+                MapSz = 16 	# Size of hash table
+                MemCnt = 6 	# Total member count
+                Key1 = "Name" 	# Item name
+                Typ1 = 3 	# Item data type (string)
+                Val1 = "Flux" 	# Item value
+                Key2 = "Type" 	# Item name
+                Typ2 = 1 	# Item data type (int)
+                Val2 = 2 	# Item value
+                Key3 = "Unit" 	# Item name
+                Typ3 = 3 	# Item data type (string)
+                Val3 = "Jy" 	# Item value
+             End KeyMap
+          Key2 = "NAME" 	# Item name
+          Typ2 = 4 	# Item data type (AST Object)
+          Val2 = 	# Item value
+             Begin KeyMap 	# Map of key/value pairs
+                MapSz = 16 	# Size of hash table
+                MemCnt = 6 	# Total member count
+                Key1 = "Name" 	# Item name
+                Typ1 = 3 	# Item data type (string)
+                Val1 = "Name" 	# Item value
+                Key2 = "Type" 	# Item name
+                Typ2 = 1 	# Item data type (int)
+                Val2 = 3 	# Item value
+                Key3 = "Unit" 	# Item name
+                Typ3 = 3 	# Item data type (string)
+                Val3 = "" 	# Item value
+             End KeyMap
+          Key3 = "POS" 	# Item name
+          Typ3 = 4 	# Item data type (AST Object)
+          Val3 = 	# Item value
+             Begin KeyMap 	# Map of key/value pairs
+                MapSz = 16 	# Size of hash table
+                MemCnt = 10 	# Total member count
+                Key1 = "Length" 	# Item name
+                Typ1 = 1 	# Item data type (int)
+                Val1 = 2 	# Item value
+                Key2 = "Name" 	# Item name
+                Typ2 = 3 	# Item data type (string)
+                Val2 = "Pos" 	# Item value
+                Key3 = "Shape" 	# Item name
+                Typ3 = 1 	# Item data type (int)
+                Nel3 = 1 	# Vector length
+                V3_1 = 2 	# Item values
+                Key4 = "Type" 	# Item name
+                Typ4 = 1 	# Item data type (int)
+                Val4 = 1 	# Item value
+                Key5 = "Unit" 	# Item name
+                Typ5 = 3 	# Item data type (string)
+                Val5 = "pixel" 	# Item value
+             End KeyMap
+       End KeyMap
+    Params = 	# KeyMap holding parameter definitions
+       Begin KeyMap 	# Map of key/value pairs
+          SortBy = "AgeDown" 	# Sorting scheme for keys
+          KyCas = 0 	# Are keys case sensitive?
+          MapSz = 16 	# Size of hash table
+          MemCnt = 2 	# Total member count
+          Key1 = "ORIGIN" 	# Item name
+          Typ1 = 1 	# Item data type (int)
+          Val1 = 1 	# Item value
+       End KeyMap
+ End Table

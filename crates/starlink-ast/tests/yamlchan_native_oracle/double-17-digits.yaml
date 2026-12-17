@@ -1,0 +1,11 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+ShiftMap: !ShiftMap
+  Nin: 4
+  IsA: Mapping
+  Sft1: 0.30000000000000004
+  Sft2: 0.33333333333333331
+  Sft3: 2.0
+  Sft4: 1.2345678901234568e+17
+...

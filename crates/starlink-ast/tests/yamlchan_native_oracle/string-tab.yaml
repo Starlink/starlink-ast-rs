@@ -1,0 +1,13 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 4
+  Key1: 'Tab'
+  Typ1: 3
+  Val1: "a\tb"
+  Key2: 'Trailing'
+  Typ2: 3
+  Val2: "end\t"
+...
