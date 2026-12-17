@@ -359,19 +359,19 @@ pub(super) fn expect_class(
 
 /// The Object the KeyMap tree `km` of a document describes in the encoding
 /// `enc`: for ASDF, the FrameSet of the first GWCS `wcs` among the entries
-/// of the top-level mapping.
+/// of the top-level mapping; for NATIVE, the Object `native` reads from the
+/// first such entry that it gives one for.
 ///
 /// # Errors
 ///
 /// - [`ErrorCode::Notmp`] if no entry gives an Object.
-/// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does not
-///   read.
-/// - The errors of the class tests and of reading the `wcs`.
+/// - The errors of the class tests, of reading the `wcs`, and of `native`.
 // C: YamlToAst (:21199), after it has settled the encoding.
 pub(super) fn yaml_to_ast(
     r: &mut AsdfReader,
     km: &KeyMap,
     enc: YamlEncoding,
+    native: &mut dyn FnMut(&KeyMap) -> AstResult<Option<AnyObject>>,
 ) -> AstResult<AnyObject> {
     // C asks the KeyMap for each key by its index; the keys are taken here
     // once, in the order that gives, since each such request sorts them all.
@@ -391,7 +391,12 @@ pub(super) fn yaml_to_ast(
                         return Ok(AnyObject::FrameSet(frames::read_wcs(r, subkm)?));
                     }
                 }
-                YamlEncoding::Native => return Err(super::native_not_ported()),
+                // C: `ReadNative` (:9389).
+                YamlEncoding::Native => {
+                    if let Some(obj) = native(subkm)? {
+                        return Ok(obj);
+                    }
+                }
             }
         }
     }
@@ -807,7 +812,10 @@ mod tests {
     #[test]
     fn a_document_without_a_wcs_holds_no_object() {
         let km = tree("a: !s!asdf/transform/identity-1.2.0 {n_dims: 1}\nb: [1, 2]");
-        let err = yaml_to_ast(&mut reader(), &km, YamlEncoding::Asdf).unwrap_err();
+        let mut native = |_: &KeyMap| -> AstResult<Option<AnyObject>> {
+            unreachable!("an ASDF read reads no NATIVE Object")
+        };
+        let err = yaml_to_ast(&mut reader(), &km, YamlEncoding::Asdf, &mut native).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Notmp);
         assert_eq!(
             err.message(),

@@ -51,7 +51,7 @@ use crate::channel::{Channel, ChannelConfig, Sink};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::intramap::with_registry;
 use crate::mappings::{IntraRegistry, IntraTransform};
-use crate::serial::native_stream::Reader;
+use crate::serial::native_stream::{Input, Reader};
 use crate::serial::node::{Node, with_read_channel};
 use crate::serial::{self, AnyObject};
 
@@ -3423,7 +3423,12 @@ impl Channel for FitsChan {
                     let report_level = self.config.report_level();
                     let mut lines = text.lines().map(str::to_string);
                     let mut next_line = || lines.next();
-                    let mut reader = Reader::new(&mut next_line, "FitsChan", strict, report_level);
+                    let mut reader = Reader::new(
+                        Input::Lines(&mut next_line),
+                        "FitsChan",
+                        strict,
+                        report_level,
+                    );
                     let obj = with_registry(&self.intra, || {
                         with_read_channel("FitsChan", || -> AstResult<AnyObject> {
                             let object = reader

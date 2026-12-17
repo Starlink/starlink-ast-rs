@@ -15,7 +15,12 @@ pub(crate) fn parse_native(text: &str) -> crate::error::AstResult<crate::serial:
     use crate::error::{AstError, ErrorCode};
     let mut lines = text.lines().map(str::to_string);
     let mut next_line = || lines.next();
-    let mut reader = super::native_stream::Reader::new(&mut next_line, "Channel", false, 1);
+    let mut reader = super::native_stream::Reader::new(
+        super::native_stream::Input::Lines(&mut next_line),
+        "Channel",
+        false,
+        1,
+    );
     reader
         .read(true, true)?
         .map(|object| object.node)

@@ -110,7 +110,7 @@ const ASTROPY_TAG: &str = "tag:astropy.org:";
 
 /// The prefix of a tag of the NATIVE encoding that is not given in full.
 // C: AST_TAG, yamlchan.c :607.
-const AST_TAG: &str = "tag:starlink.ac.uk:ast/";
+pub(super) const AST_TAG: &str = "tag:starlink.ac.uk:ast/";
 
 /// The tag of the root mapping of the document.
 // C: ROOT_TAG, yamlchan.c :632.

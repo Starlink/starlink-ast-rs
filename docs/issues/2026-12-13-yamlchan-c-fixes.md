@@ -116,7 +116,7 @@ The NATIVE oracle (`crates/starlink-ast/tests/yamlchan_native_oracle/`), which r
 - `97075067` Do not crash loading a YamlChan dump with a long item name: with PreserveName or VerboseRead set and an item of the Channel class, the loader compared a NULL text.
 - `f1061cc8` Refuse an untagged mapping as the value of a NATIVE item: a mapping with no AST tag where an item's value was expected crashed the read.
 - `fb22aae3` Read a NATIVE 64-bit integer item from its text: an integer too large for an int was read as a double, so a KeyMap's int64 above 2^53 lost its last digits and one near the limits could not be read.
-The port reads no NATIVE document yet; its reading layer follows `9207be24` and keeps the text of quoted scalars as `1244193a` does, and the NATIVE reader and writer still to be ported will follow the rest.
+The port follows them all: its reading layer follows `9207be24`, keeps the text of quoted scalars as `1244193a` and `37b056e8` do and that of a large plain integer as `fb22aae3` does, its NATIVE writer writes every digit as `91e1655f` does, and its NATIVE reader refuses an untagged item as `f1061cc8` does.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
 
