@@ -18,6 +18,11 @@
 //! ASDF, to the Object C read, fail with C's error code and messages, or give
 //! no Object, and leave YamlEncoding as C left it, `docs/<name>.encoding`.
 //!
+//! Every Native fixture is also written through a YamlChan in the NATIVE
+//! encoding and read back, and the Native dump of what is read must be the
+//! dump of the Object written, as `ast_tester/testchanroundtrip.c` checks
+//! for C.
+//!
 //! The input of `double-infinite` holds the text `inf`, which a Channel
 //! refuses, so its ShiftMap is built here, with the shifts the probe gives it.
 //!
@@ -31,7 +36,8 @@ use starlink_ast::error::AstResult;
 use starlink_ast::mappings::ShiftMap;
 use starlink_ast::{AnyObject, Channel, KeyMap, YamlChan, YamlEncoding};
 
-use crate::common::{c_name, from_native_string, native_dump};
+use crate::common::native_round_trip::round_trip_native_fixtures;
+use crate::common::{c_name, from_native_string, native_dump, test_intra_transforms};
 
 /// The number of `write` and `write-read-error` rows of `cases.txt`.
 const WRITE_CASES: usize = 36;
@@ -314,4 +320,79 @@ fn encoding_selects_what_is_read() -> AstResult<()> {
     assert_eq!(outcome(chan.read()), want);
     assert_eq!(chan.yaml_encoding(), YamlEncoding::Native);
     Ok(())
+}
+
+/// The Native fixtures found, the Objects read from them, the files at which
+/// the Native Channel stops with an error, and the Objects compared.
+const ROUND_TRIP_FILES: usize = 1072;
+const ROUND_TRIP_OBJECTS: usize = 1072;
+const ROUND_TRIP_UNREAD: usize = 0;
+
+/// Round trips through a YamlChan in the NATIVE encoding known to fail, as
+/// `(fixture, reason)`, each reason naming the failure C's round-trip test
+/// lists for the same fixture.
+/// C's test lists none, so the list is empty and
+/// `excluded_round_trips_still_differ` has nothing to check.
+const NATIVE_ROUND_TRIP_EXCLUDED: &[(&str, &str)] = &[];
+
+/// Write `obj` through a YamlChan in the NATIVE encoding and read it back
+/// through another, as C's round-trip test does.
+fn through_yaml(obj: &AnyObject) -> AstResult<Option<AnyObject>> {
+    let mut writer = YamlChan::with_string_sink();
+    writer.set_yaml_encoding(YamlEncoding::Native);
+    assert_eq!(writer.write(obj)?, 1);
+    let mut reader = YamlChan::from_string(&writer.into_string());
+    reader.set_yaml_encoding(YamlEncoding::Native);
+    for t in test_intra_transforms() {
+        reader.register_intra(t)?;
+    }
+    reader.read()
+}
+
+/// Every Object of the Native fixtures written through a YamlChan in the
+/// NATIVE encoding reads back to an Object with the same Native dump.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn every_native_fixture_round_trips() {
+    let result = round_trip_native_fixtures(through_yaml);
+    let failures: Vec<String> = result
+        .failures
+        .iter()
+        .filter(|(file, _, _)| !NATIVE_ROUND_TRIP_EXCLUDED.iter().any(|(f, _)| f == file))
+        .map(|(file, index, what)| format!("{file}: Object {index}:\n{what}"))
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} failures:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    let unread: Vec<String> = result
+        .unread
+        .iter()
+        .map(|(file, err)| format!("{file}: {err}"))
+        .collect();
+    assert_eq!(
+        (result.files, result.objects, result.unread.len()),
+        (ROUND_TRIP_FILES, ROUND_TRIP_OBJECTS, ROUND_TRIP_UNREAD),
+        "unread:\n{}",
+        unread.join("\n")
+    );
+    assert_eq!(result.compared, ROUND_TRIP_OBJECTS);
+}
+
+/// Each round trip of [`NATIVE_ROUND_TRIP_EXCLUDED`] still fails.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn excluded_round_trips_still_differ() {
+    if NATIVE_ROUND_TRIP_EXCLUDED.is_empty() {
+        return;
+    }
+    let result = round_trip_native_fixtures(through_yaml);
+    for (file, reason) in NATIVE_ROUND_TRIP_EXCLUDED {
+        assert!(
+            result.failures.iter().any(|(f, _, _)| f == file),
+            "{file} now round-trips; remove it from NATIVE_ROUND_TRIP_EXCLUDED ({reason})"
+        );
+    }
 }

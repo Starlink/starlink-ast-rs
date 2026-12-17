@@ -780,6 +780,24 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "test_xmlchan_corpus.rs",
+        "XML_ROUND_TRIP_EXCLUDED",
+        0,
+        "empty: every Native fixture written through an XmlChan in the NATIVE \
+         format reads back to the same Native dump, as C's testchanroundtrip.c, \
+         whose expected failures are none, finds for C. Gated by \
+         excluded_xml_round_trips_still_differ",
+    ),
+    (
+        "test_yamlchan_native.rs",
+        "NATIVE_ROUND_TRIP_EXCLUDED",
+        0,
+        "empty: every Native fixture written through a YamlChan in the NATIVE \
+         encoding reads back to the same Native dump, as C's testchanroundtrip.c, \
+         whose expected failures are none, finds for C. Gated by \
+         excluded_round_trips_still_differ",
+    ),
+    (
+        "test_xmlchan_corpus.rs",
         "XML_IVOA_CORNER_LICENSED",
         1,
         "teststc-eg4: the six X5 and X6 corner lines of its three sky Boxes \

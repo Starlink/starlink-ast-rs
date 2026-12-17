@@ -24,7 +24,11 @@
 //! - that each object row's `.native` Object, written in each setting,
 //!   gives its `.<setting>.xml` file byte for byte, except for the cases of
 //!   [`XML_EXACT_EXCLUDED`], and that what the port writes reads back to the
-//!   Object.
+//!   Object;
+//! - that every Native fixture written through an XmlChan in the NATIVE
+//!   format reads back to an Object with the same Native dump, as
+//!   `ast_tester/testchanroundtrip.c` checks for C, except for the fixtures
+//!   of [`XML_ROUND_TRIP_EXCLUDED`].
 //!
 //! C writes the unset `RefCnt` and `Nobj` of the Object part at Full 1, the
 //! counts of the C process that wrote the file; the port never writes them,
@@ -53,8 +57,10 @@ use quick_xml::events::Event;
 use starlink_ast::error::AstResult;
 use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
 
+use super::common::native_round_trip::round_trip_native_fixtures;
 use super::common::{
     LIBM_RTOL, assert_corpus_text, corpus_line_within, corpus_text_eq, error_text, native_dump,
+    test_intra_transforms,
 };
 use super::test_xmlchan::write_xml;
 
@@ -652,6 +658,82 @@ fn every_written_xml_reads_back_to_the_object() {
             let got = dump_read(XmlChan::from_string(&xml).read(), &what);
             assert_corpus_text(&got, &want, &what);
         }
+    }
+}
+
+/// The Native fixtures found, the Objects read from them, and the files at
+/// which the Native Channel stops with an error.
+const ROUND_TRIP_FILES: usize = 1072;
+const ROUND_TRIP_OBJECTS: usize = 1072;
+const ROUND_TRIP_UNREAD: usize = 0;
+
+/// Round trips through an XmlChan in the NATIVE format known to fail, as
+/// `(fixture, reason)`, each reason naming the failure C's round-trip test
+/// lists for the same fixture.
+/// C's test lists none, so the list is empty and
+/// `excluded_xml_round_trips_still_differ` has nothing to check.
+const XML_ROUND_TRIP_EXCLUDED: &[(&str, &str)] = &[];
+
+/// Write `obj` through an XmlChan in the NATIVE format and read it back
+/// through another, as C's round-trip test does.
+fn through_xml(obj: &AnyObject) -> AstResult<Option<AnyObject>> {
+    let mut writer = XmlChan::with_string_sink();
+    writer.set_xml_format(XmlFormat::Native);
+    assert_eq!(writer.write(obj)?, 1);
+    let mut reader = XmlChan::from_string(&writer.into_string());
+    reader.set_xml_format(XmlFormat::Native);
+    for t in test_intra_transforms() {
+        reader.register_intra(t)?;
+    }
+    reader.read()
+}
+
+/// Every Object of the Native fixtures written through an XmlChan in the
+/// NATIVE format reads back to an Object with the same Native dump, as in
+/// `ast_tester/testchanroundtrip.c`.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn every_native_fixture_round_trips_through_xml() {
+    let result = round_trip_native_fixtures(through_xml);
+    let failures: Vec<String> = result
+        .failures
+        .iter()
+        .filter(|(file, _, _)| !XML_ROUND_TRIP_EXCLUDED.iter().any(|(f, _)| f == file))
+        .map(|(file, index, what)| format!("{file}: Object {index}:\n{what}"))
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} failures:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    let unread: Vec<String> = result
+        .unread
+        .iter()
+        .map(|(file, err)| format!("{file}: {err}"))
+        .collect();
+    assert_eq!(
+        (result.files, result.objects, result.unread.len()),
+        (ROUND_TRIP_FILES, ROUND_TRIP_OBJECTS, ROUND_TRIP_UNREAD),
+        "unread:\n{}",
+        unread.join("\n")
+    );
+    assert_eq!(result.compared, ROUND_TRIP_OBJECTS);
+}
+
+/// Each round trip of [`XML_ROUND_TRIP_EXCLUDED`] still fails.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn excluded_xml_round_trips_still_differ() {
+    if XML_ROUND_TRIP_EXCLUDED.is_empty() {
+        return;
+    }
+    let result = round_trip_native_fixtures(through_xml);
+    for (file, reason) in XML_ROUND_TRIP_EXCLUDED {
+        assert!(
+            result.failures.iter().any(|(f, _, _)| f == file),
+            "{file} now round-trips; remove it from XML_ROUND_TRIP_EXCLUDED ({reason})"
+        );
     }
 }
 
