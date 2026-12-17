@@ -26,7 +26,8 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - **Integer items written as doubles.**
   A PolyMap or ChebyMap writes the powers of its terms (`PF<n>`, `PI<n>`), and a GrismMap its interference order (`GrmM`), with `astWriteDouble`, and reads them with `astReadInt` ("PolyMap, ChebyMap and GrismMap write integer items as doubles").
   The NATIVE encoding writes them as `2.0`, which the Channel cannot read as an integer, so `1244193a` hands the Channel a plain scalar as its value rather than its text.
-  Should these items be written with `astWriteInt`? Native dumps would not change, and a NATIVE plain scalar could then be read from its text.
+  Should these items be written with `astWriteInt`?
+  Native dumps would not change, and a NATIVE plain scalar could then be read from its text.
 
 ## Crash and sanitizer fixes
 
@@ -105,8 +106,10 @@ The C round-trip test, added in the first commit below, reads each of the 1072 N
 - `9207be24` Keep the item after a NATIVE Object's second IsA: an item with a three-character name after it, such as a SpecFrame's `SoR`, was appended to the `IsA` and lost (19 fixtures).
 - `1244193a` Read a NATIVE item from its quoted text or at full precision: a string that looks like a number, such as `2300.0`, read back as `2300`, and a double lost its last digits.
 - `91e1655f` Write a NATIVE double with all its significant digits: `FmtDouble` dropped the last two as rounding error (55 fixtures); ASDF documents are written as before.
+- `2fcc107d` Mark the end of a dump in testchanroundtrip's difference: the marker printed empty.
+- `37b056e8` Keep the source text of a NATIVE item's first value only: `1244193a` kept the first quoted text, so an item given plain and then quoted was read from its second value (no news fragment, the change it corrects being unreleased).
 
-Each adds a news fragment, and the last three a check in `ast_tester/testyamlchan.c`.
+The first four each add a news fragment, and the three fixes among them and `37b056e8` a check in `ast_tester/testyamlchan.c`.
 The port reads no NATIVE document yet; its reading layer follows `9207be24` and keeps the text of quoted scalars as `1244193a` does, and the NATIVE reader and writer still to be ported will follow the rest.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
