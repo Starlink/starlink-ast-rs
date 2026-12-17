@@ -9,6 +9,9 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: the `classes` module, whose `mapping_class_name` and `frame_class_name` give the class of an object held as a bare `dyn Mapping` or `dyn Frame`, as the C library's `Class` attribute gives it.
+- `starlink-ast`: `AnyObject::from_frame`, which wraps a `dyn Frame` in its variant, as `AnyObject::from_mapping` wraps a `dyn Mapping`.
+- `starlink-ast`: `ErrorCode::c_name`, the name of an error code's C constant, such as `AST__BADIN`.
 - `starlink-ast`: `Plot3D::frameset`, the FrameSet a Plot3D is, as `Plot::frameset` gives a Plot's.
 - `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.
 - `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.

@@ -323,7 +323,7 @@ function	astTest	object.c	Attributes::test_attribute		yes	With the attribute-str
 function	astTune	object.c		c-api-only	yes	Global tuning: ObjectCaching and MemoryCaching control C memory caching, which Rust allocation does not have
 function	astTuneC	object.c		c-api-only	yes	Global tuning of the Plot escape strings for sky formatting; graphical escapes are not ported
 function	astFromString	object.c	from_native_string; from_native_string_with		yes
-attribute	Class	object.c	AnyObject::class_name		yes
+attribute	Class	object.c	AnyObject::class_name; mapping_class_name; frame_class_name		yes
 attribute	ID	object.c	Mapping::id; Frame::id; KeyMap::id; NativeChannel::id; MocChan::id; StcsChan::id; XmlChan::id; FitsChan::id		yes	Table and FitsTable read it through their KeyMap
 attribute	Ident	object.c	Mapping::ident; Frame::ident; KeyMap::ident; NativeChannel::ident; MocChan::ident; StcsChan::ident; XmlChan::ident; FitsChan::ident		yes	Table and FitsTable read it through their KeyMap
 attribute	UseDefs	object.c	Frame::use_defs		yes	Only Frames expose it, the only classes C lets it affect; a FitsChan keeps one set through FITSCHAN_OPTIONS for its dump
