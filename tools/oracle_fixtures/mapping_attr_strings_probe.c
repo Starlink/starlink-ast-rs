@@ -153,6 +153,34 @@ static const struct acase cases[] = {
       CLEAR( "SimpFI,SimpIF" ), SEE( "SimpFI" ), SEE( "SimpIF" ),
       SEE( "TranInverse" ), GET( "Class" ), SET( "Zoom=2" ),
    } },
+   { "pcdmap", "pcdmap", {
+      SEE( "Disco" ), CYCLE( "Disco", "Disco=2.5E-4" ), SET( " disco = -1 " ),
+      SEE( "Disco" ), SEE( "PcdCen" ), SEE( "PcdCen(1)" ), SEE( "PcdCen(2)" ),
+      SET( "PcdCen(2)=7.5" ), SEE( "PcdCen(1)" ), SEE( "PcdCen(2)" ),
+      SEE( "PcdCen" ), CLEAR( "PcdCen(2)" ), SEE( "PcdCen(2)" ),
+      SET( "PcdCen=-3.25" ), SEE( "PcdCen(1)" ), SEE( "PcdCen(2)" ),
+      CLEAR( "PcdCen" ), SEE( "PcdCen(1)" ), SEE( "PcdCen(2)" ),
+      SET( "PcdCen(1)=4" ), SEE( "PcdCen" ),
+      SET( "PcdCen(3)=1" ), SET( "PcdCen(0)=1" ), SET( "PcdCen(-1)=1" ),
+      GET( "PcdCen(3)" ), TEST( "PcdCen(0)" ), CLEAR( "PcdCen(3)" ),
+      SET( "PcdCen(1)=x" ), SET( "PcdCen()=1" ), GET( "PcdCen(1" ),
+      CLEAR( "Disco,PcdCen(1)" ), SEE( "Disco" ), SEE( "PcdCen(1)" ),
+      GET( "Class" ), SET( "Zoom=2" ),
+   } },
+   { "grismmap", "grismmap", {
+      SEE( "GrismNR" ), CYCLE( "GrismNR", "GrismNR=1.5" ),
+      SEE( "GrismNRP" ), CYCLE( "GrismNRP", "GrismNRP=-0.25" ),
+      SEE( "GrismWaveR" ), CYCLE( "GrismWaveR", "GrismWaveR=6.5E-7" ),
+      SEE( "GrismAlpha" ), CYCLE( "GrismAlpha", "GrismAlpha=0.1" ),
+      SEE( "GrismG" ), CYCLE( "GrismG", "GrismG=3.0E5" ),
+      SEE( "GrismM" ), CYCLE( "GrismM", "GrismM=2" ), SET( "GrismM=2.75" ),
+      SEE( "GrismM" ), SET( "GrismM=-3.5" ), SEE( "GrismM" ),
+      SEE( "GrismEps" ), CYCLE( "GrismEps", "GrismEps=0.01" ),
+      SEE( "GrismTheta" ), CYCLE( "GrismTheta", "GrismTheta=0.2" ),
+      SET( "GrismNR=x" ), SET( " grismg = 1E3 " ), SEE( "GrismG" ),
+      CLEAR( "GrismG,GrismM" ), SEE( "GrismG" ), SEE( "GrismM" ),
+      GET( "Class" ), SET( "Zoom=2" ),
+   } },
 };
 
 static AstObject *make( const char *id ) {
@@ -213,6 +241,11 @@ static AstObject *make( const char *id ) {
       const char *inv[ 2 ] = { "x=r*cos(theta)", "y=r*sin(theta)" };
       return (AstObject *) astMathMap( 2, 2, 2, fwd, 2, inv, " " );
    }
+   if( !strcmp( id, "pcdmap" ) ) {
+      double cen[ 2 ] = { 0.5, -1.5 };
+      return (AstObject *) astPcdMap( 1.0E-5, cen, " " );
+   }
+   if( !strcmp( id, "grismmap" ) ) return (AstObject *) astGrismMap( " " );
    if( !strcmp( id, "shiftmap_inverted" ) ) {
       AstShiftMap *map = astShiftMap( 2, shifts, " " );
       astInvert( map );
