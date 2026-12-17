@@ -9,8 +9,9 @@
 //! The ASDF schemas of the Space Telescope Science Institute, which GWCS
 //! uses to describe the WCS of an ASDF file, are the one a YamlChan reads
 //! and writes.
-//! The AST Native format, the other value of the attribute, is neither read
-//! nor written yet: each fails with [`ErrorCode::Noyaml`].
+//! The AST Native format, the other value of the attribute, is written for
+//! any Object (see "Writing the NATIVE encoding"), but not read yet: a read
+//! fails with [`ErrorCode::Noyaml`].
 //!
 //! # Reading ASDF
 //!
@@ -195,6 +196,45 @@
 //! # Ok::<(), starlink_ast::error::AstError>(())
 //! ```
 //!
+//! # Writing the NATIVE encoding
+//!
+//! In the NATIVE encoding a write gives the description of any Object that a
+//! Native dump holds, as YAML, byte for byte as the C library built with
+//! libyaml writes it, and returns 1.
+//! The document's one mapping holds the Object under its class name, as a
+//! mapping tagged with the class, under a `%TAG` directive that gives `!` for
+//! `tag:starlink.ac.uk:ast/`; each item of the dump is an entry, each nested
+//! Object a tagged mapping under its item's name, and each `IsA` marker an
+//! `IsA` entry.
+//! Strings are quoted and numbers plain, a double written with every
+//! significant digit.
+//! YAML has no comments, so a default value a Native dump writes as a
+//! comment is not written, and the [Comment](ChannelConfig::comment)
+//! attribute has no effect; [Full](ChannelConfig::full) decides which `IsA`
+//! entries are written, as it does in a Native dump.
+//! The write changes nothing in the Object.
+//!
+//! ```
+//! use starlink_ast::mappings::ZoomMap;
+//! use starlink_ast::{AnyObject, Channel, YamlChan, YamlEncoding};
+//!
+//! let mut channel = YamlChan::with_string_sink();
+//! channel.set_yaml_encoding(YamlEncoding::Native);
+//! assert_eq!(channel.write(&AnyObject::ZoomMap(ZoomMap::new(2, 0.5)?))?, 1);
+//! assert_eq!(
+//!     channel.into_string(),
+//!     "%YAML 1.1\n\
+//!      %TAG ! tag:starlink.ac.uk:ast/\n\
+//!      ---\n\
+//!      ZoomMap: !ZoomMap\n  \
+//!        Nin: 2\n  \
+//!        IsA: Mapping\n  \
+//!        Zoom: 0.5\n\
+//!      ...\n"
+//! );
+//! # Ok::<(), starlink_ast::error::AstError>(())
+//! ```
+//!
 //! # Limits
 //!
 //! A document is read recursively, so a read refuses with
@@ -310,6 +350,7 @@ use std::sync::Arc;
 mod asdf;
 mod emit;
 mod events;
+mod native;
 mod tree;
 
 use super::base::ChannelBase;
@@ -317,7 +358,7 @@ use super::source_sink::{FileSink, FileSource};
 use super::{Channel, ChannelConfig, Sink, Source};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::IntraTransform;
-use crate::serial::{AnyObject, Node, Serializable};
+use crate::serial::{AnyObject, Node, Serializable, any_object_to_node};
 
 /// The values of the [YamlEncoding](YamlChan::yaml_encoding) attribute of a
 /// [`YamlChan`]: the systems by which an Object is formatted as YAML.
@@ -772,13 +813,15 @@ impl YamlChan {
     }
 
     /// Write `obj` as one document, in the encoding YamlEncoding names.
-    // C: Write (:2314), without the flush of the SinkFile. In the ASDF
-    // encoding (:2408-2440) C writes nothing for an Object that is not a
-    // Mapping, and otherwise tests for a FrameSet, then a Frame (a Region is
-    // one), then a Mapping.
+    // C: Write (:2314), without the flush of the SinkFile. In the NATIVE
+    // encoding (:2381-2406) every Object is written. In the ASDF encoding
+    // (:2408-2440) C writes nothing for an Object that is not a Mapping, and
+    // otherwise tests for a FrameSet, then a Frame (a Region is one), then a
+    // Mapping.
     fn write_object(&mut self, obj: &AnyObject) -> AstResult<usize> {
         if self.yaml_encoding() == YamlEncoding::Native {
-            return Err(write_not_ported("the NATIVE encoding"));
+            let node = any_object_to_node(obj)?;
+            return native::write::write_native_document(&mut self.base, &node);
         }
         let indent = self.base.config.indent();
         let preserve_name = self.preserve_name();
@@ -790,14 +833,6 @@ impl YamlChan {
         };
         asdf::write_mapping_document(&mut self.base, indent, preserve_name, map)
     }
-}
-
-/// The error for a write this port does not make yet: `what` names it.
-fn write_not_ported(what: &str) -> AstError {
-    AstError::new(
-        ErrorCode::Noyaml,
-        format!("astWrite(YamlChan): Writing {what} is not yet supported by this port."),
-    )
 }
 
 impl Channel for YamlChan {
@@ -843,15 +878,19 @@ impl Channel for YamlChan {
     /// [module documentation](crate::channel::yamlchan#writing-asdf).
     /// Gives 1 if the document was written, and 0, with nothing written, if
     /// `obj` is not a Mapping or ASDF cannot describe it.
+    ///
+    /// In the NATIVE encoding any Object is written, as the
+    /// [module documentation](crate::channel::yamlchan#writing-the-native-encoding)
+    /// describes, and the write gives 1.
+    ///
     /// The write changes nothing in `obj`.
     ///
     /// # Errors
     ///
-    /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does
-    ///   not write yet.
     /// - [`ErrorCode::Yaml`] for a Mapping, or the transform of a step of a
     ///   FrameSet, beyond the limits of the
-    ///   [module documentation](crate::channel::yamlchan#limits).
+    ///   [module documentation](crate::channel::yamlchan#limits), in the
+    ///   ASDF encoding.
     /// - [`ErrorCode::Wrerr`] if the [SinkFile](YamlChan::set_sink_file) cannot
     ///   be opened, with nothing written. A failure to write a line to an
     ///   open SinkFile or to standard output is ignored, as in the C library.

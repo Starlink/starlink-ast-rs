@@ -260,10 +260,11 @@ fn an_illegal_encoding_name_fails_the_load() {
 }
 
 /// A YamlChan writes Mappings, Frames and FrameSets in the ASDF encoding,
-/// and refuses the NATIVE encoding; an Object that is not a Mapping is not
-/// written. `test_yamlchan_write` compares what it writes with C.
+/// where an Object that is not a Mapping is not written, and any Object in
+/// the NATIVE encoding. `test_yamlchan_write` and `test_yamlchan_native`
+/// compare what it writes with C.
 #[test]
-fn writing_the_native_encoding_is_an_error() {
+fn the_native_encoding_writes_any_object() {
     let mut chan = YamlChan::with_string_sink();
     assert_eq!(chan.write(&AnyObject::YamlChan(Box::default())).unwrap(), 0);
     let frame = AnyObject::BasicFrame(BasicFrameBuilder::new(2).build().unwrap());
@@ -273,15 +274,22 @@ fn writing_the_native_encoding_is_an_error() {
             .contains("frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>")
     );
 
-    let mut chan = YamlChan::with_string_sink();
-    chan.set_yaml_encoding(YamlEncoding::Native);
-    let err = chan.write(&frame).unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Noyaml);
-    assert_eq!(
-        err.message(),
-        "astWrite(YamlChan): Writing the NATIVE encoding is not yet supported by this port."
-    );
-    assert_eq!(chan.into_string(), "");
+    for (obj, class) in [
+        (frame, "Frame"),
+        (AnyObject::YamlChan(Box::default()), "YamlChan"),
+    ] {
+        let mut chan = YamlChan::with_string_sink();
+        chan.set_yaml_encoding(YamlEncoding::Native);
+        assert_eq!(chan.write(&obj).unwrap(), 1);
+        let text = chan.into_string();
+        assert!(
+            text.starts_with(&format!(
+                "%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\n{class}: !{class}"
+            )),
+            "{text}"
+        );
+        assert!(text.ends_with("\n...\n"), "{text}");
+    }
 }
 
 /// The start of an ASDF document, its directives and the top-level mapping.

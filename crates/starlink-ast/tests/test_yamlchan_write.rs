@@ -1011,10 +1011,12 @@ fn excluded_round_trips_still_differ() {
     }
 }
 
-/// A YamlChan writes a Mapping, a Frame and a FrameSet, and nothing for an
-/// Object that is not a Mapping; the NATIVE encoding alone is not written.
+/// A YamlChan writes a Mapping, a Frame and a FrameSet in the ASDF encoding,
+/// and nothing for an Object that is not a Mapping; in the NATIVE encoding it
+/// writes each, under its class name. `test_yamlchan_native` compares the
+/// NATIVE documents with C's.
 #[test]
-fn the_native_encoding_alone_is_refused() {
+fn the_encoding_decides_what_is_written() {
     let mut chan = YamlChan::with_string_sink();
     assert_eq!(
         chan.write(&AnyObject::KeyMap(Box::new(KeyMap::new())))
@@ -1043,13 +1045,15 @@ fn the_native_encoding_alone_is_refused() {
     for (obj, root) in &objects {
         let mut chan = YamlChan::with_string_sink();
         chan.set_yaml_encoding(YamlEncoding::Native);
-        let err = chan.write(obj).unwrap_err();
-        assert_eq!(err.code(), ErrorCode::Noyaml);
-        assert_eq!(
-            err.message(),
-            "astWrite(YamlChan): Writing the NATIVE encoding is not yet supported by this port."
+        assert_eq!(chan.write(obj).unwrap(), 1);
+        let text = chan.into_string();
+        let class = obj.class_name();
+        assert!(
+            text.starts_with(&format!(
+                "%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\n{class}: !{class}\n"
+            )),
+            "{text}"
         );
-        assert_eq!(chan.into_string(), "");
 
         for encoding in [None, Some(YamlEncoding::Asdf)] {
             let mut chan = YamlChan::with_string_sink();

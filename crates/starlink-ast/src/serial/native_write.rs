@@ -197,6 +197,84 @@ pub(crate) fn use_item(item: &NodeItem, full: i32) -> bool {
     }
 }
 
+/// What a Channel writing an Object's items at a given Full does for one
+/// item: the steps [`item_steps`] gives.
+pub(crate) enum ItemStep<'a> {
+    /// Write the `IsA` marker `item`, of the class `class`.
+    IsA {
+        /// The marker.
+        item: &'a NodeItem,
+        /// The class it ends.
+        class: &'a str,
+    },
+    /// Write the scalar `value` of `item`: set, or an unset default.
+    Value {
+        /// The item.
+        item: &'a NodeItem,
+        /// Its value, without the `Unset` wrapper.
+        value: &'a NodeValue,
+        /// Whether the value is set.
+        set: bool,
+    },
+    /// Write the Object `child` of `item`.
+    Object {
+        /// The item.
+        item: &'a NodeItem,
+        /// The Object, without the `Unset` wrapper.
+        child: &'a Node,
+        /// Whether the item is set.
+        set: bool,
+        /// The Full the Object is written with.
+        full: i32,
+    },
+}
+
+/// The items of `node` a Channel at Full `full` writes, in order, each as
+/// the step that writes it.
+///
+/// An item is used as [`use_item`] says.
+/// An `IsA` marker is written only when an item has been used since the
+/// start of the Object or the previous marker, or when Full is positive.
+/// An Object whose class caps Full for it (see [`Node::full_capped`]) is
+/// written with Full -1 unless Full is positive.
+// C: channel.c `WriteIsA` and `Use`, which the `IsA` and item rules of
+// xmlchan.c and yamlchan.c (`WriteIsA`, `Use` :15555) restate; frame.c and
+// cmpframe.c `Dump` for the capped Full.
+pub(crate) fn item_steps(node: &Node, full: i32) -> impl Iterator<Item = ItemStep<'_>> {
+    let mut items_written = false;
+    node.items.iter().filter_map(move |item| {
+        if item.key == "IsA" {
+            let write = items_written || full > 0;
+            items_written = false;
+            return match &item.value {
+                NodeValue::String(class) if write => Some(ItemStep::IsA { item, class }),
+                _ => None,
+            };
+        }
+        if !use_item(item, full) {
+            return None;
+        }
+        items_written = true;
+        let (value, set) = match &item.value {
+            NodeValue::Unset(inner) => (&**inner, false),
+            value => (value, true),
+        };
+        Some(match value {
+            NodeValue::Object(child) => ItemStep::Object {
+                item,
+                child,
+                set,
+                full: if child.full_capped && full <= 0 {
+                    -1
+                } else {
+                    full
+                },
+            },
+            value => ItemStep::Value { item, value, set },
+        })
+    })
+}
+
 /// Append " \t# <comment>" when comments are enabled and `comment` is
 /// present *and non-empty*.
 ///
@@ -248,58 +326,34 @@ fn write_object_with_options(
     push_comment(buf, options, node.class_comment.as_deref());
     buf.push('\n');
 
-    // Items. C's `astWriteIsA` (channel.c:4955) writes an `IsA` marker
-    // only when at least one item has been written since the previous
-    // `Begin`/`IsA` (or when Full > 0). Track that here so a marker whose
-    // preceding class-attribute block is entirely commented-out/skipped is
-    // suppressed — this matters for Frames nested inside a CmpFrame, where
-    // the per-axis attributes are all unset at full = -1.
-    let mut items_written = false;
-    for item in &node.items {
-        // IsA marker.
-        if item.key == "IsA" {
-            if !items_written && options.full <= 0 {
-                continue;
-            }
-            if let NodeValue::String(ref class) = item.value {
+    // Items, with C's rule for which are written and when an `IsA` marker
+    // is (`item_steps`).
+    for step in item_steps(node, i32::from(options.full)) {
+        match step {
+            ItemStep::IsA { item, class } => {
                 buf.push_str(&begin_indent);
                 buf.push_str("IsA ");
                 buf.push_str(class);
                 push_comment(buf, options, item.comment.as_deref());
                 buf.push('\n');
             }
-            // Reset the per-class counter, matching C's WriteIsA.
-            items_written = false;
-            continue;
-        }
 
-        match &item.value {
-            // Unset (commented-out default).
-            NodeValue::Unset(inner) => {
-                if !use_item(item, i32::from(options.full)) {
-                    continue;
-                }
+            // An unset Object is its name alone, commented out (channel.c
+            // `WriteObject`).
+            ItemStep::Object {
+                item, set: false, ..
+            } => {
                 buf.push_str(&unset_prefix);
                 buf.push_str(&item.key);
-                // An unset Object is its name alone (channel.c
-                // `WriteObject`).
-                if matches!(**inner, NodeValue::Object(_)) {
-                    buf.push_str(" =");
-                } else {
-                    buf.push_str(" = ");
-                    write_scalar_value(buf, inner);
-                }
+                buf.push_str(" =");
                 push_comment(buf, options, item.comment.as_deref());
                 buf.push('\n');
-                // A commented value that is actually emitted (full >= 0)
-                // still goes through C's OutputTextItem and increments
-                // items_written, so it counts toward the IsA rule. At
-                // full = -1 it is skipped above and does not count.
-                items_written = true;
             }
 
             // Nested object.
-            NodeValue::Object(child) => {
+            ItemStep::Object {
+                item, child, full, ..
+            } => {
                 // C's `WriteObject` (`channel.c:5106-5107`) appends the name
                 // followed by `" ="` — no trailing space, since there is no
                 // value token; the nested object's definition follows on
@@ -310,29 +364,37 @@ fn write_object_with_options(
                 buf.push_str(" =");
                 push_comment(buf, options, item.comment.as_deref());
                 buf.push('\n');
-                // A class that caps Full for a nested object writes it with
-                // Full -1 unless Full is 1 (frame.c and cmpframe.c `Dump`).
-                if child.full_capped && options.full <= 0 {
-                    let capped = RenderOptions {
-                        full: -1,
-                        ..options.clone()
-                    };
-                    write_object_with_options(buf, child, base_indent + 2 * indent, &capped);
-                } else {
-                    write_object_with_options(buf, child, base_indent + 2 * indent, options);
-                }
-                items_written = true;
+                // `full` is the capped Full of a class that caps it for a
+                // nested object (frame.c and cmpframe.c `Dump`).
+                let child_options = RenderOptions {
+                    full: full as i8,
+                    ..options.clone()
+                };
+                write_object_with_options(buf, child, base_indent + 2 * indent, &child_options);
+            }
+
+            // Unset scalar (commented-out default).
+            ItemStep::Value {
+                item,
+                value,
+                set: false,
+            } => {
+                buf.push_str(&unset_prefix);
+                buf.push_str(&item.key);
+                buf.push_str(" = ");
+                write_scalar_value(buf, value);
+                push_comment(buf, options, item.comment.as_deref());
+                buf.push('\n');
             }
 
             // Scalar attribute.
-            _ => {
+            ItemStep::Value { item, value, .. } => {
                 buf.push_str(&attr_indent);
                 buf.push_str(&item.key);
                 buf.push_str(" = ");
-                write_scalar_value(buf, &item.value);
+                write_scalar_value(buf, value);
                 push_comment(buf, options, item.comment.as_deref());
                 buf.push('\n');
-                items_written = true;
             }
         }
     }
