@@ -330,7 +330,7 @@ attribute	UseDefs	object.c	Frame::use_defs		yes	Only Frames expose it, the only 
 attribute	Nobject	object.c		c-api-only	yes	A count of live objects per class; starlink-ast keeps no object registry, so only the C interface can count its handles
 attribute	ObjSize	object.c		not-ported	yes	No in-memory size of an object; nothing in starlink-ast needs it (PLAN.md §7)
 attribute	RefCount	object.c		c-api-only	yes	Handle reference count; owned values have none
-function	astIsA<Class>	object.c	AnyObject::as_mapping; AnyObject::as_frame; AnyObject::as_region		yes	A plain Frame is not a Mapping (sibling traits), where astIsAMapping is true for any Frame
+function	astIsA<Class>	object.c	AnyObject::is_a; class_is_a; AnyObject::as_mapping; AnyObject::as_frame; AnyObject::as_region		yes	A plain Frame is not a Mapping (sibling traits), where astIsAMapping is true for any Frame
 function	astActiveObjects	object.c		c-api-only	yes	Handle bookkeeping
 function	astBegin	object.c		c-api-only	yes	Handle context
 function	astCreatedAt	object.c		c-api-only	yes	Handle bookkeeping

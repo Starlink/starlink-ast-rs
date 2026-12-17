@@ -10,6 +10,8 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 ### Added
 
 - `starlink-ast`: the `classes` module, whose `mapping_class_name` and `frame_class_name` give the class of an object held as a bare `dyn Mapping` or `dyn Frame`, as the C library's `Class` attribute gives it.
+- `starlink-ast`: `classes::class_is_a` and `AnyObject::is_a`, which test a class against an ancestor through the C library's class tree, as `astIsA<Class>` does, so a DSBSpecFrame is a `SpecFrame` and a ChebyMap a `PolyMap`; a name that is no AST class gives `None`.
+  The tree is the C library's but for this library's sibling traits: a Frame is not a Mapping, and a FrameSet and a Region are both.
 - `starlink-ast`: `AnyObject::from_frame`, which wraps a `dyn Frame` in its variant, as `AnyObject::from_mapping` wraps a `dyn Mapping`.
 - `starlink-ast`: `ErrorCode::c_name`, the name of an error code's C constant, such as `AST__BADIN`.
 - `starlink-ast`: `YamlChan`, a Channel for YAML, with the `YamlEncoding`, `VerboseRead` and `PreserveName` attributes (`YamlChan::yaml_encoding`, `verbose_read` and `preserve_name`, with their `set_`, `test_` and `clear_` forms) and the `YamlEncoding` enum.

@@ -126,3 +126,43 @@ fn error_codes_have_their_c_names() {
     }
     assert!(count > 150, "only {count} codes found");
 }
+
+#[test]
+fn is_a_follows_the_hierarchy() {
+    assert_eq!(classes::class_is_a("DSBSpecFrame", "SpecFrame"), Some(true));
+    assert_eq!(classes::class_is_a("DSBSpecFrame", "Frame"), Some(true));
+    assert_eq!(classes::class_is_a("DSBSpecFrame", "Mapping"), Some(false));
+    assert_eq!(classes::class_is_a("ChebyMap", "PolyMap"), Some(true));
+    assert_eq!(classes::class_is_a("PolyMap", "ChebyMap"), Some(false));
+    assert_eq!(classes::class_is_a("FrameSet", "Frame"), Some(true));
+    assert_eq!(classes::class_is_a("FrameSet", "Mapping"), Some(true));
+    assert_eq!(classes::class_is_a("Plot3D", "FrameSet"), Some(true));
+    assert_eq!(classes::class_is_a("Plot3D", "Mapping"), Some(true));
+    assert_eq!(classes::class_is_a("Box", "Region"), Some(true));
+    assert_eq!(classes::class_is_a("Box", "Mapping"), Some(true));
+    assert_eq!(classes::class_is_a("StcObsDataLocation", "Stc"), Some(true));
+    assert_eq!(classes::class_is_a("SpecFluxFrame", "CmpFrame"), Some(true));
+    assert_eq!(classes::class_is_a("SpecFluxFrame", "Mapping"), Some(false));
+    assert_eq!(classes::class_is_a("FitsTable", "KeyMap"), Some(true));
+    assert_eq!(classes::class_is_a("FitsChan", "Channel"), Some(true));
+    assert_eq!(classes::class_is_a("ZoomMap", "Object"), Some(true));
+    assert_eq!(classes::class_is_a("Object", "Object"), Some(true));
+    assert_eq!(classes::class_is_a("Frame", "Mapping"), Some(false));
+    assert_eq!(classes::class_is_a("SkyFrame", "SpecFrame"), Some(false));
+    assert_eq!(classes::class_is_a("SkyFrame", "Skyframe"), None);
+    assert_eq!(classes::class_is_a("Nonsense", "Frame"), None);
+    assert_eq!(classes::class_is_a("", "Frame"), None);
+}
+
+#[test]
+fn an_any_object_is_a_class_of_its_hierarchy() {
+    let zoom = AnyObject::ZoomMap(ZoomMap::new(2, 2.5).unwrap());
+    assert_eq!(zoom.is_a("Mapping"), Some(true));
+    assert_eq!(zoom.is_a("ZoomMap"), Some(true));
+    assert_eq!(zoom.is_a("Frame"), Some(false));
+    assert_eq!(zoom.is_a("zoommap"), None);
+    let sky = AnyObject::SkyFrame(SkyFrame::new(SkySystem::Icrs));
+    assert_eq!(sky.is_a("Frame"), Some(true));
+    assert_eq!(sky.is_a("Mapping"), Some(false));
+    assert_eq!(sky.is_a("Object"), Some(true));
+}

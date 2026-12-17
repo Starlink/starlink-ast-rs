@@ -2641,6 +2641,21 @@ impl AnyObject {
         None
     }
 
+    /// Whether the object is of class `class` or of a class derived from it,
+    /// as [`classes::class_is_a`](crate::classes::class_is_a) answers for its
+    /// [`class_name`](AnyObject::class_name): a DSBSpecFrame is a `SpecFrame`,
+    /// a `Frame` and an `Object`, and not a `Mapping`.
+    ///
+    /// `None` means `class` is not an AST class.
+    ///
+    /// # See also
+    ///
+    /// - `astIsA<Class>`, one function per class `<Class>`.
+    #[doc(alias = "astIsA")]
+    pub fn is_a(&self, class: &str) -> Option<bool> {
+        crate::classes::class_is_a(self.class_name(), class)
+    }
+
     /// Wrap a `&dyn Frame` in its matching variant: the inverse of
     /// [`as_frame`](AnyObject::as_frame).
     ///
@@ -3533,6 +3548,29 @@ mod class_lists {
                         }
                     }
                 }
+                // The class table agrees with the traits wherever they answer.
+                // A CmpFrame transforms as a component of a compound Frame,
+                // but its class is a Frame's, so that its C subclass
+                // SpecFluxFrame, which is no Mapping, can derive from it.
+                let class = node.class.as_str();
+                let is_a = |ancestor| crate::classes::class_is_a(class, ancestor);
+                let regions = child.as_mapping().and_then(crate::regions::as_region);
+                for (ancestor, by_trait) in [
+                    ("Object", true),
+                    (
+                        "Mapping",
+                        child.as_mapping().is_some() && class != "CmpFrame",
+                    ),
+                    ("Frame", child.as_frame().is_some()),
+                    ("Region", regions.is_some()),
+                ] {
+                    if is_a(ancestor) != Some(by_trait) {
+                        failures.push(format!(
+                            "{name}: class_is_a({class}, {ancestor}) is {:?}",
+                            is_a(ancestor)
+                        ));
+                    }
+                }
                 if let Some(f) = child.as_frame() {
                     checked += 1;
                     let got = frame_class_name(f.as_any());
@@ -3581,7 +3619,25 @@ mod class_lists {
 #[cfg(test)]
 mod tests {
     use super::{has_loader, native_stream::PARENTS};
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// The class table is C's class tree, the one the loaders walk, with the
+    /// port's one difference: a Frame is not a Mapping, so the Frames that
+    /// are Mappings, FrameSet and Region, name Mapping as a second parent.
+    #[test]
+    fn the_class_table_is_the_loader_tree_but_for_frames() {
+        let table: BTreeMap<&str, Vec<&str>> = crate::classes::class_parents()
+            .map(|(c, p)| (c, p.to_vec()))
+            .collect();
+        let mut expected: BTreeMap<&str, Vec<&str>> =
+            PARENTS.iter().map(|(c, p)| (*c, vec![*p])).collect();
+        expected.insert("Object", vec![]);
+        expected.insert("Frame", vec!["Object"]);
+        expected.insert("FrameSet", vec!["Frame", "Mapping"]);
+        expected.insert("Region", vec!["Frame", "Mapping"]);
+        assert_eq!(table, expected);
+        assert_eq!(table.len(), crate::classes::class_parents().count());
+    }
 
     /// C treats a zero Nin as the default, so a Mapping with no inputs does
     /// not write it.
