@@ -12,8 +12,10 @@
 //! LutMap, SpecMap, DssMap, SplineMap and UnitNormMaps of four and three
 //! coordinates with an infinite center. Each case is checked through
 //! `Mapping::transform`, the NaN protocol and the simplified Mapping, which
-//! must all give C's values bit for bit, and the simplified Mapping must be
-//! of the class C's simplification gives.
+//! must all give C's values bit for bit (off the platform the values were
+//! captured on, the cases of `OFF_PLATFORM_LIBM_LICENSED` to within libm
+//! rounding), and the simplified Mapping must be of the class C's
+//! simplification gives.
 //!
 //! The probe also captures the SplineMap's inverse of each point alone and
 //! of the points together, which differ in C, and `tran_grid` and
@@ -198,7 +200,28 @@ fn input(map: &dyn Mapping, forward: bool) -> PointSet {
     pts
 }
 
-/// Add to `failures` each axis of `got` that is not C's `want` bit for bit.
+/// Cases whose C values come from the C library's sines, arcsines, tangents
+/// and arctangents, which another platform's libm rounds differently in the
+/// last bit. Off the platform the values were captured on, their finite
+/// values are compared to within libm rounding
+/// (`common::within_libm_rounding`); an infinite or bad value must still
+/// match exactly, and on the capture platform every value matches bit for
+/// bit. The GrismMap differed by one unit in the last place in one forward
+/// and one inverse value on Linux x86-64 (CI, 2026-12-16).
+const OFF_PLATFORM_LIBM_LICENSED: &[&str] = &["grism"];
+
+/// Whether `got` is C's `want`: bit for bit, or, for a case in
+/// [`OFF_PLATFORM_LIBM_LICENSED`] off the capture platform, a finite value
+/// within libm rounding of it.
+fn matches_c(case: &Case, got: f64, want: f64) -> bool {
+    got.to_bits() == want.to_bits()
+        || (!crate::common::on_capture_platform()
+            && OFF_PLATFORM_LIBM_LICENSED.contains(&case.name)
+            && crate::common::within_libm_rounding(got, want))
+}
+
+/// Add to `failures` each axis of `got` that is not C's `want`
+/// ([`matches_c`]).
 fn check(failures: &mut Vec<String>, what: &str, case: &Case, got: &PointSet, want: &[&[f64]]) {
     if got.ncoord() != want.len() {
         failures.push(format!(
@@ -211,11 +234,8 @@ fn check(failures: &mut Vec<String>, what: &str, case: &Case, got: &PointSet, wa
     }
     for (k, want) in want.iter().enumerate() {
         let got = got.axis(k);
-        let same = got.len() == want.len()
-            && got
-                .iter()
-                .zip(*want)
-                .all(|(g, w)| g.to_bits() == w.to_bits());
+        let same =
+            got.len() == want.len() && got.iter().zip(*want).all(|(g, w)| matches_c(case, *g, *w));
         if !same {
             failures.push(format!(
                 "{} forward={} {what} axis {}: got {got:?}, C gives {want:?}",
