@@ -454,13 +454,14 @@ fn nested_cmpmap_native_yaml(depth: usize) -> (AnyObject, String) {
         .unwrap()
 }
 
-/// Objects nested as deep as a Native dump may hold them, written in the
-/// NATIVE encoding, read back on a small stack to the Objects written.
-/// Both limits are the port's own; the C library has none, and reads any
-/// depth until its stack runs out.
+/// Objects nested as deep as a Native dump may hold them,
+/// [`MAX_NATIVE_NESTING`], written in the NATIVE encoding, read back on a
+/// small stack to the Objects written.
 /// The document nests one mapping deeper than its Objects, for the top-level
 /// mapping that holds the outermost Object, so it is exactly as deep as
 /// [`MAX_YAML_NESTING`] allows.
+/// Both limits are the port's own; the C library has none, and reads any
+/// depth until its stack runs out.
 #[test]
 fn a_native_yaml_document_nested_to_the_limit_reads_back() {
     let (obj, text) = nested_cmpmap_native_yaml(MAX_NATIVE_NESTING);
