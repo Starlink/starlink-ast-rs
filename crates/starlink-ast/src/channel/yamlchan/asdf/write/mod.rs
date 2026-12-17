@@ -119,37 +119,37 @@
 //! on the path is copied by the writer as a clone copies it, with no more
 //! stack.
 
-// C: yamlchan.c at 37b056e8. `write_mapping_document` and
-// `write_frame_document` are the ASDF branch of `Write` (:2392-2424). The
+// C: yamlchan.c at fb22aae3. `write_mapping_document` and
+// `write_frame_document` are the ASDF branch of `Write` (:2408-2440). The
 // writers of Frames and FrameSets are in `frames.rs`, `SimplifyAsdf` in
 // `simplify.rs`. The writer of a Mapping and the writers of its
 // classes are in `mappings.rs`, the matching of patterns in `patterns.rs`.
 // The tree builders are in `tree.rs`
-// (`StartAsdfKeyMap` :13983, `StartAsdfTransform` :14059, `Store0C` :14371,
-// `Store1C` :14685, `Store0D` :14772, `Store0I` :14812, `Store1D` :14852,
-// `Store1I` :14899, `StoreKeyMap` :15440, `GetName` :5577), the `WriteAsdf*`
-// leaf writers and `WcsMapAsdfClass` (:18982) in `leaf.rs`.
+// (`StartAsdfKeyMap` :14015, `StartAsdfTransform` :14091, `Store0C` :14403,
+// `Store1C` :14739, `Store0D` :14826, `Store0I` :14866, `Store1D` :14906,
+// `Store1I` :14953, `StoreKeyMap` :15494, `GetName` :5609), the `WriteAsdf*`
+// leaf writers and `WcsMapAsdfClass` (:19036) in `leaf.rs`.
 //
 // C's writer changes the Objects it writes, and this is how each change maps
 // onto the owned values above.
 //
-// - Temporary Invert. `WriteCmpMap` (:17561) and `WriteTranMap` (:18740) set
+// - Temporary Invert. `WriteCmpMap` (:17615) and `WriteTranMap` (:18794) set
 //   each component's Invert to the value `astDecompose` gives and restore it
-//   afterwards; `IsAsdfTransform` (:6438) and the finders do the same around
-//   `astCmpMap`; `WritePermMap` (:17984) and `WritePolyMap` (:18227) invert
+//   afterwards; `IsAsdfTransform` (:6470) and the finders do the same around
+//   `astCmpMap`; `WritePermMap` (:18038) and `WritePolyMap` (:18281) invert
 //   an `astCopy`. In the port the first three become a clone with that Invert
 //   (the components are borrowed, so they cannot be set), and the copies stay
 //   copies.
-// - Proxy NOINV (:680). `WritePermMap` and `WritePolyMap` set it on the
-//   inverted copy they pass as `mapinv`, and `WriteAsdfDivide` (:20689) sets
+// - Proxy NOINV (:696). `WritePermMap` and `WritePolyMap` set it on the
+//   inverted copy they pass as `mapinv`, and `WriteAsdfDivide` (:20743) sets
 //   it on each operand that has no Proxy, around its `WriteMapping`, and
 //   clears it after. Only `WritePermMap` and `WritePolyMap` read it, as "any
 //   Proxy" (`!astGetProxy( map )`), on the Mapping they are given; it has no
 //   effect on a CmpMap. In the port it is `Proxy::NoInv` on the `MapRef` of
 //   that copy or operand.
-// - Proxy NOTASDF (:665). `IsAsdfTransform` returns at once for a CmpMap
+// - Proxy NOTASDF (:681). `IsAsdfTransform` returns at once for a CmpMap
 //   holding it for its current Invert (NOTASDF or NOTASDF_INV). After a
-//   failed match `SetNotAsdf` (:13157) sets it on the CmpMap for its Invert
+//   failed match `SetNotAsdf` (:13189) sets it on the CmpMap for its Invert
 //   and, through `astDecompose` with the CmpMap set to that Invert, on each
 //   CmpMap component that `astMapList` expanded into the list searched
 //   (`Expanded`), for the Invert the CmpMap gives it, which `WriteCmpMap`
@@ -183,7 +183,7 @@
 //   document either.
 // - KeyMaps. C shares a KeyMap between the places it is put (`astMapPut0A`
 //   and `astMapPut1A` clone the pointer) and changes some in place
-//   (`MergeAsdf`, :7232). The port's tree owns each KeyMap, so a KeyMap C
+//   (`MergeAsdf`, :7264). The port's tree owns each KeyMap, so a KeyMap C
 //   puts in two places is cloned, and a writer that changes a KeyMap in
 //   place must change every copy C would have shared.
 
@@ -315,7 +315,7 @@ pub(crate) type Inverse<'a> = Option<Part<'a>>;
 /// The writer of a Mapping: the KeyMap of the ASDF transform of a Mapping,
 /// with a custom inverse and a name if given, or `None` if ASDF cannot hold
 /// it.
-// C: the signature of `WriteMapping` (:17785).
+// C: the signature of `WriteMapping` (:17839).
 pub(crate) type WriteMappingFn =
     fn(&mut Writer, MapRef<'_>, Inverse<'_>, Option<&str>) -> AstResult<Option<Tree>>;
 
@@ -452,7 +452,7 @@ fn nesting_error() -> AstError {
 /// - [`ErrorCode::Yaml`] for a Mapping nested beyond the
 ///   [limits](self#limits).
 /// - The errors of the writers and of the emission layer.
-// C: the ASDF branch of `Write` (:2392-2424) for a Mapping that is not a
+// C: the ASDF branch of `Write` (:2408-2440) for a Mapping that is not a
 // Frame.
 pub(in crate::channel::yamlchan) fn write_mapping_document(
     base: &mut ChannelBase,
@@ -486,7 +486,7 @@ pub(in crate::channel::yamlchan) fn write_mapping_document(
 /// - [`ErrorCode::Yaml`] for a Mapping of a FrameSet beyond the
 ///   [limits](self#limits).
 /// - The errors of the writers and of the emission layer.
-// C: the ASDF branch of `Write` (:2392-2424) for a FrameSet and a Frame.
+// C: the ASDF branch of `Write` (:2408-2440) for a FrameSet and a Frame.
 pub(in crate::channel::yamlchan) fn write_frame_document(
     base: &mut ChannelBase,
     indent: i32,

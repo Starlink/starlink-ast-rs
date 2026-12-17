@@ -12,8 +12,8 @@
 //! by its `name` property: the Mapping's Ident with
 //! [PreserveName](super::YamlChan::preserve_name) set, else its ID.
 
-// C: yamlchan.c `YamlToAst` (:21145), `ReadTransform` (:11802) and
-// `ReadIdentity` (:9139); the class tests and getters are in `class.rs`, the
+// C: yamlchan.c `YamlToAst` (:21199), `ReadTransform` (:11834) and
+// `ReadIdentity` (:9171); the class tests and getters are in `class.rs`, the
 // value readers in `values.rs`, the frames in `frames.rs` and the other
 // transforms that hold no transform in `simple.rs`.
 //
@@ -367,7 +367,7 @@ pub(super) fn expect_class(
 /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does not
 ///   read.
 /// - The errors of the class tests and of reading the `wcs`.
-// C: YamlToAst (:21145), after it has settled the encoding.
+// C: YamlToAst (:21199), after it has settled the encoding.
 pub(super) fn yaml_to_ast(
     r: &mut AsdfReader,
     km: &KeyMap,
@@ -406,7 +406,7 @@ type TransformReader = fn(&mut AsdfReader, &KeyMap) -> AstResult<Nested>;
 
 /// The transform classes other than the sky projections, in the order the
 /// reader tests them, each with its reader.
-// C: the chain of class tests in ReadTransform (:11802), after
+// C: the chain of class tests in ReadTransform (:11834), after
 // IsASkyProjection.
 const TRANSFORM_READERS: &[(&ClassTest, TransformReader)] = &[
     (&IDENTITY, |_, km| leaf(read_identity(km))),
@@ -449,7 +449,7 @@ const TRANSFORM_READERS: &[(&ClassTest, TransformReader)] = &[
 /// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
 /// - The errors of the transform's reader.
-// C: ReadTransform (:11802).
+// C: ReadTransform (:11834).
 pub(super) fn read_transform(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     read_transform_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
@@ -529,7 +529,7 @@ fn name_and_inverse<'k>(
 ///   `result` has outputs and as many outputs as it has inputs.
 /// - [`ErrorCode::Yaml`] if the TranMap would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
-// C: the end of ReadTransform (:11965). The Mapping that is built from two
+// C: the end of ReadTransform (:11997). The Mapping that is built from two
 // PermMaps or two polynomials is a new one, without the name set on
 // `result`.
 #[inline(never)]
@@ -699,7 +699,7 @@ fn unit_map(n: i32) -> AstResult<UnitMap> {
 /// # Errors
 ///
 /// [`ErrorCode::Byaml`] if `km` is not an identity or has no `n_dims`.
-// C: ReadIdentity (:9139).
+// C: ReadIdentity (:9171).
 fn read_identity(km: &KeyMap) -> AstResult<DynMapping> {
     read_identity_inner(km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'identity' object."))

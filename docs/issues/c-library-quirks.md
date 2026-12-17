@@ -296,6 +296,9 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch 9207be24): YamlChan appends the item after a NATIVE Object's second IsA to that IsA](#resolved-reference-branch-9207be24-yamlchan-appends-the-item-after-a-native-objects-second-isa-to-that-isa)
 - [RESOLVED (reference branch 1244193a): YamlChan reads a NATIVE string that looks like a number as the number](#resolved-reference-branch-1244193a-yamlchan-reads-a-native-string-that-looks-like-a-number-as-the-number)
 - [RESOLVED (reference branch 91e1655f): YamlChan writes a NATIVE double without its last two digits](#resolved-reference-branch-91e1655f-yamlchan-writes-a-native-double-without-its-last-two-digits)
+- [RESOLVED (reference branch 97075067): Loading a YamlChan dump with a long item name and a Channel item crashes](#resolved-reference-branch-97075067-loading-a-yamlchan-dump-with-a-long-item-name-and-a-channel-item-crashes)
+- [RESOLVED (reference branch f1061cc8): YamlChan crashes on an untagged mapping as the value of a NATIVE item](#resolved-reference-branch-f1061cc8-yamlchan-crashes-on-an-untagged-mapping-as-the-value-of-a-native-item)
+- [RESOLVED (reference branch fb22aae3): YamlChan reads a NATIVE 64-bit integer above an int as a double](#resolved-reference-branch-fb22aae3-yamlchan-reads-a-native-64-bit-integer-above-an-int-as-a-double)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
 - [RESOLVED (upstream cba0743a): DssMap's inverse gives a far-side sky position a pixel position](#resolved-upstream-cba0743a-dssmaps-inverse-gives-a-far-side-sky-position-a-pixel-position)
@@ -2867,6 +2870,7 @@ A C fix: names of at most 8 characters, with the loader reading the same names.
 
 **Rust behavior:** mirrored.
 `YamlChan::to_node` writes the full names and the Native reader refuses them as C's does; `items_with_names_over_eight_characters_do_not_read_back` in `crates/starlink-ast/tests/test_yamlchan.rs` pins the refusal, and `dump_matches_c` the text written.
+Until `97075067` C crashed, rather than reporting the item, when the dump also held an item of the Channel class (see "Loading a YamlChan dump with a long item name and a Channel item crashes").
 
 ### YamlChan reports a property of the wrong length with its two numbers swapped
 
@@ -4324,6 +4328,47 @@ Fixed on the reference branch `u/timj/yaml-corpus` in `91e1655f`, not yet upstre
 `testyamlchan.c` `test_native_double_digits` pins both.
 
 **Rust behavior (no counterpart yet):** the port's `fmt_double` in `crates/starlink-ast/src/channel/yamlchan/emit.rs` serves the ASDF writer, which keeps the shortening; the NATIVE writer, still to be ported, will write every digit.
+
+### RESOLVED (reference branch 97075067): Loading a YamlChan dump with a long item name and a Channel item crashes
+
+C location: `yamlchan.c` `astLoadYamlChan` (:22222), at the reference branch fb22aae3.
+
+A YamlChan dump with PreserveName or VerboseRead set cannot be read, as the open entry "A YamlChan dump with VerboseRead or PreserveName set cannot be read back" says.
+When the dump also held an item of the Channel class, such as `Indnt`, the loader went on to read `YamlEnc` with the error status set, got a NULL text and passed it to `strcmp`, which crashed.
+The NATIVE oracle's probe (`tools/oracle_fixtures/yaml_native_probe.c`) found it reading the Native dump of a YamlChan with Indent and PreserveName set.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `97075067`, not yet upstream: the text is compared only when it was read, so the read reports the item it cannot interpret.
+`testyamlchan.c` `test_load_long_item_name` pins it.
+The same unguarded comparison of a text read with `astReadString` is in `xmlchan.c` `astLoadXmlChan` (`xmlfmt`); it is not changed.
+
+**Rust behavior (matches the fix):** the port's Native reader refuses the item name and never reaches the YamlChan loader.
+
+### RESOLVED (reference branch f1061cc8): YamlChan crashes on an untagged mapping as the value of a NATIVE item
+
+C location: `yamlchan.c` `GetNextData` (:4898) and `GetNativeClass` (:4818), at the reference branch fb22aae3.
+
+`GetNextData` starts a nested Object for any item of a NATIVE Object whose value the reading layer stored as a KeyMap, and gives the Channel its class as the AST class of the mapping's tag.
+A mapping with no tag, or with a tag that is not an AST tag, has none: `GetNativeClass` returned NULL without an error, and `GetNextData` passed it to `strlen`, which crashed, whether the item was a scalar item, such as a ZoomMap's `Zoom`, or an Object item, such as a CmpMap's `MapA`.
+The NATIVE oracle's document case `scalar-item-mapping` found it.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `f1061cc8`, not yet upstream: such an item is refused with `AST__BADIN`, "astRead(YamlChan): The value of "zoom" is a YAML mapping or sequence that is not tagged as an AST Object.", naming the item in lower case as the Channel's own messages do.
+`testyamlchan.c` `test_native_untagged_object` pins both kinds of item.
+
+**Rust behavior (no counterpart yet):** the NATIVE reader, still to be ported, gives C's error; `crates/starlink-ast/tests/yamlchan_native_oracle/docs/scalar-item-mapping.error` holds it.
+
+### RESOLVED (reference branch fb22aae3): YamlChan reads a NATIVE 64-bit integer above an int as a double
+
+C location: `yamlchan.c` `ReadYAMLEvent` (:12591), `StoreSourceText` (:14572) and `GetNextData` (:4898), at the reference branch fb22aae3.
+
+The NATIVE encoding writes a 64-bit integer, such as a KeyMap's int64 entry, as a plain decimal integer.
+`ReadYAMLEvent` stores a plain integer too large for an int as a double, and `GetNextData` gave the Channel that double at full precision: `9007199254740993` read back as `9007199254740992`, and `INT64_MAX` as `9.2233720368547758e+18`, which the Channel refuses as an integer ("cannot be read as a 64 bit integer").
+The NATIVE oracle's write cases `int64-above-2-53` and `keymap-every-type` found it.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `fb22aae3`, not yet upstream: `StoreSourceText` also keeps the text of a plain decimal integer (an optional sign and digits) that `ReadYAMLEvent` stored as a double, and `GetNextData` gives the item as that text.
+The value stored is unchanged, so the ASDF reader reads what it read before, and a plain integer within an int's range is given as before.
+`testyamlchan.c` `test_native_large_integer` pins it.
+
+**Rust behavior (no counterpart yet):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` keeps only quoted texts; the NATIVE reader, still to be ported, must also keep the text of a plain decimal integer the reading layer holds as a double.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 

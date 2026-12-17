@@ -110,6 +110,12 @@ The C round-trip test, added in the first commit below, reads each of the 1072 N
 - `37b056e8` Keep the source text of a NATIVE item's first value only: `1244193a` kept the first quoted text, so an item given plain and then quoted was read from its second value (no news fragment, the change it corrects being unreleased).
 
 The first four each add a news fragment, and the three fixes among them and `37b056e8` a check in `ast_tester/testyamlchan.c`.
+
+The NATIVE oracle (`crates/starlink-ast/tests/yamlchan_native_oracle/`), which records what C writes for a representative set of Objects and what it reads from hand-written NATIVE documents, found two crashes and a defect the round-trip test does not reach, fixed in the three commits after them, each with a news fragment and a check in `ast_tester/testyamlchan.c`:
+
+- `97075067` Do not crash loading a YamlChan dump with a long item name: with PreserveName or VerboseRead set and an item of the Channel class, the loader compared a NULL text.
+- `f1061cc8` Refuse an untagged mapping as the value of a NATIVE item: a mapping with no AST tag where an item's value was expected crashed the read.
+- `fb22aae3` Read a NATIVE 64-bit integer item from its text: an integer too large for an int was read as a double, so a KeyMap's int64 above 2^53 lost its last digits and one near the limits could not be read.
 The port reads no NATIVE document yet; its reading layer follows `9207be24` and keeps the text of quoted scalars as `1244193a` does, and the NATIVE reader and writer still to be ported will follow the rest.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
