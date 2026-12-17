@@ -116,8 +116,8 @@ The C round-trip test, added in the first commit below, reads each of the 1072 N
 
 - `1b2e691f` Round-trip the Native fixtures through XmlChan and YamlChan: adds `ast_tester/testchanroundtrip.c`.
 - `9207be24` Keep the item after a NATIVE Object's second IsA: an item with a three-character name after it, such as a SpecFrame's `SoR`, was appended to the `IsA` and lost (19 fixtures).
-- `1244193a` Read a NATIVE item from its quoted text or at full precision: a string that looks like a number, such as `2300.0`, read back as `2300`, and a double lost its last digits.
-- `91e1655f` Write a NATIVE double with all its significant digits: `FmtDouble` dropped the last two as rounding error (55 fixtures); ASDF documents are written as before.
+- `1244193a` Read a NATIVE item from its quoted text or at full precision: a string that looks like a number, such as `2300.0`, read back as `2300`, and a double lost its last digits (six fixtures: the string and five doubles).
+- `91e1655f` Write a NATIVE double with all its significant digits: `FmtDouble` dropped the last two as rounding error (50 fixtures); ASDF documents are written as before.
 - `2fcc107d` Mark the end of a dump in testchanroundtrip's difference: the marker printed empty.
 - `37b056e8` Keep the source text of a NATIVE item's first value only: `1244193a` kept the first quoted text, so an item given plain and then quoted was read from its second value (no news fragment, the change it corrects being unreleased).
 

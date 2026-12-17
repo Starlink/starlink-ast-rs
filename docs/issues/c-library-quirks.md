@@ -4368,7 +4368,7 @@ The NATIVE reader (`item_text` in `crates/starlink-ast/src/channel/yamlchan/nati
 C location: `yamlchan.c` `FmtDouble` (:3766), `StoreYaml0D` (:14978) and `WriteDouble` (:19844), at the reference branch 91e1655f.
 
 `FmtDouble` drops the last two of the `AST__DBL_DIG` significant digits as rounding error when that makes the value 10 or more characters shorter, and the NATIVE encoding used it as the ASDF writer does, so `0.50000000000000011` was written `0.5` and read back as another double.
-`testchanroundtrip` found it in 55 fixtures.
+`testchanroundtrip` found 55 fixtures whose doubles lost their last digits; this fix makes 50 of them read back, and the reader's full-precision spelling of a plain double (`1244193a`) the other five.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `91e1655f`, not yet upstream: `FmtDouble` and `StoreYaml0D` take an `exact` argument, which `WriteDouble` sets for the NATIVE encoding; ASDF documents are written as before.
 `testyamlchan.c` `test_native_double_digits` pins both.
