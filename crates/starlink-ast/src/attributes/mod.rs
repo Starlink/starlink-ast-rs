@@ -18,8 +18,8 @@
 //! `FitsChan`, and every Mapping held as a `dyn Mapping` through the Mapping
 //! attributes (`Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`,
 //! `TranForward`, `TranInverse`) and the Object ones (`Class`, `ID`, `Ident`,
-//! `UseDefs`), and the classes' own: `Zoom` on a ZoomMap, and `LutInterp`
-//! and `LutEpsilon` on a LutMap.
+//! `UseDefs`), and the classes' own, such as `Zoom` on a ZoomMap or
+//! `TolInverse` on a PolyMap.
 //! A Mapping stores no `UseDefs`, which reads as its default and cannot be
 //! set or cleared. A Plot3D also takes a Plot attribute name with a plane suffix,
 //! `_XY`, `_XZ` or `_YZ` (`Grid_XY`, `Colour_YZ(Axes)`), which reaches the

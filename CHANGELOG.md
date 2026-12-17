@@ -16,7 +16,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 - `starlink-ast`: `Attributes` for a `dyn Mapping`, so a Mapping's attributes can be set, read, tested and cleared by name as a Frame's are: the Mapping attributes `Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`, `TranForward` and `TranInverse`, and `Class`, `ID`, `Ident` and `UseDefs`, with the C library's values and errors.
   A FrameSet, a Plot or a CmpFrame held as a `dyn Mapping` answers with its Frame attributes, as held as a `dyn Frame`; a Region's attributes cannot yet be reached.
   A Mapping stores no `UseDefs`: it reads as 1 and unset, and setting or clearing it is an error.
-  The classes' own attributes are reached too, with the C library's values and errors: a ZoomMap's `Zoom`, and a LutMap's `LutInterp` and `LutEpsilon`.
+  The classes' own attributes are reached too, with the C library's values and errors: a ZoomMap's `Zoom`, a LutMap's `LutInterp` and `LutEpsilon`, a PolyMap's and a ChebyMap's `IterInverse`, `NiterInverse` and `TolInverse`, a SphMap's `UnitRadius` and `PolarLong`, and a MathMap's `Seed`, `SimpFI` and `SimpIF`.
 - `starlink-ast`: `AnyObject::from_frame`, which wraps a `dyn Frame` in its variant, as `AnyObject::from_mapping` wraps a `dyn Mapping`.
 - `starlink-ast`: `ErrorCode::c_name`, the name of an error code's C constant, such as `AST__BADIN`.
 - `starlink-ast`: `Plot3D::frameset`, the FrameSet a Plot3D is, as `Plot::frameset` gives a Plot's.

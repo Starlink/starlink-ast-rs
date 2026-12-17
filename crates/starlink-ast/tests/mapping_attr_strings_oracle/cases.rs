@@ -993,4 +993,567 @@ pub const CASES: &[Case] = &[
  End LutMap
 "###,
     },
+    Case {
+        name: "polymap",
+        object: r###" Begin PolyMap 	# Polynomial transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 1 	# No. of coeff.s for forward polynomial 2
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 1 of forward polynomial 2
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+ End PolyMap
+"###,
+        ops: &[
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=0"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+            (Op::Clear("IterInverse"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=7"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+            (Op::Set("IterInverse=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"iterinverse=x\" is invalid for a PolyMap."])),
+            (Op::Get("NiterInverse"), Out::Value("4")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=9"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("9")),
+            (Op::Test("NiterInverse"), Out::Flag(true)),
+            (Op::Clear("NiterInverse"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("4")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=-1"), Out::Err(E::Attin, &["astSetNiterInverse(PolyMap): Invalid value -1 supplied for NiterInverse (must be zero or positive)."])),
+            (Op::Get("NiterInverse"), Out::Value("4")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=0"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("0")),
+            (Op::Test("NiterInverse"), Out::Flag(true)),
+            (Op::Set("NiterInverse=2.5"), Out::Err(E::Badat, &["astSet: The attribute setting \"niterinverse=2.5\" is invalid for a PolyMap."])),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Set("TolInverse=1.0E-9"), Out::Done),
+            (Op::Get("TolInverse"), Out::Value("1.0000000000000001e-09")),
+            (Op::Test("TolInverse"), Out::Flag(true)),
+            (Op::Clear("TolInverse"), Out::Done),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Set("TolInverse=0"), Out::Err(E::Attin, &["astSetTolInverse(PolyMap): Invalid value 0 supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=-2.5"), Out::Err(E::Attin, &["astSetTolInverse(PolyMap): Invalid value -2.5 supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=nan"), Out::Err(E::Attin, &["astSetTolInverse(PolyMap): Invalid value nan supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=inf"), Out::Err(E::Attin, &["astSetTolInverse(PolyMap): Invalid value inf supplied for TolInverse (must be positive and finite)."])),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Clear("IterInverse,NiterInverse,TolInverse"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Get("NiterInverse"), Out::Value("4")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Get("TranInverse"), Out::Value("1")),
+            (Op::Test("TranInverse"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("PolyMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a PolyMap."])),
+        ],
+        dump: r###" Begin PolyMap 	# Polynomial transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 1 	# No. of coeff.s for forward polynomial 2
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 1 of forward polynomial 2
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+ End PolyMap
+"###,
+    },
+    Case {
+        name: "polymap_both",
+        object: r###" Begin PolyMap 	# Polynomial transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 1 	# No. of coeff.s for forward polynomial 2
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 1 of forward polynomial 2
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+    MPI1 = 1 	# Max. power of output 1 in any inverse polynomial
+    MPI2 = 1 	# Max. power of output 2 in any inverse polynomial
+    NCI1 = 1 	# No. of coeff.s for inverse polynomial 1
+    NCI2 = 1 	# No. of coeff.s for inverse polynomial 2
+    CI1 = 1 	# Coeff 1 of inverse polynomial 1
+    CI2 = 1 	# Coeff 1 of inverse polynomial 2
+    PI1 = 1 	# Power of o/p 1 for coeff 1 of inv poly 1
+    PI4 = 1 	# Power of o/p 2 for coeff 1 of inv poly 2
+ End PolyMap
+"###,
+        ops: &[
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=0"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+            (Op::Clear("IterInverse"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=7"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+            (Op::Set("IterInverse=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"iterinverse=x\" is invalid for a PolyMap."])),
+            (Op::Get("NiterInverse"), Out::Value("4")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=9"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("9")),
+            (Op::Test("NiterInverse"), Out::Flag(true)),
+            (Op::Clear("NiterInverse"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("4")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=-1"), Out::Err(E::Attin, &["astSetNiterInverse(PolyMap): Invalid value -1 supplied for NiterInverse (must be zero or positive)."])),
+            (Op::Get("NiterInverse"), Out::Value("4")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=0"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("0")),
+            (Op::Test("NiterInverse"), Out::Flag(true)),
+            (Op::Set("NiterInverse=2.5"), Out::Err(E::Badat, &["astSet: The attribute setting \"niterinverse=2.5\" is invalid for a PolyMap."])),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Set("TolInverse=1.0E-9"), Out::Done),
+            (Op::Get("TolInverse"), Out::Value("1.0000000000000001e-09")),
+            (Op::Test("TolInverse"), Out::Flag(true)),
+            (Op::Clear("TolInverse"), Out::Done),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Set("TolInverse=0"), Out::Err(E::Attin, &["astSetTolInverse(PolyMap): Invalid value 0 supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=-2.5"), Out::Err(E::Attin, &["astSetTolInverse(PolyMap): Invalid value -2.5 supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=nan"), Out::Err(E::Attin, &["astSetTolInverse(PolyMap): Invalid value nan supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=inf"), Out::Err(E::Attin, &["astSetTolInverse(PolyMap): Invalid value inf supplied for TolInverse (must be positive and finite)."])),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Clear("IterInverse,NiterInverse,TolInverse"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Get("NiterInverse"), Out::Value("4")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Get("TranInverse"), Out::Value("1")),
+            (Op::Test("TranInverse"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("PolyMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a PolyMap."])),
+        ],
+        dump: r###" Begin PolyMap 	# Polynomial transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 1 	# No. of coeff.s for forward polynomial 2
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 1 of forward polynomial 2
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+    MPI1 = 1 	# Max. power of output 1 in any inverse polynomial
+    MPI2 = 1 	# Max. power of output 2 in any inverse polynomial
+    NCI1 = 1 	# No. of coeff.s for inverse polynomial 1
+    NCI2 = 1 	# No. of coeff.s for inverse polynomial 2
+    CI1 = 1 	# Coeff 1 of inverse polynomial 1
+    CI2 = 1 	# Coeff 1 of inverse polynomial 2
+    PI1 = 1 	# Power of o/p 1 for coeff 1 of inv poly 1
+    PI4 = 1 	# Power of o/p 2 for coeff 1 of inv poly 2
+ End PolyMap
+"###,
+    },
+    Case {
+        name: "polymap_2_1",
+        object: r###" Begin PolyMap 	# Polynomial transformation
+    Nin = 2 	# Number of input coordinates
+    Nout = 1 	# Number of output coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 2 	# No. of coeff.s for forward polynomial 1
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 2 of forward polynomial 1
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 2 of fwd poly 1
+ End PolyMap
+"###,
+        ops: &[
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=1"), Out::Err(E::Attin, &["astSetIterInverse(PolyMap): Cannot use an iterative inverse because the PolyMap has unequal numbers of inputs and outputs."])),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=0"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+        ],
+        dump: r###" Begin PolyMap 	# Polynomial transformation
+    Nin = 2 	# Number of input coordinates
+    Nout = 1 	# Number of output coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 2 	# No. of coeff.s for forward polynomial 1
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 2 of forward polynomial 1
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 2 of fwd poly 1
+    IterInv = 0 	# Do not use an iterative inverse
+ End PolyMap
+"###,
+    },
+    Case {
+        name: "chebymap",
+        object: r###" Begin ChebyMap 	# Chebyshev polynomial transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 2 	# No. of coeff.s for forward polynomial 2
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 1 of forward polynomial 2
+    CF3 = 0.25 	# Coeff 2 of forward polynomial 2
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+    PF5 = 1 	# Power of i/p 1 for coeff 2 of fwd poly 2
+    PF6 = 1 	# Power of i/p 2 for coeff 2 of fwd poly 2
+ IsA PolyMap 	# Polynomial transformation
+    FSCL1 = 2 	# Scale factor on input 1
+    FSCL2 = 0.66666666666666663 	# Scale factor on input 2
+    FOFF1 = -1 	# Offset on input 1
+    FOFF2 = -0.33333333333333331 	# Offset on input 2
+ End ChebyMap
+"###,
+        ops: &[
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=0"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+            (Op::Clear("IterInverse"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=7"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+            (Op::Set("IterInverse=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"iterinverse=x\" is invalid for a ChebyMap."])),
+            (Op::Get("NiterInverse"), Out::Value("10")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=9"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("9")),
+            (Op::Test("NiterInverse"), Out::Flag(true)),
+            (Op::Clear("NiterInverse"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("10")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=-1"), Out::Err(E::Attin, &["astSetNiterInverse(ChebyMap): Invalid value -1 supplied for NiterInverse (must be zero or positive)."])),
+            (Op::Get("NiterInverse"), Out::Value("10")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=0"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("0")),
+            (Op::Test("NiterInverse"), Out::Flag(true)),
+            (Op::Set("NiterInverse=2.5"), Out::Err(E::Badat, &["astSet: The attribute setting \"niterinverse=2.5\" is invalid for a ChebyMap."])),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Set("TolInverse=1.0E-9"), Out::Done),
+            (Op::Get("TolInverse"), Out::Value("1.0000000000000001e-09")),
+            (Op::Test("TolInverse"), Out::Flag(true)),
+            (Op::Clear("TolInverse"), Out::Done),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Set("TolInverse=0"), Out::Err(E::Attin, &["astSetTolInverse(ChebyMap): Invalid value 0 supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=-2.5"), Out::Err(E::Attin, &["astSetTolInverse(ChebyMap): Invalid value -2.5 supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=nan"), Out::Err(E::Attin, &["astSetTolInverse(ChebyMap): Invalid value nan supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=inf"), Out::Err(E::Attin, &["astSetTolInverse(ChebyMap): Invalid value inf supplied for TolInverse (must be positive and finite)."])),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Clear("IterInverse,NiterInverse,TolInverse"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Get("NiterInverse"), Out::Value("10")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Get("TranInverse"), Out::Value("1")),
+            (Op::Test("TranInverse"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("ChebyMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a ChebyMap."])),
+        ],
+        dump: r###" Begin ChebyMap 	# Chebyshev polynomial transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 2 	# No. of coeff.s for forward polynomial 2
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 1 of forward polynomial 2
+    CF3 = 0.25 	# Coeff 2 of forward polynomial 2
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+    PF5 = 1 	# Power of i/p 1 for coeff 2 of fwd poly 2
+    PF6 = 1 	# Power of i/p 2 for coeff 2 of fwd poly 2
+ IsA PolyMap 	# Polynomial transformation
+    FSCL1 = 2 	# Scale factor on input 1
+    FSCL2 = 0.66666666666666663 	# Scale factor on input 2
+    FOFF1 = -1 	# Offset on input 1
+    FOFF2 = -0.33333333333333331 	# Offset on input 2
+ End ChebyMap
+"###,
+    },
+    Case {
+        name: "chebymap_both",
+        object: r###" Begin ChebyMap 	# Chebyshev polynomial transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 1 	# No. of coeff.s for forward polynomial 2
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 1 of forward polynomial 2
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+    MPI1 = 1 	# Max. power of output 1 in any inverse polynomial
+    MPI2 = 1 	# Max. power of output 2 in any inverse polynomial
+    NCI1 = 1 	# No. of coeff.s for inverse polynomial 1
+    NCI2 = 1 	# No. of coeff.s for inverse polynomial 2
+    CI1 = 1 	# Coeff 1 of inverse polynomial 1
+    CI2 = 1 	# Coeff 1 of inverse polynomial 2
+    PI1 = 1 	# Power of o/p 1 for coeff 1 of inv poly 1
+    PI4 = 1 	# Power of o/p 2 for coeff 1 of inv poly 2
+ IsA PolyMap 	# Polynomial transformation
+    FSCL1 = 2 	# Scale factor on input 1
+    FSCL2 = 0.66666666666666663 	# Scale factor on input 2
+    FOFF1 = -1 	# Offset on input 1
+    FOFF2 = -0.33333333333333331 	# Offset on input 2
+    ISCL1 = 2 	# Scale factor on output 1
+    ISCL2 = 0.66666666666666663 	# Scale factor on output 2
+    IOFF1 = -1 	# Offset on output 1
+    IOFF2 = -0.33333333333333331 	# Offset on output 2
+ End ChebyMap
+"###,
+        ops: &[
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=0"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+            (Op::Clear("IterInverse"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Set("IterInverse=7"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("1")),
+            (Op::Test("IterInverse"), Out::Flag(true)),
+            (Op::Set("IterInverse=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"iterinverse=x\" is invalid for a ChebyMap."])),
+            (Op::Get("NiterInverse"), Out::Value("10")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=9"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("9")),
+            (Op::Test("NiterInverse"), Out::Flag(true)),
+            (Op::Clear("NiterInverse"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("10")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=-1"), Out::Err(E::Attin, &["astSetNiterInverse(ChebyMap): Invalid value -1 supplied for NiterInverse (must be zero or positive)."])),
+            (Op::Get("NiterInverse"), Out::Value("10")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Set("NiterInverse=0"), Out::Done),
+            (Op::Get("NiterInverse"), Out::Value("0")),
+            (Op::Test("NiterInverse"), Out::Flag(true)),
+            (Op::Set("NiterInverse=2.5"), Out::Err(E::Badat, &["astSet: The attribute setting \"niterinverse=2.5\" is invalid for a ChebyMap."])),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Set("TolInverse=1.0E-9"), Out::Done),
+            (Op::Get("TolInverse"), Out::Value("1.0000000000000001e-09")),
+            (Op::Test("TolInverse"), Out::Flag(true)),
+            (Op::Clear("TolInverse"), Out::Done),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Set("TolInverse=0"), Out::Err(E::Attin, &["astSetTolInverse(ChebyMap): Invalid value 0 supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=-2.5"), Out::Err(E::Attin, &["astSetTolInverse(ChebyMap): Invalid value -2.5 supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=nan"), Out::Err(E::Attin, &["astSetTolInverse(ChebyMap): Invalid value nan supplied for TolInverse (must be positive and finite)."])),
+            (Op::Set("TolInverse=inf"), Out::Err(E::Attin, &["astSetTolInverse(ChebyMap): Invalid value inf supplied for TolInverse (must be positive and finite)."])),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Clear("IterInverse,NiterInverse,TolInverse"), Out::Done),
+            (Op::Get("IterInverse"), Out::Value("0")),
+            (Op::Test("IterInverse"), Out::Flag(false)),
+            (Op::Get("NiterInverse"), Out::Value("10")),
+            (Op::Test("NiterInverse"), Out::Flag(false)),
+            (Op::Get("TolInverse"), Out::Value("9.9999999999999995e-07")),
+            (Op::Test("TolInverse"), Out::Flag(false)),
+            (Op::Get("TranInverse"), Out::Value("1")),
+            (Op::Test("TranInverse"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("ChebyMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a ChebyMap."])),
+        ],
+        dump: r###" Begin ChebyMap 	# Chebyshev polynomial transformation
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MPF1 = 1 	# Max. power of input 1 in any forward polynomial
+    MPF2 = 1 	# Max. power of input 2 in any forward polynomial
+    NCF1 = 1 	# No. of coeff.s for forward polynomial 1
+    NCF2 = 1 	# No. of coeff.s for forward polynomial 2
+    CF1 = 1 	# Coeff 1 of forward polynomial 1
+    CF2 = 1 	# Coeff 1 of forward polynomial 2
+    PF1 = 1 	# Power of i/p 1 for coeff 1 of fwd poly 1
+    PF4 = 1 	# Power of i/p 2 for coeff 1 of fwd poly 2
+    MPI1 = 1 	# Max. power of output 1 in any inverse polynomial
+    MPI2 = 1 	# Max. power of output 2 in any inverse polynomial
+    NCI1 = 1 	# No. of coeff.s for inverse polynomial 1
+    NCI2 = 1 	# No. of coeff.s for inverse polynomial 2
+    CI1 = 1 	# Coeff 1 of inverse polynomial 1
+    CI2 = 1 	# Coeff 1 of inverse polynomial 2
+    PI1 = 1 	# Power of o/p 1 for coeff 1 of inv poly 1
+    PI4 = 1 	# Power of o/p 2 for coeff 1 of inv poly 2
+ IsA PolyMap 	# Polynomial transformation
+    FSCL1 = 2 	# Scale factor on input 1
+    FSCL2 = 0.66666666666666663 	# Scale factor on input 2
+    FOFF1 = -1 	# Offset on input 1
+    FOFF2 = -0.33333333333333331 	# Offset on input 2
+    ISCL1 = 2 	# Scale factor on output 1
+    ISCL2 = 0.66666666666666663 	# Scale factor on output 2
+    IOFF1 = -1 	# Offset on output 1
+    IOFF2 = -0.33333333333333331 	# Offset on output 2
+ End ChebyMap
+"###,
+    },
+    Case {
+        name: "sphmap",
+        object: r###" Begin SphMap 	# Cartesian to Spherical mapping
+    Nin = 3 	# Number of input coordinates
+    Nout = 2 	# Number of output coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+#   PlrLg = 0 	# Polar longitude (rad.s)
+ End SphMap
+"###,
+        ops: &[
+            (Op::Get("UnitRadius"), Out::Value("0")),
+            (Op::Test("UnitRadius"), Out::Flag(false)),
+            (Op::Set("UnitRadius=1"), Out::Done),
+            (Op::Get("UnitRadius"), Out::Value("1")),
+            (Op::Test("UnitRadius"), Out::Flag(true)),
+            (Op::Clear("UnitRadius"), Out::Done),
+            (Op::Get("UnitRadius"), Out::Value("0")),
+            (Op::Test("UnitRadius"), Out::Flag(false)),
+            (Op::Set("UnitRadius=-3"), Out::Done),
+            (Op::Get("UnitRadius"), Out::Value("1")),
+            (Op::Test("UnitRadius"), Out::Flag(true)),
+            (Op::Set("UnitRadius=0"), Out::Done),
+            (Op::Get("UnitRadius"), Out::Value("0")),
+            (Op::Test("UnitRadius"), Out::Flag(true)),
+            (Op::Set("UnitRadius=yes"), Out::Err(E::Badat, &["astSet: The attribute setting \"unitradius=yes\" is invalid for a SphMap."])),
+            (Op::Get("PolarLong"), Out::Value("0")),
+            (Op::Test("PolarLong"), Out::Flag(false)),
+            (Op::Set("PolarLong=1.25"), Out::Done),
+            (Op::Get("PolarLong"), Out::Value("1.25")),
+            (Op::Test("PolarLong"), Out::Flag(true)),
+            (Op::Clear("PolarLong"), Out::Done),
+            (Op::Get("PolarLong"), Out::Value("0")),
+            (Op::Test("PolarLong"), Out::Flag(false)),
+            (Op::Set(" polarlong = -7.5e1 "), Out::Done),
+            (Op::Get("PolarLong"), Out::Value("-75")),
+            (Op::Test("PolarLong"), Out::Flag(true)),
+            (Op::Set("PolarLong="), Out::Err(E::Badat, &["astSet: The attribute setting \"polarlong= \" is invalid for a SphMap."])),
+            (Op::Clear("UnitRadius,PolarLong"), Out::Done),
+            (Op::Get("UnitRadius"), Out::Value("0")),
+            (Op::Test("UnitRadius"), Out::Flag(false)),
+            (Op::Get("PolarLong"), Out::Value("0")),
+            (Op::Test("PolarLong"), Out::Flag(false)),
+            (Op::Get("Nin"), Out::Value("3")),
+            (Op::Test("Nin"), Out::Flag(false)),
+            (Op::Get("Nout"), Out::Value("2")),
+            (Op::Test("Nout"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("SphMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a SphMap."])),
+        ],
+        dump: r###" Begin SphMap 	# Cartesian to Spherical mapping
+    Nin = 3 	# Number of input coordinates
+    Nout = 2 	# Number of output coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+#   PlrLg = 0 	# Polar longitude (rad.s)
+ End SphMap
+"###,
+    },
+    Case {
+        name: "mathmap",
+        object: r###" Begin MathMap 	# Transformation using mathematical functions
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Fwd1 = "r=sqrt(x*x+y*y)" 	# Forward function 1
+    Fwd2 = "theta=atan2(y,x)" 	# Forward function 2
+    Inv1 = "x=r*cos(theta)" 	# Inverse function 1
+    Inv2 = "y=r*sin(theta)" 	# Inverse function 2
+ End MathMap
+"###,
+        ops: &[
+            (Op::Get("SimpFI"), Out::Value("0")),
+            (Op::Test("SimpFI"), Out::Flag(false)),
+            (Op::Set("SimpFI=1"), Out::Done),
+            (Op::Get("SimpFI"), Out::Value("1")),
+            (Op::Test("SimpFI"), Out::Flag(true)),
+            (Op::Clear("SimpFI"), Out::Done),
+            (Op::Get("SimpFI"), Out::Value("0")),
+            (Op::Test("SimpFI"), Out::Flag(false)),
+            (Op::Set("SimpFI=-4"), Out::Done),
+            (Op::Get("SimpFI"), Out::Value("1")),
+            (Op::Test("SimpFI"), Out::Flag(true)),
+            (Op::Set("SimpFI=0"), Out::Done),
+            (Op::Get("SimpFI"), Out::Value("0")),
+            (Op::Test("SimpFI"), Out::Flag(true)),
+            (Op::Get("SimpIF"), Out::Value("0")),
+            (Op::Test("SimpIF"), Out::Flag(false)),
+            (Op::Set("SimpIF=1"), Out::Done),
+            (Op::Get("SimpIF"), Out::Value("1")),
+            (Op::Test("SimpIF"), Out::Flag(true)),
+            (Op::Clear("SimpIF"), Out::Done),
+            (Op::Get("SimpIF"), Out::Value("0")),
+            (Op::Test("SimpIF"), Out::Flag(false)),
+            (Op::Set("SimpIF=12"), Out::Done),
+            (Op::Get("SimpIF"), Out::Value("1")),
+            (Op::Test("SimpIF"), Out::Flag(true)),
+            (Op::Set("SimpIF=1.0"), Out::Err(E::Badat, &["astSet: The attribute setting \"simpif=1.0\" is invalid for a MathMap."])),
+            (Op::Test("Seed"), Out::Flag(false)),
+            (Op::Set("Seed=1234"), Out::Done),
+            (Op::Get("Seed"), Out::Value("1234")),
+            (Op::Test("Seed"), Out::Flag(true)),
+            (Op::Set("Seed=-99"), Out::Done),
+            (Op::Get("Seed"), Out::Value("-99")),
+            (Op::Test("Seed"), Out::Flag(true)),
+            (Op::Set("Seed=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"seed=x\" is invalid for a MathMap."])),
+            (Op::Clear("Seed"), Out::Done),
+            (Op::Test("Seed"), Out::Flag(false)),
+            (Op::Clear("SimpFI,SimpIF"), Out::Done),
+            (Op::Get("SimpFI"), Out::Value("0")),
+            (Op::Test("SimpFI"), Out::Flag(false)),
+            (Op::Get("SimpIF"), Out::Value("0")),
+            (Op::Test("SimpIF"), Out::Flag(false)),
+            (Op::Get("TranInverse"), Out::Value("1")),
+            (Op::Test("TranInverse"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("MathMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a MathMap."])),
+        ],
+        dump: r###" Begin MathMap 	# Transformation using mathematical functions
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Fwd1 = "r=sqrt(x*x+y*y)" 	# Forward function 1
+    Fwd2 = "theta=atan2(y,x)" 	# Forward function 2
+    Inv1 = "x=r*cos(theta)" 	# Inverse function 1
+    Inv2 = "y=r*sin(theta)" 	# Inverse function 2
+ End MathMap
+"###,
+    },
 ];
