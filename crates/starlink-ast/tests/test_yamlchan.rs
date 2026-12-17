@@ -3,7 +3,8 @@
 
 //! YamlChan: its attributes, its own Native dump and load, and what it reads.
 //!
-//! C ancestor: `ast_tester/testyamlchan.c`, which has 67 test functions.
+//! C ancestor: `ast_tester/testyamlchan.c`, whose `main` calls 76 test
+//! functions.
 //! Those that only read, or whose read half is here, and their
 //! counterparts:
 //!
@@ -35,6 +36,13 @@
 //!   written by hand.
 //! - The other writing tests are in `test_yamlchan_write`, by C name.
 //! - `test_native_encoding_roundtrip` is `native_encoding_roundtrip`.
+//! - `test_native_item_after_isa`, `test_native_quoted_text`,
+//!   `test_native_double_digits`, `test_load_long_item_name`,
+//!   `test_native_untagged_object` and `test_native_large_integer` are
+//!   `native_item_after_isa`, `native_quoted_text`, `native_double_digits`,
+//!   `load_long_item_name`, `native_untagged_object` and
+//!   `native_large_integer`; C's `native_roundtrip` and documents go through
+//!   files, here through strings.
 //!
 //! C reads and writes files through SourceFile and SinkFile; these tests
 //! read from strings but for `copy_yamlchan` and `native_encoding_roundtrip`,
@@ -47,8 +55,9 @@ use std::path::Path;
 
 use starlink_ast::constants::{MAX_YAML_FRAME_AXES, MAX_YAML_SIMPLIFIED_VALUES};
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::{BasicFrameBuilder, Frame};
-use starlink_ast::mappings::Mapping;
+use starlink_ast::frames::{BasicFrameBuilder, Frame, FrameRef, FrameSet, SpecFrame, StdOfRest};
+use starlink_ast::keymap::KeyMap;
+use starlink_ast::mappings::{Mapping, ZoomMap};
 use starlink_ast::{AnyObject, Channel, FileSource, NativeChannel, YamlChan, YamlEncoding};
 
 /// The Native dump of `obj`.
@@ -1898,4 +1907,192 @@ fn native_encoding_roundtrip() {
     assert!(Mapping::equal(&back, &fs));
     assert!(chan.test_yaml_encoding());
     assert_eq!(chan.yaml_encoding(), YamlEncoding::Native);
+}
+
+/// What a YamlChan in the NATIVE encoding reads back from what another
+/// writes for `obj`, as C's `native_roundtrip` does through a file.
+fn native_roundtrip(obj: &AnyObject) -> Option<AnyObject> {
+    let mut chan = YamlChan::with_string_sink();
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    if chan.write(obj).expect("write") != 1 {
+        return None;
+    }
+    let mut chan = YamlChan::from_string(&chan.into_string());
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    chan.read().expect("read back")
+}
+
+/// The error of reading the NATIVE document `text` with YamlEncoding unset.
+fn native_read_error(text: &str) -> starlink_ast::error::AstError {
+    match YamlChan::from_string(text).read() {
+        Ok(obj) => panic!("read {obj:?} from\n{text}"),
+        Err(err) => err,
+    }
+}
+
+/// `test_native_item_after_isa`: a SpecFrame with an Ident and a standard
+/// of rest reads back from the NATIVE encoding with both; its SoR item
+/// follows the second IsA and has a name as long as IsA's.
+#[test]
+fn native_item_after_isa() {
+    let mut spec = SpecFrame::unset_system();
+    spec.set_ident("spec");
+    spec.set_std_of_rest(StdOfRest::Barycentric).unwrap();
+    spec.set_rest_freq(1.4204e9);
+    let Some(AnyObject::SpecFrame(back)) = native_roundtrip(&AnyObject::SpecFrame(spec.clone()))
+    else {
+        panic!("not a SpecFrame");
+    };
+    assert!(
+        back.test_std_of_rest(),
+        "the SoR item after the second IsA was lost"
+    );
+    assert_eq!(back.std_of_rest(), StdOfRest::Barycentric);
+    assert_eq!(back.ident(), "spec");
+    assert_eq!(back.rest_freq(), spec.rest_freq());
+}
+
+/// A NATIVE ZoomMap document whose items are `items`.
+fn zoommap_document(items: &str) -> String {
+    format!("%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\nZoomMap: !ZoomMap\n{items}...\n")
+}
+
+/// `test_native_quoted_text`: strings that look like numbers keep their text
+/// through the NATIVE encoding, which quotes them; a document quoting
+/// numeric items is read, as the reader accepts it; and an item repeated in
+/// a mapping is read from its first value, plain here, not from the quoted
+/// text of a later one.
+#[test]
+fn native_quoted_text() {
+    let frame = BasicFrameBuilder::new(2)
+        .title("2300.0")
+        .label(1, "1.0")
+        .label(2, "1e3")
+        .build()
+        .unwrap();
+    let Some(AnyObject::BasicFrame(back)) = native_roundtrip(&AnyObject::BasicFrame(frame)) else {
+        panic!("not a Frame");
+    };
+    assert_eq!(back.title(), "2300.0");
+    assert_eq!(Frame::label(&back, 1).unwrap(), "1.0");
+    assert_eq!(Frame::label(&back, 2).unwrap(), "1e3");
+
+    let quoted = zoommap_document("  Nin: '2'\n  IsA: Mapping\n  Zoom: '3.0'\n");
+    let Some(AnyObject::ZoomMap(zoom)) = YamlChan::from_string(&quoted).read().unwrap() else {
+        panic!("not a ZoomMap");
+    };
+    assert_eq!((zoom.nin(), zoom.zoom()), (2, 3.0));
+
+    let repeated = zoommap_document("  Nin: 2\n  IsA: Mapping\n  Zoom: 3.0\n  Zoom: '4.0'\n");
+    let Some(AnyObject::ZoomMap(zoom)) = YamlChan::from_string(&repeated).read().unwrap() else {
+        panic!("not a ZoomMap");
+    };
+    assert_eq!(
+        zoom.zoom(),
+        3.0,
+        "a repeated item was not read from its first value"
+    );
+}
+
+/// `test_native_double_digits`: doubles that need all their significant
+/// digits read back exactly from the NATIVE encoding, and an ASDF document
+/// drops the last two digits of one as rounding error.
+#[test]
+fn native_double_digits() {
+    let values = [
+        0.5f64.next_up(),
+        0.17f64.next_down(),
+        20.0f64.next_up(),
+        1.0e-26f64.next_up(),
+        -(50.0f64.next_down()),
+    ];
+    for value in values {
+        let map = ZoomMap::new(2, value).unwrap();
+        let Some(AnyObject::ZoomMap(back)) = native_roundtrip(&AnyObject::ZoomMap(map)) else {
+            panic!("not a ZoomMap");
+        };
+        assert_eq!(
+            back.zoom(),
+            value,
+            "Zoom {value:e} read back as {:e}",
+            back.zoom()
+        );
+    }
+
+    let mut fs = FrameSet::new(Box::new(
+        BasicFrameBuilder::new(1).domain("A").build().unwrap(),
+    ));
+    fs.add_frame(
+        FrameRef::Base,
+        Box::new(ZoomMap::new(1, values[0]).unwrap()),
+        Box::new(BasicFrameBuilder::new(1).domain("B").build().unwrap()),
+    )
+    .unwrap();
+    let mut chan = YamlChan::with_string_sink();
+    chan.set_yaml_encoding(YamlEncoding::Asdf);
+    assert_eq!(chan.write(&AnyObject::FrameSet(fs)).unwrap(), 1);
+    let text = chan.into_string();
+    assert!(
+        text.contains("factor: 0.5\n") && !text.contains("0.50000000000000011"),
+        "the ASDF document did not drop the last two digits of 0.50000000000000011:\n{text}"
+    );
+}
+
+/// `test_load_long_item_name`: a YamlChan dump holding an item whose name is
+/// too long for a Channel (PreserveName) is refused with an error naming it,
+/// also when the dump holds an item of the Channel class (Indent) and the
+/// YamlChan's YamlEnc.
+#[test]
+fn load_long_item_name() {
+    let mut chan = YamlChan::new();
+    chan.set_indent(3).unwrap();
+    chan.set_preserve_name(true);
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    let text = dump(&AnyObject::YamlChan(Box::new(chan)));
+    let err = NativeChannel::from_string(&text).read().unwrap_err();
+    assert!(err.to_string().contains("PreserveName = 1"), "{err}");
+}
+
+/// `test_native_untagged_object`: an item of a NATIVE Object whose value is
+/// a YAML mapping with no AST class tag, whether the item is a scalar or an
+/// Object, is refused with an error.
+#[test]
+fn native_untagged_object() {
+    let documents = [
+        zoommap_document("  Nin: 1\n  IsA: Mapping\n  Zoom:\n    value: 2.5\n"),
+        "%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\nCmpMap: !CmpMap\n  Nin: 1\n  \
+         IsA: Mapping\n  MapA: !<tag:stsci.edu:asdf/transform/shift-1.2.0>\n    \
+         offset: 4.0\n  MapB: !ZoomMap\n    Nin: 1\n    IsA: Mapping\n    Zoom: 2.0\n...\n"
+            .to_string(),
+    ];
+    for document in documents {
+        let err = native_read_error(&document);
+        assert!(
+            err.to_string()
+                .contains("is a YAML mapping or sequence that is not tagged as an AST Object"),
+            "{err}"
+        );
+    }
+}
+
+/// `test_native_large_integer`: 64-bit integers that a double cannot hold,
+/// or that are beyond an `int`, read back exactly from the NATIVE encoding.
+#[test]
+fn native_large_integer() {
+    let entries = [
+        ("Above2To53", 9_007_199_254_740_993_i64),
+        ("Max", i64::MAX),
+        ("Min", i64::MIN),
+        ("AboveInt", 3_000_000_000),
+    ];
+    let mut km = KeyMap::new();
+    for (key, value) in entries {
+        km.put_0k(key, value, None).unwrap();
+    }
+    let Some(AnyObject::KeyMap(back)) = native_roundtrip(&AnyObject::KeyMap(Box::new(km))) else {
+        panic!("not a KeyMap");
+    };
+    for (key, value) in entries {
+        assert_eq!(back.get_0k(key).unwrap(), Some(value), "{key}");
+    }
 }
