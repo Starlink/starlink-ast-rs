@@ -1,0 +1,13 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+GrismMap: !GrismMap
+  Nin: 1
+  IsSimp: 1
+  Invert: 1
+  IsA: Mapping
+  GrmNRP: 0.0
+  GrmWR: 2500.0
+  GrmG: 0.00020000000000000001
+  GrmM: 1.0
+...

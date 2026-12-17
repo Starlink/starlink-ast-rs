@@ -1,0 +1,8 @@
+ Begin KeyMap 	# Map of key/value pairs
+    MapSz = 16 	# Size of hash table
+    MemCnt = 2 	# Total member count
+    Key1 = "Newline" 	# Item name
+    Typ1 = 3 	# Item data type (string)
+    Val1 = "line one
+line two" 	# Item value
+ End KeyMap

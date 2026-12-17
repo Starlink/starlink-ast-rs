@@ -1,0 +1,10 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 2
+  Key1: 'Newline'
+  Typ1: 3
+  Val1: "line one\nline two"
+...

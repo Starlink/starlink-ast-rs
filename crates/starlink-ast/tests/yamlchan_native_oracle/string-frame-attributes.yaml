@@ -1,0 +1,12 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+Frame: !Frame
+  Title: 'Title: a # b, it''s "q"'
+  Naxes: 2
+  Domain: 'D1'
+  Ax1: !Axis
+    Label: '1.0'
+  Ax2: !Axis
+    Label: 'true'
+...

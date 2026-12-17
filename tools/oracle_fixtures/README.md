@@ -306,6 +306,20 @@ AST_BUILD=<asan-build> PROBE_CFLAGS=-fsanitize=address,undefined ASAN_OPTIONS=de
 
 Expect such a build to differ in the last digits of a few Native dumps; the files were captured from the reference build.
 
+## `recapture_yamlchan_native_oracle.sh` — what does C write and read in the NATIVE encoding?
+
+`crates/starlink-ast/tests/yamlchan_native_oracle/` holds, for each `write` case of its `cases.txt`, the NATIVE YAML the C library writes for an Object and the Object C reads back from it, and for each document case, C's reading of a hand-written NATIVE document, or its error; the directory's `README.md` gives the form of a case and of each file.
+`yaml_native_probe.c` runs one case per process (`--case <cases.txt> <case> <inputs> <directory>`), dumps the Objects it builds as Native files (`--dump <directory> <name>...`), and lists them (`--list`).
+It fails a write case that C does not write, read back to the same dump, or write twice alike, as a C defect; a `write-read-error` case records the error of C's read back instead, and fails if C reads it.
+The script builds the probe against the reference build, makes each write case's input in `inputs/` (a copy of the Native fixture its row names, or the Object the probe builds), runs each case, and rewrites its files, or with `--check` names each input and file that differs and exits non-zero:
+
+```shell
+./tools/oracle_fixtures/recapture_yamlchan_native_oracle.sh
+./tools/oracle_fixtures/recapture_yamlchan_native_oracle.sh --check
+```
+
+`AST_BUILD` and `PROBE_CFLAGS` name a sanitizer build as for the write oracle; an AddressSanitizer build gives the same files.
+
 ## `check_yamlchan_gwcs.py` — do the documents C writes load in gwcs and transform as AST does?
 
 The script builds `yaml_gwcs_probe.c` against the reference build, has it write each PermMap shape the probe knows (`yaml_gwcs_probe --shapes` lists them) and a few ordinary FrameSets as ASDF, with AST's values at a handful of points, and loads each document with the Python asdf package.

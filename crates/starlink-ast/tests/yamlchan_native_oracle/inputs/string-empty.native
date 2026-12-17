@@ -1,0 +1,13 @@
+ Begin KeyMap 	# Map of key/value pairs
+    MapSz = 16 	# Size of hash table
+    MemCnt = 4 	# Total member count
+    Key1 = "Empty" 	# Item name
+    Typ1 = 3 	# Item data type (string)
+    Val1 = "" 	# Item value
+    Key2 = "EmptyElements" 	# Item name
+    Typ2 = 3 	# Item data type (string)
+    Nel2 = 3 	# Vector length
+    V2_1 = "" 	# Item values
+    V2_2 = "x"
+    V2_3 = ""
+ End KeyMap

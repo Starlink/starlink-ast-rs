@@ -1,0 +1,99 @@
+ Begin KeyMap 	# Map of key/value pairs
+    MapSz = 16 	# Size of hash table
+    MemCnt = 38 	# Total member count
+    Key1 = "Byte" 	# Item name
+    Typ1 = 9 	# Item data type (unsigned byte)
+    Val1 = 200 	# Item value
+    Key2 = "ByteVec" 	# Item name
+    Typ2 = 9 	# Item data type (unsigned byte)
+    Nel2 = 2 	# Vector length
+    V2_1 = 0 	# Item values
+    V2_2 = 255
+    Key3 = "Double" 	# Item name
+    Typ3 = 2 	# Item data type (double)
+    Val3 = 0.125 	# Item value
+    Key4 = "DoubleBad" 	# Item name
+    Typ4 = 2 	# Item data type (double)
+    Key5 = "DoubleVec" 	# Item name
+    Typ5 = 2 	# Item data type (double)
+    Nel5 = 3 	# Vector length
+    V5_1 = 1 	# Item values
+    V5_3 = -3.25
+    Key6 = "Float" 	# Item name
+    Typ6 = 5 	# Item data type (float)
+    Val6 = 0.10000000149011612 	# Item value
+    Key7 = "FloatVec" 	# Item name
+    Typ7 = 5 	# Item data type (float)
+    Nel7 = 2 	# Vector length
+    V7_1 = 0.5 	# Item values
+    V7_2 = 1.5
+    Key8 = "Int" 	# Item name
+    Typ8 = 1 	# Item data type (int)
+    Val8 = -7 	# Item value
+    Key9 = "Int64" 	# Item name
+    Typ9 = 10 	# Item data type (64 bit int)
+    Val9 = 1234567890123 	# Item value
+    Key10 = "Int64Vec" 	# Item name
+    Typ10 = 10 	# Item data type (64 bit int)
+    Nel10 = 2 	# Vector length
+    V10_1 = 9007199254740993 	# Item values
+    V10_2 = -1
+    Key11 = "IntVec" 	# Item name
+    Typ11 = 1 	# Item data type (int)
+    Nel11 = 3 	# Vector length
+    V11_1 = 1 	# Item values
+    V11_2 = -2
+    V11_3 = 3
+    Key12 = "KeyMap" 	# Item name
+    Typ12 = 4 	# Item data type (AST Object)
+    Val12 = 	# Item value
+       Begin KeyMap 	# Map of key/value pairs
+          MapSz = 16 	# Size of hash table
+          MemCnt = 2 	# Total member count
+          Key1 = "Depth" 	# Item name
+          Typ1 = 1 	# Item data type (int)
+          Val1 = 2 	# Item value
+       End KeyMap
+    Key13 = "Object" 	# Item name
+    Typ13 = 4 	# Item data type (AST Object)
+    Val13 = 	# Item value
+       Begin ZoomMap 	# Zoom about the origin
+          Nin = 1 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          Zoom = 2 	# Zoom factor
+       End ZoomMap
+    Key14 = "ObjectVec" 	# Item name
+    Typ14 = 4 	# Item data type (AST Object)
+    Nel14 = 2 	# Vector length
+    V14_1 = 	# Item values
+       Begin ZoomMap 	# Zoom about the origin
+          Nin = 1 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          Zoom = 3 	# Zoom factor
+       End ZoomMap
+    V14_2 =
+       Begin UnitMap 	# Unit (null) Mapping
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+       End UnitMap
+    Key15 = "Short" 	# Item name
+    Typ15 = 7 	# Item data type (short int)
+    Val15 = -300 	# Item value
+    Key16 = "ShortVec" 	# Item name
+    Typ16 = 7 	# Item data type (short int)
+    Nel16 = 2 	# Vector length
+    V16_1 = -32768 	# Item values
+    V16_2 = 32767
+    Key17 = "String" 	# Item name
+    Typ17 = 3 	# Item data type (string)
+    Val17 = "text" 	# Item value
+    Key18 = "StringVec" 	# Item name
+    Typ18 = 3 	# Item data type (string)
+    Nel18 = 3 	# Vector length
+    V18_1 = "a" 	# Item values
+    V18_2 = ""
+    V18_3 = "c d"
+    Key19 = "Undefined" 	# Item name
+    Com19 = "an undefined entry" 	# Item comment
+    Typ19 = 8 	# Item data type (undefined)
+ End KeyMap
