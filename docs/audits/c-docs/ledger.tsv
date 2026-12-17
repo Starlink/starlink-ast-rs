@@ -587,7 +587,7 @@ function	astXmlChan	xmlchan.c	XmlChan::new		yes
 class	YamlChan	yamlchan.c	YamlChan		yes
 attribute	VerboseRead	yamlchan.c	YamlChan::verbose_read		yes
 attribute	PreserveName	yamlchan.c	YamlChan::preserve_name		yes
-attribute	YamlEncoding	yamlchan.c	YamlChan::yaml_encoding		yes
+attribute	YamlEncoding	yamlchan.c	YamlChan::yaml_encoding		yes	the C header calls ASDF the only schema and the Native format a possible future one, but the C code reads and writes both, and the Rust docs describe both
 function	astYamlChan	yamlchan.c	YamlChan::new		yes
 class	ZoomMap	zoommap.c	ZoomMap		yes
 attribute	Zoom	zoommap.c	ZoomMap::zoom		yes	C forbids setting or clearing Zoom on a ZoomMap with more than one reference; the port has owned values, so set_zoom and clear_zoom always apply
