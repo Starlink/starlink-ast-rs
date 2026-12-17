@@ -15,7 +15,11 @@
 //!
 //! It covers `Plot`, `Plot3D`, `FrameSet`, the Frame classes `BasicFrame`,
 //! `SkyFrame`, `SpecFrame`, `DSBSpecFrame`, `TimeFrame` and `CmpFrame`, and
-//! `FitsChan`. A Plot3D also takes a Plot attribute name with a plane suffix,
+//! `FitsChan`, and every Mapping held as a `dyn Mapping` through the Mapping
+//! attributes (`Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`,
+//! `TranForward`, `TranInverse`) and the Object ones (`Class`, `ID`, `Ident`,
+//! `UseDefs`); a Mapping stores no `UseDefs`, which reads as its default and
+//! cannot be set or cleared. A Plot3D also takes a Plot attribute name with a plane suffix,
 //! `_XY`, `_XZ` or `_YZ` (`Grid_XY`, `Colour_YZ(Axes)`), which reaches the
 //! inner Plot of that plane alone; the suffix may name its axes in either
 //! order.

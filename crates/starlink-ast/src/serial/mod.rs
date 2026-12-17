@@ -821,7 +821,12 @@ macro_rules! for_each_class {
 /// year, is found through a Mapping the simplifier is asked to simplify). A
 /// class the serialiser does not know is a plain "Mapping".
 pub(crate) fn mapping_class_name(mapping: &dyn Mapping) -> &'static str {
-    let any = mapping.as_any();
+    mapping_any_class_name(mapping.as_any())
+}
+
+/// [`mapping_class_name`] from the Mapping as [`AsAny`](crate::mappings::AsAny)
+/// gives it.
+pub(crate) fn mapping_any_class_name(any: &dyn std::any::Any) -> &'static str {
     macro_rules! name_of {
         (mapping: [$($m:ident),*], frame: [$($f:ident),*], both: [$($b:ident),*], boxed: [$($x:ident),*],) => {
             $(if let Some(v) = any.downcast_ref::<$m>() { return Serializable::class_name(v); })*
