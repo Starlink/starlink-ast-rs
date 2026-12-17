@@ -319,14 +319,23 @@ fn read_yaml_item(
     id: &str,
 ) -> AstResult<()> {
     let event = events.next()?;
-    let scalar = match &event {
-        YamlEvent::Scalar { value, quoted, .. } => Some((value.clone(), *quoted)),
-        _ => None,
-    };
+    let scalar = keepable_text(&event);
     read_yaml_event(events, state, event, km, id)?;
     match scalar {
         Some((text, quoted)) => store_source_text(km, &text, quoted),
         None => Ok(()),
+    }
+}
+
+/// The text of `event` and whether it is quoted, if it is a scalar whose text
+/// [`store_source_text`] may keep: a quoted one or a plain decimal integer.
+#[inline(never)]
+fn keepable_text(event: &YamlEvent) -> Option<(String, bool)> {
+    match event {
+        YamlEvent::Scalar { value, quoted, .. } if *quoted || is_decimal_integer(value) => {
+            Some((value.clone(), *quoted))
+        }
+        _ => None,
     }
 }
 
