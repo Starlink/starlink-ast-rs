@@ -19,10 +19,64 @@ mod cases;
 
 use cases::{CASES, Case, Op, Out};
 use starlink_ast::attributes::Attributes;
+use starlink_ast::constants::BAD_VALUE;
+use starlink_ast::coords::{Points, PointsMut};
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::{FrameSet, SkyFrame, SkySystem};
-use starlink_ast::mappings::{Mapping, UnitMap};
-use starlink_ast::{AnyObject, from_native_string};
+use starlink_ast::mappings::{
+    IntraFlags, IntraMap, IntraRegistry, IntraTransform, Mapping, UnitMap,
+};
+use starlink_ast::{AnyObject, from_native_string_with};
+use std::sync::Arc;
+
+/// The transformation the probe registers for its IntraMap: forward y = 2x,
+/// inverse x = y/2.
+struct Double;
+
+impl IntraTransform for Double {
+    fn name(&self) -> &str {
+        "double"
+    }
+    fn nin(&self) -> Option<usize> {
+        Some(1)
+    }
+    fn nout(&self) -> Option<usize> {
+        Some(1)
+    }
+    fn flags(&self) -> IntraFlags {
+        IntraFlags {
+            simp_fi: true,
+            simp_if: true,
+            ..IntraFlags::default()
+        }
+    }
+    fn purpose(&self) -> &str {
+        "Double the value"
+    }
+    fn author(&self) -> &str {
+        "AST test suite"
+    }
+    fn contact(&self) -> &str {
+        "starlink-ast"
+    }
+    fn transform(
+        &self,
+        _map: &IntraMap,
+        input: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        for ip in 0..input.npoint() {
+            let x = input.point(ip)[0];
+            out.point_mut(ip)[0] = match (x == BAD_VALUE, forward) {
+                (true, _) => BAD_VALUE,
+                (false, true) => 2.0 * x,
+                (false, false) => 0.5 * x,
+            };
+        }
+        Ok(())
+    }
+}
 
 /// What the Rust library did with an operation.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,7 +131,9 @@ fn apply(target: &mut dyn Mapping, op: Op) -> Got {
 /// Run a case on the Mapping held as a `dyn Mapping`: what each operation
 /// gave, and the Mapping's dump afterwards.
 fn run(case: &Case) -> (Vec<Got>, String) {
-    let obj = from_native_string(case.object)
+    let mut registry = IntraRegistry::new();
+    registry.register(Arc::new(Double)).unwrap();
+    let obj = from_native_string_with(case.object, &registry)
         .unwrap_or_else(|e| panic!("{}: cannot read the object: {e}", case.name));
     assert_eq!(
         native_dump(&obj).unwrap(),
