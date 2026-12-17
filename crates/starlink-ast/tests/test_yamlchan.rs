@@ -3,7 +3,7 @@
 
 //! YamlChan: its attributes, its own Native dump and load, and what it reads.
 //!
-//! C ancestor: `ast_tester/testyamlchan.c`, whose `main` calls 76 test
+//! C ancestor: `ast_tester/testyamlchan.c`, whose `main` calls 77 test
 //! functions.
 //! Those that only read, or whose read half is here, and their
 //! counterparts:
@@ -38,10 +38,11 @@
 //! - `test_native_encoding_roundtrip` is `native_encoding_roundtrip`.
 //! - `test_native_item_after_isa`, `test_native_quoted_text`,
 //!   `test_native_double_digits`, `test_load_long_item_name`,
-//!   `test_native_untagged_object` and `test_native_large_integer` are
-//!   `native_item_after_isa`, `native_quoted_text`, `native_double_digits`,
-//!   `load_long_item_name`, `native_untagged_object` and
-//!   `native_large_integer`; C's `native_roundtrip` and documents go through
+//!   `test_native_untagged_object`, `test_native_large_integer` and
+//!   `test_native_isa_end_object` are `native_item_after_isa`,
+//!   `native_quoted_text`, `native_double_digits`, `load_long_item_name`,
+//!   `native_untagged_object`, `native_large_integer` and
+//!   `native_isa_end_object`; C's `native_roundtrip` and documents go through
 //!   files, here through strings.
 //!
 //! C reads and writes files through SourceFile and SinkFile; these tests
@@ -2094,5 +2095,27 @@ fn native_large_integer() {
     };
     for (key, value) in entries {
         assert_eq!(back.get_0k(key).unwrap(), Some(value), "{key}");
+    }
+}
+
+/// `test_native_isa_end_object`: an item of a NATIVE Object named IsA or End
+/// whose value is an Object is read as any other Object item, so a CmpMap
+/// with such an item in place of its MapA cannot be loaded.
+#[test]
+fn native_isa_end_object() {
+    let documents = [
+        "%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\nCmpMap: !CmpMap\n  Nin: 1\n  \
+         IsA: !ZoomMap\n    Nin: 1\n    IsA: Mapping\n    Zoom: 2.0\n...\n",
+        "%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\nCmpMap: !CmpMap\n  Nin: 1\n  \
+         IsA: Mapping\n  End: !ZoomMap\n    Nin: 1\n    IsA: Mapping\n    Zoom: 2.0\n...\n",
+    ];
+    for document in documents {
+        let err = native_read_error(document);
+        assert_eq!(err.code(), ErrorCode::Lderr, "{err}");
+        assert!(
+            err.to_string()
+                .contains("The first component Mapping is missing"),
+            "{err}"
+        );
     }
 }

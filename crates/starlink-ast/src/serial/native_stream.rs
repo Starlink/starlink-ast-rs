@@ -572,15 +572,17 @@ impl<'a> Reader<'a> {
                             format!("Unexpected end of input (missing end of {class})."),
                         ));
                     };
-                    match datum.name.as_str() {
-                        "isa" => {
+                    // An `IsA` or `End` item whose value is an Object ends
+                    // nothing: it is read below as any other Object item.
+                    match (datum.name.as_str(), datum.val.is_some()) {
+                        ("isa", true) => {
                             let isa = datum.val.unwrap_or_default();
                             node.push_isa(&isa, datum.comment);
                             values_ok = isa == want;
                             values_class = Some(isa);
                             break;
                         }
-                        "end" => {
+                        ("end", true) => {
                             end_of_object = true;
                             let end = datum.val.unwrap_or_default();
                             if end != class {
