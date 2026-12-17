@@ -151,7 +151,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A PolyMap's NiterInverse has no upper limit, so a dump can make its inverse run for hours](#a-polymaps-niterinverse-has-no-upper-limit-so-a-dump-can-make-its-inverse-run-for-hours)
 - [The `badmat` warning is never given, as reading a matrix that cannot be inverted fails first](#the-badmat-warning-is-never-given-as-reading-a-matrix-that-cannot-be-inverted-fails-first)
 - [A QV card with a string value crashes SpecTrans](#a-qv-card-with-a-string-value-crashes-spectrans)
-- [An IsA or End item written as an Object value crashes the reader](#an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
 - [A StcsChan dump with a set StcsCoords or StcsProps cannot be read back](#a-stcschan-dump-with-a-set-stcscoords-or-stcsprops-cannot-be-read-back)
 - [A StcsChan loader stores `StcsLen` without clamping it](#a-stcschan-loader-stores-stcslen-without-clamping-it)
 - [The STC-S tokenizer splits only one parenthesis off a word](#the-stc-s-tokenizer-splits-only-one-parenthesis-off-a-word)
@@ -302,6 +301,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch 97075067): Loading a YamlChan dump with a long item name and a Channel item crashes](#resolved-reference-branch-97075067-loading-a-yamlchan-dump-with-a-long-item-name-and-a-channel-item-crashes)
 - [RESOLVED (reference branch f1061cc8): YamlChan crashes on an untagged mapping as the value of a NATIVE item](#resolved-reference-branch-f1061cc8-yamlchan-crashes-on-an-untagged-mapping-as-the-value-of-a-native-item)
 - [RESOLVED (reference branch fb22aae3): YamlChan reads a NATIVE 64-bit integer above an int as a double](#resolved-reference-branch-fb22aae3-yamlchan-reads-a-native-64-bit-integer-above-an-int-as-a-double)
+- [RESOLVED (reference branch b224219e): An IsA or End item written as an Object value crashes the reader](#resolved-reference-branch-b224219e-an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
 - [RESOLVED (upstream cba0743a): DssMap's inverse gives a far-side sky position a pixel position](#resolved-upstream-cba0743a-dssmaps-inverse-gives-a-far-side-sky-position-a-pixel-position)
@@ -2315,15 +2315,6 @@ So a header such as a TAN projection with `QV1_1   = 'abcdefghijklmnop'` makes C
 `tools/oracle_fixtures/load_one fits` on `crates/starlink-ast/tests/regressions/fitschan_read_write/qv-card-with-a-string-value` shows it; 17 inputs of the `fitschan_read_write` fuzz corpus crash C this way.
 The port stores the card's value as it is and reads the header.
 A C fix: pass `&cval` for a string card, as the other `SetValue` calls do.
-
-### An IsA or End item written as an Object value crashes the reader
-
-C location: `channel.c` `ReadClassData` (channel.c:2848-2850, and the `end` branch after it).
-
-A line `IsA =` or `End =` in a dump reads as an item named `isa` or `end` whose value is an Object, so its value string is NULL.
-`ReadClassData` tests the name before the value, takes it for the end of a class's data, and passes the NULL value to `strcmp`, which segfaults (fe26cc9b, macOS arm64; one input of the `native_read` fuzz corpus).
-The port reads the line as the item it is, and the dump then fails with "Unexpected end of input"; `crates/starlink-ast/tests/regressions/native_read/isa-item-given-an-object` and `end-item-given-an-object` hold it.
-A C fix: test that the value is not NULL before taking `isa` or `end` as a keyword, as `GetNextData` makes them only with a class name.
 
 ### A StcsChan dump with a set StcsCoords or StcsProps cannot be read back
 
@@ -4410,6 +4401,21 @@ The value stored is unchanged, so the ASDF reader reads what it read before, and
 `testyamlchan.c` `test_native_large_integer` pins it.
 
 **Rust behavior (follows the fix):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` also keeps the text of a plain decimal integer stored as a double, and the NATIVE reader gives the item as that text; `yamlchan::tree::tests::plain_integers_too_large_for_an_int_keep_their_text` and the oracle cases `int64-above-2-53` and `int64-plain-integers` of `test_yamlchan_native` pin it.
+
+### RESOLVED (reference branch b224219e): An IsA or End item written as an Object value crashes the reader
+
+C location: `channel.c` `ReadClassData` (:2867 and :2886 at the reference branch f5ba2a05; :2848-2850 and the `end` branch after it at upstream fe26cc9b), reached through the Channel's `GetNextData` and through a YamlChan's `GetNextData` (`yamlchan.c` :4903) in the NATIVE encoding.
+
+An item named `IsA` or `End` whose value is an Object reaches `ReadClassData` with a NULL value string: a line `IsA =` or `End =` in Native text, followed by the Object, or an item `IsA` or `End` of a NATIVE YAML document whose value is a tagged mapping.
+`ReadClassData` tested the name before the value, took the item for the end of a class's data, and passed the NULL value to `strcmp`, which crashed (fe26cc9b, macOS arm64; one input of the `native_read` fuzz corpus, and two NATIVE documents of the final review of the YamlChan NATIVE encoding).
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `b224219e`, not yet upstream: `IsA` and `End` end a class's data only when they have a value string, and an item of either name whose value is an Object is read as any other Object item.
+It belongs to no class's data, so the read reports what the Object's loader then lacks: a CmpMap with such an item in place of its MapA gives `AST__LDERR`, "astLoad(CmpMap): The first component Mapping is missing from the CmpMap read.", and the fuzz inputs, whose `IsA =` or `End =` is followed by no Object, give `AST__BADIN`, "Missing "Begin" when expecting an Object.", with the context "Failed to read the "isa" Object value." (or "end").
+`ast_tester/testchannel.c` (Errors 9 and 10) pins Native text and `testyamlchan.c` `test_native_isa_end_object` the NATIVE documents.
+
+**Rust behavior (follows the fix):** the port's `ReadClassData`, `read_classes` in `crates/starlink-ast/src/serial/native_stream.rs`, takes `isa` and `end` as keywords only with a value, so the Native text and the YamlChan reader, which share it, give C's results.
+Before the fix the port did not crash, but took the item for the keyword with an empty class, giving "End of  read when expecting end of CmpMap." or "Unexpected end of input" where C now gives the loader's error.
+`test_channel::isa_and_end_items_holding_objects_are_object_items`, `test_yamlchan::native_isa_end_object` and the NATIVE oracle's document cases `isa-item-object` and `end-item-object` pin it; `crates/starlink-ast/tests/regressions/native_read/isa-item-given-an-object` and `end-item-given-an-object` hold the fuzz inputs.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 

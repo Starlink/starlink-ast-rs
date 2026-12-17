@@ -1,0 +1,4 @@
+AST__LDERR
+astLoad(CmpMap): The first component Mapping is missing from the CmpMap read.
+Error while reading a CmpMap from a YamlChan.
+Error occurred when reading a native AST object.

@@ -82,3 +82,5 @@ nested-object-badin doc 0 an untagged mapping where a ZoomMap nested in a CmpMap
 truncated-at-tag doc 0 a document cut after the tag of its Object, which leaves the Object a tagged null scalar, so that no tagged mapping selects an encoding
 truncated-in-object doc 0 a document cut inside the second Mapping of a CmpMap, after its Nin and before its IsA, which leaves the Nin unread, a warning, and the read failing
 corrupt-number doc 0 a double item whose value is not a number
+isa-item-object doc 0 a CmpMap whose item IsA, in place of its MapA, holds a ZoomMap: the item is read as an Object item, not as the end of a class, so the CmpMap has no MapA
+end-item-object doc 0 a CmpMap whose item End, in place of its MapA, holds a ZoomMap: the item is read as an Object item, not as the end of the CmpMap, so the CmpMap has no MapA

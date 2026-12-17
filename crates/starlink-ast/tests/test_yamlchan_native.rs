@@ -45,7 +45,7 @@ use crate::common::{c_name, from_native_string, native_dump, test_intra_transfor
 const WRITE_CASES: usize = 36;
 
 /// The number of `doc`, `doc-native` and `doc-asdf` rows of `cases.txt`.
-const DOC_CASES: usize = 35;
+const DOC_CASES: usize = 37;
 
 /// Document cases whose warnings the port does not give as C does, each with
 /// the reason; their Object or error and YamlEncoding are still compared.
