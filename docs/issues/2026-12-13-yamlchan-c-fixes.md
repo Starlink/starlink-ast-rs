@@ -132,6 +132,7 @@ The NATIVE oracle (`crates/starlink-ast/tests/yamlchan_native_oracle/`), which r
 The final review of the port found another crash and a regression, fixed in two commits each with a news fragment and checks in `ast_tester/`, and a news fragment to correct:
 
 - `b224219e` Read an IsA or End item holding an Object as an Object item: an item named `IsA` or `End` whose value is an Object, in Native text or a NATIVE document, crashed `ReadClassData` (`channel.c`); a test in `testchannel.c` and `test_native_isa_end_object` in `testyamlchan.c`.
+- `ebe5f3ce` Read a document with an item named SOURCE_TEXT: since `1244193a` a mapping with an item of its own named `SOURCE_TEXT` and a quoted scalar failed with `AST__MPGER`, in an ASDF document as well as a NATIVE one; `test_source_text_key` in `testyamlchan.c`.
 The port follows them all: its reading layer follows `9207be24`, keeps the text of quoted scalars as `1244193a` and `37b056e8` do and that of a large plain integer as `fb22aae3` does, its NATIVE writer writes every digit as `91e1655f` does, and its NATIVE reader refuses an untagged item as `f1061cc8` does.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.

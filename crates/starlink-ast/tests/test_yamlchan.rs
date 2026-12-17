@@ -3,7 +3,7 @@
 
 //! YamlChan: its attributes, its own Native dump and load, and what it reads.
 //!
-//! C ancestor: `ast_tester/testyamlchan.c`, whose `main` calls 77 test
+//! C ancestor: `ast_tester/testyamlchan.c`, whose `main` calls 78 test
 //! functions.
 //! Those that only read, or whose read half is here, and their
 //! counterparts:
@@ -38,12 +38,12 @@
 //! - `test_native_encoding_roundtrip` is `native_encoding_roundtrip`.
 //! - `test_native_item_after_isa`, `test_native_quoted_text`,
 //!   `test_native_double_digits`, `test_load_long_item_name`,
-//!   `test_native_untagged_object`, `test_native_large_integer` and
-//!   `test_native_isa_end_object` are `native_item_after_isa`,
-//!   `native_quoted_text`, `native_double_digits`, `load_long_item_name`,
-//!   `native_untagged_object`, `native_large_integer` and
-//!   `native_isa_end_object`; C's `native_roundtrip` and documents go through
-//!   files, here through strings.
+//!   `test_native_untagged_object`, `test_native_large_integer`,
+//!   `test_native_isa_end_object` and `test_source_text_key` are
+//!   `native_item_after_isa`, `native_quoted_text`, `native_double_digits`,
+//!   `load_long_item_name`, `native_untagged_object`, `native_large_integer`,
+//!   `native_isa_end_object` and `source_text_key`; C's `native_roundtrip`
+//!   and documents go through files, here through strings.
 //!
 //! C reads and writes files through SourceFile and SinkFile; these tests
 //! read from strings but for `copy_yamlchan` and `native_encoding_roundtrip`,
@@ -2118,4 +2118,33 @@ fn native_isa_end_object() {
             "{err}"
         );
     }
+}
+
+/// `test_source_text_key`: a document whose mapping has an item of its own
+/// named SOURCE_TEXT, the key under which the reader keeps the texts of a
+/// mapping's quoted scalars, is read, ASDF or NATIVE. No texts are kept for
+/// that mapping, so its NATIVE items are read from their values.
+#[test]
+fn source_text_key() {
+    let asdf = "#ASDF 1.0.0\n%YAML 1.1\n%TAG ! tag:stsci.edu:asdf/\n--- !core/asdf-1.1.0\n\
+                wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>\n  name: ''\n  steps:\n  \
+                - !<tag:stsci.edu:gwcs/step-1.0.0>\n    \
+                frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n      SOURCE_TEXT: 5\n      \
+                name: 'pixel'\n    transform: !transform/shift-1.2.0\n      offset: 4.0\n  \
+                - !<tag:stsci.edu:gwcs/step-1.0.0>\n    \
+                frame: !<tag:stsci.edu:gwcs/frame-1.0.0>\n      name: world\n...\n";
+    let fs = read_frameset(&mut YamlChan::from_string(asdf));
+    let base = fs.frame(FrameRef::Base).expect("the base Frame");
+    assert_eq!(base.domain(), "PIXEL");
+
+    let native = zoommap_document(
+        "  SOURCE_TEXT: 5\n  Ident: '1.0'\n  IsA: Object\n  Nin: 1\n  IsA: Mapping\n  \
+         Zoom: '2.5'\n",
+    );
+    let Some(AnyObject::ZoomMap(zoom)) = YamlChan::from_string(&native).read().expect("a read")
+    else {
+        panic!("not a ZoomMap");
+    };
+    assert_eq!(zoom.zoom(), 2.5);
+    assert_eq!(zoom.ident(), "1");
 }

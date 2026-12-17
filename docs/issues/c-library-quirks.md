@@ -303,6 +303,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch f1061cc8): YamlChan crashes on an untagged mapping as the value of a NATIVE item](#resolved-reference-branch-f1061cc8-yamlchan-crashes-on-an-untagged-mapping-as-the-value-of-a-native-item)
 - [RESOLVED (reference branch fb22aae3): YamlChan reads a NATIVE 64-bit integer above an int as a double](#resolved-reference-branch-fb22aae3-yamlchan-reads-a-native-64-bit-integer-above-an-int-as-a-double)
 - [RESOLVED (reference branch b224219e): An IsA or End item written as an Object value crashes the reader](#resolved-reference-branch-b224219e-an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
+- [RESOLVED (reference branch ebe5f3ce): YamlChan cannot read a document with an item of its own named SOURCE_TEXT](#resolved-reference-branch-ebe5f3ce-yamlchan-cannot-read-a-document-with-an-item-of-its-own-named-source_text)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
 - [RESOLVED (upstream cba0743a): DssMap's inverse gives a far-side sky position a pixel position](#resolved-upstream-cba0743a-dssmaps-inverse-gives-a-far-side-sky-position-a-pixel-position)
@@ -4432,6 +4433,25 @@ It belongs to no class's data, so the read reports what the Object's loader then
 **Rust behavior (follows the fix):** the port's `ReadClassData`, `read_classes` in `crates/starlink-ast/src/serial/native_stream.rs`, takes `isa` and `end` as keywords only with a value, so the Native text and the YamlChan reader, which share it, give C's results.
 Before the fix the port did not crash, but took the item for the keyword with an empty class, giving "End of  read when expecting end of CmpMap." or "Unexpected end of input" where C now gives the loader's error.
 `test_channel::isa_and_end_items_holding_objects_are_object_items`, `test_yamlchan::native_isa_end_object` and the NATIVE oracle's document cases `isa-item-object` and `end-item-object` pin it; `crates/starlink-ast/tests/regressions/native_read/isa-item-given-an-object` and `end-item-given-an-object` hold the fuzz inputs.
+
+### RESOLVED (reference branch ebe5f3ce): YamlChan cannot read a document with an item of its own named SOURCE_TEXT
+
+C location: `yamlchan.c` `StoreSourceText` (:14579, the test at :14680) and `GetNextData` (:4903, the test at :5138), at the reference branch f5ba2a05.
+
+Since `1244193a`, `StoreSourceText` keeps the texts of a mapping's quoted scalars in a KeyMap stored in the mapping's own KeyMap under the key `SOURCE_TEXT`, and `GetNextData` looks them up there.
+A document's mapping that had an item of its own named `SOURCE_TEXT` holding a scalar, and a quoted scalar, the item's own value or another, failed to read with `AST__MPGER`, "astMapGet0A(KeyMap): The value of KeyMap key "SOURCE_TEXT" cannot be read using the requested data type.", when either function read the entry as a KeyMap.
+That held for ASDF documents too, which read before `1244193a`: `SOURCE_TEXT: 'x'` in a plain document, or `SOURCE_TEXT: 5` before a quoted item.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `ebe5f3ce`, not yet upstream: both use the entry only when it holds a KeyMap, so a mapping whose own `SOURCE_TEXT` item holds a scalar keeps no texts, and its NATIVE items are given to the Channel as their values, as before `1244193a`.
+An ASDF document reads as it did before `1244193a`; a NATIVE ZoomMap with `SOURCE_TEXT: 5` before `Ident: '1.0'` reads with Ident `1`, the value the quoted scalar resolves to, where its text would give `1.0`.
+`testyamlchan.c` `test_source_text_key` pins an ASDF and a NATIVE document.
+
+The other keys the reader adds to a mapping's KeyMap behave differently on the same collision, and are not changed.
+`PREVIOUS_KEY`, which `PutIntoKeyMap` overwrites with each key it stores, and `ASDFclass` are passed over when a NATIVE Object's items are read, as `SOURCE_TEXT` is, and a document with an item of either name reads.
+`PARENT_KM` and `PARENT_INDEX` are written into a nested Object's KeyMap when the read enters it, over any item of that name, and removed when it ends, so a nested Object with either item reads; but `GetNextData` reads `PARENT_KM` as a pointer at the end of every Object, so a top-level NATIVE Object with an item `PARENT_KM` holding a scalar fails with `AST__MPGER`, "astMapGet0P(KeyMap): The value of KeyMap key "PARENT_KM" cannot be read using the requested data type.", where the port, which keeps the KeyMaps being read on a stack of its own, reads it.
+
+**Rust behavior (matches the fix):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` and `item_text` in `crates/starlink-ast/src/channel/yamlchan/native/read.rs` use the entry only when it holds a KeyMap, as the fixed C does; the port never failed on such a document.
+`test_yamlchan::source_text_key` and the NATIVE oracle's document case `source-text-key` pin it.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 

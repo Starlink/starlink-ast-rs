@@ -340,7 +340,8 @@ fn is_decimal_integer(text: &str) -> bool {
 /// `km`, in the KeyMap under [`SOURCE_TEXT`] in `km`, under the key of the
 /// entry the value was stored in, if the value is the entry's first and the
 /// scalar is quoted, or is a plain decimal integer stored as a double for
-/// being too large for an integer.
+/// being too large for an integer. A mapping with an entry of its own
+/// named [`SOURCE_TEXT`] that is not a KeyMap keeps no texts.
 // C: StoreSourceText (:14579).
 #[inline(never)]
 fn store_source_text(km: &mut KeyMap, text: &str, quoted: bool) -> AstResult<()> {

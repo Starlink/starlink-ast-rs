@@ -49,7 +49,7 @@ use crate::common::{c_name, from_native_string, native_dump, test_intra_transfor
 const WRITE_CASES: usize = 36;
 
 /// The number of `doc`, `doc-native` and `doc-asdf` rows of `cases.txt`.
-const DOC_CASES: usize = 37;
+const DOC_CASES: usize = 38;
 
 /// The number of `doc-reads` rows of `cases.txt`.
 const DOC_READS_CASES: usize = 1;
