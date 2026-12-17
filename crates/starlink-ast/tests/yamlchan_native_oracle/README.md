@@ -12,7 +12,8 @@ Lines starting with `#` and blank lines are not rows.
   - `write-read-error`: an Object C writes and cannot read back;
   - `doc`: a document C reads with `YamlEncoding` unset;
   - `doc-native`: a document C reads with `YamlEncoding` set to `NATIVE`;
-  - `doc-asdf`: a document C reads with `YamlEncoding` set to `ASDF`.
+  - `doc-asdf`: a document C reads with `YamlEncoding` set to `ASDF`;
+  - `doc-reads`: a document C reads with `YamlEncoding` unset by three successive reads of one YamlChan, clearing the error of each read before the next.
 - `full` is the `Full` attribute of the YamlChan that writes a write case's Object, `-1`, `0` or `1`; it is `0` for a document case.
 - The comment says which branch the case reaches.
   The comment of a `write` case whose Object is a copy of a Native fixture starts with `from:<path>`, the path relative to `crates/starlink-ast/tests/`.
@@ -42,6 +43,9 @@ For a document case, in `docs/`:
   A `doc` case read as NATIVE leaves it `NATIVE`: C sets the encoding it detected from the document's tags when the attribute is unset.
 - `<name>.warnings` holds the texts `astWarnings` returns for the YamlChan after the read, the value of `Warning_1`, then of `Warning_2`, and so on, each followed by a newline, for an item no class loader read.
   It is present only when the read leaves at least one warning, which a read that fails can do too (`truncated-in-object`); a case without it is one whose read leaves none.
+
+For a `doc-reads` case, also in `docs/`, each read has the files of a document case above, with `<name>.read<n>` in place of `<name>` for the n-th read, counting from 1, except `<name>.encoding`, which holds YamlEncoding after the last read.
+`two-documents` is the stream a YamlChan writes for two Objects: each `write` gives a document of its own, and no read gives either Object.
 
 Every document reaches the YamlChan through a source function, so no file name appears in a message.
 `string-newline` is a document, not a `write` case, because a Native dump cannot carry a newline; for the same reason the `.readback.native` of that case is not readable Native text.

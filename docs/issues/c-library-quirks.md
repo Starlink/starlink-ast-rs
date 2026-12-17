@@ -223,6 +223,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A Channel writes an infinite double that no Channel reads back](#a-channel-writes-an-infinite-double-that-no-channel-reads-back)
 - [YamlChan reports a document whose root mapping is the tagged Object as an unknown formatting system](#yamlchan-reports-a-document-whose-root-mapping-is-the-tagged-object-as-an-unknown-formatting-system)
 - [YamlChan refuses an empty YAML stream as a parse error](#yamlchan-refuses-an-empty-yaml-stream-as-a-parse-error)
+- [A YamlChan writes each Object as a document of its own, and reads no stream of two](#a-yamlchan-writes-each-object-as-a-document-of-its-own-and-reads-no-stream-of-two)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
@@ -3135,6 +3136,21 @@ The NATIVE oracle's document case `empty-stream` holds it.
 **Question for the maintainer:** should an empty stream be reported as no Object found (`AST__NOTMP`), or give no Object and no error, as a Native Channel does at the end of its input?
 
 **Rust behavior (mirrors C):** `read_values` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` gives C's error.
+
+### A YamlChan writes each Object as a document of its own, and reads no stream of two
+
+C location: `yamlchan.c` `Write` (:2319), `Read` (:1715) and `ReadValues` (:12151, the stream-end test at :12255), at the reference branch f5ba2a05.
+
+Each `astWrite` to a YamlChan writes a whole YAML document, from its `%YAML` directive to its `...`, so two writes to one YamlChan in the NATIVE encoding give a stream of two documents, which no read gives back.
+`ReadValues` requires the stream to end after one document, so the first read of such a stream, whose parser takes every line of the source, fails with `AST__YAML`, "astRead(YamlChan): Cannot interpret the supplied YAML text: expected a stream-end event."
+The second read fails with `AST__BADAT`, "astSetYamlEncoding: Unknown YAML formatting system -1 supplied.", and the third with `AST__YAML`, "astRead(YamlChan): Cannot interpret the supplied YAML text: expected a document-start event."; no read gives either Object.
+A Channel reading the equivalent Native text reads both Objects, one per read.
+The NATIVE oracle's `doc-reads` case `two-documents` holds the stream C writes for two ZoomMaps and the three reads.
+
+**Question for the maintainer:** should a YamlChan read successive documents of a stream, one per read, as a Channel reads successive Objects, or should a write refuse to start a second document in the same sink?
+
+**Rust behavior (mirrors C):** `YamlChan::read` (`crates/starlink-ast/src/channel/yamlchan/mod.rs`) gives C's errors, read by read; `test_yamlchan_native::every_document_stream_reads_as_c_reads_it` compares all three.
+The guide's NATIVE section and the YamlChan module documentation say that a sink to be read back holds one Object.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 
