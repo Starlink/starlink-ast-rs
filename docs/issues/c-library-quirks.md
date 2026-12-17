@@ -220,6 +220,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan names every `wcs` with an empty string](#yamlchan-names-every-wcs-with-an-empty-string)
 - [YamlChan reads at most ten rows of ten values merging a scaling into an `affine`](#yamlchan-reads-at-most-ten-rows-of-ten-values-merging-a-scaling-into-an-affine)
 - [YamlChan keeps its marks in the public Proxy slot of the Objects it writes](#yamlchan-keeps-its-marks-in-the-public-proxy-slot-of-the-objects-it-writes)
+- [PolyMap, ChebyMap and GrismMap write integer items as doubles](#polymap-chebymap-and-grismmap-write-integer-items-as-doubles)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
@@ -292,6 +293,9 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch 2e257883): YamlChan writes a WcsMap whose longitude is not its first axis with its axes in another order](#resolved-reference-branch-2e257883-yamlchan-writes-a-wcsmap-whose-longitude-is-not-its-first-axis-with-its-axes-in-another-order)
 - [RESOLVED (reference branch b49dac6d): YamlChan folds an explicit PermMap inverse with the wrong inverse permutation, and without the constants](#resolved-reference-branch-b49dac6d-yamlchan-folds-an-explicit-permmap-inverse-with-the-wrong-inverse-permutation-and-without-the-constants)
 - [RESOLVED (reference branch 734d68ef): YamlChan class tests accept a class whose name starts the tested name](#resolved-reference-branch-734d68ef-yamlchan-class-tests-accept-a-class-whose-name-starts-the-tested-name)
+- [RESOLVED (reference branch 9207be24): YamlChan appends the item after a NATIVE Object's second IsA to that IsA](#resolved-reference-branch-9207be24-yamlchan-appends-the-item-after-a-native-objects-second-isa-to-that-isa)
+- [RESOLVED (reference branch 1244193a): YamlChan reads a NATIVE string that looks like a number as the number](#resolved-reference-branch-1244193a-yamlchan-reads-a-native-string-that-looks-like-a-number-as-the-number)
+- [RESOLVED (reference branch 91e1655f): YamlChan writes a NATIVE double without its last two digits](#resolved-reference-branch-91e1655f-yamlchan-writes-a-native-double-without-its-last-two-digits)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
 - [RESOLVED (upstream cba0743a): DssMap's inverse gives a far-side sky position a pixel position](#resolved-upstream-cba0743a-dssmaps-inverse-gives-a-far-side-sky-position-a-pixel-position)
@@ -2995,6 +2999,7 @@ C location: `yamlchan.c` `ReadYAMLEvent` (:11907), at the reference branch a70e9
 `ReadYAMLEvent` reads any scalar that `astChr2Double` reads as a number, whatever its quotes, so `'2.5'` is read as the double 2.5 and `"-3"` as the integer -3.
 YAML, and so the Python asdf package, takes a quoted scalar to be a string, so a frame name written `'2024'` is a string to astropy and an integer to AST.
 A quoted `.nan` or `.inf` is a string since b76a9990 (see the resolved entry), and the YAML corpus row `value-quoted-special` holds both behaviors.
+Since 1244193a a NATIVE Object reads a quoted item from its text, so the question concerns the ASDF reader alone.
 
 **Rust behavior (mirrors):** `store_scalar` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` reads a quoted number as a number; `tree::tests::quoted_scalars` holds it.
 
@@ -3083,6 +3088,19 @@ Neither has been seen through pyast, which this repository does not test; the Pr
 The copy that the fix in `55315278` gives each later appearance of an Object held twice by a CmpMap is one more face of this: `astCopy` does not copy the Proxy, so where an interface's Proxy is on a PermMap or PolyMap held twice, the first appearance is written without its custom inverse and the copy with it.
 
 **Rust behavior (no counterpart):** the port's Objects have no Proxy slot; its writer carries the marks in the `Proxy` value of each `MapRef` it passes down (`asdf/write/mod.rs`), so they never reach the Object.
+
+### PolyMap, ChebyMap and GrismMap write integer items as doubles
+
+C location: `polymap.c` `Dump` (:6931, :6978) and `astLoadPolyMap` (:7790, :7880), and `grismmap.c` `Dump` (:2312) and `astLoadGrismMap` (:2773), at the reference branch 91e1655f.
+
+A PolyMap, and so a ChebyMap, dumps the power of each input in each term (`PF<n>`, `PI<n>`) with `astWriteDouble` and reads it back with `astReadInt`; a GrismMap does the same with its interference order (`GrmM`).
+A Native dump writes such a value as `2`, which the Channel reads as an integer, so the mismatch is invisible there.
+A YamlChan in the NATIVE encoding writes every double with a decimal point (`2.0`), so that YAML takes it to be a floating point value, and the Channel does not read `2.0` as an integer.
+This is why the NATIVE reader hands the Channel a plain scalar as its value spelled as the Channel writes one, rather than as its text in the document (see the resolved entry for 1244193a); with the text, 56 of the 1072 fixtures `testchanroundtrip` reads could not be read back.
+
+**Question for the maintainer:** should these items be written with `astWriteInt`, as the integers they are? The NATIVE writer would then write them as YAML integers and a NATIVE plain scalar could be read from its text; Native dumps would not change, since `%d` and `%.*g` spell an integer value alike.
+
+**Rust behavior (mirrors):** `PolyMap` (`polymap.rs`) and `GrismMap` (`grismmap.rs`) write these items as doubles, as C does, so their Native dumps match C's; the NATIVE reader, still to be ported, will follow C's rule for plain scalars.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 
@@ -4261,6 +4279,48 @@ Every corpus row reads as before, and the rejected rows `class-truncated-transfo
 `testyamlchan.c` `test_read_class_names` pins it in C.
 
 **Rust behavior (follows the fix):** `version_test` in `crates/starlink-ast/src/channel/yamlchan/asdf/class.rs` requires the whole name; `yamlchan::asdf::class::tests::the_class_tests_match_the_whole_name` and `test_yamlchan::read_class_names` pin it, and the three corpus rows compare.
+
+### RESOLVED (reference branch 9207be24): YamlChan appends the item after a NATIVE Object's second IsA to that IsA
+
+C location: `yamlchan.c` `PutIntoKeyMap` (:7481), at the reference branch a58d9e63.
+
+`PutIntoKeyMap` takes a key to continue the entry stored before it, as the next element of a YAML sequence, when that entry's key is the new key made unique with a `%n%` suffix.
+It tested only that the previous key had a `%` at the new key's length and ended with `%`, not that it started with the new key.
+The second `IsA` of a NATIVE Object is stored as `IsA%1%`, so an item after it whose name has three characters was appended to it and lost: a SpecFrame with an Ident read back with its standard of rest (`SoR`) cleared.
+The C round-trip test `testchanroundtrip` found it in 19 of the FrameSet fixtures.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `9207be24`, not yet upstream: the previous key must start with the new key.
+`testyamlchan.c` `test_native_item_after_isa` pins it in C, and `testchanroundtrip` compares all 1072 Native fixtures.
+
+**Rust behavior (follows the fix):** `put_into_key_map` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` requires the prefix; `yamlchan::tree::tests::a_key_continues_only_its_own_renamed_entry` pins it.
+
+### RESOLVED (reference branch 1244193a): YamlChan reads a NATIVE string that looks like a number as the number
+
+C location: `yamlchan.c` `GetNextData` (:4877), `ReadYAMLItem` (:12733) and `StoreSourceText` (:14535), at the reference branch 91e1655f.
+
+`GetNextData` gave the Channel each item of a NATIVE Object as `astMapGetC`'s string form of the value the reading layer had resolved the scalar to.
+A string item, which the NATIVE encoding writes quoted, whose text looks like a number came back as the number written again: a KeyMap string `2300.0` in `programs/teststcschan/stcschan-test1-doc3-props.ast` read back as `2300`.
+A double also lost the last digits that the KeyMap's conversion drops as rounding error.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `1244193a`, not yet upstream.
+`ReadYAMLItem` keeps the text of each quoted scalar of a mapping in a `SOURCE_TEXT` KeyMap beside the values, and `GetNextData` gives a quoted item as that text, and a plain double with `AST__DBL_DIG` digits as the Channel writes one; every other plain scalar is given as before.
+A plain scalar is not given as its text because of the open entry "PolyMap, ChebyMap and GrismMap write integer items as doubles".
+A numeric item written quoted, such as `'2'`, still reads as the number, and the ASDF reader reads the values it read before ("YamlChan reads a quoted number as a number" stays open).
+`testyamlchan.c` `test_native_quoted_text` pins it in C.
+
+**Rust behavior (follows the fix, in part):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` keeps the text of each quoted scalar under `SOURCE_TEXT`, and `yaml_to_ast` passes over that entry; `yamlchan::tree::tests::quoted_scalars_keep_their_text` pins it. The NATIVE reader that gives the Channel these texts is still to be ported.
+
+### RESOLVED (reference branch 91e1655f): YamlChan writes a NATIVE double without its last two digits
+
+C location: `yamlchan.c` `FmtDouble` (:3766), `StoreYaml0D` (:14978) and `WriteDouble` (:19844), at the reference branch 91e1655f.
+
+`FmtDouble` drops the last two of the `AST__DBL_DIG` significant digits as rounding error when that makes the value 10 or more characters shorter, and the NATIVE encoding used it as the ASDF writer does, so `0.50000000000000011` was written `0.5` and read back as another double.
+`testchanroundtrip` found it in 55 fixtures.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `91e1655f`, not yet upstream: `FmtDouble` and `StoreYaml0D` take an `exact` argument, which `WriteDouble` sets for the NATIVE encoding; ASDF documents are written as before.
+`testyamlchan.c` `test_native_double_digits` pins both.
+
+**Rust behavior (no counterpart yet):** the port's `fmt_double` in `crates/starlink-ast/src/channel/yamlchan/emit.rs` serves the ASDF writer, which keeps the shortening; the NATIVE writer, still to be ported, will write every digit.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 
