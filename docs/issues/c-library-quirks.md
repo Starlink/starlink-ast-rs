@@ -227,6 +227,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
 - [`testgls` and `testglssfl` write their new CTYPE cards over the NAXIS cards](#testgls-and-testglssfl-write-their-new-ctype-cards-over-the-naxis-cards)
 - [`astClearStatus` in an error handler frees the deferred message it was handed](#astclearstatus-in-an-error-handler-frees-the-deferred-message-it-was-handed)
+- [WcsMap `ClearAttrib` looks for `prpjp(m)`, so a `ProjP` cannot be cleared by name](#wcsmap-clearattrib-looks-for-prpjpm-so-a-projp-cannot-be-cleared-by-name)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -3228,6 +3229,19 @@ When the shim's `astSetPutErr` and `astReporting` are written, a handler that ca
 
 A C fix: in `EmptyStack`, take each message off the stack before delivering it (copy the pointer, set `message_stack[ i ]` to NULL and lower `mstack_size`, then call `PutErr` and free the copy), so that a handler which empties the stack again finds nothing of the caller's to free; or document that a handler must not call `astClearStatus`.
 A pyast fix, wanted either way since it must run against released libraries: in `astPutErr_`, copy `message` before `astClearStatus`, or clear the status with `astSetStatus( 0 )`, which does not touch the stack, and restore it as now.
+
+### WcsMap `ClearAttrib` looks for `prpjp(m)`, so a `ProjP` cannot be cleared by name
+
+C location: `wcsmap.c` `ClearAttrib`, the first test, `astSscanf( attrib, "prpjp(%d)%n", &m, &nc )`, at upstream f0b825e2.
+
+`SetAttrib`, `GetAttrib` and `TestAttrib` recognise `ProjP(m)`, the latitude axis's parameter `m`, but `ClearAttrib` looks for `prpjp(m)`.
+So `astClear( map, "ProjP(1)" )` passes the name to the Mapping class, which reports `AST__BADAT`, `astClear: The attribute name "projp(1)" is invalid for a WcsMap.`, and the misspelt `astClear( map, "PrPjP(1)" )` clears the parameter.
+The `wcsmap` case of `tools/oracle_fixtures/mapping_attr_strings_probe.c` records both against an AZP WcsMap: the `ProjP(1)` clear fails and leaves the value 0.25, and the `PrPjP(1)` clear succeeds and the value reads 0 again.
+`PVi_m` is cleared correctly, so the parameter can be cleared under that name.
+
+The port mirrors it: `wcsmap_clear` in `crates/starlink-ast/src/attributes/mapping_classes.rs` looks for `prpjp(m)`, and `mapping_attributes_by_name_match_c` in `crates/starlink-ast/tests/test_mapping_attr_strings.rs` holds both outcomes to C's.
+
+A C fix: look for `"projp(%d)%n"` in `ClearAttrib`; whether to keep accepting `prpjp` for a caller that has come to rely on it is upstream's choice.
 
 ## Addressed here, and not going upstream
 

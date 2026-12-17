@@ -10,13 +10,14 @@
 use super::mapping::{real_mapping_clear, real_mapping_get, real_mapping_set, real_mapping_test};
 use super::{
     axis_double_value, axis_name, double_value, fmt_double, fmt_int, int_value, is_read_only,
-    read_only_clear, read_only_set, string_value,
+    read_only_clear, read_only_set, scan_whole, string_value,
 };
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::{
     ChebyMap, GrismMap, IntraMap, LutInterp, LutMap, Mapping, MathMap, PcdMap, PolyMap, SphMap,
-    SplineMap, ZoomMap,
+    SplineMap, WcsMap, ZoomMap,
 };
+use crate::wcslib::WcsProjection;
 
 // ---------------------------------------------------------------------------
 // ZoomMap
@@ -603,5 +604,165 @@ pub(crate) fn intramap_clear(map: &mut IntraMap, name: &str) -> AstResult<()> {
             Ok(())
         }
         _ => real_mapping_clear(map, name),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WcsMap
+// C: wcsmap.c.
+// ---------------------------------------------------------------------------
+
+/// The C library's number for each projection, from 1, in the order of its
+/// `AST__AZP` to `AST__XPH`; any other is `AST__WCSBAD`, 32.
+fn wcs_type(proj: WcsProjection) -> i32 {
+    use WcsProjection::*;
+    const ORDER: [WcsProjection; 31] = [
+        Azp, Szp, Tan, Stg, Sin, Arc, Zpn, Zea, Air, Cyp, Cea, Car, Mer, Sfl, Par, Mol, Ait, Cop,
+        Coe, Cod, Coo, Bon, Pco, Tsc, Csc, Qsc, Ncp, Gls, Tpn, Hpx, Xph,
+    ];
+    ORDER
+        .iter()
+        .position(|&p| p == proj)
+        .map_or(32, |i| i as i32 + 1)
+}
+
+/// The 1-based axis and parameter index of `"pv%d_%d"` with the `%n` and
+/// any value conversions `rest` adds, read whole.
+fn pv_scan(text: &str, rest: &str, nfield: i32) -> Option<super::Scan> {
+    if !text.starts_with("pv") {
+        return None;
+    }
+    scan_whole(text, &format!("pv%d_%d{rest}"), nfield)
+}
+
+/// A PV set through C's `astSetPV`, with its checks and messages.
+fn wcs_set_pv(map: &mut WcsMap, axis: i32, m: i32, value: f64) -> AstResult<()> {
+    let (axis, m) = (i64::from(axis), i64::from(m));
+    if !map.pv_in_range("astSetPV", axis, m)? {
+        return Err(map.pv_param_invalid("astSetPV", axis, m));
+    }
+    map.set_pv(axis as usize, m as usize, value)
+}
+
+/// A PV read through C's `astGetPV`.
+fn wcs_get_pv(map: &WcsMap, axis: i32, m: i32) -> AstResult<String> {
+    let (axis, m) = (i64::from(axis), i64::from(m));
+    if !map.pv_in_range("astGetPV", axis, m)? {
+        return Err(map.pv_param_invalid("astGetPV", axis, m));
+    }
+    Ok(fmt_double(map.get_pv(axis as usize, m as usize)?))
+}
+
+/// A PV tested through C's `astTestPV`: a parameter index out of range is
+/// unset.
+fn wcs_test_pv(map: &WcsMap, axis: i32, m: i32) -> AstResult<bool> {
+    let (axis, m) = (i64::from(axis), i64::from(m));
+    Ok(map.pv_in_range("astTestPV", axis, m)? && map.test_pv(axis as usize, m as usize))
+}
+
+/// A PV cleared through C's `astClearPV`: a parameter index out of range is
+/// left alone.
+fn wcs_clear_pv(map: &mut WcsMap, axis: i32, m: i32) -> AstResult<()> {
+    let (axis, m) = (i64::from(axis), i64::from(m));
+    if map.pv_in_range("astClearPV", axis, m)? {
+        map.clear_pv(axis as usize, m as usize)?;
+    }
+    Ok(())
+}
+
+/// WcsMap's read-only attributes without an index.
+const WCS_READ_ONLY: [&str; 3] = ["wcstype", "natlat", "natlon"];
+
+/// WcsMap's `SetAttrib`: `PVi_m`, and `ProjP(m)`, a parameter of the latitude
+/// axis.
+pub(crate) fn wcsmap_set(map: &mut WcsMap, setting: &str) -> AstResult<()> {
+    if let Some((m, value)) = axis_double_value(setting, "projp") {
+        let latax = map.latax() as i32;
+        wcs_set_pv(map, latax, m, value)
+    } else if let Some(scan) = pv_scan(setting, "= %lg %n", 3) {
+        wcs_set_pv(map, scan.int(0), scan.int(1), scan.double(2))
+    } else if WCS_READ_ONLY.iter().any(|name| is_read_only(setting, name))
+        || scan_whole(setting, "wcsaxis(%d)=%*[^\n]%n", 1).is_some()
+    {
+        Err(read_only_set(setting, "WcsMap"))
+    } else {
+        real_mapping_set(map, setting)
+    }
+}
+
+/// WcsMap's `GetAttrib`. `PVMax(i)` and `WcsAxis(i)` can be read but are
+/// not otherwise known by name.
+pub(crate) fn wcsmap_get(map: &WcsMap, name: &str) -> AstResult<String> {
+    if let Some(m) = axis_name(name, "projp") {
+        wcs_get_pv(map, map.latax() as i32, m)
+    } else if let Some(scan) = pv_scan(name, "%n", 2) {
+        wcs_get_pv(map, scan.int(0), scan.int(1))
+    } else if name == "wcstype" {
+        Ok(fmt_int(wcs_type(map.projection())))
+    } else if let Some(axis) = axis_name(name, "pvmax") {
+        let naxes = map.nin();
+        match usize::try_from(axis)
+            .ok()
+            .filter(|a| (1..=naxes).contains(a))
+        {
+            Some(axis) => Ok(map.pv_max_c(axis).to_string()),
+            None => Err(AstError::new(
+                ErrorCode::Axiin,
+                format!(
+                    "astGetPVMax(WcsMap): Axis index ({axis}) is invalid in attribute \
+                     PVMax({axis})  - it should be in the range 1 to {naxes}."
+                ),
+            )),
+        }
+    } else if name == "natlat" {
+        Ok(fmt_double(map.nat_lat()))
+    } else if name == "natlon" {
+        Ok(fmt_double(map.nat_lon()))
+    } else if let Some(axis) = axis_name(name, "wcsaxis") {
+        match axis {
+            1 => Ok(fmt_int(map.lonax() as i32)),
+            2 => Ok(fmt_int(map.latax() as i32)),
+            _ => Err(AstError::new(
+                ErrorCode::Axiin,
+                format!(
+                    "astGetWcsAxis(WcsMap): Index ({axis}) is invalid for attribute WcsAxis - \
+                     it should be in the range 1 to 2."
+                ),
+            )),
+        }
+    } else {
+        real_mapping_get(map, name)
+    }
+}
+
+/// WcsMap's `TestAttrib`; a read-only attribute is never set, and
+/// `WcsAxis(i)` is answered for any index.
+pub(crate) fn wcsmap_test(map: &WcsMap, name: &str) -> AstResult<bool> {
+    if let Some(m) = axis_name(name, "projp") {
+        wcs_test_pv(map, map.latax() as i32, m)
+    } else if let Some(scan) = pv_scan(name, "%n", 2) {
+        wcs_test_pv(map, scan.int(0), scan.int(1))
+    } else if WCS_READ_ONLY.contains(&name) || axis_name(name, "wcsaxis").is_some() {
+        Ok(false)
+    } else {
+        real_mapping_test(map, name)
+    }
+}
+
+/// WcsMap's `ClearAttrib`. C looks for `prpjp(m)` here rather than
+/// `projp(m)`, so a `ProjP` cannot be cleared by name, and `PrPjP(m)` clears
+/// the latitude axis's parameter `m`.
+pub(crate) fn wcsmap_clear(map: &mut WcsMap, name: &str) -> AstResult<()> {
+    // C: the misspelt name is wcsmap.c ClearAttrib's, and is mirrored so that
+    // a string clears what the C library clears.
+    if let Some(m) = axis_name(name, "prpjp") {
+        let latax = map.latax() as i32;
+        wcs_clear_pv(map, latax, m)
+    } else if let Some(scan) = pv_scan(name, "%n", 2) {
+        wcs_clear_pv(map, scan.int(0), scan.int(1))
+    } else if axis_name(name, "wcsaxis").is_some() || WCS_READ_ONLY.contains(&name) {
+        Err(read_only_clear(name, "WcsMap"))
+    } else {
+        real_mapping_clear(map, name)
     }
 }
