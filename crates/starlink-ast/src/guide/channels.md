@@ -788,7 +788,7 @@ The [`YamlChan`](crate::YamlChan) reads and writes the description of a coordina
 The SUN/211 text this guide is ported from has no section on it.
 A read gives the FrameSet that the first `wcs` object of the document describes, the frames of its steps being the Frames of the FrameSet and the transforms between them its Mappings.
 A write gives the ASDF document of a FrameSet, a Frame or a Mapping, as the C library writes it, and returns 1, or writes nothing and returns 0 for an Object ASDF cannot describe; the module documentation describes what is written.
-The AST Native encoding is not available yet, and reading or writing it fails with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml).
+A YamlChan whose [YamlEncoding](crate::YamlChan::set_yaml_encoding) is the AST Native encoding writes any Object as the YAML form of its Native dump; reading that encoding is not available yet, and fails with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml).
 A document beyond the limits of the [`constants`](crate::constants) module is refused with [`ErrorCode::Yaml`](crate::error::ErrorCode::Yaml).
 The [`yamlchan`](crate::channel::yamlchan) module lists the ASDF classes that are read.
 
