@@ -2055,4 +2055,139 @@ pub const CASES: &[Case] = &[
  End IntraMap
 "###,
     },
+    Case {
+        name: "wcsmap",
+        object: r###" Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 3 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "AZP" 	# Zenithal perspective projection
+ End WcsMap
+"###,
+        ops: &[
+            (Op::Get("PV2_1"), Out::Value("0")),
+            (Op::Test("PV2_1"), Out::Flag(false)),
+            (Op::Set("PV2_1=0.5"), Out::Done),
+            (Op::Get("PV2_1"), Out::Value("0.5")),
+            (Op::Test("PV2_1"), Out::Flag(true)),
+            (Op::Clear("PV2_1"), Out::Done),
+            (Op::Get("PV2_1"), Out::Value("0")),
+            (Op::Test("PV2_1"), Out::Flag(false)),
+            (Op::Set("PV1_1=2"), Out::Done),
+            (Op::Get("PV1_1"), Out::Value("2")),
+            (Op::Test("PV1_1"), Out::Flag(true)),
+            (Op::Get("PV1_0"), Out::Value("0")),
+            (Op::Test("PV1_0"), Out::Flag(false)),
+            (Op::Get("PV1_2"), Out::Value("90")),
+            (Op::Test("PV1_2"), Out::Flag(false)),
+            (Op::Get("PV1_3"), Out::Value("-1.7976931348623157e+308")),
+            (Op::Test("PV1_3"), Out::Flag(false)),
+            (Op::Set(" pv2_2 = 1.5 "), Out::Done),
+            (Op::Get("PV2_2"), Out::Value("1.5")),
+            (Op::Test("PV2_2"), Out::Flag(true)),
+            (Op::Set("PV3_0=1"), Out::Err(E::Axiin, &["astSetPV(WcsMap): Parameter index (0) is invalid in attribute PV3_0 for a \"-AZP\" projection - it should be in the range 0 to -1."])),
+            (Op::Set("PV4_0=1"), Out::Err(E::Axiin, &["astSetPV(WcsMap): Axis index (4) is invalid in attribute PV4_0  - it should be in the range 1 to 3."])),
+            (Op::Set("PV0_1=1"), Out::Err(E::Axiin, &["astSetPV(WcsMap): Axis index (0) is invalid in attribute PV0_1  - it should be in the range 1 to 3."])),
+            (Op::Set("PV2_99=1"), Out::Err(E::Axiin, &["astSetPV(WcsMap): Parameter index (99) is invalid in attribute PV2_99 for a \"-AZP\" projection - it should be in the range 0 to 2."])),
+            (Op::Set("PV2_-1=1"), Out::Err(E::Axiin, &["astSetPV(WcsMap): Parameter index (-1) is invalid in attribute PV2_-1 for a \"-AZP\" projection - it should be in the range 0 to 2."])),
+            (Op::Get("PV2_99"), Out::Err(E::Axiin, &["astGetPV(WcsMap): Parameter index (99) is invalid in attribute PV2_99 for a \"-AZP\" projection - it should be in the range 0 to 2."])),
+            (Op::Get("PV4_1"), Out::Err(E::Axiin, &["astGetPV(WcsMap): Axis index (4) is invalid in attribute PV4_1  - it should be in the range 1 to 3."])),
+            (Op::Get("PV3_0"), Out::Err(E::Axiin, &["astGetPV(WcsMap): Parameter index (0) is invalid in attribute PV3_0 for a \"-AZP\" projection - it should be in the range 0 to -1."])),
+            (Op::Test("PV2_99"), Out::Flag(false)),
+            (Op::Test("PV3_0"), Out::Flag(false)),
+            (Op::Test("PV4_1"), Out::Err(E::Axiin, &["astTestPV(WcsMap): Axis index (4) is invalid in attribute PV4_1  - it should be in the range 1 to 3."])),
+            (Op::Clear("PV2_99"), Out::Done),
+            (Op::Clear("PV3_0"), Out::Done),
+            (Op::Clear("PV4_1"), Out::Err(E::Axiin, &["astClearPV(WcsMap): Axis index (4) is invalid in attribute PV4_1  - it should be in the range 1 to 3."])),
+            (Op::Set("PV2_1=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"pv2_1=x\" is invalid for a WcsMap."])),
+            (Op::Set("ProjP(1)=0.25"), Out::Done),
+            (Op::Get("ProjP(1)"), Out::Value("0.25")),
+            (Op::Test("ProjP(1)"), Out::Flag(true)),
+            (Op::Get("PV2_1"), Out::Value("0.25")),
+            (Op::Test("PV2_1"), Out::Flag(true)),
+            (Op::Clear("ProjP(1)"), Out::Err(E::Badat, &["astClear: The attribute name \"projp(1)\" is invalid for a WcsMap."])),
+            (Op::Get("ProjP(1)"), Out::Value("0.25")),
+            (Op::Test("ProjP(1)"), Out::Flag(true)),
+            (Op::Clear("PrPjP(1)"), Out::Done),
+            (Op::Get("ProjP(1)"), Out::Value("0")),
+            (Op::Test("ProjP(1)"), Out::Flag(false)),
+            (Op::Clear("PrPjP(99)"), Out::Done),
+            (Op::Get("ProjP(99)"), Out::Err(E::Axiin, &["astGetPV(WcsMap): Parameter index (99) is invalid in attribute PV2_99 for a \"-AZP\" projection - it should be in the range 0 to 2."])),
+            (Op::Get("WcsType"), Out::Value("1")),
+            (Op::Test("WcsType"), Out::Flag(false)),
+            (Op::Set("WcsType=4"), Out::Err(E::Nowrt, &["astSet: The setting \"wcstype=4\" is invalid for a WcsMap.", "This is a read-only attribute."])),
+            (Op::Clear("WcsType"), Out::Err(E::Nowrt, &["astClear: Invalid attempt to clear the \"wcstype\" value for a WcsMap.", "This is a read-only attribute."])),
+            (Op::Get("NatLat"), Out::Value("1.5707963267948966")),
+            (Op::Test("NatLat"), Out::Flag(false)),
+            (Op::Get("NatLon"), Out::Value("0")),
+            (Op::Test("NatLon"), Out::Flag(false)),
+            (Op::Set("NatLat=1"), Out::Err(E::Nowrt, &["astSet: The setting \"natlat=1\" is invalid for a WcsMap.", "This is a read-only attribute."])),
+            (Op::Clear("NatLon"), Out::Err(E::Nowrt, &["astClear: Invalid attempt to clear the \"natlon\" value for a WcsMap.", "This is a read-only attribute."])),
+            (Op::Get("WcsAxis(1)"), Out::Value("1")),
+            (Op::Test("WcsAxis(1)"), Out::Flag(false)),
+            (Op::Get("WcsAxis(2)"), Out::Value("2")),
+            (Op::Test("WcsAxis(2)"), Out::Flag(false)),
+            (Op::Get("WcsAxis(3)"), Out::Err(E::Axiin, &["astGetWcsAxis(WcsMap): Index (3) is invalid for attribute WcsAxis - it should be in the range 1 to 2."])),
+            (Op::Test("WcsAxis(5)"), Out::Flag(false)),
+            (Op::Set("WcsAxis(1)=2"), Out::Err(E::Nowrt, &["astSet: The setting \"wcsaxis(1)=2\" is invalid for a WcsMap.", "This is a read-only attribute."])),
+            (Op::Clear("WcsAxis(1)"), Out::Err(E::Nowrt, &["astClear: Invalid attempt to clear the \"wcsaxis(1)\" value for a WcsMap.", "This is a read-only attribute."])),
+            (Op::Get("PVMax(1)"), Out::Value("4")),
+            (Op::Get("PVMax(2)"), Out::Value("2")),
+            (Op::Get("PVMax(3)"), Out::Value("-1")),
+            (Op::Get("PVMax(4)"), Out::Err(E::Axiin, &["astGetPVMax(WcsMap): Axis index (4) is invalid in attribute PVMax(4)  - it should be in the range 1 to 3."])),
+            (Op::Test("PVMax(1)"), Out::Err(E::Badat, &["astTest: The attribute name \"pvmax(1)\" is invalid for a WcsMap."])),
+            (Op::Set("PVMax(1)=3"), Out::Err(E::Badat, &["astSet: The attribute setting \"pvmax(1)=3\" is invalid for a WcsMap."])),
+            (Op::Clear("PV2_1,PV2_2"), Out::Done),
+            (Op::Get("PV2_1"), Out::Value("0")),
+            (Op::Test("PV2_1"), Out::Flag(false)),
+            (Op::Get("PV2_2"), Out::Value("0")),
+            (Op::Test("PV2_2"), Out::Flag(false)),
+            (Op::Get("Class"), Out::Value("WcsMap")),
+            (Op::Set("Zoom=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"zoom=2\" is invalid for a WcsMap."])),
+        ],
+        dump: r###" Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 3 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "AZP" 	# Zenithal perspective projection
+    PV1_1 = 2 	# Projection parameter 1 for axis 1
+ End WcsMap
+"###,
+    },
+    Case {
+        name: "wcsmap_coe",
+        object: r###" Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "COE" 	# Conical equal area projection
+    PV2_1 = 45 	# Projection parameter 1 for axis 2
+ End WcsMap
+"###,
+        ops: &[
+            (Op::Get("WcsType"), Out::Value("19")),
+            (Op::Test("WcsType"), Out::Flag(false)),
+            (Op::Get("NatLat"), Out::Value("0.78539816339744828")),
+            (Op::Test("NatLat"), Out::Flag(false)),
+            (Op::Get("NatLon"), Out::Value("0")),
+            (Op::Test("NatLon"), Out::Flag(false)),
+            (Op::Get("PV1_1"), Out::Value("0")),
+            (Op::Test("PV1_1"), Out::Flag(false)),
+            (Op::Get("PV1_2"), Out::Value("45")),
+            (Op::Test("PV1_2"), Out::Flag(false)),
+            (Op::Get("PV2_1"), Out::Value("45")),
+            (Op::Test("PV2_1"), Out::Flag(true)),
+            (Op::Set("PV2_1=30"), Out::Done),
+            (Op::Get("NatLat"), Out::Value("0.52359877559829882")),
+            (Op::Test("NatLat"), Out::Flag(false)),
+            (Op::Get("PV1_2"), Out::Value("29.999999999999996")),
+            (Op::Test("PV1_2"), Out::Flag(false)),
+            (Op::Get("PVMax(1)"), Out::Value("4")),
+            (Op::Get("PVMax(2)"), Out::Value("2")),
+        ],
+        dump: r###" Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "COE" 	# Conical equal area projection
+    PV2_1 = 30 	# Projection parameter 1 for axis 2
+ End WcsMap
+"###,
+    },
 ];

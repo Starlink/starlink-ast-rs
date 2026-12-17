@@ -210,6 +210,35 @@ static const struct acase cases[] = {
       SEE( "IntraFlag" ), SETC( "IntraFlag", "a, b=c" ), SEE( "IntraFlag" ),
       SEE( "Nin" ), SEE( "TranForward" ), GET( "Class" ), SET( "Zoom=2" ),
    } },
+/* A WcsMap whose third axis is neither its longitude nor its latitude axis.
+   C's ClearAttrib looks for "prpjp(%d)", so a ProjP cannot be cleared by
+   name. WcsAxis is tested without its index being checked. */
+   { "wcsmap", "wcsmap", {
+      SEE( "PV2_1" ), CYCLE( "PV2_1", "PV2_1=0.5" ), SET( "PV1_1=2" ),
+      SEE( "PV1_1" ), SEE( "PV1_0" ), SEE( "PV1_2" ), SEE( "PV1_3" ),
+      SET( " pv2_2 = 1.5 " ), SEE( "PV2_2" ),
+      SET( "PV3_0=1" ), SET( "PV4_0=1" ), SET( "PV0_1=1" ), SET( "PV2_99=1" ),
+      SET( "PV2_-1=1" ), GET( "PV2_99" ), GET( "PV4_1" ), GET( "PV3_0" ),
+      TEST( "PV2_99" ), TEST( "PV3_0" ), TEST( "PV4_1" ), CLEAR( "PV2_99" ),
+      CLEAR( "PV3_0" ), CLEAR( "PV4_1" ), SET( "PV2_1=x" ),
+      SET( "ProjP(1)=0.25" ), SEE( "ProjP(1)" ), SEE( "PV2_1" ),
+      CLEAR( "ProjP(1)" ), SEE( "ProjP(1)" ), CLEAR( "PrPjP(1)" ),
+      SEE( "ProjP(1)" ), CLEAR( "PrPjP(99)" ), GET( "ProjP(99)" ),
+      SEE( "WcsType" ), SET( "WcsType=4" ), CLEAR( "WcsType" ),
+      SEE( "NatLat" ), SEE( "NatLon" ), SET( "NatLat=1" ), CLEAR( "NatLon" ),
+      SEE( "WcsAxis(1)" ), SEE( "WcsAxis(2)" ), GET( "WcsAxis(3)" ),
+      TEST( "WcsAxis(5)" ), SET( "WcsAxis(1)=2" ), CLEAR( "WcsAxis(1)" ),
+      GET( "PVMax(1)" ), GET( "PVMax(2)" ), GET( "PVMax(3)" ),
+      GET( "PVMax(4)" ), TEST( "PVMax(1)" ), SET( "PVMax(1)=3" ),
+      CLEAR( "PV2_1,PV2_2" ), SEE( "PV2_1" ), SEE( "PV2_2" ),
+      GET( "Class" ), SET( "Zoom=2" ),
+   } },
+/* A conic, whose native latitude is its PV2_1. */
+   { "wcsmap_coe", "wcsmap_coe", {
+      SEE( "WcsType" ), SEE( "NatLat" ), SEE( "NatLon" ), SEE( "PV1_1" ),
+      SEE( "PV1_2" ), SEE( "PV2_1" ), SET( "PV2_1=30" ), SEE( "NatLat" ),
+      SEE( "PV1_2" ), GET( "PVMax(1)" ), GET( "PVMax(2)" ),
+   } },
 };
 
 /* The transformation of the IntraMap case: forward y = 2x, inverse x = y/2. */
@@ -301,6 +330,10 @@ static AstObject *make( const char *id ) {
                                          "InvNiter=-2,OutUnit=1" );
    }
    if( !strcmp( id, "intramap" ) ) return (AstObject *) astIntraMap( "double", 1, 1, " " );
+   if( !strcmp( id, "wcsmap" ) ) return (AstObject *) astWcsMap( 3, AST__AZP, 1, 2, " " );
+   if( !strcmp( id, "wcsmap_coe" ) ) {
+      return (AstObject *) astWcsMap( 2, AST__COE, 1, 2, "PV2_1=45" );
+   }
    if( !strcmp( id, "shiftmap_inverted" ) ) {
       AstShiftMap *map = astShiftMap( 2, shifts, " " );
       astInvert( map );
