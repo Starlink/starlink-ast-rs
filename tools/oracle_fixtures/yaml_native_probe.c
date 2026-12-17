@@ -276,6 +276,7 @@ static const char *built_names[] = {
    "string-indicators",
    "string-tab",
    "string-non-ascii",
+   "string-long",
    "string-looks-numeric",
    "string-looks-boolean",
    "string-looks-null",
@@ -426,6 +427,15 @@ static AstObject *build( const char *name ) {
    if( !strcmp( name, "string-non-ascii" ) ) {
       const char *keys[] = { "Unit", "Greek" };
       const char *values[] = { "\xc3\x85ngstr\xc3\xb6m", "\xce\xbcm" };
+      return STRING_KEYMAP( keys, values );
+   }
+
+   if( !strcmp( name, "string-long" ) ) {
+      const char *keys[] = { "Long" };
+      const char *values[] = { "This string is longer than the eighty columns "
+                               "the emitter writes in, and holds spaces at "
+                               "which an emitter folding long lines could "
+                               "break it." };
       return STRING_KEYMAP( keys, values );
    }
 

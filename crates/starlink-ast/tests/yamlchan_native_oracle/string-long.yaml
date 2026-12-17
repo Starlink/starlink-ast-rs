@@ -1,0 +1,11 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 2
+  Key1: 'Long'
+  Typ1: 3
+  Val1: 'This string is longer than the eighty columns the emitter writes in, and
+    holds spaces at which an emitter folding long lines could break it.'
+...

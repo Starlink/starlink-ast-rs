@@ -26,7 +26,7 @@ use starlink_ast::{AnyObject, Channel, YamlChan, YamlEncoding};
 use crate::common::{from_native_string, native_dump};
 
 /// The number of `write` and `write-read-error` rows of `cases.txt`.
-const WRITE_CASES: usize = 35;
+const WRITE_CASES: usize = 36;
 
 fn oracle_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/yamlchan_native_oracle")

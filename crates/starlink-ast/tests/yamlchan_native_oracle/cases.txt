@@ -16,6 +16,7 @@ string-quotes write 0 strings holding a single quote, double quotes and both, wh
 string-indicators write 0 strings holding a colon, a colon and space, a hash, a space and hash, and each other YAML indicator character (- { [ & * ! % @ | > , ? and the backtick) and a backslash
 string-tab write 0 strings holding a tab inside and at the end; the newline case is docs/string-newline.yaml, as a Native dump cannot carry a newline
 string-non-ascii write 0 UTF-8 strings outside ASCII
+string-long write 0 a KeyMap string longer than the 80 columns the emitter writes in, holding spaces at which an emitter folding long lines could break it
 string-looks-numeric write 0 strings that a plain scalar would resolve as an integer, a float, an infinity or a NaN, and the Native bad-value text, all kept as strings by quoting
 string-looks-boolean write 0 strings that a YAML 1.1 plain scalar would resolve as a boolean
 string-looks-null write 0 strings that a plain scalar would resolve as null
