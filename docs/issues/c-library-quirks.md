@@ -228,6 +228,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [`testgls` and `testglssfl` write their new CTYPE cards over the NAXIS cards](#testgls-and-testglssfl-write-their-new-ctype-cards-over-the-naxis-cards)
 - [`astClearStatus` in an error handler frees the deferred message it was handed](#astclearstatus-in-an-error-handler-frees-the-deferred-message-it-was-handed)
 - [WcsMap `ClearAttrib` looks for `prpjp(m)`, so a `ProjP` cannot be cleared by name](#wcsmap-clearattrib-looks-for-prpjpm-so-a-projp-cannot-be-cleared-by-name)
+- [WcsMap's read-only `PVMax(i)` is not among its read-only names](#wcsmaps-read-only-pvmaxi-is-not-among-its-read-only-names)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -3242,6 +3243,18 @@ The `wcsmap` case of `tools/oracle_fixtures/mapping_attr_strings_probe.c` record
 The port mirrors it: `wcsmap_clear` in `crates/starlink-ast/src/attributes/mapping_classes.rs` looks for `prpjp(m)`, and `mapping_attributes_by_name_match_c` in `crates/starlink-ast/tests/test_mapping_attr_strings.rs` holds both outcomes to C's.
 
 A C fix: look for `"projp(%d)%n"` in `ClearAttrib`; whether to keep accepting `prpjp` for a caller that has come to rely on it is upstream's choice.
+
+### WcsMap's read-only `PVMax(i)` is not among its read-only names
+
+C location: `wcsmap.c` `SetAttrib`, `TestAttrib` and `ClearAttrib`, the read-only tests, at upstream f0b825e2.
+
+The WcsMap documentation gives `PVMax(i)` as an integer, read-only attribute, and `GetAttrib` reads it, but the read-only tests of the other three functions name only `WcsType`, `NatLat`, `NatLon` and `WcsAxis(i)`.
+So `PVMax(i)` reaches the Mapping class: a set or a clear reports `AST__BADAT`, `astSet: The attribute setting "pvmax(1)=3" is invalid for a WcsMap.`, where the other read-only names give `AST__NOWRT` and "This is a read-only attribute.", and a test reports `AST__BADAT`, `astTest: The attribute name "pvmax(1)" is invalid for a WcsMap.`, where the others answer that the attribute is not set.
+The `wcsmap` case of `tools/oracle_fixtures/mapping_attr_strings_probe.c` records the test and the set.
+
+The port mirrors it: `wcsmap_set`, `wcsmap_test` and `wcsmap_clear` in `crates/starlink-ast/src/attributes/mapping_classes.rs` do not name `pvmax`, and `mapping_attributes_by_name_match_c` holds the outcomes to C's.
+
+A C fix: add `MATCH2( "pvmax" )` to `SetAttrib`'s read-only test, and the `pvmax(%d)` scan to those of `TestAttrib` and `ClearAttrib`.
 
 ## Addressed here, and not going upstream
 

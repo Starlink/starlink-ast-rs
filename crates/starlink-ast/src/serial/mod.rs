@@ -2650,6 +2650,8 @@ impl AnyObject {
     /// as [`classes::class_is_a`](crate::classes::class_is_a) answers for its
     /// [`class_name`](AnyObject::class_name): a DSBSpecFrame is a `SpecFrame`,
     /// a `Frame` and an `Object`, and not a `Mapping`.
+    /// A CmpFrame is a `Frame` and not a `Mapping`, as every Frame class is,
+    /// though [`as_mapping`](AnyObject::as_mapping) gives its Mapping.
     ///
     /// `None` means `class` is not an AST class.
     ///
