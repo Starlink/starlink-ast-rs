@@ -322,18 +322,24 @@ fn every_document_reads_as_c_reads_it() {
                 "{name}: warnings:\n--- C\n{want_warnings}--- port\n{got_warnings}"
             ));
         }
-        let want_encoding =
-            fs::read_to_string(dir.join(format!("{name}.encoding"))).expect("the encoding");
-        if encoding_text(&chan) != want_encoding.trim_end_matches('\n') {
-            failures.push(format!(
-                "{name}: YamlEncoding is {}, C left {want_encoding}",
-                encoding_text(&chan)
-            ));
-        }
+        check_encoding(&dir, &name, &chan, &mut failures);
         compared += 1;
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert_eq!(compared, DOC_CASES);
+}
+
+/// Record in `failures` a difference between YamlEncoding of `chan` and
+/// what C left after reading the document case `name`, `<name>.encoding`
+/// in `dir`: its text followed by a newline.
+fn check_encoding(dir: &std::path::Path, name: &str, chan: &YamlChan, failures: &mut Vec<String>) {
+    let want = fs::read_to_string(dir.join(format!("{name}.encoding"))).expect("the encoding");
+    let got = format!("{}\n", encoding_text(chan));
+    if got != want {
+        failures.push(format!(
+            "{name}: YamlEncoding:\n--- C\n{want}--- port\n{got}"
+        ));
+    }
 }
 
 /// Each case of [`DOC_WARNINGS_EXCLUDED`] still leaves warnings other than
