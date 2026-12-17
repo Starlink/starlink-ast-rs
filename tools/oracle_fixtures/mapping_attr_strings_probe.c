@@ -102,6 +102,7 @@ static const struct acase cases[] = {
       SEE( "Zoom" ), SET( "Zoom=0" ), SEE( "Zoom" ), SET( "Zoom=x" ),
       SET( "Zoom=-4" ), GET( "Zoom" ), CLEAR( "Zoom" ), SEE( "Zoom" ),
       SEE( "Nin" ), SEE( "Invert" ), GET( "Class" ), SET( "LutInterp=1" ),
+      SET( "UseDefs=0" ), SEE( "UseDefs" ), CLEAR( "UseDefs" ), SEE( "UseDefs" ),
    } },
    { "lutmap", "lutmap", {
       SEE( "LutInterp" ), CYCLE( "LutInterp", "LutInterp=1" ),
