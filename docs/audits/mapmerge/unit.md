@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/unitmap.c
 Rust: crates/starlink-ast/src/mappings/unit.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin f5ba2a05
+Citations: verified against pin 243068e3
 Extension points: classified
 
 Uncited C steps:

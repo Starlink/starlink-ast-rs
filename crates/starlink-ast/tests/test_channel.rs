@@ -536,7 +536,7 @@ fn warnings_initially_empty() {
     let ch = NativeChannel::new();
     assert!(ch.warning_texts().is_empty());
     // C's astWarnings returns NULL rather than an empty KeyMap when the
-    // channel issued no warnings (channel.c:1724 guards on `this->nwarn`).
+    // channel issued no warnings (channel.c:1728 guards on `this->nwarn`).
     assert!(ch.warnings().is_none());
 }
 
@@ -591,6 +591,30 @@ fn isa_and_end_items_holding_objects_are_object_items() {
                 .contains("The first component Mapping is missing"),
             "Error {}: {err}",
             9 + n
+        );
+    }
+}
+
+/// testchannel.c Errors 11-12: an item named `Begin` whose value is an
+/// Object names no class, so it does not begin an Object: where an Object is
+/// expected, as the first line or as the value of a CmpMap's MapA, the read
+/// reports that the `Begin` is missing.
+#[test]
+fn a_begin_item_holding_an_object_does_not_begin_an_object() {
+    let texts = [
+        " Begin =\n Begin ZoomMap\n Nin = 1\n IsA Mapping\n Zoom = 2\n End ZoomMap\n",
+        " Begin CmpMap\n Nin = 1\n IsA Mapping\n MapA =\n Begin =\n Begin ZoomMap\n \
+         Nin = 1\n IsA Mapping\n Zoom = 2\n End ZoomMap\n End CmpMap\n",
+    ];
+    for (n, text) in texts.into_iter().enumerate() {
+        let err = NativeChannel::from_string(text)
+            .read()
+            .expect_err(&format!("Error {}", 11 + n));
+        assert_eq!(err.code(), ErrorCode::Badin, "Error {}: {err}", 11 + n);
+        assert!(
+            err.to_string().contains("Missing \"Begin\""),
+            "Error {}: {err}",
+            11 + n
         );
     }
 }

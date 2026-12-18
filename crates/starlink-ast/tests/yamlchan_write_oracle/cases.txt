@@ -405,7 +405,7 @@ notasdf-affine-after-inverted-write input=built root=mapping expect=asdf
 affine-parallel-3-outputs input=native:inputs/affine-parallel-3-outputs.native root=mapping expect=nothing
 affine-inverted-matrix-in-chain input=native:inputs/affine-inverted-matrix-in-chain.native root=mapping expect=asdf
 affine-in-chain-id input=native:inputs/affine-in-chain-id.native root=mapping expect=asdf
-# The affine a whole CmpMap is written as is not given the CmpMap's ID.
+# The affine a whole CmpMap is written as takes the CmpMap's ID as its name.
 affine-bare-id input=native:inputs/affine-bare-id.native root=mapping expect=asdf
 affine-parallel-chain-named input=native:inputs/affine-parallel-chain-named.native root=mapping expect=asdf
 # A CmpMap that matches nothing marks as matching nothing only the CmpMaps

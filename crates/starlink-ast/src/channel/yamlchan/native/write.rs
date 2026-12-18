@@ -28,10 +28,10 @@
 //! digit and a decimal point (see [`fmt_double`](super::super::emit::fmt_double)).
 //! `IsA` markers and keys are plain.
 
-// C: yamlchan.c at f5ba2a05. `Write` :2319 (the NATIVE branch), `WriteBegin`
-// :19854, `WriteEnd` :20045, `WriteIsA` :20325, `WriteObject` :20403,
-// `WriteInt` :20095, `WriteInt64` :20210, `WriteDouble` :19928, `WriteString`
-// :20537, `Use` :15572.
+// C: yamlchan.c at 243068e3. `Write` :2335 (the NATIVE branch), `WriteBegin`
+// :19889, `WriteEnd` :20080, `WriteIsA` :20360, `WriteObject` :20438,
+// `WriteInt` :20130, `WriteInt64` :20245, `WriteDouble` :19963, `WriteString`
+// :20572, `Use` :15607.
 //
 // C's `objectset` flag, cleared by `WriteObject` for an Object written with
 // `set` zero, stops every item and marker inside it being written, leaving an
@@ -62,7 +62,7 @@ use crate::serial::{Node, NodeValue};
 ///
 /// [`ErrorCode::Lyaml`] if the emitter refuses an event or the sink fails,
 /// the sink's messages coming first.
-// C: yamlchan.c `Write` (:2319), NATIVE branch: an anonymous mapping holding
+// C: yamlchan.c `Write` (:2335), NATIVE branch: an anonymous mapping holding
 // the Object, which `WriteBegin` keys by its class name at the top level.
 pub(crate) fn write_native_document(base: &mut ChannelBase, node: &Node) -> AstResult<usize> {
     let indent = base.config.indent();
@@ -77,15 +77,15 @@ pub(crate) fn write_native_document(base: &mut ChannelBase, node: &Node) -> AstR
 
 /// Write the Object `node` as the value of `key`, the class name if `key` is
 /// empty, with the Channel's Full being `full`.
-// C: yamlchan.c `WriteBegin` (:19854), the Object's items through the
-// `Write*` functions, and `WriteEnd` (:20045). `WriteObject` (:20403) passes
+// C: yamlchan.c `WriteBegin` (:19889), the Object's items through the
+// `Write*` functions, and `WriteEnd` (:20080). `WriteObject` (:20438) passes
 // an empty item name on as none, which `WriteBegin` replaces by the class.
 fn write_object(out: &mut Out<'_>, key: &str, node: &Node, full: i32) -> AstResult<()> {
     let key = if key.is_empty() { &node.class } else { key };
     start_yaml_mapping(out, YamlEncoding::Native, Some(key), Some(&node.class))?;
     for step in item_steps(node, full) {
         match step {
-            // C: `WriteIsA` (:20325), through `StoreYaml0C` unquoted.
+            // C: `WriteIsA` (:20360), through `StoreYaml0C` unquoted.
             ItemStep::IsA { class, .. } => store_yaml_0c(out, Some("IsA"), false, class, None)?,
             // An unset item is used, so it counts for the next `IsA`, but
             // `StoreYaml0*` return without writing when `set` is zero; see
@@ -101,9 +101,9 @@ fn write_object(out: &mut Out<'_>, key: &str, node: &Node, full: i32) -> AstResu
 }
 
 /// Write the set scalar `value` of the item `name`.
-// C: `WriteInt` (:20095) and `WriteInt64` (:20210), both a plain decimal
-// through `StoreYaml0I` and `StoreYaml0K`; `WriteDouble` (:19928) through
-// `StoreYaml0D` with `exact` 1; `WriteString` (:20537) through `StoreYaml0C`
+// C: `WriteInt` (:20130) and `WriteInt64` (:20245), both a plain decimal
+// through `StoreYaml0I` and `StoreYaml0K`; `WriteDouble` (:19963) through
+// `StoreYaml0D` with `exact` 1; `WriteString` (:20572) through `StoreYaml0C`
 // single-quoted.
 fn write_value(out: &mut Out<'_>, name: &str, value: &NodeValue) -> AstResult<()> {
     match value {

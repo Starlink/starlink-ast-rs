@@ -110,7 +110,7 @@ Every `SetAttrib` arm uses `nc = 0, ( N == astSscanf( setting, fmt, ..., &nc ) )
 ## B. The C classes, in chain order
 
 Hierarchy (parent captured in each `astInit<Class>Vtab` as `parent_*attrib = object->*Attrib`):
-Object; Mapping → Object (mapping.c:2641-2647); Frame → Mapping (frame.c:6215-6221); Axis → Object (axis.c:2002-2010); SkyAxis → Axis (skyaxis.c:3459-3465); SkyFrame, SpecFrame, TimeFrame, CmpFrame → Frame; DSBSpecFrame → SpecFrame (dsbspecframe.c:937-946); FrameSet → Frame but **with no `parent_*attrib`** (it never falls through to Frame); Plot → FrameSet (plot.c:19915-19921); Channel → Object (channel.c:2024-2030); FitsChan → Channel (fitschan.c:18940-18946).
+Object; Mapping → Object (mapping.c:2641-2647); Frame → Mapping (frame.c:6215-6221); Axis → Object (axis.c:2002-2010); SkyAxis → Axis (skyaxis.c:3459-3465); SkyFrame, SpecFrame, TimeFrame, CmpFrame → Frame; DSBSpecFrame → SpecFrame (dsbspecframe.c:937-946); FrameSet → Frame but **with no `parent_*attrib`** (it never falls through to Frame); Plot → FrameSet (plot.c:19915-19921); Channel → Object (channel.c:2028-2034); FitsChan → Channel (fitschan.c:18940-18946).
 There is no SpecAxis or TimeAxis: SpecFrame and TimeFrame use plain Axis objects; only `axis.c` and `skyaxis.c` init Axis vtabs.
 
 Function locations (Set / Get / Test / Clear):
@@ -129,7 +129,7 @@ Function locations (Set / Get / Test / Clear):
 | CmpFrame | cmpframe.c:8436 | :3193 | :9747 | :1519 |
 | FrameSet | frameset.c:9462 | :4733 | :10776 | :2699 |
 | Plot | plot.c:24917 | :15500 | :25892 | :6504 |
-| Channel | channel.c:3595 | :889 | :3883 | :622 |
+| Channel | channel.c:3601 | :889 | :3883 | :622 |
 | FitsChan | fitschan.c:27599 | :17084 (not `static`) | :34508 | :7368 |
 
 ### Common idioms (with one example each)

@@ -3,6 +3,7 @@
 The port of the YamlChan ASDF writer was compared with the C library case by case (`crates/starlink-ast/tests/yamlchan_write_oracle/`), and every document C wrote for a FrameSet was read back by C; C's reader reads only a `wcs`, so a document written for a Frame or a Mapping alone cannot be read back.
 Each defect that comparison found in C was fixed on the reference branch, in the 57 commits `ef9e3c8f..a58d9e63` of `reference/starlink-ast`, and the port follows each.
 The port of the NATIVE encoding added the thirteen commits `a58d9e63..f5ba2a05`, listed under "NATIVE encoding fixes".
+The seven commits after them, `f5ba2a05..243068e3`, answer the checks and the review of Starlink/ast pull request 134 and are listed under "Fixes from the pull request".
 This note lists them for the maintainer, grouped by what they change, one line each.
 The entries of `docs/issues/c-library-quirks.md` named after a commit hold the details: the C location, what was observed and the test that holds it.
 The defects still open, each with a question for the maintainer, are the YamlChan entries in the first section of that file; the ones that most need a decision are listed below.
@@ -139,6 +140,23 @@ The final review of the port found another crash and a regression, fixed in the 
 The port follows them all: its reading layer follows `9207be24`, keeps the text of quoted scalars as `1244193a` and `37b056e8` do and that of a large plain integer as `fb22aae3` does, its NATIVE writer writes every digit as `91e1655f` does, its NATIVE reader refuses an untagged item as `f1061cc8` does, its Native reader reads an `IsA` or `End` item holding an Object as `b224219e` does, and its reading layer keeps texts only in a `SOURCE_TEXT` entry holding a KeyMap as `ebe5f3ce` does.
 
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
+
+## Fixes from the pull request
+
+The branch is Starlink/ast pull request 134, and was rebased there: the two fixups are squashed, `testyamlchan.c` passes with libfyaml and without gcc warnings, and `DIST_MANIFEST` distributes the three corpus documents that test reads, so the commits before these seven differ from those the port first followed in the test program and the manifest only.
+The seven commits `f5ba2a05..243068e3`:
+
+- `bb3ac386` Annul the transforms MergeAsdf takes from a concatenate: the two KeyMaps were leaked each time a conversion between degrees and radians was merged into a concatenate; no document changes.
+- `e9432507` Store a TranMap's results in the PointSet its parent made: a TranMap given no output PointSet leaked one for each batch of points, as when it is the first Mapping of a series CmpMap; no result changes.
+- `3b77396e` Name an affine, rotate3d or divide that is a whole CmpMap: the transform was written with no name, and now takes the CmpMap's ID, or its Ident if PreserveName is set; `test_write_whole_cmpmap_name` in `testyamlchan.c`.
+- `00f67d1c` Report a missing Begin for a Begin item that holds an Object: an item named `Begin` whose value is an Object, where an Object is expected, crashed `Read` (`channel.c`); a test in `testchannel.c`.
+- `fe0bef7f` Refuse an ASDF constant whose dimensions is not a number of inputs: a `dimensions` that is not from 1 to AST__MXAXES is refused with AST__BYAML before it sizes an array; `test_read_constant_dimensions` in `testyamlchan.c` and the corpus row `corrupt-constant-dimensions`.
+- `469ea120` Give the number of documents the YAML corpus reads as ninety-nine: corrects the corpus's news fragment.
+- `243068e3` Name the news fragments after pull request 134: renames the branch's fragments from `+<slug>.<type>` to `134.<type>.<n>`.
+
+Each of the first five adds a news fragment.
+Neither leak has a counterpart in the port, whose values are owned.
+The port follows the other three: its ASDF writer names the transform of a whole CmpMap as `3b77396e` does, its Native reader reports the missing `Begin` as `00f67d1c` does, and its ASDF reader refuses the `dimensions` as `fe0bef7f` does; the write oracle's `affine-bare-id` and the read oracle's five cases of a constant's `dimensions` were recaptured at `243068e3`.
 
 ## News fragments
 

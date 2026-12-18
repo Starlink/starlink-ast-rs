@@ -19,7 +19,7 @@ pub(crate) const DBL_DIG: usize = 17;
 // ---------------------------------------------------------------------------
 
 /// Format a double using C's `%.*g` conventions, the way `WriteDouble`
-/// does it (`channel.c:4471-4620`): both `0.0` and `-0.0` produce `"0"`,
+/// does it (`channel.c:4477-4626`): both `0.0` and `-0.0` produce `"0"`,
 /// via `WriteDouble`'s own explicit `if(!strcmp(buff,"-0"))` fixup.
 ///
 /// Every current caller of this function writes attribute values that
@@ -238,7 +238,7 @@ pub(crate) enum ItemStep<'a> {
 /// An Object whose class caps Full for it (see [`Node::full_capped`]) is
 /// written with Full -1 unless Full is positive.
 // C: channel.c `WriteIsA` and `Use`, which the `IsA` and item rules of
-// xmlchan.c and yamlchan.c (`WriteIsA`, `Use` :15555) restate; frame.c and
+// xmlchan.c and yamlchan.c (`WriteIsA`, `Use` :15607) restate; frame.c and
 // cmpframe.c `Dump` for the capped Full.
 pub(crate) fn item_steps(node: &Node, full: i32) -> impl Iterator<Item = ItemStep<'_>> {
     let mut items_written = false;
@@ -280,7 +280,7 @@ pub(crate) fn item_steps(node: &Node, full: i32) -> impl Iterator<Item = ItemSte
 ///
 /// Every C `Write*` function (`WriteBegin`, `WriteInt`, `WriteObject`, …)
 /// gates the comment on `astGetComment(this) && *comment`
-/// (`channel.c:4454`, `channel.c:4851`, `channel.c:5258`, etc.) — testing
+/// (`channel.c:4460`, `channel.c:4857`, `channel.c:5264`, etc.) — testing
 /// the first character, not just the pointer. A `KeyMap` vector entry's
 /// non-first elements carry an explicit empty-string comment
 /// (`keymap.c:2796-2801`: `com = ""` after the first `astWriteInt`), which
@@ -354,11 +354,11 @@ fn write_object_with_options(
             ItemStep::Object {
                 item, child, full, ..
             } => {
-                // C's `WriteObject` (`channel.c:5253-5254`) appends the name
+                // C's `WriteObject` (`channel.c:5259-5260`) appends the name
                 // followed by `" ="` — no trailing space, since there is no
                 // value token; the nested object's definition follows on
                 // subsequent lines. The trailing space only appears if a
-                // comment is written after it (`channel.c:5257-5260`).
+                // comment is written after it (`channel.c:5263-5266`).
                 buf.push_str(&attr_indent);
                 buf.push_str(&item.key);
                 buf.push_str(" =");
@@ -414,7 +414,7 @@ fn write_scalar_value(buf: &mut String, value: &NodeValue) {
         }
         NodeValue::Double(v) => {
             // C `astWriteDouble` represents AST__BAD externally as the
-            // unquoted token `<bad>` (channel.c:167), not a numeric literal.
+            // unquoted token `<bad>` (channel.c:171), not a numeric literal.
             if *v == crate::constants::BAD_VALUE {
                 buf.push_str("<bad>");
             } else {

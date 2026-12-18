@@ -631,7 +631,7 @@ mod tests {
 
     #[test]
     fn double_to_string_keeps_the_sign_of_negative_zero() {
-        // Unlike WriteDouble (channel.c:4592-4599), ConvertValue's
+        // Unlike WriteDouble (channel.c:4598-4605), ConvertValue's
         // Double-to-String arm (keymap.c:1975-1988) has no "-0" -> "0"
         // fixup, so -0.0 formats with its sign.
         assert_eq!(double_to_string(-0.0), "-0");
