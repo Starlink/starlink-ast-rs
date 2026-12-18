@@ -1,0 +1,68 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: pixel
+      axes_names: [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11]
+      unit: [!unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m,
+        !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m,
+        !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m]
+      axis_physical_types: ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9',
+        'l10', 'l11']
+    transform: !transform/concatenate-1.2.0
+      forward:
+      - !transform/shift-1.2.0
+        offset: 1.0
+      - !transform/concatenate-1.2.0
+        forward:
+        - !transform/shift-1.2.0
+          offset: 2.0
+        - !transform/concatenate-1.2.0
+          forward:
+          - !transform/shift-1.2.0
+            offset: 3.0
+          - !transform/concatenate-1.2.0
+            forward:
+            - !transform/shift-1.2.0
+              offset: 4.0
+            - !transform/concatenate-1.2.0
+              forward:
+              - !transform/shift-1.2.0
+                offset: 5.0
+              - !transform/concatenate-1.2.0
+                forward:
+                - !transform/shift-1.2.0
+                  offset: 6.0
+                - !transform/concatenate-1.2.0
+                  forward:
+                  - !transform/shift-1.2.0
+                    offset: 7.0
+                  - !transform/concatenate-1.2.0
+                    forward:
+                    - !transform/shift-1.2.0
+                      offset: 8.0
+                    - !transform/concatenate-1.2.0
+                      forward:
+                      - !transform/shift-1.2.0
+                        offset: 9.0
+                      - !transform/concatenate-1.2.0
+                        forward:
+                        - !transform/shift-1.2.0
+                          offset: 10.0
+                        - !transform/shift-1.2.0
+                          offset: 11.0
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: world
+      axes_names: [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11]
+      unit: [!unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m,
+        !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m,
+        !unit/unit-1.0.0 m, !unit/unit-1.0.0 m, !unit/unit-1.0.0 m]
+      axis_physical_types: ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9',
+        'l10', 'l11']
+...

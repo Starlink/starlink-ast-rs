@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/chebymap.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -54,13 +54,13 @@ normalization into the matrix and the offsets, and the port follows.
 | 15 | The only merge available is a PolyMap with its own inverse, in series | polymap.c:4049-4053 (fn MapMerge) | chebymap.rs:1940-1947 (fn try_merge) | architecture | ported |
 | 16 | Temporarily set the nominated PolyMap's Invert flag to the requested value | polymap.c:4055-4059 (fn MapMerge) | chebymap.rs:1957-1961 (fn try_merge) | architecture | ported |
 | 17 | Read the nominated PolyMap's shape at that orientation | polymap.c:4061-4063 (fn MapMerge) | chebymap.rs:1970 (fn try_merge) | architecture | ported |
-| 18 | Take each neighbor in turn, skipping one that does not exist or is not a PolyMap | polymap.c:4065-4075 (fn MapMerge) | mappings/simplify.rs:1696-1717 (fn default_map_merge) | architecture | ported |
+| 18 | Take each neighbor in turn, skipping one that does not exist or is not a PolyMap | polymap.c:4065-4075 (fn MapMerge) | mappings/simplify.rs:1770-1791 (fn default_map_merge) | architecture | ported |
 | 19 | Require the neighbor to be used in the opposite direction | polymap.c:4077-4078 (fn MapMerge) | chebymap.rs:1944-1946 (fn try_merge) | architecture | ported |
 | 20 | Set the neighbor's Invert flag so the equality test compares like with like | polymap.c:4080-4088 (fn MapMerge) | chebymap.rs:1962-1964 (fn try_merge) | architecture | ported |
 | 21 | Use astEqual to check the coefficients and the rest are equal | polymap.c:4090-4092 (fn MapMerge) | chebymap.rs:1965-1967 (fn try_merge), chebymap.rs:2036-2067 (fn equal) | architecture | ported |
 | 22 | Re-instate the neighbor's Invert flag | polymap.c:4094-4095 (fn MapMerge) | -- | ceremony | n/a: the two ChebyMaps are compared as copies, so the list entries are never mutated and nothing is restored |
 | 23 | Move on if the neighbor differs | polymap.c:4097-4099 (fn MapMerge) | chebymap.rs:1965-1967 (fn try_merge) | architecture | ported |
-| 24 | Replace both entries with UnitMaps and leave the loop | polymap.c:4101-4123 (fn MapMerge) | chebymap.rs:1970-1971 (fn try_merge), mappings/simplify.rs:1770-1777 (fn default_map_merge) | architecture | ported |
+| 24 | Replace both entries with UnitMaps and leave the loop | polymap.c:4101-4123 (fn MapMerge) | chebymap.rs:1970-1971 (fn try_merge), mappings/simplify.rs:1844-1851 (fn default_map_merge) | architecture | ported |
 | 25 | Re-instate the nominated PolyMap's Invert flag if it was not replaced | polymap.c:4126-4128 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 26 | Return the result | polymap.c:4131-4132 (fn MapMerge) | chebymap.rs:2028 (fn map_merge) | ceremony | ported |
 
@@ -155,7 +155,7 @@ per-class `MapMerge` runs when the nominated Mapping's `Ident` is set
 (`mapping.c:24589 (fn astMapMerge_)`), so an identified ChebyMap keeps its
 coefficients as constructed even when the tree around it simplifies. The port
 applies that guard in `dispatch_map_merge`
-(`mappings/simplify.rs:1532-1683 (fn dispatch_map_merge)`), which is how
+(`mappings/simplify.rs:1606-1757 (fn dispatch_map_merge)`), which is how
 `ChebyMap::map_merge` gets it; see PLAN.md §10.29.
 
 ## Row 24 — C leaves two UnitMaps, the port leaves one entry

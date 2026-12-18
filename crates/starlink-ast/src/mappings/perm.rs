@@ -16,7 +16,6 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, NodeValue, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
 use super::unit::UnitMap;
 use super::{DynMapping, Mapping};
 use crate::mappings::SimplifiedRecord;
@@ -235,154 +234,199 @@ impl PermMap {
         (!self.in_is_copy).then_some(self.inperm.as_slice())
     }
 
-    /// Canonicalize a lone PermMap to the form C `MapMerge` produces
-    /// (permmap.c:741) and report whether that counts as a simplification.
+    /// Merge the run `list[imap1..=imap2]` of PermMaps and UnitMaps, in series
+    /// or in parallel, into one PermMap or UnitMap, as C's `permmap.c`
+    /// `MapMerge` does (permmap.c:947-1492); `where_` is the nominated PermMap.
     ///
-    /// C rebuilds a nominated PermMap by re-deriving its forward/inverse
-    /// permutation arrays, storing `NULL` (→ `OutCpy`/`InCpy`) for any array
-    /// that is the "null permutation", and clearing the Invert flag. It
-    /// reports `simpler` (permmap.c:1362-1373) when the PermMap collapses to
-    /// a UnitMap, its Invert flag was set, or an array that was previously
-    /// stored is now recognized as null (so it need no longer be stored).
-    ///
-    /// Returns `Some(canonical)` when such a simplification is available, or
-    /// `None` when the PermMap is already in its canonical stored form.
-    ///
-    /// `eff_inv` is the direction the PermMap is applied in within the Mapping
-    /// list — C's `(*invert_list)[where]`, which is what clause (c) of C's
-    /// `simpler` test reads. The list element itself is always stored forward,
-    /// so the object's own flag is not that direction.
-    pub(crate) fn canonical_null_form(&self, eff_inv: bool) -> Option<DynMapping> {
-        // Resolve the applied direction to the effective forward
-        // (`outperm`) and inverse (`inperm`) arrays; C MapMerge always rebuilds
-        // in the forward orientation with the Invert flag cleared
-        // (permmap.c:1420 `invert_list[imap1] = 0`).
-        let (eff_out, eff_in) = if eff_inv {
-            (&self.inperm, &self.outperm)
-        } else {
-            (&self.outperm, &self.inperm)
+    /// Each entry is a Mapping in its forward state and the direction it is
+    /// applied in. The permutations are accumulated in C's internal encoding,
+    /// a coordinate 0-based, `-1` bad and `-k - 2` the constant `k` of a new
+    /// pool, an index outside the coordinates of the Mapping that gives it
+    /// being bad (permmap.c:1097, :1289). Returns the replacement, or `None`
+    /// when C finds nothing simpler (:1381-1437).
+    pub(crate) fn c_map_merge(
+        list: &[(DynMapping, bool, bool)],
+        imap1: usize,
+        imap2: usize,
+        where_: usize,
+        series: bool,
+    ) -> Option<DynMapping> {
+        // The effective numbers of inputs and outputs of an entry, and the
+        // permutation and constants it applies in direction `back`.
+        let ncoords = |(m, inv, _): &(DynMapping, bool, bool)| {
+            if *inv {
+                (m.nout(), m.nin())
+            } else {
+                (m.nin(), m.nout())
+            }
         };
-
-        // Rebuild the arrays and a compacted constants pool, mirroring C's
-        // accumulation (permmap.c:1065-1094).
-        let (in_norm, out_norm, new_consts) = self.rebuild_perms(eff_in, eff_out);
-        let nout = out_norm.len();
-        let nin = in_norm.len();
-
-        // `store_x` (permmap.c:1300-1339): an array need not be stored when it
-        // is the dimension-aware "null permutation" (copy the same-index
-        // coordinate where it exists, "bad" otherwise). A dropped array is
-        // serialized as `OutCpy`/`InCpy`.
-        let out_is_copy = is_null_perm(&out_norm, nin);
-        let in_is_copy = is_null_perm(&in_norm, nout);
-
-        // Collapse to a UnitMap when both transforms are null and the
-        // dimensions match (permmap.c:1350).
-        if out_is_copy && in_is_copy && nin == nout {
-            return Some(Box::new(UnitMap::within_limit(nin)));
+        // The array C reads for an entry in the pass `back`: `inperm` when the
+        // entry is applied forward in the forward pass, `outperm` when either
+        // is reversed (permmap.c:1059, :1253).
+        fn perm_of(entry: &(DynMapping, bool, bool), back: bool) -> Option<(&[i64], &[f64])> {
+            let (m, inv, _) = entry;
+            m.as_any().downcast_ref::<PermMap>().map(|pm| {
+                let perm = if *inv != back {
+                    &pm.outperm
+                } else {
+                    &pm.inperm
+                };
+                (perm.as_slice(), pm.constants.as_slice())
+            })
+        }
+        // C's value of an entry of a permutation, in the internal encoding,
+        // with `maxperm` its PERMVAL bound for a Mapping with no array.
+        let permval = |perm: Option<(&[i64], &[f64])>, i: usize, maxperm: usize| -> i64 {
+            match perm {
+                None => i.min(maxperm) as i64,
+                Some((perm, _)) => match perm[i] {
+                    0 => maxperm as i64,
+                    p if p > 0 => p - 1,
+                    p => p,
+                },
+            }
+        };
+        let (nin, nout) = if series {
+            (ncoords(&list[imap1]).0, ncoords(&list[imap2]).1)
+        } else {
+            list[imap1..=imap2]
+                .iter()
+                .map(ncoords)
+                .fold((0, 0), |(a, b), (i, o)| (a + i, b + o))
+        };
+        let mut con: Vec<f64> = Vec::new();
+        // The accumulated value of an out-of-range or negative index: bad
+        // (-1) or a reference to a constant of the new pool.
+        let mut resolve = |p: i64, perm: Option<(&[i64], &[f64])>| -> i64 {
+            let constant = match perm {
+                Some((_, consts)) if p < 0 => named_constant(consts, p).unwrap_or(BAD_VALUE),
+                _ => BAD_VALUE,
+            };
+            if constant == BAD_VALUE {
+                -1
+            } else {
+                let icon = con.iter().position(|&c| c == constant).unwrap_or_else(|| {
+                    con.push(constant);
+                    con.len() - 1
+                });
+                -(icon as i64) - 2
+            }
+        };
+        let mut inperm: Vec<i64> = Vec::with_capacity(nin);
+        let mut outperm: Vec<i64> = Vec::with_capacity(nout);
+        for back in [false, true] {
+            let nperm = if back { nout } else { nin };
+            let mut newperm: Vec<i64> = (0..nperm as i64).collect();
+            if series {
+                let order: Vec<usize> = if back {
+                    (imap1..=imap2).rev().collect()
+                } else {
+                    (imap1..=imap2).collect()
+                };
+                for imap in order {
+                    let entry = &list[imap];
+                    let (ni, no) = ncoords(entry);
+                    let ncoord_out = if back { ni } else { no };
+                    let perm = perm_of(entry, back);
+                    for slot in newperm.iter_mut() {
+                        if *slot < 0 {
+                            continue;
+                        }
+                        let p = permval(perm, *slot as usize, ncoord_out);
+                        *slot = if p >= 0 && (p as usize) < ncoord_out {
+                            p
+                        } else {
+                            resolve(p, perm)
+                        };
+                    }
+                }
+            } else {
+                let (mut ninsum, mut noutsum) = (0usize, 0usize);
+                for entry in &list[imap1..=imap2] {
+                    let (ni, no) = ncoords(entry);
+                    let (ncoord_in, ncoord_out) = if back { (no, ni) } else { (ni, no) };
+                    let perm = perm_of(entry, back);
+                    for coord in 0..ncoord_in {
+                        let p = permval(perm, coord, ncoord_out);
+                        newperm[coord + ninsum] = if p >= 0 && (p as usize) < ncoord_out {
+                            p + noutsum as i64
+                        } else {
+                            resolve(p, perm)
+                        };
+                    }
+                    ninsum += ncoord_in;
+                    noutsum += ncoord_out;
+                }
+            }
+            if back {
+                outperm = newperm;
+            } else {
+                inperm = newperm;
+            }
         }
 
-        // C `simpler` (permmap.c:1362-1373) for a lone PermMap: the Invert flag
-        // was set (always cleared in the rebuild), or an array that was
-        // genuinely stored no longer needs storing — the accumulated array is
-        // null (`!store_x`) *and* the original stored array was not already a
-        // strict-identity null per `NullPerm` (permmap.c:1695). `NullPerm`
-        // inspects the raw stored array with a dimension-agnostic `perm[i]==i`
-        // test, so an explicitly-stored identity array (e.g. `Out1=1, Out2=2`)
-        // is already null to it and dropping it is not a new simplification,
-        // whereas an array carrying dangling constant/bad references that only
-        // *accumulates* to null is. Both tests pair with the same (forward)
-        // transform, so resolve NullPerm through the applied direction too.
-        // An array C does not store at all (`OutCpy`/`InCpy`, here the
-        // `*_is_copy` flags) is null to `NullPerm` too.
-        let (nullperm_out, nullperm_in) = if eff_inv {
-            (
-                self.in_is_copy || strict_null_perm(&self.inperm, self.outperm.len()),
-                self.out_is_copy || strict_null_perm(&self.outperm, self.inperm.len()),
-            )
-        } else {
-            (
-                self.out_is_copy || strict_null_perm(&self.outperm, self.inperm.len()),
-                self.in_is_copy || strict_null_perm(&self.inperm, self.outperm.len()),
-            )
+        // Back to the port's encoding: 1-based, 0 bad, -k the constant k
+        // (permmap.c:1340-1380, where C stores bad as the count of the other
+        // side).
+        let public = |perm: &[i64]| -> Vec<i64> {
+            perm.iter()
+                .map(|&p| match p {
+                    -1 => 0,
+                    p if p < 0 => p + 1,
+                    p => p + 1,
+                })
+                .collect()
         };
+        let (inperm, outperm) = (public(&inperm), public(&outperm));
+        let store_in = !is_null_perm(&inperm, nout);
+        let store_out = !is_null_perm(&outperm, nin);
+        let ngone = imap2 - imap1;
+        let unit = !store_in && !store_out && nin == nout;
 
-        // C's final tests (permmap.c:1375-1395): when a stored array is still
-        // needed, compare it element-wise against the rebuilt one — any
-        // difference (a re-routed bad reference or a renumbered constant) is
-        // itself a simplification.
-        let simpler = eff_inv
-            || (out_is_copy && !nullperm_out)
-            || (in_is_copy && !nullperm_in)
-            || (!in_is_copy && in_norm != *eff_in)
-            || (!out_is_copy && out_norm != *eff_out);
-
+        // C compares the arrays in its internal encoding (permmap.c:1418-1431),
+        // in which a public 0 and a public `nother + 1` are both the bad index
+        // `nother` (permmap.c `astInitPermMap` and `Load`), so the comparison
+        // is made after the same conversion.
+        let internal = |perm: &[i64], nother: usize| -> Vec<i64> {
+            perm.iter().map(|&p| internal_index(p, nother)).collect()
+        };
+        let (nominee, where_inv, _) = &list[where_];
+        let simpler = ngone > 0 || unit || *where_inv || {
+            let pm = nominee.as_any().downcast_ref::<PermMap>()?;
+            let null_in = pm.in_is_copy || strict_null_perm(&pm.inperm, pm.outperm.len());
+            let null_out = pm.out_is_copy || strict_null_perm(&pm.outperm, pm.inperm.len());
+            (!store_in && !null_in)
+                || (!store_out && !null_out)
+                || (store_in
+                    && !pm.in_is_copy
+                    && internal(&inperm, nout) != internal(&pm.inperm, nout))
+                || (store_out
+                    && !pm.out_is_copy
+                    && internal(&outperm, nin) != internal(&pm.outperm, nin))
+        };
         if !simpler {
             return None;
         }
-
+        if unit {
+            return Some(Box::new(UnitMap::within_limit(nin)));
+        }
         Some(Box::new(PermMap {
-            outperm: out_norm,
-            inperm: in_norm,
-            constants: new_consts,
+            outperm,
+            inperm,
+            constants: con,
             inverted: false,
             simplified: SimplifiedRecord::default(),
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
-            out_is_copy,
-            in_is_copy,
-            perm_split: self.perm_split,
+            out_is_copy: !store_out,
+            in_is_copy: !store_in,
+            perm_split: None,
         }))
     }
 
     pub(crate) fn constants(&self) -> &[f64] {
         &self.constants
-    }
-
-    /// Rebuild the effective permutation arrays and a compacted constants
-    /// pool, mirroring the accumulation C `permmap.c::MapMerge` performs when
-    /// it reconstructs a nominated PermMap (permmap.c:1065-1094).
-    ///
-    /// The inverse array is walked first, then the forward array (C fills
-    /// `inperm` on the `back == 0` pass before `outperm`). A negative entry
-    /// whose referenced constant is absent (no constants array) or equal to
-    /// `AST__BAD` becomes the plain bad marker `0`; every other referenced
-    /// constant is appended to a fresh pool — deduplicated by exact equality
-    /// (C: `con[ icon ] == constant`) — and the entry renumbered to reference
-    /// the compacted pool. Constants never referenced by either array are
-    /// dropped.
-    ///
-    /// Returns `(inperm, outperm, constants)` for the rebuilt PermMap.
-    fn rebuild_perms(
-        &self,
-        eff_inperm: &[i64],
-        eff_outperm: &[i64],
-    ) -> (Vec<i64>, Vec<i64>, Vec<f64>) {
-        let mut pool: Vec<f64> = Vec::new();
-        let mut remap = |perm: &[i64]| -> Vec<i64> {
-            perm.iter()
-                .map(|&p| {
-                    if p >= 0 {
-                        return p;
-                    }
-                    let cidx = (-p - 1) as usize;
-                    match self.constants.get(cidx) {
-                        Some(&c) if c != BAD_VALUE => {
-                            let k = pool.iter().position(|&e| e == c).unwrap_or_else(|| {
-                                pool.push(c);
-                                pool.len() - 1
-                            });
-                            -((k + 1) as i64)
-                        }
-                        _ => 0,
-                    }
-                })
-                .collect()
-        };
-        let inperm = remap(eff_inperm);
-        let outperm = remap(eff_outperm);
-        (inperm, outperm, pool)
     }
 
     /// Which strategy [`Mapping::map_split`] uses to split the PermMap.
@@ -454,8 +498,9 @@ impl PermMap {
             // NULL-constants path uses AST__BAD for any negative entry, so
             // an out-of-range constant index resolves to BAD here too.
             if p > 0 && ((p as usize) - 1) < ncoord_in {
+                // An infinite input is copied, as C copies it; NaN is bad.
                 for (o, &v) in o.iter_mut().zip(pts.axis((p as usize) - 1)) {
-                    *o = if is_bad(v) { BAD_VALUE } else { v };
+                    *o = if v.is_nan() { BAD_VALUE } else { v };
                 }
             } else if p < 0 {
                 o.fill(
@@ -522,26 +567,21 @@ fn is_null_perm(perm: &[i64], max: usize) -> bool {
 /// matches C's strict test on the raw stored array, which is used only to
 /// decide whether dropping an array counts as a *new* simplification.
 fn strict_null_perm(perm: &[i64], nother: usize) -> bool {
-    perm.iter().enumerate().all(|(i, &p)| {
-        let internal = match p {
-            0 => nother as i64,
-            p if p > 0 => p - 1,
-            p => p,
-        };
-        internal == i as i64
-    })
+    perm.iter()
+        .enumerate()
+        .all(|(i, &p)| internal_index(p, nother) == i as i64)
 }
 
-/// Add a constant value to the pool, deduplicating via `ast_equal`.
-/// Returns the 0-based index of the (possibly pre-existing) entry.
-fn add_constant(constants: &mut Vec<f64>, val: f64) -> usize {
-    for (i, &existing) in constants.iter().enumerate() {
-        if ast_equal(existing, val) {
-            return i;
-        }
+/// The value C stores for the public permutation entry `p` of a PermMap
+/// whose other side has `nother` coordinates (permmap.c `astInitPermMap` and
+/// `Load`): 0, which is bad, becomes the index `nother`, which does not
+/// exist; a coordinate becomes 0-based; a constant reference is kept.
+fn internal_index(p: i64, nother: usize) -> i64 {
+    match p {
+        0 => nother as i64,
+        p if p > 0 => p - 1,
+        p => p,
     }
-    constants.push(val);
-    constants.len() - 1
 }
 
 /// The constant a negative permutation entry `p` names, or `None` when
@@ -550,72 +590,6 @@ fn named_constant(constants: &[f64], p: i64) -> Option<f64> {
     usize::try_from(-(p + 1))
         .ok()
         .and_then(|i| constants.get(i).copied())
-}
-
-/// Compose two permutation arrays in series (first then second).
-///
-/// For each element `p2` in `second_perm`:
-/// - If `p2 == 0`: result is 0 (BAD).
-/// - If `p2 < 0`: result references a constant from `second_constants`.
-/// - If `p2 > 0`: look up `first_perm[p2-1]`:
-///   - 0 → BAD propagates.
-///   - < 0 → result references a constant from `first_constants`.
-///   - > 0 → pass through that input coordinate.
-///
-/// Returns the composed permutation and its own constant pool (indices
-/// into which are encoded as negative values in the result perm).
-fn compose_perms(
-    first_perm: &[i64],
-    second_perm: &[i64],
-    first_constants: &[f64],
-    second_constants: &[f64],
-) -> (Vec<i64>, Vec<f64>) {
-    let mut result_perm = Vec::with_capacity(second_perm.len());
-    let mut result_constants: Vec<f64> = Vec::new();
-
-    for &p2 in second_perm {
-        if p2 == 0 {
-            // BAD
-            result_perm.push(0);
-        } else if p2 < 0 {
-            // Constant from second, or bad if there is no such constant.
-            match named_constant(second_constants, p2) {
-                Some(val) => {
-                    let idx = add_constant(&mut result_constants, val);
-                    result_perm.push(-((idx + 1) as i64));
-                }
-                None => result_perm.push(0),
-            }
-        } else {
-            // p2 > 0: look up in first_perm
-            let first_idx = (p2 - 1) as usize;
-            if first_idx >= first_perm.len() {
-                // Out of range in first — treat as BAD
-                result_perm.push(0);
-            } else {
-                let p1 = first_perm[first_idx];
-                if p1 == 0 {
-                    // BAD propagates
-                    result_perm.push(0);
-                } else if p1 < 0 {
-                    // Constant from first, or bad if there is no such
-                    // constant.
-                    match named_constant(first_constants, p1) {
-                        Some(val) => {
-                            let idx = add_constant(&mut result_constants, val);
-                            result_perm.push(-((idx + 1) as i64));
-                        }
-                        None => result_perm.push(0),
-                    }
-                } else {
-                    // Pass through input coordinate
-                    result_perm.push(p1);
-                }
-            }
-        }
-    }
-
-    (result_perm, result_constants)
 }
 
 impl Mapping for PermMap {
@@ -711,11 +685,12 @@ impl Mapping for PermMap {
         } else {
             self.inperm.as_slice()
         };
-        // Convert any BAD_VALUE constants to NaN once at the start.
+        // Convert any BAD_VALUE constants to NaN once at the start; an
+        // infinite constant is a number, as in `transform_into`.
         let constants_nan: Vec<f64> = self
             .constants
             .iter()
-            .map(|&c| if is_bad(c) { f64::NAN } else { c })
+            .map(|&c| if c == BAD_VALUE { f64::NAN } else { c })
             .collect();
         let ncoord_in = pts.ncoord();
         let n = pts.npoint();
@@ -926,97 +901,15 @@ impl Mapping for PermMap {
         self_inv: bool,
         other_inv: bool,
     ) -> Option<DynMapping> {
+        // A PermMap's merges with the PermMaps and UnitMaps beside it, in
+        // series or in parallel, are made by its own `map_merge`
+        // (`simplify::perm_map_merge`, C's `MapMerge`). What is left here is
+        // asked by the merges of other classes, in series only: the
+        // reverse attempt of `simplify::default_map_merge` when a MatrixMap,
+        // WinMap, ShiftMap or ZoomMap nominee has a PermMap after it, and the
+        // WcsMap swaps of `simplify`.
         if !series {
-            // Parallel merge: two PermMaps operating on disjoint coordinate
-            // ranges combine into a single larger PermMap with offset-adjusted
-            // indices. Also handles UnitMap as an identity PermMap.
-            let other_perm: std::borrow::Cow<'_, PermMap>;
-            if let Some(pm) = other.as_any().downcast_ref::<PermMap>() {
-                other_perm = std::borrow::Cow::Borrowed(pm);
-            } else {
-                let um = other.as_any().downcast_ref::<UnitMap>()?;
-                let n = um.nin();
-                let identity: Vec<i64> = (1..=n as i64).collect();
-                let pm = PermMap::new(&identity, &identity, &[]).ok()?;
-                other_perm = std::borrow::Cow::Owned(pm);
-            }
-            let other_perm = other_perm.as_ref();
-
-            let self_outperm = if self_inv {
-                &self.inperm
-            } else {
-                &self.outperm
-            };
-            let self_inperm = if self_inv {
-                &self.outperm
-            } else {
-                &self.inperm
-            };
-            let other_outperm = if other_inv {
-                &other_perm.inperm
-            } else {
-                &other_perm.outperm
-            };
-            let other_inperm = if other_inv {
-                &other_perm.outperm
-            } else {
-                &other_perm.inperm
-            };
-
-            let n1_in = self_inperm.len();
-            let n1_out = self_outperm.len();
-
-            let mut merged_constants: Vec<f64> = Vec::new();
-
-            // Build combined outperm.
-            let mut new_outperm: Vec<i64> = Vec::new();
-            for &p in self_outperm {
-                if p > 0 {
-                    new_outperm.push(p);
-                } else if let Some(val) = named_constant(&self.constants, p) {
-                    let idx = add_constant(&mut merged_constants, val);
-                    new_outperm.push(-((idx + 1) as i64));
-                } else {
-                    new_outperm.push(0);
-                }
-            }
-            for &p in other_outperm {
-                if p > 0 {
-                    new_outperm.push(p + n1_in as i64); // offset by first's input count
-                } else if let Some(val) = named_constant(&other_perm.constants, p) {
-                    let idx = add_constant(&mut merged_constants, val);
-                    new_outperm.push(-((idx + 1) as i64));
-                } else {
-                    new_outperm.push(0);
-                }
-            }
-
-            // Build combined inperm.
-            let mut new_inperm: Vec<i64> = Vec::new();
-            for &p in self_inperm {
-                if p > 0 {
-                    new_inperm.push(p);
-                } else if let Some(val) = named_constant(&self.constants, p) {
-                    let idx = add_constant(&mut merged_constants, val);
-                    new_inperm.push(-((idx + 1) as i64));
-                } else {
-                    new_inperm.push(0);
-                }
-            }
-            for &p in other_inperm {
-                if p > 0 {
-                    new_inperm.push(p + n1_out as i64); // offset by first's output count
-                } else if let Some(val) = named_constant(&other_perm.constants, p) {
-                    let idx = add_constant(&mut merged_constants, val);
-                    new_inperm.push(-((idx + 1) as i64));
-                } else {
-                    new_inperm.push(0);
-                }
-            }
-
-            return PermMap::new(&new_inperm, &new_outperm, &merged_constants)
-                .ok()
-                .map(|pm| Box::new(pm) as DynMapping);
+            return None;
         }
 
         // PermMap + MatrixMap → MatrixMap.
@@ -1087,34 +980,6 @@ impl Mapping for PermMap {
                 .map(|m| Box::new(m) as DynMapping);
         }
 
-        // Handle UnitMap: composing with identity produces a fresh PermMap
-        // with copy flags set for identity arrays (matches C behavior where
-        // MapMerge creates a PermMap with NULL for identity arrays).
-        if other.as_any().is::<UnitMap>() {
-            let eff_outperm = if self_inv {
-                &self.inperm
-            } else {
-                &self.outperm
-            };
-            let eff_inperm = if self_inv {
-                &self.outperm
-            } else {
-                &self.inperm
-            };
-            let out_is_identity = eff_outperm
-                .iter()
-                .enumerate()
-                .all(|(i, &p)| p == (i as i64 + 1));
-            let in_is_identity = eff_inperm
-                .iter()
-                .enumerate()
-                .all(|(i, &p)| p == (i as i64 + 1));
-            let mut result = PermMap::new(eff_inperm, eff_outperm, &self.constants).ok()?;
-            result.out_is_copy = out_is_identity;
-            result.in_is_copy = in_is_identity;
-            return Some(Box::new(result));
-        }
-
         // Handle linear mapping (WinMap, ShiftMap, ZoomMap, diagonal MatrixMap):
         // PermMap ; Linear can be simplified when the linear transform on
         // constant-injected axes can be folded into the PermMap constants,
@@ -1171,107 +1036,7 @@ impl Mapping for PermMap {
             return None;
         }
 
-        let other_perm = other.as_any().downcast_ref::<PermMap>()?;
-
-        // Determine effective forward/inverse permutations based on
-        // invert flags.  A non-inverted PermMap uses outperm for forward
-        // and inperm for inverse; an inverted one swaps them.
-        let self_eff_outperm = if self_inv {
-            &self.inperm
-        } else {
-            &self.outperm
-        };
-        let self_eff_inperm = if self_inv {
-            &self.outperm
-        } else {
-            &self.inperm
-        };
-        let other_eff_outperm = if other_inv {
-            &other_perm.inperm
-        } else {
-            &other_perm.outperm
-        };
-        let other_eff_inperm = if other_inv {
-            &other_perm.outperm
-        } else {
-            &other_perm.inperm
-        };
-
-        // Compose forward: self then other.
-        let (fwd_perm, fwd_consts) = compose_perms(
-            self_eff_outperm,
-            other_eff_outperm,
-            &self.constants,
-            &other_perm.constants,
-        );
-
-        // Compose inverse: other_inv then self_inv (inverse of A then B
-        // is B_inv then A_inv).
-        let (inv_perm, inv_consts) = compose_perms(
-            other_eff_inperm,
-            self_eff_inperm,
-            &other_perm.constants,
-            &self.constants,
-        );
-
-        // Merge constant pools from both compositions.
-        let mut merged_constants: Vec<f64> = Vec::new();
-
-        // Remap forward perm constant references into the merged pool.
-        let fwd_perm_merged: Vec<i64> = fwd_perm
-            .iter()
-            .map(|&p| {
-                if p < 0 {
-                    let val = fwd_consts[(-p - 1) as usize];
-                    let idx = add_constant(&mut merged_constants, val);
-                    -((idx + 1) as i64)
-                } else {
-                    p
-                }
-            })
-            .collect();
-
-        // Remap inverse perm constant references into the merged pool.
-        let inv_perm_merged: Vec<i64> = inv_perm
-            .iter()
-            .map(|&p| {
-                if p < 0 {
-                    let val = inv_consts[(-p - 1) as usize];
-                    let idx = add_constant(&mut merged_constants, val);
-                    -((idx + 1) as i64)
-                } else {
-                    p
-                }
-            })
-            .collect();
-
-        // Check if result is identity: all outperm[i] == i+1, no BAD,
-        // same nin/nout, and inperm is also identity.
-        let nout = fwd_perm_merged.len();
-        let nin = inv_perm_merged.len();
-        let fwd_is_identity = nout == nin
-            && fwd_perm_merged
-                .iter()
-                .enumerate()
-                .all(|(i, &p)| p == (i as i64 + 1));
-        let inv_is_identity = inv_perm_merged
-            .iter()
-            .enumerate()
-            .all(|(i, &p)| p == (i as i64 + 1));
-
-        if fwd_is_identity && inv_is_identity {
-            Some(Box::new(UnitMap::within_limit(nin)))
-        } else {
-            // Build a new PermMap.  The constructor validates the arrays.
-            match PermMap::new(&inv_perm_merged, &fwd_perm_merged, &merged_constants) {
-                Ok(mut pm) => {
-                    pm.out_is_copy = fwd_is_identity;
-                    pm.in_is_copy = inv_is_identity;
-                    Some(Box::new(pm))
-                }
-                Err(_) => None,
-            }
-        }
+        None
     }
 
     fn equal(&self, other: &dyn Mapping) -> bool {
@@ -1510,7 +1275,9 @@ impl Serializable for PermMap {
         }
 
         // Constants. A bad constant is written unset, so it reads back as
-        // the bad default (permmap.c Dump and Load).
+        // the bad default (permmap.c Dump and Load). Any other value is a
+        // number, an infinite one included: it is written as `inf` or
+        // `-inf`, which the Native reader refuses, as C's does.
         if self.constants.is_empty() {
             nconst = 0;
         }
@@ -1518,7 +1285,7 @@ impl Serializable for PermMap {
         for (i, &c) in self.constants.iter().take(nconst as usize).enumerate() {
             let key = format!("Con{}", i + 1);
             let comment = format!("Constant number {}", i + 1);
-            if is_bad(c) {
+            if c == BAD_VALUE {
                 node.push_unset(&key, NodeValue::String("<bad>".to_string()), Some(comment));
             } else {
                 node.push_double(&key, c, Some(comment));
@@ -1640,5 +1407,67 @@ impl Serializable for PermMap {
             m.set_perm_split(value);
         }
         Ok(m)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::constants::BAD_VALUE;
+
+    /// The inverse of `map` at the one point `outputs`.
+    fn inverse_at(map: &dyn Mapping, outputs: &[f64]) -> Vec<f64> {
+        let cols: Vec<&[f64]> = outputs.iter().map(std::slice::from_ref).collect();
+        let pts = PointSet::from_columns(&cols).unwrap();
+        let back = map.transform(&pts, false).unwrap();
+        (0..back.ncoord()).map(|i| back.axis(i)[0]).collect()
+    }
+
+    /// A PermMap of one input and one output, the output the constant 7.5
+    /// and the input fed from `inperm`.
+    fn constant(inperm: i64) -> DynMapping {
+        Box::new(PermMap::new(&[inperm], &[-1], &[7.5]).unwrap())
+    }
+
+    /// A UnitMap to the left of a PermMap in parallel is merged with it, as
+    /// C's MapMerge merges the run of PermMaps and UnitMaps on both sides of
+    /// the nominated PermMap.
+    #[test]
+    fn a_unitmap_left_of_a_permmap_in_parallel_is_merged() {
+        let map = CmpMap::new(
+            Box::new(UnitMap::new(1).unwrap()),
+            constant(0),
+            Composition::Parallel,
+        )
+        .unwrap();
+        let simp = (&map as &dyn Mapping).simplify().unwrap();
+        let pm = simp
+            .as_any()
+            .downcast_ref::<PermMap>()
+            .expect("one PermMap");
+        assert_eq!(pm.outperm, [1, -1]);
+        assert_eq!(pm.inperm, [1, 0]);
+        assert_eq!(pm.constants, [7.5]);
+    }
+
+    /// An index naming no coordinate of its own PermMap stays bad when the
+    /// PermMap is merged in parallel, rather than being offset onto a
+    /// coordinate of another (C's `p < ncoord_out`, permmap.c:1289).
+    #[test]
+    fn an_index_beyond_its_permmap_stays_bad_merged_in_parallel() {
+        // The constant's input is fed from output 3, which it does not have;
+        // merged before a UnitMap of two axes, output 3 exists.
+        let map = CmpMap::new(
+            constant(3),
+            Box::new(UnitMap::new(2).unwrap()),
+            Composition::Parallel,
+        )
+        .unwrap();
+        let simp = (&map as &dyn Mapping).simplify().unwrap();
+        assert!(simp.as_any().is::<PermMap>());
+        let back = inverse_at(simp.as_ref(), &[1.0, 2.0, 3.0]);
+        assert_eq!(back, [BAD_VALUE, 2.0, 3.0]);
+        let unmerged = inverse_at(&map, &[1.0, 2.0, 3.0]);
+        assert_eq!(unmerged, back);
     }
 }

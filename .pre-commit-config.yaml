@@ -22,6 +22,7 @@ exclude: |
     crates/starlink-ast/tests/fixtures/.*|
     crates/starlink-ast/tests/regressions/.*|
     crates/starlink-ast/tests/yamlchan_read_oracle/.*|
+    crates/starlink-ast/tests/yamlchan_write_oracle/.*|
     fuzz/open/.*|
     crates/ast-plotter-wasm/tests/fixtures/.*|
     reference/.*

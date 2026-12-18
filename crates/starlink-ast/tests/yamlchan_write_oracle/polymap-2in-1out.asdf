@@ -1,0 +1,11 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+transform: !transform/polynomial-1.2.0
+  coefficients: !core/ndarray-1.0.0
+    data:
+    - [1.0, 0.0, 3.0]
+    - [2.0, 0.0, 0.0]
+    - [0.0, 0.25, 0.0]
+...

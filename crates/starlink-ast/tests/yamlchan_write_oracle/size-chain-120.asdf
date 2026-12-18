@@ -1,0 +1,494 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: pixel
+      naxes: 1
+    transform: !transform/compose-1.2.0
+      forward:
+      - !transform/compose-1.2.0
+        forward:
+        - !transform/compose-1.2.0
+          forward:
+          - !transform/compose-1.2.0
+            forward:
+            - !transform/compose-1.2.0
+              forward:
+              - !transform/compose-1.2.0
+                forward:
+                - !transform/compose-1.2.0
+                  forward:
+                  - !transform/compose-1.2.0
+                    forward:
+                    - !transform/compose-1.2.0
+                      forward:
+                      - !transform/compose-1.2.0
+                        forward:
+                        - !transform/compose-1.2.0
+                          forward:
+                          - !transform/compose-1.2.0
+                            forward:
+                            - !transform/compose-1.2.0
+                              forward:
+                              - !transform/compose-1.2.0
+                                forward:
+                                - !transform/compose-1.2.0
+                                  forward:
+                                  - !transform/compose-1.2.0
+                                    forward:
+                                    - !transform/compose-1.2.0
+                                      forward:
+                                      - !transform/compose-1.2.0
+                                        forward:
+                                        - !transform/compose-1.2.0
+                                          forward:
+                                          - !transform/compose-1.2.0
+                                            forward:
+                                            - !transform/compose-1.2.0
+                                              forward:
+                                              - !transform/compose-1.2.0
+                                                forward:
+                                                - !transform/compose-1.2.0
+                                                  forward:
+                                                  - !transform/compose-1.2.0
+                                                    forward:
+                                                    - !transform/compose-1.2.0
+                                                      forward:
+                                                      - !transform/compose-1.2.0
+                                                        forward:
+                                                        - !transform/compose-1.2.0
+                                                          forward:
+                                                          - !transform/compose-1.2.0
+                                                            forward:
+                                                            - !transform/compose-1.2.0
+                                                              forward:
+                                                              - !transform/compose-1.2.0
+                                                                forward:
+                                                                - !transform/compose-1.2.0
+                                                                  forward:
+                                                                  - !transform/compose-1.2.0
+                                                                    forward:
+                                                                    - !transform/compose-1.2.0
+                                                                      forward:
+                                                                      - !transform/compose-1.2.0
+                                                                        forward:
+                                                                        - !transform/compose-1.2.0
+                                                                          forward:
+                                                                          - !transform/compose-1.2.0
+                                                                            forward:
+                                                                            - !transform/compose-1.2.0
+                                                                              forward:
+                                                                              - !transform/compose-1.2.0
+                                                                                forward:
+                                                                                - !transform/compose-1.2.0
+                                                                                  forward:
+                                                                                  - !transform/compose-1.2.0
+                                                                                    forward:
+                                                                                    - !transform/compose-1.2.0
+                                                                                      forward:
+                                                                                      - !transform/compose-1.2.0
+                                                                                        forward:
+                                                                                        - !transform/compose-1.2.0
+                                                                                          forward:
+                                                                                          - !transform/compose-1.2.0
+                                                                                            forward:
+                                                                                            - !transform/compose-1.2.0
+                                                                                              forward:
+                                                                                              - !transform/compose-1.2.0
+                                                                                                forward:
+                                                                                                - !transform/compose-1.2.0
+                                                                                                  forward:
+                                                                                                  - !transform/compose-1.2.0
+                                                                                                    forward:
+                                                                                                    - !transform/compose-1.2.0
+                                                                                                      forward:
+                                                                                                      - !transform/compose-1.2.0
+                                                                                                        forward:
+                                                                                                        - !transform/compose-1.2.0
+                                                                                                          forward:
+                                                                                                          - !transform/compose-1.2.0
+                                                                                                            forward:
+                                                                                                            - !transform/compose-1.2.0
+                                                                                                              forward:
+                                                                                                              - !transform/compose-1.2.0
+                                                                                                                forward:
+                                                                                                                - !transform/compose-1.2.0
+                                                                                                                  forward:
+                                                                                                                  - !transform/compose-1.2.0
+                                                                                                                    forward:
+                                                                                                                    - !transform/compose-1.2.0
+                                                                                                                      forward:
+                                                                                                                      - !transform/compose-1.2.0
+                                                                                                                        forward:
+                                                                                                                        - !transform/compose-1.2.0
+                                                                                                                          forward:
+                                                                                                                          - !transform/compose-1.2.0
+                                                                                                                            forward:
+                                                                                                                            - !transform/compose-1.2.0
+                                                                                                                              forward:
+                                                                                                                              - !transform/compose-1.2.0
+                                                                                                                                forward:
+                                                                                                                                - !transform/compose-1.2.0
+                                                                                                                                  forward:
+                                                                                                                                  - !transform/compose-1.2.0
+                                                                                                                                    forward:
+                                                                                                                                    - !transform/compose-1.2.0
+                                                                                                                                      forward:
+                                                                                                                                      - !transform/compose-1.2.0
+                                                                                                                                        forward:
+                                                                                                                                        - !transform/compose-1.2.0
+                                                                                                                                          forward:
+                                                                                                                                          - !transform/compose-1.2.0
+                                                                                                                                            forward:
+                                                                                                                                            - !transform/compose-1.2.0
+                                                                                                                                              forward:
+                                                                                                                                              - !transform/compose-1.2.0
+                                                                                                                                                forward:
+                                                                                                                                                - !transform/compose-1.2.0
+                                                                                                                                                  forward:
+                                                                                                                                                  - !transform/compose-1.2.0
+                                                                                                                                                    forward:
+                                                                                                                                                    - !transform/compose-1.2.0
+                                                                                                                                                      forward:
+                                                                                                                                                      - !transform/compose-1.2.0
+                                                                                                                                                        forward:
+                                                                                                                                                        - !transform/compose-1.2.0
+                                                                                                                                                          forward:
+                                                                                                                                                          - !transform/compose-1.2.0
+                                                                                                                                                            forward:
+                                                                                                                                                            - !transform/compose-1.2.0
+                                                                                                                                                              forward:
+                                                                                                                                                              - !transform/compose-1.2.0
+                                                                                                                                                                forward:
+                                                                                                                                                                - !transform/compose-1.2.0
+                                                                                                                                                                  forward:
+                                                                                                                                                                  - !transform/compose-1.2.0
+                                                                                                                                                                    forward:
+                                                                                                                                                                    - !transform/compose-1.2.0
+                                                                                                                                                                      forward:
+                                                                                                                                                                      - !transform/compose-1.2.0
+                                                                                                                                                                        forward:
+                                                                                                                                                                        - !transform/compose-1.2.0
+                                                                                                                                                                          forward:
+                                                                                                                                                                          - !transform/compose-1.2.0
+                                                                                                                                                                            forward:
+                                                                                                                                                                            - !transform/compose-1.2.0
+                                                                                                                                                                              forward:
+                                                                                                                                                                              - !transform/compose-1.2.0
+                                                                                                                                                                                forward:
+                                                                                                                                                                                - !transform/compose-1.2.0
+                                                                                                                                                                                  forward:
+                                                                                                                                                                                  - !transform/compose-1.2.0
+                                                                                                                                                                                    forward:
+                                                                                                                                                                                    - !transform/compose-1.2.0
+                                                                                                                                                                                      forward:
+                                                                                                                                                                                      - !transform/compose-1.2.0
+                                                                                                                                                                                        forward:
+                                                                                                                                                                                        - !transform/compose-1.2.0
+                                                                                                                                                                                          forward:
+                                                                                                                                                                                          - !transform/compose-1.2.0
+                                                                                                                                                                                            forward:
+                                                                                                                                                                                            - !transform/compose-1.2.0
+                                                                                                                                                                                              forward:
+                                                                                                                                                                                              - !transform/compose-1.2.0
+                                                                                                                                                                                                forward:
+                                                                                                                                                                                                - !transform/compose-1.2.0
+                                                                                                                                                                                                  forward:
+                                                                                                                                                                                                  - !transform/compose-1.2.0
+                                                                                                                                                                                                    forward:
+                                                                                                                                                                                                    - !transform/compose-1.2.0
+                                                                                                                                                                                                      forward:
+                                                                                                                                                                                                      - !transform/compose-1.2.0
+                                                                                                                                                                                                        forward:
+                                                                                                                                                                                                        - !transform/compose-1.2.0
+                                                                                                                                                                                                          forward:
+                                                                                                                                                                                                          - !transform/compose-1.2.0
+                                                                                                                                                                                                            forward:
+                                                                                                                                                                                                            - !transform/compose-1.2.0
+                                                                                                                                                                                                              forward:
+                                                                                                                                                                                                              - !transform/compose-1.2.0
+                                                                                                                                                                                                                forward:
+                                                                                                                                                                                                                - !transform/compose-1.2.0
+                                                                                                                                                                                                                  forward:
+                                                                                                                                                                                                                  - !transform/compose-1.2.0
+                                                                                                                                                                                                                    forward:
+                                                                                                                                                                                                                    - !transform/compose-1.2.0
+                                                                                                                                                                                                                      forward:
+                                                                                                                                                                                                                      - !transform/compose-1.2.0
+                                                                                                                                                                                                                        forward:
+                                                                                                                                                                                                                        - !transform/compose-1.2.0
+                                                                                                                                                                                                                          forward:
+                                                                                                                                                                                                                          - !transform/compose-1.2.0
+                                                                                                                                                                                                                            forward:
+                                                                                                                                                                                                                            - !transform/compose-1.2.0
+                                                                                                                                                                                                                              forward:
+                                                                                                                                                                                                                              - !transform/compose-1.2.0
+                                                                                                                                                                                                                                forward:
+                                                                                                                                                                                                                                - !transform/compose-1.2.0
+                                                                                                                                                                                                                                  forward:
+                                                                                                                                                                                                                                  - !transform/compose-1.2.0
+                                                                                                                                                                                                                                    forward:
+                                                                                                                                                                                                                                    - !transform/compose-1.2.0
+                                                                                                                                                                                                                                      forward:
+                                                                                                                                                                                                                                      - !transform/compose-1.2.0
+                                                                                                                                                                                                                                        forward:
+                                                                                                                                                                                                                                        - !transform/compose-1.2.0
+                                                                                                                                                                                                                                          forward:
+                                                                                                                                                                                                                                          - !transform/compose-1.2.0
+                                                                                                                                                                                                                                            forward:
+                                                                                                                                                                                                                                            - !transform/compose-1.2.0
+                                                                                                                                                                                                                                              forward:
+                                                                                                                                                                                                                                              - !transform/compose-1.2.0
+                                                                                                                                                                                                                                                forward:
+                                                                                                                                                                                                                                                - !transform/compose-1.2.0
+                                                                                                                                                                                                                                                  forward:
+                                                                                                                                                                                                                                                  - !transform/shift-1.2.0
+                                                                                                                                                                                                                                                    offset: 0.5
+                                                                                                                                                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                                                                                                                                                    factor: 3.0
+                                                                                                                                                                                                                                                - !transform/shift-1.2.0
+                                                                                                                                                                                                                                                  offset: 2.5
+                                                                                                                                                                                                                                              - !transform/scale-1.2.0
+                                                                                                                                                                                                                                                factor: 5.0
+                                                                                                                                                                                                                                            - !transform/shift-1.2.0
+                                                                                                                                                                                                                                              offset: 4.5
+                                                                                                                                                                                                                                          - !transform/scale-1.2.0
+                                                                                                                                                                                                                                            factor: 7.0
+                                                                                                                                                                                                                                        - !transform/shift-1.2.0
+                                                                                                                                                                                                                                          offset: 6.5
+                                                                                                                                                                                                                                      - !transform/scale-1.2.0
+                                                                                                                                                                                                                                        factor: 9.0
+                                                                                                                                                                                                                                    - !transform/shift-1.2.0
+                                                                                                                                                                                                                                      offset: 8.5
+                                                                                                                                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                                                                                                                                    factor: 11.0
+                                                                                                                                                                                                                                - !transform/shift-1.2.0
+                                                                                                                                                                                                                                  offset: 10.5
+                                                                                                                                                                                                                              - !transform/scale-1.2.0
+                                                                                                                                                                                                                                factor: 13.0
+                                                                                                                                                                                                                            - !transform/shift-1.2.0
+                                                                                                                                                                                                                              offset: 12.5
+                                                                                                                                                                                                                          - !transform/scale-1.2.0
+                                                                                                                                                                                                                            factor: 15.0
+                                                                                                                                                                                                                        - !transform/shift-1.2.0
+                                                                                                                                                                                                                          offset: 14.5
+                                                                                                                                                                                                                      - !transform/scale-1.2.0
+                                                                                                                                                                                                                        factor: 17.0
+                                                                                                                                                                                                                    - !transform/shift-1.2.0
+                                                                                                                                                                                                                      offset: 16.5
+                                                                                                                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                                                                                                                    factor: 19.0
+                                                                                                                                                                                                                - !transform/shift-1.2.0
+                                                                                                                                                                                                                  offset: 18.5
+                                                                                                                                                                                                              - !transform/scale-1.2.0
+                                                                                                                                                                                                                factor: 21.0
+                                                                                                                                                                                                            - !transform/shift-1.2.0
+                                                                                                                                                                                                              offset: 20.5
+                                                                                                                                                                                                          - !transform/scale-1.2.0
+                                                                                                                                                                                                            factor: 23.0
+                                                                                                                                                                                                        - !transform/shift-1.2.0
+                                                                                                                                                                                                          offset: 22.5
+                                                                                                                                                                                                      - !transform/scale-1.2.0
+                                                                                                                                                                                                        factor: 25.0
+                                                                                                                                                                                                    - !transform/shift-1.2.0
+                                                                                                                                                                                                      offset: 24.5
+                                                                                                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                                                                                                    factor: 27.0
+                                                                                                                                                                                                - !transform/shift-1.2.0
+                                                                                                                                                                                                  offset: 26.5
+                                                                                                                                                                                              - !transform/scale-1.2.0
+                                                                                                                                                                                                factor: 29.0
+                                                                                                                                                                                            - !transform/shift-1.2.0
+                                                                                                                                                                                              offset: 28.5
+                                                                                                                                                                                          - !transform/scale-1.2.0
+                                                                                                                                                                                            factor: 31.0
+                                                                                                                                                                                        - !transform/shift-1.2.0
+                                                                                                                                                                                          offset: 30.5
+                                                                                                                                                                                      - !transform/scale-1.2.0
+                                                                                                                                                                                        factor: 33.0
+                                                                                                                                                                                    - !transform/shift-1.2.0
+                                                                                                                                                                                      offset: 32.5
+                                                                                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                                                                                    factor: 35.0
+                                                                                                                                                                                - !transform/shift-1.2.0
+                                                                                                                                                                                  offset: 34.5
+                                                                                                                                                                              - !transform/scale-1.2.0
+                                                                                                                                                                                factor: 37.0
+                                                                                                                                                                            - !transform/shift-1.2.0
+                                                                                                                                                                              offset: 36.5
+                                                                                                                                                                          - !transform/scale-1.2.0
+                                                                                                                                                                            factor: 39.0
+                                                                                                                                                                        - !transform/shift-1.2.0
+                                                                                                                                                                          offset: 38.5
+                                                                                                                                                                      - !transform/scale-1.2.0
+                                                                                                                                                                        factor: 41.0
+                                                                                                                                                                    - !transform/shift-1.2.0
+                                                                                                                                                                      offset: 40.5
+                                                                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                                                                    factor: 43.0
+                                                                                                                                                                - !transform/shift-1.2.0
+                                                                                                                                                                  offset: 42.5
+                                                                                                                                                              - !transform/scale-1.2.0
+                                                                                                                                                                factor: 45.0
+                                                                                                                                                            - !transform/shift-1.2.0
+                                                                                                                                                              offset: 44.5
+                                                                                                                                                          - !transform/scale-1.2.0
+                                                                                                                                                            factor: 47.0
+                                                                                                                                                        - !transform/shift-1.2.0
+                                                                                                                                                          offset: 46.5
+                                                                                                                                                      - !transform/scale-1.2.0
+                                                                                                                                                        factor: 49.0
+                                                                                                                                                    - !transform/shift-1.2.0
+                                                                                                                                                      offset: 48.5
+                                                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                                                    factor: 51.0
+                                                                                                                                                - !transform/shift-1.2.0
+                                                                                                                                                  offset: 50.5
+                                                                                                                                              - !transform/scale-1.2.0
+                                                                                                                                                factor: 53.0
+                                                                                                                                            - !transform/shift-1.2.0
+                                                                                                                                              offset: 52.5
+                                                                                                                                          - !transform/scale-1.2.0
+                                                                                                                                            factor: 55.0
+                                                                                                                                        - !transform/shift-1.2.0
+                                                                                                                                          offset: 54.5
+                                                                                                                                      - !transform/scale-1.2.0
+                                                                                                                                        factor: 57.0
+                                                                                                                                    - !transform/shift-1.2.0
+                                                                                                                                      offset: 56.5
+                                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                                    factor: 59.0
+                                                                                                                                - !transform/shift-1.2.0
+                                                                                                                                  offset: 58.5
+                                                                                                                              - !transform/scale-1.2.0
+                                                                                                                                factor: 61.0
+                                                                                                                            - !transform/shift-1.2.0
+                                                                                                                              offset: 60.5
+                                                                                                                          - !transform/scale-1.2.0
+                                                                                                                            factor: 63.0
+                                                                                                                        - !transform/shift-1.2.0
+                                                                                                                          offset: 62.5
+                                                                                                                      - !transform/scale-1.2.0
+                                                                                                                        factor: 65.0
+                                                                                                                    - !transform/shift-1.2.0
+                                                                                                                      offset: 64.5
+                                                                                                                  - !transform/scale-1.2.0
+                                                                                                                    factor: 67.0
+                                                                                                                - !transform/shift-1.2.0
+                                                                                                                  offset: 66.5
+                                                                                                              - !transform/scale-1.2.0
+                                                                                                                factor: 69.0
+                                                                                                            - !transform/shift-1.2.0
+                                                                                                              offset: 68.5
+                                                                                                          - !transform/scale-1.2.0
+                                                                                                            factor: 71.0
+                                                                                                        - !transform/shift-1.2.0
+                                                                                                          offset: 70.5
+                                                                                                      - !transform/scale-1.2.0
+                                                                                                        factor: 73.0
+                                                                                                    - !transform/shift-1.2.0
+                                                                                                      offset: 72.5
+                                                                                                  - !transform/scale-1.2.0
+                                                                                                    factor: 75.0
+                                                                                                - !transform/shift-1.2.0
+                                                                                                  offset: 74.5
+                                                                                              - !transform/scale-1.2.0
+                                                                                                factor: 77.0
+                                                                                            - !transform/shift-1.2.0
+                                                                                              offset: 76.5
+                                                                                          - !transform/scale-1.2.0
+                                                                                            factor: 79.0
+                                                                                        - !transform/shift-1.2.0
+                                                                                          offset: 78.5
+                                                                                      - !transform/scale-1.2.0
+                                                                                        factor: 81.0
+                                                                                    - !transform/shift-1.2.0
+                                                                                      offset: 80.5
+                                                                                  - !transform/scale-1.2.0
+                                                                                    factor: 83.0
+                                                                                - !transform/shift-1.2.0
+                                                                                  offset: 82.5
+                                                                              - !transform/scale-1.2.0
+                                                                                factor: 85.0
+                                                                            - !transform/shift-1.2.0
+                                                                              offset: 84.5
+                                                                          - !transform/scale-1.2.0
+                                                                            factor: 87.0
+                                                                        - !transform/shift-1.2.0
+                                                                          offset: 86.5
+                                                                      - !transform/scale-1.2.0
+                                                                        factor: 89.0
+                                                                    - !transform/shift-1.2.0
+                                                                      offset: 88.5
+                                                                  - !transform/scale-1.2.0
+                                                                    factor: 91.0
+                                                                - !transform/shift-1.2.0
+                                                                  offset: 90.5
+                                                              - !transform/scale-1.2.0
+                                                                factor: 93.0
+                                                            - !transform/shift-1.2.0
+                                                              offset: 92.5
+                                                          - !transform/scale-1.2.0
+                                                            factor: 95.0
+                                                        - !transform/shift-1.2.0
+                                                          offset: 94.5
+                                                      - !transform/scale-1.2.0
+                                                        factor: 97.0
+                                                    - !transform/shift-1.2.0
+                                                      offset: 96.5
+                                                  - !transform/scale-1.2.0
+                                                    factor: 99.0
+                                                - !transform/shift-1.2.0
+                                                  offset: 98.5
+                                              - !transform/scale-1.2.0
+                                                factor: 101.0
+                                            - !transform/shift-1.2.0
+                                              offset: 100.5
+                                          - !transform/scale-1.2.0
+                                            factor: 103.0
+                                        - !transform/shift-1.2.0
+                                          offset: 102.5
+                                      - !transform/scale-1.2.0
+                                        factor: 105.0
+                                    - !transform/shift-1.2.0
+                                      offset: 104.5
+                                  - !transform/scale-1.2.0
+                                    factor: 107.0
+                                - !transform/shift-1.2.0
+                                  offset: 106.5
+                              - !transform/scale-1.2.0
+                                factor: 109.0
+                            - !transform/shift-1.2.0
+                              offset: 108.5
+                          - !transform/scale-1.2.0
+                            factor: 111.0
+                        - !transform/shift-1.2.0
+                          offset: 110.5
+                      - !transform/scale-1.2.0
+                        factor: 113.0
+                    - !transform/shift-1.2.0
+                      offset: 112.5
+                  - !transform/scale-1.2.0
+                    factor: 115.0
+                - !transform/shift-1.2.0
+                  offset: 114.5
+              - !transform/scale-1.2.0
+                factor: 117.0
+            - !transform/shift-1.2.0
+              offset: 116.5
+          - !transform/scale-1.2.0
+            factor: 119.0
+        - !transform/shift-1.2.0
+          offset: 118.5
+      - !transform/scale-1.2.0
+        factor: 121.0
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: world
+      naxes: 1
+...

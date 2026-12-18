@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/specmap.c
 Rust: crates/starlink-ast/src/mappings/specmap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -66,7 +66,7 @@ goes, and rebuild one SpecMap or a UnitMap.
 | 41 | Determine whether the replacement can be a UnitMap, which needs every step eliminated | specmap.c:2583-2587 (fn MapMerge) | specmap.rs:1490 (fn spec_map_merge) | architecture | ported |
 | 42 | Determine whether simplification is possible, on any of the four clauses | specmap.c:2588-2596 (fn MapMerge) | specmap.rs:1492 (fn spec_map_merge) | architecture | ported |
 | 43 | Do nothing more unless simplification is possible | specmap.c:2597-2599 (fn MapMerge) | specmap.rs:1493-1495 (fn spec_map_merge) | architecture | ported |
-| 44 | Create the UnitMap replacement where that is the answer | specmap.c:2600-2604 (fn MapMerge) | specmap.rs:1497-1498 (fn spec_map_merge) | architecture | ported |
+| 44 | Create the UnitMap replacement where that is the answer, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | specmap.c:2600-2604 (fn MapMerge) | specmap.rs:1497-1498 (fn spec_map_merge) | architecture | ported |
 | 45 | Otherwise create a replacement SpecMap and add each surviving step to it | specmap.c:2605-2614 (fn MapMerge) | specmap.rs:1502-1513 (fn spec_map_merge) | architecture | ported |
 | 46 | Annul the pointers to the Mappings being eliminated | specmap.c:2615-2620 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 47 | Insert the replacement pointer with a cleared invert value | specmap.c:2621-2624 (fn MapMerge) | specmap.rs:1514 (fn spec_map_merge) | architecture | ported |

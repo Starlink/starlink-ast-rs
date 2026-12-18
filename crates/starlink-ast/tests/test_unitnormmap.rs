@@ -606,3 +606,135 @@ fn c_testsimplify() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Infinite coordinates
+// ---------------------------------------------------------------------------
+
+/// The points of `rows`, keeping the first `ncoord` coordinates of each and,
+/// when `norm` is given, appending its column as the last coordinate.
+fn points_of(rows: &[[f64; 5]], ncoord: usize, norm: bool) -> PointSet {
+    let width = ncoord + usize::from(norm);
+    let mut pts = PointSet::zeros(rows.len(), width);
+    for (i, row) in rows.iter().enumerate() {
+        for (k, &v) in row[..ncoord].iter().enumerate() {
+            pts.axis_mut(k)[i] = v;
+        }
+        if norm {
+            pts.axis_mut(ncoord)[i] = row[4];
+        }
+    }
+    pts
+}
+
+/// Transform `pts` and compare every output, bit for bit, with `want`, and
+/// each point transformed alone with the same point among the others.
+fn assert_transforms(map: &UnitNormMap, pts: &PointSet, forward: bool, want: &[&[f64]]) {
+    let got = map.transform(pts, forward).unwrap();
+    for (i, row) in want.iter().enumerate() {
+        let point: Vec<f64> = (0..got.ncoord()).map(|k| got.axis(k)[i]).collect();
+        assert_eq!(
+            point.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            row.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            "forward={forward} point {i}: got {point:?}, want {row:?}"
+        );
+        let mut one = PointSet::zeros(1, pts.ncoord());
+        for k in 0..pts.ncoord() {
+            one.axis_mut(k)[0] = pts.axis(k)[i];
+        }
+        let alone = map.transform(&one, forward).unwrap();
+        for (k, &v) in point.iter().enumerate() {
+            assert_eq!(alone.axis(k)[0].to_bits(), v.to_bits(), "point {i} alone");
+        }
+    }
+}
+
+/// An infinite coordinate is a number, as in C: where the C library's
+/// arithmetic gives an infinity the port gives it too, and where it gives NaN
+/// the port gives the bad value. Both the two-coordinate kernel and the
+/// general one are checked against values the C library gave for these
+/// points.
+#[test]
+fn infinite_coordinates_follow_c_arithmetic() {
+    const INF: f64 = f64::INFINITY;
+    const B: f64 = BAD_VALUE;
+    let centre = [0.5, -1.0, 2.0, 0.0];
+    let forward_in: [[f64; 5]; 6] = [
+        [INF, 1.0, 2.0, 3.0, 0.0],
+        [-INF, INF, 0.0, 0.0, 0.0],
+        [0.5, -1.0, 2.0, 0.0, 0.0],
+        [3.0, 4.0, 5.0, 6.0, 0.0],
+        [INF, INF, 1.0, 1.0, 0.0],
+        [0.5, INF, 2.0, 0.0, 0.0],
+    ];
+    let inverse_in: [[f64; 5]; 6] = [
+        [0.6, 0.8, 0.0, 0.0, INF],
+        [INF, 0.0, 0.0, 0.0, 1.0],
+        [0.0, 1.0, 0.0, 0.0, 0.0],
+        [0.6, 0.8, 0.0, 0.0, -INF],
+        [0.0, 0.0, 0.0, 0.0, INF],
+        [INF, 1.0, 0.0, 0.0, INF],
+    ];
+
+    let two = UnitNormMap::new(centre[..2].to_vec()).unwrap();
+    assert_transforms(
+        &two,
+        &points_of(&forward_in, 2, false),
+        true,
+        &[
+            &[B, B, B],
+            &[B, B, B],
+            &[B, B, 0.0],
+            &[0.4472135954999579, 0.8944271909999159, 5.5901699437494745],
+            &[B, B, B],
+            &[B, B, B],
+        ],
+    );
+    assert_transforms(
+        &two,
+        &points_of(&inverse_in, 2, true),
+        false,
+        &[
+            &[INF, INF],
+            &[INF, -1.0],
+            &[0.5, -1.0],
+            &[-INF, -INF],
+            &[B, B],
+            &[INF, INF],
+        ],
+    );
+
+    let four = UnitNormMap::new(centre.to_vec()).unwrap();
+    assert_transforms(
+        &four,
+        &points_of(&forward_in, 4, false),
+        true,
+        &[
+            &[B, B, B, B, B],
+            &[B, B, B, B, B],
+            &[B, B, B, B, 0.0],
+            &[
+                0.2862991671569341,
+                0.5725983343138682,
+                0.3435590005883209,
+                0.6871180011766418,
+                8.732124598286491,
+            ],
+            &[B, B, B, B, B],
+            &[B, B, B, B, B],
+        ],
+    );
+    assert_transforms(
+        &four,
+        &points_of(&inverse_in, 4, true),
+        false,
+        &[
+            &[INF, INF, B, B],
+            &[INF, -1.0, 2.0, 0.0],
+            &[0.5, -1.0, 2.0, 0.0],
+            &[-INF, -INF, B, B],
+            &[B, B, B, B],
+            &[INF, INF, B, B],
+        ],
+    );
+}

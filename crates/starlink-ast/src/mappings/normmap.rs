@@ -226,11 +226,11 @@ impl Mapping for NormMap {
         let reduced = self.frame.simplify_frame().map(|simplified_frame| {
             let reduced: Option<DynMapping> = if let Some(frame) = simplified_frame {
                 // The encapsulated Frame reduced: rebuild the NormMap around it
-                // (normmap.c:619-631).
+                // (normmap.c:624-635).
                 Some(Box::new(NormMap::new(frame)))
             } else if self.frame.as_any().is::<BasicFrame>() {
                 // A basic Frame's astNorm does nothing, so the NormMap is a
-                // UnitMap (normmap.c:632-640).
+                // UnitMap (normmap.c:637-644).
                 Some(Box::new(UnitMap::within_limit(self.naxes())))
             } else {
                 None

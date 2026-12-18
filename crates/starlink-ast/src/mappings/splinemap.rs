@@ -1050,17 +1050,25 @@ impl Mapping for SplineMap {
             let (x, y) = (&pts.axis(0)[..n], &pts.axis(1)[..n]);
             let (ou, ov) = out.axis_pair_mut(0, 1);
             let (ou, ov) = (&mut ou[..n], &mut ov[..n]);
+            // An infinite coordinate is a number, as in C (outside the knots
+            // it takes the default); a NaN its arithmetic makes is bad.
             for i in 0..n {
                 if is_bad(x[i]) || is_bad(y[i]) {
                     ou[i] = BAD_VALUE;
                     ov[i] = BAD_VALUE;
                 } else {
-                    (ou[i], ov[i]) = self.forward_point(x[i], y[i]);
+                    let (u, v) = self.forward_point(x[i], y[i]);
+                    ou[i] = if u.is_nan() { BAD_VALUE } else { u };
+                    ov[i] = if v.is_nan() { BAD_VALUE } else { v };
                 }
             }
         } else {
-            // Inverse: iterative Newton-Raphson
+            // Inverse: iterative Newton-Raphson. Its guesses, which can be
+            // NaN, live in the output until the last iteration, so a NaN
+            // left there is made bad in one pass after it, beside which the
+            // iterations' cost is large.
             self.iter_inverse(&pts, &mut out);
+            crate::mappings::nan_to_bad(self, forward, pts.npoint(), &mut out);
         }
         Ok(())
     }

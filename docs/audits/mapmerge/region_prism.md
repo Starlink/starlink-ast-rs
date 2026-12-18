@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/prism.c
 Rust: crates/starlink-ast/src/regions/prism.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -74,7 +74,7 @@ C builds a parallel CmpMap from the two Regions — using the fact that a Region
 a Mapping — and simplifies it, so the per-class `MapMerge` methods do the work of
 deciding whether the two Regions combine. That is why `Interval`, `Box`,
 `NullRegion` and `PointList` each need a Region `MapMerge` at all, and why
-`region_map_merge` (`mappings/simplify.rs:1807-1871 (fn region_map_merge)`) must be
+`region_map_merge` (`mappings/simplify.rs:1881-1945 (fn region_map_merge)`) must be
 reachable from a parallel CmpMap's own merge.
 
 ## Rows 14 and 15 — `MapSplit` is the seam, not a convenience

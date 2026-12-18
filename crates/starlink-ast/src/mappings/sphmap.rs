@@ -259,6 +259,13 @@ impl SphMap {
     }
 }
 
+/// `v`, or `BAD_VALUE` if it is a NaN, which arithmetic on an infinite
+/// coordinate can make.
+#[inline(always)]
+fn nan_bad(v: f64) -> f64 {
+    if v.is_nan() { BAD_VALUE } else { v }
+}
+
 impl Mapping for SphMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -368,6 +375,11 @@ impl Mapping for SphMap {
                     out0[i] = lon;
                     out1[i] = lat;
                     calls -= 1;
+                } else {
+                    // An infinite coordinate is a number, as in C; a NaN
+                    // the arithmetic makes from one is bad.
+                    out0[i] = nan_bad(out0[i]);
+                    out1[i] = nan_bad(out1[i]);
                 }
             }
             crate::call_counts::hit_n("astPalDcc2s", calls);
@@ -389,6 +401,10 @@ impl Mapping for SphMap {
                     out1[i] = BAD_VALUE;
                     out2[i] = BAD_VALUE;
                     calls -= 1;
+                } else {
+                    out0[i] = nan_bad(out0[i]);
+                    out1[i] = nan_bad(out1[i]);
+                    out2[i] = nan_bad(out2[i]);
                 }
             }
             crate::call_counts::hit_n("astPalDcs2c", calls);

@@ -698,6 +698,76 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          excluded_reader_branches_still_differ",
     ),
     (
+        "test_yamlchan_write.rs",
+        "WRITE_ORACLE_EXCLUDED",
+        0,
+        "empty: every case of the write oracle gives what C gives. Kept so a \
+         newly diagnosed difference has a home; excluded_cases_still_differ \
+         fails when an entry matches",
+    ),
+    (
+        "test_infinity_oracle.rs",
+        "OFF_PLATFORM_LIBM_LICENSED",
+        1,
+        "the GrismMap case of the infinity oracle, off the capture platform only: \
+         its values come from the C library's sines, arcsines, tangents and \
+         arctangents, which another libm rounds differently, by one unit in the \
+         last place in two finite values on Linux x86-64 (CI, 2026-12-16); finite \
+         values compare within libm rounding, infinite and bad values exactly, \
+         and every value exactly on the capture platform",
+    ),
+    (
+        "test_infinity_oracle.rs",
+        "POINT_COUNT_EXCLUDED",
+        3,
+        "points of simplification-corpus Mappings whose transformation of an \
+         infinite coordinate depends on the other points transformed with it, as \
+         it does in C: seven points of three SplineMap inverses, named by \
+         direction and index, whose iteration moves converged guesses into the \
+         knot domain while other points iterate (splinemap.c IterInverse). Gated \
+         by point_count_excluded_mappings_still_differ",
+    ),
+    (
+        "test_yamlchan_write.rs",
+        "WRITE_READ_BACK_EXCLUDED",
+        1,
+        "documents of the write oracle the port reads back differently from C: \
+         size-chain-120, nested 243 YAML levels deep where the port's reader \
+         admits 131 (MAX_YAML_NESTING), which the port refuses and C reads. Gated \
+         by excluded_read_backs_still_differ, which pins the port's AST__YAML",
+    ),
+    (
+        "test_yamlchan_write.rs",
+        "READ_BACK_ISSIMP_LICENSED",
+        0,
+        "documents of the write oracle whose read-back is compared without its \
+         IsSimp cards, their counts pinned: none. simplify-parallel-tranmap-zoom \
+         left when the port carried the records a TranMap merge writes on its \
+         components back to the CmpMap that yamlchan.c ReadConcatenate keeps \
+         after discarding its simplification. Gated by \
+         excluded_read_backs_still_differ",
+    ),
+    (
+        "test_yamlchan_write.rs",
+        "TRANSFORM_ROUND_TRIP_EXCLUDED",
+        1,
+        "FrameSets whose read-back transforms points differently from the FrameSet \
+         written: size-chain-120, which the port does not read back. Gated by \
+         excluded_round_trips_still_differ",
+    ),
+    (
+        "test_yamlchan_write.rs",
+        "TRANSFORM_INVERSE_RELAXED",
+        11,
+        "FrameSets from pixel to sky coordinates of fine pixels, whose inverse \
+         turns a last-place difference in a sky coordinate into 2e-16 divided by \
+         the pixel scale: imaging_wcs (5e-8) and its five Indent cases, the \
+         hand-built fitswcs_imaging chain (5e-9) and its two Indent cases, and \
+         tanSipWcs and lsst_wcs (1e-9), whose fitted inverses are themselves \
+         approximate. Forward transformations are held at 1e-12. Gated by \
+         excluded_round_trips_still_differ",
+    ),
+    (
         "test_xmlchan_corpus.rs",
         "XML_IVOA_EXCLUDED",
         0,
@@ -748,12 +818,12 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_map_split_oracle.rs",
         "ISSIMP_COMPONENT_EXCLUDED",
-        2,
-        "two full permuted splits whose simplified PermMap-and-Mapping CmpMap \
-         C dumps with one IsSimp card more, on a component; compared with \
-         IsSimp lines set aside, every other line byte for byte. Why C stamps \
-         the component is not established. Gated by \
-         issimp_component_exclusions_still_differ",
+        1,
+        "a full permuted split whose simplified PermMap-and-RateMap CmpMap C \
+         dumps with one IsSimp card more, on the RateMap's ZoomMap, which C's \
+         RateMap merge records as simplified and the port does not carry back; \
+         compared with IsSimp lines set aside, every other line byte for byte. \
+         Gated by issimp_component_exclusions_still_differ",
     ),
     (
         "test_c_docs_audit.rs",

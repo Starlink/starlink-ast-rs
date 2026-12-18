@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/polymap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -47,13 +47,13 @@ input normalization as an argument. What differs is only which of them
 | 15 | The only merge available is a PolyMap with its own inverse, in series | polymap.c:4049-4053 (fn MapMerge) | polymap.rs:1985-1992 (fn try_merge) | architecture | ported |
 | 16 | Temporarily set the nominated PolyMap's Invert flag to the requested value | polymap.c:4055-4059 (fn MapMerge) | polymap.rs:2000-2004 (fn try_merge) | architecture | ported |
 | 17 | Read the nominated PolyMap's shape at that orientation | polymap.c:4061-4063 (fn MapMerge) | polymap.rs:2012-2014 (fn try_merge) | architecture | ported |
-| 18 | Take each neighbor in turn, skipping one that does not exist or is not a PolyMap | polymap.c:4065-4075 (fn MapMerge) | mappings/simplify.rs:1696-1717 (fn default_map_merge) | architecture | ported |
+| 18 | Take each neighbor in turn, skipping one that does not exist or is not a PolyMap | polymap.c:4065-4075 (fn MapMerge) | mappings/simplify.rs:1770-1791 (fn default_map_merge) | architecture | ported |
 | 19 | Require the neighbor to be used in the opposite direction | polymap.c:4077-4078 (fn MapMerge) | polymap.rs:1989-1991 (fn try_merge) | architecture | ported |
 | 20 | Set the neighbor's Invert flag so the equality test compares like with like | polymap.c:4080-4088 (fn MapMerge) | polymap.rs:2005-2007 (fn try_merge) | architecture | ported |
 | 21 | Use astEqual to check the coefficients and the rest are equal | polymap.c:4090-4092 (fn MapMerge) | polymap.rs:2008-2010 (fn try_merge), polymap.rs:2018-2054 (fn equal) | architecture | ported |
 | 22 | Re-instate the neighbor's Invert flag | polymap.c:4094-4095 (fn MapMerge) | -- | ceremony | n/a: the two PolyMaps are compared as copies, so the list entries are never mutated and nothing is restored |
 | 23 | Move on if the neighbor differs | polymap.c:4097-4099 (fn MapMerge) | polymap.rs:2008-2010 (fn try_merge) | architecture | ported |
-| 24 | Otherwise replace both with UnitMaps and leave the loop | polymap.c:4101-4123 (fn MapMerge) | polymap.rs:2014-2015 (fn try_merge), mappings/simplify.rs:1770-1777 (fn default_map_merge) | architecture | ported |
+| 24 | Otherwise replace both with UnitMaps and leave the loop | polymap.c:4101-4123 (fn MapMerge) | polymap.rs:2014-2015 (fn try_merge), mappings/simplify.rs:1844-1851 (fn default_map_merge) | architecture | ported |
 | 25 | Re-instate the nominated PolyMap's Invert flag if it was not replaced | polymap.c:4126-4128 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 26 | Return the result | polymap.c:4131-4132 (fn MapMerge) | polymap.rs:1970 (fn map_merge) | ceremony | ported |
 | 27 | Setting or clearing IterInverse, NiterInverse or TolInverse clears the simplified record | polymap.c:6561 (fn astMAKE_CLEAR1), polymap.c:6567-6574 (fn astMAKE_SET1) | polymap.rs:378-379 (fn set_iter_inverse_as), polymap.rs:401 (fn clear_iter_inverse), polymap.rs:438-440 (fn set_niter_inverse), polymap.rs:511-512 (fn set_tol_inverse_as) | ceremony | ported |
@@ -139,7 +139,7 @@ returns before any per-class `MapMerge` runs when the nominated Mapping's `Ident
 attribute is set (`mapping.c:24589 (fn astMapMerge_)`), so an identified PolyMap
 keeps its coefficients as constructed even when the tree around it simplifies.
 The port applies the same guard in one place, `dispatch_map_merge`
-(`mappings/simplify.rs:1515-1683 (fn dispatch_map_merge)`), which is how every
+(`mappings/simplify.rs:1589-1757 (fn dispatch_map_merge)`), which is how every
 call site gets it; see PLAN.md §10.29.
 
 ## Rows 16 to 21 — the Invert forcing is what makes the comparison possible

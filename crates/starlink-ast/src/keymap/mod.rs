@@ -562,6 +562,18 @@ impl KeyMap {
         }
     }
 
+    /// The Object stored as the first value of `key`, or `None` if `key`
+    /// holds no Object, without the copy [`get_0a`](Self::get_0a) makes.
+    // C: what `astMapGet0A` gives.
+    pub(crate) fn object(&self, key: &str) -> Option<&AnyObject> {
+        let nkey = table::convert_key(key, self.key_case(), "astMapGet0A").ok()?;
+        let entry = self.entries.get(nkey.trim_end_matches(' '))?;
+        match &entry.value {
+            EntryValue::Object(objs) => objs.as_slice().first()?.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The number of values stored under `key` and the KeyMaps among them,
     /// or `None` if `key` is not in the KeyMap: a view of one entry for a
     /// walk of a tree of KeyMaps that does not copy it.

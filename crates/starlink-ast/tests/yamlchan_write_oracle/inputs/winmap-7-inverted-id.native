@@ -1,0 +1,20 @@
+ Begin WinMap 	# Map one window on to another
+    ID = "window" 	# Object identification string
+ IsA Object 	# AST Object
+    Nin = 7 	# Number of input coordinates
+    Invert = 1 	# Mapping inverted
+ IsA Mapping 	# Mapping between coordinate systems
+    Sft1 = -1 	# Shift for axis 1
+    Scl1 = 5 	# Scale factor for axis 1
+    Sft2 = 0.5 	# Shift for axis 2
+    Scl2 = 1.5 	# Scale factor for axis 2
+    Sft3 = 3 	# Shift for axis 3
+    Sft4 = 4.25 	# Shift for axis 4
+    Scl4 = 1.25 	# Scale factor for axis 4
+    Sft5 = 3.7999999999999998 	# Shift for axis 5
+    Scl5 = 1.8 	# Scale factor for axis 5
+    Sft6 = 1.5 	# Shift for axis 6
+    Scl6 = 2.5 	# Scale factor for axis 6
+    Sft7 = -2.7142857142857153 	# Shift for axis 7
+    Scl7 = 3.2857142857142856 	# Scale factor for axis 7
+ End WinMap

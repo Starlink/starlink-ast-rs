@@ -643,3 +643,32 @@ fn tranmaps_of_differing_dimensions_merge() {
     let simplified = <dyn Mapping>::simplify(&map).unwrap();
     assert!(simplified.as_any().is::<TranMap>());
 }
+
+/// A TranMap whose components do not reduce is returned unchanged, with the
+/// record that each component has been simplified, which C's merge writes on
+/// them; when one component reduces, the other keeps its record in the
+/// TranMap built from them. The dumps are those the C library writes for the
+/// same TranMaps.
+#[test]
+fn tranmap_simplify_records_on_its_components() {
+    let zoom = |f: f64| -> Box<dyn Mapping> { Box::new(ZoomMap::new(1, f).unwrap()) };
+    let issimp = |m: &dyn Mapping| {
+        let text = native_dump(&AnyObject::from_mapping(m).unwrap()).unwrap();
+        text.lines()
+            .filter(|l| l.trim_start().starts_with("IsSimp = 1"))
+            .count()
+    };
+
+    // Neither reduces: the TranMap and both ZoomMaps are recorded.
+    let unreduced = TranMap::new(zoom(6.0), zoom(7.0)).unwrap();
+    let simplified = <dyn Mapping>::simplify(&unreduced).unwrap();
+    assert!(simplified.as_any().is::<TranMap>());
+    assert_eq!(issimp(simplified.as_ref()), 3);
+
+    // The first reduces to a ZoomMap of 6, which is recorded as the result
+    // of a simplification, and the second is recorded unchanged.
+    let first = CmpMap::new(zoom(2.0), zoom(3.0), Composition::Series).unwrap();
+    let reduced = TranMap::new(Box::new(first), zoom(7.0)).unwrap();
+    let simplified = <dyn Mapping>::simplify(&reduced).unwrap();
+    assert_eq!(issimp(simplified.as_ref()), 3);
+}

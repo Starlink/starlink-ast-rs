@@ -1,0 +1,9 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+transform: !transform/scale-1.2.0
+  inverse: !transform/scale-1.2.0
+    factor: 0.2
+  factor: 2.0
+...

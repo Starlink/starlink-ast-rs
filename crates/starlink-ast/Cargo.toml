@@ -21,7 +21,9 @@ autotests = false
 # stays behind: its absence tells build.rs the tree is cut down.
 # tests/wcslib_golden/, the projections' bits captured from the wcslib C, and
 # tests/erfa_pal_golden/, the PAL routines' bits captured from the PAL and ERFA C,
-# stay behind too, as does tests/bench_lsst_c.c, a benchmark program for the
+# stay behind too, as do tests/yamlchan_write_oracle/, what the C library
+# writes as ASDF, which reads YAML corpus fixtures the archive leaves out,
+# and tests/bench_lsst_c.c, a benchmark program for the
 # C library that the archive's build, which compiles no C, has no use for.
 include = [
     "/build.rs",
@@ -37,6 +39,7 @@ include = [
     "!/tests/fixtures/**",
     "!/tests/wcslib_golden/**",
     "!/tests/erfa_pal_golden/**",
+    "!/tests/yamlchan_write_oracle/**",
     "!/tests/bench_lsst_c.c",
     # DIST_MANIFEST, entry for entry.
     "/tests/fixtures/DIST_MANIFEST",
@@ -44,6 +47,9 @@ include = [
     "/tests/fixtures/stcs/**",
     "/tests/fixtures/xml/**",
     "/tests/fixtures/serialisation/c_dssmap.ast",
+    "/tests/fixtures/yaml/rejected/class-truncated-transform.asdf",
+    "/tests/fixtures/yaml/rejected/class-truncated-reference-frame.asdf",
+    "/tests/fixtures/yaml/rejected/class-longer-transform.asdf",
     "/tests/fixtures/plot/cases.txt",
     "/tests/fixtures/plot/expected/*.svg",
     "/tests/fixtures/plot/geometry.txt",
@@ -69,6 +75,8 @@ workspace = true
 
 [dependencies]
 levenberg-marquardt.workspace = true
+# The YAML emitter of a YamlChan write, `channel::yamlchan::emit`.
+libyaml-safer.workspace = true
 nalgebra.workspace = true
 ndarray.workspace = true
 quick-xml.workspace = true

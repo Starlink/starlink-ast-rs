@@ -11,6 +11,17 @@
 //! [`ASDF_CLASS_KEY`], or [`ANON_TYPE`] if it has none.
 //! A scalar is stored as a double, an integer, a byte (`True` and `False`) or
 //! a string.
+//! A number is a double if it has a decimal point or an exponent, or is too
+//! large for an integer, and an integer otherwise; an `e` in a hexadecimal
+//! number is a digit, not an exponent.
+//! YAML 1.1, and so PyYAML, takes a number with an exponent but no decimal
+//! point, such as `1e+20`, to be a string; reading it as a double is AST's
+//! extension, as YAML 1.2's core schema reads it.
+//! The YAML 1.1 spellings of NaN (`.nan`, `.NaN`, `.NAN`) in a plain scalar
+//! are a double that is bad, and those of the infinities (`.inf`, `.Inf`,
+//! `.INF`, signed or not) are infinite doubles; quoted, they are strings, and
+//! `nan` and `inf` are strings, as YAML takes them to be.
+//! A quoted number is read as a number, although YAML takes it to be a string.
 //! A sequence of numbers or of strings becomes a vector entry, a sequence of
 //! mappings a vector of KeyMaps, and any other sequence a KeyMap of its own.
 //! An anchor keeps a copy of the entry it names, under the anchor's name, and
@@ -25,9 +36,9 @@
 //! deep, and its anchors and aliases may copy at most [`MAX_YAML_COPIED_VALUES`]
 //! values in all; both limits are the port's own.
 
-// C: yamlchan.c ReadValues (:11281), ReadYAMLMapping (:11884), ReadYAMLItem
-// (:11822), ReadYAMLEvent (:11662), ReadYAMLSequence (:11989), ReadYAMLAlias
-// (:11602), StoreAnchor (:13249) and PutIntoKeyMap (:6712), one function each.
+// C: yamlchan.c ReadValues (:12044), ReadYAMLMapping (:12731), ReadYAMLItem
+// (:12669), ReadYAMLEvent (:12490), ReadYAMLSequence (:12836), ReadYAMLAlias
+// (:12365), StoreAnchor (:14467) and PutIntoKeyMap (:7419), one function each.
 // The work the recursive ones do around their recursive calls is in functions
 // of its own, kept out of line, so that the frames held across the recursion
 // stay small enough for YAML nested `MAX_YAML_NESTING` deep to be read on a
@@ -78,7 +89,7 @@ const GWCS_WCS_TAG: &str = "tag:stsci.edu:gwcs/wcs-";
 
 /// The state of one read.
 // C: the YamlChan fields `anchors`, `gotwcs` and `defenc`, which `Read`
-// (:1283) resets at the start of every read; `depth` and `copied_values` count
+// (:1661) resets at the start of every read; `depth` and `copied_values` count
 // towards the port's own limits.
 #[derive(Debug)]
 pub(super) struct ReadState {
@@ -126,7 +137,7 @@ enum Value {
 ///   whose top level is a mapping, or a limit is exceeded.
 /// - [`ErrorCode::Lyaml`] if the YAML parser fails.
 /// - [`ErrorCode::Basdf`] for an alias to an anchor that names no entry.
-// C: ReadValues (:11281).
+// C: ReadValues (:12044).
 pub(super) fn read_values(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -241,7 +252,7 @@ fn nested_too_deep() -> AstError {
 
 /// The KeyMap holding the YAML mapping whose start event has just been read,
 /// reading up to and including its end event.
-// C: ReadYAMLMapping (:11884). C's test for a key with no text cannot fail
+// C: ReadYAMLMapping (:12731). C's test for a key with no text cannot fail
 // here, as a scalar event always has a value.
 fn read_yaml_mapping(
     events: &mut EventReader<'_>,
@@ -288,7 +299,7 @@ fn sorted_key_map() -> Box<KeyMap> {
 
 /// Read the value of the item `id` of a YAML mapping, whose key has just been
 /// read, into `km`.
-// C: ReadYAMLItem (:11822).
+// C: ReadYAMLItem (:12669).
 fn read_yaml_item(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -301,7 +312,7 @@ fn read_yaml_item(
 
 /// Store under `id` in `km` the value that `event` starts, reading the rest of
 /// it, and record it under the event's anchor if it has one.
-// C: ReadYAMLEvent (:11662).
+// C: ReadYAMLEvent (:12490).
 fn read_yaml_event(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -352,8 +363,13 @@ fn start_value(
             note_encoding(state, tag.as_deref());
             Ok(Start::Mapping { anchor, tag })
         }
-        YamlEvent::Scalar { anchor, value, .. } => {
-            store_scalar(km, id, value)?;
+        YamlEvent::Scalar {
+            anchor,
+            value,
+            quoted,
+            ..
+        } => {
+            store_scalar(km, id, value, quoted)?;
             Ok(Start::Stored(anchor))
         }
         YamlEvent::SequenceStart { anchor, .. } => Ok(Start::Sequence(anchor)),
@@ -402,18 +418,42 @@ fn store_mapping(
     Ok(())
 }
 
+/// The value of `text` if it is a YAML 1.1 spelling of NaN, which is
+/// [`BAD_VALUE`], or of an infinity.
+// C: ReadSpecialDouble.
+fn read_special_double(text: &str) -> Option<f64> {
+    if matches!(text, ".nan" | ".NaN" | ".NAN") {
+        return Some(BAD_VALUE);
+    }
+    let (sign, rest) = match text.as_bytes().first() {
+        Some(b'-') => (-1.0, &text[1..]),
+        Some(b'+') => (1.0, &text[1..]),
+        _ => (1.0, text),
+    };
+    matches!(rest, ".inf" | ".Inf" | ".INF").then_some(sign * f64::INFINITY)
+}
+
 /// Store under `id` in `km` the scalar `text`, typed as described in the
-/// module documentation.
+/// module documentation; `quoted` says whether the scalar was quoted.
 // Part of C's ReadYAMLEvent.
-fn store_scalar(km: &mut KeyMap, id: &str, text: String) -> AstResult<()> {
+fn store_scalar(km: &mut KeyMap, id: &str, text: String, quoted: bool) -> AstResult<()> {
     let dval = chr2double(&text);
-    let value = if dval != BAD_VALUE {
-        if text.contains('.') {
+    let special = if quoted {
+        None
+    } else {
+        read_special_double(&text)
+    };
+    let value = if let Some(special) = special {
+        Value::Double(special)
+    } else if dval != BAD_VALUE && dval.is_finite() {
+        // `chr2double` reads hexadecimal, whose digits may include `e`.
+        if text.contains('.')
+            || (text.contains(['e', 'E']) && !text.contains(['x', 'X']))
+            || dval < f64::from(i32::MIN)
+            || dval > f64::from(i32::MAX)
+        {
             Value::Double(dval)
         } else {
-            // C's `(int) dval`, which is undefined in C for a value out of
-            // range or a NaN. The C library on macOS arm64 saturates and gives
-            // 0 for a NaN, as this does.
             Value::Int(dval as i32)
         }
     } else if chr_match(&text, BAD_STRING) {
@@ -439,7 +479,7 @@ fn store_scalar(km: &mut KeyMap, id: &str, text: String) -> AstResult<()> {
 /// element `i`, counted from zero, and [`ASDF_CLASS_KEY`] set to `<sequence>`.
 /// If `km` already holds `id`, the sequence is an element of an enclosing one,
 /// and is appended to it as such a KeyMap.
-// C: ReadYAMLSequence (:11989).
+// C: ReadYAMLSequence (:12836).
 fn read_yaml_sequence(
     events: &mut EventReader<'_>,
     state: &mut ReadState,
@@ -630,7 +670,7 @@ fn missing_element(key: &str) -> AstError {
 }
 
 /// Store under `id` in `km` a copy of the entry `anchor` names.
-// C: ReadYAMLAlias (:11602). The copy is checked against the port's limits
+// C: ReadYAMLAlias (:12365). The copy is checked against the port's limits
 // before it is made.
 fn read_yaml_alias(
     state: &mut ReadState,
@@ -656,7 +696,7 @@ fn read_yaml_alias(
 
 /// Record a copy of the entry `id` of `km` as the value of `anchor`, replacing
 /// any value it had; nothing is done if `anchor` is `None`.
-// C: StoreAnchor (:13249). The copy is checked against the port's limit
+// C: StoreAnchor (:14467). The copy is checked against the port's limit
 // before it is made.
 fn store_anchor(
     state: &mut ReadState,
@@ -701,7 +741,7 @@ fn count_copy(copied: &mut usize, km: &KeyMap, key: &str) -> AstResult<usize> {
 /// as below, the value is appended to that entry, which becomes a vector.
 /// Otherwise it is stored as a new entry, under `id` if that is free and else
 /// under the first free key of `id%1%`, `id%2%`, ….
-// C: PutIntoKeyMap (:6712). As in C, the last key stored counts as made from
+// C: PutIntoKeyMap (:7419). As in C, the last key stored counts as made from
 // `id` if it is at least three bytes longer than `id`, has a `%` at the length
 // of `id` and ends with `%`, whatever it starts with. Finding a free key tries
 // each candidate in turn, so storing a key repeated n times is quadratic in n,
@@ -869,8 +909,8 @@ mod tests {
         assert_eq!(km.get_0d("a").unwrap(), Some(1.5));
         assert_eq!(km.map_type("b").unwrap(), AstType::Int);
         assert_eq!(km.get_0i("b").unwrap(), Some(3));
-        assert_eq!(km.map_type("c").unwrap(), AstType::Int);
-        assert_eq!(km.get_0i("c").unwrap(), Some(1000));
+        assert_eq!(km.map_type("c").unwrap(), AstType::Double);
+        assert_eq!(km.get_0d("c").unwrap(), Some(1000.0));
         assert_eq!(km.map_type("d").unwrap(), AstType::Byte);
         assert_eq!(km.get_0b("d").unwrap(), Some(1));
         assert_eq!(km.map_type("e").unwrap(), AstType::Byte);
@@ -883,6 +923,77 @@ mod tests {
         assert_eq!(km.get_0d("h").unwrap(), Some(2.0));
         assert_eq!(km.map_type("i").unwrap(), AstType::String);
         assert_eq!(km.get_0c("i").unwrap().as_deref(), Some(""));
+    }
+
+    #[test]
+    fn scalar_number_spellings() {
+        let (km, _) = tree_of(
+            "a: .nan\nb: .NaN\nc: .NAN\nd: .inf\ne: +.Inf\nf: -.INF\n\
+             g: 1.0e+20\nh: 1e+20\ni: 2E-3\nj: nan\nk: inf\nl: 3000000000\n\
+             m: 0x1e\nn: .Nan\n",
+        )
+        .unwrap();
+        for key in ["a", "b", "c"] {
+            assert_eq!(km.get_0d(key).unwrap(), Some(BAD_VALUE), "{key}");
+        }
+        assert_eq!(km.get_0d("d").unwrap(), Some(f64::INFINITY));
+        assert_eq!(km.get_0d("e").unwrap(), Some(f64::INFINITY));
+        assert_eq!(km.get_0d("f").unwrap(), Some(f64::NEG_INFINITY));
+        for (key, value) in [("g", 1e20), ("h", 1e20), ("i", 2e-3), ("l", 3e9)] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::Double, "{key}");
+            assert_eq!(km.get_0d(key).unwrap(), Some(value), "{key}");
+        }
+        for key in ["j", "k", "n"] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::String, "{key}");
+        }
+        assert_eq!(km.map_type("m").unwrap(), AstType::Int);
+        assert_eq!(km.get_0i("m").unwrap(), Some(30));
+    }
+
+    #[test]
+    fn hexadecimal_numbers() {
+        // A fraction makes a hexadecimal number a double; without one it is
+        // an integer, although `e` is one of its digits.
+        let (km, _) = tree_of(
+            "a: 0x1.8p0
+b: 0x1.8
+c: 0x10
+d: 0x1e
+",
+        )
+        .unwrap();
+        for (key, value) in [("a", 1.5), ("b", 1.5)] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::Double, "{key}");
+            assert_eq!(km.get_0d(key).unwrap(), Some(value), "{key}");
+        }
+        for (key, value) in [("c", 16), ("d", 30)] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::Int, "{key}");
+            assert_eq!(km.get_0i(key).unwrap(), Some(value), "{key}");
+        }
+    }
+
+    #[test]
+    fn quoted_scalars() {
+        // A quoted spelling of NaN or infinity is a string; a quoted number
+        // is a number, as in C, although YAML takes it to be a string.
+        let (km, _) = tree_of(
+            "a: '.nan'
+b: \".inf\"
+c: '-.Inf'
+d: '2.5'
+e: \"-3\"
+f: .nan
+",
+        )
+        .unwrap();
+        for (key, text) in [("a", ".nan"), ("b", ".inf"), ("c", "-.Inf")] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::String, "{key}");
+            assert_eq!(km.get_0c(key).unwrap().as_deref(), Some(text), "{key}");
+        }
+        assert_eq!(km.get_0d("d").unwrap(), Some(2.5));
+        assert_eq!(km.map_type("e").unwrap(), AstType::Int);
+        assert_eq!(km.get_0i("e").unwrap(), Some(-3));
+        assert_eq!(km.get_0d("f").unwrap(), Some(BAD_VALUE));
     }
 
     #[test]
@@ -1023,10 +1134,9 @@ mod tests {
     }
 
     #[test]
-    fn scalars_out_of_the_range_of_an_integer() {
-        // C converts each of these with `(int) dval`, which is undefined for a
-        // value out of range or a NaN; the C library on macOS arm64 stores the
-        // values asserted here, and on another platform may not.
+    fn scalars_that_are_not_integers() {
+        // A NaN or an infinity not spelt as YAML spells it is a string, and a
+        // number out of the range of an integer is a double.
         let (km, _) = tree_of(
             "a: inf
 b: infinity
@@ -1035,20 +1145,16 @@ d: -inf
 e: NaN
 f: 1e10
 g: -1e10
+h: 3000000000
 ",
         )
         .unwrap();
-        for (key, value) in [
-            ("a", i32::MAX),
-            ("b", i32::MAX),
-            ("c", 0),
-            ("d", i32::MIN),
-            ("e", 0),
-            ("f", i32::MAX),
-            ("g", i32::MIN),
-        ] {
-            assert_eq!(km.map_type(key).unwrap(), AstType::Int, "{key}");
-            assert_eq!(km.get_0i(key).unwrap(), Some(value), "{key}");
+        for key in ["a", "b", "c", "d", "e"] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::String, "{key}");
+        }
+        for (key, value) in [("f", 1e10), ("g", -1e10), ("h", 3e9)] {
+            assert_eq!(km.map_type(key).unwrap(), AstType::Double, "{key}");
+            assert_eq!(km.get_0d(key).unwrap(), Some(value), "{key}");
         }
     }
 

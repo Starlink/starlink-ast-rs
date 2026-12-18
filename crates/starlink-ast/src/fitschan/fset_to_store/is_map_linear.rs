@@ -225,10 +225,34 @@ mod tests {
 
     #[test]
     fn tan_over_large_box_is_not_linear() {
-        // TAN over [-1, 1] rad is highly non-linear.
+        // TAN over a radian of longitude and of native latitude is highly
+        // non-linear. The box stays clear of the native equator, where TAN
+        // overflows to an infinite projected coordinate, whose output range
+        // is then infinite.
         let wm = WcsMap::new(2, WcsProjection::Tan, 1, 2).unwrap();
-        let r = is_map_linear(&wm, &[-1.0, -1.0], &[1.0, 1.0], 0).unwrap();
+        let r = is_map_linear(&wm, &[-1.0, 0.5], &[1.0, 1.5], 0).unwrap();
         assert!(!r);
+    }
+
+    /// Over a radian either side of the native equator, TAN's first output
+    /// runs from -inf to inf, as C's `astMapBox` gives it (`TAN_MAP_BOX` in
+    /// the infinity oracle). `ast_equal`, as C's `astEQUAL`, finds the two
+    /// infinite bounds equal, since their difference is no larger than the
+    /// infinite tolerance their sum gives, so the bounds are replaced by
+    /// [-1, 1] as for a zero-width range. Along that range the inverse gives
+    /// both inputs as 0, which do not vary and are ignored, so the output is
+    /// found linear, as C finds it.
+    #[test]
+    fn tan_reaching_the_native_equator_is_found_linear_as_in_c() {
+        let wm = WcsMap::new(2, WcsProjection::Tan, 1, 2).unwrap();
+        let bx = wm.map_box(&[-1.0, -1.0], &[1.0, 1.0], true, 1).unwrap();
+        assert_eq!(
+            (bx.lbnd_out, bx.ubnd_out),
+            (f64::NEG_INFINITY, f64::INFINITY)
+        );
+        assert!(ast_equal(bx.lbnd_out, bx.ubnd_out));
+        let r = is_map_linear(&wm, &[-1.0, -1.0], &[1.0, 1.0], 0).unwrap();
+        assert!(r);
     }
 
     #[test]

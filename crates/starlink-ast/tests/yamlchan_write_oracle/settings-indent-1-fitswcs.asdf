@@ -1,0 +1,54 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
+      name: pixel
+    transform: !transform/compose-1.2.0
+      forward:
+      - !transform/compose-1.2.0
+        forward:
+        - !transform/compose-1.2.0
+          forward:
+          - !transform/compose-1.2.0
+            forward:
+            - !transform/concatenate-1.2.0
+              forward:
+              - !transform/shift-1.2.0
+                offset: -12099.5
+              - !transform/shift-1.2.0
+                offset: 88700.5
+            - !transform/affine-1.3.0
+              matrix: !core/ndarray-1.0.0
+                data:
+                - [1.0, 0.0]
+                - [0.0, 1.0]
+              translation: !core/ndarray-1.0.0
+                data: [0.0, 0.0]
+          - !transform/affine-1.3.0
+            matrix: !core/ndarray-1.0.0
+              data:
+              - [1.5277777777777777e-05, 0.0]
+              - [0.0, 1.5277777777777777e-05]
+            translation: !core/ndarray-1.0.0
+              data: [0.0, 0.0]
+        - !transform/gnomonic-1.2.0
+          direction: pix2sky
+      - !transform/rotate3d-1.2.0
+        phi: 0.0
+        theta: 90.0
+        psi: -25.397626993499998
+        direction: xzx
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/celestial_frame-1.0.0>
+      name: icrs
+      axes_names: [lon, lat]
+      reference_frame: !<tag:astropy.org:astropy/coordinates/frames/icrs-1.1.0>
+        frame_attributes: {}
+      unit: [!unit/unit-1.0.0 deg, !unit/unit-1.0.0 deg]
+      axis_physical_types: ['pos.eq.ra', 'pos.eq.dec']
+...

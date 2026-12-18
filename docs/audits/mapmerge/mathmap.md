@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/mathmap.c
 Rust: crates/starlink-ast/src/mappings/mathmap/mod.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -15,7 +15,7 @@ each other and both permit the cancellation, replacing the pair with a UnitMap.
 There is no replace-with-simpler step and no lower-neighbor case.
 
 `MathMap::map_merge` (`mathmap/mod.rs:788-799 (fn map_merge)`) calls `default_map_merge`
-(`mappings/simplify.rs:1685-1778 (fn default_map_merge)`), whose neighbor attempt reaches
+(`mappings/simplify.rs:1759-1852 (fn default_map_merge)`), whose neighbor attempt reaches
 `MathMap::try_merge` (`mathmap/mod.rs:830-903 (fn try_merge)`).
 
 The last row is not part of `MapMerge` but of the rule that governs it: an
@@ -28,9 +28,9 @@ simplified record.
 | 2 | Check the global error status and bail out | mathmap.c:4168-4169 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Initialize the locals to silence uninitialized-variable warnings | mathmap.c:4171-4181 (fn MapMerge) | -- | ceremony | n/a: Rust locals are bound where they are computed, so none can be read before assignment |
 | 4 | MathMaps are only worth simplifying in series | mathmap.c:4183-4184 (fn MapMerge) | mathmap/mod.rs:837-839 (fn try_merge) | architecture | ported |
-| 5 | Take the nominated index and the one after it, and check that a Mapping exists there | mathmap.c:4186-4193 (fn MapMerge) | mappings/simplify.rs:1686-1690 (fn default_map_merge) | architecture | ported |
+| 5 | Take the nominated index and the one after it, and check that a Mapping exists there | mathmap.c:4186-4193 (fn MapMerge) | mappings/simplify.rs:1760-1764 (fn default_map_merge) | architecture | ported |
 | 6 | Check that both Mappings are of class MathMap | mathmap.c:4195-4202 (fn MapMerge) | mathmap/mod.rs:840 (fn try_merge) | architecture | ported |
-| 7 | Obtain pointers to the two MathMaps and their associated invert flags | mathmap.c:4204-4210 (fn MapMerge) | mappings/simplify.rs:1697-1698 (fn default_map_merge) | architecture | ported |
+| 7 | Obtain pointers to the two MathMaps and their associated invert flags | mathmap.c:4204-4210 (fn MapMerge) | mappings/simplify.rs:1771-1772 (fn default_map_merge) | architecture | ported |
 | 8 | Take SimpFI or SimpIF from each according to its invert flag, and require both to permit simplification | mathmap.c:4212-4219 (fn MapMerge) | mathmap/mod.rs:842-856 (fn try_merge) | architecture | ported |
 | 9 | Compare the first MathMap's effective input count with the second's effective output count | mathmap.c:4221-4234 (fn MapMerge) | mathmap/mod.rs:858-863 (fn try_merge) | architecture | ported |
 | 10 | Compare the first's effective number of forward functions with the second's effective number of inverse functions | mathmap.c:4236-4247 (fn MapMerge) | mathmap/mod.rs:876-878 (fn try_merge) | architecture | ported |
@@ -38,10 +38,10 @@ simplified record.
 | 12 | Repeat that comparison for the inverse of the first against the forward of the second | mathmap.c:4264-4279 (fn MapMerge) | mathmap/mod.rs:883-899 (fn try_merge) | architecture | ported |
 | 13 | If the two can be merged, create a UnitMap as the replacement | mathmap.c:4281-4284 (fn MapMerge) | mathmap/mod.rs:901-902 (fn try_merge) | architecture | ported |
 | 14 | Annul the pointers to the two original MathMaps | mathmap.c:4286-4289 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 15 | Store the UnitMap in place of the first of the pair, with a cleared invert flag | mathmap.c:4291-4294 (fn MapMerge) | mappings/simplify.rs:1770-1775 (fn default_map_merge) | architecture | ported |
-| 16 | Shuffle the following Mappings and invert flags down to close the gap | mathmap.c:4296-4301 (fn MapMerge) | mappings/simplify.rs:1775 (fn default_map_merge) | architecture | ported |
+| 15 | Store the UnitMap in place of the first of the pair, with a cleared invert flag | mathmap.c:4291-4294 (fn MapMerge) | mappings/simplify.rs:1844-1849 (fn default_map_merge) | architecture | ported |
+| 16 | Shuffle the following Mappings and invert flags down to close the gap | mathmap.c:4296-4301 (fn MapMerge) | mappings/simplify.rs:1849 (fn default_map_merge) | architecture | ported |
 | 17 | Clear the final entry in each array | mathmap.c:4303-4305 (fn MapMerge) | -- | ceremony | n/a: the Rust list is a `Vec`, so removing the second of the pair shortens it; there is no vacated slot to clear |
-| 18 | Decrement the Mapping count and return the index of the first modified element | mathmap.c:4307-4310 (fn MapMerge) | mappings/simplify.rs:1775-1776 (fn default_map_merge) | architecture | ported |
+| 18 | Decrement the Mapping count and return the index of the first modified element | mathmap.c:4307-4310 (fn MapMerge) | mappings/simplify.rs:1849-1850 (fn default_map_merge) | architecture | ported |
 | 19 | Clear the returned value if an error occurred | mathmap.c:4314-4315 (fn MapMerge) | -- | ceremony | n/a: an error is an `Err`, not a value that has to be scrubbed on the way out |
 | 20 | Return the result | mathmap.c:4317-4318 (fn MapMerge) | mathmap/mod.rs:798 (fn map_merge) | ceremony | ported |
 | 21 | Setting or clearing Seed, SimpFI or SimpIF clears the simplified record | mathmap.c:5800-5813 (fn astMAKE_CLEAR1), mathmap.c:5885-5892 (fn astMAKE_CLEAR1), mathmap.c:5960-5967 (fn astMAKE_CLEAR1) | mathmap/mod.rs:462-472 (fn set_simp_fi), mathmap/mod.rs:496-532 (fn set_simp_if), mathmap/mod.rs:558-573 (fn set_seed), mathmap/mod.rs:585-589 (fn clear_seed) | ceremony | ported |
@@ -78,7 +78,7 @@ C never looks at the Mapping *before* the nominated one: `imap1 = where` and
 by the driver instead, which nominates every element of the list in turn, so the
 pair `(where-1, where)` is examined when `where-1` is nominated.
 `default_map_merge` does additionally offer the reversed pair to the second
-Mapping's own `try_merge` (`mappings/simplify.rs:1709-1718 (fn default_map_merge)`), which for two MathMaps asks
+Mapping's own `try_merge` (`mappings/simplify.rs:1783-1792 (fn default_map_merge)`), which for two MathMaps asks
 the same question with the roles swapped; it reaches the same fixed point,
 because the SimpFI / SimpIF pairing in row 8 is what decides the answer either
 way.

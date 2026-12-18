@@ -844,3 +844,46 @@ fn interval_negate_after_first_use() {
         "a closed boundary point stays in the negation"
     );
 }
+
+/// An infinite limit is a limit at infinity, as in C, where only
+/// `BAD_VALUE` makes an axis unbounded: the Interval is then a box whose
+/// center is not a number, so it contains no point, and its bounds are
+/// the infinite limit. The values are C's (`astInterval` with a limit of
+/// `INFINITY`, `astTran1` and `astGetRegionBounds`).
+#[test]
+fn an_infinite_limit_is_a_limit_as_in_c() {
+    let pts = PointSet::from_rows([
+        [-1.0],
+        [0.5],
+        [1.0e308],
+        [f64::INFINITY],
+        [f64::NEG_INFINITY],
+    ]);
+    for (lo, hi, inside) in [
+        (0.0, f64::INFINITY, [false; 5]),
+        (f64::NEG_INFINITY, 1.0, [false; 5]),
+        (0.0, BAD_VALUE, [false, true, true, false, false]),
+    ] {
+        let frame = BasicFrameBuilder::new(1).build().unwrap();
+        let interval = IntervalBuilder::new(frame, vec![lo], vec![hi])
+            .unwrap()
+            .build()
+            .unwrap();
+        let out = interval.transform(&pts, true).unwrap();
+        for (i, &want) in inside.iter().enumerate() {
+            assert_eq!(
+                out.point(i)[0] != BAD_VALUE,
+                want,
+                "[{lo}, {hi}] point {i}: {}",
+                out.point(i)[0]
+            );
+        }
+        let (lower, upper) = interval.get_region_bounds().unwrap();
+        let want_upper = if hi == BAD_VALUE { f64::MAX } else { hi };
+        assert_eq!(
+            (lower[0], upper[0]),
+            (lo, want_upper),
+            "[{lo}, {hi}] bounds"
+        );
+    }
+}

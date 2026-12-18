@@ -1,0 +1,35 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
+      name: detector
+      axes_names: [x, y]
+      unit: [!unit/unit-1.0.0 pixel, !unit/unit-1.0.0 pixel]
+      axis_physical_types: ['custom:x', 'custom:y']
+    transform: !<tag:stsci.edu:gwcs/fitswcs_imaging-1.0.0>
+      crpix: !core/ndarray-1.0.0
+        data: [12099.5, -88700.5]
+      crval: !core/ndarray-1.0.0
+        data: [270.0, 64.602373006500002]
+      cdelt: !core/ndarray-1.0.0
+        data: [1.5277777777777777e-05, 1.5277777777777777e-05]
+      pc: !core/ndarray-1.0.0
+        data:
+        - [1.0, 0.0]
+        - [0.0, 1.0]
+      projection: !transform/gnomonic-1.2.0
+        direction: pix2sky
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/celestial_frame-1.0.0>
+      name: icrs
+      axes_names: [lon, lat]
+      reference_frame: !<tag:astropy.org:astropy/coordinates/frames/icrs-1.1.0>
+        frame_attributes: {}
+      unit: [!unit/unit-1.0.0 deg, !unit/unit-1.0.0 deg]
+      axis_physical_types: ['pos.eq.ra', 'pos.eq.dec']
+...

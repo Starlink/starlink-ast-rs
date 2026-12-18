@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/slamap.c
 Rust: crates/starlink-ast/src/mappings/slamap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -14,7 +14,7 @@ TimeMap: gather the conversion steps of a run of adjacent SlaMaps, normalize
 each for its applied direction, simplify the accumulated list until nothing more
 goes, and rebuild one SlaMap or a UnitMap.
 
-`SlaMap::map_merge` (`slamap.rs:1547-1554 (fn map_merge)`) delegates to `sla_map_merge`
+`SlaMap::map_merge` (`slamap.rs:1557-1564 (fn map_merge)`) delegates to `sla_map_merge`
 (`slamap.rs:734-786 (fn sla_map_merge)`); the helpers are `sla_normalized_steps`
 (`slamap.rs:622-649 (fn sla_normalized_steps)`), `sla_simplify_steps`
 (`slamap.rs:656-724 (fn sla_simplify_steps)`) and `try_cancel_pair`
@@ -78,7 +78,7 @@ goes, and rebuild one SlaMap or a UnitMap.
 | 54 | Determine whether the replacement can be a UnitMap, which needs every step eliminated | slamap.c:3139-3143 (fn MapMerge) | slamap.rs:769 (fn sla_map_merge) | architecture | ported |
 | 55 | Determine whether simplification is possible, on any of the four clauses | slamap.c:3144-3152 (fn MapMerge) | slamap.rs:770 (fn sla_map_merge) | architecture | ported |
 | 56 | Do nothing more unless simplification is possible | slamap.c:3153-3155 (fn MapMerge) | slamap.rs:771-773 (fn sla_map_merge) | architecture | ported |
-| 57 | Create the UnitMap replacement where that is the answer | slamap.c:3156-3160 (fn MapMerge) | slamap.rs:775-776 (fn sla_map_merge) | architecture | ported |
+| 57 | Create the UnitMap replacement where that is the answer, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | slamap.c:3156-3160 (fn MapMerge) | slamap.rs:775-776 (fn sla_map_merge) | architecture | ported |
 | 58 | Otherwise create a replacement SlaMap and add each surviving step to it | slamap.c:3161-3170 (fn MapMerge) | slamap.rs:778-782 (fn sla_map_merge) | architecture | ported |
 | 59 | Annul the pointers to the Mappings being eliminated | slamap.c:3171-3176 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 60 | Insert the replacement pointer with a cleared invert value | slamap.c:3177-3180 (fn MapMerge) | slamap.rs:784 (fn sla_map_merge) | architecture | ported |

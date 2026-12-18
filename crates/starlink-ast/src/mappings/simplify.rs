@@ -663,6 +663,35 @@ impl MergeCtx {
         self.list[index] = entry;
     }
 
+    /// Put `mapping` in place of the entry at `index` as the same Mapping
+    /// changed in place, keeping the entry's directions and the identity
+    /// flags that stand in for C's pointer, and keep the records of
+    /// simplification it carries for the component it came from.
+    ///
+    /// This is a merge that C makes by writing on the Mapping the list
+    /// shares with the tree, and reports as no change: a TranMap's records
+    /// on its own components (`tranmap.c:859-860`).
+    pub(crate) fn record_in_place(&mut self, index: usize, mut mapping: DynMapping) {
+        let (old, eff, orig) = &self.list[index];
+        let (eff, orig) = (*eff, *orig);
+        let flags = old.mapping_flags();
+        let (merge_tag, origin) = (flags.merge_tag, flags.origin);
+        let new_flags = mapping.mapping_flags_mut();
+        new_flags.merge_tag = merge_tag;
+        new_flags.origin = origin;
+        self.list[index] = (mapping, eff, orig);
+        self.record_component_stamp(index);
+    }
+
+    /// Keep the records of simplification on `mapping`, the entry at `index`
+    /// as a merge wrote on it before replacing it, for the component the
+    /// entry came from; C's entry is that component, so the records stay on
+    /// it though the list moves on.
+    pub(crate) fn record_on_component(&mut self, index: usize, mapping: &dyn Mapping) {
+        let origin = self.list[index].0.mapping_flags().origin;
+        self.record_tags(origin, TagTree::of(mapping));
+    }
+
     /// Record that the component at `index` has been simplified.
     ///
     /// Mirrors the stamp C's `astSimplify` leaves on a nominated component even
@@ -1008,11 +1037,69 @@ pub(crate) fn cmp_map_merge(
 /// is folded into the stored factor rather than surfacing as an `InvA`/`InvB`
 /// on a parent CmpMap. This matches the C native dump (e.g. a degrees↔radians
 /// ZoomMap serializes as a forward `Zoom` value, never as an inverted one).
-/// Whether a ZoomMap can be absorbed into `m` as a neighbor (C
-/// zoommap.c::MapMerge handles MatrixMap, WinMap and ShiftMap neighbors).
-fn zoom_absorbable(m: &dyn Mapping) -> bool {
-    let a = m.as_any();
-    a.is::<super::MatrixMap>() || a.is::<super::WinMap>() || a.is::<ShiftMap>()
+/// Absorb the nominated ZoomMap at `where_`, of effective factor `zoom`,
+/// into the Mapping before it or, failing that, the one after it, in series,
+/// as C's `zoommap.c` `MapMerge` does (:1003-1158).
+///
+/// A MatrixMap neighbor is scaled by [`MatrixMap::mtr_zoom`]. A WinMap
+/// neighbor is copied in the orientation it is applied in, and its terms
+/// scaled: both terms when the ZoomMap follows it, the scales alone when it
+/// precedes it. A copy keeps the WinMap's records of simplification, as
+/// C's `astCopy` does. A ShiftMap neighbor becomes a new WinMap whose
+/// scales are the factor. The result takes the neighbor's place in the
+/// orientation it was made in, and the ZoomMap is removed.
+fn zoom_absorb(ctx: &mut MergeCtx, where_: usize, zoom: f64) -> Option<usize> {
+    let absorb = |entry: &(DynMapping, bool, bool), after: bool| -> Option<DynMapping> {
+        let (m, inv, _) = entry;
+        let any = m.as_any();
+        if let Some(mm) = any.downcast_ref::<MatrixMap>() {
+            return Some(Box::new(mm.mtr_zoom(zoom, *inv)));
+        }
+        if let Some(wm) = any.downcast_ref::<WinMap>() {
+            let mut new = wm.clone();
+            new.set_invert(*inv);
+            let (mut a, mut b) = new.terms(*inv);
+            for (a, b) in a.iter_mut().zip(b.iter_mut()) {
+                if after {
+                    *a *= zoom;
+                }
+                *b *= zoom;
+            }
+            new.set_terms(&a, &b);
+            return Some(Box::new(new));
+        }
+        if let Some(sm) = any.downcast_ref::<ShiftMap>() {
+            // astGetShifts negates every shift of an inverted ShiftMap.
+            let mut a: Vec<f64> = sm
+                .shifts()
+                .iter()
+                .map(|&s| if *inv { -s } else { s })
+                .collect();
+            if after {
+                a.iter_mut().for_each(|a| *a *= zoom);
+            }
+            let b = vec![zoom; a.len()];
+            return WinMap::new(&a, &b).ok().map(|w| Box::new(w) as DynMapping);
+        }
+        None
+    };
+    let mut found = None;
+    if where_ > 0 {
+        found = absorb(ctx.entry(where_ - 1), true).map(|new| (where_ - 1, new));
+    }
+    if found.is_none() && where_ + 1 < ctx.len() {
+        found = absorb(ctx.entry(where_ + 1), false).map(|new| (where_ + 1, new));
+    }
+    let (imod, mut new) = found?;
+    // The new Mapping is stored forward, with the orientation it was made
+    // in as its direction in the list.
+    let inverted = new.is_inverted();
+    if inverted {
+        new.invert();
+    }
+    ctx.list[imod] = (new, inverted, inverted);
+    ctx.list.remove(where_);
+    Some(where_.min(imod))
 }
 
 pub(crate) fn zoom_map_merge(
@@ -1077,23 +1164,7 @@ pub(crate) fn zoom_map_merge(
         let unit = (zoom_acc - 1.0).abs() <= 8.0 * f64::EPSILON;
         let simpler = ngone > 0 || unit || where_inv;
         if !simpler {
-            // No ZoomMap-run reduction: absorb the ZoomMap into a
-            // neighboring MatrixMap/WinMap/ShiftMap. Mirroring C
-            // zoommap.c::MapMerge (994-1122), the *previous* neighbor is
-            // tried before the *next* one — this ordering is observable when
-            // only one side is eligible (e.g. a restricted simplify where the
-            // trailing Mapping is not AllowSimplify-flagged). The pairwise
-            // fusion itself is done by ZoomMap::try_merge via
-            // `default_map_merge`.
-            if where_ > 0
-                && let Some(prev) = ctx.list.get(where_ - 1)
-                && zoom_absorbable(prev.0.as_ref())
-            {
-                if let Some(modified) = default_map_merge(ctx, where_ - 1, series) {
-                    return Some(modified);
-                }
-            }
-            return default_map_merge(ctx, where_, series);
+            return zoom_absorb(ctx, where_, zoom_acc);
         }
 
         // Input dimension of the (uniform) run — every element shares it.
@@ -1158,8 +1229,9 @@ pub(crate) fn zoom_map_merge(
     let single = minzoom == maxzoom;
     let unit = single && minzoom == 1.0;
     let simpler = ngone > 0 || unit || where_inv;
+    // zoommap.c absorbs a ZoomMap into a neighbor in series only (:1001).
     if !simpler {
-        return default_map_merge(ctx, where_, series);
+        return None;
     }
 
     let nin = zooms.len();
@@ -1175,40 +1247,32 @@ pub(crate) fn zoom_map_merge(
     Some(imap1)
 }
 
-/// `map_merge` for a nominated `PermMap`, mirroring C `permmap.c::MapMerge`
-/// (1362-1373): a direct merge with the upper neighbor, then the rebuild into
-/// the PermMap's canonical stored form.
+/// `map_merge` for a nominated `PermMap`, C's `permmap.c` `MapMerge`
+/// (:776-1492): the run of PermMaps and UnitMaps adjacent to the nominated
+/// PermMap on both sides, in series or in parallel, is merged into one
+/// PermMap or UnitMap, and a PermMap alone is rebuilt in its canonical form
+/// when that is simpler.
 ///
-/// The CmpMap-past-PermMap swap is not here. C runs it from the nominated
-/// parallel CmpMap (`cmpmap.c:1816-2125`) and `permmap.c` never mentions
-/// `CmpMap` at all, so it lives in [`cmp_map_merge`].
+/// A nominated PermMap merges with nothing else: C swaps or merges it with a
+/// MatrixMap, WinMap, WcsMap or CmpMap from the other class's `MapMerge`.
 pub(crate) fn perm_map_merge(
     _perm: &PermMap,
     ctx: &mut MergeCtx,
     where_: usize,
     series: bool,
 ) -> Option<usize> {
-    if let Some(modified) = default_map_merge(ctx, where_, series) {
-        return Some(modified);
+    let is_run = |m: &DynMapping| m.as_any().is::<PermMap>() || m.as_any().is::<UnitMap>();
+    let mut imap1 = where_;
+    while imap1 >= 1 && is_run(&ctx.entry(imap1 - 1).0) {
+        imap1 -= 1;
     }
-
-    // C `permmap.c::MapMerge` rebuilds a nominated PermMap into its canonical
-    // stored form — dropping a now-redundant stored permutation array (→
-    // `OutCpy`/`InCpy`), clearing a set Invert flag, or collapsing to a
-    // UnitMap — and reports this as a simplification even when no neighbor
-    // merged (permmap.c:1362-1373). Mirror that here so the surrounding tree
-    // is reconstructed with the canonical leaf rather than the stored form.
-    let (m, eff_inv, _) = ctx.entry(where_);
-    let eff_inv = *eff_inv;
-    let canon = m
-        .as_any()
-        .downcast_ref::<PermMap>()?
-        .canonical_null_form(eff_inv)?;
-    // The rebuild resolves the applied direction into the permutation arrays,
-    // so the replacement enters the list forward with both flags cleared
-    // (C `(*invert_list)[imap1] = 0`, permmap.c:1420).
-    ctx.set_pair_single(where_, (canon, false, false));
-    Some(where_)
+    let mut imap2 = where_;
+    while imap2 + 1 < ctx.len() && is_run(&ctx.entry(imap2 + 1).0) {
+        imap2 += 1;
+    }
+    let new = PermMap::c_map_merge(&ctx.list, imap1, imap2, where_, series)?;
+    ctx.replace_range_with(imap1, imap2, new);
+    Some(imap1)
 }
 
 /// Per-class `map_merge` for a nominated `WcsMap`, mirroring the merge and
@@ -1501,7 +1565,17 @@ pub(crate) fn base_simplify(this: &dyn Mapping) -> AstResult<(DynMapping, bool)>
     // driver has nowhere to put: C returns the original even though the loop
     // reported a change (`mapping.c:16891`).
     if !simpler || ctx.len() > 1 {
-        return Ok((this.clone_box(), false));
+        // C's list entry is `this` itself, so what a merge wrote on the entry
+        // in place without reporting a change, such as a TranMap's records on
+        // its components, is on the Mapping C returns.
+        let mut unchanged = this.clone_box();
+        if !simpler && ctx.len() == 1 {
+            let own = TagTree::of(this);
+            TagTree::of(ctx.entry(0).0.as_ref())
+                .written_onto(&own)
+                .apply_to(unchanged.as_mut());
+        }
+        return Ok((unchanged, false));
     }
 
     // The one remaining element, brought to the orientation the list asks for.
@@ -3792,7 +3866,8 @@ fn reconstruct_inner(list: Vec<(DynMapping, bool, bool)>, series: bool) -> AstRe
 /// Mappings.
 #[derive(Clone, Debug)]
 pub(crate) enum TagTree {
-    /// Anything other than a CmpMap, which carries no record here.
+    /// Anything other than a CmpMap or a TranMap, which carries no record
+    /// here.
     Other,
     /// A CmpMap: its record at its own orientation, that orientation, and the
     /// records of its two components.
@@ -3801,11 +3876,66 @@ pub(crate) enum TagTree {
         inverted: bool,
         components: Box<[TagTree; 2]>,
     },
+    /// A TranMap: the records of its two components, on which C's TranMap
+    /// merge writes when they do not reduce (`tranmap.c:859-860`).
+    Tran { components: Box<[ComponentTags; 2]> },
+}
+
+/// The records on a TranMap's component: its own record at its own
+/// orientation, that orientation, and the records within it.
+#[derive(Clone, Debug)]
+pub(crate) struct ComponentTags {
+    simplified: bool,
+    inverted: bool,
+    within: TagTree,
+}
+
+impl ComponentTags {
+    fn of(m: &dyn Mapping) -> Self {
+        ComponentTags {
+            simplified: m.has_been_simplified(),
+            inverted: m.is_inverted(),
+            within: TagTree::of(m),
+        }
+    }
+
+    /// These records written onto `dst`'s, as [`TagTree::written_onto`]
+    /// writes them: only when the two are held at the same orientation.
+    fn written_onto(&self, dst: &ComponentTags) -> ComponentTags {
+        if self.inverted != dst.inverted {
+            return dst.clone();
+        }
+        ComponentTags {
+            simplified: self.simplified,
+            inverted: dst.inverted,
+            within: self.within.written_onto(&dst.within),
+        }
+    }
+
+    fn apply_to(&self, dst: &mut dyn Mapping) {
+        if self.inverted != dst.is_inverted() {
+            return;
+        }
+        // A CmpMap's own record is part of `within`.
+        if !matches!(self.within, TagTree::Cmp { .. }) {
+            dst.set_has_been_simplified(self.simplified);
+        }
+        self.within.apply_to(dst);
+    }
 }
 
 impl TagTree {
     /// The records on `m` and its components.
     pub(crate) fn of(m: &dyn Mapping) -> Self {
+        if let Some(t) = m.as_any().downcast_ref::<super::TranMap>() {
+            let (map1, map2) = t.components();
+            return TagTree::Tran {
+                components: Box::new([
+                    ComponentTags::of(map1.as_ref()),
+                    ComponentTags::of(map2.as_ref()),
+                ]),
+            };
+        }
         match m.as_any().downcast_ref::<CmpMap>() {
             None => TagTree::Other,
             Some(c) => TagTree::Cmp {
@@ -3844,6 +3974,14 @@ impl TagTree {
                     d_c.clone()
                 },
             },
+            (TagTree::Tran { components: s_c }, TagTree::Tran { components: d_c }) => {
+                TagTree::Tran {
+                    components: Box::new([
+                        s_c[0].written_onto(&d_c[0]),
+                        s_c[1].written_onto(&d_c[1]),
+                    ]),
+                }
+            }
             _ => dst.clone(),
         }
     }
@@ -3851,6 +3989,14 @@ impl TagTree {
     /// Write these records onto `dst`, which has the shape they were taken
     /// from.
     pub(crate) fn apply_to(&self, dst: &mut dyn Mapping) {
+        if let TagTree::Tran { components } = self {
+            if let Some(t) = dst.as_any_mut().downcast_mut::<super::TranMap>() {
+                let (map1, map2) = t.components_mut();
+                components[0].apply_to(map1.as_mut());
+                components[1].apply_to(map2.as_mut());
+            }
+            return;
+        }
         let TagTree::Cmp {
             tag,
             inverted,

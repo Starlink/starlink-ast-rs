@@ -1,0 +1,6 @@
+ Begin WcsMap 	# FITS-WCS sky projection
+    Nin = 2 	# Number of input coordinates
+    Invert = 1 	# Mapping inverted
+ IsA Mapping 	# Mapping between coordinate systems
+    Type = "ZEA" 	# Zenithal equal area projection
+ End WcsMap

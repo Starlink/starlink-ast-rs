@@ -1266,7 +1266,7 @@ impl Serializable for FluxFrame {
         // SpecVal (SpcVl), the spectral position at which flux is measured,
         // unless it is bad: active when set, otherwise the default.
         let spec_val = self.spec_val();
-        if !is_bad(spec_val) {
+        if !crate::mappings::helpers::is_bad_or_nonfinite(spec_val) {
             node.write_double(
                 "SpcVl",
                 self.spec_val.is_some(),
@@ -1284,7 +1284,7 @@ impl Serializable for FluxFrame {
         }
 
         // The default SpecVal (fluxframe.c:3838).
-        if !is_bad(self.def_spec_val) {
+        if !crate::mappings::helpers::is_bad_or_nonfinite(self.def_spec_val) {
             node.push_double(
                 "DfSpc",
                 self.def_spec_val,
@@ -1341,7 +1341,7 @@ impl Serializable for FluxFrame {
         // SpecVal (SpcVl).
         if node.get("SpcVl").is_some() {
             let sv = node.get_double("SpcVl", BAD_VALUE);
-            if !is_bad(sv) {
+            if !crate::mappings::helpers::is_bad_or_nonfinite(sv) {
                 ff.spec_val = Some(sv);
             }
         }

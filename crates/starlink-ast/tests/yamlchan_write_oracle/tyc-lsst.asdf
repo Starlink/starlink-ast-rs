@@ -1,0 +1,100 @@
+#ASDF 1.0.0
+%YAML 1.1
+%TAG ! tag:stsci.edu:asdf/
+--- !core/asdf-1.1.0
+wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
+      name: pixels
+    transform: !transform/compose-1.2.0
+      forward:
+      - !transform/affine-1.3.0
+        matrix: !core/ndarray-1.0.0
+          data:
+          - [1.0, 0.0]
+          - [0.0, 1.0]
+        translation: !core/ndarray-1.0.0
+          data: [-912.24127917205624, -2738.7932316504389]
+      - !transform/compose-1.2.0
+        forward:
+        - !transform/compose-1.2.0
+          inverse: !transform/compose-1.2.0
+            forward:
+            - !transform/remap_axes-1.3.0
+              n_inputs: 2
+              mapping: [0, 1, 0, 1]
+            - !transform/concatenate-1.2.0
+              forward:
+              - !transform/polynomial-1.2.0
+                coefficients: !core/ndarray-1.0.0
+                  data:
+                  - [0.00015817416963410935, 5.8326987007659651e-07, 1.2803855278560629e-06,
+                    -6.75955757117267e-11, 2.4942255895290862e-15]
+                  - [0.99999916002003075, -4.1390218049624145e-06, 2.673507974590634e-10,
+                    -7.5498535491828249e-15, 0.0]
+                  - [2.5297506330524981e-06, -3.3529343527718136e-11, 5.309461255306283e-15,
+                    0.0, 0.0]
+                  - [1.9696019963507668e-10, -5.3214491978046875e-15, 0.0, 0.0, 0.0]
+                  - [2.7339082140726098e-15, 0.0, 0.0, 0.0, 0.0]
+              - !transform/polynomial-1.2.0
+                coefficients: !core/ndarray-1.0.0
+                  data:
+                  - [-0.00033445132510488002, 0.99999821453400406, -6.7667056602005119e-06,
+                    3.2261915031673222e-10, -9.9061484734827386e-15]
+                  - [7.4706581533829976e-07, 2.4591202061732929e-06, -1.2534878167723058e-10,
+                    7.1827501355894986e-15, 0.0]
+                  - [-2.1611938768198571e-06, 2.0943953995673028e-10, -9.4918123420582244e-15,
+                    0.0, 0.0]
+                  - [-7.9219406153118284e-11, 4.6949098012320458e-15, 0.0, 0.0, 0.0]
+                  - [-1.9595040765265015e-15, 0.0, 0.0, 0.0, 0.0]
+          forward:
+          - !transform/remap_axes-1.3.0
+            n_inputs: 2
+            mapping: [0, 1, 0, 1]
+          - !transform/concatenate-1.2.0
+            forward:
+            - !transform/polynomial-1.2.0
+              coefficients: !core/ndarray-1.0.0
+                data:
+                - [0.0, 0.0, -1.2807582451095003e-06, 4.4420302521733244e-11]
+                - [1.0, 4.1395754205409774e-06, -2.0802379062447214e-10, 0.0]
+                - [-2.5300284013722053e-06, -1.4322919674923243e-11, 0.0, 0.0]
+                - [-1.7450801683467747e-10, 0.0, 0.0, 0.0]
+            - !transform/polynomial-1.2.0
+              coefficients: !core/ndarray-1.0.0
+                data:
+                - [0.0, 1.0, 6.7677067276449842e-06, -2.2599663492180465e-10]
+                - [0.0, -2.4597891932234746e-06, 5.831967897035408e-11, 0.0]
+                - [2.1615388116711769e-06, -1.4856887491051091e-10, 0.0, 0.0]
+                - [6.2442314633903669e-11, 0.0, 0.0, 0.0]
+        - !transform/affine-1.3.0
+          matrix: !core/ndarray-1.0.0
+            data:
+            - [-1.1029868059468814e-06, -4.2976310919866923e-05]
+            - [-4.5055577165145397e-05, -1.0495624015989096e-06]
+          translation: !core/ndarray-1.0.0
+            data: [0.0, 0.0]
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>
+      name: iwc
+      unit: [!unit/unit-1.0.0 deg, !unit/unit-1.0.0 deg]
+    transform: !transform/compose-1.2.0
+      forward:
+      - !transform/gnomonic-1.2.0
+        direction: pix2sky
+      - !transform/rotate3d-1.2.0
+        phi: 50.920706216665408
+        theta: 90.221787156346792
+        psi: -90.180107440735043
+        direction: xzx
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/celestial_frame-1.0.0>
+      name: icrs
+      axes_names: [lon, lat]
+      reference_frame: !<tag:astropy.org:astropy/coordinates/frames/icrs-1.1.0>
+        frame_attributes: {}
+      unit: [!unit/unit-1.0.0 deg, !unit/unit-1.0.0 deg]
+      axis_physical_types: ['pos.eq.ra', 'pos.eq.dec']
+...

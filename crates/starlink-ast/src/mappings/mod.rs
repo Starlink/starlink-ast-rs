@@ -19,7 +19,7 @@ pub use shift::ShiftMap;
 mod matrix;
 mod matrix_merge;
 pub use matrix::MatrixMap;
-pub(crate) use matrix::compress_full_matrix;
+pub(crate) use matrix::{EulerOrder, compress_full_matrix};
 mod perm;
 pub use perm::PermMap;
 mod winmap;
@@ -1299,10 +1299,9 @@ impl dyn Mapping {
     /// `transform_into`, which re-imposes the BAD-check at that stage. The
     /// speedup scales with how many stages opt in.
     ///
-    /// Result is identical to [`Mapping::transform`] modulo NaN-input
-    /// handling: this variant converts any NaN output to `BAD_VALUE` (per
-    /// the CLAUDE.md output contract), whereas an arbitrary `transform`
-    /// implementation might pass NaN through.
+    /// The result is the same as [`Mapping::transform`]'s: a NaN output is
+    /// returned as `BAD_VALUE`, since no Mapping's output holds a NaN, and an
+    /// infinite output is kept.
     pub fn transform_nan_protocol(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
         validate_transform(self, pts, forward, None)?;
         // Boundary substitution: BAD_VALUE → NaN. Allocates a new PointSet
@@ -1340,13 +1339,12 @@ impl dyn Mapping {
 // NaN-as-bad protocol: boundary substitution helpers
 // ---------------------------------------------------------------------------
 
-/// Copy `pts`, substituting `BAD_VALUE` (and any other non-finite value) with
-/// `f64::NAN`. Used by [`dyn Mapping::transform_nan_protocol`] to set up the
-/// internal NaN-as-bad protocol once at the boundary of a transform pipeline.
+/// Copy `pts`, substituting `BAD_VALUE` with `f64::NAN`. Used by
+/// [`dyn Mapping::transform_nan_protocol`] to set up the internal NaN-as-bad
+/// protocol once at the boundary of a transform pipeline.
 ///
-/// We substitute *any* non-finite value (matches what [`helpers::is_bad`]
-/// already considers BAD) so that pipelines accepting NaN or ±∞ inputs from
-/// callers behave the same as those receiving the canonical `BAD_VALUE`.
+/// A NaN input is already bad under the protocol and stays NaN. An infinite
+/// input is a number, as it is for [`Mapping::transform`], and is passed on.
 fn substitute_bad_to_nan(pts: &PointSet) -> PointSet {
     use crate::constants::BAD_VALUE;
     let mut out = PointSet::zeros(pts.npoint(), pts.ncoord());
@@ -1355,22 +1353,33 @@ fn substitute_bad_to_nan(pts: &PointSet) -> PointSet {
     let mut out_view = out.view_mut();
     let out_flat: &mut [f64] = out_view.as_slice_mut().expect("PointSet is C-contiguous");
     for (o, &v) in out_flat.iter_mut().zip(in_flat.iter()) {
-        *o = if v == BAD_VALUE || !v.is_finite() {
-            f64::NAN
-        } else {
-            v
-        };
+        *o = if v == BAD_VALUE { f64::NAN } else { v };
     }
     out
 }
 
-/// Replace every `f64::NAN` (and ±∞) value in `pts` with `BAD_VALUE` in
-/// place, as C's `astReplaceNaN` does with AST_REPLACE_NAN set, which C's
-/// `astTransform` applies to every result (mapping.c `astTransform_`). Used
-/// at the output boundary of [`dyn Mapping::transform_nan_protocol`] to
-/// restore the canonical sentinel value before returning to the caller, and
-/// wherever a port follows C through an internal `astTransform`.
+/// Replace every NaN in `pts` with `BAD_VALUE` in place. Used at the output
+/// boundary of [`dyn Mapping::transform_nan_protocol`] to restore the
+/// canonical sentinel before returning to the caller, and by the PolyMap
+/// iterative inverse after each internal transform. An infinite value is a
+/// number and is kept.
 pub(crate) fn substitute_nan_to_bad_in_place(pts: &mut PointSet) {
+    use crate::constants::BAD_VALUE;
+    let mut view = pts.view_mut();
+    let flat: &mut [f64] = view.as_slice_mut().expect("PointSet is C-contiguous");
+    for v in flat.iter_mut() {
+        *v = if v.is_nan() { BAD_VALUE } else { *v };
+    }
+}
+
+/// Replace every value in `pts` that is not finite, NaN or infinite, with
+/// `BAD_VALUE` in place.
+/// The resampling and rebinning code apply it to the positions they
+/// transform, which they then turn into pixel indices: C converts such a
+/// position to an integer index, which is undefined for a value that is not
+/// finite, so the port takes the position to be bad. The grid and quadratic
+/// fits do not apply it, since C keeps an infinite position there.
+pub(crate) fn nonfinite_to_bad_in_place(pts: &mut PointSet) {
     use crate::constants::BAD_VALUE;
     let mut view = pts.view_mut();
     let flat: &mut [f64] = view.as_slice_mut().expect("PointSet is C-contiguous");
@@ -1473,6 +1482,28 @@ pub(crate) fn bad_to_nan<M: Mapping + ?Sized>(
             if *v == crate::constants::BAD_VALUE {
                 *v = f64::NAN;
             }
+        }
+    }
+}
+
+/// Set each NaN that `map` wrote for `npoint` points in direction `forward`
+/// to `BAD_VALUE`: the end of a `transform_into` whose arithmetic can make a
+/// NaN from an infinite input, as C's arithmetic does, since an output never
+/// holds NaN. Only the points and axes the transformation writes are touched.
+pub(crate) fn nan_to_bad<M: Mapping + ?Sized>(
+    map: &M,
+    forward: bool,
+    npoint: usize,
+    out: &mut PointsMut<'_>,
+) {
+    let nout = if forward { map.nout() } else { map.nin() };
+    for axis in out.axes_iter_mut().take(nout) {
+        for v in &mut axis[..npoint] {
+            *v = if v.is_nan() {
+                crate::constants::BAD_VALUE
+            } else {
+                *v
+            };
         }
     }
 }

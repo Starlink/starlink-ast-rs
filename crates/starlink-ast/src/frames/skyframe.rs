@@ -11,7 +11,6 @@ use crate::frames::axis::FrameAxis;
 use crate::frames::sky_convert::{SkyRefIs, SkySystem, make_offset_mapping};
 use crate::frames::skyaxis::{SkyAxis, default_dhms_format, dhms_unit, unformat_sky_axis};
 use crate::frames::{AxisKind, DynFrame, Frame, FrameRef, LineDef, SkyLineDef};
-use crate::mappings::helpers::is_bad;
 use crate::mappings::helpers::is_c_bad;
 use crate::mappings::{CmpMap, Composition, DynMapping, UnitMap};
 use crate::pal;
@@ -2180,7 +2179,7 @@ impl Frame for SkyFrame {
     // does.
     fn format(&self, axis: usize, value: f64) -> AstResult<String> {
         let phys = self.physical_axis(axis)?;
-        if is_bad(value) {
+        if crate::mappings::helpers::is_bad_or_nonfinite(value) {
             return Ok("<bad>".to_string());
         }
         // The Format is lent to the Axis object, which formats the value as

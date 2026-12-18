@@ -757,16 +757,17 @@ fn embed_axis(map: DynMapping, iax: usize, nax: usize) -> AstResult<DynMapping> 
 
 /// Find an output-axis value `val` that corresponds to an integer
 /// input-pixel value on `axis`. Mirrors `fitschan.c::NearestPix`
-/// (line 23151-23276).
+/// (fitschan.c:24232).
 ///
-/// C's structure (23210-23227): if the supplied map already has an
+/// C's structure: if the supplied map already has an
 /// inverse, clone it and use it directly. ONLY when it lacks an inverse
 /// does C invert + `astMapSplit` on `axis` to extract a 1-in/1-out
 /// sub-mapping that may have one. After choosing `tmap`, the SAME
-/// multi-axis round-trip runs (23245-23266): set BAD on every output
-/// axis except `axis`, inverse-transform to pixel space, round every
-/// finite input axis to the nearest integer, then forward-transform
-/// back and read `axis`.
+/// multi-axis round-trip runs: set BAD on every output axis except
+/// `axis`, inverse-transform to pixel space, round every input axis that
+/// is not bad to the nearest integer, then forward-transform back and
+/// read `axis`. As in C, only a bad value is skipped; an infinite one is
+/// a number, which rounding keeps.
 ///
 /// Using the full map (not a per-axis split) when an inverse exists is
 /// load-bearing: the split sub-mapping's numerics differ from the full
@@ -774,7 +775,7 @@ fn embed_axis(map: DynMapping, iax: usize, nax: usize) -> AstResult<DynMapping> 
 /// to a different last digit on large-magnitude axes (e.g. a spectral
 /// frequency CRVAL).
 fn nearest_pix_value(map: &dyn Mapping, val: f64, axis: usize) -> AstResult<f64> {
-    if !val.is_finite() || is_bad(val) {
+    if is_bad(val) {
         return Ok(val);
     }
     let nout = map.nout();
@@ -782,7 +783,7 @@ fn nearest_pix_value(map: &dyn Mapping, val: f64, axis: usize) -> AstResult<f64>
         return Ok(val);
     }
 
-    // Choose `tmap` and the axis index within it, mirroring C:23210-23227.
+    // Choose `tmap` and the axis index within it, as C does.
     let (tmap, tmap_axis): (DynMapping, usize) = if !map.has_inverse() {
         let mut inv_map = map.clone_box();
         inv_map.invert();
@@ -797,8 +798,7 @@ fn nearest_pix_value(map: &dyn Mapping, val: f64, axis: usize) -> AstResult<f64>
         (map.clone_box(), axis)
     };
 
-    // If the chosen mapping still has no inverse, return `val` unchanged
-    // (C:23229-23231).
+    // If the chosen mapping still has no inverse, return `val` unchanged.
     if !tmap.has_inverse() {
         return Ok(val);
     }
@@ -807,7 +807,7 @@ fn nearest_pix_value(map: &dyn Mapping, val: f64, axis: usize) -> AstResult<f64>
     let nout = tmap.nout();
 
     // BAD on every output axis except `tmap_axis`, then inverse-transform
-    // to pixel space (C:23245-23251).
+    // to pixel space.
     let mut row = vec![BAD_VALUE; nout];
     row[tmap_axis] = val;
     let pts_out = PointSet::from_rows([row]);
@@ -816,30 +816,21 @@ fn nearest_pix_value(map: &dyn Mapping, val: f64, axis: usize) -> AstResult<f64>
         Err(_) => return Ok(val),
     };
 
-    // Round each finite pixel coordinate to the nearest integer
-    // (C:23253-23259).
+    // Round each pixel coordinate that is not bad to the nearest integer.
     let mut pix_row = vec![0.0_f64; nin];
     for i in 0..nin {
         let v = pset_pix.point(0)[i];
-        pix_row[i] = if v.is_finite() && !is_bad(v) {
-            v.round()
-        } else {
-            v
-        };
+        pix_row[i] = if is_bad(v) { v } else { v.round() };
     }
     let pts_pix = PointSet::from_rows([pix_row]);
 
-    // Forward-transform back and read `tmap_axis` (C:23262-23270).
+    // Forward-transform back and read `tmap_axis`.
     let pset_back = match tmap.transform(&pts_pix, true) {
         Ok(p) => p,
         Err(_) => return Ok(val),
     };
     let result = pset_back.point(0)[tmap_axis];
-    if result.is_finite() && !is_bad(result) {
-        Ok(result)
-    } else {
-        Ok(val)
-    }
+    if !is_bad(result) { Ok(result) } else { Ok(val) }
 }
 
 fn specsys_string(sor: StdOfRest) -> String {

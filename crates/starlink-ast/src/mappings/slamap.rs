@@ -1536,6 +1536,16 @@ impl Mapping for SlaMap {
             }
         }
 
+        // An infinite coordinate is a number, as in C (slamap.c TRAN_ARRAY
+        // tests for AST__BAD only); a NaN its arithmetic makes is bad, as is
+        // a NaN input when there is no step. One pass after the last step:
+        // a NaN made at an earlier step is bad to the next, which tests for
+        // it, and a select on each result in a step's per-point loop slows a
+        // long conversion such as AMP by more than the pass costs.
+        for i in 0..npoint {
+            oa[i] = if oa[i].is_nan() { BAD_VALUE } else { oa[i] };
+            od[i] = if od[i].is_nan() { BAD_VALUE } else { od[i] };
+        }
         Ok(())
     }
 
