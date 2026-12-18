@@ -14,6 +14,19 @@ pub const SMALL_N_MAX: usize = 100;
 /// The point counts every case is timed at.
 pub const NPOINTS: [usize; 5] = [1, 10, 100, 100_000, 1_000_000];
 
+/// The point counts of a comma-separated list such as `1,4096,1000000`,
+/// each a positive whole number.
+pub fn parse_npoints(text: &str) -> Result<Vec<usize>, String> {
+    text.split(',')
+        .map(|t| match t.parse::<usize>() {
+            Ok(n) if n > 0 && t.bytes().all(|b| b.is_ascii_digit()) => Ok(n),
+            _ => Err(format!(
+                "--npoints: {t:?} in {text:?} is not a positive count"
+            )),
+        })
+        .collect()
+}
+
 /// Row indices for an N-point run, repeating the candidate rows in order.
 ///
 /// Up to `SMALL_N_MAX` points, only rows that are non-BAD in every input and
@@ -106,6 +119,17 @@ mod tests {
         assert_eq!(select_rows(&s, 10).unwrap(), (0..10).collect::<Vec<_>>());
         let r = select_rows(&s, 100).unwrap();
         assert_eq!((r[23], r[24], r[99]), (23, 0, 3));
+    }
+
+    #[test]
+    fn point_counts_parse_from_a_comma_list() {
+        assert_eq!(
+            parse_npoints("1,4096,1000000"),
+            Ok(vec![1, 4096, 1_000_000])
+        );
+        for bad in ["", "0", "x", "1,,2", "1, 2", "-1"] {
+            assert!(parse_npoints(bad).is_err(), "{bad:?} parsed");
+        }
     }
 
     #[test]
