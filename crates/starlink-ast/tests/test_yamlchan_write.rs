@@ -3386,6 +3386,59 @@ fn write_ident_cmpmap() {
     assert_eq!(written(&p), first);
 }
 
+/// `test_write_whole_cmpmap_name`: a CmpMap that is, as a whole, one affine
+/// or one rotate3d is written with its Ident as the transform's name when
+/// the YamlChan preserves names and with its ID otherwise; and a FrameSet
+/// holding the affine with an Ident reads back holding a Mapping with that
+/// Ident.
+#[test]
+fn write_whole_cmpmap_name() {
+    fn affine() -> CmpMap {
+        CmpMap::new(
+            matrix2([0.6, -0.8, 0.8, 0.6]),
+            shift(&[1.0, 2.0]),
+            Composition::Series,
+        )
+        .unwrap()
+    }
+    for preserve in [false, true] {
+        for (tag, mut map) in [
+            ("!transform/affine-", affine()),
+            ("!transform/rotate3d-", sky_rotation()),
+        ] {
+            if preserve {
+                map.set_ident("whole");
+            } else {
+                map.set_id("whole");
+            }
+            let mut chan = YamlChan::with_string_sink();
+            chan.set_yaml_encoding(YamlEncoding::Asdf);
+            chan.set_preserve_name(preserve);
+            assert_eq!(chan.write(&AnyObject::CmpMap(map)).unwrap(), 1);
+            let text = chan.into_string();
+            assert_eq!(text.matches(tag).count(), 1, "{text}");
+            assert_eq!(text.matches("name: whole\n").count(), 1, "{text}");
+        }
+    }
+
+    let mut map = affine();
+    map.set_ident("whole");
+    let fs = fs2(
+        domain_frame(2, "PIXEL"),
+        Box::new(map),
+        domain_frame(2, "WORLD"),
+    );
+    let mut chan = YamlChan::with_string_sink();
+    chan.set_yaml_encoding(YamlEncoding::Asdf);
+    chan.set_preserve_name(true);
+    assert_eq!(chan.write(&fs).unwrap(), 1);
+    let mut chan = YamlChan::from_string(&chan.into_string());
+    chan.set_preserve_name(true);
+    let obj = chan.read().unwrap().expect("the document holds a FrameSet");
+    let dump = native_dump(&obj);
+    assert!(dump.contains("Ident = \"whole\""), "{dump}");
+}
+
 /// `test_write_repeated_mapping`: one diagonal MatrixMap held twice, in
 /// its two directions, next to each other, then a MatrixMap and ShiftMap
 /// that form an affine, is written once with each matrix.

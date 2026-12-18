@@ -40,12 +40,12 @@
 //! [SortBy]: crate::keymap::SortBy
 //! [`SortBy::AgeDown`]: crate::keymap::SortBy::AgeDown
 
-// C: yamlchan.c at f5ba2a05. `WriteValues` :18986, `WriteYamlObject` :19547,
-// `WriteYamlEntry` :19686, `StartYamlDoc` :14174, `EndYamlDoc` :2668,
-// `StartYamlMapping` :14262, `StartYamlSequence` :14341, `StoreYaml0C` :14493,
-// `StoreYaml0D` :15062, `StoreYaml0I` :15133, `StoreYaml0K` :15200,
-// `StoreYaml1C` :15267, `StoreYaml1D` :15361, `StoreYaml1I` :15436,
-// `FmtDouble` :3792, `AstYamlWriter` :7176, `AstYamlEmitterError` :6978; the
+// C: yamlchan.c at 243068e3. `WriteValues` :19021, `WriteYamlObject` :19582,
+// `WriteYamlEntry` :19721, `StartYamlDoc` :14209, `EndYamlDoc` :2684,
+// `StartYamlMapping` :14297, `StartYamlSequence` :14376, `StoreYaml0C` :14528,
+// `StoreYaml0D` :15097, `StoreYaml0I` :15168, `StoreYaml0K` :15235,
+// `StoreYaml1C` :15302, `StoreYaml1D` :15396, `StoreYaml1I` :15471,
+// `FmtDouble` :3808, `AstYamlWriter` :7196, `AstYamlEmitterError` :6998; the
 // libyaml adapter is yaml_backend.h :190-419.
 //
 // `StartYamlDoc` and `StartYamlMapping` take the tag prefix from the
@@ -163,7 +163,7 @@ fn directives(text: &[u8]) -> Option<Directives> {
 /// read back unchanged.
 /// [`BAD_VALUE`] and NaN are written `.nan`, and the infinities `.inf` and
 /// `-.inf`.
-// C: yamlchan.c `FmtDouble` (:3792), with the 100-character buffer of every
+// C: yamlchan.c `FmtDouble` (:3808), with the 100-character buffer of every
 // caller (`StoreYaml0D`, `StoreYaml1D`), so `nc` is AST__DBL_DIG (17) and
 // the short-buffer branch is never taken.
 pub(crate) fn fmt_double(value: f64, exact: bool) -> String {
@@ -207,8 +207,8 @@ pub(crate) fn fmt_double(value: f64, exact: bool) -> String {
 ///
 /// The lines sent before an error stay in the sink, so an Object that cannot
 /// be written must be refused before this is called.
-// C: yamlchan.c `WriteValues` (:18986), `StartYamlDoc` (:14174) and
-// `EndYamlDoc` (:2668).
+// C: yamlchan.c `WriteValues` (:19021), `StartYamlDoc` (:14209) and
+// `EndYamlDoc` (:2684).
 pub(crate) fn write_values(
     base: &mut ChannelBase,
     indent: i32,
@@ -240,7 +240,7 @@ pub(crate) fn write_values(
 /// - [`ErrorCode::Lyaml`] if the emitter refuses an event, or if the sink
 ///   fails once the document has started, the sink's messages coming first.
 /// - The sink's own error if it fails on the ASDF header line.
-// C: yamlchan.c `StartYamlDoc` (:14174) and `EndYamlDoc` (:2668).
+// C: yamlchan.c `StartYamlDoc` (:14209) and `EndYamlDoc` (:2684).
 pub(super) fn write_document(
     base: &mut ChannelBase,
     indent: i32,
@@ -327,7 +327,7 @@ pub(super) struct Out<'w> {
 impl Out<'_> {
     /// Emit `event`, reporting a refusal as [`ErrorCode::Lyaml`] with the
     /// emitter's description of the problem.
-    // C: `EMIT_CHECK` (yamlchan.c :621) and `AstYamlEmitterError` (:6978).
+    // C: `EMIT_CHECK` (yamlchan.c :621) and `AstYamlEmitterError` (:6998).
     pub(super) fn emit(&mut self, event: Event) -> AstResult<()> {
         self.emitter.emit(event).map_err(|e| {
             AstError::new(
@@ -390,7 +390,7 @@ fn full_tag(tag: &str, astropy: bool) -> String {
 /// sequence element otherwise, with the tag `tag`, which a document of the
 /// encoding `encoding` gives in full after its own prefix unless it starts
 /// `tag:`.
-// C: yamlchan.c `StartYamlMapping` (:14262).
+// C: yamlchan.c `StartYamlMapping` (:14297).
 pub(super) fn start_yaml_mapping(
     out: &mut Out<'_>,
     encoding: YamlEncoding,
@@ -415,7 +415,7 @@ pub(super) fn start_yaml_mapping(
 
 /// Start a block sequence, as the value of `key` if one is given and as a
 /// sequence element otherwise, with the tag `tag`.
-// C: yamlchan.c `StartYamlSequence` (:14341).
+// C: yamlchan.c `StartYamlSequence` (:14376).
 fn start_yaml_sequence(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) -> AstResult<()> {
     if let Some(key) = key {
         out.node_key(key)?;
@@ -435,7 +435,7 @@ fn start_yaml_sequence(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) 
 /// This and [`write_yaml_entry`] recurse once for each level of the KeyMaps
 /// written, so what they do at each level that does not recurse is done in
 /// functions of its own, outside their stack frames.
-// C: yamlchan.c `WriteYamlObject` (:19547).
+// C: yamlchan.c `WriteYamlObject` (:19582).
 fn write_yaml_object(out: &mut Out<'_>, key: Option<&str>, obj: &KeyMap) -> AstResult<()> {
     let (is_seq, entries) = start_yaml_object(out, key, obj)?;
     for entry in &entries {
@@ -485,7 +485,7 @@ pub(super) fn end_yaml_node(out: &mut Out<'_>, is_seq: bool) -> AstResult<()> {
 
 /// Write the entry `kmkey` of `km` as the value of `yaml_key` if one is
 /// given, and as a sequence element otherwise.
-// C: yamlchan.c `WriteYamlEntry` (:19686). Every caller passes `kmkey` as
+// C: yamlchan.c `WriteYamlEntry` (:19721). Every caller passes `kmkey` as
 // C's `base` too, so the two are one argument here.
 fn write_yaml_entry(
     out: &mut Out<'_>,
@@ -615,7 +615,7 @@ fn string_key(yaml_key: Option<&str>) -> AstResult<&str> {
 
 /// Write a string scalar, single-quoted if `quote` is `true`, and tagged if
 /// `tag` is given.
-// C: yamlchan.c `StoreYaml0C` (:14493), with `set` non-zero.
+// C: yamlchan.c `StoreYaml0C` (:14528), with `set` non-zero.
 pub(super) fn store_yaml_0c(
     out: &mut Out<'_>,
     yaml_key: Option<&str>,
@@ -659,7 +659,7 @@ fn number(out: &mut Out<'_>, text: &str) -> AstResult<()> {
 
 /// Write a double scalar, with all its digits if `exact` is `true` (see
 /// [`fmt_double`]).
-// C: yamlchan.c `StoreYaml0D` (:15062), with `set` non-zero.
+// C: yamlchan.c `StoreYaml0D` (:15097), with `set` non-zero.
 pub(super) fn store_yaml_0d(
     out: &mut Out<'_>,
     yaml_key: Option<&str>,
@@ -673,7 +673,7 @@ pub(super) fn store_yaml_0d(
 }
 
 /// Write an integer scalar.
-// C: yamlchan.c `StoreYaml0I` (:15133), with `set` non-zero.
+// C: yamlchan.c `StoreYaml0I` (:15168), with `set` non-zero.
 fn store_yaml_0i(out: &mut Out<'_>, yaml_key: Option<&str>, value: i32) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
@@ -682,7 +682,7 @@ fn store_yaml_0i(out: &mut Out<'_>, yaml_key: Option<&str>, value: i32) -> AstRe
 }
 
 /// Write a 64-bit integer scalar.
-// C: yamlchan.c `StoreYaml0K` (:15200), with `set` non-zero. `StoreYaml0I`
+// C: yamlchan.c `StoreYaml0K` (:15235), with `set` non-zero. `StoreYaml0I`
 // writes an `int` the same way, so this serves both for the NATIVE
 // encoding, whose integers are 64-bit here.
 pub(super) fn store_yaml_0k(
@@ -698,7 +698,7 @@ pub(super) fn store_yaml_0k(
 
 /// Write strings as a flow sequence, each single-quoted if `quote` is `true`
 /// and tagged if `tag` is given.
-// C: yamlchan.c `StoreYaml1C` (:15267).
+// C: yamlchan.c `StoreYaml1C` (:15302).
 fn store_yaml_1c(
     out: &mut Out<'_>,
     yaml_key: Option<&str>,
@@ -724,7 +724,7 @@ fn store_yaml_1c(
 }
 
 /// Write doubles as a flow sequence.
-// C: yamlchan.c `StoreYaml1D` (:15361).
+// C: yamlchan.c `StoreYaml1D` (:15396).
 fn store_yaml_1d(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[f64]) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
@@ -737,7 +737,7 @@ fn store_yaml_1d(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[f64]) -> A
 }
 
 /// Write integers as a flow sequence.
-// C: yamlchan.c `StoreYaml1I` (:15436).
+// C: yamlchan.c `StoreYaml1I` (:15471).
 fn store_yaml_1i(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[i32]) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
@@ -754,7 +754,7 @@ fn store_yaml_1i(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[i32]) -> A
 /// The text after the last newline is held until a newline completes it;
 /// the caller writes whatever is held when the document ends.
 /// An error of the sink is kept, and ends the write.
-// C: yamlchan.c `AstYamlWriter` (:7176), the YamlChan's `writebuf` being
+// C: yamlchan.c `AstYamlWriter` (:7196), the YamlChan's `writebuf` being
 // `line` here.
 struct LineSink<'a> {
     base: &'a ChannelBase,

@@ -494,13 +494,14 @@ impl<'a> Reader<'a> {
                 "End of input encountered while trying to read an AST Object.".into(),
             ));
         };
-        if datum.name != "begin" {
+        // An item named `Begin` whose value is an Object names no class, so
+        // it does not begin an Object.
+        let Some(class) = datum.val.filter(|_| datum.name == "begin") else {
             return Err(self.error(
                 ErrorCode::Badin,
                 "Missing \"Begin\" when expecting an Object.".into(),
             ));
-        }
-        let class = datum.val.unwrap_or_default();
+        };
         let Some(chain) = class_chain(&class) else {
             return Err(AstError::new(
                 ErrorCode::Ocluk,

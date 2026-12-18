@@ -15,7 +15,8 @@
 //! - `test_corrupt_asdf` is `corrupt_rotate3d_without_phi`,
 //!   `corrupt_steps_that_are_not_objects` and `corrupt_numerical_equinox`.
 //! - `test_zenithal_perspective_fixture` is `zenithal_perspective_fixture`.
-//! - `test_read_class_names` is `read_class_names`.
+//! - `test_read_class_names` is `read_class_names`, and
+//!   `test_read_constant_dimensions` is `read_constant_dimensions`.
 //! - `test_asdf_header`, `test_ndarray_without_data`, `test_time_equinox`,
 //!   `test_quantity`, `test_transforms_1d`, `test_transforms_2d`,
 //!   `test_hex_number`, `test_quoted_special` and `test_copy_yamlchan` are
@@ -870,19 +871,24 @@ fn a_celestial_frame_before_a_remap_matches_c() {
     );
 }
 
-/// A constant of no dimensions is a PermMap of no inputs, which cannot join
-/// the frame of one axis before it.
+/// `test_read_constant_dimensions`: a constant's `dimensions`, the number
+/// of inputs of the PermMap it is read as, is read when it is 1 and refused
+/// when it is 0, negative, one more than a Mapping may have or a thousand
+/// million.
 #[test]
-fn a_constant_of_no_dimensions_does_not_fit_its_frame() {
-    let text = format!(
-        "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
+fn read_constant_dimensions() {
+    for dims in ["1", "0", "-1", "65537", "1000000000"] {
+        let text = format!(
+            "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.4.0>
   name: ''
   steps:
   - !<tag:stsci.edu:gwcs/step-1.3.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
       axes_names: [x]
       name: pixel
-    transform: !transform/constant-1.4.0 {{dimensions: 0, value: 2.5}}
+    transform: !transform/constant-1.4.0
+      dimensions: {dims}
+      value: 2.5
   - !<tag:stsci.edu:gwcs/step-1.3.0>
     frame: !<tag:stsci.edu:gwcs/frame-1.2.0>
       axes_names: [y]
@@ -890,20 +896,24 @@ fn a_constant_of_no_dimensions_does_not_fit_its_frame() {
     transform: null
 ...
 "
-    );
-    let err = YamlChan::from_string(&text).read().unwrap_err();
-    assert_eq!(err.code(), ErrorCode::Ncpin);
-    assert_eq!(
-        err.message(),
-        "astAddFrame(FrameSet): Bad number of PermMap input coordinate values (0)."
-    );
-    assert_eq!(
-        err.context(),
-        [
-            "The PermMap given should accept 1 coordinate value for each input point.",
-            "Error occurred when reading an ASDF 'wcs' object.",
-        ]
-    );
+        );
+        let result = YamlChan::from_string(&text).read();
+        if dims == "1" {
+            let obj = result.unwrap().expect("the document holds a wcs");
+            assert!(matches!(obj, AnyObject::FrameSet(_)));
+            continue;
+        }
+        let err = result.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Byaml, "{dims}: {err}");
+        assert_eq!(
+            err.message(),
+            format!(
+                "astRead(YamlChan): Property 'dimensions' in a \
+                 'asdf/transform/constant-1.4.0' holds {dims}, which is not a number of \
+                 inputs from 1 to 65536."
+            )
+        );
+    }
 }
 
 /// The directory of the documents that reach the branches of the transform

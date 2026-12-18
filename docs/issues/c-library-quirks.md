@@ -206,7 +206,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan's `rotate_sequence_3d` skips an axis character it does not recognize](#yamlchans-rotate_sequence_3d-skips-an-axis-character-it-does-not-recognize)
 - [YamlChan refuses a sky projection class written other than in lower case](#yamlchan-refuses-a-sky-projection-class-written-other-than-in-lower-case)
 - [YamlChan's `affine` gives a scalar translation no coordinates, and a bad one the matrix's](#yamlchans-affine-gives-a-scalar-translation-no-coordinates-and-a-bad-one-the-matrixs)
-- [YamlChan reports a negative `constant` dimension as a failure to allocate memory](#yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
+- [RESOLVED (reference branch fe0bef7f): YamlChan reports a negative `constant` dimension as a failure to allocate memory](#resolved-reference-branch-fe0bef7f-yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
 - [YamlChan refuses a `rotate3d` that does not rotate](#yamlchan-refuses-a-rotate3d-that-does-not-rotate)
 - [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
@@ -215,7 +215,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan writes projection parameters in the hash order of a KeyMap](#yamlchan-writes-projection-parameters-in-the-hash-order-of-a-keymap)
 - [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan does not read a document whose root is a `transform` or `frame`](#yamlchan-does-not-read-a-document-whose-root-is-a-transform-or-frame)
-- [YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`](#yamlchan-does-not-name-the-transform-of-a-cmpmap-that-is-wholly-one-affine-or-rotate3d)
+- [RESOLVED (reference branch 3b77396e): YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`](#resolved-reference-branch-3b77396e-yamlchan-does-not-name-the-transform-of-a-cmpmap-that-is-wholly-one-affine-or-rotate3d)
 - [YamlChan names every `wcs` with an empty string](#yamlchan-names-every-wcs-with-an-empty-string)
 - [YamlChan reads at most ten rows of ten values merging a scaling into an `affine`](#yamlchan-reads-at-most-ten-rows-of-ten-values-merging-a-scaling-into-an-affine)
 - [YamlChan keeps its marks in the public Proxy slot of the Objects it writes](#yamlchan-keeps-its-marks-in-the-public-proxy-slot-of-the-objects-it-writes)
@@ -303,6 +303,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch f1061cc8): YamlChan crashes on an untagged mapping as the value of a NATIVE item](#resolved-reference-branch-f1061cc8-yamlchan-crashes-on-an-untagged-mapping-as-the-value-of-a-native-item)
 - [RESOLVED (reference branch fb22aae3): YamlChan reads a NATIVE 64-bit integer above an int as a double](#resolved-reference-branch-fb22aae3-yamlchan-reads-a-native-64-bit-integer-above-an-int-as-a-double)
 - [RESOLVED (reference branch b224219e): An IsA or End item written as an Object value crashes the reader](#resolved-reference-branch-b224219e-an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
+- [RESOLVED (reference branch 00f67d1c): A Begin item written as an Object value crashes the reader](#resolved-reference-branch-00f67d1c-a-begin-item-written-as-an-object-value-crashes-the-reader)
 - [RESOLVED (reference branch ebe5f3ce): YamlChan cannot read a document with an item of its own named SOURCE_TEXT](#resolved-reference-branch-ebe5f3ce-yamlchan-cannot-read-a-document-with-an-item-of-its-own-named-source_text)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
@@ -2937,14 +2938,17 @@ A C fix: refuse a translation that is not an array of the matrix's size.
 
 **Rust behavior (mirror):** the port's `read_affine` does both; `yamlchan::asdf::simple::tests::a_scalar_affine_translation_has_no_coordinates` and `a_bad_affine_translation_shifts_each_axis_to_bad` pin them.
 
-### YamlChan reports a negative `constant` dimension as a failure to allocate memory
+### RESOLVED (reference branch fe0bef7f): YamlChan reports a negative `constant` dimension as a failure to allocate memory
 
 C location: `yamlchan.c` `ReadConstant` (:7622), at upstream 36790646.
 
-`ReadConstant` allocates an array of `dimensions` ints without checking the number, so a negative `dimensions` asks `astMalloc` for a size that wraps to nearly 2^64 bytes, and the read fails with `malloc: Cannot allocate memory` and `Failed to allocate 18446744073709551612 bytes of memory.` (for -1), AST__NOMEM, rather than with an error naming the property.
-A C fix: refuse a negative `dimensions` with AST__BYAML.
+`ReadConstant` allocated an array of `dimensions` ints without checking the number, so a negative `dimensions` asked `astMalloc` for a size that wraps to nearly 2^64 bytes, and the read failed with `malloc: Cannot allocate memory` and `Failed to allocate 18446744073709551612 bytes of memory.` (for -1), AST__NOMEM, rather than with an error naming the property.
+A `dimensions` of thousands of millions made the read allocate and fill that much memory, and a `dimensions` of zero made a PermMap of no inputs.
 
-**Rust behavior (mirror):** the port's `read_constant` reports the same two messages without allocating; `yamlchan::asdf::simple::tests::a_negative_constant_dimension_fails_as_c_fails_to_allocate` pins it.
+Fixed on the reference branch `u/timj/yaml-corpus` in `fe0bef7f`, not yet upstream: a `dimensions` that is not from 1 to AST__MXAXES is refused with AST__BYAML, "Property 'dimensions' in a '<class>' holds <n>, which is not a number of inputs from 1 to 65536.", before the array is allocated.
+`testyamlchan.c` `test_read_constant_dimensions` and the YAML corpus row `corrupt-constant-dimensions` pin it.
+
+**Rust behavior (follows the fix):** the port's `read_constant` refuses the same numbers with the same message; `test_yamlchan::read_constant_dimensions`, `yamlchan::asdf::simple::tests::a_constant_dimension_that_is_no_number_of_inputs_is_refused`, the corpus row and the read oracle's `constant-no-dimensions`, `constant-too-many-dimensions` and three `divide-*-no-inputs` cases pin it.
 
 ### YamlChan refuses a `rotate3d` that does not rotate
 
@@ -3040,17 +3044,18 @@ Reading them would be a new feature of the reader, a Mapping read from a `frame`
 
 **Rust behavior (mirrors C):** the port's reader looks only for a `wcs`, as C does.
 
-### YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`
+### RESOLVED (reference branch 3b77396e): YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`
 
 C location: `yamlchan.c` `IsAsdfTransform` (:6332) and `CompactMapList`, at the reference branch 734d68ef.
 
-A CmpMap that is wholly one such sequence is written as the transform of the series CmpMap built for it, which has no ID, so the transform is not named after the CmpMap (`affine-bare-id`), where a CmpMap holding the sequence among other Mappings gives its name to the outer transform (`affine-in-chain-id`).
-`IsAsdfTransform` also sets the Invert of the CmpMap standing for a sequence to the flag the list holds for the sequence's first Mapping, 1 for a `rotate3d`, whose first SphMap is inverted; `WriteProxyAffine` and `WriteProxyRotate3d` ignore that Invert, so no document shows it (`rotate3d-in-chain`, `affine-inverted-matrix-in-chain`).
-Neither changes how the written document transforms points.
+A CmpMap that is wholly one such sequence, or one `divide`, was written as the transform of the series CmpMap built for it, which has no ID or Ident, so the transform was not named after the CmpMap (`affine-bare-id`), where a CmpMap holding the sequence among other Mappings gives its name to the outer transform (`affine-in-chain-id`).
 
-**Question for the maintainer:** should a CmpMap that is wholly one `affine` or `rotate3d` give its ID, or Ident, as the `name` of that transform, as one holding the sequence among other Mappings gives its name to the outer transform?
+Fixed on the reference branch `u/timj/yaml-corpus` in `3b77396e`, not yet upstream: `IsAsdfTransform` gives the transform the name `GetName` gives for the supplied CmpMap, its ID, or its Ident if PreserveName is set.
+`testyamlchan.c` `test_write_whole_cmpmap_name` pins it.
 
-**Rust behavior (mirrors C):** the port writes the transform of a whole CmpMap with the name given to the writer and not the CmpMap's, and keeps the first Mapping's flag; every case above compares byte for byte.
+`IsAsdfTransform` also sets the Invert of the CmpMap standing for a sequence to the flag the list holds for the sequence's first Mapping, 1 for a `rotate3d`, whose first SphMap is inverted; `WriteProxyAffine` and `WriteProxyRotate3d` ignore that Invert, so no document shows it (`rotate3d-in-chain`, `affine-inverted-matrix-in-chain`), and it does not change how the written document transforms points.
+
+**Rust behavior (follows the fix):** the port's `write_matched` names the transform of a whole CmpMap as `get_name` names the CmpMap, and keeps the first Mapping's flag; `test_yamlchan_write::write_whole_cmpmap_name` and the write oracle case `affine-bare-id` pin the name, and every case above compares byte for byte.
 
 ### YamlChan names every `wcs` with an empty string
 
@@ -4433,6 +4438,20 @@ It belongs to no class's data, so the read reports what the Object's loader then
 **Rust behavior (follows the fix):** the port's `ReadClassData`, `read_classes` in `crates/starlink-ast/src/serial/native_stream.rs`, takes `isa` and `end` as keywords only with a value, so the Native text and the YamlChan reader, which share it, give C's results.
 Before the fix the port did not crash, but took the item for the keyword with an empty class, giving "End of  read when expecting end of CmpMap." or "Unexpected end of input" where C now gives the loader's error.
 `test_channel::isa_and_end_items_holding_objects_are_object_items`, `test_yamlchan::native_isa_end_object` and the NATIVE oracle's document cases `isa-item-object` and `end-item-object` pin it; `crates/starlink-ast/tests/regressions/native_read/isa-item-given-an-object` and `end-item-given-an-object` hold the fuzz inputs.
+
+### RESOLVED (reference branch 00f67d1c): A Begin item written as an Object value crashes the reader
+
+C location: `channel.c` `Read` (:2634-2638 at the reference branch 243068e3).
+
+An item named `Begin` whose value is an Object, a line `Begin =` followed by the Object in Native text, reached `Read` with a NULL class where an Object was expected, at the top level or as the value of an Object item.
+`Read` took it to begin an Object and passed the NULL class name to `astGetLoader`, which crashed.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `00f67d1c`, not yet upstream: such an item names no class, so it is not a `Begin`, and the read reports `AST__BADIN`, "Missing "Begin" when expecting an Object.".
+`ast_tester/testchannel.c` (Errors 11 and 12) pins it.
+
+**Rust behavior (follows the fix):** the port's `Read`, `Reader::read` in `crates/starlink-ast/src/serial/native_stream.rs`, takes `begin` to begin an Object only with a class.
+Before the fix the port did not crash, but reported `AST__OCLUK`, "Object of unknown class "" cannot be loaded.".
+`test_channel::a_begin_item_holding_an_object_does_not_begin_an_object` pins it.
 
 ### RESOLVED (reference branch ebe5f3ce): YamlChan cannot read a document with an item of its own named SOURCE_TEXT
 

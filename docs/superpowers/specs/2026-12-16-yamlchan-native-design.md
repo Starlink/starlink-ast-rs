@@ -19,7 +19,7 @@ Revision, 2026-12-16, after the final review; the revision above is otherwise le
 Of the 55 failures that lost the last digits of a double, `91e1655f` fixed 50; the other five, with the string `2300.0`, were the six that `1244193a` fixed, so 75 is 19, 6 and 50.
 A double survives the round trip bit for bit only if it is finite and not a negative zero: as in a Native dump, an infinite value is written but refused on reading, and a negative zero is written as zero.
 The review found a crash and a regression in C, both fixed on the reference branch: an item named `IsA` or `End` whose value is an Object crashed `ReadClassData` (`b224219e`), and a mapping with an item of its own named `SOURCE_TEXT` and a quoted scalar failed to read, ASDF documents too, since `1244193a` (`ebe5f3ce`).
-The pin is `f5ba2a05`.
+The pin is `243068e3`.
 
 ## Intent
 
