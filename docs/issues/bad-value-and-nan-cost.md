@@ -1,6 +1,6 @@
 # Discussion: what AST__BAD, NaN and infinity cost in transforms
 
-Status: open discussion, nothing decided.
+Status: the edge-only NaN path is to be removed (see "Decision"), awaiting confirmation; options C and D remain open discussion.
 It records what C and the port do with `AST__BAD`, NaN and infinity in transforms, what that costs, and the options for changing it, here and upstream.
 Measurements are from macOS aarch64 (Apple M1 Ultra), `ast-bench` at commit `97c2d73e`, release builds, C at `-O3 -ffp-contract=off`.
 
@@ -71,6 +71,71 @@ Known places:
 - LutMap: a bad table entry, and the flags marking entries next to one;
 - Regions: `AST__BAD` marks a point outside;
 - every kernel that writes `AST__BAD` for a point outside its domain (projections, iterative inverses that fail to converge).
+
+## Audit of the `transform_into_nan` overrides
+
+Twenty-three Mapping classes override `transform_into_nan`; every other class inherits the default, which runs `transform_into` and turns the `BAD_VALUE` it writes into NaN.
+Read at commit `3b17b0ae`, the overrides fall into four groups.
+
+**Copies of the default (8).**
+DssMap, LutMap, MathMap, RateMap, SpecMap, SplineMap, TimeMap and UnitNormMap override the method with the default's body, word for word.
+They gain nothing from the protocol and would behave the same with the override deleted.
+
+**Routing only (2).**
+CmpMap and TranMap pass the call to their components' `transform_into_nan`.
+CmpMap's series path shares `series_batches` with `transform_into`, through a flag; its parallel path and TranMap's repeat the few lines that choose a component and direction.
+
+**One kernel, the bad value passed in (4).**
+These share their arithmetic with `transform_into` and differ only in the value written for a bad point.
+
+- ChebyMap and PolyMap call `poly_transform` with `BAD_VALUE` or NaN.
+  Their iterative inverse has no NaN form: the NaN path copies the input with NaN turned into `BAD_VALUE`, runs the same Newton-Raphson inverse, and turns `BAD_VALUE` back into NaN.
+  PolyMap's 2-D SIMD evaluators, under the `simd-eval` feature, are two functions around one kernel that differ only in the passes before and after it.
+- WcsMap calls `project_in_place` with `BAD_VALUE` or NaN.
+- SphMap shares PAL's slice conversions and `pole`, but repeats the surrounding loop without its bad-value test.
+  Its inverse counts every point as an `astPalDcs2c` call where `transform_into` leaves out the bad ones; `call_count_parity` times only `transform_into`, so nothing notices.
+
+**Repeated arithmetic (9).**
+ZoomMap, ShiftMap, UnitMap, WinMap, PermMap, MatrixMap, NormMap, GrismMap and PcdMap write the kernel a second time without the per-value test.
+For PermMap and MatrixMap the second copy does not call the kernel `transform_into` calls (`apply_perm`, `apply_matrix`); for the others the formula is the same text twice.
+This is the defect the decision has to remove whichever way it goes: two copies of a formula can drift apart, and `ast-bench bits` notices only where the corpus has a case that takes them apart.
+
+## Decision
+
+The JavaScript binding (`docs/superpowers/specs/2026-12-08-javascript-api-design.md`, section 9, item 7) needs NaN in both directions, and either path can give it that.
+The rule set in advance was that `transform_into_nan` stays if the NaN path is at least 10% faster than `transform_into` on at least one shape a viewer uses and slower on none; otherwise it goes.
+A viewer transforms one point under the cursor, a few thousand for a grid, and chains read from FITS headers; 1 000 000 points stand for a survey.
+
+Measured on macOS aarch64 (Apple M1 Ultra) at commit `3b17b0ae`, release build, three rounds each.
+`ast-bench run --nan --npoints 1,4096,1000000` timed the bench set and eight FITS headers (`docs/perf/2026-12-17-nan-protocol-headers.txt`: TAN, SIN, TAN-SIP, TNX, ZPN, HPX, a SIP cube and an optical-velocity spectrum), and `ast-bench sweep --nan` timed the whole corpus at 100 and 100 000 points.
+Every row is in `docs/perf/2026-12-17-macos-aarch64-nan-protocol.tsv`.
+The figures below are the NaN path's time divided by `transform_into`'s, the geometric mean over the cases with the best case beside it:
+
+| Set | Points | Cases | NaN / per-stage | Best | At least 10% faster | Slower |
+|---|---:|---:|---:|---:|---:|---:|
+| bench | 1 | 95 | 1.20 | 0.90 | 1 | 85 |
+| bench | 4 096 | 95 | 1.40 | 0.93 | 0 | 88 |
+| bench | 1 000 000 | 95 | 1.41 | 0.96 | 0 | 87 |
+| FITS headers | 1 | 16 | 1.02 | 1.00 | 0 | 16 |
+| FITS headers | 4 096 | 16 | 1.24 | 0.99 | 0 | 15 |
+| FITS headers | 1 000 000 | 16 | 1.29 | 1.00 | 0 | 16 |
+| corpus sweep | 100 | 2 463 | 1.34 | 0.73 | 14 | 2 312 |
+| corpus sweep | 100 000 | 2 565 | 1.61 | 0.90 | 2 | 2 452 |
+
+The NaN path is slower on every shape, so by the rule it goes.
+The single bench case at the bar is `lsst.map` forward at one point (0.90); the sweep cases past it are deep nests of cheap Mappings at 100 points, led by `cap_deep_nest_zoom.map` (0.73).
+The largest losses are the cheap Mappings whose NaN form repeats their arithmetic: PermMap 3.6 to 8.8 times slower, UnitMap 3.6 to 6.8, and the optical-velocity spectrum 3.5 to 4.5 from 4 096 points up.
+`ast-bench bits --base main` matched at the same commit, so the timings compare two paths that give the same bits.
+
+The comparison leans against the NaN path by one pass over the data.
+Its timing includes both boundary passes (`BAD_VALUE` to NaN on a copy of the input, NaN to `BAD_VALUE` on the output), while `transform_into` is timed bare; a binding that hands NaN to JavaScript pays one pass on either path, NaN to `BAD_VALUE` on the way in or `BAD_VALUE` to NaN on the way out.
+One pass costs about 0.6 ns per point for two axes.
+On the chains where the NaN path comes closest, which take 100 ns per point and more, that is under 1%; on the cheap Mappings, where it would matter, the NaN path is two to nine times slower, far more than one pass explains.
+Crediting it changes no shape's outcome.
+
+Carrying the decision out removes `Mapping::transform_into_nan`, its 23 overrides, `transform_nan_protocol`, and `ast-bench`'s `rust-nan` engine and `--nan` option.
+The nine repeated kernels of the audit go with it, and so does SphMap's inverse call count, so `transform_into` is the one kernel of every Mapping.
+The binding then makes one pass over each output, `BAD_VALUE` to NaN, and takes NaN on input as `transform_into` already does.
 
 ## Options
 
