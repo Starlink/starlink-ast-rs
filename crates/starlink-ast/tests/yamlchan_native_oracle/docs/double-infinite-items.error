@@ -1,0 +1,4 @@
+AST__BADIN
+astRead(YamlChan): Illegal double precision floating point value "inf" read for "sft1".
+Error while reading a ShiftMap from a YamlChan.
+Error occurred when reading a native AST object.

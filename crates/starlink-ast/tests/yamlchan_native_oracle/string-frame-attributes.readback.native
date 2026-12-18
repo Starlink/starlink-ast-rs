@@ -1,0 +1,15 @@
+ Begin Frame 	# Coordinate system description
+    Title = "Title: a # b, it's ""q""" 	# Title of coordinate system
+    Naxes = 2 	# Number of coordinate axes
+    Domain = "D1" 	# Coordinate system domain
+#   Lbl1 = "1.0" 	# Label for axis 1
+#   Lbl2 = "true" 	# Label for axis 2
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+          Label = "1.0" 	# Axis Label
+       End Axis
+    Ax2 = 	# Axis number 2
+       Begin Axis 	# Coordinate axis
+          Label = "true" 	# Axis Label
+       End Axis
+ End Frame

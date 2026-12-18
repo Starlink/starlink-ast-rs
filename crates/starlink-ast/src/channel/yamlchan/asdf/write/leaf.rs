@@ -10,15 +10,15 @@
 //! of a Mapping, or as the KeyMap of a transform already written.
 //! A writer whose transform holds one that ASDF cannot hold gives `None`.
 
-// C: yamlchan.c at a58d9e63: `WriteAsdfAffine` (:15408), `WriteAsdfCompose`
-// (:15735), `WriteAsdfConcatenate` (:15842), `WriteAsdfConstant` (:15964),
-// `WriteAsdfEarthLocation` (:16035), `WriteAsdfIdentity` (:16236),
-// `WriteAsdfNdArray` (:16303), `WriteAsdfPolynomial` (:16406),
-// `WriteAsdfProjection` (:16628), `WriteAsdfQuantity` (:16718),
-// `WriteAsdfRemapAxes` (:16792), `WriteAsdfRotate3d` (:16868),
-// `WriteAsdfScale` (:16941), `WriteAsdfShift` (:17006), `WriteAsdfTime`
-// (:17186), `WcsMapAsdfClass` (:18818), `WriteAsdfFitswcsImaging` (:20418),
-// `WriteAsdfDivide` (:20525) and `WriteAsdfSphericalCartesian` (:20634).
+// C: yamlchan.c at 243068e3: `WriteAsdfAffine` (:15678), `WriteAsdfCompose`
+// (:16005), `WriteAsdfConcatenate` (:16112), `WriteAsdfConstant` (:16234),
+// `WriteAsdfEarthLocation` (:16305), `WriteAsdfIdentity` (:16506),
+// `WriteAsdfNdArray` (:16573), `WriteAsdfPolynomial` (:16676),
+// `WriteAsdfProjection` (:16898), `WriteAsdfQuantity` (:16988),
+// `WriteAsdfRemapAxes` (:17062), `WriteAsdfRotate3d` (:17138),
+// `WriteAsdfScale` (:17211), `WriteAsdfShift` (:17276), `WriteAsdfTime`
+// (:17456), `WcsMapAsdfClass` (:19088), `WriteAsdfFitswcsImaging` (:20688),
+// `WriteAsdfDivide` (:20795) and `WriteAsdfSphericalCartesian` (:20904).
 //
 // C's `astOK` checks become `?`: an error ends the write at once. C's checks
 // of an argument that is neither a Mapping nor a KeyMap (`WriteAsdfCompose`,
@@ -117,7 +117,7 @@ fn first(vals: &[f64], n: usize) -> AstResult<&[f64]> {
 /// # Errors
 ///
 /// [`ErrorCode::Inter`] if `ndim` is not 0, 1 or 2.
-// C: WriteAsdfNdArray (:16303).
+// C: WriteAsdfNdArray (:16573).
 pub(super) fn write_asdf_ndarray(ndim: i32, dims: &[usize], vals: &[f64]) -> AstResult<Tree> {
     let mut ret = start_asdf_keymap(Some(tags::NDARRAY), false)?;
     let dim = |i: usize| {
@@ -153,7 +153,7 @@ pub(super) fn write_asdf_ndarray(ndim: i32, dims: &[usize], vals: &[f64]) -> Ast
 
 /// An ASDF `quantity` holding `vals` in `units`: a number for `ndim` 0, else
 /// an [ndarray](write_asdf_ndarray) of `ndim` dimensions `dims`.
-// C: WriteAsdfQuantity (:16718).
+// C: WriteAsdfQuantity (:16988).
 pub(super) fn write_asdf_quantity(
     ndim: i32,
     dims: &[usize],
@@ -184,7 +184,7 @@ fn store_geocentric(ret: Option<Tree>, obsgeo: &[f64; 3]) -> AstResult<Option<Tr
 
 /// An astropy `earthlocation` at the geocentric coordinates `obsgeo`, in
 /// metres, on the WGS84 ellipsoid.
-// C: WriteAsdfEarthLocation (:16035).
+// C: WriteAsdfEarthLocation (:16305).
 pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_keymap(Some(tags::EARTH_LOCATION), false)?;
     store_0c(Some(&mut *ret), "ellipsoid", false, "WGS84", None)?;
@@ -194,7 +194,7 @@ pub(super) fn write_asdf_earth_location(obsgeo: &[f64; 3]) -> AstResult<Option<T
 /// An ASDF `time` of the TDB MJD `time`, with the observer's geocentric
 /// coordinates `obsgeo`, in metres, unless one of them is
 /// [`BAD_VALUE`].
-// C: WriteAsdfTime (:17186).
+// C: WriteAsdfTime (:17456).
 pub(super) fn write_asdf_time(time: f64, obsgeo: &[f64; 3]) -> AstResult<Option<Tree>> {
     let mut ret = start_asdf_keymap(Some(tags::TIME), false)?;
     store_0d(Some(&mut *ret), "value", time)?;
@@ -210,7 +210,7 @@ pub(super) fn write_asdf_time(time: f64, obsgeo: &[f64; 3]) -> AstResult<Option<
 /// An ASDF `affine` transform of `nin` inputs, with the `nin` by `nin`
 /// matrix `mat`, row by row, and the translation `trans`, zero if none is
 /// given.
-// C: WriteAsdfAffine (:15408).
+// C: WriteAsdfAffine (:15678).
 pub(super) fn write_asdf_affine(
     w: &mut Writer,
     nin: usize,
@@ -236,7 +236,7 @@ pub(super) fn write_asdf_affine(
 
 /// An ASDF `compose` applying `map1` and then `map2`, or `None` if either
 /// cannot be written.
-// C: WriteAsdfCompose (:15735).
+// C: WriteAsdfCompose (:16005).
 pub(super) fn write_asdf_compose(
     w: &mut Writer,
     map1: Part<'_>,
@@ -254,7 +254,7 @@ pub(super) fn write_asdf_compose(
 ///
 /// A concatenate named as a scaling between radians and degrees passes its
 /// name to the transforms of the Mappings it is given.
-// C: WriteAsdfConcatenate (:15842).
+// C: WriteAsdfConcatenate (:16112).
 pub(super) fn write_asdf_concatenate(
     w: &mut Writer,
     map1: Part<'_>,
@@ -269,7 +269,7 @@ pub(super) fn write_asdf_concatenate(
 }
 
 /// An ASDF `constant` transform of `nin` inputs whose output is `con`.
-// C: WriteAsdfConstant (:15964).
+// C: WriteAsdfConstant (:16234).
 pub(super) fn write_asdf_constant(
     w: &mut Writer,
     nin: i32,
@@ -284,7 +284,7 @@ pub(super) fn write_asdf_constant(
 }
 
 /// An ASDF `identity` transform of `ndim` axes.
-// C: WriteAsdfIdentity (:16236).
+// C: WriteAsdfIdentity (:16506).
 pub(super) fn write_asdf_identity(
     w: &mut Writer,
     ndim: i32,
@@ -306,7 +306,7 @@ pub(super) fn write_asdf_identity(
 /// of the first input, or a list for one input.
 /// The array has at least two columns, or a list at least two elements, so
 /// that a row is not written as a scalar.
-// C: WriteAsdfPolynomial (:16406). Its `nout` argument is not used, and its
+// C: WriteAsdfPolynomial (:16676). Its `nout` argument is not used, and its
 // `ncoeff` and `coeffs` are the terms `coeffs`; `ischeby`, `lbnd` and `ubnd`
 // are `cheby`. C's array of coefficients is made with `astCalloc`, which
 // gives NULL, and no error, for no elements; C then writes nothing.
@@ -418,7 +418,7 @@ fn polynomial_size_error() -> AstError {
 
 /// An ASDF sky projection tagged `class`, if a tag is given, from pixels to
 /// the sky if `pix2sky` is true, with the parameters `pv` in order.
-// C: WriteAsdfProjection (:16628), whose parameters come in the order of the
+// C: WriteAsdfProjection (:16898), whose parameters come in the order of the
 // KeyMap holding them; `wcsmap_asdf_class` gives that order.
 pub(super) fn write_asdf_projection(
     w: &mut Writer,
@@ -439,7 +439,7 @@ pub(super) fn write_asdf_projection(
 
 /// An ASDF `remap_axes` transform of `nin` inputs whose output `i` is the
 /// input `mapping[i]`.
-// C: WriteAsdfRemapAxes (:16792), whose `nout` is the length of `mapping`.
+// C: WriteAsdfRemapAxes (:17062), whose `nout` is the length of `mapping`.
 pub(super) fn write_asdf_remap_axes(
     w: &mut Writer,
     nin: i32,
@@ -455,7 +455,7 @@ pub(super) fn write_asdf_remap_axes(
 
 /// An ASDF `rotate3d` transform by the Euler angles `angles` about the x,
 /// z and x axes, in degrees.
-// C: WriteAsdfRotate3d (:16868).
+// C: WriteAsdfRotate3d (:17138).
 pub(super) fn write_asdf_rotate3d(
     w: &mut Writer,
     angles: [f64; 3],
@@ -471,7 +471,7 @@ pub(super) fn write_asdf_rotate3d(
 }
 
 /// An ASDF `scale` transform by `factor`.
-// C: WriteAsdfScale (:16941).
+// C: WriteAsdfScale (:17211).
 pub(super) fn write_asdf_scale(
     w: &mut Writer,
     factor: f64,
@@ -484,7 +484,7 @@ pub(super) fn write_asdf_scale(
 }
 
 /// An ASDF `shift` transform by `offset`.
-// C: WriteAsdfShift (:17006).
+// C: WriteAsdfShift (:17276).
 pub(super) fn write_asdf_shift(
     w: &mut Writer,
     offset: f64,
@@ -498,7 +498,7 @@ pub(super) fn write_asdf_shift(
 
 /// A GWCS `spherical_cartesian` transform, from spherical to Cartesian
 /// coordinates if `spherical_to_cartesian` is true, else the reverse.
-// C: WriteAsdfSphericalCartesian (:20634).
+// C: WriteAsdfSphericalCartesian (:20904).
 pub(super) fn write_asdf_spherical_cartesian(
     w: &mut Writer,
     spherical_to_cartesian: bool,
@@ -522,7 +522,7 @@ pub(super) fn write_asdf_spherical_cartesian(
 /// else is already known about it.
 /// The `divide` is `None` if either Mapping, or the custom inverse, cannot be
 /// written.
-// C: WriteAsdfDivide (:20525), which writes the two Mappings before it
+// C: WriteAsdfDivide (:20795), which writes the two Mappings before it
 // starts the divide, and so writes the custom inverse only if both were
 // written.
 pub(super) fn write_asdf_divide(
@@ -556,7 +556,7 @@ pub(super) fn write_asdf_divide(
 /// A GWCS `fitswcs_imaging` transform with the reference pixel `crpix`, the
 /// reference sky position `crval`, the increments `cdelt`, the rotation
 /// matrix `pc` (row by row) and the projection of `wcsmap`.
-// C: WriteAsdfFitswcsImaging (:20418). A projection ASDF has no class for is
+// C: WriteAsdfFitswcsImaging (:20688). A projection ASDF has no class for is
 // written with no tag, as C writes it; the readers that make the WcsMap of
 // a `fitswcs_imaging` make none such.
 #[allow(clippy::too_many_arguments)]
@@ -587,7 +587,7 @@ pub(super) fn write_asdf_fitswcs_imaging(
 /// the index `m` of the parameter `PVi_m` of the latitude axis that gives
 /// it, in the order they are written; `None` for a projection ASDF does not
 /// have.
-// C: WcsMapAsdfClass (:18818). C stores the parameters in a KeyMap with no
+// C: WcsMapAsdfClass (:19088). C stores the parameters in a KeyMap with no
 // SortBy and writes them in the order of its hash table: by bucket, the djb2
 // hash of the key modulo 16, and within a bucket the last stored first. The
 // order below is that order, which `wcsmap_parameters_are_in_cs_hash_order`
@@ -662,7 +662,7 @@ pub(super) type ProjectionParameter = (&'static str, f64);
 /// The tag of the ASDF projection of `map`, and the values of its
 /// parameters, from the latitude axis of `map`, in the order they are
 /// written; `None` for a projection ASDF does not have.
-// C: WcsMapAsdfClass (:18818), with `astGetPV( map, ilat, m )`.
+// C: WcsMapAsdfClass (:19088), with `astGetPV( map, ilat, m )`.
 pub(super) fn wcsmap_asdf_params(
     map: &WcsMap,
 ) -> AstResult<Option<(&'static str, Vec<ProjectionParameter>)>> {

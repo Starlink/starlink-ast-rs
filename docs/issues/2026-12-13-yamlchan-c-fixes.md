@@ -2,6 +2,8 @@
 
 The port of the YamlChan ASDF writer was compared with the C library case by case (`crates/starlink-ast/tests/yamlchan_write_oracle/`), and every document C wrote for a FrameSet was read back by C; C's reader reads only a `wcs`, so a document written for a Frame or a Mapping alone cannot be read back.
 Each defect that comparison found in C was fixed on the reference branch, in the 57 commits `ef9e3c8f..a58d9e63` of `reference/starlink-ast`, and the port follows each.
+The port of the NATIVE encoding added the thirteen commits `a58d9e63..f5ba2a05`, listed under "NATIVE encoding fixes".
+The seven commits after them, `f5ba2a05..243068e3`, answer the checks and the review of Starlink/ast pull request 134 and are listed under "Fixes from the pull request".
 This note lists them for the maintainer, grouped by what they change, one line each.
 The entries of `docs/issues/c-library-quirks.md` named after a commit hold the details: the C location, what was observed and the test that holds it.
 The defects still open, each with a question for the maintainer, are the YamlChan entries in the first section of that file; the ones that most need a decision are listed below.
@@ -23,6 +25,22 @@ The defects still open, each with a question for the maintainer, are the YamlCha
   The writer writes `naxes` alone for a frame that lists no axis property; gwcs reads `naxes` only with `axes_type`, so gwcs cannot build such a frame (`a58d9e63` says so in the comments).
   The documents carry no `#ASDF_STANDARD` line, without which gwcs 1.0.4 does not recognize the `step-1.0.0` and `frame-1.0.0` tags; Starlink/ast pull request 91's `cfd280a2` adds the line.
   Projection parameters are written in the hash order of a KeyMap ("YamlChan writes projection parameters in the hash order of a KeyMap"), which ASDF readers accept but makes the text depend on the hash.
+- **Integer items written as doubles.**
+  A PolyMap or ChebyMap writes the powers of its terms (`PF<n>`, `PI<n>`), and a GrismMap its interference order (`GrmM`), with `astWriteDouble`, and reads them with `astReadInt` ("PolyMap, ChebyMap and GrismMap write integer items as doubles").
+  The NATIVE encoding writes them as `2.0`, which the Channel cannot read as an integer, so `1244193a` hands the Channel a plain scalar as its value rather than its text.
+  Should these items be written with `astWriteInt`?
+  Native dumps would not change, and a NATIVE plain scalar could then be read from its text.
+- **An infinite double.**
+  A Native Channel, and so a NATIVE YamlChan, writes an infinite double (`inf`, or `.inf` in YAML) that no Channel reads back ("A Channel writes an infinite double that no Channel reads back"); should it be read, or refused on writing?
+- **A document whose root mapping is the tagged Object.**
+  The root's tag is not looked at, so such a document detects no encoding and is reported as `AST__BADAT` "Unknown YAML formatting system -1" ("YamlChan reports a document whose root mapping is the tagged Object as an unknown formatting system").
+- **An empty stream.**
+  An empty source is an `AST__YAML` parse error, where a document with no Object is `AST__NOTMP` ("YamlChan refuses an empty YAML stream as a parse error").
+- **The wording of `f1061cc8`'s message.**
+  "The value of "zoom" is a YAML mapping or sequence that is not tagged as an AST Object." is new text, which the port copies.
+- **Several Objects through one YamlChan.**
+  Each write to a YamlChan is a YAML document of its own, and a read of a stream of two documents fails, as does each read after it, where a Native Channel reads both Objects from the equivalent text ("A YamlChan writes each Object as a document of its own, and reads no stream of two").
+  Should a YamlChan read successive documents, one per read?
 
 ## Crash and sanitizer fixes
 
@@ -93,7 +111,52 @@ The defects still open, each with a question for the maintainer, are the YamlCha
 - `90f49376` Mark the unused input YamlChan in `Copy`, which gave an unused-parameter warning under `-Wextra`.
 - `a58d9e63` Say what gwcs does with an ASDF frame's `naxes`, in the comments and the fragment of `90911314`.
 
+## NATIVE encoding fixes
+
+The C round-trip test, added in the first commit below, reads each of the 1072 Native fixtures, writes it through an XmlChan and a YamlChan in their NATIVE encodings, reads it back, and compares the Native dumps; XmlChan passed every fixture, and the three YamlChan commits after it make YamlChan pass every one too.
+
+- `1b2e691f` Round-trip the Native fixtures through XmlChan and YamlChan: adds `ast_tester/testchanroundtrip.c`.
+- `9207be24` Keep the item after a NATIVE Object's second IsA: an item with a three-character name after it, such as a SpecFrame's `SoR`, was appended to the `IsA` and lost (19 fixtures).
+- `1244193a` Read a NATIVE item from its quoted text or at full precision: a string that looks like a number, such as `2300.0`, read back as `2300`, and a double lost its last digits (six fixtures: the string and five doubles).
+- `91e1655f` Write a NATIVE double with all its significant digits: `FmtDouble` dropped the last two as rounding error (50 fixtures); ASDF documents are written as before.
+- `2fcc107d` Mark the end of a dump in testchanroundtrip's difference: the marker printed empty.
+- `37b056e8` Keep the source text of a NATIVE item's first value only: `1244193a` kept the first quoted text, so an item given plain and then quoted was read from its second value (no news fragment, the change it corrects being unreleased).
+
+The first four each add a news fragment, and the three fixes among them and `37b056e8` a check in `ast_tester/testyamlchan.c`.
+
+The NATIVE oracle (`crates/starlink-ast/tests/yamlchan_native_oracle/`), which records what C writes for a representative set of Objects and what it reads from hand-written NATIVE documents, found two crashes and a defect the round-trip test does not reach, fixed in the three commits after them, each with a news fragment and a check in `ast_tester/testyamlchan.c`:
+
+- `97075067` Do not crash loading a YamlChan dump with a long item name: with PreserveName or VerboseRead set and an item of the Channel class, the loader compared a NULL text.
+- `f1061cc8` Refuse an untagged mapping as the value of a NATIVE item: a mapping with no AST tag where an item's value was expected crashed the read.
+- `fb22aae3` Read a NATIVE 64-bit integer item from its text: an integer too large for an int was read as a double, so a KeyMap's int64 above 2^53 lost its last digits and one near the limits could not be read.
+
+The final review of the port found another crash and a regression, fixed in the first two commits below, each with a news fragment and checks in `ast_tester/`, and two commits that change no result:
+
+- `b224219e` Read an IsA or End item holding an Object as an Object item: an item named `IsA` or `End` whose value is an Object, in Native text or a NATIVE document, crashed `ReadClassData` (`channel.c`); a test in `testchannel.c` and `test_native_isa_end_object` in `testyamlchan.c`.
+- `ebe5f3ce` Read a document with an item named SOURCE_TEXT: since `1244193a` a mapping with an item of its own named `SOURCE_TEXT` and a quoted scalar failed with `AST__MPGER`, in an ASDF document as well as a NATIVE one; `test_source_text_key` in `testyamlchan.c`.
+- `26c2896f` Say that the PutIntoKeyMap fix also affects ASDF documents: rewrites the news fragment of `9207be24`.
+- `f5ba2a05` Tidy the comments of the NATIVE YAML changes: a Starlink prologue for `testchanroundtrip.c` and rewrapped comments in `yamlchan.c`; no fragment, as nothing changes.
+
+The port follows them all: its reading layer follows `9207be24`, keeps the text of quoted scalars as `1244193a` and `37b056e8` do and that of a large plain integer as `fb22aae3` does, its NATIVE writer writes every digit as `91e1655f` does, its NATIVE reader refuses an untagged item as `f1061cc8` does, its Native reader reads an `IsA` or `End` item holding an Object as `b224219e` does, and its reading layer keeps texts only in a `SOURCE_TEXT` entry holding a KeyMap as `ebe5f3ce` does.
+
 Each fix that changes behavior is held by a check in `ast_tester/testyamlchan.c` or a row of the YAML corpus; the port's `test_yamlchan_write`, `test_yamlchan` and `test_yamlchan_corpus` follow them.
+
+## Fixes from the pull request
+
+The branch is Starlink/ast pull request 134, and was rebased there: the two fixups are squashed, `testyamlchan.c` passes with libfyaml and without gcc warnings, and `DIST_MANIFEST` distributes the three corpus documents that test reads, so the commits before these seven differ from those the port first followed in the test program and the manifest only.
+The seven commits `f5ba2a05..243068e3`:
+
+- `bb3ac386` Annul the transforms MergeAsdf takes from a concatenate: the two KeyMaps were leaked each time a conversion between degrees and radians was merged into a concatenate; no document changes.
+- `e9432507` Store a TranMap's results in the PointSet its parent made: a TranMap given no output PointSet leaked one for each batch of points, as when it is the first Mapping of a series CmpMap; no result changes.
+- `3b77396e` Name an affine, rotate3d or divide that is a whole CmpMap: the transform was written with no name, and now takes the CmpMap's ID, or its Ident if PreserveName is set; `test_write_whole_cmpmap_name` in `testyamlchan.c`.
+- `00f67d1c` Report a missing Begin for a Begin item that holds an Object: an item named `Begin` whose value is an Object, where an Object is expected, crashed `Read` (`channel.c`); a test in `testchannel.c`.
+- `fe0bef7f` Refuse an ASDF constant whose dimensions is not a number of inputs: a `dimensions` that is not from 1 to AST__MXAXES is refused with AST__BYAML before it sizes an array; `test_read_constant_dimensions` in `testyamlchan.c` and the corpus row `corrupt-constant-dimensions`.
+- `469ea120` Give the number of documents the YAML corpus reads as ninety-nine: corrects the corpus's news fragment.
+- `243068e3` Name the news fragments after pull request 134: renames the branch's fragments from `+<slug>.<type>` to `134.<type>.<n>`.
+
+Each of the first five adds a news fragment.
+Neither leak has a counterpart in the port, whose values are owned.
+The port follows the other three: its ASDF writer names the transform of a whole CmpMap as `3b77396e` does, its Native reader reports the missing `Begin` as `00f67d1c` does, and its ASDF reader refuses the `dimensions` as `fe0bef7f` does; the write oracle's `affine-bare-id` and the read oracle's five cases of a constant's `dimensions` were recaptured at `243068e3`.
 
 ## News fragments
 

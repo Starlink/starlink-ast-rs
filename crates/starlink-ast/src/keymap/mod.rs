@@ -582,6 +582,11 @@ impl KeyMap {
         self.lookup(&nkey).map(|entry| view_of(&entry.value))
     }
 
+    /// The keys of every entry, in no particular order.
+    pub(crate) fn unordered_keys(&self) -> impl Iterator<Item = &str> {
+        self.entries.keys().map(String::as_str)
+    }
+
     /// [`entry_view`](Self::entry_view) for every entry, in no particular
     /// order.
     pub(crate) fn entry_views(&self) -> Vec<(usize, Vec<&KeyMap>)> {

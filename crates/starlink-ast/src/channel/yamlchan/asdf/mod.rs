@@ -12,8 +12,8 @@
 //! by its `name` property: the Mapping's Ident with
 //! [PreserveName](super::YamlChan::preserve_name) set, else its ID.
 
-// C: yamlchan.c `YamlToAst` (:20981), `ReadTransform` (:11733) and
-// `ReadIdentity` (:9070); the class tests and getters are in `class.rs`, the
+// C: yamlchan.c `YamlToAst` (:21251), `ReadTransform` (:11875) and
+// `ReadIdentity` (:9212); the class tests and getters are in `class.rs`, the
 // value readers in `values.rs`, the frames in `frames.rs` and the other
 // transforms that hold no transform in `simple.rs`.
 //
@@ -47,7 +47,7 @@ mod simple;
 mod values;
 mod write;
 
-use super::tree::key_map_values;
+use super::tree::{SOURCE_TEXT, key_map_values};
 use super::{YamlEncoding, read_error};
 use crate::constants::{MAX_YAML_MAPPING_NESTING, MAX_YAML_MAPPINGS, MAX_YAML_SIMPLIFIED_VALUES};
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -359,24 +359,26 @@ pub(super) fn expect_class(
 
 /// The Object the KeyMap tree `km` of a document describes in the encoding
 /// `enc`: for ASDF, the FrameSet of the first GWCS `wcs` among the entries
-/// of the top-level mapping.
+/// of the top-level mapping; for NATIVE, the Object `native` reads from the
+/// first such entry that it gives one for.
 ///
 /// # Errors
 ///
 /// - [`ErrorCode::Notmp`] if no entry gives an Object.
-/// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does not
-///   read.
-/// - The errors of the class tests and of reading the `wcs`.
-// C: YamlToAst (:20981), after it has settled the encoding.
+/// - The errors of the class tests, of reading the `wcs`, and of `native`.
+// C: YamlToAst (:21251), after it has settled the encoding.
 pub(super) fn yaml_to_ast(
     r: &mut AsdfReader,
     km: &KeyMap,
     enc: YamlEncoding,
+    native: &mut dyn FnMut(&KeyMap) -> AstResult<Option<AnyObject>>,
 ) -> AstResult<AnyObject> {
     // C asks the KeyMap for each key by its index; the keys are taken here
     // once, in the order that gives, since each such request sorts them all.
+    // The entry holding the texts of the quoted scalars is not an Object of
+    // the document.
     for key in km.sorted_keys() {
-        if km.map_type(&key)? != AstType::Object {
+        if km.map_type(&key)? != AstType::Object || key == SOURCE_TEXT {
             continue;
         }
         let Some((_, subkms)) = km.entry_view(&key) else {
@@ -389,7 +391,12 @@ pub(super) fn yaml_to_ast(
                         return Ok(AnyObject::FrameSet(frames::read_wcs(r, subkm)?));
                     }
                 }
-                YamlEncoding::Native => return Err(super::native_not_ported()),
+                // C: `ReadNative` (:9430).
+                YamlEncoding::Native => {
+                    if let Some(obj) = native(subkm)? {
+                        return Ok(obj);
+                    }
+                }
             }
         }
     }
@@ -404,7 +411,7 @@ type TransformReader = fn(&mut AsdfReader, &KeyMap) -> AstResult<Nested>;
 
 /// The transform classes other than the sky projections, in the order the
 /// reader tests them, each with its reader.
-// C: the chain of class tests in ReadTransform (:11733), after
+// C: the chain of class tests in ReadTransform (:11875), after
 // IsASkyProjection.
 const TRANSFORM_READERS: &[(&ClassTest, TransformReader)] = &[
     (&IDENTITY, |_, km| leaf(read_identity(km))),
@@ -447,7 +454,7 @@ const TRANSFORM_READERS: &[(&ClassTest, TransformReader)] = &[
 /// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
 /// - The errors of the transform's reader.
-// C: ReadTransform (:11733).
+// C: ReadTransform (:11875).
 pub(super) fn read_transform(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     read_transform_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
@@ -527,7 +534,7 @@ fn name_and_inverse<'k>(
 ///   `result` has outputs and as many outputs as it has inputs.
 /// - [`ErrorCode::Yaml`] if the TranMap would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
-// C: the end of ReadTransform (:11896). The Mapping that is built from two
+// C: the end of ReadTransform (:12038). The Mapping that is built from two
 // PermMaps or two polynomials is a new one, without the name set on
 // `result`.
 #[inline(never)]
@@ -697,7 +704,7 @@ fn unit_map(n: i32) -> AstResult<UnitMap> {
 /// # Errors
 ///
 /// [`ErrorCode::Byaml`] if `km` is not an identity or has no `n_dims`.
-// C: ReadIdentity (:9070).
+// C: ReadIdentity (:9212).
 fn read_identity(km: &KeyMap) -> AstResult<DynMapping> {
     read_identity_inner(km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'identity' object."))
@@ -805,7 +812,10 @@ mod tests {
     #[test]
     fn a_document_without_a_wcs_holds_no_object() {
         let km = tree("a: !s!asdf/transform/identity-1.2.0 {n_dims: 1}\nb: [1, 2]");
-        let err = yaml_to_ast(&mut reader(), &km, YamlEncoding::Asdf).unwrap_err();
+        let mut native = |_: &KeyMap| -> AstResult<Option<AnyObject>> {
+            unreachable!("an ASDF read reads no NATIVE Object")
+        };
+        let err = yaml_to_ast(&mut reader(), &km, YamlEncoding::Asdf, &mut native).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Notmp);
         assert_eq!(
             err.message(),

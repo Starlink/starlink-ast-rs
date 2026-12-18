@@ -1,0 +1,15 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+List:
+  - 1
+  - 'two'
+  - !ZoomMap
+    Nin: 1
+    IsA: Mapping
+    Zoom: 4.0
+ZoomMap: !ZoomMap
+  Nin: 1
+  IsA: Mapping
+  Zoom: 2.5
+...

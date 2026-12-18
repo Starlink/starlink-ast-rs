@@ -151,7 +151,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A PolyMap's NiterInverse has no upper limit, so a dump can make its inverse run for hours](#a-polymaps-niterinverse-has-no-upper-limit-so-a-dump-can-make-its-inverse-run-for-hours)
 - [The `badmat` warning is never given, as reading a matrix that cannot be inverted fails first](#the-badmat-warning-is-never-given-as-reading-a-matrix-that-cannot-be-inverted-fails-first)
 - [A QV card with a string value crashes SpecTrans](#a-qv-card-with-a-string-value-crashes-spectrans)
-- [An IsA or End item written as an Object value crashes the reader](#an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
 - [A StcsChan dump with a set StcsCoords or StcsProps cannot be read back](#a-stcschan-dump-with-a-set-stcscoords-or-stcsprops-cannot-be-read-back)
 - [A StcsChan loader stores `StcsLen` without clamping it](#a-stcschan-loader-stores-stcslen-without-clamping-it)
 - [The STC-S tokenizer splits only one parenthesis off a word](#the-stc-s-tokenizer-splits-only-one-parenthesis-off-a-word)
@@ -207,7 +206,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan's `rotate_sequence_3d` skips an axis character it does not recognize](#yamlchans-rotate_sequence_3d-skips-an-axis-character-it-does-not-recognize)
 - [YamlChan refuses a sky projection class written other than in lower case](#yamlchan-refuses-a-sky-projection-class-written-other-than-in-lower-case)
 - [YamlChan's `affine` gives a scalar translation no coordinates, and a bad one the matrix's](#yamlchans-affine-gives-a-scalar-translation-no-coordinates-and-a-bad-one-the-matrixs)
-- [YamlChan reports a negative `constant` dimension as a failure to allocate memory](#yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
+- [RESOLVED (reference branch fe0bef7f): YamlChan reports a negative `constant` dimension as a failure to allocate memory](#resolved-reference-branch-fe0bef7f-yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
 - [YamlChan refuses a `rotate3d` that does not rotate](#yamlchan-refuses-a-rotate3d-that-does-not-rotate)
 - [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
 - [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
@@ -216,10 +215,15 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan writes projection parameters in the hash order of a KeyMap](#yamlchan-writes-projection-parameters-in-the-hash-order-of-a-keymap)
 - [YamlChan would pass a NULL key to `strlen` writing a string in a sequence](#yamlchan-would-pass-a-null-key-to-strlen-writing-a-string-in-a-sequence)
 - [YamlChan does not read a document whose root is a `transform` or `frame`](#yamlchan-does-not-read-a-document-whose-root-is-a-transform-or-frame)
-- [YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`](#yamlchan-does-not-name-the-transform-of-a-cmpmap-that-is-wholly-one-affine-or-rotate3d)
+- [RESOLVED (reference branch 3b77396e): YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`](#resolved-reference-branch-3b77396e-yamlchan-does-not-name-the-transform-of-a-cmpmap-that-is-wholly-one-affine-or-rotate3d)
 - [YamlChan names every `wcs` with an empty string](#yamlchan-names-every-wcs-with-an-empty-string)
 - [YamlChan reads at most ten rows of ten values merging a scaling into an `affine`](#yamlchan-reads-at-most-ten-rows-of-ten-values-merging-a-scaling-into-an-affine)
 - [YamlChan keeps its marks in the public Proxy slot of the Objects it writes](#yamlchan-keeps-its-marks-in-the-public-proxy-slot-of-the-objects-it-writes)
+- [PolyMap, ChebyMap and GrismMap write integer items as doubles](#polymap-chebymap-and-grismmap-write-integer-items-as-doubles)
+- [A Channel writes an infinite double that no Channel reads back](#a-channel-writes-an-infinite-double-that-no-channel-reads-back)
+- [YamlChan reports a document whose root mapping is the tagged Object as an unknown formatting system](#yamlchan-reports-a-document-whose-root-mapping-is-the-tagged-object-as-an-unknown-formatting-system)
+- [YamlChan refuses an empty YAML stream as a parse error](#yamlchan-refuses-an-empty-yaml-stream-as-a-parse-error)
+- [A YamlChan writes each Object as a document of its own, and reads no stream of two](#a-yamlchan-writes-each-object-as-a-document-of-its-own-and-reads-no-stream-of-two)
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
@@ -292,6 +296,15 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch 2e257883): YamlChan writes a WcsMap whose longitude is not its first axis with its axes in another order](#resolved-reference-branch-2e257883-yamlchan-writes-a-wcsmap-whose-longitude-is-not-its-first-axis-with-its-axes-in-another-order)
 - [RESOLVED (reference branch b49dac6d): YamlChan folds an explicit PermMap inverse with the wrong inverse permutation, and without the constants](#resolved-reference-branch-b49dac6d-yamlchan-folds-an-explicit-permmap-inverse-with-the-wrong-inverse-permutation-and-without-the-constants)
 - [RESOLVED (reference branch 734d68ef): YamlChan class tests accept a class whose name starts the tested name](#resolved-reference-branch-734d68ef-yamlchan-class-tests-accept-a-class-whose-name-starts-the-tested-name)
+- [RESOLVED (reference branch 9207be24): YamlChan appends the item after a NATIVE Object's second IsA to that IsA](#resolved-reference-branch-9207be24-yamlchan-appends-the-item-after-a-native-objects-second-isa-to-that-isa)
+- [RESOLVED (reference branch 1244193a): YamlChan reads a NATIVE string that looks like a number as the number](#resolved-reference-branch-1244193a-yamlchan-reads-a-native-string-that-looks-like-a-number-as-the-number)
+- [RESOLVED (reference branch 91e1655f): YamlChan writes a NATIVE double without its last two digits](#resolved-reference-branch-91e1655f-yamlchan-writes-a-native-double-without-its-last-two-digits)
+- [RESOLVED (reference branch 97075067): Loading a YamlChan dump with a long item name and a Channel item crashes](#resolved-reference-branch-97075067-loading-a-yamlchan-dump-with-a-long-item-name-and-a-channel-item-crashes)
+- [RESOLVED (reference branch f1061cc8): YamlChan crashes on an untagged mapping as the value of a NATIVE item](#resolved-reference-branch-f1061cc8-yamlchan-crashes-on-an-untagged-mapping-as-the-value-of-a-native-item)
+- [RESOLVED (reference branch fb22aae3): YamlChan reads a NATIVE 64-bit integer above an int as a double](#resolved-reference-branch-fb22aae3-yamlchan-reads-a-native-64-bit-integer-above-an-int-as-a-double)
+- [RESOLVED (reference branch b224219e): An IsA or End item written as an Object value crashes the reader](#resolved-reference-branch-b224219e-an-isa-or-end-item-written-as-an-object-value-crashes-the-reader)
+- [RESOLVED (reference branch 00f67d1c): A Begin item written as an Object value crashes the reader](#resolved-reference-branch-00f67d1c-a-begin-item-written-as-an-object-value-crashes-the-reader)
+- [RESOLVED (reference branch ebe5f3ce): YamlChan cannot read a document with an item of its own named SOURCE_TEXT](#resolved-reference-branch-ebe5f3ce-yamlchan-cannot-read-a-document-with-an-item-of-its-own-named-source_text)
 - [RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation](#resolved-upstream-a87d1700-a-wcsmap-reports-unusable-parameters-only-on-its-first-transformation)
 - [RESOLVED (upstream 45ae1bd8): SpecTrans replaces a zero CDELT with 1.0 whatever CRVAL is](#resolved-upstream-45ae1bd8-spectrans-replaces-a-zero-cdelt-with-10-whatever-crval-is)
 - [RESOLVED (upstream cba0743a): DssMap's inverse gives a far-side sky position a pixel position](#resolved-upstream-cba0743a-dssmaps-inverse-gives-a-far-side-sky-position-a-pixel-position)
@@ -2306,15 +2319,6 @@ So a header such as a TAN projection with `QV1_1   = 'abcdefghijklmnop'` makes C
 The port stores the card's value as it is and reads the header.
 A C fix: pass `&cval` for a string card, as the other `SetValue` calls do.
 
-### An IsA or End item written as an Object value crashes the reader
-
-C location: `channel.c` `ReadClassData` (channel.c:2848-2850, and the `end` branch after it).
-
-A line `IsA =` or `End =` in a dump reads as an item named `isa` or `end` whose value is an Object, so its value string is NULL.
-`ReadClassData` tests the name before the value, takes it for the end of a class's data, and passes the NULL value to `strcmp`, which segfaults (fe26cc9b, macOS arm64; one input of the `native_read` fuzz corpus).
-The port reads the line as the item it is, and the dump then fails with "Unexpected end of input"; `crates/starlink-ast/tests/regressions/native_read/isa-item-given-an-object` and `end-item-given-an-object` hold it.
-A C fix: test that the value is not NULL before taking `isa` or `end` as a keyword, as `GetNextData` makes them only with a class name.
-
 ### A StcsChan dump with a set StcsCoords or StcsProps cannot be read back
 
 C location: `channel.c` `GetNextData` (the `MAX_NAME "8"` limit at channel.c:150, used in the name matches at channel.c:1200 and channel.c:1231, and the "Cannot interpret the input data" error at channel.c:1302) and `stcschan.c` `Dump` (stcschan.c:8049-8074).
@@ -2863,6 +2867,7 @@ A C fix: names of at most 8 characters, with the loader reading the same names.
 
 **Rust behavior:** mirrored.
 `YamlChan::to_node` writes the full names and the Native reader refuses them as C's does; `items_with_names_over_eight_characters_do_not_read_back` in `crates/starlink-ast/tests/test_yamlchan.rs` pins the refusal, and `dump_matches_c` the text written.
+Until `97075067` C crashed, rather than reporting the item, when the dump also held an item of the Channel class (see "Loading a YamlChan dump with a long item name and a Channel item crashes").
 
 ### YamlChan reports a property of the wrong length with its two numbers swapped
 
@@ -2933,14 +2938,17 @@ A C fix: refuse a translation that is not an array of the matrix's size.
 
 **Rust behavior (mirror):** the port's `read_affine` does both; `yamlchan::asdf::simple::tests::a_scalar_affine_translation_has_no_coordinates` and `a_bad_affine_translation_shifts_each_axis_to_bad` pin them.
 
-### YamlChan reports a negative `constant` dimension as a failure to allocate memory
+### RESOLVED (reference branch fe0bef7f): YamlChan reports a negative `constant` dimension as a failure to allocate memory
 
 C location: `yamlchan.c` `ReadConstant` (:7622), at upstream 36790646.
 
-`ReadConstant` allocates an array of `dimensions` ints without checking the number, so a negative `dimensions` asks `astMalloc` for a size that wraps to nearly 2^64 bytes, and the read fails with `malloc: Cannot allocate memory` and `Failed to allocate 18446744073709551612 bytes of memory.` (for -1), AST__NOMEM, rather than with an error naming the property.
-A C fix: refuse a negative `dimensions` with AST__BYAML.
+`ReadConstant` allocated an array of `dimensions` ints without checking the number, so a negative `dimensions` asked `astMalloc` for a size that wraps to nearly 2^64 bytes, and the read failed with `malloc: Cannot allocate memory` and `Failed to allocate 18446744073709551612 bytes of memory.` (for -1), AST__NOMEM, rather than with an error naming the property.
+A `dimensions` of thousands of millions made the read allocate and fill that much memory, and a `dimensions` of zero made a PermMap of no inputs.
 
-**Rust behavior (mirror):** the port's `read_constant` reports the same two messages without allocating; `yamlchan::asdf::simple::tests::a_negative_constant_dimension_fails_as_c_fails_to_allocate` pins it.
+Fixed on the reference branch `u/timj/yaml-corpus` in `fe0bef7f`, not yet upstream: a `dimensions` that is not from 1 to AST__MXAXES is refused with AST__BYAML, "Property 'dimensions' in a '<class>' holds <n>, which is not a number of inputs from 1 to 65536.", before the array is allocated.
+`testyamlchan.c` `test_read_constant_dimensions` and the YAML corpus row `corrupt-constant-dimensions` pin it.
+
+**Rust behavior (follows the fix):** the port's `read_constant` refuses the same numbers with the same message; `test_yamlchan::read_constant_dimensions`, `yamlchan::asdf::simple::tests::a_constant_dimension_that_is_no_number_of_inputs_is_refused`, the corpus row and the read oracle's `constant-no-dimensions`, `constant-too-many-dimensions` and three `divide-*-no-inputs` cases pin it.
 
 ### YamlChan refuses a `rotate3d` that does not rotate
 
@@ -2995,6 +3003,7 @@ C location: `yamlchan.c` `ReadYAMLEvent` (:11907), at the reference branch a70e9
 `ReadYAMLEvent` reads any scalar that `astChr2Double` reads as a number, whatever its quotes, so `'2.5'` is read as the double 2.5 and `"-3"` as the integer -3.
 YAML, and so the Python asdf package, takes a quoted scalar to be a string, so a frame name written `'2024'` is a string to astropy and an integer to AST.
 A quoted `.nan` or `.inf` is a string since b76a9990 (see the resolved entry), and the YAML corpus row `value-quoted-special` holds both behaviors.
+Since 1244193a a NATIVE Object reads a quoted item from its text, so the question concerns the ASDF reader alone.
 
 **Rust behavior (mirrors):** `store_scalar` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` reads a quoted number as a number; `tree::tests::quoted_scalars` holds it.
 
@@ -3035,17 +3044,18 @@ Reading them would be a new feature of the reader, a Mapping read from a `frame`
 
 **Rust behavior (mirrors C):** the port's reader looks only for a `wcs`, as C does.
 
-### YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`
+### RESOLVED (reference branch 3b77396e): YamlChan does not name the transform of a CmpMap that is wholly one `affine` or `rotate3d`
 
 C location: `yamlchan.c` `IsAsdfTransform` (:6332) and `CompactMapList`, at the reference branch 734d68ef.
 
-A CmpMap that is wholly one such sequence is written as the transform of the series CmpMap built for it, which has no ID, so the transform is not named after the CmpMap (`affine-bare-id`), where a CmpMap holding the sequence among other Mappings gives its name to the outer transform (`affine-in-chain-id`).
-`IsAsdfTransform` also sets the Invert of the CmpMap standing for a sequence to the flag the list holds for the sequence's first Mapping, 1 for a `rotate3d`, whose first SphMap is inverted; `WriteProxyAffine` and `WriteProxyRotate3d` ignore that Invert, so no document shows it (`rotate3d-in-chain`, `affine-inverted-matrix-in-chain`).
-Neither changes how the written document transforms points.
+A CmpMap that is wholly one such sequence, or one `divide`, was written as the transform of the series CmpMap built for it, which has no ID or Ident, so the transform was not named after the CmpMap (`affine-bare-id`), where a CmpMap holding the sequence among other Mappings gives its name to the outer transform (`affine-in-chain-id`).
 
-**Question for the maintainer:** should a CmpMap that is wholly one `affine` or `rotate3d` give its ID, or Ident, as the `name` of that transform, as one holding the sequence among other Mappings gives its name to the outer transform?
+Fixed on the reference branch `u/timj/yaml-corpus` in `3b77396e`, not yet upstream: `IsAsdfTransform` gives the transform the name `GetName` gives for the supplied CmpMap, its ID, or its Ident if PreserveName is set.
+`testyamlchan.c` `test_write_whole_cmpmap_name` pins it.
 
-**Rust behavior (mirrors C):** the port writes the transform of a whole CmpMap with the name given to the writer and not the CmpMap's, and keeps the first Mapping's flag; every case above compares byte for byte.
+`IsAsdfTransform` also sets the Invert of the CmpMap standing for a sequence to the flag the list holds for the sequence's first Mapping, 1 for a `rotate3d`, whose first SphMap is inverted; `WriteProxyAffine` and `WriteProxyRotate3d` ignore that Invert, so no document shows it (`rotate3d-in-chain`, `affine-inverted-matrix-in-chain`), and it does not change how the written document transforms points.
+
+**Rust behavior (follows the fix):** the port's `write_matched` names the transform of a whole CmpMap as `get_name` names the CmpMap, and keeps the first Mapping's flag; `test_yamlchan_write::write_whole_cmpmap_name` and the write oracle case `affine-bare-id` pin the name, and every case above compares byte for byte.
 
 ### YamlChan names every `wcs` with an empty string
 
@@ -3083,6 +3093,70 @@ Neither has been seen through pyast, which this repository does not test; the Pr
 The copy that the fix in `55315278` gives each later appearance of an Object held twice by a CmpMap is one more face of this: `astCopy` does not copy the Proxy, so where an interface's Proxy is on a PermMap or PolyMap held twice, the first appearance is written without its custom inverse and the copy with it.
 
 **Rust behavior (no counterpart):** the port's Objects have no Proxy slot; its writer carries the marks in the `Proxy` value of each `MapRef` it passes down (`asdf/write/mod.rs`), so they never reach the Object.
+
+### PolyMap, ChebyMap and GrismMap write integer items as doubles
+
+C location: `polymap.c` `Dump` (:6931, :6978) and `astLoadPolyMap` (:7790, :7880), and `grismmap.c` `Dump` (:2312) and `astLoadGrismMap` (:2773), at the reference branch 91e1655f.
+
+A PolyMap, and so a ChebyMap, dumps the power of each input in each term (`PF<n>`, `PI<n>`) with `astWriteDouble` and reads it back with `astReadInt`; a GrismMap does the same with its interference order (`GrmM`).
+A Native dump writes such a value as `2`, which the Channel reads as an integer, so the mismatch is invisible there.
+A YamlChan in the NATIVE encoding writes every double with a decimal point (`2.0`), so that YAML takes it to be a floating point value, and the Channel does not read `2.0` as an integer.
+This is why the NATIVE reader hands the Channel a plain scalar as its value spelled as the Channel writes one, rather than as its text in the document (see the resolved entry for 1244193a); with the text, 56 of the 1072 fixtures `testchanroundtrip` reads could not be read back.
+
+**Question for the maintainer:** should these items be written with `astWriteInt`, as the integers they are?
+The NATIVE writer would then write them as YAML integers and a NATIVE plain scalar could be read from its text; Native dumps would not change, since `%d` and `%.*g` spell an integer value alike.
+
+**Rust behavior (mirrors):** `PolyMap` (`polymap.rs`) and `GrismMap` (`grismmap.rs`) write these items as doubles, as C does, so their Native dumps match C's; the NATIVE reader (`item_text` in `crates/starlink-ast/src/channel/yamlchan/native/read.rs`) follows C's rule for plain scalars, and the oracle cases `polymap-integer-items` and `grismmap-integer-item` of `test_yamlchan_native` read these items back.
+
+### A Channel writes an infinite double that no Channel reads back
+
+C location: `channel.c` `WriteDouble` (:4463, the format at :4587) and `ReadDouble` (:2989, the test at :3083-3089), at the reference branch fb22aae3.
+
+`WriteDouble` formats a double with `%.*g`, so an infinite value is written `inf` or `-inf`, and `ReadDouble` refuses any value that is not finite with `AST__BADIN`, "Illegal double precision floating point value "inf" read for "sft1"."
+So an Object holding an infinite double, such as a ShiftMap with an infinite shift, is written by a Native Channel and cannot be read back.
+A YamlChan in the NATIVE encoding writes the value as `.inf` or `-.inf`, as YAML spells it, reads it back as the text `inf`, and gives the same error; the NATIVE oracle's `write-read-error` case `double-infinite` and its document case `double-infinite-items` hold it.
+
+**Question for the maintainer:** should a Channel read back the infinite values it writes, or refuse to write them?
+
+**Rust behavior (mirrors C):** the Native writer (`format_double_g` in `crates/starlink-ast/src/serial/native_write.rs`) writes `inf` and `-inf`, and `Node::get_double` (`serial/node.rs`) gives C's error; `test_yamlchan_native` compares both oracle cases with C.
+
+### YamlChan reports a document whose root mapping is the tagged Object as an unknown formatting system
+
+C location: `yamlchan.c` `ReadValues` (:12227-12236), `ReadYAMLEvent` (:12651-12667) and `YamlToAst` (:21257-21261), with the YamlEncoding setter (:21482), at the reference branch fb22aae3.
+
+`ReadYAMLEvent` sets the encoding a read detects from the tag of each mapping it meets as a value, but `ReadValues` reads the document's root mapping without looking at its tag.
+A document whose root mapping is itself the tagged Object, such as `--- !ZoomMap` followed by its items, therefore detects no encoding, and with YamlEncoding unset `YamlToAst` sets the attribute to the unknown value, which the setter reports as `AST__BADAT`, "astSetYamlEncoding: Unknown YAML formatting system -1 supplied."
+C writes no such document; the NATIVE oracle's document cases `root-tagged` and `truncated-at-tag` hold it.
+
+**Question for the maintainer:** should the root mapping's tag count towards the detected encoding, or should a document with no recognized tag be reported in terms of the document rather than of an attribute setting?
+
+**Rust behavior (mirrors C):** `YamlChan::read_object` (`crates/starlink-ast/src/channel/yamlchan/mod.rs`) gives C's error when no encoding was detected and YamlEncoding is unset.
+
+### YamlChan refuses an empty YAML stream as a parse error
+
+C location: `yamlchan.c` `ReadValues` (:12213-12221), at the reference branch fb22aae3.
+
+`ReadValues` requires a document-start event after the stream start, so an empty source, which is a valid YAML stream of no documents, fails with `AST__YAML`, "astRead(YamlChan): Cannot interpret the supplied YAML text: expected a document-start event.", where a document holding no Object fails with `AST__NOTMP`.
+The NATIVE oracle's document case `empty-stream` holds it.
+
+**Question for the maintainer:** should an empty stream be reported as no Object found (`AST__NOTMP`), or give no Object and no error, as a Native Channel does at the end of its input?
+
+**Rust behavior (mirrors C):** `read_values` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` gives C's error.
+
+### A YamlChan writes each Object as a document of its own, and reads no stream of two
+
+C location: `yamlchan.c` `Write` (:2319), `Read` (:1715) and `ReadValues` (:12151, the stream-end test at :12255), at the reference branch f5ba2a05.
+
+Each `astWrite` to a YamlChan writes a whole YAML document, from its `%YAML` directive to its `...`, so two writes to one YamlChan in the NATIVE encoding give a stream of two documents, which no read gives back.
+`ReadValues` requires the stream to end after one document, so the first read of such a stream, whose parser takes every line of the source, fails with `AST__YAML`, "astRead(YamlChan): Cannot interpret the supplied YAML text: expected a stream-end event."
+The second read fails with `AST__BADAT`, "astSetYamlEncoding: Unknown YAML formatting system -1 supplied.", and the third with `AST__YAML`, "astRead(YamlChan): Cannot interpret the supplied YAML text: expected a document-start event."; no read gives either Object.
+A Channel reading the equivalent Native text reads both Objects, one per read.
+The NATIVE oracle's `doc-reads` case `two-documents` holds the stream C writes for two ZoomMaps and the three reads.
+
+**Question for the maintainer:** should a YamlChan read successive documents of a stream, one per read, as a Channel reads successive Objects, or should a write refuse to start a second document in the same sink?
+
+**Rust behavior (mirrors C):** `YamlChan::read` (`crates/starlink-ast/src/channel/yamlchan/mod.rs`) gives C's errors, read by read; `test_yamlchan_native::every_document_stream_reads_as_c_reads_it` compares all three.
+The guide's NATIVE section and the YamlChan module documentation say that a sink to be read back holds one Object.
 
 ### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
 
@@ -4261,6 +4335,142 @@ Every corpus row reads as before, and the rejected rows `class-truncated-transfo
 `testyamlchan.c` `test_read_class_names` pins it in C.
 
 **Rust behavior (follows the fix):** `version_test` in `crates/starlink-ast/src/channel/yamlchan/asdf/class.rs` requires the whole name; `yamlchan::asdf::class::tests::the_class_tests_match_the_whole_name` and `test_yamlchan::read_class_names` pin it, and the three corpus rows compare.
+
+### RESOLVED (reference branch 9207be24): YamlChan appends the item after a NATIVE Object's second IsA to that IsA
+
+C location: `yamlchan.c` `PutIntoKeyMap` (:7419), at the reference branch a58d9e63.
+
+`PutIntoKeyMap` takes a key to continue the entry stored before it, as the next element of a YAML sequence, when that entry's key is the new key made unique with a `%n%` suffix.
+It tested only that the previous key had a `%` at the new key's length and ended with `%`, not that it started with the new key.
+The second `IsA` of a NATIVE Object is stored as `IsA%1%`, so an item after it whose name has three characters was appended to it and lost: a SpecFrame with an Ident read back with its standard of rest (`SoR`) cleared.
+The C round-trip test `testchanroundtrip` found it in 19 of the FrameSet fixtures.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `9207be24`, not yet upstream: the previous key must start with the new key.
+`testyamlchan.c` `test_native_item_after_isa` pins it in C, and `testchanroundtrip` compares all 1072 Native fixtures.
+
+**Rust behavior (follows the fix):** `put_into_key_map` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` requires the prefix; `yamlchan::tree::tests::a_key_continues_only_its_own_renamed_entry` pins it.
+
+### RESOLVED (reference branch 1244193a): YamlChan reads a NATIVE string that looks like a number as the number
+
+C location: `yamlchan.c` `GetNextData` (:4877), `ReadYAMLItem` (:12733) and `StoreSourceText` (:14535), at the reference branch 91e1655f.
+
+`GetNextData` gave the Channel each item of a NATIVE Object as `astMapGetC`'s string form of the value the reading layer had resolved the scalar to.
+A string item, which the NATIVE encoding writes quoted, whose text looks like a number came back as the number written again: a KeyMap string `2300.0` in `programs/teststcschan/stcschan-test1-doc3-props.ast` read back as `2300`.
+A double also lost the last digits that the KeyMap's conversion drops as rounding error.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `1244193a`, not yet upstream.
+`ReadYAMLItem` keeps the text of each quoted scalar of a mapping in a `SOURCE_TEXT` KeyMap beside the values, and `GetNextData` gives a quoted item as that text, and a plain double with `AST__DBL_DIG` digits as the Channel writes one; every other plain scalar is given as before.
+`37b056e8` keeps a text only for an entry's first value, the value `GetNextData` gives, where `1244193a` kept the first quoted one.
+A plain scalar is not given as its text because of the open entry "PolyMap, ChebyMap and GrismMap write integer items as doubles".
+A numeric item written quoted, such as `'2'`, still reads as the number, and the ASDF reader reads the values it read before ("YamlChan reads a quoted number as a number" stays open).
+`testyamlchan.c` `test_native_quoted_text` pins both in C.
+
+**Rust behavior (follows the fix):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` keeps the text of an entry's first value, if it is quoted, under `SOURCE_TEXT`, and `yaml_to_ast` passes over that entry; `yamlchan::tree::tests::quoted_scalars_keep_their_text` pins it.
+The NATIVE reader (`item_text` in `crates/starlink-ast/src/channel/yamlchan/native/read.rs`) gives the Channel these texts, and a plain double with 17 digits; `test_yamlchan_native::strings_that_look_typed_keep_their_text` and the oracle's `keymap-numeric-strings` and `quoted-number` cases pin it.
+
+### RESOLVED (reference branch 91e1655f): YamlChan writes a NATIVE double without its last two digits
+
+C location: `yamlchan.c` `FmtDouble` (:3766), `StoreYaml0D` (:14978) and `WriteDouble` (:19844), at the reference branch 91e1655f.
+
+`FmtDouble` drops the last two of the `AST__DBL_DIG` significant digits as rounding error when that makes the value 10 or more characters shorter, and the NATIVE encoding used it as the ASDF writer does, so `0.50000000000000011` was written `0.5` and read back as another double.
+`testchanroundtrip` found 55 fixtures whose doubles lost their last digits; this fix makes 50 of them read back, and the reader's full-precision spelling of a plain double (`1244193a`) the other five.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `91e1655f`, not yet upstream: `FmtDouble` and `StoreYaml0D` take an `exact` argument, which `WriteDouble` sets for the NATIVE encoding; ASDF documents are written as before.
+`testyamlchan.c` `test_native_double_digits` pins both.
+
+**Rust behavior (follows the fix):** the port's `fmt_double` in `crates/starlink-ast/src/channel/yamlchan/emit.rs` takes the same `exact` argument; the ASDF writer keeps the shortening and the NATIVE writer writes every digit, as the oracle case `double-17-digits` of `test_yamlchan_native` shows.
+
+### RESOLVED (reference branch 97075067): Loading a YamlChan dump with a long item name and a Channel item crashes
+
+C location: `yamlchan.c` `astLoadYamlChan` (:22222), at the reference branch fb22aae3.
+
+A YamlChan dump with PreserveName or VerboseRead set cannot be read, as the open entry "A YamlChan dump with VerboseRead or PreserveName set cannot be read back" says.
+When the dump also held an item of the Channel class, such as `Indnt`, the loader went on to read `YamlEnc` with the error status set, got a NULL text and passed it to `strcmp`, which crashed.
+The NATIVE oracle's probe (`tools/oracle_fixtures/yaml_native_probe.c`) found it reading the Native dump of a YamlChan with Indent and PreserveName set.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `97075067`, not yet upstream: the text is compared only when it was read, so the read reports the item it cannot interpret.
+`testyamlchan.c` `test_load_long_item_name` pins it.
+The same unguarded comparison of a text read with `astReadString` is in `xmlchan.c` `astLoadXmlChan` (`xmlfmt`); it is not changed.
+
+**Rust behavior (matches the fix):** the port's Native reader refuses the item name and never reaches the YamlChan loader.
+
+### RESOLVED (reference branch f1061cc8): YamlChan crashes on an untagged mapping as the value of a NATIVE item
+
+C location: `yamlchan.c` `GetNextData` (:4898) and `GetNativeClass` (:4818), at the reference branch fb22aae3.
+
+`GetNextData` starts a nested Object for any item of a NATIVE Object whose value the reading layer stored as a KeyMap, and gives the Channel its class as the AST class of the mapping's tag.
+A mapping with no tag, or with a tag that is not an AST tag, has none: `GetNativeClass` returned NULL without an error, and `GetNextData` passed it to `strlen`, which crashed, whether the item was a scalar item, such as a ZoomMap's `Zoom`, or an Object item, such as a CmpMap's `MapA`.
+The NATIVE oracle's document case `scalar-item-mapping` found it.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `f1061cc8`, not yet upstream: such an item is refused with `AST__BADIN`, "astRead(YamlChan): The value of "zoom" is a YAML mapping or sequence that is not tagged as an AST Object.", naming the item in lower case as the Channel's own messages do.
+`testyamlchan.c` `test_native_untagged_object` pins both kinds of item.
+
+**Question for the maintainer:** the message is new text, written for the fix; is its wording what the maintainer wants?
+The port copies it, so a change of wording is a recapture of the case and a change to the port's text.
+
+**Rust behavior (follows the fix):** the NATIVE reader (`crates/starlink-ast/src/channel/yamlchan/native/read.rs`) gives C's error; the oracle case `scalar-item-mapping` of `test_yamlchan_native` pins it.
+
+### RESOLVED (reference branch fb22aae3): YamlChan reads a NATIVE 64-bit integer above an int as a double
+
+C location: `yamlchan.c` `ReadYAMLEvent` (:12591), `StoreSourceText` (:14572) and `GetNextData` (:4898), at the reference branch fb22aae3.
+
+The NATIVE encoding writes a 64-bit integer, such as a KeyMap's int64 entry, as a plain decimal integer.
+`ReadYAMLEvent` stores a plain integer too large for an int as a double, and `GetNextData` gave the Channel that double at full precision: `9007199254740993` read back as `9007199254740992`, and `INT64_MAX` as `9.2233720368547758e+18`, which the Channel refuses as an integer ("cannot be read as a 64 bit integer").
+The NATIVE oracle's write cases `int64-above-2-53` and `keymap-every-type` found it.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `fb22aae3`, not yet upstream: `StoreSourceText` also keeps the text of a plain decimal integer (an optional sign and digits) that `ReadYAMLEvent` stored as a double, and `GetNextData` gives the item as that text.
+The value stored is unchanged, so the ASDF reader reads what it read before, and a plain integer within an int's range is given as before.
+`testyamlchan.c` `test_native_large_integer` pins it.
+
+**Rust behavior (follows the fix):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` also keeps the text of a plain decimal integer stored as a double, and the NATIVE reader gives the item as that text; `yamlchan::tree::tests::plain_integers_too_large_for_an_int_keep_their_text` and the oracle cases `int64-above-2-53` and `int64-plain-integers` of `test_yamlchan_native` pin it.
+
+### RESOLVED (reference branch b224219e): An IsA or End item written as an Object value crashes the reader
+
+C location: `channel.c` `ReadClassData` (:2867 and :2886 at the reference branch f5ba2a05; :2848-2850 and the `end` branch after it at upstream fe26cc9b), reached through the Channel's `GetNextData` and through a YamlChan's `GetNextData` (`yamlchan.c` :4903) in the NATIVE encoding.
+
+An item named `IsA` or `End` whose value is an Object reaches `ReadClassData` with a NULL value string: a line `IsA =` or `End =` in Native text, followed by the Object, or an item `IsA` or `End` of a NATIVE YAML document whose value is a tagged mapping.
+`ReadClassData` tested the name before the value, took the item for the end of a class's data, and passed the NULL value to `strcmp`, which crashed (fe26cc9b, macOS arm64; one input of the `native_read` fuzz corpus, and two NATIVE documents of the final review of the YamlChan NATIVE encoding).
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `b224219e`, not yet upstream: `IsA` and `End` end a class's data only when they have a value string, and an item of either name whose value is an Object is read as any other Object item.
+It belongs to no class's data, so the read reports what the Object's loader then lacks: a CmpMap with such an item in place of its MapA gives `AST__LDERR`, "astLoad(CmpMap): The first component Mapping is missing from the CmpMap read.", and the fuzz inputs, whose `IsA =` or `End =` is followed by no Object, give `AST__BADIN`, "Missing "Begin" when expecting an Object.", with the context "Failed to read the "isa" Object value." (or "end").
+`ast_tester/testchannel.c` (Errors 9 and 10) pins Native text and `testyamlchan.c` `test_native_isa_end_object` the NATIVE documents.
+
+**Rust behavior (follows the fix):** the port's `ReadClassData`, `read_classes` in `crates/starlink-ast/src/serial/native_stream.rs`, takes `isa` and `end` as keywords only with a value, so the Native text and the YamlChan reader, which share it, give C's results.
+Before the fix the port did not crash, but took the item for the keyword with an empty class, giving "End of  read when expecting end of CmpMap." or "Unexpected end of input" where C now gives the loader's error.
+`test_channel::isa_and_end_items_holding_objects_are_object_items`, `test_yamlchan::native_isa_end_object` and the NATIVE oracle's document cases `isa-item-object` and `end-item-object` pin it; `crates/starlink-ast/tests/regressions/native_read/isa-item-given-an-object` and `end-item-given-an-object` hold the fuzz inputs.
+
+### RESOLVED (reference branch 00f67d1c): A Begin item written as an Object value crashes the reader
+
+C location: `channel.c` `Read` (:2634-2638 at the reference branch 243068e3).
+
+An item named `Begin` whose value is an Object, a line `Begin =` followed by the Object in Native text, reached `Read` with a NULL class where an Object was expected, at the top level or as the value of an Object item.
+`Read` took it to begin an Object and passed the NULL class name to `astGetLoader`, which crashed.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `00f67d1c`, not yet upstream: such an item names no class, so it is not a `Begin`, and the read reports `AST__BADIN`, "Missing "Begin" when expecting an Object.".
+`ast_tester/testchannel.c` (Errors 11 and 12) pins it.
+
+**Rust behavior (follows the fix):** the port's `Read`, `Reader::read` in `crates/starlink-ast/src/serial/native_stream.rs`, takes `begin` to begin an Object only with a class.
+Before the fix the port did not crash, but reported `AST__OCLUK`, "Object of unknown class "" cannot be loaded.".
+`test_channel::a_begin_item_holding_an_object_does_not_begin_an_object` pins it.
+
+### RESOLVED (reference branch ebe5f3ce): YamlChan cannot read a document with an item of its own named SOURCE_TEXT
+
+C location: `yamlchan.c` `StoreSourceText` (:14579, the test at :14680) and `GetNextData` (:4903, the test at :5138), at the reference branch f5ba2a05.
+
+Since `1244193a`, `StoreSourceText` keeps the texts of a mapping's quoted scalars in a KeyMap stored in the mapping's own KeyMap under the key `SOURCE_TEXT`, and `GetNextData` looks them up there.
+A document's mapping that had an item of its own named `SOURCE_TEXT` holding a scalar, and a quoted scalar, the item's own value or another, failed to read with `AST__MPGER`, "astMapGet0A(KeyMap): The value of KeyMap key "SOURCE_TEXT" cannot be read using the requested data type.", when either function read the entry as a KeyMap.
+That held for ASDF documents too, which read before `1244193a`: `SOURCE_TEXT: 'x'` in a plain document, or `SOURCE_TEXT: 5` before a quoted item.
+
+Fixed on the reference branch `u/timj/yaml-corpus` in `ebe5f3ce`, not yet upstream: both use the entry only when it holds a KeyMap, so a mapping whose own `SOURCE_TEXT` item holds a scalar keeps no texts, and its NATIVE items are given to the Channel as their values, as before `1244193a`.
+An ASDF document reads as it did before `1244193a`; a NATIVE ZoomMap with `SOURCE_TEXT: 5` before `Ident: '1.0'` reads with Ident `1`, the value the quoted scalar resolves to, where its text would give `1.0`.
+`testyamlchan.c` `test_source_text_key` pins an ASDF and a NATIVE document.
+
+The other keys the reader adds to a mapping's KeyMap behave differently on the same collision, and are not changed.
+`PREVIOUS_KEY`, which `PutIntoKeyMap` overwrites with each key it stores, and `ASDFclass` are passed over when a NATIVE Object's items are read, as `SOURCE_TEXT` is, and a document with an item of either name reads.
+`PARENT_KM` and `PARENT_INDEX` are written into a nested Object's KeyMap when the read enters it, over any item of that name, and removed when it ends, so a nested Object with either item reads; but `GetNextData` reads `PARENT_KM` as a pointer at the end of every Object, so a top-level NATIVE Object with an item `PARENT_KM` holding a scalar fails with `AST__MPGER`, "astMapGet0P(KeyMap): The value of KeyMap key "PARENT_KM" cannot be read using the requested data type.", where the port, which keeps the KeyMaps being read on a stack of its own, reads it.
+
+**Rust behavior (matches the fix):** `store_source_text` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` and `item_text` in `crates/starlink-ast/src/channel/yamlchan/native/read.rs` use the entry only when it holds a KeyMap, as the fixed C does; the port never failed on such a document.
+`test_yamlchan::source_text_key` and the NATIVE oracle's document case `source-text-key` pin it.
 
 ### RESOLVED (upstream a87d1700): A WcsMap reports unusable parameters only on its first transformation
 

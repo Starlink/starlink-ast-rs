@@ -670,7 +670,7 @@ impl MergeCtx {
     ///
     /// This is a merge that C makes by writing on the Mapping the list
     /// shares with the tree, and reports as no change: a TranMap's records
-    /// on its own components (`tranmap.c:859-860`).
+    /// on its own components (`tranmap.c:864-865`).
     pub(crate) fn record_in_place(&mut self, index: usize, mut mapping: DynMapping) {
         let (old, eff, orig) = &self.list[index];
         let (eff, orig) = (*eff, *orig);
@@ -3877,7 +3877,7 @@ pub(crate) enum TagTree {
         components: Box<[TagTree; 2]>,
     },
     /// A TranMap: the records of its two components, on which C's TranMap
-    /// merge writes when they do not reduce (`tranmap.c:859-860`).
+    /// merge writes when they do not reduce (`tranmap.c:864-865`).
     Tran { components: Box<[ComponentTags; 2]> },
 }
 

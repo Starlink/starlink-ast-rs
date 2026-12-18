@@ -1,0 +1,7 @@
+ Begin KeyMap 	# Map of key/value pairs
+    MapSz = 16 	# Size of hash table
+    MemCnt = 2 	# Total member count
+    Key1 = "Long" 	# Item name
+    Typ1 = 3 	# Item data type (string)
+    Val1 = "This string is longer than the eighty columns the emitter writes in, and holds spaces at which an emitter folding long lines could break it." 	# Item value
+ End KeyMap

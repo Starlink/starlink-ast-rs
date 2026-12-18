@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+CmpFrame: !CmpFrame
+  Title: 'A tree'
+  IsA: Frame
+  FrameA: !CmpFrame
+    FrameA: !SkyFrame
+      Naxes: 2
+      System: 'GALACTIC'
+      Ax1: !SkyAxis {}
+      Ax2: !SkyAxis {}
+      IsA: Frame
+    FrameB: !SpecFrame
+      Naxes: 1
+      System: 'VRAD'
+      Ax1: !Axis {}
+      IsA: Frame
+      RstFrq: 1399999999.9999998
+  FrameB: !TimeFrame
+    Naxes: 1
+    Ax1: !Axis {}
+    IsA: Frame
+    TmScl: 'TAI'
+...

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 //! The emission layer of a [`YamlChan`](super::YamlChan) write: a tree of
-//! KeyMaps written out as an ASDF document.
+//! KeyMaps written out as an ASDF document, and the document, mappings and
+//! scalars the NATIVE writer emits.
 //!
 //! Each KeyMap of the tree is a YAML mapping, or a YAML sequence if it holds
 //! a [`YAMLSEQ`] entry, tagged with the tag its [`YAMLTAG`] entry holds, if
@@ -27,9 +28,11 @@
 //! `\n` line breaks, the YamlChan's Indent as the indentation (libyaml uses 2
 //! for an Indent outside 2 to 9), and libyaml's default width of 80 and
 //! escaping of non-ASCII characters.
-//! The document starts with the `#ASDF 1.0.0` line, a `%YAML 1.1` directive
-//! and a `%TAG` directive giving `!` for `tag:stsci.edu:asdf/`, and ends with
-//! an explicit `...`.
+//! An ASDF document starts with the `#ASDF 1.0.0` line, a `%YAML 1.1`
+//! directive and a `%TAG` directive giving `!` for `tag:stsci.edu:asdf/`; a
+//! NATIVE document has no header line, and its `%TAG` directive gives `!`
+//! for `tag:starlink.ac.uk:ast/`.
+//! Each ends with an explicit `...`.
 //! The text the emitter writes is given to the channel's sink a whole line at
 //! a time, without its newline, and any text after the last newline as a last
 //! line.
@@ -37,21 +40,22 @@
 //! [SortBy]: crate::keymap::SortBy
 //! [`SortBy::AgeDown`]: crate::keymap::SortBy::AgeDown
 
-// C: yamlchan.c at a58d9e63. `WriteValues` :18751, `WriteYamlObject` :19312,
-// `WriteYamlEntry` :19451, `StartYamlDoc` :14062, `EndYamlDoc` :2614,
-// `StartYamlMapping` :14150, `StartYamlSequence` :14229, `StoreYaml0C` :14381,
-// `StoreYaml0D` :14831, `StoreYaml0I` :14898, `StoreYaml1C` :15032,
-// `StoreYaml1D` :15126, `StoreYaml1I` :15201, `FmtDouble` :3738,
-// `AstYamlWriter` :7071, `AstYamlEmitterError` :6873; the libyaml adapter is
-// yaml_backend.h :190-419.
+// C: yamlchan.c at 243068e3. `WriteValues` :19021, `WriteYamlObject` :19582,
+// `WriteYamlEntry` :19721, `StartYamlDoc` :14209, `EndYamlDoc` :2684,
+// `StartYamlMapping` :14297, `StartYamlSequence` :14376, `StoreYaml0C` :14528,
+// `StoreYaml0D` :15097, `StoreYaml0I` :15168, `StoreYaml0K` :15235,
+// `StoreYaml1C` :15302, `StoreYaml1D` :15396, `StoreYaml1I` :15471,
+// `FmtDouble` :3808, `AstYamlWriter` :7196, `AstYamlEmitterError` :6998; the
+// libyaml adapter is yaml_backend.h :190-419.
 //
-// Only the ASDF encoding is ported: `StartYamlDoc` and `StartYamlMapping` take
-// the tag prefix from the YamlEncoding, and the NATIVE encoding's prefix
-// (`tag:starlink.ac.uk:ast/`) is not written by this port.
+// `StartYamlDoc` and `StartYamlMapping` take the tag prefix from the
+// YamlEncoding, which `write_document` and `start_yaml_mapping` take as an
+// argument.
 //
 // C's `StoreYaml0K` (an `int64_t` scalar) has no caller among the ASDF
 // writers, and `WriteYamlEntry` never calls it: an entry of any type but
 // double, int, string and KeyMap is C's internal error, here as there.
+// `WriteInt64` of the NATIVE encoding calls it.
 //
 // C's `astOK` checks become `?`: an error ends the write at once. C still
 // ends the document after an error, but its sink sees nothing more, since
@@ -65,6 +69,7 @@ use libyaml_safer::{
     TagDirective, VersionDirective,
 };
 
+use super::YamlEncoding;
 use crate::channel::base::ChannelBase;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -95,32 +100,48 @@ pub(crate) const SEQ_SUFFIX: &str = "_SEQ";
 const CLASS: &str = "YamlChan";
 
 /// The prefix of a tag that is not given in full.
-// C: STSCI_TAG, yamlchan.c :556.
+// C: STSCI_TAG, yamlchan.c :603.
 const STSCI_TAG: &str = "tag:stsci.edu:";
 
 /// The prefix of a tag that is not given in full and starts with `astropy`.
-// C: ASTROPY_TAG, yamlchan.c :587.
+// C: ASTROPY_TAG, yamlchan.c :634.
 const ASTROPY_TAG: &str = "tag:astropy.org:";
 
+/// The prefix of a tag of the NATIVE encoding that is not given in full.
+// C: AST_TAG, yamlchan.c :612.
+pub(super) const AST_TAG: &str = "tag:starlink.ac.uk:ast/";
+
 /// The tag of the root mapping of the document.
-// C: ROOT_TAG, yamlchan.c :590.
+// C: ROOT_TAG, yamlchan.c :637.
 const ROOT_TAG: &str = "tag:stsci.edu:asdf/core/asdf-1.1.0";
 
 /// The first line of an ASDF document.
-// C: ASDF_HEADER, yamlchan.c :593.
+// C: ASDF_HEADER, yamlchan.c :640.
 const ASDF_HEADER: &str = "#ASDF 1.0.0";
 
-/// The directives of the document: YAML 1.1, and `!` for the ASDF tags.
+/// The directives of an ASDF document: YAML 1.1, and `!` for the ASDF tags.
+static ASDF_DIRECTIVES: LazyLock<Option<Directives>> =
+    LazyLock::new(|| directives(b"%YAML 1.1\n%TAG ! tag:stsci.edu:asdf/\n--- ~\n"));
+
+/// The directives of a NATIVE document: YAML 1.1, and `!` for the AST tags.
+static NATIVE_DIRECTIVES: LazyLock<Option<Directives>> =
+    LazyLock::new(|| directives(b"%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n--- ~\n"));
+
+/// The version and tag directives of a document.
+type Directives = (VersionDirective, Vec<TagDirective>);
+
+/// The directives of the document `text`.
 ///
 /// The emitter's directive types can be made only by its parser, so they are
 /// taken from the directives of a parsed document.
 // C: `StartYamlDoc` gives `astYamlEmitDocumentStart( emitter, 1, 1, "!",
-// ASDF_TAG )`, whose libyaml adapter (yaml_backend.h :343) makes a version
+// tag_prefix )`, the prefix being ASDF_TAG or AST_TAG (yamlchan.c :609,
+// :612), whose libyaml adapter (yaml_backend.h :321) makes a version
 // directive of 1.1 and one tag directive.
-static DIRECTIVES: LazyLock<Option<(VersionDirective, Vec<TagDirective>)>> = LazyLock::new(|| {
-    let mut text: &[u8] = b"%YAML 1.1\n%TAG ! tag:stsci.edu:asdf/\n--- ~\n";
+fn directives(text: &[u8]) -> Option<Directives> {
+    let mut input = text;
     let mut parser = Parser::new();
-    parser.set_input_string(&mut text);
+    parser.set_input_string(&mut input);
     parser.find_map(|event| match event.ok()?.data {
         EventData::DocumentStart {
             version_directive: Some(version),
@@ -129,20 +150,23 @@ static DIRECTIVES: LazyLock<Option<(VersionDirective, Vec<TagDirective>)>> = Laz
         } => Some((version, tag_directives)),
         _ => None,
     })
-});
+}
 
 /// `value` as text that a YAML 1.1 reader takes to be a floating-point
 /// number.
 ///
-/// A finite value is written with 15 significant digits, or 17 if that is
-/// at most 9 characters longer, `-0` as `0`, and always with a decimal point
-/// in the mantissa (`1.0e+20`, `3.0`).
+/// A finite value is written with 17 significant digits, `-0` as `0`, and
+/// always with a decimal point in the mantissa (`1.0e+20`, `3.0`).
+/// Unless `exact` is `true`, it is written with 15 significant digits when
+/// 17 would make it 10 or more characters longer, as an ASDF document has
+/// it; the NATIVE encoding writes every value with `exact`, so that it is
+/// read back unchanged.
 /// [`BAD_VALUE`] and NaN are written `.nan`, and the infinities `.inf` and
 /// `-.inf`.
-// C: yamlchan.c `FmtDouble` (:3738), with the 100-character buffer of every
+// C: yamlchan.c `FmtDouble` (:3808), with the 100-character buffer of every
 // caller (`StoreYaml0D`, `StoreYaml1D`), so `nc` is AST__DBL_DIG (17) and
 // the short-buffer branch is never taken.
-pub(crate) fn fmt_double(value: f64) -> String {
+pub(crate) fn fmt_double(value: f64, exact: bool) -> String {
     const DBL_DIG: usize = 17;
     if value == BAD_VALUE || value.is_nan() {
         return ".nan".to_string();
@@ -155,7 +179,7 @@ pub(crate) fn fmt_double(value: f64) -> String {
         text = "0".to_string();
     } else {
         let longer = format_double_g_signed(value, DBL_DIG);
-        if longer.len() <= text.len() + 9 {
+        if exact || longer.len() <= text.len() + 9 {
             text = longer;
         }
     }
@@ -183,24 +207,62 @@ pub(crate) fn fmt_double(value: f64) -> String {
 ///
 /// The lines sent before an error stay in the sink, so an Object that cannot
 /// be written must be refused before this is called.
-// C: yamlchan.c `WriteValues` (:18751), `StartYamlDoc` (:14062) and
-// `EndYamlDoc` (:2614).
+// C: yamlchan.c `WriteValues` (:19021), `StartYamlDoc` (:14209) and
+// `EndYamlDoc` (:2684).
 pub(crate) fn write_values(
     base: &mut ChannelBase,
     indent: i32,
     key: &str,
     tree: &KeyMap,
 ) -> AstResult<()> {
+    write_document(base, indent, YamlEncoding::Asdf, |out| {
+        out.emit(Event::mapping_start(
+            None,
+            Some(ROOT_TAG),
+            false,
+            MappingStyle::Block,
+        ))?;
+        write_yaml_object(out, Some(key), tree)?;
+        out.emit(Event::mapping_end())
+    })
+}
+
+/// Write a document of the encoding `encoding` to the sink of `base`, its
+/// content the events `body` emits: the ASDF header line of an ASDF
+/// document, the `%YAML 1.1` directive and the `%TAG` directive giving `!`
+/// for the encoding's tags, the content, and an explicit `...`.
+///
+/// `indent` is the YamlChan's Indent attribute.
+///
+/// # Errors
+///
+/// - The error of `body`.
+/// - [`ErrorCode::Lyaml`] if the emitter refuses an event, or if the sink
+///   fails once the document has started, the sink's messages coming first.
+/// - The sink's own error if it fails on the ASDF header line.
+// C: yamlchan.c `StartYamlDoc` (:14209) and `EndYamlDoc` (:2684).
+pub(super) fn write_document(
+    base: &mut ChannelBase,
+    indent: i32,
+    encoding: YamlEncoding,
+    body: impl FnOnce(&mut Out<'_>) -> AstResult<()>,
+) -> AstResult<()> {
     let base: &ChannelBase = base;
-    // C writes the header through its sink function after the STREAM-START
-    // event, which writes nothing for UTF-8 output.
-    base.write_line(CLASS, ASDF_HEADER)?;
+    let directives = match encoding {
+        YamlEncoding::Asdf => {
+            // C writes the header through its sink function after the
+            // STREAM-START event, which writes nothing for UTF-8 output.
+            base.write_line(CLASS, ASDF_HEADER)?;
+            &*ASDF_DIRECTIVES
+        }
+        YamlEncoding::Native => &*NATIVE_DIRECTIVES,
+    };
     let mut sink = LineSink {
         base,
         line: Vec::new(),
         error: None,
     };
-    let result = emit_document(&mut sink, indent, key, tree);
+    let result = emit_document(&mut sink, indent, directives.as_ref(), body);
     let LineSink { line, error, .. } = sink;
     finish(result, error)?;
     if !line.is_empty() {
@@ -234,9 +296,15 @@ fn finish(result: AstResult<()>, sink_error: Option<AstError>) -> AstResult<()> 
         .with_context("libyaml emitter: write error"))
 }
 
-/// Emit the events of the whole document into `sink`.
-fn emit_document(sink: &mut LineSink<'_>, indent: i32, key: &str, tree: &KeyMap) -> AstResult<()> {
-    let Some((version, tags)) = DIRECTIVES.as_ref() else {
+/// Emit the events of the whole document into `sink`, with the directives
+/// `directives` and the content `body` emits.
+fn emit_document(
+    sink: &mut LineSink<'_>,
+    indent: i32,
+    directives: Option<&Directives>,
+    body: impl FnOnce(&mut Out<'_>) -> AstResult<()>,
+) -> AstResult<()> {
+    let Some((version, tags)) = directives else {
         return Err(internal("the YAML directives could not be made"));
     };
     let mut emitter = Emitter::new();
@@ -246,28 +314,21 @@ fn emit_document(sink: &mut LineSink<'_>, indent: i32, key: &str, tree: &KeyMap)
     let mut out = Out { emitter };
     out.emit(Event::stream_start(Encoding::Utf8))?;
     out.emit(Event::document_start(Some(*version), tags, false))?;
-    out.emit(Event::mapping_start(
-        None,
-        Some(ROOT_TAG),
-        false,
-        MappingStyle::Block,
-    ))?;
-    write_yaml_object(&mut out, Some(key), tree)?;
-    out.emit(Event::mapping_end())?;
+    body(&mut out)?;
     out.emit(Event::document_end(false))?;
     out.emit(Event::stream_end())
 }
 
 /// The emitter of a document.
-struct Out<'w> {
+pub(super) struct Out<'w> {
     emitter: Emitter<'w>,
 }
 
 impl Out<'_> {
     /// Emit `event`, reporting a refusal as [`ErrorCode::Lyaml`] with the
     /// emitter's description of the problem.
-    // C: `EMIT_CHECK` (yamlchan.c :574) and `AstYamlEmitterError` (:6873).
-    fn emit(&mut self, event: Event) -> AstResult<()> {
+    // C: `EMIT_CHECK` (yamlchan.c :621) and `AstYamlEmitterError` (:6998).
+    pub(super) fn emit(&mut self, event: Event) -> AstResult<()> {
         self.emitter.emit(event).map_err(|e| {
             AstError::new(
                 ErrorCode::Lyaml,
@@ -326,13 +387,24 @@ fn full_tag(tag: &str, astropy: bool) -> String {
 }
 
 /// Start a block mapping, as the value of `key` if one is given and as a
-/// sequence element otherwise, with the tag `tag`.
-// C: yamlchan.c `StartYamlMapping` (:14150), ASDF encoding.
-fn start_yaml_mapping(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) -> AstResult<()> {
+/// sequence element otherwise, with the tag `tag`, which a document of the
+/// encoding `encoding` gives in full after its own prefix unless it starts
+/// `tag:`.
+// C: yamlchan.c `StartYamlMapping` (:14297).
+pub(super) fn start_yaml_mapping(
+    out: &mut Out<'_>,
+    encoding: YamlEncoding,
+    key: Option<&str>,
+    tag: Option<&str>,
+) -> AstResult<()> {
     if let Some(key) = key {
         out.node_key(key)?;
     }
-    let tag = tag.map(|t| full_tag(t, true));
+    let tag = tag.map(|t| match encoding {
+        YamlEncoding::Asdf => full_tag(t, true),
+        YamlEncoding::Native if t.starts_with("tag:") => t.to_string(),
+        YamlEncoding::Native => format!("{AST_TAG}{t}"),
+    });
     out.emit(Event::mapping_start(
         None,
         tag.as_deref(),
@@ -343,7 +415,7 @@ fn start_yaml_mapping(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) -
 
 /// Start a block sequence, as the value of `key` if one is given and as a
 /// sequence element otherwise, with the tag `tag`.
-// C: yamlchan.c `StartYamlSequence` (:14229).
+// C: yamlchan.c `StartYamlSequence` (:14376).
 fn start_yaml_sequence(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) -> AstResult<()> {
     if let Some(key) = key {
         out.node_key(key)?;
@@ -363,7 +435,7 @@ fn start_yaml_sequence(out: &mut Out<'_>, key: Option<&str>, tag: Option<&str>) 
 /// This and [`write_yaml_entry`] recurse once for each level of the KeyMaps
 /// written, so what they do at each level that does not recurse is done in
 /// functions of its own, outside their stack frames.
-// C: yamlchan.c `WriteYamlObject` (:19312).
+// C: yamlchan.c `WriteYamlObject` (:19582).
 fn write_yaml_object(out: &mut Out<'_>, key: Option<&str>, obj: &KeyMap) -> AstResult<()> {
     let (is_seq, entries) = start_yaml_object(out, key, obj)?;
     for entry in &entries {
@@ -385,7 +457,7 @@ fn start_yaml_object(
     if is_seq {
         start_yaml_sequence(out, key, tag.as_deref())?;
     } else {
-        start_yaml_mapping(out, key, tag.as_deref())?;
+        start_yaml_mapping(out, YamlEncoding::Asdf, key, tag.as_deref())?;
     }
     let entries = obj
         .sorted_keys()
@@ -403,7 +475,7 @@ fn start_yaml_object(
 
 /// End a sequence if `is_seq` is true, else a mapping.
 #[inline(never)]
-fn end_yaml_node(out: &mut Out<'_>, is_seq: bool) -> AstResult<()> {
+pub(super) fn end_yaml_node(out: &mut Out<'_>, is_seq: bool) -> AstResult<()> {
     if is_seq {
         out.emit(Event::sequence_end())
     } else {
@@ -413,7 +485,7 @@ fn end_yaml_node(out: &mut Out<'_>, is_seq: bool) -> AstResult<()> {
 
 /// Write the entry `kmkey` of `km` as the value of `yaml_key` if one is
 /// given, and as a sequence element otherwise.
-// C: yamlchan.c `WriteYamlEntry` (:19451). Every caller passes `kmkey` as
+// C: yamlchan.c `WriteYamlEntry` (:19721). Every caller passes `kmkey` as
 // C's `base` too, so the two are one argument here.
 fn write_yaml_entry(
     out: &mut Out<'_>,
@@ -476,7 +548,7 @@ fn write_yaml_value(
     match ty {
         AstType::Double if scalar => {
             let value = km.get_0d(kmkey)?.ok_or_else(|| missing(kmkey))?;
-            store_yaml_0d(out, yaml_key, value)
+            store_yaml_0d(out, yaml_key, value, false)
         }
         AstType::Int if scalar => {
             let value = km.get_0i(kmkey)?.ok_or_else(|| missing(kmkey))?;
@@ -543,8 +615,8 @@ fn string_key(yaml_key: Option<&str>) -> AstResult<&str> {
 
 /// Write a string scalar, single-quoted if `quote` is `true`, and tagged if
 /// `tag` is given.
-// C: yamlchan.c `StoreYaml0C` (:14381), with `set` non-zero.
-fn store_yaml_0c(
+// C: yamlchan.c `StoreYaml0C` (:14528), with `set` non-zero.
+pub(super) fn store_yaml_0c(
     out: &mut Out<'_>,
     yaml_key: Option<&str>,
     quote: bool,
@@ -585,18 +657,39 @@ fn number(out: &mut Out<'_>, text: &str) -> AstResult<()> {
     ))
 }
 
-/// Write a double scalar.
-// C: yamlchan.c `StoreYaml0D` (:14831), with `set` non-zero.
-fn store_yaml_0d(out: &mut Out<'_>, yaml_key: Option<&str>, value: f64) -> AstResult<()> {
+/// Write a double scalar, with all its digits if `exact` is `true` (see
+/// [`fmt_double`]).
+// C: yamlchan.c `StoreYaml0D` (:15097), with `set` non-zero.
+pub(super) fn store_yaml_0d(
+    out: &mut Out<'_>,
+    yaml_key: Option<&str>,
+    value: f64,
+    exact: bool,
+) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
     }
-    number(out, &fmt_double(value))
+    number(out, &fmt_double(value, exact))
 }
 
 /// Write an integer scalar.
-// C: yamlchan.c `StoreYaml0I` (:14898), with `set` non-zero.
+// C: yamlchan.c `StoreYaml0I` (:15168), with `set` non-zero.
 fn store_yaml_0i(out: &mut Out<'_>, yaml_key: Option<&str>, value: i32) -> AstResult<()> {
+    if let Some(key) = yaml_key {
+        out.key(key)?;
+    }
+    number(out, &value.to_string())
+}
+
+/// Write a 64-bit integer scalar.
+// C: yamlchan.c `StoreYaml0K` (:15235), with `set` non-zero. `StoreYaml0I`
+// writes an `int` the same way, so this serves both for the NATIVE
+// encoding, whose integers are 64-bit here.
+pub(super) fn store_yaml_0k(
+    out: &mut Out<'_>,
+    yaml_key: Option<&str>,
+    value: i64,
+) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
     }
@@ -605,7 +698,7 @@ fn store_yaml_0i(out: &mut Out<'_>, yaml_key: Option<&str>, value: i32) -> AstRe
 
 /// Write strings as a flow sequence, each single-quoted if `quote` is `true`
 /// and tagged if `tag` is given.
-// C: yamlchan.c `StoreYaml1C` (:15032).
+// C: yamlchan.c `StoreYaml1C` (:15302).
 fn store_yaml_1c(
     out: &mut Out<'_>,
     yaml_key: Option<&str>,
@@ -631,20 +724,20 @@ fn store_yaml_1c(
 }
 
 /// Write doubles as a flow sequence.
-// C: yamlchan.c `StoreYaml1D` (:15126).
+// C: yamlchan.c `StoreYaml1D` (:15396).
 fn store_yaml_1d(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[f64]) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
     }
     out.emit(Event::sequence_start(None, None, true, SequenceStyle::Flow))?;
     for &value in values {
-        number(out, &fmt_double(value))?;
+        number(out, &fmt_double(value, false))?;
     }
     out.emit(Event::sequence_end())
 }
 
 /// Write integers as a flow sequence.
-// C: yamlchan.c `StoreYaml1I` (:15201).
+// C: yamlchan.c `StoreYaml1I` (:15471).
 fn store_yaml_1i(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[i32]) -> AstResult<()> {
     if let Some(key) = yaml_key {
         out.key(key)?;
@@ -661,7 +754,7 @@ fn store_yaml_1i(out: &mut Out<'_>, yaml_key: Option<&str>, values: &[i32]) -> A
 /// The text after the last newline is held until a newline completes it;
 /// the caller writes whatever is held when the document ends.
 /// An error of the sink is kept, and ends the write.
-// C: yamlchan.c `AstYamlWriter` (:7071), the YamlChan's `writebuf` being
+// C: yamlchan.c `AstYamlWriter` (:7196), the YamlChan's `writebuf` being
 // `line` here.
 struct LineSink<'a> {
     base: &'a ChannelBase,
@@ -944,7 +1037,28 @@ mod tests {
             (2.2250738585072009e-308, "2.2250738585072009e-308"),
         ];
         for &(value, text) in cases {
-            assert_eq!(fmt_double(value), text, "{value:e}");
+            assert_eq!(fmt_double(value, false), text, "{value:e}");
+        }
+    }
+
+    /// With `exact`, a value keeps its 17 digits where the ASDF text drops
+    /// two; the special values and zeros are written as without it.
+    #[test]
+    fn fmt_double_exact_keeps_every_digit() {
+        let cases: &[(f64, &str, &str)] = &[
+            (0.1 + 0.2, "0.3", "0.30000000000000004"),
+            (1.0 / 3.0, "0.33333333333333331", "0.33333333333333331"),
+            (1e300, "1.0e+300", "1.0000000000000001e+300"),
+            (-1e-300, "-1.0e-300", "-1.0e-300"),
+            (-0.0, "0.0", "0.0"),
+            (3.0, "3.0", "3.0"),
+            (BAD_VALUE, ".nan", ".nan"),
+            (f64::INFINITY, ".inf", ".inf"),
+            (f64::NEG_INFINITY, "-.inf", "-.inf"),
+        ];
+        for &(value, asdf, native) in cases {
+            assert_eq!(fmt_double(value, false), asdf, "{value:e}");
+            assert_eq!(fmt_double(value, true), native, "{value:e}");
         }
     }
 
@@ -974,7 +1088,7 @@ mod tests {
         ];
         for &(name, value) in cases {
             let doc = oracle(&format!("value-{name}-shift"));
-            let line = format!("offset: {}", fmt_double(value));
+            let line = format!("offset: {}", fmt_double(value, false));
             assert!(
                 doc.lines().any(|l| l.trim_start() == line),
                 "value-{name}-shift: no line '{line}' in\n{doc}"
@@ -982,7 +1096,7 @@ mod tests {
             // A MatrixMap holds NaN and the infinities as bad values.
             let in_matrix = if value.is_finite() { value } else { BAD_VALUE };
             let doc = oracle(&format!("value-{name}-matrix"));
-            let text = fmt_double(in_matrix);
+            let text = fmt_double(in_matrix, false);
             assert!(
                 doc.lines().any(|l| l.contains(&format!("[{text}, ")) || l.contains(&format!(", {text}]"))),
                 "value-{name}-matrix: no element '{text}' in\n{doc}"
@@ -1476,7 +1590,10 @@ x: !transform/a-1.0.0
             line: Vec::new(),
             error: Some(AstError::new(ErrorCode::Wrerr, "the sink failed").with_context("more")),
         };
-        let result = emit_document(&mut sink, 2, "transform", &scale(2.5));
+        let tree = scale(2.5);
+        let result = emit_document(&mut sink, 2, ASDF_DIRECTIVES.as_ref(), |out| {
+            write_yaml_object(out, Some("transform"), &tree)
+        });
         assert!(result.is_err());
         let err = finish(result, sink.error.take()).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Lyaml);

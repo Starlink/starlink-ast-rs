@@ -88,5 +88,7 @@ mod test_yamlchan;
 mod test_yamlchan_corpus;
 #[path = "../test_yamlchan_mutation.rs"]
 mod test_yamlchan_mutation;
+#[path = "../test_yamlchan_native.rs"]
+mod test_yamlchan_native;
 #[path = "../test_yamlchan_write.rs"]
 mod test_yamlchan_write;

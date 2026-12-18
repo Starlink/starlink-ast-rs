@@ -1,0 +1,6 @@
+ Begin YamlChan 	# YAML I/O Channel
+    Indnt = 3 	# Indentation increment
+    Comm = 0 	# Omit comments
+ IsA Channel 	# Basic I/O Channel
+    YamlEnc = "NATIVE" 	# Encoding system
+ End YamlChan

@@ -1,0 +1,12 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+Frame: !Frame
+  IsA: Object
+  IsA: Mapping
+  Title: 1.50
+  Naxes: 2
+  Domain: 12
+  Lbl1: true
+  Lbl2: 1e3
+...

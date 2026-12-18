@@ -1,0 +1,4 @@
+AST__LDERR
+astLoad(CmpMap): The number of outputs (2) of the first component Mapping read for a CmpMap does not match the number of inputs (0) of the second.
+Error while reading a CmpMap from a YamlChan.
+Error occurred when reading a native AST object.

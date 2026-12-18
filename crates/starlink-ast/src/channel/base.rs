@@ -22,9 +22,20 @@ use crate::mappings::IntraRegistry;
 use crate::mappings::intramap::with_registry;
 use crate::object_id::ObjectId;
 use crate::serial::Node;
-use crate::serial::native_stream::Reader;
+use crate::serial::native_stream::{Input, Reader};
 use crate::serial::node::with_read_channel;
 use crate::serial::{AnyObject, any_object_from_node};
+
+/// What [`ChannelBase::read_described`] gives.
+pub(crate) struct DescribedRead {
+    /// The Object read, `None` at the end of the data.
+    pub(crate) result: AstResult<Option<AnyObject>>,
+    /// The lines read after the point where C stops reading on an error,
+    /// which are handed back to the source.
+    pub(crate) returned: Vec<String>,
+    /// The warnings for the items no loader read.
+    pub(crate) warnings: Vec<String>,
+}
 
 /// A sink that is either a [`StringSink`], whose text can be taken back,
 /// or any other.
@@ -171,7 +182,7 @@ impl ChannelBase {
     ///
     /// With Strict set, the condition is instead the error
     /// [`ErrorCode::Badin`], its message `<method>(<class>): <msg>`.
-    // C: channel.c `AddWarning` (:470-530). Its NULL-message form, which
+    // C: channel.c `AddWarning` (:431-533). Its NULL-message form, which
     // frees the warnings, is the `warnings.clear()` each read and write
     // starts with.
     pub(crate) fn add_warning(
@@ -292,14 +303,30 @@ impl ChannelBase {
     pub(crate) fn read_native(&mut self, class: &str) -> AstResult<Option<AnyObject>> {
         self.take_read_error()?;
         self.warnings.clear();
+        let this = &*self;
+        let mut next_line = || this.read_line(class);
+        let read = this.read_described(class, Input::Lines(&mut next_line));
+        self.return_lines(&read.returned);
+        self.warnings = read.warnings;
+        // A SourceFile that could not be opened looks like an empty source
+        // to the reader, so its error takes the place of the result.
+        self.take_read_error()?;
+        read.result
+    }
+
+    /// C's `Read` of a Channel: the next Object `input` describes, `None` at
+    /// the end of the data, read with this Channel's Skip, Strict,
+    /// ReportLevel and IntraMap transformations.
+    /// `class` is the Channel's class, for messages.
+    // C: channel.c `Read`, which a class that decodes its own input reaches
+    // through its parent's `astRead` with its own `astGetNextData`.
+    pub(crate) fn read_described<'a>(&self, class: &'a str, input: Input<'a>) -> DescribedRead {
         let skip = self.config.skip();
         let strict = self.config.strict();
         let report_level = self.config.report_level();
-        let this = &*self;
-        let mut next_line = || this.read_line(class);
-        let mut reader = Reader::new(&mut next_line, class, strict, report_level);
+        let mut reader = Reader::new(input, class, strict, report_level);
         let mut returned = Vec::new();
-        let result = with_registry(&this.intra, || {
+        let result = with_registry(&self.intra, || {
             with_read_channel(class, || -> AstResult<Option<AnyObject>> {
                 let Some(object) = reader.read(true, skip)? else {
                     return Ok(None);
@@ -330,13 +357,11 @@ impl ChannelBase {
             })
         });
         let warnings = std::mem::take(&mut reader.warnings);
-        drop(reader);
-        self.return_lines(&returned);
-        self.warnings = warnings;
-        // A SourceFile that could not be opened looks like an empty source
-        // to the reader, so its error takes the place of the result.
-        self.take_read_error()?;
-        result
+        DescribedRead {
+            result,
+            returned,
+            warnings,
+        }
     }
 
     /// Write `line` to the SinkFile, if set, or else the sink, or else

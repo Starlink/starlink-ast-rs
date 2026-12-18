@@ -155,10 +155,10 @@ C's base `Transform` (mapping.c:22333-22380), which every class's `Transform` ca
 
 | ID | Rating | C | Rust | Finding | Exposed by |
 |---|---|---|---|---|---|
-| TR-1 | MED | tranmap.c:2090-2101 (`AST__INTRD`) | mappings/tranmap.rs:69-99 | `TranMap::new` accepts a `map1` with no forward transform or a `map2` with no inverse. C rejects both, and so always has `TranForward = TranInverse = 1`. | `TranMap::new(selector_map, x)` where the first argument lacks a forward transform. |
-| TR-2 | LOW | tranmap.c:1191-1230 (delegates to component `astRate`) | mappings/tranmap.rs:427-429 | `rate` differentiates the whole TranMap numerically instead of calling the chosen component's `rate`, so it loses analytic rates and BAD semantics. | `TranMap(WinMap, WinMap⁻¹).rate`: C gives exactly `b`, Rust a numeric estimate. |
-| TR-3 | MED | tranmap.c:1280 (RemoveRegions override) | regions/mod.rs:1457-1505 (no TranMap arm) | Regions inside a TranMap are not removed. | `remove_regions(TranMap(Circle, Circle))`: C returns UnitMap components, Rust returns the clone. |
-| TR-4 | LOW | tranmap.c:184-260 (restores `invert1`/`invert2` before comparing) | mappings/tranmap.rs:431-453 | `equal` uses the children's stored orientation, not the `inv_a`/`inv_b` snapshot. This matters only for a loaded dump where InvA differs from MapA's Invert. | A dump with `InvA=1` and MapA not inverted. |
+| TR-1 | MED | tranmap.c:2096-2107 (`AST__INTRD`) | mappings/tranmap.rs:69-99 | `TranMap::new` accepts a `map1` with no forward transform or a `map2` with no inverse. C rejects both, and so always has `TranForward = TranInverse = 1`. | `TranMap::new(selector_map, x)` where the first argument lacks a forward transform. |
+| TR-2 | LOW | tranmap.c:1196-1235 (delegates to component `astRate`) | mappings/tranmap.rs:427-429 | `rate` differentiates the whole TranMap numerically instead of calling the chosen component's `rate`, so it loses analytic rates and BAD semantics. | `TranMap(WinMap, WinMap⁻¹).rate`: C gives exactly `b`, Rust a numeric estimate. |
+| TR-3 | MED | tranmap.c:1285 (RemoveRegions override) | regions/mod.rs:1457-1505 (no TranMap arm) | Regions inside a TranMap are not removed. | `remove_regions(TranMap(Circle, Circle))`: C returns UnitMap components, Rust returns the clone. |
+| TR-4 | LOW | tranmap.c:189-265 (restores `invert1`/`invert2` before comparing) | mappings/tranmap.rs:431-453 | `equal` uses the children's stored orientation, not the `inv_a`/`inv_b` snapshot. This matters only for a loaded dump where InvA differs from MapA's Invert. | A dump with `InvA=1` and MapA not inverted. |
 
 ### RateMap
 
@@ -405,7 +405,7 @@ FitsChan does not use it; the HPX and XPH FITS projections go through WcsMap and
 | `astResample<X>` (4- and 8-byte, all data types), with `astUinterp`/`astUkern1` | Mapping | Image regridding, used by KAPPA, SMURF and pyast. `mappings::resample` has nearest and linear interpolation; the kernels follow (`docs/superpowers/plans/2026-10-09-resample-rebin.md`). |
 | `astRebin<X>`, `astRebinSeq<X>` | Mapping | Flux-conserving rebinning and SMURF map-making. Deferred in PLAN.md §7. |
 | `astTranN`, `astTranP` | Mapping | Not needed by the Rust API; `starlink-ast-capi` must provide them (see "The `astTran*` interfaces"). |
-| `astDecompose` | Mapping (base), CmpMap (cmpmap.c:881), TranMap (tranmap.c:368) | The component accessors are `pub(crate)` (mappings/cmpmap.rs:166-177, TranMap `map1`/`map2`), so `starlink-ast-capi` cannot implement it on the public API either; `docs/issues/frame-mapping-c-port-gaps.md` defers it to `starlink-ast-capi`. |
+| `astDecompose` | Mapping (base), CmpMap (cmpmap.c:881), TranMap (tranmap.c:373) | The component accessors are `pub(crate)` (mappings/cmpmap.rs:166-177, TranMap `map1`/`map2`), so `starlink-ast-capi` cannot implement it on the public API either; `docs/issues/frame-mapping-c-port-gaps.md` defers it to `starlink-ast-capi`. |
 | `GetIsLinear` / `IsLinear` | Mapping, CmpMap, UnitMap, ZoomMap, ShiftMap, MatrixMap, WinMap, XphMap | MB-4. |
 | `SetInvert` / `ClearInvert` / `TestInvert` | Mapping | Only a toggle exists (MB-6). |
 | `RemoveRegions` overrides | TranMap, RateMap, NormMap | `regions::remove_regions` has arms only for Region, CmpMap and SwitchMap (TR-3, RM-3, NM-2). |

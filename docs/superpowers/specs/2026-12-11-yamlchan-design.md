@@ -33,6 +33,7 @@ The tests of the three `corrupt_*.asdf` fixtures and of `zenithal_perspective.as
 The guide section for YamlChan, which the design left to project 3, was written in this project, in `guide::channels`, since the class reads; it will need its writing and NATIVE halves added then.
 The hardening is `test_yamlchan_mutation.rs`, which damages every corpus document and reader-branch capture 200 ways read from memory and 20 ways read from files and requires each damaged read to return, within a time budget, an Object or an error; `test_nesting_limits.rs` and the YamlChan part of `test_corruptinput.rs` add the limits and the repeated long key.
 Writing and the NATIVE encoding fail with `AST__NOYAML`, whose message in `ast_err.msg` is "AST was configured without YAML support", so the port's own text, "Reading is not yet supported by this port." or "Writing is not yet supported by this port.", carries the meaning.
+(Both are gone: project 2 removed the error for writing ASDF, and project 3 those for writing and reading the NATIVE encoding.)
 The C library was changed on the submodule branch `u/timj/yaml-corpus` during the build, each change for a crash on an invalid document that the corpus or the port found, or for a valid document read wrongly, and the pin and the line citations moved with them: `44e03396` (a step with a null transform that is not the last), `497b4692` (a `compose` or `concatenate` whose forward list cannot be read), `150f74c0` (a `fix_inputs` key that is repeated or out of range), `f06d3ec1` (a polynomial with more coefficient rows than fit), `25dd6630` (an inverse PermMap folded past its `inperm` array), `00149d35` (window bounds tested only where set for a one-input polynomial), `ad35a285` (further crashes on invalid documents), `e6c2ca6a` (a sky projection of an unsupported version inside a `fitswcs_imaging`), `832521a7` (in `keymap.c`: a mapping key given first as a string and then as a mapping), `77f751b4` (the rows of an array of more than ten rows, read in the string order of their keys), `6888bf3b` (a `divide` of transforms with no outputs), and the corpus rows `804806f0`, `36790646`, `8a8f7e80`, `4202290b`, `e8281a16` and `a88e7cae`.
 
 Revision, 2026-12-12: two more port-only limits bound the time and memory a small document can cost, both `AST__YAML` refusals counted from the document alone.
@@ -43,6 +44,9 @@ Both are in the YamlChan module docs and `PLAN.md` §6, with the measurements.
 Revision, 2026-12-13: the pin moved to `734d68ef`, whose `90911314` makes `ReadFrame` take the number of axes of a frame that lists no axis property from its `naxes`, or two for a `frame2d`, before its transform, `b49dac6d` makes `ReadTransform` fold a PermMap with its custom inverse's own permutation and with the constants of both, and `734d68ef` makes the class tests match the whole of a class name; the reader follows each, and `MAX_YAML_FRAME_AXES`, which also bounds `naxes`, is half `MAX_YAML_SIMPLIFIED_VALUES`.
 Revision, 2026-12-15: the pin moved to `a58d9e63`, on the branch that carries the write's fixes; the reader follows each change since `a5263afb` that touches it: `8cf7887c` reads a hexadecimal number with a fraction as a double, `b76a9990` reads a quoted `.nan` or `.inf` as a string, `c601f99a` reads the YAML spellings of NaN and the infinities and a number with an exponent or out of the range of an `int` as a double, `3e094d2f` reads a frame of any number of axes, `7683f234` reads the `healpix` and `healpix_polar` projections, `0bd2b965` reads the `barycentricmeanecliptic` reference frame, `95bf93f0` reads a `celestial_frame` whose latitude axis comes first, and `80092066` gives a YamlChan a copy constructor that does not share its buffers.
 The scalar rule under "Background: how C reads" is the rule at that pin, and the `yamlchan.c` line citations of this document follow it.
+Revision, 2026-12-16: project 3 ([`2026-12-16-yamlchan-native-design.md`](2026-12-16-yamlchan-native-design.md)) ported the NATIVE encoding, reading and writing, and removed the temporary divergences this document records for it: no read or write of a YamlChan fails with `AST__NOYAML`, and the `PLAN.md` rows are gone.
+The guide's YamlChan section has its writing and NATIVE halves, and `testyamlchan.c` is fully ported.
+The pin moved to `243068e3` on the reference branch, whose thirteen commits after `a58d9e63` are listed in the NATIVE design's revision notes.
 
 The first of three sequenced projects that port `YamlChan`, the last C class with no Rust counterpart.
 This document fixes the decisions that hold for all three and designs the first in full.
@@ -88,6 +92,7 @@ Branches: `u/timj/yamlchan-read`, then `u/timj/yamlchan-write`, then `u/timj/yam
 - Reading the NATIVE encoding: project 3.
   The `YamlEncoding::Native` value exists, is settable, dumps, loads and is detected as the default from a Starlink tag, but a read that selects it returns an `AstError` saying so.
   This is a temporary divergence of the port, recorded in `PLAN.md`, that project 3 removes.
+  (Removed by project 3, 2026-12-16.)
 - ASDF features the C class does not have: the `spectral_frame`, `temporal_frame` and `composite_frame` classes, JSON `$ref` references, binary blocks as ndarray sources, and transforms outside C's list (`yamlchan.c:20596-20606`).
   The port fails on them as C fails.
 - Anything Roman files need that the C class lacks, decided by the user on 2026-12-11.
@@ -297,7 +302,7 @@ If the builder has a Roman WCS to hand, reading it with both libraries and recor
 
 These were not decided in the conversation; each is my proposal.
 
-- Until project 2, `write` returns an error and NATIVE reading returns an error, as recorded temporary divergences.
+- Until project 2, `write` returns an error and NATIVE reading returns an error, as recorded temporary divergences (removed by projects 2 and 3).
 - The parser's error text is one relaxed class, compared by AST code alone, and the port's prefix names `saphyr` where C's names libyaml; the undefined-alias message joins it.
 - A panic found in `saphyr-parser` stops the work for the user's decision.
 - The pin may sit on the unmerged corpus branch of the submodule while the pull request is open.

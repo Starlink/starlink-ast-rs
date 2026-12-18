@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+FitsChan: !FitsChan
+  Card: 1
+  Encod: 'FITS-WCS'
+  Nm1: 'NAXIS'
+  Ty1: 'integer'
+  Dt1: 2
+  Cm1: 'number of axes'
+  Nm2: 'CRVAL1'
+  Ty2: 'floating point'
+  Dt2: 10.5
+  Nm3: 'CTYPE1'
+  Ty3: 'string'
+  Dt3: 'RA---TAN'
+  Cm3: 'a ''quoted'' type'
+  Nm4: 'SIMPLE'
+  Ty4: 'logical'
+  Dt4: 1
+  Nm5: 'COMMENT'
+  Ty5: 'comment'
+  Cm5: 'a comment card: with a colon'
+  Nm6: 'BLANK'
+  Ty6: 'string'
+  Dt6: ''
+  Nm7: 'BIGINT'
+  Ty7: '64 bit integer'
+  Dt7: 123456789012
+...

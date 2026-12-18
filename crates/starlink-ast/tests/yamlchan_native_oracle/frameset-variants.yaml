@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+FrameSet: !FrameSet
+  IsA: Frame
+  Nframe: 2
+  Currnt: 2
+  Lnk2: 1
+  Frm1: !Frame
+    Naxes: 2
+    Domain: 'PIXEL'
+    Ax1: !Axis {}
+    Ax2: !Axis {}
+  Frm2: !Frame
+    Naxes: 2
+    Domain: 'FPLANE'
+    Ax1: !Axis {}
+    Ax2: !Axis {}
+    Vrnts: !FrameSet
+      IsA: Frame
+      Nframe: 2
+      Currnt: 2
+      Lnk2: 1
+      Frm1: !Frame
+        Naxes: 2
+        Domain: 'FP1'
+        Ax1: !Axis {}
+        Ax2: !Axis {}
+      Frm2: !Frame
+        Naxes: 2
+        Domain: 'FP2'
+        Ax1: !Axis {}
+        Ax2: !Axis {}
+      Map2: !WinMap
+        Nin: 2
+        IsSimp: 1
+        IsA: Mapping
+        Sft1: 150.0
+        Scl1: 20.000000000000004
+        Sft2: 150.0
+        Scl2: 49.999999999999993
+  Map2: !WinMap
+    Nin: 2
+    IsSimp: 1
+    IsA: Mapping
+    Sft1: 98.989898989898975
+    Scl1: 1.0101010101010102
+    Sft2: 99.497487437185924
+    Scl2: 0.50251256281407031
+...
