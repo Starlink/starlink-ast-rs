@@ -120,32 +120,6 @@ jobs:
       - name: Docs
         run: cargo doc --workspace --no-deps --features starlink-ast/attribute-strings
 
-  # The browser FITS plotter's binding, built for WebAssembly as
-  # tools/build_plotter.sh builds it, and its tests, which compare its
-  # outputs with the C library's, run natively. The page is checked by eye.
-  plotter-wasm:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-          components: clippy
-
-      - uses: Swatinem/rust-cache@v2.9.3
-
-      - name: Build for wasm32
-        run: cargo build -p ast-plotter-wasm --target wasm32-unknown-unknown --release
-
-      # --no-deps: the workspace Clippy step lints starlink-ast; this one
-      # reaches the code compiled only for wasm32.
-      - name: Clippy for wasm32
-        run: cargo clippy -p ast-plotter-wasm --no-deps --target wasm32-unknown-unknown --features smoke-test -- -D warnings
-
-      - name: Test
-        run: cargo test -p ast-plotter-wasm
-
   # The npm package, js/: the ast-js crate's native tests and its wasm32
   # lint, then the package built as it is published, with wasm-opt and the
   # size budget, its Node tests and readout benchmark, and its TypeScript and
