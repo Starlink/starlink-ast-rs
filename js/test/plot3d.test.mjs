@@ -9,8 +9,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { AstError, FitsChan, Frame, FrameSet, Mapping, Plot, Plot3D, fromNative, toNative } from "../dist/index.js";
-import { headerCards } from "./helpers.mjs";
+import {
+  AstError,
+  Camera,
+  FitsChan,
+  Frame,
+  FrameSet,
+  Mapping,
+  Orbit,
+  Plot,
+  Plot3D,
+  Scene,
+  SvgGrf,
+  Window,
+  fromNative,
+  legibleScale,
+  toNative,
+} from "../dist/index.js";
+import { assertReadmeFunction, headerCards } from "./helpers.mjs";
 import { RecordingGrf, RecordingGrf3D } from "./recording.mjs";
 
 // A sky and spectral cube, drawn in the unit cube as the plotter draws one.
@@ -179,4 +195,137 @@ test("Plot and Plot3D copy their object arguments", () => {
   curve.free();
   assert.ok(grf.calls.some((call) => call[0] === "line"));
   assert.throws(() => plot.genCurve(grf, curve), (e) => e instanceof TypeError && /map/.test(e.message));
+});
+
+/** A file of js/test/expected/plot/. */
+function expectedFile(name) {
+  return readFileSync(new URL(`expected/plot/${name}`, import.meta.url), "utf8");
+}
+
+/** The cube's grid recorded in a Scene at the legible scale of its automatic view. */
+function cubeScene() {
+  const auto = Orbit.auto([0, 0, 0], [1, 1, 1]);
+  const scene = new Scene(legibleScale(auto.window));
+  cubePlot().grid(scene);
+  return { scene, ...auto };
+}
+
+/** The SVG of `scene` seen through `camera` and `window`, 600 by 450, as the plotter draws it. */
+function projected(scene, camera, window) {
+  const svg = new SvgGrf({ width: 600, height: 450 });
+  scene.project(camera, window, svg, { pageWidth: 600, pageHeight: 450, erase: false, screenAlignedText: true });
+  return svg.finish();
+}
+
+test("a projected scene is the library's SVG", () => {
+  const { scene, orbit, window, center } = cubeScene();
+  assert.ok(scene.length > 0);
+  assert.equal(projected(scene, orbit.camera(center), window), expectedFile("cube.svg"));
+});
+
+test("turning is projecting again", () => {
+  const { scene, orbit, window, center } = cubeScene();
+  const length = scene.length;
+  const first = projected(scene, orbit.camera(center), window);
+  const turned = orbit.withAzimuth(orbit.azimuth + 30);
+  assert.equal(turned.azimuth, Math.fround(orbit.azimuth + 30)); // kept in single precision
+  assert.equal(turned.elevation, orbit.elevation);
+  assert.notEqual(projected(scene, turned.camera(center), window), first);
+  assert.equal(scene.length, length);
+  // An orbit's with methods make a new orbit.
+  assert.equal(orbit.withElevation(10).elevation, 10);
+  assert.equal(orbit.withDistance(7).distance, 7);
+  assert.equal(orbit.withPerspective(!orbit.perspective).perspective, !orbit.perspective);
+  assert.equal(projected(scene, orbit.camera(center), window), first);
+});
+
+test("a scene projects through a JavaScript backend", () => {
+  const { scene, orbit, window, center } = cubeScene();
+  const grf = new RecordingGrf();
+  scene.project(orbit.camera(center), window, grf);
+  assert.ok(grf.calls.some((call) => call[0] === "line"));
+  assert.ok(grf.calls.some((call) => call[0] === "text"));
+});
+
+test("a camera with eye at target is an AstError", () => {
+  assert.throws(
+    () => new Camera([0, 0, 0], [0, 0, 0], [0, 1, 0], 1),
+    (e) => e instanceof AstError && e.code === "AST__GRFER",
+  );
+  assert.throws(() => new Camera([0, 0, 1], [0, 0, 0], [0, 1]), RangeError);
+});
+
+test("a camera projects, and a window fits what it sees", () => {
+  const camera = new Camera([0, 0, 10], [0, 0, 0], [0, 1, 0], 10);
+  // The target is the centre of the screen (one coordinate may be -0).
+  const [x, y] = camera.project([0, 0, 0]);
+  assert.ok(x === 0 && y === 0, `${x}, ${y}`);
+  assert.equal(camera.project([0, 0, 10]), null);
+  const window = Window.fit(camera, [-1, -1, -1], [1, 1, 1]);
+  assert.ok(window.x1 < 0 && window.x2 > 0 && window.y1 < 0 && window.y2 > 0);
+  const half = window.scaled(0.5);
+  assert.ok(Math.abs(half.x2 - half.x1 - (window.x2 - window.x1) / 2) < 1e-6);
+  // A box in the plane through the eye has no corner the camera projects.
+  assert.equal(Window.fit(camera, [-1, -1, 10], [1, 1, 10]), null);
+  assert.ok(legibleScale(window) > 0);
+  assert.throws(() => new Scene(0), RangeError);
+  assert.throws(() => new Scene(Number.NaN), RangeError);
+});
+
+test("a freed or wrong camera or window is a TypeError naming it", () => {
+  const { scene, orbit, window, center } = cubeScene();
+  const camera = orbit.camera(center);
+  assert.throws(() => scene.project(window, window, new RecordingGrf()), (e) => e instanceof TypeError && /camera/.test(e.message));
+  assert.throws(() => scene.project(camera, camera, new RecordingGrf()), (e) => e instanceof TypeError && /window/.test(e.message));
+  camera.free();
+  assert.throws(() => scene.project(camera, window, new RecordingGrf()), (e) => e instanceof TypeError && /camera has been freed/.test(e.message));
+  assert.throws(() => Window.fit(camera, [0, 0, 0], [1, 1, 1]), (e) => e instanceof TypeError && /camera/.test(e.message));
+});
+
+test("a Scene is not drawn into while it is projected", () => {
+  const { scene, orbit, window, center } = cubeScene();
+  const plot = cubePlot();
+  class DrawsIntoTheScene extends RecordingGrf {
+    line(x, y) {
+      super.line(x, y);
+      plot.grid(scene);
+    }
+  }
+  assert.throws(() => scene.project(orbit.camera(center), window, new DrawsIntoTheScene()), /Scene/);
+  assert.equal(projected(scene, orbit.camera(center), window), expectedFile("cube.svg"));
+});
+
+// The README's cubeGrid, a cube's grid seen from a viewpoint, less its types;
+// "the README's cubeGrid is the one tested" holds the two together.
+function cubeGrid(fs, nx, ny, nz,
+                  azimuth, elevation, width) {
+  using plot = new Plot3D(fs, [0, 0, 0, 1, 1, 1], [0.5, 0.5, 0.5, nx + 0.5, ny + 0.5, nz + 0.5], "Grid=1");
+  const auto = Orbit.auto([0, 0, 0], [1, 1, 1]);
+  using orbit = auto.orbit, window = auto.window;
+  using scene = new Scene(legibleScale(window));
+  plot.grid(scene);
+  using turned = orbit.withAzimuth(azimuth), raised = turned.withElevation(elevation);
+  using camera = raised.camera(auto.center);
+  const height = Math.round(width * (window.y2 - window.y1) / (window.x2 - window.x1));
+  using svg = new SvgGrf({ width, height });
+  scene.project(camera, window, svg, { pageWidth: width, pageHeight: height });
+  return svg.finish();
+}
+
+test("the README's cubeGrid draws the cube from where it is asked", () => {
+  const fs = cubeFrameSet();
+  const svg = cubeGrid(fs, 100, 100, 100, 30, 20, 600);
+  // An image of the window's aspect ratio, 600 pixels wide.
+  const { window } = Orbit.auto([0, 0, 0], [1, 1, 1]);
+  const height = Math.round((600 * (window.y2 - window.y1)) / (window.x2 - window.x1));
+  assert.match(svg, new RegExp(`<svg [^>]* width="600" height="${height}"`));
+  assert.ok((svg.match(/<polyline/g) ?? []).length > 100);
+  assert.ok((svg.match(/<text/g) ?? []).length > 10);
+  // The viewpoint is the one asked for.
+  assert.notEqual(cubeGrid(fs, 100, 100, 100, 120, 20, 600), svg);
+  assert.equal(cubeGrid(fs, 100, 100, 100, 30, 20, 600), svg);
+});
+
+test("the README's cubeGrid is the one tested", () => {
+  assertReadmeFunction(cubeGrid);
 });

@@ -8,8 +8,9 @@
 //! module takes in all of the parent's names.
 
 use starlink_ast::grf::{
-    Grf, Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification, SvgGrf as AstSvgGrf, TextBox,
-    TextBox3d,
+    Camera as AstCamera, Grf, Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification,
+    Orbit as AstOrbit, SceneGrf3d, SvgGrf as AstSvgGrf, TextBox, TextBox3d, Window as AstWindow,
+    legible_scale, project_scene,
 };
 use starlink_ast::plot::{Draw, Plot as AstPlot};
 use starlink_ast::plot3d::{Draw3d, Plot3D as AstPlot3D};
@@ -109,6 +110,31 @@ export interface Grf3D {
   cap(cap: GrfCap, value: number): boolean;
   /** Makes everything drawn so far visible. */
   flush?(): void;
+}
+/** The options of a Scene's projection; each not given is its default. */
+export interface ProjectOptions {
+  /** The width in pixels of the page the backend draws graphics coordinates 0 to 1 across. 720 unless given. */
+  pageWidth?: number;
+  /** The height in pixels of the page the backend draws graphics coordinates 0 to 1 up. 540 unless given. */
+  pageHeight?: number;
+  /**
+   * Whether each text's box, as the camera sees it, is filled with the
+   * background through the backend's `fillPolygon` before the text is drawn.
+   * True unless given; not used with `screenAlignedText`.
+   */
+  erase?: boolean;
+  /**
+   * Whether each text is drawn at the size it would have facing the camera,
+   * turned to its projected baseline, for a view a user turns. False unless
+   * given.
+   */
+  screenAlignedText?: boolean;
+}
+/** The automatic view of a box: its orbit, the window that frames it, and the box's centre. */
+export interface AutoOrbit {
+  orbit: Orbit;
+  window: Window;
+  center: [number, number, number];
 }
 /** The options of an SvgGrf; each not given is its default. */
 export interface SvgOptions {
@@ -905,13 +931,19 @@ frameset_methods!(Plot);
 // Plot3D
 // ------------------------------------------------------------------------
 
-/// Draw with `grf`, an object with the methods of the `Grf3D` interface,
-/// called as a JavaScript backend; what it threw, or a `TypeError` for a
-/// value it returned, is thrown in place of the library's error.
+/// Draw with `grf`: a `Scene` directly, any other object called as a
+/// JavaScript backend with the methods of the `Grf3D` interface. What a
+/// JavaScript backend threw, or a `TypeError` for a value it returned, is
+/// thrown in place of the library's error.
 fn with_grf3d<T>(
     grf: &JsValue,
     draw: impl FnOnce(&mut dyn Grf3d) -> AstResult<T>,
 ) -> Result<T, JsValue> {
+    if has_method(grf, "__scene") {
+        let handle = copy_arg::<SceneHandle>(grf, "__scene", "grf", "a Grf3D or a Scene")?;
+        let mut scene = handle.state.try_borrow_mut().map_err(|_| scene_in_use())?;
+        return lib(draw(&mut *scene));
+    }
     let thrown = Rc::new(RefCell::new(None));
     let mut backend = JsGrf3d::new(grf, Rc::clone(&thrown))?;
     let result = draw(&mut backend);
@@ -988,7 +1020,7 @@ impl Plot3D {
     /// marks, labels and a title, as the Plot3D's attributes say.
     pub fn grid(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "Grf3D")] grf: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Grf3D | Scene")] grf: JsValue,
     ) -> Result<(), JsValue> {
         with_grf3d(&grf, |grf| self.inner.draw_grid(grf))
     }
@@ -997,7 +1029,7 @@ impl Plot3D {
     /// the cube; whether any of it lies inside the graphics box.
     pub fn border(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "Grf3D")] grf: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Grf3D | Scene")] grf: JsValue,
     ) -> Result<bool, JsValue> {
         with_grf3d(&grf, |grf| self.inner.draw_border(grf))
     }
@@ -1007,7 +1039,7 @@ impl Plot3D {
     /// in graphics coordinates, justified by `just`.
     pub fn text(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "Grf3D")] grf: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Grf3D | Scene")] grf: JsValue,
         text: &str,
         #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pos: &[f64],
         #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] up: &[f64],
@@ -1024,7 +1056,7 @@ impl Plot3D {
     /// Plot3D's `Norm` vector.
     pub fn mark(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "Grf3D")] grf: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Grf3D | Scene")] grf: JsValue,
         points: Vec<Float64Array>,
         #[wasm_bindgen(js_name = "type")] marker: f64,
     ) -> Result<(), JsValue> {
@@ -1038,3 +1070,329 @@ attribute_methods!(Plot3D);
 frame_methods!(Plot3D);
 mapping_methods!(Plot3D);
 frameset_methods!(Plot3D);
+
+// ------------------------------------------------------------------------
+// Scene, Orbit, Camera and Window
+// ------------------------------------------------------------------------
+
+/// The state of a `Scene`, shared with the handles a drawing method takes.
+type SceneState = Rc<RefCell<SceneGrf3d>>;
+
+/// A 3-D backend that records what a Plot3D draws, to be projected onto a
+/// 2-D backend from any viewpoint: turning a view projects the scene again,
+/// and never draws the grid again.
+#[wasm_bindgen]
+pub struct Scene {
+    state: SceneState,
+}
+
+/// A handle on a `Scene`'s state, which a drawing method takes from the
+/// Scene's hidden `__scene` method.
+#[wasm_bindgen(skip_typescript)]
+pub struct SceneHandle {
+    state: SceneState,
+}
+
+/// The error for drawing into a `Scene` while it is projected.
+fn scene_in_use() -> JsValue {
+    js_sys::Error::new(
+        "this Scene is being projected: nothing can be drawn into it until the projection returns",
+    )
+    .into()
+}
+
+/// The projection options `options` gives: an object of `ProjectOptions`, or
+/// undefined for the defaults.
+fn project_options_arg(options: &JsValue) -> Result<starlink_ast::grf::ProjectOptions, JsValue> {
+    if options.is_undefined() {
+        return Ok(crate::plot::project_options(None, None, None, None)?);
+    }
+    if !options.is_object() {
+        return Err(type_error("options must be an object".to_string()));
+    }
+    let number = |name: &str| -> Result<Option<f64>, JsValue> {
+        property(options, name)?
+            .map(|v| {
+                v.as_f64()
+                    .ok_or_else(|| type_error(format!("options.{name} must be a number")))
+            })
+            .transpose()
+    };
+    let boolean = |name: &str| -> Result<Option<bool>, JsValue> {
+        property(options, name)?
+            .map(|v| {
+                v.as_bool()
+                    .ok_or_else(|| type_error(format!("options.{name} must be a boolean")))
+            })
+            .transpose()
+    };
+    Ok(crate::plot::project_options(
+        number("pageWidth")?,
+        number("pageHeight")?,
+        boolean("erase")?,
+        boolean("screenAlignedText")?,
+    )?)
+}
+
+#[wasm_bindgen]
+impl Scene {
+    /// An empty scene, whose text is measured at `mmPerWorld` millimeters
+    /// per world unit, 200 unless given; `legibleScale` gives the scale at
+    /// which text is legible in a window.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        #[wasm_bindgen(js_name = "mmPerWorld")] mm_per_world: Option<f64>,
+    ) -> Result<Scene, JsValue> {
+        let mut grf = SceneGrf3d::new();
+        if let Some(scale) = mm_per_world {
+            grf.set_scale(crate::plot::positive(scale, "mmPerWorld")?);
+        }
+        Ok(Scene {
+            state: Rc::new(RefCell::new(grf)),
+        })
+    }
+
+    /// The number of lines, marker sets and texts recorded.
+    #[wasm_bindgen(getter)]
+    pub fn length(&self) -> usize {
+        self.state.borrow().scene().len()
+    }
+
+    /// Draws the scene through `grf` as `camera` sees it, the part of the
+    /// screen `window` frames filling graphics coordinates 0 to 1.
+    pub fn project(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Camera")] camera: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Window")] window: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Grf | SvgGrf")] grf: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "ProjectOptions")] options: JsValue,
+    ) -> Result<(), JsValue> {
+        let camera = copy_arg::<Camera>(&camera, "__camera", "camera", "a Camera")?;
+        let window = copy_arg::<Window>(&window, "__window", "window", "a Window")?;
+        let options = project_options_arg(&options)?;
+        let scene = self.state.borrow();
+        with_grf(&grf, |grf| {
+            project_scene(scene.scene(), &camera.inner, &window.inner, grf, &options)
+        })
+    }
+
+    #[wasm_bindgen(js_name = "__scene", skip_typescript)]
+    pub fn handle(&self) -> SceneHandle {
+        SceneHandle {
+            state: Rc::clone(&self.state),
+        }
+    }
+}
+
+/// A camera: an eye looking at a target, with a direction that appears up
+/// and a screen at a distance from the eye, zero for an orthographic camera.
+#[wasm_bindgen]
+pub struct Camera {
+    inner: AstCamera,
+}
+
+#[wasm_bindgen]
+impl Camera {
+    /// A camera at `eye` looking at `target`, with `up` the direction that
+    /// appears up on the screen and `screen` the distance from the eye to the
+    /// screen, zero for an orthographic camera.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] eye: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] target: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] up: &[f64],
+        screen: f64,
+    ) -> Result<Camera, JsValue> {
+        let eye = crate::plot::vector3(eye, "eye")?;
+        let target = crate::plot::vector3(target, "target")?;
+        let up = crate::plot::vector3(up, "up")?;
+        Ok(Camera {
+            inner: lib(AstCamera::new(eye, target, up, screen as f32))?,
+        })
+    }
+
+    /// Where `point` lies on the screen, or `null` if the camera cannot
+    /// project it.
+    #[wasm_bindgen(unchecked_return_type = "[number, number] | null")]
+    pub fn project(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] point: &[f64],
+    ) -> Result<JsValue, JsValue> {
+        let point = crate::plot::vector3(point, "point")?;
+        Ok(self.inner.project(point).map_or(JsValue::NULL, |[x, y]| {
+            numbers(&[f64::from(x), f64::from(y)]).into()
+        }))
+    }
+
+    #[wasm_bindgen(js_name = "__camera", skip_typescript)]
+    pub fn hidden_copy(&self) -> Camera {
+        Camera {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+/// The part of a camera's screen that fills graphics coordinates 0 to 1:
+/// `x1` to `x2` across it, `y1` to `y2` up it.
+#[wasm_bindgen]
+pub struct Window {
+    inner: AstWindow,
+}
+
+#[wasm_bindgen]
+impl Window {
+    /// The window framing the box from `lbnd` to `ubnd` as `camera` sees it,
+    /// or `null` if the camera cannot see the whole box.
+    #[wasm_bindgen(unchecked_return_type = "Window | null")]
+    pub fn fit(
+        #[wasm_bindgen(unchecked_param_type = "Camera")] camera: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] lbnd: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] ubnd: &[f64],
+    ) -> Result<JsValue, JsValue> {
+        let camera = copy_arg::<Camera>(&camera, "__camera", "camera", "a Camera")?;
+        let lbnd = crate::plot::vector3(lbnd, "lbnd")?;
+        let ubnd = crate::plot::vector3(ubnd, "ubnd")?;
+        Ok(nullable(
+            AstWindow::fit(&camera.inner, lbnd, ubnd).map(|inner| Window { inner }),
+        ))
+    }
+
+    /// The window `factor` times the size, about the same centre.
+    pub fn scaled(&self, factor: f64) -> Window {
+        Window {
+            inner: self.inner.scaled(factor as f32),
+        }
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn x1(&self) -> f64 {
+        f64::from(self.inner.x1())
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn x2(&self) -> f64 {
+        f64::from(self.inner.x2())
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn y1(&self) -> f64 {
+        f64::from(self.inner.y1())
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn y2(&self) -> f64 {
+        f64::from(self.inner.y2())
+    }
+
+    #[wasm_bindgen(js_name = "__window", skip_typescript)]
+    pub fn hidden_copy(&self) -> Window {
+        Window { inner: self.inner }
+    }
+}
+
+/// A viewpoint on a box: an azimuth and an elevation in degrees about the
+/// box's centre, a distance from it, and a perspective or orthographic
+/// projection, which makes a `Camera` looking at the centre with +z up.
+#[wasm_bindgen]
+pub struct Orbit {
+    inner: AstOrbit,
+}
+
+#[wasm_bindgen]
+impl Orbit {
+    /// The automatic view of the box from `lbnd` to `ubnd`.
+    #[wasm_bindgen(unchecked_return_type = "AutoOrbit")]
+    pub fn auto(
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] lbnd: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] ubnd: &[f64],
+    ) -> Result<JsValue, JsValue> {
+        let lbnd = crate::plot::vector3(lbnd, "lbnd")?;
+        let ubnd = crate::plot::vector3(ubnd, "ubnd")?;
+        let (orbit, window, center) = lib(AstOrbit::auto(lbnd, ubnd))?;
+        record(&[
+            ("orbit", &Orbit { inner: orbit }.into()),
+            ("window", &Window { inner: window }.into()),
+            ("center", &numbers(&center.map(f64::from)).into()),
+        ])
+    }
+
+    /// The azimuth in degrees about +z, from +x towards +y.
+    #[wasm_bindgen(getter)]
+    pub fn azimuth(&self) -> f64 {
+        f64::from(self.inner.azimuth())
+    }
+
+    /// The elevation in degrees above the x-y plane.
+    #[wasm_bindgen(getter)]
+    pub fn elevation(&self) -> f64 {
+        f64::from(self.inner.elevation())
+    }
+
+    /// The distance of the eye from the centre.
+    #[wasm_bindgen(getter)]
+    pub fn distance(&self) -> f64 {
+        f64::from(self.inner.distance())
+    }
+
+    /// Whether the projection is perspective rather than orthographic.
+    #[wasm_bindgen(getter)]
+    pub fn perspective(&self) -> bool {
+        self.inner.is_perspective()
+    }
+
+    /// The orbit with azimuth `degrees`; a value that is not finite changes
+    /// nothing.
+    #[wasm_bindgen(js_name = withAzimuth)]
+    pub fn with_azimuth(&self, degrees: f64) -> Orbit {
+        Orbit {
+            inner: self.inner.with_azimuth(degrees as f32),
+        }
+    }
+
+    /// The orbit with elevation `degrees`, held between -89 and 89; a value
+    /// that is not finite changes nothing.
+    #[wasm_bindgen(js_name = withElevation)]
+    pub fn with_elevation(&self, degrees: f64) -> Orbit {
+        Orbit {
+            inner: self.inner.with_elevation(degrees as f32),
+        }
+    }
+
+    /// The orbit with distance `distance`, raised to a small minimum; a
+    /// value that is not finite changes nothing.
+    #[wasm_bindgen(js_name = withDistance)]
+    pub fn with_distance(&self, distance: f64) -> Orbit {
+        Orbit {
+            inner: self.inner.with_distance(distance as f32),
+        }
+    }
+
+    /// The orbit, perspective or orthographic.
+    #[wasm_bindgen(js_name = withPerspective)]
+    pub fn with_perspective(&self, perspective: bool) -> Orbit {
+        Orbit {
+            inner: self.inner.with_perspective(perspective),
+        }
+    }
+
+    /// The camera at this orbit about `center`.
+    pub fn camera(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] center: &[f64],
+    ) -> Result<Camera, JsValue> {
+        let center = crate::plot::vector3(center, "center")?;
+        Ok(Camera {
+            inner: lib(self.inner.camera(center))?,
+        })
+    }
+}
+
+/// The scale, in millimeters per world unit, at which a `Scene`'s text seen
+/// through `window` is drawn at the backend's own text size.
+#[wasm_bindgen(js_name = legibleScale)]
+pub fn legible_scale_of(
+    #[wasm_bindgen(unchecked_param_type = "Window")] window: JsValue,
+) -> Result<f64, JsValue> {
+    let window = copy_arg::<Window>(&window, "__window", "window", "a Window")?;
+    Ok(legible_scale(&window.inner))
+}

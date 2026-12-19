@@ -10,7 +10,8 @@
 //! text that `js/test/recording.mjs` computes alike, whose calls are written
 //! to `aitoff.calls.json`, one call a line. The grid of a sky and spectral
 //! cube is drawn through `Recording3d`, the 3-D model, to
-//! `cube.calls3d.json`.
+//! `cube.calls3d.json`, and recorded in a scene projected to SVG at its
+//! automatic orbit, as the plotter draws a cube, to `cube.svg`.
 //!
 //! This test recomputes each file and fails when the committed one differs;
 //! `AST_JS_REGENERATE=1` rewrites them instead.
@@ -26,8 +27,8 @@ use serde_json::{Value, json};
 use starlink_ast::error::AstResult;
 use starlink_ast::frames::FrameSet;
 use starlink_ast::grf::{
-    Grf, Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification, SvgGrf, SvgOptions, TextBox,
-    TextBox3d,
+    Grf, Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification, Orbit, ProjectOptions, SceneGrf3d,
+    SvgGrf, SvgOptions, TextBox, TextBox3d, legible_scale, project_scene,
 };
 use starlink_ast::plot::{Draw, Plot};
 use starlink_ast::plot3d::{Draw3d, Plot3D};
@@ -439,10 +440,30 @@ fn computed() -> Vec<(&'static str, String)> {
     let mut recording3d = Recording3d::default();
     cube_plot3d().draw_grid(&mut recording3d).unwrap();
 
+    // The cube in a scene at the legible scale of its automatic view,
+    // projected 600 by 450 with screen-aligned text, as the Node test does.
+    let (orbit, window, center) = Orbit::auto([0.0; 3], [1.0; 3]).unwrap();
+    let mut scene = SceneGrf3d::new();
+    scene.set_scale(legible_scale(&window));
+    cube_plot3d().draw_grid(&mut scene).unwrap();
+    let mut options = SvgOptions::default();
+    options.width = 600;
+    options.height = 450;
+    let mut cube_svg = SvgGrf::new(Vec::new(), options).unwrap();
+    let mut project = ProjectOptions::default();
+    project.page_width = 600;
+    project.page_height = 450;
+    project.erase = false;
+    project.screen_aligned_text = true;
+    let camera = orbit.camera(center).unwrap();
+    project_scene(scene.scene(), &camera, &window, &mut cube_svg, &project).unwrap();
+    let cube_svg = String::from_utf8(cube_svg.finish().unwrap()).unwrap();
+
     vec![
         ("aitoff.svg", svg),
         ("aitoff.calls.json", recording.0.calls_file()),
         ("cube.calls3d.json", recording3d.0.calls_file()),
+        ("cube.svg", cube_svg),
     ]
 }
 

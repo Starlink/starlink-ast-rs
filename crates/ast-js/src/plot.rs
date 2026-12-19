@@ -1,14 +1,14 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! Plot helpers: a Plot made from the boxes JavaScript gives, the arguments
-//! of its drawing methods checked and converted, and the options of an SVG
-//! backend.
+//! Plot helpers: a Plot or Plot3D made from the boxes JavaScript gives, the
+//! arguments of its drawing methods checked and converted, and the options of
+//! an SVG backend and of a scene's projection.
 
 use starlink_ast::attributes::Attributes;
 use starlink_ast::coords::PointSet;
 use starlink_ast::frames::Frame;
-use starlink_ast::grf::{Justification, SvgOptions};
+use starlink_ast::grf::{Justification, ProjectOptions, SvgOptions};
 use starlink_ast::plot::Plot;
 use starlink_ast::plot3d::Plot3D;
 
@@ -91,7 +91,25 @@ pub fn justification(code: &str) -> Outcome<Justification> {
     Ok(Justification::from_code(code)?)
 }
 
-/// A size of an SVG image, in pixels: a whole number from 1 to `u32::MAX`.
+/// A point or direction in three dimensions, three numbers, as single
+/// precision; `what` names it in a fault.
+pub fn vector3(values: &[f64], what: &str) -> Outcome<[f32; 3]> {
+    Ok(exactly::<3>(values, what)?.map(|v| v as f32))
+}
+
+/// A scale, a finite number above zero; `what` names it in a fault.
+pub fn positive(x: f64, what: &str) -> Outcome<f64> {
+    if x.is_finite() && x > 0.0 {
+        Ok(x)
+    } else {
+        Err(Fault::Range(format!(
+            "{what} {} is not a finite number above zero",
+            javascript_number(x)
+        )))
+    }
+}
+
+/// A size of an image or page, in pixels: a whole number from 1 to `u32::MAX`.
 fn pixels(x: f64, what: &str) -> Outcome<u32> {
     if x.fract() == 0.0 && x >= 1.0 && x <= f64::from(u32::MAX) {
         Ok(x as u32)
@@ -127,6 +145,31 @@ pub fn svg_options(
     }
     if let Some(unicode) = unicode {
         options.unicode = unicode;
+    }
+    Ok(options)
+}
+
+/// The options of a scene's projection, each the default where it is not
+/// given: the page `page_width` by `page_height` pixels, `erase` and
+/// `screen_aligned_text`.
+pub fn project_options(
+    page_width: Option<f64>,
+    page_height: Option<f64>,
+    erase: Option<bool>,
+    screen_aligned_text: Option<bool>,
+) -> Outcome<ProjectOptions> {
+    let mut options = ProjectOptions::default();
+    if let Some(width) = page_width {
+        options.page_width = pixels(width, "pageWidth")?;
+    }
+    if let Some(height) = page_height {
+        options.page_height = pixels(height, "pageHeight")?;
+    }
+    if let Some(erase) = erase {
+        options.erase = erase;
+    }
+    if let Some(aligned) = screen_aligned_text {
+        options.screen_aligned_text = aligned;
     }
     Ok(options)
 }
