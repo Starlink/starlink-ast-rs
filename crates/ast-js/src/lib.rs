@@ -13,6 +13,7 @@ pub mod fits;
 pub mod frameset;
 pub mod grf;
 pub mod objects;
+pub mod plot;
 pub mod points;
 pub mod whole;
 

@@ -14,6 +14,9 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   It reads and writes FITS headers, with the FitsChan card API, warnings as a list and `-TAB` tables from typed arrays, and Native text; constructs the Frame classes and the simple Mappings; transforms points per axis with `NaN` for a bad value in both directions, through `tran`, `tranPoint` with an output array, and `formatPoint` for a pointer readout; offers the FrameSet operations, with `findIdent`, `pickAxes` and `mapSplit`; reaches every object's attributes by name; and throws an `AstError` with AST's code and messages.
   Every object argument is copied, and an object is freed with `free()` or a `using` declaration.
   `js/README.md` documents it, and its examples are type-checked with TypeScript 6.0 and the current release.
+- `js`: `Plot`, a FrameSet that draws coordinate grids, borders, curves, markers and text through the graphics backend each drawing method is given: an `SvgGrf`, which draws an SVG document in WebAssembly, or any JavaScript object with the methods of the `Grf` interface, called once per method with the object as `this`.
+  What a backend throws is thrown by the drawing method, which leaves the Plot usable.
+  A FitsChan read or `fromNative` of a Plot returns one, and a Plot is accepted wherever a Frame or a Mapping is.
 - `starlink-ast`: the `classes` module, whose `mapping_class_name` and `frame_class_name` give the class of an object held as a bare `dyn Mapping` or `dyn Frame`, as the C library's `Class` attribute gives it.
 - `starlink-ast`: `classes::class_is_a` and `AnyObject::is_a`, which test a class against an ancestor through the C library's class tree, as `astIsA<Class>` does, so a DSBSpecFrame is a `SpecFrame` and a ChebyMap a `PolyMap`; a name that is no AST class gives `None`.
   The tree is the C library's but for this library's sibling traits: a Frame is not a Mapping, and a FrameSet and a Region are both.

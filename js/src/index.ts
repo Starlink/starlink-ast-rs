@@ -16,6 +16,8 @@ import wasmInit, {
   Frame,
   FrameSet,
   Mapping,
+  Plot,
+  SvgGrf,
   __setErrorClass,
   initSync as wasmInitSync,
 } from "./wasm/ast_js.js";
@@ -27,7 +29,15 @@ import type { InitInput } from "./wasm/ast_js.js";
 // The hidden __freed property tells the WebAssembly side that an argument has
 // been freed, so that passing one is a TypeError naming the parameter.
 const freed = new WeakSet<object>();
-for (const prototype of [FitsChan.prototype, FitsTable.prototype, Frame.prototype, FrameSet.prototype, Mapping.prototype]) {
+for (const prototype of [
+  FitsChan.prototype,
+  FitsTable.prototype,
+  Frame.prototype,
+  FrameSet.prototype,
+  Mapping.prototype,
+  Plot.prototype,
+  SvgGrf.prototype,
+]) {
   Object.defineProperty(prototype, "__freed", {
     get(this: object): boolean {
       return freed.has(this);
@@ -51,23 +61,33 @@ export {
   Frame,
   FrameSet,
   Mapping,
+  Plot,
+  SvgGrf,
   astVersion,
   fromNative,
   toNative,
 } from "./wasm/ast_js.js";
 export type {
+  BoundingBox,
   ColumnData,
   ColumnType,
   FrameLike,
   FrameRef,
+  Grf,
+  GrfAttr,
+  GrfCap,
+  GrfPrimitive,
   InitInput,
+  Justification,
   MappingLike,
   NativeOptions,
   Offset2,
   PickedAxes,
   Resolved,
   Split,
+  SvgOptions,
   TableSource,
+  TextBox,
   Unformatted,
 } from "./wasm/ast_js.js";
 
