@@ -250,6 +250,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A `%c` Format writes a byte of the value, which outside ASCII is not text](#a-c-format-writes-a-byte-of-the-value-which-outside-ascii-is-not-text)
 - [An error message is cut to 1023 characters](#an-error-message-is-cut-to-1023-characters)
 - [The port refuses to make a FITS card holding a character that is not printable ASCII](#the-port-refuses-to-make-a-fits-card-holding-a-character-that-is-not-printable-ascii)
+- [An empty attribute value is stored as one space](#an-empty-attribute-value-is-stored-as-one-space)
 
 ### [Resolved upstream](#resolved-upstream)
 
@@ -3780,6 +3781,15 @@ Such a character at the end of a card is cut with the trailing blanks, in the po
 For a keyword name holding such a character, C's `CheckFitsName` reads byte by byte and so names the first byte of the character, as a negative value where `char` is signed; the port's `badkeyname` warning names the character.
 The port refuses, with `AST__BDFTS` "... holds 'é' (U+00E9), but a FITS header may hold only printable ASCII characters.", to make such a card itself: a keyword name, string value or comment given to a `set_fits_*` method (as `astropy.io.fits` raises `ValueError` for), and a write whose cards would hold another character, such as a Native write of a Frame whose Title is `Flux in µJy`, which fails the same way and leaves the FitsChan as it found it.
 `tests/test_fits_characters.rs` holds each.
+
+### An empty attribute value is stored as one space
+
+C location: `object.c` `VSet` (:5090-5106 at upstream `f0b825e2`).
+
+`VSet` passes each assignment to `SetAttrib`, which finds the attribute with patterns such as `"title=%n%*[^\n]%n"` (`frame.c`:10497), and `%*[^\n]` matches only when at least one character follows the `=`.
+So that `"Title="` matches, `VSet` appends a space to an assignment that ends at its `=`, and the attribute is set to `" "`: `astSet( frame, "Label(2)=" )`, `astSetC( frame, "Label(1)", "" )` and `astSetC( frame, "Title", "" )` each read back as `" "` with `astTest` true, in a probe against the library at `f0b825e2`.
+
+The port mirrors it (`split_settings` and `split_setting_c` in `crates/starlink-ast/src/attributes/mod.rs`, tested by `split_settings("Title=")`), and so does the npm package's `setAttr(name, "")`, whose `getNumber` reads the space as `NaN`.
 
 ## Resolved upstream
 
