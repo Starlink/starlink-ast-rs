@@ -1122,24 +1122,7 @@ impl Frame for CmpFrame {
     }
 
     fn snapshot(&self) -> DynFrame {
-        let mut cmp = CmpFrame::within_limit(self.frame1.snapshot(), self.frame2.snapshot());
-        cmp.perm = self.perm.clone();
-        cmp.attrs.active_unit = self.attrs.active_unit;
-        cmp.attrs.ident = self.attrs.ident.clone();
-        cmp.attrs.domain = self.attrs.domain.clone();
-        cmp.attrs.title = self.attrs.title.clone();
-        cmp.attrs.min_axes = self.attrs.min_axes;
-        cmp.attrs.max_axes = self.attrs.max_axes;
-        cmp.attrs.match_end = self.attrs.match_end;
-        cmp.attrs.preserve_axes = self.attrs.preserve_axes;
-        cmp.attrs.permute = self.attrs.permute;
-        cmp.attrs.epoch = self.attrs.epoch;
-        cmp.attrs.obs_lat = self.attrs.obs_lat;
-        cmp.attrs.obs_lon = self.attrs.obs_lon;
-        cmp.attrs.obs_alt = self.attrs.obs_alt;
-        cmp.attrs.dtai = self.attrs.dtai;
-        cmp.attrs.dut1 = self.attrs.dut1;
-        Box::new(cmp)
+        Box::new(self.clone())
     }
 
     /// Simplify both component Frames and rebuild around the results.

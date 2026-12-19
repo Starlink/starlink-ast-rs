@@ -414,23 +414,26 @@ pub fn frame_to_any(frame: &dyn Frame) -> Outcome<AnyObject>;       // Fault::Un
 pub fn mapping_to_any(mapping: &dyn Mapping) -> Outcome<AnyObject>;
 pub fn to_native(object: &AnyObject, comment: bool, full: i32) -> Outcome<String>;
 pub fn is_a(class: &'static str, name: &str) -> Outcome<bool>;       // Fault::Range for a name that is no class
-pub fn set_attr_value(name: &str, value: AttrValue<'_>) -> String;   // the "name=value" setAttr applies
+pub fn attr_text(value: AttrValue<'_>) -> String;                    // the text setAttr gives the attribute
+pub fn set_attr<T: Attributes + ?Sized>(target: &mut T, name: &str, value: AttrValue<'_>) -> Outcome<()>;
 pub enum AttrValue<'a> { Text(&'a str), Number(f64), Bool(bool) }
-pub fn new_frame(naxes: usize, options: &str) -> Outcome<Box<dyn Frame>>;
+pub fn new_frame(naxes: f64, options: &str) -> Outcome<Box<dyn Frame>>;
 pub fn sky_frame(options: &str) -> Outcome<Box<dyn Frame>>;          // and spec_frame, time_frame
 pub fn cmp_frame(a: &dyn Frame, b: &dyn Frame, options: &str) -> Outcome<Box<dyn Frame>>;
-pub fn unit_map(ncoord: usize) -> Outcome<Box<dyn Mapping>>;         // and shift_map, zoom_map, win_map,
+pub fn unit_map(ncoord: f64) -> Outcome<Box<dyn Mapping>>;           // and shift_map, zoom_map, win_map,
     // matrix_map(nin, nout, elements), diagonal_map, perm_map(inperm, outperm, constants), lut_map(lut, start, inc),
     // series(a, b), parallel(a, b)
-pub fn map_split(mapping: &dyn Mapping, in_axes: &[usize]) -> Outcome<Option<(Vec<usize>, Box<dyn Mapping>)>>;
-pub fn pick_axes(frame: &dyn Frame, axes: &[usize]) -> Outcome<(Box<dyn Frame>, Box<dyn Mapping>)>;
+pub fn map_split(mapping: &dyn Mapping, in_axes: &[f64]) -> Outcome<Option<(Vec<usize>, Box<dyn Mapping>)>>;
+pub fn pick_axes(frame: &dyn Frame, axes: &[f64]) -> Outcome<(Box<dyn Frame>, Box<dyn Mapping>)>;
 ```
 
 `wrap` dispatches in this order: the `FrameSet` variant is `Wrapped::FrameSet`; `Plot`, `Plot3D` and anything `as_region` answers for are `Fault::Unsupported("<Class> objects are not supported in this release")`; then `into_frame`, then `into_mapping`; anything left (KeyMap, Table, FitsTable, a Channel) is `Fault::Unsupported`.
 A Region answers `into_mapping`, so the Region test must come first.
 Each constructor applies `options` with `set_attributes` when it is not empty, as the C constructors apply theirs.
-`set_attr_value` formats a number as JavaScript prints it (Rust's shortest round-trip `{}` for a finite value, `NaN` and the infinities spelled as JavaScript spells them) and a boolean as `1` or `0`.
+`attr_text` formats a number as JavaScript prints it (ECMAScript's `Number::toString` layout over Rust's shortest round-trip digits, `NaN` and the infinities spelled as JavaScript spells them) and a boolean as `1` or `0`.
+`set_attr` applies the text with `set_attribute`, C's `astSetC`, so it is one assignment whatever the value's commas.
 `matrix_map` takes `nout * nin` elements row-major and faults `Range` on any other length; `perm_map` passes `astPermMap`'s rules through unchanged.
+Every count, axis index and PermMap entry is an `f64`, converted by `whole::{to_usize, to_usizes, to_i64s}`, which fault `Range` for anything that is not a whole number of the integer type: wasm-bindgen truncates and wraps a number given for an integer parameter (1.5 to 1, `NaN` to 0, -1 to 4294967295).
 
 - [ ] **Step 1: Write the failing tests**: `wrap` of a FrameSet, a SkyFrame, a ZoomMap, and of a Circle, a Plot and a KeyMap (`Unsupported`, message naming the class); `from_native` of `tests/fixtures/wcsconv/inputs/lsst.ast` is a `FrameSet`; `to_native(from_native(text))` equals a `NativeChannel` write of the same object, byte for byte; `is_a("DSBSpecFrame", "SpecFrame")` true, `("SkyFrame", "Mapping")` false, `("FrameSet", "Mapping")` true, `("SkyFrame", "skyframe")` a `Range` fault; `sky_frame("System=Galactic")` reads back `System` as `GALACTIC`; `sky_frame("Nonsense=1")` is `Fault::Ast` with `ErrorCode::Badat`; each mapping constructor's `nin`, `nout` and one transformed point; `perm_map(&[1,2], &[1,2,-1], &[7.5])`; `lut_map` forward and inverse; `matrix_map(2, 3, &[..5 elements..])` a `Range` fault; `set_attr_value("Epoch", Number(2020.5)) == "Epoch=2020.5"`, `Number(1e21) == "...=1e21"`, `Bool(true) == "...=1"`; a Mapping's `Zoom` set and read by name through a `Box<dyn Mapping>`; `series(m, m)` leaves `m` unchanged and usable.
 - [ ] **Step 2:** Run; expected: FAIL to compile.
@@ -543,6 +546,7 @@ Rules for `wasm.rs`, each a decision recorded above:
 - `setTableSource`: `struct JsTableSource(js_sys::Function, Rc<RefCell<Option<JsValue>>>)` with `unsafe impl Send` under `#[cfg(target_arch = "wasm32")]` and the comment that wasm32 has one thread so the value never crosses one. `read_table` calls `Function::call3`; a thrown value, a returned thenable (`Reflect::has(value, "then")`) or a value that is not a `FitsTable`, `null` or `undefined` is stored in the shared cell (the last two as a `TypeError`) and `read_table` returns `AstError::new(ErrorCode::Inter, ...)`. A returned `FitsTable` is copied through a hidden `__copy()` method, as the union arguments are. `FitsChan::read` takes the cell's value after the library returns and throws it in place of the library's error.
 - TypeScript: `unchecked_param_type` and `unchecked_return_type` on every `JsValue`, and one `typescript_custom_section` declaring `FrameLike`, `MappingLike`, `FrameRef = number | "base" | "current"`, and the result shapes (`{ value: number; nchars: number }` and the others of section 8).
 - `get(name)` on a `Frame` needs `&mut self`, as `get_attribute` does.
+- No exported method has an integer parameter: an integer a JavaScript caller gives (a FitsChan's `card`, `addColumn`'s dimensions, a row limit) is an `f64` converted by the `whole` module of Task 9.
 - Nothing in this file computes: a body is an argument conversion, one call into Tasks 8 to 11 or the library, and a result conversion.
 
 `js/src/index.ts`:
