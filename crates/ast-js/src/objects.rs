@@ -17,6 +17,8 @@ use starlink_ast::frames::{
 use starlink_ast::mappings::{
     CmpMap, Composition, LutMap, Mapping, MatrixMap, PermMap, ShiftMap, UnitMap, WinMap, ZoomMap,
 };
+use starlink_ast::plot::Plot;
+use starlink_ast::plot3d::Plot3D;
 use starlink_ast::{AnyObject, Channel, NativeChannel};
 
 use crate::fault::{Fault, Outcome};
@@ -27,6 +29,10 @@ use crate::whole::{to_i64s, to_usize, to_usizes};
 pub enum Wrapped {
     /// A FrameSet, which is both a Frame and a Mapping.
     FrameSet(Box<FrameSet>),
+    /// A Plot, a FrameSet that draws.
+    Plot(Box<Plot>),
+    /// A Plot3D, a FrameSet that draws in three dimensions.
+    Plot3D(Box<Plot3D>),
     /// Any other Frame.
     Frame(Box<dyn Frame>),
     /// Any other Mapping.
@@ -39,17 +45,18 @@ fn unsupported(class: &str) -> Fault {
 
 /// The wrapper for an object a Channel read returned.
 ///
-/// A Plot, a Plot3D, a Region and anything that is neither a Frame nor a
-/// Mapping (a KeyMap, a Table, a Channel) is a [`Fault::Unsupported`] naming
-/// its class.
+/// A Region and anything that is neither a Frame nor a Mapping (a KeyMap, a
+/// Table, a Channel) is a [`Fault::Unsupported`] naming its class.
 pub fn wrap(object: AnyObject) -> Outcome<Wrapped> {
     let object = match object {
         AnyObject::FrameSet(frameset) => return Ok(Wrapped::FrameSet(Box::new(frameset))),
+        AnyObject::Plot(plot) => return Ok(Wrapped::Plot(plot)),
+        AnyObject::Plot3D(plot3d) => return Ok(Wrapped::Plot3D(plot3d)),
         other => other,
     };
     let class = object.class_name();
     // A Region is a Frame and a Mapping, so it is refused before either test.
-    if matches!(object, AnyObject::Plot(_) | AnyObject::Plot3D(_)) || object.as_region().is_some() {
+    if object.as_region().is_some() {
         return Err(unsupported(class));
     }
     if object.as_frame().is_some() {

@@ -310,13 +310,23 @@ fn record(entries: &[(&str, &JsValue)]) -> Result<JsValue, JsValue> {
     Ok(object.into())
 }
 
-/// The wrapper for an object in the role JavaScript gives it.
-fn wrapped(object: Wrapped) -> JsValue {
-    match object {
+/// The wrapper for an object in the role JavaScript gives it; a class with no
+/// wrapper yet is an error naming it.
+fn wrapped(object: Wrapped) -> Result<JsValue, JsValue> {
+    Ok(match object {
         Wrapped::FrameSet(inner) => FrameSet { inner: *inner }.into(),
         Wrapped::Frame(inner) => Frame { inner }.into(),
         Wrapped::Mapping(inner) => Mapping { inner }.into(),
-    }
+        Wrapped::Plot(_) => return Err(unsupported_class("Plot")),
+        Wrapped::Plot3D(_) => return Err(unsupported_class("Plot3D")),
+    })
+}
+
+/// The error for an object of `class`, which JavaScript cannot hold yet.
+fn unsupported_class(class: &str) -> JsValue {
+    throw(Fault::Unsupported(format!(
+        "{class} objects are not supported in this release"
+    )))
 }
 
 // ------------------------------------------------------------------------
@@ -1226,12 +1236,12 @@ impl FrameSet {
     /// `get(name)` on a Frame itself, leaving the FrameSet unchanged.
     #[wasm_bindgen(js_name = frameAttr)]
     pub fn frame_attr(
-        &mut self,
+        &self,
         #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
         name: &str,
     ) -> Result<String, JsValue> {
         let which = frame_ref_arg(&self.inner, &which, "which")?;
-        Ok(frameset::frame_attr(&mut self.inner, which, name)?)
+        Ok(frameset::frame_attr(&self.inner, which, name)?)
     }
 
     /// `isA(className)` on a Frame itself.
@@ -1445,7 +1455,7 @@ impl FitsChan {
         if let Some(thrown) = self.thrown.borrow_mut().take() {
             return Err(thrown);
         }
-        Ok(result?.map_or(JsValue::NULL, wrapped))
+        result?.map_or(Ok(JsValue::NULL), wrapped)
     }
 
     /// Writes `obj` as cards; the number of objects written, 0 when the
@@ -1938,7 +1948,7 @@ pub fn ast_version() -> String {
 /// The object Native text, as AST's Native channel writes it, describes.
 #[wasm_bindgen(js_name = fromNative, unchecked_return_type = "FrameSet | Frame | Mapping")]
 pub fn from_native(text: &str) -> Result<JsValue, JsValue> {
-    Ok(wrapped(objects::from_native(text)?))
+    wrapped(objects::from_native(text)?)
 }
 
 /// `obj` as Native text, written as AST's Native channel writes it.

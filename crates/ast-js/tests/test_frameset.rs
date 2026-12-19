@@ -7,15 +7,17 @@
 use std::path::Path;
 
 use ast_js::frameset::{
-    Which, add_frame, axis, find_ident, frame_attr, frame_is_a, frame_ref, set_frame_attributes,
-    simplify,
+    FrameSetOps, Which, add_frame, axis, find_ident, frame_attr, frame_is_a, frame_ref,
+    set_frame_attributes, simplify,
 };
 use ast_js::objects;
 use ast_js::{Fault, Outcome};
 use starlink_ast::attributes::Attributes;
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet};
-use starlink_ast::mappings::UnitMap;
+use starlink_ast::frames::{BasicFrameBuilder, Frame, FrameRef, FrameSet};
+use starlink_ast::mappings::{UnitMap, ZoomMap};
+use starlink_ast::plot::{Draw, Plot};
+use starlink_ast::plot3d::Plot3D;
 use starlink_ast::{AnyObject, Channel, FitsChan};
 
 fn read_header(name: &str) -> FrameSet {
@@ -42,6 +44,37 @@ fn alternates() -> FrameSet {
 
 fn dump(frameset: &FrameSet) -> String {
     objects::to_native(&objects::frame_to_any(frameset).unwrap(), None, None).unwrap()
+}
+
+fn dump_frame(frame: &dyn Frame) -> String {
+    objects::to_native(&objects::frame_to_any(frame).unwrap(), None, None).unwrap()
+}
+
+/// A Plot3D of the cube header: GRAPHICS, GRID and the sky-spectral Frame,
+/// which is current.
+fn cube_plot3d() -> Plot3D {
+    Plot3D::new(
+        &read_header("skyspec3d.head"),
+        [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        [0.5, 0.5, 0.5, 100.5, 100.5, 100.5],
+    )
+    .unwrap()
+}
+
+/// A 2-D Plot of three Frames (GRAPHICS, the base Frame given, and a Frame
+/// joined to it by a ZoomMap, current), clipped in Frame 3.
+fn clipped_plot() -> Plot {
+    let mut fs = FrameSet::new(Box::new(BasicFrameBuilder::new(2).build().unwrap()));
+    fs.add_frame(
+        FrameRef::Base,
+        Box::new(ZoomMap::new(2, 2.0).unwrap()),
+        Box::new(BasicFrameBuilder::new(2).build().unwrap()),
+    )
+    .unwrap();
+    let mut plot = Plot::new(&fs, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 10.0, 10.0]).unwrap();
+    plot.set_clip_region(FrameRef::Index(3), &[1.0, 1.0], &[9.0, 9.0])
+        .unwrap();
+    plot
 }
 
 fn is_range<T: std::fmt::Debug>(result: Outcome<T>) -> bool {
@@ -93,13 +126,13 @@ fn find_ident_selects_the_alternate_description() {
 
 #[test]
 fn frame_attr_reads_in_place() {
-    let mut fs = alternates();
+    let fs = alternates();
     let before = dump(&fs);
     let current = fs.current_index();
     let mut read = Vec::new();
     for i in 1..=fs.nframe() {
         for name in ["Ident", "Domain", "System"] {
-            read.push(frame_attr(&mut fs, FrameRef::Index(i), name).unwrap());
+            read.push(frame_attr(&fs, FrameRef::Index(i), name).unwrap());
         }
     }
     assert_eq!(read[0..2], ["", "GRID"]);
@@ -113,7 +146,7 @@ fn frame_attr_reads_in_place() {
 fn frame_attr_answers_for_the_frame_not_the_frameset() {
     let mut fs = alternates();
     assert_eq!(
-        frame_attr(&mut fs, FrameRef::Current, "Class").unwrap(),
+        frame_attr(&fs, FrameRef::Current, "Class").unwrap(),
         "SkyFrame"
     );
     assert_eq!(fs.get_attribute("Class").unwrap(), "FrameSet");
@@ -170,7 +203,7 @@ fn set_frame_attributes_restores_an_unset_current() {
     assert!(!fs.test_current());
     assert_eq!(fs.current_index(), current);
     assert_eq!(
-        frame_attr(&mut fs, FrameRef::Index(1), "Label(1)").unwrap(),
+        frame_attr(&fs, FrameRef::Index(1), "Label(1)").unwrap(),
         "x"
     );
 }
@@ -230,4 +263,85 @@ fn a_simplified_frameset_is_a_frameset_with_simple_mappings() {
         ),
         "CmpMap"
     );
+}
+
+/// Settings on a Frame of a Plot3D select it through the Plot3D's own
+/// `set_current`, so its inner Plots follow the current Frame as they do
+/// when the three calls are made by hand. Through the bare FrameSet the
+/// Plots would be left showing the GRID Frame.
+#[test]
+fn set_frame_attributes_on_a_plot3d_goes_through_its_set_current() {
+    let mut by_hand = cube_plot3d();
+    let current = by_hand.frameset().current_index();
+    assert_eq!(current, 3);
+    by_hand.set_current(FrameRef::Index(2)).unwrap();
+    by_hand.set_attributes("Label(1)=x").unwrap();
+    by_hand.set_current(FrameRef::Index(current)).unwrap();
+
+    let mut plot3d = cube_plot3d();
+    set_frame_attributes(&mut plot3d, FrameRef::Index(2), "Label(1)=x").unwrap();
+    assert_eq!(dump_frame(&plot3d), dump_frame(&by_hand));
+    assert_eq!(
+        frame_attr(&plot3d, FrameRef::Index(2), "Label(1)").unwrap(),
+        "x"
+    );
+}
+
+/// Removing a Frame through the helpers is the Plot's own removal, which
+/// keeps its clipping region on the Frame it was set in.
+#[test]
+fn remove_frame_on_a_plot_keeps_its_clip_frame() {
+    let mut plot = clipped_plot();
+    assert!(
+        dump_frame(&plot).contains("ClpFrm = 3"),
+        "{}",
+        dump_frame(&plot)
+    );
+    FrameSetOps::remove_frame(&mut plot, FrameRef::Index(2)).unwrap();
+    let text = dump_frame(&plot);
+    assert!(text.contains("ClpFrm = 2"), "{text}");
+}
+
+/// Reading a Frame's attribute in a Plot changes nothing.
+#[test]
+fn frame_attr_on_a_plot_reads_in_place() {
+    let plot = clipped_plot();
+    let before = dump_frame(&plot);
+    let current = plot.frameset().current_index();
+    assert_eq!(frame_attr(&plot, FrameRef::Index(2), "Domain").unwrap(), "");
+    assert!(frame_is_a(&plot, FrameRef::Index(2), "Frame").unwrap());
+    assert_eq!(plot.frameset().current_index(), current);
+    assert_eq!(dump_frame(&plot), before);
+}
+
+/// A FrameSet merged into a Plot3D makes its current Frame current through
+/// the Plot3D, which brings its inner Plots up to date.
+#[test]
+fn add_frame_merges_a_frameset_into_a_plot3d() {
+    let mut other = FrameSet::new(Box::new(BasicFrameBuilder::new(3).build().unwrap()));
+    other
+        .add_frame(
+            FrameRef::Base,
+            Box::new(ZoomMap::new(3, 2.0).unwrap()),
+            Box::new(BasicFrameBuilder::new(3).build().unwrap()),
+        )
+        .unwrap();
+    let mut expected = cube_plot3d();
+    expected
+        .add_frameset(
+            FrameRef::Index(2),
+            Box::new(UnitMap::new(3).unwrap()),
+            other.clone(),
+        )
+        .unwrap();
+    let mut plot3d = cube_plot3d();
+    add_frame(
+        &mut plot3d,
+        FrameRef::Index(2),
+        Box::new(UnitMap::new(3).unwrap()),
+        Box::new(other),
+    )
+    .unwrap();
+    assert_eq!(plot3d.frameset().nframe(), 5);
+    assert_eq!(dump_frame(&plot3d), dump_frame(&expected));
 }
