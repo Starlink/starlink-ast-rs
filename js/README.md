@@ -327,6 +327,8 @@ Some attributes' defaults, such as `Gap(1)`, depend on how the grid is drawn: `g
 ## A grid on a canvas
 
 `CanvasGrf` draws on a canvas 2-D context, on a page or in a Worker, in the canvas's pixels with y running up from the bottom edge, and measures text with the context's fonts.
+With the option `unitSquare`, graphics coordinates run from 0 to 1 across the canvas each way instead, as an `SvgGrf`'s run across its image.
+The two axes still have equal scales, so on a canvas that is not square a Plot turns text along a sloping line as if the canvas were square, as on an `SvgGrf`; a graphics box in pixels turns it along the line as drawn.
 `Colour`, `Font` and marker types index lists of CSS colours, CSS font families and glyphs, given as options and PGPLOT's by default; `fontSize` and `lineWidth` are the pixels at `Size` and `Width` 1, which a canvas sized in device pixels wants multiplied by `devicePixelRatio`.
 
 This is CARTA's grid, the image's pixels `x1` to `x2` and `y1` to `y2` fitted at equal aspect inside the canvas less paddings:
@@ -367,7 +369,7 @@ The pixel box runs from the edge of the first pixel, 0.5, to the edge of the las
 
 A `Plot3D` draws a cube's grid as a `Plot` draws an image's: `new Plot3D(frame, graphbox, basebox, options)` takes the boxes as `[x1, y1, z1, x2, y2, z2]`.
 Its drawing methods take a backend with the methods of the `Grf3D` interface, which draws in three-dimensional graphics coordinates under the same three rules, or a `Scene`, which records the drawing.
-A scene is projected through a 2-D backend, such as `SvgGrf` or `CanvasGrf`, from any viewpoint and as often as the view changes, without drawing the grid again.
+A scene is projected through a 2-D backend, such as `SvgGrf`, or `CanvasGrf` made with `unitSquare`, from any viewpoint and as often as the view changes, without drawing the grid again.
 
 `Orbit.auto(lbnd, ubnd)` gives the automatic view of a box of graphics coordinates: an `orbit` about the box's `center`, and the `window`, the part of the camera's screen that frames the box.
 `withAzimuth`, `withElevation` (in degrees), `withDistance` and `withPerspective` give the orbit changed, `camera(center)` gives its camera, and `window.scaled(factor)` shows more of the screen, or with a factor below one less.

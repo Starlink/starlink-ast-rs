@@ -18,6 +18,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   What a backend throws is thrown by the drawing method, which leaves the Plot usable.
   A FitsChan read or `fromNative` of a Plot returns one, and a Plot is accepted wherever a Frame or a Mapping is.
 - `js`: `CanvasGrf`, a backend drawing on a canvas 2-D context, on a page or in a Worker, in pixels with y running up; it measures text with the context's fonts, and colours, fonts and markers are PGPLOT's unless lists are given.
+  With `unitSquare`, graphics coordinates 0 to 1 span the canvas, as a projected `Scene` draws them.
 - `js`: `Plot3D`, a FrameSet that draws the coordinate grid of a cube on its faces, with its border, text and markers, through any JavaScript object with the methods of the `Grf3D` interface; a FitsChan read or `fromNative` of a Plot3D returns one, and it is accepted wherever a Frame or a Mapping is.
 - `js`: `Scene`, a 3-D backend that records what a Plot3D draws, to be projected onto any 2-D backend from any viewpoint without drawing the grid again; `Orbit`, `Camera` and `Window` choose the viewpoint, and `legibleScale` the scale at which its text is legible.
 - `starlink-ast`: the `classes` module, whose `mapping_class_name` and `frame_class_name` give the class of an object held as a bare `dyn Mapping` or `dyn Frame`, as the C library's `Class` attribute gives it.
