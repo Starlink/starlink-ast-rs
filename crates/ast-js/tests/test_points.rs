@@ -159,6 +159,9 @@ fn zero_points_transform_to_zero_points() {
     let perm = PermMap::new(&[1, 2], &[1, 2, -1], &[7.5]).unwrap();
     let out = run(&perm, &[&[], &[]], true).unwrap();
     assert_eq!(out, vec![Vec::<f64>::new(); 3]);
+    // No arrays at all is not zero points: the Mapping takes two inputs.
+    let message = range_message(run(&perm, &[], true));
+    assert!(message.contains("0 input arrays given"), "{message}");
 }
 
 #[test]

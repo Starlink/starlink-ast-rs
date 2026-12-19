@@ -7,13 +7,10 @@
 //! [`Mapping::transform_into_nan`], which takes NaN as bad on input and writes
 //! NaN for a bad result, so no value is converted on the way in or out.
 
-use starlink_ast::coords::{Points, PointsMut};
+use starlink_ast::coords::{INLINE_AXES, Points, PointsMut};
 use starlink_ast::mappings::Mapping;
 
 use crate::fault::{Fault, Outcome};
-
-/// The most coordinates each way that [`tran_point`] holds on the stack.
-const STACK_AXES: usize = 8;
 
 /// The number of arrays [`tran`] takes and returns in that direction.
 pub fn tran_counts(mapping: &dyn Mapping, forward: bool) -> (usize, usize) {
@@ -91,7 +88,8 @@ pub fn tran(
 ///
 /// The point and `out` must have as many coordinates as the transformation
 /// in that direction takes and gives; anything else is a [`Fault::Range`].
-/// Up to eight coordinates each way are held on the stack.
+/// Up to [`INLINE_AXES`] coordinates each way are held on the stack, as the
+/// library holds them.
 pub fn tran_point(
     mapping: &dyn Mapping,
     point: &[f64],
@@ -112,10 +110,10 @@ pub fn tran_point(
             count(out.len(), "coordinate")
         )));
     }
-    if nin <= STACK_AXES && nout <= STACK_AXES {
-        let inputs: [&[f64]; STACK_AXES] =
+    if nin <= INLINE_AXES && nout <= INLINE_AXES {
+        let inputs: [&[f64]; INLINE_AXES] =
             std::array::from_fn(|j| point.get(j..j + 1).unwrap_or(&[]));
-        let mut outputs: [&mut [f64]; STACK_AXES] = Default::default();
+        let mut outputs: [&mut [f64]; INLINE_AXES] = Default::default();
         for (slot, value) in outputs.iter_mut().zip(out.chunks_mut(1)) {
             *slot = value;
         }
