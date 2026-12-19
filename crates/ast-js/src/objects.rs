@@ -20,6 +20,7 @@ use starlink_ast::mappings::{
 use starlink_ast::{AnyObject, Channel, NativeChannel};
 
 use crate::fault::{Fault, Outcome};
+use crate::whole::{to_i64s, to_usize, to_usizes};
 
 /// An object in the role JavaScript gives it.
 #[derive(Debug)]
@@ -111,13 +112,23 @@ pub enum AttrValue<'a> {
     Bool(bool),
 }
 
-/// The `name=value` setting that `setAttr(name, value)` applies.
-pub fn set_attr_value(name: &str, value: AttrValue<'_>) -> String {
+/// The text `setAttr` gives an attribute for `value`.
+pub fn attr_text(value: AttrValue<'_>) -> String {
     match value {
-        AttrValue::Text(text) => format!("{name}={text}"),
-        AttrValue::Number(x) => format!("{name}={}", javascript_number(x)),
-        AttrValue::Bool(b) => format!("{name}={}", u8::from(b)),
+        AttrValue::Text(text) => text.to_string(),
+        AttrValue::Number(x) => javascript_number(x),
+        AttrValue::Bool(b) => u8::from(b).to_string(),
     }
+}
+
+/// `setAttr(name, value)` on `target`: one assignment, whatever the value's
+/// text holds, so a comma followed by `name=` does not start another.
+pub fn set_attr<T: Attributes + ?Sized>(
+    target: &mut T,
+    name: &str,
+    value: AttrValue<'_>,
+) -> Outcome<()> {
+    Ok(target.set_attribute(name, &attr_text(value))?)
 }
 
 /// `x` as JavaScript's `String(x)` writes it.
@@ -177,7 +188,8 @@ fn configured<F: Frame + 'static>(mut frame: F, options: &str) -> Outcome<Box<dy
 }
 
 /// A Frame of `naxes` axes.
-pub fn new_frame(naxes: usize, options: &str) -> Outcome<Box<dyn Frame>> {
+pub fn new_frame(naxes: f64, options: &str) -> Outcome<Box<dyn Frame>> {
+    let naxes = to_usize(naxes, "naxes")?;
     configured(BasicFrameBuilder::new(naxes).build()?, options)
 }
 
@@ -202,7 +214,8 @@ pub fn cmp_frame(a: &dyn Frame, b: &dyn Frame, options: &str) -> Outcome<Box<dyn
 }
 
 /// A UnitMap of `ncoord` coordinates.
-pub fn unit_map(ncoord: usize) -> Outcome<Box<dyn Mapping>> {
+pub fn unit_map(ncoord: f64) -> Outcome<Box<dyn Mapping>> {
+    let ncoord = to_usize(ncoord, "ncoord")?;
     Ok(Box::new(UnitMap::new(ncoord)?))
 }
 
@@ -212,7 +225,8 @@ pub fn shift_map(shifts: &[f64]) -> Outcome<Box<dyn Mapping>> {
 }
 
 /// A ZoomMap of `ncoord` coordinates multiplying by `factor`.
-pub fn zoom_map(ncoord: usize, factor: f64) -> Outcome<Box<dyn Mapping>> {
+pub fn zoom_map(ncoord: f64, factor: f64) -> Outcome<Box<dyn Mapping>> {
+    let ncoord = to_usize(ncoord, "ncoord")?;
     Ok(Box::new(ZoomMap::new(ncoord, factor)?))
 }
 
@@ -225,7 +239,9 @@ pub fn win_map(ina: &[f64], inb: &[f64], outa: &[f64], outb: &[f64]) -> Outcome<
 /// A MatrixMap of `nout` rows of `nin` elements, given row by row.
 ///
 /// Any other number of elements is a [`Fault::Range`].
-pub fn matrix_map(nin: usize, nout: usize, elements: &[f64]) -> Outcome<Box<dyn Mapping>> {
+pub fn matrix_map(nin: f64, nout: f64, elements: &[f64]) -> Outcome<Box<dyn Mapping>> {
+    let nin = to_usize(nin, "nin")?;
+    let nout = to_usize(nout, "nout")?;
     if nin.checked_mul(nout) != Some(elements.len()) {
         return Err(Fault::Range(format!(
             "{} matrix elements were given, where {nout} rows of {nin} were wanted",
@@ -243,8 +259,10 @@ pub fn diagonal_map(diag: &[f64]) -> Outcome<Box<dyn Mapping>> {
 }
 
 /// A PermMap; `inperm` and `outperm` follow the library's rules unchanged.
-pub fn perm_map(inperm: &[i64], outperm: &[i64], constants: &[f64]) -> Outcome<Box<dyn Mapping>> {
-    Ok(Box::new(PermMap::new(inperm, outperm, constants)?))
+pub fn perm_map(inperm: &[f64], outperm: &[f64], constants: &[f64]) -> Outcome<Box<dyn Mapping>> {
+    let inperm = to_i64s(inperm, "inperm")?;
+    let outperm = to_i64s(outperm, "outperm")?;
+    Ok(Box::new(PermMap::new(&inperm, &outperm, constants)?))
 }
 
 /// A LutMap of the values `lut`, the first at `start` and the rest `inc`
@@ -278,11 +296,14 @@ pub type Split = (Vec<usize>, Box<dyn Mapping>);
 /// The outputs that `in_axes` (1-based) of `mapping` alone decide, and the
 /// Mapping from those inputs to those outputs, or `None` if they do not
 /// split off.
-pub fn map_split(mapping: &dyn Mapping, in_axes: &[usize]) -> Outcome<Option<Split>> {
-    Ok(mapping.map_split(in_axes)?)
+pub fn map_split(mapping: &dyn Mapping, in_axes: &[f64]) -> Outcome<Option<Split>> {
+    Ok(mapping.map_split(&to_usizes(in_axes, "inAxes")?)?)
 }
 
 /// A Frame of `axes` (1-based) of `frame`, and the Mapping from `frame` to it.
-pub fn pick_axes(frame: &dyn Frame, axes: &[usize]) -> Outcome<(Box<dyn Frame>, Box<dyn Mapping>)> {
-    Ok(starlink_ast::frames::pick_axes(frame, axes)?)
+pub fn pick_axes(frame: &dyn Frame, axes: &[f64]) -> Outcome<(Box<dyn Frame>, Box<dyn Mapping>)> {
+    Ok(starlink_ast::frames::pick_axes(
+        frame,
+        &to_usizes(axes, "axes")?,
+    )?)
 }

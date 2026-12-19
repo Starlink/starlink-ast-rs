@@ -13,5 +13,6 @@ pub mod fits;
 pub mod frameset;
 pub mod objects;
 pub mod points;
+pub mod whole;
 
 pub use fault::{Fault, Outcome};

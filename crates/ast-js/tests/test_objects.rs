@@ -136,7 +136,7 @@ fn frame_constructors_apply_their_options() {
     let time = objects::time_frame("").unwrap();
     assert_eq!(frame_class_name(time.as_ref()), "TimeFrame");
     assert!(!time.test_attribute("System").unwrap());
-    let mut basic = objects::new_frame(3, "Title=Pixels").unwrap();
+    let mut basic = objects::new_frame(3.0, "Title=Pixels").unwrap();
     assert_eq!(basic.naxes(), 3);
     assert_eq!(basic.get_attribute("Title").unwrap(), "Pixels");
     let sky = objects::sky_frame("").unwrap();
@@ -148,7 +148,7 @@ fn frame_constructors_apply_their_options() {
 
 #[test]
 fn mapping_constructors_build_their_classes() {
-    let unit = objects::unit_map(3).unwrap();
+    let unit = objects::unit_map(3.0).unwrap();
     assert_eq!((unit.nin(), unit.nout()), (3, 3));
     assert_eq!(
         apply(unit.as_ref(), &[1.0, 2.0, 3.0], true),
@@ -157,20 +157,20 @@ fn mapping_constructors_build_their_classes() {
     let shift = objects::shift_map(&[1.0, -2.0]).unwrap();
     assert_eq!((shift.nin(), shift.nout()), (2, 2));
     assert_eq!(apply(shift.as_ref(), &[0.5, 0.5], true), [1.5, -1.5]);
-    let zoom = objects::zoom_map(2, 2.5).unwrap();
+    let zoom = objects::zoom_map(2.0, 2.5).unwrap();
     assert_eq!((zoom.nin(), zoom.nout()), (2, 2));
     assert_eq!(apply(zoom.as_ref(), &[1.0, 2.0], true), [2.5, 5.0]);
     let window = objects::win_map(&[0.0], &[10.0], &[100.0], &[200.0]).unwrap();
     assert_eq!((window.nin(), window.nout()), (1, 1));
     assert_eq!(apply(window.as_ref(), &[5.0], true), [150.0]);
-    let matrix = objects::matrix_map(2, 3, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+    let matrix = objects::matrix_map(2.0, 3.0, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
     assert_eq!((matrix.nin(), matrix.nout()), (2, 3));
     assert_eq!(apply(matrix.as_ref(), &[1.0, 1.0], true), [3.0, 7.0, 11.0]);
-    assert!(is_range(objects::matrix_map(2, 3, &[1.0; 5])));
+    assert!(is_range(objects::matrix_map(2.0, 3.0, &[1.0; 5])));
     let diagonal = objects::diagonal_map(&[2.0, 3.0]).unwrap();
     assert_eq!((diagonal.nin(), diagonal.nout()), (2, 2));
     assert_eq!(apply(diagonal.as_ref(), &[1.0, 1.0], true), [2.0, 3.0]);
-    let perm = objects::perm_map(&[1, 2], &[1, 2, -1], &[7.5]).unwrap();
+    let perm = objects::perm_map(&[1.0, 2.0], &[1.0, 2.0, -1.0], &[7.5]).unwrap();
     assert_eq!((perm.nin(), perm.nout()), (2, 3));
     assert_eq!(apply(perm.as_ref(), &[1.0, 2.0], true), [1.0, 2.0, 7.5]);
     let lut = objects::lut_map(&[0.0, 10.0, 20.0], 1.0, 1.0).unwrap();
@@ -190,7 +190,7 @@ fn mapping_constructors_build_their_classes() {
 
 #[test]
 fn a_mapping_combined_with_itself_is_unchanged() {
-    let zoom = objects::zoom_map(2, 2.5).unwrap();
+    let zoom = objects::zoom_map(2.0, 2.5).unwrap();
     let before =
         objects::to_native(&objects::mapping_to_any(zoom.as_ref()).unwrap(), true, 0).unwrap();
     let squared = objects::series(zoom.as_ref(), zoom.as_ref()).unwrap();
@@ -203,16 +203,16 @@ fn a_mapping_combined_with_itself_is_unchanged() {
 
 #[test]
 fn split_and_pick_return_their_parts() {
-    let zoom = objects::zoom_map(1, 2.5).unwrap();
+    let zoom = objects::zoom_map(1.0, 2.5).unwrap();
     let shift = objects::shift_map(&[1.0]).unwrap();
     let parallel = objects::parallel(zoom.as_ref(), shift.as_ref()).unwrap();
-    let (out_axes, part) = objects::map_split(parallel.as_ref(), &[2])
+    let (out_axes, part) = objects::map_split(parallel.as_ref(), &[2.0])
         .unwrap()
         .unwrap();
     assert_eq!(out_axes, [2]);
     assert_eq!(apply(part.as_ref(), &[4.0], true), [5.0]);
     let sky = objects::sky_frame("").unwrap();
-    let (frame, map) = objects::pick_axes(sky.as_ref(), &[2]).unwrap();
+    let (frame, map) = objects::pick_axes(sky.as_ref(), &[2.0]).unwrap();
     assert_eq!(frame.naxes(), 1);
     assert_eq!((map.nin(), map.nout()), (2, 1));
 }
@@ -222,38 +222,94 @@ fn attribute_values_are_written_as_javascript_prints_them() {
     use AttrValue::{Bool, Number, Text};
     // Each expected string is what node prints for the number.
     let cases: [(AttrValue<'_>, &str); 18] = [
-        (Number(2020.5), "Epoch=2020.5"),
-        (Number(1e21), "Epoch=1e+21"),
-        (Number(1e20), "Epoch=100000000000000000000"),
-        (
-            Number(123456789012345680000.0),
-            "Epoch=123456789012345680000",
-        ),
-        (Number(1e-7), "Epoch=1e-7"),
-        (Number(1e-6), "Epoch=0.000001"),
-        (Number(0.000123), "Epoch=0.000123"),
-        (Number(1.5e300), "Epoch=1.5e+300"),
-        (Number(-2.5e-8), "Epoch=-2.5e-8"),
-        (Number(5e-324), "Epoch=5e-324"),
-        (Number(0.1 + 0.2), "Epoch=0.30000000000000004"),
-        (Number(-0.0), "Epoch=0"),
-        (Number(f64::NAN), "Epoch=NaN"),
-        (Number(f64::INFINITY), "Epoch=Infinity"),
-        (Number(f64::NEG_INFINITY), "Epoch=-Infinity"),
-        (Bool(true), "Epoch=1"),
-        (Bool(false), "Epoch=0"),
-        (Text("J2000"), "Epoch=J2000"),
+        (Number(2020.5), "2020.5"),
+        (Number(1e21), "1e+21"),
+        (Number(1e20), "100000000000000000000"),
+        (Number(123456789012345680000.0), "123456789012345680000"),
+        (Number(1e-7), "1e-7"),
+        (Number(1e-6), "0.000001"),
+        (Number(0.000123), "0.000123"),
+        (Number(1.5e300), "1.5e+300"),
+        (Number(-2.5e-8), "-2.5e-8"),
+        (Number(5e-324), "5e-324"),
+        (Number(0.1 + 0.2), "0.30000000000000004"),
+        (Number(-0.0), "0"),
+        (Number(f64::NAN), "NaN"),
+        (Number(f64::INFINITY), "Infinity"),
+        (Number(f64::NEG_INFINITY), "-Infinity"),
+        (Bool(true), "1"),
+        (Bool(false), "0"),
+        (Text("J2000"), "J2000"),
     ];
     for (value, expected) in cases {
-        assert_eq!(objects::set_attr_value("Epoch", value), expected);
+        assert_eq!(objects::attr_text(value), expected);
     }
 }
 
 #[test]
 fn a_mapping_attribute_is_set_and_read_by_name() {
-    let mut zoom = objects::zoom_map(2, 2.5).unwrap();
-    zoom.set_attributes(&objects::set_attr_value("Zoom", AttrValue::Number(4.0)))
-        .unwrap();
+    let mut zoom = objects::zoom_map(2.0, 2.5).unwrap();
+    objects::set_attr(zoom.as_mut(), "Zoom", AttrValue::Number(4.0)).unwrap();
     assert_eq!(zoom.get_attribute("Zoom").unwrap(), "4");
     assert_eq!(apply(zoom.as_ref(), &[1.0, 2.0], true), [4.0, 8.0]);
+}
+
+#[test]
+fn set_attr_is_one_assignment_whatever_the_text() {
+    let mut frame = objects::new_frame(2.0, "").unwrap();
+    objects::set_attr(frame.as_mut(), "Title", AttrValue::Text("Sky, Label(2)=y")).unwrap();
+    assert_eq!(frame.get_attribute("Title").unwrap(), "Sky, Label(2)=y");
+    assert!(!frame.test_attribute("Label(2)").unwrap());
+    objects::set_attr(frame.as_mut(), "Title", AttrValue::Text("x, y=1")).unwrap();
+    assert_eq!(frame.get_attribute("Title").unwrap(), "x, y=1");
+}
+
+/// Numbers that are not whole numbers of an unsigned integer type.
+const NOT_COUNTS: [f64; 5] = [1.5, f64::NAN, -1.0, f64::INFINITY, 1e300];
+
+/// Numbers that are not whole numbers of a signed integer type.
+const NOT_WHOLE: [f64; 4] = [1.5, f64::NAN, f64::NEG_INFINITY, -1e300];
+
+#[test]
+fn a_frame_s_axis_count_is_a_whole_number() {
+    for x in NOT_COUNTS {
+        assert!(is_range(objects::new_frame(x, "")), "{x}");
+    }
+}
+
+#[test]
+fn a_mapping_s_coordinate_counts_are_whole_numbers() {
+    for x in NOT_COUNTS {
+        assert!(is_range(objects::unit_map(x)), "unit_map({x})");
+        assert!(is_range(objects::zoom_map(x, 2.0)), "zoom_map({x})");
+        assert!(is_range(objects::matrix_map(x, 1.0, &[1.0])), "nin {x}");
+        assert!(is_range(objects::matrix_map(1.0, x, &[1.0])), "nout {x}");
+    }
+}
+
+#[test]
+fn permmap_entries_are_whole_numbers() {
+    for x in NOT_WHOLE {
+        assert!(is_range(objects::perm_map(&[x], &[1.0], &[])), "inperm {x}");
+        assert!(
+            is_range(objects::perm_map(&[1.0], &[x], &[])),
+            "outperm {x}"
+        );
+    }
+}
+
+#[test]
+fn split_and_pick_axes_are_whole_numbers() {
+    let zoom = objects::zoom_map(2.0, 2.5).unwrap();
+    let sky = objects::sky_frame("").unwrap();
+    for x in NOT_COUNTS {
+        assert!(
+            is_range(objects::map_split(zoom.as_ref(), &[1.0, x])),
+            "{x}"
+        );
+        assert!(is_range(objects::pick_axes(sky.as_ref(), &[x])), "{x}");
+    }
+    // An axis index of 0 asks for a default axis, as in the library.
+    let (frame, _) = objects::pick_axes(sky.as_ref(), &[0.0, 1.0]).unwrap();
+    assert_eq!(frame.naxes(), 2);
 }
