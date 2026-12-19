@@ -36,11 +36,12 @@ export function example(name) {
 }
 
 /**
- * A new Worker, sent the compiled module as the page sends it. `plot` and
- * `project` send a request with the arguments the page gives them and
- * resolve to its reply, structured-cloned as a Worker's reply is.
+ * A new Worker, sent the compiled module as the page sends it. `plot`,
+ * `project` and `webgl` send a request with the arguments the page gives
+ * them and resolve to its reply, structured-cloned as a Worker's reply is.
+ * `globals` adds to the Worker's scope, for what Node lacks.
  */
-export function startWorker() {
+export function startWorker(globals = {}) {
   const pending = new Map();
   let nextId = 0;
   const self = {
@@ -53,7 +54,7 @@ export function startWorker() {
   };
   // The Worker's scope: the module's realm's WebAssembly, so the module
   // posted is a WebAssembly.Module there, and the encoders the package uses.
-  const context = vm.createContext({ self, WebAssembly, TextDecoder, TextEncoder, console });
+  const context = vm.createContext({ self, WebAssembly, TextDecoder, TextEncoder, console, ...globals });
   vm.runInContext(readFileSync(bundle, "utf8"), context, { filename: bundle.pathname });
   self.onmessage({ data: { module } });
   const send = (request) =>
@@ -65,5 +66,6 @@ export function startWorker() {
   return {
     plot: (...args) => send({ args }),
     project: (...args) => send({ project: args }),
+    webgl: (...args) => send({ webgl: args }),
   };
 }

@@ -4,8 +4,8 @@
 #
 # Builds the browser FITS plotter, target/plotter/fits-plotter.html: one file
 # holding the page (web/plotter/), its Worker bundled with the starlink-ast
-# package, the examples and the package's WebAssembly, so it opens from
-# file:// with nothing else.
+# package, its WebGL view, the examples and the package's WebAssembly, so it
+# opens from file:// with nothing else.
 #
 #   tools/build_plotter.sh [--reuse-package] [--test]
 #
@@ -61,6 +61,14 @@ if ! log=$("$esbuild" web/plotter/worker.js --bundle --format=iife \
   exit 1
 fi
 
+# The WebGL view as a classic script defining the global PlotterWebGL, which
+# the page's script uses.
+if ! log=$("$esbuild" web/plotter/webgl.js --bundle --format=iife --global-name=PlotterWebGL \
+  --log-level=warning --outfile="$out/webgl.bundle.js" 2>&1) || [ -n "$log" ]; then
+  echo "$log" >&2
+  echo "build_plotter: esbuild failed or warned" >&2
+  exit 1
+fi
 # The examples as a JSON array of {name, settings, version, header}, read from
 # examples.txt as the C probe reads it.
 python3 - web/plotter/examples.txt "$out/examples.json" <<'EOF'
@@ -119,6 +127,7 @@ parts = {
     "/*@WORKER_BUNDLE@*/": literal((out / "worker.bundle.js").read_text(encoding="utf-8")),
     "/*@EXAMPLES@*/": literal(examples),
     "/*@WASM@*/": base64.b64encode(pathlib.Path("js/dist/wasm/ast_js_bg.wasm").read_bytes()).decode(),
+    "/*@WEBGL_JS@*/": safe("webgl.js", (out / "webgl.bundle.js").read_text(encoding="utf-8"), "script"),
     "/*@PLOTTER_JS@*/": safe("plotter.js", (web / "plotter.js").read_text(encoding="utf-8"), "script"),
 }
 page = (web / "index.html").read_text(encoding="utf-8")

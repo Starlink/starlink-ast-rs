@@ -16,11 +16,13 @@
 //
 // A header whose selected coordinate system has three axes is drawn as a
 // Plot3D instead: its grid is recorded once in a Scene, which a `project`
-// request draws again from any viewpoint.
+// request draws again from any viewpoint. A `webgl` request draws the
+// Plot3D once more through CollectingGrf3D, for the page's WebGL view.
 //
 // The first message carries the compiled module to instantiate, each later
 // one a request, and each request gets one reply. A request with `args`
-// plots a header; one with `project` draws the last 3-D plot's grid again.
+// plots a header; one with `project` draws the last 3-D plot's grid again;
+// one with `webgl` sends the geometry of that grid.
 // An error the library reports, or the page's own checks make, is the
 // output's error, in their words. Anything else thrown is a bug: the reply
 // reports an internal error, and the page replaces the Worker.
@@ -39,6 +41,9 @@ import {
   legibleScale,
   toNative,
 } from "starlink-ast";
+
+import { fontContext, measureEms } from "./webgl.js";
+import { CollectingGrf3D } from "./webgl_grf3d.js";
 
 /** The smallest image side drawn, in pixels. */
 const MIN_SIZE = 16;
@@ -282,34 +287,34 @@ function projectSvg(kept, orbit, zoom, width, height, pageLook) {
 
 /** Frees the objects of a recorded grid. */
 function freeKept(kept) {
-  kept.scene.free();
-  kept.window.free();
-  kept.auto.free();
+  for (const object of [kept.plot, kept.scene, kept.window, kept.auto]) {
+    object?.free();
+  }
 }
 
 /**
  * The grid of a 3-D coordinate system: a Plot3D over the unit cube with the
- * plot box of the pixels, recorded at the legible scale of the cube's
- * automatic window, and the cube's automatic camera. The caller frees it.
+ * plot box of the pixels, its grid recorded at the legible scale of the
+ * cube's automatic window, and the cube's automatic camera. The Plot3D is
+ * kept to draw for WebGL. The caller frees it.
  */
 function record3d(frame, dims, plotSettings) {
   const [n1, n2, n3] = dims.map((n) => n + 0.5);
   const pbox = [0.5, 0.5, 0.5, n1, n2, n3];
   const lbnd = [0, 0, 0];
   const ubnd = [1, 1, 1];
-  return owning((own) => {
-    const plot = own(new Plot3D(frame, [...lbnd, ...ubnd], pbox));
-    plot.set(plotSettings);
+  const kept = { plot: new Plot3D(frame, [...lbnd, ...ubnd], pbox) };
+  try {
+    kept.plot.set(plotSettings);
     const { orbit, window, center } = Orbit.auto(lbnd, ubnd);
-    const kept = { scene: new Scene(legibleScale(window)), window, center, auto: orbit };
-    try {
-      plot.grid(kept.scene);
-    } catch (e) {
-      freeKept(kept);
-      throw e;
-    }
+    Object.assign(kept, { window, center, auto: orbit });
+    kept.scene = new Scene(legibleScale(window));
+    kept.plot.grid(kept.scene);
     return kept;
-  });
+  } catch (e) {
+    freeKept(kept);
+    throw e;
+  }
 }
 
 /** The grid of the last 3-D plot, which `project` draws again, or null. */
@@ -406,6 +411,40 @@ function project(azimuth, elevation, zoom, perspective, width, height, pageLook)
   });
 }
 
+// The height of a character at a text size of 1 that SceneGrf3d records
+// text at: 4 mm, in world units at the scene's scale in mm per world unit.
+const CHARACTER_MM = 4;
+
+/**
+ * The last 3-D plot's grid drawn through CollectingGrf3D, with text measured
+ * in the WebGL view's font on an OffscreenCanvas, as high as the recorded
+ * scene's, so that labels are laid out as in the SVG view; and what the view
+ * looks at it with, as the SVG view's camera does: the automatic window
+ * `[x1, x2, y1, y2]`, the cube's center and the automatic orbit's distance.
+ * `{ text }` or `{ error }`, the text being the geometry.
+ */
+function geometry() {
+  if (last === null) {
+    return { error: "no 3-D scene has been plotted" };
+  }
+  return attempt(() => {
+    const context = fontContext(new OffscreenCanvas(1, 1));
+    const measure = (text, size) => {
+      const m = measureEms(context, text);
+      return { width: m.width * size, ascent: m.ascent * size, descent: m.descent * size };
+    };
+    const grf = new CollectingGrf3D(measure, CHARACTER_MM / legibleScale(last.window));
+    last.plot.grid(grf);
+    const w = last.window;
+    return { ...grf.result(), window: [w.x1, w.x2, w.y1, w.y2], center: last.center, distance: last.auto.distance };
+  });
+}
+
+/** The buffers of `geometry`'s arrays, to transfer rather than copy. */
+function transferables(geometry) {
+  return [geometry.lines, geometry.lineColours, ...Object.values(geometry.marks)].map((a) => a.buffer);
+}
+
 self.onmessage = (event) => {
   const message = event.data;
   if (message.module !== undefined) {
@@ -413,10 +452,17 @@ self.onmessage = (event) => {
     return;
   }
   let reply;
+  let transfer = [];
   try {
     if (message.project !== undefined) {
       const out = project(...message.project);
       reply = { id: message.id, svg: out.text, error: out.error };
+    } else if (message.webgl !== undefined) {
+      const out = geometry();
+      reply = { id: message.id, geometry: out.text, error: out.error };
+      if (out.text !== undefined) {
+        transfer = transferables(out.text);
+      }
     } else {
       const [header, plotSettings, fitschanSettings, width, height, version, pageLook] = message.args;
       // The version character is the first character given, a space when
@@ -446,6 +492,7 @@ self.onmessage = (event) => {
     }
   } catch (e) {
     reply = { id: message.id, internal: String(e) };
+    transfer = [];
   }
-  self.postMessage(reply);
+  self.postMessage(reply, transfer);
 };

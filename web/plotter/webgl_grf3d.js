@@ -8,6 +8,9 @@
 // SceneGrf3d): in the text's own plane, along its baseline and up
 // directions, as a box padded by a tenth of the character height at each
 // end. Only the measurement differs, which is a function the page gives.
+// Each text also has the boxes the library's 3-D backends draw it in when
+// the camera sees it from behind or upside down, for a view that turns
+// without asking the Worker again.
 // The library does this arithmetic in single precision, so every operation
 // here is rounded to single precision with Math.fround, in the library's
 // order: with LogGrf3d's character model as the measure, the boxes are
@@ -44,20 +47,36 @@ function unit(a) {
  * plane. The up direction is formed from the baseline before the baseline
  * is scaled, as the library forms it.
  */
-function textAxes(up, norm) {
+function textAxes(caller, up, norm) {
   const tz = unit(norm);
   if (tz === null) {
-    throw new Error("textExtent: Zero length normal vector supplied.");
+    throw new Error(`${caller}: Zero length normal vector supplied.`);
   }
   const across = vectorProduct(up, tz);
   const tx = unit(across);
   const ty = unit(vectorProduct(tz, across));
   if (tx === null || ty === null) {
     throw new Error(
-      "textExtent: Zero length up-vector supplied (or the up-vector is parallel to the normal vector).",
+      `${caller}: Zero length up-vector supplied (or the up-vector is parallel to the normal vector).`,
     );
   }
   return [tx, ty];
+}
+
+const negate = (v) => v.map((c) => -c);
+
+/** `just` with left and right exchanged. */
+function swapHorizontal(just) {
+  return just[0] + ({ L: "R", R: "L" }[just[1]] ?? just[1]);
+}
+
+/**
+ * `just` for a text turned upside down, as the library's 3-D backends
+ * change it: the baseline and the bottom become the top, and the top the
+ * centre.
+ */
+function swapVertical(just) {
+  return ({ B: "T", M: "T", T: "M" }[just[0]] ?? just[0]) + just[1];
 }
 
 /**
@@ -110,10 +129,20 @@ export class CollectingGrf3D {
     }
   }
 
+  /**
+   * Collects `text` with its boxes. The first is its own; the others are
+   * those the library's 3-D backends draw it in when the camera sees it
+   * from behind, which spins it about its up vector, upside down, which
+   * spins it about its normal, and both: with its baseline, its up vector
+   * or both reversed, and the justification changed so that it keeps its
+   * place.
+   */
   text(text, ref, just, up, norm) {
     if (text === "") {
       return;
     }
+    const [tx, ty] = textAxes("text", up, norm);
+    const upsideDown = swapVertical(just);
     this.#texts.push({
       text,
       ref,
@@ -122,7 +151,12 @@ export class CollectingGrf3D {
       just,
       size: this.#attributes.size.text,
       colour: this.#attributes.colour.text,
-      box: this.#box(text, ref, just, up, norm),
+      boxes: [
+        this.#layout(text, ref, just, tx, ty),
+        this.#layout(text, ref, swapHorizontal(just), negate(tx), ty),
+        this.#layout(text, ref, swapHorizontal(upsideDown), negate(tx), negate(ty)),
+        this.#layout(text, ref, upsideDown, tx, negate(ty)),
+      ],
     });
   }
 
@@ -130,19 +164,19 @@ export class CollectingGrf3D {
     if (text === "") {
       return { x: [0, 0, 0, 0], y: [0, 0, 0, 0], z: [0, 0, 0, 0], baseline: [0, 0, 0] };
     }
-    return this.#box(text, ref, just, up, norm);
+    const [tx, ty] = textAxes("textExtent", up, norm);
+    return this.#layout(text, ref, just, tx, ty);
   }
 
   /**
-   * The box `text` occupies: its corners anticlockwise from the bottom left
-   * as seen from the front of its plane, and the left end of its baseline.
-   * Vertically only the top, centre and baseline are known, so a bottom
-   * justification is the centre.
+   * The box `text` occupies along the unit baseline `tx` and up `ty`: its
+   * corners anticlockwise from the bottom left as seen from the front of
+   * its plane, and the left end of its baseline. Vertically only the top,
+   * centre and baseline are known, so a bottom justification is the centre.
    */
-  #box(text, ref, just, up, norm) {
+  #layout(text, ref, just, tx, ty) {
     const vertical = "TCB".includes(just[0]) ? just[0] : "C";
     const horizontal = just[1];
-    const [tx, ty] = textAxes(up, norm);
 
     const size = this.#textSize();
     const measured = this.#measure(text, size, this.#attributes.font.text);
@@ -210,7 +244,7 @@ export class CollectingGrf3D {
    * What was drawn: each polyline as its segments, end to end, with a
    * colour per vertex; each marker's position, plane normal, type, size and
    * colour; and each text with its arguments, its size and colour, and its
-   * box. The arrays can be transferred to another thread.
+   * boxes. The arrays can be transferred to another thread.
    */
   result() {
     return {

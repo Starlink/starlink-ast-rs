@@ -3,14 +3,17 @@
 
 // The page's collecting 3-D backend. Measuring text as LogGrf3d does, it
 // leads the cube's grid to make the calls LogGrf3d logs for the same grid,
-// and what it collects is what those calls drew.
+// and what it collects is what those calls drew. The Worker sends what it
+// collects from the grid it last plotted.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { FitsChan, Plot3D, initSync } from "../../../js/dist/index.js";
+import { FitsChan, Orbit, Plot3D, initSync, legibleScale } from "../../../js/dist/index.js";
 import { CollectingGrf3D } from "../webgl_grf3d.js";
+import { fontContext, measureEms } from "../webgl.js";
+import { example, startWorker } from "./harness.mjs";
 
 const root = new URL("../../../", import.meta.url);
 initSync(readFileSync(new URL("js/dist/wasm/ast_js_bg.wasm", root)));
@@ -167,10 +170,17 @@ test("the page's 3-D backend collects what the grid drew", () => {
   assert.deepEqual(Array.from(result.lineColours), Array(segments.length / 3).fill(1));
   assert.equal(result.marks.positions.length, 0);
 
-  // Each text with its arguments, its attributes and the box textExtent
-  // gives for it.
+  // Each text with its arguments, its attributes, and its boxes: the one
+  // textExtent gives, then those C's 3-D backends draw it in seen from
+  // behind (its baseline reversed), upside down (its baseline and up
+  // reversed) and both (its up reversed), each with the justification that
+  // keeps it in its place. Reversing an axis is reversing the up vector or
+  // the normal textExtent is given, to the sign of a zero, which JSON drops.
   assert.equal(result.texts.length, logged.texts.length);
   const measure = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_CHAR_HEIGHT);
+  const negate = (v) => v.map((c) => -c);
+  const swapHorizontal = (j) => j[0] + ({ L: "R", R: "L" }[j[1]] ?? j[1]);
+  const swapVertical = (j) => ({ B: "T", M: "T", T: "M" }[j[0]] ?? j[0]) + j[1];
   result.texts.forEach((item, i) => {
     const { text, ref, just, up, norm } = logged.texts[i];
     assert.deepEqual(
@@ -179,7 +189,16 @@ test("the page's 3-D backend collects what the grid drew", () => {
     );
     assert.equal(item.size, 1);
     assert.equal(item.colour, 1);
-    assert.deepEqual(item.box, measure.textExtent(text, ref, just, up, norm));
+    assert.deepEqual(item.boxes[0], measure.textExtent(text, ref, just, up, norm));
+    assert.equal(
+      JSON.stringify(item.boxes),
+      JSON.stringify([
+        measure.textExtent(text, ref, just, up, norm),
+        measure.textExtent(text, ref, swapHorizontal(just), up, negate(norm)),
+        measure.textExtent(text, ref, swapHorizontal(swapVertical(just)), negate(up), norm),
+        measure.textExtent(text, ref, swapVertical(just), negate(up), negate(norm)),
+      ]),
+    );
   });
 });
 
@@ -212,4 +231,65 @@ test("an empty text has an empty box and a text plane needs a normal", () => {
   });
   assert.throws(() => grf.textExtent("x", [0, 0, 0], "CC", [0, 1, 0], [0, 0, 0]), /Zero length normal vector/);
   assert.throws(() => grf.textExtent("x", [0, 0, 0], "CC", [0, 0, 1], [0, 0, 1]), /parallel to the normal/);
+});
+
+/**
+ * An OffscreenCanvas whose 2-D context measures text in the font size set
+ * on it, by LogGrf3d's character model.
+ */
+class MeasuringCanvas {
+  getContext() {
+    return {
+      font: "",
+      measureText(text) {
+        const px = parseFloat(this.font);
+        return {
+          width: encoder.encode(text).length * px * 0.6,
+          fontBoundingBoxAscent: px,
+          fontBoundingBoxDescent: 0.2 * px,
+        };
+      },
+    };
+  }
+}
+
+test("the Worker sends the geometry of the 3-D grid it plotted", async () => {
+  const worker = startWorker({ OffscreenCanvas: MeasuringCanvas });
+  const none = await worker.webgl();
+  assert.equal(none.error, "no 3-D scene has been plotted");
+  assert.equal(none.geometry, undefined);
+
+  const e = example("CUBE");
+  const plotted = await worker.plot(e.header, e.settings, "", 600, 600, e.version, true);
+  assert.equal(plotted.is3d, true);
+  const { geometry } = await worker.webgl();
+
+  // The cube's grid as the page's backend collects it in the unit cube,
+  // with text as high as the recorded scene's.
+  const chan = new FitsChan();
+  chan.putCards(e.header.split("\n").filter((card) => card !== ""));
+  const dims = [1, 2, 3].map((i) => {
+    chan.clear("Card");
+    return chan.getFitsI(`NAXIS${i}`);
+  });
+  chan.clear("Card");
+  const frameSet = chan.read();
+  const plot = new Plot3D(frameSet, [0, 0, 0, 1, 1, 1], [0.5, 0.5, 0.5, ...dims.map((n) => n + 0.5)]);
+  plot.set(e.settings);
+  const auto = Orbit.auto([0, 0, 0], [1, 1, 1]);
+  const context = fontContext(new MeasuringCanvas());
+  const measure = (text, size) => {
+    const m = measureEms(context, text);
+    return { width: m.width * size, ascent: m.ascent * size, descent: m.descent * size };
+  };
+  const grf = new CollectingGrf3D(measure, 4 / legibleScale(auto.window));
+  plot.grid(grf);
+  const expected = grf.result();
+  assert.ok(expected.texts.length > 0);
+  assert.deepEqual(geometry, {
+    ...expected,
+    window: [auto.window.x1, auto.window.x2, auto.window.y1, auto.window.y2],
+    center: auto.center,
+    distance: auto.orbit.distance,
+  });
 });
