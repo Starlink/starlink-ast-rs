@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 // plotter.js, the page's script, run in a node:vm context with stand-ins for
-// the elements of index.html and for the Worker.
+// the elements of index.html, the Worker and the WebGL view.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,6 +17,7 @@ class FakeElement {
     this.textContent = "";
     this.hidden = false;
     this.checked = false;
+    this.style = {};
     this.children = [];
     this.classes = new Set();
     this.listeners = new Map();
@@ -58,7 +59,7 @@ class FakeElement {
 
 const IDS = [
   "example", "header", "plot-settings", "fitschan-settings", "width", "height", "version",
-  "status", "camera", "reset-view", "perspective", "grid", "fits", "ast",
+  "status", "camera", "reset-view", "perspective", "view-svg", "view-webgl", "grid", "fits", "ast",
 ];
 
 /** Resolves once `ready()` is true, checking after each turn of the event loop. */
@@ -72,14 +73,19 @@ async function until(ready) {
   assert.fail("timed out");
 }
 
-test("an internal reply replaces the Worker", async () => {
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+
+/**
+ * plotter.js run with stand-ins: `reply(worker, message)` is a Worker's reply
+ * to a request, or undefined for none. Each Worker and WebGL view the page
+ * makes, every request it posts and every object URL it makes are kept.
+ */
+function loadPage(reply) {
   const elements = Object.fromEntries(IDS.map((id) => [id, new FakeElement(id === "grid" ? "div" : "input")]));
   elements.width.value = "600";
   elements.height.value = "600";
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
-  // Each Worker the page makes: the first replies to its first plot as a
-  // trapped instance does, the others draw.
   const workers = [];
+  const requests = [];
   class FakeWorker {
     constructor(url) {
       this.url = url;
@@ -88,22 +94,45 @@ test("an internal reply replaces the Worker", async () => {
     }
 
     postMessage(message) {
-      if (message.args === undefined) {
+      if (message.module !== undefined) {
         return;
       }
-      const reply =
-        workers.indexOf(this) === 0
-          ? { id: message.id, internal: "RuntimeError: unreachable" }
-          : { id: message.id, svg, fits: "the cards", ast: "the FrameSet", is3d: false, orbit: [] };
+      requests.push(message);
+      const answer = reply(this, message);
+      if (answer === undefined) {
+        return;
+      }
       setTimeout(() => {
         if (!this.terminated) {
-          this.onmessage({ data: reply });
+          this.onmessage({ data: { id: message.id, ...answer } });
         }
       }, 0);
     }
 
     terminate() {
       this.terminated = true;
+    }
+  }
+  const views = [];
+  class FakeWebGLView {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.geometry = null;
+      this.orbits = [];
+      this.disposed = false;
+      views.push(this);
+    }
+
+    setGeometry(geometry) {
+      this.geometry = geometry;
+    }
+
+    setOrbit(orbit) {
+      this.orbits.push(orbit);
+    }
+
+    dispose() {
+      this.disposed = true;
     }
   }
   const blobs = new Map();
@@ -113,6 +142,7 @@ test("an internal reply replaces the Worker", async () => {
       createElement: (tagName) => new FakeElement(tagName),
     },
     Worker: FakeWorker,
+    PlotterWebGL: { WebGLView: FakeWebGLView },
     Blob,
     URL: {
       createObjectURL(blob) {
@@ -127,12 +157,28 @@ test("an internal reply replaces the Worker", async () => {
     performance,
     setTimeout,
     clearTimeout,
+    devicePixelRatio: 2,
     PLOTTER_EXAMPLES: [{ name: "ONE", settings: "", version: " ", header: "SIMPLE  =                    T\n" }],
     // The smallest module: the eight bytes of its header.
     PLOTTER_WASM: "AGFzbQEAAAA=",
     PLOTTER_WORKER: "the bundled Worker script",
   });
   vm.runInContext(readFileSync(new URL("../plotter.js", import.meta.url), "utf8"), context);
+  return { elements, workers, requests, views, blobs };
+}
+
+test("an internal reply replaces the Worker", async () => {
+  // The first Worker replies to its first plot as a trapped instance does,
+  // the others draw.
+  const page = loadPage((worker, message) => {
+    if (message.args === undefined) {
+      return undefined;
+    }
+    return worker === page.workers[0]
+      ? { internal: "RuntimeError: unreachable" }
+      : { svg: SVG, fits: "the cards", ast: "the FrameSet", is3d: false, orbit: [] };
+  });
+  const { elements, workers, blobs } = page;
 
   // The page draws its first example as it loads.
   await until(() => elements.grid.classes.has("error"));
@@ -149,6 +195,72 @@ test("an internal reply replaces the Worker", async () => {
   assert.equal(elements.grid.classes.has("error"), false);
   const img = elements.grid.firstElementChild;
   assert.equal(img.tagName, "IMG");
-  assert.equal(await blobs.get(img.src).text(), svg);
+  assert.equal(await blobs.get(img.src).text(), SVG);
   assert.equal(elements.ast.textContent, "the FrameSet");
+});
+
+test("the WebGL switch asks for geometry once", async () => {
+  // A 3-D grid, its geometry, and an SVG for each projection.
+  const geometry = {
+    lines: Float32Array.of(0, 0, 0, 1, 1, 1),
+    lineColours: Float32Array.of(1, 1),
+    marks: {
+      positions: new Float32Array(0),
+      norms: new Float32Array(0),
+      types: new Int32Array(0),
+      sizes: new Float32Array(0),
+      colours: new Float32Array(0),
+    },
+    texts: [],
+    window: [-1, 1, -2, 2],
+    center: [0.5, 0.5, 0.5],
+    distance: 3,
+  };
+  const { elements, requests, views } = loadPage((worker, message) => {
+    if (message.args !== undefined) {
+      return { svg: SVG, fits: "the cards", ast: "the FrameSet", is3d: true, orbit: [30, 20, 1, 1] };
+    }
+    if (message.webgl !== undefined) {
+      return { geometry };
+    }
+    return { svg: SVG };
+  });
+  await until(() => elements.fits.textContent === "the cards");
+  assert.equal(elements.camera.hidden, false);
+  assert.equal(elements["view-svg"].checked, true);
+  assert.equal(requests.length, 1);
+
+  elements["view-webgl"].checked = true;
+  elements["view-webgl"].dispatch("change");
+  await until(() => views.length === 1 && views[0].geometry !== null);
+  assert.equal(requests.length, 2);
+  assert.ok(Array.isArray(requests[1].webgl));
+  const view = views[0];
+  assert.equal(view.geometry, geometry);
+  assert.equal(elements.grid.firstElementChild, view.canvas);
+  // The canvas is the window's aspect, letterboxed in 600 by 600 pixels,
+  // at the device's pixel ratio.
+  assert.equal(view.canvas.style.width, "300px");
+  assert.deepEqual([view.canvas.width, view.canvas.height], [600, 1200]);
+  assert.deepEqual({ ...view.orbits.at(-1) }, { azimuth: 30, elevation: 20, zoom: 1, perspective: true });
+
+  // Turning the view is the view's own work: no request reaches the Worker.
+  const event = (x, y) => ({ button: 0, pointerId: 1, clientX: x, clientY: y, preventDefault() {} });
+  elements.grid.dispatch("pointerdown", event(100, 100));
+  for (let i = 1; i <= 10; i++) {
+    elements.grid.dispatch("pointermove", event(100 + 2 * i, 100 + i));
+  }
+  elements.grid.dispatch("pointerup", event(120, 110));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(requests.length, 2);
+  assert.deepEqual({ ...view.orbits.at(-1) }, { azimuth: 20, elevation: 25, zoom: 1, perspective: true });
+
+  // Back to SVG: the view turned is projected once, and the WebGL view goes
+  // when the SVG shows.
+  elements["view-svg"].checked = true;
+  elements["view-svg"].dispatch("change");
+  await until(() => elements.grid.firstElementChild?.tagName === "IMG");
+  assert.equal(requests.length, 3);
+  assert.deepEqual([...requests[2].project.slice(0, 4)], [20, 25, 1, true]);
+  assert.equal(view.disposed, true);
 });

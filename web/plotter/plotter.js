@@ -16,6 +16,11 @@
 // controls then show, and a drag on the grid, the wheel, the Perspective
 // box, Reset view or a double-click asks the Worker to project that scene
 // again from the new viewpoint, without reading the header again.
+//
+// A 3-D grid can also be shown in WebGL (PlotterWebGL, webgl.js bundled by
+// the build). The Worker then draws the grid once more, collecting its
+// lines and texts, and the page turns that geometry on the GPU: the camera
+// controls then send the Worker nothing.
 
 'use strict';
 
@@ -48,6 +53,9 @@
   let projectInFlight = null; // the projection the Worker is doing: { id }
   let projectQueued = false; // whether view.current changed since it was asked for
   let drag = null; // the pointer turning the grid: { pointerId, x, y }
+  let mode = 'svg'; // how a 3-D grid is shown: 'svg' or 'webgl'
+  let webgl = null; // the WebGL view: { view, canvas, shown }, or null
+  let geometryInFlight = null; // the geometry the Worker is collecting: { id }
 
   function wasmBytes() {
     const text = atob(PLOTTER_WASM);
@@ -82,9 +90,18 @@
     el.textContent = error !== undefined ? error : text;
   }
 
+  // Frees the WebGL view, removing its canvas if it is shown.
+  function dropWebGL() {
+    if (webgl === null) return;
+    webgl.view.dispose();
+    if (webgl.shown) $('grid').replaceChildren();
+    webgl = null;
+  }
+
   // An image already shown is given the new SVG rather than replaced, so a
   // grid being turned keeps showing until its next view has loaded.
   function showGrid(svg, error) {
+    dropWebGL();
     const el = $('grid');
     const old = svgUrl;
     svgUrl = null;
@@ -123,6 +140,7 @@
   function dropView() {
     view = null;
     projectInFlight = null;
+    geometryInFlight = null;
     projectQueued = false;
     drag = null;
   }
@@ -130,6 +148,7 @@
   // The grid shown is not one the camera controls can turn.
   function endView() {
     dropView();
+    dropWebGL();
     $('camera').hidden = true;
     $('grid').classList.remove('orbit');
   }
@@ -139,6 +158,111 @@
     $('perspective').checked = orbit[3] !== 0;
     $('camera').hidden = false;
     $('grid').classList.add('orbit');
+    showMode();
+    if (mode === 'webgl') startWebGL();
+  }
+
+  function showMode() {
+    $('view-svg').checked = mode === 'svg';
+    $('view-webgl').checked = mode === 'webgl';
+  }
+
+  // The orbit of view.current, as the WebGL view takes it.
+  function currentOrbit() {
+    const [azimuth, elevation, zoom, perspective] = view.current;
+    return { azimuth, elevation, zoom, perspective: perspective !== 0 };
+  }
+
+  // The WebGL view, made with its canvas if there is none; null, back in
+  // SVG, when the browser gives no WebGL.
+  function ensureWebGL() {
+    if (webgl === null) {
+      const canvas = document.createElement('canvas');
+      try {
+        webgl = { view: new PlotterWebGL.WebGLView(canvas), canvas, shown: false };
+      } catch (e) {
+        mode = 'svg';
+        showMode();
+        $('status').textContent = `WebGL is not available: ${e.message}.`;
+        return null;
+      }
+    }
+    return webgl;
+  }
+
+  // Asks the Worker for the geometry of the grid shown, once.
+  function startWebGL() {
+    if (view === null || worker === null || geometryInFlight !== null) return;
+    if (ensureWebGL() === null) return;
+    const id = ++nextId;
+    geometryInFlight = { id };
+    worker.postMessage({ id, webgl: [] });
+  }
+
+  // The size, in pixels, of the largest box of the aspect ratio of window
+  // [x1, x2, y1, y2] that fits in the Width and Height asked for, as the
+  // SVG view letterboxes.
+  function letterbox(window) {
+    const fit = (id) => {
+      const n = pixels(id);
+      return Number.isFinite(n) ? Math.min(4096, Math.max(16, Math.round(n))) : 600;
+    };
+    const [width, height] = [fit('width'), fit('height')];
+    const [x1, x2, y1, y2] = window;
+    const aspect = Math.abs((x2 - x1) / (y2 - y1));
+    const [w, h] =
+      width > aspect * height ? [Math.round(aspect * height), height] : [width, Math.round(width / aspect)];
+    return [Math.min(width, Math.max(1, w)), Math.min(height, Math.max(1, h))];
+  }
+
+  function onGeometryReply(reply) {
+    geometryInFlight = null;
+    if (reply.internal !== undefined) {
+      stopWorker();
+      endView();
+      showGrid(undefined, `Internal error: the plotter stopped on this view; this is a bug.\n${reply.internal}`);
+      return;
+    }
+    if (reply.error !== undefined) {
+      mode = 'svg';
+      showMode();
+      $('status').textContent = `The grid could not be drawn in WebGL: ${reply.error}`;
+      return;
+    }
+    if (mode !== 'webgl' || ensureWebGL() === null) return;
+    const { canvas, view: gl } = webgl;
+    const [width, height] = letterbox(reply.geometry.window);
+    // The height follows from the canvas's own aspect ratio, so a narrow
+    // panel shrinks the view without stretching it.
+    canvas.style.width = `${width}px`;
+    canvas.width = Math.round(width * devicePixelRatio);
+    canvas.height = Math.round(height * devicePixelRatio);
+    const el = $('grid');
+    el.classList.remove('error');
+    el.replaceChildren(canvas);
+    webgl.shown = true;
+    if (svgUrl !== null) URL.revokeObjectURL(svgUrl);
+    svgUrl = null;
+    gl.setGeometry(reply.geometry);
+    gl.setOrbit(currentOrbit());
+  }
+
+  // Shows view.current: turns the WebGL view, or asks the Worker for an SVG.
+  function viewChanged() {
+    if (mode === 'webgl') {
+      if (webgl !== null) webgl.view.setOrbit(currentOrbit());
+      return;
+    }
+    project();
+  }
+
+  function setMode(next) {
+    if (next === mode) return;
+    mode = next;
+    showMode();
+    if (view === null) return;
+    if (mode === 'webgl') startWebGL();
+    else project();
   }
 
   // Asks the Worker to draw the kept scene from view.current. At most one
@@ -162,6 +286,11 @@
 
   function onProjectReply(reply) {
     projectInFlight = null;
+    if (reply.internal === undefined && mode === 'webgl') {
+      // Asked for before the switch to WebGL, which shows the grid now.
+      projectQueued = false;
+      return;
+    }
     if (reply.internal !== undefined) {
       // The trapped instance is unusable: the next redraw makes a new one.
       stopWorker();
@@ -186,6 +315,7 @@
     if (
       reply.internal !== undefined &&
       !(projectInFlight !== null && reply.id === projectInFlight.id) &&
+      !(geometryInFlight !== null && reply.id === geometryInFlight.id) &&
       !(inFlight !== null && reply.id === inFlight.id)
     ) {
       failDraw(`Internal error: the plotter stopped; this is a bug.\n${reply.internal}`);
@@ -193,6 +323,10 @@
     }
     if (projectInFlight !== null && reply.id === projectInFlight.id) {
       onProjectReply(reply);
+      return;
+    }
+    if (geometryInFlight !== null && reply.id === geometryInFlight.id) {
+      onGeometryReply(reply);
       return;
     }
     if (inFlight === null || reply.id !== inFlight.id) return;
@@ -285,7 +419,7 @@
     // Dragging right lowers the azimuth; dragging down raises the eye.
     view.current[0] -= DEGREES_PER_PIXEL * dx;
     view.current[1] = clamp(view.current[1] + DEGREES_PER_PIXEL * dy, MIN_ELEVATION, MAX_ELEVATION);
-    project();
+    viewChanged();
   });
   const endDrag = (event) => {
     if (drag !== null && event.pointerId === drag.pointerId) drag = null;
@@ -302,7 +436,7 @@
       // smoothly.
       const factor = Math.pow(ZOOM_STEP, -event.deltaY / POINTS_PER_ZOOM_STEP);
       view.current[2] = clamp(view.current[2] * factor, MIN_ZOOM, MAX_ZOOM);
-      project();
+      viewChanged();
     },
     { passive: false },
   );
@@ -310,14 +444,21 @@
     if (view === null) return;
     view.current = view.auto.slice();
     $('perspective').checked = view.current[3] !== 0;
-    project();
+    viewChanged();
   }
   grid.addEventListener('dblclick', resetView);
   $('reset-view').addEventListener('click', resetView);
   $('perspective').addEventListener('change', () => {
     if (view === null) return;
     view.current[3] = $('perspective').checked ? 1 : 0;
-    project();
+    viewChanged();
+  });
+
+  $('view-svg').addEventListener('change', () => {
+    if ($('view-svg').checked) setMode('svg');
+  });
+  $('view-webgl').addEventListener('change', () => {
+    if ($('view-webgl').checked) setMode('webgl');
   });
 
   function schedule() {

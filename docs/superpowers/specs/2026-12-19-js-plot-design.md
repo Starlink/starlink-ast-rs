@@ -449,3 +449,19 @@ The package's spec gets a pointer from §11 to this document; the plotter's spec
 - **The page's own messages format numbers as JavaScript does:** an absurd size of infinity reads `Infinity` where the Rust plotter wrote `inf`, and `-0` reads `0`; every size the tests give reads as before.
 - **The comparison keeps every test of `test_plotter.rs`,** and takes two checks from the deleted smoke test: a date axis, whose tick spacing reads the clock, and two requests in flight answered each with its own id.
 - **Checked in a browser:** headless Chrome opening the page from `file://` draws all nine examples, shows the camera controls for the cube, and draws the cube again when it is dragged.
+
+### Stage 5: `u/timj/js-api-9-webgl`
+
+- **`CollectingGrf3D` measures in character heights.**
+  Its measuring function gives a text's width, ascent and descent in character heights, and its second argument is the character height in world units, so its boxes follow `model3d.rs`'s single-precision arithmetic in its order, the scale in mm per world unit becoming world units per character height.
+  With `LogGrf3d`'s character model every value differs from `LogGrf3d`'s by a power of two, so the boxes are `LogGrf3d`'s to the bit; the page measures in ems of the browser's sans-serif font.
+- **Each collected text carries four boxes.**
+  The library's 3-D backends flip a text the camera sees from behind or upside down at drawing time (C's `getTextAxes` in `grf3d_pgplot.c` and `FlipTextAxes` in `grf3d_log.c`, `project.rs` in the port), so the Worker lays out the text's own box and the three flipped ones, and the WebGL view picks one per text as it turns.
+  Without them, labels on the faces turned away from the automatic camera read mirrored.
+- **The Worker keeps the `Plot3D`** with the recorded scene, and draws it again for a `webgl` request; the reply transfers its arrays and adds the automatic window, the cube's center and the orbit's distance, from which the view builds the SVG view's camera on the GPU.
+- **`webgl.js` is bundled as the global `PlotterWebGL`,** so `plotter.js` stays a classic script that the page test runs with a stand-in view.
+- **Text is drawn from a mipmapped texture read one level sharper than the filter picks,** and the canvas is opaque: without either, the small labels of the automatic view showed dim.
+  Lines are one device pixel wide; wide lines as triangles were not built.
+- **The page is 12.38 MB** (12,376,875 bytes); the WebGL view's bundle is 15 KB.
+- **Checked in headless Chrome** with software WebGL: at the automatic orbit and after a drag, the WebGL view shows the cube's lines where the SVG view does, with every label reading left to right.
+  Safari and Firefox are not checked.
