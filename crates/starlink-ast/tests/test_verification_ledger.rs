@@ -342,12 +342,13 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          The self-check fails when the crate stops panicking",
     ),
     (
-        "../../ast-plotter-wasm/tests/test_plotter.rs",
+        "../../../web/plotter/test/compare.test.mjs",
         "PLOTTER_EXCLUDED",
         3,
-        "outputs of the FITS plotter that differ from fplottest.f run on the C \
-         library: SOLAR's heliographic rotation MatrixMap has an inverse 1 to 2 \
-         ULP from C's (3 cases). exclusions_still_differ fails when one matches C",
+        "outputs of the browser FITS plotter that differ from fplottest.f run on \
+         the C library: SOLAR's heliographic rotation MatrixMap has an inverse 1 \
+         to 2 ULP from C's (3 cases). \"exclusions still differ\" fails when one \
+         matches C",
     ),
     (
         "test_grf.rs",
@@ -969,17 +970,19 @@ fn manifest_relaxations() -> Vec<(&'static str, usize, &'static str)> {
     ]
 }
 
-/// Count the entries in a `const NAME: &[...] = &[ ... ];` slice literal.
+/// Count the entries in a `const NAME: &[...] = &[ ... ];` slice literal, or
+/// in a JavaScript `const NAME = [ ... ];` array literal.
 ///
 /// Top-level items are counted whatever their shape, so a flat `&[&str]` list
 /// counts the same as a list of tuples.
 fn count_entries(src: &str, name: &str) -> Option<usize> {
     let decl = src.find(&format!("const {name}"))?;
-    // The `=` ends the type annotation, and the slice literal opens after it.
-    // Located in two steps rather than by matching `= &[`, because rustfmt puts
-    // a newline between the two whenever the declaration is long enough.
+    // The `=` ends the type annotation, and the literal opens at the first `[`
+    // after it, `&[` in Rust. Located in two steps rather than by matching
+    // `= &[`, because rustfmt puts a newline between the two whenever the
+    // declaration is long enough.
     let eq = src[decl..].find('=')? + decl;
-    let open = src[eq..].find("&[")? + eq + 1;
+    let open = src[eq..].find('[')? + eq;
     let bytes = src.as_bytes();
     let (mut depth, mut i) = (0usize, open);
     let mut items = 0usize;
@@ -1078,28 +1081,32 @@ fn every_relaxation_is_the_size_the_ledger_says() {
 }
 
 /// Every test source the scan reads, with the name a `LEDGER` entry uses for
-/// it: this crate's top-level tests by file name, and the transform oracle
-/// tests of `ast-oracle-tests` and `ast-bench` by their path from here.
+/// it: this crate's top-level tests by file name, the transform oracle tests
+/// of `ast-oracle-tests` and `ast-bench`, and the browser plotter's Node
+/// tests, by their path from here.
 fn scanned_test_files() -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
-    for (dir, prefix) in [
-        (tests_dir(), ""),
+    for (dir, prefix, extension) in [
+        (tests_dir(), "", "rs"),
         (
             tests_dir().join("../../ast-oracle-tests/tests"),
             "../../ast-oracle-tests/tests/",
+            "rs",
         ),
         (
             tests_dir().join("../../ast-bench/tests"),
             "../../ast-bench/tests/",
+            "rs",
         ),
         (
-            tests_dir().join("../../ast-plotter-wasm/tests"),
-            "../../ast-plotter-wasm/tests/",
+            tests_dir().join("../../../web/plotter/test"),
+            "../../../web/plotter/test/",
+            "mjs",
         ),
     ] {
         for entry in std::fs::read_dir(&dir).expect("tests dir readable") {
             let path = entry.expect("dir entry").path();
-            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            if path.extension().and_then(|e| e.to_str()) != Some(extension) {
                 continue;
             }
             let name = path.file_name().unwrap().to_str().unwrap();

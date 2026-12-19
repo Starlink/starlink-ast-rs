@@ -16,7 +16,6 @@ ignore:
   - "crates/ast-ffi-tests"
   - "crates/ast-oracle-tests"
   - "crates/ast-plot-demo"
-  - "crates/ast-plotter-wasm"
   - "crates/ast-plugins"
   - "crates/audit-tools"
   - "crates/starlink-ast-capi"
