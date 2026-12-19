@@ -789,6 +789,29 @@ impl Plot3D {
         self.update_plots()
     }
 
+    /// Merge the Frames of `other` into the Plot3D, as
+    /// [`FrameSet::add_frameset`] does, and bring the inner Plots up to date
+    /// with the current Frame of `other`, which becomes the current Frame.
+    ///
+    /// # Errors
+    ///
+    /// - As for [`FrameSet::add_frameset`].
+    /// - As for [`set_current`](Plot3D::set_current), on the new current
+    ///   Frame; the Frames are merged all the same.
+    #[doc(alias = "astAddFrame")]
+    // C: neither Plot3D nor Plot overrides AddFrame. The FrameSet branch of
+    // frameset.c's AddFrame ends with astSetCurrent through the vtab, which
+    // is Plot3D's SetCurrent and so runs UpdatePlots.
+    pub fn add_frameset(
+        &mut self,
+        anchor: FrameRef,
+        map: DynMapping,
+        other: FrameSet,
+    ) -> AstResult<()> {
+        self.plot.add_frameset(anchor, map, other)?;
+        self.update_plots()
+    }
+
     /// Remove a Frame, as [`FrameSet::remove_frame`] does.
     ///
     /// The pixel Frame ([`pix_frame`](Plot3D::pix_frame)), which defines the
@@ -1272,6 +1295,24 @@ mod tests {
                 Box::new(perm),
                 Box::new(basic(3, "PERM")),
             )
+        } else if op == "add_frameset" {
+            // A FrameSet of a 3-D Frame and a Galactic sky with a 1-D Frame,
+            // merged through a UnitMap from the current Frame; its current
+            // Frame, the sky, becomes current.
+            let mut other = FrameSet::new(Box::new(basic(3, "MERGED")));
+            let sky = CmpFrame::new(
+                Box::new(crate::frames::SkyFrame::new(
+                    crate::frames::SkySystem::Galactic,
+                )),
+                Box::new(basic(1, "EXTRA")),
+            )
+            .unwrap();
+            other.add_frame(
+                FrameRef::Base,
+                Box::new(UnitMap::new(3).unwrap()),
+                Box::new(sky),
+            )?;
+            p3d.add_frameset(FrameRef::Current, Box::new(UnitMap::new(3).unwrap()), other)
         } else if let Some(perm) = op.strip_prefix("perm_axes:") {
             let perm: Vec<usize> = perm.split(',').map(|a| a.parse().unwrap()).collect();
             Frame::perm_axes(p3d, &perm)
