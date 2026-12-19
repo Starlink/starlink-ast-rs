@@ -153,6 +153,13 @@ export interface SvgOptions {
   equalAspect?: boolean;
   /** Whether a Plot may hand the backend any Unicode character, such as the minus sign U+2212. False unless given. */
   unicode?: boolean;
+  /**
+   * Whether positions are written to a hundredth of a pixel rather than
+   * rounded to whole pixels, so that curves and slanted lines are drawn
+   * smooth. False unless given, as the C library's logging backend rounds
+   * them.
+   */
+  subpixel?: boolean;
 }
 /** The box enclosing what a Plot's last drawing method drew, in graphics coordinates. */
 export interface BoundingBox {
@@ -607,7 +614,9 @@ fn property(options: &JsValue, name: &str) -> Result<Option<JsValue>, JsValue> {
 /// for the defaults.
 fn svg_options_arg(options: &JsValue) -> Result<starlink_ast::grf::SvgOptions, JsValue> {
     if options.is_undefined() {
-        return Ok(crate::plot::svg_options(None, None, None, None, None)?);
+        return Ok(crate::plot::svg_options(
+            None, None, None, None, None, None,
+        )?);
     }
     if !options.is_object() {
         return Err(type_error("options must be an object".to_string()));
@@ -634,6 +643,7 @@ fn svg_options_arg(options: &JsValue) -> Result<starlink_ast::grf::SvgOptions, J
         boolean("eraseUnderText")?,
         boolean("equalAspect")?,
         boolean("unicode")?,
+        boolean("subpixel")?,
     )?)
 }
 

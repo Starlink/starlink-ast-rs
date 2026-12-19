@@ -84,22 +84,25 @@ fn text_takes_an_up_vector_and_a_justification_code() {
 
 #[test]
 fn svg_options_default_and_check_the_size() {
-    let options = svg_options(None, None, None, None, None).unwrap();
+    let options = svg_options(None, None, None, None, None, None).unwrap();
     assert_eq!((options.width, options.height), (720, 540));
-    assert!(options.erase_under_text);
+    assert!(options.erase_under_text && !options.subpixel);
     let options = svg_options(
         Some(600.0),
         Some(400.0),
         Some(false),
         Some(true),
         Some(true),
+        Some(true),
     )
     .unwrap();
     assert_eq!((options.width, options.height), (600, 400));
-    assert!(!options.erase_under_text && options.equal_aspect && options.unicode);
+    assert!(
+        !options.erase_under_text && options.equal_aspect && options.unicode && options.subpixel
+    );
     for bad in [0.0, 1.5, -1.0, f64::NAN, 5e9] {
         assert!(
-            is_range(svg_options(Some(bad), None, None, None, None)),
+            is_range(svg_options(Some(bad), None, None, None, None, None)),
             "{bad}"
         );
     }
