@@ -67,6 +67,8 @@ export {
   fromNative,
   toNative,
 } from "./wasm/ast_js.js";
+export { CanvasGrf } from "./canvas.js";
+export type { CanvasGrfOptions } from "./canvas.js";
 export type {
   BoundingBox,
   ColumnData,
