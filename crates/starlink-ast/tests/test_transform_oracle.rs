@@ -27,6 +27,9 @@ use starlink_ast::frames::{Frame, FrameRef};
 
 use starlink_ast::mappings::Mapping;
 
+/// Exact section count across the three committed transform oracles.
+const EXPECTED_ORACLE_SECTION_COUNT: usize = 2504;
+
 /// Golden tolerance: live outputs vs recorded oracle values. Wide enough to
 /// absorb cross-architecture libm differences (~5e-9 near singularities)
 /// while still catching real algorithmic change (>= ~1e-6 relative).
@@ -406,7 +409,7 @@ mod parse_tests {
             let text = std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
             total += parse_oracle(&text).expect("committed oracle parses").len();
         }
-        assert_eq!(total, 2504);
+        assert_eq!(total, EXPECTED_ORACLE_SECTION_COUNT);
     }
 }
 
@@ -2563,7 +2566,7 @@ fn deferred_fixtures_still_fail_to_load() {
 }
 
 /// Regression gate over every oracle section the `.head` and SlaMap gates do
-/// not cover — the simplify corpus, which is the bulk of the 2265 sections.
+/// not cover — the simplify corpus, which contains most of the sections.
 ///
 /// Without this the majority of the corpus was read only by
 /// `transform_oracle_report`, which is `#[ignore]` and does not assert, so a
@@ -2684,7 +2687,10 @@ fn every_oracle_section_is_gated() {
         ungated.is_empty(),
         "oracle sections covered by no gate:\n{ungated:?}",
     );
-    assert_eq!(total, 2504, "gates must span every section");
+    assert_eq!(
+        total, EXPECTED_ORACLE_SECTION_COUNT,
+        "gates must span every section"
+    );
 }
 
 /// Fixtures the generator scans that have no oracle section, each with its
@@ -2988,7 +2994,11 @@ fn transform_oracle_report() {
         let text = std::fs::read_to_string(format!("{dir}/{name}")).expect("oracle present");
         reports.extend(run_oracle(&text, &ov));
     }
-    assert_eq!(reports.len(), 2265, "harness must cover every section");
+    assert_eq!(
+        reports.len(),
+        EXPECTED_ORACLE_SECTION_COUNT,
+        "harness must cover every section"
+    );
     let out = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../target/transform_oracle_report.json"
