@@ -468,7 +468,8 @@ fn computed() -> Vec<(&'static str, String)> {
     // As the page draws the CUBE example, whose cards are the cube's and
     // whose Plot settings are empty: the scene seen by the automatic camera
     // on the largest page of the window's aspect within 600 by 600 pixels,
-    // with minus signs as U+2212 and text over a box the SVG clears.
+    // with minus signs as U+2212, text over a box the SVG clears, and
+    // positions to a hundredth of a pixel.
     let aspect = f64::from((window.x2() - window.x1()) / (window.y2() - window.y1())).abs();
     let (width, height) = if 600.0 > aspect * 600.0 {
         ((aspect * 600.0).round(), 600.0)
@@ -482,6 +483,7 @@ fn computed() -> Vec<(&'static str, String)> {
     options.erase_under_text = true;
     options.equal_aspect = false;
     options.unicode = true;
+    options.subpixel = true;
     let mut plotter_svg = SvgGrf::new(Vec::new(), options).unwrap();
     project.page_width = width;
     project.page_height = height;
