@@ -5,9 +5,14 @@
 # Builds the starlink-ast npm package in js/: the ast-js crate compiled to
 # WebAssembly, its wasm-bindgen glue, and the TypeScript layer, into js/dist.
 #
-#   tools/build_js.sh [--test] [--require-wasm-opt] [--check-size]
+#   tools/build_js.sh [--test] [--typecheck] [--require-wasm-opt] [--check-size]
 #
-#   --test              run the package's Node tests afterwards
+#   --test              run the package's Node tests and its readout
+#                       benchmark afterwards
+#   --typecheck         type-check the TypeScript layer and the examples of
+#                       js/README.md, with the compiler TSC names when it is
+#                       set (TypeScript 6.0, the minimum, for one) and the
+#                       package's own otherwise
 #   --require-wasm-opt  fail when wasm-opt is not installed, rather than
 #                       leave the module unoptimized
 #   --check-size        fail when the module is over 9 MB
@@ -17,19 +22,28 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 test=0
+typecheck=0
 require_wasm_opt=0
 check_size=0
 for arg in "$@"; do
   case "$arg" in
     --test) test=1 ;;
+    --typecheck) typecheck=1 ;;
     --require-wasm-opt) require_wasm_opt=1 ;;
     --check-size) check_size=1 ;;
     *)
-      echo "usage: $0 [--test] [--require-wasm-opt] [--check-size]" >&2
+      echo "usage: $0 [--test] [--typecheck] [--require-wasm-opt] [--check-size]" >&2
       exit 2
       ;;
   esac
 done
+
+# The README records the crate version the package is built from.
+crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/starlink-ast/Cargo.toml)
+if ! grep -q "at crate version $crate when this release was made" js/README.md; then
+  echo "js/README.md does not give the starlink-ast crate's version, $crate" >&2
+  exit 1
+fi
 
 # Rustup's cargo, because a Homebrew rustc earlier on PATH has no wasm32
 # standard library; cargo install puts wasm-bindgen in CARGO_HOME.
@@ -108,6 +122,14 @@ if [ "$check_size" = 1 ] && [ "$size" -gt 9000000 ]; then
   exit 1
 fi
 
+if [ "$typecheck" = 1 ]; then
+  python3 tools/extract_readme_examples.py
+  checker=${TSC:-$tsc}
+  echo "type-checking with TypeScript $("$checker" --version | awk '{print $NF}')"
+  "$checker" --noEmit -p js/tsconfig.test.json
+fi
+
 if [ "$test" = 1 ]; then
   node --test js/test/
+  node js/bench/readout.mjs
 fi
