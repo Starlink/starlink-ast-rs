@@ -316,7 +316,7 @@ A Node test runs it through a `CanvasGrf` on a recording stand-in for a 2-D cont
 - `new Plot`, `set` with the Plot settings, `grid` through an `SvgGrf` with the options `ast-plotter-wasm` passes today: the page's width and height, `equalAspect` and `unicode` both from its page-look switch, and `eraseUnderText` left at its default.
 
 A `NAXISn` card whose value is not an integer makes `getFitsI` throw; that error fails every output, in AST's words, as a failed read does, with no fallback to 100.
-The C probe does the same with `astGetFitsI`'s error, so the two agree, and a case with a malformed `NAXIS1` joins the fixtures to show it.
+The C probe does the same with `astGetFitsI`'s error, so the two agree, and the fixtures' `string_naxis1` case, a string `NAXIS1`, shows it.
 
 A 3-D current Frame draws a `Plot3D` over the unit cube into a `Scene` at `legibleScale` of the automatic window, and projects it through `Orbit` and `SvgGrf` as the page does now, the letterboxing and the zoom and elevation limits in the page's JavaScript.
 Each output reports its own error in AST's words, as now.
@@ -434,3 +434,11 @@ The package's spec gets a pointer from §11 to this document; the plotter's spec
 - **A 2-D backend handed to a Plot3D** has the 3-D interface's method names, so it passes the check before drawing and is stopped by the first answer of the wrong shape, a `TypeError` naming `charHeight`.
 - **A Scene drawn into while it is projected,** by a JavaScript backend of the projection, throws an `Error` naming the Scene rather than trapping the module.
 - **Camera, Window and Orbit hold `f32` values,** as the Rust types do: `orbit.withAzimuth(a).azimuth` is `Math.fround(a)`.
+
+### Stage 4: `u/timj/js-api-8-plotter`
+
+- **`NAXISn` through `astGetFitsI`** changes only `string_naxis1`'s outputs: its error is now `astGetFitsI`'s, where it was the later failure of the read in `astGetFitsF`.
+  No example's outputs change.
+- **The fixtures are older than the C pin.** They were captured at `51123135`; at the pin `f0b825e2` (2026-12-11) the C library draws `cobe.svg` differently, with the old probe as with the new, while the port still matches the capture.
+  The pin move brought C's warning fixes, among them `plot.c`'s `refval` given an initial `AST__BAD`.
+  This stage keeps the capture: regenerating `cobe.svg` belongs to the change that ports whatever C behaviour changed.

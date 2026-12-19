@@ -115,20 +115,12 @@ fn all(message: String) -> PlotResult {
     }
 }
 
-/// `NAXISn` as `fplottest.f` reads it: the integer at the start of the
-/// card's value field, or 100 if the keyword is absent or holds none.
+/// `NAXISn`, the keyword's value as an integer read from the first card, or
+/// 100 if the keyword is absent; a value that is not an integer is the
+/// library's error.
 fn naxis(fc: &mut FitsChan, key: &str) -> Result<i32, AstError> {
     fc.clear_card()?;
-    let Some(card) = fc.find_fits(key, true)? else {
-        return Ok(100);
-    };
-    let value = card.get(10..).unwrap_or("").trim_start();
-    let digits = value
-        .char_indices()
-        .take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && (c == '+' || c == '-')))
-        .last()
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    Ok(value[..digits].parse().unwrap_or(100))
+    Ok(fc.get_fits_i(Some(key))?.unwrap_or(100))
 }
 
 /// Reads the header: the FitsChan after the read, the object read and the
