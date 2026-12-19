@@ -335,4 +335,5 @@ test("a Worker that cannot measure text says so", async () => {
   assert.equal(reply.internal, undefined);
   assert.equal(reply.geometry, undefined);
   assert.match(reply.error, /OffscreenCanvas/);
+  assert.equal(reply.unsupported, true);
 });

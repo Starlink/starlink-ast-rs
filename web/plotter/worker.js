@@ -18,17 +18,21 @@
 // Plot3D instead: its grid is recorded once in a Scene, which a `project`
 // request draws again from any viewpoint. A `webgl` request draws the
 // Plot3D once more through CollectingGrf3D, for the page's WebGL view.
+// A `canvas` request draws the last grid, of either kind, through the
+// package's CanvasGrf on an OffscreenCanvas, for the page's Canvas view.
 //
 // The first message carries the compiled module to instantiate, each later
 // one a request, and each request gets one reply. A request with `args`
 // plots a header; one with `project` draws the last 3-D plot's grid again;
-// one with `webgl` sends the geometry of that grid.
+// one with `webgl` sends the geometry of that grid; one with `canvas` sends
+// a bitmap of the last grid.
 // An error the library reports, or the page's own checks make, is the
 // output's error, in their words. Anything else thrown is a bug: the reply
 // reports an internal error, and the page replaces the Worker.
 
 import {
   AstError,
+  CanvasGrf,
   FitsChan,
   Frame,
   FrameSet,
@@ -42,7 +46,7 @@ import {
   toNative,
 } from "starlink-ast";
 
-import { fontContext, measureEms } from "./webgl.js";
+import { PLPLOT_COLOURS, fontContext, measureEms } from "./webgl.js";
 import { CollectingGrf3D } from "./webgl_grf3d.js";
 
 /** The smallest image side drawn, in pixels. */
@@ -63,18 +67,34 @@ const MAX_ZOOM = 10;
 /** An output's error that the page's own checks report. */
 class Failure extends Error {}
 
+/** A Failure because this browser lacks something a view needs. */
+class Unsupported extends Failure {}
+
 /**
- * `make()` as an output: `{ text }`, or `{ error }` with the messages of the
- * library's error or of a Failure, one per line.
+ * The output of `e`: `{ error }` with the messages of the library's error or
+ * of a Failure, one per line, and `unsupported` for an Unsupported; null for
+ * anything else, which is a bug.
  */
+function failed(e) {
+  if (e instanceof Unsupported) {
+    return { error: e.message, unsupported: true };
+  }
+  if (e instanceof AstError || e instanceof Failure) {
+    return { error: e.message };
+  }
+  return null;
+}
+
+/** `make()` as an output: `{ text }`, or what `failed` makes of its error. */
 function attempt(make) {
   try {
     return { text: make() };
   } catch (e) {
-    if (e instanceof AstError || e instanceof Failure) {
-      return { error: e.message };
+    const out = failed(e);
+    if (out === null) {
+      throw e;
     }
-    throw e;
+    return out;
   }
 }
 
@@ -285,9 +305,28 @@ function projectSvg(kept, orbit, zoom, width, height, pageLook) {
   });
 }
 
-/** Frees the objects of a recorded grid. */
+/**
+ * The orbit of a kept 3-D grid from `azimuth`, `elevation` and
+ * `perspective`, as `project` takes them, passed through `own`.
+ */
+function orbitOf(own, kept, azimuth, elevation, perspective) {
+  return own(own(own(kept.auto.withAzimuth(azimuth)).withElevation(elevation)).withPerspective(Boolean(perspective)));
+}
+
+/**
+ * The camera and window a kept 3-D grid is projected with from `orbit` at
+ * window scale `zoom`, clamped to MIN_ZOOM to MAX_ZOOM, a value that is not
+ * finite counting as 1; each passed through `own`.
+ */
+function viewOf(own, kept, orbit, zoom) {
+  let z = f(zoom);
+  z = Number.isFinite(z) ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)) : 1;
+  return { camera: own(orbit.camera(kept.center)), window: own(kept.window.scaled(z)) };
+}
+
+/** Frees the objects of a kept grid. */
 function freeKept(kept) {
-  for (const object of [kept.plot, kept.scene, kept.window, kept.auto]) {
+  for (const object of [kept.frame, kept.plot, kept.scene, kept.window, kept.auto]) {
     object?.free();
   }
 }
@@ -303,7 +342,7 @@ function record3d(frame, dims, plotSettings) {
   const pbox = [0.5, 0.5, 0.5, n1, n2, n3];
   const lbnd = [0, 0, 0];
   const ubnd = [1, 1, 1];
-  const kept = { plot: new Plot3D(frame, [...lbnd, ...ubnd], pbox) };
+  const kept = { kind: "3d", plot: new Plot3D(frame, [...lbnd, ...ubnd], pbox) };
   try {
     kept.plot.set(plotSettings);
     const { orbit, window, center } = Orbit.auto(lbnd, ubnd);
@@ -317,10 +356,14 @@ function record3d(frame, dims, plotSettings) {
   }
 }
 
-/** The grid of the last 3-D plot, which `project` draws again, or null. */
+/**
+ * The last grid plotted, which `canvas` draws again, or null: a 2-D grid,
+ * `{ kind: "2d", frame, pbox, plotSettings, pageLook }`, or a 3-D one as
+ * `record3d` keeps it, which `project` and `geometry` draw too.
+ */
 let last = null;
 
-/** Makes `kept` the grid `project` draws, freeing the one it replaces. */
+/** Makes `kept` the last grid, freeing the one it replaces. */
 function keep(kept) {
   if (last !== null) {
     freeKept(last);
@@ -335,7 +378,8 @@ function isFrame(object) {
 
 /**
  * Reads the header and makes the three outputs, as fplottest.f does: each
- * `{ text }` or `{ error }`, with `kept` the recorded grid of a 3-D plot.
+ * `{ text }` or `{ error }`, with `kept` the grid drawn, to keep, or null
+ * when none was.
  *
  * A failure to read the header, or a header with no coordinate system,
  * fails every output; otherwise each output fails or succeeds on its own.
@@ -359,33 +403,41 @@ function plot(header, plotSettings, fitschanSettings, width, height, version, pa
       const error = "!!! No object read from file!!!";
       return { svg: { error }, fits: { error }, ast: { error }, kept: null };
     }
-    own(object);
-    const fits = attempt(() => fitsText(fc, object));
-    const ast = attempt(() => astText(object));
     let kept = null;
-    const svg = attempt(() => {
-      selectVersion(object, version);
-      // The message C's Plot constructor gives for an object that is not a
-      // Frame, as its pointer check (astMAKE_CHECK) words it.
-      if (!isFrame(object)) {
-        throw new Failure(`Pointer to Frame required, but pointer to ${object.get("Class")} given.`);
-      }
-      if (object.naxes === 3) {
-        const recorded = record3d(object, dims, plotSettings);
-        try {
-          const text = projectSvg(recorded, recorded.auto, 1, width, height, pageLook);
-          kept = recorded;
-          return text;
-        } finally {
-          if (kept === null) {
-            freeKept(recorded);
+    try {
+      const fits = attempt(() => fitsText(fc, object));
+      const ast = attempt(() => astText(object));
+      const svg = attempt(() => {
+        selectVersion(object, version);
+        // The message C's Plot constructor gives for an object that is not a
+        // Frame, as its pointer check (astMAKE_CHECK) words it.
+        if (!isFrame(object)) {
+          throw new Failure(`Pointer to Frame required, but pointer to ${object.get("Class")} given.`);
+        }
+        if (object.naxes === 3) {
+          const recorded = record3d(object, dims, plotSettings);
+          try {
+            const text = projectSvg(recorded, recorded.auto, 1, width, height, pageLook);
+            kept = recorded;
+            return text;
+          } finally {
+            if (kept === null) {
+              freeKept(recorded);
+            }
           }
         }
+        const pbox = [0.5, 0.5, dims[0] + 0.5, dims[1] + 0.5];
+        const text = svgText(object, pbox, plotSettings, width, height, pageLook);
+        kept = { kind: "2d", frame: object, pbox, plotSettings, pageLook };
+        return text;
+      });
+      return { svg, fits, ast, kept };
+    } finally {
+      // A 2-D grid keeps the object read.
+      if (kept?.frame !== object) {
+        object.free();
       }
-      const pbox = [0.5, 0.5, dims[0] + 0.5, dims[1] + 0.5];
-      return svgText(object, pbox, plotSettings, width, height, pageLook);
-    });
-    return { svg, fits, ast, kept };
+    }
   });
 }
 
@@ -400,13 +452,11 @@ function plot(header, plotSettings, fitschanSettings, width, height, version, pa
  * not finite counts as 1.
  */
 function project(azimuth, elevation, zoom, perspective, width, height, pageLook) {
-  if (last === null) {
+  if (last?.kind !== "3d") {
     return { error: "no 3-D scene has been plotted" };
   }
   return owning((own) => {
-    const orbit = own(
-      own(own(last.auto.withAzimuth(azimuth)).withElevation(elevation)).withPerspective(Boolean(perspective)),
-    );
+    const orbit = orbitOf(own, last, azimuth, elevation, perspective);
     return attempt(() => projectSvg(last, orbit, zoom, width, height, pageLook));
   });
 }
@@ -424,18 +474,18 @@ const CHARACTER_MM = 4;
  * `{ text }` or `{ error }`, the text being the geometry.
  */
 function geometry() {
-  if (last === null) {
+  if (last?.kind !== "3d") {
     return { error: "no 3-D scene has been plotted" };
   }
   return attempt(() => {
     // A browser that cannot measure text in a Worker cannot lay out the
     // view's text: its error, not an internal one.
     if (typeof OffscreenCanvas === "undefined") {
-      throw new Failure("this browser cannot measure text in a Worker: it has no OffscreenCanvas");
+      throw new Unsupported("this browser cannot measure text in a Worker: it has no OffscreenCanvas");
     }
     const canvas = new OffscreenCanvas(1, 1);
     if (canvas.getContext("2d") === null) {
-      throw new Failure("this browser cannot measure text in a Worker: its OffscreenCanvas has no 2-D context");
+      throw new Unsupported("this browser cannot measure text in a Worker: its OffscreenCanvas has no 2-D context");
     }
     const context = fontContext(canvas);
     const measure = (text, size) => {
@@ -447,6 +497,165 @@ function geometry() {
     const w = last.window;
     return { ...grf.result(), window: [w.x1, w.x2, w.y1, w.y2], center: last.center, distance: last.auto.distance };
   });
+}
+
+/** An error that says this browser cannot draw on a canvas in a Worker. */
+/**
+ * The square graphics coordinates 0 to 1 span on an SVG image of `width` by
+ * `height` pixels that SvgGrf draws with `equalAspect`, as PGPLOT lays out a
+ * page: the largest square, centered, inside a margin of four character
+ * heights, a character being 1/40 of the image's shorter side; in single
+ * precision, as SvgGrf computes it.
+ */
+function equalAspectSquare(width, height) {
+  const charHeight = f(Math.min(width, height) / 40);
+  const margin = f(4 * charHeight);
+  const side = Math.min(f(width - f(2 * margin)), f(height - f(2 * margin)));
+  return { x0: f(f(width - side) / 2), y0: f(f(height - side) / 2), side, charHeight };
+}
+
+/**
+ * `text()` and `textExtent()` of CanvasGrf, whose RangeError for a text
+ * with no up direction is a Failure: a view seen edge-on to a text's face
+ * gives it one, which SvgGrf reports as the library's error.
+ */
+function drawingText(draw) {
+  try {
+    return draw();
+  } catch (e) {
+    throw e instanceof RangeError ? new Failure(e.message) : e;
+  }
+}
+
+/**
+ * `grf`, a CanvasGrf, with each text drawn over its box filled with the
+ * background, as the SVG view's SvgGrf draws text, so that lines drawn
+ * earlier stop short of it, and a text with no up direction a Failure.
+ */
+class ErasingGrf {
+  #grf;
+
+  constructor(grf) {
+    this.#grf = grf;
+  }
+
+  line(x, y) {
+    this.#grf.line(x, y);
+  }
+
+  mark(x, y, type) {
+    this.#grf.mark(x, y, type);
+  }
+
+  text(text, x, y, just, upx, upy) {
+    drawingText(() => {
+      if (text !== "") {
+        const box = this.#grf.textExtent(text, x, y, just, upx, upy);
+        this.#grf.fillPolygon(box.x, box.y);
+      }
+      this.#grf.text(text, x, y, just, upx, upy);
+    });
+  }
+
+  textExtent(text, x, y, just, upx, upy) {
+    return drawingText(() => this.#grf.textExtent(text, x, y, just, upx, upy));
+  }
+
+  charHeight() {
+    return this.#grf.charHeight();
+  }
+
+  scales() {
+    return this.#grf.scales();
+  }
+
+  attr(attr, value, prim) {
+    return this.#grf.attr(attr, value, prim);
+  }
+
+  cap(cap, value) {
+    return this.#grf.cap(cap, value);
+  }
+
+  fillPolygon(x, y) {
+    this.#grf.fillPolygon(x, y);
+  }
+}
+
+/**
+ * The last grid drawn through CanvasGrf on an OffscreenCanvas, in PLplot's
+ * colours on black as the SVG view draws it, for a page whose
+ * `devicePixelRatio` is `ratio`: `{ bitmap, width, height }`, an ImageBitmap
+ * of the `width` by `height` pixels it fills on the page, or `{ error }`,
+ * with `unsupported` when this browser cannot draw on a canvas in a Worker.
+ *
+ * A 2-D grid fills the Width by Height asked for; with the page's look it is
+ * drawn in pixels with the graphics box and character height the SVG view's
+ * equal-aspect layout gives it, so that the two views overlay. A 3-D grid is
+ * projected from the view `project` takes, onto the box `projectSvg` draws
+ * it in. The canvas is the box in device pixels, so that lines and text are
+ * sharp, at most MAX_SIZE on a side.
+ */
+function canvasBitmap(width, height, ratio, azimuth, elevation, zoom, perspective) {
+  if (last === null) {
+    return { error: "no grid has been plotted" };
+  }
+  const kept = last;
+  try {
+    checkSize(width, height);
+    if (typeof OffscreenCanvas === "undefined") {
+      throw new Unsupported("this browser cannot draw on a canvas in a Worker: it has no OffscreenCanvas");
+    }
+    return owning((own) => {
+      let draw;
+      let box = [width, height];
+      if (kept.kind === "3d") {
+        const orbit = orbitOf(own, kept, azimuth, elevation, perspective);
+        const { camera, window } = viewOf(own, kept, orbit, zoom);
+        box = letterbox(window, width, height);
+        draw = (grf, pageWidth, pageHeight) =>
+          kept.scene.project(camera, window, grf, { pageWidth, pageHeight, erase: false, screenAlignedText: true });
+      }
+      const r = Math.min(Number.isFinite(ratio) && ratio > 0 ? ratio : 1, MAX_SIZE / Math.max(...box));
+      const canvas = new OffscreenCanvas(Math.max(1, Math.round(box[0] * r)), Math.max(1, Math.round(box[1] * r)));
+      const context = canvas.getContext("2d");
+      if (context === null) {
+        throw new Unsupported(
+          "this browser cannot draw on a canvas in a Worker: its OffscreenCanvas has no 2-D context",
+        );
+      }
+      context.fillStyle = PLPLOT_COLOURS[0];
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const options = { colours: PLPLOT_COLOURS, background: PLPLOT_COLOURS[0], lineWidth: r };
+      if (kept.kind === "3d") {
+        const grf = new ErasingGrf(new CanvasGrf(context, { ...options, unitSquare: true, fontSize: 14 * r }));
+        draw(grf, canvas.width, canvas.height);
+      } else {
+        let graphbox = graphicsBox(kept.pbox);
+        let fontSize = 14 * r;
+        if (kept.pageLook) {
+          // The pixels, y up, of the SVG view's graphics coordinates.
+          const sq = equalAspectSquare(width, height);
+          const [gx1, gy1, gx2, gy2] = graphbox;
+          const x = (g) => (sq.x0 + g * sq.side) * r;
+          const y = (g) => (height - sq.y0 - sq.side + g * sq.side) * r;
+          graphbox = [x(gx1), y(gy1), x(gx2), y(gy2)];
+          fontSize = sq.charHeight * r;
+        }
+        const grf = new ErasingGrf(new CanvasGrf(context, { ...options, unitSquare: !kept.pageLook, fontSize }));
+        const plot = own(new Plot(kept.frame, graphbox, kept.pbox));
+        plot.set(kept.plotSettings);
+        plot.grid(grf);
+      }
+      return { bitmap: canvas.transferToImageBitmap(), width: box[0], height: box[1] };
+    });
+  } catch (e) {
+    const out = failed(e);
+    if (out === null) {
+      throw e;
+    }
+    return out;
+  }
 }
 
 /** The buffers of `geometry`'s arrays, to transfer rather than copy. */
@@ -466,9 +675,14 @@ self.onmessage = (event) => {
     if (message.project !== undefined) {
       const out = project(...message.project);
       reply = { id: message.id, svg: out.text, error: out.error };
+    } else if (message.canvas !== undefined) {
+      reply = { id: message.id, ...canvasBitmap(...message.canvas) };
+      if (reply.bitmap !== undefined) {
+        transfer = [reply.bitmap];
+      }
     } else if (message.webgl !== undefined) {
       const out = geometry();
-      reply = { id: message.id, geometry: out.text, error: out.error };
+      reply = { id: message.id, geometry: out.text, error: out.error, unsupported: out.unsupported };
       if (out.text !== undefined) {
         transfer = transferables(out.text);
       }
@@ -495,7 +709,7 @@ self.onmessage = (event) => {
         fitsError: out.fits.error,
         ast: out.ast.text,
         astError: out.ast.error,
-        is3d: out.kept !== null,
+        is3d: out.kept?.kind === "3d",
         orbit: auto === undefined ? [] : [auto.azimuth, auto.elevation, 1, auto.perspective ? 1 : 0],
       };
     }

@@ -22,10 +22,13 @@ export const FONT = "sans-serif";
 // The colours of colour indices 0 to 15, as SvgGrf draws them: PLplot's
 // colour map 0. Any other index draws in colour 1. Colour 0 is the
 // background.
-const CMAP0 = [
+export const PLPLOT_COLOURS = [
   "#000000", "#ff0000", "#ffff00", "#00ff00", "#7fffd4", "#ffc0cb", "#f5deb3", "#808080",
   "#a52a2a", "#0000ff", "#8a2be2", "#00ffff", "#f0e68c", "#fa8072", "#c0c0c0", "#ffffff",
-].map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
+];
+
+// PLPLOT_COLOURS as red, green and blue, each 0 to 1.
+const CMAP0 = PLPLOT_COLOURS.map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
 
 /** The red, green and blue of colour index `index`, each 0 to 1. */
 function rgb(index) {
