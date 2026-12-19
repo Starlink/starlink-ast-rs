@@ -137,6 +137,11 @@ On long chains the NaN path is faster even after paying both passes: `lsst.map` 
 The decision rests on what callers outside the Starlink software expect, a bad value given as NaN rather than a -1.8e308 to test for, and the timings show the NaN path costs them nothing.
 `ast-bench bits --base main` matched at the same commit.
 
+Timed again on 2026-12-18 with each kernel written once (next section), the same `run` timings give the same geometric means to two places on both sets at every count (`docs/perf/2026-12-18-macos-aarch64-nan-protocol-one-kernel.tsv`).
+The long chains' edge has gone: at 4 096 points `lsst.map` forward takes 83.7 ns per point per stage and 85.4 on the NaN path, `rigby.map` 119.0 and 118.9, and no case is now more than 2% faster on the NaN path.
+`rigby.map`, which holds a SlaMap, is also 7% slower per stage than the day before, in line with the code-layout slowdown `ast-bench compare` showed for SlaMap after that change.
+These figures still include the two passes, which a caller whose data already uses NaN does not make.
+
 ### One kernel per Mapping
 
 The audit above found the NaN path's arithmetic written a second time in nine classes, and two copies of a formula can drift apart where no corpus case takes them apart.
@@ -151,13 +156,19 @@ The nine repeated kernels, the four that passed the bad value in at run time, Po
 The NaN entry now makes `transform_into`'s argument checks in every class, where several transformed regardless or panicked.
 SphMap tests each point for a bad coordinate under both rules, since PAL's arithmetic does not carry a bad z into the longitude, nor a bad longitude into z; its NaN kernel had given such a point a finite longitude.
 
-Three tests hold this.
-`test_nan_kernels` checks the source: every override of `transform_into_nan` is one call of a kernel under `Propagate`, and the same class's `transform_into` calls that kernel under `Checked`.
+Five tests hold this.
+`test_nan_kernels` checks the source: every override of `transform_into_nan` in the crate is one call of a kernel under `Propagate` and nothing else, the `transform_into` beside it is the same call under `Checked`, and the kernel checks its arguments with `validate_transform_into`.
+`the_nan_entry_makes_the_same_checks` and `the_nan_entry_refuses_an_undefined_direction` hold the argument checks, through one Mapping of each class with a kernel of its own.
 `ast-bench`'s `every_corpus_transform_agrees_on_the_two_paths`, which CI runs, requires the two entries to give the same bits over the whole corpus, so what `ast-bench bits` checked by hand is now a gate.
 `a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries` does the same for points with one coordinate bad, which the corpus does not hold, through each class with more than one input.
 
-Left open: documenting the NaN entry as the one to recommend, and the rule for an input of exactly `BAD_VALUE` or an infinity given straight to `transform_into_nan`.
-A class with its own kernel takes either as a number and one inheriting the default as bad; `transform_nan_protocol` makes both NaN before the first stage, so through it the question does not arise.
+Left open: documenting the NaN entry as the one to recommend, and the rule for an input of exactly `BAD_VALUE` given straight to `transform_into_nan`, which a class with its own kernel takes as a number and one inheriting the default as bad.
+
+Infinity is not settled by this.
+C takes an infinity as a number, testing only for `AST__BAD`, and the port does not treat it one way: `is_bad` takes it as bad, some kernels pass it through, and the two passes of `transform_nan_protocol` take any value that is not finite as bad.
+So the two entries can disagree on it: a ZoomMap of 1e300 followed by a UnitMap takes (1e10, 5e-301) to (inf, 0.5) through `transform`, as C does, and to (`BAD_VALUE`, 0.5) through `transform_nan_protocol`.
+The tests that the two entries agree use finite values, so they do not see this.
+Taking an infinity as a number in `is_bad` and in the protocol's passes, as C does, makes the two entries agree on it.
 
 ## Options
 
