@@ -10,7 +10,7 @@
 //! a [`Fault::Range`], before the library is called.
 
 use crate::fault::{Fault, Outcome};
-use crate::objects::javascript_number;
+use crate::objects::{AttrValue, attr_text};
 
 /// `x`, named `what` in a fault, as a count or an axis index: a whole number
 /// from 0 to `usize::MAX`.
@@ -22,7 +22,7 @@ pub fn to_usize(x: f64, what: &str) -> Outcome<usize> {
     } else {
         Err(Fault::Range(format!(
             "{what} {} is not a whole number from 0 to {}",
-            javascript_number(x),
+            attr_text(AttrValue::Number(x)),
             usize::MAX
         )))
     }
@@ -49,7 +49,7 @@ pub fn to_i64s(xs: &[f64], what: &str) -> Outcome<Vec<i64>> {
             } else {
                 Err(Fault::Range(format!(
                     "{what}[{i}] {} is not a whole number from {} to {}",
-                    javascript_number(x),
+                    attr_text(AttrValue::Number(x)),
                     i64::MIN,
                     i64::MAX
                 )))
