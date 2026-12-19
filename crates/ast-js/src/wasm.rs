@@ -1992,3 +1992,8 @@ fn native_options(options: &JsValue) -> Result<(Option<bool>, Option<i32>), JsVa
     };
     Ok((comment, full))
 }
+
+// Drawing: the graphics backends and the classes that draw through them. A
+// child module, declared after the macros, so that it reaches this module's
+// helpers and macros.
+mod plot;

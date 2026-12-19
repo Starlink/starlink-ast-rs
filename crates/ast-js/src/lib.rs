@@ -11,6 +11,7 @@
 pub mod fault;
 pub mod fits;
 pub mod frameset;
+pub mod grf;
 pub mod objects;
 pub mod points;
 pub mod whole;
