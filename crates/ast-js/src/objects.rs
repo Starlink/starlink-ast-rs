@@ -147,17 +147,10 @@ pub(crate) fn javascript_number(x: f64) -> String {
     if x == 0.0 {
         return "0".to_string();
     }
-    let scientific = format!("{:e}", x.abs());
-    let (mantissa, exponent) = scientific
-        .split_once('e')
-        .expect("`{:e}` writes an exponent");
-    let digits: String = mantissa.chars().filter(|&c| c != '.').collect();
+    let (digits, exponent) = shortest_digits(x.abs());
     let k = digits.len() as i32;
     // The value is 0.<digits> times 10 to the n.
-    let n = exponent
-        .parse::<i32>()
-        .expect("`{:e}` writes a whole exponent")
-        + 1;
+    let n = exponent + 1;
     let text = if k <= n && n <= 21 {
         digits + &"0".repeat((n - k) as usize)
     } else if 0 < n && n <= 21 {
@@ -176,6 +169,71 @@ pub(crate) fn javascript_number(x: f64) -> String {
         }
     };
     if x < 0.0 { format!("-{text}") } else { text }
+}
+
+/// The digits and exponent of `{:e}` applied to `x`.
+fn scientific(x: f64, precision: Option<usize>) -> (String, i32) {
+    let text = match precision {
+        Some(p) => format!("{x:.p$e}"),
+        None => format!("{x:e}"),
+    };
+    let (mantissa, exponent) = text.split_once('e').expect("`{:e}` writes an exponent");
+    let digits = mantissa.chars().filter(|&c| c != '.').collect();
+    let exponent = exponent.parse().expect("`{:e}` writes a whole exponent");
+    (digits, exponent)
+}
+
+/// The shortest digits that read back as `x`, a positive finite number,
+/// and the exponent of the first: `x` is `d.ddd` times 10 to it.
+///
+/// Where two candidates of that length are equally close to `x`, ECMAScript
+/// takes the one whose last digit is even, and Rust's `{:e}` does not always:
+/// it writes 2^-25 as `2.9802322387695313e-8`, where JavaScript writes
+/// `2.9802322387695312e-8`. A tie is found from the exact decimal expansion
+/// of `x`, which never runs past 767 significant digits.
+fn shortest_digits(x: f64) -> (String, i32) {
+    let (digits, exponent) = scientific(x, None);
+    let k = digits.len();
+    let (exact, exact_exponent) = scientific(x, Some(800));
+    if exact_exponent != exponent {
+        // The shortest digits rounded up to a power of ten, whose last digit
+        // is already even.
+        return (digits, exponent);
+    }
+    let (lower, rest) = exact.split_at(k);
+    let tie = rest.starts_with('5') && rest[1..].bytes().all(|b| b == b'0');
+    if !tie {
+        return (digits, exponent);
+    }
+    let even = if lower.ends_with(['0', '2', '4', '6', '8']) {
+        lower.to_string()
+    } else {
+        increment(lower)
+    };
+    // The candidate must still read back as x; the carry of an increment
+    // can lengthen it by a digit, which moves its exponent up by one.
+    let even_exponent = exponent + (even.len() - k) as i32;
+    let reread: f64 = format!("{}.{}e{even_exponent}", &even[..1], &even[1..])
+        .parse()
+        .expect("the digits form a number");
+    if even == digits || reread != x {
+        return (digits, exponent);
+    }
+    (even.trim_end_matches('0').to_string(), even_exponent)
+}
+
+/// `digits` plus one in the last place.
+fn increment(digits: &str) -> String {
+    let mut bytes = digits.as_bytes().to_vec();
+    for b in bytes.iter_mut().rev() {
+        if *b == b'9' {
+            *b = b'0';
+        } else {
+            *b += 1;
+            return String::from_utf8(bytes).expect("ASCII digits");
+        }
+    }
+    format!("1{}", String::from_utf8(bytes).expect("ASCII digits"))
 }
 
 /// `frame` boxed, after applying `options` as the C constructors apply

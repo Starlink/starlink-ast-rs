@@ -12,10 +12,11 @@ use ast_js::{Fault, Outcome};
 use starlink_ast::attributes::Attributes;
 use starlink_ast::classes::{frame_class_name, mapping_class_name};
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::{BasicFrameBuilder, SkyFrame, SkySystem};
+use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, SkyFrame, SkySystem};
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{Mapping, ZoomMap};
 use starlink_ast::plot::Plot;
+use starlink_ast::plot3d::Plot3D;
 use starlink_ast::regions::CircleBuilder;
 use starlink_ast::{AnyObject, Channel, NativeChannel};
 
@@ -64,6 +65,16 @@ fn each_object_takes_its_role() {
         Ok(Wrapped::Frame(frame)) => assert_eq!(frame_class_name(frame.as_ref()), "SkyFrame"),
         other => panic!("expected a Frame, got {other:?}"),
     }
+    // A CmpFrame is a Mapping too, and takes the Frame role.
+    let cmp = CmpFrame::new(
+        Box::new(SkyFrame::new(SkySystem::Icrs)),
+        Box::new(BasicFrameBuilder::new(1).build().unwrap()),
+    )
+    .unwrap();
+    match objects::wrap(AnyObject::from_frame(&cmp).unwrap()) {
+        Ok(Wrapped::Frame(frame)) => assert_eq!(frame_class_name(frame.as_ref()), "CmpFrame"),
+        other => panic!("expected a Frame, got {other:?}"),
+    }
     let zoom = AnyObject::from_mapping(&ZoomMap::new(2, 2.5).unwrap()).unwrap();
     match objects::wrap(zoom) {
         Ok(Wrapped::Mapping(mapping)) => {
@@ -90,6 +101,14 @@ fn classes_without_a_wrapper_are_unsupported() {
     .unwrap();
     let message = unsupported(objects::wrap(AnyObject::from_frame(&plot).unwrap()));
     assert!(message.contains("Plot"), "{message}");
+    let plot3d = Plot3D::new(
+        &BasicFrameBuilder::new(3).build().unwrap(),
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    )
+    .unwrap();
+    let message = unsupported(objects::wrap(AnyObject::from_frame(&plot3d).unwrap()));
+    assert!(message.contains("Plot3D"), "{message}");
     let message = unsupported(objects::wrap(AnyObject::KeyMap(Box::new(KeyMap::new()))));
     assert!(message.contains("KeyMap"), "{message}");
 }
@@ -221,7 +240,9 @@ fn split_and_pick_return_their_parts() {
 fn attribute_values_are_written_as_javascript_prints_them() {
     use AttrValue::{Bool, Number, Text};
     // Each expected string is what node prints for the number.
-    let cases: [(AttrValue<'_>, &str); 18] = [
+    // The last four are exact ties between two shortest digit strings, where
+    // JavaScript takes the one ending in an even digit.
+    let cases: [(AttrValue<'_>, &str); 22] = [
         (Number(2020.5), "2020.5"),
         (Number(1e21), "1e+21"),
         (Number(1e20), "100000000000000000000"),
@@ -240,6 +261,19 @@ fn attribute_values_are_written_as_javascript_prints_them() {
         (Bool(true), "1"),
         (Bool(false), "0"),
         (Text("J2000"), "J2000"),
+        (Number(2f64.powi(-25)), "2.9802322387695312e-8"),
+        (
+            Number(f64::from_bits(0x4317_9085_685d_83c9)),
+            "1658206780088562.2",
+        ),
+        (
+            Number(f64::from_bits(0x42ea_8090_bb0f_6d84)),
+            "233115890514796.12",
+        ),
+        (
+            Number(f64::from_bits(0xc30d_eb9e_e957_fc2a)),
+            "-1052730259603333.2",
+        ),
     ];
     for (value, expected) in cases {
         assert_eq!(objects::attr_text(value), expected);
