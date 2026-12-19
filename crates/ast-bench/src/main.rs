@@ -13,7 +13,7 @@ use ast_bench::compare::{
     unmatched_rows,
 };
 use ast_bench::fingerprint::Fingerprint;
-use ast_bench::points::NPOINTS;
+use ast_bench::points::{NPOINTS, parse_npoints};
 use ast_bench::report::{Row, table, tsv};
 use ast_bench::run::{Engines, check_not_counting, run_set, run_set_with};
 use ast_bench::snapshot::{latest_record, ratio_warnings, today, worst_ratios, write_record};
@@ -21,7 +21,7 @@ use ast_bench::sweep::{SWEEP_NPOINTS, all_cases};
 
 const USAGE: &str = "usage: ast-bench <command> [options]
 commands:
-  run --set <name> | --set-file <path> [--engine rust|c|both] [--nan] [--format table|tsv] [--save]
+  run --set <name> | --set-file <path> [--engine rust|c|both] [--nan] [--npoints N,N,...] [--format table|tsv] [--save]
   compare --set <name> [--engine rust|c|both] [--base <git-ref>]
   sweep [--nan]
   snapshot --set <name>
@@ -66,7 +66,11 @@ fn run(args: &[String]) -> Result<(Vec<Row>, Vec<String>), String> {
     let mut rows = Vec::new();
     let mut errors = Vec::new();
     let nan = args.iter().any(|a| a == "--nan");
-    for r in run_set_with(&cases, engines(args)?, &NPOINTS, nan) {
+    let npoints = match opt(args, "--npoints") {
+        Some(text) => parse_npoints(text)?,
+        None => NPOINTS.to_vec(),
+    };
+    for r in run_set_with(&cases, engines(args)?, &npoints, nan) {
         match r {
             Ok(row) => rows.push(row),
             Err(e) => errors.push(e),
@@ -384,6 +388,10 @@ fn main() -> ExitCode {
                 // would leave those rows unmatched.
                 if args.iter().any(|a| a == "--nan") {
                     return Err("--save cannot be combined with --nan".into());
+                }
+                // compare times every case at NPOINTS.
+                if opt(&args, "--npoints").is_some() {
+                    return Err("--save cannot be combined with --npoints".into());
                 }
                 let set = opt(&args, "--set").ok_or("--save needs --set")?;
                 let file = save_baseline(set, &fingerprint(engines(&args)?), &rows)?;

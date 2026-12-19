@@ -1330,25 +1330,6 @@ impl Mapping for TimeMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path. TimeMap's `apply_step_forward`/`apply_step_inverse`
-    /// helpers each emit `BAD_VALUE` for several intermediate failure
-    /// conditions (invalid arguments to log/asin/etc. in specific time-system
-    /// conversions). Auditing each step is out of scope; delegate to
-    /// `transform_into` and post-process `BAD_VALUE → NaN` so downstream
-    /// NaN-aware stages see the protocol-canonical sentinel. TimeMap is 1D,
-    /// so the post-pass is N comparisons.
-    fn transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let npoint = pts.npoint();
-        self.transform_into(pts, forward, out.reborrow())?;
-        crate::mappings::bad_to_nan(self, forward, npoint, &mut out);
-        Ok(())
-    }
-
     fn transform_into(
         &self,
         pts: Points<'_>,

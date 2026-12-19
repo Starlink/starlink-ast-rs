@@ -9,6 +9,7 @@
 //! with no bad elements, and for any matrix that reduces to diagonal or unit
 //! storage form.
 
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use ndarray::Array2;
 
 use crate::constants::BAD_VALUE;
@@ -40,7 +41,7 @@ const BLOCK: usize = 64;
 /// rather than a branch for the same reason: a branch that sets a flag
 /// stops the loop vectorizing.
 macro_rules! full_row_fixed {
-    ($coeffs:expr, $pin:expr, $out:expr, [$($c:tt),+]) => {{
+    ($rule:ty, $coeffs:expr, $pin:expr, $out:expr, [$($c:tt),+]) => {{
         let n = $out.len();
         let coeffs = $coeffs;
         let x = ($( &$pin[$c][..n], )+);
@@ -49,11 +50,17 @@ macro_rules! full_row_fixed {
             let mut bad = false;
             $(
                 let v = x.$c[k];
-                let v_bad = is_bad(v);
+                let v_bad = <$rule>::CHECKS && is_bad(v);
                 bad |= v_bad & (coeffs[$c] != 0.0);
-                sum += if v_bad { 0.0 } else { coeffs[$c] * v };
+                // A zero element masks its input (matrixmap.c Transform). A
+                // bad input adds nothing under Checked; under Propagate a
+                // zero element adds nothing, so that a NaN under it does not
+                // poison the sum. Adding 0.0 leaves the sum unchanged, since
+                // it is never -0.0.
+                let skip = if <$rule>::CHECKS { v_bad } else { coeffs[$c] == 0.0 };
+                sum += if skip { 0.0 } else { coeffs[$c] * v };
             )+
-            *o = if bad { BAD_VALUE } else { sum };
+            *o = if bad { <$rule>::BAD } else { sum };
         }
     }};
 }
@@ -920,7 +927,7 @@ impl MatrixMap {
     /// only `nax = min(nin, nout)` scale factors for those forms and writes
     /// zeros into any surplus output axes (matrixmap.c:5228-5283); the loop
     /// below does the same.
-    fn apply_matrix(m: StoredMatrix<'_>, pts: &Points<'_>, out: &mut PointsMut<'_>) {
+    fn apply_matrix<R: BadRule>(m: StoredMatrix<'_>, pts: &Points<'_>, out: &mut PointsMut<'_>) {
         let n = pts.npoint();
         match m.form {
             MatrixForm::Unit | MatrixForm::Diagonal => {
@@ -933,11 +940,15 @@ impl MatrixMap {
                     let diag = m.get(j, j);
                     let o = &mut out.axis_mut(j)[..n];
                     if is_bad(diag) {
-                        o.fill(BAD_VALUE);
+                        o.fill(R::BAD);
                         continue;
                     }
                     for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
-                        *o = if is_bad(v) { BAD_VALUE } else { diag * v };
+                        *o = if R::CHECKS && is_bad(v) {
+                            R::BAD
+                        } else {
+                            diag * v
+                        };
                     }
                 }
                 for j in nax..m.nrow {
@@ -951,7 +962,7 @@ impl MatrixMap {
                     let o = &mut o[..n];
                     // A BAD element makes its whole row BAD.
                     if coeffs.iter().any(|&c| is_bad(c)) {
-                        o.fill(BAD_VALUE);
+                        o.fill(R::BAD);
                         continue;
                     }
                     // One to four inputs, which covers the matrices AST
@@ -960,11 +971,11 @@ impl MatrixMap {
                     // cache-sized block, which costs more per call but works
                     // for any count.
                     match coeffs.len() {
-                        1 => full_row_fixed!(coeffs, pin, o, [0]),
-                        2 => full_row_fixed!(coeffs, pin, o, [0, 1]),
-                        3 => full_row_fixed!(coeffs, pin, o, [0, 1, 2]),
-                        4 => full_row_fixed!(coeffs, pin, o, [0, 1, 2, 3]),
-                        _ => full_row_blocked(coeffs, pin, o),
+                        1 => full_row_fixed!(R, coeffs, pin, o, [0]),
+                        2 => full_row_fixed!(R, coeffs, pin, o, [0, 1]),
+                        3 => full_row_fixed!(R, coeffs, pin, o, [0, 1, 2]),
+                        4 => full_row_fixed!(R, coeffs, pin, o, [0, 1, 2, 3]),
+                        _ => full_row_blocked::<R>(coeffs, pin, o),
                     }
                 }
             }
@@ -985,7 +996,7 @@ impl MatrixMap {
 /// `full_row_fixed` for any number of input axes, a block of points at a time:
 /// the output block holds the sums, then each input with a non-zero
 /// coefficient marks its BAD points.
-fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
+fn full_row_blocked<R: BadRule>(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
     let n = out.len();
     for (start, sum) in (0..n).step_by(BLOCK).zip(out.chunks_mut(BLOCK)) {
         let end = start + sum.len();
@@ -993,16 +1004,29 @@ fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
         // Selects rather than branches, so the loops vectorize. Adding 0.0
         // leaves the sum unchanged, since it is never -0.0.
         for (&coeff, x) in coeffs.iter().zip(pin) {
-            for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
-                *s += if is_bad(v) { 0.0 } else { coeff * v };
+            // Under Propagate a zero element is passed over, so that a NaN
+            // under it does not poison the sum; under Checked the bad test
+            // of its input does the same.
+            if !R::CHECKS && coeff == 0.0 {
+                continue;
             }
+            for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
+                *s += if R::CHECKS && is_bad(v) {
+                    0.0
+                } else {
+                    coeff * v
+                };
+            }
+        }
+        if !R::CHECKS {
+            continue;
         }
         for (&coeff, x) in coeffs.iter().zip(pin) {
             if coeff == 0.0 {
                 continue;
             }
             for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
-                *s = if is_bad(v) { BAD_VALUE } else { *s };
+                *s = if is_bad(v) { R::BAD } else { *s };
             }
         }
     }
@@ -1058,6 +1082,23 @@ fn same_matrix(nrow: usize, ncol: usize, mat1: &[f64], mat2: &[f64]) -> bool {
     true
 }
 
+impl MatrixMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let m = self.matrix_for(forward)?;
+        Self::apply_matrix::<R>(m, &pts, &mut out);
+        Ok(())
+    }
+}
+
 impl Mapping for MatrixMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -1093,80 +1134,21 @@ impl Mapping for MatrixMap {
         crate::mappings::validate_transform(self, pts, forward, None)?;
         let m = self.matrix_for(forward)?;
         let mut out = PointSet::zeros(pts.npoint(), m.nrow);
-        Self::apply_matrix(m, &pts.as_points(), &mut out.as_points_mut());
+        Self::apply_matrix::<Checked>(m, &pts.as_points(), &mut out.as_points_mut());
         Ok(out)
     }
 
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let m = self.matrix_for(forward)?;
-        Self::apply_matrix(m, &pts, &mut out);
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad fast path. The "zero coefficient masks BAD" semantic of
-    /// `apply_matrix` is preserved by keeping the `coeff != 0.0` guard:
-    /// a NaN input in a column whose row has zero coefficient never
-    /// participates in the dot product, so the row's output stays valid
-    /// (matching the BAD-checked path). When the coefficient is non-zero,
-    /// `coeff * NaN = NaN` and the row accumulator becomes NaN naturally.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let m = self.matrix_for(forward)?;
-        let n = pts.npoint();
-        match m.form {
-            MatrixForm::Unit | MatrixForm::Diagonal => {
-                let nax = m.ndiag();
-                // A bad input stays bad even with a zero element, and a bad
-                // element makes its axis bad (matrixmap.c Transform).
-                for j in 0..nax {
-                    let diag = m.get(j, j);
-                    let o = &mut out.axis_mut(j)[..n];
-                    if diag == BAD_VALUE {
-                        o.fill(f64::NAN);
-                        continue;
-                    }
-                    for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
-                        *o = diag * v;
-                    }
-                }
-                for j in nax..m.nrow {
-                    out.axis_mut(j)[..n].fill(0.0);
-                }
-            }
-            MatrixForm::Full => {
-                for (row, coeffs) in m.elems.chunks_exact(m.ncol).enumerate() {
-                    // A bad element makes its row bad (matrixmap.c
-                    // Transform).
-                    if coeffs.contains(&BAD_VALUE) {
-                        out.axis_mut(row)[..n].fill(f64::NAN);
-                        continue;
-                    }
-                    // The output axis holds the sums, each over the input
-                    // axes in order.
-                    let sum = &mut out.axis_mut(row)[..n];
-                    sum.fill(0.0);
-                    for (col, &coeff) in coeffs.iter().enumerate() {
-                        if coeff == 0.0 {
-                            continue;
-                        }
-                        for (s, &v) in sum.iter_mut().zip(pts.axis(col)) {
-                            *s += coeff * v;
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn try_merge(

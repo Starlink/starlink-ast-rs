@@ -240,25 +240,6 @@ impl Mapping for UnitNormMap {
         Ok(out)
     }
 
-    /// NaN-as-bad fast path. UnitNormMap has several BAD-emit sites
-    /// (BAD center, BAD per-axis input, zero-norm "indeterminate
-    /// direction" output, BAD norm on inverse, etc.). All of them
-    /// should appear as NaN inside the NaN-as-bad pipeline so
-    /// downstream stages handle them uniformly. The norm output for the
-    /// zero-vector case is 0.0, which is preserved (it's a genuine
-    /// finite value, not a sentinel).
-    fn transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let npoint = pts.npoint();
-        self.transform_into(pts, forward, out.reborrow())?;
-        crate::mappings::bad_to_nan(self, forward, npoint, &mut out);
-        Ok(())
-    }
-
     fn transform_into(
         &self,
         pts: Points<'_>,

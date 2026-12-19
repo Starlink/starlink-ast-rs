@@ -5,6 +5,7 @@
 //!
 //! See [`TranMap`].
 
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use std::fmt;
 
 use crate::coords::{PointSet, Points, PointsMut};
@@ -412,6 +413,29 @@ impl TranMap {
     }
 }
 
+impl TranMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let effective_fwd = forward != self.inverted;
+
+        if effective_fwd {
+            let fwd1 = !self.map1_invert_changed();
+            R::transform(&*self.map1, pts, fwd1, out)
+        } else {
+            let fwd2 = self.map2_invert_changed();
+            R::transform(&*self.map2, pts, fwd2, out)
+        }
+    }
+}
+
 impl Mapping for TranMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -490,38 +514,16 @@ impl Mapping for TranMap {
     }
 
     fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let effective_fwd = forward != self.inverted;
-
-        if effective_fwd {
-            let fwd1 = !self.map1_invert_changed();
-            self.map1.transform_into(pts, fwd1, out)
-        } else {
-            let fwd2 = self.map2_invert_changed();
-            self.map2.transform_into(pts, fwd2, out)
-        }
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad pass-through: delegate to whichever component map's
-    /// `transform_into_nan` is selected for this direction. If a child
-    /// hasn't overridden the trait method it falls back to its own
-    /// `transform_into` (BAD-checking), which is correct but skips the
-    /// per-stage win for that child.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
         out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let effective_fwd = forward != self.inverted;
-
-        if effective_fwd {
-            let fwd1 = !self.map1_invert_changed();
-            self.map1.transform_into_nan(pts, fwd1, out)
-        } else {
-            let fwd2 = self.map2_invert_changed();
-            self.map2.transform_into_nan(pts, fwd2, out)
-        }
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(

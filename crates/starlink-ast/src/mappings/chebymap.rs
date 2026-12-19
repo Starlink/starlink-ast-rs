@@ -32,6 +32,7 @@
 //! [`forward_lbnd`](ChebyMap::forward_lbnd) and
 //! [`forward_ubnd`](ChebyMap::forward_ubnd), and are `None` exactly when it is.
 
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use std::cell::{Ref, RefCell};
 
 use ndarray::Array2;
@@ -1854,6 +1855,36 @@ impl PolyPowers for ChebyMap {
 // Mapping trait
 // ---------------------------------------------------------------------------
 
+impl ChebyMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        if !fwd && self.poly.iter_inverse() {
+            if R::CHECKS {
+                return self.iter_inverse_transform(pts, &mut out);
+            }
+            // The iterative inverse recognizes only BAD_VALUE.
+            let mut bad_in = PointSet::from_points(&pts);
+            R::to_bad_value(&mut bad_in);
+            self.iter_inverse_transform(bad_in.as_points(), &mut out)?;
+            R::from_bad_value(self, forward, bad_in.npoint(), &mut out);
+            return Ok(());
+        }
+        if let Some(tables) = self.poly.term_tables(fwd) {
+            poly_transform(self, fwd, &tables, &pts, &mut out, R::BAD);
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for ChebyMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -1901,53 +1932,17 @@ impl Mapping for ChebyMap {
         self.poly.invert();
     }
 
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-        if !fwd && self.poly.iter_inverse() {
-            // The iterative inverse works in C's bad values, so NaN inputs
-            // become BAD_VALUE on the way in and bad outputs NaN on the way
-            // out.
-            let mut bad_in = PointSet::from_points(&pts);
-            for i in 0..bad_in.ncoord() {
-                for v in bad_in.axis_mut(i) {
-                    if v.is_nan() {
-                        *v = BAD_VALUE;
-                    }
-                }
-            }
-            self.iter_inverse_transform(bad_in.as_points(), &mut out)?;
-            crate::mappings::bad_to_nan(self, forward, bad_in.npoint(), &mut out);
-            return Ok(());
-        }
-        if let Some(tables) = self.poly.term_tables(fwd) {
-            poly_transform(self, fwd, &tables, &pts, &mut out, f64::NAN);
-        }
-        Ok(())
-    }
-
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        // ChebyMap inherits PolyMap's Transform (polymap.c), which takes the
-        // iterative inverse in preference to any inverse coefficients, and
-        // overrides the powers and the iteration (chebymap.c).
-        let fwd = self.effective_forward(forward);
-        if !fwd && self.poly.iter_inverse() {
-            return self.iter_inverse_transform(pts, &mut out);
-        }
-        if let Some(tables) = self.poly.term_tables(fwd) {
-            poly_transform(self, fwd, &tables, &pts, &mut out, BAD_VALUE);
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn try_merge(
