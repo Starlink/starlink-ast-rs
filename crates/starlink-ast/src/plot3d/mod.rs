@@ -812,6 +812,29 @@ impl Plot3D {
         self.update_plots()
     }
 
+    /// Remap a Frame, as [`FrameSet::remap_frame`] does.
+    ///
+    /// Before the remapping, the Frame is made current and then the current
+    /// Frame is made current again, each through
+    /// [`set_current`](Plot3D::set_current), as the C library does it: the
+    /// inner Plots are brought up to date with the Mapping not yet remapped,
+    /// and are not brought up to date after it.
+    ///
+    /// # Errors
+    ///
+    /// - As for [`FrameSet::remap_frame`].
+    /// - As for [`set_current`](Plot3D::set_current), on the Frame or on the
+    ///   current Frame; the Frame is not remapped, and is left current if
+    ///   making it current is what failed.
+    #[doc(alias = "astRemapFrame")]
+    // C: neither Plot3D nor Plot overrides RemapFrame. The FrameSet's
+    // (frameset.c:8554) calls astSetCurrent( this, iframe ) and
+    // astSetCurrent( this, icur ) through the vtab, which is Plot3D's
+    // SetCurrent and so runs UpdatePlots, before it remaps.
+    pub fn remap_frame(&mut self, which: FrameRef, map: DynMapping) -> AstResult<()> {
+        self.with_plot_integrity(|fs| fs.remap_frame(which, map))
+    }
+
     /// Remove a Frame, as [`FrameSet::remove_frame`] does.
     ///
     /// The pixel Frame ([`pix_frame`](Plot3D::pix_frame)), which defines the
@@ -1313,6 +1336,14 @@ mod tests {
                 Box::new(sky),
             )?;
             p3d.add_frameset(FrameRef::Current, Box::new(UnitMap::new(3).unwrap()), other)
+        } else if let Some(n) = op.strip_prefix("remap_zoom:") {
+            // A Frame remapped by a ZoomMap of factor 2.
+            let n: usize = n.parse().unwrap();
+            let naxes = p3d.frameset().frame(FrameRef::Index(n))?.naxes();
+            p3d.remap_frame(
+                FrameRef::Index(n),
+                Box::new(crate::mappings::ZoomMap::new(naxes, 2.0).unwrap()),
+            )
         } else if let Some(perm) = op.strip_prefix("perm_axes:") {
             let perm: Vec<usize> = perm.split(',').map(|a| a.parse().unwrap()).collect();
             Frame::perm_axes(p3d, &perm)

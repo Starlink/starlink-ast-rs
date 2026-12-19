@@ -96,7 +96,7 @@ use starlink_ast::frames::{
     BasicFrame, BasicFrameBuilder, CmpFrame, Frame, FrameRef, FrameSearch, FrameSet, SkyFrame,
     SkySystem,
 };
-use starlink_ast::mappings::{Mapping, MatrixMap, PermMap, UnitMap};
+use starlink_ast::mappings::{Mapping, MatrixMap, PermMap, UnitMap, ZoomMap};
 use starlink_ast::plot::{Edge, Labelling, Plot, PlotElement, TextGapType};
 use starlink_ast::plot3d::{Plane, Plot3D, RootCorner};
 use starlink_ast::regions::BoxRegion;
@@ -331,6 +331,8 @@ const SPHMAP_DRIFT_LICENSED_CHANGES: &[(&str, &str)] = &[
     ("cube", "clear_current"),
     ("cube", "add_galactic"),
     ("cube", "add_frameset"),
+    ("cube", "remap_zoom:2"),
+    ("cube", "remap_zoom:2;remap_zoom:2"),
     ("cube", "remove_frame:1"),
     ("cube", "add_perm"),
     ("cube", "add_perm;set_current:3;find_frame:PERM"),
@@ -496,6 +498,14 @@ fn apply_op(p3d: &mut Plot3D, op: &str) -> starlink_ast::error::AstResult<()> {
             )
             .unwrap();
         p3d.add_frameset(FrameRef::Current, Box::new(UnitMap::new(3).unwrap()), other)
+    } else if let Some(n) = op.strip_prefix("remap_zoom:") {
+        // A Frame remapped by a ZoomMap of factor 2.
+        let n: usize = n.parse().unwrap();
+        let naxes = p3d.frameset().frame(FrameRef::Index(n)).unwrap().naxes();
+        p3d.remap_frame(
+            FrameRef::Index(n),
+            Box::new(ZoomMap::new(naxes, 2.0).unwrap()),
+        )
     } else if op == "add_perm" {
         // The current Frame's axes in the order 3, 1, 2, joined to it by a
         // PermMap.
@@ -572,6 +582,7 @@ fn plot3d_frameset_changes_match_the_c_library() {
         ("cube", "set_current:1"),
         ("test1", "add_frameset"),
         ("cube", "add_frameset"),
+        ("cube", "remap_zoom:2;remap_zoom:2"),
     ] {
         assert!(
             construct::CHANGE_CASES
