@@ -12,7 +12,7 @@ tools/build_plotter.sh --smoke   # every example and a date axis drawn in Node t
 tools/build_plotter.sh           # writes target/plotter/fits-plotter.html
 ```
 
-The build needs rustup with the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`), `wasm-bindgen-cli` of the version `crates/ast-plotter-wasm/Cargo.toml` pins (the script names the install command if it is missing), `python3`, and `node` for `--smoke`.
+The build needs rustup with the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`), `wasm-bindgen-cli` of the version the workspace `Cargo.toml` pins (the script names the install command if it is missing), `python3`, and `node` for `--smoke`.
 It uses rustup's `cargo` even when another Rust is first on `PATH`.
 
 The page is one file holding the HTML, the CSS, the JavaScript, the examples and the WebAssembly, so it opens from the file system by double-clicking it.
