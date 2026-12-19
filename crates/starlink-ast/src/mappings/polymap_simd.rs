@@ -35,6 +35,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 
 use super::Mapping;
 use super::cmpmap::CmpMap;
+use super::helpers::{BadRule, Checked, Propagate};
 use super::polymap::{PolyMap, PolyTerm};
 
 /// Recursively descend a Mapping looking for a [`PolyMap`]. Returns a
@@ -90,6 +91,28 @@ impl PolyMap {
         input: &Points<'_>,
         output: &mut PointsMut<'_>,
     ) -> AstResult<SimdPath> {
+        self.forward_simd_2d::<Checked>(input, output, "forward_simd_2d_into")
+    }
+
+    /// [`Self::forward_simd_2d_into`] for [`Mapping::transform_into_nan`]:
+    /// a bad output point is left as NaN rather than made `BAD_VALUE`, since
+    /// the next stage of a NaN pipeline does not test for `BAD_VALUE`.
+    pub fn forward_simd_2d_into_nan(
+        &self,
+        input: &Points<'_>,
+        output: &mut PointsMut<'_>,
+    ) -> AstResult<SimdPath> {
+        self.forward_simd_2d::<Propagate>(input, output, "forward_simd_2d_into_nan")
+    }
+
+    /// The 2-D forward SIMD evaluation under the bad-value rule `R`; `name`
+    /// is the caller's, for its errors.
+    pub(super) fn forward_simd_2d<R: BadRule>(
+        &self,
+        input: &Points<'_>,
+        output: &mut PointsMut<'_>,
+        name: &str,
+    ) -> AstResult<SimdPath> {
         let npoint = input.npoint();
         if self.nin() != 2 || self.nout() != 2 {
             return Ok(SimdPath::Fell);
@@ -98,8 +121,7 @@ impl PolyMap {
             return Err(AstError::new(
                 ErrorCode::Badin,
                 format!(
-                    "forward_simd_2d_into: input/output must have ncoord = 2 \
-                     (got {}/{})",
+                    "{name}: input/output must have ncoord = 2 (got {}/{})",
                     input.ncoord(),
                     output.ncoord()
                 ),
@@ -108,7 +130,7 @@ impl PolyMap {
         if output.npoint() != npoint {
             return Err(AstError::new(
                 ErrorCode::Badin,
-                "forward_simd_2d_into: input/output npoint mismatch",
+                format!("{name}: input/output npoint mismatch"),
             ));
         }
         if npoint < SIMD_MIN_POINTS {
@@ -141,87 +163,13 @@ impl PolyMap {
             &out0_refs, &out1_refs, max_pows, &xin, &yin, &mut xout, &mut yout,
         );
 
-        // Pass 3: copy back with NaN → BAD substitution.
+        // Pass 3: copy back, NaN made the rule's bad value.
         for ip in 0..npoint {
             let x = xout[ip];
             let y = yout[ip];
-            output.axis_mut(0)[ip] = if x.is_nan() { BAD_VALUE } else { x };
-            output.axis_mut(1)[ip] = if y.is_nan() { BAD_VALUE } else { y };
+            output.axis_mut(0)[ip] = if R::CHECKS && x.is_nan() { R::BAD } else { x };
+            output.axis_mut(1)[ip] = if R::CHECKS && y.is_nan() { R::BAD } else { y };
         }
-
-        Ok(SimdPath::Took)
-    }
-
-    /// Protocol-internal forward SIMD eval (2D).
-    ///
-    /// Same SIMD pipeline as [`Self::forward_simd_2d_into`], but assumes the
-    /// caller is inside the NaN-as-bad protocol (i.e. invocations come
-    /// from `transform_into_nan`). Therefore:
-    ///   - input substitution `BAD_VALUE → NaN` is kept (cheap defense
-    ///     against accidental BAD slipping in; no-op for the canonical
-    ///     NaN inputs the protocol promises);
-    ///   - output substitution `NaN → BAD_VALUE` is **dropped**, because
-    ///     the protocol's contract is "NaN stays inside the pipeline" —
-    ///     converting back to BAD here would leak `-1.8e308` to the next
-    ///     stage's NaN-aware kernel and produce arithmetic garbage.
-    ///
-    /// The boundary-substitution pass at the chain's public entry
-    /// ([`dyn Mapping::transform_nan_protocol`]) handles NaN → BAD on
-    /// final exit, once per pipeline run.
-    pub fn forward_simd_2d_into_nan(
-        &self,
-        input: &Points<'_>,
-        output: &mut PointsMut<'_>,
-    ) -> AstResult<SimdPath> {
-        let npoint = input.npoint();
-        if self.nin() != 2 || self.nout() != 2 {
-            return Ok(SimdPath::Fell);
-        }
-        if input.ncoord() != 2 || output.ncoord() != 2 {
-            return Err(AstError::new(
-                ErrorCode::Badin,
-                format!(
-                    "forward_simd_2d_into_nan: input/output must have ncoord = 2 \
-                     (got {}/{})",
-                    input.ncoord(),
-                    output.ncoord()
-                ),
-            ));
-        }
-        if output.npoint() != npoint {
-            return Err(AstError::new(
-                ErrorCode::Badin,
-                "forward_simd_2d_into_nan: input/output npoint mismatch",
-            ));
-        }
-        if npoint < SIMD_MIN_POINTS {
-            return Ok(SimdPath::Fell);
-        }
-
-        let mut xin = vec![0.0_f64; npoint];
-        let mut yin = vec![0.0_f64; npoint];
-        let mut xout = vec![0.0_f64; npoint];
-        let mut yout = vec![0.0_f64; npoint];
-
-        // Input: copy through, lifting any BAD that slipped past the
-        // boundary into NaN. Cheap and defensive.
-        let (fx, fy) = (input.axis(0), input.axis(1));
-        for ip in 0..npoint {
-            let x = fx[ip];
-            let y = fy[ip];
-            xin[ip] = if x == BAD_VALUE { f64::NAN } else { x };
-            yin[ip] = if y == BAD_VALUE { f64::NAN } else { y };
-        }
-
-        let (out0_refs, out1_refs, max_pows) = self.simd_forward_layout_2d();
-        eval_forward_2d_soa(
-            &out0_refs, &out1_refs, max_pows, &xin, &yin, &mut xout, &mut yout,
-        );
-
-        // Output: straight copy — leave NaN as NaN so downstream
-        // protocol-aware stages keep the canonical sentinel.
-        output.axis_mut(0)[..npoint].copy_from_slice(&xout);
-        output.axis_mut(1)[..npoint].copy_from_slice(&yout);
 
         Ok(SimdPath::Took)
     }
@@ -354,6 +302,28 @@ impl PolyMap {
         target: &Points<'_>,
         result: &mut PointsMut<'_>,
     ) -> AstResult<SimdPath> {
+        self.inverse_simd_2d::<Checked>(target, result, "inverse_simd_2d_into")
+    }
+
+    /// [`Self::inverse_simd_2d_into`] for [`Mapping::transform_into_nan`]:
+    /// a bad output point is left as NaN rather than made `BAD_VALUE`, since
+    /// the next stage of a NaN pipeline does not test for `BAD_VALUE`.
+    pub fn inverse_simd_2d_into_nan(
+        &self,
+        target: &Points<'_>,
+        result: &mut PointsMut<'_>,
+    ) -> AstResult<SimdPath> {
+        self.inverse_simd_2d::<Propagate>(target, result, "inverse_simd_2d_into_nan")
+    }
+
+    /// The 2-D inverse SIMD evaluation under the bad-value rule `R`; `name`
+    /// is the caller's, for its errors.
+    pub(super) fn inverse_simd_2d<R: BadRule>(
+        &self,
+        target: &Points<'_>,
+        result: &mut PointsMut<'_>,
+        name: &str,
+    ) -> AstResult<SimdPath> {
         let npoint = target.npoint();
         if self.nin() != 2 || self.nout() != 2 {
             return Ok(SimdPath::Fell);
@@ -362,8 +332,7 @@ impl PolyMap {
             return Err(AstError::new(
                 ErrorCode::Badin,
                 format!(
-                    "inverse_simd_2d_into: input/output must have ncoord = 2 \
-                     (got {}/{})",
+                    "{name}: input/output must have ncoord = 2 (got {}/{})",
                     target.ncoord(),
                     result.ncoord()
                 ),
@@ -372,7 +341,7 @@ impl PolyMap {
         if result.npoint() != npoint {
             return Err(AstError::new(
                 ErrorCode::Badin,
-                "inverse_simd_2d_into: input/output npoint mismatch",
+                format!("{name}: input/output npoint mismatch"),
             ));
         }
         if npoint < SIMD_MIN_POINTS {
@@ -424,95 +393,13 @@ impl PolyMap {
             &mut yr,
         );
 
-        // Pass 4: copy back into the result with NaN → BAD substitution.
+        // Pass 4: copy back into the result, NaN made the rule's bad value.
         for ip in 0..npoint {
             let x = xr[ip];
             let y = yr[ip];
-            result.axis_mut(0)[ip] = if x.is_nan() { BAD_VALUE } else { x };
-            result.axis_mut(1)[ip] = if y.is_nan() { BAD_VALUE } else { y };
+            result.axis_mut(0)[ip] = if R::CHECKS && x.is_nan() { R::BAD } else { x };
+            result.axis_mut(1)[ip] = if R::CHECKS && y.is_nan() { R::BAD } else { y };
         }
-
-        Ok(SimdPath::Took)
-    }
-
-    /// Protocol-internal inverse SIMD eval (2D).
-    ///
-    /// See [`forward_simd_2d_into_nan`](Self::forward_simd_2d_into_nan)
-    /// for rationale. Same inverse pipeline as `inverse_simd_2d_into`,
-    /// with the output NaN → BAD substitution dropped so downstream
-    /// NaN-aware stages keep receiving NaN as the canonical "invalid"
-    /// sentinel rather than the finite `BAD_VALUE = -1.8e308`.
-    pub fn inverse_simd_2d_into_nan(
-        &self,
-        target: &Points<'_>,
-        result: &mut PointsMut<'_>,
-    ) -> AstResult<SimdPath> {
-        let npoint = target.npoint();
-        if self.nin() != 2 || self.nout() != 2 {
-            return Ok(SimdPath::Fell);
-        }
-        if target.ncoord() != 2 || result.ncoord() != 2 {
-            return Err(AstError::new(
-                ErrorCode::Badin,
-                format!(
-                    "inverse_simd_2d_into_nan: input/output must have ncoord = 2 \
-                     (got {}/{})",
-                    target.ncoord(),
-                    result.ncoord()
-                ),
-            ));
-        }
-        if result.npoint() != npoint {
-            return Err(AstError::new(
-                ErrorCode::Badin,
-                "inverse_simd_2d_into_nan: input/output npoint mismatch",
-            ));
-        }
-        if npoint < SIMD_MIN_POINTS {
-            return Ok(SimdPath::Fell);
-        }
-
-        let mut xt = vec![0.0_f64; npoint];
-        let mut yt = vec![0.0_f64; npoint];
-        let mut xr = vec![0.0_f64; npoint];
-        let mut yr = vec![0.0_f64; npoint];
-
-        // Defensive BAD → NaN lift on input; no-op when the caller is
-        // already inside the protocol (canonical NaN already).
-        let (fx, fy) = (target.axis(0), target.axis(1));
-        for ip in 0..npoint {
-            let x = fx[ip];
-            let y = fy[ip];
-            xt[ip] = if x == BAD_VALUE { f64::NAN } else { x };
-            yt[ip] = if y == BAD_VALUE { f64::NAN } else { y };
-        }
-
-        let (a_inv, b) = match linear_inverse_2d(&self.forward_terms_2d()) {
-            Some(pair) => pair,
-            None => {
-                xr.copy_from_slice(&xt);
-                yr.copy_from_slice(&yt);
-                ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0])
-            }
-        };
-        linear_guess_2d_soa(a_inv, b, &xt, &yt, &mut xr, &mut yr);
-
-        let (out0_refs, out1_refs, max_pows) = self.simd_forward_layout_2d();
-        nr_inverse_2d_soa(
-            &out0_refs,
-            &out1_refs,
-            max_pows,
-            self.niter_inverse(),
-            self.tol_inverse(),
-            &xt,
-            &yt,
-            &mut xr,
-            &mut yr,
-        );
-
-        // Output: straight copy; leave NaN as NaN.
-        result.axis_mut(0)[..npoint].copy_from_slice(&xr);
-        result.axis_mut(1)[..npoint].copy_from_slice(&yr);
 
         Ok(SimdPath::Took)
     }

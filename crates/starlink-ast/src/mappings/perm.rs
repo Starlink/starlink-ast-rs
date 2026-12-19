@@ -13,6 +13,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, NodeValue, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
@@ -431,7 +432,12 @@ impl PermMap {
     /// `perm` encodes the selection (1-based / negative / zero convention).
     /// `nin_for_perm` is the number of input coordinates expected by `perm`
     /// (used for BAD-value checks).
-    fn apply_perm(perm: &[i64], constants: &[f64], pts: &Points<'_>, out: &mut PointsMut<'_>) {
+    fn apply_perm<R: BadRule>(
+        perm: &[i64],
+        constants: &[f64],
+        pts: &Points<'_>,
+        out: &mut PointsMut<'_>,
+    ) {
         let ncoord_in = pts.ncoord();
         let n = pts.npoint();
         for (k, &p) in perm.iter().enumerate() {
@@ -443,17 +449,18 @@ impl PermMap {
             // an out-of-range constant index resolves to BAD here too.
             if p > 0 && ((p as usize) - 1) < ncoord_in {
                 for (o, &v) in o.iter_mut().zip(pts.axis((p as usize) - 1)) {
-                    *o = if is_bad(v) { BAD_VALUE } else { v };
+                    *o = if R::CHECKS && is_bad(v) { R::BAD } else { v };
                 }
             } else if p < 0 {
-                o.fill(
-                    constants
-                        .get((-p as usize) - 1)
-                        .copied()
-                        .unwrap_or(BAD_VALUE),
-                );
+                let c = constants
+                    .get((-p as usize) - 1)
+                    .copied()
+                    .unwrap_or(BAD_VALUE);
+                // Nothing after a kernel under Propagate tests for BAD_VALUE,
+                // so a bad constant goes on as NaN.
+                o.fill(if !R::CHECKS && is_bad(c) { R::BAD } else { c });
             } else {
-                o.fill(BAD_VALUE);
+                o.fill(R::BAD);
             }
         }
     }
@@ -606,6 +613,28 @@ fn compose_perms(
     (result_perm, result_constants)
 }
 
+impl PermMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        let perm = if fwd {
+            self.outperm.as_slice()
+        } else {
+            self.inperm.as_slice()
+        };
+        Self::apply_perm::<R>(perm, &self.constants, &pts, &mut out);
+        Ok(())
+    }
+}
+
 impl Mapping for PermMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -648,7 +677,7 @@ impl Mapping for PermMap {
             (self.inperm.as_slice(), self.inperm.len())
         };
         let mut out = PointSet::zeros(pts.npoint(), nout);
-        Self::apply_perm(
+        Self::apply_perm::<Checked>(
             perm,
             &self.constants,
             &pts.as_points(),
@@ -657,72 +686,17 @@ impl Mapping for PermMap {
         Ok(out)
     }
 
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        let perm = if fwd {
-            self.outperm.as_slice()
-        } else {
-            self.inperm.as_slice()
-        };
-        Self::apply_perm(perm, &self.constants, &pts, &mut out);
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad fast path. Permutations are direct copies, so an NaN
-    /// input slot copies to an NaN output slot for free — no per-point
-    /// `is_bad` gate needed.
-    ///
-    /// Two cases need explicit substitution to keep the protocol pure:
-    /// - The constants pool (`p < 0`) is class data, not boundary-
-    ///   substituted, so any `BAD_VALUE` entry is rewritten to NaN once
-    ///   before the loop.
-    /// - The explicit-BAD case (`p == 0`) emits NaN instead of BAD so the
-    ///   sentinel stays canonical inside the pipeline.
-    ///
-    /// The boundary post-pass converts these NaN values back to
-    /// `BAD_VALUE` at the output of the pipeline.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-        let perm = if fwd {
-            self.outperm.as_slice()
-        } else {
-            self.inperm.as_slice()
-        };
-        // Convert any BAD_VALUE constants to NaN once at the start.
-        let constants_nan: Vec<f64> = self
-            .constants
-            .iter()
-            .map(|&c| if is_bad(c) { f64::NAN } else { c })
-            .collect();
-        let ncoord_in = pts.ncoord();
-        let n = pts.npoint();
-        for (k, &p) in perm.iter().enumerate() {
-            let o = &mut out.axis_mut(k)[..n];
-            if p > 0 && ((p as usize) - 1) < ncoord_in {
-                o.copy_from_slice(pts.axis((p as usize) - 1));
-            } else if p < 0 {
-                o.fill(
-                    constants_nan
-                        .get((-p as usize) - 1)
-                        .copied()
-                        .unwrap_or(f64::NAN),
-                );
-            } else {
-                o.fill(f64::NAN);
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(

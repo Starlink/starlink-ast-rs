@@ -15,7 +15,7 @@ C's body runs `zoommap.c:738-1176 (fn MapMerge)` in three parts: condense a run 
 and UnitMaps in series; the same in parallel; and, when neither condensed
 anything, absorb the ZoomMap into an adjacent MatrixMap, WinMap or ShiftMap.
 
-The Rust `ZoomMap::map_merge` (`zoom.rs:252-259 (fn map_merge)`) delegates to
+The Rust `ZoomMap::map_merge` (`zoom.rs:251-258 (fn map_merge)`) delegates to
 `simplify::zoom_map_merge` (`mappings/simplify.rs:1019-1177 (fn zoom_map_merge)`), so Rust sites below are in
 `mappings/simplify.rs` unless stated.
 
@@ -43,13 +43,13 @@ must discard the simplified record.
 | 16 | Free the zoom factor array | zoommap.c:958-961 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 17 | Replace the condensed run with the new Mapping, close the gap, and return the first modified index | zoommap.c:962-994 (fn MapMerge) | mappings/simplify.rs:1175-1176 (fn zoom_map_merge) | architecture | ported |
 | 18 | If nothing condensed, and the ZoomMap is not first, try merging it with the previous Mapping | zoommap.c:1001-1011 (fn MapMerge) | mappings/simplify.rs:1089-1097 (fn zoom_map_merge) | architecture | ported |
-| 19 | Absorb into a previous MatrixMap by scaling its elements | zoommap.c:1012-1027 (fn MapMerge) | matrix.rs:1225-1242 (fn try_merge) | architecture | ported |
-| 20 | Absorb into a previous WinMap by scaling its coefficients | zoommap.c:1028-1044 (fn MapMerge) | zoom.rs:374-388 (fn try_merge) | architecture | ported |
-| 21 | Absorb into a previous ShiftMap, producing a WinMap | zoommap.c:1045-1073 (fn MapMerge) | zoom.rs:374-388 (fn try_merge) | architecture | ported |
+| 19 | Absorb into a previous MatrixMap by scaling its elements | zoommap.c:1012-1027 (fn MapMerge) | matrix.rs:1207-1224 (fn try_merge) | architecture | ported |
+| 20 | Absorb into a previous WinMap by scaling its coefficients | zoommap.c:1028-1044 (fn MapMerge) | zoom.rs:373-387 (fn try_merge) | architecture | ported |
+| 21 | Absorb into a previous ShiftMap, producing a WinMap | zoommap.c:1045-1073 (fn MapMerge) | zoom.rs:373-387 (fn try_merge) | architecture | ported |
 | 22 | If the previous Mapping absorbed nothing, and the ZoomMap is not last, consider the next Mapping | zoommap.c:1075-1080 (fn MapMerge) | mappings/simplify.rs:1097 (fn zoom_map_merge) | architecture | ported |
-| 23 | Absorb into a following MatrixMap by scaling its elements | zoommap.c:1081-1094 (fn MapMerge) | matrix.rs:1225-1242 (fn try_merge) | architecture | ported |
-| 24 | Absorb into a following WinMap by scaling its coefficients | zoommap.c:1095-1110 (fn MapMerge) | zoom.rs:374-388 (fn try_merge) | architecture | ported |
-| 25 | Absorb into a following ShiftMap, producing a WinMap | zoommap.c:1111-1137 (fn MapMerge) | zoom.rs:374-388 (fn try_merge) | architecture | ported |
+| 23 | Absorb into a following MatrixMap by scaling its elements | zoommap.c:1081-1094 (fn MapMerge) | matrix.rs:1207-1224 (fn try_merge) | architecture | ported |
+| 24 | Absorb into a following WinMap by scaling its coefficients | zoommap.c:1095-1110 (fn MapMerge) | zoom.rs:373-387 (fn try_merge) | architecture | ported |
+| 25 | Absorb into a following ShiftMap, producing a WinMap | zoommap.c:1111-1137 (fn MapMerge) | zoom.rs:373-387 (fn try_merge) | architecture | ported |
 | 26 | If anything absorbed, annul the neighbor and the ZoomMap, and store the new Mapping over the neighbor with its Invert flag | zoommap.c:1139-1152 (fn MapMerge) | mappings/simplify.rs:1770-1775 (fn default_map_merge) | architecture | ported |
 | 27 | Shuffle the later Mappings down, clear the vacated element, decrement the count and return the lower of the two indices | zoommap.c:1154-1168 (fn MapMerge) | mappings/simplify.rs:1775-1776 (fn default_map_merge) | architecture | ported |
 | 28 | Clear the returned result if an error occurred | zoommap.c:1172-1173 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |

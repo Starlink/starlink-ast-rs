@@ -548,6 +548,9 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
     /// - The output is allowed to contain `f64::NAN` for bad points; the
     ///   top-level entry converts NaN → `BAD_VALUE` once at the bottom.
     ///
+    /// It checks its arguments as [`Mapping::transform_into`] does and fails
+    /// with the same errors.
+    ///
     /// The default implementation runs [`Mapping::transform_into`], whose
     /// `is_bad` checks treat a NaN input as bad, and turns the `BAD_VALUE` it
     /// writes into NaN, so that a later stage of the pipeline, which may not

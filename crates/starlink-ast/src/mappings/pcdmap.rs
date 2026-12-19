@@ -9,6 +9,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, NodeValue, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
@@ -321,6 +322,61 @@ impl PcdMap {
     }
 }
 
+impl PcdMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        let disco = self.effective_disc();
+        let cen0 = self.effective_pcdcen()[0];
+        let cen1 = self.effective_pcdcen()[1];
+
+        let n = pts.npoint();
+        let in0 = &pts.axis(0)[..n];
+        let in1 = &pts.axis(1)[..n];
+        let Some([out0, out1]) = out.first_axes_mut() else {
+            unreachable!("validated output axes")
+        };
+        let out0 = &mut out0[..n];
+        let out1 = &mut out1[..n];
+        if fwd {
+            // Forward: apply distortion. Every point takes the arithmetic and a
+            // bad one then takes the bad value, as selects rather than a branch,
+            // so the loop vectorizes.
+            for (((o0, o1), &x), &y) in out0.iter_mut().zip(out1.iter_mut()).zip(in0).zip(in1) {
+                let bad = R::CHECKS && (is_bad(x) | is_bad(y));
+                let dx = x - cen0;
+                let dy = y - cen1;
+                let f = 1.0 + disco * (dx * dx + dy * dy);
+                *o0 = if bad { R::BAD } else { dx * f + cen0 };
+                *o1 = if bad { R::BAD } else { dy * f + cen1 };
+            }
+        } else {
+            // Inverse: remove distortion (SLA_UNPCD approximation), with selects
+            // rather than a branch, as for the forward direction.
+            for i in 0..n {
+                let bad = R::CHECKS && (is_bad(in0[i]) | is_bad(in1[i]));
+                let dxp = in0[i] - cen0;
+                let dyp = in1[i] - cen1;
+                let cr2 = disco * (dxp * dxp + dyp * dyp);
+                let a = (2.0 * cr2 + 1.0) / (3.0 * cr2 + 1.0);
+                let cr2a2 = cr2 * a * a;
+                let f = (2.0 * cr2a2 * a + 1.0) / (3.0 * cr2a2 + 1.0);
+                out0[i] = if bad { R::BAD } else { dxp * f + cen0 };
+                out1[i] = if bad { R::BAD } else { dyp * f + cen1 };
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for PcdMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -366,116 +422,17 @@ impl Mapping for PcdMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path. Pure arithmetic (polynomial in dx,dy for
-    /// forward; rational function for inverse); NaN propagates through
-    /// both branches without per-point gating.
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-        let disco = self.effective_disc();
-        let cen0 = self.effective_pcdcen()[0];
-        let cen1 = self.effective_pcdcen()[1];
-
-        if fwd {
-            let n = pts.npoint();
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let Some([out0, out1]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            for i in 0..n {
-                let dx = in0[i] - cen0;
-                let dy = in1[i] - cen1;
-                let f = 1.0 + disco * (dx * dx + dy * dy);
-                out0[i] = dx * f + cen0;
-                out1[i] = dy * f + cen1;
-            }
-        } else {
-            let n = pts.npoint();
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let Some([out0, out1]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            for i in 0..n {
-                let dxp = in0[i] - cen0;
-                let dyp = in1[i] - cen1;
-                let cr2 = disco * (dxp * dxp + dyp * dyp);
-                let a = (2.0 * cr2 + 1.0) / (3.0 * cr2 + 1.0);
-                let cr2a2 = cr2 * a * a;
-                let f = (2.0 * cr2a2 * a + 1.0) / (3.0 * cr2a2 + 1.0);
-                out0[i] = dxp * f + cen0;
-                out1[i] = dyp * f + cen1;
-            }
-        }
-        Ok(())
-    }
-
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        let disco = self.effective_disc();
-        let cen0 = self.effective_pcdcen()[0];
-        let cen1 = self.effective_pcdcen()[1];
-
-        if fwd {
-            // Forward: apply distortion
-            let n = pts.npoint();
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let Some([out0, out1]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            // Every point takes the arithmetic and a bad one then takes
-            // BAD_VALUE, as selects rather than a branch, so the loop
-            // vectorizes.
-            for (((o0, o1), &x), &y) in out0.iter_mut().zip(out1.iter_mut()).zip(in0).zip(in1) {
-                let bad = is_bad(x) | is_bad(y);
-                let dx = x - cen0;
-                let dy = y - cen1;
-                let f = 1.0 + disco * (dx * dx + dy * dy);
-                *o0 = if bad { BAD_VALUE } else { dx * f + cen0 };
-                *o1 = if bad { BAD_VALUE } else { dy * f + cen1 };
-            }
-        } else {
-            // Inverse: remove distortion (SLA_UNPCD approximation)
-            let n = pts.npoint();
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let Some([out0, out1]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            // Selects rather than a branch, as for the forward direction.
-            for i in 0..n {
-                let bad = is_bad(in0[i]) | is_bad(in1[i]);
-                let dxp = in0[i] - cen0;
-                let dyp = in1[i] - cen1;
-                let cr2 = disco * (dxp * dxp + dyp * dyp);
-                let a = (2.0 * cr2 + 1.0) / (3.0 * cr2 + 1.0);
-                let cr2a2 = cr2 * a * a;
-                let f = (2.0 * cr2a2 * a + 1.0) / (3.0 * cr2a2 + 1.0);
-                out0[i] = if bad { BAD_VALUE } else { dxp * f + cen0 };
-                out1[i] = if bad { BAD_VALUE } else { dyp * f + cen1 };
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {

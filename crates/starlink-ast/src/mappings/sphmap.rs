@@ -6,6 +6,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::AstResult;
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::pal;
 use crate::serial::{Node, Serializable, read_mapping_base};
 
@@ -259,6 +260,76 @@ impl SphMap {
     }
 }
 
+impl SphMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        let n = pts.npoint();
+
+        if fwd {
+            // Every point goes through the slice entry, which a loop of
+            // independent points lets the compiler vectorize; bad and pole
+            // points are then overwritten with what C gives them without
+            // calling PAL. Computing a bad point is harmless: the arithmetic
+            // does not trap.
+            // Forward: Cartesian (x, y, z) -> Spherical (lon, lat)
+            let in0 = &pts.axis(0)[..n];
+            let in1 = &pts.axis(1)[..n];
+            let in2 = &pts.axis(2)[..n];
+            let Some([out0, out1]) = out.first_axes_mut() else {
+                unreachable!("validated output axes")
+            };
+            let out0 = &mut out0[..n];
+            let out1 = &mut out1[..n];
+            pal::dcc2s_slice(in0, in1, in2, out0, out1);
+            let mut calls = n as u64;
+            for i in 0..n {
+                let fixed = if R::CHECKS && (is_bad(in0[i]) || is_bad(in1[i]) || is_bad(in2[i])) {
+                    Some((R::BAD, R::BAD))
+                } else {
+                    self.pole(in0[i], in1[i], in2[i], R::BAD)
+                };
+                if let Some((lon, lat)) = fixed {
+                    out0[i] = lon;
+                    out1[i] = lat;
+                    calls -= 1;
+                }
+            }
+            crate::call_counts::hit_n("astPalDcc2s", calls);
+        } else {
+            // Inverse: Spherical (lon, lat) -> Cartesian (x, y, z)
+            let in0 = &pts.axis(0)[..n];
+            let in1 = &pts.axis(1)[..n];
+            let Some([out0, out1, out2]) = out.first_axes_mut() else {
+                unreachable!("validated output axes")
+            };
+            let out0 = &mut out0[..n];
+            let out1 = &mut out1[..n];
+            let out2 = &mut out2[..n];
+            pal::dcs2c_slice(in0, in1, out0, out1, out2);
+            let mut calls = n as u64;
+            for i in 0..n {
+                if R::CHECKS && (is_bad(in0[i]) || is_bad(in1[i])) {
+                    out0[i] = R::BAD;
+                    out1[i] = R::BAD;
+                    out2[i] = R::BAD;
+                    calls -= 1;
+                }
+            }
+            crate::call_counts::hit_n("astPalDcs2c", calls);
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for SphMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -304,116 +375,17 @@ impl Mapping for SphMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path: no bad-value tests. The pole test uses ordered
-    /// comparisons against `mxerr`, which is NaN when z is, so a point with a
-    /// NaN coordinate is never a pole and keeps the NaN results of
-    /// `pal::dcc2s` (atan2 and sqrt propagate NaN). The inverse is
-    /// `pal::dcs2c` alone.
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-        let n = pts.npoint();
-        if fwd {
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let in2 = &pts.axis(2)[..n];
-            let Some([out0, out1]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            pal::dcc2s_slice(in0, in1, in2, out0, out1);
-            let mut calls = n as u64;
-            for i in 0..n {
-                if let Some((lon, lat)) = self.pole(in0[i], in1[i], in2[i], f64::NAN) {
-                    out0[i] = lon;
-                    out1[i] = lat;
-                    calls -= 1;
-                }
-            }
-            crate::call_counts::hit_n("astPalDcc2s", calls);
-        } else {
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let Some([out0, out1, out2]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            let out2 = &mut out2[..n];
-            pal::dcs2c_slice(in0, in1, out0, out1, out2);
-            crate::call_counts::hit_n("astPalDcs2c", n as u64);
-        }
-        Ok(())
-    }
-
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        let n = pts.npoint();
-
-        if fwd {
-            // Every point goes through the slice entry, which a loop of
-            // independent points lets the compiler vectorize; bad and pole
-            // points are then overwritten with what C gives them without
-            // calling PAL. Computing a bad point is harmless: the arithmetic
-            // does not trap.
-            // Forward: Cartesian (x, y, z) -> Spherical (lon, lat)
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let in2 = &pts.axis(2)[..n];
-            let Some([out0, out1]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            pal::dcc2s_slice(in0, in1, in2, out0, out1);
-            let mut calls = n as u64;
-            for i in 0..n {
-                let fixed = if is_bad(in0[i]) || is_bad(in1[i]) || is_bad(in2[i]) {
-                    Some((BAD_VALUE, BAD_VALUE))
-                } else {
-                    self.pole(in0[i], in1[i], in2[i], BAD_VALUE)
-                };
-                if let Some((lon, lat)) = fixed {
-                    out0[i] = lon;
-                    out1[i] = lat;
-                    calls -= 1;
-                }
-            }
-            crate::call_counts::hit_n("astPalDcc2s", calls);
-        } else {
-            // Inverse: Spherical (lon, lat) -> Cartesian (x, y, z)
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let Some([out0, out1, out2]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            let out2 = &mut out2[..n];
-            pal::dcs2c_slice(in0, in1, out0, out1, out2);
-            let mut calls = n as u64;
-            for i in 0..n {
-                if is_bad(in0[i]) || is_bad(in1[i]) {
-                    out0[i] = BAD_VALUE;
-                    out1[i] = BAD_VALUE;
-                    out2[i] = BAD_VALUE;
-                    calls -= 1;
-                }
-            }
-            crate::call_counts::hit_n("astPalDcs2c", calls);
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {

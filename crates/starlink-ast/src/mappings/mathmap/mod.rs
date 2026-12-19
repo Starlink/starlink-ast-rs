@@ -669,27 +669,6 @@ impl Mapping for MathMap {
         Ok(out)
     }
 
-    /// NaN-as-bad fast path. MathMap evaluates user-supplied expressions
-    /// via a compiled token list. Arithmetic operators propagate NaN
-    /// cleanly per IEEE 754, but conditional operators (`>`, `<`,
-    /// `==`, `?:`, `qif`) follow C-like ordered semantics that return
-    /// false for NaN comparisons and can therefore silently take the
-    /// "wrong" branch. Auditing every operator is out of scope; use the
-    /// delegate-and-post-process pattern so the protocol-canonical
-    /// sentinel reaches downstream stages without re-implementing the
-    /// evaluator.
-    fn transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let npoint = pts.npoint();
-        self.transform_into(pts, forward, out.reborrow())?;
-        crate::mappings::bad_to_nan(self, forward, npoint, &mut out);
-        Ok(())
-    }
-
     fn transform_into(
         &self,
         pts: Points<'_>,

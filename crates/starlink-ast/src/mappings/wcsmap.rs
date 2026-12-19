@@ -6,6 +6,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::pal;
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 use crate::wcslib::WcsProjection;
@@ -1052,6 +1053,33 @@ fn pv_int(index: usize) -> i64 {
     i64::try_from(index).unwrap_or(i64::MAX)
 }
 
+impl WcsMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        self.check_transformable()?;
+        out.copy_from(&pts);
+        if self.proj == WcsProjection::Unknown {
+            return Ok(());
+        }
+        let n = pts.npoint();
+        let (olon, olat) = out.axis_pair_mut(self.lonax, self.latax);
+        self.project_in_place(
+            &mut olon[..n],
+            &mut olat[..n],
+            self.effective_forward(forward),
+            R::BAD,
+        )
+    }
+}
+
 impl Mapping for WcsMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -1097,62 +1125,17 @@ impl Mapping for WcsMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path: [`transform_into`](Mapping::transform_into)
-    /// with `f64::NAN` for every bad output, so downstream NaN-aware stages
-    /// receive the protocol's sentinel rather than a finite -1.8e308 that
-    /// would produce numerical garbage through their arithmetic.
-    ///
-    /// A bad input still never reaches the projection: the projection
-    /// routines may return an error, NaN or garbage for one, depending on
-    /// which trigonometric path they take.
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        self.check_transformable()?;
-        if self.proj == WcsProjection::Unknown {
-            out.copy_from(&pts);
-            return Ok(());
-        }
-        // C's `Map` has a single body; this NaN-as-bad variant is a
-        // Rust-side optimization and applies the same domain checks.
-        out.copy_from(&pts);
-        let n = pts.npoint();
-        let (olon, olat) = out.axis_pair_mut(self.lonax, self.latax);
-        self.project_in_place(
-            &mut olon[..n],
-            &mut olat[..n],
-            self.effective_forward(forward),
-            f64::NAN,
-        )
-    }
-
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        self.check_transformable()?;
-        // Unknown/blank projection acts as identity — pass through all coords.
-        if self.proj == WcsProjection::Unknown {
-            out.copy_from(&pts);
-            return Ok(());
-        }
-        // Every axis passes through, then the longitude and latitude axes are
-        // projected in place.
-        out.copy_from(&pts);
-        let n = pts.npoint();
-        let (olon, olat) = out.axis_pair_mut(self.lonax, self.latax);
-        self.project_in_place(
-            &mut olon[..n],
-            &mut olat[..n],
-            self.effective_forward(forward),
-            BAD_VALUE,
-        )
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {

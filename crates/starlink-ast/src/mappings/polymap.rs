@@ -3,6 +3,7 @@
 
 //! N-dimensional polynomial transformation mapping.
 
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
 use nalgebra::{DMatrix, DVector, Dyn, OMatrix, OVector, VecStorage};
 
@@ -1777,6 +1778,54 @@ fn lm_inverse(
 // Mapping trait
 // ---------------------------------------------------------------------------
 
+impl PolyMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+
+        if fwd {
+            #[cfg(feature = "simd-eval")]
+            {
+                use super::polymap_simd::SimdPath;
+                if self.forward_simd_2d::<R>(&pts, &mut out, "transform_into")? == SimdPath::Took {
+                    return Ok(());
+                }
+            }
+            if let Some(tables) = self.term_tables(true) {
+                poly_transform(self, true, &tables, &pts, &mut out, R::BAD);
+            }
+        } else if self.iter_inverse() {
+            #[cfg(feature = "simd-eval")]
+            {
+                use super::polymap_simd::SimdPath;
+                if self.inverse_simd_2d::<R>(&pts, &mut out, "transform_into")? == SimdPath::Took {
+                    return Ok(());
+                }
+            }
+            // The Newton-Raphson inverse recognizes only BAD_VALUE.
+            let mut target = PointSet::from_points(&pts);
+            R::to_bad_value(&mut target);
+            let mut result = PointSet::zeros(target.npoint(), self.nin);
+            self.newton_raphson_inverse(&target, &mut result)?;
+            out.copy_from(&result.as_points());
+            R::from_bad_value(self, forward, result.npoint(), &mut out);
+        } else if let Some(tables) = self.term_tables(false) {
+            poly_transform(self, false, &tables, &pts, &mut out, R::BAD);
+        } else {
+            unreachable!("validate_transform_into refuses an undefined inverse")
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for PolyMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -1834,136 +1883,17 @@ impl Mapping for PolyMap {
         Ok(out)
     }
 
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-
-        if fwd {
-            // Try the cross-lane SIMD forward path when the `simd-eval`
-            // feature is built. It handles its own preconditions (shape,
-            // npoint threshold) and returns `Fell` when ineligible, in which
-            // case we drop through to the scalar path. The SIMD path
-            // produces the same polynomial value with the same BAD-value
-            // semantics; only timing differs.
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.forward_simd_2d_into(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
-
-            if let Some(tables) = self.term_tables(true) {
-                poly_transform(self, true, &tables, &pts, &mut out, BAD_VALUE);
-            }
-        } else {
-            // Inverse transform. The iterative inverse takes priority over
-            // any supplied inverse coefficients (polymap.c:6092) — the
-            // coefficients are typically only an approximation of the true
-            // inverse (the FITS-SIP convention).
-            if self.iter_inverse() {
-                // Try the cross-lane SIMD NR path when the `simd-eval` feature
-                // is built. It handles its own preconditions (shape, npoint
-                // threshold) and returns `Fell` when ineligible, in which case
-                // we drop through to the scalar NR. The SIMD path computes the
-                // same NR fixed point with the same niter/tol, so behavior is
-                // identical when it runs — only timing differs.
-                #[cfg(feature = "simd-eval")]
-                {
-                    use super::polymap_simd::SimdPath;
-                    if self.inverse_simd_2d_into(&pts, &mut out)? == SimdPath::Took {
-                        return Ok(());
-                    }
-                }
-                let target = PointSet::from_points(&pts);
-                let mut result = PointSet::zeros(target.npoint(), self.nin);
-                self.newton_raphson_inverse(&target, &mut result)?;
-                out.copy_from(&result.as_points());
-            } else if let Some(tables) = self.term_tables(false) {
-                // Explicit inverse terms: the inverse maps from nout-space
-                // to nin-space.
-                poly_transform(self, false, &tables, &pts, &mut out, BAD_VALUE);
-            } else {
-                unreachable!("validate_transform_into refuses an undefined inverse")
-            }
-        }
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad fast path for [`PolyMap`].
-    ///
-    /// Three sub-cases, mirroring `transform_into`:
-    ///
-    /// 1. **Forward polynomial eval.** Tries SIMD when the `simd-eval` feature
-    ///    is built (already NaN-correct end-to-end); otherwise runs the scalar
-    ///    power-table loop with the per-point `point_has_bad` check dropped —
-    ///    NaN inputs produce NaN outputs through the arithmetic.
-    /// 2. **Explicit inverse polynomial.** Same shape as forward — drop the
-    ///    `point_has_bad` check, NaN propagates.
-    /// 3. **Iterative NR inverse.** SIMD path is NaN-correct.
-    ///    The scalar fallback marks bad values with `BAD_VALUE`, so NaN inputs are translated to `BAD_VALUE` before it and bad outputs to NaN after it.
-    // The scalar fallback is `newton_raphson_inverse`.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::require_direction(self, forward, "astTransform")?;
-        let fwd = self.effective_forward(forward);
-
-        if fwd {
-            // Use the protocol-internal SIMD variant: NaN stays inside the
-            // pipeline, public-API NaN → BAD post-pass is skipped (the
-            // pipeline-level boundary does it once at the end).
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.forward_simd_2d_into_nan(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
-            if let Some(tables) = self.term_tables(true) {
-                poly_transform(self, true, &tables, &pts, &mut out, f64::NAN);
-            }
-        } else if self.iter_inverse() {
-            // The iterative inverse takes priority over any supplied inverse
-            // coefficients (polymap.c:6092).
-            // Protocol-internal SIMD variant — see forward branch comment.
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.inverse_simd_2d_into_nan(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
-            // Fallback: the scalar iterative inverse works in C's bad values,
-            // so NaN inputs become BAD_VALUE on the way in and bad outputs
-            // NaN on the way out.
-            let mut bad_in = PointSet::from_points(&pts);
-            {
-                let mut view = bad_in.view_mut();
-                for v in view.as_slice_mut().expect("PointSet is C-contiguous") {
-                    if v.is_nan() {
-                        *v = BAD_VALUE;
-                    }
-                }
-            }
-            let mut result = PointSet::zeros(bad_in.npoint(), self.nin);
-            self.newton_raphson_inverse(&bad_in, &mut result)?;
-            out.copy_from(&result.as_points());
-            crate::mappings::bad_to_nan(self, forward, result.npoint(), &mut out);
-        } else if let Some(tables) = self.term_tables(false) {
-            poly_transform(self, false, &tables, &pts, &mut out, f64::NAN);
-        } else {
-            unreachable!("require_direction refuses an undefined inverse")
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(

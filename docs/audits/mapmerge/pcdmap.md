@@ -19,7 +19,7 @@ adjacency; and, with no such Mapping in reach, swap speculatively and keep the
 swap only if one of the swapped Mappings then simplifies. A PcdMap combines in
 parallel with nothing.
 
-`PcdMap::map_merge` (`pcdmap.rs:498-505 (fn map_merge)`) delegates to
+`PcdMap::map_merge` (`pcdmap.rs:455-462 (fn map_merge)`) delegates to
 `simplify::pcd_map_merge` (`mappings/simplify.rs:3149-3183 (fn pcd_map_merge)`), whose swap half is
 `pcd_swap_strategy` (`mappings/simplify.rs:3192-3250 (fn pcd_swap_strategy)`), so Rust sites below
 are in `mappings/simplify.rs` unless stated.
@@ -43,10 +43,10 @@ must discard the simplified record.
 | 7 | If the PcdMap itself could not be simplified, see whether it merges with the Mappings on either side | pcdmap.c:1444-1447 (fn MapMerge) | mappings/simplify.rs:3171-3178 (fn pcd_map_merge) | architecture | ported |
 | 8 | Store the classes of the neighboring Mappings in the list | pcdmap.c:1448-1451 (fn MapMerge) | mappings/simplify.rs:1696-1718 (fn default_map_merge) | ceremony | ported |
 | 9 | Everything that follows is in series | pcdmap.c:1452-1455 (fn MapMerge) | mappings/simplify.rs:3167-3169 (fn pcd_map_merge) | architecture | ported |
-| 10 | Look on each side for a neighbor the PcdMap can merge with directly — its own inverse, or a UnitMap | pcdmap.c:1456-1479 (fn MapMerge) | pcdmap.rs:507-541 (fn try_merge) | architecture | ported |
-| 11 | If it can, create the merged Mapping | pcdmap.c:1480-1483 (fn MapMerge) | pcdmap.rs:518-538 (fn try_merge) | architecture | ported |
-| 12 | A PcdMap neighbor must be the nominated Mapping's inverse, so the pair becomes a UnitMap | pcdmap.c:1484-1489 (fn MapMerge) | pcdmap.rs:519-530 (fn try_merge) | architecture | ported |
-| 13 | A UnitMap neighbor merges to a clone of the nominated PcdMap, carrying the entry's Invert flag | pcdmap.c:1490-1496 (fn MapMerge) | pcdmap.rs:533-538 (fn try_merge) | architecture | ported |
+| 10 | Look on each side for a neighbor the PcdMap can merge with directly — its own inverse, or a UnitMap | pcdmap.c:1456-1479 (fn MapMerge) | pcdmap.rs:464-498 (fn try_merge) | architecture | ported |
+| 11 | If it can, create the merged Mapping | pcdmap.c:1480-1483 (fn MapMerge) | pcdmap.rs:475-495 (fn try_merge) | architecture | ported |
+| 12 | A PcdMap neighbor must be the nominated Mapping's inverse, so the pair becomes a UnitMap | pcdmap.c:1484-1489 (fn MapMerge) | pcdmap.rs:476-487 (fn try_merge) | architecture | ported |
+| 13 | A UnitMap neighbor merges to a clone of the nominated PcdMap, carrying the entry's Invert flag | pcdmap.c:1490-1496 (fn MapMerge) | pcdmap.rs:490-495 (fn try_merge) | architecture | ported |
 | 14 | Proceed only if the merged Mapping was built successfully | pcdmap.c:1497-1499 (fn MapMerge) | mappings/simplify.rs:3176 (fn pcd_map_merge) | ceremony | ported |
 | 15 | Annul the first of the two Mappings, replace it with the merged Mapping and set its Invert flag | pcdmap.c:1500-1505 (fn MapMerge) | mappings/simplify.rs:1770-1775 (fn default_map_merge) | architecture | ported |
 | 16 | Annul the second and shuffle the rest of the list down to fill the gap | pcdmap.c:1506-1513 (fn MapMerge) | mappings/simplify.rs:1775 (fn default_map_merge) | architecture | ported |
@@ -73,7 +73,7 @@ must discard the simplified record.
 | 37 | Annul the simplified Mappings | pcdmap.c:1730-1738 (fn MapMerge) | -- | ceremony | n/a: the simplification is an owned value dropped at the end of the worthwhile test |
 | 38 | In parallel, a PcdMap cannot combine with any other Mapping | pcdmap.c:1739-1744 (fn MapMerge) | mappings/simplify.rs:3167-3169 (fn pcd_map_merge) | architecture | ported |
 | 39 | Return the result | pcdmap.c:1745-1746 (fn MapMerge) | mappings/simplify.rs:3182 (fn pcd_map_merge) | ceremony | ported |
-| 40 | Setting or clearing Disco clears the simplified record | pcdmap.c:2598 (fn astMAKE_CLEAR1),2601 (fn astMAKE_SET1) | pcdmap.rs:165-184 (fn set_disc) | ceremony | ported |
+| 40 | Setting or clearing Disco clears the simplified record | pcdmap.c:2598 (fn astMAKE_CLEAR1),2601 (fn astMAKE_SET1) | pcdmap.rs:166-185 (fn set_disc) | ceremony | ported |
 
 ## Rows 3 to 6 — the reduction, and the ordering around it
 
@@ -187,7 +187,7 @@ coefficient is the reduction in rows 3 to 6.
 `PcdCen` is set and cleared through class-local `MAKE_SET` and `MAKE_CLEAR`
 macros rather than the `mapping.h` ones, because the attribute is axis indexed;
 those macros clear the record in the same comma expression, and
-`PcdMap::set_pcd_cen` (`pcdmap.rs:196-209 (fn set_pcd_cen)`) does the same. It matters because
+`PcdMap::set_pcd_cen` (`pcdmap.rs:197-210 (fn set_pcd_cen)`) does the same. It matters because
 `PcdCen` feeds `CanMerge`'s equality test.
 
 See PLAN.md §9.2 for the whole convention and the classes it covers.
