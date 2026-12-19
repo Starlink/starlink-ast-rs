@@ -1,0 +1,95 @@
+{
+  "fits": [],
+  "fixture": "crates/starlink-ast/tests/fixtures/ifu.head",
+  "formatted": [
+    [
+      "10:00:30.3",
+      "2:11:58",
+      "6.5095E-07"
+    ],
+    [
+      "10:00:30.0",
+      "2:12:00",
+      "6.563E-07"
+    ],
+    [
+      "10:00:29.7",
+      "2:11:58",
+      "6.607E-07"
+    ],
+    [
+      "10:00:30.3",
+      "2:12:02",
+      "6.519E-07"
+    ],
+    [
+      "10:00:29.7",
+      "2:12:02",
+      "6.6165E-07"
+    ],
+    [
+      "10:00:30.1",
+      "2:11:59",
+      "6.541E-07"
+    ],
+    [
+      "<bad>",
+      "<bad>",
+      "<bad>"
+    ]
+  ],
+  "linear": false,
+  "native": " Begin FrameSet \t# Set of inter-related coordinate systems\n#   Title = \"3-d compound coordinate system\" \t# Title of coordinate system\n#   Naxes = 3 \t# Number of coordinate axes\n#   Domain = \"SKY-SPECTRUM\" \t# Coordinate system domain\n#   Epoch = 2026.0386743346871 \t# Julian epoch of observation\n#   Lbl1 = \"Right ascension\" \t# Label for axis 1\n#   Lbl2 = \"Declination\" \t# Label for axis 2\n#   Lbl3 = \"Wavelength\" \t# Label for axis 3\n#   System = \"Compound\" \t# Coordinate system type\n#   Uni1 = \"hh:mm:ss.s\" \t# Units for axis 1\n#   Uni2 = \"ddd:mm:ss\" \t# Units for axis 2\n#   Uni3 = \"m\" \t# Units for axis 3 (metre)\n#   Dir1 = 0 \t# Plot axis 1 in reverse direction\n IsA Frame \t# Coordinate system description\n    Nframe = 2 \t# Number of Frames in FrameSet\n    Base = 1 \t# Index of base Frame\n    Currnt = 2 \t# Index of current Frame\n    Lnk2 = 1 \t# Node 2 is derived from node 1\n    Frm1 = \t# Frame number 1\n       Begin Frame \t# Coordinate system description\n          Title = \"Pixel Coordinates\" \t# Title of coordinate system\n          Naxes = 2 \t# Number of coordinate axes\n          Domain = \"GRID\" \t# Coordinate system domain\n#         Lbl1 = \"Pixel axis 1\" \t# Label for axis 1\n#         Lbl2 = \"Pixel axis 2\" \t# Label for axis 2\n          Ax1 = \t# Axis number 1\n             Begin Axis \t# Coordinate axis\n                Label = \"Pixel axis 1\" \t# Axis Label\n             End Axis\n          Ax2 = \t# Axis number 2\n             Begin Axis \t# Coordinate axis\n                Label = \"Pixel axis 2\" \t# Axis Label\n             End Axis\n       End Frame\n    Frm2 = \t# Frame number 2\n       Begin CmpFrame \t# Compound coordinate system description\n          Ident = \" \" \t# Permanent Object identification string\n       IsA Object \t# AST Object\n#         Title = \"3-d compound coordinate system\" \t# Title of coordinate system\n#         Naxes = 3 \t# Number of coordinate axes\n#         Domain = \"SKY-SPECTRUM\" \t# Coordinate system domain\n#         Lbl1 = \"Right ascension\" \t# Label for axis 1\n#         Lbl2 = \"Declination\" \t# Label for axis 2\n#         Lbl3 = \"Wavelength\" \t# Label for axis 3\n#         Uni1 = \"hh:mm:ss.s\" \t# Units for axis 1\n#         Uni2 = \"ddd:mm:ss\" \t# Units for axis 2\n#         Uni3 = \"m\" \t# Units for axis 3 (metre)\n#         Dir1 = 0 \t# Plot axis 1 in reverse direction\n       IsA Frame \t# Coordinate system description\n          FrameA = \t# First component Frame\n             Begin SkyFrame \t# Description of celestial coordinate system\n                Naxes = 2 \t# Number of coordinate axes\n                Epoch = 2026.0386743346871 \t# Julian epoch of observation\n                System = \"ICRS\" \t# Coordinate system type\n                Ax1 = \t# Axis number 1\n                   Begin SkyAxis \t# Celestial coordinate axis\n                   End SkyAxis\n                Ax2 = \t# Axis number 2\n                   Begin SkyAxis \t# Celestial coordinate axis\n                   End SkyAxis\n             IsA Frame \t# Coordinate system description\n                Proj = \"gnomonic\" \t# Description of sky projection\n                SRefIs = \"Ignored\" \t# Not rotated (ref. pos. is ignored)\n                SRef1 = 2.6201755395564872 \t# Ref. pos. RA 10:00:30.0\n                SRef2 = 0.038397243543875255 \t# Ref. pos. Dec 2:12:00\n             End SkyFrame\n          FrameB = \t# Second component Frame\n             Begin SpecFrame \t# Description of spectral coordinate system\n                Naxes = 1 \t# Number of coordinate axes\n                Epoch = 2026.0386743346871 \t# Julian epoch of observation\n                System = \"WAVE\" \t# Coordinate system type\n                Ax1 = \t# Axis number 1\n                   Begin Axis \t# Coordinate axis\n                      Unit = \"m\" \t# Axis units (metre)\n                   End Axis\n             IsA Frame \t# Coordinate system description\n                SoR = \"Barycentric\" \t# Standard of rest\n                RefRA = 2.6201757338656573 \t# Reference RA (rads, FK5 J2000)\n                RefDec = 0.038397204045888533 \t# Reference Dec (rads, FK5 J2000)\n                UWave = \"m\" \t# Preferred units for wavelength\n             End SpecFrame\n       End CmpFrame\n    Map2 = \t# Mapping between nodes 1 and 2\n       Begin CmpMap \t# Compound Mapping\n          Nin = 2 \t# Number of input coordinates\n          Nout = 3 \t# Number of output coordinates\n          Inv = 0 \t# Inverse transformation not defined\n       IsA Mapping \t# Mapping between coordinate systems\n          MapA = \t# First component Mapping\n             Begin PermMap \t# Coordinate permutation\n                Nin = 2 \t# Number of input coordinates\n                Nout = 3 \t# Number of output coordinates\n             IsA Mapping \t# Mapping between coordinate systems\n                Out1 = 1 \t# Output coordinate 1 = input coordinate 1\n                Out2 = 2 \t# Output coordinate 2 = input coordinate 2\n                Out3 = -1 \t# Output coordinate 3 = constant no. 1\n                In1 = 1 \t# Input coordinate 1 = output coordinate 1\n                In2 = 2 \t# Input coordinate 2 = output coordinate 2\n                Nconst = 1 \t# Number of constants\n                Con1 = 0 \t# Constant number 1\n             End PermMap\n          MapB = \t# Second component Mapping\n             Begin CmpMap \t# Compound Mapping\n                Nin = 3 \t# Number of input coordinates\n                IsSimp = 1 \t# Mapping has been simplified\n                Inv = 0 \t# Inverse transformation not defined\n             IsA Mapping \t# Mapping between coordinate systems\n                MapA = \t# First component Mapping\n                   Begin ShiftMap \t# Shift each coordinate axis\n                      Nin = 3 \t# Number of input coordinates\n                      IsSimp = 1 \t# Mapping has been simplified\n                   IsA Mapping \t# Mapping between coordinate systems\n                      Sft1 = -20.5 \t# Shift for axis 1\n                      Sft2 = -10.499999999999998 \t# Shift for axis 2\n                   End ShiftMap\n                MapB = \t# Second component Mapping\n                   Begin CmpMap \t# Compound Mapping\n                      Nin = 3 \t# Number of input coordinates\n                      Inv = 0 \t# Inverse transformation not defined\n                   IsA Mapping \t# Mapping between coordinate systems\n                      MapA = \t# First component Mapping\n                         Begin MatrixMap \t# Matrix transformation\n                            Nin = 3 \t# Number of input coordinates\n                         IsA Mapping \t# Mapping between coordinate systems\n                            M0 = -9.6970493240804955e-07 \t# Forward matrix value\n                            M1 = 0 \t# Forward matrix value\n                            M2 = 0 \t# Forward matrix value\n                            M3 = 0 \t# Forward matrix value\n                            M4 = 9.6970493240804955e-07 \t# Forward matrix value\n                            M5 = 0 \t# Forward matrix value\n                            M6 = 2.5000000000000002e-10 \t# Forward matrix value\n                            M7 = 5.0000000000000008e-11 \t# Forward matrix value\n                            M8 = 2.5000000000000002e-10 \t# Forward matrix value\n                            Form = \"Full\" \t# Matrix storage form\n                         End MatrixMap\n                      MapB = \t# Second component Mapping\n                         Begin CmpMap \t# Compound Mapping\n                            Nin = 3 \t# Number of input coordinates\n                         IsA Mapping \t# Mapping between coordinate systems\n                            InvA = 1 \t# First Mapping used in inverse direction\n                            MapA = \t# First component Mapping\n                               Begin WcsMap \t# FITS-WCS sky projection\n                                  Nin = 3 \t# Number of input coordinates\n                                  Invert = 1 \t# Mapping inverted\n                               IsA Mapping \t# Mapping between coordinate systems\n                                  Type = \"TAN\" \t# Gnomonic projection\n                               End WcsMap\n                            MapB = \t# Second component Mapping\n                               Begin CmpMap \t# Compound Mapping\n                                  Nin = 3 \t# Number of input coordinates\n                                  IsSimp = 1 \t# Mapping has been simplified\n                               IsA Mapping \t# Mapping between coordinate systems\n                                  Series = 0 \t# Component Mappings applied in parallel\n                                  MapA = \t# First component Mapping\n                                     Begin CmpMap \t# Compound Mapping\n                                        Nin = 2 \t# Number of input coordinates\n                                        IsSimp = 1 \t# Mapping has been simplified\n                                     IsA Mapping \t# Mapping between coordinate systems\n                                        InvA = 1 \t# First Mapping used in inverse direction\n                                        MapA = \t# First component Mapping\n                                           Begin SphMap \t# Cartesian to Spherical mapping\n                                              Nin = 3 \t# Number of input coordinates\n                                              Nout = 2 \t# Number of output coordinates\n                                              Invert = 1 \t# Mapping inverted\n                                           IsA Mapping \t# Mapping between coordinate systems\n                                              UntRd = 1 \t# All input vectors have unit length\n                                              PlrLg = 0 \t# Polar longitude (rad.s)\n                                           End SphMap\n                                        MapB = \t# Second component Mapping\n                                           Begin CmpMap \t# Compound Mapping\n                                              Nin = 3 \t# Number of input coordinates\n                                              Nout = 2 \t# Number of output coordinates\n                                           IsA Mapping \t# Mapping between coordinate systems\n                                              MapA = \t# First component Mapping\n                                                 Begin MatrixMap \t# Matrix transformation\n                                                    Nin = 3 \t# Number of input coordinates\n                                                 IsA Mapping \t# Mapping between coordinate systems\n                                                    M0 = -0.033286613319256218 \t# Forward matrix value\n                                                    M1 = -0.49810943724972434 \t# Forward matrix value\n                                                    M2 = -0.86647503708791129 \t# Forward matrix value\n                                                    M3 = 0.019121329981834467 \t# Forward matrix value\n                                                    M4 = -0.86711417271473712 \t# Forward matrix value\n                                                    M5 = 0.49774228895781286 \t# Forward matrix value\n                                                    M6 = -0.99926291641062115 \t# Forward matrix value\n                                                    M7 = 0 \t# Forward matrix value\n                                                    M8 = 0.038387809087520056 \t# Forward matrix value\n                                                    IM0 = -0.033286613319256218 \t# Inverse matrix value\n                                                    IM1 = 0.019121329981834467 \t# Inverse matrix value\n                                                    IM2 = -0.99926291641062115 \t# Inverse matrix value\n                                                    IM3 = -0.49810943724972434 \t# Inverse matrix value\n                                                    IM4 = -0.86711417271473712 \t# Inverse matrix value\n                                                    IM5 = 0 \t# Inverse matrix value\n                                                    IM6 = -0.86647503708791129 \t# Inverse matrix value\n                                                    IM7 = 0.49774228895781286 \t# Inverse matrix value\n                                                    IM8 = 0.038387809087520056 \t# Inverse matrix value\n                                                    Form = \"Full\" \t# Matrix storage form\n                                                 End MatrixMap\n                                              MapB = \t# Second component Mapping\n                                                 Begin SphMap \t# Cartesian to Spherical mapping\n                                                    Nin = 3 \t# Number of input coordinates\n                                                    Nout = 2 \t# Number of output coordinates\n                                                 IsA Mapping \t# Mapping between coordinate systems\n                                                    UntRd = 1 \t# All input vectors have unit length\n                                                    PlrLg = 2.6201755395564872 \t# Polar longitude (rad.s)\n                                                 End SphMap\n                                           End CmpMap\n                                     End CmpMap\n                                  MapB = \t# Second component Mapping\n                                     Begin ShiftMap \t# Shift each coordinate axis\n                                        Nin = 1 \t# Number of input coordinates\n                                        IsSimp = 1 \t# Mapping has been simplified\n                                     IsA Mapping \t# Mapping between coordinate systems\n                                        Sft1 = 6.5629999999999997e-07 \t# Shift for axis 1\n                                     End ShiftMap\n                               End CmpMap\n                         End CmpMap\n                   End CmpMap\n             End CmpMap\n       End CmpMap\n End FrameSet\n",
+  "points": {
+    "forward": [
+      [
+        "4004f62883b52a10",
+        "4004f61e97e164e6",
+        "4004f614ac0d9fbc",
+        "4004f62883b59fe0",
+        "4004f614ac0d29ec",
+        "4004f622ca6c4a07",
+        "7ff8000000000000"
+      ],
+      [
+        "3fa3a7989653da18",
+        "3fa3a8cdb28e1372",
+        "3fa3a7989653da18",
+        "3fa3aa02ceaa1804",
+        "3fa3aa02ceaa1805",
+        "3fa3a87437dd346e",
+        "7ff8000000000000"
+      ],
+      [
+        "3ea5d79e302dfa77",
+        "3ea60592f66e2f28",
+        "3ea62b5eaa39b7cd",
+        "3ea5dfc742a2a683",
+        "3ea63387bcae63d9",
+        "3ea5f2ad1c886ad6",
+        "7ff8000000000000"
+      ]
+    ],
+    "in": [
+      [
+        "3ff0000000000000",
+        "4034800000000000",
+        "4044000000000000",
+        "3ff0000000000000",
+        "4044000000000000",
+        "4028800000000000",
+        "4034800000000000"
+      ],
+      [
+        "3ff0000000000000",
+        "4025000000000000",
+        "3ff0000000000000",
+        "4034000000000000",
+        "4034000000000000",
+        "401f000000000000",
+        "7ff8000000000000"
+      ]
+    ]
+  },
+  "ulps": 0
+}

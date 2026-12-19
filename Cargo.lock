@@ -247,6 +247,7 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "ndarray",
+ "serde_json",
  "starlink-ast",
  "wasm-bindgen",
 ]

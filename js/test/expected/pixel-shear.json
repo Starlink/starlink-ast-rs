@@ -1,0 +1,94 @@
+{
+  "fits": [
+    "WCSAXES =                    2 / Number of WCS axes                             ",
+    "WCSNAME = 'PIXEL-PIXEL'        / Reference name for the coord. frame            ",
+    "CRPIX1  =                  1.0 / Reference pixel on axis 1                      ",
+    "CRPIX2  =                  1.0 / Reference pixel on axis 2                      ",
+    "CRVAL1  =                -53.9 / Value at ref. pixel on axis 1                  ",
+    "CRVAL2  =                 -9.8 / Value at ref. pixel on axis 2                  ",
+    "CTYPE1  = 'PIXEL   '           / Type of co-ordinate on axis 1                  ",
+    "CTYPE2  = 'PIXEL   '           / Type of co-ordinate on axis 2                  ",
+    "CDELT1  =    1.004987562112089 / Pixel size on axis 1                           ",
+    "CDELT2  =   1.2806248474865698 / Pixel size on axis 2                           ",
+    "PC1_1   =  0.99503719020998926 / Transformation matrix element                  ",
+    "PC1_2   = 0.099503719020998929 / Transformation matrix element                  ",
+    "PC2_1   = -0.62469504755442429 / Transformation matrix element                  ",
+    "PC2_2   =  0.78086880944303028 / Transformation matrix element                  "
+  ],
+  "fixture": "crates/starlink-ast/tests/fixtures/wcsconv/inputs/pixel-shear.head",
+  "formatted": [
+    [
+      "-53.9",
+      "-9.8"
+    ],
+    [
+      "0",
+      "0"
+    ],
+    [
+      "45.1",
+      "-89"
+    ],
+    [
+      "-44",
+      "89.2"
+    ],
+    [
+      "55",
+      "10"
+    ],
+    [
+      "-14.6",
+      "34.9"
+    ],
+    [
+      "<bad>",
+      "<bad>"
+    ]
+  ],
+  "linear": true,
+  "native": " Begin FrameSet \t# Set of inter-related coordinate systems\n#   Title = \"2-d coordinate system\" \t# Title of coordinate system\n#   Naxes = 2 \t# Number of coordinate axes\n#   Domain = \"PIXEL-PIXEL\" \t# Coordinate system domain\n#   Lbl1 = \"PIXEL\" \t# Label for axis 1\n#   Lbl2 = \"PIXEL\" \t# Label for axis 2\n IsA Frame \t# Coordinate system description\n    Nframe = 2 \t# Number of Frames in FrameSet\n    Base = 1 \t# Index of base Frame\n    Currnt = 2 \t# Index of current Frame\n    Lnk2 = 1 \t# Node 2 is derived from node 1\n    Frm1 = \t# Frame number 1\n       Begin Frame \t# Coordinate system description\n          Title = \"Pixel Coordinates\" \t# Title of coordinate system\n          Naxes = 2 \t# Number of coordinate axes\n          Domain = \"GRID\" \t# Coordinate system domain\n#         Lbl1 = \"Pixel axis 1\" \t# Label for axis 1\n#         Lbl2 = \"Pixel axis 2\" \t# Label for axis 2\n          Ax1 = \t# Axis number 1\n             Begin Axis \t# Coordinate axis\n                Label = \"Pixel axis 1\" \t# Axis Label\n             End Axis\n          Ax2 = \t# Axis number 2\n             Begin Axis \t# Coordinate axis\n                Label = \"Pixel axis 2\" \t# Axis Label\n             End Axis\n       End Frame\n    Frm2 = \t# Frame number 2\n       Begin Frame \t# Coordinate system description\n          Ident = \" \" \t# Permanent Object identification string\n       IsA Object \t# AST Object\n#         Title = \"2-d coordinate system\" \t# Title of coordinate system\n          Naxes = 2 \t# Number of coordinate axes\n          Domain = \"PIXEL-PIXEL\" \t# Coordinate system domain\n#         Lbl1 = \"PIXEL\" \t# Label for axis 1\n#         Lbl2 = \"PIXEL\" \t# Label for axis 2\n          Ax1 = \t# Axis number 1\n             Begin Axis \t# Coordinate axis\n                Label = \"PIXEL\" \t# Axis Label\n                Symbol = \"PIXEL\" \t# Axis symbol\n             End Axis\n          Ax2 = \t# Axis number 2\n             Begin Axis \t# Coordinate axis\n                Label = \"PIXEL\" \t# Axis Label\n                Symbol = \"PIXEL\" \t# Axis symbol\n             End Axis\n       End Frame\n    Map2 = \t# Mapping between nodes 1 and 2\n       Begin CmpMap \t# Compound Mapping\n          Nin = 2 \t# Number of input coordinates\n          IsSimp = 1 \t# Mapping has been simplified\n       IsA Mapping \t# Mapping between coordinate systems\n          MapA = \t# First component Mapping\n             Begin ShiftMap \t# Shift each coordinate axis\n                Nin = 2 \t# Number of input coordinates\n                IsSimp = 1 \t# Mapping has been simplified\n             IsA Mapping \t# Mapping between coordinate systems\n                Sft1 = -50 \t# Shift for axis 1\n                Sft2 = -50 \t# Shift for axis 2\n             End ShiftMap\n          MapB = \t# Second component Mapping\n             Begin MatrixMap \t# Matrix transformation\n                Nin = 2 \t# Number of input coordinates\n                IsSimp = 1 \t# Mapping has been simplified\n             IsA Mapping \t# Mapping between coordinate systems\n                M0 = 1 \t# Forward matrix value\n                M1 = 0.10000000000000001 \t# Forward matrix value\n                M2 = -0.80000000000000004 \t# Forward matrix value\n                M3 = 1 \t# Forward matrix value\n                IM0 = 0.92592592592592593 \t# Inverse matrix value\n                IM1 = -0.092592592592592587 \t# Inverse matrix value\n                IM2 = 0.7407407407407407 \t# Inverse matrix value\n                IM3 = 0.92592592592592582 \t# Inverse matrix value\n                Form = \"Full\" \t# Matrix storage form\n             End MatrixMap\n       End CmpMap\n End FrameSet\n",
+  "points": {
+    "forward": [
+      [
+        "c04af33333333333",
+        "0000000000000000",
+        "40468ccccccccccd",
+        "c046000000000000",
+        "404b800000000000",
+        "c02d333333333333",
+        "7ff8000000000000"
+      ],
+      [
+        "c023999999999998",
+        "0000000000000000",
+        "c056400000000000",
+        "40564ccccccccccd",
+        "4024000000000000",
+        "4041733333333333",
+        "7ff8000000000000"
+      ]
+    ],
+    "in": [
+      [
+        "3ff0000000000000",
+        "4049000000000000",
+        "4059000000000000",
+        "3ff0000000000000",
+        "4059000000000000",
+        "4040a00000000000",
+        "7ff8000000000000"
+      ],
+      [
+        "3ff0000000000000",
+        "4049000000000000",
+        "3ff0000000000000",
+        "4059000000000000",
+        "4059000000000000",
+        "4051e00000000000",
+        "4049000000000000"
+      ]
+    ]
+  },
+  "ulps": 0
+}
