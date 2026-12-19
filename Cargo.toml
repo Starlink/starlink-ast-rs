@@ -23,6 +23,11 @@ quick-xml = { version = "0.41", default-features = false }
 smallvec = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Pinned exactly: the wasm-bindgen CLI that post-processes a module must be the
+# same version (the WebAssembly build scripts check it), and js-sys is the
+# release made with it.
+js-sys = "=0.3.107"
+wasm-bindgen = "=0.2.130"
 
 # Workspace-wide lint configuration. Mirrors CI's
 # `RUSTFLAGS=-D warnings` and `cargo clippy --workspace -- -D warnings`

@@ -242,6 +242,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ast-js"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "starlink-ast",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "ast-oracle-tests"
 version = "0.1.0"
 dependencies = [
