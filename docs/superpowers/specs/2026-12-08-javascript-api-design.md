@@ -1,7 +1,7 @@
 # JavaScript API design
 
-Status: reviewed by CARTA and Firefly, 2026-12-10; revised 2026-12-11 with their answers; amended 2026-12-17 in §9 item 9 with the CmpFrame exception the implementation found, and 2026-12-18 in §9 item 7 with the NaN protocol's decision.
-This is the proposal iterated with the CARTA and Firefly developers in [Starlink/starlink-ast-rs#12](https://github.com/Starlink/starlink-ast-rs/issues/12) and [pull request 39](https://github.com/Starlink/starlink-ast-rs/pull/39); nothing in it is built.
+Status: reviewed by CARTA and Firefly, 2026-12-10; revised 2026-12-11 with their answers; amended 2026-12-17 in §9 item 9 with the CmpFrame exception the implementation found, and 2026-12-18 in §9 item 7 with the NaN protocol's decision; built 2026-12-18 by [`docs/superpowers/plans/2026-12-14-javascript-api.md`](../plans/2026-12-14-javascript-api.md), and amended then in §5, in Constraints and in "As built" with what the build decided.
+This is the proposal iterated with the CARTA and Firefly developers in [Starlink/starlink-ast-rs#12](https://github.com/Starlink/starlink-ast-rs/issues/12) and [pull request 39](https://github.com/Starlink/starlink-ast-rs/pull/39); the npm package `starlink-ast` in `js/` is built from it, and "As built" records where the build answered or departed from it.
 Both projects accept the design; "Review by CARTA and Firefly" records their answers and what each changed here.
 The implementation plan can now be written: the review left aliasing as drafted, neither project has a preference on names, constructor shape or the package name, and the user settled the name, the casing and the TypeScript minimum on 2026-12-11.
 A reviewer acting as the builder has read this draft; its questions are answered in the text.
@@ -175,7 +175,7 @@ These three picks are Claude's; the consumers' review accepted them, and the use
 - A Rust panic traps the instance, wasm-bindgen throws a `RuntimeError`, and the instance is unusable afterwards.
   The library has no known panics; one is a bug to report.
   The browser plotter replaces its Worker in that case, and an application may do the same.
-- The module is about 3.5 MB raw and under 1 MB compressed, whatever subset is called, since nearly the whole library links in.
+- The module is the same whatever subset is called, since nearly the whole library links in: as built, at `opt-level` 3, it is 6.68 MB raw, 1.99 MB with gzip and 1.37 MB with brotli after `wasm-opt -Oz` (8.75 MB raw before it), and CI holds it under 7 MB.
 - `starlink-ast` is at 0.1.0 and its API may still change; the package is 0.x with it, and this document says what is expected to change.
 - The crate is LGPL-3.0-or-later; the npm package carries the same license.
 - Objects cannot cross Workers or realms; Native text does.
@@ -303,10 +303,10 @@ A length or count that does not match throws a `RangeError` before anything is c
 
 **Bad values are `NaN` in both directions.**
 A `NaN` input is a bad value and a bad output is `NaN`; `BAD_VALUE` (`-f64::MAX`) never reaches JavaScript, and no other value is ever changed.
-That is the contract; which Rust entry delivers it is settled by the validation step in section 9 before the binding is written, and the contract is the same either way.
+That is the contract, and `tran` delivers it through `transform_into_nan`, as section 9 item 7 decided.
 The Rust library has two entries: `transform_into`, which takes `NaN` or `BAD_VALUE` as a bad input and writes `BAD_VALUE` for a bad output, and `transform_into_nan`, the entry of its NaN-as-bad protocol, which expects `NaN` in and writes `NaN` out and which compound mappings thread through their stages so a chain substitutes once at each end.
 With the first the binding makes one pass over the outputs, turning `BAD_VALUE` into `NaN`; with the second it makes none.
-The protocol was an experiment that 24 of the 44 Mapping classes have opted into, and it has not been benchmarked against `transform_into` across the corpus, so the binding does not rely on it until it has been.
+Each Mapping that overrides `transform_into_nan` writes one kernel, generic over the bad-value rule, that both entries call, so the two cannot disagree on a value that is not bad.
 
 **Copies.** Inputs are copied into WebAssembly memory and outputs copied out; output arrays passed in save the allocation, not the copy.
 A single point is one small copy each way, with no allocation on the JavaScript side when `out` is given.
@@ -317,6 +317,7 @@ A buffer type living in WebAssembly memory that `tran` fills in place is a later
 A viewer reports the WCS position under the pointer on every mouse move: one single-point transform and one `format` per axis, as fast as it can be done, and CARTA's wrapper has a call for exactly that.
 So `tranPoint` and `format` are held to a budget: the binding does nothing per call beyond copying the point in and the result out, with no allocation in JavaScript when `out` is given, no allocation in WebAssembly memory beyond the marshaling of the two small arrays, and no validation beyond the counts, and `formatPoint(point)` formats every axis in one crossing and returns one string per axis, never a joined string, so a viewer can place each coordinate in its own part of the display and a readout is two calls into WebAssembly rather than one plus `naxes`.
 A microbenchmark of the readout path, `tranPoint` then `formatPoint` through a FitsChan-read FrameSet, runs with the package's tests and its figure is recorded in `docs/perf/` as the transform benchmarks are, so a regression is visible; the first figure to beat is CARTA's Emscripten wrapper's on the same machine.
+It is `js/bench/readout.mjs`, which `tools/build_js.sh --test` runs; its first record, `docs/perf/2026-12-19-js-readout.tsv`, is 5.0 microseconds per readout on an Apple M1 Ultra under Node 26, about 2.4 in `tranPoint` and 2.1 in `formatPoint`, and CARTA's figure is still to be measured.
 Removing the marshaling allocations takes a scratch region kept in WebAssembly memory that the TypeScript layer writes the point into and reads the result from; like the fused call below it exists only because of the boundary, so it is built only if the microbenchmark shows the allocations matter at mouse-move rates.
 A fused call that transforms the point and returns the formatted string of each axis in one crossing, with the numbers never returned, is not in the design: it would exist only because of the WebAssembly boundary, so it is added only if that microbenchmark shows the two-call path measurably slower at mouse-move rates, and then as a FrameSet method documented as a shortcut for `tranPoint` followed by `formatPoint`, with the same results.
 
@@ -730,3 +731,33 @@ Each question is given with its answer and what the answer did to this document.
 - The `AstError` code `read_table` returns for a callback that threw; the caller never sees it, since `read()` throws the callback's exception.
 - Whether `wasm-opt` is required or optional in the build, and a size budget check in CI.
 - The order of work and the split into commits and pull requests; the plan.
+
+## As built
+
+The plan [`docs/superpowers/plans/2026-12-14-javascript-api.md`](../plans/2026-12-14-javascript-api.md) built the package in four stages, landed 2026-12-17 and 2026-12-18; its ledger's rulings are summarized here where they answer "Left to the builder" or depart from the text above.
+
+Answers to "Left to the builder":
+
+- The names are the placeholders: `crates/ast-js`, `js/`, `tools/build_js.sh`.
+- `AstError` is a class of the TypeScript layer, which `init` hands to the WebAssembly side, so the error a library failure throws is an `AstError` that `instanceof` recognizes; misuse throws JavaScript's own `RangeError` and `TypeError`.
+- A Frame, Mapping or FrameSet argument is taken by a hidden method of each class that returns a copy of it as a Frame or as a Mapping; a FrameSet has both, so it is accepted wherever either is, and any other value is a `TypeError`.
+- The FrameSet class has the Frame and Mapping methods through macros over the method lists, which Frame and Mapping use too, so each method is written once.
+- `getFitsK`, `setFitsK` and 64-bit table columns (`BigInt64Array`) use `bigint`.
+- The typed properties are `naxes`, `nin`, `nout`, `nframe`, `base` and `current`, `class` on every class, and a FitsTable's `nrow` and `ncolumn`.
+- The Node tests read four fixtures: a linear pixel shear, a TAN header with a CD matrix, the LSST Native FrameSet (`serialisation/lsst.ast`, the FrameSet of section 10's `wcsconv/inputs/lsst.ast` in the form C writes with comments), and an integral-field header (`ifu.head`, two pixel axes and three world axes) added to the fixture tree.
+  Their expected values are in `js/test/expected/`, one JSON file each, written by `crates/ast-js/tests/expected_values.rs` from the Rust library, which also fails when the committed values stop being the library's; the tolerance is 0 ULP, measured on macOS aarch64.
+- The class hierarchy and the has-attribute test are `classes::class_is_a`, `AnyObject::is_a` and `Attributes::has_attribute` in the library.
+- `read_table` returns `AST__INTER` for a callback that threw, and `read()` throws the callback's exception.
+- `wasm-opt` is optional in a local build and required in CI and in the release, from binaryen `version_134.a`, which `tools/install_binaryen.sh` downloads and checks against a recorded SHA-256 and `--require-wasm-opt` requires; `--check-size` holds the optimized module under 7 MB, set from the 6.68 MB it measured, rather than the plan's 4.5 MB, which no build at `opt-level` 3 meets (`opt-level` "z" with names stripped gives 5.48 MB, at a cost to transform speed).
+
+Departures from the surface of section 8, each wider than the text or forced by the toolchain:
+
+- `astVersion` is a function, `astVersion()`: wasm-bindgen exports no string constants, and the module's top level runs before `init`.
+- A parameter that takes a list of numbers is typed `ArrayLike<number>` where section 8 writes `number[]`, since the glue copies any array-like, so a `Float64Array` point is accepted too.
+- `simplify()` and `copy()` return the class they are called on, so `FrameSet.simplify()` returns a FrameSet, as section 3's rule on return types gives.
+- `class` is on every class and `isA` on Frame, Mapping and FrameSet; a FitsChan and a FitsTable have `class` alone.
+- The package exports its `.wasm` file as `starlink-ast/wasm`, which Node finds with `import.meta.resolve` and reads, since Node's `fetch` cannot read a file and `init()` with no argument fails there; it works as section 8 has it in browsers and bundlers.
+- A method called on a freed object throws wasm-bindgen's plain `Error`, where section 8 lists a freed object among the misuse that is a `TypeError`: the glue throws it before any of the package's code runs.
+  A freed object passed as an argument is a `TypeError` naming the parameter, as section 8 has it.
+- A FrameSet passed as the `to` of `convert` or the `template` of `findFrame` is a copy, so its Base and Current stay as they were, where C would change them; the FrameSet the method is called on changes as in C.
+- The README's examples are type-checked (`tools/build_js.sh --typecheck`) with TypeScript 6.0 and the current release, and its record of the crate version it was built from is held to the crate's `Cargo.toml` by the build.

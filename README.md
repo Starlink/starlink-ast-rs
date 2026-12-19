@@ -69,6 +69,7 @@ This builds rustdoc for all crates and opens the result in a browser. The `starl
 
 The npm package `starlink-ast`, in `js/`, is the port compiled to WebAssembly with TypeScript definitions, for browsers and Node: [js/README.md](js/README.md) documents it.
 `tools/build_js.sh` builds it from the `ast-js` crate into `js/dist`; it needs the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` at the version `Cargo.toml` pins, Node 24 or newer, and `npm ci` run in `js/`, and with `--test` and `--typecheck` it runs the package's Node tests and type-checks the README's examples.
+With the binaryen release that `tools/install_binaryen.sh` installs first on `PATH`, it optimizes the module with `wasm-opt`, as CI and the release do.
 
 ## Demos
 

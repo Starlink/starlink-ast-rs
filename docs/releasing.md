@@ -1,8 +1,9 @@
-# Releasing a crate
+# Releasing a crate or the npm package
 
 The published crates are `starlink-ast` and, once it exists, `starlink-ast-capi`.
 Each crate is versioned on its own, and each release is one commit on `main` and one tag, `<crate>-v<version>`, for example `starlink-ast-v0.1.0`.
 A crate's first release has extra steps, because crates.io Trusted Publishing cannot create a crate and there is no published version to compare against; they are in [The first release of a crate](#the-first-release-of-a-crate) below.
+The npm package `starlink-ast`, built from `js/`, is released on its own, as [The npm package](#the-npm-package) describes.
 
 ## Every release
 
@@ -21,6 +22,7 @@ A crate's first release has extra steps, because crates.io Trusted Publishing ca
 3. Set `version` in the crate's `Cargo.toml`; that field is the only place the version is recorded, and the release workflow refuses a tag that does not match it.
    Between releases the field holds the last published version, with no pre-release suffix: the size of the bump is decided by step 2 from what actually changed, so it cannot be chosen in advance.
    `Cargo.lock` records the version too and changes on the next cargo run.
+   For `starlink-ast`, also change the crate version `js/README.md` records ("at crate version ... when this release was made"): `tools/build_js.sh` fails when it is not the crate's, so CI's `js` job fails until it is.
 4. Build the archive in isolation, which is what docs.rs and every user will build:
 
    ```shell
@@ -34,7 +36,7 @@ A crate's first release has extra steps, because crates.io Trusted Publishing ca
 
 5. Run the full suite in the repository checkout, `cargo test -p starlink-ast --no-fail-fast`, and the tier 3 and 4 checks when the submodule is present.
    The checkout has the fixture corpora the archive leaves out, so this covers more than step 4.
-6. Commit the changes of steps 1 and 3, `CHANGELOG.md`, the crate's `Cargo.toml` and `Cargo.lock`, as `starlink-ast: release <version>`.
+6. Commit the changes of steps 1 and 3, `CHANGELOG.md`, the crate's `Cargo.toml`, `Cargo.lock` and `js/README.md`, as `starlink-ast: release <version>`.
    Merge it to `main`, tag the commit that lands on `main` (a squash or merge commit is fine) as `starlink-ast-v<version>`, and push the tag:
 
    ```shell
@@ -87,3 +89,41 @@ The release:
 11. Tag the release commit `<crate>-v<version>` and push the tag.
     The workflow runs CI on it, finds the version on crates.io, and publishes nothing; a tag pushed before the hand publish fails instead, at the authentication step, because the publisher is not configured yet.
 12. Create the GitHub release from the tag, as in step 8 of [Every release](#every-release).
+
+## The npm package
+
+The npm package `starlink-ast` is the library compiled to WebAssembly with its TypeScript layer, built from `js/` and the `ast-js` crate by `tools/build_js.sh`.
+It has its own version sequence, independent of the crates':
+
+- The version lives in `js/package.json` alone (and in `js/package-lock.json`, which `npm version` keeps in step); `ast-js` is not published and its own version does not change.
+- The tag is `js-v<version>`, for example `js-v0.1.0`.
+- The changelog heading is `## [js <version>] - <YYYY-MM-DD>`, and an entry under `Unreleased` that concerns the package names it `js`.
+- `js/README.md` records the `starlink-ast` crate version the package is built from, since it depends on the crate by path; `tools/build_js.sh` holds that record to the crate's `Cargo.toml`.
+
+Every release of the package:
+
+1. Move the `js` entries under `Unreleased` in `CHANGELOG.md` under a new `## [js <version>] - <YYYY-MM-DD>` heading, with its link at the bottom of the file, `https://github.com/Starlink/starlink-ast-rs/releases/tag/js-v<version>`.
+2. Decide the version by Semantic Versioning, with the TypeScript declarations, `js/dist/*.d.ts`, as the public API: there is no `cargo-semver-checks` for them, so compare the built declarations with the last published ones (`npm pack starlink-ast@<last>` and unpack it).
+   While the version is `0.y.z`, a change that breaks a caller raises `y`, and a new crate version that changes what the package's methods return counts as one.
+3. In `js/`, run `npm version <version> --no-git-tag-version`, which sets `package.json` and `package-lock.json`.
+4. Build and test as the release will, with the pinned `wasm-opt` first on `PATH` (`PATH="$(tools/install_binaryen.sh <dir>):$PATH"`): `tools/build_js.sh --require-wasm-opt --check-size --test --typecheck`; `npm pack --dry-run` in `js/` lists what would be uploaded.
+5. Commit the changes of steps 1 and 3 as `js: release <version>`, merge it to `main`, tag the commit that lands on `main` as `js-v<version>`, and push the tag.
+6. Pushing the tag runs `.github/workflows/release.yml`, which runs the CI workflow on the tagged commit and, if it passes, builds the package with `wasm-opt` and publishes it with provenance.
+   It authenticates with npm Trusted Publishing, exchanging a GitHub OIDC token for a short-lived publish token, which npm supports from version 11.5.1; no npm token is stored in the repository.
+   It refuses a tag whose version differs from `js/package.json`, and does nothing if that version is already on npm, so a tag can be pushed again after a failed run.
+7. Create the GitHub release from the tag, with the version's changelog section as its notes.
+
+### The first release of the package
+
+npm configures a trusted publisher on the package's settings page, which exists only once the package does, so the first version is published by hand, as the crate's was, and the tag is pushed after that:
+
+1. Follow steps 1 and 3 to 5 above, stopping before the tag is pushed.
+2. On npmjs.com, sign in to an account with two-factor authentication.
+3. From the release commit on `main`, with the pinned `wasm-opt` on `PATH` as in step 4 above, build with `tools/build_js.sh --require-wasm-opt --check-size --test --typecheck`, then in `js/` run `npm publish --access public`.
+   A package published from a workstation carries no provenance; the releases the workflow publishes do.
+4. On the package's page, open Settings, Trusted Publisher, and add a GitHub Actions publisher with organization `Starlink`, repository `starlink-ast-rs` and workflow `release.yml`, leaving the environment blank.
+   Like the crates.io publisher it is tied to the repository's owner and name.
+5. Under Settings, Publishing access, require two-factor authentication and disallow tokens, so the workflow is the only way to publish.
+6. Add maintainers, so nothing depends on one account.
+7. Tag the release commit `js-v<version>` and push the tag: the workflow runs CI, finds the version on npm and publishes nothing.
+8. Create the GitHub release from the tag.
