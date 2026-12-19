@@ -363,6 +363,43 @@ plotGrid(image, 0.5, 1024.5, 0.5, 1024.5, width, height,
 
 The pixel box runs from the edge of the first pixel, 0.5, to the edge of the last; the Plot is freed when `plotGrid` returns, and clearing the canvas before a drawing is the caller's.
 
+## A cube in 3-D
+
+A `Plot3D` draws a cube's grid as a `Plot` draws an image's: `new Plot3D(frame, graphbox, basebox, options)` takes the boxes as `[x1, y1, z1, x2, y2, z2]`.
+Its drawing methods take a backend with the methods of the `Grf3D` interface, which draws in three-dimensional graphics coordinates under the same three rules, or a `Scene`, which records the drawing.
+A scene is projected through a 2-D backend, such as `SvgGrf` or `CanvasGrf`, from any viewpoint and as often as the view changes, without drawing the grid again.
+
+`Orbit.auto(lbnd, ubnd)` gives the automatic view of a box of graphics coordinates: an `orbit` about the box's `center`, and the `window`, the part of the camera's screen that frames the box.
+`withAzimuth`, `withElevation` (in degrees), `withDistance` and `withPerspective` give the orbit changed, `camera(center)` gives its camera, and `window.scaled(factor)` shows more of the screen, or with a factor below one less.
+`legibleScale(window)` is the scale, in millimeters per world unit, at which a scene's text seen through the window is drawn at the backend's own text size:
+
+```ts
+import { FrameSet, Orbit, Plot3D, Scene, SvgGrf, legibleScale } from "starlink-ast";
+import { writeFile } from "node:fs/promises";
+declare const cube: FrameSet; // read as above, the sky on pixel axes 1 and 2
+
+function cubeGrid(fs: FrameSet, nx: number, ny: number, nz: number,
+                  azimuth: number, elevation: number, width: number): string {
+  using plot = new Plot3D(fs, [0, 0, 0, 1, 1, 1], [0.5, 0.5, 0.5, nx + 0.5, ny + 0.5, nz + 0.5], "Grid=1");
+  const auto = Orbit.auto([0, 0, 0], [1, 1, 1]);
+  using orbit = auto.orbit, window = auto.window;
+  using scene = new Scene(legibleScale(window));
+  plot.grid(scene);
+  using turned = orbit.withAzimuth(azimuth), raised = turned.withElevation(elevation);
+  using camera = raised.camera(auto.center);
+  const height = Math.round(width * (window.y2 - window.y1) / (window.x2 - window.x1));
+  using svg = new SvgGrf({ width, height });
+  scene.project(camera, window, svg, { pageWidth: width, pageHeight: height });
+  return svg.finish();
+}
+
+// A cube of 100 by 100 by 100 pixels, from an azimuth of 30 degrees and an elevation of 20.
+await writeFile("cube.svg", cubeGrid(cube, 100, 100, 100, 30, 20, 600));
+```
+
+The projection stretches the window over the backend's graphics coordinates, 0 to 1 each way, so the image is given the window's aspect ratio.
+Text is drawn in the plane the Plot3D put it in; `screenAlignedText: true` draws it facing the camera instead, which reads better in a view the user turns.
+
 ## Native text
 
 `toNative(obj, options)` writes an object as AST's Native text, and `fromNative(text)` reads one back.

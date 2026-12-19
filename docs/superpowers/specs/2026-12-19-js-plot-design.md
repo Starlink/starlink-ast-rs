@@ -424,3 +424,13 @@ The package's spec gets a pointer from §11 to this document; the plotter's spec
 - **A text box of NaN corners does not stop a grid:** the library draws on, so a backend's degenerate metrics show in the drawing rather than as an error.
 - **No default of the AITOFF test header depends on the backend:** `get("Gap(1)", grf)` asks the backend `cap("scales")` and `scales()` and answers as `get` does; the test pins those calls.
 - **An argument of the wrong class** is named as "a Frame, FrameSet or Plot" (and "a Mapping, FrameSet or Plot", "a Frame, Mapping, FrameSet or Plot"); Plot3D joins them in stage 3.
+
+### Stage 3: `u/timj/js-api-7-plot3d`
+
+- **Size.** With Plot3D, the `Grf3D` adapter, the scene, the projector and the camera linked, the module after `wasm-opt -Oz` (binaryen 134) is 6.96 MB raw (6,961,110 bytes), 2.07 MB gzip and 1.42 MB brotli, measured as in stage 1: 39 KB under the 7 MB budget.
+  The later stages add JavaScript to the page, not code to the module, but anything more the package takes in needs the budget decided first.
+- **`new Plot(plot3d)` throws `AST__NAXIN`,** where section 4 says it is allowed, as in C: C's `astInitPlot` takes a Plot's Frames but requires the base Frame to be 2-D, and a Plot3D's base Frame is its 3-D graphics Frame, so C refuses it too.
+  The binding accepts a Plot3D as a `FrameLike`, and the library gives C's error.
+- **A 2-D backend handed to a Plot3D** has the 3-D interface's method names, so it passes the check before drawing and is stopped by the first answer of the wrong shape, a `TypeError` naming `charHeight`.
+- **A Scene drawn into while it is projected,** by a JavaScript backend of the projection, throws an `Error` naming the Scene rather than trapping the module.
+- **Camera, Window and Orbit hold `f32` values,** as the Rust types do: `orbit.withAzimuth(a).azimuth` is `Math.fround(a)`.

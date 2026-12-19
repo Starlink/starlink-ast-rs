@@ -11,14 +11,18 @@
  */
 
 import wasmInit, {
+  Camera,
   FitsChan,
   FitsTable,
   Frame,
   FrameSet,
   Mapping,
+  Orbit,
   Plot,
   Plot3D,
+  Scene,
   SvgGrf,
+  Window,
   __setErrorClass,
   initSync as wasmInitSync,
 } from "./wasm/ast_js.js";
@@ -31,14 +35,18 @@ import type { InitInput } from "./wasm/ast_js.js";
 // been freed, so that passing one is a TypeError naming the parameter.
 const freed = new WeakSet<object>();
 for (const prototype of [
+  Camera.prototype,
   FitsChan.prototype,
   FitsTable.prototype,
   Frame.prototype,
   FrameSet.prototype,
   Mapping.prototype,
+  Orbit.prototype,
   Plot.prototype,
   Plot3D.prototype,
+  Scene.prototype,
   SvgGrf.prototype,
+  Window.prototype,
 ]) {
   Object.defineProperty(prototype, "__freed", {
     get(this: object): boolean {
@@ -58,21 +66,27 @@ for (const prototype of [
 
 export { version } from "./version.js";
 export {
+  Camera,
   FitsChan,
   FitsTable,
   Frame,
   FrameSet,
   Mapping,
+  Orbit,
   Plot,
   Plot3D,
+  Scene,
   SvgGrf,
+  Window,
   astVersion,
   fromNative,
+  legibleScale,
   toNative,
 } from "./wasm/ast_js.js";
 export { CanvasGrf } from "./canvas.js";
 export type { CanvasGrfOptions } from "./canvas.js";
 export type {
+  AutoOrbit,
   BoundingBox,
   ColumnData,
   ColumnType,
@@ -89,6 +103,7 @@ export type {
   NativeOptions,
   Offset2,
   PickedAxes,
+  ProjectOptions,
   Resolved,
   Split,
   SvgOptions,

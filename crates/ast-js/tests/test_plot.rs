@@ -4,7 +4,10 @@
 //! A Plot made from the boxes JavaScript gives, and the arguments of its
 //! drawing methods checked and converted.
 
-use ast_js::plot::{justification, new_plot, new_plot3d, positions, svg_options, up_vector};
+use ast_js::plot::{
+    justification, new_plot, new_plot3d, positions, positive, project_options, svg_options,
+    up_vector, vector3,
+};
 use ast_js::{Fault, Outcome};
 use starlink_ast::attributes::Attributes;
 use starlink_ast::error::ErrorCode;
@@ -99,5 +102,38 @@ fn svg_options_default_and_check_the_size() {
             is_range(svg_options(Some(bad), None, None, None, None)),
             "{bad}"
         );
+    }
+}
+
+#[test]
+fn a_vector_is_three_numbers() {
+    assert_eq!(vector3(&[1.0, 2.0, 3.5], "eye").unwrap(), [1.0, 2.0, 3.5]);
+    match vector3(&[1.0, 2.0], "eye") {
+        Err(Fault::Range(message)) => assert!(message.contains("eye"), "{message}"),
+        other => panic!("expected a RangeError, got {other:?}"),
+    }
+}
+
+#[test]
+fn project_options_default_and_check_the_page() {
+    let options = project_options(None, None, None, None).unwrap();
+    assert_eq!((options.page_width, options.page_height), (720, 540));
+    assert!(options.erase && !options.screen_aligned_text);
+    let options = project_options(Some(600.0), Some(450.0), Some(false), Some(true)).unwrap();
+    assert_eq!((options.page_width, options.page_height), (600, 450));
+    assert!(!options.erase && options.screen_aligned_text);
+    for bad in [0.0, 2.5, f64::NAN] {
+        assert!(
+            is_range(project_options(None, Some(bad), None, None)),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_scale_is_finite_and_above_zero() {
+    assert_eq!(positive(2.5, "mmPerWorld").unwrap(), 2.5);
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(is_range(positive(bad, "mmPerWorld")), "{bad}");
     }
 }
