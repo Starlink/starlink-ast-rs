@@ -301,14 +301,17 @@ pub fn add_frame(
     Ok(())
 }
 
-/// A copy of `frameset` with every Mapping between its Frames simplified, as
-/// simplifying a FrameSet gives.
-pub fn simplify(frameset: &FrameSet) -> Outcome<FrameSet> {
-    let simplified: Box<dyn Any> = (frameset as &dyn Mapping).simplify()?;
-    simplified.downcast::<FrameSet>().map(|f| *f).map_err(|_| {
+/// A copy of `object`, a FrameSet, Plot or Plot3D, with every Mapping between
+/// its Frames simplified, as simplifying it gives: an object of its class.
+pub fn simplify<T: FrameSetOps + Mapping + 'static>(object: &T) -> Outcome<T> {
+    let simplified: Box<dyn Any> = (object as &dyn Mapping).simplify()?;
+    simplified.downcast::<T>().map(|f| *f).map_err(|_| {
         Fault::Ast(AstError::new(
             ErrorCode::Inter,
-            "simplifying a FrameSet gave an object of another class",
+            format!(
+                "simplifying a {} gave an object of another class",
+                frame_class_name(object)
+            ),
         ))
     })
 }

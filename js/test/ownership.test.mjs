@@ -162,9 +162,9 @@ test("an argument of the wrong class is a TypeError naming the parameter", () =>
   const table = new FitsTable();
   const wrong = (call, param, wanted) =>
     assert.throws(call, (e) => e instanceof TypeError && e.message === `${param} must be ${wanted}`);
-  const frameLike = "a Frame or FrameSet";
-  const mappingLike = "a Mapping or FrameSet";
-  const object = "a Frame, Mapping or FrameSet";
+  const frameLike = "a Frame, FrameSet or Plot";
+  const mappingLike = "a Mapping, FrameSet or Plot";
+  const object = "a Frame, Mapping, FrameSet or Plot";
 
   wrong(() => new FrameSet(map), "frame", frameLike);
   wrong(() => Frame.compound(frame, map), "b", frameLike);

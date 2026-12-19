@@ -33,16 +33,16 @@ use wasm_bindgen::convert::TryFromJsValue;
 use wasm_bindgen::prelude::*;
 
 use crate::fault::Fault;
-use crate::frameset::Which;
+use crate::frameset::{FrameSetOps, Which};
 use crate::objects::{AttrValue, Wrapped};
 use crate::{fits, frameset, objects, points, whole};
 
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &'static str = r#"
-/** A Frame, or a FrameSet acting as its current Frame. */
-export type FrameLike = Frame | FrameSet;
-/** A Mapping, or a FrameSet acting as its base-to-current Mapping. */
-export type MappingLike = Mapping | FrameSet;
+/** A Frame, or a FrameSet or Plot acting as its current Frame. */
+export type FrameLike = Frame | FrameSet | Plot;
+/** A Mapping, or a FrameSet or Plot acting as its base-to-current Mapping. */
+export type MappingLike = Mapping | FrameSet | Plot;
 /** A Frame of a FrameSet: its index, from 1, or its base or current Frame. */
 export type FrameRef = number | "base" | "current";
 /** The type of a FitsTable column. */
@@ -204,19 +204,19 @@ fn copy_arg<T: TryFromJsValue>(
     T::try_from_js_value(copy.call0(value)?).map_err(|_| wrong())
 }
 
-/// A copy of the Frame, or of the FrameSet, `value` holds.
+/// A copy of the Frame, FrameSet or Plot `value` holds.
 fn frame_arg(value: &JsValue, param: &str) -> Result<Box<dyn AstFrame>, JsValue> {
-    copy_arg::<Frame>(value, "__asFrame", param, "a Frame or FrameSet").map(|f| f.inner)
+    copy_arg::<Frame>(value, "__asFrame", param, "a Frame, FrameSet or Plot").map(|f| f.inner)
 }
 
-/// A copy of the Mapping, or of the FrameSet, `value` holds.
+/// A copy of the Mapping, FrameSet or Plot `value` holds.
 fn mapping_arg(value: &JsValue, param: &str) -> Result<Box<dyn AstMapping>, JsValue> {
-    copy_arg::<Mapping>(value, "__asMapping", param, "a Mapping or FrameSet").map(|m| m.inner)
+    copy_arg::<Mapping>(value, "__asMapping", param, "a Mapping, FrameSet or Plot").map(|m| m.inner)
 }
 
-/// The Frame, Mapping or FrameSet `value` holds, for writing.
+/// The Frame, Mapping, FrameSet or Plot `value` holds, for writing.
 fn object_arg(value: &JsValue, param: &str) -> Result<starlink_ast::AnyObject, JsValue> {
-    let wanted = "a Frame, Mapping or FrameSet";
+    let wanted = "a Frame, Mapping, FrameSet or Plot";
     if has_method(value, "__asFrame") {
         let frame = copy_arg::<Frame>(value, "__asFrame", param, wanted)?;
         Ok(objects::frame_to_any(frame.inner.as_ref())?)
@@ -317,7 +317,7 @@ fn wrapped(object: Wrapped) -> Result<JsValue, JsValue> {
         Wrapped::FrameSet(inner) => FrameSet { inner: *inner }.into(),
         Wrapped::Frame(inner) => Frame { inner }.into(),
         Wrapped::Mapping(inner) => Mapping { inner }.into(),
-        Wrapped::Plot(_) => return Err(unsupported_class("Plot")),
+        Wrapped::Plot(inner) => plot::Plot { inner: *inner }.into(),
         Wrapped::Plot3D(_) => return Err(unsupported_class("Plot3D")),
     })
 }
@@ -333,22 +333,29 @@ fn unsupported_class(class: &str) -> JsValue {
 // The methods shared between classes
 // ------------------------------------------------------------------------
 
-/// The attribute methods: on Frame, Mapping, FrameSet and FitsChan, each
-/// applied to what the class's `attribute_target` and `attribute_view`
-/// return.
+/// The attribute methods: on Frame, Mapping, FrameSet, Plot and FitsChan,
+/// each applied to what the class's `attribute_target` and `attribute_view`
+/// return. A class with a `get` of its own, as Plot has, takes the form
+/// `without get`.
 macro_rules! attribute_methods {
     ($ty:ident) => {
+        #[wasm_bindgen]
+        impl $ty {
+            /// An attribute's value, as the text AST formats it.
+            pub fn get(&mut self, name: &str) -> Result<String, JsValue> {
+                lib(self.attribute_target().get_attribute(name))
+            }
+        }
+
+        attribute_methods!($ty, without get);
+    };
+    ($ty:ident, without get) => {
         #[wasm_bindgen]
         impl $ty {
             /// Sets attributes from a comma-separated list of `name=value`
             /// settings, as AST's `astSet` does.
             pub fn set(&mut self, settings: &str) -> Result<(), JsValue> {
                 lib(self.attribute_target().set_attributes(settings))
-            }
-
-            /// An attribute's value, as the text AST formats it.
-            pub fn get(&mut self, name: &str) -> Result<String, JsValue> {
-                lib(self.attribute_target().get_attribute(name))
             }
 
             /// Whether an attribute has been set.
@@ -796,6 +803,204 @@ macro_rules! mapping_methods {
     };
 }
 
+/// The FrameSet methods: on FrameSet and Plot, each through the class's own
+/// FrameSet operations (`FrameSetOps`), so that a Plot's overrides of them
+/// are kept. The class holds its object in `inner`.
+macro_rules! frameset_methods {
+    ($ty:ident) => {
+        #[wasm_bindgen]
+        impl $ty {
+            /// The number of Frames.
+            #[wasm_bindgen(getter)]
+            pub fn nframe(&self) -> usize {
+                FrameSetOps::frameset(&self.inner).nframe()
+            }
+
+            /// The index of the base Frame, from 1.
+            #[wasm_bindgen(getter)]
+            pub fn base(&self) -> usize {
+                FrameSetOps::frameset(&self.inner).base_index()
+            }
+
+            #[wasm_bindgen(setter)]
+            pub fn set_base(
+                &mut self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
+            ) -> Result<(), JsValue> {
+                let which = frame_ref_arg(FrameSetOps::frameset(&self.inner), &which, "base")?;
+                lib(FrameSetOps::set_base(&mut self.inner, which))
+            }
+
+            /// The index of the current Frame, from 1.
+            #[wasm_bindgen(getter)]
+            pub fn current(&self) -> usize {
+                FrameSetOps::frameset(&self.inner).current_index()
+            }
+
+            #[wasm_bindgen(setter)]
+            pub fn set_current(
+                &mut self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
+            ) -> Result<(), JsValue> {
+                let which = frame_ref_arg(FrameSetOps::frameset(&self.inner), &which, "current")?;
+                lib(FrameSetOps::set_current(&mut self.inner, which))
+            }
+
+            /// A copy of a Frame.
+            pub fn frame(
+                &self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
+            ) -> Result<Frame, JsValue> {
+                let which = frame_ref_arg(FrameSetOps::frameset(&self.inner), &which, "which")?;
+                Ok(Frame {
+                    inner: lib(FrameSetOps::frameset(&self.inner).frame(which))?.snapshot(),
+                })
+            }
+
+            /// Adds a copy of `frame`, joined to Frame `iframe` by a copy of `map`; a
+            /// FrameSet given as `frame` has all its Frames added.
+            #[wasm_bindgen(js_name = addFrame)]
+            pub fn add_frame(
+                &mut self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] iframe: JsValue,
+                #[wasm_bindgen(unchecked_param_type = "MappingLike")] map: JsValue,
+                #[wasm_bindgen(unchecked_param_type = "FrameLike")] frame: JsValue,
+            ) -> Result<(), JsValue> {
+                let anchor = frame_ref_arg(FrameSetOps::frameset(&self.inner), &iframe, "iframe")?;
+                let map = mapping_arg(&map, "map")?;
+                let frame = frame_arg(&frame, "frame")?;
+                Ok(frameset::add_frame(&mut self.inner, anchor, map, frame)?)
+            }
+
+            /// Removes a Frame.
+            #[wasm_bindgen(js_name = removeFrame)]
+            pub fn remove_frame(
+                &mut self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] iframe: JsValue,
+            ) -> Result<(), JsValue> {
+                let which = frame_ref_arg(FrameSetOps::frameset(&self.inner), &iframe, "iframe")?;
+                lib(FrameSetOps::remove_frame(&mut self.inner, which))
+            }
+
+            /// Follows the Mapping to Frame `iframe` with a copy of `map`.
+            #[wasm_bindgen(js_name = remapFrame)]
+            pub fn remap_frame(
+                &mut self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] iframe: JsValue,
+                #[wasm_bindgen(unchecked_param_type = "MappingLike")] map: JsValue,
+            ) -> Result<(), JsValue> {
+                let which = frame_ref_arg(FrameSetOps::frameset(&self.inner), &iframe, "iframe")?;
+                let map = mapping_arg(&map, "map")?;
+                lib(FrameSetOps::remap_frame(&mut self.inner, which, map))
+            }
+
+            /// The Mapping from Frame `from` to Frame `to`.
+            pub fn mapping(
+                &self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] from: JsValue,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] to: JsValue,
+            ) -> Result<Mapping, JsValue> {
+                let from = frame_ref_arg(FrameSetOps::frameset(&self.inner), &from, "from")?;
+                let to = frame_ref_arg(FrameSetOps::frameset(&self.inner), &to, "to")?;
+                Ok(Mapping {
+                    inner: lib(FrameSetOps::frameset(&self.inner).mapping(from, to))?,
+                })
+            }
+
+            /// The index of the first Frame whose `Ident` is `ident`, or `null`.
+            #[wasm_bindgen(js_name = findIdent, unchecked_return_type = "number | null")]
+            pub fn find_ident(&self, ident: &str) -> JsValue {
+                nullable(frameset::find_ident(
+                    FrameSetOps::frameset(&self.inner),
+                    ident,
+                ))
+            }
+
+            /// `get(name)` on a Frame itself, leaving the FrameSet unchanged.
+            #[wasm_bindgen(js_name = frameAttr)]
+            pub fn frame_attr(
+                &self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
+                name: &str,
+            ) -> Result<String, JsValue> {
+                let which = frame_ref_arg(FrameSetOps::frameset(&self.inner), &which, "which")?;
+                Ok(frameset::frame_attr(&self.inner, which, name)?)
+            }
+
+            /// `isA(className)` on a Frame itself.
+            #[wasm_bindgen(js_name = frameIsA)]
+            pub fn frame_is_a(
+                &self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
+                #[wasm_bindgen(js_name = "className")] class_name: &str,
+            ) -> Result<bool, JsValue> {
+                let which = frame_ref_arg(FrameSetOps::frameset(&self.inner), &which, "which")?;
+                Ok(frameset::frame_is_a(&self.inner, which, class_name)?)
+            }
+
+            /// `set(settings)` as if Frame `which` were current, with `current`
+            /// restored afterwards whether or not the settings succeed.
+            #[wasm_bindgen(js_name = setFrameAttr)]
+            pub fn set_frame_attr(
+                &mut self,
+                #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
+                settings: &str,
+            ) -> Result<(), JsValue> {
+                let which = frame_ref_arg(FrameSetOps::frameset(&self.inner), &which, "which")?;
+                Ok(frameset::set_frame_attributes(
+                    &mut self.inner,
+                    which,
+                    settings,
+                )?)
+            }
+
+            /// The AST class name.
+            #[wasm_bindgen(getter = class)]
+            pub fn class_name(&self) -> String {
+                frame_class_name(&self.inner).to_string()
+            }
+
+            /// Whether this is of class `className` or of one derived from it; it
+            /// describes this object, not its current Frame.
+            #[wasm_bindgen(js_name = isA)]
+            pub fn is_a(
+                &self,
+                #[wasm_bindgen(js_name = "className")] class_name: &str,
+            ) -> Result<bool, JsValue> {
+                Ok(objects::is_a(frame_class_name(&self.inner), class_name)?)
+            }
+
+            /// A copy with every Mapping between its Frames simplified.
+            pub fn simplify(&self) -> Result<$ty, JsValue> {
+                Ok($ty {
+                    inner: frameset::simplify(&self.inner)?,
+                })
+            }
+
+            /// A deep copy.
+            pub fn copy(&self) -> $ty {
+                $ty {
+                    inner: self.inner.clone(),
+                }
+            }
+
+            #[wasm_bindgen(js_name = "__asFrame", skip_typescript)]
+            pub fn as_frame(&self) -> Frame {
+                Frame {
+                    inner: Box::new(self.inner.clone()),
+                }
+            }
+
+            #[wasm_bindgen(js_name = "__asMapping", skip_typescript)]
+            pub fn as_mapping(&self) -> Mapping {
+                Mapping {
+                    inner: Box::new(self.inner.clone()),
+                }
+            }
+        }
+    };
+}
+
 // ------------------------------------------------------------------------
 // Frame
 // ------------------------------------------------------------------------
@@ -1129,196 +1334,12 @@ impl FrameSet {
             inner: objects::frame_set(frame_arg(&frame, "frame")?, self::options(&options))?,
         })
     }
-
-    /// The number of Frames.
-    #[wasm_bindgen(getter)]
-    pub fn nframe(&self) -> usize {
-        self.inner.nframe()
-    }
-
-    /// The index of the base Frame, from 1.
-    #[wasm_bindgen(getter)]
-    pub fn base(&self) -> usize {
-        self.inner.base_index()
-    }
-
-    #[wasm_bindgen(setter)]
-    pub fn set_base(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
-    ) -> Result<(), JsValue> {
-        let which = frame_ref_arg(&self.inner, &which, "base")?;
-        lib(self.inner.set_base(which))
-    }
-
-    /// The index of the current Frame, from 1.
-    #[wasm_bindgen(getter)]
-    pub fn current(&self) -> usize {
-        self.inner.current_index()
-    }
-
-    #[wasm_bindgen(setter)]
-    pub fn set_current(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
-    ) -> Result<(), JsValue> {
-        let which = frame_ref_arg(&self.inner, &which, "current")?;
-        lib(self.inner.set_current(which))
-    }
-
-    /// A copy of a Frame.
-    pub fn frame(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
-    ) -> Result<Frame, JsValue> {
-        let which = frame_ref_arg(&self.inner, &which, "which")?;
-        Ok(Frame {
-            inner: lib(self.inner.frame(which))?.snapshot(),
-        })
-    }
-
-    /// Adds a copy of `frame`, joined to Frame `iframe` by a copy of `map`; a
-    /// FrameSet given as `frame` has all its Frames added.
-    #[wasm_bindgen(js_name = addFrame)]
-    pub fn add_frame(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] iframe: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "MappingLike")] map: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "FrameLike")] frame: JsValue,
-    ) -> Result<(), JsValue> {
-        let anchor = frame_ref_arg(&self.inner, &iframe, "iframe")?;
-        let map = mapping_arg(&map, "map")?;
-        let frame = frame_arg(&frame, "frame")?;
-        Ok(frameset::add_frame(&mut self.inner, anchor, map, frame)?)
-    }
-
-    /// Removes a Frame.
-    #[wasm_bindgen(js_name = removeFrame)]
-    pub fn remove_frame(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] iframe: JsValue,
-    ) -> Result<(), JsValue> {
-        let which = frame_ref_arg(&self.inner, &iframe, "iframe")?;
-        lib(self.inner.remove_frame(which))
-    }
-
-    /// Follows the Mapping to Frame `iframe` with a copy of `map`.
-    #[wasm_bindgen(js_name = remapFrame)]
-    pub fn remap_frame(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] iframe: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "MappingLike")] map: JsValue,
-    ) -> Result<(), JsValue> {
-        let which = frame_ref_arg(&self.inner, &iframe, "iframe")?;
-        let map = mapping_arg(&map, "map")?;
-        lib(self.inner.remap_frame(which, map))
-    }
-
-    /// The Mapping from Frame `from` to Frame `to`.
-    pub fn mapping(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] from: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] to: JsValue,
-    ) -> Result<Mapping, JsValue> {
-        let from = frame_ref_arg(&self.inner, &from, "from")?;
-        let to = frame_ref_arg(&self.inner, &to, "to")?;
-        Ok(Mapping {
-            inner: lib(self.inner.mapping(from, to))?,
-        })
-    }
-
-    /// The index of the first Frame whose `Ident` is `ident`, or `null`.
-    #[wasm_bindgen(js_name = findIdent, unchecked_return_type = "number | null")]
-    pub fn find_ident(&self, ident: &str) -> JsValue {
-        nullable(frameset::find_ident(&self.inner, ident))
-    }
-
-    /// `get(name)` on a Frame itself, leaving the FrameSet unchanged.
-    #[wasm_bindgen(js_name = frameAttr)]
-    pub fn frame_attr(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
-        name: &str,
-    ) -> Result<String, JsValue> {
-        let which = frame_ref_arg(&self.inner, &which, "which")?;
-        Ok(frameset::frame_attr(&self.inner, which, name)?)
-    }
-
-    /// `isA(className)` on a Frame itself.
-    #[wasm_bindgen(js_name = frameIsA)]
-    pub fn frame_is_a(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
-        #[wasm_bindgen(js_name = "className")] class_name: &str,
-    ) -> Result<bool, JsValue> {
-        let which = frame_ref_arg(&self.inner, &which, "which")?;
-        Ok(frameset::frame_is_a(&self.inner, which, class_name)?)
-    }
-
-    /// `set(settings)` as if Frame `which` were current, with `current`
-    /// restored afterwards whether or not the settings succeed.
-    #[wasm_bindgen(js_name = setFrameAttr)]
-    pub fn set_frame_attr(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "FrameRef")] which: JsValue,
-        settings: &str,
-    ) -> Result<(), JsValue> {
-        let which = frame_ref_arg(&self.inner, &which, "which")?;
-        Ok(frameset::set_frame_attributes(
-            &mut self.inner,
-            which,
-            settings,
-        )?)
-    }
-
-    /// The AST class name, `"FrameSet"`.
-    #[wasm_bindgen(getter = class)]
-    pub fn class_name(&self) -> String {
-        frame_class_name(&self.inner).to_string()
-    }
-
-    /// Whether this is of class `className` or of one derived from it; it
-    /// describes the FrameSet, not its current Frame.
-    #[wasm_bindgen(js_name = isA)]
-    pub fn is_a(
-        &self,
-        #[wasm_bindgen(js_name = "className")] class_name: &str,
-    ) -> Result<bool, JsValue> {
-        Ok(objects::is_a(frame_class_name(&self.inner), class_name)?)
-    }
-
-    /// A copy with every Mapping between its Frames simplified.
-    pub fn simplify(&self) -> Result<FrameSet, JsValue> {
-        Ok(FrameSet {
-            inner: frameset::simplify(&self.inner)?,
-        })
-    }
-
-    /// A deep copy.
-    pub fn copy(&self) -> FrameSet {
-        FrameSet {
-            inner: self.inner.clone(),
-        }
-    }
-
-    #[wasm_bindgen(js_name = "__asFrame", skip_typescript)]
-    pub fn as_frame(&self) -> Frame {
-        Frame {
-            inner: Box::new(self.inner.clone()),
-        }
-    }
-
-    #[wasm_bindgen(js_name = "__asMapping", skip_typescript)]
-    pub fn as_mapping(&self) -> Mapping {
-        Mapping {
-            inner: Box::new(self.inner.clone()),
-        }
-    }
 }
 
 attribute_methods!(FrameSet);
 frame_methods!(FrameSet);
 mapping_methods!(FrameSet);
+frameset_methods!(FrameSet);
 
 // ------------------------------------------------------------------------
 // FitsChan
@@ -1449,7 +1470,7 @@ impl FitsChan {
     }
 
     /// The next object the cards describe, or `null` if there is none.
-    #[wasm_bindgen(unchecked_return_type = "FrameSet | Frame | Mapping | null")]
+    #[wasm_bindgen(unchecked_return_type = "FrameSet | Plot | Frame | Mapping | null")]
     pub fn read(&mut self) -> Result<JsValue, JsValue> {
         let result = fits::read(&mut self.inner);
         if let Some(thrown) = self.thrown.borrow_mut().take() {
@@ -1946,7 +1967,10 @@ pub fn ast_version() -> String {
 }
 
 /// The object Native text, as AST's Native channel writes it, describes.
-#[wasm_bindgen(js_name = fromNative, unchecked_return_type = "FrameSet | Frame | Mapping")]
+#[wasm_bindgen(
+    js_name = fromNative,
+    unchecked_return_type = "FrameSet | Plot | Frame | Mapping"
+)]
 pub fn from_native(text: &str) -> Result<JsValue, JsValue> {
     wrapped(objects::from_native(text)?)
 }
