@@ -13,7 +13,9 @@
 //! `cube.calls3d.json`, and recorded in a scene projected to SVG at its
 //! automatic orbit to `cube.svg`, and as the browser plotter in `web/plotter/`
 //! draws the CUBE example, letterboxed in 600 by 600 pixels, to
-//! `plotter_cube.svg`.
+//! `plotter_cube.svg`. The cube's grid is also drawn through `LogGrf3d`, at
+//! its default scale, to `cube.log3d`, the log the plotter's WebGL backend is
+//! held to.
 //!
 //! This test recomputes each file and fails when the committed one differs;
 //! `AST_JS_REGENERATE=1` rewrites them instead.
@@ -29,8 +31,8 @@ use serde_json::{Value, json};
 use starlink_ast::error::AstResult;
 use starlink_ast::frames::FrameSet;
 use starlink_ast::grf::{
-    Grf, Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification, Orbit, ProjectOptions, SceneGrf3d,
-    SvgGrf, SvgOptions, TextBox, TextBox3d, legible_scale, project_scene,
+    Grf, Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification, LogGrf3d, Orbit, ProjectOptions,
+    SceneGrf3d, SvgGrf, SvgOptions, TextBox, TextBox3d, legible_scale, project_scene,
 };
 use starlink_ast::plot::{Draw, Plot};
 use starlink_ast::plot3d::{Draw3d, Plot3D};
@@ -484,12 +486,17 @@ fn computed() -> Vec<(&'static str, String)> {
     project_scene(scene.scene(), &camera, &window, &mut plotter_svg, &project).unwrap();
     let plotter_svg = String::from_utf8(plotter_svg.finish().unwrap()).unwrap();
 
+    let mut log3d = LogGrf3d::new(Vec::new());
+    cube_plot3d().draw_grid(&mut log3d).unwrap();
+    let log3d = String::from_utf8(log3d.finish().unwrap()).unwrap();
+
     vec![
         ("aitoff.svg", svg),
         ("aitoff.calls.json", recording.0.calls_file()),
         ("cube.calls3d.json", recording3d.0.calls_file()),
         ("cube.svg", cube_svg),
         ("plotter_cube.svg", plotter_svg),
+        ("cube.log3d", log3d),
     ]
 }
 
