@@ -51,9 +51,9 @@ function logGrf3dMeasure(text, size) {
   };
 }
 
-// LogGrf3d's character height at its default scale: 4 mm on a page of
-// 200 mm per world unit.
-const LOG_GRF3D_CHAR_HEIGHT = 4 / 200;
+// LogGrf3d's character height at a text size of 1, and its default scale.
+const LOG_GRF3D_MM = 4;
+const LOG_GRF3D_MM_PER_WORLD = 200;
 
 /**
  * `value` as C's printf prints it with `%.<digits>f`: exactly rounded, a tie
@@ -141,7 +141,7 @@ class LoggingGrf3D {
 
 /** The cube's grid drawn through the page's backend, logged. */
 function drawnCube() {
-  const grf = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_CHAR_HEIGHT);
+  const grf = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_MM, LOG_GRF3D_MM_PER_WORLD);
   const logged = new LoggingGrf3D(grf);
   cubePlot().grid(logged);
   return { grf, logged };
@@ -151,6 +151,20 @@ test("the page's 3-D backend lays text out as LogGrf3d does", () => {
   const { logged } = drawnCube();
   const expected = repoText("js/test/expected/plot/cube.log3d");
   assert.equal(`${logged.log.join("\n")}\n`, expected);
+});
+
+test("the page's 3-D backend measures text as LogGrf3d does, to the bit, at any size and scale", () => {
+  const cases = repoText("js/test/expected/plot/text3d.json")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line));
+  for (const c of cases) {
+    const grf = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_MM, c.scale);
+    grf.attr("size", c.size, "text");
+    const where = `${c.text} at size ${c.size} and ${c.scale} mm per world unit`;
+    assert.equal(grf.charHeight(), c.charHeight, `the character height of ${where}`);
+    assert.deepEqual({ ...grf.textExtent(c.text, c.ref, c.just, c.up, c.norm) }, c.box, `the box of ${where}`);
+  }
 });
 
 test("the page's 3-D backend collects what the grid drew", () => {
@@ -177,7 +191,7 @@ test("the page's 3-D backend collects what the grid drew", () => {
   // keeps it in its place. Reversing an axis is reversing the up vector or
   // the normal textExtent is given, to the sign of a zero, which JSON drops.
   assert.equal(result.texts.length, logged.texts.length);
-  const measure = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_CHAR_HEIGHT);
+  const measure = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_MM, LOG_GRF3D_MM_PER_WORLD);
   const negate = (v) => v.map((c) => -c);
   const swapHorizontal = (j) => j[0] + ({ L: "R", R: "L" }[j[1]] ?? j[1]);
   const swapVertical = (j) => ({ B: "T", M: "T", T: "M" }[j[0]] ?? j[0]) + j[1];
@@ -203,13 +217,13 @@ test("the page's 3-D backend collects what the grid drew", () => {
 });
 
 test("the page's 3-D backend keeps attributes per primitive", () => {
-  const grf = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_CHAR_HEIGHT);
+  const grf = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_MM, LOG_GRF3D_MM_PER_WORLD);
   assert.equal(grf.attr("colour", 3, "line"), 1);
   assert.equal(grf.attr("colour", undefined, "line"), 3);
   assert.equal(grf.attr("colour", -Number.MAX_VALUE, "line"), 3);
   assert.equal(grf.attr("colour", undefined, "text"), 1);
   grf.attr("size", 2, "text");
-  assert.equal(grf.charHeight(), Math.fround(2 * LOG_GRF3D_CHAR_HEIGHT));
+  assert.equal(grf.charHeight(), Math.fround((LOG_GRF3D_MM * 2) / LOG_GRF3D_MM_PER_WORLD));
   grf.line(Float32Array.of(0, 1), Float32Array.of(0, 0), Float32Array.of(0, 0));
   grf.mark(Float32Array.of(0.5), Float32Array.of(0.25), Float32Array.of(0), 3, [0, 0, 1]);
   grf.text("", [0, 0, 0], "CC", [0, 1, 0], [0, 0, 1]);
@@ -222,7 +236,7 @@ test("the page's 3-D backend keeps attributes per primitive", () => {
 });
 
 test("an empty text has an empty box and a text plane needs a normal", () => {
-  const grf = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_CHAR_HEIGHT);
+  const grf = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_MM, LOG_GRF3D_MM_PER_WORLD);
   assert.deepEqual(grf.textExtent("", [1, 2, 3], "CC", [0, 0, 0], [0, 0, 0]), {
     x: [0, 0, 0, 0],
     y: [0, 0, 0, 0],
@@ -282,7 +296,7 @@ test("the Worker sends the geometry of the 3-D grid it plotted", async () => {
     const m = measureEms(context, text);
     return { width: m.width * size, ascent: m.ascent * size, descent: m.descent * size };
   };
-  const grf = new CollectingGrf3D(measure, 4 / legibleScale(auto.window));
+  const grf = new CollectingGrf3D(measure, 4, legibleScale(auto.window));
   plot.grid(grf);
   const expected = grf.result();
   assert.ok(expected.texts.length > 0);

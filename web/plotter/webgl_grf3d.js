@@ -13,8 +13,8 @@
 // without asking the Worker again.
 // The library does this arithmetic in single precision, so every operation
 // here is rounded to single precision with Math.fround, in the library's
-// order: with LogGrf3d's character model as the measure, the boxes are
-// LogGrf3d's to the bit.
+// order: with LogGrf3d's character model as the measure, the boxes and the
+// character height are LogGrf3d's to the bit, at every text size and scale.
 
 const f = Math.fround;
 
@@ -84,12 +84,13 @@ function swapVertical(just) {
  *
  * `measure(text, size, font)` gives a text's `width`, `ascent` and
  * `descent` in character heights, for a text size at which a character is
- * `size` heights high. `charHeight` is the height of a character, in world
- * units, at a text size of 1.
+ * `size` heights high. A character is `characterMm` millimeters high at a
+ * text size of 1, on a page of `mmPerWorld` millimeters per world unit.
  */
 export class CollectingGrf3D {
   #measure;
-  #charHeight;
+  #characterMm;
+  #mmPerWorld;
   #attributes = Object.fromEntries(ATTRIBUTES.map((a) => [a, Object.fromEntries(PRIMITIVES.map((p) => [p, 1]))]));
   #lines = [];
   #lineColours = [];
@@ -100,9 +101,10 @@ export class CollectingGrf3D {
   #markColours = [];
   #texts = [];
 
-  constructor(measure, charHeight) {
+  constructor(measure, characterMm, mmPerWorld) {
     this.#measure = measure;
-    this.#charHeight = f(charHeight);
+    this.#characterMm = characterMm;
+    this.#mmPerWorld = mmPerWorld;
   }
 
   /** The text size, a size at or below zero counting as 1. */
@@ -203,7 +205,7 @@ export class CollectingGrf3D {
     const halfHeight = f(0.5 * f(above - below));
 
     // World units per character height.
-    const s = this.#charHeight;
+    const s = f(this.#characterMm / this.#mmPerWorld);
     const along = (i, u, v) => f(s * f(f(u * tx[i]) + f(v * ty[i])));
     const centre = [0, 1, 2].map((i) => f(ref[i] + along(i, cx, cy)));
     const corners = [0, 1, 2].map((i) => {
@@ -221,8 +223,9 @@ export class CollectingGrf3D {
     };
   }
 
+  /** The character height in world units: one rounding, as the library's. */
   charHeight() {
-    return f(this.#textSize() * this.#charHeight);
+    return f((this.#characterMm * this.#textSize()) / this.#mmPerWorld);
   }
 
   attr(attr, value, prim) {

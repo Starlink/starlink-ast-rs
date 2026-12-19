@@ -453,8 +453,8 @@ The package's spec gets a pointer from §11 to this document; the plotter's spec
 ### Stage 5: `u/timj/js-api-9-webgl`
 
 - **`CollectingGrf3D` measures in character heights.**
-  Its measuring function gives a text's width, ascent and descent in character heights, and its second argument is the character height in world units, so its boxes follow `model3d.rs`'s single-precision arithmetic in its order, the scale in mm per world unit becoming world units per character height.
-  With `LogGrf3d`'s character model every value differs from `LogGrf3d`'s by a power of two, so the boxes are `LogGrf3d`'s to the bit; the page measures in ems of the browser's sans-serif font.
+  Its measuring function gives a text's width, ascent and descent in character heights, and it takes the character height in mm at a text size of 1 and the scale in mm per world unit, so its boxes follow `model3d.rs`'s single-precision arithmetic in its order, with world units per character height in place of the scale.
+  With `LogGrf3d`'s character model of 4 mm every value differs from `LogGrf3d`'s by a power of two, so the boxes and the character height are `LogGrf3d`'s to the bit at every text size and scale, as `text3d.json` checks; the page measures in ems of the browser's sans-serif font.
 - **Each collected text carries four boxes.**
   The library's 3-D backends flip a text the camera sees from behind or upside down at drawing time (C's `getTextAxes` in `grf3d_pgplot.c` and `FlipTextAxes` in `grf3d_log.c`, `project.rs` in the port), so the Worker lays out the text's own box and the three flipped ones, and the WebGL view picks one per text as it turns.
   Without them, labels on the faces turned away from the automatic camera read mirrored.
