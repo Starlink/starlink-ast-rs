@@ -7,9 +7,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { CanvasGrf, FitsChan, Plot } from "../dist/index.js";
+import { CanvasGrf, FitsChan, Plot as PackagePlot } from "../dist/index.js";
 import { FakeContext2D } from "./fake_context.mjs";
-import { headerCards } from "./helpers.mjs";
+import { assertReadmeFunction, headerCards } from "./helpers.mjs";
+
+/** The graphics box of every Plot the README's plotGrid makes. */
+const graphboxes = [];
+
+/** The package's Plot, recording its graphics box. */
+function Plot(frame, graphbox, basebox, options) {
+  graphboxes.push(graphbox);
+  return new PackagePlot(frame, graphbox, basebox, options);
+}
 
 const AITOFF = "crates/starlink-ast/tests/fixtures/wcsconv/inputs/aitoff.head";
 const BASEBOX = [10, -10, 300, 280];
@@ -19,7 +28,7 @@ const SETTINGS = "Grid=1,tickall=0,border=1,tol=0.001";
 function aitoffPlot() {
   const chan = new FitsChan();
   chan.putCards(headerCards(AITOFF));
-  return new Plot(chan.read(), [60, 60, 540, 540], BASEBOX, SETTINGS);
+  return new PackagePlot(chan.read(), [60, 60, 540, 540], BASEBOX, SETTINGS);
 }
 
 /** The value property `name` had when the first call of `method` was made. */
@@ -209,4 +218,33 @@ test("unknown capabilities are false", () => {
   for (const cap of ["scales", "mjust", "unicode"]) {
     assert.equal(grf.cap(cap, 0), true, cap);
   }
+});
+
+// The README's plotGrid, CARTA's grid over the package, less its types;
+// "the README's plotGrid is the one tested" holds the two together.
+function plotGrid(fs, x1, x2, y1, y2,
+                  width, height, pad, options, grf) {
+  const nx = x2 - x1, ny = y2 - y1;
+  const gx1 = pad.left, gx2 = width - pad.right, gy1 = pad.bottom, gy2 = height - pad.top;
+  const scale = Math.min((gx2 - gx1) / nx, (gy2 - gy1) / ny);
+  const cx = (gx1 + gx2) / 2, cy = (gy1 + gy2) / 2;
+  using plot = new Plot(fs, [cx - nx * scale / 2, cy - ny * scale / 2, cx + nx * scale / 2, cy + ny * scale / 2],
+                        [x1, y1, x2, y2], options);
+  plot.grid(grf);
+}
+
+test("CARTA's plotGrid draws a labelled grid", () => {
+  const chan = new FitsChan();
+  chan.putCards(headerCards("crates/starlink-ast/tests/fixtures/wcsconv/inputs/tan-cdmatrix.head"));
+  const context = new FakeContext2D(800, 600);
+  graphboxes.length = 0;
+  const pad = { left: 50, right: 50, top: 50, bottom: 50 };
+  plotGrid(chan.read(), 0.5, 600.5, 0.5, 500.5, 800, 600, pad, "Grid=1", new CanvasGrf(context));
+  assert.deepEqual(graphboxes, [[100, 50, 700, 550]]);
+  assert.ok(context.named("stroke").length >= 1);
+  assert.ok(context.named("fillText").length >= 4);
+});
+
+test("the README's plotGrid is the one tested", () => {
+  assertReadmeFunction(plotGrid);
 });

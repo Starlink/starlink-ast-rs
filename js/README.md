@@ -324,6 +324,45 @@ Three rules hold for a backend:
 `clip(which, lbnd, ubnd)` clips what is drawn to a box in one of the Plot's Frames, `clearClip()` removes it, and `boundingBox()` gives the box, `{ lbnd, ubnd }` in graphics coordinates, that the last drawing method drew in.
 Some attributes' defaults, such as `Gap(1)`, depend on how the grid is drawn: `get(name, grf)` works them out through the backend that will draw it, and `get(name)` through a backend that draws nothing.
 
+## A grid on a canvas
+
+`CanvasGrf` draws on a canvas 2-D context, on a page or in a Worker, in the canvas's pixels with y running up from the bottom edge, and measures text with the context's fonts.
+`Colour`, `Font` and marker types index lists of CSS colours, CSS font families and glyphs, given as options and PGPLOT's by default; `fontSize` and `lineWidth` are the pixels at `Size` and `Width` 1, which a canvas sized in device pixels wants multiplied by `devicePixelRatio`.
+
+This is CARTA's grid, the image's pixels `x1` to `x2` and `y1` to `y2` fitted at equal aspect inside the canvas less paddings:
+
+```ts
+import { CanvasGrf, FrameSet, Plot } from "starlink-ast";
+declare const image: FrameSet; // the image's WCS, read from its header
+declare const context: CanvasRenderingContext2D;
+
+/** The canvas pixels kept clear on each side of the grid, for its labels. */
+interface Paddings {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+function plotGrid(fs: FrameSet, x1: number, x2: number, y1: number, y2: number,
+                  width: number, height: number, pad: Paddings, options: string, grf: CanvasGrf): void {
+  const nx = x2 - x1, ny = y2 - y1;
+  const gx1 = pad.left, gx2 = width - pad.right, gy1 = pad.bottom, gy2 = height - pad.top;
+  const scale = Math.min((gx2 - gx1) / nx, (gy2 - gy1) / ny);
+  const cx = (gx1 + gx2) / 2, cy = (gy1 + gy2) / 2;
+  using plot = new Plot(fs, [cx - nx * scale / 2, cy - ny * scale / 2, cx + nx * scale / 2, cy + ny * scale / 2],
+                        [x1, y1, x2, y2], options);
+  plot.grid(grf);
+}
+
+const { width, height } = context.canvas;
+context.clearRect(0, 0, width, height);
+plotGrid(image, 0.5, 1024.5, 0.5, 1024.5, width, height,
+         { left: 70, right: 20, top: 40, bottom: 50 }, "Grid=1,Colour(grid)=14", new CanvasGrf(context));
+```
+
+The pixel box runs from the edge of the first pixel, 0.5, to the edge of the last; the Plot is freed when `plotGrid` returns, and clearing the canvas before a drawing is the caller's.
+
 ## Native text
 
 `toNative(obj, options)` writes an object as AST's Native text, and `fromNative(text)` reads one back.
