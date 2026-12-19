@@ -229,6 +229,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [`astClearStatus` in an error handler frees the deferred message it was handed](#astclearstatus-in-an-error-handler-frees-the-deferred-message-it-was-handed)
 - [WcsMap `ClearAttrib` looks for `prpjp(m)`, so a `ProjP` cannot be cleared by name](#wcsmap-clearattrib-looks-for-prpjpm-so-a-projp-cannot-be-cleared-by-name)
 - [WcsMap's read-only `PVMax(i)` is not among its read-only names](#wcsmaps-read-only-pvmaxi-is-not-among-its-read-only-names)
+- [`astGetFits<X>` with no name at end-of-file names the keyword `(null)` in its error](#astgetfitsx-with-no-name-at-end-of-file-names-the-keyword-null-in-its-error)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -3255,6 +3256,19 @@ The `wcsmap` case of `tools/oracle_fixtures/mapping_attr_strings_probe.c` record
 The port mirrors it: `wcsmap_set`, `wcsmap_test` and `wcsmap_clear` in `crates/starlink-ast/src/attributes/mapping_classes.rs` do not name `pvmax`, and `mapping_attributes_by_name_match_c` holds the outcomes to C's.
 
 A C fix: add `MATCH2( "pvmax" )` to `SetAttrib`'s read-only test, and the `pvmax(%d)` scan to those of `TestAttrib` and `ClearAttrib`.
+
+### `astGetFits<X>` with no name at end-of-file names the keyword `(null)` in its error
+
+C location: `fitschan.c`, the `MAKE_FGET` macro that defines `GetFitsS` and the other `GetFits<X>` functions (:16131-16138 at upstream `f0b825e2`), and `CnvType` (:7986-7988).
+
+With a null name, `GetFits<X>` converts the current card, and at end-of-file there is none, so `CnvType` has no value to convert and the macro reports `AST__FTCNV` with the current card's name, which `CardName` gives as a null pointer there.
+The message passes that pointer to `%s`, which C leaves undefined; macOS prints `astGetFitsS(FitsChan): Cannot convert FITS keyword '(null)' to string.`
+A probe of `astGetFitsS( fc, NULL, &value )` on an empty FitsChan, and again with the current card past the last card, gave that error both times against the library at `f0b825e2`, linked with `ast_err` (without it the error reporting itself crashes the probe).
+
+The port raises the same `AST__FTCNV` with the name empty, `Cannot convert FITS keyword '' to string.` (`get_value` in `crates/starlink-ast/src/fitschan/mod.rs`, which every `get_fits_*` method calls), which the npm package's `getFitsS()` with no name shows too.
+It does not mirror the `(null)`, where the STC-S reader's unsupported-unit message does; whether to mirror it is open.
+
+A C fix: report end-of-file as its own error, or give `CardName`'s null result as an empty name, before formatting the message.
 
 ## Addressed here, and not going upstream
 
