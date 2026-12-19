@@ -8,12 +8,13 @@ use std::path::Path;
 
 use ast_js::frameset::{
     Which, add_frame, axis, find_ident, frame_attr, frame_is_a, frame_ref, set_frame_attributes,
+    simplify,
 };
 use ast_js::objects;
 use ast_js::{Fault, Outcome};
 use starlink_ast::attributes::Attributes;
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::{FrameRef, FrameSet};
+use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet};
 use starlink_ast::mappings::UnitMap;
 use starlink_ast::{AnyObject, Channel, FitsChan};
 
@@ -40,7 +41,7 @@ fn alternates() -> FrameSet {
 }
 
 fn dump(frameset: &FrameSet) -> String {
-    objects::to_native(&objects::frame_to_any(frameset).unwrap(), true, 0).unwrap()
+    objects::to_native(&objects::frame_to_any(frameset).unwrap(), None, None).unwrap()
 }
 
 fn is_range<T: std::fmt::Debug>(result: Outcome<T>) -> bool {
@@ -196,4 +197,37 @@ fn add_frame_merges_a_frameset_as_c_does() {
     )
     .unwrap();
     assert_eq!(fs.nframe(), 4 + added);
+}
+
+#[test]
+fn a_simplified_frameset_is_a_frameset_with_simple_mappings() {
+    let mut frameset = FrameSet::new(Box::new(BasicFrameBuilder::new(1).build().unwrap()));
+    let twice = objects::series(
+        objects::zoom_map(1.0, 2.0).unwrap().as_ref(),
+        objects::zoom_map(1.0, 3.0).unwrap().as_ref(),
+    )
+    .unwrap();
+    frameset
+        .add_frame(
+            FrameRef::Base,
+            twice,
+            Box::new(BasicFrameBuilder::new(1).build().unwrap()),
+        )
+        .unwrap();
+    let simple = simplify(&frameset).unwrap();
+    assert_eq!(simple.nframe(), 2);
+    let map = simple.mapping(FrameRef::Base, FrameRef::Current).unwrap();
+    assert_eq!(
+        starlink_ast::classes::mapping_class_name(map.as_ref()),
+        "ZoomMap"
+    );
+    assert_eq!(
+        starlink_ast::classes::mapping_class_name(
+            frameset
+                .mapping(FrameRef::Base, FrameRef::Current)
+                .unwrap()
+                .as_ref()
+        ),
+        "CmpMap"
+    );
 }

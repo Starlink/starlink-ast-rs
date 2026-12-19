@@ -1,0 +1,49 @@
+{
+  "name": "starlink-ast",
+  "version": "0.1.0",
+  "description": "World coordinate systems for astronomy: the Starlink AST library's Rust port, compiled to WebAssembly",
+  "keywords": [
+    "astronomy",
+    "wcs",
+    "fits",
+    "coordinates",
+    "starlink",
+    "ast",
+    "webassembly"
+  ],
+  "license": "LGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Starlink/starlink-ast-rs.git",
+    "directory": "js"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./wasm": "./dist/wasm/ast_js_bg.wasm"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "COPYRIGHT"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "peerDependencies": {
+    "typescript": ">=6.0"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2"
+  }
+}

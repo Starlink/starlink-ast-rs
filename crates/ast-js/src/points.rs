@@ -7,7 +7,9 @@
 //! [`Mapping::transform_into_nan`], which takes NaN as bad on input and writes
 //! NaN for a bad result, so no value is converted on the way in or out.
 
+use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{INLINE_AXES, Points, PointsMut};
+use starlink_ast::frames::Frame;
 use starlink_ast::mappings::Mapping;
 
 use crate::fault::{Fault, Outcome};
@@ -123,4 +125,45 @@ pub fn tran_point(
         let mut outputs: Vec<&mut [f64]> = out.chunks_mut(1).collect();
         tran(mapping, &inputs, forward, &mut outputs)
     }
+}
+
+/// Check that `point`, named `what` in a fault, has `n` coordinates: one per
+/// axis of a Frame, or per input of a Mapping.
+///
+/// The Frame methods that take points assume it, and panic otherwise; a
+/// wrong length is a [`Fault::Range`] here, before the library is called.
+pub fn check_point(point: &[f64], n: usize, what: &str) -> Outcome<()> {
+    if point.len() == n {
+        return Ok(());
+    }
+    Err(Fault::Range(format!(
+        "{what} has {}, not {n}",
+        count(point.len(), "coordinate")
+    )))
+}
+
+/// `x`, or `NaN` where it is the library's bad value: the conversion of a
+/// result the library computes outside a transform, such as a distance.
+pub fn nan_for_bad(x: f64) -> f64 {
+    if x == BAD_VALUE { f64::NAN } else { x }
+}
+
+/// [`nan_for_bad`] applied to each of `values`.
+pub fn nans_for_bad(values: &mut [f64]) {
+    for x in values {
+        *x = nan_for_bad(*x);
+    }
+}
+
+/// `point` formatted on every axis of `frame`, as `format` formats one.
+///
+/// The point must have one coordinate per axis; anything else is a
+/// [`Fault::Range`].
+pub fn format_point(frame: &dyn Frame, point: &[f64]) -> Outcome<Vec<String>> {
+    check_point(point, frame.naxes(), "the point")?;
+    let mut texts = Vec::with_capacity(point.len());
+    for (i, &value) in point.iter().enumerate() {
+        texts.push(frame.format(i + 1, value)?);
+    }
+    Ok(texts)
 }

@@ -27,9 +27,12 @@ starlink-ast-rs/
 │   ├── starlink-ast-capi/     # cdylib; re-exports ast.h symbols
 │   ├── ast-plugins/           # Grf / Grf3d backends (PLplot, SVG, logging)
 │   ├── ast-plot-demo/         # egui window drawing Plot grids (not a default member)
+│   ├── ast-plotter-wasm/      # the browser FITS plotter's WebAssembly (web/plotter/)
+│   ├── ast-js/                # the npm package's binding: plain-Rust layer + wasm-bindgen wrappers
 │   ├── ast-ffi-tests/         # builds starlink-ast-capi, runs C ast_tester programs
 │   ├── ast-oracle-tests/      # links starlink-ast + reference libast.a
 │   └── ast-bench/             # transform benchmarks: Rust, optionally vs C
+├── js/                        # the npm package `starlink-ast`: TypeScript layer, Node tests, README
 ├── reference/
 │   └── starlink-ast/          # git submodule, OPTIONAL, used by tier-3/4 tests
 ├── docs/
@@ -56,6 +59,8 @@ Two principles:
    has two jobs: `fixture-mirror`, which initialises the submodule and
    diffs the fixture trees, and `test`, which runs tier-1 / tier-2
    (`cargo test -p starlink-ast`) plus clippy, fmt and docs without it.
+   A `js` job builds the npm package with `wasm-opt` and runs its Node
+   tests and type checks on Node 24 and 26.
    A separate workflow, `coverage.yml`, measures the same tier-1 /
    tier-2 tests with the default features and with every feature, and
    uploads the merged coverage of `crates/starlink-ast/src/` to Codecov.
@@ -77,6 +82,12 @@ cargo test -p ast-oracle-tests               # tier 4: bit/ULP comparison
 ./tools/oracle_fixtures/recapture_wcslib_golden.sh --compare  # native projections vs this platform's C, bit for bit
 ./tools/oracle_fixtures/recapture_erfa_pal_golden.sh --compare  # native PAL and ERFA vs this platform's C, bit for bit
 cargo run --release -p ast-bench -- help     # tier 5: transform benchmarks
+
+# The npm package (needs rustup's wasm32-unknown-unknown target, the pinned
+# wasm-bindgen-cli, Node 24+, and `npm ci` in js/):
+cargo test -p ast-js                         # the binding's plain-Rust layer, natively
+tools/build_js.sh --test --typecheck         # build js/dist, run the Node tests, type-check the README
+PATH="$(tools/install_binaryen.sh <dir>):$PATH" tools/build_js.sh --check-size  # optimized, as CI builds it, under 7 MB
 ```
 
 Useful flags during development:

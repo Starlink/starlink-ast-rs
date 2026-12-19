@@ -146,6 +146,77 @@ jobs:
       - name: Test
         run: cargo test -p ast-plotter-wasm
 
+  # The npm package, js/: the ast-js crate's native tests and its wasm32
+  # lint, then the package built as it is published, with wasm-opt and the
+  # size budget, its Node tests and readout benchmark, and its TypeScript and
+  # README examples type-checked with the package's compiler and with
+  # TypeScript 6.0, the oldest the package supports, and the tests of the
+  # script that extracts those examples. Node 24 is the oldest Node the
+  # package supports and 26 the current release.
+  js:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["24", "26"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      # Caches ~/.cargo/bin too, so wasm-bindgen-cli is built once.
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - name: Install wasm-bindgen-cli and wasm-opt
+        # The CLI must be the version of the wasm-bindgen crate that
+        # Cargo.toml pins; cargo install does nothing when it already is.
+        # wasm-opt is from the binaryen release tools/install_binaryen.sh
+        # pins, the one the size budget was set with.
+        run: |
+          version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' Cargo.toml)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+          bin=$(tools/install_binaryen.sh "$RUNNER_TEMP/binaryen")
+          "$bin/wasm-opt" --version
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install TypeScript
+        working-directory: js
+        run: npm ci
+
+      - name: Test ast-js
+        run: cargo test -p ast-js
+
+      # --no-deps: the workspace Clippy step lints starlink-ast; this one
+      # reaches the code compiled only for wasm32.
+      - name: Clippy for wasm32
+        run: cargo clippy -p ast-js --no-deps --all-targets --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Build, test and type-check the package
+        run: tools/build_js.sh --require-wasm-opt --check-size --test --typecheck
+
+      - name: Type-check with TypeScript 6.0
+        # The step above generated what the check reads: the wasm-bindgen
+        # glue, src/version.ts and test/readme_examples.ts.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/ts6" typescript@6.0
+          "$RUNNER_TEMP/ts6/node_modules/.bin/tsc" --version
+          "$RUNNER_TEMP/ts6/node_modules/.bin/tsc" --noEmit -p js/tsconfig.test.json
+
+      - name: Test the README example extractor
+        if: matrix.node == '24'
+        run: pipx run --spec pytest==9.2.0 pytest tools/test_extract_readme_examples.py
+
+      - name: Browser plotter smoke test
+        if: matrix.node == '24'
+        run: tools/build_plotter.sh --smoke
+
   # The archive `cargo publish` would upload, tested on its own: unpacked
   # outside the workspace so that nothing left behind in the repository can be
   # reached, and run with its own Cargo.lock. tests/fixtures/ ships the subset
