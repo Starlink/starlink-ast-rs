@@ -9,6 +9,8 @@
 //! wrappers turn into the matching JavaScript error.
 
 pub mod fault;
+pub mod objects;
 pub mod points;
+pub mod whole;
 
 pub use fault::{Fault, Outcome};
