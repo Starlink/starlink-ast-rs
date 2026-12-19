@@ -286,7 +286,11 @@ fn a_table_put_into_a_fitschan_is_unchanged_and_usable() {
 fn a_read_reports_its_own_warnings() {
     let mut chan = fitschan_of(&header_lines("tan-zeropv.head"));
     read(&mut chan).unwrap();
-    assert!(!chan.warning_texts().is_empty());
+    assert!(
+        chan.warning_texts().iter().any(|w| w.contains("PV2_1")),
+        "{:?}",
+        chan.warning_texts()
+    );
     put_card_array(&mut chan, &header_lines("tan-cdmatrix.head")).unwrap();
     read(&mut chan).unwrap();
     assert!(
