@@ -116,10 +116,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_plot3d.rs",
         "SPHMAP_DRIFT_LICENSED_CHANGES",
-        8,
+        10,
         "the changes of the cube whose points drift as the construction cases' do (set_current:3, \
-         clear_current, add_galactic, add_frameset, remove_frame:1, add_perm, \
-         add_perm;set_current:3;find_frame:PERM and set_unit:3:GHz), compared within the \
+         clear_current, add_galactic, add_frameset, remap_zoom:2, remap_zoom:2;remap_zoom:2, \
+         remove_frame:1, add_perm, add_perm;set_current:3;find_frame:PERM and set_unit:3:GHz), compared within the \
          same bound; the cube's other changes match C exactly and are compared exactly; a licensed \
          change failing if it matches C exactly",
     ),

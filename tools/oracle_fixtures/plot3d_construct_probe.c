@@ -67,6 +67,7 @@
 #include "unitmap.h"
 #include "permmap.h"
 #include "matrixmap.h"
+#include "zoommap.h"
 #include "plot.h"
 #include "plot3d.h"
 
@@ -243,6 +244,8 @@ static const struct change_case changes[] = {
    { "cube_perm", "set_current:2" }, { "cube_perm", "find_frame:GRID" },
    { "cube", "add_perm" }, { "cube", "add_perm;set_current:3;find_frame:PERM" },
    { "test1", "add_frameset" }, { "cube", "add_frameset" },
+   { "test1", "remap_zoom:3" }, { "cube", "remap_zoom:2" },
+   { "cube", "remap_zoom:2;remap_zoom:2" },
    { "cube", "set_unit:3:GHz" },
    { "test1", "set_label:1:Sky longitude" },
    { "test1", "set_label:1:X;clear_label:1" },
@@ -297,6 +300,16 @@ static void apply_op( AstPlot3D *p, const char *op ) {
       astAddFrame( p, AST__CURRENT, m, fs );
       b = astAnnul( b ); s = astAnnul( s ); f = astAnnul( f ); c = astAnnul( c );
       m = astAnnul( m ); fs = astAnnul( fs );
+   } else if( !strncmp( op, "remap_zoom:", 11 ) ) {
+      /* A Frame remapped by a ZoomMap of factor 2. astRemapFrame makes the
+         Frame current and then the current Frame current again through the
+         vtab before remapping it, so the inner Plots are brought up to date
+         with the Mapping not yet remapped. */
+      int iframe = atoi( op + 11 );
+      AstFrame *f = astGetFrame( p, iframe );
+      AstMapping *m = (AstMapping *) astZoomMap( astGetNaxes( f ), 2.0, "", status );
+      astRemapFrame( p, iframe, m );
+      f = astAnnul( f ); m = astAnnul( m );
    } else if( !strcmp( op, "add_perm" ) ) {
       /* The current Frame's axes in the order 3, 1, 2, joined to it by a
          PermMap, so that the world axes that depend on two pixel axes are

@@ -65,6 +65,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: `constants::MAX_YAML_FRAME_AXES`, the most axes a frame that lists no axis properties may take from its `naxes` or its transform in a YamlChan read; a frame that would take more fails with `ErrorCode::Yaml` before it is made, so a small document of `identity` transforms of many axes no longer allocates hundreds of megabytes.
 - `starlink-ast`: `Plot3D::frameset`, the FrameSet a Plot3D is, as `Plot::frameset` gives a Plot's.
 - `starlink-ast`: `Plot::add_frameset` and `Plot3D::add_frameset`, which merge a FrameSet's Frames into a Plot or a Plot3D as `FrameSet::add_frameset` does; a Plot3D brings its inner Plots up to date with the merged current Frame, as it does after `Plot3D::add_frame`.
+- `starlink-ast`: `Plot3D::remap_frame`, which remaps a Frame as `FrameSet::remap_frame` does and brings the inner Plots up to date first, as the C library's `astRemapFrame` does on a Plot3D.
 - `starlink-ast`: `SpecFrame::set_rest_freq_in`, which sets the rest frequency from a value and its units, a frequency, a wavelength or an energy, as the C library's `RestFreq` setting with units does.
 - `starlink-ast`: `XmlChan`, a Channel that reads and writes Objects as XML, ported from the C library's XmlChan in its NATIVE and QUOTED formats.
   A write gives the XML the C library writes, byte for byte: each Object an element named after its class, each value an `_attribute` element, and, in the QUOTED format, `quoted="true"` on each string value.

@@ -160,7 +160,7 @@ function	astAddVariant	frameset.c	FrameSet::add_variant		yes
 function	astGetFrame	frameset.c	FrameSet::frame;FrameSet::frame_mut		yes	frame gives a shared reference; frame_mut gives a mutable one that bypasses the FrameSet's integrity, as changes through C's returned pointer do
 function	astGetMapping	frameset.c	FrameSet::mapping		yes
 function	astMirrorVariants	frameset.c	FrameSet::mirror_variants		yes	C's AST__NOFRAME is giving the current Frame
-function	astRemapFrame	frameset.c	FrameSet::remap_frame		yes
+function	astRemapFrame	frameset.c	FrameSet::remap_frame;Plot3D::remap_frame		yes
 function	astRemoveFrame	frameset.c	FrameSet::remove_frame;Plot::remove_frame;Plot3D::remove_frame		yes
 attribute	AllVariants	frameset.c	FrameSet::all_variants		yes
 attribute	Base	frameset.c	FrameSet::set_base;FrameSet::base_index;FrameSet::set_base_by_domain;Plot3D::set_base		yes	base gives the Frame; setting by Domain name is set_base_by_domain
