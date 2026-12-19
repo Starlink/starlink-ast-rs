@@ -75,12 +75,50 @@ async function until(ready) {
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>';
 
+// The page's time limit.
+const TIME_LIMIT_MS = 20000;
+
+/** A Worker's reply to a plot of a 3-D header. */
+const THREE_D = { svg: SVG, fits: "the cards", ast: "the FrameSet", is3d: true, orbit: [30, 20, 1, 1] };
+
+/** The geometry of a 3-D grid, as the Worker sends it. */
+function geometryOf(window) {
+  return {
+    lines: Float32Array.of(0, 0, 0, 1, 1, 1),
+    lineColours: Float32Array.of(1, 1),
+    marks: {
+      positions: new Float32Array(0),
+      norms: new Float32Array(0),
+      types: new Int32Array(0),
+      sizes: new Float32Array(0),
+      colours: new Float32Array(0),
+    },
+    texts: [],
+    window,
+    center: [0.5, 0.5, 0.5],
+    distance: 3,
+  };
+}
+
+/** Each request as what it asks for. */
+function kinds(requests) {
+  return requests.map((r) => (r.args !== undefined ? "plot" : r.webgl !== undefined ? "webgl" : "project"));
+}
+
+/** Picks a view in the switch, as a click does. */
+function choose(elements, mode) {
+  elements[`view-${mode}`].checked = true;
+  elements[`view-${mode}`].dispatch("change");
+}
+
 /**
  * plotter.js run with stand-ins: `reply(worker, message)` is a Worker's reply
  * to a request, or undefined for none. Each Worker and WebGL view the page
  * makes, every request it posts and every object URL it makes are kept.
+ * `webglWorks` false makes every WebGL view fail as a browser without WebGL
+ * does. The page's time limits run out only when `expire()` is called.
  */
-function loadPage(reply) {
+function loadPage(reply, { webglWorks = true } = {}) {
   const elements = Object.fromEntries(IDS.map((id) => [id, new FakeElement(id === "grid" ? "div" : "input")]));
   elements.width.value = "600";
   elements.height.value = "600";
@@ -116,6 +154,9 @@ function loadPage(reply) {
   const views = [];
   class FakeWebGLView {
     constructor(canvas) {
+      if (!webglWorks) {
+        throw new Error("no WebGL context");
+      }
       this.canvas = canvas;
       this.geometry = null;
       this.orbits = [];
@@ -136,6 +177,14 @@ function loadPage(reply) {
     }
   }
   const blobs = new Map();
+  const limits = new Set();
+  const expire = () => {
+    const due = [...limits];
+    limits.clear();
+    for (const limit of due) {
+      limit.run();
+    }
+  };
   const context = vm.createContext({
     document: {
       getElementById: (id) => elements[id],
@@ -155,8 +204,19 @@ function loadPage(reply) {
     WebAssembly,
     atob,
     performance,
-    setTimeout,
-    clearTimeout,
+    setTimeout(run, ms) {
+      if (ms < TIME_LIMIT_MS) {
+        return setTimeout(run, ms);
+      }
+      const limit = { run };
+      limits.add(limit);
+      return limit;
+    },
+    clearTimeout(handle) {
+      if (!limits.delete(handle)) {
+        clearTimeout(handle);
+      }
+    },
     devicePixelRatio: 2,
     PLOTTER_EXAMPLES: [{ name: "ONE", settings: "", version: " ", header: "SIMPLE  =                    T\n" }],
     // The smallest module: the eight bytes of its header.
@@ -164,7 +224,7 @@ function loadPage(reply) {
     PLOTTER_WORKER: "the bundled Worker script",
   });
   vm.runInContext(readFileSync(new URL("../plotter.js", import.meta.url), "utf8"), context);
-  return { elements, workers, requests, views, blobs };
+  return { elements, workers, requests, views, blobs, expire };
 }
 
 test("an internal reply replaces the Worker", async () => {
@@ -295,4 +355,132 @@ test("a failed geometry request returns the page to SVG", async () => {
     requests.map((r) => (r.args !== undefined ? "plot" : r.webgl !== undefined ? "webgl" : "project")),
     ["plot", "webgl", "plot"],
   );
+});
+
+test("an edit while the geometry is collected stops the Worker", async () => {
+  // The Worker never answers a geometry request, as one collecting a slow
+  // grid does.
+  const { elements, requests, workers } = loadPage((worker, message) =>
+    message.args !== undefined ? THREE_D : message.webgl !== undefined ? undefined : { svg: SVG },
+  );
+  await until(() => elements.fits.textContent === "the cards");
+  choose(elements, "webgl");
+  assert.deepEqual(kinds(requests), ["plot", "webgl"]);
+  assert.equal(elements.status.textContent, "Drawing in WebGL…");
+
+  elements.example.value = "0";
+  elements.example.dispatch("change");
+  await until(() => requests.length === 4);
+  assert.equal(workers.length, 2);
+  assert.equal(workers[0].terminated, true);
+  assert.deepEqual(kinds(requests), ["plot", "webgl", "plot", "webgl"]);
+});
+
+test("collecting the geometry stops at the time limit", async () => {
+  const { elements, requests, workers, views, expire } = loadPage((worker, message) =>
+    message.args !== undefined ? THREE_D : message.webgl !== undefined ? undefined : { svg: SVG },
+  );
+  await until(() => elements.fits.textContent === "the cards");
+  choose(elements, "webgl");
+  assert.deepEqual(kinds(requests), ["plot", "webgl"]);
+
+  expire();
+  assert.equal(workers[0].terminated, true);
+  assert.equal(views[0].disposed, true);
+  assert.match(elements.status.textContent, /^Stopped: drawing in WebGL took longer than 20 s\./);
+  // The grid stays in SVG, which nothing turns now that the Worker is gone.
+  assert.equal(elements.grid.firstElementChild?.tagName, "IMG");
+  assert.equal(elements["view-svg"].checked, true);
+  assert.equal(elements.camera.hidden, true);
+});
+
+test("a redraw in WebGL keeps the canvas until the new geometry", async () => {
+  const first = geometryOf([-1, 1, -1, 1]);
+  const second = geometryOf([-1, 1, -2, 2]);
+  // The first geometry request is answered at once, the second by the test.
+  let geometries = 0;
+  const { elements, requests, workers, views } = loadPage((worker, message) => {
+    if (message.args !== undefined) {
+      return THREE_D;
+    }
+    if (message.webgl !== undefined) {
+      return ++geometries === 1 ? { geometry: first } : undefined;
+    }
+    return { svg: SVG };
+  });
+  await until(() => elements.fits.textContent === "the cards");
+  choose(elements, "webgl");
+  await until(() => views.length === 1 && views[0].geometry === first);
+  const [view] = views;
+  assert.equal(elements.grid.firstElementChild, view.canvas);
+
+  elements.fits.textContent = "";
+  elements.example.value = "0";
+  elements.example.dispatch("change");
+  await until(() => elements.fits.textContent === "the cards");
+  assert.deepEqual(kinds(requests), ["plot", "webgl", "plot", "webgl"]);
+  assert.equal(elements.grid.firstElementChild, view.canvas);
+  assert.equal(elements.status.textContent, "Drawing in WebGL…");
+
+  workers[0].onmessage({ data: { id: requests[3].id, geometry: second } });
+  assert.equal(views.length, 1);
+  assert.equal(view.disposed, false);
+  assert.equal(view.geometry, second);
+  assert.equal(elements.grid.firstElementChild, view.canvas);
+  assert.deepEqual([view.canvas.width, view.canvas.height], [600, 1200]);
+  assert.match(elements.status.textContent, /^Drawn in \d+ ms\.$/);
+});
+
+test("a geometry error frees the WebGL view and leaves the SVG", async () => {
+  const { elements, requests, views, workers } = loadPage((worker, message) =>
+    message.args !== undefined
+      ? THREE_D
+      : message.webgl !== undefined
+        ? { error: "the text could not be measured" }
+        : { svg: SVG },
+  );
+  await until(() => elements.fits.textContent === "the cards");
+  choose(elements, "webgl");
+  await until(() => elements["view-svg"].checked);
+  assert.equal(views[0].disposed, true);
+  assert.equal(elements.status.textContent, "The grid could not be drawn in WebGL: the text could not be measured");
+  assert.equal(elements.grid.firstElementChild?.tagName, "IMG");
+  // The Worker still holds the grid, which the camera controls turn in SVG.
+  assert.equal(workers[0].terminated, false);
+  assert.equal(elements.camera.hidden, false);
+  await until(() => requests.length === 3);
+  assert.deepEqual(kinds(requests), ["plot", "webgl", "project"]);
+});
+
+test("a draw does not hide that WebGL is not available", async () => {
+  const { elements, requests } = loadPage(
+    (worker, message) => (message.args !== undefined ? THREE_D : { svg: SVG }),
+    { webglWorks: false },
+  );
+  await until(() => elements.fits.textContent === "the cards");
+  // WebGL picked while a redraw runs, before its grid shows.
+  elements.example.value = "0";
+  elements.example.dispatch("change");
+  choose(elements, "webgl");
+  await until(() => requests.length === 2 && elements.status.textContent !== "Drawing…");
+  assert.equal(elements.status.textContent, "WebGL is not available: no WebGL context.");
+  assert.equal(elements["view-svg"].checked, true);
+  assert.equal(elements.grid.firstElementChild?.tagName, "IMG");
+});
+
+test("going back to SVG while the geometry is collected shows the SVG", async () => {
+  const { elements, requests, workers, views } = loadPage((worker, message) =>
+    message.args !== undefined ? THREE_D : message.webgl !== undefined ? undefined : { svg: SVG },
+  );
+  await until(() => elements.fits.textContent === "the cards");
+  choose(elements, "webgl");
+  choose(elements, "svg");
+  await until(() => requests.length === 3);
+  assert.deepEqual(kinds(requests), ["plot", "webgl", "project"]);
+  assert.equal(elements.status.textContent, "");
+
+  // The geometry, when it comes, is not shown.
+  workers[0].onmessage({ data: { id: requests[1].id, geometry: geometryOf([-1, 1, -1, 1]) } });
+  assert.equal(views[0].geometry, null);
+  assert.equal(elements.grid.firstElementChild?.tagName, "IMG");
 });
