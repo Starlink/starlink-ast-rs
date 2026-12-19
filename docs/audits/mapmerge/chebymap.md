@@ -21,15 +21,15 @@ ChebyMap in a list of one (`mapping.c:17038-17050 (fn Simplify)`) and calls
 default.
 
 The Rust ChebyMap does not delegate to `PolyMap::map_merge`
-(`polymap.rs:1998-2020 (fn map_merge)`). It has its own
-(`chebymap.rs:2109-2164 (fn map_merge)`), which runs the coefficient consolidation
+(`polymap.rs:1973-1995 (fn map_merge)`). It has its own
+(`chebymap.rs:2104-2159 (fn map_merge)`), which runs the coefficient consolidation
 through `PolyMap::consolidated_terms`
-(`polymap.rs:873-917 (fn consolidated_terms)`) and then falls through to the
+(`polymap.rs:874-918 (fn consolidated_terms)`) and then falls through to the
 shared direct merge; the neighbor cancellation is
-`ChebyMap::try_merge` (`chebymap.rs:2068-2107 (fn try_merge)`).
+`ChebyMap::try_merge` (`chebymap.rs:2063-2102 (fn try_merge)`).
 
 C's linear replacement is there too, reached through
-`PolyMap::linear_replacement` (`polymap.rs:932-995 (fn linear_replacement)`) with
+`PolyMap::linear_replacement` (`polymap.rs:933-996 (fn linear_replacement)`) with
 the ChebyMap's own `scale_f` / `offset_f` passed as the normalization. Until AST
 9.5.0 that half dropped the Chebyshev domain scaling and so changed the
 transformation, and the port declined it; upstream `abe5baae` folds the
@@ -40,29 +40,29 @@ normalization into the matrix and the offsets, and the port follows.
 | 1 | Initialize the returned index to -1 | polymap.c:3802-3803 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
 | 2 | Check the global error status and bail out | polymap.c:3805-3806 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Save a pointer to the nominated PolyMap | polymap.c:3808-3809 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 4 | See if the PolyMap can be replaced by a simpler Mapping, without reference to its neighbors | polymap.c:3811-3813 (fn MapMerge) | chebymap.rs:2131-2161 (fn map_merge) | architecture | ported |
-| 5 | Get the input and output counts of the transformation as constructed | polymap.c:3815-3823 (fn MapMerge) | polymap.rs:945-946 (fn linear_replacement) | architecture | ported |
-| 6 | Take a deep copy to modify | polymap.c:3825-3827 (fn MapMerge) | chebymap.rs:2153-2154 (fn map_merge) | architecture | ported |
-| 7 | Combine coefficients that refer to the same combination of input powers, forward then inverse | polymap.c:3829-3935 (fn MapMerge) | polymap.rs:873-917 (fn consolidated_terms) | architecture | ported |
-| 8 | If any transformation changed, store the new PolyMap in place of the old and report a change | polymap.c:3937-3950 (fn MapMerge) | polymap.rs:912-916 (fn consolidated_terms), chebymap.rs:2159-2160 (fn map_merge) | architecture | ported |
-| 9 | Test whether the forward transformation is linear, accumulating an offset vector and a matrix with the input normalization folded in | polymap.c:3952-4069 (fn MapMerge) | polymap.rs:937-982 (fn linear_replacement), chebymap.rs:2141-2143 (fn map_merge) | architecture | ported |
-| 10 | If it is linear, build the ShiftMap and MatrixMap and compose them | polymap.c:4071-4082 (fn MapMerge) | polymap.rs:984-994 (fn linear_replacement) | architecture | ported |
-| 11 | Replace the PolyMap in the list with that composition | polymap.c:4084-4091 (fn MapMerge) | chebymap.rs:2145 (fn map_merge) | architecture | ported |
-| 12 | Return the index of the first modified element | polymap.c:4092-4094 (fn MapMerge) | chebymap.rs:2146 (fn map_merge) | architecture | ported |
+| 4 | See if the PolyMap can be replaced by a simpler Mapping, without reference to its neighbors | polymap.c:3811-3813 (fn MapMerge) | chebymap.rs:2126-2156 (fn map_merge) | architecture | ported |
+| 5 | Get the input and output counts of the transformation as constructed | polymap.c:3815-3823 (fn MapMerge) | polymap.rs:946-947 (fn linear_replacement) | architecture | ported |
+| 6 | Take a deep copy to modify | polymap.c:3825-3827 (fn MapMerge) | chebymap.rs:2148-2149 (fn map_merge) | architecture | ported |
+| 7 | Combine coefficients that refer to the same combination of input powers, forward then inverse | polymap.c:3829-3935 (fn MapMerge) | polymap.rs:874-918 (fn consolidated_terms) | architecture | ported |
+| 8 | If any transformation changed, store the new PolyMap in place of the old and report a change | polymap.c:3937-3950 (fn MapMerge) | polymap.rs:913-917 (fn consolidated_terms), chebymap.rs:2154-2155 (fn map_merge) | architecture | ported |
+| 9 | Test whether the forward transformation is linear, accumulating an offset vector and a matrix with the input normalization folded in | polymap.c:3952-4069 (fn MapMerge) | polymap.rs:938-983 (fn linear_replacement), chebymap.rs:2136-2138 (fn map_merge) | architecture | ported |
+| 10 | If it is linear, build the ShiftMap and MatrixMap and compose them | polymap.c:4071-4082 (fn MapMerge) | polymap.rs:985-995 (fn linear_replacement) | architecture | ported |
+| 11 | Replace the PolyMap in the list with that composition | polymap.c:4084-4091 (fn MapMerge) | chebymap.rs:2140 (fn map_merge) | architecture | ported |
+| 12 | Return the index of the first modified element | polymap.c:4092-4094 (fn MapMerge) | chebymap.rs:2141 (fn map_merge) | architecture | ported |
 | 13 | Free the offset and matrix arrays | polymap.c:4096-4099 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 14 | Otherwise see if the PolyMap can be merged with a neighbor | polymap.c:4105-4107 (fn MapMerge) | chebymap.rs:2163 (fn map_merge) | architecture | ported |
-| 15 | The only merge available is a PolyMap with its own inverse, in series | polymap.c:4109-4113 (fn MapMerge) | chebymap.rs:2075-2082 (fn try_merge) | architecture | ported |
-| 16 | Temporarily set the nominated PolyMap's Invert flag to the requested value | polymap.c:4115-4119 (fn MapMerge) | chebymap.rs:2092-2096 (fn try_merge) | architecture | ported |
-| 17 | Read the nominated PolyMap's shape at that orientation | polymap.c:4121-4123 (fn MapMerge) | chebymap.rs:2105 (fn try_merge) | architecture | ported |
+| 14 | Otherwise see if the PolyMap can be merged with a neighbor | polymap.c:4105-4107 (fn MapMerge) | chebymap.rs:2158 (fn map_merge) | architecture | ported |
+| 15 | The only merge available is a PolyMap with its own inverse, in series | polymap.c:4109-4113 (fn MapMerge) | chebymap.rs:2070-2077 (fn try_merge) | architecture | ported |
+| 16 | Temporarily set the nominated PolyMap's Invert flag to the requested value | polymap.c:4115-4119 (fn MapMerge) | chebymap.rs:2087-2091 (fn try_merge) | architecture | ported |
+| 17 | Read the nominated PolyMap's shape at that orientation | polymap.c:4121-4123 (fn MapMerge) | chebymap.rs:2100 (fn try_merge) | architecture | ported |
 | 18 | Take each neighbor in turn, skipping one that does not exist or is not a PolyMap | polymap.c:4125-4135 (fn MapMerge) | mappings/simplify.rs:1770-1791 (fn default_map_merge) | architecture | ported |
-| 19 | Require the neighbor to be used in the opposite direction | polymap.c:4137-4138 (fn MapMerge) | chebymap.rs:2079-2081 (fn try_merge) | architecture | ported |
-| 20 | Set the neighbor's Invert flag so the equality test compares like with like | polymap.c:4140-4148 (fn MapMerge) | chebymap.rs:2097-2099 (fn try_merge) | architecture | ported |
-| 21 | Use astEqual to check the coefficients and the rest are equal | polymap.c:4150-4152 (fn MapMerge) | chebymap.rs:2100-2102 (fn try_merge), chebymap.rs:2171-2202 (fn equal) | architecture | ported |
+| 19 | Require the neighbor to be used in the opposite direction | polymap.c:4137-4138 (fn MapMerge) | chebymap.rs:2074-2076 (fn try_merge) | architecture | ported |
+| 20 | Set the neighbor's Invert flag so the equality test compares like with like | polymap.c:4140-4148 (fn MapMerge) | chebymap.rs:2092-2094 (fn try_merge) | architecture | ported |
+| 21 | Use astEqual to check the coefficients and the rest are equal | polymap.c:4150-4152 (fn MapMerge) | chebymap.rs:2095-2097 (fn try_merge), chebymap.rs:2166-2197 (fn equal) | architecture | ported |
 | 22 | Re-instate the neighbor's Invert flag | polymap.c:4154-4155 (fn MapMerge) | -- | ceremony | n/a: the two ChebyMaps are compared as copies, so the list entries are never mutated and nothing is restored |
-| 23 | Move on if the neighbor differs | polymap.c:4157-4159 (fn MapMerge) | chebymap.rs:2100-2102 (fn try_merge) | architecture | ported |
-| 24 | Replace both entries with UnitMaps and leave the loop | polymap.c:4161-4183 (fn MapMerge) | chebymap.rs:2105-2106 (fn try_merge), mappings/simplify.rs:1844-1851 (fn default_map_merge) | architecture | ported |
+| 23 | Move on if the neighbor differs | polymap.c:4157-4159 (fn MapMerge) | chebymap.rs:2095-2097 (fn try_merge) | architecture | ported |
+| 24 | Replace both entries with UnitMaps and leave the loop | polymap.c:4161-4183 (fn MapMerge) | chebymap.rs:2100-2101 (fn try_merge), mappings/simplify.rs:1844-1851 (fn default_map_merge) | architecture | ported |
 | 25 | Re-instate the nominated PolyMap's Invert flag if it was not replaced | polymap.c:4186-4188 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
-| 26 | Return the result | polymap.c:4191-4192 (fn MapMerge) | chebymap.rs:2163 (fn map_merge) | ceremony | ported |
+| 26 | Return the result | polymap.c:4191-4192 (fn MapMerge) | chebymap.rs:2158 (fn map_merge) | ceremony | ported |
 
 ## Rows 16 to 21 — the comparison is `astEqual`, both here and in C
 
@@ -91,7 +91,7 @@ ones a second time, so a pair agreeing on their forward transformations, their
 bounding boxes and the *shape* of their inverses canceled however far apart their
 inverse coefficients were; upstream `ec86cfaf` compares the inverse
 transformation's own coefficients and powers, and ChebyMap picks that up through
-`self.poly.equal` (`chebymap.rs:2171 (fn equal)`).
+`self.poly.equal` (`chebymap.rs:2166 (fn equal)`).
 `docs/issues/c-library-quirks.md` carries the history.
 
 ## Rows 9 to 11 — the linear replacement, with the normalization folded in
@@ -167,4 +167,4 @@ returning the same index. The merge loop runs to convergence either way, and C's
 own next pass strips the redundant UnitMap, so both routes settle on the same
 list. The dimension is the one C uses: the input count of the pair as applied,
 which is the nominated ChebyMap's effective `nin`
-(`chebymap.rs:2104-2105 (fn try_merge)`).
+(`chebymap.rs:2099-2100 (fn try_merge)`).

@@ -9,6 +9,7 @@
 //! with no bad elements, and for any matrix that reduces to diagonal or unit
 //! storage form.
 
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use ndarray::Array2;
 
 use crate::constants::BAD_VALUE;
@@ -36,20 +37,21 @@ const ORDINARY_MIN: usize = 64;
 /// One output axis of a full matrix with few input axes, for a block of
 /// points: `out[i]` is the sum over the inputs, in order, of coefficient
 /// times value, or BAD when an input with a non-zero coefficient is BAD (a
-/// BAD input through a zero coefficient is ignored) or the sum is NaN. An
+/// BAD input through a zero coefficient is ignored) or the sum is NaN. BAD is
+/// that of the rule `$rule`, a [`BadRule`]. An
 /// infinite input is a number, as in C: through a zero coefficient it makes
 /// the sum NaN, and so BAD, where C's sum is NaN. With the input axes known,
 /// each point's sum unrolls and the loop over points vectorizes.
 ///
-/// `ordinary` says that every input is known not to be BAD, so that none needs a
-/// test. Otherwise a BAD input adds [`bad_product`] to the sum.
+/// `ordinary` says that no input needs a test for BAD. Otherwise a BAD input
+/// adds [`bad_product`] to the sum.
 ///
 /// It is a macro so that the input axes are a tuple of slices, each cut to
 /// the output length: the compiler can then drop every bounds check and
 /// vectorize. A generic function over an array of slices keeps the checks
 /// and runs about twice as slow.
 macro_rules! full_row_fixed {
-    ($coeffs:expr, $pin:expr, $out:expr, $ordinary:expr, [$($c:tt),+]) => {{
+    ($rule:ty, $coeffs:expr, $pin:expr, $out:expr, $ordinary:expr, [$($c:tt),+]) => {{
         let n = $out.len();
         let coeff = ($( $coeffs[$c], )+);
         let x = ($( &$pin[$c][..n], )+);
@@ -57,7 +59,7 @@ macro_rules! full_row_fixed {
             for (k, o) in $out.iter_mut().enumerate() {
                 let mut sum = 0.0;
                 $( sum += coeff.$c * x.$c[k]; )+
-                *o = if sum.is_nan() { BAD_VALUE } else { sum };
+                *o = finished::<$rule>(sum);
             }
         } else {
             let bad = ($( bad_product(coeff.$c), )+);
@@ -65,9 +67,9 @@ macro_rules! full_row_fixed {
                 let mut sum = 0.0;
                 $(
                     let v = x.$c[k];
-                    sum += if is_bad(v) { bad.$c } else { coeff.$c * v };
+                    sum += if input_is_bad::<$rule>(v) { bad.$c } else { coeff.$c * v };
                 )+
-                *o = if sum.is_nan() { BAD_VALUE } else { sum };
+                *o = finished::<$rule>(sum);
             }
         }
     }};
@@ -950,7 +952,7 @@ impl MatrixMap {
     /// only `nax = min(nin, nout)` scale factors for those forms and writes
     /// zeros into any surplus output axes (matrixmap.c:5228-5283); the loop
     /// below does the same.
-    fn apply_matrix(m: StoredMatrix<'_>, pts: &Points<'_>, out: &mut PointsMut<'_>) {
+    fn apply_matrix<R: BadRule>(m: StoredMatrix<'_>, pts: &Points<'_>, out: &mut PointsMut<'_>) {
         let n = pts.npoint();
         match m.form {
             MatrixForm::Unit | MatrixForm::Diagonal => {
@@ -963,15 +965,15 @@ impl MatrixMap {
                     let diag = m.get(j, j);
                     let o = &mut out.axis_mut(j)[..n];
                     if is_bad(diag) {
-                        o.fill(BAD_VALUE);
+                        o.fill(R::BAD);
                         continue;
                     }
                     // An infinite input is a number; times a zero element
                     // it is NaN, as in C, and so BAD.
                     for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
                         let r = diag * v;
-                        *o = if (v == BAD_VALUE) | r.is_nan() {
-                            BAD_VALUE
+                        *o = if R::CHECKS && ((v == BAD_VALUE) | r.is_nan()) {
+                            R::BAD
                         } else {
                             r
                         };
@@ -982,19 +984,24 @@ impl MatrixMap {
                 }
             }
             MatrixForm::Full => {
+                // Under Propagate a BAD input is NaN, and its product with an
+                // element is the NaN that the sum needs unless the element is
+                // zero, so a matrix with no zero element needs no tests.
+                let untested = !R::CHECKS && !m.elems.contains(&0.0);
                 if n < ORDINARY_MIN {
-                    full_rows(m, pts, out, false);
+                    full_rows::<R>(m, pts, out, untested);
                     return;
                 }
                 let block = if m.ncol <= 4 { BLOCK_FEW } else { BLOCK_MANY };
                 for start in (0..n).step_by(block) {
                     let range = start..n.min(start + block);
                     let pts = pts.points(range.clone());
-                    let ordinary = pts
-                        .axis_slices()
-                        .iter()
-                        .fold(true, |o, x| o & is_ordinary(x));
-                    full_rows(m, &pts, &mut out.points_mut(range), ordinary);
+                    let ordinary = untested
+                        || pts
+                            .axis_slices()
+                            .iter()
+                            .fold(true, |o, x| o & is_ordinary(x));
+                    full_rows::<R>(m, &pts, &mut out.points_mut(range), ordinary);
                 }
             }
         }
@@ -1027,9 +1034,31 @@ fn bad_product(coeff: f64) -> f64 {
     if coeff == 0.0 { 0.0 } else { f64::NAN }
 }
 
+/// Whether an input value is BAD under the rule `R`: NaN alone under
+/// `Propagate`, whose caller gives no `BAD_VALUE`.
+#[inline(always)]
+fn input_is_bad<R: BadRule>(v: f64) -> bool {
+    if R::CHECKS { is_bad(v) } else { v.is_nan() }
+}
+
+/// The output for a sum under the rule `R`, for which a NaN sum is BAD.
+#[inline(always)]
+fn finished<R: BadRule>(sum: f64) -> f64 {
+    if R::CHECKS && sum.is_nan() {
+        R::BAD
+    } else {
+        sum
+    }
+}
+
 /// Every output axis of the full matrix `m` for a block of points. `ordinary`
-/// says that every input is known not to be BAD, so that none needs a test.
-fn full_rows(m: StoredMatrix<'_>, pts: &Points<'_>, out: &mut PointsMut<'_>, ordinary: bool) {
+/// says that no input needs a test for BAD.
+fn full_rows<R: BadRule>(
+    m: StoredMatrix<'_>,
+    pts: &Points<'_>,
+    out: &mut PointsMut<'_>,
+    ordinary: bool,
+) {
     let n = pts.npoint();
     let pin = pts.axis_slices();
     // The rows are plain slices of the stored elements.
@@ -1037,25 +1066,25 @@ fn full_rows(m: StoredMatrix<'_>, pts: &Points<'_>, out: &mut PointsMut<'_>, ord
         let o = &mut o[..n];
         // A BAD element makes its whole row BAD.
         if coeffs.iter().any(|&c| is_bad(c)) {
-            o.fill(BAD_VALUE);
+            o.fill(R::BAD);
             continue;
         }
         // One to four inputs, which covers the matrices AST builds (direction
         // cosines, linear WCS), get an unrolled loop. More inputs take a pass
         // per input, which costs more per call but works for any count.
         match coeffs.len() {
-            1 => full_row_fixed!(coeffs, pin, o, ordinary, [0]),
-            2 => full_row_fixed!(coeffs, pin, o, ordinary, [0, 1]),
-            3 => full_row_fixed!(coeffs, pin, o, ordinary, [0, 1, 2]),
-            4 => full_row_fixed!(coeffs, pin, o, ordinary, [0, 1, 2, 3]),
-            _ => full_row_passes(coeffs, pin, o, ordinary),
+            1 => full_row_fixed!(R, coeffs, pin, o, ordinary, [0]),
+            2 => full_row_fixed!(R, coeffs, pin, o, ordinary, [0, 1]),
+            3 => full_row_fixed!(R, coeffs, pin, o, ordinary, [0, 1, 2]),
+            4 => full_row_fixed!(R, coeffs, pin, o, ordinary, [0, 1, 2, 3]),
+            _ => full_row_passes::<R>(coeffs, pin, o, ordinary),
         }
     }
 }
 
 /// `full_row_fixed` for any number of input axes: the output block holds the
 /// sums while each input in turn is added.
-fn full_row_passes(coeffs: &[f64], pin: &[&[f64]], sum: &mut [f64], ordinary: bool) {
+fn full_row_passes<R: BadRule>(coeffs: &[f64], pin: &[&[f64]], sum: &mut [f64], ordinary: bool) {
     sum.fill(0.0);
     for (&coeff, x) in coeffs.iter().zip(pin) {
         if ordinary {
@@ -1066,12 +1095,14 @@ fn full_row_passes(coeffs: &[f64], pin: &[&[f64]], sum: &mut [f64], ordinary: bo
             // A select rather than a branch, so the loop vectorizes.
             let bad = bad_product(coeff);
             for (s, &v) in sum.iter_mut().zip(*x) {
-                *s += if is_bad(v) { bad } else { coeff * v };
+                *s += if input_is_bad::<R>(v) { bad } else { coeff * v };
             }
         }
     }
-    for s in sum {
-        *s = if s.is_nan() { BAD_VALUE } else { *s };
+    if R::CHECKS {
+        for s in sum {
+            *s = finished::<R>(*s);
+        }
     }
 }
 
@@ -1125,6 +1156,23 @@ fn same_matrix(nrow: usize, ncol: usize, mat1: &[f64], mat2: &[f64]) -> bool {
     true
 }
 
+impl MatrixMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let m = self.matrix_for(forward)?;
+        Self::apply_matrix::<R>(m, &pts, &mut out);
+        Ok(())
+    }
+}
+
 impl Mapping for MatrixMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -1160,92 +1208,21 @@ impl Mapping for MatrixMap {
         crate::mappings::validate_transform(self, pts, forward, None)?;
         let m = self.matrix_for(forward)?;
         let mut out = PointSet::zeros(pts.npoint(), m.nrow);
-        Self::apply_matrix(m, &pts.as_points(), &mut out.as_points_mut());
+        Self::apply_matrix::<Checked>(m, &pts.as_points(), &mut out.as_points_mut());
         Ok(out)
     }
 
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let m = self.matrix_for(forward)?;
-        Self::apply_matrix(m, &pts, &mut out);
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad fast path. The "zero coefficient masks BAD" semantic of
-    /// `apply_matrix` is preserved by keeping the `coeff != 0.0` guard:
-    /// a NaN input in a column whose row has zero coefficient never
-    /// participates in the dot product, so the row's output stays valid
-    /// (matching the BAD-checked path), while an infinite input there makes
-    /// the row NaN, as C's `value * 0.0` does. When the coefficient is
-    /// non-zero, `coeff * NaN = NaN` and the row accumulator becomes NaN
-    /// naturally.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let m = self.matrix_for(forward)?;
-        let n = pts.npoint();
-        match m.form {
-            MatrixForm::Unit | MatrixForm::Diagonal => {
-                let nax = m.ndiag();
-                // A bad input stays bad even with a zero element, and a bad
-                // element makes its axis bad (matrixmap.c Transform).
-                for j in 0..nax {
-                    let diag = m.get(j, j);
-                    let o = &mut out.axis_mut(j)[..n];
-                    if diag == BAD_VALUE {
-                        o.fill(f64::NAN);
-                        continue;
-                    }
-                    for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
-                        *o = diag * v;
-                    }
-                }
-                for j in nax..m.nrow {
-                    out.axis_mut(j)[..n].fill(0.0);
-                }
-            }
-            MatrixForm::Full => {
-                for (row, coeffs) in m.elems.chunks_exact(m.ncol).enumerate() {
-                    // A bad element makes its row bad (matrixmap.c
-                    // Transform).
-                    if coeffs.contains(&BAD_VALUE) {
-                        out.axis_mut(row)[..n].fill(f64::NAN);
-                        continue;
-                    }
-                    // The output axis holds the sums, each over the input
-                    // axes in order.
-                    let sum = &mut out.axis_mut(row)[..n];
-                    sum.fill(0.0);
-                    for (col, &coeff) in coeffs.iter().enumerate() {
-                        // A bad (NaN) input through a zero element is
-                        // ignored, but an infinite one makes the sum NaN, as
-                        // C's `sum += value * 0.0` does. That takes a pass
-                        // per zero element, a vectorized select costing what
-                        // a multiply-add pass does: a product cannot serve,
-                        // since a NaN input times zero is NaN where C
-                        // ignores the bad input.
-                        if coeff == 0.0 {
-                            for (s, &v) in sum.iter_mut().zip(pts.axis(col)) {
-                                *s = if v.is_infinite() { f64::NAN } else { *s };
-                            }
-                            continue;
-                        }
-                        for (s, &v) in sum.iter_mut().zip(pts.axis(col)) {
-                            *s += coeff * v;
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn try_merge(

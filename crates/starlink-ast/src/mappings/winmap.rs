@@ -6,6 +6,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
@@ -274,6 +275,53 @@ impl WinMap {
     }
 }
 
+impl WinMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        let n = pts.npoint();
+        let axes = self.shifts.iter().zip(&self.scales).take(pts.ncoord());
+        for (j, (&shift, &scale)) in axes.enumerate() {
+            let o = &mut out.axis_mut(j)[..n];
+            let x = pts.axis(j);
+            // As winmap.c `Transform`: a term is bad only if it is
+            // `BAD_VALUE`, and so is an input coordinate (or NaN), so
+            // infinite terms and coordinates are numbers. A result that is
+            // NaN (infinity less infinity, zero times infinity) is bad. A bad
+            // term, or a zero scale on the inverse, makes the axis bad.
+            if shift == BAD_VALUE || scale == BAD_VALUE || (!fwd && scale == 0.0) {
+                o.fill(R::BAD);
+                continue;
+            }
+            let (a, bb) = if fwd {
+                (shift, scale)
+            } else {
+                // The coefficients are inverted first as winmap.c
+                // `Transform` does, so the rounding matches C's.
+                let bb = 1.0 / scale;
+                (-shift * bb, bb)
+            };
+            for (o, &v) in o.iter_mut().zip(x) {
+                let r = a + bb * v;
+                *o = if R::CHECKS && ((v == BAD_VALUE) | r.is_nan()) {
+                    R::BAD
+                } else {
+                    r
+                };
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for WinMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -302,92 +350,17 @@ impl Mapping for WinMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        let n = pts.npoint();
-        let axes = self.shifts.iter().zip(&self.scales).take(pts.ncoord());
-        for (j, (&shift, &scale)) in axes.enumerate() {
-            let o = &mut out.axis_mut(j)[..n];
-            let x = pts.axis(j);
-            // As winmap.c `Transform`: a term is bad only if it is
-            // `BAD_VALUE`, and so is an input coordinate (or NaN), so
-            // infinite terms and coordinates are numbers. A result that is
-            // NaN (infinity less infinity, zero times infinity) is bad.
-            let (a, bb) = if fwd {
-                if shift == BAD_VALUE || scale == BAD_VALUE {
-                    o.fill(BAD_VALUE);
-                    continue;
-                }
-                (shift, scale)
-            } else {
-                // The coefficients are inverted first as winmap.c
-                // `Transform` does, so the rounding matches C's.
-                if shift == BAD_VALUE || scale == BAD_VALUE || scale == 0.0 {
-                    o.fill(BAD_VALUE);
-                    continue;
-                }
-                let bb = 1.0 / scale;
-                (-shift * bb, bb)
-            };
-            for (o, &v) in o.iter_mut().zip(x) {
-                let r = a + bb * v;
-                *o = if (v == BAD_VALUE) | r.is_nan() {
-                    BAD_VALUE
-                } else {
-                    r
-                };
-            }
-        }
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad fast path. Skips the per-point `is_bad` check on the input
-    /// (the caller has substituted `BAD_VALUE → NaN` at the pipeline boundary
-    /// — see [`dyn Mapping::transform_nan_protocol`]) and lets NaN propagate
-    /// through the linear arithmetic naturally.
-    ///
-    /// The static checks for BAD shifts/scales (an attribute-level invariant,
-    /// not a per-point condition) still apply: we precompute whether any
-    /// channel is structurally invalid and short-circuit to NaN once, rather
-    /// than per-point. For LSST's WinMap (4 finite shifts and scales) this
-    /// branch is never taken.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-        let n = pts.npoint();
-        let axes = self.shifts.iter().zip(&self.scales).take(pts.ncoord());
-        for (j, (&shift, &scale)) in axes.enumerate() {
-            let o = &mut out.axis_mut(j)[..n];
-            let x = pts.axis(j);
-            // A channel with a bad shift or scale, or a zero scale on the
-            // inverse, is NaN throughout.
-            if shift == BAD_VALUE || scale == BAD_VALUE || (!fwd && scale == 0.0) {
-                o.fill(f64::NAN);
-                continue;
-            }
-            if fwd {
-                for (o, &v) in o.iter_mut().zip(x) {
-                    *o = shift + scale * v;
-                }
-            } else {
-                let bb = 1.0 / scale;
-                let a = -shift * bb;
-                for (o, &v) in o.iter_mut().zip(x) {
-                    *o = a + bb * v;
-                }
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn equal(&self, other: &dyn Mapping) -> bool {

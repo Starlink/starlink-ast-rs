@@ -1,0 +1,163 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+//! Every Mapping that gives `transform_into_nan` a body of its own writes its
+//! kernel once.
+//!
+//! Its `transform_into` and `transform_into_nan` are each one call of the same
+//! function, generic over the bad-value rule, with `Checked` and with
+//! `Propagate`, so the arithmetic of the two paths is the same text and cannot
+//! drift apart. That function checks its arguments with
+//! `validate_transform_into`, so both entries refuse the same calls.
+//!
+//! This is a check of the source. It cannot see a test of the input that a
+//! kernel makes only under `Checked` but that decides more than whether the
+//! arithmetic is poisoned; the tests that the two paths give the same bits do:
+//! `a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries` in
+//! `test_nan_protocol`, and over the whole corpus `ast-bench`'s
+//! `every_corpus_transform_agrees_on_the_two_paths`.
+
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+/// The trait's own default, which runs `transform_into` and is not an
+/// override.
+const TRAIT_FILE: &str = "mappings/mod.rs";
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// The byte range, braces included, of the block that opens at the first `{`
+/// at or after `from`.
+fn block(src: &str, from: usize) -> Range<usize> {
+    let open = from + src[from..].find('{').unwrap();
+    let mut depth = 0;
+    for (i, c) in src[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return open..open + i + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unbalanced braces after byte {from}");
+}
+
+/// The body, braces included, of every function in `src` whose signature
+/// starts with `sig`.
+fn bodies<'a>(src: &'a str, sig: &str) -> Vec<&'a str> {
+    src.match_indices(sig)
+        .map(|(at, _)| &src[block(src, at)])
+        .collect()
+}
+
+/// `code` with its `//` comments and all its whitespace removed.
+fn squeezed(code: &str) -> String {
+    code.lines()
+        .map(|l| l.find("//").map_or(l, |i| &l[..i]))
+        .flat_map(str::chars)
+        .filter(|c| !c.is_whitespace())
+        .collect()
+}
+
+/// Every `impl Mapping for <Type>` block of `src`: the type's name and the
+/// block.
+fn mapping_impls(src: &str) -> Vec<(String, &str)> {
+    let head = "impl Mapping for ";
+    src.match_indices(head)
+        .map(|(at, _)| {
+            let name = src[at + head.len()..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            (name, &src[block(src, at)])
+        })
+        .collect()
+}
+
+/// The kernel that `body` calls, if `body`, squeezed, is one call
+/// `self.<kernel>::<Propagate>(<names>)` and nothing else.
+fn kernel_call(body: &str) -> Option<String> {
+    let call = body.strip_prefix("{self.")?.strip_suffix(")}")?;
+    let (kernel, args) = call.split_once("::<Propagate>(")?;
+    let name = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
+    (name(kernel) && args.split(',').all(name)).then(|| kernel.to_string())
+}
+
+#[test]
+fn each_nan_override_shares_its_kernel_with_transform_into() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&root, &mut files);
+    files.sort();
+    let mut overrides = 0;
+    let mut problems = Vec::new();
+    for file in files {
+        if file == root.join(TRAIT_FILE) {
+            continue;
+        }
+        let src = std::fs::read_to_string(&file).unwrap();
+        let name = file.strip_prefix(&root).unwrap().display();
+        let mut in_impls = 0;
+        for (ty, imp) in mapping_impls(&src) {
+            for nan in bodies(imp, "fn transform_into_nan(") {
+                in_impls += 1;
+                let nan = squeezed(nan);
+                let Some(kernel) = kernel_call(&nan) else {
+                    problems.push(format!(
+                        "{name}: {ty}'s transform_into_nan must be one call \
+                         `self.<kernel>::<Propagate>(<arguments>)` and nothing else: {nan}"
+                    ));
+                    continue;
+                };
+                let checked = nan.replace("::<Propagate>(", "::<Checked>(");
+                if !bodies(imp, "fn transform_into(")
+                    .iter()
+                    .any(|b| squeezed(b) == checked)
+                {
+                    problems.push(format!("{name}: {ty}'s transform_into is not {checked}"));
+                }
+                let sig = format!("fn {kernel}<R: BadRule>(");
+                let own = format!("impl {ty} {{");
+                let kernels: Vec<&str> = src
+                    .match_indices(&own)
+                    .flat_map(|(at, _)| bodies(&src[block(&src, at)], &sig))
+                    .collect();
+                match kernels.as_slice() {
+                    [k] if squeezed(k).contains("validate_transform_into(") => {}
+                    [_] => problems.push(format!(
+                        "{name}: {ty}::{kernel} does not check its arguments with \
+                         validate_transform_into"
+                    )),
+                    _ => problems.push(format!("{name}: `impl {ty}` has no single `{sig}`")),
+                }
+            }
+        }
+        let all = bodies(&src, "fn transform_into_nan(").len();
+        if all != in_impls {
+            problems.push(format!(
+                "{name}: {} transform_into_nan bodies lie outside an `impl Mapping for` block",
+                all - in_impls
+            ));
+        }
+        overrides += all;
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+    assert!(overrides >= 15, "only {overrides} overrides found");
+}

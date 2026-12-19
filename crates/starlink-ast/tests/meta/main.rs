@@ -49,6 +49,8 @@ mod test_dump_comparator;
 mod test_guide;
 #[path = "../test_mapmerge_audit.rs"]
 mod test_mapmerge_audit;
+#[path = "../test_nan_kernels.rs"]
+mod test_nan_kernels;
 #[path = "../test_nan_protocol.rs"]
 mod test_nan_protocol;
 #[path = "../test_probes_table.rs"]

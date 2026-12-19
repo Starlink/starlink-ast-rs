@@ -719,28 +719,6 @@ impl Mapping for LutMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path. LutMap's lookup logic has many internal
-    /// `BAD_VALUE` emit sites (binary search, BAD-skip logic, extrapolation
-    /// boundary handling, etc.) and a `floor(x + 0.5) as i64` cast in the
-    /// Nearest interp path that cannot accept NaN (NaN-as-i64 has unspecified
-    /// behavior pre-Rust 1.45 and saturates to 0 / i64::MAX after, neither
-    /// of which gives a useful table entry). So we keep the existing logic
-    /// intact and post-process: any `BAD_VALUE` in the output becomes
-    /// `f64::NAN` so downstream NaN-aware stages see the protocol-canonical
-    /// sentinel. Cost is one O(N) sweep over the output (LutMap is 1D, so
-    /// that's just N comparisons).
-    fn transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let npoint = pts.npoint();
-        self.transform_into(pts, forward, out.reborrow())?;
-        crate::mappings::bad_to_nan(self, forward, npoint, &mut out);
-        Ok(())
-    }
-
     fn transform_into(
         &self,
         pts: Points<'_>,

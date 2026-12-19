@@ -1544,24 +1544,6 @@ impl Mapping for SpecMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path. Same approach as TimeMap: SpecMap conversion
-    /// steps have per-step `BAD_VALUE` emit conditions (singular Doppler
-    /// shift, light-time domain failures, etc.). Delegate-and-post-process
-    /// is the safest minimal change; per-step audit can come later if a
-    /// hot-path workload motivates it. SpecMap is 1D so the post-pass is
-    /// N comparisons.
-    fn transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let npoint = pts.npoint();
-        self.transform_into(pts, forward, out.reborrow())?;
-        crate::mappings::bad_to_nan(self, forward, npoint, &mut out);
-        Ok(())
-    }
-
     fn transform_into(
         &self,
         pts: Points<'_>,

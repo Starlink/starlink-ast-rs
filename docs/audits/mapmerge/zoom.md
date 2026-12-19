@@ -15,7 +15,7 @@ C's body runs `zoommap.c:736-1174 (fn MapMerge)` in three parts: condense a run 
 and UnitMaps in series; the same in parallel; and, when neither condensed
 anything, absorb the ZoomMap into an adjacent MatrixMap, WinMap or ShiftMap.
 
-The Rust `ZoomMap::map_merge` (`zoom.rs:260-267 (fn map_merge)`) delegates to
+The Rust `ZoomMap::map_merge` (`zoom.rs:256-263 (fn map_merge)`) delegates to
 `simplify::zoom_map_merge` (`mappings/simplify.rs:1106-1248 (fn zoom_map_merge)`), so Rust sites below are in
 `mappings/simplify.rs` unless stated.
 
@@ -54,7 +54,7 @@ must discard the simplified record.
 | 27 | Shuffle the later Mappings down, clear the vacated element, decrement the count and return the lower of the two indices | zoommap.c:1152-1166 (fn MapMerge) | mappings/simplify.rs:1101-1102 (fn zoom_absorb) | architecture | ported |
 | 28 | Clear the returned result if an error occurred | zoommap.c:1170-1171 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
 | 29 | Return the result | zoommap.c:1173-1174 (fn MapMerge) | mappings/simplify.rs:1102 (fn zoom_absorb) | architecture | ported |
-| 30 | Setting or clearing Zoom clears the simplified record, both orientations | zoommap.c:1705 (fn astMAKE_CLEAR1),1711 (fn astMAKE_SET1) | zoom.rs:107-146 (fn set_zoom) | ceremony | ported |
+| 30 | Setting or clearing Zoom clears the simplified record, both orientations | zoommap.c:1705 (fn astMAKE_CLEAR1),1711 (fn astMAKE_SET1) | zoom.rs:108-147 (fn set_zoom) | ceremony | ported |
 
 ## Rows 7 and 8 — the lone ZoomMap is a run of one
 

@@ -185,6 +185,15 @@ mod tests {
     }
 
     #[test]
+    fn every_corpus_transform_agrees_on_the_two_paths() {
+        let text = all_bits().unwrap();
+        let compared = text.lines().filter(|l| !l.ends_with('\t')).count();
+        assert!(compared > 2000, "only {compared} sections compared");
+        let m = path_mismatches(&text).unwrap();
+        assert!(m.is_empty(), "{}", m.join("\n"));
+    }
+
+    #[test]
     fn the_two_paths_must_agree() {
         let text = "a.map forward #0\t00ff\t00ff\n\
                     b.map forward #0\t00ff\t00fe\n\
