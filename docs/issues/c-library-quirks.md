@@ -2152,7 +2152,7 @@ A Plot3D's inner Plots are left the same way when the invisible grid that brings
 A Plot shortens each tick label by leaving out the leading fields it shares with the label before it (`AxisAbbrev`, `skyaxis.c:307`), and a SkyAxis keeps the sign in its first field.
 So in a declination run `-0°10'`, `-0°05'`, `0°00'`, the middle label is drawn `05'`, the same as the `05'` that stands for `+0°05'` above `0°00'`; only the `-0°10'` before it says which side of zero it is.
 A label of `-1°05'` after `-1°10'` loses its sign the same way, but there the `-1°` is still in view on its neighbour; at `-0°` the shared field is the only sign the label has.
-Oracle-verified: `crates/ast-plotter-wasm/tests/fixtures/origin.svg`, written by `tools/oracle_fixtures/fits_plotter_probe.c` for the page's ORIGIN example, holds `-0`, `°`, `10`, `'`, then `05`, `'`, then `0`, `°`, `00`, `'`.
+Oracle-verified: `web/plotter/test/fixtures/origin.svg`, written by `tools/oracle_fixtures/fits_plotter_probe.c` for the page's ORIGIN example, holds `-0`, `°`, `10`, `'`, then `05`, `'`, then `0`, `°`, `00`, `'`.
 The port mirrors it; keeping the sign when the shared field starts with one would be an upstream change to `AxisAbbrev`.
 
 ### A write keeps one list of replaced cards for every FitsChan in its thread
@@ -7807,7 +7807,7 @@ C writes control characters as given, and XML allows none but tab, newline and c
 `astGText` in `grf_log.c` wrote `rotate(angle)` with `angle = -atan2( upx, upy )`, the up vector's turn from upright measured anticlockwise with y upwards, as graphics coordinates have it.
 SVG's y runs downwards and its `rotate` turns clockwise on the screen, so every label turned the opposite way to its up vector: a label meant to read upwards along a vertical axis read downwards, and one tilted 65 degrees one way was drawn tilted 65 degrees the other.
 The angle was also stepped to 5 degrees and worked out in graphics coordinates, not pixels, so on an image that is not square a label leaned by a different angle from the curve it labeled.
-Oracle-verified: `crates/ast-plotter-wasm/tests/fixtures/aitoff.svg`, written by `tools/oracle_fixtures/fits_plotter_probe.c`, drew the right ascension labels 3 and 6, whose text boxes lean about 65 degrees clockwise, with `rotate(-65,…)`.
+Oracle-verified: `web/plotter/test/fixtures/aitoff.svg`, written by `tools/oracle_fixtures/fits_plotter_probe.c`, drew the right ascension labels 3 and 6, whose text boxes lean about 65 degrees clockwise, with `rotate(-65,…)`.
 The logging backend's SVG is a record of the calls rather than a drawing, so the port's default `SvgGrf` mirrored it byte for byte; with `SvgOptions::equal_aspect` the port turned text the way its up vector points, at its exact angle.
 
 Upstream `a3c31b42` (Starlink/ast PR 118, in the pin from `d471b8a1`) writes `rotate(angle)` with `angle = (int) round( atan2( upx, upy ) * R2D )`, so text turns the way its up vector points, in whole degrees, and the 5-degree steps are gone too; no `transform` is written when the angle is 0.

@@ -11,7 +11,9 @@
 //! to `aitoff.calls.json`, one call a line. The grid of a sky and spectral
 //! cube is drawn through `Recording3d`, the 3-D model, to
 //! `cube.calls3d.json`, and recorded in a scene projected to SVG at its
-//! automatic orbit, as the plotter draws a cube, to `cube.svg`.
+//! automatic orbit to `cube.svg`, and as the browser plotter in `web/plotter/`
+//! draws the CUBE example, letterboxed in 600 by 600 pixels, to
+//! `plotter_cube.svg`.
 //!
 //! This test recomputes each file and fails when the committed one differs;
 //! `AST_JS_REGENERATE=1` rewrites them instead.
@@ -459,11 +461,35 @@ fn computed() -> Vec<(&'static str, String)> {
     project_scene(scene.scene(), &camera, &window, &mut cube_svg, &project).unwrap();
     let cube_svg = String::from_utf8(cube_svg.finish().unwrap()).unwrap();
 
+    // As the page draws the CUBE example, whose cards are the cube's and
+    // whose Plot settings are empty: the scene seen by the automatic camera
+    // on the largest page of the window's aspect within 600 by 600 pixels,
+    // with minus signs as U+2212 and text over a box the SVG clears.
+    let aspect = f64::from((window.x2() - window.x1()) / (window.y2() - window.y1())).abs();
+    let (width, height) = if 600.0 > aspect * 600.0 {
+        ((aspect * 600.0).round(), 600.0)
+    } else {
+        (600.0, (600.0 / aspect).round())
+    };
+    let (width, height) = (width as u32, height as u32);
+    let mut options = SvgOptions::default();
+    options.width = width;
+    options.height = height;
+    options.erase_under_text = true;
+    options.equal_aspect = false;
+    options.unicode = true;
+    let mut plotter_svg = SvgGrf::new(Vec::new(), options).unwrap();
+    project.page_width = width;
+    project.page_height = height;
+    project_scene(scene.scene(), &camera, &window, &mut plotter_svg, &project).unwrap();
+    let plotter_svg = String::from_utf8(plotter_svg.finish().unwrap()).unwrap();
+
     vec![
         ("aitoff.svg", svg),
         ("aitoff.calls.json", recording.0.calls_file()),
         ("cube.calls3d.json", recording3d.0.calls_file()),
         ("cube.svg", cube_svg),
+        ("plotter_cube.svg", plotter_svg),
     ]
 }
 

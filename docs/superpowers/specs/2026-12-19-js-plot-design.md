@@ -442,3 +442,10 @@ The package's spec gets a pointer from §11 to this document; the plotter's spec
 - **The fixtures are older than the C pin.** They were captured at `51123135`; at the pin `f0b825e2` (2026-12-11) the C library draws `cobe.svg` differently, with the old probe as with the new, while the port still matches the capture.
   The pin move brought C's warning fixes, among them `plot.c`'s `refval` given an initial `AST__BAD`.
   This stage keeps the capture: regenerating `cobe.svg` belongs to the change that ports whatever C behaviour changed.
+- **The page is 12.35 MB** (12,347,278 bytes; 3.58 MB gzip, 2.32 MB brotli), nearly all of it the package's 6.96 MB module as base64; the Worker's bundled script is 211 KB.
+  The script goes into the page as a JSON string with every `<` escaped, so nothing in it can end or change the script element, and the page makes its Worker from that text.
+- **`tools/build_plotter.sh --reuse-package`** builds the page on `js/dist` as `tools/build_js.sh` left it, so CI builds the page from the package its previous step built rather than building the package twice.
+  CI's smoke step became the page's build and tests in the commit that removed the smoke test; the `plotter-wasm` job goes with the crate.
+- **The page's own messages format numbers as JavaScript does:** an absurd size of infinity reads `Infinity` where the Rust plotter wrote `inf`, and `-0` reads `0`; every size the tests give reads as before.
+- **The comparison keeps every test of `test_plotter.rs`,** and takes two checks from the deleted smoke test: a date axis, whose tick spacing reads the clock, and two requests in flight answered each with its own id.
+- **Checked in a browser:** headless Chrome opening the page from `file://` draws all nine examples, shows the camera controls for the cube, and draws the cube again when it is dragged.

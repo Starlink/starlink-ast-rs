@@ -213,9 +213,9 @@ jobs:
         if: matrix.node == '24'
         run: pipx run --spec pytest==9.2.0 pytest tools/test_extract_readme_examples.py
 
-      - name: Browser plotter smoke test
-        if: matrix.node == '24'
-        run: tools/build_plotter.sh --smoke
+      - name: Build and test the browser plotter
+        # On the package the step above built.
+        run: tools/build_plotter.sh --reuse-package --test
 
   # The archive `cargo publish` would upload, tested on its own: unpacked
   # outside the workspace so that nothing left behind in the repository can be

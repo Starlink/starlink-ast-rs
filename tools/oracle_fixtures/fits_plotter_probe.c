@@ -4,7 +4,7 @@
 /* fits_plotter_probe -- run the steps of fplottest.f, the program behind the
  * AST FITS plotter CGI page, for each example of web/plotter/examples.txt
  * and a few cases that fail, and write its three outputs as fixtures for
- * crates/ast-plotter-wasm.
+ * the browser plotter's tests, web/plotter/test/.
  *
  * For each case it writes <dir>/<case>.fits (the header rewritten as
  * FITS-WCS), <dir>/<case>.ast (the FrameSet as Native text) and
@@ -34,7 +34,7 @@
  *      -o ../../../tools/oracle_fixtures/fits_plotter_probe
  *   ../../../tools/oracle_fixtures/fits_plotter_probe \
  *      ../../../web/plotter/examples.txt \
- *      ../../../crates/ast-plotter-wasm/tests/fixtures
+ *      ../../../web/plotter/test/fixtures
  */
 #include <ctype.h>
 #include <math.h>

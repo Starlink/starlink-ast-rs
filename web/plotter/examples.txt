@@ -3,8 +3,8 @@
 # loadExample), copied verbatim on 2026-11-21, and CUBE, a 3-D header that
 # is not from that page, the cards of
 # crates/starlink-ast/tests/fixtures/wcsconv/inputs/skyspec3d.head.
-# Read by tools/oracle_fixtures/fits_plotter_probe.c, the ast-plotter-wasm
-# tests and tools/build_plotter.sh.
+# Read by tools/oracle_fixtures/fits_plotter_probe.c and by
+# tools/build_plotter.sh, which gives them to the page and its tests.
 # A block is "== NAME", "-- settings: <Plot settings>",
 # "-- version: <character>", then the header lines, up to the next "== "
 # line.

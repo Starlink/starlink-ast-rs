@@ -74,12 +74,9 @@
   </section>
 </main>
 <script>
-// The wasm-bindgen glue, evaluated afresh for each instance of the module.
-function makeWasmBindgen() {
-/*@GLUE@*/
-return wasm_bindgen;
-}
-/*@WORKER_JS@*/
+// The text of the drawing Worker's script: worker.js bundled with the
+// starlink-ast package.
+const PLOTTER_WORKER = /*@WORKER_BUNDLE@*/;
 const PLOTTER_EXAMPLES = /*@EXAMPLES@*/;
 const PLOTTER_WASM = "/*@WASM@*/";
 </script>
