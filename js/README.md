@@ -313,6 +313,8 @@ plot.grid(svg);
 await writeFile("grid.svg", svg.finish()); // svg is spent: using it again throws
 ```
 
+`SvgGrf` rounds positions to whole pixels, as the C library's logging backend does; with the option `subpixel` it places them to a hundredth of a pixel, so curves and slanted lines are drawn smooth.
+
 Any object with the methods of the `Grf` interface is a backend too, called with the object as `this`: `line(x, y)`, `mark(x, y, type)`, `text(text, x, y, just, upx, upy)`, `textExtent(...)`, `charHeight()`, `scales()`, `attr(attr, value, prim)` and `cap(cap, value)`, and, if it has them, `fillPolygon`, `beginBuffer`, `endBuffer` and `flush`.
 Positions are graphics coordinates in `Float32Array`s, and the TypeScript declarations document each method.
 Three rules hold for a backend:

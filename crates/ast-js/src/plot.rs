@@ -129,6 +129,7 @@ pub fn svg_options(
     erase_under_text: Option<bool>,
     equal_aspect: Option<bool>,
     unicode: Option<bool>,
+    subpixel: Option<bool>,
 ) -> Outcome<SvgOptions> {
     let mut options = SvgOptions::default();
     if let Some(width) = width {
@@ -145,6 +146,9 @@ pub fn svg_options(
     }
     if let Some(unicode) = unicode {
         options.unicode = unicode;
+    }
+    if let Some(subpixel) = subpixel {
+        options.subpixel = subpixel;
     }
     Ok(options)
 }

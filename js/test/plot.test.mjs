@@ -52,6 +52,19 @@ test("an SVG grid is the library's, byte for byte", () => {
   assert.equal(svg.finish(), expectedFile("aitoff.svg"));
 });
 
+test("an SvgGrf with subpixel writes positions to a hundredth of a pixel", () => {
+  const positions = (subpixel) => {
+    const svg = new SvgGrf({ subpixel });
+    aitoffPlot().grid(svg);
+    return [...svg.finish().matchAll(/points="([^"]*)"/g)].flatMap((m) => m[1].trim().split(/[ ,]/));
+  };
+  assert.ok(positions(false).every((p) => /^-?\d+$/.test(p)));
+  const fine = positions(true);
+  assert.ok(fine.every((p) => /^-?\d+(\.\d{1,2})?$/.test(p)));
+  assert.ok(fine.some((p) => p.includes(".")));
+  assert.throws(() => new SvgGrf({ subpixel: 1 }), (e) => e instanceof TypeError && /subpixel/.test(e.message));
+});
+
 test("every backend call crosses as the library makes it", () => {
   drawsTheWholeGrid(aitoffPlot());
 });
