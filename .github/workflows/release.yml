@@ -1,16 +1,20 @@
 name: Release
 
-# Publishes starlink-ast to crates.io when a release tag is pushed.
-# Authentication is crates.io Trusted Publishing: the job exchanges a GitHub
-# OIDC token for a short-lived crates.io token, so no secret is stored in the
-# repository.  crates.io must have this repository and workflow file registered
-# as a trusted publisher for the crate (docs/releasing.md). Nothing is
-# published unless the CI workflow passes on the tagged commit.
+# Publishes the starlink-ast crate to crates.io when a starlink-ast-v<version>
+# tag is pushed, and the starlink-ast npm package, js/, to npm when a
+# js-v<version> tag is pushed.
+# Authentication is Trusted Publishing on both registries: the job exchanges a
+# GitHub OIDC token for a short-lived publish token, so no secret is stored in
+# the repository.  Each registry must have this repository and workflow file
+# registered as a trusted publisher for the crate or the package
+# (docs/releasing.md). Nothing is published unless the CI workflow passes on
+# the tagged commit.
 
 on:
   push:
     tags:
       - "starlink-ast-v*"
+      - "js-v*"
 
 env:
   CARGO_TERM_COLOR: always
@@ -18,13 +22,15 @@ env:
 
 jobs:
   # The same checks a pull request gets, run on the tagged commit: tiers 1 and
-  # 2, clippy, fmt, docs, the fixture mirror, and the archive's own tests.
+  # 2, clippy, fmt, docs, the fixture mirror, the archive's own tests, and the
+  # npm package's build and tests.
   ci:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
 
   publish:
+    if: startsWith(github.ref_name, 'starlink-ast-v')
     needs: ci
     runs-on: ubuntu-latest
     permissions:
@@ -72,3 +78,75 @@ jobs:
         run: cargo publish -p "$CRATE" --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  # The npm package, built from the tagged commit as CI builds it. The
+  # rust-cache is left out, so nothing a pull request's run cached reaches the
+  # published module.
+  publish-npm:
+    if: startsWith(github.ref_name, 'js-v')
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      # Needed to request the OIDC token that npm exchanges for a publish
+      # token, and to sign the package's provenance.
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+
+      - name: Tag matches the package version
+        # js/package.json is the only place the package's version is recorded.
+        run: |
+          version=$(jq -r .version js/package.json)
+          echo "package version: $version"
+          echo "tag:             $GITHUB_REF_NAME"
+          test "$GITHUB_REF_NAME" = "js-v$version"
+          echo "version=$version" >> "$GITHUB_ENV"
+
+      - name: npm supports Trusted Publishing
+        # npm exchanges the OIDC token from version 11.5.1.
+        run: |
+          npm --version
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" \
+            || { echo "npm 11.5.1 or newer is needed for Trusted Publishing" >&2; exit 1; }
+
+      - name: Install wasm-bindgen-cli and wasm-opt
+        run: |
+          cargo install wasm-bindgen-cli --version "$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' Cargo.toml)" --locked
+          bin=$(tools/install_binaryen.sh "$RUNNER_TEMP/binaryen")
+          "$bin/wasm-opt" --version
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Install TypeScript
+        working-directory: js
+        run: npm ci
+
+      - name: Build and test
+        run: tools/build_js.sh --require-wasm-opt --test
+
+      - name: Check whether this version is already on npm
+        # Lets a tag be re-pushed, and lets the first release, published by
+        # hand (docs/releasing.md), carry its tag without the workflow failing
+        # on a duplicate upload.
+        id: published
+        run: |
+          if npm view "starlink-ast@$version" version > /dev/null 2>&1; then
+            echo "starlink-ast $version is already on npm; nothing to do"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish
+        if: steps.published.outputs.exists == 'false'
+        working-directory: js
+        run: npm publish --provenance --access public

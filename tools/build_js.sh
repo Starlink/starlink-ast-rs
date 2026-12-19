@@ -13,9 +13,12 @@
 #                       js/README.md, with the compiler TSC names when it is
 #                       set (TypeScript 6.0, the minimum, for one) and the
 #                       package's own otherwise
-#   --require-wasm-opt  fail when wasm-opt is not installed, rather than
-#                       leave the module unoptimized
-#   --check-size        fail when the module is over 9 MB
+#   --require-wasm-opt  fail unless wasm-opt is the binaryen release that
+#                       tools/install_binaryen.sh installs, rather than leave
+#                       the module unoptimized or optimized by another release
+#   --check-size        fail when the optimized module is over 7 MB, the
+#                       budget set from the 6.68 MB it was when set; implies
+#                       --require-wasm-opt
 #
 # TypeScript comes from js/node_modules: run `npm ci` in js/ first.
 set -euo pipefail
@@ -30,7 +33,10 @@ for arg in "$@"; do
     --test) test=1 ;;
     --typecheck) typecheck=1 ;;
     --require-wasm-opt) require_wasm_opt=1 ;;
-    --check-size) check_size=1 ;;
+    --check-size)
+      check_size=1
+      require_wasm_opt=1
+      ;;
     *)
       echo "usage: $0 [--test] [--typecheck] [--require-wasm-opt] [--check-size]" >&2
       exit 2
@@ -64,6 +70,14 @@ if [ "$have" != "$want" ]; then
   exit 1
 fi
 
+# The binaryen release whose wasm-opt the size budget was measured with.
+binaryen=$(sed -n 's/^version=\(.*\)$/\1/p' tools/install_binaryen.sh)
+if [ "$require_wasm_opt" = 1 ] && ! wasm-opt --version 2>/dev/null | grep -qF "($binaryen)"; then
+  echo "wasm-opt from binaryen $binaryen is needed (found $(wasm-opt --version 2>/dev/null || echo none)):" >&2
+  echo "  PATH=\"\$(tools/install_binaryen.sh DIR):\$PATH\"" >&2
+  exit 1
+fi
+
 # The package's own compiler: npx would fetch an unrelated package named tsc
 # when TypeScript is not installed.
 tsc=js/node_modules/.bin/tsc
@@ -92,9 +106,6 @@ if command -v wasm-opt >/dev/null; then
     --enable-bulk-memory --enable-mutable-globals --enable-nontrapping-float-to-int \
     --enable-sign-ext --enable-reference-types --enable-multivalue \
     "$module" -o "$module"
-elif [ "$require_wasm_opt" = 1 ]; then
-  echo "wasm-opt is needed (from binaryen)" >&2
-  exit 1
 else
   echo "wasm-opt not found: the module is left unoptimized" >&2
 fi
@@ -117,8 +128,8 @@ cp js/src/wasm/* js/dist/wasm/
 
 size=$(wc -c < js/dist/wasm/ast_js_bg.wasm | tr -d ' ')
 echo "js/dist/wasm/ast_js_bg.wasm: $size bytes"
-if [ "$check_size" = 1 ] && [ "$size" -gt 9000000 ]; then
-  echo "the module is over the 9 MB budget" >&2
+if [ "$check_size" = 1 ] && [ "$size" -gt 7000000 ]; then
+  echo "the module is over the 7 MB budget" >&2
   exit 1
 fi
 
