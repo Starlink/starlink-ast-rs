@@ -3,9 +3,9 @@
 
 //! The identity mapping.
 
-use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::AstResult;
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
@@ -80,6 +80,27 @@ impl UnitMap {
     }
 }
 
+impl UnitMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let n = pts.npoint();
+        for j in 0..pts.ncoord() {
+            for (o, &v) in out.axis_mut(j)[..n].iter_mut().zip(pts.axis(j)) {
+                *o = if R::CHECKS && v.is_nan() { R::BAD } else { v };
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for UnitMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -114,35 +135,17 @@ impl Mapping for UnitMap {
 
     /// A copy of the input, with a NaN, which is a bad value, made
     /// `BAD_VALUE`.
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let n = pts.npoint();
-        for j in 0..pts.ncoord() {
-            for (o, &v) in out.axis_mut(j)[..n].iter_mut().zip(pts.axis(j)) {
-                *o = if v.is_nan() { BAD_VALUE } else { v };
-            }
-        }
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// The NaN protocol carries bad values as NaN, so this is a plain copy.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let n = pts.npoint();
-        for j in 0..pts.ncoord() {
-            out.axis_mut(j)[..n].copy_from_slice(pts.axis(j));
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, _at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {

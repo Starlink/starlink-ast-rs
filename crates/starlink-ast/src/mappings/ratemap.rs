@@ -309,24 +309,6 @@ impl Mapping for RateMap {
         Ok(())
     }
 
-    /// NaN-as-bad fast path. RateMap delegates the per-point work to
-    /// `inner_map.rate(...)`, which computes a numerical Jacobian element
-    /// via finite-difference probes. Whether NaN propagates cleanly through
-    /// that depends on the inner map's `rate` implementation (`numeric_rate`
-    /// uses Mapping::transform internally and may emit BAD_VALUE on the
-    /// failure branch). Safest minimal change is delegate-and-post-process.
-    fn transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let npoint = pts.npoint();
-        self.transform_into(pts, forward, out.reborrow())?;
-        crate::mappings::bad_to_nan(self, forward, npoint, &mut out);
-        Ok(())
-    }
-
     fn map_merge(
         &self,
         ctx: &mut super::simplify::MergeCtx,

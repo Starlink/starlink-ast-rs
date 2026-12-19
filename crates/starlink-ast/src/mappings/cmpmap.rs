@@ -36,6 +36,7 @@
 //! See `docs/issues/c-library-quirks.md` for the upstream write-up and
 //! `PLAN.md` §2 for the measurements and the go/no-go test.
 
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use std::fmt;
 
 use crate::coords::{PointSet, Points, PointsMut};
@@ -730,33 +731,11 @@ impl CmpMap {
     /// batches are views of `pts` and `out`, and one intermediate buffer is
     /// reused for every batch. Zero points still run both stages once, so
     /// their checks apply.
-    fn series_transform_into(
-        &self,
-        pts: Points<'_>,
-        fwd: bool,
-        out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        self.series_batches(pts, fwd, out, false)
-    }
-
-    /// [`Self::series_transform_into`] through each child's
-    /// `transform_into_nan`, preserving the NaN-as-bad protocol across the
-    /// chain.
-    fn series_transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        fwd: bool,
-        out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        self.series_batches(pts, fwd, out, true)
-    }
-
-    fn series_batches(
+    fn series_transform_into<R: BadRule>(
         &self,
         pts: Points<'_>,
         fwd: bool,
         mut out: PointsMut<'_>,
-        nan: bool,
     ) -> AstResult<()> {
         let [(m1, d1), (m2, d2)] = self.series_stages(fwd);
         let npoint = pts.npoint();
@@ -764,25 +743,15 @@ impl CmpMap {
         let mut mid = PointSet::zeros(npoint.min(SERIES_BATCH), nmid);
         let mut mid = mid.as_points_mut();
         if npoint <= SERIES_BATCH {
-            return if nan {
-                m1.transform_into_nan(pts, d1, mid.reborrow())?;
-                m2.transform_into_nan(mid.as_points(), d2, out)
-            } else {
-                m1.transform_into(pts, d1, mid.reborrow())?;
-                m2.transform_into(mid.as_points(), d2, out)
-            };
+            R::transform(m1, pts, d1, mid.reborrow())?;
+            return R::transform(m2, mid.as_points(), d2, out);
         }
         let mut start = 0;
         loop {
             let end = (start + SERIES_BATCH).min(npoint);
             let mut batch = mid.points_mut(0..end - start);
-            if nan {
-                m1.transform_into_nan(pts.points(start..end), d1, batch.reborrow())?;
-                m2.transform_into_nan(batch.as_points(), d2, out.points_mut(start..end))?;
-            } else {
-                m1.transform_into(pts.points(start..end), d1, batch.reborrow())?;
-                m2.transform_into(batch.as_points(), d2, out.points_mut(start..end))?;
-            }
+            R::transform(m1, pts.points(start..end), d1, batch.reborrow())?;
+            R::transform(m2, batch.as_points(), d2, out.points_mut(start..end))?;
             start = end;
             if start >= npoint {
                 return Ok(());
@@ -796,7 +765,7 @@ impl CmpMap {
 
     /// A parallel CmpMap gives each component its own axes of `pts` and of
     /// `out`, without copying.
-    fn parallel_transform_into(
+    fn parallel_transform_into<R: BadRule>(
         &self,
         pts: Points<'_>,
         fwd: bool,
@@ -804,28 +773,14 @@ impl CmpMap {
     ) -> AstResult<()> {
         let split_in = self.effective_first_nin(fwd);
         let (out_a, out_b) = out.split_axes_at(self.effective_first_nout(fwd));
-        self.first
-            .transform_into(pts.axes(0..split_in), self.first_dir(fwd), out_a)?;
-        self.second.transform_into(
-            pts.axes(split_in..pts.ncoord()),
-            self.second_dir(fwd),
-            out_b,
-        )
-    }
-
-    /// [`Self::parallel_transform_into`] through each child's
-    /// `transform_into_nan`, preserving the NaN-as-bad protocol.
-    fn parallel_transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        fwd: bool,
-        out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let split_in = self.effective_first_nin(fwd);
-        let (out_a, out_b) = out.split_axes_at(self.effective_first_nout(fwd));
-        self.first
-            .transform_into_nan(pts.axes(0..split_in), self.first_dir(fwd), out_a)?;
-        self.second.transform_into_nan(
+        R::transform(
+            &*self.first,
+            pts.axes(0..split_in),
+            self.first_dir(fwd),
+            out_a,
+        )?;
+        R::transform(
+            &*self.second,
             pts.axes(split_in..pts.ncoord()),
             self.second_dir(fwd),
             out_b,
@@ -860,6 +815,25 @@ impl Clone for CmpMap {
             tran_inverse: self.tran_inverse,
             inv_a: self.inv_a,
             inv_b: self.inv_b,
+        }
+    }
+}
+
+impl CmpMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        match self.kind {
+            Composition::Series => self.series_transform_into::<R>(pts, fwd, out),
+            Composition::Parallel => self.parallel_transform_into::<R>(pts, fwd, out),
         }
     }
 }
@@ -960,28 +934,16 @@ impl Mapping for CmpMap {
     }
 
     fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        match self.kind {
-            Composition::Series => self.series_transform_into(pts, fwd, out),
-            Composition::Parallel => self.parallel_transform_into(pts, fwd, out),
-        }
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad threading. Recursively calls each child's
-    /// `transform_into_nan`, allocating only intermediate buffers (no
-    /// per-stage BAD scan).
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
         out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-        match self.kind {
-            Composition::Series => self.series_transform_into_nan(pts, fwd, out),
-            Composition::Parallel => self.parallel_transform_into_nan(pts, fwd, out),
-        }
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn simplified(&self, mut gate: ViaSimplify) -> AstResult<(DynMapping, bool)> {

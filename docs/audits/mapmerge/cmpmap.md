@@ -19,7 +19,7 @@ comments: simplify the CmpMap on its own; decompose a series CmpMap into the
 list; merge adjacent CmpMaps; update the list for that merge; and swap a series
 CmpMap past a neighboring PermMap.
 
-The Rust `CmpMap::map_merge` (`cmpmap.rs:994-1001 (fn map_merge)`) delegates to
+The Rust `CmpMap::map_merge` (`cmpmap.rs:956-963 (fn map_merge)`) delegates to
 `simplify::cmp_map_merge` (`mappings/simplify.rs:835-1022 (fn cmp_map_merge)`), so Rust sites below are in
 `mappings/simplify.rs` unless stated.
 
@@ -148,9 +148,9 @@ engine for every composite Mapping: decompose the tree into a series or parallel
 list, drive each component's `astMapMerge` from a nominate loop until the list
 stops improving, and fold the survivors back into a right-associated CmpMap.
 
-The Rust `CmpMap::simplified` (`cmpmap.rs:987-992 (fn simplified)`) passes its gate to
+The Rust `CmpMap::simplified` (`cmpmap.rs:949-954 (fn simplified)`) passes its gate to
 `simplify::simplify_cmpmap` (`mappings/simplify.rs:4151-4242 (fn simplify_cmpmap_into)`), so Rust sites below are in
-`mappings/simplify.rs` unless stated. The `has_been_simplified` test at `cmpmap.rs:988 (fn simplified)` is
+`mappings/simplify.rs` unless stated. The `has_been_simplified` test at `cmpmap.rs:950 (fn simplified)` is
 C's `astGetIsSimple` short-circuit, which C performs one level up in
 `astSimplify_` (`mapping.c:25206-25208 (fn astSimplify_)`) and the port performs both there
 (`simplify_entry.rs:137 (fn simplify_with_outcome)`) and here.
@@ -160,7 +160,7 @@ C's `astGetIsSimple` short-circuit, which C performs one level up in
 | 43 | Initialize the result, check the inherited status and bail out | cmpmap.c:3596-3600 (fn Simplify) | -- | ceremony | n/a: the Rust signature hands back an owned Mapping in an `AstResult`, so there is no result pointer to initialize and no ambient status to test on entry |
 | 44 | Compare the supplied Mapping against every Mapping being simplified higher up the call stack, and return a clone on a match | cmpmap.c:3605-3625 (fn Simplify) | mappings/simplify.rs:76-79 (fn enter), mappings/simplify.rs:4161-4168 (fn simplify_cmpmap_into) | architecture | ported |
 | 45 | Increment the recursion depth and record the supplied Mapping for deeper invocations to compare against | cmpmap.c:3627-3633 (fn Simplify) | mappings/simplify.rs:67 (fn enter) | architecture | ported |
-| 46 | Obtain a pointer to the CmpMap structure | cmpmap.c:3635-3636 (fn Simplify) | cmpmap.rs:987-992 (fn simplified), mappings/simplify.rs:4150-4154 (fn simplify_cmpmap_into) | ceremony | ported |
+| 46 | Obtain a pointer to the CmpMap structure | cmpmap.c:3635-3636 (fn Simplify) | cmpmap.rs:949-954 (fn simplified), mappings/simplify.rs:4150-4154 (fn simplify_cmpmap_into) | ceremony | ported |
 | 47 | Initialize the Mapping-pointer and Invert-flag arrays | cmpmap.c:3638-3642 (fn Simplify) | -- | ceremony | n/a: `flatten` returns an owned list of (Mapping, invert, orientation) triples, so there are no arrays to pre-initialize |
 | 48 | Decompose the CmpMap into a series or parallel sequence with `astMapList`, setting `simpler` if any inverted CmpMap was found on the way | cmpmap.c:3644-3650 (fn Simplify) | mappings/simplify.rs:4177 (fn simplify_cmpmap_into), mappings/simplify.rs:4207 (fn simplify_cmpmap_into) | architecture | ported |
 | 49 | Read the RestrictedSimplify flag | cmpmap.c:3652-3658 (fn Simplify) | mappings/simplify.rs:4171 (fn simplify_cmpmap_into) | architecture | ported |
@@ -249,7 +249,7 @@ whose `AlSimp` card the fold clears).
 
 C removes a UnitMap from a series sequence in `UnitMap::MapMerge`
 (`unitmap.c:520-542 (fn MapMerge)`), when the UnitMap is nominated, and the port ports that
-(`unit.rs:185-188 (fn map_merge)`, `unit.md` rows 5-7). That is now the only place the port
+(`unit.rs:188-191 (fn map_merge)`, `unit.md` rows 5-7). That is now the only place the port
 strips one: `merge_loop_restricted` is the nominate loop and nothing else.
 
 It used to strip series UnitMaps twice more, at neither of which C strips

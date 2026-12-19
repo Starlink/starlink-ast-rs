@@ -450,23 +450,6 @@ impl Mapping for DssMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path. `platepos`/`platepix` are the underlying
-    /// DSS plate-solution routines; both have internal failure modes
-    /// (singular projection, out-of-range coefficients) that emit
-    /// `BAD_VALUE`. Auditing them for NaN-safety is out of scope; use the
-    /// safe delegate-and-post-process adapter.
-    fn transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let npoint = pts.npoint();
-        self.transform_into(pts, forward, out.reborrow())?;
-        crate::mappings::bad_to_nan(self, forward, npoint, &mut out);
-        Ok(())
-    }
-
     fn transform_into(
         &self,
         pts: Points<'_>,

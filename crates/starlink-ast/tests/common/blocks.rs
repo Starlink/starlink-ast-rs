@@ -12,7 +12,11 @@
 //! - C transforms in place, with an output array that is also an input. The
 //!   Rust API takes the inputs shared and the outputs exclusively, so the
 //!   compiler refuses it.
+//!
+//! [`check_agree`] also requires `transform_into_nan`, which C does not have,
+//! to give the same results.
 
+use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{Points, PointsMut};
 use starlink_ast::mappings::{Mapping, PolyTerm};
 
@@ -67,8 +71,36 @@ pub fn tran(map: &dyn Mapping, axes: &[Vec<f64>], forward: bool, chunk: usize) -
     out
 }
 
-/// Transform points in one call and in calls of `chunk` points, require
-/// every output to agree bit for bit, and return the outputs.
+/// [`tran`] through `transform_into_nan`: a bad input is given as NaN, and a
+/// NaN output returned as `BAD_VALUE`. An output of `BAD_VALUE` itself, which
+/// that function must not write, is returned as NaN.
+fn tran_nan(map: &dyn Mapping, axes: &[Vec<f64>], forward: bool, chunk: usize) -> Vec<Vec<f64>> {
+    let swap = |v: f64| match v {
+        BAD_VALUE => f64::NAN,
+        v if v.is_nan() => BAD_VALUE,
+        v => v,
+    };
+    let swapped = |axes: &[Vec<f64>]| -> Vec<Vec<f64>> {
+        axes.iter()
+            .map(|a| a.iter().copied().map(swap).collect())
+            .collect()
+    };
+    let axes = swapped(axes);
+    let npoint = axes[0].len();
+    let nout = if forward { map.nout() } else { map.nin() };
+    let mut out = vec![vec![0.0; npoint]; nout];
+    for start in (0..npoint).step_by(chunk) {
+        let end = npoint.min(start + chunk);
+        let input = Points::new(axes.iter().map(|a| &a[start..end])).unwrap();
+        let output = PointsMut::new(out.iter_mut().map(|a| &mut a[start..end])).unwrap();
+        map.transform_into_nan(input, forward, output).unwrap();
+    }
+    swapped(&out)
+}
+
+/// Transform points in one call and in calls of `chunk` points, through
+/// `transform_into` and through `transform_into_nan`, require every output to
+/// agree bit for bit, and return the outputs.
 pub fn check_agree(
     what: &str,
     map: &dyn Mapping,
@@ -78,15 +110,29 @@ pub fn check_agree(
 ) -> Vec<Vec<f64>> {
     let npoint = axes[0].len();
     let one = tran(map, axes, forward, npoint);
-    let many = tran(map, axes, forward, chunk);
-    for (i, (a, b)) in one.iter().zip(&many).enumerate() {
-        for (point, (a, b)) in a.iter().zip(b).enumerate() {
-            assert!(
-                a.to_bits() == b.to_bits(),
-                "{what}: output {} of point {point} is {a:e} in one call of {npoint} points and \
-                 {b:e} in calls of {chunk}",
-                i + 1
-            );
+    let others = [
+        (chunk, "", tran(map, axes, forward, chunk)),
+        (
+            npoint,
+            " with NaN for bad",
+            tran_nan(map, axes, forward, npoint),
+        ),
+        (
+            chunk,
+            " with NaN for bad",
+            tran_nan(map, axes, forward, chunk),
+        ),
+    ];
+    for (size, how, other) in &others {
+        for (i, (a, b)) in one.iter().zip(other).enumerate() {
+            for (point, (a, b)) in a.iter().zip(b).enumerate() {
+                assert!(
+                    a.to_bits() == b.to_bits(),
+                    "{what}: output {} of point {point} is {a:e} in one call of {npoint} points \
+                     and {b:e} in calls of {size}{how}",
+                    i + 1
+                );
+            }
         }
     }
     one

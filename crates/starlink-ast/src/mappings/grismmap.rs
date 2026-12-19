@@ -8,6 +8,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::AstResult;
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
@@ -732,6 +733,64 @@ impl GrismMap {
     }
 }
 
+impl GrismMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+
+        let n = pts.npoint();
+        let xin = &pts.axis(0)[..n];
+        let xout = &mut out.axis_mut(0)[..n];
+        // If any derived constants are bad, all output is bad, and so is a
+        // forward transformation dividing by a zero k2.
+        if is_bad(self.k1) || is_bad(self.k2) || is_bad(self.k3) || (fwd && self.k2 == 0.0) {
+            xout.fill(R::BAD);
+            return Ok(());
+        }
+
+        if fwd {
+            // Forward: grism parameter → wavelength
+            for i in 0..n {
+                let value_in = xin[i];
+                if R::CHECKS && is_bad(value_in) {
+                    xout[i] = R::BAD;
+                    continue;
+                }
+                // An infinite input is a number, as in C (atan gives pi/2);
+                // a NaN result is bad.
+                let r =
+                    (self.k1 + crate::math::sin(crate::math::atan(value_in) + self.k3)) / self.k2;
+                xout[i] = if R::CHECKS && r.is_nan() { R::BAD } else { r };
+            }
+        } else {
+            // Inverse: wavelength → grism parameter
+            for i in 0..n {
+                let value_in = xin[i];
+                if R::CHECKS && is_bad(value_in) {
+                    xout[i] = R::BAD;
+                    continue;
+                }
+                let sinbeta = self.k2 * value_in - self.k1;
+                if !(-1.0..=1.0).contains(&sinbeta) {
+                    xout[i] = R::BAD;
+                    continue;
+                }
+                let r = crate::math::tan(crate::math::asin(sinbeta) - self.k3);
+                xout[i] = if R::CHECKS && r.is_nan() { R::BAD } else { r };
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for GrismMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -777,106 +836,17 @@ impl Mapping for GrismMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path. Per-point `is_bad` gates are dropped; NaN
-    /// inputs propagate through `atan`/`sin`/`asin`/`tan` cleanly. The
-    /// inverse's domain check `if !(-1.0..=1.0).contains(&sinbeta)` is
-    /// kept (it's a real domain failure for `asin`, not a BAD-input
-    /// gate), but emits NaN instead of `BAD_VALUE` — which is also what
-    /// `(k2 * NaN - k1)` already produces for NaN inputs, so the branch
-    /// fires correctly on both genuine domain failures (`|sinbeta| > 1`)
-    /// and NaN inputs.
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-
-        let n = pts.npoint();
-        let xin = &pts.axis(0)[..n];
-        let xout = &mut out.axis_mut(0)[..n];
-        if is_bad(self.k1) || is_bad(self.k2) || is_bad(self.k3) {
-            xout.fill(f64::NAN);
-            return Ok(());
-        }
-
-        if fwd {
-            // Forward division-by-zero guard: k2 is a constant, not per-
-            // point; if it's zero every output is NaN.
-            if self.k2 == 0.0 {
-                xout.fill(f64::NAN);
-                return Ok(());
-            }
-            for i in 0..n {
-                let value_in = xin[i];
-                xout[i] =
-                    (self.k1 + crate::math::sin(crate::math::atan(value_in) + self.k3)) / self.k2;
-            }
-        } else {
-            for i in 0..n {
-                let value_in = xin[i];
-                let sinbeta = self.k2 * value_in - self.k1;
-                xout[i] = if !(-1.0..=1.0).contains(&sinbeta) {
-                    f64::NAN
-                } else {
-                    crate::math::tan(crate::math::asin(sinbeta) - self.k3)
-                };
-            }
-        }
-        Ok(())
-    }
-
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-
-        let n = pts.npoint();
-        let xin = &pts.axis(0)[..n];
-        let xout = &mut out.axis_mut(0)[..n];
-        // If any derived constants are BAD, all output is BAD.
-        if is_bad(self.k1) || is_bad(self.k2) || is_bad(self.k3) {
-            xout.fill(BAD_VALUE);
-            return Ok(());
-        }
-
-        if fwd {
-            // Forward: grism parameter → wavelength
-            for i in 0..n {
-                let value_in = xin[i];
-                // An infinite input is a number, as in C (atan gives pi/2);
-                // a NaN result is bad.
-                if is_bad(value_in) || self.k2 == 0.0 {
-                    xout[i] = BAD_VALUE;
-                } else {
-                    let r = (self.k1 + crate::math::sin(crate::math::atan(value_in) + self.k3))
-                        / self.k2;
-                    xout[i] = if r.is_nan() { BAD_VALUE } else { r };
-                }
-            }
-        } else {
-            // Inverse: wavelength → grism parameter
-            for i in 0..n {
-                let value_in = xin[i];
-                if is_bad(value_in) {
-                    xout[i] = BAD_VALUE;
-                } else {
-                    let sinbeta = self.k2 * value_in - self.k1;
-                    if !(-1.0..=1.0).contains(&sinbeta) {
-                        xout[i] = BAD_VALUE;
-                    } else {
-                        let r = crate::math::tan(crate::math::asin(sinbeta) - self.k3);
-                        xout[i] = if r.is_nan() { BAD_VALUE } else { r };
-                    }
-                }
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {

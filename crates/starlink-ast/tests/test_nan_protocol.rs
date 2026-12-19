@@ -432,3 +432,53 @@ fn nan_protocol_carries_a_bad_output_of_a_mapping_without_its_own_nan_path() {
         );
     }
 }
+
+/// Each Mapping class with more than one input that writes its own NaN kernel
+/// treats a point with some coordinates bad the same way on both entries:
+/// every point with one coordinate bad, in turn, gives the same bits through
+/// `transform` and `transform_nan_protocol`. The good values include zeros, so
+/// a kernel that skips arithmetic for a zero coordinate is exercised too.
+#[test]
+fn a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries() {
+    use ndarray::Array2;
+    use starlink_ast::frames::{SkyFrame, SkySystem};
+    use starlink_ast::mappings::{MatrixMap, NormMap, PcdMap, PermMap, SphMap, WinMap, ZoomMap};
+    let matrix = Array2::from_shape_vec((2, 2), vec![1.5, 0.2, -0.3, 1.1]).unwrap();
+    let maps: Vec<Box<dyn Mapping>> = vec![
+        Box::new(SphMap::new()),
+        Box::new(PcdMap::new(1e-3, [0.5, -0.5])),
+        Box::new(MatrixMap::new(matrix).unwrap()),
+        Box::new(WinMap::new(&[1.0, -2.0], &[2.0, 3.0]).unwrap()),
+        Box::new(ZoomMap::new(2, 2.0).unwrap()),
+        Box::new(PermMap::new(&[2, 1], &[2, 1], &[]).unwrap()),
+        Box::new(NormMap::new(Box::new(SkyFrame::new(SkySystem::Icrs)))),
+    ];
+    for map in &maps {
+        for forward in [true, false] {
+            let n = if forward { map.nin() } else { map.nout() };
+            let mut rows = Vec::new();
+            for good in [[1.0, 2.0, 0.3], [0.0, 1.0, 0.0]] {
+                rows.push(good[..n].to_vec());
+                for k in 0..n {
+                    let mut row = good[..n].to_vec();
+                    row[k] = BAD_VALUE;
+                    rows.push(row);
+                }
+            }
+            let pts = PointSet::from_rows(rows);
+            let plain = map.transform(&pts, forward).unwrap();
+            let via_nan = map.transform_nan_protocol(&pts, forward).unwrap();
+            for i in 0..pts.npoint() {
+                let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(
+                    bits(&plain.point(i)),
+                    bits(&via_nan.point(i)),
+                    "{map:?} forward={forward} input {:?}: transform {:?}, NaN protocol {:?}",
+                    pts.point(i),
+                    plain.point(i),
+                    via_nan.point(i)
+                );
+            }
+        }
+    }
+}
