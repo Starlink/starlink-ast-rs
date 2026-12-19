@@ -62,9 +62,10 @@ A label lying across the screen's up direction therefore turns over as the view 
 Each box is placed as the SVG view draws the text: one justified at its bottom (`M`), as the Plot3D justifies its axis labels, sits on its baseline, where the box the library measures text with would centre it over the tick labels.
 The colours are those of `SvgGrf`, PLplot's colour map 0 on black.
 Browsers draw WebGL lines one pixel wide whatever width is asked for, so the `Width` attribute has no effect, and lines are a device pixel wide, thinner than in SVG on a high-density screen.
-A browser that gives the page no WebGL context, or a Worker no `OffscreenCanvas` to measure text on, stays in SVG and says so.
+A browser that gives the page no WebGL context, or a Worker no `OffscreenCanvas` to measure text on, stays in SVG and says so, and the WebGL option is disabled, with the reason as its tooltip.
 
 The C library's 2-D plot draws only the first two axes of the cube's 3-D Frame, so the cube's fixture is an ordinary 2-D grid that the page's 3-D SVG is not compared with; the tests compare the cube's SVG with `js/test/expected/plot/plotter_cube.svg`, which the Rust library draws natively by the page's steps (`crates/ast-js/tests/expected_plot.rs`).
+They match byte for byte but for positions, which may differ by the hundredth of a pixel they are written to: the native and WebAssembly builds use different maths libraries, which can differ in the last bit.
 
 ## Drawn with SVG, Canvas or WebGL
 
@@ -79,12 +80,12 @@ Drawing the Canvas or WebGL view runs to the 20 s limit too: the Worker is then 
 The page asks the Worker for it, which draws the grid on an `OffscreenCanvas` the size of the grid's box in device pixels and sends it back as an `ImageBitmap`, so the library never runs on the page's thread and the time limit can stop it.
 A 2-D grid is drawn in pixels, with the graphics box and character height the SVG view's equal-aspect layout gives it, so the two views overlay; a 3-D grid's scene is projected through `CanvasGrf` with `unitSquare`, from the same viewpoint and onto the same letterboxed box as the SVG view's.
 The colours are `SvgGrf`'s, PLplot's colour map 0 on black, text is 14 pixels high at `Size` 1 in the browser's sans-serif font, and each text is drawn over its box filled black, as `SvgGrf` clears under text.
-A Worker with no `OffscreenCanvas`, or one with no 2-D context, cannot draw the view, and the reply says so.
+A Worker with no `OffscreenCanvas`, or one with no 2-D context, cannot draw the view, and the reply says so: the Canvas option is disabled, with the reason as its tooltip, and the status line says it once.
 
 ## How it is checked
 
 `test/compare.test.mjs` runs the bundled Worker script, the bytes the page runs, in Node.
-It compares the three outputs with the C library's, byte for byte, for the nine examples and nine other cases, except three outputs that show a port defect, named in `PLOTTER_EXCLUDED` with the reason, and the cube's SVG, compared as above; the page draws with two `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, and an equal-aspect square with text sized to it).
+It compares the three outputs with the C library's, byte for byte, for the nine examples and nine other cases, except three outputs that show a port defect, named in `PLOTTER_EXCLUDED` with the reason, and the cube's SVG, compared as above; the page draws with three `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, an equal-aspect square with text sized to it, and points placed to a hundredth of a pixel rather than rounded to whole pixels, so curves are drawn smooth).
 It also checks the size limits, the 3-D view's projections, and a date axis, whose tick spacing reads the clock.
 `test/page.test.mjs` runs `plotter.js` with stand-ins for the page, its Worker and the WebGL view, and checks that a Worker reporting an internal error is replaced and the next draw shows, that each view is asked for once and flicking back to it asks for nothing, that turning a grid in Canvas asks for one bitmap at a time and the three views share the camera, and that the page goes back to SVG when a view fails, runs past the time limit, or Canvas or WebGL is missing.
 `test/canvas_view.test.mjs` draws a 2-D and a 3-D grid on a recording stand-in for an `OffscreenCanvas` and checks where the Worker puts them, at fractional pixel ratios too, and that each text is drawn over a cleared box.

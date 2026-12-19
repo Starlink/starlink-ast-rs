@@ -13,7 +13,8 @@
 // of the header's first two axes, so the comparison with C covers the cube's
 // fits and ast; "the cube's svg is the library's" checks its grid against
 // js/test/expected/plot/plotter_cube.svg, which
-// crates/ast-js/tests/expected_plot.rs draws natively.
+// crates/ast-js/tests/expected_plot.rs draws natively, with every position
+// to within the hundredth of a pixel it is written to.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -146,6 +147,17 @@ test("exclusions still differ", async () => {
   }
 });
 
+test("the page's svg places points to a hundredth of a pixel, C's in whole pixels", async () => {
+  const positions = (svg) => [...svg.matchAll(/points="([^"]*)"/g)].flatMap((m) => m[1].trim().split(/[ ,]/));
+  const aitoff = example("AITOFF");
+  const worker = startWorker();
+  const page = await worker.plot(...request(aitoff.header, aitoff.settings, "", aitoff.version, true));
+  assert.ok(positions(page.svg).some((p) => /^-?\d+\.\d{1,2}$/.test(p)), page.svg);
+  assert.ok(positions(page.svg).every((p) => /^-?\d+(\.\d{1,2})?$/.test(p)), page.svg);
+  const c = await worker.plot(...request(aitoff.header, aitoff.settings, "", aitoff.version));
+  assert.ok(positions(c.svg).every((p) => /^-?\d+$/.test(p)), c.svg);
+});
+
 test("a header with no wcs reports no object", async () => {
   const reply = await startWorker().plot(...request("SIMPLE  =                    T\n", "", "", " "));
   for (const [ext, got] of outputs(reply)) {
@@ -246,9 +258,38 @@ test("the cube's C svg is a 2-D grid", async () => {
   assert.notEqual(reply.svg, c);
 });
 
+/**
+ * Asserts that two SVG documents match but for numbers that differ by a
+ * hundredth: the text between the numbers byte for byte, and each number to
+ * within 0.01.
+ *
+ * The page places points to a hundredth of a pixel. The library's maths
+ * functions (sin, cos, asin, atan2) come from the platform's maths library
+ * natively but from Rust's port of musl's in WebAssembly, and the two can
+ * differ in the last bit, which moves a few positions across a rounding
+ * boundary at a hundredth of a pixel. Font sizes, stroke widths and text
+ * angles are whole numbers, so any difference in one is caught.
+ */
+function assertSvgToAHundredth(actual, expected) {
+  const NUMBER = /-?\d+(?:\.\d+)?/g;
+  const numbers = (svg) => (svg.match(NUMBER) ?? []).map(Number);
+  assert.equal(actual.replace(NUMBER, "#"), expected.replace(NUMBER, "#"));
+  const [a, e] = [numbers(actual), numbers(expected)];
+  const far = a.flatMap((v, i) => (Math.abs(v - e[i]) > 0.01 + 1e-9 ? [`${v} for ${e[i]}`] : []));
+  assert.deepEqual(far, []);
+}
+
 test("the cube's svg is the library's", async () => {
   const reply = await plotCube(startWorker());
-  assert.equal(reply.svg, repoText("js/test/expected/plot/plotter_cube.svg"));
+  assertSvgToAHundredth(reply.svg, repoText("js/test/expected/plot/plotter_cube.svg"));
+});
+
+test("an svg differing by more than a hundredth is not the library's", () => {
+  const svg = '<polyline points="1.5,2 3,4.25 "/><text font-size="14">x</text>';
+  assertSvgToAHundredth(svg.replace("4.25", "4.26"), svg);
+  assert.throws(() => assertSvgToAHundredth(svg.replace("4.25", "4.27"), svg));
+  assert.throws(() => assertSvgToAHundredth(svg.replace('"14"', '"15"'), svg));
+  assert.throws(() => assertSvgToAHundredth(svg.replace(">x<", ">y<"), svg));
 });
 
 test("project svg clamps the zoom", async () => {

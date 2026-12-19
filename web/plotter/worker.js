@@ -252,7 +252,7 @@ function checkSize(width, height) {
 function svgText(frame, pbox, plotSettings, width, height, pageLook) {
   checkSize(width, height);
   return owning((own) => {
-    const svg = own(new SvgGrf({ width, height, equalAspect: pageLook, unicode: pageLook }));
+    const svg = own(new SvgGrf({ width, height, equalAspect: pageLook, unicode: pageLook, subpixel: pageLook }));
     const plot = own(new Plot(frame, graphicsBox(pbox), pbox));
     plot.set(plotSettings);
     plot.grid(svg);
@@ -279,21 +279,25 @@ function letterbox(window, width, height) {
  * `zoom` is clamped to MIN_ZOOM to MAX_ZOOM, and a value that is not finite
  * counts as 1. The document is the largest box of the window's aspect ratio
  * that fits in `width` by `height` pixels, so the view is not stretched;
- * `pageLook` draws minus signs as U+2212, as the page shows them. Text is
- * drawn screen-aligned, at the size it would have facing the camera at its
- * depth, over a box cleared on the page, so labels stay readable however the
- * view is turned.
+ * `pageLook` draws minus signs as U+2212 and places points to a hundredth of
+ * a pixel, as the page shows them. Text is drawn screen-aligned, at the size
+ * it would have facing the camera at its depth, over a box cleared on the
+ * page, so labels stay readable however the view is turned.
  */
 function projectSvg(kept, orbit, zoom, width, height, pageLook) {
   checkSize(width, height);
-  let z = f(zoom);
-  z = Number.isFinite(z) ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)) : 1;
   return owning((own) => {
-    const window = own(kept.window.scaled(z));
+    const { camera, window } = viewOf(own, kept, orbit, zoom);
     const [boxWidth, boxHeight] = letterbox(window, width, height);
-    const camera = own(orbit.camera(kept.center));
     const svg = own(
-      new SvgGrf({ width: boxWidth, height: boxHeight, eraseUnderText: true, equalAspect: false, unicode: pageLook }),
+      new SvgGrf({
+        width: boxWidth,
+        height: boxHeight,
+        eraseUnderText: true,
+        equalAspect: false,
+        unicode: pageLook,
+        subpixel: pageLook,
+      }),
     );
     kept.scene.project(camera, window, svg, {
       pageWidth: boxWidth,
