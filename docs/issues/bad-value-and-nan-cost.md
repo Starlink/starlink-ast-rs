@@ -146,14 +146,15 @@ Now a Mapping that overrides `transform_into_nan` writes its kernel once, generi
 - `Propagate`, behind `transform_into_nan`, tests nothing: a bad input is NaN, which the arithmetic carries to the output, and a point the kernel rejects is written as NaN.
 
 The compiler builds the kernel once for each rule, so the NaN copy has no tests at all and is the same text as the other.
-Each kernel keeps its own test of what a bad input is (UnitMap and NormMap test only NaN), and a test that decides more than whether the arithmetic is poisoned runs under both rules: a bad coefficient blanking an axis, a zero matrix element masking its input, an argument out of an inverse's range.
+Each kernel keeps its own test of what a bad input is (UnitMap and NormMap test only NaN), and a test that decides more than whether the arithmetic is poisoned runs under both rules: a bad coefficient blanking an axis, a zero matrix element masking its input, an argument out of an inverse's range, a SphMap point with only some coordinates bad.
 The nine repeated kernels, the four that passed the bad value in at run time, PolyMap's SIMD evaluators and the routing of CmpMap and TranMap take this form, and the eight copies of the default are gone, those classes inheriting it.
 The NaN entry now makes `transform_into`'s argument checks in every class, where several transformed regardless or panicked.
-Under `Propagate` no point is tested out, so SphMap counts every point as a PAL call; under `Checked` it leaves out the bad ones, as before.
+SphMap tests each point for a bad coordinate under both rules, since PAL's arithmetic does not carry a bad z into the longitude, nor a bad longitude into z; its NaN kernel had given such a point a finite longitude.
 
-Two tests hold this.
+Three tests hold this.
 `test_nan_kernels` checks the source: every override of `transform_into_nan` is one call of a kernel under `Propagate`, and the same class's `transform_into` calls that kernel under `Checked`.
 `ast-bench`'s `every_corpus_transform_agrees_on_the_two_paths`, which CI runs, requires the two entries to give the same bits over the whole corpus, so what `ast-bench bits` checked by hand is now a gate.
+`a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries` does the same for points with one coordinate bad, which the corpus does not hold, through each class with more than one input.
 
 Left open: documenting the NaN entry as the one to recommend, and the rule for an input of exactly `BAD_VALUE` or an infinity given straight to `transform_into_nan`.
 A class with its own kernel takes either as a number and one inheriting the default as bad; `transform_nan_protocol` makes both NaN before the first stage, so through it the question does not arise.

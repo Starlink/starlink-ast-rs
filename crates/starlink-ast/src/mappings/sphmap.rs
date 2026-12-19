@@ -292,7 +292,9 @@ impl SphMap {
             pal::dcc2s_slice(in0, in1, in2, out0, out1);
             let mut calls = n as u64;
             for i in 0..n {
-                let fixed = if R::CHECKS && (is_bad(in0[i]) || is_bad(in1[i]) || is_bad(in2[i])) {
+                // A point with any coordinate bad is bad under both rules:
+                // PAL's arithmetic does not carry a bad z into the longitude.
+                let fixed = if is_bad(in0[i]) || is_bad(in1[i]) || is_bad(in2[i]) {
                     Some((R::BAD, R::BAD))
                 } else {
                     self.pole(in0[i], in1[i], in2[i], R::BAD)
@@ -317,7 +319,9 @@ impl SphMap {
             pal::dcs2c_slice(in0, in1, out0, out1, out2);
             let mut calls = n as u64;
             for i in 0..n {
-                if R::CHECKS && (is_bad(in0[i]) || is_bad(in1[i])) {
+                // As forward: z depends on the latitude alone, so a bad
+                // longitude is tested for under both rules.
+                if is_bad(in0[i]) || is_bad(in1[i]) {
                     out0[i] = R::BAD;
                     out1[i] = R::BAD;
                     out2[i] = R::BAD;

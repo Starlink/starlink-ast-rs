@@ -176,6 +176,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 ### Fixed
 
 - `starlink-ast`: `Mapping::transform_into_nan` checks its arguments as `transform_into` does, in every Mapping class: an undefined direction, an input with the wrong number of coordinates and an output with too few points or coordinates are errors, where several classes transformed regardless or panicked.
+  A SphMap's `transform_into_nan` and `transform_nan_protocol` give a bad point for an input with any coordinate bad, as `transform_into` does, where they gave a finite longitude for a point whose z was bad.
 - `starlink-ast`: a Plot label that would not be drawn (empty text or a zero up-vector) no longer fails the test of whether it overlaps the labels already drawn with `ErrorCode::Inter`; it overlaps nothing and is not kept, as in the C library since Starlink/ast PR 132.
 - `starlink-ast`: reading an IntraMap dump through an XmlChan no longer reports its Purp, Auth and Cntact as unrecognized.
 - `starlink-ast`: a PolyMap read from a Full=1 dump no longer has IterInv set from the default value the dump records.
