@@ -133,10 +133,9 @@ pub fn set_attr<T: Attributes + ?Sized>(
 
 /// `x` as JavaScript's `String(x)` writes it.
 ///
-/// Rust's `{:e}` gives the shortest digits that read back as `x`, the digits
-/// JavaScript chooses; they are laid out as ECMAScript's `Number::toString`
-/// lays them out: in fixed notation from 1e-6 up to 1e21, and as
-/// `d.ddde+n` or `d.ddde-n` outside it.
+/// The digits are the shortest that read back as `x` ([`shortest_digits`]),
+/// laid out as ECMAScript's `Number::toString` lays them out: in fixed
+/// notation from 1e-6 up to 1e21, and as `d.ddde+n` or `d.ddde-n` outside it.
 pub(crate) fn javascript_number(x: f64) -> String {
     if x.is_nan() {
         return "NaN".to_string();

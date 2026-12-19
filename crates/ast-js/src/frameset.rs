@@ -5,6 +5,8 @@
 //! Frame of an alternate description, and one Frame's attributes read and set
 //! in place.
 
+use std::any::Any;
+
 use starlink_ast::attributes::Attributes;
 use starlink_ast::classes::frame_class_name;
 use starlink_ast::frames::{Frame, FrameRef, FrameSet};
@@ -128,9 +130,14 @@ pub fn add_frame(
     map: Box<dyn Mapping>,
     frame: Box<dyn Frame>,
 ) -> Outcome<()> {
-    match frame.as_frameset() {
-        Some(other) => frameset.add_frameset(anchor, map, other.clone())?,
-        None => frameset.add_frame(anchor, map, frame)?,
+    if (*frame).as_any().is::<FrameSet>() {
+        let any: Box<dyn Any> = frame;
+        let other = any.downcast::<FrameSet>().expect("tested to be a FrameSet");
+        frameset.add_frameset(anchor, map, *other)?;
+    } else if let Some(other) = frame.as_frameset() {
+        frameset.add_frameset(anchor, map, other.clone())?;
+    } else {
+        frameset.add_frame(anchor, map, frame)?;
     }
     Ok(())
 }
