@@ -2,5 +2,6 @@ dist/
 src/wasm/
 src/version.ts
 node_modules/
+test/readme_examples.ts
 /LICENSE
 /COPYRIGHT

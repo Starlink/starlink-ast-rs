@@ -65,6 +65,11 @@ cargo doc --workspace --no-deps --open
 
 This builds rustdoc for all crates and opens the result in a browser. The `starlink-ast` crate contains the public Rust API.
 
+## JavaScript and TypeScript
+
+The npm package `starlink-ast`, in `js/`, is the port compiled to WebAssembly with TypeScript definitions, for browsers and Node: [js/README.md](js/README.md) documents it.
+`tools/build_js.sh` builds it from the `ast-js` crate into `js/dist`; it needs the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` at the version `Cargo.toml` pins, Node 24 or newer, and `npm ci` run in `js/`, and with `--test` and `--typecheck` it runs the package's Node tests and type-checks the README's examples.
+
 ## Demos
 
 Two demonstrations draw with the port, and each has its own README with the full instructions.
@@ -85,9 +90,11 @@ starlink-ast-rs/
 │   ├── ast-plugins/       # Grf / Grf3d backends
 │   ├── ast-plot-demo/     # egui demo window (see "Demos")
 │   ├── ast-plotter-wasm/  # the browser FITS plotter's WebAssembly (see "Demos")
+│   ├── ast-js/            # the npm package's WebAssembly (see "JavaScript and TypeScript")
 │   ├── ast-ffi-tests/     # tier 3: C tests vs Rust libast
 │   ├── ast-oracle-tests/  # tier 4: bit/ULP comparison
 │   └── ast-bench/         # tier 5: transform benchmarks
+├── js/                    # the npm package, built by tools/build_js.sh
 ├── web/plotter/           # the browser FITS plotter's page, built by tools/build_plotter.sh
 ├── reference/             # git submodule (optional, for tier 3+4)
 └── docs/                  # design specs and implementation plans
