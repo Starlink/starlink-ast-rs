@@ -9,6 +9,7 @@
 //! wrappers turn into the matching JavaScript error.
 
 pub mod fault;
+pub mod fits;
 pub mod frameset;
 pub mod objects;
 pub mod points;
