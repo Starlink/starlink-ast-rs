@@ -438,6 +438,25 @@ impl Plot {
         self.frameset.add_frame(anchor, map, new_frame)
     }
 
+    /// Merge the Frames of `other` into the Plot, as
+    /// [`FrameSet::add_frameset`] does: `map` joins the Frame `anchor` to the
+    /// current Frame of `other`, which becomes the current Frame.
+    ///
+    /// # Errors
+    ///
+    /// As for [`FrameSet::add_frameset`].
+    #[doc(alias = "astAddFrame")]
+    // C's Plot inherits AddFrame from FrameSet; the merged Frames go at the
+    // end, so the clipping region's Frame index still holds.
+    pub fn add_frameset(
+        &mut self,
+        anchor: FrameRef,
+        map: DynMapping,
+        other: FrameSet,
+    ) -> AstResult<()> {
+        self.frameset.add_frameset(anchor, map, other)
+    }
+
     /// Select the base Frame, as [`FrameSet::set_base`] does.
     ///
     /// # Errors

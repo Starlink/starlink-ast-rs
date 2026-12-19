@@ -330,6 +330,7 @@ const SPHMAP_DRIFT_LICENSED_CHANGES: &[(&str, &str)] = &[
     ("cube", "set_current:3"),
     ("cube", "clear_current"),
     ("cube", "add_galactic"),
+    ("cube", "add_frameset"),
     ("cube", "remove_frame:1"),
     ("cube", "add_perm"),
     ("cube", "add_perm;set_current:3;find_frame:PERM"),
@@ -477,6 +478,24 @@ fn apply_op(p3d: &mut Plot3D, op: &str) -> starlink_ast::error::AstResult<()> {
         )?;
         let nframe = Frame::as_frameset(p3d).unwrap().nframe();
         p3d.set_current(FrameRef::Index(nframe))
+    } else if op == "add_frameset" {
+        // A FrameSet of a 3-D Frame and a Galactic sky with a 1-D Frame,
+        // merged through a UnitMap from the current Frame; its current Frame,
+        // the sky, becomes current.
+        let mut other = FrameSet::new(Box::new(basic(3, "MERGED")));
+        let sky = CmpFrame::new(
+            Box::new(SkyFrame::new(SkySystem::Galactic)),
+            Box::new(basic(1, "EXTRA")),
+        )
+        .unwrap();
+        other
+            .add_frame(
+                FrameRef::Base,
+                Box::new(UnitMap::new(3).unwrap()),
+                Box::new(sky),
+            )
+            .unwrap();
+        p3d.add_frameset(FrameRef::Current, Box::new(UnitMap::new(3).unwrap()), other)
     } else if op == "add_perm" {
         // The current Frame's axes in the order 3, 1, 2, joined to it by a
         // PermMap.
@@ -548,7 +567,12 @@ fn plot3d_frameset_changes_match_the_c_library() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    for (id, op) in [("test1", "set_current:1"), ("cube", "set_current:1")] {
+    for (id, op) in [
+        ("test1", "set_current:1"),
+        ("cube", "set_current:1"),
+        ("test1", "add_frameset"),
+        ("cube", "add_frameset"),
+    ] {
         assert!(
             construct::CHANGE_CASES
                 .iter()

@@ -242,6 +242,7 @@ static const struct change_case changes[] = {
    { "cube", "remove_frame:current" }, { "cube", "find_frame:GRID" },
    { "cube_perm", "set_current:2" }, { "cube_perm", "find_frame:GRID" },
    { "cube", "add_perm" }, { "cube", "add_perm;set_current:3;find_frame:PERM" },
+   { "test1", "add_frameset" }, { "cube", "add_frameset" },
    { "cube", "set_unit:3:GHz" },
    { "test1", "set_label:1:Sky longitude" },
    { "test1", "set_label:1:X;clear_label:1" },
@@ -282,6 +283,20 @@ static void apply_op( AstPlot3D *p, const char *op ) {
       astAddFrame( p, AST__CURRENT, m, c );
       astSetCurrent( p, astGetNframe( p ) );
       s = astAnnul( s ); f = astAnnul( f ); c = astAnnul( c ); m = astAnnul( m );
+   } else if( !strcmp( op, "add_frameset" ) ) {
+      /* A FrameSet of a 3-D Frame and a Galactic sky with a 1-D Frame,
+         merged through a UnitMap from the current Frame; astAddFrame makes
+         its current Frame, the sky, current through the vtab. */
+      AstFrame *b = astFrame( 3, "Domain=MERGED", status );
+      AstFrame *s = (AstFrame *) astSkyFrame( "System=Galactic", status );
+      AstFrame *f = astFrame( 1, "Domain=EXTRA", status );
+      AstFrame *c = (AstFrame *) astCmpFrame( s, f, "", status );
+      AstMapping *m = (AstMapping *) astUnitMap( 3, "", status );
+      AstFrameSet *fs = astFrameSet( b, "", status );
+      astAddFrame( fs, AST__BASE, m, c );
+      astAddFrame( p, AST__CURRENT, m, fs );
+      b = astAnnul( b ); s = astAnnul( s ); f = astAnnul( f ); c = astAnnul( c );
+      m = astAnnul( m ); fs = astAnnul( fs );
    } else if( !strcmp( op, "add_perm" ) ) {
       /* The current Frame's axes in the order 3, 1, 2, joined to it by a
          PermMap, so that the world axes that depend on two pixel axes are
