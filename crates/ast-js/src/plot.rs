@@ -10,6 +10,7 @@ use starlink_ast::coords::PointSet;
 use starlink_ast::frames::Frame;
 use starlink_ast::grf::{Justification, SvgOptions};
 use starlink_ast::plot::Plot;
+use starlink_ast::plot3d::Plot3D;
 
 use crate::fault::{Fault, Outcome};
 use crate::objects::javascript_number;
@@ -40,6 +41,25 @@ pub fn new_plot(
     Ok(plot)
 }
 
+/// A Plot3D of `frame`, a Frame, FrameSet, Plot or Plot3D, drawing in
+/// `graphbox`, `[x1, y1, z1, x2, y2, z2]` in graphics coordinates, onto which
+/// the box `basebox` of the base Frame maps, with `options` set as `set` sets
+/// them.
+pub fn new_plot3d(
+    frame: &dyn Frame,
+    graphbox: &[f64],
+    basebox: &[f64],
+    options: &str,
+) -> Outcome<Plot3D> {
+    let graphbox: [f64; 6] = exactly(graphbox, "graphbox")?;
+    let basebox: [f64; 6] = exactly(basebox, "basebox")?;
+    let mut plot = Plot3D::new(frame, graphbox.map(|v| v as f32), basebox)?;
+    if !options.is_empty() {
+        plot.set_attributes(options)?;
+    }
+    Ok(plot)
+}
+
 /// Positions given one array per axis, `naxes` arrays of one length, as a
 /// PointSet; `what` names them in a fault.
 pub fn positions(columns: &[&[f64]], naxes: usize, what: &str) -> Outcome<PointSet> {
@@ -60,9 +80,9 @@ pub fn positions(columns: &[&[f64]], naxes: usize, what: &str) -> Outcome<PointS
     Ok(PointSet::from_columns(columns)?)
 }
 
-/// The up vector of text, two numbers.
-pub fn up_vector(up: &[f64]) -> Outcome<[f32; 2]> {
-    Ok(exactly::<2>(up, "up")?.map(|v| v as f32))
+/// The up vector of text: two numbers for a Plot, three for a Plot3D.
+pub fn up_vector<const N: usize>(up: &[f64]) -> Outcome<[f32; N]> {
+    Ok(exactly::<N>(up, "up")?.map(|v| v as f32))
 }
 
 /// The justification a two-character code names: one of `M`, `B`, `C`, `T`,

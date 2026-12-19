@@ -4,7 +4,7 @@
 //! A Plot made from the boxes JavaScript gives, and the arguments of its
 //! drawing methods checked and converted.
 
-use ast_js::plot::{justification, new_plot, positions, svg_options, up_vector};
+use ast_js::plot::{justification, new_plot, new_plot3d, positions, svg_options, up_vector};
 use ast_js::{Fault, Outcome};
 use starlink_ast::attributes::Attributes;
 use starlink_ast::error::ErrorCode;
@@ -42,6 +42,17 @@ fn a_plot_takes_two_boxes_of_four_and_its_options() {
 }
 
 #[test]
+fn a_plot3d_takes_two_boxes_of_six_and_its_options() {
+    let frame = BasicFrameBuilder::new(3).build().unwrap();
+    let graphbox = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    let basebox = [0.5, 0.5, 0.5, 10.5, 10.5, 10.5];
+    let mut plot = new_plot3d(&frame, &graphbox, &basebox, "Title=A cube").unwrap();
+    assert_eq!(plot.get_attribute("Title").unwrap(), "A cube");
+    assert!(is_range(new_plot3d(&frame, &graphbox[..5], &basebox, "")));
+    assert!(is_range(new_plot3d(&frame, &graphbox, &basebox[..4], "")));
+}
+
+#[test]
 fn positions_are_one_array_per_axis_of_one_length() {
     let set = positions(&[&[1.0, 2.0][..], &[3.0, 4.0][..]], 2, "points").unwrap();
     assert_eq!(set.npoint(), 2);
@@ -57,7 +68,9 @@ fn positions_are_one_array_per_axis_of_one_length() {
 #[test]
 fn text_takes_an_up_vector_and_a_justification_code() {
     assert_eq!(up_vector(&[0.0, 1.0]).unwrap(), [0.0, 1.0]);
-    assert!(is_range(up_vector(&[0.0, 1.0, 0.0])));
+    assert!(is_range(up_vector::<2>(&[0.0, 1.0, 0.0])));
+    assert_eq!(up_vector(&[0.0, 0.0, 1.0]).unwrap(), [0.0, 0.0, 1.0]);
+    assert!(is_range(up_vector::<3>(&[0.0, 1.0])));
     let just = justification("TR").unwrap();
     assert_eq!((just.vertical, just.horizontal), (VJust::Top, HJust::Right));
     match justification("XX") {

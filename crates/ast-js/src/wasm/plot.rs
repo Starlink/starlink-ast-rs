@@ -8,12 +8,14 @@
 //! module takes in all of the parent's names.
 
 use starlink_ast::grf::{
-    Grf, GrfAttr, GrfCap, GrfPrimitive, Justification, SvgGrf as AstSvgGrf, TextBox,
+    Grf, Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification, SvgGrf as AstSvgGrf, TextBox,
+    TextBox3d,
 };
 use starlink_ast::plot::{Draw, Plot as AstPlot};
+use starlink_ast::plot3d::{Draw3d, Plot3D as AstPlot3D};
 
 use super::*;
-use crate::grf::{attr_name, cap_name, just_code, pair, prim_name, text_box};
+use crate::grf::{attr_name, cap_name, just_code, pair, prim_name, text_box, text_box3d};
 
 #[wasm_bindgen(typescript_custom_section)]
 const PLOT_TYPES: &'static str = r#"
@@ -69,6 +71,42 @@ export interface Grf {
   beginBuffer?(): void;
   /** Draws what has been held back. */
   endBuffer?(): void;
+  /** Makes everything drawn so far visible. */
+  flush?(): void;
+}
+/**
+ * The box 3-D text occupies, in graphics coordinates: its corners as
+ * `TextBox`'s are, and the left end of its baseline.
+ */
+export interface TextBox3D {
+  x: [number, number, number, number];
+  y: [number, number, number, number];
+  z: [number, number, number, number];
+  baseline: [number, number, number];
+}
+/**
+ * A 3-D graphics backend: what a Plot3D draws through, called with the
+ * backend as `this`. Coordinates are 3-D graphics coordinates, single
+ * precision, the same units on every axis. Text and markers lie in a plane:
+ * `norm` is its normal, pointing to the side the text is read from, and the
+ * text's up direction is the projection of `up` onto it, its baseline along
+ * up × norm.
+ */
+export interface Grf3D {
+  /** Draws a polyline through the points. */
+  line(x: Float32Array, y: Float32Array, z: Float32Array): void;
+  /** Draws a marker of the backend's type `type` at each point, in the plane normal to `norm`. */
+  mark(x: Float32Array, y: Float32Array, z: Float32Array, type: number, norm: [number, number, number]): void;
+  /** Draws `text` with its reference point at `ref`, justified there by `just`. */
+  text(text: string, ref: [number, number, number], just: Justification, up: [number, number, number], norm: [number, number, number]): void;
+  /** The box `text` would occupy, drawn as `text` would draw it. */
+  textExtent(text: string, ref: [number, number, number], just: Justification, up: [number, number, number], norm: [number, number, number]): TextBox3D;
+  /** The height of text in graphics coordinates. */
+  charHeight(): number;
+  /** The value of a graphics attribute before the call; sets it unless `value` is undefined. */
+  attr(attr: GrfAttr, value: number | undefined, prim: GrfPrimitive): number;
+  /** Whether the backend has a capability. */
+  cap(cap: GrfCap, value: number): boolean;
   /** Makes everything drawn so far visible. */
   flush?(): void;
 }
@@ -151,27 +189,28 @@ fn f32_array(values: &[f32]) -> JsValue {
     Float32Array::from(values).into()
 }
 
-/// A JavaScript object called as a Plot's graphics backend: one call per
-/// method, with the object as `this`.
+/// A JavaScript object called as a graphics backend: one call per method,
+/// with the object as `this`.
 ///
 /// What a method throws, or a `TypeError` for a value it returns of the
 /// wrong shape, is kept in the shared cell, the first only, for the drawing
 /// method to throw once the library returns; the library is given an
 /// internal error, which stops the drawing as a Rust backend's error does.
-pub(super) struct JsGrf {
+struct JsBackend {
     object: JsValue,
     thrown: Rc<RefCell<Option<JsValue>>>,
 }
 
-impl JsGrf {
-    /// The backend `object`, which must have every required method; the
-    /// first missing is a `TypeError` naming it.
-    pub(super) fn new(
+impl JsBackend {
+    /// The backend `object`, which must have each of `methods`; the first
+    /// missing is a `TypeError` naming it.
+    fn new(
         object: &JsValue,
         thrown: Rc<RefCell<Option<JsValue>>>,
-    ) -> Result<JsGrf, JsValue> {
-        check_methods(object, "grf", &GRF_METHODS)?;
-        Ok(JsGrf {
+        methods: &[&str],
+    ) -> Result<JsBackend, JsValue> {
+        check_methods(object, "grf", methods)?;
+        Ok(JsBackend {
             object: object.clone(),
             thrown,
         })
@@ -214,11 +253,67 @@ impl JsGrf {
         Ok(())
     }
 
+    /// The numbers the property `key` of `value` holds, or none.
+    fn property_numbers(value: &JsValue, key: &str) -> Vec<f64> {
+        Reflect::get(value, &JsValue::from_str(key))
+            .ok()
+            .and_then(|value| js_numbers(&value))
+            .unwrap_or_default()
+    }
+
+    /// The `attr` method, the same in two and three dimensions.
+    fn attr(&self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64> {
+        let value = value.map_or(JsValue::UNDEFINED, JsValue::from);
+        let returned = self.call(
+            "attr",
+            &[
+                JsValue::from_str(attr_name(attr)),
+                value,
+                JsValue::from_str(prim_name(prim)),
+            ],
+        )?;
+        returned.as_f64().ok_or_else(|| {
+            self.fail(type_error(
+                "attr must return a number, the value before the call".to_string(),
+            ))
+        })
+    }
+
+    /// The `cap` method, the same in two and three dimensions: what it
+    /// throws is kept, and the library told the backend lacks the
+    /// capability, since `cap` cannot fail.
+    fn cap(&self, cap: GrfCap, value: i32) -> bool {
+        let Ok(returned) = self.call(
+            "cap",
+            &[JsValue::from_str(cap_name(cap)), JsValue::from(value)],
+        ) else {
+            return false;
+        };
+        returned.as_bool().unwrap_or_else(|| {
+            self.fail(type_error("cap must return a boolean".to_string()));
+            false
+        })
+    }
+}
+
+/// A JavaScript object called as a Plot's graphics backend, the `Grf`
+/// interface.
+pub(super) struct JsGrf(JsBackend);
+
+impl JsGrf {
+    /// The backend `object`, which must have every required method of `Grf`.
+    pub(super) fn new(
+        object: &JsValue,
+        thrown: Rc<RefCell<Option<JsValue>>>,
+    ) -> Result<JsGrf, JsValue> {
+        Ok(JsGrf(JsBackend::new(object, thrown, &GRF_METHODS)?))
+    }
+
     /// Call the method `name`, which returns two numbers.
     fn call_pair(&self, name: &str) -> AstResult<[f32; 2]> {
-        let returned = self.call(name, &[])?;
+        let returned = self.0.call(name, &[])?;
         let values = js_numbers(&returned).unwrap_or_default();
-        pair(&values, name).map_err(|fault| self.wrong_shape(fault))
+        pair(&values, name).map_err(|fault| self.0.wrong_shape(fault))
     }
 
     /// The arguments of `text` and `textExtent`.
@@ -236,12 +331,13 @@ impl JsGrf {
 
 impl Grf for JsGrf {
     fn line(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
-        self.call("line", &[f32_array(x), f32_array(y)])?;
+        self.0.call("line", &[f32_array(x), f32_array(y)])?;
         Ok(())
     }
 
     fn mark(&mut self, x: &[f32], y: &[f32], marker: i32) -> AstResult<()> {
-        self.call("mark", &[f32_array(x), f32_array(y), JsValue::from(marker)])?;
+        self.0
+            .call("mark", &[f32_array(x), f32_array(y), JsValue::from(marker)])?;
         Ok(())
     }
 
@@ -253,7 +349,8 @@ impl Grf for JsGrf {
         just: Justification,
         up: [f32; 2],
     ) -> AstResult<()> {
-        self.call("text", &Self::text_args(text, x, y, just, up))?;
+        self.0
+            .call("text", &Self::text_args(text, x, y, just, up))?;
         Ok(())
     }
 
@@ -265,14 +362,14 @@ impl Grf for JsGrf {
         just: Justification,
         up: [f32; 2],
     ) -> AstResult<TextBox> {
-        let returned = self.call("textExtent", &Self::text_args(text, x, y, just, up))?;
-        let corners = |key: &str| {
-            Reflect::get(&returned, &JsValue::from_str(key))
-                .ok()
-                .and_then(|value| js_numbers(&value))
-                .unwrap_or_default()
-        };
-        text_box(&corners("x"), &corners("y")).map_err(|fault| self.wrong_shape(fault))
+        let returned = self
+            .0
+            .call("textExtent", &Self::text_args(text, x, y, just, up))?;
+        text_box(
+            &JsBackend::property_numbers(&returned, "x"),
+            &JsBackend::property_numbers(&returned, "y"),
+        )
+        .map_err(|fault| self.0.wrong_shape(fault))
     }
 
     fn char_height(&mut self) -> AstResult<[f32; 2]> {
@@ -284,49 +381,166 @@ impl Grf for JsGrf {
     }
 
     fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64> {
-        let value = value.map_or(JsValue::UNDEFINED, JsValue::from);
-        let returned = self.call(
-            "attr",
-            &[
-                JsValue::from_str(attr_name(attr)),
-                value,
-                JsValue::from_str(prim_name(prim)),
-            ],
-        )?;
-        returned.as_f64().ok_or_else(|| {
-            self.fail(type_error(
-                "attr must return a number, the value before the call".to_string(),
-            ))
-        })
+        self.0.attr(attr, value, prim)
     }
 
     fn cap(&mut self, cap: GrfCap, value: i32) -> bool {
-        let Ok(returned) = self.call(
-            "cap",
-            &[JsValue::from_str(cap_name(cap)), JsValue::from(value)],
-        ) else {
-            return false;
-        };
-        returned.as_bool().unwrap_or_else(|| {
-            self.fail(type_error("cap must return a boolean".to_string()));
-            false
-        })
+        self.0.cap(cap, value)
     }
 
     fn fill_polygon(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
-        self.call_optional("fillPolygon", &[f32_array(x), f32_array(y)])
+        self.0
+            .call_optional("fillPolygon", &[f32_array(x), f32_array(y)])
     }
 
     fn begin_buffer(&mut self) -> AstResult<()> {
-        self.call_optional("beginBuffer", &[])
+        self.0.call_optional("beginBuffer", &[])
     }
 
     fn end_buffer(&mut self) -> AstResult<()> {
-        self.call_optional("endBuffer", &[])
+        self.0.call_optional("endBuffer", &[])
     }
 
     fn flush(&mut self) -> AstResult<()> {
-        self.call_optional("flush", &[])
+        self.0.call_optional("flush", &[])
+    }
+}
+
+/// The methods a 3-D graphics backend must have.
+const GRF3D_METHODS: [&str; 7] = [
+    "line",
+    "mark",
+    "text",
+    "textExtent",
+    "charHeight",
+    "attr",
+    "cap",
+];
+
+/// Three numbers as a new array.
+fn triple(values: [f32; 3]) -> JsValue {
+    values
+        .iter()
+        .map(|&v| JsValue::from(f64::from(v)))
+        .collect::<Array>()
+        .into()
+}
+
+/// A JavaScript object called as a Plot3D's graphics backend, the `Grf3D`
+/// interface.
+pub(super) struct JsGrf3d(JsBackend);
+
+impl JsGrf3d {
+    /// The backend `object`, which must have every required method of
+    /// `Grf3D`.
+    pub(super) fn new(
+        object: &JsValue,
+        thrown: Rc<RefCell<Option<JsValue>>>,
+    ) -> Result<JsGrf3d, JsValue> {
+        Ok(JsGrf3d(JsBackend::new(object, thrown, &GRF3D_METHODS)?))
+    }
+
+    /// The arguments of `text` and `textExtent`.
+    fn text_args(
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> [JsValue; 5] {
+        [
+            JsValue::from_str(text),
+            triple(reference),
+            JsValue::from(just_code(just)),
+            triple(up),
+            triple(norm),
+        ]
+    }
+}
+
+impl Grf3d for JsGrf3d {
+    fn line(&mut self, x: &[f32], y: &[f32], z: &[f32]) -> AstResult<()> {
+        self.0
+            .call("line", &[f32_array(x), f32_array(y), f32_array(z)])?;
+        Ok(())
+    }
+
+    fn mark(
+        &mut self,
+        x: &[f32],
+        y: &[f32],
+        z: &[f32],
+        marker: i32,
+        norm: [f32; 3],
+    ) -> AstResult<()> {
+        self.0.call(
+            "mark",
+            &[
+                f32_array(x),
+                f32_array(y),
+                f32_array(z),
+                JsValue::from(marker),
+                triple(norm),
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn text(
+        &mut self,
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<()> {
+        self.0
+            .call("text", &Self::text_args(text, reference, just, up, norm))?;
+        Ok(())
+    }
+
+    fn text_extent(
+        &mut self,
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<TextBox3d> {
+        let returned = self.0.call(
+            "textExtent",
+            &Self::text_args(text, reference, just, up, norm),
+        )?;
+        text_box3d(
+            &JsBackend::property_numbers(&returned, "x"),
+            &JsBackend::property_numbers(&returned, "y"),
+            &JsBackend::property_numbers(&returned, "z"),
+            &JsBackend::property_numbers(&returned, "baseline"),
+        )
+        .map_err(|fault| self.0.wrong_shape(fault))
+    }
+
+    fn char_height(&mut self) -> AstResult<f32> {
+        let returned = self.0.call("charHeight", &[])?;
+        match returned.as_f64() {
+            Some(height) => Ok(height as f32),
+            None => Err(self.0.fail(type_error(
+                "charHeight must return a number, the height of text in world coordinates"
+                    .to_string(),
+            ))),
+        }
+    }
+
+    fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64> {
+        self.0.attr(attr, value, prim)
+    }
+
+    fn cap(&mut self, cap: GrfCap, value: i32) -> bool {
+        self.0.cap(cap, value)
+    }
+
+    fn flush(&mut self) -> AstResult<()> {
+        self.0.call_optional("flush", &[])
     }
 }
 
@@ -592,7 +806,7 @@ impl Plot {
         #[wasm_bindgen(unchecked_param_type = "Grf | SvgGrf")] grf: JsValue,
         points: Vec<Float64Array>,
     ) -> Result<(), JsValue> {
-        let positions = self.positions(&points)?;
+        let positions = positions_arg(&points, self.current_naxes())?;
         with_grf(&grf, |grf| self.inner.draw_poly_curve(grf, &positions))
     }
 
@@ -604,7 +818,7 @@ impl Plot {
         points: Vec<Float64Array>,
         #[wasm_bindgen(js_name = "type")] marker: f64,
     ) -> Result<(), JsValue> {
-        let positions = self.positions(&points)?;
+        let positions = positions_arg(&points, self.current_naxes())?;
         let marker = whole::to_i32(marker, "type")?;
         with_grf(&grf, |grf| self.inner.draw_mark(grf, &positions, marker))
     }
@@ -670,24 +884,157 @@ impl Plot {
     }
 }
 
-impl Plot {
-    /// Positions given one `Float64Array` per axis of the current Frame.
-    fn positions(
-        &self,
-        arrays: &[Float64Array],
-    ) -> Result<starlink_ast::coords::PointSet, JsValue> {
-        float64_arrays(arrays, "points array")?;
-        let columns: Vec<Vec<f64>> = arrays.iter().map(Float64Array::to_vec).collect();
-        let columns: Vec<&[f64]> = columns.iter().map(Vec::as_slice).collect();
-        Ok(crate::plot::positions(
-            &columns,
-            self.current_naxes(),
-            "points",
-        )?)
-    }
+/// Positions given one `Float64Array` per axis of a current Frame of
+/// `naxes` axes.
+fn positions_arg(
+    arrays: &[Float64Array],
+    naxes: usize,
+) -> Result<starlink_ast::coords::PointSet, JsValue> {
+    float64_arrays(arrays, "points array")?;
+    let columns: Vec<Vec<f64>> = arrays.iter().map(Float64Array::to_vec).collect();
+    let columns: Vec<&[f64]> = columns.iter().map(Vec::as_slice).collect();
+    Ok(crate::plot::positions(&columns, naxes, "points")?)
 }
 
 attribute_methods!(Plot, without get);
 frame_methods!(Plot);
 mapping_methods!(Plot);
 frameset_methods!(Plot);
+
+// ------------------------------------------------------------------------
+// Plot3D
+// ------------------------------------------------------------------------
+
+/// Draw with `grf`, an object with the methods of the `Grf3D` interface,
+/// called as a JavaScript backend; what it threw, or a `TypeError` for a
+/// value it returned, is thrown in place of the library's error.
+fn with_grf3d<T>(
+    grf: &JsValue,
+    draw: impl FnOnce(&mut dyn Grf3d) -> AstResult<T>,
+) -> Result<T, JsValue> {
+    let thrown = Rc::new(RefCell::new(None));
+    let mut backend = JsGrf3d::new(grf, Rc::clone(&thrown))?;
+    let result = draw(&mut backend);
+    if let Some(value) = thrown.borrow_mut().take() {
+        return Err(value);
+    }
+    lib(result)
+}
+
+/// A FrameSet that draws in three dimensions: the coordinate grid of a cube,
+/// with tick marks and labels on its faces, through the 3-D backend each
+/// drawing method is given. Its base Frame is the 3-D graphics coordinates.
+#[wasm_bindgen]
+pub struct Plot3D {
+    pub(super) inner: AstPlot3D,
+}
+
+impl Plot3D {
+    fn frame_view(&self) -> &dyn AstFrame {
+        &self.inner
+    }
+
+    fn frame_view_mut(&mut self) -> &mut dyn AstFrame {
+        &mut self.inner
+    }
+
+    fn mapping_view(&self) -> &dyn AstMapping {
+        &self.inner
+    }
+
+    fn mapping_view_mut(&mut self) -> &mut dyn AstMapping {
+        &mut self.inner
+    }
+
+    fn attribute_target(&mut self) -> &mut AstPlot3D {
+        &mut self.inner
+    }
+
+    fn attribute_view(&self) -> &AstPlot3D {
+        &self.inner
+    }
+
+    /// The number of axes of the current Frame, in which positions are given.
+    fn current_naxes(&self) -> usize {
+        AstFrame::naxes(&self.inner)
+    }
+}
+
+#[wasm_bindgen]
+impl Plot3D {
+    /// A Plot3D of a copy of `frame`, a Frame, FrameSet, Plot or Plot3D,
+    /// drawing in `graphbox`, `[x1, y1, z1, x2, y2, z2]` in graphics
+    /// coordinates, onto which the box `basebox` of the base Frame maps;
+    /// `options` are applied as `set` applies them.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        #[wasm_bindgen(unchecked_param_type = "FrameLike")] frame: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] graphbox: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] basebox: &[f64],
+        options: Option<String>,
+    ) -> Result<Plot3D, JsValue> {
+        let frame = frame_arg(&frame, "frame")?;
+        Ok(Plot3D {
+            inner: crate::plot::new_plot3d(
+                frame.as_ref(),
+                graphbox,
+                basebox,
+                super::options(&options),
+            )?,
+        })
+    }
+
+    /// Draws a grid of coordinate lines on the faces of the cube, with tick
+    /// marks, labels and a title, as the Plot3D's attributes say.
+    pub fn grid(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Grf3D")] grf: JsValue,
+    ) -> Result<(), JsValue> {
+        with_grf3d(&grf, |grf| self.inner.draw_grid(grf))
+    }
+
+    /// Draws the boundary of the region of valid coordinates on the faces of
+    /// the cube; whether any of it lies inside the graphics box.
+    pub fn border(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Grf3D")] grf: JsValue,
+    ) -> Result<bool, JsValue> {
+        with_grf3d(&grf, |grf| self.inner.draw_border(grf))
+    }
+
+    /// Draws `text` at `pos` in the current Frame, in the plane normal to the
+    /// Plot3D's `Norm` vector, reading at right angles to the up vector `up`
+    /// in graphics coordinates, justified by `just`.
+    pub fn text(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Grf3D")] grf: JsValue,
+        text: &str,
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pos: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] up: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "Justification")] just: &str,
+    ) -> Result<(), JsValue> {
+        points::check_point(pos, self.current_naxes(), "pos")?;
+        let up = crate::plot::up_vector(up)?;
+        let just = crate::plot::justification(just)?;
+        with_grf3d(&grf, |grf| self.inner.draw_text(grf, text, pos, up, just))
+    }
+
+    /// Draws a marker of the backend's type `type` at each position, one
+    /// array per axis of the current Frame, in the plane normal to the
+    /// Plot3D's `Norm` vector.
+    pub fn mark(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Grf3D")] grf: JsValue,
+        points: Vec<Float64Array>,
+        #[wasm_bindgen(js_name = "type")] marker: f64,
+    ) -> Result<(), JsValue> {
+        let positions = positions_arg(&points, self.current_naxes())?;
+        let marker = whole::to_i32(marker, "type")?;
+        with_grf3d(&grf, |grf| self.inner.draw_mark(grf, &positions, marker))
+    }
+}
+
+attribute_methods!(Plot3D);
+frame_methods!(Plot3D);
+mapping_methods!(Plot3D);
+frameset_methods!(Plot3D);

@@ -5,7 +5,7 @@
 //! capability names it is called with, the two-character justification
 //! codes, and the values it returns checked and converted to the library's.
 
-use starlink_ast::grf::{GrfAttr, GrfCap, GrfPrimitive, Justification, TextBox};
+use starlink_ast::grf::{GrfAttr, GrfCap, GrfPrimitive, Justification, TextBox, TextBox3d};
 
 use crate::fault::{Fault, Outcome};
 
@@ -63,6 +63,29 @@ pub fn text_box(x: &[f64], y: &[f64]) -> Outcome<TextBox> {
             "textExtent must return {{ x, y }} with four numbers in each, not {} and {}",
             x.len(),
             y.len()
+        ))),
+    }
+}
+
+/// The corners and baseline a 3-D backend's `textExtent` returned, as the
+/// library's box.
+///
+/// Each of `x`, `y` and `z` must hold four numbers and `baseline` three; any
+/// number is taken, as [`text_box`] takes them.
+pub fn text_box3d(x: &[f64], y: &[f64], z: &[f64], baseline: &[f64]) -> Outcome<TextBox3d> {
+    fn numbers<const N: usize>(values: &[f64]) -> Option<[f32; N]> {
+        let values: &[f64; N] = values.try_into().ok()?;
+        Some(values.map(|v| v as f32))
+    }
+    match (numbers(x), numbers(y), numbers(z), numbers(baseline)) {
+        (Some(x), Some(y), Some(z), Some(baseline)) => Ok(TextBox3d { x, y, z, baseline }),
+        _ => Err(Fault::Type(format!(
+            "textExtent must return {{ x, y, z, baseline }} with four numbers in each of x, y \
+             and z and three in baseline, not {}, {}, {} and {}",
+            x.len(),
+            y.len(),
+            z.len(),
+            baseline.len()
         ))),
     }
 }

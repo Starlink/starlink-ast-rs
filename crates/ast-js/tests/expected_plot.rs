@@ -8,7 +8,9 @@
 //! drawn twice: to SVG through the default `SvgGrf`, written to
 //! `js/test/expected/plot/aitoff.svg`, and through `Recording`, the model of
 //! text that `js/test/recording.mjs` computes alike, whose calls are written
-//! to `aitoff.calls.json`, one call a line.
+//! to `aitoff.calls.json`, one call a line. The grid of a sky and spectral
+//! cube is drawn through `Recording3d`, the 3-D model, to
+//! `cube.calls3d.json`.
 //!
 //! This test recomputes each file and fails when the committed one differs;
 //! `AST_JS_REGENERATE=1` rewrites them instead.
@@ -19,18 +21,25 @@ use std::path::{Path, PathBuf};
 use ast_js::fits::{new_fitschan, put_card_array, read};
 use ast_js::grf::{attr_name, cap_name, just_code, prim_name};
 use ast_js::objects::Wrapped;
-use ast_js::plot::new_plot;
+use ast_js::plot::{new_plot, new_plot3d};
 use serde_json::{Value, json};
 use starlink_ast::error::AstResult;
+use starlink_ast::frames::FrameSet;
 use starlink_ast::grf::{
-    Grf, GrfAttr, GrfCap, GrfPrimitive, Justification, SvgGrf, SvgOptions, TextBox,
+    Grf, Grf3d, GrfAttr, GrfCap, GrfPrimitive, Justification, SvgGrf, SvgOptions, TextBox,
+    TextBox3d,
 };
 use starlink_ast::plot::{Draw, Plot};
+use starlink_ast::plot3d::{Draw3d, Plot3D};
 
 const AITOFF: &str = "crates/starlink-ast/tests/fixtures/wcsconv/inputs/aitoff.head";
 const GRAPHBOX: [f64; 4] = [0.1, 0.1, 0.9, 0.9];
 const BASEBOX: [f64; 4] = [10.0, -10.0, 300.0, 280.0];
 const SETTINGS: &str = "Grid=1,tickall=0,border=1,tol=0.001";
+
+const CUBE: &str = "crates/starlink-ast/tests/fixtures/wcsconv/inputs/skyspec3d.head";
+const GRAPHBOX3: [f64; 6] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+const BASEBOX3: [f64; 6] = [0.5, 0.5, 0.5, 100.5, 100.5, 100.5];
 
 /// The height of a character at text size 1, in graphics coordinates.
 const CHAR: f64 = 0.02;
@@ -39,17 +48,32 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The Plot of the aitoff case, read and made as the Node test makes it.
-fn aitoff_plot() -> Plot {
-    let text = std::fs::read_to_string(repo_root().join(AITOFF)).unwrap();
+/// The FrameSet a header fixture describes, read as the Node tests read it.
+fn header_frameset(path: &str) -> Box<FrameSet> {
+    let text = std::fs::read_to_string(repo_root().join(path)).unwrap();
     let mut chan = new_fitschan("").unwrap();
     let lines: Vec<String> = text.lines().map(str::to_string).collect();
     put_card_array(&mut chan, &lines).unwrap();
-    let frameset = match read(&mut chan).unwrap() {
+    match read(&mut chan).unwrap() {
         Some(Wrapped::FrameSet(frameset)) => frameset,
-        other => panic!("{AITOFF}: expected a FrameSet, read {other:?}"),
-    };
-    new_plot(frameset.as_ref(), &GRAPHBOX, &BASEBOX, SETTINGS).unwrap()
+        other => panic!("{path}: expected a FrameSet, read {other:?}"),
+    }
+}
+
+/// The Plot of the aitoff case, made as the Node test makes it.
+fn aitoff_plot() -> Plot {
+    new_plot(
+        header_frameset(AITOFF).as_ref(),
+        &GRAPHBOX,
+        &BASEBOX,
+        SETTINGS,
+    )
+    .unwrap()
+}
+
+/// The cube's Plot3D, made as the Node test makes it.
+fn cube_plot3d() -> Plot3D {
+    new_plot3d(header_frameset(CUBE).as_ref(), &GRAPHBOX3, &BASEBOX3, "").unwrap()
 }
 
 /// The box of `n` characters as `textBox` in `js/test/recording.mjs` makes
@@ -84,24 +108,127 @@ fn text_box(n: f64, size: f64, x: f64, y: f64, just: &str, upx: f64, upy: f64) -
     }
 }
 
-/// The recording backend of `js/test/recording.mjs`.
+/// The box of `n` characters in 3-D as `textBox3d` in
+/// `js/test/recording.mjs` makes it, in the same order of operations.
+fn text_box3d(
+    n: f64,
+    size: f64,
+    reference: [f64; 3],
+    just: &str,
+    up: [f64; 3],
+    norm: [f64; 3],
+) -> TextBox3d {
+    let w = 0.6 * CHAR * size * n;
+    let h = CHAR * size;
+    let nlen = (norm[0] * norm[0] + norm[1] * norm[1] + norm[2] * norm[2]).sqrt();
+    let nx = norm[0] / nlen;
+    let ny = norm[1] / nlen;
+    let nz = norm[2] / nlen;
+    let d = up[0] * nx + up[1] * ny + up[2] * nz;
+    let px = up[0] - d * nx;
+    let py = up[1] - d * ny;
+    let pz = up[2] - d * nz;
+    let plen = (px * px + py * py + pz * pz).sqrt();
+    let ux = px / plen;
+    let uy = py / plen;
+    let uz = pz / plen;
+    let rx = uy * nz - uz * ny;
+    let ry = uz * nx - ux * nz;
+    let rz = ux * ny - uy * nx;
+    let just = just.as_bytes();
+    let hoff = match just[1] {
+        b'L' => 0.0,
+        b'C' => -w / 2.0,
+        _ => -w,
+    };
+    let voff = match just[0] {
+        b'C' => -h / 2.0,
+        b'T' => -h,
+        _ => 0.0,
+    };
+    let bx = reference[0] + hoff * rx + voff * ux;
+    let by = reference[1] + hoff * ry + voff * uy;
+    let bz = reference[2] + hoff * rz + voff * uz;
+    let xs = [bx, bx + w * rx, bx + w * rx + h * ux, bx + h * ux];
+    let ys = [by, by + w * ry, by + w * ry + h * uy, by + h * uy];
+    let zs = [bz, bz + w * rz, bz + w * rz + h * uz, bz + h * uz];
+    TextBox3d {
+        x: xs.map(|v| v as f32),
+        y: ys.map(|v| v as f32),
+        z: zs.map(|v| v as f32),
+        baseline: [bx, by, bz].map(|v| v as f32),
+    }
+}
+
+/// What the recording backends of `js/test/recording.mjs` share: the calls,
+/// the attributes, and the answers to `attr` and `cap`.
 #[derive(Default)]
-struct Recording {
+struct Recorder {
     calls: Vec<Value>,
     attributes: HashMap<(GrfAttr, GrfPrimitive), f64>,
 }
 
-fn points(values: &[f32]) -> Value {
-    Value::Array(values.iter().map(|&v| json!(f64::from(v))).collect())
-}
-
-impl Recording {
+impl Recorder {
     fn record(&mut self, name: &str, args: Vec<Value>) {
         let mut call = vec![json!(name)];
         call.extend(args);
         self.calls.push(Value::Array(call));
     }
 
+    /// The text size the model lays text out at.
+    fn text_size(&self) -> f64 {
+        self.attributes
+            .get(&(GrfAttr::Size, GrfPrimitive::Text))
+            .copied()
+            .unwrap_or(1.0)
+    }
+
+    fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> f64 {
+        self.record(
+            "attr",
+            vec![
+                json!(attr_name(attr)),
+                value.map_or(Value::Null, |v| json!(v)),
+                json!(prim_name(prim)),
+            ],
+        );
+        let old = self.attributes.get(&(attr, prim)).copied().unwrap_or(1.0);
+        if let Some(value) = value {
+            self.attributes.insert((attr, prim), value);
+        }
+        old
+    }
+
+    fn cap(&mut self, cap: GrfCap, value: i32) -> bool {
+        self.record("cap", vec![json!(cap_name(cap)), json!(value)]);
+        matches!(cap, GrfCap::MJust | GrfCap::Scales)
+    }
+
+    /// The calls as the expected file holds them: JSON, one call a line.
+    fn calls_file(&self) -> String {
+        let lines: Vec<String> = self
+            .calls
+            .iter()
+            .map(|call| serde_json::to_string(call).unwrap())
+            .collect();
+        format!("[\n{}\n]\n", lines.join(",\n"))
+    }
+}
+
+/// The 2-D recording backend of `js/test/recording.mjs`.
+#[derive(Default)]
+struct Recording(Recorder);
+
+fn points(values: &[f32]) -> Value {
+    Value::Array(values.iter().map(|&v| json!(f64::from(v))).collect())
+}
+
+/// Three numbers as the JavaScript backend receives them.
+fn triple(values: [f32; 3]) -> Value {
+    points(&values)
+}
+
+impl Recording {
     fn text_args(text: &str, x: f32, y: f32, just: Justification, up: [f32; 2]) -> Vec<Value> {
         vec![
             json!(text),
@@ -116,12 +243,13 @@ impl Recording {
 
 impl Grf for Recording {
     fn line(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
-        self.record("line", vec![points(x), points(y)]);
+        self.0.record("line", vec![points(x), points(y)]);
         Ok(())
     }
 
     fn mark(&mut self, x: &[f32], y: &[f32], marker: i32) -> AstResult<()> {
-        self.record("mark", vec![points(x), points(y), json!(marker)]);
+        self.0
+            .record("mark", vec![points(x), points(y), json!(marker)]);
         Ok(())
     }
 
@@ -133,7 +261,7 @@ impl Grf for Recording {
         just: Justification,
         up: [f32; 2],
     ) -> AstResult<()> {
-        self.record("text", Self::text_args(text, x, y, just, up));
+        self.0.record("text", Self::text_args(text, x, y, just, up));
         Ok(())
     }
 
@@ -145,12 +273,9 @@ impl Grf for Recording {
         just: Justification,
         up: [f32; 2],
     ) -> AstResult<TextBox> {
-        self.record("textExtent", Self::text_args(text, x, y, just, up));
-        let size = self
-            .attributes
-            .get(&(GrfAttr::Size, GrfPrimitive::Text))
-            .copied()
-            .unwrap_or(1.0);
+        self.0
+            .record("textExtent", Self::text_args(text, x, y, just, up));
+        let size = self.0.text_size();
         // JavaScript's length counts UTF-16 code units.
         let n = text.encode_utf16().count() as f64;
         Ok(text_box(
@@ -165,53 +290,139 @@ impl Grf for Recording {
     }
 
     fn char_height(&mut self) -> AstResult<[f32; 2]> {
-        self.record("charHeight", vec![]);
+        self.0.record("charHeight", vec![]);
         Ok([CHAR as f32, CHAR as f32])
     }
 
     fn scales(&mut self) -> AstResult<[f32; 2]> {
-        self.record("scales", vec![]);
+        self.0.record("scales", vec![]);
         Ok([1.0, 1.0])
     }
 
     fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64> {
-        self.record(
-            "attr",
-            vec![
-                json!(attr_name(attr)),
-                value.map_or(Value::Null, |v| json!(v)),
-                json!(prim_name(prim)),
-            ],
-        );
-        let old = self.attributes.get(&(attr, prim)).copied().unwrap_or(1.0);
-        if let Some(value) = value {
-            self.attributes.insert((attr, prim), value);
-        }
-        Ok(old)
+        Ok(self.0.attr(attr, value, prim))
     }
 
     fn cap(&mut self, cap: GrfCap, value: i32) -> bool {
-        self.record("cap", vec![json!(cap_name(cap)), json!(value)]);
-        matches!(cap, GrfCap::MJust | GrfCap::Scales)
+        self.0.cap(cap, value)
     }
 
     fn fill_polygon(&mut self, x: &[f32], y: &[f32]) -> AstResult<()> {
-        self.record("fillPolygon", vec![points(x), points(y)]);
+        self.0.record("fillPolygon", vec![points(x), points(y)]);
         Ok(())
     }
 
     fn begin_buffer(&mut self) -> AstResult<()> {
-        self.record("beginBuffer", vec![]);
+        self.0.record("beginBuffer", vec![]);
         Ok(())
     }
 
     fn end_buffer(&mut self) -> AstResult<()> {
-        self.record("endBuffer", vec![]);
+        self.0.record("endBuffer", vec![]);
         Ok(())
     }
 
     fn flush(&mut self) -> AstResult<()> {
-        self.record("flush", vec![]);
+        self.0.record("flush", vec![]);
+        Ok(())
+    }
+}
+
+/// The 3-D recording backend of `js/test/recording.mjs`.
+#[derive(Default)]
+struct Recording3d(Recorder);
+
+impl Recording3d {
+    fn text_args(
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> Vec<Value> {
+        vec![
+            json!(text),
+            triple(reference),
+            json!(just_code(just)),
+            triple(up),
+            triple(norm),
+        ]
+    }
+}
+
+impl Grf3d for Recording3d {
+    fn line(&mut self, x: &[f32], y: &[f32], z: &[f32]) -> AstResult<()> {
+        self.0.record("line", vec![points(x), points(y), points(z)]);
+        Ok(())
+    }
+
+    fn mark(
+        &mut self,
+        x: &[f32],
+        y: &[f32],
+        z: &[f32],
+        marker: i32,
+        norm: [f32; 3],
+    ) -> AstResult<()> {
+        self.0.record(
+            "mark",
+            vec![points(x), points(y), points(z), json!(marker), triple(norm)],
+        );
+        Ok(())
+    }
+
+    fn text(
+        &mut self,
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<()> {
+        self.0
+            .record("text", Self::text_args(text, reference, just, up, norm));
+        Ok(())
+    }
+
+    fn text_extent(
+        &mut self,
+        text: &str,
+        reference: [f32; 3],
+        just: Justification,
+        up: [f32; 3],
+        norm: [f32; 3],
+    ) -> AstResult<TextBox3d> {
+        self.0.record(
+            "textExtent",
+            Self::text_args(text, reference, just, up, norm),
+        );
+        // JavaScript's length counts UTF-16 code units.
+        let n = text.encode_utf16().count() as f64;
+        Ok(text_box3d(
+            n,
+            self.0.text_size(),
+            reference.map(f64::from),
+            &just_code(just),
+            up.map(f64::from),
+            norm.map(f64::from),
+        ))
+    }
+
+    fn char_height(&mut self) -> AstResult<f32> {
+        self.0.record("charHeight", vec![]);
+        Ok(CHAR as f32)
+    }
+
+    fn attr(&mut self, attr: GrfAttr, value: Option<f64>, prim: GrfPrimitive) -> AstResult<f64> {
+        Ok(self.0.attr(attr, value, prim))
+    }
+
+    fn cap(&mut self, cap: GrfCap, value: i32) -> bool {
+        self.0.cap(cap, value)
+    }
+
+    fn flush(&mut self) -> AstResult<()> {
+        self.0.record("flush", vec![]);
         Ok(())
     }
 }
@@ -224,14 +435,15 @@ fn computed() -> Vec<(&'static str, String)> {
 
     let mut recording = Recording::default();
     aitoff_plot().draw_grid(&mut recording).unwrap();
-    let lines: Vec<String> = recording
-        .calls
-        .iter()
-        .map(|call| serde_json::to_string(call).unwrap())
-        .collect();
-    let calls = format!("[\n{}\n]\n", lines.join(",\n"));
 
-    vec![("aitoff.svg", svg), ("aitoff.calls.json", calls)]
+    let mut recording3d = Recording3d::default();
+    cube_plot3d().draw_grid(&mut recording3d).unwrap();
+
+    vec![
+        ("aitoff.svg", svg),
+        ("aitoff.calls.json", recording.0.calls_file()),
+        ("cube.calls3d.json", recording3d.0.calls_file()),
+    ]
 }
 
 #[test]
