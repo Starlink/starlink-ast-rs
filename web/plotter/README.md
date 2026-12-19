@@ -24,7 +24,8 @@ The page is one file holding the HTML, the CSS, the JavaScript, the Worker's scr
 - `worker.js`: the drawing Worker, an ES module importing from `starlink-ast`; the page makes its Worker from the bundled script's text and sends it the compiled module, so nothing is fetched.
 - `plotter.js`: filling the inputs from an example, redrawing 400 ms after the last edit, and showing each output or the error that replaced it.
   It draws in a Worker (`worker.js`), so the page stays responsive: an edit stops a draw still running, and a draw that takes longer than 20 s is stopped and reported (a very small `Tol` or a very large `MinTick` can make a grid take minutes, in the C library too).
-  For a 3-D grid it also shows the camera controls and asks the Worker to project the grid again as they change, or, in WebGL, turns the WebGL view.
+  A switch above the grid shows it in SVG, in Canvas or, for a 3-D grid, in WebGL, keeping each view drawn so that flicking between them is instant.
+  For a 3-D grid it also shows the camera controls and asks the Worker to draw the grid again as they change, or, in WebGL, turns the WebGL view.
 - `webgl_grf3d.js`: `CollectingGrf3D`, the Worker's backend for the WebGL view, which collects a `Plot3D`'s lines and texts as arrays rather than drawing them.
 - `webgl.js`: `WebGLView`, which draws that geometry on a canvas and turns it on the GPU.
 - `examples.txt`: nine examples, the eight of the CGI page and `CUBE`, a 3-D header; read by the build, which gives them to the page and the tests as JSON, and by `tools/oracle_fixtures/fits_plotter_probe.c`, which runs `fplottest.f`'s steps on the C library to make the tests' fixtures.
@@ -40,8 +41,7 @@ Camera controls show above a 3-D grid, and only there:
 - drag on the grid to turn it: moving right lowers the azimuth by half a degree per pixel, and moving down raises the eye by half a degree per pixel, up to 89 degrees above or below;
 - the mouse wheel zooms, scrolling up zooming in, by a factor of 1.1 for every 50 units of `deltaY` (so a trackpad's small deltas zoom smoothly), from 0.2 to 10 times the first view;
 - **Perspective** switches between a perspective and an orthographic view;
-- **Reset view**, or a double-click on the grid, returns to the viewpoint the grid was first drawn from;
-- **SVG** and **WebGL** choose how the grid is drawn.
+- **Reset view**, or a double-click on the grid, returns to the viewpoint the grid was first drawn from.
 
 The SVG keeps the aspect ratio of the projected view: it is the largest box of that aspect ratio within the width and height asked for, so the grid is letterboxed rather than stretched.
 Text is drawn screen-aligned, every label facing the viewer at the size it would have facing the camera at its depth, so that it stays readable however the grid is turned and fits the gap the grid left for it, unlike the oracle's reference SVGs, whose text lies in the plane of its face.
@@ -66,9 +66,16 @@ A browser that gives the page no WebGL context, or a Worker no `OffscreenCanvas`
 
 The C library's 2-D plot draws only the first two axes of the cube's 3-D Frame, so the cube's fixture is an ordinary 2-D grid that the page's 3-D SVG is not compared with; the tests compare the cube's SVG with `js/test/expected/plot/plotter_cube.svg`, which the Rust library draws natively by the page's steps (`crates/ast-js/tests/expected_plot.rs`).
 
-## The Canvas view
+## Drawn with SVG, Canvas or WebGL
 
-A grid of either kind can also be drawn on a canvas, by the package's `CanvasGrf`.
+The switch above the grid shows it drawn by each of the package's backends: **SVG**, by `SvgGrf`; **Canvas**, by `CanvasGrf`; and, for a 3-D grid only, **WebGL**.
+An edit always has the Worker draw the SVG, which is what the page falls back to; the Canvas or WebGL view is asked for after it when it is the one shown, and the grid shown stays until it comes.
+Each view, once drawn, is kept until the next edit, and the SVG and Canvas views until the grid is turned, so flicking between views asks the Worker for nothing; the three views of a 3-D grid share its camera.
+The status line names the view shown and the time it took to draw, from the edit for the first view drawn after one.
+Drawing the Canvas or WebGL view runs to the 20 s limit too: the Worker is then stopped, and the grid stays in SVG until the next edit.
+
+### The Canvas view
+
 The page asks the Worker for it, which draws the grid on an `OffscreenCanvas` the size of the grid's box in device pixels and sends it back as an `ImageBitmap`, so the library never runs on the page's thread and the time limit can stop it.
 A 2-D grid is drawn in pixels, with the graphics box and character height the SVG view's equal-aspect layout gives it, so the two views overlay; a 3-D grid's scene is projected through `CanvasGrf` with `unitSquare`, from the same viewpoint and onto the same letterboxed box as the SVG view's.
 The colours are `SvgGrf`'s, PLplot's colour map 0 on black, text is 14 pixels high at `Size` 1 in the browser's sans-serif font, and each text is drawn over its box filled black, as `SvgGrf` clears under text.
@@ -79,7 +86,7 @@ A Worker with no `OffscreenCanvas`, or one with no 2-D context, cannot draw the 
 `test/compare.test.mjs` runs the bundled Worker script, the bytes the page runs, in Node.
 It compares the three outputs with the C library's, byte for byte, for the nine examples and nine other cases, except three outputs that show a port defect, named in `PLOTTER_EXCLUDED` with the reason, and the cube's SVG, compared as above; the page draws with two `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, and an equal-aspect square with text sized to it).
 It also checks the size limits, the 3-D view's projections, and a date axis, whose tick spacing reads the clock.
-`test/page.test.mjs` runs `plotter.js` with stand-ins for the page, its Worker and the WebGL view, and checks that a Worker reporting an internal error is replaced and the next draw shows, that switching to WebGL asks the Worker for the geometry once and turning the view then asks it for nothing, and that the page goes back to SVG when the geometry fails, runs past the time limit or WebGL is missing.
+`test/page.test.mjs` runs `plotter.js` with stand-ins for the page, its Worker and the WebGL view, and checks that a Worker reporting an internal error is replaced and the next draw shows, that each view is asked for once and flicking back to it asks for nothing, that turning a grid in Canvas asks for one bitmap at a time and the three views share the camera, and that the page goes back to SVG when a view fails, runs past the time limit, or Canvas or WebGL is missing.
 `test/canvas_view.test.mjs` draws a 2-D and a 3-D grid on a recording stand-in for an `OffscreenCanvas` and checks where the Worker puts them, at fractional pixel ratios too, and that each text is drawn over a cleared box.
 `test/webgl_grf3d.test.mjs` draws the cube through `CollectingGrf3D` measuring text by `LogGrf3d`'s character model, and checks that the calls it leads the `Plot3D` to make are those `LogGrf3d` logs for the same grid (`js/test/expected/plot/cube.log3d`), so the text boxes are the library's; that it collects what those calls drew, with each text's four boxes; and that the Worker sends the geometry of the grid it plotted.
 CI builds the page from the package and runs them on Node 24 and 26; the page in a browser, the turning of a 3-D grid and the WebGL view are checked by eye.

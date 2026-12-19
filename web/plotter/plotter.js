@@ -17,12 +17,18 @@
 // box, Reset view or a double-click asks the Worker to project that scene
 // again from the new viewpoint, without reading the header again.
 //
-// A 3-D grid can also be shown in WebGL (PlotterWebGL, webgl.js bundled by
-// the build). The Worker then draws the grid once more, collecting its
-// lines and texts, and the page turns that geometry on the GPU: the camera
-// controls then send the Worker nothing. Collecting runs to the same time
-// limit as a draw, an edit stops it as it stops a draw, and the grid shown
-// stays until the new one's geometry replaces it.
+// The switch shows a grid three ways, each the package drawing through
+// another backend: SVG, from SvgGrf; Canvas, a bitmap the Worker draws with
+// CanvasGrf on an OffscreenCanvas; and, for a 3-D grid, WebGL (PlotterWebGL,
+// webgl.js bundled by the build), for which the Worker draws the grid once
+// more, collecting its lines and texts, and the page turns that geometry on
+// the GPU, so the camera controls then send the Worker nothing. An edit
+// always has the Worker draw the SVG, and the Canvas or WebGL view is asked
+// for after it when it is the one shown. Each view drawn is kept until the
+// grid or, but for WebGL, the viewpoint changes, so flicking between views
+// asks the Worker for nothing new. Drawing the Canvas or WebGL view runs to
+// the same time limit as a draw, an edit stops it as it stops a draw, and the
+// grid shown stays until the new view replaces it.
 
 'use strict';
 
@@ -55,12 +61,31 @@
   let projectInFlight = null; // the projection the Worker is doing: { id }
   let projectQueued = false; // whether view.current changed since it was asked for
   let drag = null; // the pointer turning the grid: { pointerId, x, y }
-  let mode = 'svg'; // how a 3-D grid is shown: 'svg' or 'webgl'
-  let webgl = null; // the WebGL view: { view, canvas, shown }, or null
+  let mode = 'svg'; // the view the grid is shown in: 'svg', 'canvas' or 'webgl'
+  // The grid shown, which the Worker holds: { id, is3d }, id being its draw's;
+  // null while a draw runs, or when there is no grid.
+  let grid = null;
+  // The views of the grid drawn so far, each with the milliseconds it took.
+  // The SVG and the Canvas view are each of the viewpoint their key names
+  // (viewKey), the WebGL view of any.
+  let svgKept = null; // { key, svg, error, ms }
+  let canvasKept = null; // { key, ms }, its bitmap on bitmaps.canvas
+  let webglKept = null; // { id, ms }: the grid whose geometry the WebGL view holds
+  let webgl = null; // the WebGL view: { view, canvas }, or null
   let geometryInFlight = null; // the geometry the Worker is collecting: { id, start, timer }
-  // A drawn grid's SVG, { svg, error }, kept while its WebGL view is collected,
-  // to show if that fails; null otherwise.
-  let heldGrid = null;
+  let bitmaps = null; // the Canvas view: { canvas, context }, a bitmaprenderer context
+  // The bitmap the Worker is drawing: { id, key, start, timer, waiting },
+  // `waiting` being when the user began waiting for a view asked for while
+  // it was drawn.
+  let canvasInFlight = null;
+  // The viewpoint of the view on screen, as viewKey names it; null when the
+  // grid shows no view, such as an error.
+  let shownKey = null;
+  // Why this browser cannot draw the Canvas or the WebGL view, or null.
+  let canvasUnavailable = null;
+  let webglUnavailable = null;
+  const GRID_NAME = 'Coordinate grid of the header';
+  const NAMES = { svg: 'SVG', canvas: 'Canvas', webgl: 'WebGL' };
 
   function wasmBytes() {
     const text = atob(PLOTTER_WASM);
@@ -99,15 +124,30 @@
   function dropWebGL() {
     if (webgl === null) return;
     webgl.view.dispose();
-    if (webgl.shown) $('grid').replaceChildren();
+    if ($('grid').firstElementChild === webgl.canvas) {
+      $('grid').replaceChildren();
+      shownKey = null;
+    }
     webgl = null;
+    webglKept = null;
   }
 
-  // An image already shown is given the new SVG rather than replaced, so a
-  // grid being turned keeps showing until its next view has loaded.
-  function showGrid(svg, error) {
-    dropWebGL();
+  // Shows `child`, a view's canvas of viewpoint `key`, in the grid's place.
+  function showChild(child, key) {
     const el = $('grid');
+    shownKey = key;
+    el.classList.remove('error');
+    if (el.firstElementChild !== child) el.replaceChildren(child);
+    if (svgUrl !== null) URL.revokeObjectURL(svgUrl);
+    svgUrl = null;
+  }
+
+  // Shows `svg`, of viewpoint `key`, or the message `error`. An image already
+  // shown is given the new SVG rather than replaced, so a grid being turned
+  // keeps showing until its next view has loaded.
+  function showGrid(svg, error, key = null) {
+    const el = $('grid');
+    shownKey = error === undefined ? key : null;
     const old = svgUrl;
     svgUrl = null;
     if (error !== undefined) {
@@ -121,7 +161,7 @@
       if (img === null || img.tagName !== 'IMG') {
         el.replaceChildren();
         img = document.createElement('img');
-        img.alt = 'Coordinate grid of the header';
+        img.alt = GRID_NAME;
         img.draggable = false;
         el.appendChild(img);
       }
@@ -134,6 +174,8 @@
   function failDraw(message) {
     stopWorker();
     endView();
+    grid = null;
+    $('views').hidden = true;
     showGrid(undefined, message);
     showText($('fits'), undefined, message);
     showText($('ast'), undefined, message);
@@ -147,7 +189,8 @@
     projectInFlight = null;
     if (geometryInFlight !== null) clearTimeout(geometryInFlight.timer);
     geometryInFlight = null;
-    heldGrid = null;
+    if (canvasInFlight !== null) clearTimeout(canvasInFlight.timer);
+    canvasInFlight = null;
     projectQueued = false;
     drag = null;
   }
@@ -160,19 +203,128 @@
     $('grid').classList.remove('orbit');
   }
 
-  // `start` is when the user began waiting for the grid, for the status line.
-  function startView(orbit, start) {
+  // The grid shown is a 3-D one, first seen from `orbit`.
+  function startView(orbit) {
     view = { auto: orbit.slice(), current: orbit.slice() };
     $('perspective').checked = orbit[3] !== 0;
     $('camera').hidden = false;
     $('grid').classList.add('orbit');
+  }
+
+  // The failure of a view stopped the Worker: the next draw shows the SVG
+  // view, rather than failing the same way.
+  function failView(message) {
+    mode = 'svg';
+    stopWorker();
+    endView();
+    grid = null;
+    $('views').hidden = true;
     showMode();
-    if (mode === 'webgl') startWebGL(start);
+    showGrid(undefined, message);
+    $('status').textContent = '';
+  }
+
+  // The Worker is stopped, so the grid stays in SVG and cannot be turned or
+  // drawn another way until the next draw.
+  function viewTimedOut(name) {
+    mode = 'svg';
+    stopWorker();
+    endView();
+    grid = null;
+    $('views').hidden = true;
+    showMode();
+    if (svgKept !== null) showGrid(svgKept.svg, svgKept.error, svgKept.key);
+    $('status').textContent =
+      `Stopped: drawing with ${name} took longer than ${TIME_LIMIT_MS / 1000} s. ` +
+      `Pick ${name} again after the next edit to retry.`;
   }
 
   function showMode() {
     $('view-svg').checked = mode === 'svg';
+    $('view-canvas').checked = mode === 'canvas';
     $('view-webgl').checked = mode === 'webgl';
+    $('view-canvas').disabled = canvasUnavailable !== null;
+    $('view-canvas-label').title = canvasUnavailable ?? '';
+    if (webglUnavailable !== null) {
+      $('view-webgl').disabled = true;
+      $('view-webgl-label').title = webglUnavailable;
+    } else if (grid !== null) {
+      $('view-webgl').disabled = !grid.is3d;
+      $('view-webgl-label').title = grid.is3d ? '' : 'WebGL draws 3-D grids only.';
+    }
+  }
+
+  // The view `which`, 'canvas' or 'webgl', cannot be drawn in this browser,
+  // for the reason `message` says: its option is disabled with the reason
+  // as its tooltip, and the status line says it once, over the SVG view if
+  // that view was chosen.
+  function viewUnavailable(which, message) {
+    if (which === 'canvas') canvasUnavailable = message;
+    else webglUnavailable = message;
+    showMode();
+    if (mode === which) fallBackToSvg(message);
+    else $('status').textContent = message;
+  }
+
+  // Names the grid shown and, for a 3-D grid, the viewpoint it is seen
+  // from; a view kept under another key is out of date.
+  function viewKey() {
+    if (grid === null) return null;
+    return view === null ? `${grid.id}` : `${grid.id} ${view.current.join(' ')}`;
+  }
+
+  // Says the view was drawn in `ms`; null, for a view that is an error,
+  // clears the status line instead.
+  function showDrawn(ms) {
+    $('status').textContent = ms === null ? '' : `Drawn with ${NAMES[mode]} in ${Math.round(ms)} ms.`;
+  }
+
+  // Shows the grid in the view chosen from what was kept, and with
+  // `withStatus` the time it was drawn in; false when nothing kept is of the
+  // grid and viewpoint shown.
+  function showKept(withStatus = true) {
+    if (grid === null) return false;
+    const key = viewKey();
+    let ms;
+    let failed = false;
+    if (mode === 'svg' && svgKept !== null && svgKept.key === key) {
+      showGrid(svgKept.svg, svgKept.error, key);
+      ms = svgKept.ms;
+      failed = svgKept.error !== undefined;
+    } else if (mode === 'canvas' && canvasKept !== null && canvasKept.key === key) {
+      showChild(bitmaps.canvas, key);
+      ms = canvasKept.ms;
+    } else if (mode === 'webgl' && webgl !== null && webglKept !== null && webglKept.id === grid.id) {
+      showChild(webgl.canvas, key);
+      webgl.view.setOrbit(currentOrbit());
+      ms = webglKept.ms;
+    } else {
+      return false;
+    }
+    if (withStatus) showDrawn(failed ? null : ms);
+    return true;
+  }
+
+  // Shows the grid in the view chosen, asking the Worker for it unless it
+  // was kept; `start` is when the user began waiting, for the status line.
+  // The view shown stays until the new one replaces it.
+  function showView(start = performance.now()) {
+    if (showKept()) return;
+    if (mode === 'canvas') requestCanvas(start);
+    else if (mode === 'webgl') startWebGL(start);
+    else project(start);
+  }
+
+  // Shows the SVG view in place of one that cannot be drawn, saying why.
+  function fallBackToSvg(message) {
+    mode = 'svg';
+    showMode();
+    if (!showKept(false)) {
+      // An earlier view of the grid shows until this one's projection does.
+      if (svgKept !== null) showGrid(svgKept.svg, svgKept.error, svgKept.key);
+      project(undefined, true);
+    }
+    $('status').textContent = message;
   }
 
   // The orbit of view.current, as the WebGL view takes it.
@@ -187,39 +339,106 @@
     if (webgl === null) {
       const canvas = document.createElement('canvas');
       try {
-        webgl = { view: new PlotterWebGL.WebGLView(canvas), canvas, shown: false };
+        webgl = { view: new PlotterWebGL.WebGLView(canvas), canvas };
       } catch (e) {
-        mode = 'svg';
-        showMode();
-        $('status').textContent = `WebGL is not available: ${e.message}.`;
+        viewUnavailable('webgl', `WebGL is not available: ${e.message}.`);
         return null;
       }
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', GRID_NAME);
     }
     return webgl;
   }
 
   // Asks the Worker for the geometry of the grid shown, once.
   function startWebGL(start = performance.now()) {
-    if (view === null || worker === null || geometryInFlight !== null) return;
+    if (view === null || worker === null) return;
     if (ensureWebGL() === null) return;
+    $('status').textContent = 'Drawing with WebGL…';
+    if (geometryInFlight !== null) return;
     const id = ++nextId;
-    geometryInFlight = { id, start, timer: setTimeout(geometryTimedOut, TIME_LIMIT_MS) };
-    $('status').textContent = 'Drawing in WebGL…';
+    geometryInFlight = { id, start, timer: setTimeout(() => viewTimedOut('WebGL'), TIME_LIMIT_MS) };
     worker.postMessage({ id, webgl: [] });
   }
 
-  // The Worker is stopped, so the grid stays in SVG and cannot be turned
-  // until the next draw.
-  function geometryTimedOut() {
-    const held = heldGrid;
-    mode = 'svg';
-    showMode();
-    stopWorker();
-    endView();
-    if (held !== null) showGrid(held.svg, held.error);
-    $('status').textContent =
-      `Stopped: drawing in WebGL took longer than ${TIME_LIMIT_MS / 1000} s. ` +
-      'Pick WebGL again after the next edit to retry.';
+  // The Canvas view's canvas and its bitmaprenderer context, made once;
+  // null, back in SVG, when the browser cannot show a bitmap on a canvas.
+  function bitmapView() {
+    if (bitmaps === null) {
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('bitmaprenderer');
+      if (context === null) {
+        viewUnavailable('canvas', 'Canvas is not available: this browser cannot show a bitmap on a canvas.');
+        return null;
+      }
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', GRID_NAME);
+      bitmaps = { canvas, context };
+    }
+    return bitmaps;
+  }
+
+  // Asks the Worker for the Canvas view of the grid shown, of view.current
+  // for a 3-D grid. At most one is in flight: when its reply shows, a view
+  // turned since is asked for then. `start`, when given, is when the user
+  // began waiting, and the status line says the view is being drawn.
+  function requestCanvas(start) {
+    if (grid === null || worker === null) return;
+    if (start !== undefined) $('status').textContent = 'Drawing with Canvas…';
+    if (canvasInFlight !== null) {
+      if (start !== undefined) canvasInFlight.waiting = start;
+      return;
+    }
+    const id = ++nextId;
+    const timer = setTimeout(() => viewTimedOut('Canvas'), TIME_LIMIT_MS);
+    canvasInFlight = { id, key: viewKey(), start: start ?? performance.now(), timer };
+    const [azimuth, elevation, zoom, perspective] = view === null ? [NaN, NaN, 1, 0] : view.current;
+    worker.postMessage({
+      id,
+      canvas: [pixels('width'), pixels('height'), devicePixelRatio, azimuth, elevation, zoom, perspective],
+    });
+  }
+
+  function onCanvasReply(reply) {
+    const { key, start, timer, waiting } = canvasInFlight;
+    clearTimeout(timer);
+    canvasInFlight = null;
+    if (reply.internal !== undefined) {
+      failView(`Internal error: the plotter stopped on this view; this is a bug.\n${reply.internal}`);
+      return;
+    }
+    if (reply.error !== undefined) {
+      if (reply.unsupported) viewUnavailable('canvas', `Canvas is not available: ${reply.error}.`);
+      else if (mode === 'canvas') fallBackToSvg(`The grid could not be drawn with Canvas: ${reply.error}`);
+      return;
+    }
+    const target = bitmapView();
+    if (target === null) {
+      reply.bitmap.close?.();
+      return;
+    }
+    const { canvas, context } = target;
+    canvas.width = reply.bitmap.width;
+    canvas.height = reply.bitmap.height;
+    context.transferFromImageBitmap(reply.bitmap);
+    // The bitmap's CSS size, its height following from the box's aspect
+    // ratio, rather than the rounded bitmap's, so a narrow panel shrinks the
+    // view without stretching it.
+    canvas.style.width = `${reply.width}px`;
+    canvas.style.aspectRatio = `${reply.width} / ${reply.height}`;
+    canvasKept = { key, ms: performance.now() - start };
+    if (mode !== 'canvas') return;
+    // The view was turned while this one was drawn. Turning in Canvas shows
+    // each view drawn as it comes, but one older than the view on screen,
+    // shown in SVG or WebGL, waits for the view asked for now.
+    const turned = key !== viewKey();
+    if (turned && $('grid').firstElementChild !== canvas && shownKey !== key) {
+      requestCanvas(waiting ?? start);
+      return;
+    }
+    showChild(canvas, key);
+    showDrawn(canvasKept.ms);
+    if (turned) requestCanvas();
   }
 
   // The size, in pixels, of the largest box of the aspect ratio of window
@@ -242,85 +461,70 @@
     const { start, timer } = geometryInFlight;
     clearTimeout(timer);
     geometryInFlight = null;
-    const held = heldGrid;
-    heldGrid = null;
     if (reply.internal !== undefined) {
-      // Back to SVG, so that the next draw shows a grid and the switch to
-      // try WebGL again, rather than failing the same way.
-      mode = 'svg';
-      showMode();
-      stopWorker();
-      endView();
-      showGrid(undefined, `Internal error: the plotter stopped on this view; this is a bug.\n${reply.internal}`);
+      failView(`Internal error: the plotter stopped on this view; this is a bug.\n${reply.internal}`);
       return;
     }
     if (reply.error !== undefined) {
-      mode = 'svg';
-      showMode();
       dropWebGL();
-      if (held !== null) showGrid(held.svg, held.error);
-      // The view may have been turned while the geometry was collected.
-      project();
-      $('status').textContent = `The grid could not be drawn in WebGL: ${reply.error}`;
+      if (reply.unsupported) viewUnavailable('webgl', `WebGL is not available: ${reply.error}.`);
+      else if (mode === 'webgl') fallBackToSvg(`The grid could not be drawn with WebGL: ${reply.error}`);
       return;
     }
-    if (mode !== 'webgl' || ensureWebGL() === null) return;
     const { canvas, view: gl } = webgl;
     const [width, height] = letterbox(reply.geometry.window);
-    // The height follows from the canvas's own aspect ratio, so a narrow
-    // panel shrinks the view without stretching it.
+    // The height follows from the box's aspect ratio, so a narrow panel
+    // shrinks the view without stretching it.
     canvas.style.width = `${width}px`;
+    canvas.style.aspectRatio = `${width} / ${height}`;
     canvas.width = Math.round(width * devicePixelRatio);
     canvas.height = Math.round(height * devicePixelRatio);
-    const el = $('grid');
-    el.classList.remove('error');
-    el.replaceChildren(canvas);
-    webgl.shown = true;
-    if (svgUrl !== null) URL.revokeObjectURL(svgUrl);
-    svgUrl = null;
     gl.setGeometry(reply.geometry);
-    gl.setOrbit(currentOrbit());
-    $('status').textContent = `Drawn in ${Math.round(performance.now() - start)} ms.`;
+    webglKept = { id: grid.id, ms: performance.now() - start };
+    if (mode === 'webgl') showKept();
   }
 
-  // Shows view.current: turns the WebGL view, or asks the Worker for an SVG.
+  // Shows view.current: turns the WebGL view, or asks the Worker for the
+  // SVG or Canvas view.
   function viewChanged() {
     if (mode === 'webgl') {
       // While geometry is collected, the canvas shown, if any, is the grid
       // being replaced; the new one is shown from view.current when it comes.
-      if (webgl !== null && geometryInFlight === null) webgl.view.setOrbit(currentOrbit());
+      if (webgl !== null && geometryInFlight === null) {
+        webgl.view.setOrbit(currentOrbit());
+        if ($('grid').firstElementChild === webgl.canvas) shownKey = viewKey();
+      }
       return;
     }
-    project();
+    if (mode === 'canvas') requestCanvas();
+    else project();
   }
 
   function setMode(next) {
     if (next === mode) return;
     mode = next;
     showMode();
-    if (view === null) return;
-    if (mode === 'webgl') {
-      startWebGL();
-      return;
-    }
-    // Geometry still being collected is dropped when it comes.
-    if (geometryInFlight !== null) $('status').textContent = '';
-    project();
+    // While a draw runs, its reply shows the view chosen.
+    if (grid !== null) showView();
   }
 
   // Asks the Worker to draw the kept scene from view.current. At most one
   // projection is in flight: a change while one is pending is drawn when its
   // reply arrives, from the viewpoint current then, so a fast drag does not
-  // queue a projection per pointer move.
-  function project() {
+  // queue a projection per pointer move. `start` is when the user began
+  // waiting; a `quiet` projection leaves the status line as it is.
+  function project(start = performance.now(), quiet = false) {
     if (view === null || worker === null) return;
     if (projectInFlight !== null) {
+      // The reply to the one in flight keeps a message a quiet request
+      // leaves in the status line.
+      if (quiet) projectInFlight.quiet = true;
       projectQueued = true;
       return;
     }
     const [azimuth, elevation, zoom, perspective] = view.current;
     const id = ++nextId;
-    projectInFlight = { id };
+    projectInFlight = { id, key: viewKey(), start, quiet };
     worker.postMessage({
       id,
       project: [azimuth, elevation, zoom, perspective !== 0, pixels('width'), pixels('height'), true],
@@ -328,26 +532,24 @@
   }
 
   function onProjectReply(reply) {
+    const { key, start, quiet } = projectInFlight;
     projectInFlight = null;
-    if (reply.internal === undefined && mode === 'webgl') {
-      // Asked for before the switch to WebGL, which shows the grid now.
+    if (reply.internal !== undefined) {
+      failView(`Internal error: the plotter stopped on this view; this is a bug.\n${reply.internal}`);
+      return;
+    }
+    svgKept = { key, svg: reply.svg, error: reply.error, ms: performance.now() - start };
+    if (mode !== 'svg') {
+      // Asked for before a switch to another view, which shows the grid now.
       projectQueued = false;
       return;
     }
-    if (reply.internal !== undefined) {
-      // The trapped instance is unusable: the next redraw makes a new one.
-      stopWorker();
-      endView();
-      showGrid(
-        undefined,
-        `Internal error: the plotter stopped on this view; this is a bug.\n${reply.internal}`,
-      );
-      return;
-    }
-    showGrid(reply.svg, reply.error);
+    showGrid(reply.svg, reply.error, key);
+    if (!quiet) showDrawn(reply.error === undefined ? svgKept.ms : null);
+    // A view asked for while this one was drawn, unless it was this one.
     if (projectQueued) {
       projectQueued = false;
-      project();
+      if (key !== viewKey()) project(undefined, quiet);
     }
   }
 
@@ -359,6 +561,7 @@
       reply.internal !== undefined &&
       !(projectInFlight !== null && reply.id === projectInFlight.id) &&
       !(geometryInFlight !== null && reply.id === geometryInFlight.id) &&
+      !(canvasInFlight !== null && reply.id === canvasInFlight.id) &&
       !(inFlight !== null && reply.id === inFlight.id)
     ) {
       failDraw(`Internal error: the plotter stopped; this is a bug.\n${reply.internal}`);
@@ -372,6 +575,10 @@
       onGeometryReply(reply);
       return;
     }
+    if (canvasInFlight !== null && reply.id === canvasInFlight.id) {
+      onCanvasReply(reply);
+      return;
+    }
     if (inFlight === null || reply.id !== inFlight.id) return;
     const { start } = inFlight;
     clearTimeout(inFlight.timer);
@@ -382,18 +589,26 @@
     }
     showText($('fits'), reply.fits, reply.fitsError);
     showText($('ast'), reply.ast, reply.astError);
-    // Set first, so that a message about WebGL replaces it.
-    $('status').textContent = `Drawn in ${Math.round(performance.now() - start)} ms.`;
-    const is3d = reply.is3d && reply.orbit.length === 4;
-    if (is3d && mode === 'webgl' && ensureWebGL() !== null) {
-      // The grid shown stays until the WebGL view replaces it.
-      heldGrid = { svg: reply.svg, error: reply.svgError };
-      startView(reply.orbit, start);
+    const ms = performance.now() - start;
+    canvasKept = null;
+    if (reply.svgError !== undefined) {
+      endView();
+      $('views').hidden = true;
+      showGrid(undefined, reply.svgError);
+      $('status').textContent = `Drawn in ${Math.round(ms)} ms.`;
       return;
     }
-    showGrid(reply.svg, reply.svgError);
-    if (is3d) startView(reply.orbit, start);
-    else endView();
+    grid = { id: reply.id, is3d: reply.is3d && reply.orbit.length === 4 };
+    if (grid.is3d) {
+      startView(reply.orbit);
+    } else {
+      endView();
+      if (mode === 'webgl') mode = 'svg';
+    }
+    svgKept = { key: viewKey(), svg: reply.svg, ms };
+    $('views').hidden = false;
+    showMode();
+    showView(start);
   }
 
   function timedOut() {
@@ -416,11 +631,12 @@
     // A draw still running, or the collecting of its geometry for WebGL, is
     // abandoned, so an edit always takes effect however long the previous
     // inputs take to draw.
-    if (inFlight !== null || geometryInFlight !== null) stopWorker();
+    if (inFlight !== null || geometryInFlight !== null || canvasInFlight !== null) stopWorker();
     // A projection still pending is of the grid this draw replaces, so its
-    // reply is dropped, and the controls do nothing until this draw's result
-    // shows or hides them.
+    // reply is dropped, and the controls and the switch act on no grid until
+    // this draw's result shows or hides them.
     dropView();
+    grid = null;
     $('status').textContent = 'Drawing…';
     let module;
     try {
@@ -454,14 +670,14 @@
 
   // The camera controls. They are always listened to and do nothing unless
   // a 3-D grid is shown.
-  const grid = $('grid');
-  grid.addEventListener('pointerdown', (event) => {
+  const gridEl = $('grid');
+  gridEl.addEventListener('pointerdown', (event) => {
     if (view === null || event.button !== 0) return;
     event.preventDefault();
-    grid.setPointerCapture(event.pointerId);
+    gridEl.setPointerCapture(event.pointerId);
     drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   });
-  grid.addEventListener('pointermove', (event) => {
+  gridEl.addEventListener('pointermove', (event) => {
     if (view === null || drag === null || event.pointerId !== drag.pointerId) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
@@ -476,9 +692,9 @@
   const endDrag = (event) => {
     if (drag !== null && event.pointerId === drag.pointerId) drag = null;
   };
-  grid.addEventListener('pointerup', endDrag);
-  grid.addEventListener('pointercancel', endDrag);
-  grid.addEventListener(
+  gridEl.addEventListener('pointerup', endDrag);
+  gridEl.addEventListener('pointercancel', endDrag);
+  gridEl.addEventListener(
     'wheel',
     (event) => {
       if (view === null || !Number.isFinite(event.deltaY) || event.deltaY === 0) return;
@@ -498,7 +714,7 @@
     $('perspective').checked = view.current[3] !== 0;
     viewChanged();
   }
-  grid.addEventListener('dblclick', resetView);
+  gridEl.addEventListener('dblclick', resetView);
   $('reset-view').addEventListener('click', resetView);
   $('perspective').addEventListener('change', () => {
     if (view === null) return;
@@ -508,6 +724,9 @@
 
   $('view-svg').addEventListener('change', () => {
     if ($('view-svg').checked) setMode('svg');
+  });
+  $('view-canvas').addEventListener('change', () => {
+    if ($('view-canvas').checked) setMode('canvas');
   });
   $('view-webgl').addEventListener('change', () => {
     if ($('view-webgl').checked) setMode('webgl');

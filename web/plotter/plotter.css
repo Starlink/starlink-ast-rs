@@ -98,7 +98,8 @@ textarea:focus, input:focus, select:focus {
 .output.grid.orbit { cursor: grab; touch-action: none; user-select: none; }
 .output.grid.orbit:active { cursor: grabbing; }
 
-.camera {
+/* The view switch, then for a 3-D grid the camera controls. */
+.grid-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -106,7 +107,15 @@ textarea:focus, input:focus, select:focus {
   margin: 0 0 8px;
   font-size: 0.85rem;
 }
-.camera[hidden] { display: none; }
+.grid-controls [hidden] { display: none; }
+/* With both bars hidden, the bar takes no room. */
+.grid-controls:not(:has(> :not([hidden]))) { display: none; }
+.camera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
 .camera button {
   font: inherit;
   color: inherit;
@@ -117,10 +126,11 @@ textarea:focus, input:focus, select:focus {
   cursor: pointer;
 }
 .camera button:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.camera .check { display: inline-flex; align-items: center; gap: 6px; }
-.camera .check input { width: auto; margin: 0; }
+.grid-controls .check { display: inline-flex; align-items: center; gap: 6px; }
+.grid-controls .check input { width: auto; margin: 0; }
+.grid-controls .check:has(input:disabled) { color: var(--muted); }
 .camera .hint { color: var(--muted); }
-.camera .view-switch { display: inline-flex; gap: 10px; }
+.view-switch { display: inline-flex; gap: 10px; }
 
 .output.error {
   white-space: pre-wrap;
