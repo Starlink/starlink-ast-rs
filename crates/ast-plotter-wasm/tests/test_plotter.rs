@@ -116,9 +116,7 @@ fn cases() -> Vec<(String, PlotRequest)> {
     // Headers the probe makes: AITOFF with no pixels and with a string
     // NAXIS1, and a ZoomMap in the Native encoding.
     let made = |case: &str| {
-        let path = root().join(format!(
-            "crates/ast-plotter-wasm/tests/fixtures/{case}.head"
-        ));
+        let path = root().join(format!("web/plotter/test/fixtures/{case}.head"));
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     };
     cases.push((
@@ -138,9 +136,7 @@ fn cases() -> Vec<(String, PlotRequest)> {
 
 /// A fixture as the `Result` the plotter returns.
 fn fixture(case: &str, ext: &str) -> Result<String, String> {
-    let path = root().join(format!(
-        "crates/ast-plotter-wasm/tests/fixtures/{case}.{ext}"
-    ));
+    let path = root().join(format!("web/plotter/test/fixtures/{case}.{ext}"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     match text.strip_prefix("ERROR\n") {
         Some(messages) => Err(messages.strip_suffix('\n').unwrap_or(messages).to_string()),

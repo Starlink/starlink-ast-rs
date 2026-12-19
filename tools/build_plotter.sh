@@ -3,66 +3,66 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 #
 # Builds the browser FITS plotter, target/plotter/fits-plotter.html: one file
-# holding the page (web/plotter/), the wasm-bindgen glue, the examples and
-# the WebAssembly, so it opens from file:// with nothing else.
+# holding the page (web/plotter/), its Worker bundled with the starlink-ast
+# package, the examples and the package's WebAssembly, so it opens from
+# file:// with nothing else.
 #
-#   tools/build_plotter.sh            build the page
-#   tools/build_plotter.sh --smoke    build for Node with the smoke-test
-#                                     feature and run tools/plotter_smoke.mjs
+#   tools/build_plotter.sh [--reuse-package] [--test]
 #
-# Needs rustup with the wasm32-unknown-unknown target, wasm-bindgen-cli of the
-# version the workspace's Cargo.toml pins, python3, and node for --smoke.
+#   --reuse-package  use js/dist as tools/build_js.sh last left it, rather
+#                    than build the package first
+#   --test           run the page's Node tests, web/plotter/test/, afterwards
+#
+# Needs what tools/build_js.sh needs, esbuild from `npm ci` in js/, and
+# python3. The Worker bundle and the examples are also left in
+# target/plotter/ for the tests.
 
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-smoke=0
-case "${1:-}" in
-  --smoke) smoke=1 ;;
-  "") ;;
-  *) echo "usage: $0 [--smoke]" >&2; exit 2 ;;
-esac
+reuse=0
+test=0
+for arg in "$@"; do
+  case "$arg" in
+    --reuse-package) reuse=1 ;;
+    --test) test=1 ;;
+    *) echo "usage: $0 [--reuse-package] [--test]" >&2; exit 2 ;;
+  esac
+done
 
-# Rustup's cargo, because a Homebrew rustc earlier on PATH has no wasm32
-# standard library; cargo install puts wasm-bindgen in CARGO_HOME.
-if ! command -v rustup >/dev/null; then
-  echo "rustup is needed, with: rustup target add wasm32-unknown-unknown" >&2
+if [ "$reuse" = 0 ]; then
+  tools/build_js.sh
+elif [ ! -f js/dist/index.js ] || [ ! -f js/dist/wasm/ast_js_bg.wasm ]; then
+  echo "js/dist holds no package: run tools/build_js.sh" >&2
   exit 1
 fi
-PATH="$(dirname "$(rustup which cargo)"):$PATH:${CARGO_HOME:-$HOME/.cargo}/bin"
-export PATH
-# A conda environment's compiler settings break the link of build scripts.
-unset CC CFLAGS LDFLAGS
 
-want=$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' Cargo.toml)
-have=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)
-if [ "$have" != "$want" ]; then
-  echo "wasm-bindgen-cli $want is needed (found ${have:-none}):" >&2
-  echo "  cargo install wasm-bindgen-cli --version $want --locked" >&2
+esbuild=js/node_modules/.bin/esbuild
+if [ ! -x "$esbuild" ]; then
+  echo "esbuild is not installed: run npm ci in js/" >&2
   exit 1
 fi
 
 out=target/plotter
 mkdir -p "$out"
-# Link-time optimisation takes about a quarter off the module. It is set here
-# rather than in the workspace's release profile, with a target directory of
-# its own, so that other release builds keep their settings and artefacts.
-export CARGO_TARGET_DIR="$out/cargo"
-export CARGO_PROFILE_RELEASE_LTO=fat
-export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
-wasm="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/ast_plotter.wasm"
 
-features=()
-if [ "$smoke" = 1 ]; then
-  features=(--features smoke-test)
+# The Worker as one classic script, its imports of starlink-ast taken from
+# the package just built. The package reads import.meta.url only for the
+# default location of its module, which the Worker never asks for: it is
+# given the module. A warning fails the build, since it means the bundle may
+# not run as written.
+if ! log=$("$esbuild" web/plotter/worker.js --bundle --format=iife \
+  --alias:starlink-ast=./js/dist/index.js --define:import.meta.url=undefined \
+  --log-level=warning --outfile="$out/worker.bundle.js" 2>&1) || [ -n "$log" ]; then
+  echo "$log" >&2
+  echo "build_plotter: esbuild failed or warned" >&2
+  exit 1
 fi
-cargo build -p ast-plotter-wasm --target wasm32-unknown-unknown --release \
-  ${features[@]+"${features[@]}"}
 
 # The examples as a JSON array of {name, settings, version, header}, read from
-# examples.txt as the C probe and the Rust tests read it.
+# examples.txt as the C probe reads it.
 python3 - web/plotter/examples.txt "$out/examples.json" <<'EOF'
 import json
 import sys
@@ -88,21 +88,11 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
     json.dump(examples, f, ensure_ascii=False)
 EOF
 
-if [ "$smoke" = 1 ]; then
-  rm -rf "$out/smoke"
-  wasm-bindgen --target no-modules --no-typescript --out-dir "$out/smoke" "$wasm"
-  node tools/plotter_smoke.mjs "$out/smoke/ast_plotter.js" "$out/smoke/ast_plotter_bg.wasm" \
-    "$out/examples.json" web/plotter/worker.js \
-    crates/starlink-ast/tests/fixtures/wcsconv/inputs/timeplot.head
-  exit 0
-fi
-
-rm -rf "$out/glue"
-wasm-bindgen --target no-modules --no-typescript --out-dir "$out/glue" "$wasm"
-
-# The page with each marker replaced by its file. Text that would close the
-# script or style element it sits in is refused rather than escaped, since
-# only the JSON can be escaped without changing what it means.
+# The page with each marker replaced by its file. The Worker's script and the
+# examples go in as JSON with every < escaped, so nothing in them can end or
+# change the script element they sit in; text that would close the script or
+# style element it sits in is refused, since it cannot be escaped without
+# changing what it means.
 python3 - "$out" <<'EOF'
 import base64
 import json
@@ -119,20 +109,17 @@ def safe(name, text, element):
     return text
 
 
-def script_safe(name, text):
-    return safe(name, text, "script")
+def literal(value):
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
 
 
 examples = json.loads((out / "examples.json").read_text(encoding="utf-8"))
 parts = {
     "/*@PLOTTER_CSS@*/": safe("plotter.css", (web / "plotter.css").read_text(encoding="utf-8"), "style"),
-    "/*@GLUE@*/": script_safe(
-        "the wasm-bindgen glue", (out / "glue/ast_plotter.js").read_text(encoding="utf-8")
-    ),
-    "/*@EXAMPLES@*/": json.dumps(examples, ensure_ascii=False).replace("</", "<\\/"),
-    "/*@WASM@*/": base64.b64encode((out / "glue/ast_plotter_bg.wasm").read_bytes()).decode(),
-    "/*@WORKER_JS@*/": script_safe("worker.js", (web / "worker.js").read_text(encoding="utf-8")),
-    "/*@PLOTTER_JS@*/": script_safe("plotter.js", (web / "plotter.js").read_text(encoding="utf-8")),
+    "/*@WORKER_BUNDLE@*/": literal((out / "worker.bundle.js").read_text(encoding="utf-8")),
+    "/*@EXAMPLES@*/": literal(examples),
+    "/*@WASM@*/": base64.b64encode(pathlib.Path("js/dist/wasm/ast_js_bg.wasm").read_bytes()).decode(),
+    "/*@PLOTTER_JS@*/": safe("plotter.js", (web / "plotter.js").read_text(encoding="utf-8"), "script"),
 }
 page = (web / "index.html").read_text(encoding="utf-8")
 for marker, text in parts.items():
@@ -142,3 +129,7 @@ for marker, text in parts.items():
 (out / "fits-plotter.html").write_text(page, encoding="utf-8")
 print(f"wrote {out / 'fits-plotter.html'} ({len(page.encode()) // 1024} KiB)")
 EOF
+
+if [ "$test" = 1 ]; then
+  node --test 'web/plotter/test/*.test.mjs'
+fi

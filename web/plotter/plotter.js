@@ -3,8 +3,9 @@
 
 // The page's behaviour: fill the inputs from an example, redraw shortly
 // after the last edit, and show each output or the error that replaced it.
-// makeWasmBindgen, plotterWorker (worker.js), PLOTTER_EXAMPLES and
-// PLOTTER_WASM are defined by the scripts the build puts before this one.
+// PLOTTER_WORKER (the text of the Worker's script, worker.js bundled with the
+// starlink-ast package), PLOTTER_EXAMPLES and PLOTTER_WASM are defined by the
+// script the build puts before this one.
 //
 // Drawing runs in a Worker, so the page stays responsive: some settings
 // (a very small Tol, a very large MinTick) make a grid take minutes, in the
@@ -57,10 +58,7 @@
 
   function startWorker(module) {
     if (workerUrl === null) {
-      const source =
-        `${makeWasmBindgen.toString()}\n${plotterWorker.toString()}\n` +
-        'plotterWorker(self, makeWasmBindgen);\n';
-      workerUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      workerUrl = URL.createObjectURL(new Blob([PLOTTER_WORKER], { type: 'text/javascript' }));
     }
     const w = new Worker(workerUrl);
     w.onmessage = onReply;
