@@ -13,6 +13,7 @@ name = "ast_js"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+ndarray = { workspace = true }
 starlink-ast = { path = "../starlink-ast", features = ["attribute-strings"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

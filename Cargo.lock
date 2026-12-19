@@ -252,6 +252,7 @@ name = "ast-js"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "ndarray",
  "starlink-ast",
  "wasm-bindgen",
 ]
