@@ -20,7 +20,9 @@
 // A 3-D grid can also be shown in WebGL (PlotterWebGL, webgl.js bundled by
 // the build). The Worker then draws the grid once more, collecting its
 // lines and texts, and the page turns that geometry on the GPU: the camera
-// controls then send the Worker nothing.
+// controls then send the Worker nothing. Collecting runs to the same time
+// limit as a draw, an edit stops it as it stops a draw, and the grid shown
+// stays until the new one's geometry replaces it.
 
 'use strict';
 
@@ -55,7 +57,10 @@
   let drag = null; // the pointer turning the grid: { pointerId, x, y }
   let mode = 'svg'; // how a 3-D grid is shown: 'svg' or 'webgl'
   let webgl = null; // the WebGL view: { view, canvas, shown }, or null
-  let geometryInFlight = null; // the geometry the Worker is collecting: { id }
+  let geometryInFlight = null; // the geometry the Worker is collecting: { id, start, timer }
+  // A drawn grid's SVG, { svg, error }, kept while its WebGL view is collected,
+  // to show if that fails; null otherwise.
+  let heldGrid = null;
 
   function wasmBytes() {
     const text = atob(PLOTTER_WASM);
@@ -140,7 +145,9 @@
   function dropView() {
     view = null;
     projectInFlight = null;
+    if (geometryInFlight !== null) clearTimeout(geometryInFlight.timer);
     geometryInFlight = null;
+    heldGrid = null;
     projectQueued = false;
     drag = null;
   }
@@ -153,13 +160,14 @@
     $('grid').classList.remove('orbit');
   }
 
-  function startView(orbit) {
+  // `start` is when the user began waiting for the grid, for the status line.
+  function startView(orbit, start) {
     view = { auto: orbit.slice(), current: orbit.slice() };
     $('perspective').checked = orbit[3] !== 0;
     $('camera').hidden = false;
     $('grid').classList.add('orbit');
     showMode();
-    if (mode === 'webgl') startWebGL();
+    if (mode === 'webgl') startWebGL(start);
   }
 
   function showMode() {
@@ -191,12 +199,27 @@
   }
 
   // Asks the Worker for the geometry of the grid shown, once.
-  function startWebGL() {
+  function startWebGL(start = performance.now()) {
     if (view === null || worker === null || geometryInFlight !== null) return;
     if (ensureWebGL() === null) return;
     const id = ++nextId;
-    geometryInFlight = { id };
+    geometryInFlight = { id, start, timer: setTimeout(geometryTimedOut, TIME_LIMIT_MS) };
+    $('status').textContent = 'Drawing in WebGL…';
     worker.postMessage({ id, webgl: [] });
+  }
+
+  // The Worker is stopped, so the grid stays in SVG and cannot be turned
+  // until the next draw.
+  function geometryTimedOut() {
+    const held = heldGrid;
+    mode = 'svg';
+    showMode();
+    stopWorker();
+    endView();
+    if (held !== null) showGrid(held.svg, held.error);
+    $('status').textContent =
+      `Stopped: drawing in WebGL took longer than ${TIME_LIMIT_MS / 1000} s. ` +
+      'Pick WebGL again after the next edit to retry.';
   }
 
   // The size, in pixels, of the largest box of the aspect ratio of window
@@ -216,7 +239,11 @@
   }
 
   function onGeometryReply(reply) {
+    const { start, timer } = geometryInFlight;
+    clearTimeout(timer);
     geometryInFlight = null;
+    const held = heldGrid;
+    heldGrid = null;
     if (reply.internal !== undefined) {
       // Back to SVG, so that the next draw shows a grid and the switch to
       // try WebGL again, rather than failing the same way.
@@ -230,6 +257,10 @@
     if (reply.error !== undefined) {
       mode = 'svg';
       showMode();
+      dropWebGL();
+      if (held !== null) showGrid(held.svg, held.error);
+      // The view may have been turned while the geometry was collected.
+      project();
       $('status').textContent = `The grid could not be drawn in WebGL: ${reply.error}`;
       return;
     }
@@ -249,12 +280,15 @@
     svgUrl = null;
     gl.setGeometry(reply.geometry);
     gl.setOrbit(currentOrbit());
+    $('status').textContent = `Drawn in ${Math.round(performance.now() - start)} ms.`;
   }
 
   // Shows view.current: turns the WebGL view, or asks the Worker for an SVG.
   function viewChanged() {
     if (mode === 'webgl') {
-      if (webgl !== null) webgl.view.setOrbit(currentOrbit());
+      // While geometry is collected, the canvas shown, if any, is the grid
+      // being replaced; the new one is shown from view.current when it comes.
+      if (webgl !== null && geometryInFlight === null) webgl.view.setOrbit(currentOrbit());
       return;
     }
     project();
@@ -265,8 +299,13 @@
     mode = next;
     showMode();
     if (view === null) return;
-    if (mode === 'webgl') startWebGL();
-    else project();
+    if (mode === 'webgl') {
+      startWebGL();
+      return;
+    }
+    // Geometry still being collected is dropped when it comes.
+    if (geometryInFlight !== null) $('status').textContent = '';
+    project();
   }
 
   // Asks the Worker to draw the kept scene from view.current. At most one
@@ -334,19 +373,27 @@
       return;
     }
     if (inFlight === null || reply.id !== inFlight.id) return;
-    const elapsed = performance.now() - inFlight.start;
+    const { start } = inFlight;
     clearTimeout(inFlight.timer);
     inFlight = null;
     if (reply.internal !== undefined) {
       failDraw(`Internal error: the plotter stopped on this input; this is a bug.\n${reply.internal}`);
       return;
     }
-    showGrid(reply.svg, reply.svgError);
     showText($('fits'), reply.fits, reply.fitsError);
     showText($('ast'), reply.ast, reply.astError);
-    if (reply.is3d && reply.orbit.length === 4) startView(reply.orbit);
+    // Set first, so that a message about WebGL replaces it.
+    $('status').textContent = `Drawn in ${Math.round(performance.now() - start)} ms.`;
+    const is3d = reply.is3d && reply.orbit.length === 4;
+    if (is3d && mode === 'webgl' && ensureWebGL() !== null) {
+      // The grid shown stays until the WebGL view replaces it.
+      heldGrid = { svg: reply.svg, error: reply.svgError };
+      startView(reply.orbit, start);
+      return;
+    }
+    showGrid(reply.svg, reply.svgError);
+    if (is3d) startView(reply.orbit, start);
     else endView();
-    $('status').textContent = `Drawn in ${Math.round(elapsed)} ms.`;
   }
 
   function timedOut() {
@@ -366,9 +413,10 @@
 
   async function redraw() {
     const mine = ++generation;
-    // A draw still running is abandoned, so an edit always takes effect
-    // however long the previous inputs take to draw.
-    if (inFlight !== null) stopWorker();
+    // A draw still running, or the collecting of its geometry for WebGL, is
+    // abandoned, so an edit always takes effect however long the previous
+    // inputs take to draw.
+    if (inFlight !== null || geometryInFlight !== null) stopWorker();
     // A projection still pending is of the grid this draw replaces, so its
     // reply is dropped, and the controls do nothing until this draw's result
     // shows or hides them.

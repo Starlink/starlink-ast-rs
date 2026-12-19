@@ -53,13 +53,14 @@ The FITS-WCS and Native outputs are those of the header, as for a 2-D one.
 Switched to WebGL, the page asks the Worker once for the grid's geometry: the Worker draws the `Plot3D` again through `CollectingGrf3D`, which measures text with the browser's sans-serif font on an `OffscreenCanvas`, as high as the recorded scene's characters, and lays it out as the library's 3-D backends do.
 It sends the lines, markers and texts as arrays, with the automatic window, the cube's center and the automatic orbit's distance.
 From then on the controls turn the view on the GPU with no message to the Worker, through the same camera as the SVG view's, so the two views show the grid from the same viewpoint; switching back to SVG projects the viewpoint the WebGL view was turned to.
+Collecting the geometry runs to the same 20 s limit as a draw, and an edit stops it as it stops a draw; a redraw in WebGL keeps the grid shown until the new grid's geometry replaces it.
 
 The views draw text differently.
 In WebGL, a text lies in its own plane, as a texture of the strings drawn in the font it was measured in, so it is foreshortened as its face turns away and is unreadable edge-on.
 As the library's 3-D backends do, a text seen from behind is drawn spun about its up vector, and one seen upside down spun about its normal, each with its justification changed so that it keeps its place, so text always reads left to right; the Worker lays out all four boxes of each text, and the view picks one per text as it turns.
 The colours are those of `SvgGrf`, PLplot's colour map 0 on black.
 Browsers draw WebGL lines one pixel wide whatever width is asked for, so the `Width` attribute has no effect, and lines are a device pixel wide, thinner than in SVG on a high-density screen.
-A browser that gives the page no WebGL context stays in SVG and says so.
+A browser that gives the page no WebGL context, or a Worker no `OffscreenCanvas` to measure text on, stays in SVG and says so.
 
 The C library's 2-D plot draws only the first two axes of the cube's 3-D Frame, so the cube's fixture is an ordinary 2-D grid that the page's 3-D SVG is not compared with; the tests compare the cube's SVG with `js/test/expected/plot/plotter_cube.svg`, which the Rust library draws natively by the page's steps (`crates/ast-js/tests/expected_plot.rs`).
 
@@ -68,6 +69,6 @@ The C library's 2-D plot draws only the first two axes of the cube's 3-D Frame, 
 `test/compare.test.mjs` runs the bundled Worker script, the bytes the page runs, in Node.
 It compares the three outputs with the C library's, byte for byte, for the nine examples and nine other cases, except three outputs that show a port defect, named in `PLOTTER_EXCLUDED` with the reason, and the cube's SVG, compared as above; the page draws with two `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, and an equal-aspect square with text sized to it).
 It also checks the size limits, the 3-D view's projections, and a date axis, whose tick spacing reads the clock.
-`test/page.test.mjs` runs `plotter.js` with stand-ins for the page, its Worker and the WebGL view, and checks that a Worker reporting an internal error is replaced and the next draw shows, and that switching to WebGL asks the Worker for the geometry once and turning the view then asks it for nothing.
+`test/page.test.mjs` runs `plotter.js` with stand-ins for the page, its Worker and the WebGL view, and checks that a Worker reporting an internal error is replaced and the next draw shows, that switching to WebGL asks the Worker for the geometry once and turning the view then asks it for nothing, and that the page goes back to SVG when the geometry fails, runs past the time limit or WebGL is missing.
 `test/webgl_grf3d.test.mjs` draws the cube through `CollectingGrf3D` measuring text by `LogGrf3d`'s character model, and checks that the calls it leads the `Plot3D` to make are those `LogGrf3d` logs for the same grid (`js/test/expected/plot/cube.log3d`), so the text boxes are the library's; that it collects what those calls drew, with each text's four boxes; and that the Worker sends the geometry of the grid it plotted.
 CI builds the page from the package and runs them on Node 24 and 26; the page in a browser, the turning of a 3-D grid and the WebGL view are checked by eye.
