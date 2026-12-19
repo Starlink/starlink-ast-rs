@@ -264,3 +264,35 @@ test("the WebGL switch asks for geometry once", async () => {
   assert.deepEqual([...requests[2].project.slice(0, 4)], [20, 25, 1, true]);
   assert.equal(view.disposed, true);
 });
+
+test("a failed geometry request returns the page to SVG", async () => {
+  const page = loadPage((worker, message) => {
+    if (message.args !== undefined) {
+      return { svg: SVG, fits: "the cards", ast: "the FrameSet", is3d: true, orbit: [30, 20, 1, 1] };
+    }
+    if (message.webgl !== undefined) {
+      return { internal: "ReferenceError: OffscreenCanvas is not defined" };
+    }
+    return { svg: SVG };
+  });
+  const { elements, requests, workers } = page;
+  await until(() => elements.fits.textContent === "the cards");
+  elements["view-webgl"].checked = true;
+  elements["view-webgl"].dispatch("change");
+  await until(() => elements.grid.classes.has("error"));
+  assert.match(elements.grid.textContent, /OffscreenCanvas is not defined$/);
+  assert.equal(workers[0].terminated, true);
+
+  // The next draw shows the SVG view, with the switch to try again, and
+  // asks for no geometry.
+  elements.example.value = "0";
+  elements.example.dispatch("change");
+  await until(() => elements.grid.firstElementChild?.tagName === "IMG");
+  assert.equal(elements.camera.hidden, false);
+  assert.equal(elements["view-svg"].checked, true);
+  assert.equal(elements["view-webgl"].checked, false);
+  assert.deepEqual(
+    requests.map((r) => (r.args !== undefined ? "plot" : r.webgl !== undefined ? "webgl" : "project")),
+    ["plot", "webgl", "plot"],
+  );
+});

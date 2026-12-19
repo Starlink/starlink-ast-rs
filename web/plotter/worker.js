@@ -428,7 +428,16 @@ function geometry() {
     return { error: "no 3-D scene has been plotted" };
   }
   return attempt(() => {
-    const context = fontContext(new OffscreenCanvas(1, 1));
+    // A browser that cannot measure text in a Worker cannot lay out the
+    // view's text: its error, not an internal one.
+    if (typeof OffscreenCanvas === "undefined") {
+      throw new Failure("this browser cannot measure text in a Worker: it has no OffscreenCanvas");
+    }
+    const canvas = new OffscreenCanvas(1, 1);
+    if (canvas.getContext("2d") === null) {
+      throw new Failure("this browser cannot measure text in a Worker: its OffscreenCanvas has no 2-D context");
+    }
+    const context = fontContext(canvas);
     const measure = (text, size) => {
       const m = measureEms(context, text);
       return { width: m.width * size, ascent: m.ascent * size, descent: m.descent * size };
