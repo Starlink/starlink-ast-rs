@@ -1,0 +1,6 @@
+dist/
+src/wasm/
+src/version.ts
+node_modules/
+/LICENSE
+/COPYRIGHT

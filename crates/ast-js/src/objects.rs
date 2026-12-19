@@ -81,12 +81,17 @@ pub fn mapping_to_any(mapping: &dyn Mapping) -> Outcome<AnyObject> {
     AnyObject::from_mapping(mapping).ok_or_else(|| unsupported(mapping_class_name(mapping)))
 }
 
-/// The Native text a NativeChannel with these `Comment` and `Full` settings
-/// writes for `object`.
-pub fn to_native(object: &AnyObject, comment: bool, full: i32) -> Outcome<String> {
+/// The Native text a NativeChannel writes for `object`, with its `Comment`
+/// and `Full` set where they are given and left at the channel's defaults
+/// where they are not.
+pub fn to_native(object: &AnyObject, comment: Option<bool>, full: Option<i32>) -> Outcome<String> {
     let mut channel = NativeChannel::with_string_sink();
-    channel.config_mut().set_comment(comment);
-    channel.config_mut().set_full(full);
+    if let Some(comment) = comment {
+        channel.config_mut().set_comment(comment);
+    }
+    if let Some(full) = full {
+        channel.config_mut().set_full(full);
+    }
     channel.write(object)?;
     Ok(channel.into_string())
 }
@@ -268,6 +273,16 @@ pub fn time_frame(options: &str) -> Outcome<Box<dyn Frame>> {
 /// A CmpFrame of copies of `a` and `b`.
 pub fn cmp_frame(a: &dyn Frame, b: &dyn Frame, options: &str) -> Outcome<Box<dyn Frame>> {
     configured(CmpFrame::new(a.snapshot(), b.snapshot())?, options)
+}
+
+/// A FrameSet holding `frame` alone, with `options` applied, as C's
+/// constructor applies them.
+pub fn frame_set(frame: Box<dyn Frame>, options: &str) -> Outcome<FrameSet> {
+    let mut frameset = FrameSet::new(frame);
+    if !options.is_empty() {
+        frameset.set_attributes(options)?;
+    }
+    Ok(frameset)
 }
 
 /// A UnitMap of `ncoord` coordinates.
