@@ -1,0 +1,199 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+//! The FrameSet helpers: frame and axis numbers, the Frame of an alternate
+//! description, and reading and setting one Frame's attributes in place.
+
+use std::path::Path;
+
+use ast_js::frameset::{
+    Which, add_frame, axis, find_ident, frame_attr, frame_is_a, frame_ref, set_frame_attributes,
+};
+use ast_js::objects;
+use ast_js::{Fault, Outcome};
+use starlink_ast::attributes::Attributes;
+use starlink_ast::error::ErrorCode;
+use starlink_ast::frames::{FrameRef, FrameSet};
+use starlink_ast::mappings::UnitMap;
+use starlink_ast::{AnyObject, Channel, FitsChan};
+
+fn read_header(name: &str) -> FrameSet {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../starlink-ast/tests/fixtures/wcsconv/inputs")
+        .join(name);
+    let header = std::fs::read_to_string(path).unwrap();
+    let mut fc = FitsChan::new().unwrap();
+    for card in header.lines() {
+        fc.put_fits(card, false).unwrap();
+    }
+    fc.clear_card().unwrap();
+    match fc.read().unwrap() {
+        Some(AnyObject::FrameSet(frameset)) => frameset,
+        other => panic!("expected a FrameSet, read {other:?}"),
+    }
+}
+
+/// Three Frames: GRID, the primary celestial description (the current
+/// Frame) and alternate description A.
+fn alternates() -> FrameSet {
+    read_header("skyref-alt.head")
+}
+
+fn dump(frameset: &FrameSet) -> String {
+    objects::to_native(&objects::frame_to_any(frameset).unwrap(), true, 0).unwrap()
+}
+
+fn is_range<T: std::fmt::Debug>(result: Outcome<T>) -> bool {
+    matches!(result, Err(Fault::Range(_)))
+}
+
+#[test]
+fn frame_ref_accepts_only_whole_in_range_numbers_and_the_two_names() {
+    let fs = alternates();
+    let n = fs.nframe();
+    assert_eq!(n, 3);
+    assert_eq!(
+        frame_ref(&fs, Which::Number(1.0)).unwrap(),
+        FrameRef::Index(1)
+    );
+    assert_eq!(
+        frame_ref(&fs, Which::Number(n as f64)).unwrap(),
+        FrameRef::Index(n)
+    );
+    assert_eq!(frame_ref(&fs, Which::Name("base")).unwrap(), FrameRef::Base);
+    assert_eq!(
+        frame_ref(&fs, Which::Name("current")).unwrap(),
+        FrameRef::Current
+    );
+    for bad in [0.0, 1.5, n as f64 + 1.0, f64::NAN, -1.0, f64::INFINITY] {
+        assert!(is_range(frame_ref(&fs, Which::Number(bad))), "{bad}");
+    }
+    for bad in ["Base", "", "CURRENT", "1"] {
+        assert!(is_range(frame_ref(&fs, Which::Name(bad))), "{bad:?}");
+    }
+}
+
+#[test]
+fn axis_accepts_only_whole_in_range_numbers() {
+    assert_eq!(axis(2, 1.0).unwrap(), 1);
+    assert_eq!(axis(2, 2.0).unwrap(), 2);
+    for bad in [0.0, 2.5, 3.0, f64::NAN, -1.0, f64::NEG_INFINITY] {
+        assert!(is_range(axis(2, bad)), "{bad}");
+    }
+}
+
+#[test]
+fn find_ident_selects_the_alternate_description() {
+    let fs = alternates();
+    assert_eq!(find_ident(&fs, "A"), Some(3));
+    assert_eq!(find_ident(&fs, " "), Some(2));
+    assert_eq!(find_ident(&fs, "Q"), None);
+}
+
+#[test]
+fn frame_attr_reads_in_place() {
+    let mut fs = alternates();
+    let before = dump(&fs);
+    let current = fs.current_index();
+    let mut read = Vec::new();
+    for i in 1..=fs.nframe() {
+        for name in ["Ident", "Domain", "System"] {
+            read.push(frame_attr(&mut fs, FrameRef::Index(i), name).unwrap());
+        }
+    }
+    assert_eq!(read[0..2], ["", "GRID"]);
+    assert_eq!(read[3..6], [" ", "SKY_ORIGIN", "FK5"]);
+    assert_eq!(read[6..9], ["A", "SKY_ORIGIN", "GALACTIC"]);
+    assert_eq!(fs.current_index(), current);
+    assert_eq!(dump(&fs), before);
+}
+
+#[test]
+fn frame_attr_answers_for_the_frame_not_the_frameset() {
+    let mut fs = alternates();
+    assert_eq!(
+        frame_attr(&mut fs, FrameRef::Current, "Class").unwrap(),
+        "SkyFrame"
+    );
+    assert_eq!(fs.get_attribute("Class").unwrap(), "FrameSet");
+}
+
+#[test]
+fn frame_is_a_follows_the_hierarchy() {
+    let fs = alternates();
+    assert!(frame_is_a(&fs, FrameRef::Index(1), "Frame").unwrap());
+    assert!(!frame_is_a(&fs, FrameRef::Index(1), "SkyFrame").unwrap());
+    assert!(frame_is_a(&fs, FrameRef::Index(3), "SkyFrame").unwrap());
+    assert!(frame_is_a(&fs, FrameRef::Index(3), "Frame").unwrap());
+    assert!(!frame_is_a(&fs, FrameRef::Index(3), "FrameSet").unwrap());
+    assert!(is_range(frame_is_a(&fs, FrameRef::Index(3), "skyframe")));
+}
+
+#[test]
+fn set_frame_attributes_equals_the_three_calls() {
+    // Frame 3 is not the current Frame. Its System setting remaps it; its
+    // Label does not.
+    for settings in ["System=FK5", "Label(1)=x"] {
+        let mut fs = alternates();
+        let mut expected = fs.clone();
+        let current = expected.current_index();
+        expected.set_current(FrameRef::Index(3)).unwrap();
+        expected.set_attributes(settings).unwrap();
+        expected.set_current(FrameRef::Index(current)).unwrap();
+        set_frame_attributes(&mut fs, FrameRef::Index(3), settings).unwrap();
+        assert_eq!(dump(&fs), dump(&expected), "{settings}");
+        assert_ne!(dump(&fs), dump(&alternates()), "{settings}");
+    }
+}
+
+#[test]
+fn set_frame_attributes_restores_current_on_failure() {
+    let mut fs = alternates();
+    let before = dump(&fs);
+    let (current, set) = (fs.current_index(), fs.test_current());
+    match set_frame_attributes(&mut fs, FrameRef::Index(3), "Nonsense=1") {
+        Err(Fault::Ast(e)) => assert_eq!(e.code(), ErrorCode::Badat),
+        other => panic!("expected the library's error, got {other:?}"),
+    }
+    assert_eq!((fs.current_index(), fs.test_current()), (current, set));
+    assert_eq!(dump(&fs), before);
+}
+
+#[test]
+fn set_frame_attributes_restores_an_unset_current() {
+    let mut fs = alternates();
+    fs.clear_current();
+    let current = fs.current_index();
+    assert!(!fs.test_current());
+    set_frame_attributes(&mut fs, FrameRef::Index(1), "Label(1)=x").unwrap();
+    assert!(!fs.test_current());
+    assert_eq!(fs.current_index(), current);
+    assert_eq!(
+        frame_attr(&mut fs, FrameRef::Index(1), "Label(1)").unwrap(),
+        "x"
+    );
+}
+
+#[test]
+fn add_frame_merges_a_frameset_as_c_does() {
+    let mut fs = alternates();
+    let other = read_header("tan-cdmatrix.head");
+    let added = other.nframe();
+    add_frame(
+        &mut fs,
+        FrameRef::Base,
+        Box::new(UnitMap::new(2).unwrap()),
+        Box::new(other),
+    )
+    .unwrap();
+    assert_eq!(fs.nframe(), 3 + added);
+    let sky = objects::sky_frame("").unwrap();
+    add_frame(
+        &mut fs,
+        FrameRef::Current,
+        Box::new(UnitMap::new(2).unwrap()),
+        sky,
+    )
+    .unwrap();
+    assert_eq!(fs.nframe(), 4 + added);
+}

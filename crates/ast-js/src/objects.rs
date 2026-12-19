@@ -126,7 +126,7 @@ pub fn set_attr_value(name: &str, value: AttrValue<'_>) -> String {
 /// JavaScript chooses; they are laid out as ECMAScript's `Number::toString`
 /// lays them out: in fixed notation from 1e-6 up to 1e21, and as
 /// `d.ddde+n` or `d.ddde-n` outside it.
-fn javascript_number(x: f64) -> String {
+pub(crate) fn javascript_number(x: f64) -> String {
     if x.is_nan() {
         return "NaN".to_string();
     }
