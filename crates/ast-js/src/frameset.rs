@@ -9,6 +9,7 @@ use std::any::Any;
 
 use starlink_ast::attributes::Attributes;
 use starlink_ast::classes::frame_class_name;
+use starlink_ast::error::{AstError, ErrorCode};
 use starlink_ast::frames::{Frame, FrameRef, FrameSet};
 use starlink_ast::mappings::Mapping;
 
@@ -140,4 +141,16 @@ pub fn add_frame(
         frameset.add_frame(anchor, map, frame)?;
     }
     Ok(())
+}
+
+/// A copy of `frameset` with every Mapping between its Frames simplified, as
+/// simplifying a FrameSet gives.
+pub fn simplify(frameset: &FrameSet) -> Outcome<FrameSet> {
+    let simplified: Box<dyn Any> = (frameset as &dyn Mapping).simplify()?;
+    simplified.downcast::<FrameSet>().map(|f| *f).map_err(|_| {
+        Fault::Ast(AstError::new(
+            ErrorCode::Inter,
+            "simplifying a FrameSet gave an object of another class",
+        ))
+    })
 }

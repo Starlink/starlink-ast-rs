@@ -7,7 +7,9 @@
 use std::path::Path;
 
 use ast_js::Fault;
-use ast_js::points::{tran, tran_counts, tran_point};
+use ast_js::points::{
+    check_point, format_point, nan_for_bad, nans_for_bad, tran, tran_counts, tran_point,
+};
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
 use starlink_ast::error::ErrorCode;
@@ -202,4 +204,50 @@ fn tran_point_matches_tran() {
         let expected: Vec<f64> = run(map, &arrays, forward).unwrap().concat();
         assert_eq!(bits(&out), bits(&expected), "{map:?} {point:?}");
     }
+}
+
+#[test]
+fn a_point_has_one_coordinate_per_axis() {
+    assert!(check_point(&[1.0, 2.0], 2, "a").is_ok());
+    for point in [&[1.0][..], &[1.0, 2.0, 3.0][..], &[][..]] {
+        let message = range_message(check_point(point, 2, "a"));
+        assert!(message.starts_with("a has "), "{message}");
+    }
+}
+
+#[test]
+fn a_bad_result_becomes_nan_and_nothing_else_changes() {
+    assert!(nan_for_bad(BAD_VALUE).is_nan());
+    for x in [
+        1.5,
+        -f64::MIN_POSITIVE,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::MAX,
+    ] {
+        assert_eq!(nan_for_bad(x).to_bits(), x.to_bits(), "{x}");
+    }
+    let mut values = [0.25, BAD_VALUE, -3.0];
+    nans_for_bad(&mut values);
+    assert_eq!(values[0], 0.25);
+    assert!(values[1].is_nan());
+    assert_eq!(values[2], -3.0);
+}
+
+#[test]
+fn format_point_formats_every_axis_as_format_does() {
+    let sky = ast_js::objects::sky_frame("").unwrap();
+    let sky = sky.as_ref();
+    let point = [1.25, -0.5];
+    assert_eq!(
+        format_point(sky, &point).unwrap(),
+        vec![sky.format(1, 1.25).unwrap(), sky.format(2, -0.5).unwrap()]
+    );
+    let bad = format_point(sky, &[f64::NAN, BAD_VALUE]).unwrap();
+    assert_eq!(bad, vec![sky.format(1, BAD_VALUE).unwrap(); 2]);
+    let message = range_message(format_point(sky, &[1.0]));
+    assert!(
+        message.starts_with("the point has 1 coordinate"),
+        "{message}"
+    );
 }
