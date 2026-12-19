@@ -120,15 +120,27 @@ fn native_text_reads_and_writes_as_a_native_channel_does() {
         panic!("lsst.ast holds a FrameSet");
     };
     let object = objects::frame_to_any(&*frameset).unwrap();
-    for (comment, full) in [(true, 0), (false, -1), (false, 1)] {
+    let settings = [
+        (Some(true), Some(0)),
+        (Some(false), Some(-1)),
+        (Some(false), Some(1)),
+        (None, None),
+        (None, Some(1)),
+        (Some(false), None),
+    ];
+    for (comment, full) in settings {
         let mut channel = NativeChannel::with_string_sink();
-        channel.config_mut().set_comment(comment);
-        channel.config_mut().set_full(full);
+        if let Some(comment) = comment {
+            channel.config_mut().set_comment(comment);
+        }
+        if let Some(full) = full {
+            channel.config_mut().set_full(full);
+        }
         channel.write(&object).unwrap();
         assert_eq!(
             objects::to_native(&object, comment, full).unwrap(),
             channel.into_string(),
-            "Comment={comment} Full={full}"
+            "Comment={comment:?} Full={full:?}"
         );
     }
 }
@@ -211,11 +223,11 @@ fn mapping_constructors_build_their_classes() {
 fn a_mapping_combined_with_itself_is_unchanged() {
     let zoom = objects::zoom_map(2.0, 2.5).unwrap();
     let before =
-        objects::to_native(&objects::mapping_to_any(zoom.as_ref()).unwrap(), true, 0).unwrap();
+        objects::to_native(&objects::mapping_to_any(zoom.as_ref()).unwrap(), None, None).unwrap();
     let squared = objects::series(zoom.as_ref(), zoom.as_ref()).unwrap();
     assert_eq!(apply(squared.as_ref(), &[1.0, 2.0], true), [6.25, 12.5]);
     let after =
-        objects::to_native(&objects::mapping_to_any(zoom.as_ref()).unwrap(), true, 0).unwrap();
+        objects::to_native(&objects::mapping_to_any(zoom.as_ref()).unwrap(), None, None).unwrap();
     assert_eq!(before, after);
     assert_eq!(apply(zoom.as_ref(), &[1.0, 2.0], true), [2.5, 5.0]);
 }
@@ -346,4 +358,29 @@ fn split_and_pick_axes_are_whole_numbers() {
     // An axis index of 0 asks for a default axis, as in the library.
     let (frame, _) = objects::pick_axes(sky.as_ref(), &[0.0, 1.0]).unwrap();
     assert_eq!(frame.naxes(), 2);
+}
+
+#[test]
+fn an_i32_is_a_whole_number_in_range() {
+    assert_eq!(ast_js::whole::to_i32(-1.0, "full").unwrap(), -1);
+    assert_eq!(
+        ast_js::whole::to_i32(2147483647.0, "full").unwrap(),
+        i32::MAX
+    );
+    for x in [1.5, f64::NAN, 2147483648.0, -2147483649.0, f64::INFINITY] {
+        assert!(is_range(ast_js::whole::to_i32(x, "full")), "{x}");
+    }
+}
+
+#[test]
+fn a_frameset_takes_its_options() {
+    let frame = objects::new_frame(2.0, "").unwrap();
+    let mut frameset = objects::frame_set(frame, "Title=Pixels").unwrap();
+    assert_eq!(frameset.nframe(), 1);
+    assert_eq!(frameset.get_attribute("Title").unwrap(), "Pixels");
+    let frame = objects::new_frame(2.0, "").unwrap();
+    assert_eq!(
+        ast_code(objects::frame_set(frame, "Nonsense=1")),
+        ErrorCode::Badat
+    );
 }

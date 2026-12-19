@@ -6,11 +6,11 @@
 //!
 //! A header given as one string goes to [`FitsChan::put_cards`] unchanged;
 //! [`put_card_array`] is its form for an array of cards. Column data crosses
-//! as [`ColumnData`](starlink_ast::fitstable::ColumnData), one variant per
+//! as [`ColumnData`], one variant per
 //! column type.
 
 use starlink_ast::attributes::Attributes;
-use starlink_ast::fitstable::FitsTable;
+use starlink_ast::fitstable::{ColumnData, FitsTable};
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::{AnyObject, AstType, Channel, FitsChan};
 
@@ -143,4 +143,43 @@ pub fn column_names(table: &FitsTable) -> Vec<String> {
                 .expect("every index up to ncolumn names a column")
         })
         .collect()
+}
+
+/// `strings` as the data of a string column: each string's UTF-8 bytes,
+/// padded with nulls to the length of the longest. A string holding a null,
+/// which would end it, is a [`Fault::Range`].
+pub fn column_from_strings(strings: &[String]) -> Outcome<ColumnData> {
+    if let Some(i) = strings.iter().position(|s| s.contains('\0')) {
+        return Err(Fault::Range(format!(
+            "element {} of data holds a NUL character, which ends a FITS string",
+            i + 1
+        )));
+    }
+    let len = strings.iter().map(String::len).max().unwrap_or(0);
+    let values = strings
+        .iter()
+        .map(|s| {
+            let mut value = s.as_bytes().to_vec();
+            value.resize(len, 0);
+            value
+        })
+        .collect();
+    Ok(ColumnData::String { len, values })
+}
+
+/// The strings of a string column's `values`, each ending at its first null.
+pub fn column_strings(values: &[Vec<u8>]) -> Vec<String> {
+    values
+        .iter()
+        .map(|value| {
+            let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());
+            String::from_utf8_lossy(&value[..end]).into_owned()
+        })
+        .collect()
+}
+
+/// The data of `column` in `table`, every row, with a null float or double
+/// value as `NaN`.
+pub fn column_data(table: &FitsTable, column: &str) -> Outcome<ColumnData> {
+    Ok(table.get_column_data(column, f32::NAN, f64::NAN, None)?)
 }

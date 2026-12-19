@@ -6,7 +6,8 @@
 //! The two lines are the copyright of the Association of Universities for
 //! Research in Astronomy and the SPDX identifier of the LGPL-3.0-or-later
 //! license, in the comment syntax of the file's language and after the
-//! shebang where there is one. A `cases.rs` that a probe in
+//! shebang where there is one. A file whose first line says a tool in
+//! `tools/` generated it is exempt. A `cases.rs` that a probe in
 //! `tools/oracle_fixtures` generates is exempt, its copyright being the
 //! probe's, and the fixture trees are skipped.
 
@@ -15,10 +16,11 @@ use std::path::{Path, PathBuf};
 
 const HOLDER: &str = "Association of Universities for Research in Astronomy (AURA)";
 const SPDX: &str = "SPDX-License-Identifier: LGPL-3.0-or-later";
-const EXTENSIONS: [&str; 5] = ["rs", "c", "h", "py", "sh"];
+const EXTENSIONS: [&str; 7] = ["rs", "c", "h", "py", "sh", "ts", "mjs"];
 /// Directories whose files are not this repository's source: the fixture tree
-/// mirrored from upstream, and build output.
-const FOREIGN_DIRS: [&str; 2] = ["fixtures", "target"];
+/// mirrored from upstream, build output, and the JavaScript package's
+/// installed dependencies, compiled output and generated wasm-bindgen glue.
+const FOREIGN_DIRS: [&str; 5] = ["fixtures", "target", "node_modules", "dist", "wasm"];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -76,6 +78,7 @@ fn every_source_file_opens_with_the_copyright_and_license() {
     let mut files = Vec::new();
     sources(&root.join("crates"), &mut files);
     sources(&root.join("tools"), &mut files);
+    sources(&root.join("js"), &mut files);
     files.sort();
     let mut missing = Vec::new();
     for path in &files {
