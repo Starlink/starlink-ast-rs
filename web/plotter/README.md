@@ -58,6 +58,8 @@ Collecting the geometry runs to the same 20 s limit as a draw, and an edit stops
 The views draw text differently.
 In WebGL, a text lies in its own plane, as a texture of the strings drawn in the font it was measured in, so it is foreshortened as its face turns away and is unreadable edge-on.
 As the library's 3-D backends do, a text seen from behind is drawn spun about its up vector, and one seen upside down spun about its normal, each with its justification changed so that it keeps its place, so text always reads left to right; the Worker lays out all four boxes of each text, and the view picks one per text as it turns.
+A label lying across the screen's up direction therefore turns over as the view passes that angle, in both views.
+Each box is placed as the SVG view draws the text: one justified at its bottom (`M`), as the Plot3D justifies its axis labels, sits on its baseline, where the box the library measures text with would centre it over the tick labels.
 The colours are those of `SvgGrf`, PLplot's colour map 0 on black.
 Browsers draw WebGL lines one pixel wide whatever width is asked for, so the `Width` attribute has no effect, and lines are a device pixel wide, thinner than in SVG on a high-density screen.
 A browser that gives the page no WebGL context, or a Worker no `OffscreenCanvas` to measure text on, stays in SVG and says so.
