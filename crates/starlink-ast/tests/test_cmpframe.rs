@@ -10,10 +10,12 @@ use crate::common::native_dump;
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use starlink_ast::AnyObject;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::error::ErrorCode;
 use starlink_ast::frames::{
-    BasicFrameBuilder, CmpFrame, Frame, SkyFrame, SkySystem, TimeFrame, TimeSystem,
+    BasicFrameBuilder, CmpFrame, Frame, FrameRef, FrameSet, SkyFrame, SkySystem, TimeFrame,
+    TimeSystem,
 };
 use starlink_ast::regions::{CircleBuilder, Region};
 
@@ -501,4 +503,27 @@ fn a_frameset_maps_through_a_cmpframe_holding_a_region() {
     // which asks for the same Mapping.
     Frame::set_title(&mut fs, "x").unwrap();
     assert_eq!(fs.title().unwrap(), "x");
+}
+
+/// A copy is whole down to a CmpFrame inside a CmpFrame or a FrameSet: its
+/// own settings, here Digits and UseDefs, survive.
+#[test]
+fn a_copy_keeps_an_inner_cmpframe_whole() {
+    let mut inner = CmpFrame::new(make_frame(1), make_frame(1)).unwrap();
+    inner.set_digits(5).unwrap();
+    inner.set_use_defs(false).unwrap();
+    let dump = |f: &dyn Frame| native_dump(&AnyObject::from_frame(f).unwrap()).unwrap();
+    let whole = dump(&inner);
+    for line in ["UseDfs = 0", "Digits = 5"] {
+        assert!(whole.contains(line), "{line} missing from {whole}");
+    }
+
+    let outer = CmpFrame::new(Box::new(inner.clone()), make_frame(1)).unwrap();
+    assert_eq!(dump(outer.frame1()), whole);
+    assert_eq!(dump(outer.clone().frame1()), whole);
+    assert_eq!(dump(inner.snapshot().as_ref()), whole);
+
+    let frameset = FrameSet::new(Box::new(inner));
+    let copy = frameset.clone();
+    assert_eq!(dump(copy.frame(FrameRef::Base).unwrap()), whole);
 }
