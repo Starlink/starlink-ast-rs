@@ -39,10 +39,10 @@ use crate::{fits, frameset, objects, points, whole};
 
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &'static str = r#"
-/** A Frame, or a FrameSet or Plot acting as its current Frame. */
-export type FrameLike = Frame | FrameSet | Plot;
-/** A Mapping, or a FrameSet or Plot acting as its base-to-current Mapping. */
-export type MappingLike = Mapping | FrameSet | Plot;
+/** A Frame, or a FrameSet, Plot or Plot3D acting as its current Frame. */
+export type FrameLike = Frame | FrameSet | Plot | Plot3D;
+/** A Mapping, or a FrameSet, Plot or Plot3D acting as its base-to-current Mapping. */
+export type MappingLike = Mapping | FrameSet | Plot | Plot3D;
 /** A Frame of a FrameSet: its index, from 1, or its base or current Frame. */
 export type FrameRef = number | "base" | "current";
 /** The type of a FitsTable column. */
@@ -204,19 +204,31 @@ fn copy_arg<T: TryFromJsValue>(
     T::try_from_js_value(copy.call0(value)?).map_err(|_| wrong())
 }
 
-/// A copy of the Frame, FrameSet or Plot `value` holds.
+/// A copy of the Frame, FrameSet, Plot or Plot3D `value` holds.
 fn frame_arg(value: &JsValue, param: &str) -> Result<Box<dyn AstFrame>, JsValue> {
-    copy_arg::<Frame>(value, "__asFrame", param, "a Frame, FrameSet or Plot").map(|f| f.inner)
+    copy_arg::<Frame>(
+        value,
+        "__asFrame",
+        param,
+        "a Frame, FrameSet, Plot or Plot3D",
+    )
+    .map(|f| f.inner)
 }
 
-/// A copy of the Mapping, FrameSet or Plot `value` holds.
+/// A copy of the Mapping, FrameSet, Plot or Plot3D `value` holds.
 fn mapping_arg(value: &JsValue, param: &str) -> Result<Box<dyn AstMapping>, JsValue> {
-    copy_arg::<Mapping>(value, "__asMapping", param, "a Mapping, FrameSet or Plot").map(|m| m.inner)
+    copy_arg::<Mapping>(
+        value,
+        "__asMapping",
+        param,
+        "a Mapping, FrameSet, Plot or Plot3D",
+    )
+    .map(|m| m.inner)
 }
 
-/// The Frame, Mapping, FrameSet or Plot `value` holds, for writing.
+/// The Frame, Mapping, FrameSet, Plot or Plot3D `value` holds, for writing.
 fn object_arg(value: &JsValue, param: &str) -> Result<starlink_ast::AnyObject, JsValue> {
-    let wanted = "a Frame, Mapping, FrameSet or Plot";
+    let wanted = "a Frame, Mapping, FrameSet, Plot or Plot3D";
     if has_method(value, "__asFrame") {
         let frame = copy_arg::<Frame>(value, "__asFrame", param, wanted)?;
         Ok(objects::frame_to_any(frame.inner.as_ref())?)
@@ -310,23 +322,15 @@ fn record(entries: &[(&str, &JsValue)]) -> Result<JsValue, JsValue> {
     Ok(object.into())
 }
 
-/// The wrapper for an object in the role JavaScript gives it; a class with no
-/// wrapper yet is an error naming it.
-fn wrapped(object: Wrapped) -> Result<JsValue, JsValue> {
-    Ok(match object {
+/// The wrapper for an object in the role JavaScript gives it.
+fn wrapped(object: Wrapped) -> JsValue {
+    match object {
         Wrapped::FrameSet(inner) => FrameSet { inner: *inner }.into(),
         Wrapped::Frame(inner) => Frame { inner }.into(),
         Wrapped::Mapping(inner) => Mapping { inner }.into(),
         Wrapped::Plot(inner) => plot::Plot { inner: *inner }.into(),
-        Wrapped::Plot3D(_) => return Err(unsupported_class("Plot3D")),
-    })
-}
-
-/// The error for an object of `class`, which JavaScript cannot hold yet.
-fn unsupported_class(class: &str) -> JsValue {
-    throw(Fault::Unsupported(format!(
-        "{class} objects are not supported in this release"
-    )))
+        Wrapped::Plot3D(inner) => plot::Plot3D { inner: *inner }.into(),
+    }
 }
 
 // ------------------------------------------------------------------------
@@ -803,7 +807,7 @@ macro_rules! mapping_methods {
     };
 }
 
-/// The FrameSet methods: on FrameSet and Plot, each through the class's own
+/// The FrameSet methods: on FrameSet, Plot and Plot3D, each through the class's own
 /// FrameSet operations (`FrameSetOps`), so that a Plot's overrides of them
 /// are kept. The class holds its object in `inner`.
 macro_rules! frameset_methods {
@@ -1470,13 +1474,13 @@ impl FitsChan {
     }
 
     /// The next object the cards describe, or `null` if there is none.
-    #[wasm_bindgen(unchecked_return_type = "FrameSet | Plot | Frame | Mapping | null")]
+    #[wasm_bindgen(unchecked_return_type = "FrameSet | Plot | Plot3D | Frame | Mapping | null")]
     pub fn read(&mut self) -> Result<JsValue, JsValue> {
         let result = fits::read(&mut self.inner);
         if let Some(thrown) = self.thrown.borrow_mut().take() {
             return Err(thrown);
         }
-        result?.map_or(Ok(JsValue::NULL), wrapped)
+        Ok(result?.map_or(JsValue::NULL, wrapped))
     }
 
     /// Writes `obj` as cards; the number of objects written, 0 when the
@@ -1969,10 +1973,10 @@ pub fn ast_version() -> String {
 /// The object Native text, as AST's Native channel writes it, describes.
 #[wasm_bindgen(
     js_name = fromNative,
-    unchecked_return_type = "FrameSet | Plot | Frame | Mapping"
+    unchecked_return_type = "FrameSet | Plot | Plot3D | Frame | Mapping"
 )]
 pub fn from_native(text: &str) -> Result<JsValue, JsValue> {
-    wrapped(objects::from_native(text)?)
+    Ok(wrapped(objects::from_native(text)?))
 }
 
 /// `obj` as Native text, written as AST's Native channel writes it.

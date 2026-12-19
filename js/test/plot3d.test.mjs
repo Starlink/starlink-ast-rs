@@ -1,0 +1,182 @@
+// Copyright 2026 Association of Universities for Research in Astronomy (AURA)
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+// Plot3D: every call a JavaScript 3-D backend receives, a backend's errors
+// thrown as they were raised, the FrameSet methods through Plot3D's own, and
+// a Plot3D's object arguments copied.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { AstError, FitsChan, Frame, FrameSet, Mapping, Plot, Plot3D, fromNative, toNative } from "../dist/index.js";
+import { headerCards } from "./helpers.mjs";
+import { RecordingGrf, RecordingGrf3D } from "./recording.mjs";
+
+// A sky and spectral cube, drawn in the unit cube as the plotter draws one.
+const CUBE = "crates/starlink-ast/tests/fixtures/wcsconv/inputs/skyspec3d.head";
+const GRAPHBOX = [0, 0, 0, 1, 1, 1];
+const BASEBOX = [0.5, 0.5, 0.5, 100.5, 100.5, 100.5];
+
+/** The calls the library makes drawing the cube's grid. */
+const CUBE_CALLS = JSON.parse(readFileSync(new URL("expected/plot/cube.calls3d.json", import.meta.url), "utf8"));
+
+/** The cube's FrameSet. */
+function cubeFrameSet() {
+  const chan = new FitsChan();
+  chan.putCards(headerCards(CUBE));
+  return chan.read();
+}
+
+/** The cube's Plot3D. */
+function cubePlot() {
+  return new Plot3D(cubeFrameSet(), GRAPHBOX, BASEBOX);
+}
+
+/** Calls as JSON writes them: an undefined argument as null. */
+function asJson(calls) {
+  return JSON.parse(JSON.stringify(calls));
+}
+
+/** That `plot` draws the cube's whole grid, call for call. */
+function drawsTheWholeGrid(plot) {
+  const grf = new RecordingGrf3D();
+  plot.grid(grf);
+  assert.deepEqual(asJson(grf.calls), CUBE_CALLS);
+}
+
+test("every 3-D backend call crosses as the library makes it", () => {
+  drawsTheWholeGrid(cubePlot());
+});
+
+test("a throwing 3-D backend leaves the Plot3D usable", () => {
+  const plot = cubePlot();
+  const raised = new Error("raised by the backend");
+  class Throwing extends RecordingGrf3D {
+    line(x, y, z) {
+      super.line(x, y, z);
+      if (this.calls.filter((call) => call[0] === "line").length === 5) {
+        throw raised;
+      }
+    }
+  }
+  assert.throws(() => plot.grid(new Throwing()), (e) => e === raised);
+  drawsTheWholeGrid(plot);
+});
+
+test("a 3-D backend is checked before drawing", () => {
+  const plot = cubePlot();
+  // A 2-D backend has the 3-D methods' names; the first answer of the wrong
+  // shape stops it.
+  assert.throws(() => plot.grid(new RecordingGrf()), (e) => e instanceof TypeError && /charHeight/.test(e.message));
+  assert.throws(() => plot.grid({ line() {} }), (e) => e instanceof TypeError && /no method mark/.test(e.message));
+  const noExtent = new RecordingGrf3D();
+  noExtent.textExtent = undefined;
+  assert.throws(() => plot.grid(noExtent), (e) => e instanceof TypeError && /textExtent/.test(e.message));
+  class ShortBox extends RecordingGrf3D {
+    textExtent(...args) {
+      const box = super.textExtent(...args);
+      return { x: box.x, y: box.y, z: box.z };
+    }
+  }
+  assert.throws(() => plot.grid(new ShortBox()), (e) => e instanceof TypeError && /baseline/.test(e.message));
+  class TwoHeights extends RecordingGrf3D {
+    charHeight() {
+      return [0.02, 0.02];
+    }
+  }
+  assert.throws(() => plot.grid(new TwoHeights()), (e) => e instanceof TypeError && /charHeight/.test(e.message));
+  drawsTheWholeGrid(plot);
+});
+
+test("a 3-D backend that uses the Plot3D being drawn is refused", () => {
+  const plot = cubePlot();
+  class Reentrant extends RecordingGrf3D {
+    line(x, y, z) {
+      super.line(x, y, z);
+      plot.get("Title");
+    }
+  }
+  assert.throws(() => plot.grid(new Reentrant()), /recursive use/);
+  drawsTheWholeGrid(plot);
+});
+
+test("Plot3D's setCurrent goes through its override", () => {
+  const plot = cubePlot();
+  const current = plot.current;
+  plot.current = plot.base;
+  plot.current = current;
+  drawsTheWholeGrid(plot);
+});
+
+test("text and mark on a Plot3D", () => {
+  const plot = cubePlot();
+  // The centre of the cube, in the current Frame.
+  const centre = plot.tranPoint([0.5, 0.5, 0.5]);
+  const grf = new RecordingGrf3D();
+  plot.text(grf, "M31", centre, [0, 1, 0], "CC");
+  assert.deepEqual(
+    grf.calls.filter((call) => call[0] === "text").map((call) => [call[1], call[3]]),
+    [["M31", "CC"]],
+  );
+  const marks = new RecordingGrf3D();
+  plot.mark(marks, centre.map((v) => Float64Array.of(v)), 3);
+  const [mark] = marks.calls.filter((call) => call[0] === "mark");
+  assert.equal(mark[4], 3);
+  assert.equal(mark[5].length, 3);
+  assert.throws(() => plot.text(grf, "M31", centre, [0, 1], "CC"), RangeError);
+  assert.throws(() => plot.mark(marks, [Float64Array.of(0.5)], 3), RangeError);
+  assert.equal(typeof plot.border(new RecordingGrf3D()), "boolean");
+});
+
+test("new Plot(plot3d) is refused as C refuses it", () => {
+  // A Plot is made of a Plot's Frames on the Plot's base Frame, which must
+  // be 2-D; a Plot3D's is its 3-D graphics Frame.
+  const plot3d = cubePlot();
+  assert.throws(
+    () => new Plot(plot3d, [0.1, 0.1, 0.9, 0.9], [0.5, 0.5, 100.5, 100.5]),
+    (e) => e instanceof AstError && e.code === "AST__NAXIN",
+  );
+  drawsTheWholeGrid(plot3d);
+});
+
+test("a Plot3D is a Plot, a FrameSet, a Frame and a Mapping", () => {
+  const plot = cubePlot();
+  assert.equal(plot.class, "Plot3D");
+  for (const name of ["Plot", "FrameSet", "Frame", "Mapping"]) {
+    assert.ok(plot.isA(name), name);
+  }
+  const read = fromNative(toNative(plot));
+  assert.ok(read instanceof Plot3D);
+  drawsTheWholeGrid(read);
+  assert.equal(new FrameSet(plot).nframe, plot.nframe);
+  assert.equal(Mapping.series(plot, Mapping.unit(3)).nin, 3);
+  assert.ok(plot.simplify() instanceof Plot3D);
+  assert.ok(plot.copy() instanceof Plot3D);
+});
+
+test("Plot and Plot3D copy their object arguments", () => {
+  const frameSet = cubeFrameSet();
+  const plot3d = new Plot3D(frameSet, GRAPHBOX, BASEBOX);
+  frameSet.free();
+  drawsTheWholeGrid(plot3d);
+
+  const frame = new Frame(3, "Domain=COPY");
+  const map = Mapping.unit(3);
+  plot3d.addFrame("current", map, frame);
+  frame.free();
+  map.free();
+  assert.equal(plot3d.frameAttr("current", "Domain"), "COPY");
+
+  const copy = new Plot3D(plot3d, GRAPHBOX, BASEBOX);
+  plot3d.free();
+  assert.equal(copy.frameAttr("current", "Domain"), "COPY");
+
+  const plot = new Plot(new Frame(2), [0.1, 0.1, 0.9, 0.9], [0, 0, 1, 1]);
+  const curve = Mapping.matrix(1, 2, [1, 1]); // the diagonal, t to (t, t)
+  const grf = new RecordingGrf();
+  plot.genCurve(grf, curve);
+  curve.free();
+  assert.ok(grf.calls.some((call) => call[0] === "line"));
+  assert.throws(() => plot.genCurve(grf, curve), (e) => e instanceof TypeError && /map/.test(e.message));
+});

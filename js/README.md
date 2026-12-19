@@ -377,7 +377,7 @@ const obj = fromNative(text);
 const compact = toNative(obj, { comment: false, full: -1 });
 ```
 
-A Region, Plot3D, KeyMap, Table or Channel in Native text throws an `Error` naming its class: this release reads FrameSets, Plots, Frames and Mappings only.
+A Region, KeyMap, Table or Channel in Native text throws an `Error` naming its class: this release reads FrameSets, Plots, Plot3Ds, Frames and Mappings only.
 
 ## Errors
 

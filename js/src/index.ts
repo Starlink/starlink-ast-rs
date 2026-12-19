@@ -17,6 +17,7 @@ import wasmInit, {
   FrameSet,
   Mapping,
   Plot,
+  Plot3D,
   SvgGrf,
   __setErrorClass,
   initSync as wasmInitSync,
@@ -36,6 +37,7 @@ for (const prototype of [
   FrameSet.prototype,
   Mapping.prototype,
   Plot.prototype,
+  Plot3D.prototype,
   SvgGrf.prototype,
 ]) {
   Object.defineProperty(prototype, "__freed", {
@@ -62,6 +64,7 @@ export {
   FrameSet,
   Mapping,
   Plot,
+  Plot3D,
   SvgGrf,
   astVersion,
   fromNative,
@@ -76,6 +79,7 @@ export type {
   FrameLike,
   FrameRef,
   Grf,
+  Grf3D,
   GrfAttr,
   GrfCap,
   GrfPrimitive,
@@ -90,6 +94,7 @@ export type {
   SvgOptions,
   TableSource,
   TextBox,
+  TextBox3D,
   Unformatted,
 } from "./wasm/ast_js.js";
 

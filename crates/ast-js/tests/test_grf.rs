@@ -6,7 +6,7 @@
 //! returns checked and converted.
 
 use ast_js::Fault;
-use ast_js::grf::{attr_name, cap_name, just_code, pair, prim_name, text_box};
+use ast_js::grf::{attr_name, cap_name, just_code, pair, prim_name, text_box, text_box3d};
 use starlink_ast::grf::{GrfAttr, GrfCap, GrfPrimitive, Justification};
 
 #[test]
@@ -75,6 +75,30 @@ fn pair_needs_two_numbers() {
     for values in [&[1.0][..], &[1.0, 2.0, 3.0][..]] {
         match pair(values, "charHeight") {
             Err(Fault::Type(message)) => assert!(message.contains("charHeight"), "{message}"),
+            other => panic!("expected a TypeError, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn text_box3d_needs_four_corners_and_a_baseline() {
+    let corners = text_box3d(
+        &[0.0, 1.0, 1.0, 0.0],
+        &[0.0; 4],
+        &[0.0, 0.0, 2.0, 2.0],
+        &[0.0, 0.5, 0.0],
+    )
+    .unwrap();
+    assert_eq!(corners.x, [0.0, 1.0, 1.0, 0.0]);
+    assert_eq!(corners.z, [0.0, 0.0, 2.0, 2.0]);
+    assert_eq!(corners.baseline, [0.0, 0.5, 0.0]);
+    for (x, y, z, baseline) in [
+        (&[0.0; 3][..], &[0.0; 4][..], &[0.0; 4][..], &[0.0; 3][..]),
+        (&[0.0; 4][..], &[0.0; 4][..], &[0.0; 5][..], &[0.0; 3][..]),
+        (&[0.0; 4][..], &[0.0; 4][..], &[0.0; 4][..], &[0.0; 2][..]),
+    ] {
+        match text_box3d(x, y, z, baseline) {
+            Err(Fault::Type(message)) => assert!(message.contains("textExtent"), "{message}"),
             other => panic!("expected a TypeError, got {other:?}"),
         }
     }
