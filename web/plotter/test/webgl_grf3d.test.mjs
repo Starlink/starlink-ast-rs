@@ -293,3 +293,14 @@ test("the Worker sends the geometry of the 3-D grid it plotted", async () => {
     distance: auto.orbit.distance,
   });
 });
+
+test("a Worker that cannot measure text says so", async () => {
+  // A browser whose Workers have no OffscreenCanvas.
+  const worker = startWorker();
+  const e = example("CUBE");
+  assert.equal((await worker.plot(e.header, e.settings, "", 600, 600, e.version, true)).is3d, true);
+  const reply = await worker.webgl();
+  assert.equal(reply.internal, undefined);
+  assert.equal(reply.geometry, undefined);
+  assert.match(reply.error, /OffscreenCanvas/);
+});

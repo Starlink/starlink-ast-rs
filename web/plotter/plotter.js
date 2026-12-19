@@ -218,6 +218,10 @@
   function onGeometryReply(reply) {
     geometryInFlight = null;
     if (reply.internal !== undefined) {
+      // Back to SVG, so that the next draw shows a grid and the switch to
+      // try WebGL again, rather than failing the same way.
+      mode = 'svg';
+      showMode();
       stopWorker();
       endView();
       showGrid(undefined, `Internal error: the plotter stopped on this view; this is a bug.\n${reply.internal}`);
