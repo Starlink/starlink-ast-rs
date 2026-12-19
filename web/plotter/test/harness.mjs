@@ -37,7 +37,7 @@ export function example(name) {
 
 /**
  * A new Worker, sent the compiled module as the page sends it. `plot`,
- * `project` and `webgl` send a request with the arguments the page gives
+ * `project`, `webgl` and `canvas` send a request with the arguments the page gives
  * them and resolve to its reply, structured-cloned as a Worker's reply is.
  * `globals` adds to the Worker's scope, for what Node lacks.
  */
@@ -67,5 +67,6 @@ export function startWorker(globals = {}) {
     plot: (...args) => send({ args }),
     project: (...args) => send({ project: args }),
     webgl: (...args) => send({ webgl: args }),
+    canvas: (...args) => send({ canvas: args }),
   };
 }
