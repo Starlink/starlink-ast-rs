@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import {
   AstError,
   Camera,
+  CanvasGrf,
   FitsChan,
   Frame,
   FrameSet,
@@ -26,6 +27,7 @@ import {
   legibleScale,
   toNative,
 } from "../dist/index.js";
+import { FakeContext2D } from "./fake_context.mjs";
 import { assertReadmeFunction, headerCards } from "./helpers.mjs";
 import { RecordingGrf, RecordingGrf3D } from "./recording.mjs";
 
@@ -221,6 +223,24 @@ test("a projected scene is the library's SVG", () => {
   const { scene, orbit, window, center } = cubeScene();
   assert.ok(scene.length > 0);
   assert.equal(projected(scene, orbit.camera(center), window), expectedFile("cube.svg"));
+});
+
+test("a scene projects across a canvas through CanvasGrf with unitSquare", () => {
+  const { scene, orbit, window, center } = cubeScene();
+  const context = new FakeContext2D(600, 450);
+  const grf = new CanvasGrf(context, { unitSquare: true });
+  scene.project(orbit.camera(center), window, grf, {
+    pageWidth: 600,
+    pageHeight: 450,
+    erase: false,
+    screenAlignedText: true,
+  });
+  for (const [x, y] of [...context.named("moveTo"), ...context.named("lineTo")]) {
+    assert.ok(x >= 0 && x <= 600 && y >= 0 && y <= 450, `${x}, ${y}`);
+  }
+  const xs = context.named("lineTo").map(([x]) => x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 300);
+  assert.ok(context.named("fillText").length >= 10);
 });
 
 test("turning is projecting again", () => {

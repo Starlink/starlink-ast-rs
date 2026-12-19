@@ -28,6 +28,17 @@ export interface CanvasGrfOptions {
   lineWidth?: number;
   /** The colour `fillPolygon` fills with: the colour list's entry 0 unless given. */
   background?: string;
+  /**
+   * Whether graphics coordinates 0 to 1 span the canvas each way, with y
+   * running up, as an `SvgGrf`'s span its image, rather than being the
+   * canvas's pixels: false unless given. A `Scene` is projected in graphics
+   * coordinates 0 to 1, so a canvas it is projected onto wants this. The two
+   * axes still have equal scales, so a Plot drawing on a canvas that is not
+   * square turns text along a sloping line as if the canvas were square, as
+   * it does on an `SvgGrf` without `equalAspect`; a Plot whose graphics box
+   * is given in pixels turns it along the line as drawn.
+   */
+  unitSquare?: boolean;
 }
 
 // PGPLOT's colour indices 0 to 15, with 0 and 1 swapped as on its PostScript
@@ -54,9 +65,9 @@ function entry(list: readonly string[], index: number): string {
   return list[Math.round(index)] ?? list[1] ?? list[0] ?? "";
 }
 
-/** Where text lies: its baseline's start, its directions and its size. */
+/** Where text lies: its baseline's start, its directions and its size, in pixels with y up. */
 interface Layout {
-  /** The left end of the baseline, in graphics coordinates. */
+  /** The left end of the baseline. */
   x: number;
   y: number;
   /** The unit up vector. */
@@ -71,9 +82,13 @@ interface Layout {
  * A backend drawing on a canvas 2-D context, for a Plot's drawing methods.
  *
  * Graphics coordinates are the canvas's pixels with y running up from the
- * bottom edge, so a Plot's graphics box is given in pixels. The backend
- * flips y in its own arithmetic and leaves the context as it found it: every
- * drawing call saves and restores the context's state around what it sets.
+ * bottom edge, so a Plot's graphics box is given in pixels; with the option
+ * `unitSquare` they run from 0 to 1 across the canvas each way instead. Either
+ * way the up vector of a text is a direction on the canvas, as an `SvgGrf`
+ * reads it and as a projected `Scene` gives it, and `scales` answers that the
+ * two axes have equal scales. The backend flips y in its own arithmetic and
+ * leaves the context as it found it: every drawing call saves and restores
+ * the context's state around what it sets.
  *
  * Text is measured with the context's `measureText`, and drawn as measured,
  * so labels fit where the Plot lays them out. Clearing the canvas before a
@@ -89,6 +104,7 @@ export class CanvasGrf implements Grf {
   readonly #fontSize: number;
   readonly #lineWidth: number;
   readonly #background: string;
+  readonly #unitSquare: boolean;
   readonly #attributes: Record<GrfPrimitive, Map<GrfAttr, number>> = {
     text: new Map(),
     line: new Map(),
@@ -103,11 +119,22 @@ export class CanvasGrf implements Grf {
     this.#fontSize = options.fontSize ?? 14;
     this.#lineWidth = options.lineWidth ?? 1;
     this.#background = options.background ?? this.#colours[0] ?? "#ffffff";
+    this.#unitSquare = options.unitSquare ?? false;
   }
 
-  /** The canvas's y of graphics y. */
+  /** The pixel x of graphics x. */
+  #pixelX(x: number): number {
+    return this.#unitSquare ? x * this.#context.canvas.width : x;
+  }
+
+  /** The pixel y, counted up from the bottom edge, of graphics y. */
+  #pixelY(y: number): number {
+    return this.#unitSquare ? y * this.#context.canvas.height : y;
+  }
+
+  /** The canvas's y, counted down from the top edge, of graphics y. */
   #y(y: number): number {
-    return this.#context.canvas.height - y;
+    return this.#context.canvas.height - this.#pixelY(y);
   }
 
   /** An attribute's value: 1 until it is set, as each is in PGPLOT. */
@@ -147,9 +174,9 @@ export class CanvasGrf implements Grf {
   }
 
   /**
-   * Where `text` lies, justified by `just` about (x, y) with its up
-   * direction along (upx, upy); measured in the text font, which the context
-   * must have.
+   * Where `text` lies, justified by `just` about the pixel (x, y), y up, with
+   * its up direction along (upx, upy); measured in the text font, which the
+   * context must have.
    */
   #layout(text: string, x: number, y: number, just: Justification, upx: number, upy: number): Layout {
     const length = Math.hypot(upx, upy);
@@ -181,9 +208,9 @@ export class CanvasGrf implements Grf {
       context.lineWidth = width;
       context.setLineDash((DASHES[style - 1] ?? DASHES[0]).map((d) => d * width));
       context.beginPath();
-      context.moveTo(x[0], this.#y(y[0]));
+      context.moveTo(this.#pixelX(x[0]), this.#y(y[0]));
       for (let i = 1; i < x.length; i++) {
-        context.lineTo(x[i], this.#y(y[i]));
+        context.lineTo(this.#pixelX(x[i]), this.#y(y[i]));
       }
       context.stroke();
     } finally {
@@ -201,7 +228,7 @@ export class CanvasGrf implements Grf {
       context.textAlign = "center";
       context.textBaseline = "middle";
       for (let i = 0; i < x.length; i++) {
-        context.fillText(glyph, x[i], this.#y(y[i]));
+        context.fillText(glyph, this.#pixelX(x[i]), this.#y(y[i]));
       }
     } finally {
       context.restore();
@@ -216,11 +243,11 @@ export class CanvasGrf implements Grf {
     context.save();
     try {
       context.font = this.#font("text");
-      const layout = this.#layout(text, x, y, just, upx, upy);
+      const layout = this.#layout(text, this.#pixelX(x), this.#pixelY(y), just, upx, upy);
       context.fillStyle = this.#colour("text");
       context.textAlign = "left";
       context.textBaseline = "alphabetic";
-      context.translate(layout.x, this.#y(layout.y));
+      context.translate(layout.x, context.canvas.height - layout.y);
       // The canvas's angle of the baseline, clockwise with y down.
       const angle = Math.atan2(layout.ux, layout.uy);
       if (angle !== 0) {
@@ -241,7 +268,7 @@ export class CanvasGrf implements Grf {
     let layout: Layout;
     try {
       context.font = this.#font("text");
-      layout = this.#layout(text, x, y, just, upx, upy);
+      layout = this.#layout(text, this.#pixelX(x), this.#pixelY(y), just, upx, upy);
     } finally {
       context.restore();
     }
@@ -252,10 +279,17 @@ export class CanvasGrf implements Grf {
     const y0 = layout.y - descent * uy;
     const x1 = x0 + width * uy;
     const y1 = y0 - width * ux;
+    const [sx, sy] = this.#pixelsPerUnit();
     return {
-      x: [x0, x1, x1 + height * ux, x0 + height * ux],
-      y: [y0, y1, y1 + height * uy, y0 + height * uy],
+      x: [x0 / sx, x1 / sx, (x1 + height * ux) / sx, (x0 + height * ux) / sx],
+      y: [y0 / sy, y1 / sy, (y1 + height * uy) / sy, (y0 + height * uy) / sy],
     };
+  }
+
+  /** The pixels a graphics unit spans along x and along y. */
+  #pixelsPerUnit(): [number, number] {
+    const canvas = this.#context.canvas;
+    return this.#unitSquare ? [canvas.width, canvas.height] : [1, 1];
   }
 
   charHeight(): [number, number] {
@@ -265,7 +299,9 @@ export class CanvasGrf implements Grf {
       context.font = this.#font("text");
       const { ascent, descent } = this.#measure("0");
       const height = ascent + descent;
-      return [height, height];
+      // Along x for text with a vertical baseline, along y for horizontal.
+      const [sx, sy] = this.#pixelsPerUnit();
+      return [height / sx, height / sy];
     } finally {
       context.restore();
     }
@@ -296,9 +332,9 @@ export class CanvasGrf implements Grf {
     try {
       context.fillStyle = this.#background;
       context.beginPath();
-      context.moveTo(x[0], this.#y(y[0]));
+      context.moveTo(this.#pixelX(x[0]), this.#y(y[0]));
       for (let i = 1; i < x.length; i++) {
-        context.lineTo(x[i], this.#y(y[i]));
+        context.lineTo(this.#pixelX(x[i]), this.#y(y[i]));
       }
       context.closePath();
       context.fill();

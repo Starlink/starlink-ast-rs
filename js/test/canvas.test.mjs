@@ -248,3 +248,63 @@ test("CARTA's plotGrid draws a labelled grid", () => {
 test("the README's plotGrid is the one tested", () => {
   assertReadmeFunction(plotGrid);
 });
+
+/** A CanvasGrf in graphics coordinates 0 to 1 on a 600 by 400 canvas, and its context. */
+function unitSquareGrf() {
+  const context = new FakeContext2D(600, 400);
+  return { context, grf: new CanvasGrf(context, { unitSquare: true }) };
+}
+
+test("with unitSquare, graphics coordinates 0 to 1 span the canvas", () => {
+  let { context, grf } = unitSquareGrf();
+  grf.line(Float32Array.of(0, 1), Float32Array.of(0, 1));
+  assert.deepEqual(context.named("moveTo"), [[0, 400]]);
+  assert.deepEqual(context.named("lineTo"), [[600, 0]]);
+
+  ({ context, grf } = unitSquareGrf());
+  grf.mark(Float32Array.of(0.5), Float32Array.of(0.25), 2);
+  assert.deepEqual(context.named("fillText"), [["+", 300, 300]]);
+
+  ({ context, grf } = unitSquareGrf());
+  grf.fillPolygon(Float32Array.of(0, 1, 1), Float32Array.of(0, 0, 1));
+  assert.deepEqual(context.named("moveTo"), [[0, 400]]);
+  assert.deepEqual(context.named("lineTo"), [[600, 400], [600, 0]]);
+});
+
+test("with unitSquare, a text box is in graphics coordinates", () => {
+  const { context, grf } = unitSquareGrf();
+  // 7 pixels a character, 10 above the baseline and 3 below it.
+  assert.deepEqual(grf.textExtent("abc", 0.5, 0.5, "BL", 0, 1), {
+    x: [300 / 600, 321 / 600, 321 / 600, 300 / 600],
+    y: [197 / 400, 197 / 400, 210 / 400, 210 / 400],
+  });
+  grf.text("abc", 0.5, 0.5, "BL", 0, 1);
+  assert.deepEqual(context.named("translate"), [[300, 200]]);
+  assert.deepEqual(context.named("rotate"), []);
+});
+
+test("with unitSquare, an up vector is a direction on the canvas", () => {
+  // A scene's projection hands its up vectors over in page pixels.
+  const { context, grf } = unitSquareGrf();
+  grf.text("abc", 0.5, 0.5, "BL", 1, 1);
+  assert.deepEqual(context.named("rotate"), [[Math.PI / 4]]);
+});
+
+test("with unitSquare, the character height is in graphics coordinates", () => {
+  const { grf } = unitSquareGrf();
+  assert.deepEqual(grf.charHeight(), [13 / 600, 13 / 400]);
+  assert.deepEqual(grf.scales(), [1, 1]);
+});
+
+test("a Plot in graphics coordinates 0 to 1 draws across the canvas with unitSquare", () => {
+  const chan = new FitsChan();
+  chan.putCards(headerCards(AITOFF));
+  const { context, grf } = unitSquareGrf();
+  new PackagePlot(chan.read(), [0.1, 0.1, 0.9, 0.9], BASEBOX, SETTINGS).grid(grf);
+  const points = [...context.named("moveTo"), ...context.named("lineTo")];
+  for (const [x, y] of points) {
+    assert.ok(x >= 0 && x <= 600 && y >= 0 && y <= 400, `${x}, ${y}`);
+  }
+  const xs = context.named("lineTo").map(([x]) => x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 300);
+});
