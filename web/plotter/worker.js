@@ -411,8 +411,8 @@ function project(azimuth, elevation, zoom, perspective, width, height, pageLook)
   });
 }
 
-// The height of a character at a text size of 1 that SceneGrf3d records
-// text at: 4 mm, in world units at the scene's scale in mm per world unit.
+// The height in mm of a character at a text size of 1, as SceneGrf3d records
+// text, on a page of the scene's scale in mm per world unit.
 const CHARACTER_MM = 4;
 
 /**
@@ -442,7 +442,7 @@ function geometry() {
       const m = measureEms(context, text);
       return { width: m.width * size, ascent: m.ascent * size, descent: m.descent * size };
     };
-    const grf = new CollectingGrf3D(measure, CHARACTER_MM / legibleScale(last.window));
+    const grf = new CollectingGrf3D(measure, CHARACTER_MM, legibleScale(last.window));
     last.plot.grid(grf);
     const w = last.window;
     return { ...grf.result(), window: [w.x1, w.x2, w.y1, w.y2], center: last.center, distance: last.auto.distance };

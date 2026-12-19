@@ -15,7 +15,9 @@
 //! draws the CUBE example, letterboxed in 600 by 600 pixels, to
 //! `plotter_cube.svg`. The cube's grid is also drawn through `LogGrf3d`, at
 //! its default scale, to `cube.log3d`, the log the plotter's WebGL backend is
-//! held to.
+//! held to, and `text3d.json` holds `LogGrf3d`'s character height and text
+//! boxes, exactly, at text sizes and scales the log's six decimals cannot
+//! tell apart.
 //!
 //! This test recomputes each file and fails when the committed one differs;
 //! `AST_JS_REGENERATE=1` rewrites them instead.
@@ -497,7 +499,62 @@ fn computed() -> Vec<(&'static str, String)> {
         ("cube.svg", cube_svg),
         ("plotter_cube.svg", plotter_svg),
         ("cube.log3d", log3d),
+        ("text3d.json", text3d_file()),
     ]
+}
+
+/// `LogGrf3d`'s character height and the boxes of three texts, one JSON
+/// object a line, at text sizes (a size at or below zero counting as 1) and
+/// scales in mm per world unit; every value an `f32`, written as the `f64`
+/// it widens to, so that JavaScript reads it exactly.
+fn text3d_file() -> String {
+    let wide = |v: &[f32]| v.iter().map(|&x| f64::from(x)).collect::<Vec<f64>>();
+    let texts: [(&str, &str, [f32; 3], [f32; 3]); 3] = [
+        ("12:00", "BL", [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+        ("Right ascension", "TC", [0.3, 0.9, 0.1], [0.2, -0.1, 0.95]),
+        ("-30", "MR", [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+    ];
+    let reference: [f32; 3] = [0.25, -0.5, 0.75];
+    let mut lines = String::new();
+    for scale in [200.0, 137.0] {
+        for size in [1.0, 1.3, 2.5, 0.7, 0.0, -2.0] {
+            let mut grf = LogGrf3d::new(std::io::sink());
+            grf.set_scale(scale);
+            grf.attr(GrfAttr::Size, Some(size), GrfPrimitive::Text)
+                .unwrap();
+            let char_height = f64::from(grf.char_height().unwrap());
+            for (text, just, up, norm) in texts {
+                let bx = grf
+                    .text_extent(
+                        text,
+                        reference,
+                        Justification::from_code(just).unwrap(),
+                        up,
+                        norm,
+                    )
+                    .unwrap();
+                let line = json!({
+                    "scale": scale,
+                    "size": size,
+                    "charHeight": char_height,
+                    "text": text,
+                    "ref": wide(&reference),
+                    "just": just,
+                    "up": wide(&up),
+                    "norm": wide(&norm),
+                    "box": {
+                        "x": wide(&bx.x),
+                        "y": wide(&bx.y),
+                        "z": wide(&bx.z),
+                        "baseline": wide(&bx.baseline),
+                    },
+                });
+                lines.push_str(&line.to_string());
+                lines.push('\n');
+            }
+        }
+    }
+    lines
 }
 
 #[test]
