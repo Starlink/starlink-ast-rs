@@ -184,17 +184,19 @@ test("the page's 3-D backend collects what the grid drew", () => {
   assert.deepEqual(Array.from(result.lineColours), Array(segments.length / 3).fill(1));
   assert.equal(result.marks.positions.length, 0);
 
-  // Each text with its arguments, its attributes, and its boxes: the one
-  // textExtent gives, then those C's 3-D backends draw it in seen from
-  // behind (its baseline reversed), upside down (its baseline and up
-  // reversed) and both (its up reversed), each with the justification that
-  // keeps it in its place. Reversing an axis is reversing the up vector or
-  // the normal textExtent is given, to the sign of a zero, which JSON drops.
+  // Each text with its arguments, its attributes, and its boxes: its own,
+  // then those C's 3-D backends draw it in seen from behind (its baseline
+  // reversed), upside down (its baseline and up reversed) and both (its up
+  // reversed), each with the justification that keeps it in its place, and
+  // a bottom justification drawn on the baseline. Reversing an axis is
+  // reversing the up vector or the normal textExtent is given, to the sign
+  // of a zero, which JSON drops.
   assert.equal(result.texts.length, logged.texts.length);
   const measure = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_MM, LOG_GRF3D_MM_PER_WORLD);
   const negate = (v) => v.map((c) => -c);
   const swapHorizontal = (j) => j[0] + ({ L: "R", R: "L" }[j[1]] ?? j[1]);
   const swapVertical = (j) => ({ B: "T", M: "T", T: "M" }[j[0]] ?? j[0]) + j[1];
+  const drawn = (j) => (j[0] === "M" ? "B" : j[0]) + j[1];
   result.texts.forEach((item, i) => {
     const { text, ref, just, up, norm } = logged.texts[i];
     assert.deepEqual(
@@ -203,17 +205,33 @@ test("the page's 3-D backend collects what the grid drew", () => {
     );
     assert.equal(item.size, 1);
     assert.equal(item.colour, 1);
-    assert.deepEqual(item.boxes[0], measure.textExtent(text, ref, just, up, norm));
+    assert.deepEqual(item.boxes[0], measure.textExtent(text, ref, drawn(just), up, norm));
     assert.equal(
       JSON.stringify(item.boxes),
       JSON.stringify([
-        measure.textExtent(text, ref, just, up, norm),
-        measure.textExtent(text, ref, swapHorizontal(just), up, negate(norm)),
-        measure.textExtent(text, ref, swapHorizontal(swapVertical(just)), negate(up), norm),
-        measure.textExtent(text, ref, swapVertical(just), negate(up), negate(norm)),
+        measure.textExtent(text, ref, drawn(just), up, norm),
+        measure.textExtent(text, ref, drawn(swapHorizontal(just)), up, negate(norm)),
+        measure.textExtent(text, ref, drawn(swapHorizontal(swapVertical(just))), negate(up), norm),
+        measure.textExtent(text, ref, drawn(swapVertical(just)), negate(up), negate(norm)),
       ]),
     );
   });
+});
+
+test("a text justified at its bottom is drawn on its baseline, as the SVG view draws it", () => {
+  // As the cube's frequency label: justified "MC" outside the tick labels,
+  // its up vector pointing away from them.
+  const grf = new CollectingGrf3D(logGrf3dMeasure, LOG_GRF3D_MM, LOG_GRF3D_MM_PER_WORLD);
+  const [ref, up, norm] = [[-0.12, 0, 0.5], [-1, 0, 0], [0, -1, 0]];
+  grf.text("Frequency (Hz)", ref, "MC", up, norm);
+  const [item] = grf.result().texts;
+  assert.deepEqual(item.boxes[0], grf.textExtent("Frequency (Hz)", ref, "BC", up, norm));
+  // Whichever way it is turned, the text stays on the side of its reference
+  // point away from the tick labels: no more than its descent on the other.
+  const descent = Math.fround(0.2 * (LOG_GRF3D_MM / LOG_GRF3D_MM_PER_WORLD));
+  for (const [i, box] of item.boxes.entries()) {
+    assert.ok(Math.max(...box.x) <= ref[0] + descent + 1e-7, `box ${i} reaches x = ${Math.max(...box.x)}`);
+  }
 });
 
 test("the page's 3-D backend keeps attributes per primitive", () => {

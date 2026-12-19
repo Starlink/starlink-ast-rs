@@ -10,11 +10,12 @@
 // end. Only the measurement differs, which is a function the page gives.
 // Each text also has the boxes the library's 3-D backends draw it in when
 // the camera sees it from behind or upside down, for a view that turns
-// without asking the Worker again.
+// without asking the Worker again, each placed as the SVG view draws it.
 // The library does this arithmetic in single precision, so every operation
 // here is rounded to single precision with Math.fround, in the library's
-// order: with LogGrf3d's character model as the measure, the boxes and the
-// character height are LogGrf3d's to the bit, at every text size and scale.
+// order: with LogGrf3d's character model as the measure, the boxes
+// textExtent gives and the character height are LogGrf3d's to the bit, at
+// every text size and scale.
 
 const f = Math.fround;
 
@@ -73,10 +74,20 @@ function swapHorizontal(just) {
 /**
  * `just` for a text turned upside down, as the library's 3-D backends
  * change it: the baseline and the bottom become the top, and the top the
- * centre.
+ * bottom.
  */
 function swapVertical(just) {
   return ({ B: "T", M: "T", T: "M" }[just[0]] ?? just[0]) + just[1];
+}
+
+/**
+ * `just` as the SVG view draws it (C's SvgText in grf3d_log.c): a text
+ * justified at its bottom on its baseline. The box textExtent measures has
+ * no bottom and centres such a text, which would put a label the Plot3D
+ * placed beyond its tick labels over them.
+ */
+function drawn(just) {
+  return (just[0] === "M" ? "B" : just[0]) + just[1];
 }
 
 /**
@@ -154,10 +165,10 @@ export class CollectingGrf3D {
       size: this.#attributes.size.text,
       colour: this.#attributes.colour.text,
       boxes: [
-        this.#layout(text, ref, just, tx, ty),
-        this.#layout(text, ref, swapHorizontal(just), negate(tx), ty),
-        this.#layout(text, ref, swapHorizontal(upsideDown), negate(tx), negate(ty)),
-        this.#layout(text, ref, upsideDown, tx, negate(ty)),
+        this.#layout(text, ref, drawn(just), tx, ty),
+        this.#layout(text, ref, drawn(swapHorizontal(just)), negate(tx), ty),
+        this.#layout(text, ref, drawn(swapHorizontal(upsideDown)), negate(tx), negate(ty)),
+        this.#layout(text, ref, drawn(upsideDown), tx, negate(ty)),
       ],
     });
   }

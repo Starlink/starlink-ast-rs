@@ -458,6 +458,9 @@ The package's spec gets a pointer from §11 to this document; the plotter's spec
 - **Each collected text carries four boxes.**
   The library's 3-D backends flip a text the camera sees from behind or upside down at drawing time (C's `getTextAxes` in `grf3d_pgplot.c` and `FlipTextAxes` in `grf3d_log.c`, `project.rs` in the port), so the Worker lays out the text's own box and the three flipped ones, and the WebGL view picks one per text as it turns.
   Without them, labels on the faces turned away from the automatic camera read mirrored.
+- **A text justified at its bottom is drawn on its baseline.**
+  The box `model3d.rs` measures text with has no bottom and centres an `M` text (C's `TextBox` in `grf3d_log.c`), which put the Plot3D's `MC` axis labels over their tick labels in WebGL.
+  The drawn boxes take `M` as the baseline, as the projector draws it (C's `SvgText`), and `textExtent` keeps the library's box; C's PGPLOT backend puts the bottom, below the descenders, at the reference point.
 - **The Worker keeps the `Plot3D`** with the recorded scene, and draws it again for a `webgl` request; the reply transfers its arrays and adds the automatic window, the cube's center and the orbit's distance, from which the view builds the SVG view's camera on the GPU.
 - **`webgl.js` is bundled as the global `PlotterWebGL`,** so `plotter.js` stays a classic script that the page test runs with a stand-in view.
 - **Text is drawn from a mipmapped texture read one level sharper than the filter picks,** and the canvas is opaque: without either, the small labels of the automatic view showed dim.
