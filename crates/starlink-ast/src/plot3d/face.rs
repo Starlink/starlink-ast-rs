@@ -124,7 +124,10 @@ impl Grf for FaceGrf<'_> {
         self.grf.mark(&x3, &y3, &z3, marker, norm)
     }
 
-    // C: Plot3DText (plot3d.c:5046).
+    // C: Plot3DText (plot3d.c:5046). The up vector is the Plot's, unchanged,
+    // so on a mirrored face its x component points the other way on the
+    // screen (c-library-quirks.md, "A Plot3D draws the side labels of a
+    // mirrored face over their tick labels").
     fn text(
         &mut self,
         text: &str,
@@ -163,7 +166,9 @@ impl Grf for FaceGrf<'_> {
         Ok([ch, ch])
     }
 
-    // C: Plot3DScales (plot3d.c:5001): every axis is equally scaled.
+    // C: Plot3DScales (plot3d.c:5001): every axis is equally scaled, and
+    // none reversed, even on a mirrored face (c-library-quirks.md, as for
+    // `text`).
     fn scales(&mut self) -> AstResult<[f32; 2]> {
         Ok([1.0, 1.0])
     }

@@ -31,6 +31,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot3D `Border` draws the far edges of the box after an error](#plot3d-border-draws-the-far-edges-of-the-box-after-an-error)
 - [A grid that fails leaves tick values stored on a Plot3D's inner Plot](#a-grid-that-fails-leaves-tick-values-stored-on-a-plot3ds-inner-plot)
 - [A Plot3D answers its unset grid-drawn attributes with the unset values](#a-plot3d-answers-its-unset-grid-drawn-attributes-with-the-unset-values)
+- [A Plot3D draws the side labels of a mirrored face over their tick labels](#a-plot3d-draws-the-side-labels-of-a-mirrored-face-over-their-tick-labels)
 - [`astGrfAttrs` leaves its nesting level raised after an error](#astgrfattrs-leaves-its-nesting-level-raised-after-an-error)
 - [Plot `Trans` normalises the caller's input and clips only some output axes](#plot-trans-normalises-the-callers-input-and-clips-only-some-output-axes)
 - [Plot `Fpoly` marks polyline 0 drawn instead of the one it starts from](#plot-fpoly-marks-polyline-0-drawn-instead-of-the-one-it-starts-from)
@@ -539,6 +540,160 @@ So C answers `<bad>` for `Edge(1)`, `-1.7976931348623157e+308` (`AST__BAD`) for 
 The port mirrors this: the Plot3D's string get (`crates/starlink-ast/src/attributes/plot3d.rs`, the fallback to `Plot3D::used_state`) draws the grid of a copy of the Plot3D invisibly and reads the Plot part's recorded values (`used_state` in `crates/starlink-ast/src/plot3d/draw.rs`), which that grid leaves unset as C's does.
 The unsuffixed gets of the `drawn_defaults` case of `plot3d_attribute_strings_match_the_c_library` (`crates/starlink-ast/tests/test_plot3d.rs`, from `tools/oracle_fixtures/plot3d_attr_strings_probe.c`) pin it, beside the suffixed gets, which answer through an inner Plot what that Plot's grid drew.
 The fix upstream would be for `plot3d.c`'s `Grid` to record the base Plot's used values on the Plot part, or for the Plot3D's `GetAttrib` (plot3d.c:3341) to answer those names through the inner Plot that labels the axis.
+
+### A Plot3D draws the side labels of a mirrored face over their tick labels
+
+Seen from outside the graphics cube, a face of a Plot3D shows its 2-D graphics x axis running from right to left for the XY and YZ faces when the root corner is at the lower bound of the face's constant axis, and for the XZ face when it is at the upper bound.
+The Plot3D tells each inner Plot so.
+`CreatePlots` gives the XY and YZ Plots a graphics box with its x bounds reversed (plot3d.c:2627 and :2654), which sets the Plot's `xrev` for the initial root corner, `LLL` (plot3d.c:8190).
+`ChangeRootCorner` then mirrors a Plot with `astMirror` whenever the root corner crosses its face (plot3d.c:1953, :1960 and :1966).
+So an inner Plot's `xrev` is set exactly when its face, seen from outside, has its x axis reversed.
+
+The Plot passes text up vectors to its graphics module in screen sense, whatever `xrev` says.
+The 2-D graphics interface says the x component "should be negated to ensure that positive values always refer to displacements from left to right on the screen" (`astGText`, grf_pgplot.c:555).
+`DrawText` reverses the vector for its own arithmetic (plot.c:10069) but passes the caller's `upx` to `GText` and `GTxExt` (plot.c:10276).
+`Plot3DText` and `Plot3DTxExt`, the graphics module of the inner Plots, put `upx` into the 3-D up vector unchanged (plot3d.c:5155, :5166 and :5178, and :5321, :5335 and :5350).
+So on a mirrored face an up vector with an x component points the opposite way on the screen from the one the Plot asked for.
+
+The axis labels on the left and right edges of a face are where this shows.
+`Labels` (plot.c:26917) puts such a label just outside the box drawn so far, `TextLabGap` beyond it on the edge's side, taking `xrev` into account (`xhi + txtgap` for the left edge, `xlo - txtgap` for the right).
+It justifies the label `MC`, the bottom of the text at the reference point, and gives it the up vector `(-1, 0)` or `(1, 0)`, pointing away from the plot.
+On a mirrored face that up vector reaches the 3-D graphics pointing back at the plot, so the label grows from its reference point into the tick labels.
+In the `CUBE` example of the browser plotter (`web/plotter/`), at the default root corner, the Declination label on the XY face has its reference point at x = -0.084 and the 3-D up vector (1, 0, 0), and the tick labels next to it end at x = -0.074; drawn with its baseline at the reference point, as `grf3d_log.c`'s SVG and the plotter's WebGL view draw an `M` text, the label covers x = -0.088 to -0.064.
+How far it overlaps depends on the 3-D graphics module:
+
+- `grf3d_pgplot.c` puts the bottom of an `M` text, below its descenders, at the reference point (`TxExt`, grf3d_pgplot.c:2471), so the label overlaps the tick labels by its whole height less the gap.
+- `grf3d_log.c` measures an `M` text as centered (`TextBox`, grf3d_log.c:806) but draws it on its baseline in the SVG it writes (grf3d_log.c:640), so its log records half the overlap and its SVG draws most of it.
+- GAIA's VTK module (`CreateVectorText` and `TextOrientation` in `applications/gaia/gaia3d/generic/Grf3dVtk.C`) puts the bottom of an `M` text at the reference point, as PGPLOT does, with no correction for a mirrored face, and GAIA builds its Plot3D with the default root corner (`create_plot3d_` in `Gaia3dTool.tcl`), so its RA-Dec face is mirrored too.
+
+The fixtures show it.
+In the `ticks` case of `plot3d_logs_match_the_c_library`, C draws the "Right ascension" label on the mirrored XY face at x = -1.140, justified `MC` with the up vector (1, 0, 0), toward the plot, which starts at x = -1.
+The tick labels it sits beyond, such as `18:30:00`, start at x = -1.020 and run toward -x.
+
+A second consequence is in text that the Plot splits at its escape sequences because the graphics module cannot interpret them.
+`RightVector` (plot.c:24886) takes the scales `astGScales` returns as converting graphics coordinates to a system whose x increases from left to right on the screen.
+When a module cannot give scales, the Plot assumes -1 for a reversed axis itself (`GScales`, plot.c:14521).
+`Plot3DCap` (plot3d.c:4549) answers that the Plot3D can, and `Plot3DScales` returns 1 for both axes on every face (plot3d.c:5045).
+So on a mirrored face the Plot lays the pieces out along +x, while the 3-D graphics draws each piece reading toward -x.
+With `Label(1)=AB%s200+CD` (`AB`, then `CD` at twice the size) in the `CUBE` example, the label on the bottom edge of the XY face has `AB` at x = 0.486 and `CD` at x = 0.528, and seen from outside the cube reads `CDAB`.
+
+The port mirrors both.
+`FaceGrf::text`, `FaceGrf::text_extent` and `FaceGrf::scales` (`crates/starlink-ast/src/plot3d/face.rs`) pass the up vector on unchanged and answer scales of 1.
+`Plot::render_text_opt` (`crates/starlink-ast/src/plot/text.rs`) and the axis-label placement in `crates/starlink-ast/src/plot/labels.rs` are C's.
+The browser plotter's WebGL view, which draws text in the face's plane, shows the Declination label over the tick labels.
+
+The fix upstream is in `plot3d.c`: reverse the x component of the up vector in `Plot3DText` and `Plot3DTxExt` on a mirrored face, and return -1 for the x scale from `Plot3DScales` there.
+The patch below does both.
+It compiles with `-Wall` and no diagnostics against the headers of a local build of the C library; it has not been run in C.
+The same change made to the port's `FaceGrf` turns the Declination label round (up vector (-1, 0, 0), box from x = -0.104 to -0.080, clear of the tick labels at -0.074).
+It also puts `AB` at x = 0.528 and `CD` at x = 0.486, reading `ABCD`.
+It changes 19 cases of `plot3d_logs_match_the_c_library`, `plot3d_svgs_match_the_c_library` and `plot3d_draw_errors_match_the_c_library` (`crates/starlink-ast/tests/test_plot3d.rs`).
+Eighteen of them change first at the extent of a left or right axis label on a mirrored face: `bigbox`, `cube`, `ignored`, `planes`, `removeframe`, `rootcorner0` to `rootcorner3`, `rootcorner6`, `rootcorner7`, `setcurrent`, `svg_behind`, `svg_noerase`, `svg_ortho`, `svg_persp`, `test1` and `ticks`.
+The nineteenth, `ticks_interior`, changes first at the tick label `18:30:00`: with interior labelling the tick labels follow the grid lines, so their up vectors have x components and are reversed too.
+The comparators report only each case's first difference, so what else changes in them has not been listed.
+The guard on a zero component keeps the up vectors of upright text out of the change: negating 0 gives -0, which `grf3d_log.c` writes as `-0.000`, and without the guard `grid_after_clear_edge` changes too, by that sign alone.
+`Grf_alpha`, which `GScales` caches, also scales the curve directions `Crv` records at breaks (plot.c:8721), so the scales half of the patch changes those on a mirrored face as well.
+Its effect there has not been checked separately.
+
+```diff
+--- a/src/plot3d.c
++++ b/src/plot3d.c
+@@ -1313,6 +1313,7 @@
+ static int Plot3DLine( AstKeyMap *, int, const float *, const float * );
+ static int Plot3DMark( AstKeyMap *, int, const float *, const float *, int );
+ static int Plot3DQch( AstKeyMap *, float *, float * );
++static int Mirrored( int, int );
+ static int Plot3DScales( AstKeyMap *, float *, float * );
+ static int Plot3DText( AstKeyMap *, const char *, float, float, const char *, float, float );
+ static int Plot3DTxExt( AstKeyMap *, const char *, float, float, const char *, float, float, float *, float * );
+@@ -5041,10 +5042,63 @@
+ *     An integer value of 0 is returned if an error occurs, and 1 otherwise.
+
+ */
++
++/* Local Variables: */
++   AstKeyMap *grfcon;
++   int plane;
++   int rc;
++   int *status;
++
++/* Get a pointer to the inherited status value. */
++   status = astGetStatusPtr;
+
++/* All axes are equally scaled, but the graphics X axis of a plane whose
++   inner Plot is mirrored increases from right to left on the screen. */
+    *alpha = 1.0;
+    *beta = 1.0;
+-   return 1;
++   if( !astOK ) return 0;
++   grfcon = astMakePointer( grfconID );
++   if( grfcon && astMapGet0I( grfcon, "RootCorner", &rc ) &&
++       astMapGet0I( grfcon, "Plane", &plane ) && Mirrored( plane, rc ) ) {
++      *alpha = -1.0;
++   }
++   return astOK;
++}
++
++static int Mirrored( int plane, int rc ){
++/*
++*  Name:
++*     Mirrored
++
++*  Purpose:
++*     See if the graphics X axis of a plane increases from right to left.
++
++*  Type:
++*     Private function.
++
++*  Synopsis:
++*     int Mirrored( int plane, int rc )
++
++*  Description:
++*     This function returns non-zero if the graphics X axis of the Plot
++*     drawing the given plane increases from right to left when the plane
++*     is viewed from outside the graphics cube. CreatePlots gives the XY
++*     and YZ Plots reversed X axes for the initial root corner (zero), and
++*     ChangeRootCorner mirrors a Plot whenever the root corner moves along
++*     the 3D axis perpendicular to its plane.
++
++*  Parameters:
++*     plane
++*        The plane: XY, XZ or YZ.
++*     rc
++*        The RootCorner value.
++
++*  Returned Value:
++*     Non-zero if the X axis increases from right to left.
++*/
++   if( plane == XY ) return !( rc & 4 );
++   if( plane == XZ ) return ( rc & 2 ) != 0;
++   return !( rc & 1 );
+ }
+
+ static int Plot3DText( AstKeyMap *grfconID, const char *text, float x, float y,
+@@ -5143,6 +5197,11 @@
+ /* If OK, draw the text. */
+    } else {
+
++/* The Plot gives an up vector whose X component is positive towards the
++   right of the screen. Reverse it on a plane whose graphics X axis
++   increases from right to left. A zero component is left as it is. */
++      if( Mirrored( plane, rc ) && upx != 0.0 ) upx = -upx;
++
+ /* Set up the reference, up and normal vectors so that the text appears
+    on the required plane. */
+       if( plane == XY ) {
+@@ -5309,6 +5368,9 @@
+ /* If OK, get the extent of the text. */
+    } else {
+
++/* Reverse the up vector's X component as Plot3DText does. */
++      if( Mirrored( plane, rc ) && upx != 0.0 ) upx = -upx;
++
+ /* Set up the reference, up and normal vectors so that the text appears
+    on the required plane. */
+       if( plane == XY ) {
+```
 
 ### `astGrfAttrs` leaves its nesting level raised after an error
 
