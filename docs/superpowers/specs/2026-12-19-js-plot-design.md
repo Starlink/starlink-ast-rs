@@ -412,3 +412,15 @@ The package's spec gets a pointer from §11 to this document; the plotter's spec
 - The expected-file layout for the new Node tests.
 - Whether WebGL draws wide lines as triangles, and how text is laid in its texture.
 - Whether the page's build becomes part of `tools/build_js.sh` or stays its own script.
+
+## As built
+
+### Stage 1: `u/timj/js-api-5-plot`
+
+- **Size.** With Plot, `SvgGrf` and the backend adapter linked, the module after `wasm-opt -Oz` (binaryen 134) is 6.85 MB raw (6,851,520 bytes), 2.04 MB gzip and 1.40 MB brotli, against 6.68, 1.99 and 1.37 MB before; gzip at level 9 and brotli at quality 11, from Node's `zlib`.
+  That leaves 0.15 MB of the 7 MB budget for stage 3.
+- **The library gained two methods** so that a Plot3D keeps its plots in step as C's do: `Plot3D::add_frameset` and `Plot3D::remap_frame` run C's `UpdatePlots`, as C's `astAddFrame` and `astRemapFrame` reach it through `astSetCurrent`; both are probed against C.
+- **A Plot's own transform normalizes its outputs and a Mapping holding it does not**, in C too: `Mapping.series(plot, m)` transforms as `plot.mapping("base", "current")` does, not as `plot.tranPoint`.
+- **A text box of NaN corners does not stop a grid:** the library draws on, so a backend's degenerate metrics show in the drawing rather than as an error.
+- **No default of the AITOFF test header depends on the backend:** `get("Gap(1)", grf)` asks the backend `cap("scales")` and `scales()` and answers as `get` does; the test pins those calls.
+- **An argument of the wrong class** is named as "a Frame, FrameSet or Plot" (and "a Mapping, FrameSet or Plot", "a Frame, Mapping, FrameSet or Plot"); Plot3D joins them in stage 3.

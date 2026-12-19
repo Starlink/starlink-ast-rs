@@ -593,6 +593,7 @@ Direction, not scope, so that the first release's shape leaves room.
 - **Plot.** A `Plot` class with the FrameSet role and Plot's drawing methods (`grid`, `border`, `text`, `mark`, `curve`, `polyCurve`, `gridLine`, `clip`, `boundingBox`), drawing through a JavaScript object that implements a `Grf` interface mirroring the Rust trait: `line(x, y)`, `mark(x, y, type)`, `text(text, x, y, just, upx, upy)`, `textExtent(...)`, `charHeight()`, `scales()`, `attr(attr, value, prim)`, `cap(cap, value)`, `fillPolygon(x, y)`.
   The package ships a canvas implementation; CARTA's `plot(frameSet, x1, x2, y1, y2, width, height, paddings, options)` becomes a few lines over it.
   Plot3D likewise, with the 3-D interface.
+  Designed, with the plotter below, in [`2026-12-19-js-plot-design.md`](2026-12-19-js-plot-design.md).
 - **ASDF.** `fromYaml(text)` over the library's YamlChan, returning the same `FrameSet`; Firefly passes the YAML tree it extracts.
   YAML text with every array inline is enough for Firefly, whose server can inline the arrays, and Roman Build 24 and later store the WCS arrays inline (the thread, 2026-12-01), so `fromYaml` of inline text comes first.
   Binary blocks are for a client that reads ASDF files in the browser with no server, and follow if one asks.

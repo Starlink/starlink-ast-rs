@@ -287,6 +287,43 @@ The table source runs inside `read()`, which has three consequences:
 A `FitsTable` holds columns of `"byte"`, `"short"`, `"int"`, `"long"`, `"float"`, `"double"` or `"string"` values, put and got as `Uint8Array`, `Int16Array`, `Int32Array`, `BigInt64Array`, `Float32Array`, `Float64Array` and `string[]`; a null float or double reads as `NaN`.
 A FITS string ends at its first NUL character, so a string holding one is a `RangeError`.
 
+## Drawing
+
+A `Plot` is a FrameSet that draws: coordinate grids with their tick marks, labels and title, the border of the valid region, curves, markers and text, each in the coordinates of its current Frame.
+`new Plot(frame, graphbox, basebox, options)` copies `frame`, a Frame, FrameSet or Plot, and draws in `graphbox`, `[x1, y1, x2, y2]` in graphics coordinates, onto which the box `basebox` of `frame`'s base Frame maps; for a header's FrameSet, `basebox` is in pixels.
+The new Plot's base Frame is the graphics coordinates, and the FrameSet's Frames follow it.
+
+Each drawing method, `grid`, `border`, `gridLine`, `curve`, `genCurve`, `polyCurve`, `mark` and `text`, takes the backend to draw through as its first argument.
+`SvgGrf` draws an SVG document, in which graphics coordinates 0 to 1 span the image, and `finish()` returns it:
+
+```ts
+import { FitsChan, FrameSet, Plot, SvgGrf } from "starlink-ast";
+import { writeFile } from "node:fs/promises";
+declare const header: string;
+
+const chan = new FitsChan();
+chan.putCards(header);
+const wcs = chan.read();
+if (!(wcs instanceof FrameSet)) {
+  throw new Error("the header has no WCS");
+}
+const plot = new Plot(wcs, [0.1, 0.1, 0.9, 0.9], [0.5, 0.5, 1024.5, 1024.5], "Grid=1,Colour(grid)=2");
+const svg = new SvgGrf({ width: 600, height: 600 });
+plot.grid(svg);
+await writeFile("grid.svg", svg.finish()); // svg is spent: using it again throws
+```
+
+Any object with the methods of the `Grf` interface is a backend too, called with the object as `this`: `line(x, y)`, `mark(x, y, type)`, `text(text, x, y, just, upx, upy)`, `textExtent(...)`, `charHeight()`, `scales()`, `attr(attr, value, prim)` and `cap(cap, value)`, and, if it has them, `fillPolygon`, `beginBuffer`, `endBuffer` and `flush`.
+Positions are graphics coordinates in `Float32Array`s, and the TypeScript declarations document each method.
+Three rules hold for a backend:
+
+- **It is synchronous.** A Promise it returns is not awaited.
+- **It may throw.** The drawing method stops and throws the same value, and the Plot draws again afterwards.
+- **It does not use the Plot being drawn**, which is borrowed while it draws: a call on it throws `Error: recursive use of an object detected`. Other objects of the package are free to use.
+
+`clip(which, lbnd, ubnd)` clips what is drawn to a box in one of the Plot's Frames, `clearClip()` removes it, and `boundingBox()` gives the box, `{ lbnd, ubnd }` in graphics coordinates, that the last drawing method drew in.
+Some attributes' defaults, such as `Gap(1)`, depend on how the grid is drawn: `get(name, grf)` works them out through the backend that will draw it, and `get(name)` through a backend that draws nothing.
+
 ## Native text
 
 `toNative(obj, options)` writes an object as AST's Native text, and `fromNative(text)` reads one back.
@@ -301,7 +338,7 @@ const obj = fromNative(text);
 const compact = toNative(obj, { comment: false, full: -1 });
 ```
 
-A Region, Plot, KeyMap, Table or Channel in Native text throws an `Error` naming its class: this release reads FrameSets, Frames and Mappings only.
+A Region, Plot3D, KeyMap, Table or Channel in Native text throws an `Error` naming its class: this release reads FrameSets, Plots, Frames and Mappings only.
 
 ## Errors
 
