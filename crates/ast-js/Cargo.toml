@@ -16,6 +16,10 @@ crate-type = ["cdylib", "rlib"]
 ndarray = { workspace = true }
 starlink-ast = { path = "../starlink-ast", features = ["attribute-strings"] }
 
+[dev-dependencies]
+# Reads and writes the expected values the package's Node tests compare against.
+serde_json = { workspace = true }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { workspace = true }
 wasm-bindgen = { workspace = true }
