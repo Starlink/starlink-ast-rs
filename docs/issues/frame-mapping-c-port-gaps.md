@@ -114,7 +114,7 @@ Ordered roughly by impact.
 
 - **IntraMap**: ported 2026-10-08 as `mappings/intramap.rs`, with the spec's `Arc<dyn IntraTransform>` and a per-Channel `IntraRegistry` (`Channel::register_intra`).
 - **Moc**/**MocChan**: absent. XphMap, whose only C creator is `moc.c`, is ported (2026-10-07).
-- **Stc\*** classes and **YamlChan/StcsChan/XmlChan**: absent (step 8/9 remainder).
+- **Stc\*** classes, **StcsChan** and **XmlChan**: ported. **YamlChan**: reads ASDF; it does not write and does not read the NATIVE encoding (`PLAN.md` section 6).
 - **wcslib**: ported to Rust on DM-56839 (`crates/starlink-ast/src/wcslib/`); the vendored C is deleted.
 
 ## 3. Deliberate divergences (do NOT "fix")

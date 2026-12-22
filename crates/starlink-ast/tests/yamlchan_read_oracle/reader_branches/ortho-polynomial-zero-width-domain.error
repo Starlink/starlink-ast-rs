@@ -1,0 +1,6 @@
+AST__BADBX
+astInitChebyMap(ChebyMap): Input bounding box has zero width on input axis 1.
+Error occurred when reading an ASDF 'ortho_polynomial' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

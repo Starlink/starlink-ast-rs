@@ -25,6 +25,7 @@ It is a useful reference for API shape but not a basis for the port: it hand-rol
 
 - `Table` / `FitsTable` (`table.h:98` embeds `AstKeyMap` by value; designed-for, not built).
 - The Object-associated retained KeyMap (`object.c:1736`, `object.c:2480`).
+  Amended 2026-12-12: it was ported with the YamlChan readers that use it (`keymap::assoc`; rev 48 of `2026-04-20-rust-port-design.md`).
 - The C-ABI shim. `crates/starlink-ast-capi/src/lib.rs` is a one-line stub; there is nothing to extend yet.
 - Patching the C library. Three C bugs are recorded below and in `docs/issues/c-library-quirks.md`; the C patches are a separate follow-up.
 - Deciding whether the `Channel` subclasses carry `KeyMap` or `Node`. See "Deferred decisions".
@@ -336,7 +337,8 @@ On the question of the Rust equivalent of a stored `void *`: there isn't a good 
 - `usize` is the raw pointer under a different name, with no safety gained.
 
 The only in-tree C consumer is `yamlchan.c`'s `PARENT_KM` back-reference.
-When `YamlChan` is ported, that becomes a parent index or an explicit traversal stack — the Rust port has no need for the `void *` itself, so the type is not implemented speculatively for it.
+The port's YamlChan reads ASDF without it: it builds its tree recursively, so each mapping's parent is the caller's KeyMap (`channel/yamlchan/tree.rs`).
+`PARENT_KM` belongs to C's reading of the NATIVE encoding, which the port does not read yet; the YamlChan design (`2026-12-11-yamlchan-design.md`) defers it to that work, as a traversal stack, so the type is still not implemented.
 
 ### `ConvertValue`
 
@@ -440,6 +442,7 @@ Following the multi-file pattern already used by `regions/`.
   - the `map_len_c` expectations 4 / 0 / 5;
   - the `ConvertValue` conversion cases the C test exercises.
 - **`crates/starlink-ast/tests/test_objectkeymap.rs`** — port of `ast_tester/testobjectkeymap.c` (190 lines).
+  Amended 2026-12-12: the creation, copy and dump of the associated KeyMap that the C test checks are held by `test_assoc_keymap_oracle.rs` against a C probe, and by the unit tests of `keymap::assoc`, since the KeyMap has no public accessor to test through; `astGetObjSize` and `astSame` have no counterpart in the owned-value port.
 - **Round-trip property tests** asserting the two properties C lacks:
   - **idempotence** — `dump(read(dump(km))) == dump(km)`;
   - **insertion-order independence** — two KeyMaps built from the same entries in different orders dump identically.
@@ -465,6 +468,7 @@ The observation that motivated the question is correct — the base C `Channel` 
 - `Node` is `pub(crate)` (`serial/node.rs`), has no ordering control, and has no typed-vector values.
 
 So it is a per-subclass algorithm decision, not a container substitution.
+Settled for `StcsChan` (a `KeyMap`), `XmlChan` (a `Node`) and `YamlChan` (a `KeyMap`, 2026-12-11; see `2026-12-11-yamlchan-design.md`, "The in-memory tree"); `PLAN.md` §6 records each.
 
 **`Channel::warnings` signature.**
 `crates/starlink-ast/src/channel/mod.rs:71` declares `fn warnings(&self) -> &[String]`, where `docs/superpower/specs/2026-04-20-rust-port-design.md:412` specifies `Option<&KeyMap>`.

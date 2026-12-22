@@ -720,7 +720,7 @@ impl Serializable for WinMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Map one window on to another".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
         // C library writes Sft/Scl interleaved per axis: Sft1, Scl1, Sft2, Scl2, ...
         // each set when not the default.
         for i in 0..self.shifts.len() {

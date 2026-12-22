@@ -8,6 +8,7 @@ A C check counts as covered when a Rust test, or an oracle case replaying C, exe
 
 - **Plot not ported:** `testgrid.c`, `testplot3d.c`, `testplotter.c`.
 - **Channel classes not ported:** `testyamlchan.c` (YamlChan), `testxmlchan.c` (XmlChan), `teststcschan.c` (StcsChan), and `teststc.c`, whose seven functions each read STC XML through `astXmlChan` although the Stc classes themselves are ported.
+  All four Channel classes were ported after the audit (YamlChan for reading ASDF only), and their tests are tracked in `PLAN.md`'s "C → Rust test migration tracker" rather than here.
 - **C threading:** `testthreads.c`.
 - **C tooling, not tests of the library:** `ast_astequal.c`, `ast_test.c`, `check_transform_oracle.c`, `compare_dumps.c`, `draw3d-subs.c`, `gen_*.c`, `normalize_fixture.c`, `plplotutil.c`, `simplify.c`, `test_bbox_values.c`, `test_oracle_util.c`, `transform_oracle_util.c`, `wcsconverter.c`.
   The ctests these drive (`wcsconv_*`, `simplify_*`, `roundtrip_*`, `keymap_mapsz`, `transform_oracle_*`) have Rust harnesses.

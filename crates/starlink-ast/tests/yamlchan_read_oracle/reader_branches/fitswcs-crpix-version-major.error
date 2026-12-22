@@ -1,0 +1,8 @@
+AST__BYAML
+astRead(YamlChan): ASDF class (asdf/core/ndarray-9.1.0) unsupported major version number 9 (should be 1).
+astRead(YamlChan): ndarray has no 'data' entry - AST can only handle ndarrays that are defined inline.
+Error occurred when reading an ASDF 'ndarray' object.
+Error occurred when reading an ASDF 'fitswcs_imaging' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

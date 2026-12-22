@@ -1674,7 +1674,7 @@ impl Serializable for SlaMap {
         node.class_comment = Some("Conversion between sky coordinate systems".to_string());
 
         // Mapping base attributes.
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         let nsla = self.conversions.len();
         if nsla > 0 {

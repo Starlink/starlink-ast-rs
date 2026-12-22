@@ -283,6 +283,50 @@ fn perm_c_dump_with_negative_entry_no_nconst_roundtrips() {
     assert_eq!(fwd.point(0)[0], BAD_VALUE);
 }
 
+/// An entry naming a coordinate that does not exist is written as zero, as
+/// C's dump writes it.
+#[test]
+fn perm_dump_writes_a_missing_coordinate_as_bad() {
+    use starlink_ast::AnyObject;
+    let pm = PermMap::new(&[3, 1], &[-1, 4], &[2.5]).unwrap();
+    let text = native_dump(&AnyObject::PermMap(pm)).unwrap();
+    assert!(
+        text.contains("Out2 = 0 \t# Output coordinate 2 is \"bad\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("In1 = 0 \t# Input coordinate 1 is \"bad\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("In2 = 1 \t# Input coordinate 2 = output coordinate 1"),
+        "{text}"
+    );
+
+    // Inverted, the entries are still tested against the counts of the
+    // PermMap as made: input 4 of 3 outputs and output 2 of 1 input are bad.
+    // The text is the C library's dump of the same PermMap.
+    let mut pm = PermMap::new(&[4], &[1, 2, -1], &[2.5]).unwrap();
+    pm.invert();
+    let text = native_dump(&AnyObject::PermMap(pm)).unwrap();
+    assert_eq!(
+        text,
+        " Begin PermMap \t# Coordinate permutation
+    Nin = 1 \t# Number of input coordinates
+    Nout = 3 \t# Number of output coordinates
+    Invert = 1 \t# Mapping inverted
+ IsA Mapping \t# Mapping between coordinate systems
+    Out1 = 1 \t# Output coordinate 1 = input coordinate 1
+    Out2 = 0 \t# Output coordinate 2 is \"bad\"
+    Out3 = -1 \t# Output coordinate 3 = constant no. 1
+    In1 = 0 \t# Input coordinate 1 is \"bad\"
+    Nconst = 1 \t# Number of constants
+    Con1 = 2.5 \t# Constant number 1
+ End PermMap
+"
+    );
+}
+
 #[test]
 fn perm_dimension_changing_merge_preserves_invertibility() {
     // A dimension-changing PermMap (2->3, copying input 2 to two outputs) is

@@ -1,0 +1,7 @@
+AST__BADNI
+astInitMapping(PermMap): Bad number of input coordinates (70000).
+This number should not exceed 65536.
+Error occurred when reading an ASDF 'remap_axes' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

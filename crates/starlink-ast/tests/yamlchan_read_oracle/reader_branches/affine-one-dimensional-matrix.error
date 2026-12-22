@@ -1,0 +1,6 @@
+AST__BYAML
+astRead(YamlChan): The array inside an ASDF affine transform has 1 dimensions (must be 2).
+Error occurred when reading an ASDF 'affine' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

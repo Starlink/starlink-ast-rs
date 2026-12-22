@@ -1,0 +1,6 @@
+AST__BYAML
+astRead(YamlChan): Failed to find property 'forward' in a 'asdf/transform/compose-1.2.0'.
+Error occurred when reading an ASDF 'compose' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

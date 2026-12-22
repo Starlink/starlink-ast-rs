@@ -1,0 +1,8 @@
+AST__BYAML
+astRead(YamlChan): Failed to find property 'offset' in a 'asdf/transform/shift-1.2.0'.
+Error occurred when reading an ASDF 'shift' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'divide' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

@@ -223,6 +223,18 @@ impl PermMap {
         &self.inperm
     }
 
+    /// The forward permutation as C stores it: `None` for the null
+    /// permutation, which C holds as no array.
+    pub(crate) fn stored_outperm(&self) -> Option<&[i64]> {
+        (!self.out_is_copy).then_some(self.outperm.as_slice())
+    }
+
+    /// The inverse permutation as C stores it: `None` for the null
+    /// permutation, which C holds as no array.
+    pub(crate) fn stored_inperm(&self) -> Option<&[i64]> {
+        (!self.in_is_copy).then_some(self.inperm.as_slice())
+    }
+
     /// Canonicalize a lone PermMap to the form C `MapMerge` produces
     /// (permmap.c:741) and report whether that counts as a simplification.
     ///
@@ -1411,7 +1423,7 @@ impl Serializable for PermMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Coordinate permutation".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // PermSplit (permmap.c Dump, "pmsplt"), not helpful when unset.
         let v = self.perm_split.unwrap_or(false);
@@ -1444,7 +1456,11 @@ impl Serializable for PermMap {
             },
         );
         if !self.out_is_copy {
+            let nin = self.inperm.len() as i64;
             for (i, &p) in self.outperm.iter().enumerate() {
+                // C `permmap.c` Dump: an entry naming an input that does not
+                // exist is written as zero, "bad".
+                let p = if p > nin { 0 } else { p };
                 // C `permmap.c` Dump (2304-2313): a negative entry names a
                 // constant only when the PermMap actually has a constants
                 // array; with no constants it is "bad".
@@ -1475,8 +1491,10 @@ impl Serializable for PermMap {
             },
         );
         if !self.in_is_copy {
+            let nout = self.outperm.len() as i64;
             for (i, &p) in self.inperm.iter().enumerate() {
                 // See the outperm branch above (C permmap.c:2304-2313).
+                let p = if p > nout { 0 } else { p };
                 let comment = if p > 0 {
                     format!("Input coordinate {} = output coordinate {}", i + 1, p)
                 } else if p == 0 || self.constants.is_empty() {

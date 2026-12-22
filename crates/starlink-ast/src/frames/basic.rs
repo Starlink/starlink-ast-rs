@@ -1270,7 +1270,8 @@ impl Serializable for BasicFrame {
             self.attrs.ident.as_deref(),
             self.attrs.use_defs,
             crate::frames::Frame::use_defs(self),
-        );
+            &self.attrs.assoc,
+        )?;
 
         write_frame_cards(&mut node, self)?;
 
@@ -1323,6 +1324,12 @@ impl Serializable for BasicFrame {
         frame.perm = perm;
 
         Ok(frame)
+    }
+}
+
+impl crate::keymap::assoc::HasAssocKeyMap for BasicFrame {
+    fn assoc_keymap_mut(&mut self) -> &mut crate::keymap::assoc::AssocKeyMap {
+        &mut self.attrs.assoc
     }
 }
 

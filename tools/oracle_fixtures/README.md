@@ -274,6 +274,17 @@ No file of another platform's values is committed, because they change with the 
 A new root needs an entry in both.
 To add calls, write their lines with the inputs and any well-formed output, such as `nan`, and run the script: it replaces the outputs.
 
+## `recapture_yamlchan_read_oracle.sh` — what does C read from each YamlChan oracle document?
+
+`crates/starlink-ast/tests/yamlchan_read_oracle/` holds ASDF documents the YAML corpus does not have, in `step_shape/`, `reader_branches/` and `c_written/`, each with the C library's dump or error beside it; the directory's `README.md` gives the layout.
+The documents of `c_written/` are those the C library writes for FrameSets `testyamlchan.c` builds by hand, which `yaml_write_probe.c` builds and writes.
+The script builds both probes against the reference build, rewrites each document of `c_written/`, reads every document with the read probe, and writes each expectation afresh, or with `--check` names each document of `c_written/` and each expectation that differs and exits non-zero; either way an expectation with no document fails it:
+
+```shell
+./tools/oracle_fixtures/recapture_yamlchan_read_oracle.sh
+./tools/oracle_fixtures/recapture_yamlchan_read_oracle.sh --check
+```
+
 ## `build_hardening_probe.sh` — what does C report for a corrupt dump?
 
 `hardening_probe.c` includes one of the C hardening tests (`testcorruptinput.c`, `testloaderhardening.c`, `testframeperm.c`, `testframesetload.c`, `testdssmap.c`) whole, with its `main` renamed, and records every dump the test reads with `astFromString`, the status C is left with and each message it reports during the call.

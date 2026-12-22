@@ -1175,7 +1175,7 @@ impl Serializable for CmpMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Compound Mapping".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // cmpmap.c `Dump`: Series set when parallel, InvA and InvB when
         // inverted.

@@ -1,0 +1,6 @@
+AST__BYAML
+astRead(YamlChan): Property 'keys' in a 'asdf/transform/fix_inputs-1.2.0' holds -1, which is not the index of one of the 2 inputs of the transform.
+Error occurred when reading an ASDF 'fix_inputs' object.
+Error occurred when reading an ASDF 'transform' object.
+Error occurred when reading an ASDF 'step' object.
+Error occurred when reading an ASDF 'wcs' object.

@@ -1,0 +1,75 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+    ID = " " 	# Object identification string
+ IsA Object 	# AST Object
+#   Title = "1-d coordinate system" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "WORLD" 	# Coordinate system domain
+#   Lbl1 = "o0" 	# Label for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "DETECTOR" 	# Coordinate system domain
+#         Lbl1 = "x" 	# Label for axis 1
+#         Lbl2 = "y" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "x" 	# Axis Label
+                Symbol = "x" 	# Axis symbol
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "y" 	# Axis Label
+                Symbol = "y" 	# Axis symbol
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "WORLD" 	# Coordinate system domain
+#         Lbl1 = "o0" 	# Label for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "o0" 	# Axis Label
+                Symbol = "o0" 	# Axis symbol
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin PolyMap 	# Polynomial transformation
+          Nin = 2 	# Number of input coordinates
+          Nout = 1 	# Number of output coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          MPF1 = 11 	# Max. power of input 1 in any forward polynomial
+          MPF2 = 0 	# Max. power of input 2 in any forward polynomial
+          NCF1 = 12 	# No. of coeff.s for forward polynomial 1
+          CF1 = 1 	# Coeff 1 of forward polynomial 1
+          CF2 = 2 	# Coeff 2 of forward polynomial 1
+          CF3 = 3 	# Coeff 3 of forward polynomial 1
+          CF4 = 4 	# Coeff 4 of forward polynomial 1
+          CF5 = 5 	# Coeff 5 of forward polynomial 1
+          CF6 = 6 	# Coeff 6 of forward polynomial 1
+          CF7 = 7 	# Coeff 7 of forward polynomial 1
+          CF8 = 8 	# Coeff 8 of forward polynomial 1
+          CF9 = 9 	# Coeff 9 of forward polynomial 1
+          CF10 = 10 	# Coeff 10 of forward polynomial 1
+          CF11 = 11 	# Coeff 11 of forward polynomial 1
+          CF12 = 12 	# Coeff 12 of forward polynomial 1
+          PF3 = 1 	# Power of i/p 1 for coeff 2 of fwd poly 1
+          PF5 = 2 	# Power of i/p 1 for coeff 3 of fwd poly 1
+          PF7 = 3 	# Power of i/p 1 for coeff 4 of fwd poly 1
+          PF9 = 4 	# Power of i/p 1 for coeff 5 of fwd poly 1
+          PF11 = 5 	# Power of i/p 1 for coeff 6 of fwd poly 1
+          PF13 = 6 	# Power of i/p 1 for coeff 7 of fwd poly 1
+          PF15 = 7 	# Power of i/p 1 for coeff 8 of fwd poly 1
+          PF17 = 8 	# Power of i/p 1 for coeff 9 of fwd poly 1
+          PF19 = 9 	# Power of i/p 1 for coeff 10 of fwd poly 1
+          PF21 = 10 	# Power of i/p 1 for coeff 11 of fwd poly 1
+          PF23 = 11 	# Power of i/p 1 for coeff 12 of fwd poly 1
+       End PolyMap
+ End FrameSet

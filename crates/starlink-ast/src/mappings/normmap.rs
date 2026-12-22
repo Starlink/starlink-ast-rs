@@ -382,7 +382,7 @@ impl Serializable for NormMap {
     fn to_node(&self) -> AstResult<Node> {
         let mut node = Node::new(self.class_name());
         node.class_comment = Some("Normalise axis values".to_string());
-        write_mapping_base(&mut node, self);
+        write_mapping_base(&mut node, self)?;
 
         // Frame — nested object.
         let frame_node = FrameToNode::to_node(self.frame.as_ref())?;

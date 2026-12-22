@@ -270,6 +270,7 @@ object_text! {
     MocChan: crate::channel::MocChan = "MocChan", boxed;
     StcsChan: crate::channel::StcsChan = "StcsChan", boxed;
     XmlChan: crate::channel::XmlChan = "XmlChan", boxed;
+    YamlChan: crate::channel::YamlChan = "YamlChan", boxed;
     FitsChan: crate::fitschan::FitsChan = "FitsChan", boxed;
 }
 
@@ -498,6 +499,7 @@ mod tests {
             ("MocChan", AnyObject::MocChan(Box::default())),
             ("StcsChan", AnyObject::StcsChan(Box::default())),
             ("XmlChan", AnyObject::XmlChan(Box::default())),
+            ("YamlChan", AnyObject::YamlChan(Box::default())),
         ]
     }
 }
