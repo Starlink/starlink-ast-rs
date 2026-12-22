@@ -28,7 +28,7 @@ use ndarray::Array2;
 
 use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
-use crate::mappings::helpers::{ast_equal_rel, is_bad};
+use crate::mappings::helpers::{ast_equal_rel, is_bad, is_bad_or_nonfinite};
 
 use super::matrix::{MatrixMap, StoredMatrix};
 use super::perm::PermMap;
@@ -398,7 +398,7 @@ fn mat_perm(
     // MatPerm uses the product only if both matrices and the product are
     // usable (Multiply, strict); the gate in step 2 has checked the
     // MatrixMap's own.
-    let usable = |a: &Array2<f64>| a.iter().all(|&v| v.is_finite() && !is_bad(v));
+    let usable = |a: &Array2<f64>| a.iter().all(|&v| !is_bad_or_nonfinite(v));
     if !usable(&p) || !usable(&product) {
         return Ok(None);
     }

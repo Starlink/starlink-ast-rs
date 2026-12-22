@@ -12,8 +12,8 @@
 //! by its `name` property: the Mapping's Ident with
 //! [PreserveName](super::YamlChan::preserve_name) set, else its ID.
 
-// C: yamlchan.c `YamlToAst` (:19618), `ReadTransform` (:10985) and
-// `ReadIdentity` (:8322); the class tests and getters are in `class.rs`, the
+// C: yamlchan.c `YamlToAst` (:20981), `ReadTransform` (:11733) and
+// `ReadIdentity` (:9070); the class tests and getters are in `class.rs`, the
 // value readers in `values.rs`, the frames in `frames.rs` and the other
 // transforms that hold no transform in `simple.rs`.
 //
@@ -45,6 +45,7 @@ mod frames;
 mod proxies;
 mod simple;
 mod values;
+mod write;
 
 use super::tree::key_map_values;
 use super::{YamlEncoding, read_error};
@@ -56,6 +57,8 @@ use crate::serial::AnyObject;
 use crate::serial::mapping_class_name;
 
 use simple::AngleUnit;
+
+pub(super) use write::{write_frame_document, write_mapping_document};
 
 use class::{
     AFFINE, COMPOSE, CONCATENATE, CONSTANT, ClassTest, DIVIDE, FITSWCS_IMAGING, FIX_INPUTS,
@@ -186,20 +189,24 @@ impl Size {
 
     /// The size of `map`, found by a walk that does not recurse.
     ///
+    /// It is given the Mappings the transform readers build, and the
+    /// Mappings a caller gives a write.
+    ///
     /// The walk looks inside CmpMaps and TranMaps only, so it counts a
     /// SwitchMap, RateMap or SelectorMap as one Mapping that holds no other,
-    /// whatever it holds. That is exact for what it is given: no transform
-    /// reader builds one of those classes, and no simplification of the
-    /// Mappings the readers build makes one, since the simplifier makes one
-    /// only from a Mapping of the same class, and the only other code that
-    /// makes one is a SpecFluxFrame's (a RateMap), which no ASDF frame
-    /// becomes.
+    /// whatever it holds. That is exact for the readers: no transform reader
+    /// builds one of those classes, and no simplification of the Mappings
+    /// the readers build makes one, since the simplifier makes one only from
+    /// a Mapping of the same class, and the only other code that makes one
+    /// is a SpecFluxFrame's (a RateMap), which no ASDF frame becomes. It is
+    /// exact for a write too, since the writers write none of those classes
+    /// and do not look inside one.
     ///
     /// Of an associated KeyMap, the walk counts the Mappings held directly
     /// in it, not those in a KeyMap nested in it or inside a Frame or
-    /// FrameSet it holds. That too is exact for what it is given: the
-    /// readers store Mappings directly in the associated KeyMap, and nothing
-    /// else that could hold one.
+    /// FrameSet it holds. That too is exact: only the readers set an
+    /// associated KeyMap, and they store Mappings directly in it, and
+    /// nothing else that could hold one.
     pub(super) fn of(map: &dyn Mapping) -> Self {
         let mut size = Size { depth: 0, count: 0 };
         let mut pending = vec![(map, 1)];
@@ -360,7 +367,7 @@ pub(super) fn expect_class(
 /// - [`ErrorCode::Noyaml`] for the NATIVE encoding, which this port does not
 ///   read.
 /// - The errors of the class tests and of reading the `wcs`.
-// C: YamlToAst (:19618), after it has settled the encoding.
+// C: YamlToAst (:20981), after it has settled the encoding.
 pub(super) fn yaml_to_ast(
     r: &mut AsdfReader,
     km: &KeyMap,
@@ -397,7 +404,7 @@ type TransformReader = fn(&mut AsdfReader, &KeyMap) -> AstResult<Nested>;
 
 /// The transform classes other than the sky projections, in the order the
 /// reader tests them, each with its reader.
-// C: the chain of class tests in ReadTransform (:10985), after
+// C: the chain of class tests in ReadTransform (:11733), after
 // IsASkyProjection.
 const TRANSFORM_READERS: &[(&ClassTest, TransformReader)] = &[
     (&IDENTITY, |_, km| leaf(read_identity(km))),
@@ -440,7 +447,7 @@ const TRANSFORM_READERS: &[(&ClassTest, TransformReader)] = &[
 /// - [`ErrorCode::Yaml`] if the Mapping would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
 /// - The errors of the transform's reader.
-// C: ReadTransform (:10985).
+// C: ReadTransform (:11733).
 pub(super) fn read_transform(r: &mut AsdfReader, km: &KeyMap) -> AstResult<Nested> {
     read_transform_inner(r, km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'transform' object."))
@@ -508,9 +515,9 @@ fn name_and_inverse<'k>(
 /// inverse is the forward transformation of `inverse`, the explicit inverse
 /// of the transform `result` was read from.
 ///
-/// Two PermMaps become one PermMap, unless the inverse permutation `inverse`
-/// stores is too short for its inputs and does not copy each one from the
-/// output of the same number; two PolyMaps or two ChebyMaps become one of
+/// Two PermMaps, neither inverted as read, become one PermMap, whose
+/// inverse permutation is the forward permutation of `inverse` and whose
+/// constants are those of both; two PolyMaps or two ChebyMaps become one of
 /// that class; a `result` equal to `inverse` inverted is kept; any other
 /// pair becomes a TranMap.
 ///
@@ -520,14 +527,9 @@ fn name_and_inverse<'k>(
 ///   `result` has outputs and as many outputs as it has inputs.
 /// - [`ErrorCode::Yaml`] if the TranMap would nest Mappings deeper than
 ///   [`MAX_YAML_MAPPING_NESTING`] or combine more than [`MAX_YAML_MAPPINGS`].
-// C: the end of ReadTransform (:10985). The Mapping that is built from two
+// C: the end of ReadTransform (:11896). The Mapping that is built from two
 // PermMaps or two polynomials is a new one, without the name set on
 // `result`.
-//
-// C makes the inverse permutation of the PermMap from the inverse
-// permutation of `inverse` after inverting it, which is the permutation
-// `inverse` was made with for its own inverse transformation, not its
-// forward one; the port does the same (docs/issues/c-library-quirks.md).
 #[inline(never)]
 fn with_inverse(result: Nested, inverse: Nested) -> AstResult<Nested> {
     let sizes = (result.size, inverse.size);
@@ -551,32 +553,41 @@ fn with_inverse(result: Nested, inverse: Nested) -> AstResult<Nested> {
         result.as_any().downcast_ref::<PermMap>(),
         inverse.as_any().downcast_ref::<PermMap>(),
     );
-    if let (Some(fwd), Some(inv)) = perms {
-        // The outputs of the forward transformation are those of `result`,
-        // the inputs of the inverse those of `inverse`.
+    if let (Some(fwd), Some(inv)) = perms
+        && !fwd.is_inverted()
+        && inv.is_inverted()
+    {
+        // The outputs of the forward transformation are those of `result`.
         let outperm = compound::c_perm(fwd, true)?;
-        // The inverse permutation `inverse` stores has one value for each
-        // input it was made with, which are its outputs now it is inverted;
-        // C takes the whole of it, the null permutation as each input copying
-        // the output of the same number.
+        // Each input of the inverse transformation is fed by the output
+        // that the forward permutation of `inverse`, as read, gives. It
+        // holds one value for each output `inverse` was made with, which
+        // are its inputs now it is inverted.
         let nin = inv.nin();
-        let ninperm = inv.nout();
-        let mut inperm: Vec<i64> = match inv.stored_inperm() {
-            Some(stored) => stored.to_vec(),
-            None => (1..=ninperm as i64).collect(),
+        let mut inperm: Vec<i64> = match inv.stored_outperm() {
+            Some(stored) => stored.get(..nin).map(<[i64]>::to_vec).ok_or_else(|| {
+                read_error(
+                    ErrorCode::Inter,
+                    "A PermMap holds fewer permutation values than it has coordinates \
+                     (internal AST programming error).",
+                )
+            })?,
+            None => (1..=nin as i64).collect(),
         };
-        // An array shorter than the inputs is used only if it is such a
-        // copy, extended in the same way; otherwise the two are kept apart,
-        // in a TranMap.
-        if nin > ninperm {
-            if !inperm.iter().enumerate().all(|(i, &v)| v == i as i64 + 1) {
-                return tran_map(result, inverse, sizes);
+        // The constants of `result`, to which its permutation refers, are
+        // followed by those of `inverse`, so the constants the inverse
+        // permutation refers to are renumbered.
+        let fconst = fwd.constants();
+        let nfconst = fconst.len() as i64;
+        let mut constants = fconst.to_vec();
+        constants.extend_from_slice(inv.constants());
+        for value in &mut inperm {
+            if *value < 0 {
+                *value -= nfconst;
             }
-            inperm.extend(ninperm as i64 + 1..=nin as i64);
         }
-        inperm.truncate(nin);
         check_ncoord("PermMap", nin as i64, outperm.len() as i64)?;
-        return Nested::leaf(Box::new(PermMap::new(&inperm, &outperm, &[])?));
+        return Nested::leaf(Box::new(PermMap::new(&inperm, &outperm, &constants)?));
     }
 
     let polys = (
@@ -686,7 +697,7 @@ fn unit_map(n: i32) -> AstResult<UnitMap> {
 /// # Errors
 ///
 /// [`ErrorCode::Byaml`] if `km` is not an identity or has no `n_dims`.
-// C: ReadIdentity (:8322).
+// C: ReadIdentity (:9070).
 fn read_identity(km: &KeyMap) -> AstResult<DynMapping> {
     read_identity_inner(km)
         .map_err(|e| e.with_context("Error occurred when reading an ASDF 'identity' object."))
@@ -781,13 +792,13 @@ mod tests {
 
     #[test]
     fn an_unknown_transform_is_not_supported() {
-        let km = tree("t: !s!asdf/transform/healpix-1.2.0 {}");
+        let km = tree("t: !s!asdf/transform/tabular-1.2.0 {}");
         let err = read_transform(&mut reader(), sub(&km, "t")).unwrap_err();
         assert_eq!(err.code(), ErrorCode::Byaml);
         assert_eq!(
             err.message(),
             "astRead(YamlChan): Expected KeyMap to hold a transform but got a \
-             asdf/transform/healpix-1.2.0"
+             asdf/transform/tabular-1.2.0"
         );
     }
 

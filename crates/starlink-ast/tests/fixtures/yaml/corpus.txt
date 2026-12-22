@@ -51,8 +51,8 @@ proj-cylindrical-equal-area kind=object
 proj-cylindrical-perspective kind=object
 proj-mercator kind=object
 proj-plate-carree kind=object
-proj-healpix kind=rejected              # not a transform to IsATransform
-proj-healpix-polar kind=rejected        # not a transform to IsATransform
+proj-healpix kind=object
+proj-healpix-polar kind=object
 proj-bonne-equal-area kind=object
 proj-polyconic kind=object
 proj-hammer-aitoff kind=object
@@ -80,7 +80,7 @@ frame-galactic kind=object
 frame-supergalactic kind=object
 frame-altaz kind=object
 frame-earth-location kind=object
-frame-barycentricmeanecliptic kind=rejected  # not a baseframe to IsABaseframe
+frame-barycentricmeanecliptic kind=object
 frame-ecliptic kind=object
 frame2d kind=object
 obstime-iso kind=object
@@ -95,6 +95,10 @@ value-sequence kind=object
 value-ndarray-nodata kind=rejected
 value-quantity-scalar kind=object
 value-quantity-vector kind=object
+value-nan-inf kind=object
+value-exponent kind=object
+value-quoted-special kind=object
+value-hex-number kind=object
 
 # Structure.
 alias kind=object
@@ -152,6 +156,9 @@ corrupt-ndarray-ragged kind=rejected
 corrupt-fitswcs-projection-version kind=rejected
 corrupt-repeated-key-scalar-then-mapping kind=rejected
 corrupt-divide-no-outputs kind=rejected
+class-truncated-transform kind=rejected
+class-truncated-reference-frame kind=rejected
+class-longer-transform kind=rejected
 
 # The corrupt fixtures of testyamlchan, copied byte for byte and renamed.
 corrupt-rotate3d-no-phi kind=rejected        # corrupt_rotate3d_no_phi.asdf

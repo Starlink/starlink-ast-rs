@@ -325,6 +325,16 @@ mod tests {
         }
     }
 
+    /// Native dumps under `tests/fixtures` that the C library's Native reader
+    /// refuses, with the reason. Each must be refused with `AST__BADIN` here
+    /// too, and leaves the list once it reads.
+    const UNREADABLE_DUMPS: &[(&str, &str)] = &[(
+        "yaml/value-nan-inf.native",
+        "C's dump of what its YamlChan reads from `value-nan-inf.asdf` holds \
+         ShiftMap shifts of `inf` and `-inf`, which C's Native reader refuses as \
+         illegal values (`fixture_read_warnings_oracle` records its AST__BADIN)",
+    )];
+
     /// The three places a class name lives agree for `obj`: the name the
     /// `TryFrom` error reports as wanted, `class_name`, and the name its
     /// dump's `Begin` line carries.
@@ -358,17 +368,28 @@ mod tests {
         }
         let mut seen = BTreeSet::new();
         let mut unread = Vec::new();
+        let mut refused = BTreeSet::new();
         for path in &files {
             let text = std::fs::read_to_string(path).unwrap();
+            let name = path.strip_prefix(&root).unwrap().display().to_string();
+            let unreadable = UNREADABLE_DUMPS.iter().any(|(n, _)| *n == name);
             match crate::from_native_string_with(&text, &registry) {
                 Ok(obj) => {
+                    assert!(!unreadable, "{name} is listed as unreadable but reads");
                     check_names(&obj, &path.display().to_string());
                     seen.insert(obj.variant_name());
                 }
-                Err(_) => unread.push(path.strip_prefix(&root).unwrap().display().to_string()),
+                Err(err) if unreadable => {
+                    assert_eq!(err.code(), crate::error::ErrorCode::Badin, "{name}");
+                    refused.insert(name);
+                }
+                Err(_) => unread.push(name),
             }
         }
         assert!(unread.is_empty(), "unread dumps: {unread:?}");
+        for (name, _) in UNREADABLE_DUMPS {
+            assert!(refused.contains(*name), "{name} is not a Native dump here");
+        }
         for (what, obj) in objects_without_a_fixture() {
             check_names(&obj, what);
             seen.insert(obj.variant_name());

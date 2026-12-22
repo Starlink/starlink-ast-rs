@@ -148,8 +148,8 @@ impl XphMap {
     // C: xphmap.c Transform
     fn transform_point(&self, forward: bool, x: f64, y: f64) -> (f64, f64) {
         const BAD: (f64, f64) = (BAD_VALUE, BAD_VALUE);
-        // C tests for AST__BAD only; NaN and infinity are bad here too, as
-        // for every Mapping, rather than taken as a position in a cell.
+        // C tests for AST__BAD only, so an infinite coordinate is a position,
+        // which no cell holds; a NaN is bad, as for every Mapping.
         if is_bad(x) || is_bad(y) {
             return BAD;
         }

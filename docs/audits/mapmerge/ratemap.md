@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/ratemap.c
 Rust: crates/starlink-ast/src/mappings/ratemap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -34,7 +34,7 @@ encapsulated Mapping, as C's body does, and hands the neighbor cancellation to
 | 12 | Require the input and output axis indices to be equal | ratemap.c:755-757 (fn MapMerge) | ratemap.rs:362-365 (fn try_merge) | architecture | ported |
 | 13 | Require the encapsulated Mappings to be equal, comparing them at their construction orientations | ratemap.c:759-774 (fn MapMerge) | ratemap.rs:367-371 (fn try_merge) | architecture | ported |
 | 14 | Likewise consider the upper neighbor | ratemap.c:777-801 (fn MapMerge) | ratemap.rs:355 (fn try_merge) | architecture | ported |
-| 15 | On a cancel, replace both list entries with a UnitMap and report the lower index | ratemap.c:803-814 (fn MapMerge) | ratemap.rs:426-428 (fn try_merge) | architecture | ported |
+| 15 | On a cancel, replace both list entries with a UnitMap and report the lower index | ratemap.c:803-814 (fn MapMerge) | ratemap.rs:431-433 (fn try_merge) | architecture | ported |
 | 16 | Free resources | ratemap.c:815-817 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 17 | Re-instate the encapsulated Mapping's original Invert attribute | ratemap.c:818-820 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 18 | Re-instate the RateMap's original Invert attribute | ratemap.c:821-823 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |

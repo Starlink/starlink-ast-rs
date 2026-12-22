@@ -1,6 +1,5 @@
-AST__MPGER
-astMapGet1D(KeyMap): The value of element 1 of KeyMap key "data" cannot be read using the requested data type.
-Error occurred when reading an ASDF 'ndarray' object.
+AST__MTRMT
+astInitMatrixMap(MatrixMap): Supplied matrix contains only bad values.
 Error occurred when reading an ASDF 'fitswcs_imaging' object.
 Error occurred when reading an ASDF 'transform' object.
 Error occurred when reading an ASDF 'step' object.

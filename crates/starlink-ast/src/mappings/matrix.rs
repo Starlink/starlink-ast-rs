@@ -17,7 +17,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{MXLOADEL, Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, ast_equal_rel, is_bad};
+use super::helpers::{ast_equal, ast_equal_rel, is_bad, is_bad_or_nonfinite};
 use super::perm::PermMap;
 use super::unit::UnitMap;
 use super::winmap::WinMap;
@@ -29,7 +29,9 @@ const BLOCK: usize = 64;
 /// One output axis of a full matrix with few input axes: `out[i]` is the
 /// sum over the inputs, in order, of coefficient times value, or BAD when an
 /// input with a non-zero coefficient is BAD (a BAD input through a zero
-/// coefficient is ignored). With the input axes known, each point's sum
+/// coefficient is ignored) or the sum is NaN. An infinite input is a number,
+/// as in C: through a zero coefficient it makes the sum NaN, and so BAD,
+/// where C's sum is NaN. With the input axes known, each point's sum
 /// unrolls and the loop over points vectorizes. Adding 0.0 for a BAD input
 /// leaves the sum unchanged, since it is never -0.0.
 ///
@@ -53,7 +55,7 @@ macro_rules! full_row_fixed {
                 bad |= v_bad & (coeffs[$c] != 0.0);
                 sum += if v_bad { 0.0 } else { coeffs[$c] * v };
             )+
-            *o = if bad { BAD_VALUE } else { sum };
+            *o = if bad | sum.is_nan() { BAD_VALUE } else { sum };
         }
     }};
 }
@@ -208,6 +210,7 @@ impl MatrixMap {
     /// whatever its shape.
     /// Transforming in a direction that is not available is an
     /// `ErrorCode::Trnnd` error.
+    /// An infinite or NaN element is stored as [`BAD_VALUE`].
     ///
     /// ```
     /// use starlink_ast::mappings::{Mapping, MatrixMap};
@@ -234,8 +237,10 @@ impl MatrixMap {
             return Err(AstError::new(ErrorCode::Mtrmt, "matrix must not be empty"));
         }
 
-        // C reports AST__MTRMT when the whole supplied matrix is unusable
+        // C stores an infinite or NaN element as AST__BAD before it builds
+        // the inverse, and reports AST__MTRMT when no element is usable
         // (matrixmap.c:6046-6061).
+        let matrix = matrix.mapv(|v| if v.is_finite() { v } else { BAD_VALUE });
         if !matrix.iter().any(|&v| !is_bad(v)) {
             return Err(AstError::new(
                 ErrorCode::Mtrmt,
@@ -504,7 +509,7 @@ impl MatrixMap {
     pub(crate) fn mtr_usable(&self, invert: bool) -> bool {
         // Every stored element must have a value; a unit matrix stores none.
         self.stored(invert)
-            .is_some_and(|m| m.elems.iter().all(|&v| v.is_finite() && !is_bad(v)))
+            .is_some_and(|m| m.elems.iter().all(|&v| !is_bad_or_nonfinite(v)))
     }
 
     /// The inputs on which the given outputs depend, in ascending order, if
@@ -633,7 +638,7 @@ impl MatrixMap {
         Ok(product
             .f_matrix
             .iter()
-            .all(|&v| v.is_finite() && !is_bad(v))
+            .all(|&v| !is_bad_or_nonfinite(v))
             .then_some(product))
     }
 
@@ -944,8 +949,15 @@ impl MatrixMap {
                         o.fill(BAD_VALUE);
                         continue;
                     }
+                    // An infinite input is a number; times a zero element
+                    // it is NaN, as in C, and so BAD.
                     for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
-                        *o = if is_bad(v) { BAD_VALUE } else { diag * v };
+                        let r = diag * v;
+                        *o = if (v == BAD_VALUE) | r.is_nan() {
+                            BAD_VALUE
+                        } else {
+                            r
+                        };
                     }
                 }
                 for j in nax..m.nrow {
@@ -992,7 +1004,7 @@ impl MatrixMap {
 
 /// `full_row_fixed` for any number of input axes, a block of points at a time:
 /// the output block holds the sums, then each input with a non-zero
-/// coefficient marks its BAD points.
+/// coefficient marks its BAD points, and a NaN sum is marked BAD.
 fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
     let n = out.len();
     for (start, sum) in (0..n).step_by(BLOCK).zip(out.chunks_mut(BLOCK)) {
@@ -1005,12 +1017,32 @@ fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
                 *s += if is_bad(v) { 0.0 } else { coeff * v };
             }
         }
+        // A NaN sum, which infinities make, is marked in the first masking
+        // pass, so it costs no pass of its own; with no non-zero
+        // coefficient there is no masking pass, and one is made for it.
+        let mut nan_marked = false;
         for (&coeff, x) in coeffs.iter().zip(pin) {
             if coeff == 0.0 {
                 continue;
             }
-            for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
-                *s = if is_bad(v) { BAD_VALUE } else { *s };
+            if nan_marked {
+                for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
+                    *s = if is_bad(v) { BAD_VALUE } else { *s };
+                }
+            } else {
+                for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
+                    *s = if is_bad(v) || s.is_nan() {
+                        BAD_VALUE
+                    } else {
+                        *s
+                    };
+                }
+                nan_marked = true;
+            }
+        }
+        if !nan_marked {
+            for s in sum.iter_mut() {
+                *s = if s.is_nan() { BAD_VALUE } else { *s };
             }
         }
     }
@@ -1121,8 +1153,10 @@ impl Mapping for MatrixMap {
     /// `apply_matrix` is preserved by keeping the `coeff != 0.0` guard:
     /// a NaN input in a column whose row has zero coefficient never
     /// participates in the dot product, so the row's output stays valid
-    /// (matching the BAD-checked path). When the coefficient is non-zero,
-    /// `coeff * NaN = NaN` and the row accumulator becomes NaN naturally.
+    /// (matching the BAD-checked path), while an infinite input there makes
+    /// the row NaN, as C's `value * 0.0` does. When the coefficient is
+    /// non-zero, `coeff * NaN = NaN` and the row accumulator becomes NaN
+    /// naturally.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
@@ -1164,7 +1198,17 @@ impl Mapping for MatrixMap {
                     let sum = &mut out.axis_mut(row)[..n];
                     sum.fill(0.0);
                     for (col, &coeff) in coeffs.iter().enumerate() {
+                        // A bad (NaN) input through a zero element is
+                        // ignored, but an infinite one makes the sum NaN, as
+                        // C's `sum += value * 0.0` does. That takes a pass
+                        // per zero element, a vectorized select costing what
+                        // a multiply-add pass does: a product cannot serve,
+                        // since a NaN input times zero is NaN where C
+                        // ignores the bad input.
                         if coeff == 0.0 {
+                            for (s, &v) in sum.iter_mut().zip(pts.axis(col)) {
+                                *s = if v.is_infinite() { f64::NAN } else { *s };
+                            }
                             continue;
                         }
                         for (s, &v) in sum.iter_mut().zip(pts.axis(col)) {
@@ -1448,9 +1492,9 @@ impl Mapping for MatrixMap {
                 kept_outs.push(j);
                 // A BAD element does not count as a dependency above, so a
                 // kept row can have one in a selected column; C declines the
-                // split then, rather than build a matrix with a gap in it.
+                // split then, as it does for a non-finite element (astISGOOD).
                 for &i in in_axes {
-                    if is_bad(m.get(j, i)) {
+                    if is_bad_or_nonfinite(m.get(j, i)) {
                         return Ok(None);
                     }
                     good = true;
@@ -1909,6 +1953,131 @@ fn gauss_jordan_inverse_array(m: &Array2<f64>) -> AstResult<Array2<f64>> {
     Ok(Array2::from_shape_vec((n, n), inv).expect("an n by n inverse"))
 }
 
+/// The determinant of a matrix that has none, as C's `NODET`.
+const NODET: f64 = BAD_VALUE / 2.0;
+
+/// The axes about which the three Euler angles of
+/// [`MatrixMap::mtr_euler`] rotate, in turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EulerOrder {
+    /// The first, second and third axes.
+    // C: order 0.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Xyz,
+    /// The first, third and first axes.
+    // C: order 1.
+    Xzx,
+}
+
+impl MatrixMap {
+    /// The determinant of the forward matrix: 1 for a unit matrix, the
+    /// product of the diagonal for a diagonal one, and for a full one the
+    /// determinant found in inverting it, or [`NODET`] if it is not square,
+    /// holds a bad element or is singular.
+    // C: GetDet (matrixmap.c:1227), whose determinant is the one InvertMatrix
+    // (matrixmap.c:1556) finds for the storage form; C caches it.
+    fn determinant(&self) -> f64 {
+        match self.form {
+            MatrixForm::Unit => 1.0,
+            MatrixForm::Diagonal => self.f_matrix.iter().product(),
+            MatrixForm::Full => {
+                if self.nrow != self.ncol || self.f_matrix.contains(&BAD_VALUE) {
+                    return NODET;
+                }
+                let mut a = self.f_matrix.clone();
+                let mut y = vec![0.0; self.nrow];
+                match crate::pal::dmat_det(self.nrow, &mut a, &mut y) {
+                    (true, det) => det,
+                    (false, _) => NODET,
+                }
+            }
+        }
+    }
+
+    /// The three Euler angles, in radians, of the rotation this MatrixMap
+    /// applies, if it is a rotation of three axes: a 3x3 matrix whose
+    /// determinant is 1 and whose rows are orthonormal, each within 1e-5.
+    ///
+    /// The angles are the rotations of the coordinate system, about the axes
+    /// `order` names in turn, that give the transformation the MatrixMap
+    /// applies in the direction its Invert says; a rotation is positive when
+    /// the system rotates anti-clockwise as seen looking towards the origin
+    /// from the positive side of its axis.
+    /// `None` if the MatrixMap is not such a rotation, and for
+    /// [`EulerOrder::Xyz`] also if the rotation about the second axis is a
+    /// right angle in the positive sense.
+    // C: the protected astMtrEuler (matrixmap.c:4505), with "order" 0 or 1.
+    // C expands the matrix to the full form before it tests the form, so its
+    // tests of the unit and diagonal forms are never reached, and only the
+    // test of the full form is ported. The 1e-5 tolerances are C's. The
+    // comparisons are C's, whose outcome for a NaN they keep.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    pub(crate) fn mtr_euler(&self, order: EulerOrder) -> Option<[f64; 3]> {
+        if self.nin() != 3 || self.nout() != 3 {
+            return None;
+        }
+        if !((self.determinant() - 1.0).abs() < 1.0e-5) {
+            return None;
+        }
+        let m = self.expanded(self.inverted)?;
+
+        // The matrix must be orthogonal: its product with its transpose is
+        // the unit matrix.
+        for row in 0..3 {
+            for col in 0..3 {
+                let sum: f64 = (0..3).map(|i| m[[row, i]] * m[[col, i]]).sum();
+                let off = if row == col { sum - 1.0 } else { sum };
+                if off.abs() > 1.0e-5 {
+                    return None;
+                }
+            }
+        }
+
+        // `e(j, i)` is the element of row j and column i, from 1.
+        let e = |j: usize, i: usize| m[[j - 1, i - 1]];
+        match order {
+            EulerOrder::Xyz => {
+                if e(3, 1) < 1.0 {
+                    if e(3, 1) > -1.0 {
+                        Some([
+                            crate::math::atan2(-e(3, 2), e(3, 3)),
+                            crate::math::asin(e(3, 1)),
+                            crate::math::atan2(-e(2, 1), e(1, 1)),
+                        ])
+                    } else {
+                        Some([
+                            -crate::math::atan2(e(1, 2), e(2, 2)),
+                            -std::f64::consts::FRAC_PI_2,
+                            0.0,
+                        ])
+                    }
+                } else {
+                    None
+                }
+            }
+            EulerOrder::Xzx => {
+                if e(1, 1) < 1.0 {
+                    if e(1, 1) > -1.0 {
+                        Some([
+                            crate::math::atan2(e(1, 3), e(1, 2)),
+                            crate::math::acos(e(1, 1)),
+                            crate::math::atan2(e(3, 1), -e(2, 1)),
+                        ])
+                    } else {
+                        Some([
+                            -crate::math::atan2(e(2, 3), e(3, 3)),
+                            std::f64::consts::PI,
+                            0.0,
+                        ])
+                    }
+                } else {
+                    Some([crate::math::atan2(e(2, 3), e(3, 3)), 0.0, 0.0])
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1929,6 +2098,19 @@ mod tests {
     fn gauss_jordan_singular() {
         let m = array![[1.0_f64, 2.0], [2.0, 4.0]];
         assert!(gauss_jordan_inverse_array(&m).is_err());
+    }
+
+    /// An infinite or NaN element of a full matrix is stored as bad, and
+    /// the matrix then has no inverse.
+    #[test]
+    fn a_non_finite_element_is_stored_as_bad() {
+        for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            let map = MatrixMap::new(array![[value, 1.0], [-1.0, 2.0]]).unwrap();
+            assert_eq!(map.f_matrix, [BAD_VALUE, 1.0, -1.0, 2.0]);
+            assert!(map.i_matrix.is_none());
+        }
+        let err = MatrixMap::new(array![[f64::NAN, f64::INFINITY]]).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Mtrmt);
     }
 
     /// A diagonal matrix that is not square is scaled like any other.
@@ -2053,5 +2235,108 @@ mod split_inputs_tests {
         // An output whose only element is bad depends on nothing.
         let m = MatrixMap::new(array![[BAD_VALUE, 0.0], [0.0, 2.0]]).unwrap();
         assert_eq!(m.mtr_split_inputs(&[0]), None);
+    }
+
+    /// The MatrixMap of the rotation `pal::deuler` gives for `order` and
+    /// `angles`, in radians.
+    fn euler_matrix(order: &str, angles: [f64; 3]) -> MatrixMap {
+        let m = crate::pal::deuler(order, angles[0], angles[1], angles[2]);
+        MatrixMap::new(Array2::from_shape_vec((3, 3), m.concat()).unwrap()).unwrap()
+    }
+
+    fn assert_angles(got: Option<[f64; 3]>, want: [f64; 3]) {
+        let got = got.expect("a rotation");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-12, "{got:?} is not {want:?}");
+        }
+    }
+
+    #[test]
+    fn mtr_euler_gives_back_the_angles_of_a_rotation() {
+        // The angles of the matrix palDeuler builds for the same axes, for
+        // angles inside the ranges the formulae give: the first and third in
+        // (-pi, pi], the second in (0, pi) about the third axis and in
+        // (-pi/2, pi/2) about the second.
+        for angles in [[0.3, 1.1, -2.0], [-2.5, 0.2, 0.7], [1.0, 3.0, 3.1]] {
+            assert_angles(
+                euler_matrix("xzx", angles).mtr_euler(EulerOrder::Xzx),
+                angles,
+            );
+        }
+        for angles in [[0.3, 1.1, -2.0], [-2.5, -0.2, 0.7], [1.0, 1.5, 3.1]] {
+            assert_angles(
+                euler_matrix("xyz", angles).mtr_euler(EulerOrder::Xyz),
+                angles,
+            );
+        }
+    }
+
+    #[test]
+    fn mtr_euler_of_an_inverted_matrixmap_is_that_of_the_inverse() {
+        // The rotation the returned angles give is the transpose of the
+        // forward matrix.
+        let mut map = euler_matrix("xzx", [0.3, 1.1, -2.0]);
+        let forward = map.expanded(false).unwrap();
+        map.invert();
+        let angles = map.mtr_euler(EulerOrder::Xzx).unwrap();
+        let back = euler_matrix("xzx", angles).expanded(false).unwrap();
+        for i in 0..3 {
+            for j in 0..3 {
+                assert!((back[[i, j]] - forward[[j, i]]).abs() < 1e-12);
+            }
+        }
+        assert!((angles[1] - 1.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mtr_euler_at_the_ends_of_the_range_of_the_second_angle() {
+        // No rotation about the third axis: one rotation about the first.
+        assert_angles(
+            euler_matrix("x", [0.4, 0.0, 0.0]).mtr_euler(EulerOrder::Xzx),
+            [0.4, 0.0, 0.0],
+        );
+        let unit = MatrixMap::diagonal(3, 3, &[1.0, 1.0, 1.0]).unwrap();
+        assert_angles(unit.mtr_euler(EulerOrder::Xzx), [0.0, 0.0, 0.0]);
+        // A half turn about the third axis.
+        let half = MatrixMap::diagonal(3, 3, &[-1.0, -1.0, 1.0]).unwrap();
+        assert_angles(
+            half.mtr_euler(EulerOrder::Xzx),
+            [0.0, std::f64::consts::PI, 0.0],
+        );
+        // A quarter turn about the second axis, negative and positive.
+        assert_angles(
+            euler_matrix("y", [-std::f64::consts::FRAC_PI_2, 0.0, 0.0]).mtr_euler(EulerOrder::Xyz),
+            [0.0, -std::f64::consts::FRAC_PI_2, 0.0],
+        );
+        let quarter =
+            MatrixMap::new(array![[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]).unwrap();
+        assert_eq!(quarter.mtr_euler(EulerOrder::Xyz), None);
+    }
+
+    #[test]
+    fn mtr_euler_refuses_what_is_not_a_rotation_of_three_axes() {
+        // Scaled: the determinant is 8.
+        let scaled = MatrixMap::diagonal(3, 3, &[2.0, 2.0, 2.0]).unwrap();
+        assert_eq!(scaled.mtr_euler(EulerOrder::Xzx), None);
+        // A reflection: the determinant is -1.
+        let reflection = MatrixMap::diagonal(3, 3, &[-1.0, 1.0, 1.0]).unwrap();
+        assert_eq!(reflection.mtr_euler(EulerOrder::Xzx), None);
+        // A shear: the determinant is 1, but the rows are not orthogonal.
+        let shear =
+            MatrixMap::new(array![[1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]).unwrap();
+        assert_eq!(shear.mtr_euler(EulerOrder::Xzx), None);
+        // Within 1e-5 of a rotation is a rotation.
+        let near = MatrixMap::diagonal(3, 3, &[1.0 + 2e-6, 1.0, 1.0]).unwrap();
+        assert!(near.mtr_euler(EulerOrder::Xzx).is_some());
+        // Not three axes.
+        let two = MatrixMap::diagonal(2, 2, &[1.0, 1.0]).unwrap();
+        assert_eq!(two.mtr_euler(EulerOrder::Xzx), None);
+        let rect = MatrixMap::diagonal(3, 2, &[1.0, 1.0]).unwrap();
+        assert_eq!(rect.mtr_euler(EulerOrder::Xzx), None);
+        // A singular matrix has no determinant.
+        let singular =
+            MatrixMap::new(array![[1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]).unwrap();
+        assert_eq!(singular.determinant(), NODET);
+        assert_eq!(singular.mtr_euler(EulerOrder::Xzx), None);
     }
 }

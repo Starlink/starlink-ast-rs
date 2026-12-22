@@ -285,6 +285,41 @@ The script builds both probes against the reference build, rewrites each documen
 ./tools/oracle_fixtures/recapture_yamlchan_read_oracle.sh --check
 ```
 
+## `recapture_yamlchan_write_oracle.sh` — what does C write as ASDF?
+
+`crates/starlink-ast/tests/yamlchan_write_oracle/` holds, for each case of its `cases.txt`, the ASDF the C library writes through a YamlChan and what C reads back from it, or C's error; the directory's `README.md` gives the form of a case and of each file.
+`yaml_write_probe.c` runs one case per process (`--case <cases.txt> <case> <directory>`), dumps the Objects it builds as Native files (`--dump <directory> <name>...`), and lists them (`--list`); with a case name and a file instead, it writes the two `c_written/` documents of the read oracle.
+The script builds the probe against the reference build, dumps the inputs the cases read into `inputs/`, runs each case, and rewrites its files, or with `--check` names each input and file that differs and exits non-zero:
+
+```shell
+./tools/oracle_fixtures/recapture_yamlchan_write_oracle.sh
+./tools/oracle_fixtures/recapture_yamlchan_write_oracle.sh --check
+./tools/oracle_fixtures/recapture_yamlchan_write_oracle.sh --notes   # also what each write changed in the Object's dump, and second writes that differ
+```
+
+To run the cases against a sanitizer build of the library, name its build directory and the flags:
+
+```shell
+AST_BUILD=<asan-build> PROBE_CFLAGS=-fsanitize=address,undefined ASAN_OPTIONS=detect_leaks=0 \
+  ./tools/oracle_fixtures/recapture_yamlchan_write_oracle.sh --check
+```
+
+Expect such a build to differ in the last digits of a few Native dumps; the files were captured from the reference build.
+
+## `check_yamlchan_gwcs.py` — do the documents C writes load in gwcs and transform as AST does?
+
+The script builds `yaml_gwcs_probe.c` against the reference build, has it write each PermMap shape the probe knows (`yaml_gwcs_probe --shapes` lists them) and a few ordinary FrameSets as ASDF, with AST's values at a handful of points, and loads each document with the Python asdf package.
+It evaluates the gwcs WCS, or the astropy model of a Mapping written alone, forward and inverse at the same points, and prints a table saying where each document was evaluated from and whether each direction agrees with AST.
+C writes no `#ASDF_STANDARD` line, under which asdf registers none of gwcs's tags, so a document that fails as written is loaded again with a 1.5.0 and then a 1.6.0 standard line, and a FrameSet that still fails is evaluated through its Mapping written alone.
+`--load-all <directory>` instead loads every `.asdf` file in the directory, as written and with each standard line, and lists each that fails with the first error asdf reports; the write oracle's directory is the natural argument.
+It is run by hand, not by any test, with a Python that has asdf, asdf-astropy, astropy and gwcs; run it under `-I`:
+
+```shell
+<python> -I tools/oracle_fixtures/check_yamlchan_gwcs.py               # the table
+<python> -I tools/oracle_fixtures/check_yamlchan_gwcs.py --keep <dir>  # also keep the documents and values
+<python> -I tools/oracle_fixtures/check_yamlchan_gwcs.py --load-all crates/starlink-ast/tests/yamlchan_write_oracle
+```
+
 ## `build_hardening_probe.sh` — what does C report for a corrupt dump?
 
 `hardening_probe.c` includes one of the C hardening tests (`testcorruptinput.c`, `testloaderhardening.c`, `testframeperm.c`, `testframesetload.c`, `testdssmap.c`) whole, with its `main` renamed, and records every dump the test reads with `astFromString`, the status C is left with and each message it reports during the call.

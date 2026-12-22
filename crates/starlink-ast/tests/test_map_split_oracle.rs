@@ -25,20 +25,16 @@ use cases::Outcome;
 /// Cases whose split C dumps with one `IsSimp = 1` card more than the port,
 /// on a component of the simplified PermMap-and-Mapping CmpMap a full
 /// permuted selection returns. The card is the only difference, so these
-/// compare with `IsSimp` lines set aside; why C stamps the component is not
-/// established. The signature matches `ISSIMP_DISAGREEMENTS` in
-/// `test_simplify_regression.rs`, where C stamps a sub-Mapping inside a merge
-/// probe it abandons.
-const ISSIMP_COMPONENT_EXCLUDED: &[(&str, &str)] = &[
-    (
-        "ratemap_full_permuted",
-        "C stamps the RateMap's encapsulated ZoomMap",
-    ),
-    (
-        "tranmap_full_permuted",
-        "C stamps one of the TranMap's ZoomMaps",
-    ),
-];
+/// compare with `IsSimp` lines set aside. C's RateMap merge simplifies the
+/// encapsulated Mapping (`ratemap.c` `MapMerge`), and `astSimplify` records
+/// the simplification on a Mapping it returns unchanged, so the record is on
+/// the RateMap C keeps; the port carries such records back for the
+/// components of a CmpMap and a TranMap, not for the Mapping a RateMap
+/// encapsulates.
+const ISSIMP_COMPONENT_EXCLUDED: &[(&str, &str)] = &[(
+    "ratemap_full_permuted",
+    "C stamps the RateMap's encapsulated ZoomMap",
+)];
 
 fn without_issimp(dump: &str) -> String {
     dump.lines()

@@ -1,0 +1,236 @@
+ Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "11-d coordinate system" 	# Title of coordinate system
+#   Naxes = 11 	# Number of coordinate axes
+#   Domain = "WORLD" 	# Coordinate system domain
+#   Lbl1 = "l1" 	# Label for axis 1
+#   Lbl2 = "l2" 	# Label for axis 2
+#   Lbl3 = "l3" 	# Label for axis 3
+#   Lbl4 = "l4" 	# Label for axis 4
+#   Lbl5 = "l5" 	# Label for axis 5
+#   Lbl6 = "l6" 	# Label for axis 6
+#   Lbl7 = "l7" 	# Label for axis 7
+#   Lbl8 = "l8" 	# Label for axis 8
+#   Lbl9 = "l9" 	# Label for axis 9
+#   Lbl10 = "l10" 	# Label for axis 10
+#   Lbl11 = "l11" 	# Label for axis 11
+#   Uni1 = "m" 	# Units for axis 1 (metre)
+#   Uni2 = "m" 	# Units for axis 2 (metre)
+#   Uni3 = "m" 	# Units for axis 3 (metre)
+#   Uni4 = "m" 	# Units for axis 4 (metre)
+#   Uni5 = "m" 	# Units for axis 5 (metre)
+#   Uni6 = "m" 	# Units for axis 6 (metre)
+#   Uni7 = "m" 	# Units for axis 7 (metre)
+#   Uni8 = "m" 	# Units for axis 8 (metre)
+#   Uni9 = "m" 	# Units for axis 9 (metre)
+#   Uni10 = "m" 	# Units for axis 10 (metre)
+#   Uni11 = "m" 	# Units for axis 11 (metre)
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "11-d coordinate system" 	# Title of coordinate system
+          Naxes = 11 	# Number of coordinate axes
+          Domain = "PIXEL" 	# Coordinate system domain
+#         Lbl1 = "l1" 	# Label for axis 1
+#         Lbl2 = "l2" 	# Label for axis 2
+#         Lbl3 = "l3" 	# Label for axis 3
+#         Lbl4 = "l4" 	# Label for axis 4
+#         Lbl5 = "l5" 	# Label for axis 5
+#         Lbl6 = "l6" 	# Label for axis 6
+#         Lbl7 = "l7" 	# Label for axis 7
+#         Lbl8 = "l8" 	# Label for axis 8
+#         Lbl9 = "l9" 	# Label for axis 9
+#         Lbl10 = "l10" 	# Label for axis 10
+#         Lbl11 = "l11" 	# Label for axis 11
+#         Uni1 = "m" 	# Units for axis 1 (metre)
+#         Uni2 = "m" 	# Units for axis 2 (metre)
+#         Uni3 = "m" 	# Units for axis 3 (metre)
+#         Uni4 = "m" 	# Units for axis 4 (metre)
+#         Uni5 = "m" 	# Units for axis 5 (metre)
+#         Uni6 = "m" 	# Units for axis 6 (metre)
+#         Uni7 = "m" 	# Units for axis 7 (metre)
+#         Uni8 = "m" 	# Units for axis 8 (metre)
+#         Uni9 = "m" 	# Units for axis 9 (metre)
+#         Uni10 = "m" 	# Units for axis 10 (metre)
+#         Uni11 = "m" 	# Units for axis 11 (metre)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "l1" 	# Axis Label
+                Symbol = "s1" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "l2" 	# Axis Label
+                Symbol = "s2" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "l3" 	# Axis Label
+                Symbol = "s3" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax4 = 	# Axis number 4
+             Begin Axis 	# Coordinate axis
+                Label = "l4" 	# Axis Label
+                Symbol = "s4" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax5 = 	# Axis number 5
+             Begin Axis 	# Coordinate axis
+                Label = "l5" 	# Axis Label
+                Symbol = "s5" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax6 = 	# Axis number 6
+             Begin Axis 	# Coordinate axis
+                Label = "l6" 	# Axis Label
+                Symbol = "s6" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax7 = 	# Axis number 7
+             Begin Axis 	# Coordinate axis
+                Label = "l7" 	# Axis Label
+                Symbol = "s7" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax8 = 	# Axis number 8
+             Begin Axis 	# Coordinate axis
+                Label = "l8" 	# Axis Label
+                Symbol = "s8" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax9 = 	# Axis number 9
+             Begin Axis 	# Coordinate axis
+                Label = "l9" 	# Axis Label
+                Symbol = "s9" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax10 = 	# Axis number 10
+             Begin Axis 	# Coordinate axis
+                Label = "l10" 	# Axis Label
+                Symbol = "s10" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax11 = 	# Axis number 11
+             Begin Axis 	# Coordinate axis
+                Label = "l11" 	# Axis Label
+                Symbol = "s11" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin Frame 	# Coordinate system description
+#         Title = "11-d coordinate system" 	# Title of coordinate system
+          Naxes = 11 	# Number of coordinate axes
+          Domain = "WORLD" 	# Coordinate system domain
+#         Lbl1 = "l1" 	# Label for axis 1
+#         Lbl2 = "l2" 	# Label for axis 2
+#         Lbl3 = "l3" 	# Label for axis 3
+#         Lbl4 = "l4" 	# Label for axis 4
+#         Lbl5 = "l5" 	# Label for axis 5
+#         Lbl6 = "l6" 	# Label for axis 6
+#         Lbl7 = "l7" 	# Label for axis 7
+#         Lbl8 = "l8" 	# Label for axis 8
+#         Lbl9 = "l9" 	# Label for axis 9
+#         Lbl10 = "l10" 	# Label for axis 10
+#         Lbl11 = "l11" 	# Label for axis 11
+#         Uni1 = "m" 	# Units for axis 1 (metre)
+#         Uni2 = "m" 	# Units for axis 2 (metre)
+#         Uni3 = "m" 	# Units for axis 3 (metre)
+#         Uni4 = "m" 	# Units for axis 4 (metre)
+#         Uni5 = "m" 	# Units for axis 5 (metre)
+#         Uni6 = "m" 	# Units for axis 6 (metre)
+#         Uni7 = "m" 	# Units for axis 7 (metre)
+#         Uni8 = "m" 	# Units for axis 8 (metre)
+#         Uni9 = "m" 	# Units for axis 9 (metre)
+#         Uni10 = "m" 	# Units for axis 10 (metre)
+#         Uni11 = "m" 	# Units for axis 11 (metre)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Label = "l1" 	# Axis Label
+                Symbol = "s1" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+                Label = "l2" 	# Axis Label
+                Symbol = "s2" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax3 = 	# Axis number 3
+             Begin Axis 	# Coordinate axis
+                Label = "l3" 	# Axis Label
+                Symbol = "s3" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax4 = 	# Axis number 4
+             Begin Axis 	# Coordinate axis
+                Label = "l4" 	# Axis Label
+                Symbol = "s4" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax5 = 	# Axis number 5
+             Begin Axis 	# Coordinate axis
+                Label = "l5" 	# Axis Label
+                Symbol = "s5" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax6 = 	# Axis number 6
+             Begin Axis 	# Coordinate axis
+                Label = "l6" 	# Axis Label
+                Symbol = "s6" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax7 = 	# Axis number 7
+             Begin Axis 	# Coordinate axis
+                Label = "l7" 	# Axis Label
+                Symbol = "s7" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax8 = 	# Axis number 8
+             Begin Axis 	# Coordinate axis
+                Label = "l8" 	# Axis Label
+                Symbol = "s8" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax9 = 	# Axis number 9
+             Begin Axis 	# Coordinate axis
+                Label = "l9" 	# Axis Label
+                Symbol = "s9" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax10 = 	# Axis number 10
+             Begin Axis 	# Coordinate axis
+                Label = "l10" 	# Axis Label
+                Symbol = "s10" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+          Ax11 = 	# Axis number 11
+             Begin Axis 	# Coordinate axis
+                Label = "l11" 	# Axis Label
+                Symbol = "s11" 	# Axis symbol
+                Unit = "m" 	# Axis units (metre)
+             End Axis
+       End Frame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin ShiftMap 	# Shift each coordinate axis
+          Nin = 11 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          Sft1 = 1 	# Shift for axis 1
+          Sft2 = 2 	# Shift for axis 2
+          Sft3 = 3 	# Shift for axis 3
+          Sft4 = 4 	# Shift for axis 4
+          Sft5 = 5 	# Shift for axis 5
+          Sft6 = 6 	# Shift for axis 6
+          Sft7 = 7 	# Shift for axis 7
+          Sft8 = 8 	# Shift for axis 8
+          Sft9 = 9 	# Shift for axis 9
+          Sft10 = 10 	# Shift for axis 10
+          Sft11 = 11 	# Shift for axis 11
+       End ShiftMap
+ End FrameSet

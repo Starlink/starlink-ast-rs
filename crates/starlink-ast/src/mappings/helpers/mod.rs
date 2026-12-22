@@ -11,13 +11,33 @@ use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, PermMap};
 
-/// Whether `v` is bad: `BAD_VALUE` or not finite.
+/// Whether `v` is bad as a transform tests a coordinate or a term: equal to
+/// `BAD_VALUE`, or NaN.
+///
+/// This is the C library's `== AST__BAD` test, which nearly every transform,
+/// rate and merge of terms makes, with NaN added because the port accepts NaN
+/// as a bad input. An infinite value is a number and is not bad; arithmetic
+/// on it gives what C's arithmetic gives, and a NaN result becomes
+/// `BAD_VALUE` in the output.
 ///
 /// Both tests are always made (`|`, not `||`). With a short-circuit, the
 /// compiler turns a kernel's `if bad { BAD_VALUE } else { .. }` select back
 /// into a branch that skips the arithmetic, and the loop no longer vectorizes.
 #[inline]
 pub fn is_bad(v: f64) -> bool {
+    (v == BAD_VALUE) | v.is_nan()
+}
+
+/// Whether `v` is bad or not finite.
+///
+/// The places where C tests for a value that is bad or not finite, rather
+/// than for the bad value alone, use this. So do
+/// the Frame formatting and Native-writing code, which give a non-finite value
+/// the bad value's text (`<bad>`, or no item), since C's Channel cannot read
+/// a non-finite number back.
+// C: `astISBAD` (`!astISGOOD`), and the `== AST__BAD || !astISFINITE` pair.
+#[inline]
+pub fn is_bad_or_nonfinite(v: f64) -> bool {
     (v == BAD_VALUE) | !v.is_finite()
 }
 

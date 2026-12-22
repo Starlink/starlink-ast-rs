@@ -84,9 +84,18 @@ pub struct BoxRegionBuilder {
 /// made on the two points as supplied: the center and a corner, or the two
 /// corners. A NaN counts as BAD, as on every input.
 fn check_box_points(point1: &[f64], point2: &[f64]) -> AstResult<()> {
+    check_box_points_with(point1, point2, |v| v == BAD_VALUE || v.is_nan())
+}
+
+/// The check of [`check_box_points`] with `bad` as the test of a value.
+fn check_box_points_with(
+    point1: &[f64],
+    point2: &[f64],
+    bad: impl Fn(f64) -> bool,
+) -> AstResult<()> {
     for (i, (&p1, &p2)) in point1.iter().zip(point2).enumerate() {
         for (v, ip) in [(p1, 1), (p2, 2)] {
-            if v == BAD_VALUE || v.is_nan() {
+            if bad(v) {
                 return Err(AstError::new(
                     ErrorCode::Badin,
                     format!(
@@ -266,7 +275,11 @@ impl BoxRegion {
         lbnd: &[f64],
         ubnd: &[f64],
     ) -> AstResult<BoxRegion> {
-        check_box_points(lbnd, ubnd)?;
+        // The bounds come from the library's own arithmetic, not from a
+        // caller, so the check is C's own, for the bad value alone: bounds
+        // made from an infinite coordinate can be NaN (infinity less
+        // infinity), and C makes the Box.
+        check_box_points_with(lbnd, ubnd, |v| v == BAD_VALUE)?;
         let centre: Vec<f64> = lbnd
             .iter()
             .zip(ubnd.iter())

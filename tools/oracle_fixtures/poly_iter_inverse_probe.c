@@ -12,6 +12,7 @@
  *   ./poly_iter_inverse_probe > ../../crates/starlink-ast/tests/poly_iter_inverse_oracle/cases.rs
  */
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "ast.h"
@@ -21,6 +22,10 @@ static void lit( double v ) {
    int prec;
    if( v == AST__BAD ) {
       printf( "BAD_VALUE" );
+      return;
+   }
+   if( isinf( v ) ) {
+      printf( v > 0 ? "f64::INFINITY" : "f64::NEG_INFINITY" );
       return;
    }
    for( prec = 1; prec < 17; prec++ ) {

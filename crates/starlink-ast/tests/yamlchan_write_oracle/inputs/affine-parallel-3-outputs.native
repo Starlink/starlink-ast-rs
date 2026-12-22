@@ -1,0 +1,27 @@
+ Begin CmpMap 	# Compound Mapping
+    Nin = 4 	# Number of input coordinates
+    Nout = 5 	# Number of output coordinates
+    Inv = 0 	# Inverse transformation not defined
+ IsA Mapping 	# Mapping between coordinate systems
+    Series = 0 	# Component Mappings applied in parallel
+    MapA = 	# First component Mapping
+       Begin MatrixMap 	# Matrix transformation
+          Nin = 2 	# Number of input coordinates
+          Nout = 3 	# Number of output coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          M0 = 1 	# Forward matrix value
+          M1 = 2 	# Forward matrix value
+          M2 = 3 	# Forward matrix value
+          M3 = 4 	# Forward matrix value
+          M4 = 5 	# Forward matrix value
+          M5 = 6 	# Forward matrix value
+          Form = "Full" 	# Matrix storage form
+       End MatrixMap
+    MapB = 	# Second component Mapping
+       Begin ShiftMap 	# Shift each coordinate axis
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          Sft1 = 100 	# Shift for axis 1
+          Sft2 = -50 	# Shift for axis 2
+       End ShiftMap
+ End CmpMap

@@ -580,10 +580,9 @@ fn winmap_merge_with_a_bad_term_is_undefined() {
 }
 
 /// An inverted WinMap whose scale is so small (1e-320) that its inverse
-/// scale overflows, before a ZoomMap, simplifies without error. The C library
-/// at the pinned commit gives a ShiftMap with a NaN shift, whose inverse is
-/// bad where the original's is not; the port's result has the same forward
-/// and inverse transformations as C's.
+/// scale overflows, before a ZoomMap, simplifies without error to a WinMap
+/// whose scale is infinite and whose shift is NaN (-0 times infinity), as in
+/// C; both its transformations are bad, where the original's inverse is not.
 #[test]
 fn winmap_with_a_subnormal_scale_beside_a_zoommap_simplifies() {
     use starlink_ast::mappings::{CmpMap, Composition, ZoomMap};
@@ -596,6 +595,8 @@ fn winmap_with_a_subnormal_scale_beside_a_zoommap_simplifies() {
     )
     .unwrap();
     let simp = <dyn Mapping>::simplify(&map).unwrap();
+    assert_eq!(class_of(simp.as_ref()), "WinMap");
+    assert_eq!(simp.rate(&[0.5], 1, 1).unwrap(), f64::INFINITY);
     let pts = PointSet::from_columns(&[&[0.5, 2.0]]).unwrap();
     for forward in [true, false] {
         let out = simp.transform(&pts, forward).unwrap();

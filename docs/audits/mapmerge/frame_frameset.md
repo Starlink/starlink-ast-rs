@@ -3,14 +3,14 @@
 C source: reference/starlink-ast/src/frameset.c
 Rust: crates/starlink-ast/src/frames/frameset.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
-- frameset.c:10230 (fn Simplify) — `Local Variables:` is the local-variable declaration block, not a step
+- frameset.c:10236 (fn Simplify) — `Local Variables:` is the local-variable declaration block, not a step
 
 `FrameSet` has no `MapMerge`; C gives it a `Simplify` body instead
-(`frameset.c:10242-10316 (fn Simplify)`), overriding the one it inherits from
+(`frameset.c:10248-10322 (fn Simplify)`), overriding the one it inherits from
 Frame. The algorithm is not "compose base->current and simplify that": it takes a
 copy of the FrameSet and simplifies each internal edge Mapping *individually*,
 leaving the node graph intact, and returns the copy only if at least one edge
@@ -23,24 +23,24 @@ it.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | Initialize the result to NULL | frameset.c:10242-10244 (fn Simplify) | -- | ceremony | n/a: the Rust returns `AstResult<(DynMapping, bool)>`, so there is no pointer to pre-clear |
-| 2 | Check the global error status and bail out | frameset.c:10245-10247 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | Obtain a pointer to the FrameSet structure | frameset.c:10248-10250 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 4 | Make a copy of the FrameSet, since we may alter it -- a deep copy, which C calls a minor limitation of the current implementation | frameset.c:10251-10254 (fn Simplify) | frames/frameset.rs:2813 (fn simplified) | architecture | ported |
-| 5 | Loop to examine each of the Mappings between the Frames in the copy | frameset.c:10255-10259 (fn Simplify) | frames/frameset.rs:2819-2823 (fn simplified) | architecture | ported |
-| 6 | Obtain the Mapping pointer and the invert flag the FrameSet applies it with | frameset.c:10260-10263 (fn Simplify) | frames/frameset.rs:2820 (fn simplified) | architecture | ported |
-| 7 | Determine whether the Mapping's own Invert attribute is set, and obtain its value | frameset.c:10264-10268 (fn Simplify) | -- | ceremony | n/a: an `Edge` holds one Mapping already oriented `from`->`to`, so there is no second flag to compare against |
-| 8 | Set the Mapping's Invert attribute to the value the FrameSet requires | frameset.c:10269-10271 (fn Simplify) | -- | ceremony | n/a: as row 7 — the edge Mapping is already in the orientation the edge applies |
-| 9 | Simplify the Mapping | frameset.c:10272-10274 (fn Simplify) | frames/frameset.rs:2812 (fn simplified) | architecture | ported |
-| 10 | Restore the Mapping's original Invert attribute, set or cleared as it was | frameset.c:10275-10284 (fn Simplify) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
-| 11 | Test whether simplification was performed, by pointer identity | frameset.c:10285-10288 (fn Simplify) | frames/frameset.rs:2812 (fn simplified) | architecture | ported |
-| 12 | On success, substitute the new Mapping and record its Invert value as the new flag | frameset.c:10289-10294 (fn Simplify) | frames/frameset.rs:2813 (fn simplified) | architecture | ported |
-| 13 | Note that some Mapping within the FrameSet simplified | frameset.c:10295-10299 (fn Simplify) | frames/frameset.rs:2814 (fn simplified) | architecture | ported |
-| 14 | Annul the pointer to the simplified Mapping | frameset.c:10300-10303 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 15 | Return the copy if anything simplified, otherwise the original FrameSet | frameset.c:10304-10307 (fn Simplify) | frames/frameset.rs:2819-2810 (fn simplified) | architecture | ported |
-| 16 | Annul the copy | frameset.c:10308-10310 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 17 | Annul the returned pointer if an error occurred | frameset.c:10311-10313 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 18 | Return the result | frameset.c:10314-10316 (fn Simplify) | frames/frameset.rs:2819 (fn simplified) | ceremony | ported |
+| 1 | Initialize the result to NULL | frameset.c:10248-10250 (fn Simplify) | -- | ceremony | n/a: the Rust returns `AstResult<(DynMapping, bool)>`, so there is no pointer to pre-clear |
+| 2 | Check the global error status and bail out | frameset.c:10251-10253 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | Obtain a pointer to the FrameSet structure | frameset.c:10254-10256 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
+| 4 | Make a copy of the FrameSet, since we may alter it -- a deep copy, which C calls a minor limitation of the current implementation | frameset.c:10257-10260 (fn Simplify) | frames/frameset.rs:2813 (fn simplified) | architecture | ported |
+| 5 | Loop to examine each of the Mappings between the Frames in the copy | frameset.c:10261-10265 (fn Simplify) | frames/frameset.rs:2819-2823 (fn simplified) | architecture | ported |
+| 6 | Obtain the Mapping pointer and the invert flag the FrameSet applies it with | frameset.c:10266-10269 (fn Simplify) | frames/frameset.rs:2820 (fn simplified) | architecture | ported |
+| 7 | Determine whether the Mapping's own Invert attribute is set, and obtain its value | frameset.c:10270-10274 (fn Simplify) | -- | ceremony | n/a: an `Edge` holds one Mapping already oriented `from`->`to`, so there is no second flag to compare against |
+| 8 | Set the Mapping's Invert attribute to the value the FrameSet requires | frameset.c:10275-10277 (fn Simplify) | -- | ceremony | n/a: as row 7 — the edge Mapping is already in the orientation the edge applies |
+| 9 | Simplify the Mapping | frameset.c:10278-10280 (fn Simplify) | frames/frameset.rs:2812 (fn simplified) | architecture | ported |
+| 10 | Restore the Mapping's original Invert attribute, set or cleared as it was | frameset.c:10281-10290 (fn Simplify) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
+| 11 | Test whether simplification was performed, by pointer identity | frameset.c:10291-10294 (fn Simplify) | frames/frameset.rs:2812 (fn simplified) | architecture | ported |
+| 12 | On success, substitute the new Mapping and record its Invert value as the new flag | frameset.c:10295-10300 (fn Simplify) | frames/frameset.rs:2813 (fn simplified) | architecture | ported |
+| 13 | Note that some Mapping within the FrameSet simplified | frameset.c:10301-10305 (fn Simplify) | frames/frameset.rs:2814 (fn simplified) | architecture | ported |
+| 14 | Annul the pointer to the simplified Mapping | frameset.c:10306-10309 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
+| 15 | Return the copy if anything simplified, otherwise the original FrameSet | frameset.c:10310-10313 (fn Simplify) | frames/frameset.rs:2819-2810 (fn simplified) | architecture | ported |
+| 16 | Annul the copy | frameset.c:10314-10316 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
+| 17 | Annul the returned pointer if an error occurred | frameset.c:10317-10319 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
+| 18 | Return the result | frameset.c:10320-10322 (fn Simplify) | frames/frameset.rs:2819 (fn simplified) | ceremony | ported |
 
 ## Rows 11, 13 and 15 — the `simpler` flag decides which object is returned
 

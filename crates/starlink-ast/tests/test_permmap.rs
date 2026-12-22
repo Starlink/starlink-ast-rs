@@ -8,7 +8,7 @@
 use crate::common::native_dump;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
-use starlink_ast::mappings::{Mapping, PermMap, UnitMap};
+use starlink_ast::mappings::{CmpMap, Composition, Mapping, PermMap, UnitMap};
 
 /// Swap axes: outperm=[2,1] maps (x,y) → (y,x).
 #[test]
@@ -132,7 +132,8 @@ fn perm_rate_analytical_inverted() {
     assert_eq!(pm.rate(&[0.0, 0.0], 2, 2).unwrap(), 0.0);
 }
 
-/// Parallel merge: two adjacent parallel PermMaps combine into one larger PermMap.
+/// Parallel merge: two adjacent parallel PermMaps simplify to one larger
+/// PermMap.
 #[test]
 fn perm_parallel_merge() {
     // PermMap [2,1] parallel with PermMap [1] → combined 3-axis PermMap
@@ -141,9 +142,9 @@ fn perm_parallel_merge() {
     let p1 = PermMap::new(&[2, 1], &[2, 1], &[]).unwrap();
     let p2 = PermMap::new(&[1], &[1], &[]).unwrap();
 
-    let merged = p1.try_merge(&p2, false, false, false);
-    assert!(merged.is_some());
-    let m = merged.unwrap();
+    let cmp = CmpMap::new(Box::new(p1), Box::new(p2), Composition::Parallel).unwrap();
+    let m = <dyn Mapping>::simplify(&cmp).unwrap();
+    assert!(m.as_any().is::<PermMap>());
     assert_eq!(m.nin(), 3);
     assert_eq!(m.nout(), 3);
 

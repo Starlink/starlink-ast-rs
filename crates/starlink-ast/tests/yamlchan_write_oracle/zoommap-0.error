@@ -1,0 +1,3 @@
+AST__BADNI
+astInitMapping(ZoomMap): Bad number of input coordinates (-1).
+This number should be zero or more.

@@ -54,10 +54,11 @@ fn budget(n: usize) -> Duration {
 const MIN_SAMPLES: usize = 7;
 
 /// Transform `pts` by the NaN protocol (`transform_nan_protocol`), doing its
-/// boundary work in caller-owned buffers: BAD and non-finite inputs become
-/// NaN in `nan_in`, the Mapping's `transform_into_nan` writes `out`, and
-/// non-finite outputs become BAD. This is what an entry point using the
-/// protocol would cost per call once its buffers exist.
+/// boundary work in caller-owned buffers: BAD inputs become NaN in `nan_in`,
+/// the Mapping's `transform_into_nan` writes `out`, and NaN outputs become
+/// BAD; an infinity is a number on both sides, as the protocol takes it.
+/// This is what an entry point using the protocol would cost per call once
+/// its buffers exist.
 pub fn nan_edges(
     map: &dyn Mapping,
     pts: &PointSet,
@@ -67,17 +68,13 @@ pub fn nan_edges(
 ) -> AstResult<()> {
     for j in 0..pts.ncoord() {
         for (d, &v) in nan_in.axis_mut(j).iter_mut().zip(pts.axis(j)) {
-            *d = if v == BAD_VALUE || !v.is_finite() {
-                f64::NAN
-            } else {
-                v
-            };
+            *d = if v == BAD_VALUE { f64::NAN } else { v };
         }
     }
     map.transform_into_nan(nan_in.as_points(), forward, out.as_points_mut())?;
     for j in 0..out.ncoord() {
         for v in out.axis_mut(j) {
-            if !v.is_finite() {
+            if v.is_nan() {
                 *v = BAD_VALUE;
             }
         }
@@ -352,11 +349,7 @@ mod tests {
             let mut nan_pts = PointSet::zeros(n, s.nin);
             for j in 0..s.nin {
                 for (d, &v) in nan_pts.axis_mut(j).iter_mut().zip(pts.axis(j)) {
-                    *d = if v == BAD_VALUE || !v.is_finite() {
-                        f64::NAN
-                    } else {
-                        v
-                    };
+                    *d = if v == BAD_VALUE { f64::NAN } else { v };
                 }
             }
             for nan in [false, true] {

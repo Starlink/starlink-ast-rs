@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/timemap.c
 Rust: crates/starlink-ast/src/mappings/timemap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 2b02adc3
+Citations: verified against pin a58d9e63
 Extension points: classified
 
 Uncited C steps:
@@ -14,7 +14,7 @@ SpecMap: gather the conversion steps of a run of adjacent TimeMaps, normalize
 each for its applied direction, drop no-effect steps and cancel adjacent inverse
 pairs until nothing more goes, then rebuild one TimeMap or a UnitMap.
 
-`TimeMap::map_merge` (`timemap.rs:1405-1412 (fn map_merge)`) delegates to `time_map_merge`
+`TimeMap::map_merge` (`timemap.rs:1411-1418 (fn map_merge)`) delegates to `time_map_merge`
 (`timemap.rs:1252-1302 (fn time_map_merge)`); the helpers are `time_normalized_steps`
 (`timemap.rs:1102-1141 (fn time_normalized_steps)`), `time_steps_cancel`
 (`timemap.rs:1144-1181 (fn time_steps_cancel)`), `time_step_is_no_effect`
@@ -65,7 +65,7 @@ pairs until nothing more goes, then rebuild one TimeMap or a UnitMap.
 | 40 | Determine whether the replacement can be a UnitMap, which needs every step eliminated | timemap.c:2407-2411 (fn MapMerge) | timemap.rs:1287 (fn time_map_merge) | architecture | ported |
 | 41 | Determine whether simplification is possible, on any of the four clauses | timemap.c:2412-2420 (fn MapMerge) | timemap.rs:1288 (fn time_map_merge) | architecture | ported |
 | 42 | Do nothing more unless simplification is possible | timemap.c:2421-2423 (fn MapMerge) | timemap.rs:1289-1291 (fn time_map_merge) | architecture | ported |
-| 43 | Create the UnitMap replacement where that is the answer | timemap.c:2424-2428 (fn MapMerge) | timemap.rs:1293-1294 (fn time_map_merge) | architecture | ported |
+| 43 | Create the UnitMap replacement where that is the answer, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | timemap.c:2424-2428 (fn MapMerge) | timemap.rs:1293-1294 (fn time_map_merge) | architecture | ported |
 | 44 | Otherwise create a replacement TimeMap and add each surviving step to it | timemap.c:2429-2438 (fn MapMerge) | timemap.rs:1295-1299 (fn time_map_merge) | architecture | ported |
 | 45 | Annul the pointers to the Mappings being eliminated | timemap.c:2439-2444 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 46 | Insert the replacement pointer with a cleared invert value | timemap.c:2445-2448 (fn MapMerge) | timemap.rs:1300 (fn time_map_merge) | architecture | ported |

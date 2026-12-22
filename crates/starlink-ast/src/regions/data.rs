@@ -545,11 +545,15 @@ fn points_equal(a: &[Vec<f64>], b: &[Vec<f64>]) -> bool {
             p.len() == q.len()
                 && p.iter()
                     .zip(q)
-                    .all(|(&x, &y)| match (is_bad(x), is_bad(y)) {
+                    .all(|(&x, &y)| match (x == BAD_VALUE, y == BAD_VALUE) {
                         (true, true) => true,
                         (false, false) => {
+                            // C's test is for a difference greater than the
+                            // accuracy, so equal infinities, whose difference
+                            // is NaN, are equal.
                             let (ax, ay) = (accuracy(x), accuracy(y));
-                            (x - y).abs() <= crate::math::sqrt(ax * ax + ay * ay)
+                            let diff = (x - y).abs();
+                            diff.is_nan() || diff <= crate::math::sqrt(ax * ax + ay * ay)
                         }
                         _ => false,
                     })

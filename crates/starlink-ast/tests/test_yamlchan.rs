@@ -3,8 +3,9 @@
 
 //! YamlChan: its attributes, its own Native dump and load, and what it reads.
 //!
-//! C ancestor: `ast_tester/testyamlchan.c`, which has 26 test functions.
-//! Those with a counterpart here:
+//! C ancestor: `ast_tester/testyamlchan.c`, which has 67 test functions.
+//! Those that only read, or whose read half is here, and their
+//! counterparts:
 //!
 //! - `test_yamlencoding_attribute` is `attribute_defaults`,
 //!   `set_test_clear_cycle` and `yaml_encoding_from_text`.
@@ -13,38 +14,30 @@
 //! - `test_corrupt_asdf` is `corrupt_rotate3d_without_phi`,
 //!   `corrupt_steps_that_are_not_objects` and `corrupt_numerical_equinox`.
 //! - `test_zenithal_perspective_fixture` is `zenithal_perspective_fixture`.
-//! - `test_asdf_header`, `test_imaging_wcs_roundtrip`,
-//!   `test_rotate_sequence_3d_roundtrip`, `test_ndarray_without_data`,
-//!   `test_time_equinox`, `test_quantity`, `test_transforms_1d` and
-//!   `test_transforms_2d` are `asdf_header`, `imaging_wcs`,
-//!   `rotate_sequence_3d_roundtrip`, `ndarray_without_data`, `time_equinox`,
-//!   `quantity`, `transforms_1d` and `transforms_2d`; a YamlChan does not
-//!   write, so each of those that reads a fixture and writes it checks only
-//!   the first read.
-//! - `test_divide_roundtrip`, `test_fitswcs_imaging_roundtrip` and
-//!   `test_fitswcs_imaging_handbuilt` have their read halves here; their
-//!   write halves wait for writing ASDF.
-//!   `test_divide_roundtrip` writes the divide it builds by hand and reads it
-//!   back: `divide_written_by_c` reads the document the C library writes for
-//!   it (`yamlchan_read_oracle/c_written/`), compares what it reads with
-//!   what C reads and checks its outputs as C does, and `divide` checks the
-//!   outputs read from a document of the same transforms written by hand.
-//!   `test_fitswcs_imaging_roundtrip` reads a fixture, which
-//!   `fitswcs_imaging` reads.
-//!   `test_fitswcs_imaging_handbuilt` checks the chain it builds by hand,
-//!   writes it, checks the document is not a `fitswcs_imaging` and reads it
-//!   back: `fitswcs_imaging_handbuilt` checks the same chain, and makes the
-//!   other checks on the document the C library writes for it.
+//! - `test_read_class_names` is `read_class_names`.
+//! - `test_asdf_header`, `test_ndarray_without_data`, `test_time_equinox`,
+//!   `test_quantity`, `test_transforms_1d`, `test_transforms_2d`,
+//!   `test_hex_number`, `test_quoted_special` and `test_copy_yamlchan` are
+//!   `asdf_header`, `ndarray_without_data`, `time_equinox`, `quantity`,
+//!   `transforms_1d`, `transforms_2d`, `hex_number`, `quoted_special` and
+//!   `copy_yamlchan`; those that read a fixture and write it back check the
+//!   first read only, as `test_yamlchan_write` checks writing.
+//! - `test_rotate_sequence_3d_roundtrip` is `rotate_sequence_3d_roundtrip`.
+//! - `test_imaging_wcs_roundtrip`, `test_divide_roundtrip`,
+//!   `test_fitswcs_imaging_roundtrip` and `test_fitswcs_imaging_handbuilt`
+//!   write what they read or build; `test_yamlchan_write` has each whole,
+//!   under the same name, and here `imaging_wcs`, `divide`,
+//!   `divide_written_by_c`, `fitswcs_imaging` and `fitswcs_imaging_handbuilt`
+//!   check their reads: `divide_written_by_c` and `fitswcs_imaging_handbuilt`
+//!   read the documents the C library writes for the hand-built divide and
+//!   chain (`yamlchan_read_oracle/c_written/`) and compare what they read
+//!   with what C reads, and `divide` reads a document of the same transforms
+//!   written by hand.
+//! - The other writing tests are in `test_yamlchan_write`, by C name.
+//! - `test_native_encoding_roundtrip` waits for the NATIVE encoding.
 //!
-//! Those without one, and what each waits for:
-//!
-//! - Writing ASDF: the write halves of the tests above that write, and
-//!   `test_tansip_wcs_roundtrip`, `test_lsst_wcs_roundtrip`,
-//!   `test_sphmap_roundtrip`, `test_affine_roundtrip`,
-//!   `test_chebymap_roundtrips`, `test_constant_polynomial`,
-//!   `test_earthlocation`, `test_write_unsupported_frame` and
-//!   `test_zenithal_perspective_roundtrip`.
-//! - The NATIVE encoding: `test_native_encoding_roundtrip`.
+//! C reads and writes files through SourceFile and SinkFile; these tests
+//! read from strings but for `copy_yamlchan`, which reads a file as C does.
 //!
 //! The expected dumps are the text the C library writes through a basic
 //! Channel for a YamlChan in the same state.
@@ -53,7 +46,7 @@ use std::path::Path;
 
 use starlink_ast::constants::{MAX_YAML_FRAME_AXES, MAX_YAML_SIMPLIFIED_VALUES};
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::Frame;
+use starlink_ast::frames::{BasicFrameBuilder, Frame};
 use starlink_ast::mappings::Mapping;
 use starlink_ast::{AnyObject, Channel, FileSource, NativeChannel, YamlChan, YamlEncoding};
 
@@ -266,17 +259,29 @@ fn an_illegal_encoding_name_fails_the_load() {
     assert_eq!(err.code(), ErrorCode::Rderr);
 }
 
+/// A YamlChan writes Mappings, Frames and FrameSets in the ASDF encoding,
+/// and refuses the NATIVE encoding; an Object that is not a Mapping is not
+/// written. `test_yamlchan_write` compares what it writes with C.
 #[test]
-fn write_is_an_error() {
+fn writing_the_native_encoding_is_an_error() {
     let mut chan = YamlChan::with_string_sink();
-    let err = chan
-        .write(&AnyObject::YamlChan(Box::default()))
-        .unwrap_err();
+    assert_eq!(chan.write(&AnyObject::YamlChan(Box::default())).unwrap(), 0);
+    let frame = AnyObject::BasicFrame(BasicFrameBuilder::new(2).build().unwrap());
+    assert_eq!(chan.write(&frame).unwrap(), 1);
+    assert!(
+        chan.into_string()
+            .contains("frame: !<tag:stsci.edu:gwcs/frame2d-1.0.0>")
+    );
+
+    let mut chan = YamlChan::with_string_sink();
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    let err = chan.write(&frame).unwrap_err();
     assert_eq!(err.code(), ErrorCode::Noyaml);
     assert_eq!(
         err.message(),
-        "astWrite(YamlChan): Writing is not yet supported by this port."
+        "astWrite(YamlChan): Writing the NATIVE encoding is not yet supported by this port."
     );
+    assert_eq!(chan.into_string(), "");
 }
 
 /// The start of an ASDF document, its directives and the top-level mapping.
@@ -310,7 +315,7 @@ fn sky_wcs(name: &str, transform: &str, units: &str) -> String {
 const IDENTITY: &str = "!transform/identity-1.2.0 {n_dims: 2, name: ident}";
 
 /// The FrameSet a YamlChan reads from `text`.
-fn read_frameset(chan: &mut YamlChan) -> starlink_ast::frames::FrameSet {
+pub(super) fn read_frameset(chan: &mut YamlChan) -> starlink_ast::frames::FrameSet {
     match chan.read().expect("read").expect("an object") {
         AnyObject::FrameSet(fs) => fs,
         other => panic!("not a FrameSet: {other:?}"),
@@ -797,7 +802,7 @@ const BYTE_EXACT: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"))
 
 /// Whether the dump `got` is the C dump `want`: byte for byte on macOS
 /// aarch64, where it was captured, and elsewhere with numbers by `astEQUAL`.
-fn same_dump(got: &str, want: &str) -> bool {
+pub(super) fn same_dump(got: &str, want: &str) -> bool {
     if BYTE_EXACT {
         return got == want;
     }
@@ -1011,7 +1016,7 @@ fn excluded_reader_branches_still_differ() {
 }
 
 /// The FrameSet a YamlChan reads from `fixtures/programs/testyamlchan/<name>`.
-fn read_program_fixture(name: &str) -> starlink_ast::frames::FrameSet {
+pub(super) fn read_program_fixture(name: &str) -> starlink_ast::frames::FrameSet {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/programs/testyamlchan")
         .join(name);
@@ -1090,7 +1095,7 @@ fn transforms_2d() {
 
 /// The positions `imaging_wcs.asdf` gives for six pixel positions, as
 /// `check_imaging_wcs` in the C test checks them.
-fn check_imaging_wcs(fs: &starlink_ast::frames::FrameSet) {
+pub(super) fn check_imaging_wcs(fs: &starlink_ast::frames::FrameSet) {
     let xin = [-0.25, -2.0, -1.0, 0.1, 1.5, 1.0];
     let yin = [0.0, 0.0, -2.5, -0.2, 2.5, 2.5];
     let xwant = [
@@ -1203,7 +1208,7 @@ wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
 /// The positions `fitswcs_imaging.asdf` gives for six pixel positions, as
 /// `check_fitswcs_imaging` in the C test checks them, in radians, the
 /// longitude compared modulo a full turn.
-fn check_fitswcs_imaging(fs: &starlink_ast::frames::FrameSet) {
+pub(super) fn check_fitswcs_imaging(fs: &starlink_ast::frames::FrameSet) {
     let xin = [0.0, 100.0, 2499.5, 1234.5, 4000.0, 4999.0];
     let yin = [0.0, 4000.0, 2499.5, 678.25, 1000.0, 4999.0];
     let lon = [
@@ -1295,7 +1300,7 @@ fn c_written(name: &str) -> CWritten {
 /// to celestial rotation) that the C test builds by hand with the
 /// parameters of `fitswcs_imaging.asdf`, in a FrameSet from pixel to ICRS
 /// coordinates.
-fn fitswcs_imaging_chain() -> starlink_ast::frames::FrameSet {
+pub(super) fn fitswcs_imaging_chain() -> starlink_ast::frames::FrameSet {
     use ndarray::Array2;
     use starlink_ast::frames::{BasicFrameBuilder, FrameSet, SkyFrame, SkySystem};
     use starlink_ast::mappings::{
@@ -1446,7 +1451,7 @@ fn c_written_documents_are_read() {
 /// The outputs of the divide the C test builds by hand, A / B with A the
 /// identity on (x, y, z) and B (x, y, z) -> (x, x, x), at four positions,
 /// as `check_divide_outputs` in the C test checks them.
-fn check_divide_outputs(fs: &starlink_ast::frames::FrameSet) {
+pub(super) fn check_divide_outputs(fs: &starlink_ast::frames::FrameSet) {
     let pts = starlink_ast::coords::PointSet::from_columns(&[
         &[1.0, 2.0, 4.0, 8.0],
         &[3.0, 6.0, 5.0, 4.0],
@@ -1515,9 +1520,32 @@ fn corrupt_numerical_equinox() {
     );
 }
 
+/// `test_read_class_names`: documents of the YAML corpus whose transform or
+/// reference frame has a tag whose name is cut short, or lengthened, from
+/// the name of a class the reader reads are each refused for its class.
+#[test]
+fn read_class_names() {
+    for name in [
+        "class-truncated-transform",
+        "class-truncated-reference-frame",
+        "class-longer-transform",
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/yaml/rejected")
+            .join(format!("{name}.asdf"));
+        let text = std::fs::read_to_string(path).expect("the fixture");
+        let err = YamlChan::from_string(&text).read().unwrap_err();
+        let all = all_messages(&err);
+        assert!(
+            all.contains("which is not of the required class"),
+            "{name} was not refused for its class: {all}"
+        );
+    }
+}
+
 /// The first WcsMap found by descending through the CmpMaps that make up
 /// `map`.
-fn find_wcsmap(map: &dyn Mapping) -> Option<&starlink_ast::mappings::WcsMap> {
+pub(super) fn find_wcsmap(map: &dyn Mapping) -> Option<&starlink_ast::mappings::WcsMap> {
     if let Some(wcs) = map
         .as_any()
         .downcast_ref::<starlink_ast::mappings::WcsMap>()
@@ -1671,12 +1699,14 @@ fn identity_steps(ndim: usize, nsteps: usize) -> String {
     text
 }
 
+/// A frame taking more than ten axes from its transform is read, as a
+/// FrameSet of such Frames is written.
 #[test]
-fn a_frame_taking_the_most_axes_from_its_transform_is_read() {
-    let text = identity_steps(MAX_YAML_FRAME_AXES, 3);
+fn a_frame_taking_many_axes_from_its_transform_is_read() {
+    let text = identity_steps(15, 3);
     let fs = read_frameset(&mut YamlChan::from_string(&text));
     assert_eq!(fs.nframe(), 4);
-    assert_eq!(Frame::naxes(&fs), MAX_YAML_FRAME_AXES);
+    assert_eq!(Frame::naxes(&fs), 15);
 }
 
 /// A frame that would take more axes from its transform is refused, before
@@ -1695,5 +1725,106 @@ fn a_frame_taking_more_axes_from_its_transform_is_refused() {
                  read."
             )
         );
+    }
+}
+
+/// A frame that lists no axis properties has the number of axes its `naxes`
+/// gives, up to the same limit as one taken from its transform.
+#[test]
+fn a_frame_taking_its_axes_from_naxes_is_bounded() {
+    let doc = |naxes: usize| {
+        format!(
+            "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      naxes: {naxes}
+      name: pixel
+...
+"
+        )
+    };
+    let fs = read_frameset(&mut YamlChan::from_string(&doc(3)));
+    assert_eq!(Frame::naxes(&fs), 3);
+    let err = YamlChan::from_string(&doc(MAX_YAML_FRAME_AXES + 1))
+        .read()
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Yaml, "{err}");
+    assert_eq!(
+        err.message(),
+        format!(
+            "astRead(YamlChan): A frame with more than {MAX_YAML_FRAME_AXES} axes cannot be read."
+        )
+    );
+}
+
+/// A `wcs` of two steps between the frames `pixel` and `world`, the first
+/// step's transform a `shift` of `offset`.
+fn shift_doc(offset: &str, world: &str) -> String {
+    format!(
+        "{HEADER}wcs: !<tag:stsci.edu:gwcs/wcs-1.0.0>
+  name: ''
+  steps:
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: pixel
+    transform: !transform/shift-1.2.0
+      offset: {offset}
+  - !<tag:stsci.edu:gwcs/step-1.0.0>
+    frame: !<tag:stsci.edu:gwcs/frame-1.0.0>
+      name: {world}
+...
+"
+    )
+}
+
+/// A hexadecimal offset with a fraction is a floating point value, and one
+/// without is an integer, even when one of its digits is an `e`.
+#[test]
+fn hex_number() {
+    for (text, want) in [
+        ("0x1.8p0", 1.5),
+        ("0x1.8", 1.5),
+        ("0x10", 16.0),
+        ("0x1e", 30.0),
+    ] {
+        let fs = read_frameset(&mut YamlChan::from_string(&shift_doc(text, "world")));
+        assert_eq!(fs.tran1(&[0.0], true).expect("transform"), [want], "{text}");
+    }
+}
+
+/// A world frame named by a quoted YAML spelling of NaN or of infinity is
+/// named by that string.
+#[test]
+fn quoted_special() {
+    for (text, want) in [
+        ("'.nan'", ".NAN"),
+        ("\".inf\"", ".INF"),
+        ("'-.Inf'", "-.INF"),
+    ] {
+        let fs = read_frameset(&mut YamlChan::from_string(&shift_doc("1.0", text)));
+        let frame = fs
+            .frame(starlink_ast::frames::FrameRef::Current)
+            .expect("the current Frame");
+        assert_eq!(frame.domain(), want, "{text}");
+    }
+}
+
+/// A YamlChan whose copy was dropped after a read reads again.
+///
+/// C deletes a copy of a YamlChan that shares the buffers of the original;
+/// a copy of the port's YamlChan owns its own, so this holds that a clone
+/// leaves the original able to read.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn copy_yamlchan() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan/imaging_wcs.asdf");
+    let mut chan = YamlChan::new();
+    for _ in 0..2 {
+        chan.set_source_file(path.to_str().expect("a UTF-8 path"));
+        assert!(chan.read().expect("read").is_some());
+        drop(chan.clone());
     }
 }

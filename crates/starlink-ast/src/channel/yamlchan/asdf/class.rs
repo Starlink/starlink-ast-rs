@@ -16,12 +16,12 @@
 //! the KeyMap that holds the property and a property of the wrong class with
 //! its own message.
 
-// C: yamlchan.c `GetAsdfClass` (:3938), `IsA` (:5174), the two `MAKE_TEST`
-// macros (:5434 and :5558) and their invocations (:5489-5551 and
-// :5619-5630), `IsATransform` (:5645) and the families under
-// `IsASkyProjection` (:5669-5710), and the getters `Get0A` (:3204), `Get0C`
-// (:3296), `Get0D` (:3373), `Get0I` (:3448), `Get1A` (:3515), `Get1C`
-// (:3616), `Get1D` (:3738) and `Get1I` (:3838).
+// C: yamlchan.c `GetAsdfClass` (:4574), `IsA` (:5810), the two `MAKE_TEST`
+// macros (:6071 and :6198) and their invocations (:6128-6191 and
+// :6261-6273), `IsATransform` (:6288) and the families under
+// `IsASkyProjection` (:6312-6369), and the getters `Get0A` (:3840), `Get0C`
+// (:3932), `Get0D` (:4009), `Get0I` (:4084), `Get1A` (:4151), `Get1C`
+// (:4252), `Get1D` (:4374) and `Get1I` (:4474).
 //
 // C's getters return a cloned pointer to the KeyMap a property holds
 // (`astMapGet0A`); nothing a read does changes those KeyMaps, so the port
@@ -46,7 +46,7 @@ pub(super) const NULL_TEXT: &str = "(null)";
 ///
 /// - [`ErrorCode::Inter`] if `km` holds no class, or a blank one.
 /// - [`ErrorCode::Basdf`] if the tag has neither prefix.
-// C: GetAsdfClass (:3938).
+// C: GetAsdfClass (:4574).
 pub(in crate::channel::yamlchan) fn get_asdf_class(km: &KeyMap) -> AstResult<String> {
     let Some(class) = km.get_0c(ASDF_CLASS_KEY)? else {
         return Err(read_error(
@@ -156,7 +156,7 @@ const fn test(name: &'static str, major: i32, minor: i32) -> ClassTest {
 }
 
 // The leaf classes: a minor version above `minor` is refused.
-// C: the invocations of the first MAKE_TEST (:5489-5551), in their order.
+// C: the invocations of the first MAKE_TEST (:6128-6191), in their order.
 pub(super) const WCS: ClassTest = test("gwcs/Wcs", 1, 4);
 pub(super) const STEP: ClassTest = test("gwcs/Step", 1, 3);
 pub(super) const CELESTIAL_FRAME: ClassTest = test("gwcs/Celestial_Frame", 1, 2);
@@ -219,18 +219,19 @@ pub(super) const FK4: ClassTest = test("astropy/coordinates/frames/Fk4", 1, 2);
 pub(super) const FK4_NOETERMS: ClassTest = test("astropy/coordinates/frames/Fk4Noeterms", 1, 2);
 pub(super) const FK5: ClassTest = test("astropy/coordinates/frames/Fk5", 1, 2);
 pub(super) const ECLIPTIC: ClassTest = test("astropy/coordinates/frames/Ecliptic", 1, 0);
+pub(super) const BARYCENTRICMEANECLIPTIC: ClassTest =
+    test("astropy/coordinates/frames/Barycentricmeanecliptic", 1, 0);
 pub(super) const ALTAZ: ClassTest = test("astropy/coordinates/frames/Altaz", 1, 0);
 pub(super) const GALACTIC: ClassTest = test("astropy/coordinates/frames/Galactic", 1, 2);
 pub(super) const SUPERGALACTIC: ClassTest = test("astropy/coordinates/frames/SuperGalactic", 1, 0);
 pub(super) const ICRS: ClassTest = test("astropy/coordinates/frames/Icrs", 1, 3);
 pub(super) const TIME: ClassTest = test("asdf/time/Time", 1, 4);
-pub(super) const EARTH_LOCATION: ClassTest =
-    test("astropy/coordinates/earthlocation/EarthLocation", 1, 2);
+pub(super) const EARTH_LOCATION: ClassTest = test("astropy/coordinates/EarthLocation", 1, 2);
 pub(super) const QUANTITY: ClassTest = test("asdf/unit/Quantity", 1, 3);
 pub(super) const NDARRAY: ClassTest = test("asdf/core/NDArray", 1, 1);
 
 // The classes with subclasses: a minor version below `minor` is refused.
-// C: the invocations of the second MAKE_TEST (:5619-5630).
+// C: the invocations of the second MAKE_TEST (:6261-6273).
 pub(super) const FRAME: ClassTest = test("gwcs/Frame", 1, 0);
 pub(super) const BASEFRAME: ClassTest = test("astropy/coordinates/frames/Baseframe", 1, 0);
 
@@ -292,6 +293,7 @@ pub(super) const LEAF_TESTS: &[ClassTest] = &[
     FK4_NOETERMS,
     FK5,
     ECLIPTIC,
+    BARYCENTRICMEANECLIPTIC,
     ALTAZ,
     GALACTIC,
     SUPERGALACTIC,
@@ -385,12 +387,13 @@ enum MinorRule {
     Below,
 }
 
-/// The test of `class` against `t` that both of C's `MAKE_TEST` macros make
-/// once they find no subclass: whether the name before the version matches,
-/// and if it does, whether the version is one the reader supports.
+// C: the test both `MAKE_TEST` macros make once they find no subclass.
+/// The test of `class` against `t` once no subclass matches: whether the
+/// name before the version matches, and if it does, whether the version is
+/// one the reader supports.
 ///
-/// The name before the first `-` is compared with as many characters of the
-/// test's name, so a name that the test's name starts with matches it.
+/// The name before the first `-` matches if it is the whole of the test's
+/// name, ignoring ASCII case.
 ///
 /// # Errors
 ///
@@ -406,7 +409,7 @@ fn version_test(t: &ClassTest, class: &str, rule: MinorRule) -> ClassResult {
             &format!("ASDF class ({class}) has no version number."),
         )));
     };
-    if !starts_like(class.as_bytes(), t.name.as_bytes(), p) {
+    if p != t.name.len() || !starts_like(class.as_bytes(), t.name.as_bytes(), p) {
         return Ok(false);
     }
     let Some((major, minor, _patch)) = scan_version(&class.as_bytes()[p..]) else {
@@ -446,14 +449,14 @@ fn version_test(t: &ClassTest, class: &str, rule: MinorRule) -> ClassResult {
 /// # Errors
 ///
 /// As for the version check: see [`is_a`].
-// C: the first MAKE_TEST (:5434).
+// C: the first MAKE_TEST (:6071).
 pub(super) fn is_a_leaf(t: &ClassTest, class: &str) -> ClassResult {
     version_test(t, class, MinorRule::Above)
 }
 
 /// Whether `class` is a Frame: a celestial frame, a 2-D frame, or `frame`
 /// itself.
-// C: IsAFrame, the second MAKE_TEST (:5558) with its subtests.
+// C: IsAFrame, the second MAKE_TEST (:6198) with its subtests.
 pub(super) fn is_a_frame(class: &str) -> ClassResult {
     with_subclasses(&FRAME, &[&CELESTIAL_FRAME, &FRAME2D], class)
 }
@@ -468,6 +471,7 @@ pub(super) fn is_a_baseframe(class: &str) -> ClassResult {
             &FK4,
             &FK4_NOETERMS,
             &FK5,
+            &BARYCENTRICMEANECLIPTIC,
             &ECLIPTIC,
             &ALTAZ,
             &GALACTIC,
@@ -484,7 +488,7 @@ pub(super) fn is_a_baseframe(class: &str) -> ClassResult {
 /// A class with no version fails the first subclass test, and then the test
 /// of `t` itself, which reports the same error again: the error holds its
 /// message twice.
-// C: the second MAKE_TEST (:5558), whose test of the class itself does not
+// C: the second MAKE_TEST (:6198), whose test of the class itself does not
 // check the status the subclass tests leave.
 fn with_subclasses(t: &ClassTest, subclasses: &[&ClassTest], class: &str) -> ClassResult {
     match any_leaf(subclasses, class) {
@@ -514,7 +518,7 @@ fn any_leaf(tests: &[&ClassTest], class: &str) -> ClassResult {
 }
 
 /// Whether `class` is a transform the reader reads.
-// C: IsATransform (:5645).
+// C: IsATransform (:6288).
 pub(super) fn is_a_transform(class: &str) -> ClassResult {
     Ok(any_leaf(
         &[
@@ -544,11 +548,11 @@ pub(super) fn is_a_transform(class: &str) -> ClassResult {
 
 /// Whether `class` is a sky projection of one of the families the reader
 /// knows.
-// C: IsASkyProjection (:5669). It names no family holding `healpix` or
-// `healpix_polar`.
+// C: IsASkyProjection (:6312).
 pub(super) fn is_a_sky_projection(class: &str) -> ClassResult {
     Ok(is_a_conic(class)?
         || is_a_cylindrical(class)?
+        || any_leaf(&[&HEALPIX, &HEALPIX_POLAR], class)?
         || is_a_pseudo_conic(class)?
         || is_a_pseudo_cylindrical(class)?
         || is_a_quad_cube(class)?
@@ -635,7 +639,7 @@ fn is_a_zenithal(class: &str) -> ClassResult {
 /// The errors of [`get_asdf_class`], and [`ErrorCode::Basdf`] for a class
 /// that matches but has no version, a version that is not three numbers, or
 /// an unsupported major or minor version.
-// C: IsA (:5174).
+// C: IsA (:5810).
 pub(super) fn is_a(km: &KeyMap, class: &str) -> ClassResult {
     let km_class = get_asdf_class(km).map_err(ClassError::failed)?;
     let c = km_class.as_str();
@@ -738,9 +742,9 @@ pub(super) fn is_a(km: &KeyMap, class: &str) -> ClassResult {
             "fk4" => is_a_leaf(&FK4, c),
             "fk4noeterms" => is_a_leaf(&FK4_NOETERMS, c),
             "fk5" => is_a_leaf(&FK5, c),
-            // C tests a `barycentricmeanecliptic` with the `Ecliptic` test,
-            // which only an `ecliptic` class passes.
-            "barycentricmeanecliptic" => is_a_leaf(&ECLIPTIC, c),
+            "barycentricmeanecliptic" => {
+                Ok(is_a_leaf(&BARYCENTRICMEANECLIPTIC, c)? || is_a_leaf(&ECLIPTIC, c)?)
+            }
             "altaz" => is_a_leaf(&ALTAZ, c),
             "galactic" => is_a_leaf(&GALACTIC, c),
             "supergalactic" => is_a_leaf(&SUPERGALACTIC, c),
@@ -752,9 +756,9 @@ pub(super) fn is_a(km: &KeyMap, class: &str) -> ClassResult {
     }
 }
 
-/// The KeyMap `key` holds in `km`, read as C's `astMapGet0A` reads it:
-/// `None` if `km` has no such key, and the KeyMap's error if the value is
-/// not an Object.
+// C: read as `astMapGet0A` reads it.
+/// The KeyMap `key` holds in `km`: `None` if `km` has no such key, and the
+/// KeyMap's error if the value is not an Object.
 pub(super) fn map_get0a<'a>(km: &'a KeyMap, key: &str) -> AstResult<Option<&'a KeyMap>> {
     if km.map_type(key)? == AstType::Object {
         match km
@@ -806,7 +810,7 @@ fn not_found_text(name: &str) -> String {
 ///   or is of the wrong class.
 /// - The KeyMap's error if the property is not a mapping.
 /// - The errors of [`is_a`].
-// C: Get0A (:3204), whose default is always NULL where the read calls it.
+// C: Get0A (:3840), whose default is always NULL where the read calls it.
 pub(super) fn get0_a<'a>(
     km: &'a KeyMap,
     name: &str,
@@ -876,7 +880,7 @@ pub(super) fn get0_a<'a>(
 /// - The KeyMap's error if the value cannot be read as a string; when
 ///   `usedef` is false it is followed by the not-found error, whose code the
 ///   error takes.
-// C: Get0C (:3296). Its error for an absent property is not conditional on
+// C: Get0C (:3932). Its error for an absent property is not conditional on
 // the status, so it follows the KeyMap's.
 pub(super) fn get0_c(
     km: &KeyMap,
@@ -902,7 +906,7 @@ pub(super) fn get0_c(
 ///
 /// As for [`get0_c`], and those of
 /// [`get_quantity`](super::values::get_quantity).
-// C: Get0D (:3373).
+// C: Get0D (:4009).
 pub(super) fn get0_d(km: &KeyMap, name: &str, usedef: bool, def: f64) -> AstResult<f64> {
     if km.map_type(name)? == AstType::Object {
         return super::values::get_quantity(km, name, None, usedef, def);
@@ -923,7 +927,7 @@ pub(super) fn get0_d(km: &KeyMap, name: &str, usedef: bool, def: f64) -> AstResu
 ///
 /// - [`ErrorCode::Byaml`] if the property is absent and `usedef` is false.
 /// - The KeyMap's error if the value cannot be read as an integer.
-// C: Get0I (:3448).
+// C: Get0I (:4084).
 pub(super) fn get0_i(km: &KeyMap, name: &str, usedef: bool, def: i32) -> AstResult<i32> {
     match km.get_0i(name)? {
         Some(value) => Ok(value),
@@ -977,7 +981,7 @@ fn checked<T>(
 /// - [`ErrorCode::Byaml`] if the property is absent and `usedef` is false,
 ///   or has the wrong number of values.
 /// - The KeyMap's error if a value is not a mapping.
-// C: Get1A (:3515).
+// C: Get1A (:4151).
 pub(super) fn get1_a<'a>(
     km: &'a KeyMap,
     name: &str,
@@ -1011,7 +1015,7 @@ pub(super) fn get1_a<'a>(
 ///
 /// As for [`get1_a`], with the KeyMap's error for a value that cannot be
 /// read as a string.
-// C: Get1C (:3616), which takes a property of no characters to be absent
+// C: Get1C (:4252), which takes a property of no characters to be absent
 // (`astMapLenC` is zero).
 pub(super) fn get1_c(
     km: &KeyMap,
@@ -1035,7 +1039,7 @@ pub(super) fn get1_c(
 ///
 /// As for [`get1_a`], with the KeyMap's error for a value that cannot be
 /// read as a number.
-// C: Get1D (:3738).
+// C: Get1D (:4374).
 pub(super) fn get1_d(
     km: &KeyMap,
     name: &str,
@@ -1054,7 +1058,7 @@ pub(super) fn get1_d(
 ///
 /// As for [`get1_a`], with the KeyMap's error for a value that cannot be
 /// read as an integer.
-// C: Get1I (:3838).
+// C: Get1I (:4474).
 pub(super) fn get1_i(
     km: &KeyMap,
     name: &str,
@@ -1164,12 +1168,14 @@ mod tests {
     }
 
     #[test]
-    fn the_class_tests_match_a_prefix_of_the_test_name() {
-        // `frame` is a prefix of `frame2d`, so it passes the test for a
-        // 2-D frame, as in the C library.
-        assert!(is_a_leaf(&FRAME2D, "gwcs/frame-1.0.0").unwrap());
-        assert!(is_a_leaf(&FK4, "astropy/coordinates/frames/fk-1.0.0").unwrap());
+    fn the_class_tests_match_the_whole_name() {
+        assert!(!is_a_leaf(&FRAME2D, "gwcs/frame-1.0.0").unwrap());
+        assert!(is_a_leaf(&FRAME2D, "gwcs/FRAME2D-1.0.0").unwrap());
+        assert!(!is_a_leaf(&FK4, "astropy/coordinates/frames/fk-1.0.0").unwrap());
         assert!(!is_a_leaf(&FK4, "astropy/coordinates/frames/fk5-1.0.0").unwrap());
+        assert!(!is_a_leaf(&SHIFT, "asdf/transform/shif-1.2.0").unwrap());
+        assert!(!is_a_leaf(&SHIFT, "asdf/transform/shiftx-1.2.0").unwrap());
+        assert!(is_a_leaf(&EARTH_LOCATION, "astropy/coordinates/earthlocation-1.0.0").unwrap());
     }
 
     #[test]

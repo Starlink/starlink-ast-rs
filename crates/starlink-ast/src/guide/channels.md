@@ -782,12 +782,13 @@ To keep them, set the [StcsCoords](crate::StcsChan::set_stcs_coords) and [StcsPr
 By default the description is written as a single line, which ends in a space.
 Setting the Channel's [Indent](crate::ChannelConfig::set_indent) attribute to a non-zero value lays it out over lines of [StcsLength](crate::StcsChan::set_stcs_length) characters instead, where the values allow it, each sub-phrase starting a new line.
 
-## Reading ASDF WCS descriptions (YamlChan)
+## Reading and writing ASDF WCS descriptions (YamlChan)
 
-The [`YamlChan`](crate::YamlChan) reads the description of a coordinate system from the YAML of an ASDF file, the format in which GWCS stores a WCS.
+The [`YamlChan`](crate::YamlChan) reads and writes the description of a coordinate system as the YAML of an ASDF file, the format in which GWCS stores a WCS.
 The SUN/211 text this guide is ported from has no section on it.
 A read gives the FrameSet that the first `wcs` object of the document describes, the frames of its steps being the Frames of the FrameSet and the transforms between them its Mappings.
-Writing, and the AST Native encoding, are not available yet and fail with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml).
+A write gives the ASDF document of a FrameSet, a Frame or a Mapping, as the C library writes it, and returns 1, or writes nothing and returns 0 for an Object ASDF cannot describe; the module documentation describes what is written.
+The AST Native encoding is not available yet, and reading or writing it fails with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml).
 A document beyond the limits of the [`constants`](crate::constants) module is refused with [`ErrorCode::Yaml`](crate::error::ErrorCode::Yaml).
 The [`yamlchan`](crate::channel::yamlchan) module lists the ASDF classes that are read.
 
@@ -833,3 +834,38 @@ assert!((lat[0] - std::f64::consts::FRAC_PI_4).abs() < 1e-12);
 ```
 
 To read an ASDF file, give the YamlChan the file with [`YamlChan::from_file`](crate::YamlChan::from_file); a read stops once the first `wcs` has been read, so nothing after it, the binary blocks that follow the YAML included, is read.
+
+A FrameSet is written as a `wcs` of the Frames on the path from its base Frame to its current Frame, and that document reads back as a FrameSet that transforms points as the one written does.
+Here a FrameSet from pixel coordinates to ICRS, through a TAN projection, is written to a string and read back:
+
+```rust
+use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem};
+use starlink_ast::mappings::{Mapping, WcsMap, WcsProjection, ZoomMap};
+use starlink_ast::{AnyObject, Channel, YamlChan};
+
+// Pixel offsets in radians, through an inverted TAN projection, to ICRS.
+let mut tan = WcsMap::new(2, WcsProjection::Tan, 1, 2)?;
+tan.invert();
+let pixel_to_sky = ZoomMap::new(2, 1e-5)?.then(Box::new(tan))?;
+let pixel = BasicFrameBuilder::new(2).domain("PIXEL").build()?;
+let mut wcs = FrameSet::new(Box::new(pixel));
+wcs.add_frame(FrameRef::Base, Box::new(pixel_to_sky), Box::new(SkyFrame::new(SkySystem::Icrs)))?;
+
+let mut channel = YamlChan::with_string_sink();
+assert_eq!(channel.write(&AnyObject::FrameSet(wcs.clone()))?, 1);
+let text = channel.into_string();
+assert!(text.contains("!transform/gnomonic-1.2.0"));
+
+let Some(AnyObject::FrameSet(back)) = YamlChan::from_string(&text).read()? else {
+    panic!("the document describes a FrameSet");
+};
+let (lon, lat) = wcs.tran2(&[100.0], &[-50.0], true)?;
+let (lon2, lat2) = back.tran2(&[100.0], &[-50.0], true)?;
+assert!((lon[0] - lon2[0]).abs() < 1e-12 && (lat[0] - lat2[0]).abs() < 1e-12);
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+The FrameSet read back transforms points as the one written does to the last few bits, since the write merges and simplifies Mappings, each step rounding once more; for a FrameSet from fine pixels to the sky its inverse magnifies that by the reciprocal of the pixel scale.
+Two kinds of document written are not read back.
+The C library reads only a `wcs`, and the port reads as it does, so the document written for a Frame or a Mapping that is not a FrameSet is refused.
+And a FrameSet whose transforms nest more deeply than a read admits, such as a chain of more than about 60 Mappings in series, is refused, where the C library reads it ([`MAX_YAML_WRITE_NESTING`](crate::constants::MAX_YAML_WRITE_NESTING)).

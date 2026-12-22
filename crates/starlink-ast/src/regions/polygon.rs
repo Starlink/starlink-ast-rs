@@ -1065,10 +1065,7 @@ impl PolygonBuilder {
         // C checks each axis in turn through every vertex. A NaN is taken to
         // be bad, as on any input.
         for axis in 0..naxes {
-            if let Some(j) = vertices
-                .iter()
-                .position(|v| is_bad(v[axis]) && !v[axis].is_infinite())
-            {
+            if let Some(j) = vertices.iter().position(|v| is_bad(v[axis])) {
                 return Err(AstError::new(
                     ErrorCode::Badin,
                     format!(
@@ -1966,8 +1963,12 @@ impl Region for Polygon {
         let np = pts.npoint();
 
         // `on_edge[ip]` becomes true once point `ip` is found to lie within the
-        // margin of some edge (mirrors C setting the point BAD in pset1).
-        let mut on_edge = vec![false; np];
+        // margin of some edge (mirrors C setting the point BAD in pset1). C
+        // then counts as on the boundary every point with a bad value on
+        // either axis, so a supplied point that is already bad starts on it.
+        let mut on_edge: Vec<bool> = (0..np)
+            .map(|ip| pts.axis(0)[ip] == BAD_VALUE || pts.axis(1)[ip] == BAD_VALUE)
+            .collect();
 
         // Edge `i` runs from vertex `i-1` to vertex `i`; edge 0 runs from the
         // last vertex to vertex 0.

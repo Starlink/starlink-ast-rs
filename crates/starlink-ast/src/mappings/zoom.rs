@@ -9,7 +9,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, NodeValue, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal_rel, is_bad};
+use super::helpers::ast_equal_rel;
 use super::matrix::MatrixMap;
 use super::unit::UnitMap;
 use super::winmap::{compose_linear, extract_linear_params};
@@ -60,7 +60,7 @@ impl ZoomMap {
         if factor == 0.0 {
             return Err(AstError::new(
                 ErrorCode::Zoomi,
-                "zoom factor must not be zero",
+                "astInitZoomMap(ZoomMap): A zoom factor of zero is not allowed.",
             ));
         }
         Ok(Self {
@@ -123,7 +123,7 @@ impl ZoomMap {
         if factor == 0.0 {
             return Err(AstError::new(
                 ErrorCode::Zoomi,
-                "zoom factor must not be zero",
+                "astSetZoom(ZoomMap): A zoom factor of zero is not allowed.",
             ));
         }
         self.factor = factor;
@@ -199,8 +199,16 @@ impl Mapping for ZoomMap {
         let scale = if fwd { self.zoom() } else { 1.0 / self.zoom() };
         let n = pts.npoint();
         for j in 0..pts.ncoord() {
+            // zoommap.c `Transform`: an input is bad only if it is
+            // `BAD_VALUE` (or NaN), so an infinite one is scaled; a NaN
+            // result is bad.
             for (o, &v) in out.axis_mut(j)[..n].iter_mut().zip(pts.axis(j)) {
-                *o = if is_bad(v) { BAD_VALUE } else { v * scale };
+                let r = v * scale;
+                *o = if (v == BAD_VALUE) | r.is_nan() {
+                    BAD_VALUE
+                } else {
+                    r
+                };
             }
         }
         Ok(())

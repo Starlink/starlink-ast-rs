@@ -60,6 +60,11 @@ The error files are compared exactly.
 - `polynomial-ndarray-twelve-rows` is a polynomial of two inputs and degree 11 whose coefficients are an ndarray of twelve rows, each coefficient 100*(r+1) + c + 1 for row r and column c, so the dump shows where each came from: the coefficient for x to the power r and y to the power c must hold that value.
   The rows were read in alphabetical order of their keys, with rows 10 and 11 before row 2, before the reader copied them in the order of their indices.
 - `value-ndarray` and `value-sequence` give the matrix and translation of an affine transform as ndarrays and as sequences: the matrix as a sequence of sequences, the translation as a flat sequence.
+- `value-nan-inf` gives the offsets of ten shifts in each YAML 1.1 spelling of NaN and of infinity, which read as bad values and infinities, and `value-exponent` gives offsets with exponents as the Python asdf package writes them (`1.0e+20`), and with exponents but no decimal point (`1e+20`, `2E-3`), which read as floating point values.
+  YAML 1.1, and so PyYAML, takes a number with an exponent but no decimal point to be a string; reading it as a floating point value is AST's extension, as YAML 1.2's core schema does.
+- `value-quoted-special` names its frames with quoted YAML spellings of NaN and of infinity (`'.nan'`, `"-.Inf"`), which are strings and become the Domains `.NAN` and `-.INF`, and gives the offsets of two shifts as quoted numbers (`'2.5'`, `"-3"`), which read as numbers, although YAML and the Python asdf package take them to be strings.
+- `value-hex-number` gives the offsets of four shifts as hexadecimal numbers: with a fraction (`0x1.8p0`, `0x1.8`), which read as floating point values, and without (`0x10`, `0x1e`), which read as integers although `e` is one of their digits.
+  YAML 1.1 has no hexadecimal floating point numbers; reading them is AST's own.
 - `name-id` and `name-ident` are the same document, read with PreserveName 0 and 1: the name of the WCS becomes the ID or the Ident of the FrameSet.
   The name of the ShiftMap becomes its ID or its Ident in the same way, but only the Ident appears in the dump: an ID is not kept when an Object is copied, and the ShiftMap is copied on its way into the FrameSet.
 - `binary-trailer` is `shift.asdf` followed, after its `...` line, by bytes that are not UTF-8 (and no null character), standing for the binary blocks of an ASDF file; the read stops at the end of the WCS and never reaches them.
@@ -68,15 +73,17 @@ The error files are compared exactly.
 - `corrupt-step-null-transform` gives a null transform on the middle one of three steps, and `corrupt-first-step-null-transform` on the first of two; a step that is not the last needs a transform, and both are refused as a step with no transform is.
   `single-step` is a wcs whose only step has a null transform: that step is the last, which needs no transform, and it reads as a FrameSet of one Frame.
 - `frame-altaz` and `frame-earth-location` give the observatory's position in metres and in kilometres, and give the same observer position.
+- `frame-barycentricmeanecliptic` gives its reference frame with the tag astropy writes, `barycentricmeanecliptic`, and `frame-ecliptic` with the tag `ecliptic-1.0.0`; both read as the same ECLIPTIC SkyFrame.
 - The `corrupt-*` rows from `corrupt-compose-no-forward` to `corrupt-ndarray-ragged` are documents that crashed the reader, or made it read or write outside an array, before it checked what each names; each is now refused with the error given in its `.error` file.
   A compose with an empty `forward` list is refused as one with none, since an empty YAML sequence is not stored, so it has no row of its own; a fix_inputs key that is negative is refused as `corrupt-fix-inputs-key-out-of-range` is, and a remap_axes index that is negative as `corrupt-remap-axes-index` is.
 - `corrupt-fitswcs-projection-version` is `fitswcs_imaging` with a projection of an unsupported major version, which crashed the reader; it is now refused with the version error alone, as a transform of an unsupported version is anywhere else.
 - `corrupt-repeated-key-scalar-then-mapping` is `shift` with its first step's `frame` key given twice, first as a string and then as a mapping; the reader appends the mapping to the entry the string made, which cannot hold it, and the failed append left an element of uninitialised memory in the KeyMap that crashed its deletion.
   It is now refused with the KeyMap's conversion error.
 - `corrupt-divide-no-outputs` is `divide` with two `identity` transforms of no dimensions, which have no outputs; the reader built no division for them and passed a null Mapping on, which crashed. It is now refused as a divide with no outputs.
-- `inverse-permmap-more-outputs` and `inverse-permmap-more-outputs-folded` give a `constant` whose explicit inverse is a `remap_axes` of one input and two outputs, which the reader folds with the constant into one PermMap when it can.
-  In `inverse-permmap-more-outputs-folded` the remap_axes is read as a PermMap that stores no inperm array, so it counts as feeding each input from the output of the same index, and the two are folded into one PermMap.
-  In `inverse-permmap-more-outputs` the remap_axes has an explicit inverse of its own, a `constant`, and is folded with it first; the result stores an inperm array of another form, which is shorter than the fold needs, so the two are kept in a TranMap.
+- `inverse-permmap-more-outputs` and `inverse-permmap-more-outputs-folded` give a `constant` whose explicit inverse is a `remap_axes` of one input and two outputs, which the reader folds with the constant into one PermMap, whose inverse feeds both inputs from the one output, as the `remap_axes` does, and whose output is the constant.
+  In `inverse-permmap-more-outputs` the remap_axes has an explicit inverse of its own, a `constant`, and is folded with it first; the outer fold takes only the permutation of the `remap_axes`, so both rows give the same dump.
+- `class-truncated-transform` is `shift` with its transform's tag cut short to `shif`, `class-truncated-reference-frame` is `frame-barycentricmeanecliptic` with its reference frame's tag cut short to `b`, and `class-longer-transform` is `shift` with its transform's tag lengthened to `shiftx`.
+  A tag names a class only if the whole of its name, up to the version, is the class's name, so each is refused; the two cut short were read as the classes whose names they begin.
 - `ortho-polynomial-1d` has a window of [-1, 1], and its domain is given to the ChebyMap; `ortho-polynomial-1d-window` has a window of [0, 2], and is read with a WinMap before the ChebyMap.
 
 ## Notes on the reader
@@ -84,9 +91,6 @@ The error files are compared exactly.
 These rows record what the C library does where it does not do what the document says.
 They are kept as captured, and the Rust port follows them.
 
-- `proj-healpix` and `proj-healpix-polar` are refused, as the test of the transform classes (`IsASkyProjection` in `yamlchan.c`) names no family holding `healpix` or `healpix_polar`, although `ReadSkyProjection` reads both.
-- `frame-barycentricmeanecliptic` is refused: its reference frame has the tag astropy writes, `barycentricmeanecliptic`, while the class test (`IsAEcliptic`) accepts only `ecliptic`.
-  `frame-ecliptic`, with the tag `ecliptic-1.0.0`, is read as an ECLIPTIC SkyFrame.
 - `obstime-byear`, `obstime-jyear` and `obstime-jd` give the time as a number with a `format`, and each number is read as an MJD: `GetTime` decides whether to prefix the value with `B`, `J` or `JD` by testing the format name rather than the value, and the format name always starts with the letters tested.
   `obstime-mjd` is read correctly only because the number is an MJD; `obstime-iso` is read correctly.
   The frame rows therefore give their times with the prefix in the value and no `format`, as `time_equinox` does.

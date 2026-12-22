@@ -2169,7 +2169,7 @@ impl Frame for TimeFrame {
                 format!("TimeFrame has 1 axis, got axis={axis}"),
             ));
         }
-        if is_bad(value) {
+        if crate::mappings::helpers::is_bad_or_nonfinite(value) {
             return Ok("<bad>".to_string());
         }
 
@@ -2625,7 +2625,8 @@ impl Serializable for TimeFrame {
         );
         node.write_double(
             "TmOrg",
-            self.time_origin.is_some_and(|v| !is_bad(v)),
+            self.time_origin
+                .is_some_and(|v| !crate::mappings::helpers::is_bad_or_nonfinite(v)),
             false,
             self.time_origin(),
             "Time offset",
