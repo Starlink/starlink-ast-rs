@@ -512,9 +512,10 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 
 ## 8. Upstream syncs
 
-### Pending: the reference branch `u/timj/yaml-corpus` (YamlChan fixes)
+### Done: sync to `7e348462` (Starlink/ast PR 134, YamlChan fixes)
 
-The pin, `243068e3`, is on the reference branch `u/timj/yaml-corpus`, not on upstream `main`.
+The pin moved from `243068e3`, on the reference branch `u/timj/yaml-corpus`, to `7e348462`, the merge of that branch into upstream `master` as Starlink/ast pull request 134, done 2026-12-22.
+The merge brings nothing else: its other parent is `f0b825e2`, the previous upstream pin, and the one commit after `243068e3`, `fc28fc07`, enlarges a buffer in `ast_tester/testyamlchan.c`, so no library source, fixture or documentation changes and no line citation moves.
 The branch's commits since `ef9e3c8f` are listed for the maintainer in `docs/issues/2026-12-13-yamlchan-c-fixes.md`: the 57 of `ef9e3c8f..a58d9e63`, for the ASDF writer and reader, thirteen for the NATIVE encoding, `a58d9e63..f5ba2a05`, and seven from the checks and review of Starlink/ast pull request 134, `f5ba2a05..243068e3`.
 The thirteen:
 
@@ -538,7 +539,7 @@ The seven:
 - `fe0bef7f` refuses an ASDF `constant` whose `dimensions` is not from 1 to `AST__MXAXES`, with `AST__BYAML`.
 - `469ea120` corrects the YAML corpus's news fragment, and `243068e3` names the branch's fragments after the pull request.
 
-The port follows every one; when they reach upstream, the pin moves to the merge with the checks of the upstream sync protocol in `CLAUDE.md`, among them the three YamlChan oracles' `--check` and `ctest -R testchanroundtrip`.
+The port follows every one.
 The questions for the maintainer that the NATIVE work raised are in that note's "For the maintainer's decision" and in `docs/issues/c-library-quirks.md`.
 
 ### Pending: Starlink/ast pull request 91 (YamlChan fixes, open)

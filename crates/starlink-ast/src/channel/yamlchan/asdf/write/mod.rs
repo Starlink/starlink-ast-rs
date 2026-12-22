@@ -119,7 +119,7 @@
 //! on the path is copied by the writer as a clone copies it, with no more
 //! stack.
 
-// C: yamlchan.c at 243068e3. `write_mapping_document` and
+// C: yamlchan.c at 7e348462. `write_mapping_document` and
 // `write_frame_document` are the ASDF branch of `Write` (:2429-2461). The
 // writers of Frames and FrameSets are in `frames.rs`, `SimplifyAsdf` in
 // `simplify.rs`. The writer of a Mapping and the writers of its

@@ -40,7 +40,7 @@
 //! [SortBy]: crate::keymap::SortBy
 //! [`SortBy::AgeDown`]: crate::keymap::SortBy::AgeDown
 
-// C: yamlchan.c at 243068e3. `WriteValues` :19021, `WriteYamlObject` :19582,
+// C: yamlchan.c at 7e348462. `WriteValues` :19021, `WriteYamlObject` :19582,
 // `WriteYamlEntry` :19721, `StartYamlDoc` :14209, `EndYamlDoc` :2684,
 // `StartYamlMapping` :14297, `StartYamlSequence` :14376, `StoreYaml0C` :14528,
 // `StoreYaml0D` :15097, `StoreYaml0I` :15168, `StoreYaml0K` :15235,

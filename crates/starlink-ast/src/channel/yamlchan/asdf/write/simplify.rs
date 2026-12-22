@@ -23,7 +23,7 @@
 //! A transform that is unchanged is left as it is, and a KeyMap of the tree
 //! is never changed in place: a transform that is changed is a changed copy.
 
-// C: yamlchan.c at 243068e3: `SimplifyAsdf` (:13633), `ExpandAsdf` (:2739),
+// C: yamlchan.c at 7e348462: `SimplifyAsdf` (:13633), `ExpandAsdf` (:2739),
 // `MergeAsdf` (:7290) and `AsdfConversionAxes` (:13558). C replaces the
 // KeyMap pointer it is given when it simplifies; `simplify` returns the
 // replacement, or `None` where C leaves the pointer as it is. C's list of

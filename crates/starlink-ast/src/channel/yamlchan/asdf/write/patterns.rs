@@ -32,7 +32,7 @@
 //! - The name of the one transform a CmpMap is written as is the name it
 //!   is given, not that of the CmpMap.
 
-// C: yamlchan.c at 243068e3: `IsAsdfTransform` (:6492), and, called from
+// C: yamlchan.c at 7e348462: `IsAsdfTransform` (:6492), and, called from
 // it, `FindRotate3d` (:3176), `FindAffine` (:2934), `FindDivide` (:3369),
 // `CompactMapList` (:3122), `CopyProxyKeyMap` (:2889), `GetRefMap` (:1527)
 // and `SetNotAsdf` (:13231); with `astMapList` (cmpmap.c:1237) and

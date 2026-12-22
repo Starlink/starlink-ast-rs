@@ -29,7 +29,7 @@
 //! Mapping, and the simplification of a step's transform works on the
 //! KeyMaps of the tree, never on the Mappings.
 
-// C: yamlchan.c at 243068e3: `WriteFrame` (:17779), `WriteAsdfFrame`
+// C: yamlchan.c at 7e348462: `WriteFrame` (:17779), `WriteAsdfFrame`
 // (:16374), `WriteAsdfCelestialFrame` (:15904), `WriteAsdfBaseFrame`
 // (:15770), `WriteAsdfStep` (:17345), `WriteAsdfWcs` (:17537) and
 // `WriteFrameSet` (:17834), which calls `astFrameChain` (frameset.c :4088).

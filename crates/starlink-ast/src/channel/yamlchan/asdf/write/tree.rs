@@ -10,7 +10,7 @@
 //! storing into a missing KeyMap does nothing, and storing a missing KeyMap
 //! makes the KeyMap it was stored into missing too.
 
-// C: yamlchan.c at 243068e3: `StartAsdfKeyMap` (:14057), `StartAsdfTransform`
+// C: yamlchan.c at 7e348462: `StartAsdfKeyMap` (:14057), `StartAsdfTransform`
 // (:14133), `Store0C` (:14445), `Store1C` (:14791), `Store0D` (:14878),
 // `Store0I` (:14918), `Store1D` (:14958), `Store1I` (:15005), `StoreKeyMap`
 // (:15546) and `GetName` (:5631). C's NULL KeyMap is `None`.

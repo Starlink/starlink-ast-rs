@@ -10,7 +10,7 @@
 //! of a Mapping, or as the KeyMap of a transform already written.
 //! A writer whose transform holds one that ASDF cannot hold gives `None`.
 
-// C: yamlchan.c at 243068e3: `WriteAsdfAffine` (:15678), `WriteAsdfCompose`
+// C: yamlchan.c at 7e348462: `WriteAsdfAffine` (:15678), `WriteAsdfCompose`
 // (:16005), `WriteAsdfConcatenate` (:16112), `WriteAsdfConstant` (:16234),
 // `WriteAsdfEarthLocation` (:16305), `WriteAsdfIdentity` (:16506),
 // `WriteAsdfNdArray` (:16573), `WriteAsdfPolynomial` (:16676),

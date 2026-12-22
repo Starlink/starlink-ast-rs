@@ -25,7 +25,7 @@
 //! the Mappings work in radians, so each is written between scalings named
 //! `AST__DR2D` and `AST__DD2R` that convert between the two.
 
-// C: yamlchan.c at 243068e3: `WriteMapping` (:17891) and the writers it
+// C: yamlchan.c at 7e348462: `WriteMapping` (:17891) and the writers it
 // dispatches to, in its order: `WriteProxy` (:18634) with
 // `WriteProxyRotate3d` (:18545), `WriteProxyAffine` (:18562),
 // `WriteProxyDivide` (:18577) and `WriteProxyFitswcsImaging` (:18600);

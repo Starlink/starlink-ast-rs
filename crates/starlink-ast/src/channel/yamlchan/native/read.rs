@@ -29,7 +29,7 @@
 //! the same loaders, with the same errors, and with the same warnings for
 //! items no loader reads.
 
-// C: yamlchan.c at 243068e3. `ReadNative` :9430, `GetNativeClass` :4839,
+// C: yamlchan.c at 7e348462. `ReadNative` :9430, `GetNativeClass` :4839,
 // `GetNextData` :4919, the Channel's `Read` and `ReadClassData` reached
 // through `parent_read`.
 //

@@ -28,7 +28,7 @@
 //! digit and a decimal point (see [`fmt_double`](super::super::emit::fmt_double)).
 //! `IsA` markers and keys are plain.
 
-// C: yamlchan.c at 243068e3. `Write` :2335 (the NATIVE branch), `WriteBegin`
+// C: yamlchan.c at 7e348462. `Write` :2335 (the NATIVE branch), `WriteBegin`
 // :19889, `WriteEnd` :20080, `WriteIsA` :20360, `WriteObject` :20438,
 // `WriteInt` :20130, `WriteInt64` :20245, `WriteDouble` :19963, `WriteString`
 // :20572, `Use` :15607.

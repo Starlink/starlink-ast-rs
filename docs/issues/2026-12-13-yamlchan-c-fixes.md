@@ -4,6 +4,7 @@ The port of the YamlChan ASDF writer was compared with the C library case by cas
 Each defect that comparison found in C was fixed on the reference branch, in the 57 commits `ef9e3c8f..a58d9e63` of `reference/starlink-ast`, and the port follows each.
 The port of the NATIVE encoding added the thirteen commits `a58d9e63..f5ba2a05`, listed under "NATIVE encoding fixes".
 The seven commits after them, `f5ba2a05..243068e3`, answer the checks and the review of Starlink/ast pull request 134 and are listed under "Fixes from the pull request".
+The pull request was merged upstream as `7e348462` on 2026-12-22, with one commit more, `fc28fc07`, which enlarges a buffer in `testyamlchan.c`.
 This note lists them for the maintainer, grouped by what they change, one line each.
 The entries of `docs/issues/c-library-quirks.md` named after a commit hold the details: the C location, what was observed and the test that holds it.
 The defects still open, each with a question for the maintainer, are the YamlChan entries in the first section of that file; the ones that most need a decision are listed below.

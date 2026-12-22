@@ -46,7 +46,7 @@ Revision, 2026-12-15: the pin moved to `a58d9e63`, on the branch that carries th
 The scalar rule under "Background: how C reads" is the rule at that pin, and the `yamlchan.c` line citations of this document follow it.
 Revision, 2026-12-16: project 3 ([`2026-12-16-yamlchan-native-design.md`](2026-12-16-yamlchan-native-design.md)) ported the NATIVE encoding, reading and writing, and removed the temporary divergences this document records for it: no read or write of a YamlChan fails with `AST__NOYAML`, and the `PLAN.md` rows are gone.
 The guide's YamlChan section has its writing and NATIVE halves, and `testyamlchan.c` is fully ported.
-The pin moved to `243068e3` on the reference branch, whose thirteen commits after `a58d9e63` are listed in the NATIVE design's revision notes.
+The pin moved to `243068e3` on the reference branch, whose thirteen commits after `a58d9e63` are listed in the NATIVE design's revision notes, and then to `7e348462`, the upstream merge of that branch.
 
 The first of three sequenced projects that port `YamlChan`, the last C class with no Rust counterpart.
 This document fixes the decisions that hold for all three and designs the first in full.

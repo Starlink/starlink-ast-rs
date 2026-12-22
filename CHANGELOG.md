@@ -32,7 +32,7 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   A write changes nothing in the Object written, and the document depends only on the Object, not on earlier writes.
   In the NATIVE encoding (`YamlEncoding::Native`) any Object is written, as the YAML transliteration of its Native dump, byte for byte as the C library writes it, every double with all its significant digits, and read back as the C library reads it, to an Object with the same Native dump; a document whose tags are AST tags is read in that encoding when YamlEncoding is not set.
   As in a Native dump, an infinite value is written but refused on reading, and negative zero is written as zero.
-  The C library this matches is that of the reference branch, with fixes to its NATIVE encoding not yet in a release.
+  The C library this matches is upstream's `master`, with fixes to its NATIVE encoding not yet in a release.
   A YamlChan's sink holds one Object: each write is a YAML document of its own, and a read of a stream of several fails, as in the C library.
   A NATIVE read gives the Channel's errors and warnings, as for Native text: the C library's for a document with one fault, while for one with more the error reported can be another of them, and a read whose class loader fails reports only the items no loader could see.
   Anchors and aliases that copy more than `constants::MAX_YAML_COPIED_VALUES` (100000) values between them fail with `ErrorCode::Yaml`, a limit of the port that the C library does not have.
