@@ -15,7 +15,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{BadRule, Checked, Propagate, ast_equal, is_bad};
 use super::rate::numeric_rate;
 use super::winmap::WinMap;
 use super::{DynMapping, Mapping};
@@ -211,6 +211,9 @@ impl DssMap {
     /// Ported from SAOimage `platepos` (Doug Mink, 1996).
     /// Returns `Ok(())` on success, `Err(())` if the angle is too large.
     /// Output (xpos, ypos) are in degrees.
+    // One call from the kernel of each bad-value rule: left to choose, the
+    // compiler makes them calls, which costs 6 ns a point.
+    #[inline(always)]
     fn platepos(&self, xpix: f64, ypix: f64, xpos: &mut f64, ypos: &mut f64) -> Result<(), ()> {
         // Convert from image pixels to plate pixels
         let x = xpix + self.x_pixel_offset - 1.0 + 0.5;
@@ -280,6 +283,9 @@ impl DssMap {
     /// Ported from SAOimage `platepix` (Doug Mink, 1996).
     /// Uses Newton-Raphson iteration to invert the plate model.
     /// Returns `Ok(())` on success, `Err(())` if iteration fails.
+    // One call from the kernel of each bad-value rule: left to choose, the
+    // compiler makes them calls, which costs 2 ns a point.
+    #[inline(always)]
     fn platepix(&self, xpos: f64, ypos: f64, xpix: &mut f64, ypix: &mut f64) -> Result<(), ()> {
         let tolerance = 0.000_000_5;
         let max_iterations = 50;
@@ -425,6 +431,89 @@ impl DssMap {
     }
 }
 
+impl DssMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+
+        if fwd {
+            // Forward: pixel (x,y) -> (RA, Dec) in radians
+            let n = pts.npoint();
+            let in0 = &pts.axis(0)[..n];
+            let in1 = &pts.axis(1)[..n];
+            let Some([out0, out1]) = out.first_axes_mut() else {
+                unreachable!("validated output axes")
+            };
+            let out0 = &mut out0[..n];
+            let out1 = &mut out1[..n];
+            for i in 0..n {
+                if R::is_bad(in0[i]) || R::is_bad(in1[i]) {
+                    out0[i] = R::BAD;
+                    out1[i] = R::BAD;
+                } else {
+                    let mut xpos = 0.0;
+                    let mut ypos = 0.0;
+                    // A plate solution that cannot be evaluated (an enormous
+                    // pixel position, a zero pixel size) gives values that are
+                    // not finite, which are a failure too.
+                    if self.platepos(in0[i], in1[i], &mut xpos, &mut ypos).is_ok()
+                        && xpos.is_finite()
+                        && ypos.is_finite()
+                    {
+                        // platepos returns degrees; convert to radians
+                        out0[i] = xpos * DD2R;
+                        out1[i] = ypos * DD2R;
+                    } else {
+                        out0[i] = R::BAD;
+                        out1[i] = R::BAD;
+                    }
+                }
+            }
+        } else {
+            // Inverse: (RA, Dec) in radians -> pixel (x,y)
+            let n = pts.npoint();
+            let in0 = &pts.axis(0)[..n];
+            let in1 = &pts.axis(1)[..n];
+            let Some([out0, out1]) = out.first_axes_mut() else {
+                unreachable!("validated output axes")
+            };
+            let out0 = &mut out0[..n];
+            let out1 = &mut out1[..n];
+            for i in 0..n {
+                if R::is_bad(in0[i]) || R::is_bad(in1[i]) {
+                    out0[i] = R::BAD;
+                    out1[i] = R::BAD;
+                } else {
+                    // Convert from radians to degrees for platepix
+                    let ra_deg = in0[i] * DR2D;
+                    let dec_deg = in1[i] * DR2D;
+                    let mut xpix = 0.0;
+                    let mut ypix = 0.0;
+                    if self.platepix(ra_deg, dec_deg, &mut xpix, &mut ypix).is_ok()
+                        && xpix.is_finite()
+                        && ypix.is_finite()
+                    {
+                        out0[i] = xpix;
+                        out1[i] = ypix;
+                    } else {
+                        out0[i] = R::BAD;
+                        out1[i] = R::BAD;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for DssMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -450,82 +539,17 @@ impl Mapping for DssMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-
-        if fwd {
-            // Forward: pixel (x,y) -> (RA, Dec) in radians
-            let n = pts.npoint();
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let Some([out0, out1]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            for i in 0..n {
-                if is_bad(in0[i]) || is_bad(in1[i]) {
-                    out0[i] = BAD_VALUE;
-                    out1[i] = BAD_VALUE;
-                } else {
-                    let mut xpos = 0.0;
-                    let mut ypos = 0.0;
-                    // A plate solution that cannot be evaluated (an enormous
-                    // pixel position, a zero pixel size) gives values that are
-                    // not finite, which are a failure too.
-                    if self.platepos(in0[i], in1[i], &mut xpos, &mut ypos).is_ok()
-                        && xpos.is_finite()
-                        && ypos.is_finite()
-                    {
-                        // platepos returns degrees; convert to radians
-                        out0[i] = xpos * DD2R;
-                        out1[i] = ypos * DD2R;
-                    } else {
-                        out0[i] = BAD_VALUE;
-                        out1[i] = BAD_VALUE;
-                    }
-                }
-            }
-        } else {
-            // Inverse: (RA, Dec) in radians -> pixel (x,y)
-            let n = pts.npoint();
-            let in0 = &pts.axis(0)[..n];
-            let in1 = &pts.axis(1)[..n];
-            let Some([out0, out1]) = out.first_axes_mut() else {
-                unreachable!("validated output axes")
-            };
-            let out0 = &mut out0[..n];
-            let out1 = &mut out1[..n];
-            for i in 0..n {
-                if is_bad(in0[i]) || is_bad(in1[i]) {
-                    out0[i] = BAD_VALUE;
-                    out1[i] = BAD_VALUE;
-                } else {
-                    // Convert from radians to degrees for platepix
-                    let ra_deg = in0[i] * DR2D;
-                    let dec_deg = in1[i] * DR2D;
-                    let mut xpix = 0.0;
-                    let mut ypix = 0.0;
-                    if self.platepix(ra_deg, dec_deg, &mut xpix, &mut ypix).is_ok()
-                        && xpix.is_finite()
-                        && ypix.is_finite()
-                    {
-                        out0[i] = xpix;
-                        out1[i] = ypix;
-                    } else {
-                        out0[i] = BAD_VALUE;
-                        out1[i] = BAD_VALUE;
-                    }
-                }
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(

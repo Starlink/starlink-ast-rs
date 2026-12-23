@@ -19,7 +19,7 @@ use crate::serial::{
     MXLOADEL, Node, Serializable, read_mapping_base, too_many_values, write_mapping_base,
 };
 
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{BadRule, Checked, Propagate, ast_equal, is_bad};
 use super::mtr_solve::mtr_solve_vec;
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
@@ -997,6 +997,54 @@ impl SplineMap {
     }
 }
 
+impl SplineMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+
+        if fwd {
+            // Forward: evaluate B-splines
+            let n = pts.npoint();
+            let (x, y) = (&pts.axis(0)[..n], &pts.axis(1)[..n]);
+            let (ou, ov) = out.axis_pair_mut(0, 1);
+            let (ou, ov) = (&mut ou[..n], &mut ov[..n]);
+            // An infinite coordinate is a number, as in C (outside the knots
+            // it takes the default); a NaN its arithmetic makes is bad.
+            for i in 0..n {
+                if R::is_bad(x[i]) || R::is_bad(y[i]) {
+                    ou[i] = R::BAD;
+                    ov[i] = R::BAD;
+                } else {
+                    let (u, v) = self.forward_point(x[i], y[i]);
+                    ou[i] = R::stored(u);
+                    ov[i] = R::stored(v);
+                }
+            }
+        } else {
+            // Inverse: iterative Newton-Raphson, which takes a NaN position
+            // as bad and works in `BAD_VALUE` under either rule. Its guesses,
+            // which can be NaN, live in the output until the last iteration,
+            // so what is left there is put in the rule's form in one pass
+            // after it, beside which the iterations' cost is large.
+            self.iter_inverse(&pts, &mut out);
+            for axis in out.axes_iter_mut().take(2) {
+                for v in &mut axis[..pts.npoint()] {
+                    *v = R::stored(*v);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for SplineMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -1042,42 +1090,17 @@ impl Mapping for SplineMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-
-        if fwd {
-            // Forward: evaluate B-splines
-            let n = pts.npoint();
-            let (x, y) = (&pts.axis(0)[..n], &pts.axis(1)[..n]);
-            let (ou, ov) = out.axis_pair_mut(0, 1);
-            let (ou, ov) = (&mut ou[..n], &mut ov[..n]);
-            // An infinite coordinate is a number, as in C (outside the knots
-            // it takes the default); a NaN its arithmetic makes is bad.
-            for i in 0..n {
-                if is_bad(x[i]) || is_bad(y[i]) {
-                    ou[i] = BAD_VALUE;
-                    ov[i] = BAD_VALUE;
-                } else {
-                    let (u, v) = self.forward_point(x[i], y[i]);
-                    ou[i] = if u.is_nan() { BAD_VALUE } else { u };
-                    ov[i] = if v.is_nan() { BAD_VALUE } else { v };
-                }
-            }
-        } else {
-            // Inverse: iterative Newton-Raphson. Its guesses, which can be
-            // NaN, live in the output until the last iteration, so a NaN
-            // left there is made bad in one pass after it, beside which the
-            // iterations' cost is large.
-            self.iter_inverse(&pts, &mut out);
-            crate::mappings::nan_to_bad(self, forward, pts.npoint(), &mut out);
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(

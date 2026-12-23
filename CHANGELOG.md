@@ -250,6 +250,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: `transform_into_nan` of a TimeMap, SpecMap, SlaMap, CmpFrame and Plot3D writes NaN as it goes, rather than converting the result of `transform_into`: more than twice as fast for a TimeMap that changes epochs, and up to 30% faster for other time and spectral conversions over many points.
   Results are the same.
 - `starlink-ast`: transforming points through a Region no longer copies them twice on the way, so `transform_into` is up to 20% faster for a simple shape, and `transform_into_nan`, which now writes NaN as it goes, a little more.
+- `starlink-ast`: `transform_into_nan` of a LutMap, UnitNormMap, XphMap, DssMap, SplineMap, RateMap, SwitchMap and SelectorMap writes NaN as it goes, which makes it up to 35% faster, and a SwitchMap transforms large numbers of points in about half the time through either method.
 
 ### Removed
 
@@ -263,6 +264,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: a `FitsChan` write as FITS-WCS works out CRPIX, CDELT and the PC matrix from the pole it writes, not the one in the WcsMap's own projection parameters, and simplifies a Mapping before it looks for the axes that feed each output, as the C library does; the values written for a quad-cube CSC projection differed from the C library's, and a FrameSet with a TPN projection that has no inverse was not written.
 - `starlink-ast`: a `ChebyMap` gives a value at the ends of its own bounding box, as the C library does since its pull request 139: rounding could put such a position just outside the range over which the polynomials are defined, as it did for 6 in a box from 1 to 6, and it transformed to `BAD_VALUE`.
   A position beyond an end of the box by more than rounding is still outside it.
+- `starlink-ast`: a SelectorMap whose `badval` is NaN gives `BAD_VALUE` for a bad position, where `transform_into` wrote the NaN.
 - `starlink-ast`: whether a matrix can be inverted no longer depends on the units of its axes, as in the C library of Starlink/ast pull request 136; one with a determinant below about 1e-20 was taken to be singular.
   A MatrixMap, or a FrameSet read from the FITS header of a cube with rotated sky axes and its wavelength in meters, could have no inverse transformation; the iterative inverses of PolyMap and SplineMap could give bad values; `resample` and `rebin_seq` could fail to conserve flux between grids of three or more axes; and `Mapping::quad_approx` could find no fit to a small region.
   A singular matrix that rounding errors made look invertible is now recognized, so such a MatrixMap no longer has a meaningless inverse, and the iterative inverse of a ChebyMap finds many positions it used to give as bad.

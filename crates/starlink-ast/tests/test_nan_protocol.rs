@@ -7,11 +7,14 @@
 //! `BAD_VALUE` taken as the same bad value, for a class with a NaN kernel of
 //! its own and for one that inherits the converting default.
 
+use std::sync::Arc;
+
+use starlink_ast::AstResult;
 use starlink_ast::constants::BAD_VALUE;
-use starlink_ast::coords::PointSet;
+use starlink_ast::coords::{PointSet, Points, PointsMut};
 use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, Frame, FrameRef, FrameSet};
 use starlink_ast::from_native_string;
-use starlink_ast::mappings::{Mapping, UnitMap};
+use starlink_ast::mappings::{IntraFlags, IntraMap, IntraTransform, Mapping, UnitMap};
 
 fn load_lsst() -> Box<dyn Mapping> {
     let text = std::fs::read_to_string(concat!(
@@ -395,38 +398,65 @@ fn nan_protocol_propagates_bad_and_nan_inputs() {
     assert!(p1[1].is_finite() && p1[1] != BAD_VALUE);
 }
 
+/// A transformation that writes `BAD_VALUE` for a negative position and
+/// copies any other.
+struct Positive;
+
+impl IntraTransform for Positive {
+    fn name(&self) -> &str {
+        "positive"
+    }
+    fn nin(&self) -> Option<usize> {
+        Some(1)
+    }
+    fn nout(&self) -> Option<usize> {
+        Some(1)
+    }
+    fn flags(&self) -> IntraFlags {
+        IntraFlags::default()
+    }
+    fn purpose(&self) -> &str {
+        "copies a positive value"
+    }
+    fn author(&self) -> &str {
+        "AST test suite"
+    }
+    fn contact(&self) -> &str {
+        "starlink-ast"
+    }
+    fn transform(
+        &self,
+        _map: &IntraMap,
+        input: &Points<'_>,
+        _forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        for (o, &v) in out.axis_mut(0).iter_mut().zip(input.axis(0)) {
+            *o = if v < 0.0 { BAD_VALUE } else { v };
+        }
+        Ok(())
+    }
+}
+
 /// A Mapping with no NaN path of its own writes `BAD_VALUE` for a bad
 /// output; inside the NaN protocol that must reach the next stage as NaN,
 /// not as a number for it to scale.
 #[test]
 fn nan_protocol_carries_a_bad_output_of_a_mapping_without_its_own_nan_path() {
     use starlink_ast::mappings::{CmpMap, Composition, ZoomMap};
-    let xph = from_native_string(
-        " Begin XphMap\n    Nin = 2\n IsA Mapping\n    Order = 3\n    Type = \"HPX12\"\n End XphMap\n",
-    )
-    .unwrap()
-    .into_mapping()
-    .unwrap();
     let map: Box<dyn Mapping> = Box::new(
         CmpMap::new(
-            xph,
-            Box::new(ZoomMap::new(2, 0.5).unwrap()),
+            Box::new(IntraMap::new(Arc::new(Positive), 1, 1).unwrap()),
+            Box::new(ZoomMap::new(1, 0.5).unwrap()),
             Composition::Series,
         )
         .unwrap(),
     );
-    // The first point is outside the projection, so XphMap makes it bad.
-    let pts = PointSet::from_rows([[1000.0, 1000.0], [20.0, 20.0]]);
+    let pts = PointSet::from_rows([[-3.0], [20.0]]);
     let regular = map.transform(&pts, true).unwrap();
     let via_nan = map.transform_nan_protocol(&pts, true).unwrap();
-    assert_eq!(regular.point(0).to_vec(), vec![BAD_VALUE, BAD_VALUE]);
-    for i in 0..2 {
-        assert_eq!(
-            regular.point(i).to_vec(),
-            via_nan.point(i).to_vec(),
-            "point {i}"
-        );
-    }
+    assert_eq!(regular.axis(0), [BAD_VALUE, 10.0]);
+    assert_eq!(via_nan.axis(0), [BAD_VALUE, 10.0]);
 }
 
 /// Each Mapping class with more than one input that writes its own NaN kernel
@@ -523,8 +553,26 @@ fn a_class_that_transforms_through_a_mapping_passes_the_nan_call_to_it() {
 
 /// Transform `rows` through both entries of `map` and require the same bits,
 /// with a NaN of the NaN entry taken as `BAD_VALUE`. The NaN entry must write
-/// no `BAD_VALUE` and the classical one no NaN.
+/// no `BAD_VALUE` and the classical one no NaN. A direction the Mapping does
+/// not define, or that takes positions of another length, is passed over.
 fn assert_both_entries_agree(map: &dyn Mapping, rows: &[Vec<f64>], what: &str) {
+    let mut compared = false;
+    for forward in [true, false] {
+        let (defined, nin) = if forward {
+            (map.has_forward(), map.nin())
+        } else {
+            (map.has_inverse(), map.nout())
+        };
+        if defined && nin == rows[0].len() {
+            compared = true;
+            assert_direction_agrees(map, forward, rows, what);
+        }
+    }
+    assert!(compared, "{what}: no direction takes these positions");
+}
+
+/// [`assert_both_entries_agree`] for one direction.
+fn assert_direction_agrees(map: &dyn Mapping, forward: bool, rows: &[Vec<f64>], what: &str) {
     let nan_for_bad = |v: &f64| if *v == BAD_VALUE { f64::NAN } else { *v };
     let pts = PointSet::from_rows(rows.to_vec());
     let nan_pts = PointSet::from_rows(
@@ -532,30 +580,48 @@ fn assert_both_entries_agree(map: &dyn Mapping, rows: &[Vec<f64>], what: &str) {
             .map(|r| r.iter().map(nan_for_bad).collect::<Vec<_>>())
             .collect::<Vec<_>>(),
     );
-    for forward in [true, false] {
-        let nout = if forward { map.nout() } else { map.nin() };
-        let mut plain = PointSet::zeros(rows.len(), nout);
-        let mut nan = PointSet::zeros(rows.len(), nout);
-        map.transform_into(pts.as_points(), forward, plain.as_points_mut())
-            .unwrap();
-        map.transform_into_nan(nan_pts.as_points(), forward, nan.as_points_mut())
-            .unwrap();
-        for (i, row) in rows.iter().enumerate() {
-            for (axis, (p, n)) in plain.point(i).iter().zip(nan.point(i).iter()).enumerate() {
-                let same = if n.is_nan() {
-                    *p == BAD_VALUE
-                } else {
-                    *n != BAD_VALUE && p.to_bits() == n.to_bits()
-                };
-                assert!(
-                    same,
-                    "{what} forward={forward} input {row:?} of {} output {axis}: \
-                     transform_into {p:?}, transform_into_nan {n:?}",
-                    rows.len()
-                );
+    let nout = if forward { map.nout() } else { map.nin() };
+    let mut plain = PointSet::zeros(rows.len(), nout);
+    let mut nan = PointSet::zeros(rows.len(), nout);
+    map.transform_into(pts.as_points(), forward, plain.as_points_mut())
+        .unwrap();
+    map.transform_into_nan(nan_pts.as_points(), forward, nan.as_points_mut())
+        .unwrap();
+    for (i, row) in rows.iter().enumerate() {
+        for (axis, (p, n)) in plain.point(i).iter().zip(nan.point(i).iter()).enumerate() {
+            let same = if n.is_nan() {
+                *p == BAD_VALUE
+            } else {
+                *n != BAD_VALUE && p.to_bits() == n.to_bits()
+            };
+            assert!(
+                same,
+                "{what} forward={forward} input {row:?} of {} output {axis}: \
+                 transform_into {p:?}, transform_into_nan {n:?}",
+                rows.len()
+            );
+        }
+    }
+}
+
+/// `base`, then `base` with each value on each axis and on each pair of axes.
+fn positions(base: &[f64], values: &[f64]) -> Vec<Vec<f64>> {
+    let mut rows = vec![base.to_vec()];
+    for a in 0..base.len() {
+        for &v in values {
+            let mut row = base.to_vec();
+            row[a] = v;
+            rows.push(row.clone());
+            for b in a + 1..base.len() {
+                for &w in values {
+                    row[b] = w;
+                    rows.push(row.clone());
+                    row[b] = base[b];
+                }
             }
         }
     }
+    rows
 }
 
 /// Values that take a kernel through its tests: `good` ones, zero, both bad
@@ -825,5 +891,176 @@ fn every_region_gives_the_same_bits_on_both_entries() {
         assert_both_entries_agree(&**region, &rows, what);
         let negated = region.negated_copy();
         assert_both_entries_agree(&*negated, &rows, &format!("negated {what}"));
+    }
+}
+
+/// Every kind of table and interpolation, with values on, between and beyond
+/// the entries.
+#[test]
+fn every_lutmap_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::{LutInterp, LutMap};
+    let tables: [&[f64]; 9] = [
+        &[1.0, 2.0, 4.0, 7.0],
+        &[7.0, 4.0, 2.0, 1.0],
+        &[1.0, 2.0, 2.0, 2.0, 5.0],
+        &[1.0, 5.0, 2.0],
+        &[BAD_VALUE, 2.0, 4.0, 7.0],
+        &[1.0, 2.0, 4.0, BAD_VALUE],
+        &[1.0, BAD_VALUE, 4.0, 7.0, 9.0],
+        &[1.0, BAD_VALUE, 4.0, BAD_VALUE, 9.0],
+        &[BAD_VALUE, BAD_VALUE, BAD_VALUE],
+    ];
+    let values = [
+        -9.0, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0, 40.0,
+    ];
+    let rows: Vec<Vec<f64>> = telling_values(&values)
+        .into_iter()
+        .map(|v| vec![v])
+        .collect();
+    for table in tables {
+        for interp in [LutInterp::Linear, LutInterp::Nearest] {
+            for (start, inc) in [(1.0, 1.0), (8.0, -2.0)] {
+                let Ok(mut map) = LutMap::new(table, start, inc) else {
+                    continue;
+                };
+                map.set_interp(interp);
+                let what = format!("{table:?} {interp:?} start {start} inc {inc}");
+                assert_both_entries_agree(&map, &rows, &what);
+                map.invert();
+                assert_both_entries_agree(&map, &rows, &format!("inverted {what}"));
+            }
+        }
+    }
+}
+
+/// Each of UnitNormMap's kernels, which its number of coordinates picks, with
+/// a position at its center and a center that is bad.
+#[test]
+fn every_unitnormmap_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::UnitNormMap;
+    for n in 1..=5 {
+        let center: Vec<f64> = (0..n).map(|i| 0.5 + i as f64).collect();
+        for center in with_each_argument_bad(&center) {
+            let map = UnitNormMap::new(center.clone()).unwrap();
+            let what = format!("UnitNormMap {center:?}");
+            let base: Vec<f64> = (0..=n).map(|i| 0.5 + i as f64).collect();
+            let values = telling_values(&[0.5, -3.0]);
+            assert_both_entries_agree(&map, &positions(&base[..n], &values), &what);
+            assert_both_entries_agree(&map, &positions(&base, &values), &what);
+        }
+    }
+}
+
+/// The classes of two coordinates that give a bad value off a grid, plate or
+/// surface.
+#[test]
+fn every_two_dimensional_projection_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::SplineMap;
+    let grid = positions(&[3.0, 5.0], &telling_values(&[1.0, 4.5, 9.2, 300.0]));
+    for projection in ["HPX0", "HPX12", "XPHN", "XPHS"] {
+        let dump = format!(
+            " Begin XphMap\n    Nin = 2\n IsA Mapping\n    Order = 1\n    Type = \"{projection}\"\n End XphMap\n"
+        );
+        let starlink_ast::AnyObject::XphMap(map) = from_native_string(&dump).unwrap() else {
+            panic!("not an XphMap");
+        };
+        assert_both_entries_agree(&map, &grid, &format!("XphMap {projection}"));
+    }
+
+    let dump = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/serialisation/c_dssmap.ast"
+    ))
+    .unwrap();
+    let starlink_ast::AnyObject::DssMap(dss) = from_native_string(&dump).unwrap() else {
+        panic!("not a DssMap");
+    };
+    let pixels = positions(&[100.0, 200.0], &telling_values(&[1.0, 5000.0, 1.0e300]));
+    let sky = positions(&[2.8, -1.05], &telling_values(&[2.83, 1.2, -0.5, 1.0e300]));
+    assert_both_entries_agree(&dss, &pixels, "DssMap pixels");
+    assert_both_entries_agree(&dss, &sky, "DssMap sky");
+
+    let knots = |top: f64| vec![0.0, 0.0, 0.0, 0.0, top, top, top, top];
+    let (mut cu, mut cv) = (Vec::new(), Vec::new());
+    for i in 0..4 {
+        for j in 0..4 {
+            let (x, y) = (40.0 * f64::from(i) / 3.0, 20.0 * f64::from(j) / 3.0);
+            cu.push(x + 0.3 * y);
+            cv.push(y - 0.3 * x);
+        }
+    }
+    let on_and_off = positions(&[12.0, 7.0], &telling_values(&[20.0, 40.0, -5.0, 1.0e300]));
+    for out_unit in [false, true] {
+        let mut map =
+            SplineMap::new(4, 4, 4, 4, knots(40.0), knots(20.0), cu.clone(), cv.clone()).unwrap();
+        map.set_out_unit(out_unit);
+        assert_both_entries_agree(&map, &on_and_off, &format!("SplineMap {out_unit}"));
+    }
+}
+
+/// The classes whose answer is another object's: a Region that holds the
+/// position, the route a selector picks, and the rate of a Mapping.
+#[test]
+fn every_selecting_mapping_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::{
+        LutMap, RateMap, SelectorMapBuilder, SwitchMap, UnitNormMap, WcsMap, WcsProjection, ZoomMap,
+    };
+    use starlink_ast::regions::{DynRegion, IntervalBuilder};
+    let interval = |lo: f64, hi: f64| -> DynRegion {
+        let frame = BasicFrameBuilder::new(2).build().unwrap();
+        Box::new(
+            IntervalBuilder::new(frame, vec![lo, lo], vec![hi, hi])
+                .unwrap()
+                .build()
+                .unwrap(),
+        )
+    };
+    let rows = positions(&[0.5, 0.6], &telling_values(&[0.2, 1.0, 1.5, 7.0]));
+    let selector = |badval| {
+        SelectorMapBuilder::new(vec![interval(0.0, 1.0), interval(1.0, 2.0)])
+            .unwrap()
+            .badval(badval)
+            .build()
+    };
+    for badval in [BAD_VALUE, f64::NAN, 2.0, -1.0] {
+        let map = selector(badval);
+        assert_both_entries_agree(&map, &rows, &format!("SelectorMap {badval}"));
+        let mut inverted = map.clone();
+        inverted.invert();
+        assert_both_entries_agree(&inverted, &rows, &format!("inverted SelectorMap {badval}"));
+
+        let lut = || LutMap::new(&[1.0, BAD_VALUE, 4.0, 7.0, 9.0], 0.0, 0.25).unwrap();
+        let routes: Vec<Box<dyn Mapping>> = vec![
+            Box::new(ZoomMap::new(2, 3.0).unwrap()),
+            Box::new(lut().alongside(Box::new(lut())).unwrap()),
+        ];
+        let switch = SwitchMap::new(
+            Some(Box::new(map)),
+            Some(Box::new(inverted)),
+            routes.clone(),
+        )
+        .unwrap();
+        assert_both_entries_agree(&switch, &rows, &format!("SwitchMap {badval}"));
+    }
+
+    let mapped: Vec<(&str, Box<dyn Mapping>)> = vec![
+        ("ZoomMap", Box::new(ZoomMap::new(2, 3.0).unwrap())),
+        (
+            "UnitNormMap",
+            Box::new(UnitNormMap::new(vec![0.5, 0.6]).unwrap()),
+        ),
+        (
+            "WcsMap",
+            Box::new(WcsMap::new(2, WcsProjection::Tan, 1, 2).unwrap()),
+        ),
+    ];
+    for (class, map) in mapped {
+        for ax1 in 1..=2 {
+            for ax2 in 1..=2 {
+                let rate = RateMap::new(map.clone(), ax1, ax2).unwrap();
+                let what = format!("RateMap of {class} {ax1} {ax2}");
+                assert_both_entries_agree(&rate, &rows, &what);
+            }
+        }
     }
 }

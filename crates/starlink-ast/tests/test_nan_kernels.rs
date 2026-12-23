@@ -34,9 +34,7 @@ const TRAIT_FILE: &str = "mappings/mod.rs";
 /// `transform_into` and then turns each `BAD_VALUE` it wrote into NaN, with
 /// the reason for each. Every other class has a body of its own.
 const INHERITS_THE_DEFAULT: &[(&str, &str)] = &[
-    ("DssMap", CLASSICAL),
     ("IntraMap", "the function it calls writes BAD_VALUE"),
-    ("LutMap", CLASSICAL),
     (
         "MathMap",
         "its expressions are evaluated with BAD_VALUE as the bad value",
@@ -45,15 +43,7 @@ const INHERITS_THE_DEFAULT: &[(&str, &str)] = &[
         "Plot",
         "normalizes and clips each position, which costs far more than the conversion",
     ),
-    ("RateMap", CLASSICAL),
-    ("SelectorMap", CLASSICAL),
-    ("SplineMap", CLASSICAL),
-    ("SwitchMap", CLASSICAL),
-    ("UnitNormMap", CLASSICAL),
-    ("XphMap", CLASSICAL),
 ];
-
-const CLASSICAL: &str = "its kernel tests for BAD_VALUE and writes it";
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -223,7 +213,7 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
         "{file}: `{sig}` must check its arguments with validate_transform_into"
     );
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
-    assert!(overrides >= 32, "only {overrides} overrides found");
+    assert!(overrides >= 40, "only {overrides} overrides found");
 }
 
 #[test]

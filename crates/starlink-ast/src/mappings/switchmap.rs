@@ -10,7 +10,7 @@ use std::fmt;
 use crate::constants::BAD_VALUE;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::mappings::helpers::is_bad;
+use crate::mappings::helpers::{BadRule, Checked, Propagate, is_bad};
 
 use super::{DynMapping, Mapping, UnitMap};
 use crate::mappings::SimplifiedRecord;
@@ -531,6 +531,84 @@ fn route_index(sel: f64, nroute: usize) -> Option<usize> {
     }
 }
 
+impl SwitchMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let effective_fwd = forward != self.inverted;
+        let npoint = pts.npoint();
+        let nroute = self.route_maps.len();
+        let ncin = pts.ncoord();
+        let ncout = if forward { self.nout() } else { self.nin() };
+
+        // Resolve the selector into a clone whose Invert flag is already set
+        // so it is applied with the plain `forward` flag (C GetSelector +
+        // astTransform(selmap, in, forward, ...)).
+        let sel = self.resolve_selector(forward).ok_or_else(|| {
+            AstError::new(
+                ErrorCode::Intrd,
+                format!(
+                    "SwitchMap: no {} selector Mapping available",
+                    if effective_fwd { "forward" } else { "inverse" }
+                ),
+            )
+        })?;
+
+        let nsel = if forward { sel.nout() } else { sel.nin() };
+        let mut sel_out = PointSet::zeros(npoint, nsel);
+        R::transform(sel.as_ref(), pts.clone(), forward, sel_out.as_points_mut())?;
+
+        let mut route_points: Vec<Vec<usize>> = vec![Vec::new(); nroute];
+        let mut unrouted = false;
+        for (ipoint, &sv) in sel_out.axis(0).iter().enumerate() {
+            match route_index(sv, nroute) {
+                Some(iroute) => route_points[iroute].push(ipoint),
+                None => unrouted = true,
+            }
+        }
+        if unrouted {
+            for axis in out.axes_iter_mut().take(ncout) {
+                axis[..npoint].fill(R::BAD);
+            }
+        }
+
+        for (iroute, points) in route_points.iter().enumerate() {
+            if points.is_empty() {
+                continue;
+            }
+            let route = self.resolve_route(iroute);
+            let mut batch_in = PointSet::zeros(points.len(), ncin);
+            for j in 0..ncin {
+                let axis = pts.axis(j);
+                for (v, &ipoint) in batch_in.axis_mut(j).iter_mut().zip(points) {
+                    *v = axis[ipoint];
+                }
+            }
+            let mut batch_out = PointSet::zeros(points.len(), ncout);
+            R::transform(
+                route.as_ref(),
+                batch_in.as_points(),
+                forward,
+                batch_out.as_points_mut(),
+            )?;
+            for j in 0..ncout {
+                let axis = out.axis_mut(j);
+                for (&v, &ipoint) in batch_out.axis(j).iter().zip(points) {
+                    axis[ipoint] = v;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for SwitchMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -652,98 +730,17 @@ impl Mapping for SwitchMap {
         self.simplified.set(self.inverted, flag);
     }
 
-    fn transform(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
-        crate::mappings::validate_transform(self, pts, forward, None)?;
-        let effective_fwd = forward != self.inverted;
-
-        let ncin = if effective_fwd {
-            self.intrinsic_nin
-        } else {
-            self.intrinsic_nout
-        };
-        let ncout = if effective_fwd {
-            self.intrinsic_nout
-        } else {
-            self.intrinsic_nin
-        };
-        let npoint = pts.npoint();
-        let nroute = self.route_maps.len();
-
-        // Resolve the selector into a clone whose Invert flag is already set
-        // so it is applied with the plain `forward` flag (C GetSelector +
-        // astTransform(selmap, in, forward, ...)).
-        let sel = self.resolve_selector(forward).ok_or_else(|| {
-            AstError::new(
-                ErrorCode::Intrd,
-                format!(
-                    "SwitchMap: no {} selector Mapping available",
-                    if effective_fwd { "forward" } else { "inverse" }
-                ),
-            )
-        })?;
-
-        let sel_out = sel.transform(pts, forward)?;
-        let sel_vals: Vec<f64> = (0..npoint).map(|i| sel_out.axis(0)[i]).collect();
-
-        let mut pop: Vec<usize> = vec![0; nroute];
-        for &sv in &sel_vals {
-            if let Some(idx) = route_index(sv, nroute) {
-                pop[idx] += 1;
-            }
-        }
-
-        let total_assigned: usize = pop.iter().sum();
-
-        let mut out = PointSet::zeros(npoint, ncout);
-
-        if total_assigned < npoint {
-            for j in 0..ncout {
-                out.axis_mut(j).fill(BAD_VALUE);
-            }
-        }
-
-        for (iroute, &count) in pop.iter().enumerate().take(nroute) {
-            if count == 0 {
-                continue;
-            }
-
-            let route = self.resolve_route(iroute);
-
-            let mut batch_in = PointSet::zeros(count, ncin);
-            let mut point_indices: Vec<usize> = Vec::with_capacity(count);
-            let mut k = 0;
-            for (ipoint, &sv) in sel_vals.iter().enumerate() {
-                if route_index(sv, nroute) == Some(iroute) {
-                    for j in 0..ncin {
-                        batch_in.axis_mut(j)[k] = pts.axis(j)[ipoint];
-                    }
-                    point_indices.push(ipoint);
-                    k += 1;
-                }
-            }
-
-            let batch_out = route.transform(&batch_in, forward)?;
-
-            for (k, &ipoint) in point_indices.iter().enumerate() {
-                for j in 0..ncout {
-                    out.axis_mut(j)[ipoint] = batch_out.axis(j)[k];
-                }
-            }
-        }
-
-        Ok(out)
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    fn transform_into(
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let result = self.transform(&PointSet::from_points(&pts), forward)?;
-        out.copy_from(&result.as_points());
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {
