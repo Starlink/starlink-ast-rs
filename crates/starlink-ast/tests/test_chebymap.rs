@@ -1950,6 +1950,80 @@ fn c_endpoint_rounding_outside_the_domain_775_776() {
     near(xr[1], bhi, 1e-11, 776);
 }
 
+/// The ends of the box are inside it, although rounding can put the
+/// normalized coordinate of one just outside [-1, 1], as it does at the upper
+/// end of [1, 6]; positions 1e-5 further out are not (the last block of the C
+/// program, which reuses the codes 710 to 713).
+#[test]
+fn c_ends_of_the_box_are_inside_it_710_713() {
+    // T1 returns the normalized coordinate.
+    let terms = [PolyTerm {
+        coeff: 1.0,
+        powers: vec![1],
+        out_axis: 1,
+    }];
+    for (code, lo, hi) in [
+        (710, 0.0, 10.0),
+        (711, 1.0, 6.0),
+        (712, -6.0, -1.0),
+        (713, 1.0e8, 1.0e8 + 9.0),
+    ] {
+        let m = ChebyMap::new(1, 1, &terms, None, &[lo], &[hi], None, None).unwrap();
+        let out = tran1(&m, &[lo - 1.0e-5, lo, hi, hi + 1.0e-5], true);
+        assert_eq!(out[0], BAD_VALUE, "error {code}: below {lo}");
+        assert!(
+            (-1.0..-0.99999999).contains(&out[1]),
+            "error {code}: {lo} gives {}",
+            out[1]
+        );
+        assert!(
+            out[2] > 0.99999999 && out[2] <= 1.0,
+            "error {code}: {hi} gives {}",
+            out[2]
+        );
+        assert_eq!(out[3], BAD_VALUE, "error {code}: above {hi}");
+    }
+}
+
+/// The allowance at the ends of the box is `2 * DBL_EPSILON * (1 + |offset|)`
+/// in the normalized coordinate, as in the C library. A box from -1 to 1 has
+/// an offset of zero and leaves the input as it is, so the second value above
+/// 1 is the last taken as the end of the box. Both transformations have it.
+#[test]
+fn values_beyond_the_rounding_allowance_are_outside_the_box() {
+    let terms = [PolyTerm {
+        coeff: 1.0,
+        powers: vec![1],
+        out_axis: 1,
+    }];
+    let m = ChebyMap::new(
+        1,
+        1,
+        &terms,
+        Some(&terms),
+        &[-1.0],
+        &[1.0],
+        Some(&[-1.0]),
+        Some(&[1.0]),
+    )
+    .unwrap();
+    let eps = f64::EPSILON;
+    let x = [1.0 + eps, 1.0 + 2.0 * eps, 1.0 + 3.0 * eps, f64::INFINITY];
+    let below = x.map(|v| -v);
+    for forward in [true, false] {
+        assert_eq!(
+            tran1(&m, &x, forward),
+            [1.0, 1.0, BAD_VALUE, BAD_VALUE],
+            "forward {forward}"
+        );
+        assert_eq!(
+            tran1(&m, &below, forward),
+            [-1.0, -1.0, BAD_VALUE, BAD_VALUE],
+            "forward {forward}"
+        );
+    }
+}
+
 /// A bounding box given in descending order keeps that order in the domain
 /// reported for it, and the inverse is still found (C 800-803).
 #[test]

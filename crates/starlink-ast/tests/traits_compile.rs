@@ -374,3 +374,10 @@ fn dyn_types_are_send() {
     assert_send::<Box<dyn Frame>>();
     assert_send::<Box<dyn Region>>();
 }
+
+/// `AnyObject` has a variant for every class, so this covers them all.
+#[test]
+fn every_class_is_send() {
+    fn assert_send<T: Send>() {}
+    assert_send::<starlink_ast::AnyObject>();
+}

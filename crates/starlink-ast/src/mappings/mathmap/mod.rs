@@ -270,7 +270,8 @@ pub struct MathMap {
     inv_compiled: Vec<CompiledExpr>,
     /// Random number generator context.
     /// UnsafeCell because transform takes &self but needs to mutate the RNG.
-    /// This is safe because MathMap is Send but not Sync.
+    /// This is safe because the UnsafeCell keeps MathMap from being Sync, so
+    /// no other thread can be in a transform of it.
     rng: UnsafeCell<MathMapRng>,
     /// Forward-inverse pairs simplify?
     simp_fi: Option<bool>,
@@ -288,10 +289,6 @@ pub struct MathMap {
     /// Whether the inverse transform is defined.
     has_inverse: bool,
 }
-
-// Safety: MathMap is Send but not Sync (the RNG is mutated during transform).
-// This matches the design constraint: "Send, not Sync".
-unsafe impl Send for MathMap {}
 
 impl std::fmt::Debug for MathMap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

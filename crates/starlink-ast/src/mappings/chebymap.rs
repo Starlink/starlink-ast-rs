@@ -105,13 +105,30 @@ fn nudge_into_domain(mut bound: f64, towards: f64, scale: f64, offset: f64) -> f
     bound
 }
 
+/// The normalized coordinate `x`, or the end of [-1, 1] it lies just outside
+/// of if no more than rounding put it there (chebymap.c `PolyPowers`). At an
+/// end of the box the product `bound * scale` is at most `1 + |offset|` in
+/// magnitude, so rounding it, and the stored scale and offset, can move the
+/// end outside the range, most of all where the two terms nearly cancel. A
+/// position further out is left outside, and the series is never evaluated
+/// beyond the range.
+fn clamp_round_off(x: f64, offset: f64) -> f64 {
+    let excess = x.abs() - 1.0;
+    if excess > 0.0 && x.is_finite() && excess <= 2.0 * f64::EPSILON * (1.0 + offset.abs()) {
+        1.0_f64.copysign(x)
+    } else {
+        x
+    }
+}
+
 /// The bounds that `scale` and `offset` normalize onto [-1, 1], as `(lbnd,
 /// ubnd)`, or `None` when they describe no usable interval: a zero or
 /// non-finite scale, a non-finite offset, a bound that does not fit a double,
 /// or an interval too narrow to hold a value that normalizes within [-1, 1]
-/// (chebymap.c `AxisBounds`). Each bound is moved inward until it evaluates
-/// without BAD, so a bound returned here always does, and the orientation of
-/// the box is kept: a descending box gives `lbnd > ubnd`.
+/// (chebymap.c `AxisBounds`). Each bound is moved inward until it normalizes
+/// within [-1, 1], without the allowance [`clamp_round_off`] makes, so a bound
+/// returned here always evaluates without BAD, and the orientation of the box
+/// is kept: a descending box gives `lbnd > ubnd`.
 fn axis_bounds(scale: f64, offset: f64) -> Option<(f64, f64)> {
     if scale == 0.0 || !scale.is_finite() || !offset.is_finite() {
         return None;
@@ -700,9 +717,10 @@ impl ChebyMap {
     ///
     /// These are the bounds given when the ChebyMap was created, recovered
     /// from its normalization and moved inward by at most a few representable
-    /// values so that each evaluates without [`BAD_VALUE`], with one value per
-    /// input for the forward transformation and one per output for the
-    /// inverse, both for the ChebyMap as it stands, after any inversion.
+    /// values where rounding would otherwise put the normalized value of one
+    /// outside [-1, 1], with one value per input for the forward
+    /// transformation and one per output for the inverse, both for the ChebyMap
+    /// as it stands, after any inversion.
     /// A transformation has a box only when it has coefficients: the forward
     /// box given to [`new`](ChebyMap::new), or the inverse box given there or
     /// fitted by [`poly_tran`](ChebyMap::poly_tran).
@@ -1288,10 +1306,10 @@ impl ChebyMap {
             return Ok(());
         }
 
-        // A Chebyshev series whose box holds no position the forward
-        // evaluator accepts can be inverted nowhere. The unbounded algorithm
-        // would iterate on bad forward values and return finite nonsense, so
-        // every position is returned bad instead.
+        // A Chebyshev series whose box holds no position that normalizes
+        // within [-1, 1] is inverted nowhere. The unbounded algorithm would
+        // iterate on bad forward values and return finite nonsense, so every
+        // position is returned bad instead.
         let Some((lbnd, ubnd)) = self.get_iter_domain() else {
             for icoord in 0..ncoord {
                 out.axis_mut(icoord)[..npoint].fill(BAD_VALUE);
@@ -1807,8 +1825,8 @@ impl PolyPowers for ChebyMap {
     /// The Chebyshev polynomials of the first kind of each input, scaled
     /// into [-1, 1] by the transformation's bounding box, in place of its
     /// powers (chebymap.c `PolyPowers`). An input that is bad, or outside the
-    /// box, has bad values above degree zero. A transformation with no box is
-    /// an ordinary polynomial.
+    /// box by more than rounding, has bad values above degree zero. A
+    /// transformation with no box is an ordinary polynomial.
     fn poly_powers(
         &self,
         work: &mut [Vec<f64>],
@@ -1834,7 +1852,7 @@ impl PolyPowers for ChebyMap {
                 all_good &= mp == 0;
                 continue;
             }
-            let x = x * scale[axis] + offset[axis];
+            let x = clamp_round_off(x * scale[axis] + offset[axis], offset[axis]);
             if x.abs() <= 1.0 {
                 // T1(x) = x, and T(n+1)(x) = 2 x Tn(x) - T(n-1)(x).
                 pwork[1] = x;
