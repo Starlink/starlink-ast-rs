@@ -106,6 +106,10 @@ If it is, the same value is also assigned to any affected output coordinates.
 The value `BAD_VALUE` is also generated if any coordinates cannot be transformed.
 In this example, this can happen with the inverse transformation if negative values are encountered, so that the square root cannot be taken.
 
+A program that marks its missing data with NaN can ask for the points to be transformed that way throughout, with [`transform_into_nan`](crate::mappings::Mapping::transform_into_nan).
+Your transformation needs nothing more for that, as each `BAD_VALUE` it gives is set to NaN afterwards.
+If the time this takes matters, implement [`transform_nan`](crate::mappings::IntraTransform::transform_nan) as well, which is given NaN for a missing value and must write NaN, and never `BAD_VALUE`, where it has no result.
+
 There are very few restrictions on what a coordinate transformation may do.
 For example, it may freely perform I/O to access any external data needed, it may invoke other AST facilities (but beware of unwanted recursion), *etc.*
 It may also hold data of its own, in the fields of the type that implements `IntraTransform`.

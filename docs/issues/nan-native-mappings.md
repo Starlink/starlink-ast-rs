@@ -1,6 +1,6 @@
 # Plan: a NaN path with no conversion between stages
 
-Status: agreed 2026-12-23; steps 1 to 3 of the order of work are done.
+Status: agreed 2026-12-23; steps 1 to 4 of the order of work are done.
 It follows the JavaScript API work and does not block it.
 See also `bad-value-and-nan-cost.md`, which records why `Mapping::transform_into_nan` exists and which classes have a kernel for it.
 Measurements are from macOS aarch64 (Apple M1 Ultra), release builds, 4 096 points unless stated, on 2026-12-23.
@@ -163,13 +163,13 @@ Until then the evaluator keeps `BAD_VALUE` and MathMap keeps the default.
 
 ### IntraMap's function can supply its own NaN path
 
-`IntraTransform` would gain a provided method, `transform_nan`, beside `transform`:
+`IntraTransform` has a provided method, `transform_nan`, beside `transform`:
 
 - a function that implements it is trusted to take NaN as bad and to write NaN and never `BAD_VALUE`, and nothing is tested or converted;
-- one that does not gets the default, which calls `transform` and turns its `BAD_VALUE`s into NaN in one pass, where two passes are made now.
+- one that does not gets the default, which calls `transform` and turns its `BAD_VALUE`s into NaN in one pass.
 
 `transform` is the classical path and does not change, so no existing implementation breaks, and a C function, which knows only `AST__BAD`, always goes through it.
-The method's documentation has to state the rule, and that the two methods give the same results; a debug assertion can check that no `BAD_VALUE` comes back.
+The method's documentation states the rule, and that the two methods give the same results; a debug assertion checks that no `BAD_VALUE` comes back.
 
 ## What the prototypes gained
 
@@ -217,6 +217,7 @@ Each step stands on its own:
    A stored value that marks bad with `BAD_VALUE`, such as a table entry or the result of `rate`, goes through `BadRule::stored` where it is written.
    Done.
 4. IntraMap gets the provided `transform_nan`.
+   Done.
 5. MathMap: change `mathmap.c` on the submodule branch, with a case in its test program for each expression in the table above; move the pin; port the change; then option B.
 6. The iterative inverses keep a conversion at their edges.
 
