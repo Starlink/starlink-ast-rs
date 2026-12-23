@@ -38,7 +38,7 @@ Plot and Plot3D through a JavaScript drawing backend are the release behind it.
 - Plot and Plot3D, and the JavaScript drawing backend they need; the next release, sketched in "Later releases".
 - Region classes, KeyMap and Table as JavaScript classes.
   A `-TAB` table map is a plain object.
-- YamlChan and XmlChan, which are not ported, and so ASDF and STC.
+- YamlChan and XmlChan as JavaScript classes, and so ASDF and STC-X; the Rust library has both, and `fromYaml` is in "Later releases".
 - Typed per-attribute properties (`frame.system`); a later layer over the generic API.
   CARTA would like them eventually, for its scripting interface, and does not need them now.
 - A CommonJS build, a Node-specific build, or a build for one bundler.
@@ -89,7 +89,7 @@ Since then (2026-12-08) Firefly has said it is considering dropping all its WCS 
 ### What the Rust port has (2026-12-08)
 
 - Every Mapping, Frame and Region class, FrameSet, Plot and Plot3D, FitsChan, FitsTable, KeyMap, Table, and the Native, MOC and STC-S channels.
-  Not YamlChan or XmlChan.
+  Not YamlChan or XmlChan, which have been ported since.
 - `starlink_ast::attributes::Attributes`, behind the `attribute-strings` feature: `set_attributes`, `set_attribute`, `get_attribute`, `test_attribute` and `clear_attributes`, a port of the C library's per-class attribute chain, checked byte for byte against C.
   Implemented for every `Frame` (so FrameSet, Plot and Plot3D) and for FitsChan; not for a standalone Mapping, a Region or another Channel.
   `get_attribute` takes the object mutably, because a FitsChan's gets read its cards; a Frame's change nothing.
@@ -362,7 +362,7 @@ toNative(obj: FrameLike | MappingLike, options?: { comment?: boolean; full?: -1 
 
 `fromNative` and `toNative` are a Native Channel over a string, the format the C library writes byte for byte; it is an exchange format between a server and the browser, and it is stable across releases of AST.
 Text written by the C library reads here, which a Node test holds to with a Rubin WCS the C library wrote (section 10).
-Firefly has not settled what its server sends: each WCS in the form its file stores it (FITS cards for FITS images, Native text for Rubin, gwcs YAML for ASDF once YamlChan is ported), or Native text for all of them.
+Firefly has not settled what its server sends: each WCS in the form its file stores it (FITS cards for FITS images, Native text for Rubin, gwcs YAML for ASDF once the package has `fromYaml`), or Native text for all of them.
 Either way `fromNative` and a FitsChan read are both inputs, and the package treats neither as the lesser path.
 
 **FitsChan.**
@@ -588,7 +588,7 @@ Direction, not scope, so that the first release's shape leaves room.
 - **Plot.** A `Plot` class with the FrameSet role and Plot's drawing methods (`grid`, `border`, `text`, `mark`, `curve`, `polyCurve`, `gridLine`, `clip`, `boundingBox`), drawing through a JavaScript object that implements a `Grf` interface mirroring the Rust trait: `line(x, y)`, `mark(x, y, type)`, `text(text, x, y, just, upx, upy)`, `textExtent(...)`, `charHeight()`, `scales()`, `attr(attr, value, prim)`, `cap(cap, value)`, `fillPolygon(x, y)`.
   The package ships a canvas implementation; CARTA's `plot(frameSet, x1, x2, y1, y2, width, height, paddings, options)` becomes a few lines over it.
   Plot3D likewise, with the 3-D interface.
-- **ASDF.** `fromYaml(text)` when YamlChan is ported, returning the same `FrameSet`; Firefly passes the YAML tree it extracts.
+- **ASDF.** `fromYaml(text)` over the library's YamlChan, returning the same `FrameSet`; Firefly passes the YAML tree it extracts.
   YAML text with every array inline is enough for Firefly, whose server can inline the arrays, and Roman Build 24 and later store the WCS arrays inline (the thread, 2026-12-01), so `fromYaml` of inline text comes first.
   Binary blocks are for a client that reads ASDF files in the browser with no server, and follow if one asks.
 - **The tables a header needs.** A FitsChan method listing the `-TAB` extensions its header names (the `PSi_0` keywords), for a caller that fetches tables asynchronously and must have them before `read`.
@@ -676,7 +676,7 @@ Each question is given with its answer and what the answer did to this document.
    Firefly: the card API fits; each HDU gets its own FitsChan, and keywords inherited from the primary header are merged in its adapter before the cards are loaded.
    Nothing added.
 7. **The exchange format (Firefly).** Native text from the server, read with `fromNative`?
-   Firefly: not settled; either each WCS in the form its file stores it (FITS cards, Native text for Rubin, gwcs YAML for ASDF once YamlChan is ported) or Native text for all, and Native text is an input either way.
+   Firefly: not settled; either each WCS in the form its file stores it (FITS cards, Native text for Rubin, gwcs YAML for ASDF once the package has `fromYaml`) or Native text for all, and Native text is an input either way.
    It asked for a Node test of a C-written Native file such as a Rubin `SkyWcs`.
    Section 8 no longer calls Native text the one exchange format, and the test is in section 10.
 8. **The table source.** The callback, or a list of the tables a header needs?
