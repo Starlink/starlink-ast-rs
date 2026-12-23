@@ -182,7 +182,7 @@ Six tests hold this.
 `the_nan_entry_makes_the_same_checks` and `the_nan_entry_refuses_an_undefined_direction` hold the argument checks, through one Mapping of each class with a kernel of its own.
 `ast-bench`'s `every_corpus_transform_agrees_on_the_two_paths`, which CI runs, requires the two entries to give the same bits over the whole corpus, so what `ast-bench bits` checked by hand is now a gate.
 `a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries` does the same for points with one coordinate bad, which the corpus does not hold, through each class with more than one input.
-`a_frameset_passes_the_nan_call_to_its_mapping` tells a FrameSet's routing from the inherited default, whose results are the same, by a NaN with bits of its own, which only a chain that carries NaN hands back.
+`a_class_that_transforms_through_a_mapping_passes_the_nan_call_to_it` tells the routing of a FrameSet and a CmpFrame from the inherited default, whose results are the same, by a NaN with bits of its own, which only a chain that carries NaN hands back.
 
 Left open: documenting the NaN entry as the one to recommend, and the rule for an input of exactly `BAD_VALUE` given straight to `transform_into_nan`, which a class with its own kernel takes as a number and one inheriting the default as bad.
 

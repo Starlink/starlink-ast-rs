@@ -654,6 +654,14 @@ impl Mapping for Plot3D {
     fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
         Mapping::transform_into(self.plot.frameset(), pts, forward, out)
     }
+    fn transform_into_nan(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        Mapping::transform_into_nan(self.plot.frameset(), pts, forward, out)
+    }
     fn simplified(&self, gate: ViaSimplify) -> AstResult<(DynMapping, bool)> {
         self.plot3d_simplified(gate)
     }

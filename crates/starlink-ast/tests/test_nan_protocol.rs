@@ -9,7 +9,7 @@
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
-use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet};
+use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, Frame, FrameRef, FrameSet};
 use starlink_ast::from_native_string;
 use starlink_ast::mappings::{Mapping, UnitMap};
 
@@ -479,31 +479,43 @@ fn a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries() {
     }
 }
 
-/// A FrameSet passes the NaN call to the Mapping between its Frames rather
-/// than running that Mapping's `transform_into` and converting what it
-/// writes. A UnitMap's NaN kernel copies its input, so a NaN with bits of its
-/// own comes out with them, where a converted `BAD_VALUE` is `f64::NAN`.
+/// A class that transforms through a Mapping it holds or builds passes the NaN
+/// call to it, rather than running that Mapping's `transform_into` and
+/// converting what it writes. A UnitMap's NaN kernel copies its input, so a
+/// NaN with bits of its own comes out with them, where a converted `BAD_VALUE`
+/// is `f64::NAN`.
 #[test]
-fn a_frameset_passes_the_nan_call_to_its_mapping() {
+fn a_class_that_transforms_through_a_mapping_passes_the_nan_call_to_it() {
     let marked = f64::from_bits(f64::NAN.to_bits() | 0x2a);
-    let frame = || Box::new(BasicFrameBuilder::new(2).build().unwrap());
-    let mut frameset = FrameSet::new(frame());
+    let frame = |naxes| Box::new(BasicFrameBuilder::new(naxes).build().unwrap());
+    let mut frameset = FrameSet::new(frame(2));
     frameset
-        .add_frame(FrameRef::Base, Box::new(UnitMap::new(2).unwrap()), frame())
+        .add_frame(FrameRef::Base, Box::new(UnitMap::new(2).unwrap()), frame(2))
         .unwrap();
+    let mut permuted = CmpFrame::new(frame(1), frame(1)).unwrap();
+    permuted.perm_axes(&[2, 1]).unwrap();
+    let maps: [(&str, Box<dyn Mapping>); 3] = [
+        ("FrameSet", Box::new(frameset)),
+        (
+            "CmpFrame",
+            Box::new(CmpFrame::new(frame(1), frame(1)).unwrap()),
+        ),
+        ("permuted CmpFrame", Box::new(permuted)),
+    ];
     let pts = PointSet::from_rows([[marked, 1.0], [2.0, marked]]);
-    for forward in [true, false] {
-        let mut out = PointSet::zeros(2, 2);
-        frameset
-            .transform_into_nan(pts.as_points(), forward, out.as_points_mut())
-            .unwrap();
-        for i in 0..2 {
-            for (got, given) in out.point(i).iter().zip(pts.point(i).iter()) {
-                assert_eq!(
-                    got.to_bits(),
-                    given.to_bits(),
-                    "forward={forward} point {i}"
-                );
+    for (what, map) in &maps {
+        for forward in [true, false] {
+            let mut out = PointSet::zeros(2, 2);
+            map.transform_into_nan(pts.as_points(), forward, out.as_points_mut())
+                .unwrap();
+            for i in 0..2 {
+                for (got, given) in out.point(i).iter().zip(pts.point(i).iter()) {
+                    assert_eq!(
+                        got.to_bits(),
+                        given.to_bits(),
+                        "{what} forward={forward} point {i}"
+                    );
+                }
             }
         }
     }

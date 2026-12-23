@@ -800,6 +800,22 @@ fn plot3d_own() -> Vec<Own<Plot3D>> {
             check: |p: &mut Plot3D| assert!(Frame::snapshot(p).as_any().is::<Plot3D>()),
         },
         Own {
+            name: "Mapping::transform_into_nan",
+            reason: "as its FrameSet does, where a Plot keeps the trait's default",
+            check: |p: &mut Plot3D| {
+                let input = PointSet::from_rows([[0.0, 0.0, 0.0], [0.1, f64::NAN, 0.3]]);
+                let bits = |m: &dyn Mapping| {
+                    let mut out = PointSet::zeros(2, m.nout());
+                    m.transform_into_nan(input.as_points(), true, out.as_points_mut())
+                        .unwrap();
+                    (0..m.nout())
+                        .flat_map(|j| out.axis(j).iter().map(|v| v.to_bits()).collect::<Vec<_>>())
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(bits(p), bits(p.frameset()));
+            },
+        },
+        Own {
             name: "Frame::equal",
             reason: "a Plot3D equals only a Plot3D",
             check: |p: &mut Plot3D| {

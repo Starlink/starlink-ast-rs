@@ -22,6 +22,7 @@
 
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::AstResult;
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::mappings::{
     CmpMap, Composition, DynMapping, Mapping, MappingFlags, PermMap, QuadFit, UnitMap, ViaSimplify,
 };
@@ -54,6 +55,19 @@ pub(crate) fn frame_as_component_mapping(frame: &dyn Frame) -> AstResult<DynMapp
 }
 
 impl CmpFrame {
+    /// Transform through the Mapping [`CmpFrame::as_cmpmap`] gives, under the
+    /// bad-value rule `R`: [`Checked`] for [`Mapping::transform_into`],
+    /// [`Propagate`] for [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        R::transform(&*self.as_cmpmap()?, pts, forward, out)
+    }
+
     /// The Mapping this CmpFrame transforms as: its two components in
     /// parallel, between a PermMap from its axes to the components' axes and
     /// that PermMap's inverse when its axes are permuted.
@@ -210,8 +224,16 @@ impl Mapping for CmpFrame {
 
     // As `transform`.
     fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        self.as_cmpmap()?.transform_into(pts, forward, out)
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     // C: cmpframe.c `Simplify` (9210), which `simplify_frame` ports.
