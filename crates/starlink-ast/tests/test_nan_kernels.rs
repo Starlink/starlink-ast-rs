@@ -16,6 +16,9 @@
 //! `a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries` in
 //! `test_nan_protocol`, and over the whole corpus `ast-bench`'s
 //! `every_corpus_transform_agrees_on_the_two_paths`.
+//!
+//! A class without a body of its own inherits the trait's, which converts
+//! every value it writes. [`INHERITS_THE_DEFAULT`] names each one and why.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -23,6 +26,54 @@ use std::path::{Path, PathBuf};
 /// The trait's own default, which runs `transform_into` and is not an
 /// override.
 const TRAIT_FILE: &str = "mappings/mod.rs";
+
+/// The classes that inherit the trait's `transform_into_nan`, which runs
+/// `transform_into` and then turns each `BAD_VALUE` it wrote into NaN, with
+/// the reason for each. Every other class has a body of its own.
+const INHERITS_THE_DEFAULT: &[(&str, &str)] = &[
+    ("BoxRegion", REGION),
+    ("Circle", REGION),
+    (
+        "CmpFrame",
+        "transforms through a CmpMap, by its classical entry",
+    ),
+    ("CmpRegion", REGION),
+    ("DssMap", CLASSICAL),
+    ("Ellipse", REGION),
+    ("Interval", REGION),
+    ("IntraMap", "the function it calls writes BAD_VALUE"),
+    ("LutMap", CLASSICAL),
+    (
+        "MathMap",
+        "its expressions are evaluated with BAD_VALUE as the bad value",
+    ),
+    ("Moc", REGION),
+    ("NullRegion", REGION),
+    (
+        "Plot",
+        "normalizes and clips each position, which costs far more than the conversion",
+    ),
+    (
+        "Plot3D",
+        "transforms through its FrameSet, by its classical entry",
+    ),
+    ("PointList", REGION),
+    ("Polygon", REGION),
+    ("Prism", REGION),
+    ("RateMap", CLASSICAL),
+    ("SelectorMap", CLASSICAL),
+    ("SlaMap", CLASSICAL),
+    ("SpecMap", CLASSICAL),
+    ("SplineMap", CLASSICAL),
+    ("Stc", REGION),
+    ("SwitchMap", CLASSICAL),
+    ("TimeMap", CLASSICAL),
+    ("UnitNormMap", CLASSICAL),
+    ("XphMap", CLASSICAL),
+];
+
+const CLASSICAL: &str = "its kernel tests for BAD_VALUE and writes it";
+const REGION: &str = "its bad points are written as BAD_VALUE by the shared Region transform";
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -72,11 +123,15 @@ fn squeezed(code: &str) -> String {
         .collect()
 }
 
-/// Every `impl Mapping for <Type>` block of `src`: the type's name and the
-/// block.
+/// Every `impl Mapping for <Type>` block of `src`, generic ones included: the
+/// type's name, without its parameters, and the block.
 fn mapping_impls(src: &str) -> Vec<(String, &str)> {
-    let head = "impl Mapping for ";
+    let head = "Mapping for ";
     src.match_indices(head)
+        .filter(|(at, _)| {
+            let line = &src[src[..*at].rfind('\n').map_or(0, |i| i + 1)..*at];
+            line == "impl " || (line.starts_with("impl<") && line.ends_with("> "))
+        })
         .map(|(at, _)| {
             let name = src[at + head.len()..]
                 .chars()
@@ -160,4 +215,23 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
     }
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
     assert!(overrides >= 16, "only {overrides} overrides found");
+}
+
+#[test]
+fn only_the_listed_classes_inherit_the_converting_default() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&root, &mut files);
+    let mut inherits = Vec::new();
+    for file in files {
+        let src = std::fs::read_to_string(&file).unwrap();
+        for (ty, imp) in mapping_impls(&src) {
+            if bodies(imp, "fn transform_into_nan(").is_empty() {
+                inherits.push(ty);
+            }
+        }
+    }
+    inherits.sort();
+    let listed: Vec<&str> = INHERITS_THE_DEFAULT.iter().map(|(ty, _)| *ty).collect();
+    assert_eq!(inherits, listed);
 }
