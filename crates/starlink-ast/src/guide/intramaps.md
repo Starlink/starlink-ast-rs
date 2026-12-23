@@ -77,7 +77,7 @@ impl IntraTransform for SqrTran {
         for coord in 0..input.ncoord() {
             let pairs = out.axis_mut(coord).iter_mut().zip(input.axis(coord));
             for (y, &x) in pairs {
-                *y = if x == BAD_VALUE {
+                *y = if x == BAD_VALUE || x.is_nan() {
                     BAD_VALUE
                 } else if forward {
                     // Forward transformation.
@@ -101,13 +101,14 @@ A pair of loops then accesses all the coordinate values.
 Note that it is legitimate to omit one or other of the forward/inverse transformations and simply not to implement it, if it will not be required.
 It is also permissible to require that the numbers of input and output coordinates be fixed (*e.g.* at 2), or to write the transformation so that it can handle arbitrary dimensionality, as here.
 
-Before using an incoming coordinate, the transformation must first check that it is not set to the value [`BAD_VALUE`](crate::constants::BAD_VALUE), which indicates missing data ([Handling Missing (Bad) Coordinate Values](crate::guide::mappings#handling-missing-bad-coordinate-values)).
-If it is, the same value is also assigned to any affected output coordinates.
+Before using an incoming coordinate, the transformation must first check that it is not set to the value [`BAD_VALUE`](crate::constants::BAD_VALUE), which indicates missing data ([Handling Missing (Bad) Coordinate Values](crate::guide::mappings#handling-missing-bad-coordinate-values)), or to a NaN, which indicates the same and reaches the transformation as it is.
+A comparison with a NaN is false, so a transformation that compares a coordinate without this check can give an ordinary number for a missing one.
+If the coordinate is missing, `BAD_VALUE` is assigned to any affected output coordinates.
 The value `BAD_VALUE` is also generated if any coordinates cannot be transformed.
 In this example, this can happen with the inverse transformation if negative values are encountered, so that the square root cannot be taken.
 
 A program that marks its missing data with NaN can ask for the points to be transformed that way throughout, with [`transform_into_nan`](crate::mappings::Mapping::transform_into_nan).
-Your transformation needs nothing more for that, as each `BAD_VALUE` it gives is set to NaN afterwards.
+A transformation that checks for NaN as above needs nothing more for that, as each `BAD_VALUE` it gives is set to NaN afterwards.
 If the time this takes matters, implement [`transform_nan`](crate::mappings::IntraTransform::transform_nan) as well, which is given NaN for a missing value and must write NaN, and never `BAD_VALUE`, where it has no result.
 
 There are very few restrictions on what a coordinate transformation may do.
@@ -172,7 +173,8 @@ use starlink_ast::mappings::IntraMap;
 #                  out: &mut PointsMut<'_>) -> AstResult<()> {
 #         for coord in 0..input.ncoord() {
 #             for (y, &x) in out.axis_mut(coord).iter_mut().zip(input.axis(coord)) {
-#                 *y = if x == BAD_VALUE { BAD_VALUE } else if forward { x * x }
+#                 *y = if x == BAD_VALUE || x.is_nan() { BAD_VALUE }
+#                      else if forward { x * x }
 #                      else if x < 0.0 { BAD_VALUE } else { x.sqrt() };
 #             }
 #         }
@@ -231,7 +233,7 @@ impl IntraTransform for Poly3Tran {
     ) -> AstResult<()> {
         // Forward transformation.
         for (y, &x) in out.axis_mut(0).iter_mut().zip(input.axis(0)) {
-            *y = if x == BAD_VALUE {
+            *y = if x == BAD_VALUE || x.is_nan() {
                 BAD_VALUE
             } else {
                 6.18 + x * (0.12 + x * (-0.003 + x * 0.0000101))

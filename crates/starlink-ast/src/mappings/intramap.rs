@@ -143,6 +143,7 @@ pub trait IntraTransform: Send + Sync {
     /// The default calls `transform` and then sets each `BAD_VALUE` it wrote
     /// to NaN, so a transformation needs a method of its own only to save the
     /// time that takes.
+    /// It gives `transform` the input as it is, with NaN for a bad value.
     ///
     /// Such a method is trusted.
     /// A bad input value is always a NaN, and a bad output value must be

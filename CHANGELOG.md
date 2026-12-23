@@ -188,7 +188,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   `Mapping::tran_grid` and `Mapping::quad_approx` keep an infinite transformed position, as the C library does, where they made it bad; resampling and rebinning still make it bad.
   An IntraMap gives `BAD_VALUE` for a NaN its transformation gives, as every other Mapping does.
 - `starlink-ast`: a MathMap takes a NaN that one of its operations gives, such as the difference of two infinities, as a bad value in the operations that follow, as in the C library with its `isbad` corrected: `isbad(x - x)` is 1 for an infinite `x`, where it was 0, and `(x - x) == 0` is bad, where it was 0.
-  A NaN coordinate was already bad, and results for finite coordinates do not change.
+  A NaN coordinate was already bad, and results for finite coordinates change only where `dim` overflows, which gives an infinity.
 - `starlink-ast`: simplifying a TranMap records on its component Mappings that they have been simplified, as the C library does, also when the TranMap does not reduce, so its Native dump carries the C library's `IsSimp` cards; a TranMap merge decides whether a component reduced as the C library does, by whether simplifying it gave a new Mapping.
 - `starlink-ast`: `ZoomMap::new` and `ZoomMap::set_zoom` report a zoom factor of zero with the C library's messages, as does a YamlChan writing a one-axis WinMap whose scale is zero.
 - `starlink-ast`: a WcsMap no longer passes a NaN input on an axis it does not project, or on any axis of a WcsMap with no projection, through to its output; it gives `BAD_VALUE`.
@@ -252,7 +252,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   For a Region, MinOrder now changes only the time taken; a Region whose boundary cannot be traced by a mesh, and a pixel mask given to `Moc::add_pixel_mask`, are still searched by testing nine points in each cell.
 - `starlink-ast`: `FrameSet::transform_into_nan` carries NaN through the Mappings between the FrameSet's Frames rather than converting the result of `transform_into`, which makes it 4 to 9% faster for the FrameSets of FITS headers with a sky projection, and about twice as fast for a linear one.
 - `starlink-ast`: `transform_into_nan` of a TimeMap, SpecMap, SlaMap, CmpFrame and Plot3D writes NaN as it goes, rather than converting the result of `transform_into`: more than twice as fast for a TimeMap that changes epochs, and up to 30% faster for other time and spectral conversions over many points.
-  Results are the same.
+  Results are the same, except that a number that arithmetic makes exactly `-f64::MAX`, the value of `BAD_VALUE`, can stay a number where it was made NaN; this applies to the other classes below too.
 - `starlink-ast`: transforming points through a Region no longer copies them twice on the way, so `transform_into` is up to 20% faster for a simple shape, and `transform_into_nan`, which now writes NaN as it goes, a little more.
 - `starlink-ast`: `transform_into_nan` of a LutMap, UnitNormMap, XphMap, DssMap, SplineMap, RateMap, SwitchMap and SelectorMap writes NaN as it goes, which makes it up to 35% faster, and a SwitchMap transforms large numbers of points in about half the time through either method.
 - `starlink-ast`: a MathMap transforms points without copying its input, which makes it about 10% faster for a single point, and its `transform_into_nan` writes NaN as it goes, which makes that about 20% faster for a single point and 10% for many.
@@ -263,7 +263,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
-- `starlink-ast`: a 3-dimensional SpecMap gives a bad value for a right ascension or declination given as NaN, where its output held the NaN, and a negated NullRegion for any coordinate given as NaN.
+- `starlink-ast`: a 3-dimensional SpecMap gives a bad value for a right ascension or declination given as NaN, where its output held the NaN, as do a negated NullRegion for any coordinate given as NaN and a Region that does not test every coordinate, such as an STC region with bounds only in time and frequency, for a NaN in one it does not test.
 - `starlink-ast`: a `FitsChan` read of a header whose longitude axis has a non-zero `PVi_0`, which gives the CRVAL values to the point with native coordinates `PVi_1` and `PVi_2`, puts that point at CRPIX, as the C library does; the shift of origin was left out, so every position was wrong, by 50 degrees for an SFL projection with a native latitude of 50.
 - `starlink-ast`: a `FitsChan` read uses `PVi_3` and `PVi_4` of the longitude axis in preference to `LONPOLE` and `LATPOLE`, as the C library does; it ignored them, so a header giving the pole only in those parameters had wrong positions, and one whose pole does not exist was read where the C library refuses it with `ErrorCode::Bdfts`.
 - `starlink-ast`: a `FitsChan` write as FITS-WCS works out CRPIX, CDELT and the PC matrix from the pole it writes, not the one in the WcsMap's own projection parameters, and simplifies a Mapping before it looks for the axes that feed each output, as the C library does; the values written for a quad-cube CSC projection differed from the C library's, and a FrameSet with a TPN projection that has no inverse was not written.

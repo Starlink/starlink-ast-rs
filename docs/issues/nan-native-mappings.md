@@ -155,7 +155,7 @@ Those tests look for overflow and miss some operations that are invalid on infin
 | `x - x`, `x * 0`, `x / x`, `sin(x)` | NaN, so `isbad` of it was 0 and `(x - x) == 0` was 0 rather than bad |
 
 `mathmap.c` now takes a NaN as bad, whether it is an input or made by an expression, in the tests its operators make of their arguments, in `isbad`, and in the value it returns.
-That is what the documentation said, results for finite inputs do not change, and an infinity stays a good value.
+That is what the documentation said, results for finite inputs change only where `dim` overflows to an infinity, and an infinity stays a good value.
 
 The port follows the C, on both paths.
 Its evaluator takes `BAD_VALUE` or NaN as bad whichever path it runs for, and the copy of its results to the output, which it made already, writes the path's own.

@@ -4014,7 +4014,8 @@ The `astMathMap` documentation says that a numerical error gives `<bad>`, but th
 An operation that has no value for an infinity (`x - x`, `x*0`, `x/x`, `sin(x)`) left a NaN, which the operators after it used as a number, as they did a NaN given as a coordinate: for an infinite `x`, `isbad(x - x)` was 0, `(x - x) == 0` was 0 and `(x - x) || 0` was 1.
 
 Fixed on the reference branch `u/timj/mathmap-nan`, not yet upstream: every test of an argument takes a NaN as bad, as does `isbad`, and a NaN left in the result of an expression is returned as `AST__BAD`.
-Results for finite coordinates do not change, and an infinity is still a good value.
+Results for finite coordinates change only where `dim`, which does not trap an overflow, gives an infinity: `dim(x, -x) - dim(x, -x)` at 1e308 was NaN and is now bad.
+An infinity is still a good value.
 
 **Rust behavior:** the port does what the fixed C does (`test_mathmap_nan_oracle.rs`, `crates/starlink-ast/tests/mathmap_nan_oracle/cases.rs`).
 
