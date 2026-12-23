@@ -50,7 +50,7 @@ use crate::fitschan::FitsChan;
 use crate::frames::{
     AxisKind, DynFrame, Frame, FrameSet, SkyFrame, SkySystem, simplify_frame_via_mapping,
 };
-use crate::mappings::helpers::is_bad;
+use crate::mappings::helpers::{Checked, Propagate, is_bad};
 use crate::mappings::xphmap::HPXTOL;
 use crate::mappings::{
     CmpMap, Composition, DynMapping, Mapping, MatrixMap, ShiftMap, UnitMap, ViaSimplify, WcsMap,
@@ -4996,21 +4996,17 @@ impl Mapping for Moc {
         // A Region's forward and inverse transforms are identical.
     }
 
-    fn transform(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
-        crate::mappings::validate_transform(self, pts, forward, None)?;
-        super::data::region_transform(self, pts)
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        super::data::region_transform::<Checked>(self, pts, forward, out)
     }
 
-    fn transform_into(
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let result = self.transform(&PointSet::from_points(&pts), forward)?;
-        out.copy_from(&result.as_points());
-        Ok(())
+        super::data::region_transform::<Propagate>(self, pts, forward, out)
     }
 
     // A Moc inherits region.c `Simplify`, which simplifies the FrameSet and

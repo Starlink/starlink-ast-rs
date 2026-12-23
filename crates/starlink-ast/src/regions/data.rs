@@ -11,10 +11,10 @@
 use std::cell::RefCell;
 
 use crate::constants::BAD_VALUE;
-use crate::coords::PointSet;
+use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{DynFrame, Frame, FrameRef, FrameSet, SkyFrame};
-use crate::mappings::helpers::is_bad;
+use crate::mappings::helpers::{BadRule, is_bad};
 use crate::mappings::{Mapping, UnitMap};
 
 use super::DynRegion;
@@ -780,45 +780,52 @@ where
     set_region_frame_attr(region, &FrameSetting::new(None, &apply))
 }
 
-/// Shared implementation of `Mapping::transform` for all Regions.
+/// The transformation of every Region but a NullRegion, under the bad-value
+/// rule `R`: [`Checked`](crate::mappings::helpers::Checked) for
+/// `Mapping::transform_into`, and
+/// [`Propagate`](crate::mappings::helpers::Propagate) for
+/// `Mapping::transform_into_nan`.
 ///
 /// Points inside the region pass through unchanged; points outside are
-/// set to [`BAD_VALUE`]. The negation flag is respected. Points with
-/// any BAD input coordinate always produce BAD output.
+/// bad. The negation flag is respected. Points with any bad input
+/// coordinate always produce bad output.
 ///
 /// The forward and inverse transformations are identical, as every C
 /// Region class says of its `Transform`: interior points pass through and
-/// exterior points become BAD in either direction.
+/// exterior points become bad in either direction.
 ///
 /// Uses the batch `reg_base_inside` predicate for efficient processing of
 /// large point sets (tens of thousands of points at a time).
-pub(crate) fn region_transform<R: RegionGeometry>(
-    region: &R,
-    pts: &PointSet,
-) -> AstResult<PointSet> {
+pub(crate) fn region_transform<R: BadRule>(
+    region: &(impl RegionGeometry + Mapping),
+    pts: Points<'_>,
+    forward: bool,
+    mut out: PointsMut<'_>,
+) -> AstResult<()> {
+    crate::mappings::validate_transform_into(region, &pts, forward, Some(&out))?;
     let npoint = pts.npoint();
-    let ncoord = pts.ncoord();
 
-    // Batch-test all points for membership.
-    let data = region.region_data();
-
-    // Transform input points from current frame to base frame for testing.
-    // The region's frameset maps base→current (forward), so we need inverse.
-    let base_pts = data.frameset.transform(pts, false)?;
-
+    // Transform the points from the current Frame to the base Frame, which is
+    // the inverse of the Region's FrameSet, to test them there. The test
+    // knows `BAD_VALUE`, and only it sees these positions, so they are the
+    // classical ones under either rule.
+    let frameset = &region.region_data().frameset;
+    let mut base_pts = PointSet::zeros(npoint, Mapping::nin(frameset));
+    Mapping::transform_into(frameset, pts.clone(), false, base_pts.as_points_mut())?;
     let inside = region_base_mask(region, &base_pts)?;
 
-    // Build output: passthrough for inside, BAD for outside.
-    let mut out = PointSet::zeros(npoint, ncoord);
-    for j in 0..ncoord {
-        for ((dst, &src), &effective_inside) in
-            out.axis_mut(j).iter_mut().zip(pts.axis(j)).zip(&inside)
+    for j in 0..pts.ncoord() {
+        for ((dst, &src), &inside) in out.axis_mut(j)[..npoint]
+            .iter_mut()
+            .zip(pts.axis(j))
+            .zip(&inside)
         {
-            *dst = if effective_inside { src } else { BAD_VALUE };
+            // The test does not see a coordinate that the FrameSet drops.
+            let good = inside && !(R::CHECKS && src.is_nan());
+            *dst = if good { src } else { R::BAD };
         }
     }
-
-    Ok(out)
+    Ok(())
 }
 
 /// Which base-Frame points lie in the Region, allowing for Negated: the

@@ -17,7 +17,9 @@ use crate::constants::BAD_VALUE;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{AxisKind, DynFrame, Frame, FrameRef, FrameSet, simplify_frame_via_mapping};
-use crate::mappings::helpers::{ast_equals as helper_ast_equals, is_bad, point_has_bad};
+use crate::mappings::helpers::{
+    Checked, Propagate, ast_equals as helper_ast_equals, is_bad, point_has_bad,
+};
 use crate::mappings::{DynMapping, Mapping, UnitMap, ViaSimplify};
 
 use super::data::{RegionData, RegionGeometry};
@@ -1282,8 +1284,8 @@ impl Region for Interval {
         // Points are on the boundary iff inside both the large Interval and
         // the negated small Interval: chain the two forward transforms; a point
         // is on the boundary iff the result has no BAD (interval.c:2799-2855).
-        let ps1 = super::data::region_transform(&large_int, pts)?;
-        let ps2 = super::data::region_transform(&small_int, &ps1)?;
+        let ps1 = Mapping::transform(&large_int, pts, true)?;
+        let ps2 = Mapping::transform(&small_int, &ps1, true)?;
         let mask: Vec<bool> = (0..ps2.npoint())
             .map(|j| !ps2.point(j).iter().any(|&v| is_bad(v)))
             .collect();
@@ -1952,21 +1954,17 @@ impl Mapping for Interval {
         // is direction-independent), so inverting has no effect on behavior.
     }
 
-    fn transform(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
-        crate::mappings::validate_transform(self, pts, forward, None)?;
-        super::data::region_transform(self, pts)
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        super::data::region_transform::<Checked>(self, pts, forward, out)
     }
 
-    fn transform_into(
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let result = self.transform(&PointSet::from_points(&pts), forward)?;
-        out.copy_from(&result.as_points());
-        Ok(())
+        super::data::region_transform::<Propagate>(self, pts, forward, out)
     }
 
     fn simplified(&self, _gate: ViaSimplify) -> AstResult<(DynMapping, bool)> {
