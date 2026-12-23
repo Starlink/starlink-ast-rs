@@ -14,6 +14,9 @@ It records where the guide in `starlink_ast::guide` came from, so that a later c
 - Between `bd21b6d2` and `9b7bba62` `sun_master.tex` did not change.
 - Between `9b7bba62` and `25a8d20c` `sun_master.tex` did not change.
 - Between `25a8d20c` and `f0b825e2` `sun_master.tex` did not change.
+- Between `f0b825e2` and `7e348462` `sun_master.tex` did not change.
+- Between `7e348462` and `68ece4ad` the only change to `sun_master.tex` was a new subsubsection, Strings Returned by AST Functions, in the section AST Objects within Multi-threaded Applications.
+  It says that a returned string belongs to the calling thread and is freed when that thread exits, which has no counterpart here, since a returned `String` belongs to the caller.
 - Only the C edition is ported: text inside `f+` … `f-` blocks is the Fortran edition's and is ignored, as `selectfc` does.
 - The section Reading and writing ASDF WCS descriptions (YamlChan) at the end of `guide::channels` has no counterpart in `sun_master.tex`, which does not describe the class beyond its reference entry; it is written for the Rust API and so has no row below.
 
@@ -23,7 +26,7 @@ On an upstream sync, `git -C reference/starlink-ast diff 6691f492..<new pin> -- 
 It was generated with:
 
 ```shell
-perl -ne 'BEGIN{$s=1} if(/^[fc]\+ *$/){$s=/^c\+/?1:0; next} if(/^[fc]- *$/){$s=1; next} if($s && $.>=97 && $.<=18621 && /^\s*\\(sub)?section\*?\{(.*)\}\s*$/){my($l,$t)=($1?"2":"1",$2); $t=~s/\\x?label\{[^}]*\}//g; $t=~s/\\ldots/.../g; $t=~s/\\_/_/g; $t=~s/``|'"''"'/"/g; $t=~s/---/ — /g; print "$.\t$l\t$t\n"}' \
+perl -ne 'BEGIN{$s=1} if(/^[fc]\+ *$/){$s=/^c\+/?1:0; next} if(/^[fc]- *$/){$s=1; next} if($s && $.>=97 && $.<=18631 && /^\s*\\(sub)?section\*?\{(.*)\}\s*$/){my($l,$t)=($1?"2":"1",$2); $t=~s/\\x?label\{[^}]*\}//g; $t=~s/\\ldots/.../g; $t=~s/\\_/_/g; $t=~s/``|'"''"'/"/g; $t=~s/---/ — /g; print "$.\t$l\t$t\n"}' \
     reference/starlink-ast/sun_master.tex > crates/starlink-ast/src/guide/sections.tsv
 ```
 
@@ -97,182 +100,182 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 3609 | &nbsp;&nbsp;AST Pointer Contexts — Begin and End | dropped: C pointer contexts; Rust objects are dropped by their owner |
 | 3723 | &nbsp;&nbsp;Exporting, Importing and Exempting AST Pointers | dropped: C pointer contexts; Rust objects are dropped by their owner |
 | 3832 | &nbsp;&nbsp;AST Objects within Multi-threaded Applications | guide::objects#ast-objects-within-multi-threaded-applications |
-| 3913 | &nbsp;&nbsp;Copying Objects | guide::objects#copying-objects |
-| 3973 | &nbsp;&nbsp;C Pointer Types | dropped: C pointer types |
-| 4090 | &nbsp;&nbsp;Error Detection | guide::objects#error-detection |
-| 4350 | &nbsp;&nbsp;Sharing the Error Status | dropped: C global error status; errors are returned values |
-| 4387 | Inter-Relating Coordinate Systems (Mappings) | guide::mappings |
-| 4402 | &nbsp;&nbsp;The Mapping Class | guide::mappings#the-mapping-class |
-| 4454 | &nbsp;&nbsp;The Mapping Model | guide::mappings#the-mapping-model |
-| 4463 | &nbsp;&nbsp;Changing Attributes of a Mapping | guide::mappings#changing-attributes-of-a-mapping |
-| 4486 | &nbsp;&nbsp;Input and Output Coordinate Numbers | guide::mappings#input-and-output-coordinate-numbers |
-| 4543 | &nbsp;&nbsp;Forward and Inverse Transformations | guide::mappings#forward-and-inverse-transformations |
-| 4565 | &nbsp;&nbsp;Inverting Mappings | guide::mappings#inverting-mappings |
-| 4629 | &nbsp;&nbsp;Finding the Rate of Change of a Mapping Output | guide::mappings#finding-the-rate-of-change-of-a-mapping-output |
-| 4644 | &nbsp;&nbsp;Reporting Coordinate Transformations | guide::mappings#reporting-coordinate-transformations |
-| 4679 | &nbsp;&nbsp;Handling Missing (Bad) Coordinate Values | guide::mappings#handling-missing-bad-coordinate-values |
-| 4768 | &nbsp;&nbsp;Example — the UnitMap | guide::mappings#example--the-unitmap |
-| 4817 | &nbsp;&nbsp;Example — the PermMap | guide::mappings#example--the-permmap |
-| 5055 | Compound Mappings (CmpMaps) | guide::cmpmaps |
-| 5066 | &nbsp;&nbsp;Combining Mappings in Series | guide::cmpmaps#combining-mappings-in-series |
-| 5161 | &nbsp;&nbsp;Combining Mappings in Parallel | guide::cmpmaps#combining-mappings-in-parallel |
-| 5217 | &nbsp;&nbsp;The Component Mappings | guide::cmpmaps#the-component-mappings |
-| 5260 | &nbsp;&nbsp;Creating More Complex Mappings | guide::cmpmaps#creating-more-complex-mappings |
-| 5318 | &nbsp;&nbsp;Example — Transforming Between Two Calibrated Images | guide::cmpmaps#example--transforming-between-two-calibrated-images |
-| 5390 | &nbsp;&nbsp;Over-Complex Compound Mappings | guide::cmpmaps#over-complex-compound-mappings |
-| 5438 | &nbsp;&nbsp;Simplifying Compound Mappings | guide::cmpmaps#simplifying-compound-mappings |
-| 5565 | Representing Coordinate Systems (Frames) | guide::frames |
-| 5581 | &nbsp;&nbsp;The Frame Model | guide::frames#the-frame-model |
-| 5602 | &nbsp;&nbsp;Creating a Frame | guide::frames#creating-a-frame |
-| 5642 | &nbsp;&nbsp;Using a Frame as a Mapping | guide::frames#using-a-frame-as-a-mapping |
-| 5708 | &nbsp;&nbsp;Frame Axis Attributes | guide::frames#frame-axis-attributes |
-| 5834 | &nbsp;&nbsp;Frame Attributes | guide::frames#frame-attributes |
-| 5935 | &nbsp;&nbsp;Formatting Axis Values | guide::frames#formatting-axis-values |
-| 6084 | &nbsp;&nbsp;Normalising Frame Coordinates | guide::frames#normalizing-frame-coordinates |
-| 6178 | &nbsp;&nbsp;Reading Formatted Axis Values | guide::frames#reading-formatted-axis-values |
-| 6610 | &nbsp;&nbsp;Permuting Frame Axes | guide::frames#permuting-frame-axes |
-| 6665 | &nbsp;&nbsp;Selecting Frame Axes | guide::frames#selecting-frame-axes |
-| 6806 | &nbsp;&nbsp;Calculating Distances, Angles and Offsets | guide::frames#calculating-distances-angles-and-offsets |
-| 7048 | &nbsp;&nbsp;The Domain Attribute | guide::frames#the-domain-attribute |
-| 7186 | &nbsp;&nbsp;Conventions for Domain Names | guide::frames#conventions-for-domain-names |
-| 7280 | &nbsp;&nbsp;The Unit Attribute | guide::frames#the-unit-attribute |
-| 7589 | Celestial Coordinate Systems (SkyFrames) | guide::skyframes |
-| 7597 | &nbsp;&nbsp;The SkyFrame Model | guide::skyframes#the-skyframe-model |
-| 7640 | &nbsp;&nbsp;Creating a SkyFrame | guide::skyframes#creating-a-skyframe |
-| 7676 | &nbsp;&nbsp;Specifying a Particular Celestial Coordinate System | guide::skyframes#specifying-a-particular-celestial-coordinate-system |
-| 7720 | &nbsp;&nbsp;Attributes which Qualify Celestial Coordinate Systems | guide::skyframes#attributes-which-qualify-celestial-coordinate-systems |
-| 7816 | &nbsp;&nbsp;Using Default SkyFrame Attributes | guide::skyframes#using-default-skyframe-attributes |
-| 7912 | &nbsp;&nbsp;Formatting Celestial Coordinates | guide::skyframes#formatting-celestial-coordinates |
-| 8023 | &nbsp;&nbsp;Reading Formatted Celestial Coordinates | guide::skyframes#reading-formatted-celestial-coordinates |
-| 8255 | &nbsp;&nbsp;Representing Offsets from a Specified Sky Position | guide::skyframes#representing-offsets-from-a-specified-sky-position |
-| 8283 | Spectral Coordinate Systems (SpecFrames) | guide::specframes |
-| 8290 | &nbsp;&nbsp;The SpecFrame Model | guide::specframes#the-specframe-model |
-| 8305 | &nbsp;&nbsp;Creating a SpecFrame | guide::specframes#creating-a-specframe |
-| 8342 | &nbsp;&nbsp;Specifying a Particular Spectral Coordinate System | guide::specframes#specifying-a-particular-spectral-coordinate-system |
-| 8374 | &nbsp;&nbsp;Attributes which Qualify Spectral Coordinate Systems | guide::specframes#attributes-which-qualify-spectral-coordinate-systems |
-| 8451 | &nbsp;&nbsp;Using Default SpecFrame Attributes | guide::specframes#using-default-specframe-attributes |
-| 8576 | &nbsp;&nbsp;Creating Spectral Cubes | guide::specframes#creating-spectral-cubes |
-| 8651 | &nbsp;&nbsp;Handling Dual-Sideband Spectra | guide::specframes#handling-dual-sideband-spectra |
-| 9095 | Time Systems (TimeFrames) | guide::timeframes |
-| 9101 | &nbsp;&nbsp;The TimeFrame Model | guide::timeframes#the-timeframe-model |
-| 9121 | &nbsp;&nbsp;Creating a TimeFrame | guide::timeframes#creating-a-timeframe |
-| 9157 | &nbsp;&nbsp;Specifying a Particular Time System | guide::timeframes#specifying-a-particular-time-system |
-| 9191 | &nbsp;&nbsp;Attributes which Qualify Time Coordinate Systems | guide::timeframes#attributes-which-qualify-time-coordinate-systems |
-| 9246 | Compound Frames (CmpFrames) | guide::cmpframes |
-| 9260 | &nbsp;&nbsp;Creating a CmpFrame | guide::cmpframes#creating-a-cmpframe |
-| 9328 | &nbsp;&nbsp;The Attributes of a CmpFrame | guide::cmpframes#the-attributes-of-a-cmpframe |
-| 9385 | An Introduction to Coordinate System Conversions | guide::conversions |
-| 9395 | &nbsp;&nbsp;Converting between Celestial Coordinate Systems | guide::conversions#converting-between-celestial-coordinate-systems |
-| 9706 | &nbsp;&nbsp;Converting between Spectral Coordinate Systems | guide::conversions#converting-between-spectral-coordinate-systems |
-| 9882 | &nbsp;&nbsp;Converting between Time Coordinate Systems | guide::conversions#converting-between-time-coordinate-systems |
-| 9887 | &nbsp;&nbsp;Handling SkyFrame Axis Permutations | guide::conversions#handling-skyframe-axis-permutations |
-| 9991 | &nbsp;&nbsp;Converting Between Frames | guide::conversions#converting-between-frames |
-| 10125 | &nbsp;&nbsp;The Choice of Alignment System | guide::conversions#the-choice-of-alignment-system |
-| 10182 | Coordinate System Networks (FrameSets) | guide::framesets |
-| 10233 | &nbsp;&nbsp;The FrameSet Model | guide::framesets#the-frameset-model |
-| 10268 | &nbsp;&nbsp;Creating a FrameSet | guide::framesets#creating-a-frameset |
-| 10329 | &nbsp;&nbsp;Adding New Frames to a FrameSet | guide::framesets#adding-new-frames-to-a-frameset |
-| 10481 | &nbsp;&nbsp;The Base and Current Frames | guide::framesets#the-base-and-current-frames |
-| 10537 | &nbsp;&nbsp;Referring to the Base and Current Frames | guide::framesets#referring-to-the-base-and-current-frames |
-| 10592 | &nbsp;&nbsp;Using a FrameSet as a Mapping | guide::framesets#using-a-frameset-as-a-mapping |
-| 10672 | &nbsp;&nbsp;Extracting a Mapping from a FrameSet | guide::framesets#extracting-a-mapping-from-a-frameset |
-| 10750 | &nbsp;&nbsp;Using a FrameSet as a Frame | guide::framesets#using-a-frameset-as-a-frame |
-| 10818 | &nbsp;&nbsp;Extracting a Frame from a FrameSet | guide::framesets#extracting-a-frame-from-a-frameset |
-| 10853 | &nbsp;&nbsp;Removing a Frame from a FrameSet | guide::framesets#removing-a-frame-from-a-frameset |
-| 10914 | Higher Level Operations on FrameSets | guide::frameset_ops |
-| 10917 | &nbsp;&nbsp;Creating FrameSets with astConvert | guide::frameset_ops#creating-framesets-by-conversion |
-| 11067 | &nbsp;&nbsp;Converting between FrameSet Coordinate Systems | guide::frameset_ops#converting-between-frameset-coordinate-systems |
-| 11293 | &nbsp;&nbsp;Example — Registering Two Images | guide::frameset_ops#example--registering-two-images |
-| 11474 | &nbsp;&nbsp;Re-Defining a FrameSet Coordinate System | guide::frameset_ops#re-defining-a-frameset-coordinate-system |
-| 11578 | &nbsp;&nbsp;Example — Binning an Image | guide::frameset_ops#example--binning-an-image |
-| 11689 | &nbsp;&nbsp;Maintaining the Integrity of FrameSets | guide::frameset_ops#maintaining-the-integrity-of-framesets |
-| 11897 | &nbsp;&nbsp;Merging FrameSets | guide::frameset_ops#merging-framesets |
-| 12012 | Saving and Restoring Objects (Channels) | guide::channels |
-| 12035 | &nbsp;&nbsp;The Channel Model | guide::channels#the-channel-model |
-| 12072 | &nbsp;&nbsp;Creating a Channel | guide::channels#creating-a-channel |
-| 12145 | &nbsp;&nbsp;Writing Objects to a Channel | guide::channels#writing-objects-to-a-channel |
-| 12205 | &nbsp;&nbsp;Reading Objects from a Channel | guide::channels#reading-objects-from-a-channel |
-| 12264 | &nbsp;&nbsp;Saving and Restoring Multiple Objects | guide::channels#saving-and-restoring-multiple-objects |
-| 12293 | &nbsp;&nbsp;Validating Input | guide::channels#validating-input |
-| 12356 | &nbsp;&nbsp;Storing an ID String with an Object | guide::channels#storing-an-id-string-with-an-object |
-| 12424 | &nbsp;&nbsp;The Textual Output Format | guide::channels#the-textual-output-format |
-| 12566 | &nbsp;&nbsp;Controlling the Amount of Output | guide::channels#controlling-the-amount-of-output |
-| 12710 | &nbsp;&nbsp;Controlling Commenting | guide::channels#controlling-commenting |
-| 12755 | &nbsp;&nbsp;Editing Textual Output | guide::channels#editing-textual-output |
-| 12817 | &nbsp;&nbsp;Mixing Objects with other Text | guide::channels#mixing-objects-with-other-text |
-| 12896 | &nbsp;&nbsp;Reading Objects from Files | guide::channels#reading-objects-from-files |
-| 13076 | &nbsp;&nbsp;Writing Objects to Files | guide::channels#writing-objects-to-files |
-| 13239 | &nbsp;&nbsp;Reading and Writing Objects to other Places | guide::channels#reading-and-writing-objects-to-other-places |
-| 13269 | Storing AST Objects in FITS Headers (FitsChans) | guide::fitschans |
-| 13298 | &nbsp;&nbsp;The Native FITS Encoding | guide::fitschans#the-native-fits-encoding |
-| 13325 | &nbsp;&nbsp;The FitsChan Model | guide::fitschans#the-fitschan-model |
-| 13465 | &nbsp;&nbsp;Creating a FitsChan | guide::fitschans#creating-a-fitschan |
-| 13521 | &nbsp;&nbsp;Addressing Cards in a FitsChan | guide::fitschans#addressing-cards-in-a-fitschan |
-| 13638 | &nbsp;&nbsp;Writing Native Objects to a FitsChan | guide::fitschans#writing-native-objects-to-a-fitschan |
-| 13732 | &nbsp;&nbsp;Extracting Individual Cards from a FitsChan | guide::fitschans#extracting-individual-cards-from-a-fitschan |
-| 13815 | &nbsp;&nbsp;The Native FitsChan Output Format | guide::fitschans#the-native-fitschan-output-format |
-| 13910 | &nbsp;&nbsp;Adding Individual Cards to a FitsChan | guide::fitschans#adding-individual-cards-to-a-fitschan |
-| 14011 | &nbsp;&nbsp;Adding Concatenated Cards to a FitsChan | guide::fitschans#adding-concatenated-cards-to-a-fitschan |
-| 14064 | &nbsp;&nbsp;Reading Native Objects From a FitsChan | guide::fitschans#reading-native-objects-from-a-fitschan |
-| 14156 | &nbsp;&nbsp;Saving and Restoring Multiple Objects in a FitsChan | guide::fitschans#saving-and-restoring-multiple-objects-in-a-fitschan |
-| 14176 | &nbsp;&nbsp;Mixing Native Objects with Other FITS Cards | guide::fitschans#mixing-native-objects-with-other-fits-cards |
-| 14196 | &nbsp;&nbsp;Finding and Changing Cards in a FitsChan | guide::fitschans#finding-and-changing-cards-in-a-fitschan |
-| 14359 | &nbsp;&nbsp;Source and Sink Functions for FitsChans | guide::fitschans#sources-and-sinks-for-fitschans |
-| 14475 | Using Foreign FITS Encodings | guide::foreign_fits |
-| 14490 | &nbsp;&nbsp;The Foreign FITS Encodings | guide::foreign_fits#the-foreign-fits-encodings |
-| 14575 | &nbsp;&nbsp;Limitations of Foreign Encodings | guide::foreign_fits#limitations-of-foreign-encodings |
-| 14634 | &nbsp;&nbsp;Identifying Foreign Encodings on Input | guide::foreign_fits#identifying-foreign-encodings-on-input |
-| 14792 | &nbsp;&nbsp;Reading Foreign WCS Information from a FITS Header | guide::foreign_fits#reading-foreign-wcs-information-from-a-fits-header |
-| 14945 | &nbsp;&nbsp;Removing WCS Information from FITS Headers — the Destructive Read | guide::foreign_fits#removing-wcs-information-from-fits-headers--the-destructive-read |
-| 15059 | &nbsp;&nbsp;Propagating WCS Information through Data Processing Steps | guide::foreign_fits#propagating-wcs-information-through-data-processing-steps |
-| 15104 | &nbsp;&nbsp;Writing Foreign WCS Information to a FITS Header | guide::foreign_fits#writing-foreign-wcs-information-to-a-fits-header |
-| 15289 | Storing AST Objects as XML (XmlChan) | guide::channels#storing-ast-objects-as-xml-xmlchan |
-| 15402 | &nbsp;&nbsp;Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions | guide::channels#reading-ivoa-space-time-coordinates-xml-stc-x-descriptions |
-| 15424 | Reading and writing STC-S descriptions (StcsChans) | guide::channels#reading-and-writing-stc-s-descriptions-stcschans |
-| 15438 | Creating Your Own Private Mappings (IntraMaps) | guide::intramaps |
-| 15440 | &nbsp;&nbsp;The Need for Extensibility | guide::intramaps#the-need-for-extensibility |
-| 15467 | &nbsp;&nbsp;The IntraMap Model | guide::intramaps#the-intramap-model |
-| 15497 | &nbsp;&nbsp;Limitations of IntraMaps | guide::intramaps#limitations-of-intramaps |
-| 15571 | &nbsp;&nbsp;Writing a Transformation Function | guide::intramaps#writing-a-transformation |
-| 15773 | &nbsp;&nbsp;Registering a Transformation Function | merged into guide::intramaps#writing-a-transformation |
-| 15937 | &nbsp;&nbsp;Creating an IntraMap | guide::intramaps#creating-an-intramap |
-| 16032 | &nbsp;&nbsp;Restricted Implementations of Transformation Functions | guide::intramaps#restricted-implementations-of-transformations |
-| 16149 | &nbsp;&nbsp;Variable Numbers of Coordinates | guide::intramaps#variable-numbers-of-coordinates |
-| 16263 | &nbsp;&nbsp;Adapting a Transformation Function to Individual IntraMaps | guide::intramaps#adapting-a-transformation-to-individual-intramaps |
-| 16351 | &nbsp;&nbsp;Simplifying IntraMaps | guide::intramaps#simplifying-intramaps |
-| 16598 | &nbsp;&nbsp;Writing and Reading IntraMaps | guide::intramaps#writing-and-reading-intramaps |
-| 16674 | &nbsp;&nbsp;Managing Transformation Functions in Libraries | guide::intramaps#managing-transformations-in-libraries |
-| 16797 | Producing Graphical Output (Plots) | guide::plots |
-| 16805 | &nbsp;&nbsp;The Plot Model | guide::plots#the-plot-model |
-| 16848 | &nbsp;&nbsp;Plotting Symbols | guide::plots#plotting-symbols |
-| 16911 | &nbsp;&nbsp;Plotting Geodesic Curves | guide::plots#plotting-geodesic-curves |
-| 17030 | &nbsp;&nbsp;Plotting Curves Parallel to Axes | guide::plots#plotting-curves-parallel-to-axes |
-| 17098 | &nbsp;&nbsp;Plotting Generalized Curves | guide::plots#plotting-generalized-curves |
-| 17134 | &nbsp;&nbsp;Clipping | guide::plots#clipping |
-| 17210 | &nbsp;&nbsp;Using a Plot as a Mapping | guide::plots#using-a-plot-as-a-mapping |
-| 17265 | &nbsp;&nbsp;Using a Plot as a Frame | guide::plots#using-a-plot-as-a-frame |
-| 17293 | &nbsp;&nbsp;Regions of Valid Physical Coordinates | guide::plots#regions-of-valid-physical-coordinates |
-| 17317 | &nbsp;&nbsp;Plotting Borders | guide::plots#plotting-borders |
-| 17389 | &nbsp;&nbsp;Plotting Text | guide::plots#plotting-text |
-| 17466 | &nbsp;&nbsp;Plotting a Grid | guide::plots#plotting-a-grid |
-| 17507 | &nbsp;&nbsp;Controlling the Appearance of Sub-strings | guide::plots#controlling-the-appearance-of-sub-strings |
-| 17547 | &nbsp;&nbsp;Producing Logarithmic Axes | guide::plots#producing-logarithmic-axes |
-| 17596 | &nbsp;&nbsp;Choosing a Graphics Package | guide::plots#choosing-a-graphics-package |
-| 17652 | Compiling and Linking Software that Uses AST | guide::cargo |
-| 17663 | &nbsp;&nbsp;Accessing the "ast.h" Header File | dropped: C build mechanics; see guide::cargo |
-| 17750 | &nbsp;&nbsp;Linking with AST Facilities | dropped: C build mechanics; see guide::cargo |
-| 17827 | &nbsp;&nbsp;Building ADAM Applications that Use AST | dropped: C build mechanics; see guide::cargo |
-| 17868 | The AST Class Hierarchy | dropped: reference material generated by rustdoc |
-| 17944 | AST Function Descriptions | dropped: reference material generated by rustdoc |
-| 17957 | AST Attribute Descriptions | dropped: reference material generated by rustdoc |
-| 17968 | AST Class Descriptions | dropped: reference material generated by rustdoc |
-| 17979 | UNIX Command Descriptions | dropped: reference material generated by rustdoc |
-| 17996 | AST Memory Management and Utility Functions | dropped: reference material generated by rustdoc |
-| 18055 | FITS-WCS Coverage | guide::fits_wcs |
-| 18093 | &nbsp;&nbsp;Paper I - General Linear Coordinates | guide::fits_wcs#paper-i---general-linear-coordinates |
-| 18258 | &nbsp;&nbsp;Paper II - Celestial Coordinates | guide::fits_wcs#paper-ii---celestial-coordinates |
-| 18450 | &nbsp;&nbsp;Paper III - Spectral Coordinates | guide::fits_wcs#paper-iii---spectral-coordinates |
-| 18577 | &nbsp;&nbsp;Paper IV - Coordinate Distortions | guide::fits_wcs#paper-iv---coordinate-distortions |
+| 3923 | &nbsp;&nbsp;Copying Objects | guide::objects#copying-objects |
+| 3983 | &nbsp;&nbsp;C Pointer Types | dropped: C pointer types |
+| 4100 | &nbsp;&nbsp;Error Detection | guide::objects#error-detection |
+| 4360 | &nbsp;&nbsp;Sharing the Error Status | dropped: C global error status; errors are returned values |
+| 4397 | Inter-Relating Coordinate Systems (Mappings) | guide::mappings |
+| 4412 | &nbsp;&nbsp;The Mapping Class | guide::mappings#the-mapping-class |
+| 4464 | &nbsp;&nbsp;The Mapping Model | guide::mappings#the-mapping-model |
+| 4473 | &nbsp;&nbsp;Changing Attributes of a Mapping | guide::mappings#changing-attributes-of-a-mapping |
+| 4496 | &nbsp;&nbsp;Input and Output Coordinate Numbers | guide::mappings#input-and-output-coordinate-numbers |
+| 4553 | &nbsp;&nbsp;Forward and Inverse Transformations | guide::mappings#forward-and-inverse-transformations |
+| 4575 | &nbsp;&nbsp;Inverting Mappings | guide::mappings#inverting-mappings |
+| 4639 | &nbsp;&nbsp;Finding the Rate of Change of a Mapping Output | guide::mappings#finding-the-rate-of-change-of-a-mapping-output |
+| 4654 | &nbsp;&nbsp;Reporting Coordinate Transformations | guide::mappings#reporting-coordinate-transformations |
+| 4689 | &nbsp;&nbsp;Handling Missing (Bad) Coordinate Values | guide::mappings#handling-missing-bad-coordinate-values |
+| 4778 | &nbsp;&nbsp;Example — the UnitMap | guide::mappings#example--the-unitmap |
+| 4827 | &nbsp;&nbsp;Example — the PermMap | guide::mappings#example--the-permmap |
+| 5065 | Compound Mappings (CmpMaps) | guide::cmpmaps |
+| 5076 | &nbsp;&nbsp;Combining Mappings in Series | guide::cmpmaps#combining-mappings-in-series |
+| 5171 | &nbsp;&nbsp;Combining Mappings in Parallel | guide::cmpmaps#combining-mappings-in-parallel |
+| 5227 | &nbsp;&nbsp;The Component Mappings | guide::cmpmaps#the-component-mappings |
+| 5270 | &nbsp;&nbsp;Creating More Complex Mappings | guide::cmpmaps#creating-more-complex-mappings |
+| 5328 | &nbsp;&nbsp;Example — Transforming Between Two Calibrated Images | guide::cmpmaps#example--transforming-between-two-calibrated-images |
+| 5400 | &nbsp;&nbsp;Over-Complex Compound Mappings | guide::cmpmaps#over-complex-compound-mappings |
+| 5448 | &nbsp;&nbsp;Simplifying Compound Mappings | guide::cmpmaps#simplifying-compound-mappings |
+| 5575 | Representing Coordinate Systems (Frames) | guide::frames |
+| 5591 | &nbsp;&nbsp;The Frame Model | guide::frames#the-frame-model |
+| 5612 | &nbsp;&nbsp;Creating a Frame | guide::frames#creating-a-frame |
+| 5652 | &nbsp;&nbsp;Using a Frame as a Mapping | guide::frames#using-a-frame-as-a-mapping |
+| 5718 | &nbsp;&nbsp;Frame Axis Attributes | guide::frames#frame-axis-attributes |
+| 5844 | &nbsp;&nbsp;Frame Attributes | guide::frames#frame-attributes |
+| 5945 | &nbsp;&nbsp;Formatting Axis Values | guide::frames#formatting-axis-values |
+| 6094 | &nbsp;&nbsp;Normalising Frame Coordinates | guide::frames#normalizing-frame-coordinates |
+| 6188 | &nbsp;&nbsp;Reading Formatted Axis Values | guide::frames#reading-formatted-axis-values |
+| 6620 | &nbsp;&nbsp;Permuting Frame Axes | guide::frames#permuting-frame-axes |
+| 6675 | &nbsp;&nbsp;Selecting Frame Axes | guide::frames#selecting-frame-axes |
+| 6816 | &nbsp;&nbsp;Calculating Distances, Angles and Offsets | guide::frames#calculating-distances-angles-and-offsets |
+| 7058 | &nbsp;&nbsp;The Domain Attribute | guide::frames#the-domain-attribute |
+| 7196 | &nbsp;&nbsp;Conventions for Domain Names | guide::frames#conventions-for-domain-names |
+| 7290 | &nbsp;&nbsp;The Unit Attribute | guide::frames#the-unit-attribute |
+| 7599 | Celestial Coordinate Systems (SkyFrames) | guide::skyframes |
+| 7607 | &nbsp;&nbsp;The SkyFrame Model | guide::skyframes#the-skyframe-model |
+| 7650 | &nbsp;&nbsp;Creating a SkyFrame | guide::skyframes#creating-a-skyframe |
+| 7686 | &nbsp;&nbsp;Specifying a Particular Celestial Coordinate System | guide::skyframes#specifying-a-particular-celestial-coordinate-system |
+| 7730 | &nbsp;&nbsp;Attributes which Qualify Celestial Coordinate Systems | guide::skyframes#attributes-which-qualify-celestial-coordinate-systems |
+| 7826 | &nbsp;&nbsp;Using Default SkyFrame Attributes | guide::skyframes#using-default-skyframe-attributes |
+| 7922 | &nbsp;&nbsp;Formatting Celestial Coordinates | guide::skyframes#formatting-celestial-coordinates |
+| 8033 | &nbsp;&nbsp;Reading Formatted Celestial Coordinates | guide::skyframes#reading-formatted-celestial-coordinates |
+| 8265 | &nbsp;&nbsp;Representing Offsets from a Specified Sky Position | guide::skyframes#representing-offsets-from-a-specified-sky-position |
+| 8293 | Spectral Coordinate Systems (SpecFrames) | guide::specframes |
+| 8300 | &nbsp;&nbsp;The SpecFrame Model | guide::specframes#the-specframe-model |
+| 8315 | &nbsp;&nbsp;Creating a SpecFrame | guide::specframes#creating-a-specframe |
+| 8352 | &nbsp;&nbsp;Specifying a Particular Spectral Coordinate System | guide::specframes#specifying-a-particular-spectral-coordinate-system |
+| 8384 | &nbsp;&nbsp;Attributes which Qualify Spectral Coordinate Systems | guide::specframes#attributes-which-qualify-spectral-coordinate-systems |
+| 8461 | &nbsp;&nbsp;Using Default SpecFrame Attributes | guide::specframes#using-default-specframe-attributes |
+| 8586 | &nbsp;&nbsp;Creating Spectral Cubes | guide::specframes#creating-spectral-cubes |
+| 8661 | &nbsp;&nbsp;Handling Dual-Sideband Spectra | guide::specframes#handling-dual-sideband-spectra |
+| 9105 | Time Systems (TimeFrames) | guide::timeframes |
+| 9111 | &nbsp;&nbsp;The TimeFrame Model | guide::timeframes#the-timeframe-model |
+| 9131 | &nbsp;&nbsp;Creating a TimeFrame | guide::timeframes#creating-a-timeframe |
+| 9167 | &nbsp;&nbsp;Specifying a Particular Time System | guide::timeframes#specifying-a-particular-time-system |
+| 9201 | &nbsp;&nbsp;Attributes which Qualify Time Coordinate Systems | guide::timeframes#attributes-which-qualify-time-coordinate-systems |
+| 9256 | Compound Frames (CmpFrames) | guide::cmpframes |
+| 9270 | &nbsp;&nbsp;Creating a CmpFrame | guide::cmpframes#creating-a-cmpframe |
+| 9338 | &nbsp;&nbsp;The Attributes of a CmpFrame | guide::cmpframes#the-attributes-of-a-cmpframe |
+| 9395 | An Introduction to Coordinate System Conversions | guide::conversions |
+| 9405 | &nbsp;&nbsp;Converting between Celestial Coordinate Systems | guide::conversions#converting-between-celestial-coordinate-systems |
+| 9716 | &nbsp;&nbsp;Converting between Spectral Coordinate Systems | guide::conversions#converting-between-spectral-coordinate-systems |
+| 9892 | &nbsp;&nbsp;Converting between Time Coordinate Systems | guide::conversions#converting-between-time-coordinate-systems |
+| 9897 | &nbsp;&nbsp;Handling SkyFrame Axis Permutations | guide::conversions#handling-skyframe-axis-permutations |
+| 10001 | &nbsp;&nbsp;Converting Between Frames | guide::conversions#converting-between-frames |
+| 10135 | &nbsp;&nbsp;The Choice of Alignment System | guide::conversions#the-choice-of-alignment-system |
+| 10192 | Coordinate System Networks (FrameSets) | guide::framesets |
+| 10243 | &nbsp;&nbsp;The FrameSet Model | guide::framesets#the-frameset-model |
+| 10278 | &nbsp;&nbsp;Creating a FrameSet | guide::framesets#creating-a-frameset |
+| 10339 | &nbsp;&nbsp;Adding New Frames to a FrameSet | guide::framesets#adding-new-frames-to-a-frameset |
+| 10491 | &nbsp;&nbsp;The Base and Current Frames | guide::framesets#the-base-and-current-frames |
+| 10547 | &nbsp;&nbsp;Referring to the Base and Current Frames | guide::framesets#referring-to-the-base-and-current-frames |
+| 10602 | &nbsp;&nbsp;Using a FrameSet as a Mapping | guide::framesets#using-a-frameset-as-a-mapping |
+| 10682 | &nbsp;&nbsp;Extracting a Mapping from a FrameSet | guide::framesets#extracting-a-mapping-from-a-frameset |
+| 10760 | &nbsp;&nbsp;Using a FrameSet as a Frame | guide::framesets#using-a-frameset-as-a-frame |
+| 10828 | &nbsp;&nbsp;Extracting a Frame from a FrameSet | guide::framesets#extracting-a-frame-from-a-frameset |
+| 10863 | &nbsp;&nbsp;Removing a Frame from a FrameSet | guide::framesets#removing-a-frame-from-a-frameset |
+| 10924 | Higher Level Operations on FrameSets | guide::frameset_ops |
+| 10927 | &nbsp;&nbsp;Creating FrameSets with astConvert | guide::frameset_ops#creating-framesets-by-conversion |
+| 11077 | &nbsp;&nbsp;Converting between FrameSet Coordinate Systems | guide::frameset_ops#converting-between-frameset-coordinate-systems |
+| 11303 | &nbsp;&nbsp;Example — Registering Two Images | guide::frameset_ops#example--registering-two-images |
+| 11484 | &nbsp;&nbsp;Re-Defining a FrameSet Coordinate System | guide::frameset_ops#re-defining-a-frameset-coordinate-system |
+| 11588 | &nbsp;&nbsp;Example — Binning an Image | guide::frameset_ops#example--binning-an-image |
+| 11699 | &nbsp;&nbsp;Maintaining the Integrity of FrameSets | guide::frameset_ops#maintaining-the-integrity-of-framesets |
+| 11907 | &nbsp;&nbsp;Merging FrameSets | guide::frameset_ops#merging-framesets |
+| 12022 | Saving and Restoring Objects (Channels) | guide::channels |
+| 12045 | &nbsp;&nbsp;The Channel Model | guide::channels#the-channel-model |
+| 12082 | &nbsp;&nbsp;Creating a Channel | guide::channels#creating-a-channel |
+| 12155 | &nbsp;&nbsp;Writing Objects to a Channel | guide::channels#writing-objects-to-a-channel |
+| 12215 | &nbsp;&nbsp;Reading Objects from a Channel | guide::channels#reading-objects-from-a-channel |
+| 12274 | &nbsp;&nbsp;Saving and Restoring Multiple Objects | guide::channels#saving-and-restoring-multiple-objects |
+| 12303 | &nbsp;&nbsp;Validating Input | guide::channels#validating-input |
+| 12366 | &nbsp;&nbsp;Storing an ID String with an Object | guide::channels#storing-an-id-string-with-an-object |
+| 12434 | &nbsp;&nbsp;The Textual Output Format | guide::channels#the-textual-output-format |
+| 12576 | &nbsp;&nbsp;Controlling the Amount of Output | guide::channels#controlling-the-amount-of-output |
+| 12720 | &nbsp;&nbsp;Controlling Commenting | guide::channels#controlling-commenting |
+| 12765 | &nbsp;&nbsp;Editing Textual Output | guide::channels#editing-textual-output |
+| 12827 | &nbsp;&nbsp;Mixing Objects with other Text | guide::channels#mixing-objects-with-other-text |
+| 12906 | &nbsp;&nbsp;Reading Objects from Files | guide::channels#reading-objects-from-files |
+| 13086 | &nbsp;&nbsp;Writing Objects to Files | guide::channels#writing-objects-to-files |
+| 13249 | &nbsp;&nbsp;Reading and Writing Objects to other Places | guide::channels#reading-and-writing-objects-to-other-places |
+| 13279 | Storing AST Objects in FITS Headers (FitsChans) | guide::fitschans |
+| 13308 | &nbsp;&nbsp;The Native FITS Encoding | guide::fitschans#the-native-fits-encoding |
+| 13335 | &nbsp;&nbsp;The FitsChan Model | guide::fitschans#the-fitschan-model |
+| 13475 | &nbsp;&nbsp;Creating a FitsChan | guide::fitschans#creating-a-fitschan |
+| 13531 | &nbsp;&nbsp;Addressing Cards in a FitsChan | guide::fitschans#addressing-cards-in-a-fitschan |
+| 13648 | &nbsp;&nbsp;Writing Native Objects to a FitsChan | guide::fitschans#writing-native-objects-to-a-fitschan |
+| 13742 | &nbsp;&nbsp;Extracting Individual Cards from a FitsChan | guide::fitschans#extracting-individual-cards-from-a-fitschan |
+| 13825 | &nbsp;&nbsp;The Native FitsChan Output Format | guide::fitschans#the-native-fitschan-output-format |
+| 13920 | &nbsp;&nbsp;Adding Individual Cards to a FitsChan | guide::fitschans#adding-individual-cards-to-a-fitschan |
+| 14021 | &nbsp;&nbsp;Adding Concatenated Cards to a FitsChan | guide::fitschans#adding-concatenated-cards-to-a-fitschan |
+| 14074 | &nbsp;&nbsp;Reading Native Objects From a FitsChan | guide::fitschans#reading-native-objects-from-a-fitschan |
+| 14166 | &nbsp;&nbsp;Saving and Restoring Multiple Objects in a FitsChan | guide::fitschans#saving-and-restoring-multiple-objects-in-a-fitschan |
+| 14186 | &nbsp;&nbsp;Mixing Native Objects with Other FITS Cards | guide::fitschans#mixing-native-objects-with-other-fits-cards |
+| 14206 | &nbsp;&nbsp;Finding and Changing Cards in a FitsChan | guide::fitschans#finding-and-changing-cards-in-a-fitschan |
+| 14369 | &nbsp;&nbsp;Source and Sink Functions for FitsChans | guide::fitschans#sources-and-sinks-for-fitschans |
+| 14485 | Using Foreign FITS Encodings | guide::foreign_fits |
+| 14500 | &nbsp;&nbsp;The Foreign FITS Encodings | guide::foreign_fits#the-foreign-fits-encodings |
+| 14585 | &nbsp;&nbsp;Limitations of Foreign Encodings | guide::foreign_fits#limitations-of-foreign-encodings |
+| 14644 | &nbsp;&nbsp;Identifying Foreign Encodings on Input | guide::foreign_fits#identifying-foreign-encodings-on-input |
+| 14802 | &nbsp;&nbsp;Reading Foreign WCS Information from a FITS Header | guide::foreign_fits#reading-foreign-wcs-information-from-a-fits-header |
+| 14955 | &nbsp;&nbsp;Removing WCS Information from FITS Headers — the Destructive Read | guide::foreign_fits#removing-wcs-information-from-fits-headers--the-destructive-read |
+| 15069 | &nbsp;&nbsp;Propagating WCS Information through Data Processing Steps | guide::foreign_fits#propagating-wcs-information-through-data-processing-steps |
+| 15114 | &nbsp;&nbsp;Writing Foreign WCS Information to a FITS Header | guide::foreign_fits#writing-foreign-wcs-information-to-a-fits-header |
+| 15299 | Storing AST Objects as XML (XmlChan) | guide::channels#storing-ast-objects-as-xml-xmlchan |
+| 15412 | &nbsp;&nbsp;Reading IVOA Space-Time-Coordinates XML (STC-X) Descriptions | guide::channels#reading-ivoa-space-time-coordinates-xml-stc-x-descriptions |
+| 15434 | Reading and writing STC-S descriptions (StcsChans) | guide::channels#reading-and-writing-stc-s-descriptions-stcschans |
+| 15448 | Creating Your Own Private Mappings (IntraMaps) | guide::intramaps |
+| 15450 | &nbsp;&nbsp;The Need for Extensibility | guide::intramaps#the-need-for-extensibility |
+| 15477 | &nbsp;&nbsp;The IntraMap Model | guide::intramaps#the-intramap-model |
+| 15507 | &nbsp;&nbsp;Limitations of IntraMaps | guide::intramaps#limitations-of-intramaps |
+| 15581 | &nbsp;&nbsp;Writing a Transformation Function | guide::intramaps#writing-a-transformation |
+| 15783 | &nbsp;&nbsp;Registering a Transformation Function | merged into guide::intramaps#writing-a-transformation |
+| 15947 | &nbsp;&nbsp;Creating an IntraMap | guide::intramaps#creating-an-intramap |
+| 16042 | &nbsp;&nbsp;Restricted Implementations of Transformation Functions | guide::intramaps#restricted-implementations-of-transformations |
+| 16159 | &nbsp;&nbsp;Variable Numbers of Coordinates | guide::intramaps#variable-numbers-of-coordinates |
+| 16273 | &nbsp;&nbsp;Adapting a Transformation Function to Individual IntraMaps | guide::intramaps#adapting-a-transformation-to-individual-intramaps |
+| 16361 | &nbsp;&nbsp;Simplifying IntraMaps | guide::intramaps#simplifying-intramaps |
+| 16608 | &nbsp;&nbsp;Writing and Reading IntraMaps | guide::intramaps#writing-and-reading-intramaps |
+| 16684 | &nbsp;&nbsp;Managing Transformation Functions in Libraries | guide::intramaps#managing-transformations-in-libraries |
+| 16807 | Producing Graphical Output (Plots) | guide::plots |
+| 16815 | &nbsp;&nbsp;The Plot Model | guide::plots#the-plot-model |
+| 16858 | &nbsp;&nbsp;Plotting Symbols | guide::plots#plotting-symbols |
+| 16921 | &nbsp;&nbsp;Plotting Geodesic Curves | guide::plots#plotting-geodesic-curves |
+| 17040 | &nbsp;&nbsp;Plotting Curves Parallel to Axes | guide::plots#plotting-curves-parallel-to-axes |
+| 17108 | &nbsp;&nbsp;Plotting Generalized Curves | guide::plots#plotting-generalized-curves |
+| 17144 | &nbsp;&nbsp;Clipping | guide::plots#clipping |
+| 17220 | &nbsp;&nbsp;Using a Plot as a Mapping | guide::plots#using-a-plot-as-a-mapping |
+| 17275 | &nbsp;&nbsp;Using a Plot as a Frame | guide::plots#using-a-plot-as-a-frame |
+| 17303 | &nbsp;&nbsp;Regions of Valid Physical Coordinates | guide::plots#regions-of-valid-physical-coordinates |
+| 17327 | &nbsp;&nbsp;Plotting Borders | guide::plots#plotting-borders |
+| 17399 | &nbsp;&nbsp;Plotting Text | guide::plots#plotting-text |
+| 17476 | &nbsp;&nbsp;Plotting a Grid | guide::plots#plotting-a-grid |
+| 17517 | &nbsp;&nbsp;Controlling the Appearance of Sub-strings | guide::plots#controlling-the-appearance-of-sub-strings |
+| 17557 | &nbsp;&nbsp;Producing Logarithmic Axes | guide::plots#producing-logarithmic-axes |
+| 17606 | &nbsp;&nbsp;Choosing a Graphics Package | guide::plots#choosing-a-graphics-package |
+| 17662 | Compiling and Linking Software that Uses AST | guide::cargo |
+| 17673 | &nbsp;&nbsp;Accessing the "ast.h" Header File | dropped: C build mechanics; see guide::cargo |
+| 17760 | &nbsp;&nbsp;Linking with AST Facilities | dropped: C build mechanics; see guide::cargo |
+| 17837 | &nbsp;&nbsp;Building ADAM Applications that Use AST | dropped: C build mechanics; see guide::cargo |
+| 17878 | The AST Class Hierarchy | dropped: reference material generated by rustdoc |
+| 17954 | AST Function Descriptions | dropped: reference material generated by rustdoc |
+| 17967 | AST Attribute Descriptions | dropped: reference material generated by rustdoc |
+| 17978 | AST Class Descriptions | dropped: reference material generated by rustdoc |
+| 17989 | UNIX Command Descriptions | dropped: reference material generated by rustdoc |
+| 18006 | AST Memory Management and Utility Functions | dropped: reference material generated by rustdoc |
+| 18065 | FITS-WCS Coverage | guide::fits_wcs |
+| 18103 | &nbsp;&nbsp;Paper I - General Linear Coordinates | guide::fits_wcs#paper-i---general-linear-coordinates |
+| 18268 | &nbsp;&nbsp;Paper II - Celestial Coordinates | guide::fits_wcs#paper-ii---celestial-coordinates |
+| 18460 | &nbsp;&nbsp;Paper III - Spectral Coordinates | guide::fits_wcs#paper-iii---spectral-coordinates |
+| 18587 | &nbsp;&nbsp;Paper IV - Coordinate Distortions | guide::fits_wcs#paper-iv---coordinate-distortions |
 
 ## Authorship
 

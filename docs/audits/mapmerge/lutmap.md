@@ -3,17 +3,17 @@
 C source: reference/starlink-ast/src/lutmap.c
 Rust: crates/starlink-ast/src/mappings/lutmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 7e348462
+Citations: verified against pin 68ece4ad
 Extension points: classified
 
 Uncited C steps:
-- lutmap.c:572 (fn GetLinear) — `Local Variables:` is the local-variable declaration block, not a step
-- lutmap.c:1135 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
+- lutmap.c:570 (fn GetLinear) — `Local Variables:` is the local-variable declaration block, not a step
+- lutmap.c:1133 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
 
-C's body runs `lutmap.c:1151-1263 (fn MapMerge)`: replace a linear LutMap with an
+C's body runs `lutmap.c:1149-1261 (fn MapMerge)`: replace a linear LutMap with an
 equivalent WinMap; failing that, cancel a LutMap against an adjacent equal LutMap
 applied the other way. The linearity test itself is `GetLinear`
-(`lutmap.c:536-653 (fn GetLinear)`), reached only from this body, so it is audited
+(`lutmap.c:534-651 (fn GetLinear)`), reached only from this body, so it is audited
 here too.
 
 The last row is not part of `MapMerge` but of the rule that governs it: an
@@ -22,41 +22,41 @@ must discard the simplified record.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | Initialize the returned result to -1 | lutmap.c:1151-1153 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
-| 2 | Check the global error status and bail out | lutmap.c:1154-1156 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | Obtain a typed pointer to the nominated LutMap | lutmap.c:1157-1159 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 4 | See if the LutMap is linear, and only then try the replacement | lutmap.c:1160-1164 (fn MapMerge) | lutmap.rs:381 (fn linear_equivalent) | architecture | ported |
-| 5 | Take the input range spanned by the first and last table elements | lutmap.c:1165-1169 (fn MapMerge) | lutmap.rs:385-386 (fn linear_equivalent) | architecture | ported |
-| 6 | Take the matching output range and require the two ends to differ | lutmap.c:1170-1175 (fn MapMerge) | lutmap.rs:387-388 (fn linear_equivalent),330 (fn table_is_linear) | architecture | ported |
-| 7 | Build a WinMap for that linear mapping, swapping the ranges when the invert flag is set | lutmap.c:1176-1183 (fn MapMerge) | lutmap.rs:389-393 (fn linear_equivalent) | architecture | ported |
-| 8 | Replace the LutMap with it and clear the associated invert flag | lutmap.c:1184-1190 (fn MapMerge) | lutmap.rs:758-759 (fn map_merge) | architecture | ported |
-| 9 | Assign the result value | lutmap.c:1191-1195 (fn MapMerge) | lutmap.rs:760 (fn map_merge) | architecture | ported |
-| 10 | Otherwise, in series only, look for an adjacent LutMap to cancel against | lutmap.c:1196-1199 (fn MapMerge) | lutmap.rs:767 (fn map_merge) | architecture | ported |
-| 11 | Check the higher neighbor first, noting the lower index of the pair | lutmap.c:1200-1207 (fn MapMerge) | lutmap.rs:768-770 (fn map_merge) | architecture | ported |
-| 12 | Failing that, check the lower neighbor the same way, and otherwise give up | lutmap.c:1208-1219 (fn MapMerge) | lutmap.rs:771-775 (fn map_merge) | architecture | ported |
-| 13 | Cancel the pair only if the two LutMaps are equal with opposite invert flags | lutmap.c:1220-1230 (fn MapMerge) | lutmap.rs:787-792 (fn map_merge) | architecture | ported |
-| 14 | Replace the first of the pair with a UnitMap and clear its invert flag | lutmap.c:1231-1238 (fn MapMerge) | lutmap.rs:793 (fn map_merge) | architecture | ported |
-| 15 | Annul the second and shuffle the rest of the list down | lutmap.c:1239-1246 (fn MapMerge) | mappings/simplify.rs:731-732 (fn replace_pair_with) | ceremony | ported |
-| 16 | Clear the vacated element at the end | lutmap.c:1247-1250 (fn MapMerge) | -- | ceremony | n/a: the entry is removed from a `Vec`, so no slot is vacated to be cleared |
-| 17 | Decrement the Mapping count and return the index of the nominated element | lutmap.c:1251-1258 (fn MapMerge) | lutmap.rs:796 (fn map_merge) | architecture | ported |
-| 18 | Clear the returned result if an error occurred | lutmap.c:1259-1261 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 19 | Return the result | lutmap.c:1262-1263 (fn MapMerge) | lutmap.rs:804 (fn map_merge) | architecture | ported |
-| 20 | `GetLinear`: initialize the answer to "not linear" | lutmap.c:587-589 (fn GetLinear) | -- | ceremony | n/a: each path returns its own `bool` |
-| 21 | Check the global error status and bail out | lutmap.c:590-592 (fn GetLinear) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 22 | Obtain a typed pointer to the LutMap structure | lutmap.c:593-595 (fn GetLinear) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 23 | A nearest-neighbor LutMap is never linear, because of the discontinuities at the ends of the table | lutmap.c:596-599 (fn GetLinear) | lutmap.rs:331-333 (fn table_is_linear) | architecture | ported |
-| 24 | Obtain the lookup table and its length | lutmap.c:600-603 (fn GetLinear) | lutmap.rs:334 (fn table_is_linear) | architecture | ported |
-| 25 | Loop to find the largest and smallest values in the table | lutmap.c:604-612 (fn GetLinear) | lutmap.rs:338-346 (fn table_is_linear) | architecture | ported |
-| 26 | A table whose values are all the same is linear, inverse or no inverse | lutmap.c:613-617 (fn GetLinear) | lutmap.rs:349-351 (fn table_is_linear) | architecture | ported |
-| 27 | Take the relative error of the table values from the LutEpsilon attribute | lutmap.c:618-620 (fn GetLinear) | lutmap.rs:352 (fn table_is_linear) | architecture | ported |
-| 28 | Form a tolerance from the overall range of table values times that error | lutmap.c:621-624 (fn GetLinear) | lutmap.rs:353 (fn table_is_linear) | architecture | ported |
-| 29 | Loop over every table element except the first and the last | lutmap.c:625-629 (fn GetLinear) | lutmap.rs:354-355 (fn table_is_linear) | architecture | ported |
-| 30 | Take the fractional position of the current element within the table | lutmap.c:630-633 (fn GetLinear) | lutmap.rs:356 (fn table_is_linear) | architecture | ported |
-| 31 | Interpolate linearly between the first and last values to get the value the element should have | lutmap.c:634-637 (fn GetLinear) | lutmap.rs:357 (fn table_is_linear) | architecture | ported |
-| 32 | Form a second tolerance from the interpolated value, and use whichever is larger | lutmap.c:638-643 (fn GetLinear) | lutmap.rs:358 (fn table_is_linear) | architecture | ported |
-| 33 | Accept linearity within twice that tolerance, and stop at the first element that fails | lutmap.c:644-650 (fn GetLinear) | lutmap.rs:359-361 (fn table_is_linear) | architecture | ported |
-| 34 | Return the result | lutmap.c:651-652 (fn GetLinear) | lutmap.rs:363 (fn table_is_linear) | architecture | ported |
-| 35 | Setting or clearing LutInterp or LutEpsilon clears the simplified record, both orientations | lutmap.c:1822 (fn astMAKE_CLEAR1),1825 (fn astMAKE_SET1) | lutmap.rs:182-197 (fn set_interp) | ceremony | ported |
+| 1 | Initialize the returned result to -1 | lutmap.c:1149-1151 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
+| 2 | Check the global error status and bail out | lutmap.c:1152-1154 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | Obtain a typed pointer to the nominated LutMap | lutmap.c:1155-1157 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
+| 4 | See if the LutMap is linear, and only then try the replacement | lutmap.c:1158-1162 (fn MapMerge) | lutmap.rs:381 (fn linear_equivalent) | architecture | ported |
+| 5 | Take the input range spanned by the first and last table elements | lutmap.c:1163-1167 (fn MapMerge) | lutmap.rs:385-386 (fn linear_equivalent) | architecture | ported |
+| 6 | Take the matching output range and require the two ends to differ | lutmap.c:1168-1173 (fn MapMerge) | lutmap.rs:387-388 (fn linear_equivalent),330 (fn table_is_linear) | architecture | ported |
+| 7 | Build a WinMap for that linear mapping, swapping the ranges when the invert flag is set | lutmap.c:1174-1181 (fn MapMerge) | lutmap.rs:389-393 (fn linear_equivalent) | architecture | ported |
+| 8 | Replace the LutMap with it and clear the associated invert flag | lutmap.c:1182-1188 (fn MapMerge) | lutmap.rs:758-759 (fn map_merge) | architecture | ported |
+| 9 | Assign the result value | lutmap.c:1189-1193 (fn MapMerge) | lutmap.rs:760 (fn map_merge) | architecture | ported |
+| 10 | Otherwise, in series only, look for an adjacent LutMap to cancel against | lutmap.c:1194-1197 (fn MapMerge) | lutmap.rs:767 (fn map_merge) | architecture | ported |
+| 11 | Check the higher neighbor first, noting the lower index of the pair | lutmap.c:1198-1205 (fn MapMerge) | lutmap.rs:768-770 (fn map_merge) | architecture | ported |
+| 12 | Failing that, check the lower neighbor the same way, and otherwise give up | lutmap.c:1206-1217 (fn MapMerge) | lutmap.rs:771-775 (fn map_merge) | architecture | ported |
+| 13 | Cancel the pair only if the two LutMaps are equal with opposite invert flags | lutmap.c:1218-1228 (fn MapMerge) | lutmap.rs:787-792 (fn map_merge) | architecture | ported |
+| 14 | Replace the first of the pair with a UnitMap and clear its invert flag | lutmap.c:1229-1236 (fn MapMerge) | lutmap.rs:793 (fn map_merge) | architecture | ported |
+| 15 | Annul the second and shuffle the rest of the list down | lutmap.c:1237-1244 (fn MapMerge) | mappings/simplify.rs:731-732 (fn replace_pair_with) | ceremony | ported |
+| 16 | Clear the vacated element at the end | lutmap.c:1245-1248 (fn MapMerge) | -- | ceremony | n/a: the entry is removed from a `Vec`, so no slot is vacated to be cleared |
+| 17 | Decrement the Mapping count and return the index of the nominated element | lutmap.c:1249-1256 (fn MapMerge) | lutmap.rs:796 (fn map_merge) | architecture | ported |
+| 18 | Clear the returned result if an error occurred | lutmap.c:1257-1259 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
+| 19 | Return the result | lutmap.c:1260-1261 (fn MapMerge) | lutmap.rs:804 (fn map_merge) | architecture | ported |
+| 20 | `GetLinear`: initialize the answer to "not linear" | lutmap.c:585-587 (fn GetLinear) | -- | ceremony | n/a: each path returns its own `bool` |
+| 21 | Check the global error status and bail out | lutmap.c:588-590 (fn GetLinear) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 22 | Obtain a typed pointer to the LutMap structure | lutmap.c:591-593 (fn GetLinear) | -- | ceremony | n/a: the Rust method already has `&self` |
+| 23 | A nearest-neighbor LutMap is never linear, because of the discontinuities at the ends of the table | lutmap.c:594-597 (fn GetLinear) | lutmap.rs:331-333 (fn table_is_linear) | architecture | ported |
+| 24 | Obtain the lookup table and its length | lutmap.c:598-601 (fn GetLinear) | lutmap.rs:334 (fn table_is_linear) | architecture | ported |
+| 25 | Loop to find the largest and smallest values in the table | lutmap.c:602-610 (fn GetLinear) | lutmap.rs:338-346 (fn table_is_linear) | architecture | ported |
+| 26 | A table whose values are all the same is linear, inverse or no inverse | lutmap.c:611-615 (fn GetLinear) | lutmap.rs:349-351 (fn table_is_linear) | architecture | ported |
+| 27 | Take the relative error of the table values from the LutEpsilon attribute | lutmap.c:616-618 (fn GetLinear) | lutmap.rs:352 (fn table_is_linear) | architecture | ported |
+| 28 | Form a tolerance from the overall range of table values times that error | lutmap.c:619-622 (fn GetLinear) | lutmap.rs:353 (fn table_is_linear) | architecture | ported |
+| 29 | Loop over every table element except the first and the last | lutmap.c:623-627 (fn GetLinear) | lutmap.rs:354-355 (fn table_is_linear) | architecture | ported |
+| 30 | Take the fractional position of the current element within the table | lutmap.c:628-631 (fn GetLinear) | lutmap.rs:356 (fn table_is_linear) | architecture | ported |
+| 31 | Interpolate linearly between the first and last values to get the value the element should have | lutmap.c:632-635 (fn GetLinear) | lutmap.rs:357 (fn table_is_linear) | architecture | ported |
+| 32 | Form a second tolerance from the interpolated value, and use whichever is larger | lutmap.c:636-641 (fn GetLinear) | lutmap.rs:358 (fn table_is_linear) | architecture | ported |
+| 33 | Accept linearity within twice that tolerance, and stop at the first element that fails | lutmap.c:642-648 (fn GetLinear) | lutmap.rs:359-361 (fn table_is_linear) | architecture | ported |
+| 34 | Return the result | lutmap.c:649-650 (fn GetLinear) | lutmap.rs:363 (fn table_is_linear) | architecture | ported |
+| 35 | Setting or clearing LutInterp or LutEpsilon clears the simplified record, both orientations | lutmap.c:1820 (fn astMAKE_CLEAR1),1823 (fn astMAKE_SET1) | lutmap.rs:182-197 (fn set_interp) | ceremony | ported |
 
 ## Rows 4 and 20 to 34 — the linearity test is `GetLinear`
 
@@ -65,7 +65,7 @@ the tolerance is scaled by `lut_epsilon`, C's `LutEpsilon` attribute defaulting 
 `f64::EPSILON`, and taken as the larger of an estimate from the table's full range
 and one from the interpolated value at the element under test, with linearity
 accepted within twice it. The constant-table shortcut
-(`lutmap.c:615 (fn GetLinear)`) is included.
+(`lutmap.c:613 (fn GetLinear)`) is included.
 
 `neg_lut_near_linear` and `lut_exactly_linear` are the pair that pins the
 tolerance: a table departing from linear by ~3e-13 relative, which C keeps as a
@@ -73,17 +73,17 @@ LutMap, and one linear to the last bit, which C replaces with a WinMap. The
 port's earlier hardcoded `1e-10` converted both.
 
 `GetLinear` is only ever called from `MapMerge`
-(`lutmap.c:1162 (fn MapMerge)`), so the port folds it into the same seam:
+(`lutmap.c:1160 (fn MapMerge)`), so the port folds it into the same seam:
 `linear_equivalent` (`lutmap.rs:376-394 (fn linear_equivalent)`) asks
 `table_is_linear` and, when the answer is yes, returns the WinMap C would build.
 The two-stage shape keeps C's ordering — the linearity test decides which half of
-`MapMerge` runs, and the `b1 != b2` guard (`lutmap.c:1174 (fn MapMerge)`) sits
+`MapMerge` runs, and the `b1 != b2` guard (`lutmap.c:1172 (fn MapMerge)`) sits
 after it, not inside it.
 
 ## Row 23 — nearest neighbor is never linear
 
 C's first act in `GetLinear` is to refuse a nearest-neighbor table outright
-(`lutmap.c:598 (fn GetLinear)`): the transformation is a staircase, and the values
+(`lutmap.c:596 (fn GetLinear)`): the transformation is a staircase, and the values
 of its treads say nothing about that. The port had no such test, so a LutMap whose
 table happened to be linear was replaced by a WinMap even with
 `LutInterp` set to nearest — a Mapping that returns `BAD_VALUE` outside the table
@@ -96,13 +96,13 @@ linear table plus nearest-neighbor interpolation, which must not become a WinMap
 
 C checks the upper neighbor before the lower, and in both cases replaces the
 *lower* of the two entries — yet what it returns is `where`, the index of the
-nominated LutMap, not `ilo` (`lutmap.c:1254 (fn MapMerge)`). When the pair was the
+nominated LutMap, not `ilo` (`lutmap.c:1252 (fn MapMerge)`). When the pair was the
 lower one, C therefore names an element one past the first it modified.
 
 The returned index is what the nominate loop rewinds to — `nominated` moves back
-only when the reported index is lower than it (`cmpmap.c:3761 (fn Simplify)`) —
+only when the reported index is lower than it (`cmpmap.c:3759 (fn Simplify)`) —
 and it is also the element a repeating pattern freezes
-(`cmpmap.c:3750 (fn Simplify)`). Reporting `where` therefore declines the rewind
+(`cmpmap.c:3748 (fn Simplify)`). Reporting `where` therefore declines the rewind
 that reporting `ilo` would have caused, and points both readers at the entry after
 the replacement rather than at the replacement itself. The port returns
 `Some(where_)` for that reason; an earlier `where_.min(ilo)` was a divergence, not
@@ -120,7 +120,7 @@ neighbor.
 
 C's cancellation temporarily forces the neighbor's `Invert` to the value beside
 it in the list, inverts it, compares with `astEqual`, and puts the flag back
-(`lutmap.c:1224-1229 (fn MapMerge)`). Owned values make that a comparison rather
+(`lutmap.c:1222-1227 (fn MapMerge)`). Owned values make that a comparison rather
 than a mutation: `map_merge` clones the neighbor, folds the list flag and the
 inversion into the clone, and hands it to `applied_equal`
 (`lutmap.rs:399-405 (fn applied_equal)`), which folds the nominated LutMap's own
@@ -129,7 +129,7 @@ orientation, so both sides have to be brought to their applied one first.
 
 C's `MapMerge` has no third branch. Nothing else in the library merges with a
 LutMap, and an adjacent UnitMap is removed when the UnitMap is itself nominated
-(`unitmap.c:525 (fn MapMerge)`), so the port returns `None` rather than falling
+(`unitmap.c:523 (fn MapMerge)`), so the port returns `None` rather than falling
 through to `default_map_merge` — offering the pair to a neighbor would be a
 merge C does not perform. For the same reason `LutMap` implements no `try_merge`:
 the only nomination that can present two adjacent LutMaps is a LutMap, which
