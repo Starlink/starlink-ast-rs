@@ -33,16 +33,10 @@ const TRAIT_FILE: &str = "mappings/mod.rs";
 /// The classes that inherit the trait's `transform_into_nan`, which runs
 /// `transform_into` and then turns each `BAD_VALUE` it wrote into NaN, with
 /// the reason for each. Every other class has a body of its own.
-const INHERITS_THE_DEFAULT: &[(&str, &str)] = &[
-    (
-        "MathMap",
-        "its expressions are evaluated with BAD_VALUE as the bad value",
-    ),
-    (
-        "Plot",
-        "normalizes and clips each position, which costs far more than the conversion",
-    ),
-];
+const INHERITS_THE_DEFAULT: &[(&str, &str)] = &[(
+    "Plot",
+    "normalizes and clips each position, which costs far more than the conversion",
+)];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -212,7 +206,7 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
         "{file}: `{sig}` must check its arguments with validate_transform_into"
     );
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
-    assert!(overrides >= 41, "only {overrides} overrides found");
+    assert!(overrides >= 42, "only {overrides} overrides found");
 }
 
 #[test]

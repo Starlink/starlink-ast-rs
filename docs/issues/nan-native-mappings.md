@@ -1,13 +1,14 @@
 # Plan: a NaN path with no conversion between stages
 
-Status: agreed 2026-12-23; steps 1 to 4 of the order of work are done.
+Status: agreed 2026-12-23; every step of the order of work is done.
 It follows the JavaScript API work and does not block it.
 See also `bad-value-and-nan-cost.md`, which records why `Mapping::transform_into_nan` exists and which classes have a kernel for it.
 Measurements are from macOS aarch64 (Apple M1 Ultra), release builds, 4 096 points unless stated, on 2026-12-23.
 
 ## The problem
 
-Before this work, twenty-seven Mapping classes inherited the default `transform_into_nan`, and those not yet converted still do: it runs `transform_into`, which writes `BAD_VALUE`, then makes a pass over the output to turn that into NaN.
+Before this work, twenty-seven Mapping classes inherited the default `transform_into_nan`, which runs `transform_into`, which writes `BAD_VALUE`, and then makes a pass over the output to turn that into NaN.
+Only Plot still does.
 The cost is per stage, not per chain.
 A chain with a TimeMap in the middle and another later makes the pass twice, even when every other stage carries NaN.
 
@@ -137,29 +138,29 @@ Not recommended.
 | SwitchMap | B, calling its selector and routes through `R::transform` | Otherwise each route converts again |
 | SelectorMap | B, asking each Region which points are inside | It reads a bad output of the Region's transform as the answer now |
 | RateMap | B | `Mapping::rate` returns `BAD_VALUE`, tested once per value as it is stored |
-| MathMap | B, after a change to the C library | See below |
+| MathMap | B where the results are copied out, after a change to the C library | See below |
 | IntraMap | Call the function's own NaN path | See below; the default converts for a function without one |
 | SplineMap, PolyMap and ChebyMap iterative inverses | Convert at the edges | The iteration compares with `BAD_VALUE`, and takes hundreds of times longer than the pass. PolyMap and ChebyMap already do this inside their overrides |
 | Plot | Leave | It normalizes each position and applies clipping, which cost far more |
 
-### MathMap needs the C library changed first
+### MathMap needed the C library changed first
 
-The `astMathMap` documentation says that `<bad>` is the result of "any numerical error (such as division by zero or numerical overflow)", and `isbad(x)` tests for `AST__BAD`.
+The `astMathMap` documentation says that `<bad>` is the result of "any numerical error (such as division by zero or numerical overflow)", and `isbad(x)` tested for `AST__BAD`.
 For finite inputs the arithmetic keeps to that by testing the operands before it operates.
 Those tests look for overflow and miss some operations that are invalid on infinities:
 
-| Expression at infinite `x` | Result |
+| Expression at infinite `x` | Result before the change |
 |---|---|
-| `x + x` | `AST__BAD`, taken as an overflow |
-| `x - x`, `x * 0`, `x / x`, `sin(x)` | NaN, so `isbad` of it is 0 and `(x - x) == 0` is 0 rather than bad |
+| `x + x` | `AST__BAD`, taken as an overflow, as it still is |
+| `x - x`, `x * 0`, `x / x`, `sin(x)` | NaN, so `isbad` of it was 0 and `(x - x) == 0` was 0 rather than bad |
 
-The port gives what the C source gives, except that it takes a NaN input as bad and C does not.
+`mathmap.c` now takes a NaN as bad, whether it is an input or made by an expression, in the tests its operators make of their arguments, in `isbad`, and in the value it returns.
+That is what the documentation said, results for finite inputs do not change, and an infinity stays a good value.
 
-As part of this work the C library is changed so that MathMap takes a NaN as bad, whether it is an input or made by an expression: in `mathmap.c`, the tests its operators make of their arguments, and `isbad`.
-That is what the documentation already says, results for finite inputs do not change, and an infinity stays a good value.
-The port then follows the C at the new pin, on both paths, and MathMap can use option B.
-
-Until then the evaluator keeps `BAD_VALUE` and MathMap keeps the default.
+The port follows the C, on both paths.
+Its evaluator takes `BAD_VALUE` or NaN as bad whichever path it runs for, and the copy of its results to the output, which it made already, writes the path's own.
+It is not compiled once for each path, because an expression can give `BAD_VALUE` by arithmetic, as `-<max>` does, which a test for NaN alone would take for a number.
+`tools/oracle_fixtures/mathmap_nan_probe.c` captures C's value of every function and operator for infinite, NaN and bad arguments.
 
 ### IntraMap's function can supply its own NaN path
 
@@ -219,7 +220,9 @@ Each step stands on its own:
 4. IntraMap gets the provided `transform_nan`.
    Done.
 5. MathMap: change `mathmap.c` on the submodule branch, with a case in its test program for each expression in the table above; move the pin; port the change; then option B.
+   Done.
 6. The iterative inverses keep a conversion at their edges.
+   Done: PolyMap and ChebyMap convert the target before the iteration and the solution after it, and SplineMap converts as it writes the solution.
 
-After step 5 no conversion pass is left between stages except around the iterative inverses and an IntraMap whose function has no NaN path.
-`test_nan_kernels` then needs a list of the classes that still inherit the default, with a reason for each, so that a new class cannot join them unnoticed.
+No conversion pass is left between stages except around the iterative inverses, an IntraMap whose function has no NaN path, and Plot.
+`test_nan_kernels` lists the classes that inherit the default, with a reason for each, so that a new class cannot join them unnoticed.

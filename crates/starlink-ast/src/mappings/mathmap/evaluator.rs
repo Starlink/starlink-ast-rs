@@ -10,11 +10,12 @@
 use crate::constants::BAD_VALUE;
 use crate::math::{frexp, ldexp};
 
+use super::super::helpers::is_bad;
 use super::opcode::{CompiledExpr, Opcode};
 use super::rng::MathMapRng;
 
 /// The library-computed constants C's `EvaluateFunction` keeps in statics
-/// after its first invocation (mathmap.c:1885-1919): ln 2, and a value that
+/// after its first invocation (mathmap.c:1890-1924): ln 2, and a value that
 /// can be squared without overflow. (C's pi, from `acos( -1.0 )`, is the
 /// same double as `std::f64::consts::PI`, so it needs no computing here.)
 #[derive(Clone, Copy)]
@@ -39,6 +40,10 @@ const PI: f64 = std::f64::consts::PI;
 ///
 /// `inputs` is indexed as `inputs[coord][point]`.
 /// `output` is filled with the result for each point.
+///
+/// Each operation takes a NaN argument as bad, as it takes [`BAD_VALUE`],
+/// whether the NaN is an input or the result of an operation that has no
+/// value. A bad result is one or the other of the two.
 pub(crate) fn evaluate(
     expr: &CompiledExpr,
     inputs: &[&[f64]],
@@ -216,7 +221,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = x.abs();
                     }
                 }
@@ -225,7 +230,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x.abs() <= 1.0 {
                             crate::math::acos(x)
                         } else {
@@ -238,7 +243,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x.abs() <= 1.0 {
                             crate::math::acos(x) * r2d
                         } else {
@@ -251,7 +256,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x < 1.0 {
                             BAD_VALUE
                         } else if x > safe_sq {
@@ -266,7 +271,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x.abs() <= 1.0 {
                             BAD_VALUE
                         } else {
@@ -279,7 +284,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         if x == 0.0 {
                             stack[slot][point] = BAD_VALUE;
                         } else {
@@ -299,7 +304,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x <= 0.0 || x > 1.0 {
                             BAD_VALUE
                         } else if x < rsafe_sq {
@@ -315,7 +320,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x.abs() <= 1.0 {
                             crate::math::asin(x)
                         } else {
@@ -328,7 +333,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x.abs() <= 1.0 {
                             crate::math::asin(x) * r2d
                         } else {
@@ -341,7 +346,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         let sign = if x >= 0.0 { 1.0 } else { -1.0 };
                         let ax = x.abs();
                         stack[slot][point] = if ax > safe_sq {
@@ -356,7 +361,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = crate::math::atan(x);
                     }
                 }
@@ -365,7 +370,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = crate::math::atan(x) * r2d;
                     }
                 }
@@ -374,7 +379,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x.abs() >= 1.0 {
                             BAD_VALUE
                         } else {
@@ -387,7 +392,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = x.ceil();
                     }
                 }
@@ -396,7 +401,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = crate::math::cos(x);
                     }
                 }
@@ -405,7 +410,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = crate::math::cos(x * d2r);
                     }
                 }
@@ -414,9 +419,9 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         let r = crate::math::cosh(x);
-                        stack[slot][point] = if r.is_infinite() { BAD_VALUE } else { r };
+                        stack[slot][point] = trap_overflow(r, x.is_finite());
                     }
                 }
             }
@@ -424,7 +429,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         let t = crate::math::tanh(x);
                         stack[slot][point] = safe_div(1.0, t);
                     }
@@ -434,9 +439,9 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         let s = crate::math::sinh(x);
-                        stack[slot][point] = if s.is_infinite() {
+                        stack[slot][point] = if s.is_infinite() && x.is_finite() {
                             0.0
                         } else {
                             safe_div(1.0, s)
@@ -448,9 +453,9 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         let r = crate::math::exp(x);
-                        stack[slot][point] = if r.is_infinite() { BAD_VALUE } else { r };
+                        stack[slot][point] = trap_overflow(r, x.is_finite());
                     }
                 }
             }
@@ -458,7 +463,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = x.floor();
                     }
                 }
@@ -467,24 +472,24 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = x.trunc();
                     }
                 }
             }
             Opcode::IsBad => {
-                // IsBad does NOT propagate bad - it tests for it
+                // Tests for a bad value rather than passing it on.
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    stack[slot][point] = if x == BAD_VALUE { 1.0 } else { 0.0 };
+                    stack[slot][point] = if is_bad(x) { 1.0 } else { 0.0 };
                 }
             }
             Opcode::Log => {
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x > 0.0 {
                             crate::math::ln(x)
                         } else {
@@ -497,7 +502,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x > 0.0 {
                             crate::math::log10(x)
                         } else {
@@ -510,7 +515,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x >= 0.0 {
                             (x + 0.5).floor()
                         } else {
@@ -523,7 +528,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = rng.poisson(x);
                     }
                 }
@@ -532,7 +537,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         let c = crate::math::cosh(x);
                         stack[slot][point] = if c.is_infinite() { 0.0 } else { 1.0 / c };
                     }
@@ -542,7 +547,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = crate::math::sin(x);
                     }
                 }
@@ -551,7 +556,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x == 0.0 {
                             1.0
                         } else {
@@ -564,7 +569,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = crate::math::sin(x * d2r);
                     }
                 }
@@ -573,9 +578,9 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         let r = crate::math::sinh(x);
-                        stack[slot][point] = if r.is_infinite() { BAD_VALUE } else { r };
+                        stack[slot][point] = trap_overflow(r, x.is_finite());
                     }
                 }
             }
@@ -583,7 +588,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = safe_mul(x, x);
                     }
                 }
@@ -592,7 +597,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x >= 0.0 {
                             crate::math::sqrt(x)
                         } else {
@@ -605,9 +610,9 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         let r = crate::math::tan(x);
-                        stack[slot][point] = if r.is_infinite() { BAD_VALUE } else { r };
+                        stack[slot][point] = trap_overflow(r, x.is_finite());
                     }
                 }
             }
@@ -615,7 +620,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = crate::math::tan(x * d2r);
                     }
                 }
@@ -624,7 +629,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = crate::math::tanh(x);
                     }
                 }
@@ -635,7 +640,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = -x;
                     }
                 }
@@ -644,7 +649,7 @@ pub(crate) fn evaluate(
                 let slot = tos as usize;
                 for point in 0..npoint {
                     let x = stack[slot][point];
-                    if x != BAD_VALUE {
+                    if !is_bad(x) {
                         stack[slot][point] = if x == 0.0 { 1.0 } else { 0.0 };
                     }
                 }
@@ -657,9 +662,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = safe_add(x1, x2);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -673,9 +678,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = safe_sub(x1, x2);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -689,9 +694,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = safe_mul(x1, x2);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -705,9 +710,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = safe_div(x1, x2);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -723,15 +728,12 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             let r = crate::math::powf(x1, x2);
-                            stack[slot1][point] = if r.is_infinite() || r.is_nan() {
-                                BAD_VALUE
-                            } else {
-                                r
-                            };
+                            stack[slot1][point] =
+                                trap_overflow(r, x1.is_finite() && x2.is_finite());
                         } else {
                             stack[slot1][point] = BAD_VALUE;
                         }
@@ -746,9 +748,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = shift_bits(x1, x2);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -762,9 +764,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = shift_bits(x1, -x2);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -800,9 +802,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = bit_oper(x1, x2, |a, b| a & b);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -816,9 +818,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = bit_oper(x1, x2, |a, b| a | b);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -832,9 +834,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             stack[slot1][point] = bit_oper(x1, x2, |a, b| a ^ b);
                         } else {
                             stack[slot1][point] = BAD_VALUE;
@@ -895,16 +897,25 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
-                            // Generate Gaussian sample
+                        if !is_bad(x2) {
+                            // Draw samples until one does not overflow. An
+                            // infinite mean gives an infinite value, which is
+                            // not an overflow, and no other value would be
+                            // found by trying again. A NaN, which infinite
+                            // arguments can give, ends the loop as they may
+                            // give nothing else.
                             let result = loop {
                                 let g = rng.gauss();
                                 let sd = x2.abs();
                                 let r = safe_mul(g, sd);
                                 if r != BAD_VALUE {
-                                    let r = safe_add(r, x1);
+                                    let r = if x1.is_infinite() {
+                                        r + x1
+                                    } else {
+                                        safe_add(r, x1)
+                                    };
                                     if r != BAD_VALUE {
                                         break r;
                                     }
@@ -925,9 +936,9 @@ pub(crate) fn evaluate(
                 let slot1 = tos as usize;
                 for point in 0..npoint {
                     let x1 = stack[slot1][point];
-                    if x1 != BAD_VALUE {
+                    if !is_bad(x1) {
                         let x2 = stack[slot2][point];
-                        if x2 != BAD_VALUE {
+                        if !is_bad(x2) {
                             let ran = rng.rand();
                             stack[slot1][point] = x1 * ran + x2 * (1.0 - ran);
                         } else {
@@ -965,9 +976,9 @@ pub(crate) fn evaluate(
                     let slot1 = tos as usize;
                     for point in 0..npoint {
                         let x1 = stack[slot1][point];
-                        if x1 != BAD_VALUE {
+                        if !is_bad(x1) {
                             let x2 = stack[slot2][point];
-                            if x2 != BAD_VALUE {
+                            if !is_bad(x2) {
                                 stack[slot1][point] = if x1 >= x2 { x1 } else { x2 };
                             } else {
                                 stack[slot1][point] = BAD_VALUE;
@@ -985,9 +996,9 @@ pub(crate) fn evaluate(
                     let slot1 = tos as usize;
                     for point in 0..npoint {
                         let x1 = stack[slot1][point];
-                        if x1 != BAD_VALUE {
+                        if !is_bad(x1) {
                             let x2 = stack[slot2][point];
-                            if x2 != BAD_VALUE {
+                            if !is_bad(x2) {
                                 stack[slot1][point] = if x1 <= x2 { x1 } else { x2 };
                             } else {
                                 stack[slot1][point] = BAD_VALUE;
@@ -1017,9 +1028,9 @@ fn binary_op_bad(
         let s2 = &*(*ptr.add(slot2));
         for point in 0..npoint {
             let x1 = s1[point];
-            if x1 != BAD_VALUE {
+            if !is_bad(x1) {
                 let x2 = s2[point];
-                if x2 != BAD_VALUE {
+                if !is_bad(x2) {
                     s1[point] = op(x1, x2);
                 } else {
                     s1[point] = BAD_VALUE;
@@ -1029,7 +1040,18 @@ fn binary_op_bad(
     }
 }
 
-// Safe arithmetic functions matching C library behavior.
+// Safe arithmetic functions matching C library behavior. A NaN they give, as
+// for the difference of two infinities, is a bad value to the next operation.
+
+/// `r`, or a bad value if it is an overflow: infinite although every argument
+/// it was computed from is finite (`finite`).
+fn trap_overflow(r: f64, finite: bool) -> f64 {
+    if r.is_infinite() && finite {
+        BAD_VALUE
+    } else {
+        r
+    }
+}
 
 fn safe_add(x1: f64, x2: f64) -> f64 {
     if x1 >= 0.0 {
@@ -1091,14 +1113,14 @@ fn shift_bits(x1: f64, x2: f64) -> f64 {
         if frac == 0.0 { 0.0 } else { BAD_VALUE }
     } else {
         let r = ldexp(frac, new_exp as i32);
-        if r.is_infinite() { BAD_VALUE } else { r }
+        trap_overflow(r, x1.is_finite())
     }
 }
 
 fn tristate_and(x1: f64, x2: f64) -> f64 {
-    if x1 == BAD_VALUE {
+    if is_bad(x1) {
         if x2 != 0.0 { BAD_VALUE } else { 0.0 }
-    } else if x2 == BAD_VALUE {
+    } else if is_bad(x2) {
         if x1 != 0.0 { BAD_VALUE } else { 0.0 }
     } else if x1 != 0.0 && x2 != 0.0 {
         1.0
@@ -1108,13 +1130,13 @@ fn tristate_and(x1: f64, x2: f64) -> f64 {
 }
 
 fn tristate_or(x1: f64, x2: f64) -> f64 {
-    if x1 == BAD_VALUE {
-        if x2 == 0.0 || x2 == BAD_VALUE {
+    if is_bad(x1) {
+        if x2 == 0.0 || is_bad(x2) {
             BAD_VALUE
         } else {
             1.0
         }
-    } else if x2 == BAD_VALUE {
+    } else if is_bad(x2) {
         if x1 == 0.0 { BAD_VALUE } else { 1.0 }
     } else if x1 != 0.0 || x2 != 0.0 {
         1.0

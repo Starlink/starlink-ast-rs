@@ -4,7 +4,7 @@ C source: reference/starlink-ast/src/cmpmap.c
 Rust: crates/starlink-ast/src/mappings/cmpmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c (rows 1-42, `MapMerge`)
 Audited: 2026-08-24 against pin 07fbe2dc (rows 43-76, `Simplify`)
-Citations: verified against pin b8c42f7b
+Citations: verified against pin f814383a
 Extension points: classified
 
 Uncited C steps:

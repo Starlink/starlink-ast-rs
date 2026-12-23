@@ -424,7 +424,7 @@ fn load_preserves(mut m: impl Mapping, what: &str) {
 /// MathMap has an unpredictable default seed, so the integer in the field does
 /// not move when a caller sets that same integer explicitly -- but the attribute
 /// goes from unset to set, which is what makes it a change. C's guard therefore
-/// tests `!seed_set` before comparing values (`mathmap.c:5630`), and a guard that
+/// tests `!seed_set` before comparing values (`mathmap.c:5840`), and a guard that
 /// compared values alone would keep a stale record here.
 #[test]
 fn setting_an_unset_seed_to_its_own_default_discards_the_record() {

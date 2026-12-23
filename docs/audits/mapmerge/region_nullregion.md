@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/nullregion.c
 Rust: crates/starlink-ast/src/regions/nullregion.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin b8c42f7b
+Citations: verified against pin f814383a
 Extension points: classified
 
 Uncited C steps:

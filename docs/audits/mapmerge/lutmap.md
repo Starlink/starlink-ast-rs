@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/lutmap.c
 Rust: crates/starlink-ast/src/mappings/lutmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin b8c42f7b
+Citations: verified against pin f814383a
 Extension points: classified
 
 Uncited C steps:

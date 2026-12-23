@@ -1071,6 +1071,31 @@ fn every_unitnormmap_gives_the_same_bits_on_both_entries() {
     }
 }
 
+/// A MathMap of several outputs and an intermediate result, whose expressions
+/// pass a bad value on, test for one, replace one and make one, one of them
+/// from finite values by arithmetic.
+#[test]
+fn a_mathmap_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::MathMap;
+    let map = MathMap::new(
+        2,
+        4,
+        &[
+            "t = x - x*y",
+            "a = t + 1",
+            "b = qif(isbad(t), y, x/y)",
+            "c = max(x, y, t)",
+            "d = -<max> + 0*x",
+        ],
+        &["x = a/b", "y = min(c, d) || a"],
+    )
+    .unwrap();
+    let values = telling_values(&[-1.5, 2.0, f64::MAX]);
+    assert_both_entries_agree(&map, &positions(&[0.5, 3.0], &values), "forward");
+    let base = [0.5, 3.0, -2.0, 1.0];
+    assert_both_entries_agree(&map, &positions(&base, &values), "inverse");
+}
+
 /// The classes of two coordinates that give a bad value off a grid, plate or
 /// surface.
 #[test]

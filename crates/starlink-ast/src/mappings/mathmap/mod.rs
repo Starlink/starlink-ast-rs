@@ -13,12 +13,11 @@ mod token;
 
 use std::cell::UnsafeCell;
 
-use crate::constants::BAD_VALUE;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
-use super::helpers::ast_equal;
+use super::helpers::{BadRule, Checked, Propagate, ast_equal};
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
 use super::{DynMapping, Mapping};
@@ -130,6 +129,9 @@ use token::CLASS;
 /// [`BAD_VALUE`] is written `<bad>` in expressions.
 /// A bad result is also produced by any numerical error (such as division by
 /// zero or overflow), or by an invalid argument to a function or operator.
+/// A NaN is a bad value too, whether it is a coordinate or the result of an
+/// operation that has no value, such as the difference of two infinities.
+/// An infinite value is not bad.
 ///
 /// ## Arithmetic operators
 ///
@@ -195,7 +197,7 @@ use token::CLASS;
 /// | `exp(x)` | exponential |
 /// | `fmod(x1, x2)`, `mod(x1, x2)` | remainder of `x1` divided by `x2` |
 /// | `gauss(x1, x2)` | random sample from a Gaussian distribution with mean `x1` and standard deviation `x2` |
-/// | `isbad(x)` | 1 if `x` is bad, otherwise 0 |
+/// | `isbad(x)` | 1 if `x` is bad or a NaN, otherwise 0 |
 /// | `log(x)`, `log10(x)` | natural and base-10 logarithm |
 /// | `max(x1, x2, ...)`, `min(x1, x2, ...)` | maximum and minimum of two or more values |
 /// | `poisson(x)` | random integer-valued sample from a Poisson distribution with mean `x` |
@@ -257,6 +259,8 @@ use token::CLASS;
 ///
 /// All operators associate from left to right, except unary `+`, unary `-`,
 /// `!`, `.not.` and `**`, which associate from right to left.
+///
+/// [`BAD_VALUE`]: crate::constants::BAD_VALUE
 pub struct MathMap {
     nin: usize,
     nout: usize,
@@ -459,8 +463,8 @@ impl MathMap {
     pub fn set_simp_fi(&mut self, val: bool) {
         // `SimpFI` is read by MathMap's own MapMerge, which cancels a
         // forward-then-inverse pair only when both MathMaps permit it
-        // (mathmap.c:4079-4082), so a record left in place could decline the
-        // cancellation the new value allows (mathmap.c:5698-5705,
+        // (mathmap.c:4244-4247), so a record left in place could decline the
+        // cancellation the new value allows (mathmap.c:5921-5923,
         // `astClearIsSimple` at mapping.h:449-472).
         if Some(val) != self.simp_fi {
             self.simplified.clear();
@@ -491,7 +495,7 @@ impl MathMap {
     /// A value different from the one held clears the record that the
     /// MathMap has been simplified.
     pub fn set_simp_if(&mut self, val: bool) {
-        // `SimpIF` is read by the same MapMerge test (mathmap.c:5771-5778).
+        // `SimpIF` is read by the same MapMerge test (mathmap.c:5996-5998).
         if Some(val) != self.simp_if {
             self.simplified.clear();
         }
@@ -554,7 +558,7 @@ impl MathMap {
     /// record that the MathMap has been simplified.
     pub fn set_seed(&mut self, seed: i32) {
         // `Seed` changes the sequence the random-number functions return, hence
-        // the transformation itself (mathmap.c:5629-5635).
+        // the transformation itself (mathmap.c:5842-5848).
         //
         // The guard has two terms because `Seed` carries a separate set flag.
         // An unset MathMap still *has* a seed -- the unpredictable default -- so
@@ -580,9 +584,121 @@ impl MathMap {
     ///
     /// This also clears the record that the MathMap has been simplified.
     pub fn clear_seed(&mut self) {
-        // As for `set_seed` (mathmap.c:5616).
+        // As for `set_seed` (mathmap.c:5829).
         self.simplified.clear();
         self.rng.get_mut().clear_seed();
+    }
+}
+
+impl MathMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    // The evaluator takes either bad value and gives either, so the rule
+    // applies only where its results are copied to the output.
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let effective_forward = forward != self.inverted;
+        let npoint = pts.npoint();
+        let ncoord_in = if effective_forward {
+            self.nin
+        } else {
+            self.nout
+        };
+        let ncoord_out = if effective_forward {
+            self.nout
+        } else {
+            self.nin
+        };
+
+        let exprs = if effective_forward {
+            &self.fwd_compiled
+        } else {
+            &self.inv_compiled
+        };
+
+        if exprs.is_empty() {
+            // Undefined transformation: fill with BAD
+            for axis in out.axes_iter_mut().take(ncoord_out) {
+                axis[..npoint].fill(R::BAD);
+            }
+            return Ok(());
+        }
+
+        let nfun = exprs.len();
+
+        let input_refs: Vec<&[f64]> = (0..ncoord_in).map(|c| &pts.axis(c)[..npoint]).collect();
+
+        // Allocate intermediate workspace
+        let n_intermediate = nfun.saturating_sub(ncoord_out);
+        let mut intermediates: Vec<Vec<f64>> =
+            (0..n_intermediate).map(|_| vec![0.0; npoint]).collect();
+
+        // Output workspace
+        let mut outputs: Vec<Vec<f64>> = (0..ncoord_out).map(|_| vec![0.0; npoint]).collect();
+
+        // Safety: MathMap is Send but not Sync. We have exclusive logical
+        // access to the RNG during a transform call.
+        let rng_ptr = self.rng.get();
+
+        // Evaluate each function.
+        // We use raw pointers to work around borrow checker limitations:
+        // we need immutable refs to previously computed slots while writing
+        // to the current slot. This is safe because we only write to slot
+        // `ifun` and read from slots `0..ifun`.
+        for ifun in 0..nfun {
+            let mut data_ptrs: Vec<&[f64]> = input_refs.clone();
+
+            // Add previously computed intermediates (read-only)
+            for slot in intermediates.iter().take(n_intermediate.min(ifun)) {
+                // Safety: we only read from slots < ifun which are complete
+                unsafe {
+                    let ptr = slot.as_ptr();
+                    data_ptrs.push(std::slice::from_raw_parts(ptr, npoint));
+                }
+            }
+
+            // Add previously computed outputs (read-only)
+            let prev_outputs = ifun.saturating_sub(n_intermediate);
+            for slot in outputs.iter().take(prev_outputs) {
+                unsafe {
+                    let ptr = slot.as_ptr();
+                    data_ptrs.push(std::slice::from_raw_parts(ptr, npoint));
+                }
+            }
+
+            // Determine where this function's output goes
+            let output_slice: &mut [f64] = if ifun < n_intermediate {
+                &mut intermediates[ifun]
+            } else {
+                &mut outputs[ifun - n_intermediate]
+            };
+
+            // Safety: we have exclusive access to the RNG through the mapping
+            unsafe {
+                evaluator::evaluate(
+                    &exprs[ifun],
+                    &data_ptrs,
+                    npoint,
+                    output_slice,
+                    &mut *rng_ptr,
+                );
+            }
+        }
+
+        // Copy outputs to the PointSet
+        for (coord, values) in outputs.iter().enumerate().take(ncoord_out) {
+            for (val, &v) in out.axis_mut(coord).iter_mut().zip(values).take(npoint) {
+                *val = R::stored(v);
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -666,119 +782,17 @@ impl Mapping for MathMap {
         Ok(out)
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let effective_forward = forward != self.inverted;
-        let npoint = pts.npoint();
-        let ncoord_in = if effective_forward {
-            self.nin
-        } else {
-            self.nout
-        };
-        let ncoord_out = if effective_forward {
-            self.nout
-        } else {
-            self.nin
-        };
-
-        let exprs = if effective_forward {
-            &self.fwd_compiled
-        } else {
-            &self.inv_compiled
-        };
-
-        if exprs.is_empty() {
-            // Undefined transformation: fill with BAD
-            for axis in out.axes_iter_mut().take(ncoord_out) {
-                axis[..npoint].fill(BAD_VALUE);
-            }
-            return Ok(());
-        }
-
-        let nfun = exprs.len();
-
-        // Collect input data as column vectors. A NaN input is a bad value
-        // (CLAUDE.md), which the evaluator tests for as C's does.
-        let input_data: Vec<Vec<f64>> = (0..ncoord_in)
-            .map(|c| {
-                pts.axis(c)[..npoint]
-                    .iter()
-                    .map(|&v| if v.is_nan() { BAD_VALUE } else { v })
-                    .collect()
-            })
-            .collect();
-        let input_refs: Vec<&[f64]> = input_data.iter().map(Vec::as_slice).collect();
-
-        // Allocate intermediate workspace
-        let n_intermediate = nfun.saturating_sub(ncoord_out);
-        let mut intermediates: Vec<Vec<f64>> =
-            (0..n_intermediate).map(|_| vec![0.0; npoint]).collect();
-
-        // Output workspace
-        let mut outputs: Vec<Vec<f64>> = (0..ncoord_out).map(|_| vec![0.0; npoint]).collect();
-
-        // Safety: MathMap is Send but not Sync. We have exclusive logical
-        // access to the RNG during a transform call.
-        let rng_ptr = self.rng.get();
-
-        // Evaluate each function.
-        // We use raw pointers to work around borrow checker limitations:
-        // we need immutable refs to previously computed slots while writing
-        // to the current slot. This is safe because we only write to slot
-        // `ifun` and read from slots `0..ifun`.
-        for ifun in 0..nfun {
-            let mut data_ptrs: Vec<&[f64]> = input_refs.clone();
-
-            // Add previously computed intermediates (read-only)
-            for slot in intermediates.iter().take(n_intermediate.min(ifun)) {
-                // Safety: we only read from slots < ifun which are complete
-                unsafe {
-                    let ptr = slot.as_ptr();
-                    data_ptrs.push(std::slice::from_raw_parts(ptr, npoint));
-                }
-            }
-
-            // Add previously computed outputs (read-only)
-            let prev_outputs = ifun.saturating_sub(n_intermediate);
-            for slot in outputs.iter().take(prev_outputs) {
-                unsafe {
-                    let ptr = slot.as_ptr();
-                    data_ptrs.push(std::slice::from_raw_parts(ptr, npoint));
-                }
-            }
-
-            // Determine where this function's output goes
-            let output_slice: &mut [f64] = if ifun < n_intermediate {
-                &mut intermediates[ifun]
-            } else {
-                &mut outputs[ifun - n_intermediate]
-            };
-
-            // Safety: we have exclusive access to the RNG through the mapping
-            unsafe {
-                evaluator::evaluate(
-                    &exprs[ifun],
-                    &data_ptrs,
-                    npoint,
-                    output_slice,
-                    &mut *rng_ptr,
-                );
-            }
-        }
-
-        // Copy outputs to the PointSet
-        for (coord, values) in outputs.iter().enumerate().take(ncoord_out) {
-            for (val, &v) in out.axis_mut(coord).iter_mut().zip(values).take(npoint) {
-                *val = if v.is_nan() { BAD_VALUE } else { v };
-            }
-        }
-
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(
@@ -790,7 +804,7 @@ impl Mapping for MathMap {
         // A MathMap has no replace-with-simpler step. C's `MapMerge` merges it
         // only with the Mapping that follows it in series, only when that one is
         // also a MathMap, and only when both permit it via SimpFI / SimpIF
-        // (`mathmap.c:4047-4083`).
+        // (`mathmap.c:4244-4247`).
         crate::mappings::simplify::default_map_merge(ctx, where_, series)
     }
 
@@ -806,7 +820,7 @@ impl Mapping for MathMap {
         if self.nin != other.nin || self.nout != other.nout {
             return false;
         }
-        // C's Equal (mathmap.c:1594): the functions each MathMap uses in each
+        // C's Equal (mathmap.c:1608): the functions each MathMap uses in each
         // direction, taking Invert into account, must compile to the same
         // opcodes, and the constants that LdCon, LdVar, Max and Min consume
         // must be equal by astEQUAL.
@@ -1095,7 +1109,7 @@ impl Serializable for MathMap {
         // Read the raw attribute values against C's unset defaults. C assigns
         // each straight into the structure component and only then re-applies it
         // through the setter, so the set is a no-op and the guarded clear does
-        // not fire (mathmap.c:7397, 7403, 7416). The fields are therefore seeded
+        // not fire (mathmap.c:7637-7640, 7621, 7626). The fields are therefore seeded
         // in the struct literal below rather than left unset, which is what lets
         // a dumped `IsSimp` card survive being read back.
         let simp_fi_raw = node.get_int("SimpFI", -1);
