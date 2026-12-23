@@ -413,18 +413,21 @@ fn positive(input: &Points<'_>, forward: bool, out: &mut PointsMut<'_>, bad: f64
     }
 }
 
-/// The methods of a transformation of one coordinate that a test does not
-/// look at.
+/// The methods of a transformation that a test does not look at, given its
+/// name and, if it is not of one coordinate, its numbers of coordinates.
 macro_rules! described_as {
     ($name:literal) => {
+        described_as!($name, 1, 1);
+    };
+    ($name:literal, $nin:literal, $nout:literal) => {
         fn name(&self) -> &str {
             $name
         }
         fn nin(&self) -> Option<usize> {
-            Some(1)
+            Some($nin)
         }
         fn nout(&self) -> Option<usize> {
-            Some(1)
+            Some($nout)
         }
         fn flags(&self) -> IntraFlags {
             IntraFlags::default()
@@ -493,6 +496,44 @@ fn every_intramap_gives_the_same_bits_on_both_entries() {
         assert_both_entries_agree(&map, &rows, map.transform_name());
         map.invert();
         assert_both_entries_agree(&map, &rows, &format!("inverted {}", map.transform_name()));
+    }
+}
+
+/// Gives a value and its square root (forward), or the first of two values
+/// (inverse), and has no NaN path of its own.
+struct WithRoot;
+
+impl IntraTransform for WithRoot {
+    described_as!("with_root", 1, 2);
+    fn transform(
+        &self,
+        _map: &IntraMap,
+        input: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        out.axis_mut(0).copy_from_slice(input.axis(0));
+        if forward {
+            for (o, &v) in out.axis_mut(1).iter_mut().zip(input.axis(0)) {
+                *o = if v < 0.0 { BAD_VALUE } else { v.sqrt() };
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The default NaN path converts every output coordinate, of which there are
+/// more than inputs in the transformation's own direction, whichever way the
+/// IntraMap applies it.
+#[test]
+fn an_intramap_of_unequal_coordinates_gives_the_same_bits_on_both_entries() {
+    let mut map = IntraMap::new(Arc::new(WithRoot), 1, 2).unwrap();
+    for what in ["IntraMap", "inverted IntraMap"] {
+        for ncoord in [1, 2] {
+            let rows = positions(&[3.0, 4.0][..ncoord], &telling_values(&[-3.0]));
+            assert_both_entries_agree(&map, &rows, what);
+        }
+        map.invert();
     }
 }
 
@@ -671,58 +712,6 @@ fn a_class_that_transforms_through_a_mapping_passes_the_nan_call_to_it() {
     }
 }
 
-/// A MathMap of several outputs and an intermediate result, whose expressions
-/// pass a bad value on, test for one, replace one and make one, one of them
-/// from finite values by arithmetic.
-#[test]
-fn a_mathmap_gives_the_same_bits_on_both_entries() {
-    use starlink_ast::mappings::MathMap;
-    let map: &dyn Mapping = &MathMap::new(
-        2,
-        4,
-        &[
-            "t = x - x*y",
-            "a = t + 1",
-            "b = qif(isbad(t), y, x/y)",
-            "c = max(x, y, t)",
-            "d = -<max> + 0*x",
-        ],
-        &["x = a/b", "y = min(c, d) || a"],
-    )
-    .unwrap();
-    let values = [
-        -1.5,
-        2.0,
-        f64::MAX,
-        0.0,
-        BAD_VALUE,
-        f64::NAN,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-    ];
-    for (forward, base) in [(true, &[0.5, 3.0][..]), (false, &[0.5, 3.0, -2.0, 1.0])] {
-        let mut rows = vec![base.to_vec()];
-        for a in 0..base.len() {
-            for b in 0..base.len() {
-                for (v, w) in values.iter().flat_map(|v| values.map(|w| (*v, w))) {
-                    let mut row = base.to_vec();
-                    (row[a], row[b]) = (v, w);
-                    rows.push(row);
-                }
-            }
-        }
-        let pts = PointSet::from_rows(rows);
-        let plain = map.transform(&pts, forward).unwrap();
-        let via_nan = map.transform_nan_protocol(&pts, forward).unwrap();
-        let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-        for i in 0..pts.npoint() {
-            let (p, n) = (plain.point(i), via_nan.point(i));
-            assert!(p.iter().all(|v| !v.is_nan()), "{p:?}");
-            assert_eq!(bits(&p), bits(&n), "{:?}: {p:?}, {n:?}", pts.point(i));
-        }
-    }
-}
-
 /// Transform `rows` through both entries of `map` and require the same bits,
 /// with a NaN of the NaN entry taken as `BAD_VALUE`. The NaN entry must write
 /// no `BAD_VALUE` and the classical one no NaN. A direction the Mapping does
@@ -753,8 +742,14 @@ fn assert_direction_agrees(map: &dyn Mapping, forward: bool, rows: &[Vec<f64>], 
             .collect::<Vec<_>>(),
     );
     let nout = if forward { map.nout() } else { map.nin() };
+    // The outputs start different, so that a value left unwritten, or worked
+    // out from what was there, differs too.
     let mut plain = PointSet::zeros(rows.len(), nout);
     let mut nan = PointSet::zeros(rows.len(), nout);
+    for axis in 0..nout {
+        plain.axis_mut(axis).fill(7.25);
+        nan.axis_mut(axis).fill(-3.5);
+    }
     map.transform_into(pts.as_points(), forward, plain.as_points_mut())
         .unwrap();
     map.transform_into_nan(nan_pts.as_points(), forward, nan.as_points_mut())
@@ -1066,6 +1061,34 @@ fn every_region_gives_the_same_bits_on_both_entries() {
     }
 }
 
+/// A Region of three coordinates whose test does not see the third, because
+/// its FrameSet drops it, still makes a point bad for a NaN there.
+#[test]
+fn a_region_that_drops_a_coordinate_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::PermMap;
+    use starlink_ast::regions::{CircleBuilder, Region};
+    let frame = |naxes| BasicFrameBuilder::new(naxes).build().unwrap();
+    let circle = CircleBuilder::new(frame(2), vec![0.7, 0.4])
+        .unwrap()
+        .radius(0.5)
+        .build()
+        .unwrap();
+    // Forward, the third output is a constant; inverse, the third input goes
+    // nowhere.
+    let add_axis = PermMap::new(&[1, 2], &[1, 2, -1], &[0.25]).unwrap();
+    let region = circle.map_region(&add_axis, &frame(3)).unwrap();
+    let rows = positions(&[0.7, 0.4, 9.0], &telling_values(&[0.6]));
+    assert_both_entries_agree(&*region, &rows, "Circle of three coordinates");
+
+    let mut out = PointSet::zeros(2, 3);
+    let pts = PointSet::from_rows([[0.7, 0.4, 9.0], [0.7, 0.4, f64::NAN]]);
+    region
+        .transform_into(pts.as_points(), true, out.as_points_mut())
+        .unwrap();
+    assert_eq!(out.point(0)[..], [0.7, 0.4, 9.0], "the third is not tested");
+    assert_eq!(out.point(1)[2], BAD_VALUE);
+}
+
 /// Every kind of table and interpolation, with values on, between and beyond
 /// the entries.
 #[test]
@@ -1121,6 +1144,31 @@ fn every_unitnormmap_gives_the_same_bits_on_both_entries() {
             assert_both_entries_agree(&map, &positions(&base, &values), &what);
         }
     }
+}
+
+/// A MathMap of several outputs and an intermediate result, whose expressions
+/// pass a bad value on, test for one, replace one and make one, one of them
+/// from finite values by arithmetic.
+#[test]
+fn a_mathmap_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::MathMap;
+    let map = MathMap::new(
+        2,
+        4,
+        &[
+            "t = x - x*y",
+            "a = t + 1",
+            "b = qif(isbad(t), y, x/y)",
+            "c = max(x, y, t)",
+            "d = -<max> + 0*x",
+        ],
+        &["x = a/b", "y = min(c, d) || a"],
+    )
+    .unwrap();
+    let values = telling_values(&[-1.5, 2.0, f64::MAX]);
+    assert_both_entries_agree(&map, &positions(&[0.5, 3.0], &values), "forward");
+    let base = [0.5, 3.0, -2.0, 1.0];
+    assert_both_entries_agree(&map, &positions(&base, &values), "inverse");
 }
 
 /// The classes of two coordinates that give a bad value off a grid, plate or

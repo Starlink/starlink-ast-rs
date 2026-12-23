@@ -159,8 +159,7 @@ Measured on 2026-12-23 on the same machine, forward, 1 000 000 points, best of e
 | `timj.ast` | 99.4 | 95.7 | | |
 
 The pass over the output is about 0.8 ns per point of the library's figures; the rest is the difference between the stages' two kernels.
-A stage with no kernel of its own (SlaMap, SpecMap, LutMap and the others that inherit the default) still makes its checks and one pass over its own output inside the chain.
-Plot and Plot3D inherit the default.
+A stage with no kernel of its own made its checks and one pass over its own output inside the chain; every class but Plot has since been given one (`nan-native-mappings.md`).
 
 ### One kernel per Mapping
 
