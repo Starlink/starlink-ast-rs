@@ -779,8 +779,9 @@ impl SpecMap {
                 val = BAD_VALUE;
             }
             o_spec[i] = val;
-            o_ra[i] = ra;
-            o_dec[i] = dec;
+            // A position copied through is bad if it was given as NaN.
+            o_ra[i] = if ra.is_nan() { BAD_VALUE } else { ra };
+            o_dec[i] = if dec.is_nan() { BAD_VALUE } else { dec };
         }
     }
 
