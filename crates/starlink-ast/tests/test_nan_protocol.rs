@@ -3,14 +3,9 @@
 
 //! Acceptance tests for [`dyn Mapping::transform_nan_protocol`].
 //!
-//! Sketch validation: the public NaN-as-bad entry must produce results
-//! identical (to BAD-output equivalence) to the existing `transform` method
-//! across a CmpMap chain. Only one polynomial-arithmetic class (WinMap) has
-//! its `transform_into_nan` override implemented in this commit — that's
-//! enough to demonstrate the wiring works end-to-end. Remaining classes
-//! still go through the default-impl fallback (which calls `transform_into`
-//! with BAD-checking semantics), so the answer is correct regardless of
-//! how many stages have opted in.
+//! The NaN entries must give the results of the classical ones, with NaN and
+//! `BAD_VALUE` taken as the same bad value, for a class with a NaN kernel of
+//! its own and for one that inherits the converting default.
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
@@ -512,4 +507,168 @@ fn a_frameset_passes_the_nan_call_to_its_mapping() {
             }
         }
     }
+}
+
+/// Transform `rows` through both entries of `map` and require the same bits,
+/// with a NaN of the NaN entry taken as `BAD_VALUE`. The NaN entry must write
+/// no `BAD_VALUE` and the classical one no NaN.
+fn assert_both_entries_agree(map: &dyn Mapping, rows: &[Vec<f64>], what: &str) {
+    let nan_for_bad = |v: &f64| if *v == BAD_VALUE { f64::NAN } else { *v };
+    let pts = PointSet::from_rows(rows.to_vec());
+    let nan_pts = PointSet::from_rows(
+        rows.iter()
+            .map(|r| r.iter().map(nan_for_bad).collect::<Vec<_>>())
+            .collect::<Vec<_>>(),
+    );
+    for forward in [true, false] {
+        let nout = if forward { map.nout() } else { map.nin() };
+        let mut plain = PointSet::zeros(rows.len(), nout);
+        let mut nan = PointSet::zeros(rows.len(), nout);
+        map.transform_into(pts.as_points(), forward, plain.as_points_mut())
+            .unwrap();
+        map.transform_into_nan(nan_pts.as_points(), forward, nan.as_points_mut())
+            .unwrap();
+        for (i, row) in rows.iter().enumerate() {
+            for (axis, (p, n)) in plain.point(i).iter().zip(nan.point(i).iter()).enumerate() {
+                let same = if n.is_nan() {
+                    *p == BAD_VALUE
+                } else {
+                    *n != BAD_VALUE && p.to_bits() == n.to_bits()
+                };
+                assert!(
+                    same,
+                    "{what} forward={forward} input {row:?} of {} output {axis}: \
+                     transform_into {p:?}, transform_into_nan {n:?}",
+                    rows.len()
+                );
+            }
+        }
+    }
+}
+
+/// Values that take a kernel through its tests: `good` ones, zero, both bad
+/// values and both infinities.
+fn telling_values(good: &[f64]) -> Vec<f64> {
+    let mut v = good.to_vec();
+    v.extend([0.0, BAD_VALUE, f64::NAN, f64::INFINITY, f64::NEG_INFINITY]);
+    v
+}
+
+/// `args` as given, then with each argument in turn `BAD_VALUE`.
+fn with_each_argument_bad(args: &[f64]) -> Vec<Vec<f64>> {
+    let mut all = vec![args.to_vec()];
+    for i in 0..args.len() {
+        let mut bad = args.to_vec();
+        bad[i] = BAD_VALUE;
+        all.push(bad);
+    }
+    all
+}
+
+/// Every TimeMap conversion, alone and after another, gives the same bits on
+/// both entries, whatever is bad: the time, or an argument, which C uses as a
+/// number where it does not test it.
+#[test]
+fn every_time_conversion_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::{TimeCvtType, TimeMap};
+    let rows: Vec<Vec<f64>> = telling_values(&[41317.0, 57754.25, 2000.5, 2457000.5])
+        .into_iter()
+        .map(|t| vec![t])
+        .collect();
+    let args = [51000.0, 0.25, 0.7, 1500.0, 37.0];
+    let types: Vec<TimeCvtType> = (1..).map_while(TimeCvtType::from_int).collect();
+    assert_eq!(types.len(), 27);
+    for (i, &cvt) in types.iter().enumerate() {
+        for args in with_each_argument_bad(&args[..cvt.nargs()]) {
+            let mut map = TimeMap::new();
+            map.add(cvt, &args).unwrap();
+            assert_both_entries_agree(&map, &rows, &format!("{cvt:?} {args:?}"));
+        }
+        let next = types[(i + 1) % types.len()];
+        let mut map = TimeMap::new();
+        for cvt in [cvt, next] {
+            map.add(cvt, &args[..cvt.nargs()]).unwrap();
+        }
+        assert_both_entries_agree(&map, &rows, &format!("{cvt:?} then {next:?}"));
+    }
+    assert_both_entries_agree(&TimeMap::new(), &rows, "no conversion");
+}
+
+/// Every SpecMap conversion, alone and after another, with one axis and with
+/// three, gives the same bits on both entries, whatever is bad.
+#[test]
+fn every_spectral_conversion_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::{SpecCvtType, SpecMap};
+    let values = telling_values(&[1.42e9, 2.5e5, -3.0e5, 5.0e-7]);
+    let one_axis: Vec<Vec<f64>> = values.iter().map(|&v| vec![v]).collect();
+    let mut three_axes = Vec::new();
+    for &v in &values {
+        for &ra in &telling_values(&[1.1]) {
+            for &dec in &telling_values(&[0.4]) {
+                three_axes.push(vec![v, ra, dec]);
+            }
+        }
+    }
+    let args = [1.42e9, 0.6, 2100.0, 51544.0, 1.1, 0.4];
+    let types: Vec<SpecCvtType> = (1..).map_while(SpecCvtType::from_int).collect();
+    assert_eq!(types.len(), 34);
+    for nin in [1, 3] {
+        let rows = if nin == 1 { &one_axis } else { &three_axes };
+        for (i, &cvt) in types.iter().enumerate() {
+            for args in with_each_argument_bad(&args[..cvt.nargs()]) {
+                let mut map = SpecMap::with_nin(nin).unwrap();
+                map.add(cvt, &args).unwrap();
+                assert_both_entries_agree(&map, rows, &format!("{nin}-D {cvt:?} {args:?}"));
+            }
+            let next = types[(i + 1) % types.len()];
+            let mut map = SpecMap::with_nin(nin).unwrap();
+            for cvt in [cvt, next] {
+                map.add(cvt, &args[..cvt.nargs()]).unwrap();
+            }
+            assert_both_entries_agree(&map, rows, &format!("{nin}-D {cvt:?} then {next:?}"));
+        }
+        let map = SpecMap::with_nin(nin).unwrap();
+        assert_both_entries_agree(&map, rows, &format!("{nin}-D no conversion"));
+    }
+}
+
+/// Every SlaMap conversion, alone and after another, gives the same bits on
+/// both entries, whatever is bad. A step makes both coordinates bad when
+/// either is, `R2H` and `H2R` among them, though their arithmetic would leave
+/// the other as a number.
+#[test]
+fn every_sky_conversion_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::{SlaCvtType, SlaMap};
+    let mut rows = Vec::new();
+    for &lon in &telling_values(&[1.1, 5.9]) {
+        for &lat in &telling_values(&[0.4, -1.2]) {
+            rows.push(vec![lon, lat]);
+        }
+    }
+    // The FK4/FK5 steps gather points in blocks of 32, or of 4 when there are
+    // at most 4: all the points fill a block of 32, and three at a time do not
+    // fill one of 4.
+    assert!(rows.len() > 32);
+    let check = |map: &SlaMap, what: &str| {
+        for rows in std::iter::once(&rows[..]).chain(rows.chunks(3)) {
+            assert_both_entries_agree(map, rows, what);
+        }
+    };
+    let args = [2000.0, 51544.0, 0.3, 0.9];
+    let types: Vec<SlaCvtType> = (1..).map_while(SlaCvtType::from_int).collect();
+    assert_eq!(types.len(), 28);
+    for (i, &cvt) in types.iter().enumerate() {
+        for args in with_each_argument_bad(&args[..cvt.nargs()]) {
+            let mut map = SlaMap::new();
+            map.add(cvt, &args).unwrap();
+            check(&map, &format!("{cvt:?} {args:?}"));
+        }
+        let next = types[(i + 1) % types.len()];
+        let mut map = SlaMap::new();
+        for cvt in [cvt, next] {
+            map.add(cvt, &args[..cvt.nargs()]).unwrap();
+        }
+        check(&map, &format!("{cvt:?} then {next:?}"));
+    }
+    check(&SlaMap::new(), "no conversion");
 }
