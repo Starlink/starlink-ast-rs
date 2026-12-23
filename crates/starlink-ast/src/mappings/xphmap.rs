@@ -33,10 +33,9 @@
 //! An XphMap has no public constructor: the Moc class makes them, and
 //! otherwise they are read from a dump.
 
-use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::mappings::helpers::is_bad;
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::unit::UnitMap;
@@ -146,12 +145,12 @@ impl XphMap {
     /// Cell and facet indices are whole numbers held in doubles, since a
     /// position may be any distance from the grid.
     // C: xphmap.c Transform
-    fn transform_point(&self, forward: bool, x: f64, y: f64) -> (f64, f64) {
-        const BAD: (f64, f64) = (BAD_VALUE, BAD_VALUE);
+    fn transform_point<R: BadRule>(&self, forward: bool, x: f64, y: f64) -> (f64, f64) {
+        let bad = (R::BAD, R::BAD);
         // C tests for AST__BAD only, so an infinite coordinate is a position,
         // which no cell holds; a NaN is bad, as for every Mapping.
-        if is_bad(x) || is_bad(y) {
-            return BAD;
+        if R::is_bad(x) || R::is_bad(y) {
+            return bad;
         }
         let nppf = f64::from(1u32 << self.order);
         let (n2, n3, n4, n5, n6, n7) = (
@@ -176,7 +175,7 @@ impl XphMap {
                 // right halves of the grid.
                 XphProjection::Hpx12 | XphProjection::Hpx0 => {
                     let Some(s) = find_hpx_cell(&mut x, &mut y, nppf, tol, true) else {
-                        return BAD;
+                        return bad;
                     };
                     if self.projection == XphProjection::Hpx0 {
                         if s <= n5 {
@@ -194,7 +193,7 @@ impl XphMap {
                 XphProjection::Xphn | XphProjection::Xphs => {
                     let Some(gore) = find_xph_cell(self.projection, &mut x, &mut y, nppf, tol)
                     else {
-                        return BAD;
+                        return bad;
                     };
                     let (xin, yin) = (x, y);
                     if self.projection == XphProjection::Xphn {
@@ -218,7 +217,7 @@ impl XphMap {
             // HPX12 to the projection, by the sum of the indices of the used
             // cell that holds the position.
             let Some(s) = find_hpx_cell(&mut x, &mut y, nppf, tol, true) else {
-                return BAD;
+                return bad;
             };
             let (xin, yin) = (x, y);
             match self.projection {
@@ -415,6 +414,9 @@ fn xph_cell_gore(projection: XphProjection, ix: f64, iy: f64, nppf: f64) -> Opti
 /// `x`, `y` are moved onto the edge of the used cell if it is not the owner;
 /// `None` leaves them unchanged.
 // C: xphmap.c FindXphCell
+// One call from the kernel of each bad-value rule: left to choose, the
+// compiler makes them calls, which costs 1 ns a point.
+#[inline(always)]
 fn find_xph_cell(
     projection: XphProjection,
     x: &mut f64,
@@ -466,6 +468,31 @@ fn find_xph_cell(
     None
 }
 
+impl XphMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let forward = forward != self.inverted;
+        let (xs, ys) = (pts.axis(0), pts.axis(1));
+        let Some([ox, oy]) = out.first_axes_mut() else {
+            unreachable!("an XphMap has two outputs")
+        };
+        for ip in 0..pts.npoint() {
+            let (x, y) = self.transform_point::<R>(forward, xs[ip], ys[ip]);
+            ox[ip] = x;
+            oy[ip] = y;
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for XphMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -491,24 +518,17 @@ impl Mapping for XphMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let forward = forward != self.inverted;
-        let (xs, ys) = (pts.axis(0), pts.axis(1));
-        let Some([ox, oy]) = out.first_axes_mut() else {
-            unreachable!("an XphMap has two outputs")
-        };
-        for ip in 0..pts.npoint() {
-            let (x, y) = self.transform_point(forward, xs[ip], ys[ip]);
-            ox[ip] = x;
-            oy[ip] = y;
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     /// A numerical estimate of the rate, as [`Mapping::rate`] describes for any

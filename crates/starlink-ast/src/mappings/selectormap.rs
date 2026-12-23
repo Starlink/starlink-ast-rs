@@ -12,7 +12,7 @@ use crate::constants::BAD_VALUE;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{BadRule, Checked, Propagate, ast_equal};
 use super::{DynMapping, Mapping, UnitMap};
 use crate::mappings::SimplifiedRecord;
 use crate::regions::{
@@ -263,6 +263,69 @@ impl Clone for SelectorMap {
     }
 }
 
+impl SelectorMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        // A SelectorMap defines no inverse (no forward when inverted), and
+        // validate_transform_into has refused that direction.
+        debug_assert!(forward != self.inverted);
+        let npoint = pts.npoint();
+        let class = &mut out.axis_mut(0)[..npoint];
+
+        // Initial classification: -1 sentinel = bad input, 0 = unassigned.
+        class.fill(0.0);
+        for axis in pts.axis_slices() {
+            for (c, &v) in class.iter_mut().zip(&axis[..npoint]) {
+                if R::is_bad(v) {
+                    *c = -1.0;
+                }
+            }
+        }
+
+        // Test points against each region in turn. Negate + open the region
+        // so its forward transform marks interior points as BAD; that's the
+        // standard AST trick for region membership in a Mapping context.
+        // Only this loop sees the marked positions, so either rule serves.
+        let mut working = PointSet::from_points(&pts);
+        let mut marked = PointSet::zeros(npoint, pts.ncoord());
+        for (ireg, reg) in self.regions.iter().enumerate() {
+            let mut neg_reg = reg.negated_copy();
+            let was_closed = neg_reg.is_closed();
+            neg_reg.set_closed(!was_closed);
+
+            let neg_reg = neg_reg.as_ref() as &dyn Mapping;
+            R::transform(neg_reg, working.as_points(), true, marked.as_points_mut())?;
+
+            for (c, &v) in class.iter_mut().zip(marked.axis(0)) {
+                if *c == 0.0 && R::is_bad(v) {
+                    *c = (ireg + 1) as f64;
+                }
+            }
+
+            // Subsequent iterations test against the already-pruned point set
+            // (interior points are now BAD and won't match further regions).
+            std::mem::swap(&mut working, &mut marked);
+        }
+
+        // Replace -1 sentinel with badval.
+        let badval = R::stored(self.badval);
+        for c in class {
+            if *c == -1.0 {
+                *c = badval;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for SelectorMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -350,78 +413,17 @@ impl Mapping for SelectorMap {
         self.simplified.set(self.inverted, flag);
     }
 
-    fn transform(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
-        crate::mappings::validate_transform(self, pts, forward, None)?;
-        let effective_fwd = forward != self.inverted;
-        let npoint = pts.npoint();
-        let ncoord = self.intrinsic_nin();
-
-        if !effective_fwd {
-            // Inverse not defined — return all BAD.
-            let mut out = PointSet::zeros(npoint, ncoord);
-            for j in 0..ncoord {
-                out.axis_mut(j).fill(BAD_VALUE);
-            }
-            return Ok(out);
-        }
-
-        let mut out = PointSet::zeros(npoint, 1);
-
-        // Initial classification: -1 sentinel = bad input, 0 = unassigned.
-        let class = out.axis_mut(0);
-        for j in 0..ncoord {
-            for (c, &v) in class.iter_mut().zip(pts.axis(j)) {
-                if is_bad(v) {
-                    *c = -1.0;
-                }
-            }
-        }
-
-        // Test points against each region in turn. Negate + open the region
-        // so its forward transform marks interior points as BAD; that's the
-        // standard AST trick for region membership in a Mapping context.
-        let mut working = pts.clone();
-
-        #[allow(clippy::needless_range_loop)]
-        for ireg in 0..self.regions.len() {
-            let reg = &self.regions[ireg];
-            let mut neg_reg = reg.negated_copy();
-            let was_closed = neg_reg.is_closed();
-            neg_reg.set_closed(!was_closed);
-
-            let transformed = (neg_reg.as_ref() as &dyn Mapping).transform(&working, true)?;
-
-            for i in 0..npoint {
-                if out.axis(0)[i] == 0.0 && is_bad(transformed.axis(0)[i]) {
-                    out.axis_mut(0)[i] = (ireg + 1) as f64;
-                }
-            }
-
-            // Subsequent iterations test against the already-pruned point set
-            // (interior points are now BAD and won't match further regions).
-            working = transformed;
-        }
-
-        // Replace -1 sentinel with badval.
-        for i in 0..npoint {
-            if out.axis(0)[i] == -1.0 {
-                out.axis_mut(0)[i] = self.badval;
-            }
-        }
-
-        Ok(out)
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    fn transform_into(
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let result = self.transform(&PointSet::from_points(&pts), forward)?;
-        out.copy_from(&result.as_points());
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(
