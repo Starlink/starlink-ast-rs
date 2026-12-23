@@ -1,0 +1,12 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+CmpMap: !CmpMap
+  Nin: 2
+  IsA: Mapping
+  MapA: !ZoomMap
+    Nin: 2
+    IsA: Mapping
+    Zoom: 0.5
+  MapB: !WinMap
+    Nin: 2

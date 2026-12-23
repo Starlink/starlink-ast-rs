@@ -1,0 +1,8 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+XmlChan: !XmlChan
+  XmlLen: 60
+  XmlFmt: 'QUOTED'
+  XmlPrf: 'ast'
+...

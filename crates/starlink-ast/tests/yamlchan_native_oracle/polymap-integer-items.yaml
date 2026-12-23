@@ -1,0 +1,11 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+PolyMap: !PolyMap
+  Nin: 1
+  IsA: Mapping
+  MPI1: 1
+  NCI1: 1
+  CI1: 1.0
+  PI1: 1.0
+...

@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 10
+  Key1: 'Both'
+  Typ1: 3
+  Val1: ' both '
+  Key2: 'Inner'
+  Typ2: 3
+  Val2: 'a  b'
+  Key3: 'Leading'
+  Typ3: 3
+  Val3: '  lead'
+  Key4: 'Space'
+  Typ4: 3
+  Val4: ' '
+  Key5: 'Trailing'
+  Typ5: 3
+  Val5: 'trail  '
+...

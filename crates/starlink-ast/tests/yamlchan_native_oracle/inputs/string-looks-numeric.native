@@ -1,0 +1,37 @@
+ Begin KeyMap 	# Map of key/value pairs
+    MapSz = 16 	# Size of hash table
+    MemCnt = 22 	# Total member count
+    Key1 = "Bad" 	# Item name
+    Typ1 = 3 	# Item data type (string)
+    Val1 = "<bad>" 	# Item value
+    Key2 = "Exp" 	# Item name
+    Typ2 = 3 	# Item data type (string)
+    Val2 = "1e5" 	# Item value
+    Key3 = "Float" 	# Item name
+    Typ3 = 3 	# Item data type (string)
+    Val3 = "1.0" 	# Item value
+    Key4 = "FloatPoint" 	# Item name
+    Typ4 = 3 	# Item data type (string)
+    Val4 = "1.50" 	# Item value
+    Key5 = "Hex" 	# Item name
+    Typ5 = 3 	# Item data type (string)
+    Val5 = "0x1F" 	# Item value
+    Key6 = "Inf" 	# Item name
+    Typ6 = 3 	# Item data type (string)
+    Val6 = ".inf" 	# Item value
+    Key7 = "Int" 	# Item name
+    Typ7 = 3 	# Item data type (string)
+    Val7 = "12" 	# Item value
+    Key8 = "LeadingZero" 	# Item name
+    Typ8 = 3 	# Item data type (string)
+    Val8 = "007" 	# Item value
+    Key9 = "NaN" 	# Item name
+    Typ9 = 3 	# Item data type (string)
+    Val9 = ".nan" 	# Item value
+    Key10 = "Octal" 	# Item name
+    Typ10 = 3 	# Item data type (string)
+    Val10 = "0o17" 	# Item value
+    Key11 = "Sexagesimal" 	# Item name
+    Typ11 = 3 	# Item data type (string)
+    Val11 = "1:30" 	# Item value
+ End KeyMap

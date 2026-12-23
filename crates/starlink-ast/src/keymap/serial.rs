@@ -380,7 +380,7 @@ fn put_object_values(
 /// The type, element count and value item names of entry `n`, matching `astLoadKeyMap`
 /// (`keymap.c:10844`).
 fn entry_layout(node: &Node, n: usize) -> AstResult<(AstType, usize, Vec<String>)> {
-    // `astReadInt` (channel.c:3092) returns its default -- AST__BADTYPE, 0
+    // `astReadInt` (channel.c:3129) returns its default -- AST__BADTYPE, 0
     // -- both when the card is absent and when it is a commented-out
     // default, so `get_int_any_if_set` (which treats Unset like absent) is
     // the right lookup here: a real C dump's `# Typ%d = ...` comment line
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn unset_attributes_are_not_helpful_and_set_ones_are_active() {
-        // C passes helpful=0 for all five, so `Use` (channel.c:4141) writes
+        // C passes helpful=0 for all five, so `Use` (channel.c:4236) writes
         // an unset one only when Full is positive.
         let mut km = KeyMap::new();
         km.put_0i("A", 1, None).unwrap();

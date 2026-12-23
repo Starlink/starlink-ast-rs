@@ -788,7 +788,7 @@ The [`YamlChan`](crate::YamlChan) reads and writes the description of a coordina
 The SUN/211 text this guide is ported from has no section on it.
 A read gives the FrameSet that the first `wcs` object of the document describes, the frames of its steps being the Frames of the FrameSet and the transforms between them its Mappings.
 A write gives the ASDF document of a FrameSet, a Frame or a Mapping, as the C library writes it, and returns 1, or writes nothing and returns 0 for an Object ASDF cannot describe; the module documentation describes what is written.
-The AST Native encoding is not available yet, and reading or writing it fails with [`ErrorCode::Noyaml`](crate::error::ErrorCode::Noyaml).
+A YamlChan whose [YamlEncoding](crate::YamlChan::set_yaml_encoding) is the AST Native encoding writes any Object as the YAML form of its Native dump, and reads such a document back to the Object; a document whose tags are AST tags is read in that encoding when YamlEncoding is not set.
 A document beyond the limits of the [`constants`](crate::constants) module is refused with [`ErrorCode::Yaml`](crate::error::ErrorCode::Yaml).
 The [`yamlchan`](crate::channel::yamlchan) module lists the ASDF classes that are read.
 
@@ -869,3 +869,59 @@ The FrameSet read back transforms points as the one written does to the last few
 Two kinds of document written are not read back.
 The C library reads only a `wcs`, and the port reads as it does, so the document written for a Frame or a Mapping that is not a FrameSet is refused.
 And a FrameSet whose transforms nest more deeply than a read admits, such as a chain of more than about 60 Mappings in series, is refused, where the C library reads it ([`MAX_YAML_WRITE_NESTING`](crate::constants::MAX_YAML_WRITE_NESTING)).
+
+### Storing any Object as YAML (the NATIVE encoding)
+
+ASDF is for exchanging a WCS with other software, GWCS and astropy among them, and so it holds only what those describe: a FrameSet, a Frame or a Mapping of the classes ASDF has, and a write simplifies and rounds as it goes.
+The NATIVE encoding is for keeping AST Objects in YAML.
+It is the Native dump a [`NativeChannel`](crate::NativeChannel) writes, put into YAML, each item an entry and each Object a mapping tagged with its AST class, so it holds any Object a Native dump holds, and the Object read back has the same Native dump as the one written.
+Only AST reads it: the tags and the items are AST's own, not those of a schema other software knows.
+
+Set [YamlEncoding](crate::YamlChan::set_yaml_encoding) to [`YamlEncoding::Native`](crate::YamlEncoding::Native) to write in this encoding.
+A read needs no setting: when YamlEncoding is not set, the tags of the document decide, AST tags giving the NATIVE encoding and ASDF tags the ASDF encoding, and the read sets YamlEncoding to the one it used.
+A document with neither kind of tag is refused with [`ErrorCode::Badat`](crate::error::ErrorCode::Badat) unless YamlEncoding is set, and so is one whose only tag is that of its root mapping, as a document holding an Object at its root rather than under a key is: the tag of the root mapping does not decide the encoding.
+A YamlChan whose YamlEncoding is set reads in that encoding whatever the tags say, so one set to the NATIVE encoding finds no Object in an ASDF document and fails with [`ErrorCode::Notmp`](crate::error::ErrorCode::Notmp).
+Here the FrameSet of the last example is written in the NATIVE encoding and read back by a YamlChan whose YamlEncoding is not set:
+
+```rust
+use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem};
+use starlink_ast::mappings::{Mapping, WcsMap, WcsProjection, ZoomMap};
+use starlink_ast::{AnyObject, Channel, NativeChannel, YamlChan, YamlEncoding};
+
+let mut tan = WcsMap::new(2, WcsProjection::Tan, 1, 2)?;
+tan.invert();
+let pixel_to_sky = ZoomMap::new(2, 1e-5)?.then(Box::new(tan))?;
+let pixel = BasicFrameBuilder::new(2).domain("PIXEL").build()?;
+let mut wcs = FrameSet::new(Box::new(pixel));
+wcs.add_frame(FrameRef::Base, Box::new(pixel_to_sky), Box::new(SkyFrame::new(SkySystem::Icrs)))?;
+let wcs = AnyObject::FrameSet(wcs);
+
+let mut channel = YamlChan::with_string_sink();
+channel.set_yaml_encoding(YamlEncoding::Native);
+assert_eq!(channel.write(&wcs)?, 1);
+let text = channel.into_string();
+assert!(text.starts_with("%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\nFrameSet: !FrameSet\n"));
+
+let mut channel = YamlChan::from_string(&text);
+let Some(back) = channel.read()? else {
+    panic!("the document holds an Object");
+};
+assert_eq!(channel.yaml_encoding(), YamlEncoding::Native);
+
+// The Object read back has the Native dump of the one written.
+let native_dump = |object: &AnyObject| -> starlink_ast::error::AstResult<String> {
+    let mut channel = NativeChannel::with_string_sink();
+    channel.write(object)?;
+    Ok(channel.into_string())
+};
+assert_eq!(native_dump(&back)?, native_dump(&wcs)?);
+# Ok::<(), starlink_ast::error::AstError>(())
+```
+
+The YAML is written as the C library built with libyaml writes it, byte for byte, and read as the C library reads it.
+The C library meant is the one with the fixes to its NATIVE encoding that are not yet in a release.
+Strings are quoted and numbers plain, every double with all its significant digits, so a string that looks like a number stays a string and a finite number keeps its value to the last bit.
+The exceptions are those of a Native dump: an infinite value is written but refused on reading, as a [`NativeChannel`](crate::NativeChannel) refuses it, and negative zero is written as zero.
+YAML has no comments, so the defaults a Native dump writes as comments are not written, while [Full](crate::ChannelConfig::set_full) decides which `IsA` entries are, as it does in a Native dump.
+Unlike Native text, a YamlChan's sink holds one Object: each write is a YAML document of its own, and a read of a stream of several documents fails, as does every read after it, so to save several Objects through one Channel and read them back, use a [`NativeChannel`](crate::NativeChannel).
+A read reports the errors a [`NativeChannel`](crate::NativeChannel) reports for the same items, and warns of the items no class reads.

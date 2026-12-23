@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/stc.c
 Rust: crates/starlink-ast/src/regions/stc.rs
 Audited: 2026-10-09 against pin f24ee843
-Citations: verified against pin a58d9e63
+Citations: verified against pin 7e348462
 Extension points: classified
 
 Uncited C steps:

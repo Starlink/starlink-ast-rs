@@ -15,7 +15,12 @@ pub(crate) fn parse_native(text: &str) -> crate::error::AstResult<crate::serial:
     use crate::error::{AstError, ErrorCode};
     let mut lines = text.lines().map(str::to_string);
     let mut next_line = || lines.next();
-    let mut reader = super::native_stream::Reader::new(&mut next_line, "Channel", false, 1);
+    let mut reader = super::native_stream::Reader::new(
+        super::native_stream::Input::Lines(&mut next_line),
+        "Channel",
+        false,
+        1,
+    );
     reader
         .read(true, true)?
         .map(|object| object.node)
@@ -59,7 +64,7 @@ pub(crate) fn parse_scalar_value(s: &str) -> NodeValue {
     }
 
     // AST__BAD is written externally as the unquoted token `<bad>`
-    // (channel.c:146); read it back as the bad double so `get_double`
+    // (channel.c:171); read it back as the bad double so `get_double`
     // returns it directly.
     if s == "<bad>" {
         return NodeValue::Double(crate::constants::BAD_VALUE);

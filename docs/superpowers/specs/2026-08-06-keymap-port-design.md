@@ -338,7 +338,7 @@ On the question of the Rust equivalent of a stored `void *`: there isn't a good 
 
 The only in-tree C consumer is `yamlchan.c`'s `PARENT_KM` back-reference.
 The port's YamlChan reads ASDF without it: it builds its tree recursively, so each mapping's parent is the caller's KeyMap (`channel/yamlchan/tree.rs`).
-`PARENT_KM` belongs to C's reading of the NATIVE encoding, which the port does not read yet; the YamlChan design (`2026-12-11-yamlchan-design.md`) defers it to that work, as a traversal stack, so the type is still not implemented.
+`PARENT_KM` belongs to C's reading of the NATIVE encoding, which the YamlChan design (`2026-12-11-yamlchan-design.md`) deferred to its project 3, as a traversal stack; that project's reader (`channel/yamlchan/native/read.rs`) keeps the stack, so the type is not implemented.
 
 ### `ConvertValue`
 

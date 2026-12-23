@@ -1,0 +1,9 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+YamlChan: !YamlChan
+  Indnt: 3
+  Comm: 0
+  IsA: Channel
+  YamlEnc: 'NATIVE'
+...

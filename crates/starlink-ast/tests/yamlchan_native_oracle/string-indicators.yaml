@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+KeyMap: !KeyMap
+  MapSz: 16
+  MemCnt: 36
+  Key1: 'Ampersand'
+  Typ1: 3
+  Val1: '&a'
+  Key2: 'At'
+  Typ2: 3
+  Val2: '@a'
+  Key3: 'Backslash'
+  Typ3: 3
+  Val3: 'a\b'
+  Key4: 'Backtick'
+  Typ4: 3
+  Val4: '`a'
+  Key5: 'Bang'
+  Typ5: 3
+  Val5: '!a'
+  Key6: 'Brace'
+  Typ6: 3
+  Val6: '{a}'
+  Key7: 'Bracket'
+  Typ7: 3
+  Val7: '[a]'
+  Key8: 'Colon'
+  Typ8: 3
+  Val8: 'a:b'
+  Key9: 'ColonSpace'
+  Typ9: 3
+  Val9: 'a: b'
+  Key10: 'Comma'
+  Typ10: 3
+  Val10: 'a, b'
+  Key11: 'Dash'
+  Typ11: 3
+  Val11: '- a'
+  Key12: 'Greater'
+  Typ12: 3
+  Val12: '>a'
+  Key13: 'Hash'
+  Typ13: 3
+  Val13: '#a'
+  Key14: 'Percent'
+  Typ14: 3
+  Val14: '%a'
+  Key15: 'Pipe'
+  Typ15: 3
+  Val15: '|a'
+  Key16: 'Question'
+  Typ16: 3
+  Val16: '? a'
+  Key17: 'SpaceHash'
+  Typ17: 3
+  Val17: 'a #b'
+  Key18: 'Star'
+  Typ18: 3
+  Val18: '*a'
+...

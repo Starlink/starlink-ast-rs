@@ -1,0 +1,8 @@
+ Begin ZoomMap 	# Zoom about the origin
+    ID = "the ID" 	# Object identification string
+    Ident = "the Ident" 	# Permanent Object identification string
+ IsA Object 	# AST Object
+    Nin = 1 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    Zoom = 2 	# Zoom factor
+ End ZoomMap

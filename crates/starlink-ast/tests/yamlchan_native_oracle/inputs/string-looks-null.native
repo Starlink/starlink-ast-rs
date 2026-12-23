@@ -1,0 +1,13 @@
+ Begin KeyMap 	# Map of key/value pairs
+    MapSz = 16 	# Size of hash table
+    MemCnt = 6 	# Total member count
+    Key1 = "Null" 	# Item name
+    Typ1 = 3 	# Item data type (string)
+    Val1 = "null" 	# Item value
+    Key2 = "Tilde" 	# Item name
+    Typ2 = 3 	# Item data type (string)
+    Val2 = "~" 	# Item value
+    Key3 = "Upper" 	# Item name
+    Typ3 = 3 	# Item data type (string)
+    Val3 = "NULL" 	# Item value
+ End KeyMap

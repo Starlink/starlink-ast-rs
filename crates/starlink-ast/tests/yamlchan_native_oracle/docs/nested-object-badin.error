@@ -1,0 +1,5 @@
+AST__BADIN
+astRead(YamlChan): The value of "zoom" is a YAML mapping or sequence that is not tagged as an AST Object.
+Failed to read the "mapa" Object value.
+Error while reading a CmpMap from a YamlChan.
+Error occurred when reading a native AST object.

@@ -24,6 +24,10 @@
 //! after the values list it was in are handed back to the source, where C
 //! stops reading.
 //!
+//! The data items come from an [`Input`]: lines of Native text, which this
+//! module decodes as channel.c `GetNextData` does, or items a Channel class
+//! decodes itself, as a class that overrides `GetNextData` does.
+//!
 //! Two things are not known to the port. When a read fails partway, C's
 //! loaders for the classes before the failure have already taken their
 //! items, so the items they left are reported; the port, which loads only
@@ -237,18 +241,35 @@ fn match_keyword<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
 }
 
 /// One data item, as C's `GetNextData` gives it.
-struct Datum {
+pub(crate) struct Datum {
     /// The name, in lower case: `begin`, `isa`, `end` or an item's name.
-    name: String,
+    pub(crate) name: String,
     /// The class of a `begin`, `isa` or `end`, or an item's value with its
     /// quotes removed; `None` for an item holding an Object.
-    val: Option<String>,
+    pub(crate) val: Option<String>,
     /// The item's name as written.
-    key: String,
-    /// The item's value as written, quotes included.
-    raw: String,
+    pub(crate) key: String,
+    /// The text from which the value the description holds is parsed (see
+    /// [`parse_scalar_value`]).
+    /// From Native text it is the item's value as written, quotes included.
+    /// From [`Input::Items`] it is the item's text as the class decoded it,
+    /// without quotes, so a string whose text is a number gives a numeric
+    /// value; the loaders read an item's text (`NodeItem::text`), not that
+    /// value, so they read such a string as a string.
+    pub(crate) raw: String,
     /// The comment after the item.
-    comment: Option<String>,
+    pub(crate) comment: Option<String>,
+}
+
+/// Where a [`Reader`] takes its data items from.
+pub(crate) enum Input<'a> {
+    /// Lines of Native text, decoded as a Channel decodes them.
+    Lines(&'a mut dyn FnMut() -> Option<String>),
+    /// Data items decoded already, `None` at the end of the data, as a
+    /// Channel class that decodes its own input gives them; such a class
+    /// has no data between Objects to skip.
+    // C: a class's override of `astGetNextData`, which is given `skip`.
+    Items(&'a mut dyn FnMut() -> AstResult<Option<Datum>>),
 }
 
 /// An item of a values list: its index in the Object's description, its
@@ -278,7 +299,7 @@ pub(crate) struct ReadObject {
 
 /// The reader of one Channel read.
 pub(crate) struct Reader<'a> {
-    next_line: &'a mut dyn FnMut() -> Option<String>,
+    input: Input<'a>,
     /// The class of the Channel, for messages.
     class: &'a str,
     /// Every line read, so that those after an error can be handed back.
@@ -297,14 +318,9 @@ pub(crate) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    pub(crate) fn new(
-        next_line: &'a mut dyn FnMut() -> Option<String>,
-        class: &'a str,
-        strict: bool,
-        report_level: i32,
-    ) -> Self {
+    pub(crate) fn new(input: Input<'a>, class: &'a str, strict: bool, report_level: i32) -> Self {
         Self {
-            next_line,
+            input,
             class,
             lines: Vec::new(),
             nested_msg: false,
@@ -391,9 +407,13 @@ impl<'a> Reader<'a> {
     /// C's `GetNextData`, giving also the commented defaults met on the way,
     /// which C ignores and the port keeps in the description.
     fn next_datum(&mut self, skip: bool) -> AstResult<(Option<Datum>, Vec<NodeItem>)> {
+        let next_line = match &mut self.input {
+            Input::Lines(next_line) => next_line,
+            Input::Items(next_item) => return Ok((next_item()?, Vec::new())),
+        };
         let mut defaults = Vec::new();
         loop {
-            let Some(raw) = (self.next_line)() else {
+            let Some(raw) = next_line() else {
                 return Ok((None, defaults));
             };
             self.lines.push(raw);
@@ -474,13 +494,14 @@ impl<'a> Reader<'a> {
                 "End of input encountered while trying to read an AST Object.".into(),
             ));
         };
-        if datum.name != "begin" {
+        // An item named `Begin` whose value is an Object names no class, so
+        // it does not begin an Object.
+        let Some(class) = datum.val.filter(|_| datum.name == "begin") else {
             return Err(self.error(
                 ErrorCode::Badin,
                 "Missing \"Begin\" when expecting an Object.".into(),
             ));
-        }
-        let class = datum.val.unwrap_or_default();
+        };
         let Some(chain) = class_chain(&class) else {
             return Err(AstError::new(
                 ErrorCode::Ocluk,
@@ -552,15 +573,17 @@ impl<'a> Reader<'a> {
                             format!("Unexpected end of input (missing end of {class})."),
                         ));
                     };
-                    match datum.name.as_str() {
-                        "isa" => {
+                    // An `IsA` or `End` item whose value is an Object ends
+                    // nothing: it is read below as any other Object item.
+                    match (datum.name.as_str(), datum.val.is_some()) {
+                        ("isa", true) => {
                             let isa = datum.val.unwrap_or_default();
                             node.push_isa(&isa, datum.comment);
                             values_ok = isa == want;
                             values_class = Some(isa);
                             break;
                         }
-                        "end" => {
+                        ("end", true) => {
                             end_of_object = true;
                             let end = datum.val.unwrap_or_default();
                             if end != class {

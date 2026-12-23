@@ -24,7 +24,7 @@ use starlink_ast::from_native_string;
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{CmpMap, Composition, Mapping, MathMap, TranMap, UnitMap};
 use starlink_ast::regions::{CircleBuilder, CmpOperator, CmpRegionBuilder};
-use starlink_ast::{Channel, Encoding, FitsChan, StcsChan, XmlChan, YamlChan};
+use starlink_ast::{Channel, Encoding, FitsChan, StcsChan, XmlChan, YamlChan, YamlEncoding};
 
 /// Far deeper than any reader's limit.
 const DEEP: usize = 100_000;
@@ -429,6 +429,70 @@ fn a_yaml_document_nested_beyond_the_limit_is_refused() {
 fn a_yaml_document_nested_to_the_limit_reads() {
     let err = read_yaml(nested_yaml(MAX_YAML_NESTING)).unwrap_err();
     assert_eq!(err.code(), ErrorCode::Notmp, "{err}");
+}
+
+/// CmpMaps nested `depth` deep, as in [`nested_cmpmap_xml`], and the text a
+/// YamlChan writes for them in the NATIVE encoding, both made on a large
+/// stack.
+fn nested_cmpmap_native_yaml(depth: usize) -> (AnyObject, String) {
+    std::thread::Builder::new()
+        .stack_size(1 << 28)
+        .spawn(move || {
+            let unit = || Box::new(UnitMap::new(1).unwrap());
+            let mut m = CmpMap::new(unit(), unit(), Composition::Series).unwrap();
+            for _ in 2..depth {
+                m = CmpMap::new(Box::new(m), unit(), Composition::Series).unwrap();
+            }
+            let obj = AnyObject::CmpMap(m);
+            let mut chan = YamlChan::with_string_sink();
+            chan.set_yaml_encoding(YamlEncoding::Native);
+            assert_eq!(chan.write(&obj).unwrap(), 1);
+            (obj, chan.into_string())
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// Objects nested as deep as a Native dump may hold them,
+/// [`MAX_NATIVE_NESTING`], written in the NATIVE encoding, read back on a
+/// small stack to the Objects written.
+/// The document nests one mapping deeper than its Objects, for the top-level
+/// mapping that holds the outermost Object, so it is exactly as deep as
+/// [`MAX_YAML_NESTING`] allows.
+/// Both limits are the port's own; the C library has none, and reads any
+/// depth until its stack runs out.
+#[test]
+fn a_native_yaml_document_nested_to_the_limit_reads_back() {
+    let (obj, text) = nested_cmpmap_native_yaml(MAX_NATIVE_NESTING);
+    let dump = obj.to_native_string().unwrap();
+    let back = on_small_stack(move || {
+        let back = YamlChan::from_string(&text).read().unwrap().unwrap();
+        back.to_native_string().unwrap()
+    });
+    assert!(back == dump, "the Objects read back differ");
+}
+
+/// Objects one level deeper than a Native dump may hold them are written in
+/// the NATIVE encoding, as the NATIVE writer has no limit of its own, and
+/// the read refuses them.
+/// The YAML limit trips first: the tree of the document is built before the
+/// Native reader sees an Object, and it is one level deeper than its
+/// Objects, so a document whose Objects exceed [`MAX_NATIVE_NESTING`]
+/// exceeds [`MAX_YAML_NESTING`].
+/// The Native reader's own limit cannot be reached through a YamlChan.
+#[test]
+fn a_native_yaml_document_nested_beyond_the_limit_is_refused() {
+    let (_, text) = nested_cmpmap_native_yaml(MAX_NATIVE_NESTING + 1);
+    let err = read_yaml(text).unwrap_err();
+    assert_refused(&err, ErrorCode::Yaml, MAX_YAML_NESTING);
+    let text = format!(
+        "%YAML 1.1\n%TAG ! tag:starlink.ac.uk:ast/\n---\nCmpMap: {}!UnitMap {{Nin: 1, IsA: Mapping}}{}\n...\n",
+        "!CmpMap {Nin: 1, IsA: Mapping, MapA: ".repeat(DEEP),
+        "}".repeat(DEEP)
+    );
+    let err = read_yaml(text).unwrap_err();
+    assert_refused(&err, ErrorCode::Yaml, MAX_YAML_NESTING);
 }
 
 /// An ASDF `wcs` of two one-axis frames whose transform is `count` composes

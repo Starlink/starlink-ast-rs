@@ -1,0 +1,11 @@
+%YAML 1.1
+%TAG ! tag:starlink.ac.uk:ast/
+---
+ZoomMap: !ZoomMap
+  ID: 'the ID'
+  Ident: 'the Ident'
+  IsA: Object
+  Nin: 1
+  IsA: Mapping
+  Zoom: 2.0
+...

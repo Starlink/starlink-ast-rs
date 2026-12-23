@@ -133,7 +133,7 @@ The document was amended in place, without a revision entry, by these commits.
 The read-back of goal 3 and test 2 holds for 532 of the 541 documents; the 9 others are named in `WRITE_READ_BACK_EXCLUDED` with their reasons, differences of the port's reader and simplifier from C's on documents the read corpus does not hold, and a chain of 120 Mappings the port's `MAX_YAML_NESTING` refuses.
 A round trip of points was added to test 2: 333 of the 338 FrameSets read back transform points as written within a relative 1e-12, 11 of them on the inverse within a measured wider tolerance (`TRANSFORM_INVERSE_RELAXED`), and 5 are excluded (`TRANSFORM_ROUND_TRIP_EXCLUDED`), two by the open C defects recorded above.
 "C reads back what it writes" in "C's defects" was false for those two and is corrected.
-The writing tests of `testyamlchan.c` are ported under their C names (test 3); `test_native_encoding_roundtrip` alone waits for project 3, and the ported tests diverge from C in the ways their file's header records (revision 3).
+The writing tests of `testyamlchan.c` are ported under their C names (test 3); `test_native_encoding_roundtrip` alone waits for project 3 (ported there), and the ported tests diverge from C in the ways their file's header records (revision 3).
 The C fixes `ef9e3c8f..a5263afb` are listed for the maintainer in `docs/issues/2026-12-13-yamlchan-c-fixes.md`.
 
 ### Revision 2, 2026-12-13: the second defect round

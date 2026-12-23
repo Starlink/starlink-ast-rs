@@ -11,6 +11,7 @@
 
 use starlink_ast::error::{AstError, ErrorCode};
 
+pub mod native_round_trip;
 pub mod plot;
 pub mod stcs_corpus;
 pub mod stcs_oracle;
@@ -591,6 +592,8 @@ pub fn c_name(code: ErrorCode) -> &'static str {
         ErrorCode::Objin => "AST__OBJIN",
         ErrorCode::Wrerr => "AST__WRERR",
         ErrorCode::Zoomi => "AST__ZOOMI",
+        ErrorCode::Lderr => "AST__LDERR",
+        ErrorCode::Ocluk => "AST__OCLUK",
         other => panic!("no C name recorded for {other:?}; add it to c_name"),
     }
 }

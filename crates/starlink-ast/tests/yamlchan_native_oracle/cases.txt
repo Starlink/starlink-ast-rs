@@ -1,0 +1,93 @@
+# The cases of the YamlChan NATIVE oracle; README.md describes the form of a row.
+# <name> <kind> <full> <comment>
+# kind: write (an Object C writes and reads back), write-read-error (an Object
+# the probe builds, which C writes and cannot read back), doc (a document read
+# with YamlEncoding unset), doc-native (read with YamlEncoding NATIVE),
+# doc-asdf (read with YamlEncoding ASDF) or doc-reads (a document read with
+# YamlEncoding unset by three successive reads of one YamlChan, whose files
+# are docs/<name>.read<n>.* for the n-th read, and docs/<name>.encoding after
+# the last). A write case's comment starts with
+# from:<path> when its input is a copy of a Native fixture. A document case
+# whose read leaves warnings has docs/<name>.warnings, the texts astWarnings
+# returns, one to a line; one whose read leaves none has no such file.
+
+# Objects C writes in the NATIVE encoding and reads back.
+scalar-types write 0 a KeyMap with one entry of each scalar item type: Int, Int64 (astWriteInt64), Double and String, and an entry comment
+keymap-every-type write 0 a KeyMap with an entry of every type a dump carries, scalar and vector: int, short, byte, int64, double (one AST__BAD, not dumped), float, string, Object, undefined, and a nested KeyMap
+table write 0 a Table with double, string and vector integer columns and a string parameter, nested KeyMaps of typed entries
+string-empty write 0 empty strings, as a scalar entry and as elements of a vector
+string-spaces write 0 strings with leading, trailing and inner spaces, and a string of one space
+string-quotes write 0 strings holding a single quote, double quotes and both, which a single-quoted scalar doubles or keeps
+string-indicators write 0 strings holding a colon, a colon and space, a hash, a space and hash, and each other YAML indicator character (- { [ & * ! % @ | > , ? and the backtick) and a backslash
+string-tab write 0 strings holding a tab inside and at the end; the newline case is docs/string-newline.yaml, as a Native dump cannot carry a newline
+string-non-ascii write 0 UTF-8 strings outside ASCII
+string-long write 0 a KeyMap string longer than the 80 columns the emitter writes in, holding spaces at which an emitter folding long lines could break it
+string-looks-numeric write 0 strings that a plain scalar would resolve as an integer, a float, an infinity or a NaN, and the Native bad-value text, all kept as strings by quoting
+string-looks-boolean write 0 strings that a YAML 1.1 plain scalar would resolve as a boolean
+string-looks-null write 0 strings that a plain scalar would resolve as null
+string-frame-attributes write 0 a Frame whose Title holds a colon, hash and quotes, and whose axis labels look like a number and a boolean
+int64-above-2-53 write 0 64-bit KeyMap integers above 2^53, at INT64_MAX and at INT64_MIN, which a double cannot hold
+double-bad write 0 a ShiftMap with a shift of AST__BAD, written .nan
+double-infinite write-read-error 0 a ShiftMap with shifts of +inf and -inf, written .inf and -.inf, which C cannot read back, as a Channel refuses the text inf
+double-extremes write 0 a ShiftMap with DBL_MAX, DBL_MIN, the least subnormal, the largest negative subnormal and two values near the exponent limits
+double-negative-zero write 0 a KeyMap built with -0.0 as a scalar and a vector element: the Native dump and C's YAML both write it as a positive zero, so the oracle records 0.0
+double-17-digits write 0 a ShiftMap whose shifts need all 17 significant digits (0.1+0.2, 1/3), an integral value, which keeps a decimal point, and a large integral value
+duplicate-name-ratemap write 0 a RateMap of an inverted ZoomMap: Inv is written by the Mapping section and again by the RateMap section, the only set item a class writes twice in the Native fixtures at Full 1
+cmpframe-tree write 0 a CmpFrame holding a CmpFrame of a SkyFrame and a SpecFrame, and a TimeFrame
+cmpmap-tree write 0 from:fixtures/simplify/reconstruct_right_assoc.map nested series CmpMaps with an inverted WcsMap and an InvB flag
+frameset-variants write 0 from:fixtures/serialisation/c_variants.ast a FrameSet whose current Frame has variant Mappings, a FrameSet nested in a FrameSet
+region write 0 from:fixtures/simplify/regbasepick_cmpregion_subset.map a CmpRegion of Regions, each with its Frame and uncertainty
+polymap-integer-items write 0 from:fixtures/simplify/neg_poly_no_forward.map a PolyMap whose integer power items PI are written as doubles and read as integers
+grismmap-integer-item write 0 from:fixtures/simplify/grism_zoom_inv_merge.simp an inverted GrismMap whose integer item GrmM is written as a double
+keymap-numeric-strings write 0 from:fixtures/programs/teststcschan/stcschan-test1-doc3-props.ast nested KeyMaps whose strings look like numbers ("2300.0", "0.3")
+id-ident write 0 a ZoomMap written alone with both ID and Ident set
+channel write 0 a Channel with Indent, Comment, Full, Skip, ReportLevel and Strict set
+fitschan-cards write 0 a FitsChan with integer, floating point, string, logical, comment, empty string and 64-bit integer cards
+xmlchan write 0 from:fixtures/xml/xmlchan.native an XmlChan with its attributes set
+yamlchan write 0 a YamlChan with YamlEncoding, Indent and Comment set; PreserveName and VerboseRead are left unset, as C's Native reader refuses their item names
+frameset-full-minus-one write -1 from:fixtures/programs/testyamlchan/lsst_wcs.txt the FrameSet of testyamlchan.c's NATIVE round trip, written with Full -1, which leaves out the IsA after a class whose only used items are unset helpful ones (the FrameSet's IsA Frame)
+frameset-full-zero write 0 from:fixtures/programs/testyamlchan/lsst_wcs.txt the same FrameSet written with Full 0, as test_native_encoding_roundtrip writes it; the input is not in a default Channel's dump form (it has no comments and has Invert = 0 items C does not write), so this and the other frameset-full cases' read backs differ from the input, and the probe compares each with a dump of the Object read from the input
+frameset-full-one write 1 from:fixtures/programs/testyamlchan/lsst_wcs.txt the same FrameSet written with Full 1, which writes every IsA, so that no Axis is an empty flow mapping ({}) as at Full 0
+
+# Documents C reads.
+plain-object doc 0 a ZoomMap, read with YamlEncoding unset: the Starlink tag makes the read NATIVE and leaves YamlEncoding set to NATIVE
+encoding-native doc-native 0 the same document read with YamlEncoding set to NATIVE
+encoding-asdf doc-asdf 0 the same document read with YamlEncoding set to ASDF
+scalar-before doc 0 a scalar entry before the Object
+sequence-before doc 0 a sequence entry, holding a tagged ZoomMap, before the Object
+untagged-before doc 0 an untagged mapping before the Object
+two-objects doc 0 two Objects in one document
+flow-style doc 0 an Object written as a flow mapping
+keys-upper-case doc 0 item keys, IsA included, in upper case
+keys-mixed-case doc 0 item keys, IsA included, in mixed case
+quoted-number doc 0 quoted numbers for an integer and a double item
+double-infinite-items doc 0 a ShiftMap whose shifts are .inf and -.inf
+double-nan-item doc 0 a ShiftMap whose shift is .nan, which C writes for AST__BAD
+int64-plain-integers doc 0 a KeyMap of 64-bit integer entries holding plain integers above 2^53, at INT64_MAX and at INT64_MIN, which a double cannot hold
+plain-number-string-item doc 0 plain scalars resolving to a double, an integer, a boolean and an exponent number for string items
+object-item-scalar doc 0 a scalar where a CmpMap expects its MapA Object
+scalar-item-mapping doc 0 an untagged mapping where a ZoomMap expects its Zoom value
+missing-required-item doc 0 a CmpMap with no MapB
+unknown-class doc 0 an Object of a class AST does not have, under the AST tag
+no-isa doc 0 a ZoomMap with no IsA item, so its Mapping items are in its own class section
+root-tagged doc 0 a document whose root mapping is the tagged Object, with no key above it
+verbatim-tag doc 0 an Object with a verbatim Starlink tag and no TAG directive
+alias-object doc 0 a CmpMap whose MapB is an alias of its MapA, which C never writes
+string-newline doc 0 a KeyMap string holding a newline, which a Native dump cannot carry
+asdf-document doc-native 0 from the YAML corpus, fixtures/yaml/shift.asdf, read with YamlEncoding set to NATIVE
+empty-stream doc 0 a file with no text
+empty-document doc 0 a document with no content
+unread-item doc 0 a ZoomMap with a scalar item its class does not read, which the read reports as a warning
+unread-nested-object doc 0 a ZoomMap with an Object item its class does not read, which the read reports as a warning
+scalar-sequence-item doc 0 a scalar sequence as the value of a double item, of which the first element is read
+object-sequence-untagged-first doc 0 a CmpMap whose MapA is a sequence of an untagged mapping and then a tagged ZoomMap: the first mapping is the one read for the Object, and as it is untagged the read fails
+nested-object-badin doc 0 an untagged mapping where a ZoomMap nested in a CmpMap expects its Zoom value, so the error reaches the CmpMap through the nested Object
+truncated-at-tag doc 0 a document cut after the tag of its Object, which leaves the Object a tagged null scalar, so that no tagged mapping selects an encoding
+truncated-in-object doc 0 a document cut inside the second Mapping of a CmpMap, after its Nin and before its IsA, which leaves the Nin unread, a warning, and the read failing
+corrupt-number doc 0 a double item whose value is not a number
+isa-item-object doc 0 a CmpMap whose item IsA, in place of its MapA, holds a ZoomMap: the item is read as an Object item, not as the end of a class, so the CmpMap has no MapA
+end-item-object doc 0 a CmpMap whose item End, in place of its MapA, holds a ZoomMap: the item is read as an Object item, not as the end of the CmpMap, so the CmpMap has no MapA
+source-text-key doc 0 a ZoomMap with an item of its own named SOURCE_TEXT, the key under which the reader keeps the texts of quoted scalars: no texts are kept for the mapping, so its quoted Ident '1.0' is read as the number it resolves to
+
+# Documents C reads more than once.
+two-documents doc-reads 0 two ZoomMaps written through one YamlChan, which writes two YAML documents in one stream: no read gives an Object

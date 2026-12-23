@@ -1,0 +1,25 @@
+ Begin KeyMap 	# Map of key/value pairs
+    MapSz = 16 	# Size of hash table
+    MemCnt = 14 	# Total member count
+    Key1 = "False" 	# Item name
+    Typ1 = 3 	# Item data type (string)
+    Val1 = "false" 	# Item value
+    Key2 = "No" 	# Item name
+    Typ2 = 3 	# Item data type (string)
+    Val2 = "no" 	# Item value
+    Key3 = "Off" 	# Item name
+    Typ3 = 3 	# Item data type (string)
+    Val3 = "off" 	# Item value
+    Key4 = "On" 	# Item name
+    Typ4 = 3 	# Item data type (string)
+    Val4 = "on" 	# Item value
+    Key5 = "True" 	# Item name
+    Typ5 = 3 	# Item data type (string)
+    Val5 = "true" 	# Item value
+    Key6 = "Upper" 	# Item name
+    Typ6 = 3 	# Item data type (string)
+    Val6 = "TRUE" 	# Item value
+    Key7 = "Yes" 	# Item name
+    Typ7 = 3 	# Item data type (string)
+    Val7 = "yes" 	# Item value
+ End KeyMap

@@ -35,6 +35,9 @@
 //!   with a 10 s limit, so that a hang fails rather than stalls.
 //! - `check_spline_values` is from `testloaderhardening.c`, and the permuted
 //!   Frame and CmpFrame round trips from `testframeperm.c`.
+//! - `native_yaml_truncated_at_each_line` and `native_yaml_corrupted_at_each_byte`
+//!   have no C ancestor: they read a YamlChan NATIVE document cut or
+//!   corrupted at every place, as the cases above read corrupt dumps.
 
 use std::time::Duration;
 
@@ -52,7 +55,7 @@ use starlink_ast::mappings::{
 use starlink_ast::regions::CircleBuilder;
 use starlink_ast::{
     AnyObject, AstType, Channel, Encoding, FitsChan, StcsChan, Table, XmlChan, YamlChan,
-    from_native_string,
+    YamlEncoding, from_native_string,
 };
 
 fn expect<T>(result: AstResult<T>, code: ErrorCode, messages: &[&str]) {
@@ -1725,4 +1728,81 @@ fn mathmap_variable_name_errors() {
             "Error in inverse transformation function 1.",
         ],
     );
+}
+
+/// What a YamlChan in the NATIVE encoding writes for a CmpMap of a ZoomMap
+/// and a WinMap.
+fn native_yaml_document() -> String {
+    let map = CmpMap::new(
+        Box::new(ZoomMap::new(2, 0.5).unwrap()),
+        Box::new(WinMap::new(&[0.0, 1.0], &[2.0, 4.0]).unwrap()),
+        Composition::Series,
+    )
+    .unwrap();
+    let mut chan = YamlChan::with_string_sink();
+    chan.set_yaml_encoding(YamlEncoding::Native);
+    assert_eq!(chan.write(&AnyObject::CmpMap(map)).unwrap(), 1);
+    chan.into_string()
+}
+
+/// A NATIVE document cut after each of its lines is read without a crash.
+/// Every cut before the WinMap's `IsA` fails, as the CmpMap then lacks a
+/// component or the WinMap its number of inputs; a later cut leaves out
+/// only items whose defaults the WinMap takes, or the end of the document,
+/// and reads a CmpMap.
+/// The oracle's `truncated-at-tag` and `truncated-in-object` documents
+/// compare the errors of two such cuts with C's.
+#[test]
+fn native_yaml_truncated_at_each_line() {
+    let text = native_yaml_document();
+    let lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+    let last_isa = lines
+        .iter()
+        .rposition(|l| l.trim() == "IsA: Mapping")
+        .expect("the WinMap's IsA");
+    let outcomes = within_10s(move || {
+        (0..lines.len())
+            .map(|k| YamlChan::from_string(&lines[..k].concat()).read())
+            .collect::<Vec<_>>()
+    })
+    .unwrap();
+    for (k, outcome) in outcomes.into_iter().enumerate() {
+        if k <= last_isa {
+            assert!(outcome.is_err(), "cut after {k} lines: {outcome:?}");
+        } else {
+            assert!(
+                matches!(outcome, Ok(Some(AnyObject::CmpMap(_)))),
+                "cut after {k} lines: {outcome:?}"
+            );
+        }
+    }
+}
+
+/// The bytes [`native_yaml_corrupted_at_each_byte`] puts in place of each
+/// byte of a document: YAML indicators, quotes, white space, control
+/// characters, a letter and a digit.
+const REPLACEMENT_BYTES: &[u8] = b":{}[]-!&*#%|>,?@'\" \t\n\r\x00\x0b\x7fx9";
+
+/// A NATIVE document cut at each byte, or with any one byte replaced by one
+/// of [`REPLACEMENT_BYTES`], is read without a crash or a hang, whatever it
+/// gives.
+/// Each position's reads, the cut and every replacement, have their own
+/// 10 s limit, so that a slow machine running the suite in parallel does
+/// not fail the test.
+#[test]
+fn native_yaml_corrupted_at_each_byte() {
+    let text = native_yaml_document();
+    for at in 0..text.len() {
+        let text = text.clone();
+        within_10s(move || {
+            let _ = YamlChan::from_string(&text[..at]).read();
+            for b in REPLACEMENT_BYTES {
+                let mut bytes = text.clone().into_bytes();
+                bytes[at] = *b;
+                let doc = String::from_utf8(bytes).expect("ASCII");
+                let _ = YamlChan::from_string(&doc).read();
+            }
+        })
+        .unwrap_or_else(|why| panic!("byte {at}: {why}"));
+    }
 }
