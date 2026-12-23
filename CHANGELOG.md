@@ -166,6 +166,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: `BoxRegionBuilder::from_dyn` and `BoxRegionBuilder::from_dyn_bounds`, which start a Box in a Frame already boxed, such as a FrameSet's pixel Frame taken with `Frame::snapshot`, as `CircleBuilder::from_dyn` does for a Circle.
 - `starlink-ast`: `Moc::cell_boundary`, the ICRS positions of the corners of a HEALPix cell and of points along its edges, from the grid geometry the Moc's boundary mesh uses, so a Moc can be drawn cell by cell.
 - `starlink-ast`: the example `stcs_moc_time`, which times `Moc::add_region` on the STC-S corpus at MaxOrder 8, 10 and 12 at the default MinOrder and with MinOrder equal to MaxOrder, printing the rows `tools/oracle_fixtures/time_stcs_moc.sh` tabulates beside the C library's.
+- `starlink-ast`: `IntraTransform::transform_nan`, which a transformation can implement to take and write NaN for a bad value directly.
+  The default calls `transform` and converts, so existing transformations need no change.
 
 ### Changed
 

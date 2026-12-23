@@ -7,11 +7,11 @@
 //! `BAD_VALUE` taken as the same bad value, for a class with a NaN kernel of
 //! its own and for one that inherits the converting default.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use starlink_ast::AstResult;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{PointSet, Points, PointsMut};
+use starlink_ast::error::{AstError, AstResult, ErrorCode};
 use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, Frame, FrameRef, FrameSet};
 use starlink_ast::from_native_string;
 use starlink_ast::mappings::{IntraFlags, IntraMap, IntraTransform, Mapping, UnitMap};
@@ -398,44 +398,164 @@ fn nan_protocol_propagates_bad_and_nan_inputs() {
     assert!(p1[1].is_finite() && p1[1] != BAD_VALUE);
 }
 
-/// A transformation that writes `BAD_VALUE` for a negative position and
-/// copies any other.
+/// Halves (forward) or doubles (inverse) a value, a negative one being bad.
 struct Positive;
 
+/// [`Positive`] with a NaN path of its own.
+struct PositiveNan;
+
+/// Write what `Positive` gives for `input` into `out`, `bad` marking a bad
+/// value.
+fn positive(input: &Points<'_>, forward: bool, out: &mut PointsMut<'_>, bad: f64) {
+    let scale = if forward { 0.5 } else { 2.0 };
+    for (o, &v) in out.axis_mut(0).iter_mut().zip(input.axis(0)) {
+        *o = if v < 0.0 { bad } else { scale * v };
+    }
+}
+
+/// The methods of a transformation of one coordinate that a test does not
+/// look at.
+macro_rules! described_as {
+    ($name:literal) => {
+        fn name(&self) -> &str {
+            $name
+        }
+        fn nin(&self) -> Option<usize> {
+            Some(1)
+        }
+        fn nout(&self) -> Option<usize> {
+            Some(1)
+        }
+        fn flags(&self) -> IntraFlags {
+            IntraFlags::default()
+        }
+        fn purpose(&self) -> &str {
+            "a test"
+        }
+        fn author(&self) -> &str {
+            "AST test suite"
+        }
+        fn contact(&self) -> &str {
+            "starlink-ast"
+        }
+    };
+}
+
 impl IntraTransform for Positive {
-    fn name(&self) -> &str {
-        "positive"
-    }
-    fn nin(&self) -> Option<usize> {
-        Some(1)
-    }
-    fn nout(&self) -> Option<usize> {
-        Some(1)
-    }
-    fn flags(&self) -> IntraFlags {
-        IntraFlags::default()
-    }
-    fn purpose(&self) -> &str {
-        "copies a positive value"
-    }
-    fn author(&self) -> &str {
-        "AST test suite"
-    }
-    fn contact(&self) -> &str {
-        "starlink-ast"
-    }
+    described_as!("positive");
     fn transform(
         &self,
         _map: &IntraMap,
         input: &Points<'_>,
-        _forward: bool,
+        forward: bool,
         out: &mut PointsMut<'_>,
     ) -> AstResult<()> {
-        for (o, &v) in out.axis_mut(0).iter_mut().zip(input.axis(0)) {
-            *o = if v < 0.0 { BAD_VALUE } else { v };
-        }
+        positive(input, forward, out, BAD_VALUE);
         Ok(())
     }
+}
+
+impl IntraTransform for PositiveNan {
+    described_as!("positive_nan");
+    fn transform(
+        &self,
+        map: &IntraMap,
+        input: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        Positive.transform(map, input, forward, out)
+    }
+    fn transform_nan(
+        &self,
+        _map: &IntraMap,
+        input: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        assert!(input.axis(0).iter().all(|v| *v != BAD_VALUE));
+        positive(input, forward, out, f64::NAN);
+        Ok(())
+    }
+}
+
+/// An IntraMap gives the same bits on both entries, whether its
+/// transformation has a NaN path or is left with the one that converts.
+#[test]
+fn every_intramap_gives_the_same_bits_on_both_entries() {
+    let rows: Vec<Vec<f64>> = telling_values(&[3.0, -3.0])
+        .into_iter()
+        .map(|v| vec![v])
+        .collect();
+    let transforms: [Arc<dyn IntraTransform>; 2] = [Arc::new(Positive), Arc::new(PositiveNan)];
+    for transform in transforms {
+        let mut map = IntraMap::new(transform, 1, 1).unwrap();
+        assert_both_entries_agree(&map, &rows, map.transform_name());
+        map.invert();
+        assert_both_entries_agree(&map, &rows, &format!("inverted {}", map.transform_name()));
+    }
+}
+
+/// A transformation that only its NaN path can apply, which records the bits
+/// it was given and gives a NaN of its own.
+struct OnlyNan(Mutex<Vec<u64>>);
+
+const A_NAN: u64 = 0x7ff8_0000_0000_1234;
+
+impl IntraTransform for OnlyNan {
+    described_as!("only_nan");
+    fn transform(
+        &self,
+        _map: &IntraMap,
+        _input: &Points<'_>,
+        _forward: bool,
+        _out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        panic!("transform_into_nan called the classical path");
+    }
+    fn transform_nan(
+        &self,
+        _map: &IntraMap,
+        input: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        if !forward {
+            return Err(AstError::new(ErrorCode::Itfer, "no inverse today"));
+        }
+        self.0
+            .lock()
+            .unwrap()
+            .extend(input.axis(0).iter().map(|v| v.to_bits()));
+        out.axis_mut(0).fill(f64::from_bits(A_NAN));
+        Ok(())
+    }
+}
+
+/// A transformation's own NaN path is trusted: it is given the caller's
+/// values and its values are the result, with nothing converted between. An
+/// error from it is reported as one from the classical path is.
+#[test]
+fn an_intramap_trusts_the_nan_path_its_transformation_has() {
+    let transform = Arc::new(OnlyNan(Mutex::new(Vec::new())));
+    let map = IntraMap::new(transform.clone(), 1, 1).unwrap();
+    let input = [1.0, f64::from_bits(A_NAN + 1), f64::INFINITY];
+    let pts = PointSet::from_rows(input.map(|v| [v]));
+    let mut out = PointSet::zeros(3, 1);
+    map.transform_into_nan(pts.as_points(), true, out.as_points_mut())
+        .unwrap();
+    assert_eq!(*transform.0.lock().unwrap(), input.map(f64::to_bits));
+    assert!(out.axis(0).iter().all(|v| v.to_bits() == A_NAN));
+
+    let err = map
+        .transform_into_nan(pts.as_points(), false, out.as_points_mut())
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Itfer);
+    assert_eq!(
+        err.message(),
+        "no inverse today\nastTransform(IntraMap): Error signalled by \"only_nan\" \
+         transformation function."
+    );
 }
 
 /// A Mapping with no NaN path of its own writes `BAD_VALUE` for a bad
@@ -452,7 +572,7 @@ fn nan_protocol_carries_a_bad_output_of_a_mapping_without_its_own_nan_path() {
         )
         .unwrap(),
     );
-    let pts = PointSet::from_rows([[-3.0], [20.0]]);
+    let pts = PointSet::from_rows([[-3.0], [40.0]]);
     let regular = map.transform(&pts, true).unwrap();
     let via_nan = map.transform_nan_protocol(&pts, true).unwrap();
     assert_eq!(regular.axis(0), [BAD_VALUE, 10.0]);
@@ -1063,4 +1183,42 @@ fn every_selecting_mapping_gives_the_same_bits_on_both_entries() {
             }
         }
     }
+}
+
+/// A NaN path that writes `BAD_VALUE`, against its contract.
+#[cfg(debug_assertions)]
+struct WritesBad;
+
+#[cfg(debug_assertions)]
+impl IntraTransform for WritesBad {
+    described_as!("writes_bad");
+    fn transform(
+        &self,
+        map: &IntraMap,
+        input: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        Positive.transform(map, input, forward, out)
+    }
+    fn transform_nan(
+        &self,
+        map: &IntraMap,
+        input: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        Positive.transform(map, input, forward, out)
+    }
+}
+
+/// A debug build names a transformation whose NaN path writes `BAD_VALUE`.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "transform_nan of \"writes_bad\" wrote BAD_VALUE")]
+fn a_debug_build_rejects_a_nan_path_that_writes_bad_value() {
+    let map = IntraMap::new(Arc::new(WritesBad), 1, 1).unwrap();
+    let pts = PointSet::from_rows([[-1.0]]);
+    let mut out = PointSet::zeros(1, 1);
+    let _ = map.transform_into_nan(pts.as_points(), true, out.as_points_mut());
 }
