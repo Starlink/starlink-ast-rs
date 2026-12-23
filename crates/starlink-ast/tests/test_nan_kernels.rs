@@ -10,7 +10,8 @@
 //! drift apart. That function checks its arguments with
 //! `validate_transform_into`, so both entries refuse the same calls. A class
 //! that does what an object it holds does, as a Plot3D does what its FrameSet
-//! does, passes each entry on to the same entry of that object instead.
+//! does, passes each entry on to the same entry of that object instead, and
+//! the Region classes call the one kernel they share, `region_transform`.
 //!
 //! This is a check of the source. It cannot see a test of the input that a
 //! kernel makes only under `Checked` but that decides more than whether the
@@ -33,38 +34,26 @@ const TRAIT_FILE: &str = "mappings/mod.rs";
 /// `transform_into` and then turns each `BAD_VALUE` it wrote into NaN, with
 /// the reason for each. Every other class has a body of its own.
 const INHERITS_THE_DEFAULT: &[(&str, &str)] = &[
-    ("BoxRegion", REGION),
-    ("Circle", REGION),
-    ("CmpRegion", REGION),
     ("DssMap", CLASSICAL),
-    ("Ellipse", REGION),
-    ("Interval", REGION),
     ("IntraMap", "the function it calls writes BAD_VALUE"),
     ("LutMap", CLASSICAL),
     (
         "MathMap",
         "its expressions are evaluated with BAD_VALUE as the bad value",
     ),
-    ("Moc", REGION),
-    ("NullRegion", REGION),
     (
         "Plot",
         "normalizes and clips each position, which costs far more than the conversion",
     ),
-    ("PointList", REGION),
-    ("Polygon", REGION),
-    ("Prism", REGION),
     ("RateMap", CLASSICAL),
     ("SelectorMap", CLASSICAL),
     ("SplineMap", CLASSICAL),
-    ("Stc", REGION),
     ("SwitchMap", CLASSICAL),
     ("UnitNormMap", CLASSICAL),
     ("XphMap", CLASSICAL),
 ];
 
 const CLASSICAL: &str = "its kernel tests for BAD_VALUE and writes it";
-const REGION: &str = "its bad points are written as BAD_VALUE by the shared Region transform";
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -76,6 +65,14 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         }
     }
 }
+
+/// The kernel that classes of several files share, as a class calls it, the
+/// file that holds it, and its signature.
+const SHARED_KERNEL: (&str, &str, &str) = (
+    "super::data::region_transform::<Propagate>(self,pts,forward,out)",
+    "regions/data.rs",
+    "fn region_transform<R: BadRule>(",
+);
 
 /// The byte range, braces included, of the block that opens at the first `{`
 /// at or after `from`.
@@ -175,13 +172,15 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
                     }
                     continue;
                 }
-                let Some(kernel) = kernel_call(&nan) else {
+                let shared = nan == format!("{{{}}}", SHARED_KERNEL.0);
+                let kernel = kernel_call(&nan);
+                if !shared && kernel.is_none() {
                     problems.push(format!(
                         "{name}: {ty}'s transform_into_nan must be one call \
                          `self.<kernel>::<Propagate>(<arguments>)` and nothing else: {nan}"
                     ));
                     continue;
-                };
+                }
                 let checked = nan.replace("::<Propagate>(", "::<Checked>(");
                 if !bodies(imp, "fn transform_into(")
                     .iter()
@@ -189,6 +188,9 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
                 {
                     problems.push(format!("{name}: {ty}'s transform_into is not {checked}"));
                 }
+                let Some(kernel) = kernel else {
+                    continue;
+                };
                 let sig = format!("fn {kernel}<R: BadRule>(");
                 let own = format!("impl {ty} {{");
                 let kernels: Vec<&str> = src
@@ -214,8 +216,14 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
         }
         overrides += all;
     }
+    let (_, file, sig) = SHARED_KERNEL;
+    let src = std::fs::read_to_string(root.join(file)).unwrap();
+    assert!(
+        matches!(bodies(&src, sig)[..], [k] if squeezed(k).contains("validate_transform_into(")),
+        "{file}: `{sig}` must check its arguments with validate_transform_into"
+    );
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
-    assert!(overrides >= 21, "only {overrides} overrides found");
+    assert!(overrides >= 32, "only {overrides} overrides found");
 }
 
 #[test]

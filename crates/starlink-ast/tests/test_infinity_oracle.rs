@@ -466,7 +466,8 @@ struct CorpusResult {
 }
 
 /// Transform the odd points by every Mapping of the simplification corpus,
-/// in each direction it has: the outputs must hold no NaN, the NaN protocol
+/// in each direction it has: the outputs must hold no NaN, those of
+/// `transform_into_nan` no `BAD_VALUE`, the NaN protocol
 /// must give the same bits as `transform`, and each point must give the same
 /// bits alone as among the others, but for `POINT_COUNT_EXCLUDED`.
 /// The fixtures are read with the C test programs' IntraMap transformations
@@ -521,6 +522,26 @@ fn run_corpus() -> CorpusResult {
                         "{name} forward={forward}: a NaN output on axis {}: {:?}",
                         k + 1,
                         direct.axis(k)
+                    ));
+                }
+            }
+            // The protocol's last pass would hide a `BAD_VALUE` that the NaN
+            // entry writes, which a next stage would take for a number.
+            let mut nan_pts = pts.clone();
+            for k in 0..nin {
+                for v in nan_pts.axis_mut(k) {
+                    *v = if *v == BAD_VALUE { f64::NAN } else { *v };
+                }
+            }
+            let mut raw = PointSet::zeros(pts.npoint(), direct.ncoord());
+            map.transform_into_nan(nan_pts.as_points(), forward, raw.as_points_mut())
+                .unwrap();
+            for k in 0..raw.ncoord() {
+                if raw.axis(k).contains(&BAD_VALUE) {
+                    failures.push(format!(
+                        "{name} forward={forward}: transform_into_nan wrote BAD_VALUE on axis {}: {:?}",
+                        k + 1,
+                        raw.axis(k)
                     ));
                 }
             }

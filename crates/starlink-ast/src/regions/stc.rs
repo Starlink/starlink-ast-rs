@@ -47,7 +47,7 @@ use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{AxisKind, DynFrame, Frame, FrameRef, FrameSet, simplify_frame_via_mapping};
 use crate::keymap::{AstType, KeyMap};
-use crate::mappings::helpers::is_bad;
+use crate::mappings::helpers::{Checked, Propagate, is_bad};
 use crate::mappings::{DynMapping, Mapping, UnitMap, ViaSimplify};
 use crate::serial::AnyObject;
 
@@ -1287,21 +1287,17 @@ impl<K: StcKind> Mapping for Stc<K> {
     // stc.c `Transform`: the input copied, and a point made bad where the
     // encapsulated Region rejects it in the base Frame
     // (`reg_base_mask`).
-    fn transform(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
-        crate::mappings::validate_transform(self, pts, forward, None)?;
-        super::data::region_transform(self, pts)
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        super::data::region_transform::<Checked>(self, pts, forward, out)
     }
 
-    fn transform_into(
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let result = self.transform(&PointSet::from_points(&pts), forward)?;
-        out.copy_from(&result.as_points());
-        Ok(())
+        super::data::region_transform::<Propagate>(self, pts, forward, out)
     }
 
     // stc.c `Simplify`. After the Region simplification, a negated Stc has

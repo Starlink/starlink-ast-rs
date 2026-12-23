@@ -684,3 +684,146 @@ fn every_sky_conversion_gives_the_same_bits_on_both_entries() {
     }
     check(&SlaMap::new(), "no conversion");
 }
+
+/// A Region of every class, un-negated and negated, gives the same bits on
+/// both entries for points inside it, outside it, and with one or both
+/// coordinates bad or infinite, one of them inside the Region's extent on its
+/// own axis.
+#[test]
+fn every_region_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::frames::{SkyFrame, SkySystem};
+    use starlink_ast::regions::{
+        BoxRegionBuilder, CircleBuilder, CmpOperator, CmpRegionBuilder, DynRegion, EllipseBuilder,
+        IntervalBuilder, Moc, NullRegionBuilder, PointListBuilder, PolygonBuilder, PrismBuilder,
+        StcSearchLocationBuilder,
+    };
+    let plain = |naxes| BasicFrameBuilder::new(naxes).build().unwrap();
+    let sky = || SkyFrame::new(SkySystem::Icrs);
+    let bx = || {
+        BoxRegionBuilder::new(plain(2), vec![0.5, 0.5], vec![1.0, 1.0])
+            .unwrap()
+            .build()
+            .unwrap()
+    };
+    let circle = || {
+        CircleBuilder::new(plain(2), vec![0.7, 0.4])
+            .unwrap()
+            .radius(0.5)
+            .build()
+            .unwrap()
+    };
+    let interval = |lo: f64, hi: f64| {
+        IntervalBuilder::new(plain(1), vec![lo], vec![hi])
+            .unwrap()
+            .build()
+            .unwrap()
+    };
+    let polygon = vec![vec![0.0, 0.0], vec![1.0, 0.1], vec![0.6, 0.9]];
+    let sky_circle = || {
+        CircleBuilder::new(sky(), vec![0.7, 0.4])
+            .unwrap()
+            .radius(0.5)
+            .build()
+            .unwrap()
+    };
+    let mut moc = Moc::new();
+    moc.set_max_order(5).unwrap();
+    moc.add_region(CmpOperator::Or, &sky_circle()).unwrap();
+    let cmp = |oper| {
+        CmpRegionBuilder::new(bx(), circle(), oper)
+            .unwrap()
+            .build()
+            .unwrap()
+    };
+    let regions: Vec<(&str, DynRegion)> = vec![
+        ("Box", Box::new(bx())),
+        ("Circle", Box::new(circle())),
+        ("sky Circle", Box::new(sky_circle())),
+        (
+            "Ellipse",
+            Box::new(
+                EllipseBuilder::new(plain(2), vec![0.7, 0.4], [0.6, 0.3], 0.3)
+                    .unwrap()
+                    .build()
+                    .unwrap(),
+            ),
+        ),
+        (
+            "Interval",
+            Box::new(
+                IntervalBuilder::new(plain(2), vec![0.1, 0.2], vec![0.9, 0.8])
+                    .unwrap()
+                    .build()
+                    .unwrap(),
+            ),
+        ),
+        (
+            "Interval unbounded on an axis",
+            Box::new(
+                IntervalBuilder::new(plain(2), vec![0.1, BAD_VALUE], vec![0.9, BAD_VALUE])
+                    .unwrap()
+                    .build()
+                    .unwrap(),
+            ),
+        ),
+        (
+            "PointList",
+            Box::new(
+                PointListBuilder::new(plain(2), vec![vec![0.7, 0.4], vec![0.0, 0.0]])
+                    .unwrap()
+                    .build()
+                    .unwrap(),
+            ),
+        ),
+        (
+            "Polygon",
+            Box::new(
+                PolygonBuilder::new(plain(2), polygon.clone())
+                    .unwrap()
+                    .build()
+                    .unwrap(),
+            ),
+        ),
+        (
+            "sky Polygon",
+            Box::new(
+                PolygonBuilder::new(sky(), polygon)
+                    .unwrap()
+                    .build()
+                    .unwrap(),
+            ),
+        ),
+        ("CmpRegion And", Box::new(cmp(CmpOperator::And))),
+        ("CmpRegion Or", Box::new(cmp(CmpOperator::Or))),
+        ("CmpRegion Xor", Box::new(cmp(CmpOperator::Xor))),
+        (
+            "Prism",
+            Box::new(
+                PrismBuilder::new(interval(0.1, 0.9), interval(0.2, 0.8))
+                    .unwrap()
+                    .build()
+                    .unwrap(),
+            ),
+        ),
+        ("Moc", Box::new(moc)),
+        (
+            "NullRegion",
+            Box::new(NullRegionBuilder::new(plain(2)).build().unwrap()),
+        ),
+        (
+            "Stc",
+            Box::new(StcSearchLocationBuilder::new(circle()).build().unwrap()),
+        ),
+    ];
+    let mut rows = Vec::new();
+    for &x in &telling_values(&[0.7, 0.45, 3.0]) {
+        for &y in &telling_values(&[0.4, -0.9]) {
+            rows.push(vec![x, y]);
+        }
+    }
+    for (what, region) in &regions {
+        assert_both_entries_agree(&**region, &rows, what);
+        let negated = region.negated_copy();
+        assert_both_entries_agree(&*negated, &rows, &format!("negated {what}"));
+    }
+}

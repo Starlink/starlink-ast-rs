@@ -247,8 +247,9 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   A hole in a Region, or an island of it, smaller than a cell at MinOrder is no longer missed.
   For a Region, MinOrder now changes only the time taken; a Region whose boundary cannot be traced by a mesh, and a pixel mask given to `Moc::add_pixel_mask`, are still searched by testing nine points in each cell.
 - `starlink-ast`: `FrameSet::transform_into_nan` carries NaN through the Mappings between the FrameSet's Frames rather than converting the result of `transform_into`, which makes it 4 to 9% faster for the FrameSets of FITS headers with a sky projection, and about twice as fast for a linear one.
-- `starlink-ast`: `transform_into_nan` of a TimeMap, SpecMap, SlaMap, CmpFrame and Plot3D writes NaN as it goes, rather than converting the result of `transform_into`: more than twice as fast for a TimeMap that changes epochs, and up to 16% faster for other time and spectral conversions over many points.
+- `starlink-ast`: `transform_into_nan` of a TimeMap, SpecMap, SlaMap, CmpFrame and Plot3D writes NaN as it goes, rather than converting the result of `transform_into`: more than twice as fast for a TimeMap that changes epochs, and up to 30% faster for other time and spectral conversions over many points.
   Results are the same.
+- `starlink-ast`: transforming points through a Region no longer copies them twice on the way, so `transform_into` is up to 20% faster for a simple shape, and `transform_into_nan`, which now writes NaN as it goes, a little more.
 
 ### Removed
 
@@ -256,12 +257,12 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
+- `starlink-ast`: a 3-dimensional SpecMap gives a bad value for a right ascension or declination given as NaN, where its output held the NaN, and a negated NullRegion for any coordinate given as NaN.
 - `starlink-ast`: a `FitsChan` read of a header whose longitude axis has a non-zero `PVi_0`, which gives the CRVAL values to the point with native coordinates `PVi_1` and `PVi_2`, puts that point at CRPIX, as the C library does; the shift of origin was left out, so every position was wrong, by 50 degrees for an SFL projection with a native latitude of 50.
 - `starlink-ast`: a `FitsChan` read uses `PVi_3` and `PVi_4` of the longitude axis in preference to `LONPOLE` and `LATPOLE`, as the C library does; it ignored them, so a header giving the pole only in those parameters had wrong positions, and one whose pole does not exist was read where the C library refuses it with `ErrorCode::Bdfts`.
 - `starlink-ast`: a `FitsChan` write as FITS-WCS works out CRPIX, CDELT and the PC matrix from the pole it writes, not the one in the WcsMap's own projection parameters, and simplifies a Mapping before it looks for the axes that feed each output, as the C library does; the values written for a quad-cube CSC projection differed from the C library's, and a FrameSet with a TPN projection that has no inverse was not written.
 - `starlink-ast`: a `ChebyMap` gives a value at the ends of its own bounding box, as the C library does since its pull request 139: rounding could put such a position just outside the range over which the polynomials are defined, as it did for 6 in a box from 1 to 6, and it transformed to `BAD_VALUE`.
   A position beyond an end of the box by more than rounding is still outside it.
-- `starlink-ast`: a 3-dimensional SpecMap gives a bad value for a right ascension or declination given as NaN, where its output held the NaN.
 - `starlink-ast`: whether a matrix can be inverted no longer depends on the units of its axes, as in the C library of Starlink/ast pull request 136; one with a determinant below about 1e-20 was taken to be singular.
   A MatrixMap, or a FrameSet read from the FITS header of a cube with rotated sky axes and its wavelength in meters, could have no inverse transformation; the iterative inverses of PolyMap and SplineMap could give bad values; `resample` and `rebin_seq` could fail to conserve flux between grids of three or more axes; and `Mapping::quad_approx` could find no fit to a small region.
   A singular matrix that rounding errors made look invertible is now recognized, so such a MatrixMap no longer has a meaningless inverse, and the iterative inverse of a ChebyMap finds many positions it used to give as bad.

@@ -1,6 +1,6 @@
 # Plan: a NaN path with no conversion between stages
 
-Status: agreed 2026-12-23; step 1 of the order of work is done.
+Status: agreed 2026-12-23; steps 1 and 2 of the order of work are done.
 It follows the JavaScript API work and does not block it.
 See also `bad-value-and-nan-cost.md`, which records why `Mapping::transform_into_nan` exists and which classes have a kernel for it.
 Measurements are from macOS aarch64 (Apple M1 Ultra), release builds, 4 096 points unless stated, on 2026-12-23.
@@ -211,6 +211,8 @@ Each step stands on its own:
    This covers 26 of the 33 FITS-derived FrameSets above.
    Done.
 2. The Regions by option B, writing straight into the output.
+   Their test of which points are inside reads base-Frame positions that nothing else sees, so it uses the classical path under both rules, with nothing to convert.
+   Done.
 3. LutMap, UnitNormMap, XphMap, DssMap, SplineMap forward, NullRegion, SwitchMap, SelectorMap and RateMap by option B.
 4. IntraMap gets the provided `transform_nan`.
 5. MathMap: change `mathmap.c` on the submodule branch, with a case in its test program for each expression in the table above; move the pin; port the change; then option B.
