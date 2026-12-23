@@ -58,21 +58,29 @@ pub(crate) fn is_c_bad(v: f64) -> bool {
 /// - [`Checked`], behind [`Mapping::transform_into`], tests each input value
 ///   and writes `BAD_VALUE` for a bad point, and for a NaN result, which
 ///   arithmetic on infinite values can make;
-/// - [`Propagate`], behind [`Mapping::transform_into_nan`], tests nothing: a
-///   bad input is NaN, which the arithmetic carries to the output, and a
-///   point the kernel itself rejects is written as NaN.
+/// - [`Propagate`], behind [`Mapping::transform_into_nan`], tests nothing that
+///   arithmetic settles: a bad input is NaN, which the arithmetic carries to
+///   the output, and a point the kernel itself rejects is written as NaN.
 ///
 /// Each kernel keeps its own test of what a bad input is, behind
 /// [`BadRule::CHECKS`]. A test that decides more than whether the arithmetic
 /// is poisoned, such as a bad coefficient blanking an axis or a zero matrix
 /// element masking an input, runs under both rules, so that the two give the
 /// same results with `BAD_VALUE` and NaN taken as the same bad value.
+///
+/// A kernel whose test skips arithmetic that costs much more than the test,
+/// or whose arithmetic would not carry NaN to every output, tests under both
+/// rules with [`BadRule::is_bad`], and writes [`BadRule::BAD`] in several
+/// steps or one: what one step writes as bad, the next recognizes.
 pub(crate) trait BadRule {
     /// Whether the kernel tests each input value for bad.
     const CHECKS: bool;
 
     /// The value written for a bad point.
     const BAD: f64;
+
+    /// Whether `v`, an input value or one a step of the kernel wrote, is bad.
+    fn is_bad(v: f64) -> bool;
 
     /// Transform through a component Mapping under this rule.
     fn transform(
@@ -109,6 +117,11 @@ impl BadRule for Checked {
     const BAD: f64 = BAD_VALUE;
 
     #[inline]
+    fn is_bad(v: f64) -> bool {
+        is_bad(v)
+    }
+
+    #[inline]
     fn transform(
         map: &dyn Mapping,
         pts: Points<'_>,
@@ -134,6 +147,11 @@ impl BadRule for Checked {
 impl BadRule for Propagate {
     const CHECKS: bool = false;
     const BAD: f64 = f64::NAN;
+
+    #[inline]
+    fn is_bad(v: f64) -> bool {
+        v.is_nan()
+    }
 
     #[inline]
     fn transform(

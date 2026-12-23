@@ -11,8 +11,8 @@ the same way; its Transform is the FrameSet's, not Plot's. This script reads
 the `Frame` and `Mapping` trait definitions and writes a forwarding method to
 the FrameSet for every trait method not in OWN_FRAME or OWN_MAPPING (and
 their Plot3D counterparts), which `plot/mod.rs` and `plot3d/mod.rs`
-implement by hand, or in INHERIT_MAPPING, which keep the trait's default
-body.
+implement by hand, or in INHERIT_MAPPING (INHERIT_MAPPING_3D for a Plot3D),
+which keep the trait's default body.
 
 Rerun it whenever either trait gains, loses or changes a method:
 
@@ -142,6 +142,10 @@ INHERIT_MAPPING = {
     "map_box",
 }
 
+# As INHERIT_MAPPING, for a Plot3D: its transform is its FrameSet's, so the
+# NaN entry is passed on to the FrameSet as the classical one is.
+INHERIT_MAPPING_3D = INHERIT_MAPPING - {"transform_into_nan"}
+
 
 def trait_body(path, header):
     text = path.read_text()
@@ -261,14 +265,16 @@ def forward(trait, name, generics, params, ret, where, targets, body=None, wrap_
 
 
 # What each generated file is for: the type, the module it is in, the
-# FrameSet it forwards to (shared and mutable), its own methods, and a note
-# on what it is.
+# FrameSet it forwards to (shared and mutable), its own Frame and Mapping
+# methods, the Mapping methods that keep the trait's default, and a note on
+# what it is.
 TARGETS = {
     "plot": (
         "Plot",
         ("&self.frameset", "&mut self.frameset"),
         OWN_FRAME,
         OWN_MAPPING,
+        INHERIT_MAPPING,
         "// traits; do not edit. Every method a Plot does not implement itself\n"
         "// does what its FrameSet's does, as a C Plot inherits it.\n",
     ),
@@ -277,6 +283,7 @@ TARGETS = {
         ("self.plot.frameset()", "self.plot.frameset_mut()"),
         OWN_FRAME_3D,
         OWN_MAPPING_3D,
+        INHERIT_MAPPING_3D,
         "// traits; do not edit. Every method a Plot3D does not implement\n"
         "// itself does what the FrameSet of its Plot part does, as a C Plot3D\n"
         "// inherits it; a Frame method that changes the FrameSet does so\n"
@@ -305,7 +312,7 @@ def is_attribute(name):
 
 
 def generate(module):
-    ty, targets, own_frame, own_mapping, note = TARGETS[module]
+    ty, targets, own_frame, own_mapping, inherit, note = TARGETS[module]
     frame = trait_body(CRATE / "frames" / "mod.rs", "pub trait Frame: ")
     mapping = trait_body(CRATE / "mappings" / "mod.rs", "pub trait Mapping: ")
     out = [
@@ -343,7 +350,7 @@ def generate(module):
         )
     out.append(f"}}\n\nimpl Mapping for {ty} {{\n")
     for name, generics, params, ret, where in methods(mapping):
-        if "Self: Sized" in where or name in INHERIT_MAPPING:
+        if "Self: Sized" in where or name in inherit:
             continue
         out.append(
             forward("Mapping", name, generics, params, ret, where, targets, own_mapping.get(name))

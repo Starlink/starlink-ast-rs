@@ -1,13 +1,13 @@
 # Plan: a NaN path with no conversion between stages
 
-Status: agreed 2026-12-23, not started.
+Status: agreed 2026-12-23; step 1 of the order of work is done.
 It follows the JavaScript API work and does not block it.
 See also `bad-value-and-nan-cost.md`, which records why `Mapping::transform_into_nan` exists and which classes have a kernel for it.
 Measurements are from macOS aarch64 (Apple M1 Ultra), release builds, 4 096 points unless stated, on 2026-12-23.
 
 ## The problem
 
-Twenty-seven Mapping classes inherit the default `transform_into_nan`: it runs `transform_into`, which writes `BAD_VALUE`, then makes a pass over the output to turn that into NaN.
+Before this work, twenty-seven Mapping classes inherited the default `transform_into_nan`, and those not yet converted still do: it runs `transform_into`, which writes `BAD_VALUE`, then makes a pass over the output to turn that into NaN.
 The cost is per stage, not per chain.
 A chain with a TimeMap in the middle and another later makes the pass twice, even when every other stage carries NaN.
 
@@ -99,7 +99,9 @@ The ordinary path is unchanged.
 
 Besides the outputs:
 
-- helpers called for each point that return a bad value, such as TimeMap's `ast_dat` and `gmsta` and SpecMap's `system_change`, return the path's own;
+- helpers called for each point that return a bad value as a result, such as TimeMap's `gmsta` and SpecMap's `system_change`, return the path's own;
+- a helper whose value goes into further arithmetic, such as TimeMap's `ast_dat`, returns `BAD_VALUE` on both paths, since C adds it as a number;
+- a bad argument that C uses in arithmetic as the number it is can give `BAD_VALUE` again by rounding, as a time added to a bad offset does, which the NaN path writes as NaN;
 - stored values that can be bad and reach an output, such as a LutMap's table entries, stay `BAD_VALUE` and are translated as they are written;
 - a method that returns one value to its caller, such as `Mapping::rate`, keeps returning `BAD_VALUE` and is tested where the value is used;
 - `BAD_VALUE` that marks an argument as not given, such as a TimeMap's DTAI, does not change.
@@ -207,6 +209,7 @@ Each step stands on its own:
 
 1. TimeMap, SpecMap and SlaMap by option B, with D for TimeMap's additions; CmpFrame and Plot3D pass the call on.
    This covers 26 of the 33 FITS-derived FrameSets above.
+   Done.
 2. The Regions by option B, writing straight into the output.
 3. LutMap, UnitNormMap, XphMap, DssMap, SplineMap forward, NullRegion, SwitchMap, SelectorMap and RateMap by option B.
 4. IntraMap gets the provided `transform_nan`.

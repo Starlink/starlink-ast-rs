@@ -559,13 +559,16 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
     /// `is_bad` checks treat a NaN input as bad, and turns the `BAD_VALUE` it
     /// writes into NaN, so that a later stage of the pipeline, which may not
     /// check, cannot take it for a number. Classes that opt in to the
-    /// protocol override this method to drop the per-point checks.
+    /// protocol override this method to write NaN themselves, and to drop the
+    /// per-point checks that arithmetic on NaN makes needless.
     ///
-    /// [`CmpMap`], [`TranMap`] and [`FrameSet`](crate::frames::FrameSet)
-    /// override this to call `transform_into_nan` on the Mappings they hold,
-    /// so a chain of Mappings that all override it carries NaN from end to
-    /// end and converts no value. A Mapping in the chain that inherits the
-    /// default makes its own checks, and one pass over its own output.
+    /// [`CmpMap`], [`TranMap`], [`CmpFrame`](crate::frames::CmpFrame),
+    /// [`FrameSet`](crate::frames::FrameSet) and
+    /// [`Plot3D`](crate::plot3d::Plot3D) override this to call
+    /// `transform_into_nan` on the Mappings they hold, so a chain of Mappings
+    /// that all override it carries NaN from end to end and converts no value.
+    /// A Mapping in the chain that inherits the default makes its own checks,
+    /// and one pass over its own output.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,

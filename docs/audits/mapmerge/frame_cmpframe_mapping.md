@@ -12,7 +12,7 @@ Uncited C steps:
 `CmpFrame` has no `MapMerge`; C gives it a `Simplify` body
 (`cmpframe.c:9257-9297 (fn Simplify)`), which simplifies the two component
 Frames and returns a copy holding them when either changed.
-`CmpFrame`'s `Mapping::simplified` (`frames/cmpframe_mapping.rs:219-224 (fn simplified)`)
+`CmpFrame`'s `Mapping::simplified` (`frames/cmpframe_mapping.rs:241-246 (fn simplified)`)
 reaches it through the Frame-side `CmpFrame::simplify_frame`
 (`frames/cmpframe.rs:1136-1150 (fn simplify_frame)`), which ports the body.
 
@@ -22,9 +22,9 @@ reaches it through the Frame-side `CmpFrame::simplify_frame`
 | 2 | Check the global error status | cmpframe.c:9260-9261 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Obtain a pointer to the CmpFrame structure | cmpframe.c:9263-9264 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
 | 4 | Simplify each of the component Frames | cmpframe.c:9266-9268 (fn Simplify) | frames/cmpframe.rs:1136-1137 (fn simplify_frame) | architecture | ported |
-| 5 | Did any usable simplification occur? | cmpframe.c:9270-9273 (fn Simplify) | frames/cmpframe.rs:1138-1140 (fn simplify_frame), frames/cmpframe_mapping.rs:219-221 (fn simplified) | architecture | ported |
+| 5 | Did any usable simplification occur? | cmpframe.c:9270-9273 (fn Simplify) | frames/cmpframe.rs:1138-1140 (fn simplify_frame), frames/cmpframe_mapping.rs:241-243 (fn simplified) | architecture | ported |
 | 6 | Make a copy of the supplied CmpFrame | cmpframe.c:9275-9277 (fn Simplify) | frames/cmpframe.rs:1141 (fn simplify_frame) | architecture | ported |
 | 7 | Replace the two component Frames with the simplified Frames | cmpframe.c:9279-9283 (fn Simplify) | frames/cmpframe.rs:1142-1149 (fn simplify_frame) | architecture | ported |
-| 8 | If no simplication took place, return a clone of the supplied pointer | cmpframe.c:9285-9291 (fn Simplify) | frames/cmpframe_mapping.rs:224 (fn simplified) | architecture | ported |
+| 8 | If no simplication took place, return a clone of the supplied pointer | cmpframe.c:9285-9291 (fn Simplify) | frames/cmpframe_mapping.rs:246 (fn simplified) | architecture | ported |
 | 9 | If an error occurred, annul the returned pointer | cmpframe.c:9293-9294 (fn Simplify) | -- | ceremony | n/a: an error is returned through `?`, so there is no result pointer to annul |
-| 10 | Return the result | cmpframe.c:9296-9297 (fn Simplify) | frames/cmpframe_mapping.rs:222 (fn simplified) | ceremony | ported |
+| 10 | Return the result | cmpframe.c:9296-9297 (fn Simplify) | frames/cmpframe_mapping.rs:244 (fn simplified) | ceremony | ported |

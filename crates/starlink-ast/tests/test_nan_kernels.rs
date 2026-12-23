@@ -8,7 +8,9 @@
 //! function, generic over the bad-value rule, with `Checked` and with
 //! `Propagate`, so the arithmetic of the two paths is the same text and cannot
 //! drift apart. That function checks its arguments with
-//! `validate_transform_into`, so both entries refuse the same calls.
+//! `validate_transform_into`, so both entries refuse the same calls. A class
+//! that does what an object it holds does, as a Plot3D does what its FrameSet
+//! does, passes each entry on to the same entry of that object instead.
 //!
 //! This is a check of the source. It cannot see a test of the input that a
 //! kernel makes only under `Checked` but that decides more than whether the
@@ -33,10 +35,6 @@ const TRAIT_FILE: &str = "mappings/mod.rs";
 const INHERITS_THE_DEFAULT: &[(&str, &str)] = &[
     ("BoxRegion", REGION),
     ("Circle", REGION),
-    (
-        "CmpFrame",
-        "transforms through a CmpMap, by its classical entry",
-    ),
     ("CmpRegion", REGION),
     ("DssMap", CLASSICAL),
     ("Ellipse", REGION),
@@ -53,21 +51,14 @@ const INHERITS_THE_DEFAULT: &[(&str, &str)] = &[
         "Plot",
         "normalizes and clips each position, which costs far more than the conversion",
     ),
-    (
-        "Plot3D",
-        "transforms through its FrameSet, by its classical entry",
-    ),
     ("PointList", REGION),
     ("Polygon", REGION),
     ("Prism", REGION),
     ("RateMap", CLASSICAL),
     ("SelectorMap", CLASSICAL),
-    ("SlaMap", CLASSICAL),
-    ("SpecMap", CLASSICAL),
     ("SplineMap", CLASSICAL),
     ("Stc", REGION),
     ("SwitchMap", CLASSICAL),
-    ("TimeMap", CLASSICAL),
     ("UnitNormMap", CLASSICAL),
     ("XphMap", CLASSICAL),
 ];
@@ -174,6 +165,16 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
             for nan in bodies(imp, "fn transform_into_nan(") {
                 in_impls += 1;
                 let nan = squeezed(nan);
+                if let Some(call) = nan.strip_prefix("{Mapping::transform_into_nan(self.") {
+                    let plain = format!("{{Mapping::transform_into(self.{call}");
+                    if !bodies(imp, "fn transform_into(")
+                        .iter()
+                        .any(|b| squeezed(b) == plain)
+                    {
+                        problems.push(format!("{name}: {ty}'s transform_into is not {plain}"));
+                    }
+                    continue;
+                }
                 let Some(kernel) = kernel_call(&nan) else {
                     problems.push(format!(
                         "{name}: {ty}'s transform_into_nan must be one call \
@@ -214,7 +215,7 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
         overrides += all;
     }
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
-    assert!(overrides >= 16, "only {overrides} overrides found");
+    assert!(overrides >= 21, "only {overrides} overrides found");
 }
 
 #[test]

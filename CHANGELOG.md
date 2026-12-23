@@ -247,6 +247,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   A hole in a Region, or an island of it, smaller than a cell at MinOrder is no longer missed.
   For a Region, MinOrder now changes only the time taken; a Region whose boundary cannot be traced by a mesh, and a pixel mask given to `Moc::add_pixel_mask`, are still searched by testing nine points in each cell.
 - `starlink-ast`: `FrameSet::transform_into_nan` carries NaN through the Mappings between the FrameSet's Frames rather than converting the result of `transform_into`, which makes it 4 to 9% faster for the FrameSets of FITS headers with a sky projection, and about twice as fast for a linear one.
+- `starlink-ast`: `transform_into_nan` of a TimeMap, SpecMap, SlaMap, CmpFrame and Plot3D writes NaN as it goes, rather than converting the result of `transform_into`: more than twice as fast for a TimeMap that changes epochs, and up to 16% faster for other time and spectral conversions over many points.
+  Results are the same.
 
 ### Removed
 
