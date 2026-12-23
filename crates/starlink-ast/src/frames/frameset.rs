@@ -8,6 +8,7 @@ use std::fmt;
 
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, PermMap, UnitMap, ViaSimplify};
 use crate::serial::{
     FrameToNode, MappingToNode, Node, NodeValue, Serializable, frame_from_node, mapping_from_node,
@@ -2677,6 +2678,27 @@ pub(crate) fn frameset_convert_x(
 // Mapping trait implementation                                            //
 // ====================================================================== //
 
+impl FrameSet {
+    /// Transform through the Mapping between the base and current Frames,
+    /// under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let map = if forward {
+            self.mapping(FrameRef::Base, FrameRef::Current)?
+        } else {
+            self.mapping(FrameRef::Current, FrameRef::Base)?
+        };
+        R::transform(&*map, pts, true, out)
+    }
+}
+
 impl Mapping for FrameSet {
     // The attribute strings of this class are its Frame chain's, so that it
     // answers the same held as a Mapping or as a Frame.
@@ -2821,13 +2843,16 @@ impl Mapping for FrameSet {
     }
 
     fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let map = if forward {
-            self.mapping(FrameRef::Base, FrameRef::Current)?
-        } else {
-            self.mapping(FrameRef::Current, FrameRef::Base)?
-        };
-        map.transform_into(pts, true, out)
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn simplified(&self, _gate: ViaSimplify) -> AstResult<(DynMapping, bool)> {

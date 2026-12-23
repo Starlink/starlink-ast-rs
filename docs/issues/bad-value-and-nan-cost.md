@@ -142,6 +142,26 @@ The long chains' edge has gone: at 4 096 points `lsst.map` forward takes 83.7 ns
 `rigby.map`, which holds a SlaMap, is also 7% slower per stage than the day before, in line with the code-layout slowdown `ast-bench compare` showed for SlaMap after that change.
 These figures still include the two passes, which a caller whose data already uses NaN does not make.
 
+### A FrameSet carries NaN through its chain
+
+The timings above went through `transform_nan_protocol`, whose two passes hid what the NaN path saves a caller whose data already uses NaN, such as the JavaScript package.
+They also hid that a FrameSet inherited the default: its whole chain ran per stage, and one pass over the output made each `BAD_VALUE` NaN.
+FrameSet now passes the call to the Mapping between its Frames, as CmpMap and TranMap pass it to their components.
+
+Measured on 2026-12-23 on the same machine, forward, 1 000 000 points, best of eight or nine alternating rounds, the outputs the same bits in the JavaScript runs:
+
+| FrameSet | Library before, ns per point | After | npm package before, ms | After |
+|---|---:|---:|---:|---:|
+| `pixel-shear.head` | 3.1 | 1.4 | 8.3 | 4.5 |
+| `tan-cdmatrix.head` | 57.2 | 52.1 | 88.2 | 78.0 |
+| `dss.ast` | 81.7 | 77.6 | 115.6 | 108.1 |
+| `lsst.ast` | 85.2 | 80.8 | 142.0 | 133.3 |
+| `timj.ast` | 99.4 | 95.7 | | |
+
+The pass over the output is about 0.8 ns per point of the library's figures; the rest is the difference between the stages' two kernels.
+A stage with no kernel of its own (SlaMap, SpecMap, LutMap and the others that inherit the default) still makes its checks and one pass over its own output inside the chain.
+Plot and Plot3D inherit the default.
+
 ### One kernel per Mapping
 
 The audit above found the NaN path's arithmetic written a second time in nine classes, and two copies of a formula can drift apart where no corpus case takes them apart.
@@ -152,16 +172,17 @@ Now a Mapping that overrides `transform_into_nan` writes its kernel once, generi
 
 The compiler builds the kernel once for each rule, so the NaN copy has no tests at all and is the same text as the other.
 Each kernel keeps its own test of what a bad input is (UnitMap and NormMap test only NaN), and a test that decides more than whether the arithmetic is poisoned runs under both rules: a bad coefficient blanking an axis, a zero matrix element masking its input, an argument out of an inverse's range, a SphMap point with only some coordinates bad.
-The nine repeated kernels, the four that passed the bad value in at run time and the routing of CmpMap and TranMap take this form, and the eight copies of the default are gone, those classes inheriting it.
+The nine repeated kernels, the four that passed the bad value in at run time and the routing of CmpMap, TranMap and FrameSet take this form, and the eight copies of the default are gone, those classes inheriting it.
 The NaN entry now makes `transform_into`'s argument checks in every class, where several transformed regardless or panicked.
 Those checks (`validate_transform_into`) are inlined by force: with two kernels in a class the compiler otherwise calls them, which made a single-point `transform_into` of PcdMap or TranMap 1 to 2 ns slower and left the loop over points as it was.
 SphMap tests each point for a bad coordinate under both rules, since PAL's arithmetic does not carry a bad z into the longitude, nor a bad longitude into z; its NaN kernel had given such a point a finite longitude.
 
-Five tests hold this.
+Six tests hold this.
 `test_nan_kernels` checks the source: every override of `transform_into_nan` in the crate is one call of a kernel under `Propagate` and nothing else, the `transform_into` beside it is the same call under `Checked`, and the kernel checks its arguments with `validate_transform_into`.
 `the_nan_entry_makes_the_same_checks` and `the_nan_entry_refuses_an_undefined_direction` hold the argument checks, through one Mapping of each class with a kernel of its own.
 `ast-bench`'s `every_corpus_transform_agrees_on_the_two_paths`, which CI runs, requires the two entries to give the same bits over the whole corpus, so what `ast-bench bits` checked by hand is now a gate.
 `a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries` does the same for points with one coordinate bad, which the corpus does not hold, through each class with more than one input.
+`a_frameset_passes_the_nan_call_to_its_mapping` tells a FrameSet's routing from the inherited default, whose results are the same, by a NaN with bits of its own, which only a chain that carries NaN hands back.
 
 Left open: documenting the NaN entry as the one to recommend, and the rule for an input of exactly `BAD_VALUE` given straight to `transform_into_nan`, which a class with its own kernel takes as a number and one inheriting the default as bad.
 

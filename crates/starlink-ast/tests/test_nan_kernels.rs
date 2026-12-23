@@ -159,5 +159,5 @@ fn each_nan_override_shares_its_kernel_with_transform_into() {
         overrides += all;
     }
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
-    assert!(overrides >= 15, "only {overrides} overrides found");
+    assert!(overrides >= 16, "only {overrides} overrides found");
 }
