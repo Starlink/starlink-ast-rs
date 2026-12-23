@@ -500,6 +500,20 @@ The two halves are not equally hard:
 Deciding this before the shim is written is much cheaper than retrofitting it,
 because it constrains the registry's slot representation.
 
+### Handles and strings across threads at the shim boundary
+
+`starlink-ast` has no counterpart of C's Object locking: an Object is owned by one thread at a time, which the compiler checks, and it refers to nothing of the thread that made it.
+`tests/test_threads.rs` holds that no thread leaves memory allocated or keeps another waiting.
+`starlink-ast-capi` brings the questions back, and each needs a decision before the shim is written:
+
+- **Handles.** The registry sketched in the design spec holds `Arc<RefCell<AnyObject>>`, which is neither `Send` nor `Sync`, so it cannot be a process-wide `static`.
+  C reports an error when a thread uses an Object it has not locked, and `astLock` can wait for another thread to unlock one.
+  A slot that records its owner, and is reached only by it, gives both, and is what an `unsafe impl Sync` would rest on.
+  `astAnnul` is allowed on an Object that no thread has locked, and C lets a thread exit with an Object still locked (`test_lock_and_exit` of `testthreadexit.c`).
+- **Returned strings.** `astGetC`, `astFormat`, `astMapKey`, `astGetFitsS` and the like return a pointer to memory of the calling thread, which later calls may overwrite and which is freed when the thread exits.
+  Rust returns an owned `String`, so the shim must keep it for the thread and free it then.
+- **Unloading.** A thread-local value with a destructor must not outlive the library's code: C keeps itself loaded after `dlclose` so that a thread can still exit (`testthreadunload.c`), and the `cdylib` needs the same.
+
 Absent classes, for completeness (with no Rust counterpart): the PGPLOT and
 PLplot `grf` backends. `YamlChan` in its ASDF and NATIVE encodings,
 `StcsChan`, `XmlChan` in its NATIVE and QUOTED
@@ -511,6 +525,41 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 `astQuadApprox` are ported. None of the absent classes gates active work.
 
 ## 8. Upstream syncs
+
+### Done: sync to `68ece4ad` (Starlink/ast PRs 139, 93 and 138)
+
+The pin moved from `7e348462` to `68ece4ad`, upstream `master` after three merges: pull request 139 (portability to other processors), pull request 93 (what a thread leaves behind) and pull request 138 (the autotools build), on `u/timj/sync-c-68ece4ad` from `main`, done 2026-12-23.
+Of the 27 commits, one needed a port, the ChebyMap's.
+No fixture, `wcslib/`, `pal/`, `erfa/` or `ast_err.msg` changes, and no Native, FITS, XML, YAML, STC-S or MOC output changes on a 64-bit little-endian computer.
+
+| Commit | Verdict | What changed | What the port did |
+|---|---|---|---|
+| `45bce9c9` `chebymap.c` `PolyPowers` | ported | a normalized coordinate outside [-1,1] by no more than `2*DBL_EPSILON*(1+abs(offset))` is taken to be the end, where rounding had put a bound of the box outside it and it transformed to `AST__BAD`: 728 of the 5050 boxes with integer ends in [-50,50] had such an end | `clamp_round_off` in `chebymap.rs`; `testchebymap.c`'s Errors 710-713 as `c_ends_of_the_box_are_inside_it_710_713`, and `values_beyond_the_rounding_allowance_are_outside_the_box`; the docs of the box follow the C prologues |
+| `a867ac16` `moc.c` | already so | the two words of a Moc's 64-bit range bounds are dumped low word first on every computer | none: `serial/mod.rs` splits the value by arithmetic |
+| `6a5b283a` `moc.c` | already so | HEALPix indices are 64-bit where a pointer is 32-bit | none: `moc.rs` holds them as `i64` |
+| `8eee8ede` `unit.c` `CleanExp` | already so | a blank unit string no longer writes before its buffer | none: `clean_exp` builds a `String` |
+| `ccd825fb`, `118fc27e`, `4c1babfe`, `7485af0e`, `590c0b2f`, `9aceca39`, `1a3daf12`, `e7e82dce` | not applicable | a thread's globals and virtual function tables are freed when it exits and the Objects that pointed to them are repaired; the Frames that `fitschan.c`, `frame.c`, `specframe.c` and `plot3d.c` kept for the process are kept per thread; an Object left locked by a thread that has exited can be used; `libast` stays loaded after `dlclose` | none: an Object refers to nothing of the thread that made it and is not locked. `tests/test_threads.rs` is the counterpart of `testthreadexit.c`; what the C shim has to decide is in §7, "Handles and strings across threads at the shim boundary" |
+| `42467915` prologues and `sun_master.tex` | documentation | a string that an AST function returns is freed when its thread exits | none: a returned `String` belongs to the caller |
+| `5f61a946`, `38fcbb18`, `4887c259`, `79b23a96`, `254f55d6` | tests only | tolerances for x87 arithmetic, argument types, paths, and the leak check's platforms | none |
+| `030c3039`, `a1807475`, `ce00c081`, `721ac2bc`, `6e999b56`, `8b63b3b2`, `c13fb1fd`, `38378698`, `e8450acd` | documentation or build | history entries, news fragments and the autotools build | none |
+
+What the pin move left stale:
+
+| Corpus | Case | What changed |
+|---|---|---|
+| Audit citations | the 42 checklists of `docs/audits/mapmerge/`, its `README.md`, `REPAIRED` | `reanchor-citations --write` moved the C citations; each was then checked to name the same line of text at the new pin as at the old, which found eight of `intramap.md`'s moved from a baseline older than the rows, corrected; the `README.md`'s citations, which the tool does not move, by hand, three of the lines they name being stale before this move |
+| Probe oracle | `hardening_probe` | its pin line |
+| C docs ledger | `astChebyDomain`, `astGetFits<X>`, `astFormat`, `astMapKey`, `astMapGet0<X>`, `astMapGetC`, `astGet<X>`, `astColumnName`, `astParameterName` | `c-headers.tsv` regenerated; the rows re-reviewed against the new text: `ChebyMap::domain` follows it, and the other eight add only that the string is freed when the thread exits |
+| Docs | `guide/README.md`, `guide/sections.tsv` | the Source list, and the line numbers of the 176 headings after the subsubsection that `sun_master.tex` gained |
+
+Gates at the new pin, run on this host (macOS aarch64): the reference library was rebuilt in place with cmake, and its whole `ctest` passes, `testthreadexit`, `testthreadunload` and `testchebymap` among it, except the seven `gridgeom_*-oblique-galactic` rows that §7 lists, which fail at the old pin too.
+`tools/fixtures/check_mirror.sh` matches upstream at `68ece4ad`; `check_c_headers_fresh.sh` passes after the regeneration; `check_corpus_fresh.sh` and `check_simplify_fresh.sh` (516 fresh, 5 numeric) report platform drift only; `recapture_wcslib_golden.sh --compare` and `recapture_erfa_pal_golden.sh --compare` pass bit for bit in debug and release; the three YamlChan oracles' `--check` pass.
+`check_probes_fresh.sh` reports 146 probes `SAME`, 5 `KNOWN` and 4 `DIFFERS`, the four of the sync to `f0b825e2`; the probes captured at the two pins differ only in `frame_api_probe` and the `time_unit_h_iso` rows, which print the current time, and in `hardening_probe`'s pin line.
+The port's ChebyMap was compared with C's on 20 000 random boxes at inputs within a few units in the last place of each end: 360 000 values, 51 993 of them bad, and every one the same, bit for bit.
+`cargo test -p starlink-ast` passes with the default features and with `--all-features`, as do `cargo test -p ast-bench` and `cargo test -p ast-plot-demo`; `ast-bench bits --base main` reports every transform's output bits match `main`.
+`ast-bench compare --set bench --base main` reports one timing slower, `permmap_2d_swap.map` forward at 100 000 points, which this change does not touch; timed again in three alternating rounds the two builds agree (0.29 ns per point at best).
+The ChebyMap's added test costs it about 3 per cent, 30.6 to 31.8 ns per point forward at 100 000 points in four alternating rounds.
+The checks of `test_threads.rs` were each seen to fail with the library changed to break what they hold: a block left behind by a thread, a lock kept for a thread's life, and a FitsChan that writes nothing when dropped.
 
 ### Done: sync to `7e348462` (Starlink/ast PR 134, YamlChan fixes)
 
@@ -1293,7 +1342,7 @@ pin.
 | testregionmasking.c | crates/starlink-ast/tests/test_region_masking.rs | ported 2026-10-14, pinning the pixel counts the C library reports as well as its assertions |
 | testfitschanerrors.c | crates/starlink-ast/tests/test_fitschan_errors.rs, test_fitschan_cursor_oracle.rs, test_fitschan_tab_read_oracle.rs | ported 2026-10-14: the bad-header table is generated from the C source and run by C's own procedure; 30 of its 34 cases match C, 3 have no Rust equivalent and 1 exposes the duplicate-keyword gap (§5, §6). The direct checks outside the table are in the cursor and `-TAB` read oracles |
 | testswitchmap.c | crates/starlink-ast/tests/test_switchmap.rs | ported 2026-10-14 as `testswitchmap_c`, one test per section. It exposed a SwitchMap simplification gap: the neighbour cancellation went through the generic pairwise merge, which compared one SwitchMap's forward selector with the other's inverse selector, so an inverted SwitchMap and its forward copy with different selectors did not cancel; `merge_with_neighbour` now ports switchmap.c's comparison, with a corpus fixture (`switchmap_inverse_cancel_distinct_selectors`) |
-| testchebymap.c | crates/starlink-ast/tests/test_chebymap.rs | ported 2026-10-14 (`c_*`, in the C program's order); porting the PolyTran half added `ChebyMap::poly_tran` and fixed an inverse box kept with no inverse coefficients (CH-4, CH-7 in `docs/audits/mapping-c-parity.md`). Error 4, the IterInverse default, flipped with the C at `73965fec`, and the checks that pull request 81 added, 610-622 (the box required with coefficients, evaluable domain bounds), `inverse_tests` 700-815 and `polytran_tests` 3001-3004, are one `#[test]` per block (2026-12-07, sync to `73965fec`) |
+| testchebymap.c | crates/starlink-ast/tests/test_chebymap.rs | ported 2026-10-14 (`c_*`, in the C program's order); porting the PolyTran half added `ChebyMap::poly_tran` and fixed an inverse box kept with no inverse coefficients (CH-4, CH-7 in `docs/audits/mapping-c-parity.md`). Error 4, the IterInverse default, flipped with the C at `73965fec`, and the checks that pull request 81 added, 610-622 (the box required with coefficients, evaluable domain bounds), `inverse_tests` 700-815 and `polytran_tests` 3001-3004, are one `#[test]` per block (2026-12-07, sync to `73965fec`); pull request 139's Errors 710-713, the ends of a box that rounding put outside it, are `c_ends_of_the_box_are_inside_it_710_713` (2026-12-23, sync to `68ece4ad`) |
 | testchebyinverse.c | `test_chebyinverse.rs`; `src/mappings/chebymap.rs` `mod tests` | ported 2026-12-07 (sync to `73965fec`): the bounded solver, the large constant term, the closed-form inverses, the singular seed, the attribute defaults and the caches through the public API; `derivatives`, `seeds` and the cache invalidation, which exercise the protected `astGetJacobian` and `astLinearGuess`, as in-module tests; the `astGetObjSize` check has no counterpart, the port measuring no object size |
 | testpolymap.c | crates/starlink-ast/tests/test_polymap.rs, test_polytran.rs | ported 2026-10-14 (`c_*` and the 8019-8028 tests). Errors 3002-3003 needed the CmpMap split of `cmpmap.c:1677-1734` and C's Frozen flag kept on the Mapping; 8034-8051 (an explicitly set IterInverse survives Get and a dump, the iteration controls validated, a Jacobian singular everywhere gives bad positions) ported 2026-12-07 (sync to `73965fec`) |
 | teststc.c | crates/starlink-ast/tests/test_stc.rs | ported 2026-12-10 with XmlChan's STC-X reader: `misc`, `Example1`, `Example1b`, `Example2`, `Example3`, `Example4` and `Example5` as one test each, every check in C's order (the 252 `stopit` checks: 104, 6, 31, 39, 29, 37 and `misc`'s 6, and the 9 `checkdump` round trips), reading the ten `fixtures/programs/teststc/teststc_eg<N>.xml` documents; attributes C reads by name are read with the typed accessors of the Frame holding the axis, and `checkdump` compares the Native dump read back, falling back to C's identical-overlap check. `testcorruptinput.c`'s STC-X cases are `stc_document_reads` and the three `stc_long_*` tests in `test_corruptinput.rs` |
@@ -1317,6 +1366,8 @@ pin.
 | testplot3dattr.c | `crates/starlink-ast/tests/test_plot3d.rs` | ported with Plot3D stage 1: the Norm tests (`test_norm_round_trip`, `test_equal_sees_norm`) as `plot3d_norm_survives_a_dump`, and the plane-suffix tests (`test_plane_suffixes`) as `plot3d_plane_suffixes_reach_the_plots_they_name`, which reads the inner Plots through `Plot3D::plane` rather than the dump; every suffix spelling is also checked against C by `plot3d_attribute_strings_match_the_c_library`; `test_text_three_component_up`, added at `4f168ed3` (PR 132), needs no new test, since `Plot3D::draw_text` takes a three-component up-vector and `test_plot3d.rs` already draws text with one |
 | test_bbox_values.c | — | deferred: it draws through PLplot, which is not ported, and checks only the text box `astGTxExt` gives, not `astBoundingBox` |
 | testthreads.c | — | not applicable: tests C's thread-local handle and status machinery; pull request 81 (`73965fec`) gave each worker thread its own probe value, which changes nothing here |
+| testthreadexit.c | crates/starlink-ast/tests/test_threads.rs | ported 2026-12-23 (sync to `68ece4ad`): a thread leaves nothing allocated, which stands for `test_exit` and `test_class_globals_freed`; an Object, and a copy, outlive the threads that made them; threads alive together read headers with `MJD-OBS`; a FitsChan dropped by another thread writes its cards. `test_memory_cache` has no counterpart (there is no memory cache), and `test_lock_and_exit` waits for the C shim, an Object being locked by nothing here |
+| testthreadunload.c | — | waits for the C shim: it unloads the C library while a thread that used it is alive (§7, "Handles and strings across threads at the shim boundary") |
 | testmapmerge.c | `test_mapmerge.rs` | ported 2026-11-23; each case also checks the shape of the simplified Mapping against the C library. It exposed the merge faults upstream fixed in `b9cf680b`, `f8c7723e` and `f584a552` |
 | testpolymapinv.c | `test_polymapinv.rs` | ported 2026-11-23; the options-string case calls `set_iter_inverse`, and the messages are checked against a C probe. It exposed the default and setter upstream fixed in `857f4a99`. The lenient-loader cases pull request 81 added (a dump recording an unusable `IterInv`, a negative `NiterInv` and a zero `TolInv` load with the attribute unset) ported 2026-12-07 (sync to `73965fec`) |
 | testsplinemapedge.c | `test_splinemapedge.rs` | ported 2026-11-23 (`c_*`), with open-knot and NaN cases from a C probe; it exposed the evaluator faults upstream fixed in `0b427150`, `9a598e55` and `fd90f3b1` |
