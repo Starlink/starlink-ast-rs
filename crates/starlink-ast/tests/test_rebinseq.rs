@@ -27,8 +27,8 @@
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::mappings::{
-    CmpMap, Composition, Mapping, MathMap, RebinInput, RebinOutput, RebinSeqFlags, RebinSeqOptions,
-    ShiftMap, Spread, UnitMap, WinMap, ZoomMap, rebin_seq,
+    CmpMap, Composition, LutMap, Mapping, MathMap, RebinInput, RebinOutput, RebinSeqFlags,
+    RebinSeqOptions, ShiftMap, Spread, UnitMap, WinMap, ZoomMap, rebin_seq,
 };
 use starlink_ast::pixel::RebinValue;
 
@@ -1001,4 +1001,99 @@ fn test11_generated_variance() {
 fn test12_generated_variance_weighted() {
     tests("test12", test12);
     tests("test12", test12);
+}
+
+/// Only a few output pixels receive any data: the Mapping sends the inputs to
+/// one output pixel for each element of `count`, which gives the number of
+/// inputs that the pixel receives. Every input has a weight of one, so an
+/// output pixel is good if it receives at least `wlim` inputs, and all other
+/// pixels are bad.
+fn few_pixels(count: &[i32], wlim: f64) {
+    /// Output pixel `2*i + 2` receives `count[i]` inputs, each `7*(i + 1)`.
+    fn rebinned<T: RebinValue>(count: &[i32], wlim: f64, badval: T) -> Vec<T> {
+        let (mut table, mut data) = (Vec::new(), Vec::new());
+        for (i, &n) in count.iter().enumerate() {
+            for _ in 0..n {
+                table.push((2 * i + 2) as f64);
+                data.push(T::from_f64((7 * (i + 1)) as f64));
+            }
+        }
+        let n = data.len() as i64;
+        let map = LutMap::new(&table, 1.0, 1.0).unwrap();
+        let (mut out, mut weights) = (vec![T::from_f64(0.0); 9], vec![0.0; 9]);
+        let mut nused = 0;
+        rebin_seq(
+            &map,
+            Some(&RebinInput {
+                lbnd: &[1],
+                ubnd: &[n],
+                region_lbnd: &[1],
+                region_ubnd: &[n],
+                data: &data,
+                var: None,
+            }),
+            &mut RebinOutput {
+                lbnd: &[1],
+                ubnd: &[9],
+                data: &mut out,
+                var: None,
+            },
+            Some(&mut weights),
+            Some(&mut nused),
+            &RebinSeqOptions {
+                spread: Spread::Nearest,
+                params: &[],
+                flags: RebinSeqFlags {
+                    rebin_init: true,
+                    rebin_end: true,
+                    ..RebinSeqFlags::default()
+                },
+                tol: 0.0,
+                maxpix: 50,
+                wlim,
+            },
+            badval,
+        )
+        .unwrap();
+        out
+    }
+    let good = |k: usize| {
+        (k % 2 == 1)
+            .then(|| (k - 1) / 2)
+            .filter(|&i| count.get(i).is_some_and(|&n| f64::from(n) >= wlim))
+            .map(|i| 7 * (i as i32 + 1))
+    };
+    let want: Vec<Option<i32>> = (0..9).map(good).collect();
+    let doubles: Vec<f64> = want
+        .iter()
+        .map(|v| v.map_or(BAD_VALUE, f64::from))
+        .collect();
+    let ints: Vec<i32> = want.iter().map(|v| v.unwrap_or(i32::MIN)).collect();
+    assert_eq!(
+        rebinned(count, wlim, BAD_VALUE),
+        doubles,
+        "{count:?}, wlim {wlim}"
+    );
+    assert_eq!(
+        rebinned(count, wlim, i32::MIN),
+        ints,
+        "{count:?}, wlim {wlim}"
+    );
+}
+
+/// Output pixels are flagged correctly when few of them receive any data.
+// C: `testfew`.
+#[test]
+fn output_pixels_are_flagged_when_few_receive_data() {
+    for (count, wlim) in [
+        (&[5][..], 0.0),
+        (&[5], 4.5),
+        (&[5], 5.5),
+        (&[10, 4], 0.0),
+        (&[10, 4], 5.0),
+        (&[10, 10, 4], 0.0),
+        (&[10, 10, 4], 5.0),
+    ] {
+        few_pixels(count, wlim);
+    }
 }

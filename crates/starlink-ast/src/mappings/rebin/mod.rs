@@ -742,6 +742,8 @@ fn normalise<T: RebinValue>(
         let mut wlo = 0.0;
         let mut whi = f64::MAX;
         let mut nwlim: i64 = -1;
+        // The number of output pixels with a non-zero weight.
+        let mut nwuse: i64 = 0;
         let mut more = true;
         while more {
             let mut sw = 0.0;
@@ -755,6 +757,7 @@ fn normalise<T: RebinValue>(
                 }
             }
             if nwlim == -1 {
+                nwuse = nw;
                 nwlim = nw / 2;
             }
             if nw > nwlim {
@@ -778,7 +781,11 @@ fn normalise<T: RebinValue>(
                 more = false;
             }
         }
-        mwpip *= (2.0 * nwlim as f64) / nused as f64;
+        // From the mean weight per output pixel to that per input pixel. It is
+        // still bad if no output pixel has a weight.
+        if mwpip != BAD_VALUE {
+            mwpip *= nwuse as f64 / nused as f64;
+        }
     }
     let contributed = flags.gen_var || mwpip != BAD_VALUE;
 
