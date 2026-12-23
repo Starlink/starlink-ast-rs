@@ -561,10 +561,11 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
     /// check, cannot take it for a number. Classes that opt in to the
     /// protocol override this method to drop the per-point checks.
     ///
-    /// Compositional mappings (`CmpMap`, `FrameSet`-as-Mapping, etc.) should
-    /// override this to recursively call `transform_into_nan` on their
-    /// sub-mappings — that's where the bulk of the saving is, since a chain
-    /// of seven NaN-aware stages avoids seven separate per-point BAD scans.
+    /// [`CmpMap`], [`TranMap`] and [`FrameSet`](crate::frames::FrameSet)
+    /// override this to call `transform_into_nan` on the Mappings they hold,
+    /// so a chain of Mappings that all override it carries NaN from end to
+    /// end and converts no value. A Mapping in the chain that inherits the
+    /// default makes its own checks, and one pass over its own output.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,

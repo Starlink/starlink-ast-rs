@@ -125,13 +125,16 @@ fn nan_kernel_mappings() -> Vec<Box<dyn Mapping>> {
             )
             .unwrap(),
         ),
+        Box::new(FrameSet::new(Box::new(
+            BasicFrameBuilder::new(2).build().unwrap(),
+        ))),
     ]
 }
 
 #[test]
 fn the_nan_entry_makes_the_same_checks() {
     let maps = nan_kernel_mappings();
-    assert_eq!(maps.len(), 15);
+    assert_eq!(maps.len(), 16);
     for map in maps {
         let (nin, nout) = (map.nin(), map.nout());
         let pts = PointSet::zeros(2, nin);
