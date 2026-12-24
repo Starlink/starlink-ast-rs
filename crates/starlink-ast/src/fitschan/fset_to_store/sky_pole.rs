@@ -157,12 +157,15 @@ pub(crate) fn sky_pole(
             latpole_rad = Some(actual_native_lat);
         }
 
-        // LONPOLE: drange of phip_in. The default is 0 (delta0 >=
-        // theta0) or π. If equal, store None. Mirrors C:29561-29573.
+        // LONPOLE: dranrm of phip_in. The default is 0 (delta0 >=
+        // theta0) or π. If equal, store None. A rounding error may give a
+        // value just below 360 degrees where the default is zero, so
+        // compare them as angles. C fitschan.c `SkyPole`.
         let (_phi0, theta0) = get_fiducial_nsc(wcsmap);
         let default_lonpole = if delta0 >= theta0 { 0.0 } else { DPI };
         let lp = crate::pal::dranrm(phip_in);
-        lonpole_rad = if equal_angles(lp, default_lonpole) {
+        lonpole_rad = if super::celestial_axes::zero_angle(crate::pal::drange(lp - default_lonpole))
+        {
             None
         } else {
             Some(lp)

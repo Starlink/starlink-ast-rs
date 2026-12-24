@@ -202,7 +202,7 @@ pub(super) fn xph_set(prm: &mut PrjPrm) -> Status {
     Status::Ok
 }
 
-// reference/starlink-ast/wcslib/proj.c, astXPHfwd; reference/starlink-ast at fe26cc9b.
+// reference/starlink-ast/wcslib/proj.c, astXPHfwd; reference/starlink-ast at c0962e3d.
 // The C holds phi (rounded) in its output `y` and psi in `x` until the end;
 // they are `chi_phi` and `psi` here.
 #[inline(always)]
@@ -218,9 +218,11 @@ pub(super) fn xph_fwd<T: Trig>(prm: &PrjPrm, phi: f64, theta: f64) -> (Status, f
         }
     }
 
-    // phi is also recomputed from chi to avoid rounding problems.
+    // phi is also recomputed from chi to avoid rounding problems. The largest
+    // value below 180 gives a sum that rounds to 360, which is the far edge
+    // of the last facet.
     chi += 180.0;
-    let psi = chi % 90.0;
+    let psi = if chi < 360.0 { chi % 90.0 } else { 90.0 };
     let chi_phi = chi - 180.0;
 
     // Do theta dependence.
@@ -235,10 +237,10 @@ pub(super) fn xph_fwd<T: Trig>(prm: &PrjPrm, phi: f64, theta: f64) -> (Status, f
         eta = 67.5 * sinthe;
     } else {
         // Polar regime.
-        let sigma = if theta < prm.w[5] {
+        let sigma = if theta.abs() < prm.w[5] {
             math::sqrt(3.0 * (1.0 - abssin))
         } else {
-            (90.0 - theta) * prm.w[6]
+            (90.0 - theta.abs()) * prm.w[6]
         };
 
         xi = 45.0 + (psi - 45.0) * sigma;
@@ -267,7 +269,7 @@ pub(super) fn xph_fwd<T: Trig>(prm: &PrjPrm, phi: f64, theta: f64) -> (Status, f
 // astXPHrev: a point may lie outside its facet by this much for rounding.
 const XPH_REV_TOL: f64 = 1.0e-12;
 
-// reference/starlink-ast/wcslib/proj.c, astXPHrev; reference/starlink-ast at fe26cc9b.
+// reference/starlink-ast/wcslib/proj.c, astXPHrev; reference/starlink-ast at c0962e3d.
 #[inline(always)]
 pub(super) fn xph_rev<T: Trig>(prm: &PrjPrm, x: f64, y: f64) -> (Status, f64, f64) {
     let xr = x * prm.w[1];
@@ -298,7 +300,7 @@ pub(super) fn xph_rev<T: Trig>(prm: &PrjPrm, x: f64, y: f64) -> (Status, f64, f6
     let abseta = eta.abs();
 
     let mut theta;
-    if abseta <= 90.0 {
+    if abseta <= 90.0 + XPH_REV_TOL {
         if abseta <= 45.0 {
             // Equatorial regime.
             phi += xi;
@@ -309,10 +311,14 @@ pub(super) fn xph_rev<T: Trig>(prm: &PrjPrm, x: f64, y: f64) -> (Status, f64, f6
                 return (Status::BadPoint, 0.0, 0.0);
             }
         } else {
-            // Polar regime.
-            let sigma = (90.0 - abseta) / 45.0;
+            // Polar regime. In the north use eta1, because eta is rounded and
+            // so gives a sigma of zero for points that are very close to the
+            // pole.
+            let mut sigma = (if eta > 0.0 { -eta1 } else { 90.0 - abseta }) / 45.0;
 
-            // Ensure an exact result for points on the boundary.
+            // Ensure an exact result for points on the boundary. The south
+            // pole is the tip of each facet, and is given the longitude of
+            // its center.
             if xr == 0.0 {
                 if yr <= 0.0 {
                     phi = 0.0;
@@ -325,6 +331,9 @@ pub(super) fn xph_rev<T: Trig>(prm: &PrjPrm, x: f64, y: f64) -> (Status, f64, f6
                 } else {
                     phi = 90.0;
                 }
+            } else if eta < 0.0 && sigma * 45.0 <= XPH_REV_TOL {
+                phi += 45.0;
+                sigma = 0.0;
             } else {
                 phi += 45.0 + xi1 / sigma;
             }

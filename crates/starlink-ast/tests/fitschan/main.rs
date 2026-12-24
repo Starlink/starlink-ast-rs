@@ -14,6 +14,8 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+#[path = "../test_align.rs"]
+mod test_align;
 #[path = "../test_alt_wcs_read.rs"]
 mod test_alt_wcs_read;
 #[path = "../test_alt_wcs_round_trip.rs"]

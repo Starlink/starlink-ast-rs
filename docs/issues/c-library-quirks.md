@@ -88,7 +88,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [`RegBaseGrid` fails when no grid point lies in the Region](#regbasegrid-fails-when-no-grid-point-lies-in-the-region)
 - [`WcsOthers` misses a repeated CTYPE comment when the celestial axes come first](#wcsothers-misses-a-repeated-ctype-comment-when-the-celestial-axes-come-first)
 - [SkyFrame LAST depends on which LAST values the process computed earlier](#skyframe-last-depends-on-which-last-values-the-process-computed-earlier)
-- [`IsZenithal` tests the wrong SZP parameter](#iszenithal-tests-the-wrong-szp-parameter)
+- [RESOLVED (upstream 85498339): `IsZenithal` tests the wrong SZP parameter](#resolved-upstream-85498339-iszenithal-tests-the-wrong-szp-parameter)
 - [The `SombCos` resampling kernel is half `Somb` everywhere except at zero offset](#the-sombcos-resampling-kernel-is-half-somb-everywhere-except-at-zero-offset)
 - [Block averaging with variances lets one pixel's bad variance decide for others](#block-averaging-with-variances-lets-one-pixels-bad-variance-decide-for-others)
 - [`astRebin<X>` zeroes only the first output element after an argument error](#astrebinx-zeroes-only-the-first-output-element-after-an-argument-error)
@@ -1467,18 +1467,15 @@ The same holds for a SkyFrame inside a FrameSet: the FrameSet conversion passes 
 
 Question for upstream: is the history dependence intended, and would an exact calculation (or a cache keyed on the exact epoch only) be acceptable?
 
-### `IsZenithal` tests the wrong SZP parameter
+### RESOLVED (upstream 85498339): `IsZenithal` tests the wrong SZP parameter
 
-**Status:** Confirmed against the C source (2026-10-07).
-
-`wcsmap.c` `IsZenithal` decides whether an SZP projection is zenithal by reading `astGetPV( this, latax, 2 )` into a variable named `p3`, defaulting it to 90 and testing for +/-90.
+`wcsmap.c` `IsZenithal` decided whether an SZP projection is zenithal by reading `astGetPV( this, latax, 2 )` into a variable named `p3`, defaulting it to 90 and testing for +/-90.
 SZP's parameters are `mu` (1), `phi_c` (2) and `theta_c` (3); the projection is zenithal when the point of projection lies on the polar axis, `theta_c = +/-90`, which is parameter 3, whose default is 90.
-Reading parameter 2, whose default is 0, makes a default SZP projection non-zenithal, so a FITS-WCS write works out its LONPOLE and LATPOLE from its Mappings rather than writing only those set.
-`fitschan.c` `SkyPole` is the only caller.
+Reading parameter 2, whose default is 0, made a default SZP projection non-zenithal, so a FITS-WCS write worked out its LONPOLE and LATPOLE from its Mappings rather than writing only those set.
 
-The port mirrors it (`WcsMap::is_zenithal`); no fixture holds an SZP header, so the corpora are unaffected either way, and `tests/test_sky_pole_oracle.rs` covers a default SZP header against C.
+Fixed upstream in Starlink/ast pull request 136: the test reads parameter 3.
 
-Question for upstream: should the test read parameter 3, as the variable name and the projection's geometry suggest?
+**Rust behavior:** `WcsMap::is_zenithal` mirrored the error and now reads parameter 3; `tests/test_sky_pole_oracle.rs` covers a default SZP header against C.
 
 ### The `SombCos` resampling kernel is half `Somb` everywhere except at zero offset
 
@@ -7612,8 +7609,9 @@ It compared `GetNP( wcs1, i )` with itself, so the counts never differed, and it
 An AZP WcsMap whose `PV2_1` was set and then cleared still counts one parameter, so it cancelled the inverse of a plain AZP.
 Upstream compares the two counts.
 
-**Rust behavior:** `WcsMap::try_merge` in `crates/starlink-ast/src/mappings/wcsmap.rs` compared the values over the longer list, padding with bad values, which is what C's `Equal` does but not its `CanMerge`; it now also requires equal counts (`param_counts_equal`).
-A Native dump records only the parameters that are set, so after a round trip the count is that of the set parameters, in C and in the port alike; `wcsmaps_with_different_parameter_counts_do_not_merge` in `tests/test_wcsmap.rs` pins both.
+**Rust behavior:** `WcsMap::try_merge` in `crates/starlink-ast/src/mappings/wcsmap.rs` compared the values over the longer list, padding with bad values, which is what C's `Equal` does but not its `CanMerge`; it then also required equal counts.
+Upstream `ca623e22` replaces the test: the counts need not be equal, a parameter that is not set is compared by its default value, and the parameters of the longitude axis are compared only for a TPN projection, since they have no effect on any other.
+`WcsMap::projects_alike` does the same, and the `check_cancel` cases of `testmapmerge.c` in `tests/test_mapmerge.rs` pin it.
 The other half of the commit, the direction `WcsPerm` gives the PermMap it returns unchanged, the port already had.
 
 ### RESOLVED (upstream e7cb7d95): PermMap's PermSplit split accepts an input fed by no output

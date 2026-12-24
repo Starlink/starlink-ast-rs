@@ -501,7 +501,7 @@ pub(crate) fn celestial_axes(mut args: CelestialAxesArgs<'_>) -> AstResult<DynMa
 }
 
 /// C `ZEROANG(aa) (fabs(aa) < 1.0E-9)` from fitschan.c:1392.
-fn zero_angle(v: f64) -> bool {
+pub(super) fn zero_angle(v: f64) -> bool {
     v.abs() < 1.0e-9
 }
 

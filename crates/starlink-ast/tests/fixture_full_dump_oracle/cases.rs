@@ -492,7 +492,7 @@ pub const CASES: &[(&str, u64)] = &[
     ("./simplify/neg_unitnormmap_parallel.map", 0x3226a325aea7ccb0),
     ("./simplify/neg_unitnormmap_same_dir.map", 0x6df754eff3b270f7),
     ("./simplify/neg_unitnormmap_shift_inv.map", 0xf81fe15c6ba8d367),
-    ("./simplify/neg_wcs_different_params.map", 0xdde28cb175d165d9),
+    ("./simplify/neg_wcs_different_params.map", 0xe45442669d5f4917),
     ("./simplify/neg_wcs_different_projection.map", 0x8b5f739b30a65c80),
     ("./simplify/neg_wcs_nonperm_between.map", 0x0a2752099f1420b3),
     ("./simplify/neg_wcs_parallel.map", 0x986fb0dd4888f6a6),

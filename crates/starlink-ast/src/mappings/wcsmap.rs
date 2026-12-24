@@ -469,15 +469,9 @@ impl WcsMap {
 
     /// Whether the projection is zenithal for the purpose of FITS-WCS
     /// LONPOLE and LATPOLE: TAN, STG, ARC, ZPN, ZEA, AIR and TPN always, AZP
-    /// when PV2_2 is zero, SIN when PV2_1 and PV2_2 are, and SZP according to
-    /// its latitude parameter 2.
-    ///
-    /// The SZP test reads parameter 2, the native longitude of the source of
-    /// projection, and compares it with +/-90, where its comment and the
-    /// projection's geometry point to parameter 3, the native latitude, which
-    /// defaults to 90; the port mirrors the C library here.
-    // wcsmap.c `IsZenithal`; docs/issues/c-library-quirks.md, "`IsZenithal`
-    // tests the wrong SZP parameter".
+    /// when PV2_2 is zero, SIN when PV2_1 and PV2_2 are, and SZP when PV2_3,
+    /// the native latitude of the source of projection, is +/-90, its default.
+    // wcsmap.c `IsZenithal`.
     pub(crate) fn is_zenithal(&self) -> bool {
         let lat = |m: usize| self.get_pv(self.latax + 1, m).unwrap_or(BAD_VALUE);
         let or = |v: f64, default: f64| if v == BAD_VALUE { default } else { v };
@@ -492,7 +486,7 @@ impl WcsMap {
             WcsProjection::Azp => or(lat(2), 0.0) == 0.0,
             WcsProjection::Sin => or(lat(1), 0.0) == 0.0 && or(lat(2), 0.0) == 0.0,
             WcsProjection::Szp => {
-                let p = or(lat(2), 90.0);
+                let p = or(lat(3), 90.0);
                 p == 90.0 || p == -90.0
             }
             _ => false,
@@ -1015,14 +1009,27 @@ impl WcsMap {
         self.latax
     }
 
-    /// Whether each axis holds as many projection parameters as `other`'s:
-    /// C's `np`, which setting a parameter grows and clearing one leaves.
-    /// Two WcsMaps merge only if it does (wcsmap.c CanMerge), though their
-    /// equality pads the shorter list with bad values.
-    fn param_counts_equal(&self, other: &WcsMap) -> bool {
-        (0..2).all(|axis| {
-            self.params.get(axis).map_or(0, Vec::len) == other.params.get(axis).map_or(0, Vec::len)
-        })
+    /// Whether the projections of two WcsMaps of the same projection type and
+    /// axes have the same parameters, so that one undoes the inverse of the
+    /// other.
+    ///
+    /// The parameters of the longitude axis have no effect on the WcsMap,
+    /// except in a TPN projection. They describe how the native spherical
+    /// coordinates are related to the sky (for instance, parameter 3 is the
+    /// value of LONPOLE), which is not part of the projection. A parameter
+    /// that has not been set is compared by its default value, which is
+    /// `BAD_VALUE` if it has none.
+    // wcsmap.c `CanMerge`.
+    fn projects_alike(&self, other: &WcsMap) -> bool {
+        let pv = |map: &WcsMap, axis, m| map.get_pv(axis, m).unwrap_or(BAD_VALUE);
+        [(1, self.lonax), (0, self.latax)]
+            .into_iter()
+            .filter(|&(list, _)| list == 0 || self.proj == WcsProjection::Tpn)
+            .all(|(list, axis)| {
+                let count = |map: &WcsMap| map.params.get(list).map_or(0, Vec::len);
+                (0..count(self).max(count(other)))
+                    .all(|m| ast_equal(pv(self, axis + 1, m), pv(other, axis + 1, m)))
+            })
     }
 
     /// Whether each projection parameter is unset in both WcsMaps or set in
@@ -1292,8 +1299,7 @@ impl Mapping for WcsMap {
             && self.lonax == other_wcs.lonax
             && self.latax == other_wcs.latax
             && self.ncoord == other_wcs.ncoord
-            && self.param_counts_equal(other_wcs)
-            && self.params_equal(other_wcs)
+            && self.projects_alike(other_wcs)
         {
             // WcsMap always has nin == nout == ncoord.
             Some(Box::new(UnitMap::within_limit(self.ncoord)))

@@ -157,6 +157,33 @@ fn check(
     Ok(simp)
 }
 
+/// C's `check_cancel`: the inverse of a WcsMap with the parameters `pv1`,
+/// followed by a WcsMap with the parameters `pv2`, simplifies to a UnitMap if
+/// `cancel` is set and is left as it is if not. Each parameter is an axis, an
+/// index and a value. The forward transformation of a WcsMap goes from the
+/// sky to the projection plane, so this goes from one projection plane to the
+/// other.
+fn check_cancel(
+    proj: WcsProjection,
+    pv1: &[(usize, usize, f64)],
+    pv2: &[(usize, usize, f64)],
+    cancel: bool,
+) -> Result<(), String> {
+    let with = |pv: &[(usize, usize, f64)]| {
+        let mut map = wcs(2, proj);
+        for &(axis, m, value) in pv {
+            map.set_pv(axis, m, value).map_err(|e| e.to_string())?;
+        }
+        Ok::<DynMapping, String>(Box::new(map))
+    };
+    let shape = if cancel {
+        "UnitMap"
+    } else {
+        "CmpMap series(WcsMap^-1,WcsMap)"
+    };
+    check(series(inverted(with(pv1)?), with(pv2)?), shape, None, None).map(drop)
+}
+
 /// C's `check_equal`: `equal` gives `expected` in either order.
 fn check_equal(a: DynMapping, b: DynMapping, expected: bool) -> Result<(), String> {
     let (ab, ba) = (a.equal(b.as_ref()), b.equal(a.as_ref()));
@@ -372,8 +399,8 @@ const CASES: &[(&str, Case)] = &[
                 Box::new(wcs(2, WcsProjection::Azp)),
                 inverted(Box::new(wcs2)),
             );
-            let plane = [vec![0.1, 0.2, 0.3], vec![1.2, 1.1, 1.0]];
-            check(map, "CmpMap series(WcsMap,WcsMap^-1)", Some(&plane), None).map(drop)
+            let sky = [vec![0.1, 0.2, 0.3], vec![1.2, 1.1, 1.0]];
+            check(map, "CmpMap series(WcsMap,WcsMap^-1)", Some(&sky), None).map(drop)
         },
     ),
     ("inverse AZP projection, then the same projection", || {
@@ -387,6 +414,65 @@ const CASES: &[(&str, Case)] = &[
             None,
         )
         .map(drop)
+    }),
+    // A parameter that is set to its default value makes no difference.
+    ("SIN projection with default parameters", || {
+        check_cancel(WcsProjection::Sin, &[], &[(2, 1, 0.0), (2, 2, 0.0)], true)
+    }),
+    ("SIN projection with a different parameter", || {
+        check_cancel(
+            WcsProjection::Sin,
+            &[(2, 1, 0.0)],
+            &[(2, 1, 0.0), (2, 2, 0.1)],
+            false,
+        )
+    }),
+    // Parameters 1 to 4 of the longitude axis describe how the native
+    // spherical coordinates are related to the sky, which is not part of the
+    // projection. The TPN projection is the exception, since they are the
+    // coefficients of a polynomial there.
+    ("TAN projection with LONPOLE", || {
+        check_cancel(WcsProjection::Tan, &[], &[(1, 3, 180.0)], true)
+    }),
+    ("TAN projection with LONPOLE and LATPOLE", || {
+        check_cancel(
+            WcsProjection::Tan,
+            &[(1, 3, 180.0), (1, 4, 45.0)],
+            &[(1, 3, 30.0)],
+            true,
+        )
+    }),
+    ("CAR projection with a fiducial point", || {
+        check_cancel(
+            WcsProjection::Car,
+            &[],
+            &[(1, 0, 1.0), (1, 1, 20.0), (1, 2, 30.0)],
+            true,
+        )
+    }),
+    ("TPN projection with one more coefficient", || {
+        check_cancel(
+            WcsProjection::Tpn,
+            &[(1, 1, 1.0), (2, 1, 1.0)],
+            &[(1, 1, 1.0), (1, 4, 0.1), (2, 1, 1.0)],
+            false,
+        )
+    }),
+    ("TPN projection with a different coefficient", || {
+        check_cancel(
+            WcsProjection::Tpn,
+            &[(1, 1, 1.0), (1, 4, 0.2), (2, 1, 1.0)],
+            &[(1, 1, 1.0), (1, 4, 0.1), (2, 1, 1.0)],
+            false,
+        )
+    }),
+    ("TPN projection with the same coefficients", || {
+        check_cancel(
+            WcsProjection::Tpn,
+            &[(1, 1, 1.0), (1, 4, 0.1), (2, 1, 1.0)],
+            &[(1, 1, 1.0), (1, 4, 0.1), (2, 1, 1.0)],
+            true,
+        )
     }),
     ("PermMap then a WcsMap", || {
         let map = series(
