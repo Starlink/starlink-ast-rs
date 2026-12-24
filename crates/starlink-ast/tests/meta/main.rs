@@ -13,6 +13,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod counting_alloc;
 
 // `audit-tools` is a path-only dev-dependency, which cargo leaves out of the
 // published manifest, so the two gates that use it are compiled only in the
@@ -56,6 +57,8 @@ mod test_probes_table;
 mod test_simplify_regression;
 #[path = "../test_source_headers.rs"]
 mod test_source_headers;
+#[path = "../test_threads.rs"]
+mod test_threads;
 #[path = "../test_tracing_feature.rs"]
 mod test_tracing_feature;
 #[path = "../test_transform_memory.rs"]

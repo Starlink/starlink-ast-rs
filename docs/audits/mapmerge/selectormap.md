@@ -3,13 +3,13 @@
 C source: reference/starlink-ast/src/selectormap.c
 Rust: crates/starlink-ast/src/mappings/selectormap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 7e348462
+Citations: verified against pin 68ece4ad
 Extension points: classified
 
 Uncited C steps:
-- selectormap.c:681 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
+- selectormap.c:679 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
 
-C's body runs `selectormap.c:693-798 (fn MapMerge)`: simplify the encapsulated Regions and
+C's body runs `selectormap.c:691-796 (fn MapMerge)`: simplify the encapsulated Regions and
 rebuild if any changed; failing that, cancel the SelectorMap against an adjacent
 equal SelectorMap used the other way.
 
@@ -23,22 +23,22 @@ self-simplification itself, in `SelectorMap::reduced_children`
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | Initialize the returned result to -1 | selectormap.c:693-694 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
-| 2 | Check the inherited status and bail out | selectormap.c:696-697 (fn MapMerge) | -- | architecture | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | Get a typed pointer to this SelectorMap and its Region count | selectormap.c:699-702 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 4 | Attempt to simplify the SelectorMap on its own | selectormap.c:703-705 (fn MapMerge) | selectormap.rs:436 (fn map_merge) | architecture | ported |
-| 5 | Simplify each encapsulated Region, noting whether anything changed | selectormap.c:706-715 (fn MapMerge) | selectormap.rs:190-223 (fn reduced_children) | architecture | ported |
-| 6 | If anything simplified, build a new SelectorMap from the results | selectormap.c:716-725 (fn MapMerge) | selectormap.rs:222-234 (fn reduced_children) | architecture | ported |
-| 7 | Release resources | selectormap.c:726-732 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 8 | Otherwise merge with a neighboring SelectorMap, in series only | selectormap.c:733-738 (fn MapMerge) | selectormap.rs:439-469 (fn try_merge) | architecture | ported |
-| 9 | Check the higher neighbor first, noting the lower index of the pair | selectormap.c:739-745 (fn MapMerge) | mappings/simplify.rs:1770-1779 (fn default_map_merge) | architecture | ported |
-| 10 | Failing that, check the lower neighbor the same way | selectormap.c:746-756 (fn MapMerge) | mappings/simplify.rs:1783-1792 (fn default_map_merge) | architecture | ported |
-| 11 | Cancel the pair only if the two SelectorMaps are equal with opposite invert flags | selectormap.c:757-765 (fn MapMerge) | selectormap.rs:450-466 (fn try_merge) | architecture | ported |
-| 12 | Replace the first of the pair with a UnitMap and set its invert flag, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | selectormap.c:766-773 (fn MapMerge) | selectormap.rs:468 (fn try_merge) | architecture | ported |
-| 13 | Annul the second and shuffle the rest down, clearing the vacated slot | selectormap.c:774-785 (fn MapMerge) | mappings/simplify.rs:1848-1849 (fn default_map_merge) | architecture | ported |
-| 14 | Decrement the Mapping count and return the index of the first modified element | selectormap.c:786-793 (fn MapMerge) | mappings/simplify.rs:1849-1850 (fn default_map_merge) | architecture | ported |
-| 15 | Clear the result value if an error occurred | selectormap.c:794-796 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 16 | Return the result | selectormap.c:797-798 (fn MapMerge) | selectormap.rs:436 (fn map_merge) | ceremony | ported |
+| 1 | Initialize the returned result to -1 | selectormap.c:691-692 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
+| 2 | Check the inherited status and bail out | selectormap.c:694-695 (fn MapMerge) | -- | architecture | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | Get a typed pointer to this SelectorMap and its Region count | selectormap.c:697-700 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
+| 4 | Attempt to simplify the SelectorMap on its own | selectormap.c:701-703 (fn MapMerge) | selectormap.rs:436 (fn map_merge) | architecture | ported |
+| 5 | Simplify each encapsulated Region, noting whether anything changed | selectormap.c:704-713 (fn MapMerge) | selectormap.rs:190-223 (fn reduced_children) | architecture | ported |
+| 6 | If anything simplified, build a new SelectorMap from the results | selectormap.c:714-723 (fn MapMerge) | selectormap.rs:222-234 (fn reduced_children) | architecture | ported |
+| 7 | Release resources | selectormap.c:724-730 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
+| 8 | Otherwise merge with a neighboring SelectorMap, in series only | selectormap.c:731-736 (fn MapMerge) | selectormap.rs:439-469 (fn try_merge) | architecture | ported |
+| 9 | Check the higher neighbor first, noting the lower index of the pair | selectormap.c:737-743 (fn MapMerge) | mappings/simplify.rs:1770-1779 (fn default_map_merge) | architecture | ported |
+| 10 | Failing that, check the lower neighbor the same way | selectormap.c:744-754 (fn MapMerge) | mappings/simplify.rs:1783-1792 (fn default_map_merge) | architecture | ported |
+| 11 | Cancel the pair only if the two SelectorMaps are equal with opposite invert flags | selectormap.c:755-763 (fn MapMerge) | selectormap.rs:450-466 (fn try_merge) | architecture | ported |
+| 12 | Replace the first of the pair with a UnitMap and set its invert flag, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | selectormap.c:764-771 (fn MapMerge) | selectormap.rs:468 (fn try_merge) | architecture | ported |
+| 13 | Annul the second and shuffle the rest down, clearing the vacated slot | selectormap.c:772-783 (fn MapMerge) | mappings/simplify.rs:1848-1849 (fn default_map_merge) | architecture | ported |
+| 14 | Decrement the Mapping count and return the index of the first modified element | selectormap.c:784-791 (fn MapMerge) | mappings/simplify.rs:1849-1850 (fn default_map_merge) | architecture | ported |
+| 15 | Clear the result value if an error occurred | selectormap.c:792-794 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
+| 16 | Return the result | selectormap.c:795-796 (fn MapMerge) | selectormap.rs:436 (fn map_merge) | ceremony | ported |
 
 ## Rows 4 and 8 — the order is the opposite of SwitchMap's
 

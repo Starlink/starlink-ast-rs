@@ -2,6 +2,11 @@
 
 ## Revision history
 
+- **2026-12-23 (rev 49)**: "Handle registry in the owned-value world" said
+  that `Arc<RefCell<T>>` is `Send`; it is not, so the registry sketched there
+  cannot be shared by threads as written.
+  The bullet now says what C's Object locking asks of the shim, and
+  `PLAN.md` §7 holds the open decision.
 - **2026-12-12 (rev 48)**: every Object carries C's KeyMap of associated
   data (`astGetKeyMap`, protected in C and crate-private here), one
   pointer-sized field that holds no allocation until a reader asks for it;
@@ -1496,10 +1501,16 @@ struct Registry {
   force-remove.
 - `astSet` etc. take `&mut` on the inner object via `RefCell::borrow_mut`.
   No lock (the RefCell is borrow-checked at runtime but not threaded).
-- **Thread safety**: `Arc<RefCell<T>>` is `Send` but not `Sync`. C
-  callers who want to share a handle across threads must synchronize
-  themselves, exactly matching the current C library's documented
-  behavior.
+- **Thread safety**: an `AnyObject` is `Send`, but `Arc<RefCell<AnyObject>>`
+  is neither `Send` nor `Sync`, because a `RefCell` is not `Sync`, so a
+  `Registry` as sketched above cannot be a process-wide `static`.
+  C lets handles in several threads refer to one Object, and has a thread
+  lock an Object (`astLock`, `astUnlock`, `astThread`) before it uses it;
+  using one it has not locked is an error.
+  The shim needs a slot that holds that owner and refuses any other thread,
+  which is what makes sharing the slot sound; its form is open, and is to be
+  settled before the shim is written (`PLAN.md` §7, "Handles and strings
+  across threads at the shim boundary").
 - The registry's outer `RwLock` is acquired only for slot
   insert/remove/lookup, not for any actual operation on the object.
 - `astBegin` / `astEnd` / `astExempt` are implemented on a per-thread

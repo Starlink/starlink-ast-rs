@@ -18,7 +18,7 @@ attribute	Skip	Skip	channel.c	3f9a7213bdf6ead0
 attribute	Strict	Strict	channel.c	0d1f458186a103a7
 function	astChannel	astChannel	channel.c	69c94c1846189405
 class	ChebyMap	ChebyMap	chebymap.c	06fdcd23c23105b9
-function	astChebyDomain	astChebyDomain	chebymap.c	a08c3230f70066fd
+function	astChebyDomain	astChebyDomain	chebymap.c	6dd7d743d65fb67c
 function	astChebyMap	astChebyMap	chebymap.c	3a8f63146a294121
 class	Circle	Circle	circle.c	d0c5f3b541ffbf98
 function	astCirclePars	astCirclePars	circle.c	4bd415d9f880df0f
@@ -51,7 +51,7 @@ function	astDelFits	astDelFits	fitschan.c	d1989d9cec58b3d7
 function	astEmptyFits	astEmptyFits	fitschan.c	c8a1b40a9778295f
 function	astGetTables	astGetTables	fitschan.c	f1dc454b3a13fcc1
 function	astFindFits	astFindFits	fitschan.c	08f5b65d3f8c2de1
-function	astGetFits<X>	astGetFits	fitschan.c	ea7780d37446b12f
+function	astGetFits<X>	astGetFits	fitschan.c	1fb9427c1a7bcdc2
 function	astSetFits<X>	astSetFits	fitschan.c	22948253c5b76777
 function	astSetFitsU	astSetFitsU	fitschan.c	f26001b0a1f84ba1
 function	astSetFitsCM	astSetFitsCM	fitschan.c	e00e147fa63fda6a
@@ -149,7 +149,7 @@ attribute	Title	Title	frame.c	e5547dcf4499c023
 attribute	ObsLat	ObsLat	frame.c	152f892d3c677227
 attribute	ObsAlt	ObsAlt	frame.c	2c923a6286cc19f5
 attribute	ObsLon	ObsLon	frame.c	47a5f8150e843021
-function	astFormat	astFormat	frame.c	736d5ed32be25399
+function	astFormat	astFormat	frame.c	f3fef09b142193cc
 function	astFrame	astFrame	frame.c	90882ef1c8a5c66f
 function	astPermAxes	astPermAxes	frame.c	e1136e17f41cae94
 function	astPickAxes	astPickAxes	frame.c	e91e74c6c6e5e07a
@@ -187,13 +187,13 @@ function	astIntraMap	astIntraMap	intramap.c	2b761406bb278f0d
 class	KeyMap	KeyMap	keymap.c	4ad5f7ed69c07e9e
 function	astMapCopy	astMapCopy	keymap.c	1575cc9972ac7f23
 function	astMapCopyEntry	astMapCopyEntry	keymap.c	ed32187a9ecbd4cf
-function	astMapKey	astMapKey	keymap.c	f6992e25e0536449
+function	astMapKey	astMapKey	keymap.c	4d74e4750eae4f2e
 function	astMapPut0<X>	astMapPut0	keymap.c	244dc1128133a339
 function	astMapPut1<X>	astMapPut1	keymap.c	b84630d724427edf
 function	astMapPutU	astMapPutU	keymap.c	23f183e7f828a6af
-function	astMapGet0<X>	astMapGet0	keymap.c	b91a9a516fe905a1
+function	astMapGet0<X>	astMapGet0	keymap.c	8be4e75db61dc2ba
 function	astMapGet1<X>	astMapGet1	keymap.c	8214c6f10ca3d36a
-function	astMapGetC	astMapGetC	keymap.c	6a80a2fc0e5f69c7
+function	astMapGetC	astMapGetC	keymap.c	18e22cf2071200e2
 function	astMapGetElem<X>	astMapGetElem	keymap.c	72265a5e2be73ac9
 function	astMapDefined	astMapDefined	keymap.c	ea7562b28b588b9c
 function	astMapHasKey	astMapHasKey	keymap.c	e271814f567dd18d
@@ -312,7 +312,7 @@ function	astClear	astClear	object.c	b2989dae2b6ff805
 function	astClone	astClone	object.c	8166dcd4d49857f5
 function	astCopy	astCopy	object.c	4025ea878e7d3bf6
 function	astDelete	astDelete	object.c	c092409fbe4e65f9
-function	astGet<X>	astGet	object.c	48ce235d59cdb127
+function	astGet<X>	astGet	object.c	1e2ffd97a9f02d82
 function	astHasAttribute	astHasAttribute	object.c	d40d6e00218c9a14
 function	astToString	astToString	object.c	30e77e5ffb32effa
 function	astSet	astSet	object.c	9616c69ebd82a85a
@@ -532,11 +532,11 @@ function	astSwitchMap	astSwitchMap	switchmap.c	91458bd73f83f77b
 class	Table	Table	table.c	c91bd119569419af
 function	astAddColumn	astAddColumn	table.c	48fdc68983fdb750
 function	astAddParameter	astAddParameter	table.c	d5754f02473a5471
-function	astColumnName	astColumnName	table.c	6d791c86c2144026
+function	astColumnName	astColumnName	table.c	f303d9d2ff5f1a4d
 function	astColumnShape	astColumnShape	table.c	8da44407c2fe1b8d
 function	astHasColumn	astHasColumn	table.c	dbf9a176b9e56699
 function	astHasParameter	astHasParameter	table.c	4cf0a64f080613c7
-function	astParameterName	astParameterName	table.c	dc671141d866449f
+function	astParameterName	astParameterName	table.c	00357e4564b60878
 function	astPurgeRows	astPurgeRows	table.c	34bc4b09620881c0
 function	astRemoveColumn	astRemoveColumn	table.c	886d125a15472d3f
 function	astRemoveParameter	astRemoveParameter	table.c	e40ef1ef7d37db0f
