@@ -49,6 +49,8 @@ mod test_fitswrite;
 #[cfg(feature = "attribute-strings")]
 #[path = "../test_fitschan_errors.rs"]
 mod test_fitschan_errors;
+#[path = "../test_fitschan_fiducial_oracle.rs"]
+mod test_fitschan_fiducial_oracle;
 #[path = "../test_fitschan_labels_oracle.rs"]
 mod test_fitschan_labels_oracle;
 #[path = "../test_fitschan_linear_oracle.rs"]

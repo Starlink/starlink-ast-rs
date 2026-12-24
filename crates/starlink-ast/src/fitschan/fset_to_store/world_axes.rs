@@ -47,6 +47,11 @@ pub(crate) fn world_axes(
     fitstol: f64,
     tab_ok: i32,
 ) -> AstResult<Option<Vec<usize>>> {
+    // Simplified first, as in C, so that a projection followed by its own
+    // inverse cancels rather than being evaluated: one that cannot be
+    // inverted would give only bad positions.
+    let map = map.simplify()?;
+    let map = map.as_ref();
     if map.has_forward() && map.has_inverse() {
         world_axes_bidirectional(map, dim, fitstol)
     } else if map.has_forward() && tab_ok > 0 {

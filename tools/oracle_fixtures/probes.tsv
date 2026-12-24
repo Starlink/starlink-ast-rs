@@ -41,6 +41,7 @@ fitschan_cursor_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_cursor_o
 fitschan_encodings_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_encodings_oracle/cases.rs	-
 fitschan_labels_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_labels_oracle/cases.rs	-
 fitschan_linear_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_linear_oracle/cases.rs	-
+fitschan_fiducial_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_fiducial_oracle/cases.rs	-
 fitschan_read_chain_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_read_chain_oracle/cases.rs	-
 fitschan_sipok_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_sipok_oracle/cases.rs	-
 fitschan_spec_unit_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_spec_unit_oracle/cases.rs	-

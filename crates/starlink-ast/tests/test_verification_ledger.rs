@@ -68,6 +68,16 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          (MEASURED_BOUND), each case failing if it matches C exactly",
     ),
     (
+        "test_fitschan_fiducial_oracle.rs",
+        "SPHMAP_DRIFT_LICENSED",
+        99,
+        "headers read and written with a fiducial point away from the reference point, 99 of 119: \
+         values computed through SphMap, whose vectorized sines, cosines and arctangents are each \
+         within 1 ULP of C's, compared within 2 ULP or 3e-13 absolute, the most measured \
+         (MEASURED_BOUND), each case failing if it matches C exactly; the native dumps are compared \
+         exactly",
+    ),
+    (
         "test_fitschan_cursor_oracle.rs",
         "SPHMAP_DRIFT_LICENSED",
         1,

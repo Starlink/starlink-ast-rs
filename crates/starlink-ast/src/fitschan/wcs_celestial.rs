@@ -11,7 +11,10 @@
 //!
 //! ```text
 //! IWC (N axes, degrees) → diagonal MatrixMap (deg→rad on lon/lat,
-//!     identity elsewhere) → N-axis WcsMap inverse (projected→native)
+//!     identity elsewhere) → ShiftMap to projection plane coordinates (only
+//!     when PVi_0 of the longitude axis moves the fiducial point away from
+//!     the reference point of the projection)
+//!     → N-axis WcsMap inverse (projected→native)
 //!     → N-axis rotation (the 2-axis native→celestial rotation
 //!     embedded via a PermMap-around-Parallel-CmpMap sandwich,
 //!     identity on the non-celestial axes)
@@ -21,10 +24,14 @@ use super::warning::{Warning, Warnings};
 use std::f64::consts::PI;
 
 use super::fits_store::FitsStore;
+use super::fset_to_store::fiducial::get_fiducial_ppc;
 use super::wcs_tab::TabLookup;
+use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{Frame, SkyFrame, SkySystem};
-use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, PermMap, UnitMap, WcsMap, WinMap};
+use crate::mappings::{
+    CmpMap, Composition, DynMapping, Mapping, PermMap, ShiftMap, UnitMap, WcsMap, WinMap,
+};
 use crate::wcslib::WcsProjection;
 
 /// Result of building the celestial axes from a FitsStore.
@@ -732,16 +739,11 @@ fn wcs_sky_frame(
 /// Build the IWC-to-sky mapping for celestial axes.
 ///
 /// The mapping is:
-/// 1. Convert IWC from degrees to radians (ZoomMap, factor = pi/180).
-/// 2. Apply WcsMap inverse (projected plane → native spherical).
-/// 3. Rotate from native spherical to celestial (using CRVAL + LONPOLE).
-///
-/// For zenithal projections with default LONPOLE=180, the rotation maps:
-/// - native (0, pi/2) → celestial (CRVAL_lon, CRVAL_lat)
-///
-/// This is equivalent to shifting the native longitude by CRVAL_lon and
-/// adjusting the latitude pole, which we implement using a ShiftMap on
-/// the native coordinates for the simple case.
+/// 1. Convert the celestial axes of IWC from degrees to radians.
+/// 2. If PVi_0 of the longitude axis is not zero, shift the origin to that of
+///    the projection plane.
+/// 3. Apply WcsMap inverse (projection plane → native spherical).
+/// 4. Rotate from native spherical to celestial (using CRVAL + LONPOLE).
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn build_iwc_to_sky_mapping(
     store: &FitsStore,
@@ -764,12 +766,22 @@ fn build_iwc_to_sky_mapping(
     let crval_lon = store.crval[lon_axis].unwrap_or(0.0) * deg2rad;
     let crval_lat = store.crval[lat_axis].unwrap_or(0.0) * deg2rad;
 
-    // LONPOLE (in degrees), kept optional so WcsNatPole can resolve the
-    // projection-aware default (fitschan.c::WcsNatPole): 0° for θ0=0
-    // projections (SFL/GLS, AIT, …), 180° otherwise.  C passes AST__BAD
-    // here and lets WcsNatPole choose; hard-defaulting to 180° before that
-    // call is wrong for θ0=0 projections and mirrors the pole.
-    let lonpole = store.lonpole.map(|v| v * deg2rad);
+    // LONPOLE and LATPOLE, which the caller has put in projection parameters
+    // 3 and 4 of the longitude axis unless the header gave those itself, so
+    // the parameters are used where both are given. TPN uses them for
+    // correction terms, so it takes the keywords. Absent values stay `None`
+    // for WcsNatPole to choose: LONPOLE then depends on the native latitude
+    // of the fiducial point. (fitschan.c `WcsNative`)
+    let (lonpole, latpole) = if matches!(proj, WcsProjection::Tpn) {
+        (store.lonpole, store.latpole)
+    } else {
+        (
+            wcsmap.stored_pv(lon_axis + 1, 3),
+            wcsmap.stored_pv(lon_axis + 1, 4),
+        )
+    };
+    let lonpole = lonpole.map(|v| v * deg2rad);
+    let latpole = latpole.map(|v| v * deg2rad);
 
     // Step 1: Degrees to radians on the celestial axes only; identity
     // elsewhere. Diagonal MatrixMap, recognized by MatrixMap::form()
@@ -796,101 +808,22 @@ fn build_iwc_to_sky_mapping(
         return Ok(Some((full, ref_pos, ref_pos_forced)));
     }
 
-    // Step 2: WcsMap inverse maps from projected plane to native spherical.
-    // The WcsMap forward direction is: native spherical → projected.
-    // We need the inverse: projected → native.
-    // We can achieve this by inverting the mapping when we compose it.
-    // Actually, the WcsMap forward = (lon_native, lat_native) → (x, y).
-    // We want IWC (x, y) → (lon_native, lat_native), which is the inverse.
-    //
-    // In the CmpMap composition, we call wcsmap transform with forward=false.
-    // But since we're composing mappings, we need to invert the WcsMap object.
-    // Keep a forward-direction clone for wcs_nat_pole (needs forward
-    // WcsMap to read nat_lon/nat_lat); the inverse goes into the
-    // pipeline.
+    // Step 2: the inverted WcsMap takes projection plane coordinates to native
+    // spherical ones. A copy in the forward direction is kept for finding the
+    // native pole.
     let wcsmap_fwd = wcsmap.clone();
     let mut wcsmap_inv = wcsmap;
     wcsmap_inv.invert();
 
-    // Step 3: Rotation from native spherical to celestial.
-    // For zenithal projections: native (phi=0, theta=pi/2) maps to the
-    // reference point (CRVAL_lon, CRVAL_lat).
-    //
-    // The native longitude pole has phi=0 at the reference point, and the
-    // native north pole is at (phi=0, theta=pi/2). In celestial coords,
-    // the celestial pole relative to the reference point is determined by LONPOLE.
-    //
-    // The full spherical rotation involves:
-    //   lon_cel = CRVAL_lon + atan2(
-    //       -cos(theta)*sin(phi - phi_p),
-    //       sin(theta)*cos(CRVAL_lat) - cos(theta)*sin(CRVAL_lat)*cos(phi - phi_p)
-    //   )
-    //   lat_cel = asin(sin(theta)*sin(CRVAL_lat) + cos(theta)*cos(CRVAL_lat)*cos(phi - phi_p))
-    //
-    // where phi_p = LONPOLE (default 180 for lat_ref >= theta_0).
-    //
-    // For simplicity in Phase 2 and the common case (LONPOLE=180, many projections):
-    // We use a ShiftMap to add CRVAL to the native coordinates.
-    // This is only correct for small fields or when CRVAL_lat ≈ 90° (pole),
-    // but for Phase 2 we use the proper rotation via the WcsMap's
-    // built-in reference point handling.
-    //
-    // Actually, the WcsMap in AST already handles the reference point via
-    // PVi_0a (fiducial longitude) and PVi_1a (fiducial latitude) parameters.
-    // The standard FITS-WCS way is:
-    // - PV(lonax)_0 = native longitude of fiducial point (phi_0, default 0)
-    // - PV(lonax)_1 = native latitude of fiducial point (theta_0, default 90 for zenithal)
-    //
-    // However, the rotation from native to celestial using CRVAL is a
-    // separate step. We implement this as a proper Euler rotation using a
-    // rotation mapping based on CRVAL and LONPOLE.
-    //
-    // For Phase 2: use a ShiftMap as an approximation for the rotation.
-    // The shift adds (CRVAL_lon, CRVAL_lat - pi/2) to the native (phi, theta).
-    // This is the linear approximation of the rotation near the reference point.
-    //
-    // Actually, for the proper WCS celestial transform, native (0, pi/2) → (CRVAL_lon, CRVAL_lat).
-    // The wcslib/WcsMap inverse gives native spherical coords where (0, pi/2) is the
-    // projection reference point. We need to rotate this so that (0, pi/2) maps to CRVAL.
-    //
-    // The correct rotation (from Calabretta & Greisen 2002) is implemented here
-    // for the standard case where phi_p = LONPOLE:
-    //
-    // For Phase 2 with the standard zenithal projection default (LONPOLE=180, phi_0=0, theta_0=90):
-    // The rotation simplifies because phi_p = pi = LONPOLE.
-    // sin(lat_cel) = sin(theta)*sin(CRVAL_lat) + cos(theta)*cos(CRVAL_lat)*cos(phi - pi)
-    //              = sin(theta)*sin(CRVAL_lat) - cos(theta)*cos(CRVAL_lat)*cos(phi)
-    // This is a non-linear rotation, so a ShiftMap is NOT correct.
-    //
-    // Instead, we use a WcsMap property: after the inverse WcsMap gives us
-    // (phi_native, theta_native), we apply a 3D rotation matrix in
-    // Cartesian space to go from native to celestial.
-    //
-    // Implementation: use SphMap(forward) → MatrixMap(rotation) → SphMap(inverse)
-    // But that requires SphMap + MatrixMap composition which is complex.
-    //
-    // Simpler approach that works correctly: rely on the fact that the WcsMap
-    // in this codebase's implementation uses wcslib which handles the
-    // reference point correctly through PVi_j parameters. The wcslib projection
-    // maps between (phi, theta) and (x, y) where (0, 0) in IWC corresponds
-    // to the fiducial point (phi_0, theta_0) = (0, 90°) for zenithal projections.
-    // The wcslib output (phi, theta) is native spherical. The rotation from
-    // native to celestial using CRVAL is still needed.
-    //
-    // For Phase 2: Implement the proper rotation using the Euler formula.
-    // We use the SphericalRotation approach: convert to 3-vector, rotate, convert back.
-    // Use the WcsMap-aware rotation builder so non-zenithal projections
-    // (SFL, CAR, MER, ...) get a correct native pole via WcsNatPole
-    // — for zenithal projections the fiducial coincides with the
-    // native pole, so this reduces to the legacy `(alphap, deltap) =
-    // (crval_lon, crval_lat)` branch.
-    let latpole_rad = store.latpole.map(|v| v * deg2rad);
+    // Step 3: the rotation from native spherical to celestial coordinates,
+    // which gives the fiducial point the CRVAL values and the celestial pole
+    // the native longitude LONPOLE.
     let rotation = build_native_to_celestial_rotation_for_wcsmap(
         &wcsmap_fwd,
         crval_lon,
         crval_lat,
         lonpole,
-        latpole_rad,
+        latpole,
         Some(warnings),
     )?;
 
@@ -913,8 +846,31 @@ fn build_iwc_to_sky_mapping(
         return Ok(None);
     };
 
-    // Pipeline: zoom (N→N diagonal) → wcsmap_inv (N→N) → rotation_naxis (N→N)
-    let step1 = CmpMap::new(Box::new(zoom), Box::new(wcsmap_inv), Composition::Series)?;
+    // Intermediate world coordinates to projection plane coordinates. A
+    // non-zero PVi_0 on the longitude axis puts the fiducial point, which
+    // CRPIX places at the origin of the former, away from the reference point
+    // of the projection, the origin of the latter. TPN uses PVi_0 for a
+    // correction term, so it has no such shift, and a fiducial point the
+    // projection does not reach gives none. (fitschan.c `WcsCelestial`)
+    let mut iwc_to_ppc: DynMapping = Box::new(zoom);
+    if !matches!(proj, WcsProjection::Tpn)
+        && wcsmap_inv.stored_pv(lon_axis + 1, 0).unwrap_or(0.0) != 0.0
+    {
+        let (x0, y0) = get_fiducial_ppc(&wcsmap_inv)?;
+        if x0 != BAD_VALUE && y0 != BAD_VALUE {
+            let mut shifts = vec![0.0; naxis];
+            shifts[lon_axis] = x0;
+            shifts[lat_axis] = y0;
+            iwc_to_ppc = Box::new(CmpMap::new(
+                iwc_to_ppc,
+                Box::new(ShiftMap::new(shifts)?),
+                Composition::Series,
+            )?);
+        }
+    }
+
+    // Pipeline: iwc_to_ppc (N→N) → wcsmap_inv (N→N) → rotation_naxis (N→N)
+    let step1 = CmpMap::new(iwc_to_ppc, Box::new(wcsmap_inv), Composition::Series)?;
     let full = CmpMap::new(Box::new(step1), rotation_naxis, Composition::Series)?;
     Ok(Some((Box::new(full), ref_pos, ref_pos_forced)))
 }

@@ -147,6 +147,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A Polygon with a vertex at infinity leaves out positions inside it](#a-polygon-with-a-vertex-at-infinity-leaves-out-positions-inside-it)
 - [A dump nested deep enough crashes the reader](#a-dump-nested-deep-enough-crashes-the-reader)
 - [A units string nested deep enough crashes the unit parser](#a-units-string-nested-deep-enough-crashes-the-unit-parser)
+- [The default LONPOLE ignores the native longitude of the fiducial point](#the-default-lonpole-ignores-the-native-longitude-of-the-fiducial-point)
 - [Writing a FITS header takes about eight times as long for each axis WCSAXES adds](#writing-a-fits-header-takes-about-eight-times-as-long-for-each-axis-wcsaxes-adds)
 - [A PolyMap's NiterInverse has no upper limit, so a dump can make its inverse run for hours](#a-polymaps-niterinverse-has-no-upper-limit-so-a-dump-can-make-its-inverse-run-for-hours)
 - [The `badmat` warning is never given, as reading a matrix that cannot be inverted fails first](#the-badmat-warning-is-never-given-as-reading-a-matrix-that-cannot-be-inverted-fails-first)
@@ -2267,6 +2268,18 @@ Each level also rescans the string, so the work grows with the length times the 
 The port refuses a units string that nests more than `constants::MAX_UNIT_NESTING` (100) deep with `AST__BADUN` "The units string is nested more than 100 deep." (`units::parser::make_tree`), wherever the string is parsed: setting a Unit, converting between units, and the Frames that read their System from their Unit.
 The deepest units string among the tests nests 5 deep; a string nested to the limit is used on a 2 MiB stack in an unoptimized build (`a_unit_nested_to_the_limit_is_used` in `tests/test_nesting_limits.rs`).
 Question for upstream: should `MakeTree` refuse nesting past a fixed depth?
+
+### The default LONPOLE ignores the native longitude of the fiducial point
+
+C location: `fitschan.c` `WcsNatPole` and `SkyPole`, at upstream 68ece4ad.
+
+The FITS Standard 4.0, section 8.3, gives the default of LONPOLE as phi_0 if delta_0 >= theta_0 and phi_0 + 180 degrees otherwise, where phi_0 is the native longitude of the fiducial point, zero unless `PVi_1` is set.
+FITS-WCS paper II, section 2.2, gives plain 0 and 180 degrees, and C uses those.
+So for a header with a non-zero `PVi_0`, a non-zero `PVi_1` and no LONPOLE, C's positions are rotated about the reference point from wcslib's, by 2.1 degrees at the corners of an SFL image 20 degrees across with `PV1_1 = 20`; with LONPOLE set to the value C assumes, the two agree to 5e-14 degrees.
+`SkyPole` leaves LONPOLE out of a header when it has the same default, so another reader of a header C wrote can take a different pole.
+
+The port mirrors both: `wcs_nat_pole`, which the reader and writer share, and `sky_pole`, both in `crates/starlink-ast/src/fitschan/fset_to_store/sky_pole.rs`.
+The `*_at_20_35` cases of `crates/starlink-ast/tests/test_fitschan_fiducial_oracle.rs` hold C's values, and would change with a fix.
 
 ### Writing a FITS header takes about eight times as long for each axis WCSAXES adds
 
