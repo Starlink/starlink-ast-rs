@@ -399,7 +399,7 @@
                                                     IM2 = -0.71562327742738108 	# Inverse matrix value
                                                     IM3 = -0.68245152049615532 	# Inverse matrix value
                                                     IM4 = 0.73093086004935215 	# Inverse matrix value
-                                                    IM5 = 2.2204460492503131e-16 	# Inverse matrix value
+                                                    IM5 = -4.3141082010816209e-17 	# Inverse matrix value
                                                     IM6 = 0.52307113764133162 	# Inverse matrix value
                                                     IM7 = 0.4883781937827581 	# Inverse matrix value
                                                     IM8 = 0.69848645284221034 	# Inverse matrix value

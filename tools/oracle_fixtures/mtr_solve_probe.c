@@ -5,8 +5,9 @@
  * astMtrSolveVec (matrixmap.c), which invert a matrix and solve simultaneous
  * equations: matrices with rows and columns of very different sizes, singular
  * and nearly singular ones, ones that swap rows, the orders either side of
- * the one above which C allocates its work space, and ones holding zeros,
- * subnormals, huge values, infinities and NaNs.
+ * the one above which C allocates its work space, ones in which some axes do
+ * not depend on others, so that elements of the inverse are exactly zero, and
+ * ones holding zeros, subnormals, huge values, infinities and NaNs.
  *
  * Every number is printed as its bits, and a NaN as the one NaN f64::NAN. The
  * contents C leaves in the matrix and vector when it finds the matrix singular
@@ -192,6 +193,42 @@ int main( void ) {
          a[ below( n*n ) ] = special[ k ];
          vector( n, y );
          snprintf( name, sizeof( name ), "special %d-D %g", n, special[ k ] );
+         emit( name, n, a, y );
+      }
+   }
+
+/* Matrices of two blocks, or triangular in blocks, whose rows, columns and
+   blocks are scaled by powers of ten and shuffled. Their inverses hold zeros,
+   which rounding errors must not replace. */
+   for( int n = 3; n <= 6; n++ ) {
+      for( int k = 0; k < 12; k++ ) {
+         double r[ MXN ], c[ MXN ];
+         int rp[ MXN ], cp[ MXN ], nb = 1 + below( n - 1 );
+         for( int i = 0; i < n; i++ ) {
+            r[ i ] = pow( 10.0, below( 31 ) - 25 );
+            c[ i ] = pow( 10.0, below( 21 ) - 10 );
+            rp[ i ] = i;
+            cp[ i ] = i;
+         }
+         for( int i = n - 1; i > 0; i-- ) {
+            int j = below( i + 1 ), t = rp[ i ];
+            rp[ i ] = rp[ j ];
+            rp[ j ] = t;
+            j = below( i + 1 );
+            t = cp[ i ];
+            cp[ i ] = cp[ j ];
+            cp[ j ] = t;
+         }
+         for( int i = 0; i < n; i++ ) {
+            for( int j = 0; j < n; j++ ) {
+               double v = uniform()*r[ i ]*c[ j ];
+               if( i >= nb && j < nb ) v = 0.0;
+               if( i < nb && j >= nb && k % 2 ) v = 0.0;
+               a[ rp[ i ]*n + cp[ j ] ] = v;
+            }
+         }
+         vector( n, y );
+         snprintf( name, sizeof( name ), "blocks %d-D %d", n, k );
          emit( name, n, a, y );
       }
    }

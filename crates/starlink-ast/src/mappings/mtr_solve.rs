@@ -19,10 +19,15 @@ use crate::math::{frexp, ldexp};
 /// The largest number of rows for which [`mtr_solve`] allocates no memory.
 const NSMALL: usize = 10;
 
-/// [`mtr_solve_vec`] takes a 2x2 or 3x3 matrix to be singular if its
-/// determinant is less than this fraction of the sum of the absolute values
-/// of the terms that are added to form it. It allows for errors of a few
-/// times `f64::EPSILON` in each element.
+/// Room for the elements of a matrix of that many rows: `smallvec` holds no
+/// array of exactly 100.
+const NSMALL2: usize = 128;
+
+/// A sum is taken to be nothing but rounding error if it is less than this
+/// fraction of the sum of the absolute values of its terms: a pivot, or the
+/// determinant that [`mtr_solve_vec`] finds for a 2x2 or 3x3 matrix, which is
+/// then singular. It allows for errors of a few times `f64::EPSILON` in each
+/// element.
 const DETTOL: f64 = 16.0 * f64::EPSILON;
 
 /// The range of that sum for which [`mtr_solve_vec`] evaluates the terms
@@ -37,18 +42,40 @@ const MAXSUM: f64 = 1.0e200;
 /// `a` and `y` are left with no useful value. The determinant of a matrix
 /// that is not singular may be too small to be represented, and is then zero.
 ///
+/// The matrix is taken to be singular only if subtracting nearly equal
+/// numbers has left nothing but rounding error, either in one of the pivots
+/// or in the product of the inverse with the matrix. Each test compares a sum
+/// with the sum of the absolute values of its terms. Multiplying a row or
+/// column of the matrix by a constant changes both by the same factor, and so
+/// does not affect the result.
+///
 /// Each row, and then each column, is first scaled so that its largest
-/// element is of order unity, which removes the units. The scaled matrix is
-/// taken to be singular if its condition number is so large that rounding
-/// errors alone could make it singular, when no digit of the inverse would be
-/// significant. The scale factors are powers of two, so that applying and
-/// removing them introduces no rounding error.
+/// element is of order unity. This gives a better choice of pivots, and
+/// prevents overflow. The scale factors are powers of two, so that applying
+/// and removing them introduces no rounding error.
+///
+/// The inverse is then corrected so that the error in each element is small
+/// compared to the terms from which that element is formed, and not just
+/// compared to the largest element. In particular, an element that would be
+/// zero if there were no rounding errors is returned as exactly zero. An axis
+/// value may be many orders of magnitude larger than the size of a pixel on
+/// that axis, so even a very small error in such an element could cause a
+/// significant change on an unrelated axis.
 ///
 /// No element should be `BAD_VALUE`.
+pub(crate) fn mtr_solve(n: usize, a: &mut [f64], y: Option<&mut [f64]>) -> Option<f64> {
+    solve_matrix(n, a, y, true)
+}
+
+/// Do the work of [`mtr_solve`] and [`mtr_solve_vec`].
+///
+/// The inverse is left without its correction if `refine` is false, which is
+/// enough if only the solution of the equations is of interest, since that is
+/// always corrected.
 // The comparisons are C's, whose outcome for a NaN they keep: a NaN is found
-// to be the largest element, and fails the test of the condition number.
+// to be the largest element, and fails the tests of the pivot and the product.
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> Option<f64> {
+fn solve_matrix(n: usize, a: &mut [f64], y: Option<&mut [f64]>, refine: bool) -> Option<f64> {
     debug_assert_eq!(a.len(), n * n, "matrix must be n*n");
     debug_assert!(y.as_ref().is_none_or(|y| y.len() == n), "vector length");
 
@@ -59,8 +86,7 @@ pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> O
 
     // Scale each row so that its largest element is in the range 0.5 to 1.0.
     // The matrix is singular if a row is entirely zero.
-    for i in 0..n {
-        let row = &mut a[i * n..(i + 1) * n];
+    for (row, fac) in a.chunks_exact_mut(n).zip(&mut rfac) {
         let mut big = 0.0;
         for v in &*row {
             let t = v.abs();
@@ -72,12 +98,9 @@ pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> O
             return None;
         }
         let e = scale_exponent(big);
-        rfac[i] = ldexp(1.0, -e);
+        *fac = ldexp(1.0, -e);
         for v in row {
-            *v *= rfac[i];
-        }
-        if let Some(y) = y.as_deref_mut() {
-            y[i] *= rfac[i];
+            *v *= *fac;
         }
         dexp += e;
     }
@@ -107,15 +130,11 @@ pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> O
         }
     }
 
-    // The norm of the scaled matrix: the largest sum of the absolute values
-    // in any row.
-    let mut anorm = 0.0;
-    for row in a.chunks_exact(n) {
-        let sum = abs_sum(row);
-        if sum > anorm {
-            anorm = sum;
-        }
-    }
+    // A copy of the scaled matrix, and for each element of the matrix the sum
+    // of the absolute values of all the terms that have been added together to
+    // form it.
+    let orig: SmallVec<[f64; NSMALL2]> = SmallVec::from_slice(a);
+    let mut mag: SmallVec<[f64; NSMALL2]> = a.iter().map(|v| v.abs()).collect();
 
     // Invert the scaled matrix in place, one pivot at a time.
     let mut d = 1.0;
@@ -130,7 +149,11 @@ pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> O
                 pivot[k] = i;
             }
         }
-        if big == 0.0 {
+
+        // The matrix is singular if the pivot is no larger than the rounding
+        // error in the terms from which it was formed. The test succeeds if
+        // the pivot is zero or a NaN.
+        if !(big > DETTOL * mag[pivot[k] * n + k]) {
             return None;
         }
 
@@ -138,9 +161,7 @@ pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> O
         if pivot[k] != k {
             for j in 0..n {
                 a.swap(k * n + j, pivot[k] * n + j);
-            }
-            if let Some(y) = y.as_deref_mut() {
-                y.swap(k, pivot[k]);
+                mag.swap(k * n + j, pivot[k] * n + j);
             }
             d = -d;
         }
@@ -157,18 +178,14 @@ pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> O
                 rowk[j] *= rowk[k];
             }
         }
-        if let Some(y) = y.as_deref_mut() {
-            y[k] *= rowk[k];
-        }
         let others = (0..k).chain(k + 1..n);
         for (i, row) in others.zip(above.chunks_exact_mut(n).chain(below.chunks_exact_mut(n))) {
             for j in 0..n {
                 if j != k {
-                    row[j] -= row[k] * rowk[j];
+                    let t = row[k] * rowk[j];
+                    row[j] -= t;
+                    mag[i * n + j] += t.abs();
                 }
-            }
-            if let Some(y) = y.as_deref_mut() {
-                y[i] -= row[k] * y[k];
             }
             row[k] *= -rowk[k];
         }
@@ -184,19 +201,50 @@ pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> O
         }
     }
 
-    // The product of the norms of the scaled matrix and of its inverse is the
-    // condition number. Relative errors of EPSILON in the elements can make
-    // the matrix singular if this is of order 1.0/EPSILON. The factor of "n"
-    // allows for the errors that accumulate along a row.
-    let mut inorm = 0.0;
-    for row in a.chunks_exact(n) {
-        let sum = abs_sum(row);
-        if !(sum <= inorm) {
-            inorm = sum;
+    // Each diagonal element of the product of the inverse and the matrix is a
+    // sum of terms that should come to one. No digit of it is significant if
+    // the sum of their absolute values is of order 1.0/EPSILON, and the matrix
+    // is then singular. The test fails if the inverse contains a NaN.
+    for i in 0..n {
+        let mut sum = 0.0;
+        for j in 0..n {
+            sum += (a[i * n + j] * orig[j * n + i]).abs();
+        }
+        if !(DETTOL * sum < 1.0) {
+            return None;
         }
     }
-    if !(anorm * inorm < 1.0 / (n as f64 * f64::EPSILON)) {
-        return None;
+
+    if refine {
+        refine_inverse(n, a, &orig, mag);
+    }
+
+    // Multiply the scaled Y vector by the inverse to get the solution. Then
+    // find the amount by which the solution fails to satisfy the equations,
+    // and use it to correct the solution in the same way.
+    if let Some(y) = y {
+        let mut corr: SmallVec<[f64; NSMALL]> = smallvec![0.0; n];
+        for i in 0..n {
+            y[i] *= rfac[i];
+        }
+        for i in 0..n {
+            for j in 0..n {
+                corr[i] += a[i * n + j] * y[j];
+            }
+        }
+        for i in 0..n {
+            for j in 0..n {
+                y[i] -= orig[i * n + j] * corr[j];
+            }
+        }
+        for i in 0..n {
+            for j in 0..n {
+                corr[i] += a[i * n + j] * y[j];
+            }
+        }
+        for i in 0..n {
+            y[i] = corr[i] * cfac[i];
+        }
     }
 
     // Remove the scaling. The rows of the inverse correspond to the columns of
@@ -208,22 +256,66 @@ pub(crate) fn mtr_solve(n: usize, a: &mut [f64], mut y: Option<&mut [f64]>) -> O
                 return None;
             }
         }
-        if let Some(y) = y.as_deref_mut() {
-            y[i] *= cfac[i];
-        }
     }
     Some(ldexp(d, dexp))
+}
+
+/// Correct `a`, the approximate inverse of the `n` by `n` matrix `orig`, with
+/// one step of iterative refinement. `res` is work space of the same size.
+///
+/// If X is the approximate inverse of the matrix A, and R is the difference
+/// between the unit matrix and A.X, then the exact inverse is
+/// X.(I + R + R.R + ...), of which X + X.R is returned.
+fn refine_inverse(n: usize, a: &mut [f64], orig: &[f64], mut res: SmallVec<[f64; NSMALL2]>) {
+    for i in 0..n {
+        for j in 0..n {
+            let mut t = if i == j { 1.0 } else { 0.0 };
+            for k in 0..n {
+                t -= orig[i * n + k] * a[k * n + j];
+            }
+            res[i * n + j] = t;
+        }
+    }
+
+    // Improve X by adding X.R on to it, one row at a time. The uncertainty in
+    // each new element is the rounding error in the sum, plus an upper limit
+    // on the size of the first term that has been left out, (X.R).R.
+    let mut corr: SmallVec<[f64; NSMALL]> = smallvec![0.0; n];
+    let mut err: SmallVec<[f64; NSMALL]> = smallvec![0.0; n];
+    for row in a.chunks_exact_mut(n) {
+        for j in 0..n {
+            corr[j] = 0.0;
+            let mut sum = row[j].abs();
+            for k in 0..n {
+                let t = row[k] * res[k * n + j];
+                corr[j] += t;
+                sum += t.abs();
+            }
+            err[j] = DETTOL * sum;
+        }
+
+        // Leave an element unchanged if the correction is no larger than a
+        // few rounding errors in its value. Otherwise correct it. If the new
+        // value is no larger than its uncertainty it has no significant
+        // digits, and would be zero if there were no rounding errors.
+        for j in 0..n {
+            if corr[j].abs() > DETTOL * row[j].abs() {
+                for k in 0..n {
+                    err[j] += (corr[k] * res[k * n + j]).abs();
+                }
+                row[j] += corr[j];
+                if row[j].abs() <= err[j] {
+                    row[j] = 0.0;
+                }
+            }
+        }
+    }
 }
 
 /// The power of two that brings `big` into the range 0.5 to 1.0, limited so
 /// that the reciprocal of the smallest number does not overflow.
 fn scale_exponent(big: f64) -> i32 {
     frexp(big).1.max(f64::MIN_EXP)
-}
-
-/// The sum of the absolute values in a row.
-fn abs_sum(row: &[f64]) -> f64 {
-    row.iter().fold(0.0, |sum, v| sum + v.abs())
 }
 
 /// Replace the vector `y` by the vector X for which A.X = Y, where `a` is an
@@ -299,8 +391,9 @@ pub(crate) fn mtr_solve_vec(n: usize, a: &mut [f64], y: &mut [f64]) -> bool {
     }
 
     // Use the general method for more equations, or if the terms could not be
-    // evaluated safely.
-    mtr_solve(n, a, Some(y)).is_some()
+    // evaluated safely. The accuracy of the solution does not depend on
+    // whether the inverse matrix is refined.
+    solve_matrix(n, a, Some(y), false).is_some()
 }
 
 // Generated; formatted by its generator rather than rustfmt.

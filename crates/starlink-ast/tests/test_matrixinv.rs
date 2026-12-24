@@ -27,7 +27,8 @@ use starlink_ast::mappings::resample::{
     Interp, ResampleFlags, ResampleInput, ResampleOptions, ResampleOutput, resample,
 };
 use starlink_ast::mappings::{
-    ChebyMap, CmpMap, Composition, Mapping, MatrixMap, PolyMap, PolyTerm, ShiftMap, SplineMap,
+    ChebyMap, CmpMap, Composition, DynMapping, Mapping, MatrixMap, PermMap, PolyMap, PolyTerm,
+    ShiftMap, SplineMap, UnitMap,
 };
 
 /// The greatest acceptable error in a recovered pixel position.
@@ -289,17 +290,158 @@ fn matrix(elements: &[f64]) -> MatrixMap {
     MatrixMap::new(Array2::from_shape_vec((n, n), elements.to_vec()).unwrap()).unwrap()
 }
 
-/// A matrix from world coordinates to pixels. The columns carry the units,
-/// and the first row couples a sky axis in radians to an energy in joules.
+/// The rounding error in an element of the product of a matrix and its
+/// inverse is a small fraction of the terms that are added to form it, and
+/// these may be many orders of magnitude larger than the diagonal elements if
+/// the axes have different units. The two matrices belong to different
+/// MatrixMaps, as they do when two arrays are aligned, and the elements of the
+/// second one may have been rounded, as in a FITS header.
+#[test]
+fn a_matrix_cancels_with_its_inverse_whatever_its_units() {
+    for i in 0..10 {
+        let (a, b) = (0.1 + 0.37 * f64::from(i), 0.2 + 0.41 * f64::from(i));
+        for unit in [1.0, 1.0e-3, 1.0e-6, 1.0e-9, 1.0e-12] {
+            #[rustfmt::skip]
+            let m1 = [
+                a.cos(), -a.sin(), 0.0,
+                a.sin() * b.cos(), a.cos() * b.cos(), -b.sin(),
+                a.sin() * b.sin() * unit, a.cos() * b.sin() * unit, b.cos() * unit,
+            ];
+            for rounded in [false, true] {
+                let m2 = if rounded {
+                    m1.map(|v| format!("{v:.13e}").parse().unwrap())
+                } else {
+                    m1
+                };
+                let map1 = matrix(&m1);
+                let mut map2 = matrix(&m2);
+                map2.invert();
+                for (first, second) in [(&map1, &map2), (&map2, &map1)] {
+                    assert!(
+                        merged(first, second).as_any().is::<UnitMap>(),
+                        "matrix {i} with a unit of {unit:e}, rounded: {rounded}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A rotation of the sky by a few milliarcseconds may be a large part of a
+/// pixel, or many pixels, although it is only about 1.0e-8 radians.
+#[test]
+fn a_very_small_rotation_is_kept() {
+    let rotation = |t: f64| matrix(&[t.cos(), -t.sin(), t.sin(), t.cos()]);
+    for t in [1.0e-6, 1.0e-8, 1.0e-10, 1.0e-12] {
+        let created = rotation(t);
+        let simplified = <dyn Mapping>::simplify(&created).unwrap();
+        let two = merged(&rotation(0.7 + t), &rotation(-0.7));
+        let maps: [(&str, &dyn Mapping); 3] = [
+            ("created", &created),
+            ("simplified", simplified.as_ref()),
+            ("merged", two.as_ref()),
+        ];
+        for (what, map) in maps {
+            let out = tran(map, &[0.0, 1.0], true);
+            assert!(
+                (out[0] + t.sin()).abs() < 1.0e-15,
+                "a rotation by {t:e} is lost when the MatrixMap is {what}"
+            );
+        }
+    }
+}
+
+/// One axis of the matrix is fed with a constant, and contributes to another
+/// axis that has small units. Swapping the PermMap that supplies the constant
+/// with the MatrixMap would lose that contribution. The PermMap is used both
+/// before the MatrixMap and, when inverted, after it.
+#[test]
+fn simplifying_a_matrixmap_fed_with_a_constant_keeps_its_contribution() {
+    for s in [1.0, 1.0e-9, 1.0e-17, 1.0e-23, 1.0e-30] {
+        for inverse in [false, true] {
+            let mut perm = PermMap::new(&[1, 2], &[1, 2, -1], &[4.7]).unwrap();
+            let mut mm = matrix(&[1.0, 0.0, 0.0, 0.0, -3.9 * s, 1.7 * s, 0.0, 0.0, 0.6]);
+            let series =
+                |a: DynMapping, b: DynMapping| CmpMap::new(a, b, Composition::Series).unwrap();
+            let map = if inverse {
+                perm.invert();
+                mm.invert();
+                let mut map = series(Box::new(mm), Box::new(perm));
+                map.invert();
+                map
+            } else {
+                series(Box::new(perm), Box::new(mm))
+            };
+            let input = [12.0, 3.0];
+            let out = tran(&map, &input, true);
+            let simple = <dyn Mapping>::simplify(&map).unwrap();
+            for (got, want) in tran(simple.as_ref(), &input, true).iter().zip(&out) {
+                assert!(
+                    (got - want).abs() <= 1.0e-12 * want.abs(),
+                    "a matrix scaled by {s:e}, inverted: {inverse}: {got} for {want}"
+                );
+            }
+        }
+    }
+}
+
+/// The simplification of two MatrixMaps in series.
+fn merged(first: &MatrixMap, second: &MatrixMap) -> DynMapping {
+    let map = CmpMap::new(
+        Box::new(first.clone()),
+        Box::new(second.clone()),
+        Composition::Series,
+    )
+    .unwrap();
+    <dyn Mapping>::simplify(&map).unwrap()
+}
+
+/// Matrices from world coordinates to pixels, in which the columns carry the
+/// units. In the first, the first row couples a sky axis in radians to an
+/// energy in joules. The others describe an image with pixels of 0.2
+/// arcseconds and 1 meV, in which the energy in joules is mixed with one sky
+/// axis, and the same image with the axes in another order. They contain
+/// zeros, so scaling each row and then each column by its largest element does
+/// not remove the units.
 #[test]
 fn a_matrix_whose_inputs_have_different_units_has_an_inverse() {
-    let mm = matrix(&[1.0e6, 0.0, 8.7e21, 0.0, -1.0e6, 0.0, 2.0e5, 0.0, 8.7e21]);
-    assert!(mm.has_inverse());
-    let input = [3.0e-6, 2.0e-6, 1.0e-21];
-    let back = tran(&mm, &tran(&mm, &input, true), false);
-    for (b, x) in back.iter().zip(input) {
-        assert!((b - x).abs() <= 1.0e-9 * x, "{back:?}");
+    let cases = [
+        (
+            [1.0e6, 0.0, 8.7e21, 0.0, -1.0e6, 0.0, 2.0e5, 0.0, 8.7e21],
+            [3.0e-6, 2.0e-6, 1.0e-21],
+        ),
+        (
+            [6.2e21, 1.0e6, 0.0, 6.2e21, -1.0e6, 0.0, 0.0, 1.0e6, 1.0e6],
+            [1.0e-21, 3.0e-6, 2.0e-6],
+        ),
+        (
+            [1.0e6, 1.0e6, 0.0, 0.0, -1.0e6, 6.2e21, 0.0, 1.0e6, 6.2e21],
+            [3.0e-6, 2.0e-6, 1.0e-21],
+        ),
+    ];
+    for (elements, input) in cases {
+        let mm = matrix(&elements);
+        assert!(mm.has_inverse(), "{elements:?}");
+        let back = tran(&mm, &tran(&mm, &input, true), false);
+        for (b, x) in back.iter().zip(input) {
+            assert!((b - x).abs() <= 1.0e-9 * x, "{elements:?}: {back:?}");
+        }
     }
+}
+
+/// The first world axis depends only on the first pixel axis, so the position
+/// on that pixel axis must not depend on the second world axis. The values on
+/// the second world axis are 1.0e15 times larger than its pixels, so a
+/// rounding error in the inverse matrix could be significant.
+#[test]
+fn an_inverse_does_not_connect_unrelated_axes() {
+    let mm = matrix(&[
+        0.0011434105703382626,
+        0.0,
+        -5.7443339402812361e-15,
+        5.7443339402812361e-15,
+    ]);
+    assert_eq!(tran(&mm, &[0.0, 4.4], false)[0], 0.0);
 }
 
 /// Matrices that are singular, at several scales.
@@ -311,6 +453,8 @@ fn a_singular_matrix_has_no_inverse_at_any_scale() {
         [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
         [1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 4.0, 5.0, 7.0],
         [1.0, 0.0, 3.0, 2.0, 0.0, 5.0, 4.0, 0.0, 7.0],
+        [1.0, 3.0, 0.0, 1.0 / 3.0, 1.0, 0.0, 0.0, 1.0, 1.0],
+        [0.1, 0.0, 0.0, 0.3, 0.0, 0.0, 0.7, 0.1, 0.3],
     ];
     for elements in matrices {
         for scale in [1.0, 1.0e-3, 1.0e-6, 1.0e-20, 1.0e20] {

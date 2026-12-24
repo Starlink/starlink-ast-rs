@@ -402,7 +402,7 @@ fn mat_perm(
     if !usable(&p) || !usable(&product) {
         return Ok(None);
     }
-    if super::matrix::is_identity_matrix_pub(&product) {
+    if super::matrix::is_identity_matrix(&product) {
         return Ok(Some(Box::new(UnitMap::new(product.nrows())?)));
     }
     Ok(Some(Box::new(MatrixMap::new(product)?)))
@@ -547,40 +547,22 @@ fn can_swap(map1: &dyn Mapping, inv1: bool, map2: &dyn Mapping, inv2: bool) -> (
     (false, false)
 }
 
-/// C `matrixmap.c::ScalingRowCol` (5275): whether row and column `axis` of a
-/// square matrix are all (effectively) zero except for a non-zero diagonal
-/// term. Uses the `DBL_EPSILON` magnitude test C uses on a FULL matrix; a
-/// non-FULL (diagonal/unit) matrix trivially qualifies.
+/// C `matrixmap.c::ScalingRowCol` (6099): whether row and column `axis` of a
+/// square matrix are all zero except for a non-zero diagonal term.
+///
+/// The elements are compared with exactly zero, since they carry the units of
+/// the axes that they connect, and so a significant element may have any
+/// size. `compress_full` has already replaced by zero any element that is
+/// negligible compared with the others in its row and column.
 fn scaling_row_col(m: StoredMatrix<'_>, axis: usize) -> bool {
-    // A diagonal matrix is a simple scaling on every axis.
-    if m.square_diagonal().is_some() {
+    // A unit or diagonal matrix is a simple scaling on every axis.
+    if !m.is_full() {
         return true;
     }
     let n = m.nrow();
-    if axis >= n {
-        return false;
-    }
-    for i in 0..n {
-        let el = m.get(axis, i).abs();
-        if i == axis {
-            if el <= f64::EPSILON {
-                return false;
-            }
-        } else if el > f64::EPSILON {
-            return false;
-        }
-    }
-    for i in 0..n {
-        let el = m.get(i, axis).abs();
-        if i == axis {
-            if el <= f64::EPSILON {
-                return false;
-            }
-        } else if el > f64::EPSILON {
-            return false;
-        }
-    }
-    true
+    axis < n
+        && (0..n).all(|i| (i == axis) != (m.get(axis, i) == 0.0))
+        && (0..n).all(|i| (i == axis) != (m.get(i, axis) == 0.0))
 }
 
 /// C `matrixmap.c::PermGet` (4055): return the PermMap's `(outperm, inperm,

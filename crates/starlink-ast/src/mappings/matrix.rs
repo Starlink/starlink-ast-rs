@@ -128,28 +128,29 @@ impl StoredMatrix<'_> {
         }
     }
 
-    /// The diagonal elements if the matrix is square and each element off
-    /// the diagonal is zero within `ast_equal`, which a unit or diagonal
-    /// matrix always is.
+    /// Whether the matrix is stored in full, rather than as a unit or
+    /// diagonal matrix.
+    pub(crate) fn is_full(&self) -> bool {
+        self.form == MatrixForm::Full
+    }
+
+    /// The diagonal elements if the matrix is square and compresses to a unit
+    /// or diagonal one. An element off the diagonal is negligible only by
+    /// comparison with the others in its row and column, since it carries the
+    /// units of the axes that it connects.
+    // C: astIsDiagonal (matrixmap.c:1720), which compresses the matrix first.
     pub(crate) fn square_diagonal(&self) -> Option<Vec<f64>> {
         if self.nrow != self.ncol {
             return None;
         }
-        let n = self.nrow;
-        if self.form == MatrixForm::Full {
-            for i in 0..n {
-                for j in 0..n {
-                    if i != j && !ast_equal(self.get(i, j), 0.0) {
-                        return None;
-                    }
-                }
-            }
+        if self.is_full() && compress_full(&mut self.expand()).0 == MatrixForm::Full {
+            return None;
         }
-        Some((0..n).map(|i| self.get(i, i)).collect())
+        Some((0..self.nrow).map(|i| self.get(i, i)).collect())
     }
 
-    /// Whether the matrix is square and equals the unit matrix within
-    /// `ast_equal`.
+    /// Whether the matrix is square and compresses to a diagonal one whose
+    /// elements are all 1 within `ast_equal`.
     fn is_identity(&self) -> bool {
         self.square_diagonal()
             .is_some_and(|d| d.iter().all(|&v| ast_equal(v, 1.0)))
@@ -473,7 +474,7 @@ impl MatrixMap {
 
     /// The diagonal of the stored forward matrix, or with `inverse` set of
     /// the stored inverse, if that matrix is defined and square and each of
-    /// its elements off the diagonal is zero within `ast_equal`.
+    /// its elements off the diagonal is negligible.
     pub(crate) fn square_diagonal(&self, inverse: bool) -> Option<Vec<f64>> {
         self.stored(inverse)?.square_diagonal()
     }
@@ -1736,6 +1737,15 @@ impl Serializable for MatrixMap {
     }
 }
 
+/// An element of a matrix is taken to be zero, apart from rounding errors, if
+/// it is no larger than this fraction of the terms that were added to form it,
+/// or of the largest elements in both its row and its column. In a rotation
+/// matrix it is an angle of 0.05 microarcseconds. It is large enough to include
+/// the errors in elements that have been rounded to 14 significant digits, as
+/// they often are in FITS headers.
+// C: MTRZERO (matrixmap.c:320).
+const ZERO_TOL: f64 = 1.0e3 * f64::EPSILON;
+
 /// The storage form a full matrix compresses to, zeroing insignificant
 /// off-diagonal elements in the process: the full-matrix branch of C's
 /// `CompressMatrix` (matrixmap.c:630).
@@ -1760,10 +1770,9 @@ impl Serializable for MatrixMap {
 fn compress_full(m: &mut Array2<f64>) -> (MatrixForm, bool) {
     let nrow = m.nrows();
     let ncol = m.ncols();
-    // Largest magnitude in each row and column, scaled by
-    // sqrt(DBL_EPSILON) to become the lower limit for a significant
-    // value (matrixmap.c:691-724). BAD elements never participate.
-    let tol = crate::math::sqrt(f64::EPSILON);
+    // Largest magnitude in each row and column, scaled by ZERO_TOL to become
+    // the lower limit for a significant value (matrixmap.c:814-850). BAD
+    // elements never participate.
     let mut rowmax = vec![0.0_f64; nrow];
     let mut colmax = vec![0.0_f64; ncol];
     for i in 0..nrow {
@@ -1781,10 +1790,10 @@ fn compress_full(m: &mut Array2<f64>) -> (MatrixForm, bool) {
         }
     }
     for r in rowmax.iter_mut() {
-        *r *= tol;
+        *r *= ZERO_TOL;
     }
     for c in colmax.iter_mut() {
-        *c *= tol;
+        *c *= ZERO_TOL;
     }
 
     // Assume Unit and degrade (matrixmap.c:738-782).
@@ -1818,8 +1827,9 @@ fn compress_full(m: &mut Array2<f64>) -> (MatrixForm, bool) {
 
 /// The product `a · this` of two full matrices, formed as C's `MtrMult`
 /// forms it for a full `a` (matrixmap.c `MtrMult`): each element a sum
-/// accumulated from zero in column order, and bad wherever a term has a bad
-/// factor. The summation order is what keeps the last digits C's, so a
+/// accumulated from zero in column order, bad wherever a term has a bad
+/// factor, and zero if it is no larger than [`ZERO_TOL`] of the terms that
+/// were added. The summation order is what keeps the last digits C's, so a
 /// product C forms through `astMtrMult` is formed here rather than by a
 /// library matrix product.
 ///
@@ -1837,17 +1847,28 @@ pub(crate) fn mtr_product(a: &Array2<f64>, this: &Array2<f64>) -> Array2<f64> {
     for row in 0..a.nrows() {
         for col in 0..this.ncols() {
             let mut sum = 0.0;
-            let mut bad = false;
+            let mut absum = 0.0;
             for i in 0..a.ncols() {
                 let av = a[[row, i]];
                 let tv = this[[i, col]];
                 if is_bad(av) || is_bad(tv) {
-                    bad = true;
+                    sum = BAD_VALUE;
                     break;
                 }
                 sum += av * tv;
+                absum += (av * tv).abs();
             }
-            product[[row, col]] = if bad { BAD_VALUE } else { sum };
+
+            // If the terms cancel each other, only rounding errors are left.
+            // They are compared with the terms because each of these may be
+            // far larger than any element of the product. If the units of the
+            // axes are very different, that is usually so for the product of a
+            // matrix and its inverse. A sum that has overflowed is left as it
+            // is.
+            if sum != BAD_VALUE && absum <= f64::MAX && sum.abs() <= ZERO_TOL * absum {
+                sum = 0.0;
+            }
+            product[[row, col]] = sum;
         }
     }
     product
@@ -1866,26 +1887,12 @@ pub(crate) fn compress_full_matrix(m: &mut Array2<f64>) {
     compress_full(m);
 }
 
-/// Check if a matrix is the identity (within `ast_equal` tolerance).
-pub(crate) fn is_identity_matrix_pub(m: &Array2<f64>) -> bool {
-    is_identity_matrix(m)
-}
-
-/// Check if a matrix is the identity (within `ast_equal` tolerance).
-fn is_identity_matrix(m: &Array2<f64>) -> bool {
-    if m.nrows() != m.ncols() {
-        return false;
-    }
-    let n = m.nrows();
-    for i in 0..n {
-        for j in 0..n {
-            let expected = if i == j { 1.0 } else { 0.0 };
-            if !ast_equal(m[[i, j]], expected) {
-                return false;
-            }
-        }
-    }
-    true
+/// Whether a matrix is square and compresses to a diagonal one whose elements
+/// are all 1 within `ast_equal`.
+pub(crate) fn is_identity_matrix(m: &Array2<f64>) -> bool {
+    m.nrows() == m.ncols()
+        && compress_full(&mut m.clone()).0 != MatrixForm::Full
+        && m.diag().iter().all(|&v| ast_equal(v, 1.0))
 }
 
 /// Invert a diagonal matrix, given as its diagonal elements, element-wise,

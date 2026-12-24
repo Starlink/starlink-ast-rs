@@ -443,7 +443,7 @@ pub const SHIFT_INF_GRID: &[&[f64]] = &[&[f64::INFINITY, f64::INFINITY, f64::INF
 
 /// astQuadApprox of the ShiftMap over [0, 2] x [0, 3]: its
 /// coefficients, RMS residual and whether it was fitted.
-pub const SHIFT_INF_QUAD: (&[f64], f64, bool) = (&[BAD, BAD, BAD, BAD, BAD, BAD, 1.0, 0.0, 1.0, 0.0, -0.0, -0.0], 0.0, true);
+pub const SHIFT_INF_QUAD: (&[f64], f64, bool) = (&[BAD, BAD, BAD, BAD, BAD, BAD, 1.0000000000000004, -1.184237892933505e-15, 0.9999999999999992, 0.0, 5.921189464667525e-16, 2.631639762074443e-16], 0.0, true);
 
 /// astMapBox of a TAN WcsMap over [-1, 1] x [-1, 1]: the lower and
 /// upper bound of each output.
