@@ -18,6 +18,7 @@ const MAPPING_HELPERS: &[&str] = &[
     "simplify_entry",
     "helpers",
     "matrix_merge",
+    "mtr_solve",
     "winmap_merge",
     "linear_approx",
     "map_box",

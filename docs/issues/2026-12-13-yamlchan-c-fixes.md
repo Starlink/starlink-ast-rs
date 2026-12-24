@@ -19,7 +19,7 @@ The defects still open, each with a question for the maintainer, are the YamlCha
   The writer writes a Mapping or a Frame that is not a FrameSet under such a root, and the reader reads only a `wcs`, so neither reads back ("YamlChan does not read a document whose root is a `transform` or `frame`").
   Whether to read such roots, or to stop writing them, is deferred to a later ticket.
 - **A PolyMap's iterative inverse of a bad target.**
-  It gives minus infinity rather than the bad value ("OPEN: A PolyMap's iterative inverse gives minus infinity for a bad target"); the port mirrors it until the maintainer rules.
+  It gave minus infinity rather than the bad value; Starlink/ast pull request 136 makes it give the bad value ("RESOLVED (upstream e256cf92): A PolyMap's iterative inverse gives minus infinity for a bad target"), and the port follows.
 - **`IsMapLinear` and an infinite output range.**
   It takes an infinite range to have zero width, so a projection that reaches infinity can be found linear ("`IsMapLinear` takes an infinite output range to have zero width").
 - **gwcs compatibility.**

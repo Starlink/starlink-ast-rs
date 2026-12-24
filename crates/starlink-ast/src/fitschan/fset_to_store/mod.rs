@@ -405,9 +405,8 @@ fn fset_to_store_impl(
         //     smaller than the per-pixel scale). Mirrors C:2920-2942.
         snap_small_crval(&mut store, &wperm, nwcs);
 
-        // (c) Round CRPIX values to the nearest microsecond pixel.
-        //     Mirrors C:2945-2954.
-        round_crpix(&mut store);
+        // (c) Round the CRPIX values of the pixel axes.
+        round_crpix(&mut store, fs.base().naxes());
     }
 
     // (d) FITS-CLASS spatial-CRVAL adjustment when the spatial pixel
@@ -1124,10 +1123,16 @@ fn class_adjust_spatial_crval(
     Ok(())
 }
 
-/// Round each CRPIX value to the nearest microsecond-of-a-pixel.
-/// Mirrors fitschan.c:3014-3023.
-fn round_crpix(store: &mut FitsStore) {
-    for slot in store.crpix.iter_mut() {
+/// Round the CRPIX value of each of the first `npix` axes, those that are
+/// pixel axes, to the nearest millionth of a pixel.
+///
+/// The size of a pixel on an axis that `make_int_world` added, when there are
+/// fewer pixel axes than WCS axes, is arbitrary, and may be many times the
+/// change in a WCS axis value from one real pixel to the next, so that a
+/// millionth of it is significant.
+// C: the end of AddVersion (fitschan.c:3387).
+fn round_crpix(store: &mut FitsStore, npix: usize) {
+    for slot in store.crpix.iter_mut().take(npix) {
         if let Some(v) = slot {
             *slot = Some((*v * 1.0e6 + 0.5).floor() * 1.0e-6);
         }

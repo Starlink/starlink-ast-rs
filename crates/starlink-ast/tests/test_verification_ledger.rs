@@ -60,6 +60,14 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          (MEASURED_BOUND), each case failing if it matches C exactly",
     ),
     (
+        "test_tran_grid_oracle.rs",
+        "SPHMAP_DRIFT_LICENSED_QUADS",
+        1,
+        "the quadratic fit of tan, 9 of whose 140 fitted values are 1 ULP from C's: values computed through SphMap, whose vectorized \
+         sines, cosines and arctangents are each within 1 ULP of C's, compared within 1 ULP or 6e-23 absolute, the most measured \
+         (MEASURED_QUAD_BOUND), the case failing if it matches C exactly",
+    ),
+    (
         "test_fitschan_encodings_oracle.rs",
         "SPHMAP_DRIFT_LICENSED",
         2,

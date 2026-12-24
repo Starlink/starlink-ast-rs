@@ -38,7 +38,7 @@ UnitMaps.
 | 17 | Leave the neighbor loop | splinemap.c:2009-2012 (fn MapMerge) | mappings/simplify.rs:1816 (fn default_map_merge) | architecture | ported |
 | 18 | Re-instate the nominated SplineMap's Invert flag if it was not replaced | splinemap.c:2013-2017 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 19 | Return the result | splinemap.c:2018-2019 (fn MapMerge) | splinemap.rs:1087 (fn map_merge) | ceremony | ported |
-| 20 | Setting or clearing InvNiter, InvTol or OutUnit clears the simplified record | splinemap.c:2724-2726 (fn astMAKE_CLEAR1), splinemap.c:2765-2767 (fn astMAKE_CLEAR1), splinemap.c:2811-2813 (fn astMAKE_CLEAR1) | splinemap.rs:380-393 (fn set_inv_niter), splinemap.rs:417-425 (fn set_inv_tol), splinemap.rs:451-503 (fn set_out_unit) | ceremony | ported |
+| 20 | Setting or clearing InvNiter, InvTol or OutUnit clears the simplified record | splinemap.c:2724-2726 (fn astMAKE_CLEAR1), splinemap.c:2765-2767 (fn astMAKE_CLEAR1), splinemap.c:2811-2813 (fn astMAKE_CLEAR1) | splinemap.rs:381-394 (fn set_inv_niter), splinemap.rs:418-426 (fn set_inv_tol), splinemap.rs:452-504 (fn set_out_unit) | ceremony | ported |
 
 ## Row 12 — the flag C sets, and the comparison Rust makes without it
 

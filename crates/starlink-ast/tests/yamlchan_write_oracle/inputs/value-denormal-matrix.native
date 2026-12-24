@@ -48,7 +48,7 @@
           IM0 = 2 	# Inverse matrix value
           IM1 = -1 	# Inverse matrix value
           IM2 = 1 	# Inverse matrix value
-          IM3 = 4.9406564584124654e-324 	# Inverse matrix value
+          IM3 = 0 	# Inverse matrix value
           Form = "Full" 	# Matrix storage form
        End MatrixMap
  End FrameSet

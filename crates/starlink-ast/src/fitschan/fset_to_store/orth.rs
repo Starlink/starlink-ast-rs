@@ -13,6 +13,8 @@
 #![allow(dead_code)]
 #![allow(clippy::needless_range_loop)]
 
+use crate::mappings::mtr_solve::mtr_solve;
+
 /// Find a unit `n`-vector orthogonal to every vector in `in_vectors`,
 /// where `m = in_vectors.len()` and each row has length `n`.
 ///
@@ -79,11 +81,9 @@ pub(crate) fn orth_vector(in_vectors: &[Vec<f64>], n: usize) -> Option<Vec<f64>>
         rhs[j] = -in_vectors[j][colperm[m]];
     }
 
-    // Step 4: palDmat solves mat · x = rhs in place into rhs; a singular
+    // Step 4: solve mat · x = rhs in place into rhs; a singular
     // matrix gives no vector.
-    if !crate::pal::dmat(m, &mut mat, &mut rhs) {
-        return None;
-    }
+    mtr_solve(m, &mut mat, Some(&mut rhs))?;
 
     // Step 5: build the n-vector. Components at colperm[0..m] take the
     // solved values; colperm[m] is set to 1.0; colperm[m+1..n] are
@@ -100,9 +100,9 @@ pub(crate) fn orth_vector(in_vectors: &[Vec<f64>], n: usize) -> Option<Vec<f64>>
     ret[colperm[m]] = 1.0;
     // The remaining colperm[m+1..n] entries stay at 0.0 (already initialized).
 
-    let inv_norm = 1.0 / crate::math::sqrt(squared_len);
+    let norm = crate::math::sqrt(squared_len);
     for v in &mut ret {
-        *v *= inv_norm;
+        *v /= norm;
         // Mirror C's "+0.0 instead of -0.0" cleanup.
         if *v == 0.0 {
             *v = 0.0;

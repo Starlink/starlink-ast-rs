@@ -31,7 +31,6 @@ mod addet;
 mod ampqk;
 mod dat;
 mod deuler;
-mod dmat;
 mod drange;
 mod ecmat;
 mod eqgal;
@@ -300,31 +299,6 @@ pub(crate) fn dvn(v: &[f64; 3]) -> ([f64; 3], f64) {
     crate::call_counts::hit("astPalDvn");
     let (vm, uv) = crate::erfa::pn(v);
     (uv, vm)
-}
-
-/// Matrix inversion and linear-system solve, wrapping `palDmat`.
-///
-/// `a` is an `n×n` matrix in row-major order and `y` is the right-hand
-/// side vector of length `n`. On success (returns `true`), `a` is replaced
-/// in place by its inverse and `y` by the solution of `a·x = y` (for the
-/// original `a`). Returns `false` when the matrix is singular
-/// (`palDmat`'s `jf != 0`, i.e. a pivot magnitude below its internal
-/// `SFA = 1e-20`); in that case `a` and `y` hold what `palDmat` leaves
-/// in them, the rows it could pivot on having been reduced, which C's
-/// fitschan.c `MakeIntWorld` uses regardless. `a.len()` must equal `n*n`
-/// and `y.len()` must equal `n`.
-pub(crate) fn dmat(n: usize, a: &mut [f64], y: &mut [f64]) -> bool {
-    dmat_det(n, a, y).0
-}
-
-/// [`dmat`], also returning `palDmat`'s determinant of `a`, which is zero
-/// when the matrix is singular.
-pub(crate) fn dmat_det(n: usize, a: &mut [f64], y: &mut [f64]) -> (bool, f64) {
-    debug_assert_eq!(a.len(), n * n, "matrix must be n*n");
-    debug_assert_eq!(y.len(), n, "rhs must have length n");
-    crate::call_counts::hit("astPalDmat");
-    let (singular, d) = dmat::dmat(n, a, y);
-    (!singular, d)
 }
 
 // ---------------------------------------------------------------------------

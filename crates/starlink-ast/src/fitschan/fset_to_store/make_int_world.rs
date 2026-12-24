@@ -40,6 +40,7 @@ use crate::fitschan::wcs_decompose::{find_basis_vectors, fit_line_cd, split_cd};
 use crate::frames::{BasicFrame, Frame, SkyFrame};
 use crate::mappings::Mapping;
 use crate::mappings::helpers::ast_equal;
+use crate::mappings::mtr_solve::mtr_solve;
 
 use super::invertable::make_invertable;
 use super::orth::orth_vector_set;
@@ -220,11 +221,11 @@ pub(crate) fn make_int_world(
                 None => {
                     sky_seen = Some(pfrm_ptr);
                     skycol0 = Some(wperm[i]);
-                    skydiag0 = Some(fullmat[[wperm[i], i]]);
+                    skydiag0 = Some(fullmat[[i, wperm[i]]]);
                 }
                 Some(prev) if std::ptr::addr_eq(prev, pfrm_ptr) => {
                     skycol1 = Some(wperm[i]);
-                    skydiag1 = Some(fullmat[[wperm[i], i]]);
+                    skydiag1 = Some(fullmat[[i, wperm[i]]]);
                 }
                 _ => {}
             }
@@ -238,7 +239,7 @@ pub(crate) fn make_int_world(
     }
 
     // Step 9: solve fullmat · y = w0 for y. y will be over-written.
-    // Mirrors C:22072-22082 (palDmat solve).
+    // Mirrors C:22072-22082 (astMtrSolve).
     let mut mat = vec![0.0_f64; nout * nout];
     for i in 0..nout {
         for j in 0..nout {
@@ -250,7 +251,7 @@ pub(crate) fn make_int_world(
             // But our fullmat is `[[row, col]]` = `[[output, input]]` =
             // C `fullmat[input][output]`. So `fullmat[j][i]` (C) =
             // `fullmat[[i, j]]` (Rust). Below we set
-            // mat[i*n + j] = fullmat[[i, j]]. palDmat uses
+            // mat[i*n + j] = fullmat[[i, j]]. mtr_solve uses
             // row-major mat[row * n + col]; row=i, col=j. So we are
             // populating it as A[i][j] = fullmat[[i, j]] which gives
             // the same matrix we want to invert.
@@ -258,9 +259,10 @@ pub(crate) fn make_int_world(
         }
     }
     let mut y = basis.w0.clone();
-    // C ignores palDmat's singularity flag, a degenerate matrix leaving
-    // `y` as far as the solve got.
-    let _ = crate::pal::dmat(nout, &mut mat, &mut y);
+    // There are no CRPIX values if the matrix is singular.
+    if mtr_solve(nout, &mut mat, Some(&mut y)).is_none() {
+        return Ok(false);
+    }
 
     // Step 10: walk every output axis. For axes within nin, CRPIX
     // comes from g0 - y; for "missing" axes (j >= nin), CRPIX = 1 - y.
@@ -331,7 +333,7 @@ pub(crate) fn make_int_world(
                 for i in 0..nout {
                     let jj = wperm[i];
                     if jj < nin {
-                        let cv = fullmat[[jj, ii]];
+                        let cv = fullmat[[ii, jj]];
                         if !ast_equal(colvec[i], 0.0) && cv.abs() > mxcv {
                             mxcv = cv.abs();
                             k = Some(-cv / colvec[i]);
@@ -377,7 +379,7 @@ pub(crate) fn make_int_world(
         // intermediate axis i.
         let mut jax: Option<usize> = None;
         for j in 0..nout {
-            if !ast_equal(fullmat[[j, i]], 0.0) {
+            if !ast_equal(fullmat[[i, j]], 0.0) {
                 if jax.is_none() {
                     jax = Some(j);
                 } else {
@@ -394,7 +396,7 @@ pub(crate) fn make_int_world(
         // Verify that pixel axis jax contributes only to world axis i.
         let mut sole_contributor = true;
         for ii in 0..nout {
-            if ii != i && !ast_equal(fullmat[[jax, ii]], 0.0) {
+            if ii != i && !ast_equal(fullmat[[ii, jax]], 0.0) {
                 sole_contributor = false;
                 break;
             }

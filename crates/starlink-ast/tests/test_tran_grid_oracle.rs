@@ -129,6 +129,21 @@ const SPHMAP_DRIFT_LICENSED: &[&str] = &["tan_small_exact", "tan_small_divided",
 /// `tan_big`, whose linear fits carry an endpoint's difference along a row.
 const MEASURED_BOUND: crate::common::DriftTol = crate::common::DriftTol { ulps: 4, atol: 0.0 };
 
+/// Quadratic fits of a Mapping that runs SphMap whose coefficients differ from
+/// C by rounding, held to the same rule as [`SPHMAP_DRIFT_LICENSED`] within
+/// [`MEASURED_QUAD_BOUND`].
+const SPHMAP_DRIFT_LICENSED_QUADS: &[&str] = &["tan"];
+
+/// The most a licensed fit's coefficients moved from C (2026-12-22). Of the 70
+/// positions `tan` fits, 3 values of the first output and 6 of the second are
+/// 1 ULP from C's. That moves two coefficients of about 1e-5 by 1 ULP, and one
+/// of 7e-14, which is what cancellation leaves of sums of about 1e-3, by
+/// 5.4e-23.
+const MEASURED_QUAD_BOUND: crate::common::DriftTol = crate::common::DriftTol {
+    ulps: 1,
+    atol: 6.0e-23,
+};
+
 /// The hash of the port's own output for each grid on a Mapping in
 /// [`SPHMAP_DRIFT_LICENSED`], which no longer matches C's hash: compared
 /// on the capture platform so every position is still pinned bit for bit,
@@ -204,7 +219,7 @@ fn quadratic_fits_match_c() {
     for &(name, map, lbnd, ubnd, nx, ny, fitted, rms, coeffs) in cases::QUADS {
         let fit = mapping(map).quad_approx(lbnd, ubnd, nx, ny).unwrap();
         assert_eq!(fit.fitted, fitted, "{name}: returned value");
-        if SPHMAP_DRIFT_LICENSED.contains(&name) {
+        if SPHMAP_DRIFT_LICENSED_QUADS.contains(&name) {
             let exact = crate::common::on_capture_platform()
                 && fit.rms.to_bits() == rms.to_bits()
                 && fit
@@ -214,11 +229,15 @@ fn quadratic_fits_match_c() {
                     .all(|(g, w)| g.to_bits() == w.to_bits());
             assert!(
                 !exact,
-                "{name}: matches C exactly; remove it from SPHMAP_DRIFT_LICENSED"
+                "{name}: matches C exactly; remove it from SPHMAP_DRIFT_LICENSED_QUADS"
             );
             assert!(
-                crate::common::sphmap_drift_eq(fit.rms, rms, MEASURED_BOUND)
-                    && crate::common::sphmap_drift_values_eq(&fit.coeffs, coeffs, MEASURED_BOUND),
+                crate::common::sphmap_drift_eq(fit.rms, rms, MEASURED_QUAD_BOUND)
+                    && crate::common::sphmap_drift_values_eq(
+                        &fit.coeffs,
+                        coeffs,
+                        MEASURED_QUAD_BOUND
+                    ),
                 "{name}: rms {} coefficients\n got {:?}\nwant {coeffs:?}",
                 fit.rms,
                 fit.coeffs

@@ -943,20 +943,16 @@ fn car4_cd_matrix_wraps_crpix_for_car() {
 /// rotation coupling the two celestial axes. It is a plain-AIPS-style header,
 /// so the read path runs SpecTrans (which turns `CROTA3` into PC keywords on
 /// the celestial axes 2/3 and deletes the CROTA cards) before the AIPS
-/// keyword reader consumes the store. Two things must hold, both taken from
-/// the repo's own libast:
+/// keyword reader consumes the store.
 ///
-///  1. Forward (pixel → world) must reproduce the C golden. If the reader
-///     dropped the CROTA3 rotation (the pre-fix bug), the RA is off by
-///     ~7.6e-5 rad.
-///  2. The inverse (world → pixel) must be **undefined**, matching C's
-///     `astGetTranInverse == 0`. The CD-fused pixel→IWC MatrixMap that C
-///     builds for this header is near-singular (a degenerate wavelength axis
-///     coupled with the rotation), so C marks the inverse undefined and
-///     serializes it with `INV_A=0` ("Inverse transformation not defined").
+/// The forward transformation (pixel to world) must reproduce the C golden: if
+/// the reader dropped the CROTA3 rotation, the RA would be off by about
+/// 7.6e-5 rad. The inverse must recover the pixels. The wavelength is in
+/// meters, so the CD matrix's determinant is of order 1e-21, which says nothing
+/// about whether the matrix is singular.
 #[test]
 #[allow(clippy::excessive_precision)] // oracle literals; extra digits are exact C reference output
-fn crota_3d_forward_matches_oracle_inverse_undefined() {
+fn crota_3d_matches_the_oracle_and_has_an_inverse() {
     let obj = read_wcsconv_fixture("crota-3d.head");
     let mapping = obj.as_mapping().expect("FrameSet is a Mapping");
     assert_eq!(mapping.nin(), 3);
@@ -1001,18 +997,15 @@ fn crota_3d_forward_matches_oracle_inverse_undefined() {
                 "crota-3d fwd {pix:?} axis {k}: expected {want_k}, got {got}"
             );
         }
+        let back = mapping.transform(&out, false).unwrap();
+        for (k, want_k) in pix.iter().enumerate() {
+            let got = back.point(0)[k];
+            assert!(
+                (got - want_k).abs() < 1e-9,
+                "crota-3d inverse of {pix:?} axis {k}: got {got}"
+            );
+        }
     }
-
-    // The pixel→IWC MatrixMap is near-singular, so C leaves the inverse
-    // undefined. The Rust reader must agree.
-    assert!(
-        mapping.has_forward(),
-        "crota-3d forward transform should be defined"
-    );
-    assert!(
-        !mapping.has_inverse(),
-        "crota-3d inverse transform must be undefined (C astGetTranInverse == 0)"
-    );
 }
 
 // ===========================================================================

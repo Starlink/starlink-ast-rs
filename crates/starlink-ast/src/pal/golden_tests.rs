@@ -106,16 +106,6 @@ fn run(root: &str, x: &[f64]) -> Vec<f64> {
             let (uv, vm) = dvn(&v3(x));
             vec![uv[0], uv[1], uv[2], vm]
         }
-        "dmat" => {
-            let n = x[0] as usize;
-            let mut a = x[1..1 + n * n].to_vec();
-            let mut y = x[1 + n * n..1 + n * n + n].to_vec();
-            let (ok, d) = dmat_det(n, &mut a, &mut y);
-            let mut out = vec![f64::from(u8::from(ok)), d];
-            out.extend(a);
-            out.extend(y);
-            out
-        }
         "galeq" => pair(galeq(x[0], x[1])),
         "eqgal" => pair(eqgal(x[0], x[1])),
         "galsup" => pair(galsup(x[0], x[1])),
@@ -306,10 +296,10 @@ fn roots_match_the_captured_c_values() {
 /// Every root the file must cover.
 const ROOTS: &[&str] = &[
     "epj", "epj2d", "epb", "epb2d", "dcs2c", "dcc2s", "dmxv", "dimxv", "dmxm", "dvxv", "dvdv",
-    "dvn", "dmat", "galeq", "eqgal", "galsup", "supgal", "fk45z", "fk54z", "fk5hz", "hfk5z",
-    "prec", "prebn", "ecmat", "deuler", "addet", "subet", "mappa", "ampqk", "mapqkz", "drange",
-    "dranrm", "dsep", "dbear", "evp", "geoc", "dav2m", "dat", "gmst", "eqeqx", "gd2gc", "gc2gd",
-    "pvobs", "rvgalc", "rvlg", "rvlsrd", "rvlsrk", "djcl", "cldj", "dd2tf", "dtf2d",
+    "dvn", "galeq", "eqgal", "galsup", "supgal", "fk45z", "fk54z", "fk5hz", "hfk5z", "prec",
+    "prebn", "ecmat", "deuler", "addet", "subet", "mappa", "ampqk", "mapqkz", "drange", "dranrm",
+    "dsep", "dbear", "evp", "geoc", "dav2m", "dat", "gmst", "eqeqx", "gd2gc", "gc2gd", "pvobs",
+    "rvgalc", "rvlg", "rvlsrd", "rvlsrk", "djcl", "cldj", "dd2tf", "dtf2d",
 ];
 
 /// The inputs C is undefined on, which the file leaves out: the port returns

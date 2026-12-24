@@ -42,9 +42,6 @@
 #define MAX_LINE 65536
 #define MAX_VALUES 1024
 
-/* The largest matrix order a dmat line may hold. */
-#define DMAT_MAX_ORDER 16
-
 /* The header text the pinned commit follows. */
 #define PIN_PREFIX "reference/starlink-ast at "
 
@@ -190,32 +187,6 @@ static size_t root_dvn( const double *x, size_t nx, double *out ) {
    get_v3( x, v );
    palDvn( v, out, &out[3] );
    return 4;
-}
-
-/* dmat: n a(n*n) y(n) = ok det a' y', ok being 1 for a non-singular matrix
-   and a', y' what palDmat leaves in the matrix and vector. */
-static size_t root_dmat( const double *x, size_t nx, double *out ) {
-   int iw[DMAT_MAX_ORDER];
-   double d, *a, *y;
-   size_t nn;
-   int n, jf;
-   if( nx < 1 ) die( "dmat has no matrix order" );
-   n = to_int( x[0], "dmat's matrix order" );
-   if( n < 1 || n > DMAT_MAX_ORDER ) {
-      die( "dmat's matrix order %d is outside 1 to %d", n, DMAT_MAX_ORDER );
-   }
-   nn = (size_t) n * (size_t) n;
-   if( nx != 1 + nn + (size_t) n ) {
-      die( "%zu inputs given to dmat of order %d, which takes %zu", nx, n, 1 + nn + (size_t) n );
-   }
-   a = out + 2;
-   y = a + nn;
-   memcpy( a, x + 1, nn * sizeof( double ) );
-   memcpy( y, x + 1 + nn, (size_t) n * sizeof( double ) );
-   palDmat( n, a, y, &d, &jf, iw );
-   out[0] = ( jf == 0 ) ? 1.0 : 0.0;
-   out[1] = d;
-   return 2 + nn + (size_t) n;
 }
 
 static size_t root_galeq( const double *x, size_t nx, double *out ) {
@@ -513,8 +484,7 @@ static size_t root_dtf2d( const double *x, size_t nx, double *out ) {
 }
 
 /* The roots, in the order of ROOTS in golden_tests.rs. nin is the number of
-   inputs a line of the root holds; dmat's depends on its first input. */
-#define VARIABLE ( (size_t) -1 )
+   inputs a line of the root holds. */
 
 static const struct root {
    const char *name;
@@ -533,7 +503,6 @@ static const struct root {
    { "dvxv", 6, root_dvxv },
    { "dvdv", 6, root_dvdv },
    { "dvn", 3, root_dvn },
-   { "dmat", VARIABLE, root_dmat },
    { "galeq", 2, root_galeq },
    { "eqgal", 2, root_eqgal },
    { "galsup", 2, root_galsup },
@@ -653,7 +622,7 @@ static void recompute( char *line ) {
 
    nin = eq - 1;
    if( nin > MAX_VALUES ) die( "more than %d inputs", MAX_VALUES );
-   if( root->nin != VARIABLE && nin != root->nin ) {
+   if( nin != root->nin ) {
       die( "%zu inputs given to %s, which takes %zu", nin, root->name, root->nin );
    }
    for( i = 0; i < nin; i++ ) in[i] = parse_bits( toks[1 + i] );

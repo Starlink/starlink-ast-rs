@@ -20,6 +20,7 @@ use crate::serial::{
 };
 
 use super::helpers::{ast_equal, is_bad};
+use super::mtr_solve::mtr_solve_vec;
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
 use super::{DynMapping, Mapping};
@@ -952,11 +953,10 @@ impl SplineMap {
                     continue;
                 }
 
-                // Solve J * d = vec with palDmat, as C does; a singular
-                // matrix makes the point bad.
+                // A singular matrix makes the point bad.
                 let mut mat = [j00, j01, j10, j11];
                 let mut vec = [vec0, vec1];
-                if !crate::pal::dmat(2, &mut mat, &mut vec) {
+                if !mtr_solve_vec(2, &mut mat, &mut vec) {
                     ox[ipoint] = BAD_VALUE;
                     oy[ipoint] = BAD_VALUE;
                     flags[ipoint] = true;

@@ -6,9 +6,8 @@
  *
  * Both OrthVectorSet and its callee OrthVector are `static` in
  * fitschan.c, so this oracle inlines verbatim copies (renamed
- * `orth_vector_set_oracle` / `orth_vector_oracle`) and links
- * against the public `astPalDmat_` symbol (exported by libast as
- * the renamed PAL solver — pal2ast.h: palDmat -> astPalDmat).
+ * `orth_vector_set_oracle` / `orth_vector_oracle`) and calls the
+ * protected function astMtrSolve (matrixmap.c), as they do.
  *
  * For each fixture we emit the captured n-vector set as a
  * Rust-shaped constant.
@@ -26,8 +25,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Declaration for the renamed PAL solver (pal2ast.h: palDmat → astPalDmat). */
-extern void astPalDmat(int n, double *a, double *y, double *d, int *jf, int *iw);
+/* The function behind the protected macro astMtrSolve (matrixmap.h). */
+extern int astMtrSolve_(int n, double *a, double *y, double *det, int *status);
 
 static void emit_double(double v) {
     char buf[64];
@@ -44,9 +43,9 @@ static void emit_double(double v) {
  * malloc'd n-vector or NULL if the partial set is degenerate. */
 static double *orth_vector_oracle(int n, int m, double **in) {
     double *colmag, *d, *e, *mat, *mel, *ret, *rhs;
-    double det, sl;
-    int *colperm, *iw;
-    int done, i, ih, ii, il, j, sing;
+    double sl;
+    int *colperm;
+    int done, i, ih, ii, il, j, ok;
 
     ret = NULL;
     for (i = 0; i < m; i++) {
@@ -56,7 +55,6 @@ static double *orth_vector_oracle(int n, int m, double **in) {
     ret = (double *)malloc(sizeof(double) * (size_t)n);
     rhs = (double *)malloc(sizeof(double) * (size_t)m);
     mat = (double *)malloc(sizeof(double) * (size_t)m * (size_t)m);
-    iw = (int *)malloc(sizeof(int) * (size_t)m);
     colmag = (double *)malloc(sizeof(double) * (size_t)n);
     colperm = (int *)malloc(sizeof(int) * (size_t)n);
 
@@ -92,9 +90,9 @@ static double *orth_vector_oracle(int n, int m, double **in) {
         rhs[i] = -d[colperm[m]];
     }
 
-    astPalDmat(m, mat, rhs, &det, &sing, iw);
+    ok = astMtrSolve_(m, mat, rhs, NULL, astGetStatusPtr);
 
-    if (sing != 0) {
+    if (!ok) {
         free(ret);
         ret = NULL;
     } else {
@@ -117,7 +115,6 @@ static double *orth_vector_oracle(int n, int m, double **in) {
 
     free(rhs);
     free(mat);
-    free(iw);
     free(colmag);
     free(colperm);
     return ret;

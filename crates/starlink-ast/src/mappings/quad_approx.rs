@@ -6,14 +6,15 @@
 //! Backs [`Mapping::quad_approx`], a port of C `mapping.c` `QuadApprox`
 //! (`astQuadApprox`). Each Mapping output is fitted as
 //! `a0 + a1*x + a2*y + a3*x*y + a4*x*x + a5*y*y` to a regular grid of
-//! `nx` × `ny` positions spanning the box, by solving the 6×6 normal equations
-//! with `palDmat`.
+//! `nx` × `ny` positions spanning the box, by solving the 6×6 normal equations.
+//! The fit is made to positions relative to the center of the box, and its
+//! coefficients are then converted to those of the input values.
 
 use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::Mapping;
-use crate::pal;
+use crate::mappings::mtr_solve::mtr_solve;
 
 /// The result of [`Mapping::quad_approx`].
 #[derive(Debug, Clone, PartialEq)]
@@ -76,6 +77,20 @@ pub(crate) fn quad_approx<M: Mapping + ?Sized>(
         }
     }
 
+    // The fit is in terms of the offset from the center of the box in units of
+    // its half-width, so that the sums have similar sizes. Formed from the
+    // input values, they would involve powers of up to four of the units and
+    // of the distance from the origin, and the coefficients could not be
+    // separated if the box was far from the origin compared with its size.
+    let half_width = |l: f64, u: f64| {
+        let half = 0.5 * (u - l);
+        if half == 0.0 { 1.0 } else { half }
+    };
+    let xcen = 0.5 * (lbnd[0] + ubnd[0]);
+    let ycen = 0.5 * (lbnd[1] + ubnd[1]);
+    let xhalf = half_width(lbnd[0], ubnd[0]);
+    let yhalf = half_width(lbnd[1], ubnd[1]);
+
     // C fits every position whose value is not AST__BAD, so an infinite
     // value is summed, as in C, and can make the coefficients infinite or
     // NaN; a NaN coefficient is returned as `BAD_VALUE`.
@@ -96,7 +111,8 @@ pub(crate) fn quad_approx<M: Mapping + ?Sized>(
         let (mut szxy, mut szx2, mut szy2) = (0.0, 0.0, 0.0);
         for ip in 0..np {
             let p = pset1.point(ip);
-            let (x, y) = (p[0], p[1]);
+            let x = (p[0] - xcen) / xhalf;
+            let y = (p[1] - ycen) / yhalf;
             let z = pset2.point(ip)[iout];
             if z != BAD_VALUE {
                 let xx = x * x;
@@ -127,7 +143,7 @@ pub(crate) fn quad_approx<M: Mapping + ?Sized>(
             }
         }
 
-        // The normal equations M.X = V; palDmat overwrites V with X.
+        // The normal equations M.X = V; the solution overwrites V.
         let nf = n as f64;
         #[rustfmt::skip]
         let mut mat = [
@@ -139,14 +155,10 @@ pub(crate) fn quad_approx<M: Mapping + ?Sized>(
             sy2,  sxy2, sy3,  sxy3,  sx2y2, sy4,
         ];
         let mut o = [sz, szx, szy, szxy, szx2, szy2];
-        if !pal::dmat(6, &mut mat, &mut o) {
+        if mtr_solve(6, &mut mat, Some(&mut o)).is_none() {
             fitted = false;
             break;
         }
-        for (c, v) in coeffs[6 * iout..6 * iout + 6].iter_mut().zip(o) {
-            *c = if v.is_nan() { BAD_VALUE } else { v };
-        }
-
         // Add this output's sum of squared residuals.
         ntot += n;
         rms += o[0] * o[0] * nf
@@ -166,6 +178,25 @@ pub(crate) fn quad_approx<M: Mapping + ?Sized>(
             + o[5] * o[5] * sy4
             + sz2
             - 2.0 * (o[0] * sz + o[1] * szx + o[2] * szy + o[3] * szxy + o[4] * szx2 + o[5] * szy2);
+
+        // Convert the coefficients so that they multiply powers of the input
+        // values: remove the scaling by the half-widths, then expand the
+        // powers of the offsets from the center.
+        o[1] /= xhalf;
+        o[2] /= yhalf;
+        o[3] /= xhalf * yhalf;
+        o[4] /= xhalf * xhalf;
+        o[5] /= yhalf * yhalf;
+
+        o[0] += -o[1] * xcen - o[2] * ycen
+            + o[3] * xcen * ycen
+            + o[4] * xcen * xcen
+            + o[5] * ycen * ycen;
+        o[1] -= o[3] * ycen + 2.0 * o[4] * xcen;
+        o[2] -= o[3] * xcen + 2.0 * o[5] * ycen;
+        for (c, v) in coeffs[6 * iout..6 * iout + 6].iter_mut().zip(o) {
+            *c = if v.is_nan() { BAD_VALUE } else { v };
+        }
     }
 
     // No output was fitted: either there are none or the first one failed.

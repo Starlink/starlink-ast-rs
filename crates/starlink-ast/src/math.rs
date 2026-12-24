@@ -5,7 +5,8 @@
 //! place so the `call-counts` feature can count them by their C names. The
 //! bare `f64` methods are banned elsewhere in this crate by `clippy.toml`.
 //!
-//! Each function is the `f64` method it wraps, so results are bit-identical.
+//! Each function is the `f64` method it wraps, so results are bit-identical,
+//! but for [`frexp`] and [`ldexp`], C library functions that `f64` lacks.
 #![allow(clippy::disallowed_methods)]
 // One wrapper per method `clippy.toml` bans, whether or not the library
 // calls it today, so a new call site always has its counted form.
@@ -184,6 +185,53 @@ pub(crate) fn sincos_as_c(x: f64) -> (f64, f64) {
     hit("sin");
     hit("cos");
     sincos_as_c_uncounted(x)
+}
+
+/// Split `x` into a fraction of magnitude in [0.5, 1) with the sign of `x` and a power of two, as C's `frexp` does.
+/// Zero, infinities and NaN are returned unchanged with a power of zero.
+pub(crate) fn frexp(x: f64) -> (f64, i32) {
+    let bits = x.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    if biased == 0 {
+        if x == 0.0 {
+            return (x, 0);
+        }
+        // A subnormal: scale it into the normal range by 2**64 first.
+        let (frac, expon) = frexp(x * f64::from_bits(0x43f0_0000_0000_0000));
+        return (frac, expon - 64);
+    }
+    if biased == 0x7ff {
+        return (x, 0);
+    }
+    let frac_bits = (bits & 0x800f_ffff_ffff_ffff) | (0x3fe_u64 << 52);
+    (f64::from_bits(frac_bits), biased - 0x3fe)
+}
+
+/// `x` times 2 to the power `n`, rounded once, as C's `ldexp` does.
+/// The result overflows to infinity, or underflows through the subnormals to zero, only where the exact product does.
+pub(crate) fn ldexp(x: f64, mut n: i32) -> f64 {
+    let two_1023 = f64::from_bits(0x7fe0_0000_0000_0000);
+    // 2**-1022 * 2**53: a step down that keeps 53 bits clear of the subnormal range, so that only the final multiplication rounds.
+    let two_m969 = f64::from_bits(0x0010_0000_0000_0000) * f64::from_bits(0x4340_0000_0000_0000);
+    let mut y = x;
+    if n > 1023 {
+        y *= two_1023;
+        n -= 1023;
+        if n > 1023 {
+            y *= two_1023;
+            n -= 1023;
+            n = n.min(1023);
+        }
+    } else if n < -1022 {
+        y *= two_m969;
+        n += 1022 - 53;
+        if n < -1022 {
+            y *= two_m969;
+            n += 1022 - 53;
+            n = n.max(-1022);
+        }
+    }
+    y * f64::from_bits(((0x3ff + n) as u64) << 52)
 }
 
 #[cfg(all(test, feature = "call-counts"))]

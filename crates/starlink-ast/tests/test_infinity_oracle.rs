@@ -332,12 +332,13 @@ fn check_axes(what: &str, got: &PointSet, want: &[&[f64]]) {
     }
 }
 
-/// The SplineMap's inverse gives an infinite target that converges at once
-/// a different value alone than among points that still iterate, as C's
-/// does: C moves every guess into the knot domain at the start of each
-/// iteration.
+/// The SplineMap's inverse gives an infinite target the same value alone as
+/// among other infinite targets, as C's does. C moves every guess into the knot
+/// domain at the start of each iteration, but each of these targets converges
+/// at the first. `POINT_COUNT_EXCLUDED` lists fixtures where another point still
+/// iterates.
 #[test]
-fn spline_inverse_depends_on_the_other_points_as_in_c() {
+fn spline_inverse_of_infinite_targets_converges_at_once_as_in_c() {
     let map = spline();
     let pts = input(&map, false);
     let together = map.transform(&pts, false).unwrap();
@@ -354,10 +355,7 @@ fn spline_inverse_depends_on_the_other_points_as_in_c() {
         }
     }
     check_axes("alone", &alone, cases::SPLINE_INVERSE_ALONE);
-    assert_ne!(
-        cases::SPLINE_INVERSE_ALONE[0][0].to_bits(),
-        cases::SPLINE_INVERSE_TOGETHER[0][0].to_bits()
-    );
+    assert_eq!(cases::SPLINE_INVERSE_ALONE, cases::SPLINE_INVERSE_TOGETHER);
 }
 
 /// `tran_grid` and `quad_approx` keep an infinite output, as C's

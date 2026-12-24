@@ -4,6 +4,7 @@
 # Classes, in precedence order: MISSING, NOMETA, NATIVE, WCSLIB_REJECT, AXES, UNITS, OFFSET, DIFF, MASK, AGREE.
 # The note is written by a person after triage and names the cause of any
 # divergence; "wcsdiff.py --write-expected" keeps a non-empty note as it is.
+ifu.head | AXES | 0 | 0 | 0 | 0 | two pixel axes and three world axes (NAXIS = 2, WCSAXES = 3, no CRPIX3): AST's FrameSet takes two pixel coordinates and wcslib takes three, so the rows are not compared; given 0 for the third, which is what AST uses for an axis with no CRPIX, wcslib agrees with AST; given 1, which is what FITS-WCS paper I section 2.2 implies for an axis beyond NAXIS, its wavelength is one CDELT3 (2.5E-10 m) greater; see https://github.com/Starlink/ast/issues/11
 plot/proj/air-oblique.head | AGREE | 2.77e-10 | 0 | 2.27e-13 | 0 |
 plot/proj/air.head | AGREE | 2.74e-10 | 0 | 1.71e-13 | 0 |
 plot/proj/ait-oblique.head | AGREE | 4.22e-10 | 0 | 1.14e-13 | 0 |
@@ -109,7 +110,7 @@ wcsconv/inputs/class-spec.head | AGREE | 0 | 8.25e-17 | 5.68e-14 | 0 |
 wcsconv/inputs/class-write.head | DIFF | 3.13e-11 | 1 | 2.82e+06 | 0 | CLASS encoding: wcslib reads the FREQ axis literally (CRVAL=0 at the reference pixel); AST derives the frequency from RESTFREQ and IMAGFREQ
 wcsconv/inputs/cname.head | AGREE | 1.83e-10 | 0 | 1.8e-10 | 0 |
 wcsconv/inputs/cobe.head | AGREE | 4.14e-10 | 0 | 8.53e-14 | 0 |
-wcsconv/inputs/crota-3d.head | AGREE | 7.33e-11 | 0 | 0 | 0 |
+wcsconv/inputs/crota-3d.head | AGREE | 7.33e-11 | 0 | 2.27e-10 | 0 |
 wcsconv/inputs/cube-reorder.head | AGREE | 6.87e-11 | 0 | 4.87e-11 | 0 |
 wcsconv/inputs/date-frac.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |
 wcsconv/inputs/date-short.head | AGREE | 8.77e-11 | 0 | 2.17e-10 | 0 |

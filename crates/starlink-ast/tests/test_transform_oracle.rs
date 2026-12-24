@@ -28,7 +28,7 @@ use starlink_ast::frames::{Frame, FrameRef};
 use starlink_ast::mappings::Mapping;
 
 /// Exact section count across the three committed transform oracles.
-const EXPECTED_ORACLE_SECTION_COUNT: usize = 2504;
+const EXPECTED_ORACLE_SECTION_COUNT: usize = 2508;
 
 /// Golden tolerance: live outputs vs recorded oracle values. Wide enough to
 /// absorb cross-architecture libm differences (~5e-9 near singularities)
@@ -2015,7 +2015,7 @@ mod driver_tests {
         let oracle = std::fs::read_to_string(format!("{dir}/framesets.oracle")).unwrap();
         let ov = committed_overrides(dir);
         let reports = run_oracle(&oracle, &ov);
-        assert_eq!(reports.len(), 367, "framesets.oracle has 367 sections");
+        assert_eq!(reports.len(), 368, "framesets.oracle has 368 sections");
     }
 }
 
@@ -2408,8 +2408,8 @@ const HEAD_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// `.head` sections the gate compares, exactly, so that a rename, deletion or
 /// addition of a fixture fails it; then the round-trip and equivalence checks
 /// those sections run.
-const HEAD_SECTION_FLOOR: usize = 417;
-const HEAD_RTRIP_CHECKS: usize = 205;
+const HEAD_SECTION_FLOOR: usize = 420;
+const HEAD_RTRIP_CHECKS: usize = 207;
 const HEAD_EQUIV_CHECKS: usize = 0;
 
 /// Is this oracle section a `.head` FITS-read fixture?
@@ -2513,8 +2513,8 @@ const SIMPLIFY_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// each pin move, not derived. The round-trip and equivalence counts after
 /// it are the checks those sections run, which depend on the oracle's
 /// section order.
-const SIMPLIFY_SECTION_FLOOR: usize = 1937;
-const SIMPLIFY_RTRIP_CHECKS: usize = 174;
+const SIMPLIFY_SECTION_FLOOR: usize = 1938;
+const SIMPLIFY_RTRIP_CHECKS: usize = 175;
 const SIMPLIFY_EQUIV_CHECKS: usize = 324;
 
 /// Is this oracle section part of the simplify corpus (a `simplify/`
@@ -2758,12 +2758,14 @@ const NO_SECTION: &[(&str, &str)] = &[
     ),
 ];
 
-/// Every fixture the generator scans has a section unless `NO_SECTION` accounts
-/// for it: the port of `check_transform_oracle.c`'s `--corpus` scan
-/// (`check_coverage`), which loads each uncovered fixture and fails with
-/// `NOSECTION` when it has a forward or inverse transform, because
-/// `gen_transform_oracle` writes a section for every such fixture and one with
-/// none means the oracle predates the fixture. The scan is the generator's:
+/// Every fixture the generator scans has a section for each direction it
+/// defines, unless `NO_SECTION` accounts for it: the port of
+/// `check_transform_oracle.c`'s `--corpus` scan (`check_coverage`), which loads
+/// each fixture that lacks a section for either direction and fails with
+/// `NOSECTION` for a direction the fixture defines, because
+/// `gen_transform_oracle` writes a section for every such direction and a
+/// missing one means the oracle predates the fixture, or a change that gave it
+/// that direction. The scan is the generator's:
 /// `simplify/` for `.map` and `.simp`, and the whole tree for `.head` and
 /// `.ast`. C passes over a fixture that does not load or has no transform;
 /// this test also requires each such absence to be listed, so the accounting
@@ -2772,7 +2774,8 @@ const NO_SECTION: &[(&str, &str)] = &[
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn every_transformable_fixture_has_a_section() {
     const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-    let mut covered = std::collections::BTreeSet::new();
+    // Whether each fixture has an inverse and a forward section.
+    let mut covered = std::collections::BTreeMap::new();
     for name in [
         "simplify_fixtures.oracle",
         "headers.oracle",
@@ -2781,7 +2784,7 @@ fn every_transformable_fixture_has_a_section() {
         let text =
             std::fs::read_to_string(format!("{ROOT}/oracle/{name}")).expect("oracle present");
         for s in parse_oracle(&text).expect("oracle parses") {
-            covered.insert(s.relpath);
+            covered.entry(s.relpath).or_insert([false; 2])[usize::from(s.forward)] = true;
         }
     }
 
@@ -2809,18 +2812,19 @@ fn every_transformable_fixture_has_a_section() {
     // (`oracle_load_mapping`, `transform_oracle_util.c`) takes a header only
     // when it reads as a FrameSet, and a dump as a FrameSet or a Mapping, so a
     // header that reads as a bare Frame does not load there.
-    let has_transform = |rel: &str| match load_fixture(rel) {
+    // Gives whether the fixture defines the inverse and the forward direction.
+    let defined = |rel: &str| match load_fixture(rel) {
         Ok(Transformable(loaded)) => {
             if rel.ends_with(".head") && !loaded.is_frameset {
-                return false;
+                return [false; 2];
             }
             let map = loaded
                 .obj
                 .as_mapping()
                 .expect("a Transformable fixture holds a Mapping");
-            map.has_forward() || map.has_inverse()
+            [map.has_inverse(), map.has_forward()]
         }
-        Ok(Untransformable(_)) | Err(_) => false,
+        Ok(Untransformable(_)) | Err(_) => [false; 2],
     };
 
     let mut scanned = 0usize;
@@ -2835,21 +2839,30 @@ fn every_transformable_fixture_has_a_section() {
             continue;
         }
         scanned += 1;
-        if covered.contains(&rel) || NO_SECTION.iter().any(|(p, _)| *p == rel) {
+        let sections = covered.get(&rel).copied().unwrap_or_default();
+        if sections == [true; 2] || NO_SECTION.iter().any(|(p, _)| *p == rel) {
             continue;
         }
-        unaccounted.push(if has_transform(&rel) {
-            format!("NOSECTION {rel} (fixture has a transform but no section)")
-        } else {
-            format!("{rel} has no section and is not accounted for in NO_SECTION")
-        });
+        let defined = defined(&rel);
+        for (dir, name) in [(1, "forward"), (0, "inverse")] {
+            if defined[dir] && !sections[dir] {
+                unaccounted.push(format!(
+                    "NOSECTION {rel} dir={name} (fixture has this transform but no section)"
+                ));
+            }
+        }
+        if sections == [false; 2] && defined == [false; 2] {
+            unaccounted.push(format!(
+                "{rel} has no section and is not accounted for in NO_SECTION"
+            ));
+        }
     }
     assert!(
         unaccounted.is_empty(),
         "fixtures outside the oracle:\n{}",
         unaccounted.join("\n")
     );
-    let covered_in_scan = covered.iter().filter(|r| in_scan(r)).count();
+    let covered_in_scan = covered.keys().filter(|r| in_scan(r)).count();
     assert_eq!(
         scanned,
         covered_in_scan + NO_SECTION.len(),
@@ -2862,9 +2875,9 @@ fn every_transformable_fixture_has_a_section() {
     for (rel, reason) in NO_SECTION {
         if resolve_fixture(rel).is_none() {
             stale.push(format!("{rel}: no such fixture ({reason})"));
-        } else if covered.contains(*rel) {
+        } else if covered.contains_key(*rel) {
             stale.push(format!("{rel}: now has a section ({reason})"));
-        } else if has_transform(rel) {
+        } else if defined(rel) != [false; 2] {
             stale.push(format!(
                 "{rel}: has a transform in the port, so C should record a section ({reason})"
             ));

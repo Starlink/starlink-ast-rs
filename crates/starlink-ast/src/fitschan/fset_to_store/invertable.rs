@@ -9,8 +9,8 @@
 //! is associated with a degenerate grid axis (`dim == 1.0`), the
 //! input is guaranteed to be zero, so the matrix's diagonal entry on
 //! that input can be set to `1.0` without changing any output. This
-//! turns an otherwise-singular matrix into one that the palDmat
-//! solver in `make_int_world` can invert.
+//! turns an otherwise-singular matrix into one that `make_int_world`
+//! can invert.
 
 // Wired up in Task 4.4 (`make_int_world`); until then nothing in this
 // module is reachable from the crate's non-test code.
@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn non_degenerate_zeroed_column_left_alone() {
         // Input 1 unused but dim[1] != 1.0 → no patch (the matrix
-        // stays singular and the palDmat solve will fail downstream,
+        // stays singular and the solve will fail downstream,
         // matching C semantics).
         let mut cd = mat(&[&[2.0, 0.0], &[3.0, 0.0]]);
         let dim = vec![Some(100.0), Some(50.0)];

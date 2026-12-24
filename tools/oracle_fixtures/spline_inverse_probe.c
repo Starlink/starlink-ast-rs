@@ -5,7 +5,7 @@
  * transformations of the SplineMap in testsplinemap_c.c, bit for bit: the
  * spline fitted by SciPy in fixtures/programs/testsplinemap/2dspline_c.dat,
  * forward at the test's positions and inverse at the results (splinemap.c
- * Transform, whose Newton-Raphson steps are solved by palDmat).
+ * Transform, whose Newton-Raphson steps are solved by astMtrSolveVec).
  *
  * Run from tools/oracle_fixtures; prints Rust source for
  * crates/starlink-ast/tests/spline_inverse_oracle/cases.rs:

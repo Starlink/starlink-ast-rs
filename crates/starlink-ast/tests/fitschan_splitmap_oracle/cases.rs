@@ -34,18 +34,6 @@ pub const CASES: &[(&str, i32, &[&str])] = &[
         "RADESYS = 'ICRS    '           / Reference frame for RA/DEC values              ",
         "LONPOLE =   348.54084409738351 / [deg] Longitude of native north pole           ",
     ]),
-    ("constant", 1, &[
-        "WCSAXES =                    2 / Number of WCS axes                             ",
-        "CRPIX1  =                  1.0 / Reference pixel on axis 1                      ",
-        "CRPIX2  =                  1.0 / Reference pixel on axis 2                      ",
-        "CRVAL1  =   28.647889756541154 / Value at ref. pixel on axis 1                  ",
-        "CRVAL2  =  -14.323944878270581 / Value at ref. pixel on axis 2                  ",
-        "CTYPE1  = 'RA---TAN'           / Type of co-ordinate on axis 1                  ",
-        "CTYPE2  = 'DEC--TAN'           / Type of co-ordinate on axis 2                  ",
-        "CDELT1  =                  0.0 / Pixel size on axis 1                           ",
-        "CDELT2  =                  0.0 / Pixel size on axis 2                           ",
-        "PC1_1   =                  0.0 / Transformation matrix element                  ",
-        "PC2_2   =                  0.0 / Transformation matrix element                  ",
-        "RADESYS = 'ICRS    '           / Reference frame for RA/DEC values              ",
+    ("constant", 0, &[
     ]),
 ];

@@ -18,6 +18,7 @@ use crate::serial::{MXLOADEL, Node, Serializable, read_mapping_base, write_mappi
 
 use super::cmpmap::{CmpMap, Composition};
 use super::helpers::{ast_equal, ast_equal_rel, is_bad, is_bad_or_nonfinite};
+use super::mtr_solve::mtr_solve;
 use super::perm::PermMap;
 use super::unit::UnitMap;
 use super::winmap::WinMap;
@@ -249,10 +250,11 @@ impl MatrixMap {
         }
 
         // C builds the inverse from the *uncompressed* FULL matrix with
-        // `InvertMatrix(FULL, ...)`, i.e. palDmat's SFA singularity gate; a
-        // non-square matrix has no inverse (matrixmap.c:1554-1608).
+        // `InvertMatrix(FULL, ...)`; a non-square matrix has no inverse
+        // (matrixmap.c:1554-1608).
         let inverse = if nrows == ncols {
-            gauss_jordan_inverse_array(&matrix).ok()
+            let elems: Vec<f64> = matrix.iter().copied().collect();
+            invert_matrix(&elems, nrows)
         } else {
             None
         };
@@ -260,7 +262,7 @@ impl MatrixMap {
         // ...and only then compresses (matrixmap.c:6072). Compression that
         // zeroes an off-diagonal element invalidates the inverse just built,
         // so C recomputes it from the compressed matrix — element-wise for a
-        // now-DIAGONAL result, through palDmat again for a still-FULL one
+        // now-DIAGONAL result, through astMtrSolve again for a still-FULL one
         // (matrixmap.c:801-826). Only the FULL form needs a square matrix to be
         // invertible: DIAGONAL and UNIT store `min(nin, nout)` scale factors
         // whose reciprocals invert them whatever the shape, so a rectangular
@@ -378,6 +380,7 @@ impl MatrixMap {
         // an element, which is the case this constructor exists for:
         // re-deriving it would perturb the last ULP of the serialized `IMn`
         // values.
+        let inverse = inverse.iter().copied().collect();
         Ok(Self::compressed(matrix, Some(inverse), false))
     }
 
@@ -403,8 +406,8 @@ impl MatrixMap {
         }
     }
 
-    /// A MatrixMap holding the full forward matrix `matrix` and its inverse
-    /// `inverse`, if any, reduced to its most compressed form by C's
+    /// A MatrixMap holding the full forward matrix `matrix` and the elements
+    /// of its inverse row by row, `inverse`, if any, reduced to its most compressed form by C's
     /// `CompressMatrix` (matrixmap.c:630) for a full matrix.
     ///
     /// An element off the diagonal that is insignificant to both its row and
@@ -413,7 +416,7 @@ impl MatrixMap {
     /// element. A matrix that stays full keeps `inverse`, unless an element
     /// changed and `recompute` is set, when the inverse is found again from
     /// the changed matrix, as C does.
-    fn compressed(mut matrix: Array2<f64>, inverse: Option<Array2<f64>>, recompute: bool) -> Self {
+    fn compressed(mut matrix: Array2<f64>, inverse: Option<Vec<f64>>, recompute: bool) -> Self {
         let (nrow, ncol) = matrix.dim();
         let (form, new_inv) = compress_full(&mut matrix);
         match form {
@@ -427,10 +430,10 @@ impl MatrixMap {
                 let f_matrix: Vec<f64> = matrix.iter().copied().collect();
                 let i_matrix = if new_inv && recompute {
                     (nrow == ncol)
-                        .then(|| gauss_jordan_inverse(&f_matrix, nrow).ok())
+                        .then(|| invert_matrix(&f_matrix, nrow))
                         .flatten()
                 } else {
-                    inverse.map(|m| m.iter().copied().collect())
+                    inverse
                 };
                 Self::from_parts(ncol, nrow, form, f_matrix, i_matrix)
             }
@@ -759,6 +762,7 @@ impl MatrixMap {
         // C's result is a copy (astCopy) of the MatrixMap with its Invert set
         // to `inv`, whose matrices are replaced, so it keeps the rest of the
         // MatrixMap's state.
+        let i = i.map(|i| i.iter().copied().collect());
         let scaled = Self::compressed(f, i, true);
         let mut out = self.clone();
         out.form = scaled.form;
@@ -1697,7 +1701,7 @@ impl Serializable for MatrixMap {
         // The inverse is the one dumped if any of its elements were written.
         // C rebuilds it otherwise with `InvertMatrix( new->form, ... )`, so the
         // form selects the arithmetic: element-wise reciprocals for DIAGONAL,
-        // palDmat for FULL. A unit matrix stores neither.
+        // astMtrSolve for FULL. A unit matrix stores neither.
         // C keeps no forward matrix when none of its elements was read,
         // which a matrix of no elements never has, and then builds no
         // inverse (matrixmap.c:6573-6616).
@@ -1718,7 +1722,7 @@ impl Serializable for MatrixMap {
                 if dumped.iter().any(|&v| !is_bad(v)) {
                     Some(dumped)
                 } else if f_read && nin == nout {
-                    gauss_jordan_inverse(&f_matrix, nin).ok()
+                    invert_matrix(&f_matrix, nin)
                 } else {
                     None
                 }
@@ -1903,54 +1907,19 @@ fn diagonal_inverse(diag: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// Compute the inverse of a square matrix by delegating to the port of the
-/// PAL routine `palDmat` ([`crate::pal::dmat`]).
+/// The inverse of the `n` by `n` matrix whose elements `m` holds row by row,
+/// or `None` if it holds a bad element or is singular.
 ///
-/// C `matrixmap.c::InvertMatrix` (matrixmap.c:1436) inverts a full matrix
-/// with `palDmat`, and AST stores that result verbatim in a MatrixMap's
-/// `IMn` dump fields. Byte-exact serialization therefore requires the
-/// *same* arithmetic, so we call the port of the same C routine rather than a
-/// re-derivation (an independent Gauss-Jordan gives an inverse
-/// equal to ~1e-16 but rounds near-zero elements differently, which is
-/// visible in the native dump — e.g. `IM5` of a galactic rotation matrix).
-///
-/// Returns an error when the matrix holds a bad element, which C checks
-/// before inverting (matrixmap.c:1568-1578), or when `palDmat` reports it
-/// singular (a pivot magnitude below its internal `SFA = 1e-20`). `palDmat` also solves
-/// `A·Y = X`; for a pure inverse the right-hand side is the zero vector,
-/// so the solution is carried but unused.
-///
-/// `m` holds the `n * n` elements of the matrix row by row, and so does the
-/// result.
-fn gauss_jordan_inverse(m: &[f64], n: usize) -> AstResult<Vec<f64>> {
-    debug_assert_eq!(m.len(), n * n, "matrix must be square");
+/// The inverse is written to a dump as it is found, so it needs C's digits
+/// and not only C's value, which [`mtr_solve`] gives.
+// C: the FULL form of InvertMatrix (matrixmap.c:1556), which looks for a bad
+// element before it calls astMtrSolve.
+fn invert_matrix(m: &[f64], n: usize) -> Option<Vec<f64>> {
     if m.contains(&BAD_VALUE) {
-        return Err(AstError::new(
-            ErrorCode::Nodef,
-            "a matrix holding a bad element has no inverse",
-        ));
+        return None;
     }
-
-    // A copy of the row-major `n*n` block, which palDmat mutates in place.
     let mut a = m.to_vec();
-    let mut y: Vec<f64> = vec![0.0; n];
-
-    if !crate::pal::dmat(n, &mut a, &mut y) {
-        return Err(AstError::new(
-            ErrorCode::Nodef,
-            "matrix is singular and cannot be inverted",
-        ));
-    }
-
-    Ok(a)
-}
-
-/// [`gauss_jordan_inverse`] of a square matrix held as an array.
-fn gauss_jordan_inverse_array(m: &Array2<f64>) -> AstResult<Array2<f64>> {
-    let n = m.nrows();
-    let elems: Vec<f64> = m.iter().copied().collect();
-    let inv = gauss_jordan_inverse(&elems, n)?;
-    Ok(Array2::from_shape_vec((n, n), inv).expect("an n by n inverse"))
+    mtr_solve(n, &mut a, None).map(|_| a)
 }
 
 /// The determinant of a matrix that has none, as C's `NODET`.
@@ -1985,11 +1954,7 @@ impl MatrixMap {
                     return NODET;
                 }
                 let mut a = self.f_matrix.clone();
-                let mut y = vec![0.0; self.nrow];
-                match crate::pal::dmat_det(self.nrow, &mut a, &mut y) {
-                    (true, det) => det,
-                    (false, _) => NODET,
-                }
+                mtr_solve(self.nrow, &mut a, None).unwrap_or(NODET)
             }
         }
     }
@@ -2084,20 +2049,11 @@ mod tests {
     use ndarray::array;
 
     #[test]
-    fn gauss_jordan_2x2() {
-        // [[2, 0], [0, 4]] → [[0.5, 0], [0, 0.25]]
-        let m = array![[2.0_f64, 0.0], [0.0, 4.0]];
-        let inv = gauss_jordan_inverse_array(&m).unwrap();
-        assert!((inv[[0, 0]] - 0.5).abs() < 1e-12);
-        assert!((inv[[1, 1]] - 0.25).abs() < 1e-12);
-        assert!(inv[[0, 1]].abs() < 1e-12);
-        assert!(inv[[1, 0]].abs() < 1e-12);
-    }
-
-    #[test]
-    fn gauss_jordan_singular() {
-        let m = array![[1.0_f64, 2.0], [2.0, 4.0]];
-        assert!(gauss_jordan_inverse_array(&m).is_err());
+    fn a_matrix_is_inverted_unless_it_is_singular_or_holds_a_bad_element() {
+        let inverse = invert_matrix(&[0.0, 4.0, 2.0, 0.0], 2);
+        assert_eq!(inverse, Some(vec![0.0, 0.5, 0.25, 0.0]));
+        assert_eq!(invert_matrix(&[1.0, 2.0, 2.0, 4.0], 2), None);
+        assert_eq!(invert_matrix(&[1.0, 2.0, BAD_VALUE, 5.0], 2), None);
     }
 
     /// An infinite or NaN element of a full matrix is stored as bad, and
