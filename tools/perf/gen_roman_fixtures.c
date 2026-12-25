@@ -6,10 +6,10 @@
      gen_roman_fixtures <output directory>
 
    Built by tools/perf/build_c_engine.sh (bench variant). The Mappings and
-   their constants are those of perf/bench_simd.c in Starlink/ast pull
-   request 51 (https://github.com/Starlink/ast/pull/51), which times them
-   over random inputs for the Roman Space Telescope's WCS; `ast-bench roman`
-   loads these dumps into both engines and repeats that benchmark. */
+   their constants are those of perf/bench_transform.c in the C library,
+   which times them over random inputs for the Roman Space Telescope's WCS;
+   `ast-bench roman` loads these dumps into both engines and repeats that
+   benchmark. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "ast.h"
@@ -17,35 +17,110 @@
 static FILE *sink_fp;
 static void sink( const char *line ) { fprintf( sink_fp, "%s\n", line ); }
 
-/* Degree-5 2-D PolyMap (Roman WCS SIP-like distortion, 10 terms); columns
-   are coefficient, output, power of x, power of y. */
-static const double POLY5_COEFF_F[ 10*4 ] = {
-    0.11034133, 1, 1, 0,
-   -3.0e-8,     1, 2, 0,
-    3.4168e-4,  1, 0, 1,
-   -1.0e-8,     1, 0, 2,
-    1.4e-7,     1, 1, 1,
-    3.1436e-4,  2, 1, 0,
-    7.0e-8,     2, 2, 0,
-    0.10828278, 2, 0, 1,
-    2.1e-7,     2, 0, 2,
-   -2.0e-8,     2, 1, 1,
+/* The columns of each table are coefficient, output, power of x, power of y. */
+
+/* Degree-2 2-D PolyMap (Roman WCS SIP-like distortion, 10 terms). */
+static const double POLY2_COEFF_F[ 10*4 ] = {
+     0.11034133, 1, 1, 0,
+    -3.0e-8,     1, 2, 0,
+     3.4168e-4,  1, 0, 1,
+    -1.0e-8,     1, 0, 2,
+     1.4e-7,     1, 1, 1,
+     3.1436e-4,  2, 1, 0,
+     7.0e-8,     2, 2, 0,
+     0.10828278, 2, 0, 1,
+     2.1e-7,     2, 0, 2,
+    -2.0e-8,     2, 1, 1,
+};
+
+/* Degree-5 2-D PolyMap: every term up to total degree 5. */
+static const double POLY5_COEFF_F[ 42*4 ] = {
+    -2.1e-3,     1, 0, 0,
+     0.11034133, 1, 1, 0,
+     3.4168e-4,  1, 0, 1,
+    -3.0e-8,     1, 2, 0,
+     1.4e-7,     1, 1, 1,
+    -1.0e-8,     1, 0, 2,
+     2.1e-11,    1, 3, 0,
+    -1.3e-11,    1, 2, 1,
+     8.0e-12,    1, 1, 2,
+    -4.0e-12,    1, 0, 3,
+     5.0e-15,    1, 4, 0,
+    -2.0e-15,    1, 3, 1,
+     3.0e-15,    1, 2, 2,
+     1.0e-15,    1, 1, 3,
+    -6.0e-15,    1, 0, 4,
+     2.0e-18,    1, 5, 0,
+    -1.0e-18,    1, 4, 1,
+     7.0e-19,    1, 3, 2,
+    -3.0e-19,    1, 2, 3,
+     1.5e-18,    1, 1, 4,
+    -9.0e-19,    1, 0, 5,
+     1.3e-3,     2, 0, 0,
+     3.1436e-4,  2, 1, 0,
+     0.10828278, 2, 0, 1,
+     7.0e-8,     2, 2, 0,
+    -2.0e-8,     2, 1, 1,
+     2.1e-7,     2, 0, 2,
+    -9.0e-12,    2, 3, 0,
+     1.7e-11,    2, 2, 1,
+    -5.0e-12,    2, 1, 2,
+     2.4e-11,    2, 0, 3,
+    -3.0e-15,    2, 4, 0,
+     4.0e-15,    2, 3, 1,
+    -1.0e-15,    2, 2, 2,
+     2.0e-15,    2, 1, 3,
+     5.0e-15,    2, 0, 4,
+    -1.2e-18,    2, 5, 0,
+     8.0e-19,    2, 4, 1,
+     2.5e-18,    2, 3, 2,
+    -6.0e-19,    2, 2, 3,
+     1.0e-18,    2, 1, 4,
+    -2.0e-18,    2, 0, 5,
 };
 
 /* Degree-1 2-D PolyMap (Roman WCS linear transform, 4 terms). */
 static const double POLY1_COEFF_F[ 4*4 ] = {
-   -0.5,       1, 1, 0,
-   -0.8660254, 1, 0, 1,
-   -0.8660254, 2, 1, 0,
-    0.5,       2, 0, 1,
+    -0.5,       1, 1, 0,
+    -0.8660254, 1, 0, 1,
+    -0.8660254, 2, 1, 0,
+     0.5,       2, 0, 1,
 };
+
+/* Degree-3 2-D ChebyMap over the image (12 terms). */
+static const double CHEBY3_COEFF_F[ 12*4 ] = {
+    -1024.0,    1, 1, 0,
+    -1773.6,    1, 0, 1,
+     0.9,       1, 2, 0,
+    -0.4,       1, 1, 1,
+     0.3,       1, 0, 2,
+     0.05,      1, 3, 0,
+    -1773.6,    2, 1, 0,
+     1024.0,    2, 0, 1,
+    -0.7,       2, 2, 0,
+     0.2,       2, 1, 1,
+     0.6,       2, 0, 2,
+    -0.04,      2, 0, 3,
+};
+static const double CHEBY3_LBND[ 2 ] = { -2048.0, -2048.0 };
+static const double CHEBY3_UBND[ 2 ] = { 2048.0, 2048.0 };
 
 static const double DIAG2X2[ 2 ] = { 2.0, 0.5 };
 static const double ROT2X2[ 4 ] = { -0.5, -0.8660254, -0.8660254, 0.5 };
 
+/* 30 degrees about z after 20 degrees about y. */
+static const double ROT3X3[ 9 ] = {
+     0.81379768, -0.50000000,  0.29619813,
+     0.46984631,  0.86602540,  0.17101007,
+    -0.34202014,  0.00000000,  0.93969262
+};
+
 static AstMapping *sphmap( void ) { return (AstMapping *) astSphMap( "UnitRadius=1" ); }
+static AstMapping *poly2( void ) {
+   return (AstMapping *) astPolyMap( 2, 2, 10, POLY2_COEFF_F, 0, NULL, " " );
+}
 static AstMapping *poly5( void ) {
-   return (AstMapping *) astPolyMap( 2, 2, 10, POLY5_COEFF_F, 0, NULL, " " );
+   return (AstMapping *) astPolyMap( 2, 2, 42, POLY5_COEFF_F, 0, NULL, " " );
 }
 static AstMapping *poly1( void ) {
    return (AstMapping *) astPolyMap( 2, 2, 4, POLY1_COEFF_F, 0, NULL, " " );
@@ -56,13 +131,29 @@ static AstMapping *matdiag2( void ) {
 static AstMapping *matfull2( void ) {
    return (AstMapping *) astMatrixMap( 2, 2, 0, ROT2X2, " " );
 }
+static AstMapping *matfull3( void ) {
+   return (AstMapping *) astMatrixMap( 3, 3, 0, ROT3X3, " " );
+}
+static AstMapping *cheby3( void ) {
+   return (AstMapping *) astChebyMap( 2, 2, 12, CHEBY3_COEFF_F, 0, NULL,
+                                      CHEBY3_LBND, CHEBY3_UBND, NULL, NULL, " " );
+}
+/* matfull2, poly5 and matfull2 in series, not simplified. */
+static AstMapping *pipeline( void ) {
+   AstCmpMap *first = astCmpMap( matfull2(), poly5(), 1, " " );
+   return (AstMapping *) astCmpMap( first, matfull2(), 1, " " );
+}
 
 static const struct { const char *name; AstMapping *(* build)( void ); } FIXTURES[] = {
    { "sphmap.map", sphmap },
-   { "poly5.map", poly5 },
+   { "poly2.map", poly2 },
    { "poly1.map", poly1 },
+   { "poly5.map", poly5 },
+   { "cheby3.map", cheby3 },
    { "matdiag2.map", matdiag2 },
    { "matfull2.map", matfull2 },
+   { "matfull3.map", matfull3 },
+   { "pipe.map", pipeline },
 };
 
 int main( int argc, char **argv ) {
