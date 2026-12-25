@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/mathmap.c
 Rust: crates/starlink-ast/src/mappings/mathmap/mod.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin c0962e3d
+Citations: verified against pin b8c42f7b
 Extension points: classified
 
 Uncited C steps:

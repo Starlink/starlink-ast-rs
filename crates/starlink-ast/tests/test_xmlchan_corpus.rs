@@ -663,8 +663,8 @@ fn every_written_xml_reads_back_to_the_object() {
 
 /// The Native fixtures found, the Objects read from them, and the files at
 /// which the Native Channel stops with an error.
-const ROUND_TRIP_FILES: usize = 1089;
-const ROUND_TRIP_OBJECTS: usize = 1089;
+const ROUND_TRIP_FILES: usize = 1092;
+const ROUND_TRIP_OBJECTS: usize = 1092;
 const ROUND_TRIP_UNREAD: usize = 0;
 
 /// Round trips through an XmlChan in the NATIVE format known to fail, as

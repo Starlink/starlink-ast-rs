@@ -28,7 +28,7 @@ use starlink_ast::frames::{Frame, FrameRef};
 use starlink_ast::mappings::Mapping;
 
 /// Exact section count across the three committed transform oracles.
-const EXPECTED_ORACLE_SECTION_COUNT: usize = 2576;
+const EXPECTED_ORACLE_SECTION_COUNT: usize = 2582;
 
 /// Golden tolerance: live outputs vs recorded oracle values. Wide enough to
 /// absorb cross-architecture libm differences (~5e-9 near singularities)
@@ -2513,7 +2513,7 @@ const SIMPLIFY_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// each pin move, not derived. The round-trip and equivalence counts after
 /// it are the checks those sections run, which depend on the oracle's
 /// section order.
-const SIMPLIFY_SECTION_FLOOR: usize = 1972;
+const SIMPLIFY_SECTION_FLOOR: usize = 1978;
 const SIMPLIFY_RTRIP_CHECKS: usize = 192;
 const SIMPLIFY_EQUIV_CHECKS: usize = 324;
 

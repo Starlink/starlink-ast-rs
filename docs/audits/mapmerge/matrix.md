@@ -3,15 +3,15 @@
 C source: reference/starlink-ast/src/matrixmap.c
 Rust: crates/starlink-ast/src/mappings/matrix.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin c0962e3d
+Citations: verified against pin b8c42f7b
 Extension points: classified
 
 Uncited C steps:
-- matrixmap.c:1898 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
-- matrixmap.c:1940 (fn MapMerge) — initialization to silence a compiler warning; the Rust locals are initialized where they are declared
+- matrixmap.c:1931 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
+- matrixmap.c:1973 (fn MapMerge) — initialization to silence a compiler warning; the Rust locals are initialized where they are declared
 
 
-C's body runs `matrixmap.c:1934-2426 (fn MapMerge)` in four parts: replace the MatrixMap with
+C's body runs `matrixmap.c:1967-2459 (fn MapMerge)` in four parts: replace the MatrixMap with
 something simpler; merge it directly with a neighbor; swap it toward the nearest
 Mapping it could merge with; and, failing that, swap speculatively with either
 neighbor if the swap itself simplifies something.
@@ -22,32 +22,32 @@ in `matrix_merge.rs` unless stated.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | Initialize the returned result to -1 | matrixmap.c:1934-1935 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
-| 2 | Check the global error status and bail out | matrixmap.c:1937-1938 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | Get the Invert attribute for the nominated Mapping | matrixmap.c:1945-1947 (fn MapMerge) | matrix_merge.rs:51 (fn matrix_map_merge) | architecture | ported |
-| 4 | Get the input and output axis counts, swapped when the list's invert flag differs from the object's own | matrixmap.c:1948-1960 (fn MapMerge) | matrix_merge.rs:53-60 (fn matrix_map_merge) | architecture | ported |
-| 5 | See if the MatrixMap can be replaced by something simpler, without reference to its neighbors | matrixmap.c:1961-1967 (fn MapMerge) | matrix_merge.rs:62-67 (fn matrix_map_merge) | architecture | ported |
-| 6 | A square unit matrix becomes a UnitMap | matrixmap.c:1968-1972 (fn MapMerge) | matrix_merge.rs:1013-1016 (fn replace_with_simpler) | architecture | ported |
-| 7 | A square diagonal matrix with equal diagonal terms and an inverse becomes a ZoomMap, unless the factor it applies is zero or bad | matrixmap.c:1973-2002 (fn MapMerge) | matrix_merge.rs:1018-1041 (fn replace_with_simpler) | architecture | ported |
-| 8 | A full matrix whose off-diagonal elements are all zero, and whose diagonal has a value, becomes a diagonal MatrixMap used in the same direction | matrixmap.c:2003-2031 (fn MapMerge) | matrix_merge.rs:1044-1063 (fn replace_with_simpler) | architecture | ported |
-| 9 | On a replacement, store the new Mapping in the list with its direction and report a change | matrixmap.c:2032-2042 (fn MapMerge) | matrix_merge.rs:63-66 (fn matrix_map_merge) | architecture | ported |
-| 10 | Otherwise, in series, store the neighboring Mappings' classes | matrixmap.c:2043-2055 (fn MapMerge) | matrix_merge.rs:133-136 (fn try_direct_merge) | architecture | ported |
-| 11 | Look for a neighbor the MatrixMap can merge with directly, reducing the list by one | matrixmap.c:2056-2079 (fn MapMerge) | matrix_merge.rs:81-87 (fn matrix_map_merge), matrix_merge.rs:137-143 (fn try_direct_merge) | architecture | ported |
-| 12 | Accept a PermMap neighbor only when its forward and inverse mappings are consistent | matrixmap.c:2080-2085 (fn MapMerge) | matrix_merge.rs:415-442 (fn perm_ok) | architecture | ported |
-| 13 | A square diagonal MatrixMap may also merge with a WinMap | matrixmap.c:2086-2100 (fn MapMerge) | matrix_merge.rs:150-157 (fn try_direct_merge) | architecture | ported |
-| 14 | Merge only if the matrix the MatrixMap applies, and a neighboring MatrixMap's, is usable (every merger but the UnitMap one), then create the merged Mapping; a merged Mapping that cannot be used leaves the list alone | matrixmap.c:2103-2172 (fn MapMerge) | matrix_merge.rs:158-195 (fn try_direct_merge), matrix_merge.rs:203-330 (fn merge_matrix_pair) | architecture | ported |
-| 15 | Replace the first of the pair with the merged Mapping, annul the second, close the gap and return the first index | matrixmap.c:2173-2197 (fn MapMerge) | matrix_merge.rs:196-197 (fn try_direct_merge) | architecture | ported |
-| 16 | If no direct merge, consider swapping the MatrixMap with a neighbor to move it toward one it can merge with | matrixmap.c:2198-2208 (fn MapMerge) | matrix_merge.rs:91-94 (fn matrix_map_merge) | architecture | ported |
-| 17 | Set a flag for each direction saying whether swapping would simplify either Mapping | matrixmap.c:2209-2220 (fn MapMerge) | matrix_merge.rs:669-678 (fn try_swap_strategy) | architecture | ported |
-| 18 | Walk forward from the MatrixMap counting steps to the nearest Mapping it could merge with | matrixmap.c:2221-2253 (fn MapMerge) | matrix_merge.rs:680-696 (fn try_swap_strategy) | architecture | ported |
-| 19 | Do the same walking backward | matrixmap.c:2254-2287 (fn MapMerge) | matrix_merge.rs:698-712 (fn try_swap_strategy) | architecture | ported |
-| 20 | Choose the neighbor to swap with so the MatrixMap moves toward the nearer target | matrixmap.c:2288-2302 (fn MapMerge) | matrix_merge.rs:714-721 (fn try_swap_strategy) | architecture | ported |
-| 21 | If a target exists, swap the pair, unless the swap is refused, and then merge them | matrixmap.c:2303-2340 (fn MapMerge) | matrix_merge.rs:728-738 (fn try_swap_strategy), matrix_merge.rs:777-799 (fn swap_pair) | architecture | ported |
-| 22 | With no target, swap with each neighbor in turn on the chance the swap itself simplifies something | matrixmap.c:2341-2383 (fn MapMerge) | matrix_merge.rs:939-962 (fn try_speculative_swap) | architecture | ported |
-| 23 | Take copies of the Mapping and Invert arrays so the supplied values are not disturbed | matrixmap.c:2369-2375 (fn MapMerge) | matrix_merge.rs:990-994 (fn clone_pair) | architecture | ported |
-| 24 | If neither swapped Mapping simplifies further, discard the swap | matrixmap.c:2384-2395 (fn MapMerge) | matrix_merge.rs:964-981 (fn try_speculative_swap) | architecture | ported |
-| 25 | Otherwise store the swapped pair and report the first index | matrixmap.c:2397-2424 (fn MapMerge) | matrix_merge.rs:981-984 (fn try_speculative_swap) | architecture | ported |
-| 26 | Return the result | matrixmap.c:2425-2426 (fn MapMerge) | matrix_merge.rs:102 (fn matrix_map_merge) | ceremony | ported |
+| 1 | Initialize the returned result to -1 | matrixmap.c:1967-1968 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
+| 2 | Check the global error status and bail out | matrixmap.c:1970-1971 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | Get the Invert attribute for the nominated Mapping | matrixmap.c:1978-1980 (fn MapMerge) | matrix_merge.rs:51 (fn matrix_map_merge) | architecture | ported |
+| 4 | Get the input and output axis counts, swapped when the list's invert flag differs from the object's own | matrixmap.c:1981-1993 (fn MapMerge) | matrix_merge.rs:53-60 (fn matrix_map_merge) | architecture | ported |
+| 5 | See if the MatrixMap can be replaced by something simpler, without reference to its neighbors | matrixmap.c:1994-2000 (fn MapMerge) | matrix_merge.rs:62-67 (fn matrix_map_merge) | architecture | ported |
+| 6 | A square unit matrix becomes a UnitMap | matrixmap.c:2001-2005 (fn MapMerge) | matrix_merge.rs:1013-1016 (fn replace_with_simpler) | architecture | ported |
+| 7 | A square diagonal matrix with equal diagonal terms and an inverse becomes a ZoomMap, unless the factor it applies is zero or bad | matrixmap.c:2006-2035 (fn MapMerge) | matrix_merge.rs:1018-1041 (fn replace_with_simpler) | architecture | ported |
+| 8 | A full matrix whose off-diagonal elements are all zero, and whose diagonal has a value, becomes a diagonal MatrixMap used in the same direction | matrixmap.c:2036-2064 (fn MapMerge) | matrix_merge.rs:1044-1063 (fn replace_with_simpler) | architecture | ported |
+| 9 | On a replacement, store the new Mapping in the list with its direction and report a change | matrixmap.c:2065-2075 (fn MapMerge) | matrix_merge.rs:63-66 (fn matrix_map_merge) | architecture | ported |
+| 10 | Otherwise, in series, store the neighboring Mappings' classes | matrixmap.c:2076-2088 (fn MapMerge) | matrix_merge.rs:133-136 (fn try_direct_merge) | architecture | ported |
+| 11 | Look for a neighbor the MatrixMap can merge with directly, reducing the list by one | matrixmap.c:2089-2112 (fn MapMerge) | matrix_merge.rs:81-87 (fn matrix_map_merge), matrix_merge.rs:137-143 (fn try_direct_merge) | architecture | ported |
+| 12 | Accept a PermMap neighbor only when its forward and inverse mappings are consistent | matrixmap.c:2113-2118 (fn MapMerge) | matrix_merge.rs:415-442 (fn perm_ok) | architecture | ported |
+| 13 | A square diagonal MatrixMap may also merge with a WinMap | matrixmap.c:2119-2133 (fn MapMerge) | matrix_merge.rs:150-157 (fn try_direct_merge) | architecture | ported |
+| 14 | Merge only if the matrix the MatrixMap applies, and a neighboring MatrixMap's, is usable (every merger but the UnitMap one), then create the merged Mapping; a merged Mapping that cannot be used leaves the list alone | matrixmap.c:2136-2205 (fn MapMerge) | matrix_merge.rs:158-195 (fn try_direct_merge), matrix_merge.rs:203-330 (fn merge_matrix_pair) | architecture | ported |
+| 15 | Replace the first of the pair with the merged Mapping, annul the second, close the gap and return the first index | matrixmap.c:2206-2230 (fn MapMerge) | matrix_merge.rs:196-197 (fn try_direct_merge) | architecture | ported |
+| 16 | If no direct merge, consider swapping the MatrixMap with a neighbor to move it toward one it can merge with | matrixmap.c:2231-2241 (fn MapMerge) | matrix_merge.rs:91-94 (fn matrix_map_merge) | architecture | ported |
+| 17 | Set a flag for each direction saying whether swapping would simplify either Mapping | matrixmap.c:2242-2253 (fn MapMerge) | matrix_merge.rs:669-678 (fn try_swap_strategy) | architecture | ported |
+| 18 | Walk forward from the MatrixMap counting steps to the nearest Mapping it could merge with | matrixmap.c:2254-2286 (fn MapMerge) | matrix_merge.rs:680-696 (fn try_swap_strategy) | architecture | ported |
+| 19 | Do the same walking backward | matrixmap.c:2287-2320 (fn MapMerge) | matrix_merge.rs:698-712 (fn try_swap_strategy) | architecture | ported |
+| 20 | Choose the neighbor to swap with so the MatrixMap moves toward the nearer target | matrixmap.c:2321-2335 (fn MapMerge) | matrix_merge.rs:714-721 (fn try_swap_strategy) | architecture | ported |
+| 21 | If a target exists, swap the pair, unless the swap is refused, and then merge them | matrixmap.c:2336-2373 (fn MapMerge) | matrix_merge.rs:728-738 (fn try_swap_strategy), matrix_merge.rs:777-799 (fn swap_pair) | architecture | ported |
+| 22 | With no target, swap with each neighbor in turn on the chance the swap itself simplifies something | matrixmap.c:2374-2416 (fn MapMerge) | matrix_merge.rs:939-962 (fn try_speculative_swap) | architecture | ported |
+| 23 | Take copies of the Mapping and Invert arrays so the supplied values are not disturbed | matrixmap.c:2402-2408 (fn MapMerge) | matrix_merge.rs:990-994 (fn clone_pair) | architecture | ported |
+| 24 | If neither swapped Mapping simplifies further, discard the swap | matrixmap.c:2417-2428 (fn MapMerge) | matrix_merge.rs:964-981 (fn try_speculative_swap) | architecture | ported |
+| 25 | Otherwise store the swapped pair and report the first index | matrixmap.c:2430-2457 (fn MapMerge) | matrix_merge.rs:981-984 (fn try_speculative_swap) | architecture | ported |
+| 26 | Return the result | matrixmap.c:2458-2459 (fn MapMerge) | matrix_merge.rs:102 (fn matrix_map_merge) | ceremony | ported |
 
 ## Rows 6 to 8 — the only reduction a lone MatrixMap has
 
@@ -59,7 +59,7 @@ reduction it can undergo. They live in `replace_with_simpler`
 The applied direction is the list's, `(*invert_list)[where]`. C reads it only to
 pick the zoom factor — the structural tests (uniformity, off-diagonal-zero) run
 on the stored forward matrix either way — and stores the direction the replacement
-is to be used in (`matrixmap.c:2038 (fn MapMerge)`). So an inverted uniform diagonal yields a *forward*
+is to be used in (`matrixmap.c:2071 (fn MapMerge)`). So an inverted uniform diagonal yields a *forward*
 ZoomMap holding the reciprocal, not an inverted ZoomMap holding the original
 factor, while a full matrix that is really diagonal becomes a diagonal MatrixMap
 built from the forward matrix and used inverted.

@@ -1370,7 +1370,7 @@ fn native_byte_exact_round_trip_simplify_fixtures() {
     let set = simplify_fixture_set();
     assert!(
         set.paths.len() >= 880,
-        "only {} fixtures were round-tripped; the tree held 884 when this floor was set",
+        "only {} fixtures were round-tripped; the tree held 887 when this floor was set",
         set.paths.len()
     );
     let skipped = set.excluded;
@@ -1624,7 +1624,7 @@ fn xml_round_trip_simplify_fixtures() {
     let set = simplify_fixture_set();
     assert!(
         set.paths.len() >= 880,
-        "only {} fixtures were round-tripped; the tree held 884 when this floor was set",
+        "only {} fixtures were round-tripped; the tree held 887 when this floor was set",
         set.paths.len()
     );
     xml_round_trip_sweep("simplify_fixtures", &set);
