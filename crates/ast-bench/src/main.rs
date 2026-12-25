@@ -29,7 +29,7 @@ commands:
   values
   ulps --base <git-ref> [--max N]
   vforce [--max-n N] [--reps R]
-  roman [--engine rust|c|both] [--max-n N] [--reps R] [--markdown] [-o file.csv]
+  roman [--engine rust|c|both] [--only name[,name...]] [--max-n N] [--reps R] [--markdown] [-o file.csv]
 ";
 
 /// The value following `flag` in `args`, if present.
@@ -307,9 +307,9 @@ fn vforce(_args: &[String]) -> Result<Vec<String>, String> {
     Err("vforce needs macOS and --features vforce (Apple's Accelerate framework)".into())
 }
 
-/// `roman`: Starlink/ast pull request 51's benchmark of the Roman WCS
-/// transforms, on the engines named; prints the summary and how the engines'
-/// outputs compare, and with `-o` writes the pull request's CSV.
+/// `roman`: the C library's `perf/bench_transform.c`, a benchmark of the Roman
+/// WCS transforms, on the engines named; prints the summary and how the engines'
+/// outputs compare, and with `-o` writes the C program's CSV.
 fn roman(args: &[String]) -> Result<Vec<String>, String> {
     use ast_bench::roman;
     check_not_counting()?;
@@ -331,8 +331,9 @@ fn roman(args: &[String]) -> Result<Vec<String>, String> {
     };
     let max_n = num("--max-n", *roman::N_SWEEP.last().expect("non-empty"))?;
     let reps = num("--reps", roman::DEFAULT_REPS)?.max(1);
+    let only: Vec<&str> = opt(args, "--only").map_or(Vec::new(), |v| v.split(',').collect());
     let mut timings = Vec::new();
-    let checks = roman::run(engines, max_n, reps, &mut |t| {
+    let checks = roman::run(engines, max_n, reps, &only, &mut |t| {
         eprintln!(
             "  {:<14} {:<4} N={:<9} median={:12.6} ms ({:8.1} Mpx/s)",
             t.label,

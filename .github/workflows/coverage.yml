@@ -60,7 +60,7 @@ jobs:
 
       # Tiers 1 and 2, as ci.yml runs them, twice: with the default features
       # (attribute-strings is on through the crate's dev-dependency on itself)
-      # and with every feature, which adds the code behind simd-eval, tracing
+      # and with every feature, which adds the code behind tracing
       # and call-counts. The two runs' profiles are merged by the reports.
       # Doctests are not measured: their coverage needs a nightly toolchain.
       - name: Clean earlier coverage data

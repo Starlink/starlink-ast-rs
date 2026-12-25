@@ -315,6 +315,8 @@ It replaced the forward call with: when no coefficient is bad, copy the input wi
 NaN gives C's per-term result because power zero is 1.0 whatever the input, so only terms using a power above zero of a bad input become NaN.
 It is not committed: C parity of every Mapping comes first, and the copy costs an allocation per call that the measurement at small N did not separate from noise.
 
+The block loop of `9461d0dc` (2026-12-24) is that substitution without the copy: the powers of a block are formed with NaN for a bad input, so PolyMap and ChebyMap cost the same whether their inputs are good or bad (`docs/perf/2026-12-25-macos-aarch64-roman-block-powers.txt`).
+
 ## Addendum: transform memory (2026-10-10)
 
 `testhuge.c` ran out of memory in `Moc::add_pixel_mask`, and the cause was general.

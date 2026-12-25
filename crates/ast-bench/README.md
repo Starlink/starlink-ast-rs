@@ -105,14 +105,15 @@ It is meant to be run overnight.
 
 ## The Roman benchmark
 
-    ast-bench roman [--engine rust|c|both] [--max-n N] [--reps R] [--markdown] [-o file.csv]
+    ast-bench roman [--engine rust|c|both] [--only name[,name...]] [--max-n N] [--reps R] [--markdown] [-o file.csv]
 
-repeats `perf/bench_simd.c` from [Starlink/ast pull request 51](https://github.com/Starlink/ast/pull/51), which times the transforms that dominate the Roman Space Telescope's WCS: SphMap both ways, a degree-5 and a degree-1 PolyMap, and a diagonal and a full 2x2 MatrixMap.
+repeats the C library's `perf/bench_transform.c`, which times the transforms that dominate the Roman Space Telescope's WCS: SphMap both ways, PolyMaps of degree 1, 2 and 5, a degree-3 ChebyMap, the iterative inverses of the degree-2 PolyMap and the ChebyMap, a diagonal and a full 2x2 MatrixMap, a full 3x3 one, and a series of a MatrixMap, the degree-5 PolyMap and a MatrixMap.
 The Mappings are that program's, written by `tools/perf/gen_roman_fixtures.c` into `fixtures/roman`; the inputs are its `drand48` values from seed 42, reproduced bit for bit; the point counts run from 1 to 4088x4088, the full Roman WFI science area.
-The timing is also the pull request's rather than `measure`'s: each point count runs a batch of calls that doubles until it takes at least 20 ms, times that batch `R` times (default 5) and keeps the median time per call, so the numbers are comparable with the tables in the pull request.
+The timing is also the C program's rather than `measure`'s: each point count runs a batch of calls that doubles until it takes at least 20 ms, times that batch `R` times (default 5) and keeps the median time per call, so the numbers are comparable with that program's.
+`--only` times the named transforms alone, such as `--only cheby3_fwd,cheby3_inv`.
 Both engines get the same buffer, one axis after another, as `astTranP` callers hold them.
 With both engines it prints the summary in millions of points per second, the Rust/C speed ratio, and how many output values differ between the engines at the largest point count, in units in the last place.
-`-o` writes the pull request's CSV (`transform,n_points,rep,time_s`), with the engine appended to each transform's name.
+`-o` writes the C program's CSV (`transform,n_points,rep,time_s`), with the engine appended to each transform's name.
 The engine defaults to `both` with the `c-oracle` feature and `rust` without; the largest point count needs more than 1 GB of memory, and `--max-n` limits the sweep.
 
 Regenerate the fixtures from the reference library:

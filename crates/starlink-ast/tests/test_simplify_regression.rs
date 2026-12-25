@@ -996,8 +996,8 @@ fn simplify_regression() {
         DEFERRED.len()
     );
     assert_eq!(
-        passed, 521,
-        "{passed} cases passed, where the manifest holds 521: a change means \
+        passed, 524,
+        "{passed} cases passed, where the manifest holds 524: a change means \
          cases stopped being run, which no failure count would show, or were \
          added without this count"
     );

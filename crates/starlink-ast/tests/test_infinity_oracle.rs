@@ -455,7 +455,7 @@ const POINT_COUNT_EXCLUDED: &[(&str, bool, &[usize], &str)] = &[
 
 /// The number of transforms the corpus check makes: one per direction that
 /// each fixture's Mapping defines.
-const CORPUS_TRANSFORMS: usize = 1007;
+const CORPUS_TRANSFORMS: usize = 1013;
 
 /// What the corpus check finds: each failure of the output contract, and
 /// the excluded points that do differ alone and together.

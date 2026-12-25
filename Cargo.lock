@@ -3325,7 +3325,6 @@ dependencies = [
  "stc-s",
  "tracing",
  "tracing-subscriber",
- "wide",
 ]
 
 [[package]]

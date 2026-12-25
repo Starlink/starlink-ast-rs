@@ -1,0 +1,148 @@
+ Begin CmpMap 	# Compound Mapping
+    Nin = 2 	# Number of input coordinates
+ IsA Mapping 	# Mapping between coordinate systems
+    MapA = 	# First component Mapping
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin MatrixMap 	# Matrix transformation
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                M0 = -0.5 	# Forward matrix value
+                M1 = -0.86602539999999995 	# Forward matrix value
+                M2 = -0.86602539999999995 	# Forward matrix value
+                M3 = 0.5 	# Forward matrix value
+                IM0 = -0.50000000327742011 	# Inverse matrix value
+                IM1 = -0.86602540567665798 	# Inverse matrix value
+                IM2 = -0.86602540567665809 	# Inverse matrix value
+                IM3 = 0.50000000327742011 	# Inverse matrix value
+                Form = "Full" 	# Matrix storage form
+             End MatrixMap
+          MapB = 	# Second component Mapping
+             Begin PolyMap 	# Polynomial transformation
+                Nin = 2 	# Number of input coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                MPF1 = 5 	# Max. power of input 1 in any forward polynomial
+                MPF2 = 5 	# Max. power of input 2 in any forward polynomial
+                NCF1 = 21 	# No. of coeff.s for forward polynomial 1
+                NCF2 = 21 	# No. of coeff.s for forward polynomial 2
+                CF1 = -0.0020999999999999999 	# Coeff 1 of forward polynomial 1
+                CF2 = 0.11034133 	# Coeff 2 of forward polynomial 1
+                CF3 = 0.00034168000000000002 	# Coeff 3 of forward polynomial 1
+                CF4 = -2.9999999999999997e-08 	# Coeff 4 of forward polynomial 1
+                CF5 = 1.4000000000000001e-07 	# Coeff 5 of forward polynomial 1
+                CF6 = -1e-08 	# Coeff 6 of forward polynomial 1
+                CF7 = 2.0999999999999999e-11 	# Coeff 7 of forward polynomial 1
+                CF8 = -1.3e-11 	# Coeff 8 of forward polynomial 1
+                CF9 = 7.9999999999999998e-12 	# Coeff 9 of forward polynomial 1
+                CF10 = -3.9999999999999999e-12 	# Coeff 10 of forward polynomial 1
+                CF11 = 5e-15 	# Coeff 11 of forward polynomial 1
+                CF12 = -2.0000000000000002e-15 	# Coeff 12 of forward polynomial 1
+                CF13 = 2.9999999999999998e-15 	# Coeff 13 of forward polynomial 1
+                CF14 = 1.0000000000000001e-15 	# Coeff 14 of forward polynomial 1
+                CF15 = -5.9999999999999997e-15 	# Coeff 15 of forward polynomial 1
+                CF16 = 2.0000000000000001e-18 	# Coeff 16 of forward polynomial 1
+                CF17 = -1.0000000000000001e-18 	# Coeff 17 of forward polynomial 1
+                CF18 = 7.0000000000000003e-19 	# Coeff 18 of forward polynomial 1
+                CF19 = -2.9999999999999999e-19 	# Coeff 19 of forward polynomial 1
+                CF20 = 1.4999999999999999e-18 	# Coeff 20 of forward polynomial 1
+                CF21 = -9.0000000000000003e-19 	# Coeff 21 of forward polynomial 1
+                CF22 = 0.0012999999999999999 	# Coeff 1 of forward polynomial 2
+                CF23 = 0.00031436000000000002 	# Coeff 2 of forward polynomial 2
+                CF24 = 0.10828278 	# Coeff 3 of forward polynomial 2
+                CF25 = 7.0000000000000005e-08 	# Coeff 4 of forward polynomial 2
+                CF26 = -2e-08 	# Coeff 5 of forward polynomial 2
+                CF27 = 2.1e-07 	# Coeff 6 of forward polynomial 2
+                CF28 = -8.9999999999999996e-12 	# Coeff 7 of forward polynomial 2
+                CF29 = 1.6999999999999999e-11 	# Coeff 8 of forward polynomial 2
+                CF30 = -4.9999999999999997e-12 	# Coeff 9 of forward polynomial 2
+                CF31 = 2.4000000000000001e-11 	# Coeff 10 of forward polynomial 2
+                CF32 = -2.9999999999999998e-15 	# Coeff 11 of forward polynomial 2
+                CF33 = 4.0000000000000003e-15 	# Coeff 12 of forward polynomial 2
+                CF34 = -1.0000000000000001e-15 	# Coeff 13 of forward polynomial 2
+                CF35 = 2.0000000000000002e-15 	# Coeff 14 of forward polynomial 2
+                CF36 = 5e-15 	# Coeff 15 of forward polynomial 2
+                CF37 = -1.2e-18 	# Coeff 16 of forward polynomial 2
+                CF38 = 7.9999999999999998e-19 	# Coeff 17 of forward polynomial 2
+                CF39 = 2.5000000000000002e-18 	# Coeff 18 of forward polynomial 2
+                CF40 = -5.9999999999999999e-19 	# Coeff 19 of forward polynomial 2
+                CF41 = 1.0000000000000001e-18 	# Coeff 20 of forward polynomial 2
+                CF42 = -2.0000000000000001e-18 	# Coeff 21 of forward polynomial 2
+                PF3 = 1 	# Power of i/p 1 for coeff 2 of fwd poly 1
+                PF6 = 1 	# Power of i/p 2 for coeff 3 of fwd poly 1
+                PF7 = 2 	# Power of i/p 1 for coeff 4 of fwd poly 1
+                PF9 = 1 	# Power of i/p 1 for coeff 5 of fwd poly 1
+                PF10 = 1 	# Power of i/p 2 for coeff 5 of fwd poly 1
+                PF12 = 2 	# Power of i/p 2 for coeff 6 of fwd poly 1
+                PF13 = 3 	# Power of i/p 1 for coeff 7 of fwd poly 1
+                PF15 = 2 	# Power of i/p 1 for coeff 8 of fwd poly 1
+                PF16 = 1 	# Power of i/p 2 for coeff 8 of fwd poly 1
+                PF17 = 1 	# Power of i/p 1 for coeff 9 of fwd poly 1
+                PF18 = 2 	# Power of i/p 2 for coeff 9 of fwd poly 1
+                PF20 = 3 	# Power of i/p 2 for coeff 10 of fwd poly 1
+                PF21 = 4 	# Power of i/p 1 for coeff 11 of fwd poly 1
+                PF23 = 3 	# Power of i/p 1 for coeff 12 of fwd poly 1
+                PF24 = 1 	# Power of i/p 2 for coeff 12 of fwd poly 1
+                PF25 = 2 	# Power of i/p 1 for coeff 13 of fwd poly 1
+                PF26 = 2 	# Power of i/p 2 for coeff 13 of fwd poly 1
+                PF27 = 1 	# Power of i/p 1 for coeff 14 of fwd poly 1
+                PF28 = 3 	# Power of i/p 2 for coeff 14 of fwd poly 1
+                PF30 = 4 	# Power of i/p 2 for coeff 15 of fwd poly 1
+                PF31 = 5 	# Power of i/p 1 for coeff 16 of fwd poly 1
+                PF33 = 4 	# Power of i/p 1 for coeff 17 of fwd poly 1
+                PF34 = 1 	# Power of i/p 2 for coeff 17 of fwd poly 1
+                PF35 = 3 	# Power of i/p 1 for coeff 18 of fwd poly 1
+                PF36 = 2 	# Power of i/p 2 for coeff 18 of fwd poly 1
+                PF37 = 2 	# Power of i/p 1 for coeff 19 of fwd poly 1
+                PF38 = 3 	# Power of i/p 2 for coeff 19 of fwd poly 1
+                PF39 = 1 	# Power of i/p 1 for coeff 20 of fwd poly 1
+                PF40 = 4 	# Power of i/p 2 for coeff 20 of fwd poly 1
+                PF42 = 5 	# Power of i/p 2 for coeff 21 of fwd poly 1
+                PF45 = 1 	# Power of i/p 1 for coeff 2 of fwd poly 2
+                PF48 = 1 	# Power of i/p 2 for coeff 3 of fwd poly 2
+                PF49 = 2 	# Power of i/p 1 for coeff 4 of fwd poly 2
+                PF51 = 1 	# Power of i/p 1 for coeff 5 of fwd poly 2
+                PF52 = 1 	# Power of i/p 2 for coeff 5 of fwd poly 2
+                PF54 = 2 	# Power of i/p 2 for coeff 6 of fwd poly 2
+                PF55 = 3 	# Power of i/p 1 for coeff 7 of fwd poly 2
+                PF57 = 2 	# Power of i/p 1 for coeff 8 of fwd poly 2
+                PF58 = 1 	# Power of i/p 2 for coeff 8 of fwd poly 2
+                PF59 = 1 	# Power of i/p 1 for coeff 9 of fwd poly 2
+                PF60 = 2 	# Power of i/p 2 for coeff 9 of fwd poly 2
+                PF62 = 3 	# Power of i/p 2 for coeff 10 of fwd poly 2
+                PF63 = 4 	# Power of i/p 1 for coeff 11 of fwd poly 2
+                PF65 = 3 	# Power of i/p 1 for coeff 12 of fwd poly 2
+                PF66 = 1 	# Power of i/p 2 for coeff 12 of fwd poly 2
+                PF67 = 2 	# Power of i/p 1 for coeff 13 of fwd poly 2
+                PF68 = 2 	# Power of i/p 2 for coeff 13 of fwd poly 2
+                PF69 = 1 	# Power of i/p 1 for coeff 14 of fwd poly 2
+                PF70 = 3 	# Power of i/p 2 for coeff 14 of fwd poly 2
+                PF72 = 4 	# Power of i/p 2 for coeff 15 of fwd poly 2
+                PF73 = 5 	# Power of i/p 1 for coeff 16 of fwd poly 2
+                PF75 = 4 	# Power of i/p 1 for coeff 17 of fwd poly 2
+                PF76 = 1 	# Power of i/p 2 for coeff 17 of fwd poly 2
+                PF77 = 3 	# Power of i/p 1 for coeff 18 of fwd poly 2
+                PF78 = 2 	# Power of i/p 2 for coeff 18 of fwd poly 2
+                PF79 = 2 	# Power of i/p 1 for coeff 19 of fwd poly 2
+                PF80 = 3 	# Power of i/p 2 for coeff 19 of fwd poly 2
+                PF81 = 1 	# Power of i/p 1 for coeff 20 of fwd poly 2
+                PF82 = 4 	# Power of i/p 2 for coeff 20 of fwd poly 2
+                PF84 = 5 	# Power of i/p 2 for coeff 21 of fwd poly 2
+             End PolyMap
+       End CmpMap
+    MapB = 	# Second component Mapping
+       Begin MatrixMap 	# Matrix transformation
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+          M0 = -0.5 	# Forward matrix value
+          M1 = -0.86602539999999995 	# Forward matrix value
+          M2 = -0.86602539999999995 	# Forward matrix value
+          M3 = 0.5 	# Forward matrix value
+          IM0 = -0.50000000327742011 	# Inverse matrix value
+          IM1 = -0.86602540567665798 	# Inverse matrix value
+          IM2 = -0.86602540567665809 	# Inverse matrix value
+          IM3 = 0.50000000327742011 	# Inverse matrix value
+          Form = "Full" 	# Matrix storage form
+       End MatrixMap
+ End CmpMap

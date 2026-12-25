@@ -22,6 +22,8 @@ mod test_bulk_kernels;
 mod test_chebyinverse;
 #[path = "../test_chebymap.rs"]
 mod test_chebymap;
+#[path = "../test_chebymapblock.rs"]
+mod test_chebymapblock;
 #[path = "../test_cmpmap.rs"]
 mod test_cmpmap;
 #[path = "../test_dss_merge_oracle.rs"]
@@ -60,10 +62,10 @@ mod test_mathmap;
 mod test_matrixinv;
 #[path = "../test_matrixmap.rs"]
 mod test_matrixmap;
+#[path = "../test_matrixmapblock.rs"]
+mod test_matrixmapblock;
 #[path = "../test_merge_rules_oracle.rs"]
 mod test_merge_rules_oracle;
-#[path = "../test_nan_input_parity.rs"]
-mod test_nan_input_parity;
 #[path = "../test_nan_outputs.rs"]
 mod test_nan_outputs;
 #[path = "../test_normmap.rs"]
@@ -80,8 +82,8 @@ mod test_poly_bad;
 mod test_poly_iter_inverse_oracle;
 #[path = "../test_polymap.rs"]
 mod test_polymap;
-#[path = "../test_polymap_simd.rs"]
-mod test_polymap_simd;
+#[path = "../test_polymapblock.rs"]
+mod test_polymapblock;
 #[path = "../test_polymapinv.rs"]
 mod test_polymapinv;
 #[path = "../test_polytran.rs"]

@@ -11,6 +11,7 @@
 
 use starlink_ast::error::{AstError, ErrorCode};
 
+pub mod blocks;
 pub mod native_round_trip;
 pub mod plot;
 pub mod stcs_corpus;

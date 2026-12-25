@@ -1,20 +1,21 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! The Roman benchmark: `perf/bench_simd.c` from Starlink/ast pull request 51
-//! (<https://github.com/Starlink/ast/pull/51>), repeated on the Rust engine
-//! and, with the `c-oracle` feature, the C one.
+//! The Roman benchmark: the C library's `perf/bench_transform.c`, repeated on
+//! the Rust engine and, with the `c-oracle` feature, the C one.
 //!
-//! The pull request times six transforms its author found dominate the Roman
-//! Space Telescope's WCS: SphMap both ways, a degree-5 and a degree-1 PolyMap
-//! and a diagonal and a full 2x2 MatrixMap. Everything here follows it: the
-//! Mappings (written by `tools/perf/gen_roman_fixtures.c` into
-//! `fixtures/roman`), the inputs (`drand48` from seed 42, reproduced bit for
-//! bit), the point counts (1 to 4088x4088, the full Roman WFI science area),
-//! and the timing: each point count runs a batch of calls that doubles until
-//! it takes at least 20 ms, then times that batch `reps` times and keeps the
-//! median time per call. Inputs stay hot across a batch, so small and medium
-//! N measure compute throughput and large N memory bandwidth.
+//! It times the transforms that dominate the Roman Space Telescope's WCS:
+//! SphMap both ways, PolyMaps of degree 2, 1 and 5, a degree-3 ChebyMap, the
+//! iterative inverses of the degree-2 PolyMap and the ChebyMap, diagonal and
+//! full MatrixMaps, and a series CmpMap of two of the matrices about the
+//! degree-5 PolyMap. Everything here follows the C program: the Mappings
+//! (written by `tools/perf/gen_roman_fixtures.c` into `fixtures/roman`), the
+//! inputs (`drand48` from seed 42, reproduced bit for bit), the point counts
+//! (1 to 4088x4088, the full Roman WFI science area), and the timing: each
+//! point count runs a batch of calls that doubles until it takes at least
+//! 20 ms, then times that batch `reps` times and keeps the median time per
+//! call. Inputs stay hot across a batch, so small and medium N measure compute
+//! throughput and large N memory bandwidth.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -47,7 +48,7 @@ const RAND_SEED: i64 = 42;
 const IMAGE_HALF: f64 = 2048.0;
 
 /// POSIX `drand48`: a 48-bit linear congruential generator, so the inputs
-/// are the pull request's, bit for bit.
+/// are the C program's, bit for bit.
 #[derive(Clone, Debug)]
 pub struct Drand48 {
     state: u64,
@@ -80,12 +81,17 @@ pub enum Inputs {
     Spherical,
     /// Random pixel coordinates (x, y) about the image center.
     Pixel,
+    /// The same pixel coordinates, with the z of the Cartesian points.
+    Pixel3,
+    /// The pixel coordinates through the Mapping's forward transform, so that
+    /// an iterative inverse has a solution to find at every point.
+    ForwardOfPixel,
 }
 
-/// One of the pull request's transforms.
+/// One of the C program's transforms.
 #[derive(Clone, Copy, Debug)]
 pub struct Bench {
-    /// Its label in the pull request's tables.
+    /// Its label in the C program's tables.
     pub label: &'static str,
     /// Its fixture under [`FIXTURES`].
     pub fixture: &'static str,
@@ -95,8 +101,8 @@ pub struct Bench {
     pub inputs: Inputs,
 }
 
-/// The six transforms, in the pull request's order.
-pub const BENCHES: [Bench; 6] = [
+/// The transforms, in the C program's order.
+pub const BENCHES: [Bench; 12] = [
     Bench {
         label: "sphmap_fwd",
         fixture: "sphmap.map",
@@ -110,16 +116,40 @@ pub const BENCHES: [Bench; 6] = [
         inputs: Inputs::Spherical,
     },
     Bench {
-        label: "poly5_fwd",
-        fixture: "poly5.map",
+        label: "poly2_fwd",
+        fixture: "poly2.map",
         forward: true,
         inputs: Inputs::Pixel,
+    },
+    Bench {
+        label: "poly2_inv",
+        fixture: "poly2.map",
+        forward: false,
+        inputs: Inputs::ForwardOfPixel,
     },
     Bench {
         label: "poly1_fwd",
         fixture: "poly1.map",
         forward: true,
         inputs: Inputs::Pixel,
+    },
+    Bench {
+        label: "poly5_fwd",
+        fixture: "poly5.map",
+        forward: true,
+        inputs: Inputs::Pixel,
+    },
+    Bench {
+        label: "cheby3_fwd",
+        fixture: "cheby3.map",
+        forward: true,
+        inputs: Inputs::Pixel,
+    },
+    Bench {
+        label: "cheby3_inv",
+        fixture: "cheby3.map",
+        forward: false,
+        inputs: Inputs::ForwardOfPixel,
     },
     Bench {
         label: "matdiag2_fwd",
@@ -133,9 +163,23 @@ pub const BENCHES: [Bench; 6] = [
         forward: true,
         inputs: Inputs::Pixel,
     },
+    Bench {
+        label: "matfull3_fwd",
+        fixture: "matfull3.map",
+        forward: true,
+        inputs: Inputs::Pixel3,
+    },
+    Bench {
+        label: "pipe_fwd",
+        fixture: "pipe.map",
+        forward: true,
+        inputs: Inputs::Pixel,
+    },
 ];
 
-/// The pull request's input arrays for `n` points, one per axis.
+/// The C program's input arrays for `n` points, one per axis. Those of
+/// [`Inputs::ForwardOfPixel`] are the pixel coordinates, before the forward
+/// transform.
 pub fn inputs(kind: Inputs, n: usize) -> Vec<Vec<f64>> {
     let mut rng = Drand48::new(RAND_SEED);
     match kind {
@@ -157,7 +201,12 @@ pub fn inputs(kind: Inputs, n: usize) -> Vec<Vec<f64>> {
             }
             axes
         }
-        Inputs::Pixel => {
+        Inputs::Pixel3 => {
+            let mut axes = inputs(Inputs::Pixel, n);
+            axes.push(inputs(Inputs::Cartesian, n).swap_remove(2));
+            axes
+        }
+        Inputs::Pixel | Inputs::ForwardOfPixel => {
             let mut axes: Vec<Vec<f64>> = (0..2).map(|_| Vec::with_capacity(n)).collect();
             for _ in 0..n {
                 axes[0].push((rng.next_f64() - 0.5) * 2.0 * IMAGE_HALF);
@@ -168,7 +217,7 @@ pub fn inputs(kind: Inputs, n: usize) -> Vec<Vec<f64>> {
     }
 }
 
-/// The pull request's timing of one transform at one point count: double a
+/// The C program's timing of one transform at one point count: double a
 /// batch of calls until it takes at least [`MIN_BATCH`] (or holds
 /// [`MAX_BATCH_CALLS`]), then time it `reps` times. Returns the time per call
 /// of each rep, in seconds, in the order taken.
@@ -195,7 +244,7 @@ pub fn time_batches(
         .collect()
 }
 
-/// The median of `times`, as the pull request takes it: the middle of the
+/// The median of `times`, as the C program takes it: the middle of the
 /// sorted values, the upper one of an even count.
 pub fn median(times: &[f64]) -> f64 {
     let mut t = times.to_vec();
@@ -274,13 +323,15 @@ pub enum Engines {
     Both,
 }
 
-/// Run the benchmark over the point counts up to `max_n`, calling `report`
+/// Run the benchmark over the point counts up to `max_n`, for the transforms
+/// whose labels are in `only`, or all of them if it is empty, calling `report`
 /// with each timing as it is made. Returns, per transform timed on both
 /// engines, how their outputs compare at the largest point count.
 pub fn run(
     engines: Engines,
     max_n: usize,
     reps: usize,
+    only: &[&str],
     report: &mut dyn FnMut(&Timing),
 ) -> Result<Vec<(&'static str, BitsCheck)>, String> {
     let sweep: Vec<usize> = N_SWEEP.iter().copied().filter(|&n| n <= max_n).collect();
@@ -296,17 +347,25 @@ pub fn run(
     if engines != Engines::Rust {
         return Err("timing C needs ast-bench's c-oracle feature".into());
     }
+    if let Some(name) = only.iter().find(|n| BENCHES.iter().all(|b| b.label != **n)) {
+        return Err(format!("no transform is called {name:?}"));
+    }
     let root = Path::new(FIXTURES);
     #[cfg_attr(not(feature = "c-oracle"), allow(unused_mut))]
     let mut checks = Vec::new();
     let mut cached: Option<(Inputs, Vec<Vec<f64>>)> = None;
     for b in BENCHES {
-        if cached.as_ref().is_none_or(|(k, _)| *k != b.inputs) {
+        if !only.is_empty() && !only.contains(&b.label) {
+            continue;
+        }
+        // The inputs of an iterative inverse depend on its Mapping, so they
+        // are never kept.
+        if b.inputs == Inputs::ForwardOfPixel || cached.as_ref().is_none_or(|(k, _)| *k != b.inputs)
+        {
             // Free the old arrays first: at full size each holds 134 MB.
             drop(cached.take());
             cached = Some((b.inputs, inputs(b.inputs, top)));
         }
-        let axes = &cached.as_ref().expect("just filled").1;
         let loaded = match load_fixture(root, b.fixture)? {
             Loaded::Mapping(obj) => obj,
             Loaded::Untransformable(why) => return Err(format!("{}: {why}", b.fixture)),
@@ -317,6 +376,16 @@ pub fn run(
         } else {
             (map.nout(), map.nin())
         };
+        if b.inputs == Inputs::ForwardOfPixel {
+            let axes = &mut cached.as_mut().expect("just filled").1;
+            let mut fwd = vec![vec![0.0; top]; nin];
+            let fail = |e: starlink_ast::error::AstError| format!("{}: {e}", b.label);
+            let input = Points::new(axes.iter().map(Vec::as_slice)).map_err(fail)?;
+            let out = PointsMut::new(fwd.iter_mut().map(Vec::as_mut_slice)).map_err(fail)?;
+            map.transform_into(input, true, out).map_err(fail)?;
+            *axes = fwd;
+        }
+        let axes = &cached.as_ref().expect("just filled").1;
         if nin != axes.len() {
             return Err(format!(
                 "{}: takes {nin} inputs, not {}",
@@ -425,7 +494,7 @@ pub fn summary(timings: &[Timing], markdown: bool) -> String {
     s
 }
 
-/// The pull request's CSV: `transform,n_points,rep,time_s`, the transform
+/// The C program's CSV: `transform,n_points,rep,time_s`, the transform
 /// labeled with the engine (`sphmap_fwd_rust`, `sphmap_fwd_c`).
 pub fn csv(timings: &[Timing]) -> String {
     let mut s = String::from("transform,n_points,rep,time_s\n");
@@ -524,14 +593,22 @@ mod tests {
         assert_eq!((c.values, c.differ, c.max_ulps), (3, 1, 1));
     }
 
-    /// Both engines give the same bits on the pull request's inputs.
+    /// Both engines give the same bits on the C program's inputs, except
+    /// through SphMap: its vectorized sine, cosine and arctangent differ from
+    /// the C library's in the last bit, by at most these many ULPs of the
+    /// result over the whole benchmark.
     #[cfg(feature = "c-oracle")]
     #[test]
-    fn engines_agree_bit_for_bit() {
-        let checks = run(Engines::Both, 4096, 1, &mut |_| {}).unwrap();
+    fn engines_agree() {
+        let allowed = |label: &str| match label {
+            "sphmap_fwd" => 1,
+            "sphmap_inv" => 3,
+            _ => 0,
+        };
+        let checks = run(Engines::Both, 4096, 1, &[], &mut |_| {}).unwrap();
         assert_eq!(checks.len(), BENCHES.len());
         for (label, c) in checks {
-            assert_eq!(c.differ, 0, "{label}: {c:?}");
+            assert!(c.max_ulps <= allowed(label), "{label}: {c:?}");
         }
     }
 }

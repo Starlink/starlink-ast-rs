@@ -87,9 +87,10 @@ pub struct PolyMap {
     id: crate::object_id::ObjectId,
     /// The flags C keeps on the base Mapping class (mapping.c).
     mapping_flags: crate::mappings::MappingFlags,
-    /// Pre-computed Jacobian polynomial terms (one set of terms per input axis).
-    /// Only populated when `iter_inverse` is true and `nin == nout`.
-    jacobian_terms: Option<Vec<Vec<PolyTerm>>>,
+    /// The forward transformation and its derivatives, as
+    /// [`with_derivatives`] arranges them, built on first use by the iterative
+    /// inverse and dropped when the coefficients change.
+    newton: std::cell::OnceCell<IndexedTerms>,
     /// C's `lintrunc`: the linear truncation [`PolyMap::linear_guess`]
     /// builds for the iterative inverse's first guess, kept once built
     /// (polymap.c `LinearGuess`) and cleared when the coefficients change.
@@ -262,7 +263,7 @@ impl PolyMap {
             (None, Vec::new())
         };
 
-        let mut pm = Self {
+        Ok(Self {
             nin,
             nout,
             forward: fwd_vec,
@@ -276,19 +277,13 @@ impl PolyMap {
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
-            jacobian_terms: None,
+            newton: Default::default(),
             lintrunc: Default::default(),
             forward_by_output,
             forward_max_pows,
             inverse_by_output,
             inverse_max_pows,
-        };
-        // The IterInverse default may enable the iterative inverse
-        // immediately, so pre-build the Jacobian cache it relies on.
-        if pm.nin == pm.nout && pm.iter_inverse() {
-            pm.jacobian_terms = Some(pm.compute_jacobian_terms());
-        }
-        Ok(pm)
+        })
     }
 
     /// Whether the inverse transformation of the original PolyMap is an
@@ -380,11 +375,6 @@ impl PolyMap {
             self.simplified.clear();
         }
         self.iter_inverse = Some(v);
-        if v && self.nin == self.nout && self.jacobian_terms.is_none() {
-            self.jacobian_terms = Some(self.compute_jacobian_terms());
-        } else if !v {
-            self.jacobian_terms = None;
-        }
         Ok(())
     }
 
@@ -401,13 +391,6 @@ impl PolyMap {
         // As for `set_iter_inverse` (polymap.c:6340).
         self.simplified.clear();
         self.iter_inverse = None;
-        if self.nin == self.nout && self.iter_inverse() {
-            if self.jacobian_terms.is_none() {
-                self.jacobian_terms = Some(self.compute_jacobian_terms());
-            }
-        } else {
-            self.jacobian_terms = None;
-        }
     }
 
     /// The maximum number of Newton-Raphson iterations the iterative inverse
@@ -706,35 +689,9 @@ impl PolyMap {
             self.inverse_max_pows = compute_max_powers(&terms, self.nout);
             self.inverse = Some(terms);
         }
-        self.jacobian_terms =
-            (self.nin == self.nout && self.iter_inverse()).then(|| self.compute_jacobian_terms());
-        // The linear truncation is no longer reliable (polymap.c:4110).
+        // Neither is reliable any longer (polymap.c:4110).
+        self.newton.take();
         *self.lintrunc.borrow_mut() = None;
-    }
-
-    /// Gather forward terms per output axis for the 2D SIMD prototype.
-    ///
-    /// Returns `(out0_terms, out1_terms, [max_p0, max_p1])`. Only valid when
-    /// `nin == nout == 2`; the caller guards on shape before invoking this.
-    /// References point into `self.forward`; the returned `Vec<&PolyTerm>`s
-    /// own only the indirection table, not the term bodies.
-    #[cfg(feature = "simd-eval")]
-    pub(crate) fn simd_forward_layout_2d(&self) -> (Vec<&PolyTerm>, Vec<&PolyTerm>, [usize; 2]) {
-        debug_assert_eq!(self.nin, 2);
-        debug_assert_eq!(self.nout, 2);
-        let out0: Vec<&PolyTerm> = self.forward_by_output[0]
-            .iter()
-            .map(|&i| &self.forward[i])
-            .collect();
-        let out1: Vec<&PolyTerm> = self.forward_by_output[1]
-            .iter()
-            .map(|&i| &self.forward[i])
-            .collect();
-        (
-            out0,
-            out1,
-            [self.forward_max_pows[0], self.forward_max_pows[1]],
-        )
     }
 
     fn effective_forward(&self, forward: bool) -> bool {
@@ -754,31 +711,6 @@ impl PolyMap {
     // ------------------------------------------------------------------
     // Newton-Raphson iterative inverse helpers
     // ------------------------------------------------------------------
-
-    /// Compute the Jacobian of the forward polynomial as differentiated
-    /// polynomial terms.
-    ///
-    /// Returns `Vec<Vec<PolyTerm>>` indexed by input axis `j` (0-based).
-    /// Each inner `Vec<PolyTerm>` contains terms representing
-    /// `d(forward_i)/d(x_j)` for all output axes `i`, suitable for
-    /// evaluation via [`eval_poly`].
-    fn compute_jacobian_terms(&self) -> Vec<Vec<PolyTerm>> {
-        compute_jacobian_terms_from(&self.forward, self.nin)
-    }
-
-    /// Return cached Jacobian terms, computing them if not yet cached.
-    fn get_jacobian_terms(&self) -> &[Vec<PolyTerm>] {
-        // In the optimized path, jacobian_terms should always be Some
-        // when newton_raphson_inverse is called (set during construction
-        // or set_iter_inverse). But fall back to compute if somehow missing.
-        // This cannot happen in normal usage since we set it eagerly.
-        debug_assert!(
-            self.jacobian_terms.is_some(),
-            "jacobian_terms should be pre-computed"
-        );
-        // Safety: we always populate this before calling NR inverse.
-        self.jacobian_terms.as_ref().unwrap()
-    }
 
     /// The linear truncation of this PolyMap's transformation, as polymap.c
     /// `LinearGuess` builds it: a MatrixMap of the linear coefficients
@@ -860,26 +792,19 @@ impl PolyMap {
     /// The iterative inverse, transcribing polymap.c `Transform` with
     /// IterInverse set. The initial guess is the inverse of
     /// [`PolyMap::linear_guess`]. Each Newton-Raphson iteration transforms
-    /// the current guesses with the forward transformation and with the
-    /// Jacobian's PolyMaps, one per input, as C's `astTransform` calls do,
+    /// the current guesses with the forward transformation and its derivatives,
     /// and solves the Jacobian equation for each point not yet converged
-    /// with [`mtr_solve_vec`]. A singular Jacobian, or a bad value in it or in
-    /// the offset from the target, makes the point bad. A point has
-    /// converged when `|dx|^2 <= tol^2 |x|^2`. Each result C gets from `astTransform`
-    /// has its non-finite values replaced by bad ones, as `astTransform`
-    /// does, and so does the final one.
+    /// in [`newton_step`]. Each result C gets from `astTransform` has its NaN
+    /// values replaced by bad ones, as `astTransform` does, and so does the
+    /// final one.
     fn newton_raphson_inverse(&self, target: &PointSet, result: &mut PointSet) -> AstResult<()> {
         let npoint = target.npoint();
         let ncoord = self.nin; // nin == nout for iterative inverse
         debug_assert_eq!(self.nin, self.nout);
 
-        // The Jacobian, one PolyMap per input, each giving the derivatives of
-        // every output with respect to that input (polymap.c GetJacobian).
-        let jacob: Vec<PolyMap> = self
-            .get_jacobian_terms()
-            .iter()
-            .map(|terms| PolyMap::new(ncoord, ncoord, terms, None))
-            .collect::<AstResult<_>>()?;
+        let newton = self
+            .newton
+            .get_or_init(|| with_derivatives(&self.forward, self.nin));
 
         if self.lintrunc.borrow().is_none() {
             *self.lintrunc.borrow_mut() = Some(self.linear_guess()?);
@@ -893,17 +818,11 @@ impl PolyMap {
 
         let maxiter = self.niter_inverse();
         let maxerr = self.tol_inverse() * self.tol_inverse();
-        let tables = self
-            .term_tables(true)
-            .expect("an iterative inverse needs forward coefficients");
-        let mut work = PointSet::zeros(npoint, ncoord);
-        let mut ps_jac: Vec<PointSet> = (0..ncoord)
-            .map(|_| PointSet::zeros(npoint, ncoord))
-            .collect();
+        // The outputs at the current guesses, which become their offsets from
+        // the targets, and then the derivatives, an output at a time.
+        let mut values = PointSet::zeros(npoint, ncoord * (ncoord + 1));
         let mut flags = vec![false; npoint];
         let mut nconv = 0;
-        let mut mat = vec![0.0; ncoord * ncoord];
-        let mut vec = vec![0.0; ncoord];
 
         let mut iter = 0;
         while iter < maxiter && nconv < npoint {
@@ -911,15 +830,14 @@ impl PolyMap {
             poly_transform(
                 self,
                 true,
-                &tables,
+                &newton.tables(),
                 &result.as_points(),
-                &mut work.as_points_mut(),
+                &mut values.as_points_mut(),
                 BAD_VALUE,
             );
-            super::substitute_nan_to_bad_in_place(&mut work);
             for ic in 0..ncoord {
                 let t = target.axis(ic);
-                for (w, &t) in work.axis_mut(ic).iter_mut().zip(t) {
+                for (w, &t) in values.axis_mut(ic).iter_mut().zip(t) {
                     *w = if t != BAD_VALUE && *w != BAD_VALUE {
                         t - *w
                     } else {
@@ -927,46 +845,19 @@ impl PolyMap {
                     };
                 }
             }
-            for (map, ps) in jacob.iter().zip(ps_jac.iter_mut()) {
-                map.transform_into(result.as_points(), true, ps.as_points_mut())?;
-                super::substitute_nan_to_bad_in_place(ps);
-            }
-            for (ip, flag) in flags.iter_mut().enumerate() {
-                if *flag {
-                    continue;
-                }
-                let mut good = true;
-                for irow in 0..ncoord {
-                    for icol in 0..ncoord {
-                        let slope = ps_jac[icol].axis(irow)[ip];
-                        mat[irow * ncoord + icol] = slope;
-                        good &= slope != BAD_VALUE;
-                    }
-                    vec[irow] = work.axis(irow)[ip];
-                    good &= vec[irow] != BAD_VALUE;
-                }
-                if !(good && mtr_solve_vec(ncoord, &mut mat, &mut vec)) {
-                    for ic in 0..ncoord {
-                        result.axis_mut(ic)[ip] = BAD_VALUE;
-                    }
-                    *flag = true;
-                    nconv += 1;
-                } else {
-                    let mut vlensq = 0.0;
-                    let mut xlensq = 0.0;
-                    for (ic, &v) in vec.iter().enumerate().take(ncoord) {
-                        let x = result.axis_mut(ic);
-                        let xx = x[ip] + v;
-                        x[ip] = xx;
-                        xlensq += xx * xx;
-                        vlensq += v * v;
-                    }
-                    if vlensq <= maxerr * xlensq {
-                        *flag = true;
-                        nconv += 1;
-                    }
-                }
-            }
+
+            // A constant number of axes lets the compiler unroll the loops
+            // over them.
+            let values = values.as_points();
+            let (offsets, slopes) = values.axis_slices().split_at(ncoord);
+            let mut guesses = result.as_points_mut();
+            let guesses = guesses.axis_list_mut();
+            nconv += match ncoord {
+                1 => newton_step(1, slopes, offsets, guesses, maxerr, &mut flags),
+                2 => newton_step(2, slopes, offsets, guesses, maxerr, &mut flags),
+                3 => newton_step(3, slopes, offsets, guesses, maxerr, &mut flags),
+                n => newton_step(n, slopes, offsets, guesses, maxerr, &mut flags),
+            };
         }
         super::substitute_nan_to_bad_in_place(result);
         Ok(())
@@ -1221,26 +1112,84 @@ pub(crate) fn power_basis(x: &[f64], order: usize) -> Vec<f64> {
 /// (polymap.c:4725) and ChebyMap overrides to give Chebyshev polynomials in
 /// place of powers (chebymap.c:1062).
 ///
-/// `work[axis][p]` receives the value standing for the input on `axis` raised
-/// to power `p`, for `p` up to `max_pows[axis]`; `work[axis][0]` is always 1.
-/// A value that cannot be formed, such as any power above zero of a bad input,
-/// is `BAD_VALUE`. `forward` says which of the original transformations the
-/// terms belong to. Returns whether every value is good, which lets the
-/// caller skip the per-term checks.
+/// `work` holds `stride` values for each axis in turn, of which value `p`
+/// receives what stands for that input raised to power `p`, for `p` up to
+/// `max_pows[axis]`; value 0 is always 1. `stride` is at least 2 and more than
+/// the highest power. A value that cannot be formed, such as any power above
+/// zero of a bad input, is `BAD_VALUE`. `forward` says which of the original
+/// transformations the terms belong to. Returns whether every value is good,
+/// which lets the caller skip the per-term checks.
 pub(crate) trait PolyPowers {
     fn poly_powers(
         &self,
-        work: &mut [Vec<f64>],
+        work: &mut [f64],
+        stride: usize,
         max_pows: &[usize],
         input: &[f64],
         forward: bool,
     ) -> bool;
 
-    /// Whether the values are plain powers formed as [`monomial_powers`]
-    /// forms them, by repeated multiplication from 1, which lets
-    /// [`poly_transform`] form them for a block of points at once.
-    fn is_monomial(&self) -> bool {
-        false
+    /// The values of [`poly_powers`](Self::poly_powers) for a block of
+    /// points, bit for bit, except that a value that cannot be formed is NaN:
+    /// arithmetic then carries it into every output that uses it and into no
+    /// other, so [`poly_transform`] needs no check per term.
+    // C's `astPolyPowersBlock` instead flags each point that has such a value
+    // and its caller evaluates those points again one at a time.
+    fn poly_powers_block(&self, block: &mut PowerBlock<'_>, forward: bool);
+}
+
+/// The points that [`PolyPowers::poly_powers_block`] forms values for, and
+/// the rows it writes them to.
+pub(crate) struct PowerBlock<'a> {
+    /// The rows, axis by axis. The first [`power_rows`] of them are for the
+    /// first axis, and row `p` of an axis stands for its input to the power
+    /// `p`. The caller has filled each axis's row 0 with 1.
+    rows: &'a mut [f64],
+    /// The distance between the starts of successive rows.
+    stride: usize,
+    max_pows: &'a [usize],
+    /// The whole input axes, of which the block is `start..start + len`.
+    input: &'a [&'a [f64]],
+    start: usize,
+    len: usize,
+}
+
+/// The number of rows a [`PowerBlock`] has for an input whose highest power
+/// is `max_pow`.
+fn power_rows(max_pow: usize) -> usize {
+    max_pow + 1
+}
+
+impl PowerBlock<'_> {
+    /// Fill the rows of every input that some term uses. `first_power` gives
+    /// row 1 from the input values of an axis, and `next_power` gives each
+    /// later row from row 1 and the two rows before it.
+    #[inline(always)]
+    pub(crate) fn fill(
+        &mut self,
+        first_power: impl Fn(usize, f64) -> f64,
+        next_power: impl Fn(f64, f64, f64) -> f64,
+    ) {
+        let mut rest = &mut *self.rows;
+        for (axis, (input, &max_pow)) in self.input.iter().zip(self.max_pows).enumerate() {
+            let (rows, after) = rest.split_at_mut(power_rows(max_pow) * self.stride);
+            rest = after;
+            if max_pow == 0 {
+                continue;
+            }
+            let x = &input[self.start..self.start + self.len];
+            for (v, &x) in rows[self.stride..].iter_mut().zip(x) {
+                *v = first_power(axis, x);
+            }
+            for p in 2..=max_pow {
+                let (done, new) = rows.split_at_mut(p * self.stride);
+                let row = |p: usize| &done[p * self.stride..][..self.len];
+                let earlier = row(1).iter().zip(row(p - 1)).zip(row(p - 2));
+                for (v, ((&x1, &prev), &prev2)) in new.iter_mut().zip(earlier) {
+                    *v = next_power(x1, prev, prev2);
+                }
+            }
+        }
     }
 }
 
@@ -1265,34 +1214,37 @@ pub(crate) fn poly_transform<P: PolyPowers + ?Sized>(
     out: &mut PointsMut<'_>,
     bad: f64,
 ) {
-    // C allocates at least two values per axis, since ChebyMap stores the
-    // first-degree value whatever the highest power (polymap.c:6199).
-    let mut work: Vec<Vec<f64>> = tables
-        .max_pows
-        .iter()
-        .map(|&m| vec![0.0; m.max(1) + 1])
-        .collect();
-    let bad_coeff = tables.terms.iter().any(|t| t.coeff == BAD_VALUE);
     let pin = pts.axis_slices();
     let pout = out.axis_list_mut();
-    let mut inp = vec![0.0; pin.len()];
     // Below this many points the per-point loop is faster: the blocked
     // loop's buffers cost more than its vectorized arithmetic saves. Both
     // give the same results.
     const BLOCKED_MIN: usize = 16;
-    if basis.is_monomial() && !bad_coeff && pts.npoint() >= BLOCKED_MIN {
-        let mut eval = |i: usize, pout: &mut [&mut [f64]]| {
-            eval_point(
-                basis, forward, tables, bad_coeff, pin, pout, &mut work, &mut inp, i, bad,
-            );
-        };
-        poly_transform_blocked(tables, pin, pout, pts.npoint(), bad, &mut eval);
+    if pts.npoint() >= BLOCKED_MIN {
+        poly_transform_blocked(basis, forward, tables, pin, pout, pts.npoint(), bad);
+        return;
+    }
+    // C allocates at least two values per axis, since ChebyMap stores the
+    // first-degree value whatever the highest power (polymap.c:6199).
+    let stride = tables.max_pows.iter().fold(1, |m, &p| m.max(p)) + 1;
+    // The input values of the point and its powers. A buffer on the stack
+    // holds them for most PolyMaps, since an allocation takes longer than
+    // evaluating one point.
+    let mut small = [0.0; 32];
+    let mut large;
+    let nvalue = pin.len() * (1 + stride);
+    let values = if nvalue <= small.len() {
+        &mut small[..nvalue]
     } else {
-        for i in 0..pts.npoint() {
-            eval_point(
-                basis, forward, tables, bad_coeff, pin, pout, &mut work, &mut inp, i, bad,
-            );
-        }
+        large = vec![0.0; nvalue];
+        &mut large[..]
+    };
+    let (inp, work) = values.split_at_mut(pin.len());
+    let bad_coeff = tables.terms.iter().any(|t| t.coeff == BAD_VALUE);
+    for i in 0..pts.npoint() {
+        eval_point(
+            basis, forward, tables, bad_coeff, pin, pout, work, stride, inp, i, bad,
+        );
     }
 }
 
@@ -1306,7 +1258,8 @@ fn eval_point<P: PolyPowers + ?Sized>(
     bad_coeff: bool,
     pin: &[&[f64]],
     pout: &mut [&mut [f64]],
-    work: &mut [Vec<f64>],
+    work: &mut [f64],
+    stride: usize,
     inp: &mut [f64],
     i: usize,
     bad: f64,
@@ -1314,13 +1267,14 @@ fn eval_point<P: PolyPowers + ?Sized>(
     for (v, axis) in inp.iter_mut().zip(pin) {
         *v = axis[i];
     }
-    let all_good = basis.poly_powers(work, tables.max_pows, inp, forward);
+    let all_good = basis.poly_powers(work, stride, tables.max_pows, inp, forward);
     if all_good && !bad_coeff {
         // No term can be bad, so this is the loop below without its checks.
         for (out_idx, term_indices) in tables.by_output.iter().enumerate() {
             let mut outval = 0.0;
             for &idx in term_indices {
-                outval += eval_term_with_table(&tables.terms[idx], work);
+                let term = &tables.terms[idx];
+                outval += eval_term(term, work.chunks_exact(stride));
             }
             pout[out_idx][i] = if outval.is_nan() { bad } else { outval };
         }
@@ -1337,7 +1291,7 @@ fn eval_point<P: PolyPowers + ?Sized>(
             }
             for (axis, &pow) in term.powers.iter().enumerate() {
                 if pow > 0 {
-                    let xp = work[axis][pow];
+                    let xp = work[axis * stride + pow];
                     if xp == BAD_VALUE {
                         outval = BAD_VALUE;
                         break 'terms;
@@ -1355,99 +1309,146 @@ fn eval_point<P: PolyPowers + ?Sized>(
     }
 }
 
-/// [`poly_transform`] for plain powers and good coefficients, over blocks of
-/// points with the point loop innermost: each input's powers for the block,
-/// then each output's terms, one term at a time across the block. This is
-/// the loop order of `TransformLoopSIMD` in Starlink/ast pull request 51; it
-/// lets the compiler vectorize across points.
+/// [`poly_transform`] over blocks of points with the point loop innermost:
+/// each input's powers for the block, then each output's terms, one term at a
+/// time across the block. The compiler can then vectorize across points.
 ///
-/// Each point's arithmetic is [`eval_point`]'s fast path in the same order
-/// (the term is the coefficient times each power above zero in axis order,
-/// and the terms are added to 0.0 in order; the fast path's multiplications
-/// by a zero power's 1.0 change nothing), so the results are identical. A
-/// point with a bad input is then evaluated again by `eval`, which applies
-/// C's per-term checks; so, unlike the pull request, an output that uses no
-/// power of a bad input stays good, as in C.
-// Kept out of line, with `eval_point` inlined into the loop that calls it:
-// otherwise the per-point loop, which small point counts use, is about 15%
-// slower.
+/// Each point's arithmetic is [`eval_point`]'s in the same order: a term is
+/// the coefficient times each power above zero in axis order, and the terms
+/// are added to 0.0 in order. A bad coefficient is NaN here, as a bad power
+/// is, so a NaN sum is one that [`eval_point`] finds to be bad or NaN, and
+/// the results are identical.
+// The loop order is that of C's `TransformLoopBlocked` (polymap.c). It is
+// kept out of line because the per-point loop, which small point counts use,
+// is about 15% slower when both are inlined into the caller.
 #[inline(never)]
-fn poly_transform_blocked(
+fn poly_transform_blocked<P: PolyPowers + ?Sized>(
+    basis: &P,
+    forward: bool,
     tables: &TermTables<'_>,
     pin: &[&[f64]],
     pout: &mut [&mut [f64]],
     npoint: usize,
     bad: f64,
-    eval: &mut dyn FnMut(usize, &mut [&mut [f64]]),
 ) {
     const BLOCK: usize = 256;
-    let blen = BLOCK.min(npoint);
-    // The rows of powers, axis by axis: row `first[axis] + p` holds the
-    // block's values of that axis to the power `p`.
+    let stride = BLOCK.min(npoint);
+    // The first row of each axis, whose values are all 1.
     let first: Vec<usize> = tables
         .max_pows
         .iter()
         .scan(0, |next, &m| {
             let f = *next;
-            *next += m + 1;
+            *next += power_rows(m);
             Some(f)
         })
         .collect();
-    let nrows = tables.max_pows.iter().map(|&m| m + 1).sum::<usize>();
-    let mut powers = vec![0.0; nrows * blen];
-    let mut acc = vec![0.0; blen];
-    let mut term = vec![0.0; blen];
-    for lo in (0..npoint).step_by(BLOCK) {
-        let len = BLOCK.min(npoint - lo);
-        for ((axis, &first), &mp) in pin.iter().zip(&first).zip(tables.max_pows) {
-            let x = &axis[lo..lo + len];
-            let rows = &mut powers[first * blen..(first + mp + 1) * blen];
-            rows[..len].fill(1.0);
-            for p in 1..=mp {
-                let (done, rest) = rows.split_at_mut(p * blen);
-                let prev = &done[(p - 1) * blen..][..len];
-                for ((v, &w), &xv) in rest[..len].iter_mut().zip(prev).zip(x) {
-                    *v = w * xv;
-                }
-            }
-        }
-        for (out_idx, term_indices) in tables.by_output.iter().enumerate() {
+    let nrows: usize = tables.max_pows.iter().map(|&m| power_rows(m)).sum();
+    let mut rows = vec![0.0; nrows * stride];
+    for &row in &first {
+        rows[row * stride..][..stride].fill(1.0);
+    }
+    let mut acc = vec![0.0; stride];
+    let mut term = vec![0.0; stride];
+    for start in (0..npoint).step_by(BLOCK) {
+        let len = BLOCK.min(npoint - start);
+        basis.poly_powers_block(
+            &mut PowerBlock {
+                rows: &mut rows,
+                stride,
+                max_pows: tables.max_pows,
+                input: pin,
+                start,
+                len,
+            },
+            forward,
+        );
+        for (out, term_indices) in pout.iter_mut().zip(tables.by_output) {
             let acc = &mut acc[..len];
             acc.fill(0.0);
             for &idx in term_indices {
                 let t = &tables.terms[idx];
-                let term = &mut term[..len];
-                term.fill(t.coeff);
-                for ((&first, &pow), _) in first.iter().zip(&t.powers).zip(pin) {
-                    if pow > 0 {
-                        let row = &powers[(first + pow) * blen..][..len];
-                        for (v, &w) in term.iter_mut().zip(row) {
-                            *v *= w;
-                        }
-                    }
-                }
-                for (a, &v) in acc.iter_mut().zip(term.iter()) {
-                    *a += v;
-                }
+                let coeff = if t.coeff == BAD_VALUE {
+                    f64::NAN
+                } else {
+                    t.coeff
+                };
+                let mut factors = first
+                    .iter()
+                    .zip(&t.powers)
+                    .filter(|&(_, &pow)| pow > 0)
+                    .map(|(&first, &pow)| &rows[(first + pow) * stride..][..len]);
+                add_term(acc, coeff, &mut factors, &mut term[..len]);
             }
-            for (o, &a) in pout[out_idx][lo..lo + len].iter_mut().zip(acc.iter()) {
+            for (o, &a) in out[start..start + len].iter_mut().zip(acc.iter()) {
                 *o = if a.is_nan() { bad } else { a };
             }
         }
-        for i in lo..lo + len {
-            if pin.iter().any(|axis| axis[i] == BAD_VALUE) {
-                eval(i, pout);
-            }
+    }
+}
+
+/// Add `coeff` times the product of `factors`, multiplied in order, to `acc`,
+/// point by point. `term` is work space. Up to three factors take one pass
+/// over the points.
+#[inline(always)]
+fn add_term<'a>(
+    acc: &mut [f64],
+    coeff: f64,
+    factors: &mut impl Iterator<Item = &'a [f64]>,
+    term: &mut [f64],
+) {
+    let Some(f1) = factors.next() else {
+        for a in acc {
+            *a += coeff;
         }
+        return;
+    };
+    let Some(f2) = factors.next() else {
+        for (a, &v1) in acc.iter_mut().zip(f1) {
+            *a += coeff * v1;
+        }
+        return;
+    };
+    let Some(f3) = factors.next() else {
+        for ((a, &v1), &v2) in acc.iter_mut().zip(f1).zip(f2) {
+            *a += coeff * v1 * v2;
+        }
+        return;
+    };
+    let Some(mut next) = factors.next() else {
+        for (((a, &v1), &v2), &v3) in acc.iter_mut().zip(f1).zip(f2).zip(f3) {
+            *a += coeff * v1 * v2 * v3;
+        }
+        return;
+    };
+    for (((t, &v1), &v2), &v3) in term.iter_mut().zip(f1).zip(f2).zip(f3) {
+        *t = coeff * v1 * v2 * v3;
+    }
+    loop {
+        for (t, &v) in term.iter_mut().zip(next) {
+            *t *= v;
+        }
+        match factors.next() {
+            Some(f) => next = f,
+            None => break,
+        }
+    }
+    for (a, &t) in acc.iter_mut().zip(term.iter()) {
+        *a += t;
     }
 }
 
 /// Fill `work` with the powers of each input value (polymap.c `PolyPowers`):
 /// a bad input has bad powers above zero. Returns whether every power is
 /// good.
-pub(crate) fn monomial_powers(work: &mut [Vec<f64>], max_pows: &[usize], input: &[f64]) -> bool {
+pub(crate) fn monomial_powers(
+    work: &mut [f64],
+    stride: usize,
+    max_pows: &[usize],
+    input: &[f64],
+) -> bool {
     let mut all_good = true;
-    for (axis, pwork) in work.iter_mut().enumerate() {
+    for (axis, pwork) in work.chunks_exact_mut(stride).enumerate() {
         pwork[0] = 1.0;
         let x = input[axis];
         let mp = max_pows[axis];
@@ -1461,6 +1462,14 @@ pub(crate) fn monomial_powers(work: &mut [Vec<f64>], max_pows: &[usize], input: 
         }
     }
     all_good
+}
+
+/// [`monomial_powers`] for a block of points, a bad input's powers being NaN.
+pub(crate) fn monomial_powers_block(block: &mut PowerBlock<'_>) {
+    block.fill(
+        |_, x| if x == BAD_VALUE { f64::NAN } else { x },
+        |x, prev, _| prev * x,
+    );
 }
 
 impl PolyFit for PolyMap {
@@ -1496,16 +1505,17 @@ impl PolyFit for PolyMap {
 impl PolyPowers for PolyMap {
     fn poly_powers(
         &self,
-        work: &mut [Vec<f64>],
+        work: &mut [f64],
+        stride: usize,
         max_pows: &[usize],
         input: &[f64],
         _forward: bool,
     ) -> bool {
-        monomial_powers(work, max_pows, input)
+        monomial_powers(work, stride, max_pows, input)
     }
 
-    fn is_monomial(&self) -> bool {
-        true
+    fn poly_powers_block(&self, block: &mut PowerBlock<'_>, _forward: bool) {
+        monomial_powers_block(block);
     }
 }
 
@@ -1530,16 +1540,16 @@ fn fill_power_table(input: &[f64], max_pows: &[usize], power_table: &mut [Vec<f6
     }
 }
 
-/// Evaluate a single term using the pre-filled power table.
+/// Evaluate a single term using the powers of each input in turn.
 ///
 /// C skips an input whose power is zero (polymap.c:6279). This multiplies by
 /// its table entry, which is always exactly 1, so the product is unchanged
 /// and the loop has no branch; that makes PolyMap's forward transformation
 /// about a quarter faster.
 #[inline]
-fn eval_term_with_table(term: &PolyTerm, power_table: &[Vec<f64>]) -> f64 {
+fn eval_term<'a>(term: &PolyTerm, power_table: impl Iterator<Item = &'a [f64]>) -> f64 {
     let mut prod = term.coeff;
-    for (table, &pow) in power_table.iter().zip(&term.powers) {
+    for (table, &pow) in power_table.zip(&term.powers) {
         prod *= table[pow];
     }
     prod
@@ -1562,7 +1572,7 @@ fn eval_poly(terms: &[PolyTerm], n_in: usize, n_out: usize, input: &[f64]) -> Ve
 
     let mut output = vec![0.0; n_out];
     for term in terms {
-        output[term.out_axis - 1] += eval_term_with_table(term, &power_table);
+        output[term.out_axis - 1] += eval_term(term, power_table.iter().map(Vec::as_slice));
     }
     output
 }
@@ -1611,49 +1621,120 @@ fn eval_poly_into(
         for (out_idx, term_indices) in terms_by_output.iter().enumerate() {
             let mut sum = 0.0;
             for &idx in term_indices {
-                sum += eval_term_with_table(&terms[idx], &power_table);
+                sum += eval_term(&terms[idx], power_table.iter().map(Vec::as_slice));
             }
             outp[out_idx] = sum;
         }
     }
 }
 
-/// Compute Jacobian polynomial terms from a set of forward terms.
+/// Take one Newton-Raphson step at each point not yet flagged as resolved,
+/// flag each point that it resolves, and return the number of those.
 ///
-/// Returns `Vec<Vec<PolyTerm>>` indexed by input axis `j` (0-based).
-/// Each inner `Vec<PolyTerm>` contains terms representing
-/// `d(forward_i)/d(x_j)` for all output axes `i`.
-fn compute_jacobian_terms_from(forward: &[PolyTerm], nin: usize) -> Vec<Vec<PolyTerm>> {
-    let mut jac_terms = Vec::with_capacity(nin);
-    for j in 0..nin {
-        let mut col_terms = Vec::new();
-        for term in forward {
-            let pj = term.powers[j];
-            if pj == 0 {
-                continue;
+/// `n` is the number of axes. `slopes` holds the derivative of each output
+/// with respect to each input, an output at a time, `offsets` the distance of
+/// each output from its target, and `guesses` the current inputs. A singular
+/// Jacobian, or a bad value in it or in the offset, makes the point bad. A
+/// point has converged when `|dx|^2 <= maxerr |x|^2`.
+#[inline(always)]
+fn newton_step(
+    n: usize,
+    slopes: &[&[f64]],
+    offsets: &[&[f64]],
+    guesses: &mut [&mut [f64]],
+    maxerr: f64,
+    flags: &mut [bool],
+) -> usize {
+    let slopes = &slopes[..n * n];
+    let offsets = &offsets[..n];
+    let guesses = &mut guesses[..n];
+    let mut mat = vec![0.0; n * n];
+    let mut vec = vec![0.0; n];
+    let (mat, vec) = (&mut mat[..n * n], &mut vec[..n]);
+    let mut resolved = 0;
+    for (ip, flag) in flags.iter_mut().enumerate() {
+        if *flag {
+            continue;
+        }
+        let mut good = true;
+        for (m, slope) in mat.iter_mut().zip(slopes) {
+            *m = slope[ip];
+            good &= *m != BAD_VALUE;
+        }
+        for (v, offset) in vec.iter_mut().zip(offsets) {
+            *v = offset[ip];
+            good &= *v != BAD_VALUE;
+        }
+        if !(good && mtr_solve_vec(n, mat, vec)) {
+            for guess in &mut *guesses {
+                guess[ip] = BAD_VALUE;
             }
-            let new_coeff = term.coeff * (pj as f64);
-            let mut new_powers = term.powers.clone();
-            new_powers[j] = pj - 1;
-            col_terms.push(PolyTerm {
-                coeff: new_coeff,
-                powers: new_powers,
-                out_axis: term.out_axis,
-            });
+            *flag = true;
+            resolved += 1;
+            continue;
         }
-        // A column with no terms is a zero derivative, not an undefined
-        // transformation: one zero coefficient for the first output gives
-        // the PolyMap a forward transformation (polymap.c GetJacobian).
-        if col_terms.is_empty() {
-            col_terms.push(PolyTerm {
-                coeff: 0.0,
-                powers: vec![0; nin],
-                out_axis: 1,
-            });
+        let mut vlensq = 0.0;
+        let mut xlensq = 0.0;
+        for (guess, &v) in guesses.iter_mut().zip(&*vec) {
+            let xx = guess[ip] + v;
+            guess[ip] = xx;
+            xlensq += xx * xx;
+            vlensq += v * v;
         }
-        jac_terms.push(col_terms);
+        if vlensq <= maxerr * xlensq {
+            *flag = true;
+            resolved += 1;
+        }
     }
-    jac_terms
+    resolved
+}
+
+/// The terms of a polynomial and the indices that evaluate them.
+#[derive(Debug, Clone)]
+struct IndexedTerms {
+    terms: Vec<PolyTerm>,
+    by_output: Vec<Vec<usize>>,
+    max_pows: Vec<usize>,
+}
+
+impl IndexedTerms {
+    fn tables(&self) -> TermTables<'_> {
+        TermTables {
+            terms: &self.terms,
+            by_output: &self.by_output,
+            max_pows: &self.max_pows,
+        }
+    }
+}
+
+/// The polynomial with the terms `forward`, which has as many outputs as its
+/// `ncoord` inputs, and its derivatives, as one polynomial: the outputs of the
+/// first, then for each of them its derivative with respect to each input.
+///
+/// An output that does not depend on an input has no terms for that
+/// derivative, which is then zero.
+// C holds the derivatives as a PolyMap for each input (polymap.c
+// `GetJacobian`) and transforms the guesses with each, which forms the same
+// powers every time. A derivative has no power above the polynomial's own, so
+// evaluating them together forms the powers once.
+fn with_derivatives(forward: &[PolyTerm], ncoord: usize) -> IndexedTerms {
+    let mut terms = forward.to_vec();
+    for axis in 0..ncoord {
+        for term in forward.iter().filter(|term| term.powers[axis] > 0) {
+            let mut powers = term.powers.clone();
+            powers[axis] -= 1;
+            terms.push(PolyTerm {
+                coeff: term.coeff * (term.powers[axis] as f64),
+                powers,
+                out_axis: ncoord * term.out_axis + axis + 1,
+            });
+        }
+    }
+    IndexedTerms {
+        by_output: compute_terms_by_output(&terms, ncoord * (ncoord + 1)),
+        max_pows: compute_max_powers(&terms, ncoord),
+        terms,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1828,20 +1909,6 @@ impl Mapping for PolyMap {
         let fwd = self.effective_forward(forward);
 
         if fwd {
-            // Try the cross-lane SIMD forward path when the `simd-eval`
-            // feature is built. It handles its own preconditions (shape,
-            // npoint threshold) and returns `Fell` when ineligible, in which
-            // case we drop through to the scalar path. The SIMD path
-            // produces the same polynomial value with the same BAD-value
-            // semantics; only timing differs.
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.forward_simd_2d_into(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
-
             if let Some(tables) = self.term_tables(true) {
                 poly_transform(self, true, &tables, &pts, &mut out, BAD_VALUE);
             }
@@ -1851,19 +1918,6 @@ impl Mapping for PolyMap {
             // coefficients are typically only an approximation of the true
             // inverse (the FITS-SIP convention).
             if self.iter_inverse() {
-                // Try the cross-lane SIMD NR path when the `simd-eval` feature
-                // is built. It handles its own preconditions (shape, npoint
-                // threshold) and returns `Fell` when ineligible, in which case
-                // we drop through to the scalar NR. The SIMD path computes the
-                // same NR fixed point with the same niter/tol, so behavior is
-                // identical when it runs — only timing differs.
-                #[cfg(feature = "simd-eval")]
-                {
-                    use super::polymap_simd::SimdPath;
-                    if self.inverse_simd_2d_into(&pts, &mut out)? == SimdPath::Took {
-                        return Ok(());
-                    }
-                }
                 let target = PointSet::from_points(&pts);
                 let mut result = PointSet::zeros(target.npoint(), self.nin);
                 self.newton_raphson_inverse(&target, &mut result)?;
@@ -1879,19 +1933,9 @@ impl Mapping for PolyMap {
         Ok(())
     }
 
-    /// NaN-as-bad fast path for [`PolyMap`].
-    ///
-    /// Three sub-cases, mirroring `transform_into`:
-    ///
-    /// 1. **Forward polynomial eval.** Tries SIMD when the `simd-eval` feature
-    ///    is built (already NaN-correct end-to-end); otherwise runs the scalar
-    ///    power-table loop with the per-point `point_has_bad` check dropped —
-    ///    NaN inputs produce NaN outputs through the arithmetic.
-    /// 2. **Explicit inverse polynomial.** Same shape as forward — drop the
-    ///    `point_has_bad` check, NaN propagates.
-    /// 3. **Iterative NR inverse.** SIMD path is NaN-correct.
-    ///    The scalar fallback marks bad values with `BAD_VALUE`, so NaN inputs are translated to `BAD_VALUE` before it and bad outputs to NaN after it.
-    // The scalar fallback is `newton_raphson_inverse`.
+    /// The transformations of [`transform_into`](Mapping::transform_into) with
+    /// NaN for a bad value. The iterative inverse marks bad values with
+    /// `BAD_VALUE`, so its inputs and outputs are converted.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
@@ -1902,33 +1946,14 @@ impl Mapping for PolyMap {
         let fwd = self.effective_forward(forward);
 
         if fwd {
-            // Use the protocol-internal SIMD variant: NaN stays inside the
-            // pipeline, public-API NaN → BAD post-pass is skipped (the
-            // pipeline-level boundary does it once at the end).
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.forward_simd_2d_into_nan(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
             if let Some(tables) = self.term_tables(true) {
                 poly_transform(self, true, &tables, &pts, &mut out, f64::NAN);
             }
         } else if self.iter_inverse() {
             // The iterative inverse takes priority over any supplied inverse
-            // coefficients (polymap.c:6092).
-            // Protocol-internal SIMD variant — see forward branch comment.
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.inverse_simd_2d_into_nan(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
-            // Fallback: the scalar iterative inverse works in C's bad values,
-            // so NaN inputs become BAD_VALUE on the way in and bad outputs
-            // NaN on the way out.
+            // coefficients (polymap.c:6092). It works in C's bad values, so
+            // NaN inputs become BAD_VALUE on the way in and bad outputs NaN
+            // on the way out.
             let mut bad_in = PointSet::from_points(&pts);
             {
                 let mut view = bad_in.view_mut();
@@ -2357,18 +2382,7 @@ impl Serializable for PolyMap {
 
         // Build directly rather than using `new()` to avoid re-validation
         // of terms that may include BAD_VALUE sentinel coefficients from the
-        // serialized format. The Jacobian cache is needed whenever the
-        // effective IterInverse (explicit or default) is on.
-        let iter_effective = iter_inv.unwrap_or_else(|| {
-            inverse
-                .as_ref()
-                .is_none_or(|v: &Vec<PolyTerm>| v.is_empty())
-        });
-        let jacobian_terms = if iter_effective && nin == nout {
-            Some(compute_jacobian_terms_from(&forward, nin))
-        } else {
-            None
-        };
+        // serialized format.
         let forward_by_output = compute_terms_by_output(&forward, nout);
         let forward_max_pows = compute_max_powers(&forward, nin);
         let (inverse_by_output, inverse_max_pows) = if let Some(ref inv) = inverse {
@@ -2393,7 +2407,7 @@ impl Serializable for PolyMap {
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
-            jacobian_terms,
+            newton: Default::default(),
             lintrunc: Default::default(),
             forward_by_output,
             forward_max_pows,

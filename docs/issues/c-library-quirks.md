@@ -54,8 +54,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [SkyAxis formats an infinite value as `inf:00:00.1`](#skyaxis-formats-an-infinite-value-as-inf00001)
 - [A PointList's `Transform` moves its shared uncertainty Region twice per list point](#a-pointlists-transform-moves-its-shared-uncertainty-region-twice-per-list-point)
 - [SelectorMap's `Transform` negates and re-closes each selector Region in place](#selectormaps-transform-negates-and-re-closes-each-selector-region-in-place)
-- [PolyMap's `Transform` branches on every power of every term](#polymaps-transform-branches-on-every-power-of-every-term)
-- [MatrixMap's full-matrix `Transform` loops over points outermost and branches on every value](#matrixmaps-full-matrix-transform-loops-over-points-outermost-and-branches-on-every-value)
 - [A LutMap returns a stale result after its LutInterp changes](#a-lutmap-returns-a-stale-result-after-its-lutinterp-changes)
 - [LutMap's inverse interleaves each point's bisection with the rest of its work](#lutmaps-inverse-interleaves-each-points-bisection-with-the-rest-of-its-work)
 - [SplineMap's `Dbvalu` loops to the spline order at run time](#splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
@@ -251,6 +249,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ### [Resolved upstream](#resolved-upstream)
 
+- [RESOLVED (upstream 95bf7506, 416341f7 and fbee8950): PolyMap's `Transform` branches on every power of every term](#resolved-upstream-95bf7506-416341f7-and-fbee8950-polymaps-transform-branches-on-every-power-of-every-term)
+- [RESOLVED (upstream 95ee75cf): MatrixMap's full-matrix `Transform` loops over points outermost and branches on every value](#resolved-upstream-95ee75cf-matrixmaps-full-matrix-transform-loops-over-points-outermost-and-branches-on-every-value)
 - [RESOLVED (upstream 8abdf2d5): `CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and column](#resolved-upstream-8abdf2d5-compressmatrix-recomputes-sqrt-dbl_epsilon--for-every-row-and-column)
 - [RESOLVED (upstream e8880df5): `IsMapLinear` takes an infinite output range to have zero width](#resolved-upstream-e8880df5-ismaplinear-takes-an-infinite-output-range-to-have-zero-width)
 - [RESOLVED (upstream e256cf92): A PolyMap's iterative inverse gives minus infinity for a bad target](#resolved-upstream-e256cf92-a-polymaps-iterative-inverse-gives-minus-infinity-for-a-bad-target)
@@ -792,51 +792,6 @@ The call-count parity test licenses the extra `sqrt` calls it causes for every S
 
 The port transforms a negated copy whose cache persists between calls.
 A C speed-up: keep a negated copy of each selector Region alongside the original.
-
-### PolyMap's `Transform` branches on every power of every term
-
-C location: `polymap.c` `Transform`, the term loop (`if( pow > 0 )` at line 6279 and the `xp == AST__BAD` test after it), with `PolyPowers` (polymap.c:4743) and ChebyMap's override (chebymap.c:1068).
-
-For each term C multiplies the coefficient by each input's power, skipping an input whose power is zero and testing every factor for `AST__BAD`.
-Both branches sit in the innermost loop, so a compiler cannot turn the term product into straight-line arithmetic.
-Neither is needed for the result.
-`PolyPowers` and ChebyMap's `PolyPowers` both set `work[ coord ][ 0 ]` to exactly 1.0, so multiplying by it leaves the term unchanged, bit for bit.
-And a factor can only be `AST__BAD` when that point's input is bad, which `PolyPowers` already knows.
-
-Consequence: a performance cost only; the result is the same.
-
-The port does both, and gives bit-identical output on every corpus transform (`ast-bench bits`):
-`eval_term_with_table` in `crates/starlink-ast/src/mappings/polymap.rs` multiplies by every power without a branch, and `poly_transform` uses that unchecked loop for a point whose powers are all good and whose coefficients are all good, keeping C's checked loop for the rest.
-In the port, dropping the zero-power branch alone took a 2-D degree-5 PolyMap's forward transform from 53 to 38 ns per point at 1 000 000 points, on macOS aarch64, where C takes 58.
-That is the port's measurement; the gain in C has not been measured.
-A C speed-up: drop the `pow > 0` test, and have `PolyPowers` return whether every power is good so that `Transform` can skip the `AST__BAD` tests for that point.
-[Starlink/ast pull request 51](https://github.com/Starlink/ast/pull/51) evaluates each term over a block of points with the point loop innermost, but only in its opt-in SIMD build (`TransformLoopSIMD`, compiled only with `AST_HAVE_SIMD` and `-ffast-math`); its default `TransformLoopScalar` keeps the loop above.
-That reordering keeps C's operations in C's order (powers by repeated multiplication from 1.0, each term's product in input order, the terms summed in coefficient order from 0.0), so on its own it needs no `-ffast-math` and gives C's results in the default build.
-The port makes it (`poly_transform_blocked` in `crates/starlink-ast/src/mappings/polymap.rs`, for 16 points or more and good coefficients) and gives bit-identical output on every corpus transform and on all 33 million values of `ast-bench roman`'s PolyMaps; it took the pull request's degree-5 PolyMap from 43 to 155 million points per second and its degree-1 PolyMap from 76 to 272, where C takes 30 and 55, on macOS aarch64.
-The port evaluates a point with a bad input again with C's per-term checks, which keeps C's rule below.
-The pull request's version also differs from C in two ways besides rounding: it skips zero coefficients, where C adds `0 * term` (which matters only for the sign of a zero result, or when a term overflows to infinity), and its bad-value fix-up makes every output bad when any input is `AST__BAD`, where C makes an output bad only when one of its terms uses that input with a non-zero power; a PolyMap whose second output depends only on its second input keeps a good second output in C when the first input is bad.
-ChebyMap shares the loop, so it gains too, and FITS-WCS SIP and TPN distortions are PolyMaps.
-
-### MatrixMap's full-matrix `Transform` loops over points outermost and branches on every value
-
-C location: `matrixmap.c` `Transform`, the `map->form == FULL` branch (from line 5177).
-
-For each point, then each output, then each input, C tests the input value and the matrix element for `AST__BAD` and leaves the inner loop at the first bad pair.
-The early exit and the point-outermost order keep the compiler from vectorizing the loop, though the input and output are already one array per axis.
-
-Consequence: a performance cost only; the result is the same.
-
-The port (`apply_matrix` and `full_row_fixed` in `crates/starlink-ast/src/mappings/matrix.rs`) loops over outputs, then points, and gives bit-identical output on every corpus transform.
-A row with a bad matrix element is filled with `AST__BAD` once.
-For each point, a bad input adds 0.0 to the sum and sets a bad flag only when its matrix element is non-zero, so the zero-element rule still holds, and both steps are selects, not branches.
-For up to four inputs each row's sum is unrolled.
-The port's 3x3 full MatrixMap (the direction-cosine case) takes 3.3 ns per point at 1 000 000 points, where C takes 11.5, on macOS aarch64.
-The port's own earlier per-point version, with a branch that set a flag, took 6.8, which is the part of that gap a change of loop shape explains; the gain in C has not been measured.
-A C speed-up: loop over outputs outside points, and replace the early exit with a bad flag and a conditional add.
-[Starlink/ast pull request 51](https://github.com/Starlink/ast/pull/51) makes this change, with the point loop innermost, but only in its opt-in SIMD build (`TransformLoopSIMD`, compiled only with `AST_HAVE_SIMD` and `-ffast-math`); its default `TransformLoopScalar` keeps the loop above.
-The reordering itself needs neither: each output is still summed from 0.0 over the inputs in C's order, and the port's kernel, which does exactly this, gives C's bits on every corpus transform, so it can go into the default build.
-The pull request's version keeps C's bad-value rules (its fix-up leaves an output alone where the matrix element is zero), but differs from C's results in two ways that are not the reordering: its fused multiply-adds (`VFMADD`) round differently, and it starts each sum from the first contributing term rather than adding it to 0.0, which matters only for the sign of a zero.
-Only the pull request's vector `atan2`, `sin` and `cos` (SphMap) truly need `-ffast-math`.
 
 ### A LutMap returns a stale result after its LutInterp changes
 
@@ -3748,6 +3703,30 @@ The port refuses, with `AST__BDFTS` "... holds 'é' (U+00E9), but a FITS header 
 Each entry names the commit that fixed it.
 Where the port mirrored the defect, the entry also records the inversion, because a mirror of a fixed bug is a bug.
 
+### RESOLVED (upstream 95bf7506, 416341f7 and fbee8950): PolyMap's `Transform` branches on every power of every term
+
+For each point and term, `polymap.c` `Transform` multiplied the coefficient by each input's power, skipping an input whose power is zero and testing every factor for `AST__BAD`.
+Both branches sat in the innermost loop, so the compiler could not vectorize it, and neither is needed for the result.
+A performance cost only.
+
+Fixed upstream in Starlink/ast pull requests 121 (PolyMap) and 128 (ChebyMap): 16 points or more are evaluated in blocks with the point loop innermost, the powers of a block coming from the protected method `astPolyPowersBlock`, and the per-point loop that fewer points use makes no tests for a point whose powers are all good.
+The results are the same bit for bit.
+
+**Rust behavior:** the port has the same two loops (`poly_transform` in `crates/starlink-ast/src/mappings/polymap.rs`) and the same method for each class (`PolyPowers::poly_powers_block`).
+C flags a point with a bad input, or one outside a ChebyMap's box, and evaluates it again by itself; the port makes its powers NaN, which reaches only the outputs that use them, so no point is evaluated twice.
+
+### RESOLVED (upstream 95ee75cf): MatrixMap's full-matrix `Transform` loops over points outermost and branches on every value
+
+For each point, then each output, then each input, `matrixmap.c` `Transform` tested the input value and the matrix element for `AST__BAD` and left the inner loop at the first bad pair, which kept the compiler from vectorizing the loop.
+A performance cost only.
+
+Fixed upstream in Starlink/ast pull request 121: 16 points or more are transformed in blocks with the point loop innermost, after one test of whether the block holds a bad value.
+The results are the same bit for bit.
+
+**Rust behavior:** the port does the same (`apply_matrix` and `full_rows` in `crates/starlink-ast/src/mappings/matrix.rs`), with a loop unrolled over the inputs for up to four of them.
+A bad input adds NaN to the sum, or 0.0 through a zero element, so the test for a NaN sum also finds a bad input.
+An infinite input through a zero element gives a bad output in the port and NaN in C.
+
 ### RESOLVED (upstream 8abdf2d5): `CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and column
 
 `matrixmap.c` `CompressMatrix` computed the factor by which it scales the largest element of each row and column once for every row and column of every MatrixMap.
@@ -4378,7 +4357,7 @@ The second `IsA` of a NATIVE Object is stored as `IsA%1%`, so an item after it w
 The C round-trip test `testchanroundtrip` found it in 19 of the FrameSet fixtures.
 
 Fixed on the reference branch `u/timj/yaml-corpus` in `9207be24`, not yet upstream: the previous key must start with the new key.
-`testyamlchan.c` `test_native_item_after_isa` pins it in C, and `testchanroundtrip` compares all 1072 Native fixtures.
+`testyamlchan.c` `test_native_item_after_isa` pins it in C, and `testchanroundtrip` compares every Native fixture.
 
 **Rust behavior (follows the fix):** `put_into_key_map` in `crates/starlink-ast/src/channel/yamlchan/tree.rs` requires the prefix; `yamlchan::tree::tests::a_key_continues_only_its_own_renamed_entry` pins it.
 

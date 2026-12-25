@@ -22,7 +22,6 @@ const MAPPING_HELPERS: &[&str] = &[
     "winmap_merge",
     "linear_approx",
     "map_box",
-    "polymap_simd",
     "quad_approx",
     "rate",
     "rebin",
