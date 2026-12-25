@@ -23,40 +23,52 @@ use super::perm::PermMap;
 use super::unit::UnitMap;
 use super::winmap::WinMap;
 
-/// Points per pass of the full-matrix kernel for more than four input axes.
-/// The size only tiles the loop; it cannot change any result.
-const BLOCK: usize = 64;
+/// Points per pass of the full-matrix kernel for up to four input axes, and
+/// for more, where a block of every input should fit in the cache. The sizes
+/// only tile the loop; they cannot change any result.
+const BLOCK_FEW: usize = 256;
+const BLOCK_MANY: usize = 64;
 
-/// One output axis of a full matrix with few input axes: `out[i]` is the
-/// sum over the inputs, in order, of coefficient times value, or BAD when an
-/// input with a non-zero coefficient is BAD (a BAD input through a zero
-/// coefficient is ignored) or the sum is NaN. An infinite input is a number,
-/// as in C: through a zero coefficient it makes the sum NaN, and so BAD,
-/// where C's sum is NaN. With the input axes known, each point's sum
-/// unrolls and the loop over points vectorizes. Adding 0.0 for a BAD input
-/// leaves the sum unchanged, since it is never -0.0.
+/// The fewest points for which testing a block for BAD inputs costs less than
+/// it saves. Below it each value has its own test, with the same results.
+const ORDINARY_MIN: usize = 64;
+
+/// One output axis of a full matrix with few input axes, for a block of
+/// points: `out[i]` is the sum over the inputs, in order, of coefficient
+/// times value, or BAD when an input with a non-zero coefficient is BAD (a
+/// BAD input through a zero coefficient is ignored) or the sum is NaN. An
+/// infinite input is a number, as in C: through a zero coefficient it makes
+/// the sum NaN, and so BAD, where C's sum is NaN. With the input axes known,
+/// each point's sum unrolls and the loop over points vectorizes.
+///
+/// `ordinary` says that every input is known not to be BAD, so that none needs a
+/// test. Otherwise a BAD input adds [`bad_product`] to the sum.
 ///
 /// It is a macro so that the input axes are a tuple of slices, each cut to
 /// the output length: the compiler can then drop every bounds check and
 /// vectorize. A generic function over an array of slices keeps the checks
-/// and runs about twice as slow. The BAD flag is built with `|` and `&`
-/// rather than a branch for the same reason: a branch that sets a flag
-/// stops the loop vectorizing.
+/// and runs about twice as slow.
 macro_rules! full_row_fixed {
-    ($coeffs:expr, $pin:expr, $out:expr, [$($c:tt),+]) => {{
+    ($coeffs:expr, $pin:expr, $out:expr, $ordinary:expr, [$($c:tt),+]) => {{
         let n = $out.len();
-        let coeffs = $coeffs;
+        let coeff = ($( $coeffs[$c], )+);
         let x = ($( &$pin[$c][..n], )+);
-        for (k, o) in $out.iter_mut().enumerate() {
-            let mut sum = 0.0;
-            let mut bad = false;
-            $(
-                let v = x.$c[k];
-                let v_bad = is_bad(v);
-                bad |= v_bad & (coeffs[$c] != 0.0);
-                sum += if v_bad { 0.0 } else { coeffs[$c] * v };
-            )+
-            *o = if bad | sum.is_nan() { BAD_VALUE } else { sum };
+        if $ordinary {
+            for (k, o) in $out.iter_mut().enumerate() {
+                let mut sum = 0.0;
+                $( sum += coeff.$c * x.$c[k]; )+
+                *o = if sum.is_nan() { BAD_VALUE } else { sum };
+            }
+        } else {
+            let bad = ($( bad_product(coeff.$c), )+);
+            for (k, o) in $out.iter_mut().enumerate() {
+                let mut sum = 0.0;
+                $(
+                    let v = x.$c[k];
+                    sum += if is_bad(v) { bad.$c } else { coeff.$c * v };
+                )+
+                *o = if sum.is_nan() { BAD_VALUE } else { sum };
+            }
         }
     }};
 }
@@ -970,27 +982,19 @@ impl MatrixMap {
                 }
             }
             MatrixForm::Full => {
-                let pin = pts.axis_slices();
-                // The rows are plain slices of the stored elements.
-                for (coeffs, o) in m.elems.chunks_exact(m.ncol).zip(out.axes_iter_mut()) {
-                    let o = &mut o[..n];
-                    // A BAD element makes its whole row BAD.
-                    if coeffs.iter().any(|&c| is_bad(c)) {
-                        o.fill(BAD_VALUE);
-                        continue;
-                    }
-                    // One to four inputs, which covers the matrices AST
-                    // builds (direction cosines, linear WCS), get an unrolled
-                    // loop. More inputs take a pass per input over a
-                    // cache-sized block, which costs more per call but works
-                    // for any count.
-                    match coeffs.len() {
-                        1 => full_row_fixed!(coeffs, pin, o, [0]),
-                        2 => full_row_fixed!(coeffs, pin, o, [0, 1]),
-                        3 => full_row_fixed!(coeffs, pin, o, [0, 1, 2]),
-                        4 => full_row_fixed!(coeffs, pin, o, [0, 1, 2, 3]),
-                        _ => full_row_blocked(coeffs, pin, o),
-                    }
+                if n < ORDINARY_MIN {
+                    full_rows(m, pts, out, false);
+                    return;
+                }
+                let block = if m.ncol <= 4 { BLOCK_FEW } else { BLOCK_MANY };
+                for start in (0..n).step_by(block) {
+                    let range = start..n.min(start + block);
+                    let pts = pts.points(range.clone());
+                    let ordinary = pts
+                        .axis_slices()
+                        .iter()
+                        .fold(true, |o, x| o & is_ordinary(x));
+                    full_rows(m, &pts, &mut out.points_mut(range), ordinary);
                 }
             }
         }
@@ -1007,49 +1011,67 @@ impl MatrixMap {
     }
 }
 
-/// `full_row_fixed` for any number of input axes, a block of points at a time:
-/// the output block holds the sums, then each input with a non-zero
-/// coefficient marks its BAD points, and a NaN sum is marked BAD.
-fn full_row_blocked(coeffs: &[f64], pin: &[&[f64]], out: &mut [f64]) {
-    let n = out.len();
-    for (start, sum) in (0..n).step_by(BLOCK).zip(out.chunks_mut(BLOCK)) {
-        let end = start + sum.len();
-        sum.fill(0.0);
-        // Selects rather than branches, so the loops vectorize. Adding 0.0
-        // leaves the sum unchanged, since it is never -0.0.
-        for (&coeff, x) in coeffs.iter().zip(pin) {
-            for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
-                *s += if is_bad(v) { 0.0 } else { coeff * v };
+/// Whether every value is a number smaller in size than the largest one, and
+/// so neither BAD nor NaN. Counting them, rather than returning at the first
+/// that is not, lets the loop vectorize.
+fn is_ordinary(values: &[f64]) -> bool {
+    let count: usize = values.iter().map(|v| usize::from(v.abs() < f64::MAX)).sum();
+    count == values.len()
+}
+
+/// What a BAD input adds to the sum for an output whose coefficient for that
+/// input is `coeff`: NaN, which the test for a NaN sum then finds, or, if the
+/// coefficient is zero, 0.0, which leaves the sum unchanged since it is never
+/// -0.0.
+fn bad_product(coeff: f64) -> f64 {
+    if coeff == 0.0 { 0.0 } else { f64::NAN }
+}
+
+/// Every output axis of the full matrix `m` for a block of points. `ordinary`
+/// says that every input is known not to be BAD, so that none needs a test.
+fn full_rows(m: StoredMatrix<'_>, pts: &Points<'_>, out: &mut PointsMut<'_>, ordinary: bool) {
+    let n = pts.npoint();
+    let pin = pts.axis_slices();
+    // The rows are plain slices of the stored elements.
+    for (coeffs, o) in m.elems.chunks_exact(m.ncol).zip(out.axes_iter_mut()) {
+        let o = &mut o[..n];
+        // A BAD element makes its whole row BAD.
+        if coeffs.iter().any(|&c| is_bad(c)) {
+            o.fill(BAD_VALUE);
+            continue;
+        }
+        // One to four inputs, which covers the matrices AST builds (direction
+        // cosines, linear WCS), get an unrolled loop. More inputs take a pass
+        // per input, which costs more per call but works for any count.
+        match coeffs.len() {
+            1 => full_row_fixed!(coeffs, pin, o, ordinary, [0]),
+            2 => full_row_fixed!(coeffs, pin, o, ordinary, [0, 1]),
+            3 => full_row_fixed!(coeffs, pin, o, ordinary, [0, 1, 2]),
+            4 => full_row_fixed!(coeffs, pin, o, ordinary, [0, 1, 2, 3]),
+            _ => full_row_passes(coeffs, pin, o, ordinary),
+        }
+    }
+}
+
+/// `full_row_fixed` for any number of input axes: the output block holds the
+/// sums while each input in turn is added.
+fn full_row_passes(coeffs: &[f64], pin: &[&[f64]], sum: &mut [f64], ordinary: bool) {
+    sum.fill(0.0);
+    for (&coeff, x) in coeffs.iter().zip(pin) {
+        if ordinary {
+            for (s, &v) in sum.iter_mut().zip(*x) {
+                *s += coeff * v;
+            }
+        } else {
+            // A select rather than a branch, so the loop vectorizes.
+            let bad = bad_product(coeff);
+            for (s, &v) in sum.iter_mut().zip(*x) {
+                *s += if is_bad(v) { bad } else { coeff * v };
             }
         }
-        // A NaN sum, which infinities make, is marked in the first masking
-        // pass, so it costs no pass of its own; with no non-zero
-        // coefficient there is no masking pass, and one is made for it.
-        let mut nan_marked = false;
-        for (&coeff, x) in coeffs.iter().zip(pin) {
-            if coeff == 0.0 {
-                continue;
-            }
-            if nan_marked {
-                for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
-                    *s = if is_bad(v) { BAD_VALUE } else { *s };
-                }
-            } else {
-                for (s, &v) in sum.iter_mut().zip(&x[start..end]) {
-                    *s = if is_bad(v) || s.is_nan() {
-                        BAD_VALUE
-                    } else {
-                        *s
-                    };
-                }
-                nan_marked = true;
-            }
-        }
-        if !nan_marked {
-            for s in sum.iter_mut() {
-                *s = if s.is_nan() { BAD_VALUE } else { *s };
-            }
-        }
+    }
+    for s in sum {
+        *s = if s.is_nan() { BAD_VALUE } else { *s };
     }
 }
 

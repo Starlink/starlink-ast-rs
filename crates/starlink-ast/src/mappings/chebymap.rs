@@ -44,7 +44,10 @@ use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 use super::cmpmap::{CmpMap, Composition};
 use super::helpers::ast_equal;
 use super::mtr_solve::mtr_solve_vec;
-use super::polymap::{PolyFit, PolyMap, PolyPowers, PolyTerm, monomial_powers, poly_transform};
+use super::polymap::{
+    PolyFit, PolyMap, PolyPowers, PolyTerm, PowerBlock, monomial_powers, monomial_powers_block,
+    poly_transform,
+};
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
 use super::{DynMapping, Mapping, MatrixMap, PermMap, ShiftMap};
@@ -176,6 +179,205 @@ struct DerivTerm {
     output: usize,
     powers: Vec<usize>,
     coeff: f64,
+}
+
+/// What one pass of the iterative inverse solves for each position, and what
+/// it records about them (chebymap.c `IterInverse`).
+///
+/// The slices over inputs are indexed by axis and those over positions by
+/// position; `scales` and `steps` hold every axis of one position together.
+struct NewtonSolver<'a> {
+    /// Whether this is the final pass, which only checks the last candidate.
+    last: bool,
+    tol: f64,
+    lbnd: &'a [f64],
+    ubnd: &'a [f64],
+    /// The half-width of the box on each input.
+    width: &'a [f64],
+    /// The bound on the variation of each output over the box.
+    outscale: &'a [f64],
+    /// The norm of each row of the Jacobian, for the positions in `stepping`.
+    scales: &'a mut [f64],
+    /// The step in each input over its half-width, likewise.
+    steps: &'a mut [f64],
+    /// The scaled residual, likewise.
+    norms: &'a mut [f64],
+    /// Whether each position is to search for an acceptable step.
+    stepping: &'a mut [bool],
+    /// Whether each position is resolved.
+    flags: &'a mut [bool],
+    /// Whether each position has been moved off a singular point.
+    nudged: &'a mut [bool],
+    /// The number of positions resolved.
+    nconv: &'a mut usize,
+    /// The number of positions whose forward value is out of date.
+    stale: &'a mut usize,
+}
+
+impl NewtonSolver<'_> {
+    /// For each position not yet resolved, invert `Dy = Jacobian.Dx` for the
+    /// offset `Dx` from the current guess to its required value.
+    ///
+    /// `n` is the number of axes. `slopes` holds the derivative of each output
+    /// with respect to each input, an output at a time, `offsets` the distance
+    /// of each output from its target, and `guesses` the current inputs.
+    #[inline(always)]
+    fn solve(
+        &mut self,
+        n: usize,
+        slopes: &[&[f64]],
+        offsets: &[&[f64]],
+        guesses: &mut [&mut [f64]],
+    ) {
+        let slopes = &slopes[..n * n];
+        let offsets = &offsets[..n];
+        let guesses = &mut guesses[..n];
+        let (lbnd, ubnd) = (&self.lbnd[..n], &self.ubnd[..n]);
+        let (width, outscale) = (&self.width[..n], &self.outscale[..n]);
+        let mut mat = vec![0.0; n * n];
+        let mut vec = vec![0.0; n];
+        let mut scale = vec![0.0; n];
+        let (mat, vec, scale) = (&mut mat[..n * n], &mut vec[..n], &mut scale[..n]);
+
+        for ipoint in 0..self.flags.len() {
+            if self.flags[ipoint] {
+                continue;
+            }
+            for (m, slope) in mat.iter_mut().zip(slopes) {
+                *m = slope[ipoint];
+            }
+            for (v, offset) in vec.iter_mut().zip(offsets) {
+                *v = offset[ipoint];
+            }
+
+            // Check the residual before the Jacobian: an exact solution is
+            // usable even at a singular point. BAD values must never reach
+            // the equation solver.
+            let mut sing = false;
+            let mut norm = 0.0;
+            let mut valid = true;
+            let mut exact = true;
+            for &v in &*vec {
+                if !is_good(v) {
+                    valid = false;
+                }
+                if v != 0.0 {
+                    exact = false;
+                }
+            }
+            if valid && exact {
+                self.flags[ipoint] = true;
+                *self.nconv += 1;
+                continue;
+            }
+
+            // Solve for dimensionless steps (dx divided by the input
+            // half-width). Scale each equation by its Jacobian row norm to
+            // avoid dependence on arbitrary input or output units in the
+            // singularity and residual tests. A row that is negligible
+            // against the bound on its output is singular for this purpose,
+            // whatever the equation solver would make of it: once normalized
+            // to unit norm it would yield a step far outside the box that no
+            // amount of backtracking could bring back inside.
+            for irow in 0..n {
+                let row = &mut mat[irow * n..][..n];
+                scale[irow] = 0.0;
+                for (m, &w) in row.iter_mut().zip(width) {
+                    if !is_good(*m) {
+                        valid = false;
+                    }
+                    *m *= w;
+                    scale[irow] += m.abs();
+                }
+                if !scale[irow].is_finite() {
+                    valid = false;
+                }
+                if scale[irow] <= SINGULAR_SLOPE * outscale[irow] {
+                    sing = true;
+                }
+                if scale[irow] > 0.0 {
+                    for m in row {
+                        *m /= scale[irow];
+                    }
+                    vec[irow] /= scale[irow];
+                }
+                if !vec[irow].is_finite() {
+                    valid = false;
+                }
+                norm = c_max(norm, vec[irow].abs());
+            }
+            if !valid {
+                sing = true;
+            }
+            if !sing {
+                sing = !mtr_solve_vec(n, mat, vec);
+            }
+
+            if sing {
+                // Nudge the position once off the seed that produced the
+                // singular matrix and try again next iteration. A position
+                // singular a second time, or singular on the final pass,
+                // cannot be evaluated, so it is unsolved.
+                if !self.nudged[ipoint] && !self.last {
+                    // Move once off a stationary point and evaluate the
+                    // forward transformation there next time. This needs an
+                    // update still to come: on the final pass the moved
+                    // position could not be checked against the target. Nudge
+                    // upward unless that would leave the box, rather than
+                    // comparing room on each side: the seed is usually the
+                    // exact box midpoint, and a room comparison there is a
+                    // tie broken only by the last bit of rounding, which a
+                    // fused multiply-add can flip.
+                    self.nudged[ipoint] = true;
+                    *self.stale += 1;
+                    for (icoord, guess) in guesses.iter_mut().enumerate() {
+                        let xx = guess[ipoint];
+                        guess[ipoint] = if xx + 0.25 * width[icoord] <= ubnd[icoord] {
+                            xx + 0.25 * width[icoord]
+                        } else {
+                            xx - 0.25 * width[icoord]
+                        };
+                    }
+                } else {
+                    ChebyMap::mark_unsolved(guesses, ipoint, self.flags, self.nconv);
+                }
+                continue;
+            }
+
+            // Has the position converged, run out of updates, or does it need
+            // a step?
+            let mut valid = true;
+            let mut stepnorm = 0.0;
+            for &v in &*vec {
+                if !v.is_finite() {
+                    valid = false;
+                }
+                stepnorm = c_max(stepnorm, v.abs());
+            }
+            if valid && stepnorm <= self.tol && norm <= self.tol {
+                // Apply the converged correction, so the returned position is
+                // accurate to roughly the square of TolInverse rather than to
+                // TolInverse itself, and is insensitive to which iterate
+                // first met the tolerance.
+                for (icoord, guess) in guesses.iter_mut().enumerate() {
+                    let xx = guess[ipoint] + vec[icoord] * width[icoord];
+                    guess[ipoint] = c_max(lbnd[icoord], c_min(ubnd[icoord], xx));
+                }
+                self.flags[ipoint] = true;
+                *self.nconv += 1;
+            } else if !valid || self.last {
+                ChebyMap::mark_unsolved(guesses, ipoint, self.flags, self.nconv);
+            } else {
+                // Defer the backtracking search, so that all the positions
+                // looking for an acceptable step share one evaluation of the
+                // forward transformation at each trial size.
+                self.steps[ipoint * n..][..n].copy_from_slice(vec);
+                self.scales[ipoint * n..][..n].copy_from_slice(scale);
+                self.norms[ipoint] = norm;
+                self.stepping[ipoint] = true;
+            }
+        }
+    }
 }
 
 /// Map coordinates using Chebyshev polynomial functions.
@@ -1266,14 +1468,13 @@ impl ChebyMap {
     /// Mark the position `ipoint` as one that cannot be solved (chebymap.c
     /// `MarkUnsolved`).
     fn mark_unsolved(
-        inputs: &mut PointSet,
-        ncoord: usize,
+        inputs: &mut [&mut [f64]],
         ipoint: usize,
         flags: &mut [bool],
         nconv: &mut usize,
     ) {
-        for i in 0..ncoord {
-            inputs.axis_mut(i)[ipoint] = BAD_VALUE;
+        for axis in inputs {
+            axis[ipoint] = BAD_VALUE;
         }
         flags[ipoint] = true;
         *nconv += 1;
@@ -1318,11 +1519,9 @@ impl ChebyMap {
             return Ok(());
         };
 
-        // The box half-widths, the per-row residual scales, and the bound on
-        // the variation of each output over the box, against which a Jacobian
-        // row is judged negligible.
+        // The box half-widths, and the bound on the variation of each output
+        // over the box, against which a Jacobian row is judged negligible.
         let mut width = vec![0.0; ncoord];
-        let mut scale = vec![0.0; ncoord];
         let outscale: Vec<f64> = (0..ncoord)
             .map(|irow| self.output_scale(irow, ncoord))
             .collect();
@@ -1336,8 +1535,6 @@ impl ChebyMap {
             .collect();
         let mut flags = vec![false; npoint];
         let mut nudged = vec![false; npoint];
-        let mut mat = vec![0.0; ncoord * ncoord];
-        let mut vec = vec![0.0; ncoord];
         let mut scales = vec![0.0; npoint * ncoord];
         let mut steps = vec![0.0; npoint * ncoord];
         let mut norms = vec![0.0; npoint];
@@ -1372,20 +1569,25 @@ impl ChebyMap {
                 valid = false;
             }
         }
-        for ipoint in 0..npoint {
-            let mut good = valid;
-            for icoord in 0..ncoord {
-                if !is_good(pts.axis(icoord)[ipoint]) {
-                    good = false;
+        let targets = pts.axis_slices();
+        {
+            let mut guesses = result.as_points_mut();
+            let guesses = guesses.axis_list_mut();
+            for ipoint in 0..npoint {
+                let mut good = valid;
+                for (icoord, (target, guess)) in targets.iter().zip(&mut *guesses).enumerate() {
+                    if !is_good(target[ipoint]) {
+                        good = false;
+                    }
+                    let mut xx = guess[ipoint];
+                    if !is_good(xx) {
+                        xx = 0.5 * lbnd[icoord] + 0.5 * ubnd[icoord];
+                    }
+                    guess[ipoint] = c_max(lbnd[icoord], c_min(ubnd[icoord], xx));
                 }
-                let mut xx = result.axis(icoord)[ipoint];
-                if !is_good(xx) {
-                    xx = 0.5 * lbnd[icoord] + 0.5 * ubnd[icoord];
+                if !good {
+                    Self::mark_unsolved(guesses, ipoint, &mut flags, &mut nconv);
                 }
-                result.axis_mut(icoord)[ipoint] = c_max(lbnd[icoord], c_min(ubnd[icoord], xx));
-            }
-            if !good {
-                Self::mark_unsolved(&mut result, ncoord, ipoint, &mut flags, &mut nconv);
             }
         }
 
@@ -1406,15 +1608,13 @@ impl ChebyMap {
 
             // The offsets from the output positions the current guesses give
             // to the required output positions.
-            for icoord in 0..ncoord {
-                let pa = pts.axis(icoord);
-                let pb = work.axis_mut(icoord);
-                for ipoint in 0..npoint {
-                    if pa[ipoint] != BAD_VALUE && pb[ipoint] != BAD_VALUE {
-                        pb[ipoint] = pa[ipoint] - pb[ipoint];
+            for (icoord, target) in targets.iter().enumerate() {
+                for (b, &a) in work.axis_mut(icoord).iter_mut().zip(*target) {
+                    *b = if a != BAD_VALUE && *b != BAD_VALUE {
+                        a - *b
                     } else {
-                        pb[ipoint] = BAD_VALUE;
-                    }
+                        BAD_VALUE
+                    };
                 }
             }
 
@@ -1427,161 +1627,44 @@ impl ChebyMap {
                 )?;
             }
 
-            // For each position, invert Dy = Jacobian.Dx for the offsets Dx
-            // from the current guesses to their required values.
-            for ipoint in 0..npoint {
-                if flags[ipoint] {
-                    continue;
-                }
-                for irow in 0..ncoord {
-                    for icol in 0..ncoord {
-                        mat[irow * ncoord + icol] = ps_jac[icol].axis(irow)[ipoint];
-                    }
-                    vec[irow] = work.axis(irow)[ipoint];
-                }
-
-                // Check the residual before the Jacobian: an exact solution
-                // is usable even at a singular point. BAD values must never
-                // reach the equation solver.
-                let mut sing = false;
-                let mut norm = 0.0;
-                let mut valid = true;
-                let mut exact = true;
-                for &v in &vec[..ncoord] {
-                    if !is_good(v) {
-                        valid = false;
-                    }
-                    if v != 0.0 {
-                        exact = false;
-                    }
-                }
-                if valid && exact {
-                    flags[ipoint] = true;
-                    nconv += 1;
-                    continue;
-                }
-
-                // Solve for dimensionless steps (dx divided by the input
-                // half-width). Scale each equation by its Jacobian row norm to
-                // avoid dependence on arbitrary input or output units in the
-                // singularity and residual tests. A row that is negligible
-                // against the bound on its output is singular for this
-                // purpose, whatever the equation solver would make of it:
-                // once normalized to unit norm it would yield a step far
-                // outside the box that no amount of backtracking could bring
-                // back inside.
-                for irow in 0..ncoord {
-                    scale[irow] = 0.0;
-                    for icol in 0..ncoord {
-                        let pa = &mut mat[irow * ncoord + icol];
-                        if !is_good(*pa) {
-                            valid = false;
-                        }
-                        *pa *= width[icol];
-                        scale[irow] += pa.abs();
-                    }
-                    if !scale[irow].is_finite() {
-                        valid = false;
-                    }
-                    if scale[irow] <= SINGULAR_SLOPE * outscale[irow] {
-                        sing = true;
-                    }
-                    if scale[irow] > 0.0 {
-                        for icol in 0..ncoord {
-                            mat[irow * ncoord + icol] /= scale[irow];
-                        }
-                        vec[irow] /= scale[irow];
-                    }
-                    if !vec[irow].is_finite() {
-                        valid = false;
-                    }
-                    norm = c_max(norm, vec[irow].abs());
-                }
-                if !valid {
-                    sing = true;
-                }
-                if !sing {
-                    sing = !mtr_solve_vec(ncoord, &mut mat, &mut vec);
-                }
-
-                if sing {
-                    // Nudge the position once off the seed that produced the
-                    // singular matrix and try again next iteration. A
-                    // position singular a second time, or singular on the
-                    // final pass, cannot be evaluated, so it is unsolved.
-                    if !nudged[ipoint] && iter < maxiter {
-                        // Move once off a stationary point and evaluate the
-                        // forward transformation there next time. This needs
-                        // an update still to come: on the final pass the
-                        // moved position could not be checked against the
-                        // target. Nudge upward unless that would leave the
-                        // box, rather than comparing room on each side: the
-                        // seed is usually the exact box midpoint, and a room
-                        // comparison there is a tie broken only by the last
-                        // bit of rounding, which a fused multiply-add can
-                        // flip.
-                        nudged[ipoint] = true;
-                        stale += 1;
-                        for icoord in 0..ncoord {
-                            let mut xx = result.axis(icoord)[ipoint];
-                            if xx + 0.25 * width[icoord] <= ubnd[icoord] {
-                                xx += 0.25 * width[icoord];
-                            } else {
-                                xx -= 0.25 * width[icoord];
-                            }
-                            result.axis_mut(icoord)[ipoint] = xx;
-                        }
-                    } else {
-                        Self::mark_unsolved(&mut result, ncoord, ipoint, &mut flags, &mut nconv);
-                    }
-                } else {
-                    // Has the position converged, run out of updates, or does
-                    // it need a step?
-                    let mut valid = true;
-                    let mut stepnorm = 0.0;
-                    for &v in &vec[..ncoord] {
-                        if !v.is_finite() {
-                            valid = false;
-                        }
-                        stepnorm = c_max(stepnorm, v.abs());
-                    }
-                    if valid && stepnorm <= tol && norm <= tol {
-                        // Apply the converged correction, so the returned
-                        // position is accurate to roughly the square of
-                        // TolInverse rather than to TolInverse itself, and is
-                        // insensitive to which iterate first met the
-                        // tolerance.
-                        for icoord in 0..ncoord {
-                            let xx = result.axis(icoord)[ipoint] + vec[icoord] * width[icoord];
-                            result.axis_mut(icoord)[ipoint] =
-                                c_max(lbnd[icoord], c_min(ubnd[icoord], xx));
-                        }
-                        flags[ipoint] = true;
-                        nconv += 1;
-                    } else if !valid || iter == maxiter {
-                        Self::mark_unsolved(&mut result, ncoord, ipoint, &mut flags, &mut nconv);
-                    } else {
-                        // Defer the backtracking search, so that all the
-                        // positions looking for an acceptable step share one
-                        // evaluation of the forward transformation at each
-                        // trial size.
-                        for icoord in 0..ncoord {
-                            steps[ipoint * ncoord + icoord] = vec[icoord];
-                            scales[ipoint * ncoord + icoord] = scale[icoord];
-                        }
-                        norms[ipoint] = norm;
-                        stepping[ipoint] = true;
-                    }
-                }
+            // Solve for every position's step. A constant number of axes lets
+            // the compiler unroll the loops over them.
+            let mut solver = NewtonSolver {
+                last: iter == maxiter,
+                tol,
+                lbnd: &lbnd,
+                ubnd: &ubnd,
+                width: &width,
+                outscale: &outscale,
+                scales: &mut scales,
+                steps: &mut steps,
+                norms: &mut norms,
+                stepping: &mut stepping,
+                flags: &mut flags,
+                nudged: &mut nudged,
+                nconv: &mut nconv,
+                stale: &mut stale,
+            };
+            let offsets = work.as_points();
+            let slopes: Vec<&[f64]> = (0..ncoord * ncoord)
+                .map(|i| ps_jac[i % ncoord].axis(i / ncoord))
+                .collect();
+            let mut guesses = result.as_points_mut();
+            let guesses = guesses.axis_list_mut();
+            match ncoord {
+                1 => solver.solve(1, &slopes, offsets.axis_slices(), guesses),
+                2 => solver.solve(2, &slopes, offsets.axis_slices(), guesses),
+                3 => solver.solve(3, &slopes, offsets.axis_slices(), guesses),
+                n => solver.solve(n, &slopes, offsets.axis_slices(), guesses),
             }
 
             // Apply the deferred Newton updates for the whole batch.
             self.iter_steps(
                 npoint,
                 ncoord,
-                &mut result,
-                &pts,
-                &mut work,
+                guesses,
+                targets,
+                work.as_points_mut().axis_list_mut(),
                 &lbnd,
                 &ubnd,
                 &width,
@@ -1611,9 +1694,9 @@ impl ChebyMap {
         &self,
         npoint: usize,
         ncoord: usize,
-        inputs: &mut PointSet,
-        outputs: &Points<'_>,
-        work: &mut PointSet,
+        inputs: &mut [&mut [f64]],
+        outputs: &[&[f64]],
+        work: &mut [&mut [f64]],
         lbnd: &[f64],
         ubnd: &[f64],
         width: &[f64],
@@ -1641,17 +1724,19 @@ impl ChebyMap {
             let nstart = nsearch;
             let mut x = PointSet::zeros(nstart, ncoord);
             let mut ntrial = 0;
+            let mut trials = x.as_points_mut();
+            let trials = trials.axis_list_mut();
             for ipoint in 0..npoint {
                 if !stepping[ipoint] {
                     continue;
                 }
+                let step = &steps[ipoint * ncoord..][..ncoord];
                 let mut changed = false;
-                for i in 0..ncoord {
-                    let mut value =
-                        inputs.axis(i)[ipoint] + alpha * steps[ipoint * ncoord + i] * width[i];
+                for (i, (trial, guess)) in trials.iter_mut().zip(&*inputs).enumerate() {
+                    let mut value = guess[ipoint] + alpha * step[i] * width[i];
                     value = c_max(lbnd[i], c_min(ubnd[i], value));
-                    x.axis_mut(i)[ntrial] = value;
-                    if value != inputs.axis(i)[ipoint] {
+                    trial[ntrial] = value;
+                    if value != guess[ipoint] {
                         changed = true;
                     }
                 }
@@ -1659,7 +1744,7 @@ impl ChebyMap {
                     index[ntrial] = ipoint;
                     ntrial += 1;
                 } else {
-                    Self::mark_unsolved(inputs, ncoord, ipoint, flags, nconv);
+                    Self::mark_unsolved(inputs, ipoint, flags, nconv);
                     stepping[ipoint] = false;
                     nsearch -= 1;
                 }
@@ -1671,22 +1756,23 @@ impl ChebyMap {
                 let trial = Points::new((0..ncoord).map(|i| &x.axis(i)[..ntrial]))?;
                 let mut y = PointSet::zeros(ntrial, ncoord);
                 self.transform_into(trial, fwd, y.as_points_mut())?;
+                let (trial, y) = (x.as_points(), y.as_points());
+                let (trial, y) = (trial.axis_slices(), y.axis_slices());
                 for (jpoint, &ipoint) in index.iter().enumerate().take(ntrial) {
+                    let scale = &scales[ipoint * ncoord..][..ncoord];
                     let mut valid = true;
                     let mut newnorm = 0.0;
                     for i in 0..ncoord {
-                        let value = y.axis(i)[jpoint];
+                        let value = y[i][jpoint];
                         if !is_good(value) {
                             valid = false;
                             break;
                         }
-                        let mut residual = (outputs.axis(i)[ipoint] - value).abs();
-                        if scales[ipoint * ncoord + i] > 0.0 {
-                            residual /= scales[ipoint * ncoord + i];
+                        let mut residual = (outputs[i][ipoint] - value).abs();
+                        if scale[i] > 0.0 {
+                            residual /= scale[i];
                         }
-                        if !residual.is_finite()
-                            || (scales[ipoint * ncoord + i] == 0.0 && residual != 0.0)
-                        {
+                        if !residual.is_finite() || (scale[i] == 0.0 && residual != 0.0) {
                             valid = false;
                             break;
                         }
@@ -1694,10 +1780,8 @@ impl ChebyMap {
                     }
                     if valid && newnorm < norms[ipoint] {
                         for i in 0..ncoord {
-                            inputs.axis_mut(i)[ipoint] = x.axis(i)[jpoint];
-                        }
-                        for i in 0..ncoord {
-                            work.axis_mut(i)[ipoint] = y.axis(i)[jpoint];
+                            inputs[i][ipoint] = trial[i][jpoint];
+                            work[i][ipoint] = y[i][jpoint];
                         }
                         stepping[ipoint] = false;
                         nsearch -= 1;
@@ -1711,7 +1795,7 @@ impl ChebyMap {
         // Any position that exhausted the trials has no acceptable step.
         for (ipoint, searching) in stepping.iter_mut().enumerate() {
             if *searching {
-                Self::mark_unsolved(inputs, ncoord, ipoint, flags, nconv);
+                Self::mark_unsolved(inputs, ipoint, flags, nconv);
                 *searching = false;
             }
         }
@@ -1822,6 +1906,19 @@ impl PolyFit for ChebyMap {
     }
 }
 
+impl ChebyMap {
+    /// The scale and offset of each input that map the box of one of the
+    /// original transformations onto [-1, 1], or `None` when that
+    /// transformation is an ordinary polynomial.
+    fn normalization(&self, forward: bool) -> Option<(&[f64], &[f64])> {
+        if forward {
+            self.scale_f.as_deref().zip(self.offset_f.as_deref())
+        } else {
+            self.scale_i.as_deref().zip(self.offset_i.as_deref())
+        }
+    }
+}
+
 impl PolyPowers for ChebyMap {
     /// The Chebyshev polynomials of the first kind of each input, scaled
     /// into [-1, 1] by the transformation's bounding box, in place of its
@@ -1830,21 +1927,17 @@ impl PolyPowers for ChebyMap {
     /// transformation with no box is an ordinary polynomial.
     fn poly_powers(
         &self,
-        work: &mut [Vec<f64>],
+        work: &mut [f64],
+        stride: usize,
         max_pows: &[usize],
         input: &[f64],
         forward: bool,
     ) -> bool {
-        let (scale, offset) = if forward {
-            (self.scale_f.as_deref(), self.offset_f.as_deref())
-        } else {
-            (self.scale_i.as_deref(), self.offset_i.as_deref())
-        };
-        let (Some(scale), Some(offset)) = (scale, offset) else {
-            return monomial_powers(work, max_pows, input);
+        let Some((scale, offset)) = self.normalization(forward) else {
+            return monomial_powers(work, stride, max_pows, input);
         };
         let mut all_good = true;
-        for (axis, pwork) in work.iter_mut().enumerate() {
+        for (axis, pwork) in work.chunks_exact_mut(stride).enumerate() {
             pwork[0] = 1.0;
             let mp = max_pows[axis];
             let x = input[axis];
@@ -1866,6 +1959,23 @@ impl PolyPowers for ChebyMap {
             }
         }
         all_good
+    }
+
+    fn poly_powers_block(&self, block: &mut PowerBlock<'_>, forward: bool) {
+        let Some((scale, offset)) = self.normalization(forward) else {
+            return monomial_powers_block(block);
+        };
+        block.fill(
+            |axis, x| {
+                let t = clamp_round_off(x * scale[axis] + offset[axis], offset[axis]);
+                if x != BAD_VALUE && t.abs() <= 1.0 {
+                    t
+                } else {
+                    f64::NAN
+                }
+            },
+            |x, prev, prev2| 2.0 * x * prev - prev2,
+        );
     }
 }
 
