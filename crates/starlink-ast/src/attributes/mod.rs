@@ -400,7 +400,7 @@ pub(crate) fn sscanf(input: &str, fmt: &str) -> Scan {
         }
         let mut value = match conv {
             b'd' => Field::Int(0),
-            b'e' | b'f' | b'g' => Field::Double(0.0),
+            b'e'..=b'g' => Field::Double(0.0),
             _ => Field::Text(String::new()),
         };
         let mut matched = false;
@@ -420,7 +420,7 @@ pub(crate) fn sscanf(input: &str, fmt: &str) -> Scan {
                         value = Field::Int(v);
                         n
                     }),
-                    b'e' | b'f' | b'g' => c_strtod(&s[i..limit]).map(|(v, n)| {
+                    b'e'..=b'g' => c_strtod(&s[i..limit]).map(|(v, n)| {
                         value = Field::Double(v);
                         n
                     }),

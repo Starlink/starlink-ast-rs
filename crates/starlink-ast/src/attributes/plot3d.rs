@@ -61,7 +61,7 @@ fn setting_suffix(setting: &str) -> Option<&str> {
     if n == 0 || b.get(n) != Some(&b'_') {
         return None;
     }
-    let m = run(&b[n + 1..], 9, |c| matches!(c, b'x' | b'y' | b'z'));
+    let m = run(&b[n + 1..], 9, |c| matches!(c, b'x'..=b'z'));
     (m > 0).then(|| &setting[n + 1..n + 1 + m])
 }
 
@@ -75,7 +75,7 @@ fn name_suffix(name: &str) -> Option<(&str, &str, &str)> {
     if n == 0 || b.get(n) != Some(&b'_') {
         return None;
     }
-    let m = run(&b[n + 1..], 9, |c| matches!(c, b'x' | b'y' | b'z'));
+    let m = run(&b[n + 1..], 9, |c| matches!(c, b'x'..=b'z'));
     if m == 0 {
         return None;
     }

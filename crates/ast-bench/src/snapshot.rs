@@ -122,7 +122,7 @@ fn ratios(rows: &[Row]) -> HashMap<(String, String, usize), f64> {
         .filter_map(|r| {
             let k = (r.case.clone(), r.dir.clone(), r.n);
             let cv = *c.get(&k)?;
-            (cv > 0.0).then(|| (k, r.stats.min_ns_per_point / cv))
+            (cv > 0.0).then_some((k, r.stats.min_ns_per_point / cv))
         })
         .collect()
 }
