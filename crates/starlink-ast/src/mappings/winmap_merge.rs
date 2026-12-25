@@ -33,6 +33,7 @@ use crate::constants::BAD_VALUE;
 use crate::mappings::helpers::ast_equal_rel;
 
 use super::matrix::MatrixMap;
+use super::matrix_merge::{perm_get, to_one_based};
 use super::perm::PermMap;
 use super::shift::ShiftMap;
 use super::simplify::{MergeCtx, build_winperm_swap};
@@ -315,12 +316,8 @@ fn win_perm(
     let Some((shifts, scales)) = extract_linear_params(win.0.as_ref(), win.1) else {
         return Ok(None);
     };
-    let (outperm_eff, inperm_eff) = if perm_inv {
-        (pm.inperm().to_vec(), pm.outperm().to_vec())
-    } else {
-        (pm.outperm().to_vec(), pm.inperm().to_vec())
-    };
-    let consts = pm.constants().to_vec();
+    let (outperm, inperm, consts) = perm_get(pm, perm_inv);
+    let (outperm_eff, inperm_eff) = (to_one_based(&outperm), to_one_based(&inperm));
 
     // `linear_iwm` for build_winperm_swap: 0 means Linear before PermMap.
     let linear_iwm = iwm;

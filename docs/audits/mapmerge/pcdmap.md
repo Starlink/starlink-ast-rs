@@ -20,8 +20,8 @@ swap only if one of the swapped Mappings then simplifies. A PcdMap combines in
 parallel with nothing.
 
 `PcdMap::map_merge` (`pcdmap.rs:481-488 (fn map_merge)`) delegates to
-`simplify::pcd_map_merge` (`mappings/simplify.rs:3223-3257 (fn pcd_map_merge)`), whose swap half is
-`pcd_swap_strategy` (`mappings/simplify.rs:3266-3324 (fn pcd_swap_strategy)`), so Rust sites below
+`simplify::pcd_map_merge` (`mappings/simplify.rs:3224-3258 (fn pcd_map_merge)`), whose swap half is
+`pcd_swap_strategy` (`mappings/simplify.rs:3267-3325 (fn pcd_swap_strategy)`), so Rust sites below
 are in `mappings/simplify.rs` unless stated.
 
 C's `CanMerge`, `CanSwap`, `PcdZoom` and `PcdPerm` are file-local helpers that
@@ -36,43 +36,43 @@ must discard the simplified record.
 |---|---|---|---|---|---|
 | 1 | Initialize the returned result to -1 | pcdmap.c:1414-1416 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
 | 2 | Check the global error status and bail out | pcdmap.c:1417-1419 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | See whether the PcdMap can be replaced by a simpler Mapping without reference to its neighbors | pcdmap.c:1425-1427 (fn MapMerge) | mappings/simplify.rs:3229-3237 (fn pcd_map_merge) | architecture | ported |
-| 4 | A zero distortion coefficient means the PcdMap is a UnitMap | pcdmap.c:1428-1431 (fn MapMerge) | mappings/simplify.rs:3234 (fn pcd_map_merge) | architecture | ported |
-| 5 | Annul the PcdMap in the list, replace it with a two-axis UnitMap and clear the entry's Invert flag | pcdmap.c:1432-1438 (fn MapMerge) | mappings/simplify.rs:3221 (fn pcd_map_merge) | architecture | ported |
-| 6 | Return the index of the first modified element | pcdmap.c:1439-1441 (fn MapMerge) | mappings/simplify.rs:3236 (fn pcd_map_merge) | architecture | ported |
-| 7 | If the PcdMap itself could not be simplified, see whether it merges with the Mappings on either side | pcdmap.c:1442-1445 (fn MapMerge) | mappings/simplify.rs:3245-3252 (fn pcd_map_merge) | architecture | ported |
+| 3 | See whether the PcdMap can be replaced by a simpler Mapping without reference to its neighbors | pcdmap.c:1425-1427 (fn MapMerge) | mappings/simplify.rs:3230-3238 (fn pcd_map_merge) | architecture | ported |
+| 4 | A zero distortion coefficient means the PcdMap is a UnitMap | pcdmap.c:1428-1431 (fn MapMerge) | mappings/simplify.rs:3235 (fn pcd_map_merge) | architecture | ported |
+| 5 | Annul the PcdMap in the list, replace it with a two-axis UnitMap and clear the entry's Invert flag | pcdmap.c:1432-1438 (fn MapMerge) | mappings/simplify.rs:3222 (fn pcd_map_merge) | architecture | ported |
+| 6 | Return the index of the first modified element | pcdmap.c:1439-1441 (fn MapMerge) | mappings/simplify.rs:3237 (fn pcd_map_merge) | architecture | ported |
+| 7 | If the PcdMap itself could not be simplified, see whether it merges with the Mappings on either side | pcdmap.c:1442-1445 (fn MapMerge) | mappings/simplify.rs:3246-3253 (fn pcd_map_merge) | architecture | ported |
 | 8 | Store the classes of the neighboring Mappings in the list | pcdmap.c:1446-1449 (fn MapMerge) | mappings/simplify.rs:1770-1792 (fn default_map_merge) | ceremony | ported |
-| 9 | Everything that follows is in series | pcdmap.c:1450-1453 (fn MapMerge) | mappings/simplify.rs:3241-3243 (fn pcd_map_merge) | architecture | ported |
+| 9 | Everything that follows is in series | pcdmap.c:1450-1453 (fn MapMerge) | mappings/simplify.rs:3242-3244 (fn pcd_map_merge) | architecture | ported |
 | 10 | Look on each side for a neighbor the PcdMap can merge with directly — its own inverse, or a UnitMap | pcdmap.c:1454-1477 (fn MapMerge) | pcdmap.rs:490-524 (fn try_merge) | architecture | ported |
 | 11 | If it can, create the merged Mapping | pcdmap.c:1478-1481 (fn MapMerge) | pcdmap.rs:501-521 (fn try_merge) | architecture | ported |
 | 12 | A PcdMap neighbor must be the nominated Mapping's inverse, so the pair becomes a UnitMap | pcdmap.c:1482-1487 (fn MapMerge) | pcdmap.rs:502-513 (fn try_merge) | architecture | ported |
 | 13 | A UnitMap neighbor merges to a clone of the nominated PcdMap, carrying the entry's Invert flag | pcdmap.c:1488-1494 (fn MapMerge) | pcdmap.rs:516-521 (fn try_merge) | architecture | ported |
-| 14 | Proceed only if the merged Mapping was built successfully | pcdmap.c:1495-1497 (fn MapMerge) | mappings/simplify.rs:3250 (fn pcd_map_merge) | ceremony | ported |
+| 14 | Proceed only if the merged Mapping was built successfully | pcdmap.c:1495-1497 (fn MapMerge) | mappings/simplify.rs:3251 (fn pcd_map_merge) | ceremony | ported |
 | 15 | Annul the first of the two Mappings, replace it with the merged Mapping and set its Invert flag | pcdmap.c:1498-1503 (fn MapMerge) | mappings/simplify.rs:1844-1849 (fn default_map_merge) | architecture | ported |
 | 16 | Annul the second and shuffle the rest of the list down to fill the gap | pcdmap.c:1504-1511 (fn MapMerge) | mappings/simplify.rs:1849 (fn default_map_merge) | architecture | ported |
 | 17 | Clear the vacated element at the end | pcdmap.c:1512-1515 (fn MapMerge) | -- | ceremony | n/a: removing the element shortens the `Vec`, so there is no vacated slot to clear |
 | 18 | Decrement the Mapping count and return the index of the first modified element | pcdmap.c:1516-1522 (fn MapMerge) | mappings/simplify.rs:1850-1851 (fn default_map_merge) | architecture | ported |
-| 19 | If no direct merge was possible, consider whether swapping the PcdMap with a neighbor would be worthwhile | pcdmap.c:1523-1533 (fn MapMerge) | mappings/simplify.rs:3256 (fn pcd_map_merge) | architecture | ported |
-| 20 | Set a flag for whether the PcdMap could swap with its higher neighbor | pcdmap.c:1534-1543 (fn MapMerge) | mappings/simplify.rs:3274 (fn pcd_swap_strategy) | architecture | ported |
-| 21 | If so, step forward through the following Mappings looking for one the PcdMap could merge with | pcdmap.c:1544-1553 (fn MapMerge) | mappings/simplify.rs:3280-3284 (fn pcd_swap_strategy) | architecture | ported |
-| 22 | On finding a UnitMap or PcdMap, note the number of Mappings separating the two and leave the loop | pcdmap.c:1554-1563 (fn MapMerge) | mappings/simplify.rs:3351-3356 (fn pcd_steps_to_merge_target) | architecture | ported |
-| 23 | On finding a Mapping the PcdMap could not swap past, leave with -1 steps; only ZoomMaps and PermMaps may be stepped over | pcdmap.c:1564-1575 (fn MapMerge) | mappings/simplify.rs:3358-3360 (fn pcd_steps_to_merge_target) | architecture | ported |
-| 24 | Do the same working from the PcdMap towards the start of the list | pcdmap.c:1576-1607 (fn MapMerge) | mappings/simplify.rs:3275 (fn pcd_swap_strategy),3278-3282 (fn pcd_swap_strategy) | architecture | ported |
-| 25 | Choose which neighbor to swap with so the PcdMap moves towards the nearest Mapping it can merge with | pcdmap.c:1608-1621 (fn MapMerge) | mappings/simplify.rs:3292-3298 (fn pcd_swap_strategy) | architecture | ported |
-| 26 | With a target Mapping in reach, replace the supplied pair with the swapped pair | pcdmap.c:1622-1626 (fn MapMerge) | mappings/simplify.rs:3301-3303 (fn pcd_swap_strategy) | architecture | ported |
-| 27 | Swap the Mappings, by the ZoomMap route or the PermMap route | pcdmap.c:1627-1634 (fn MapMerge) | mappings/simplify.rs:3447-3505 (fn pcd_swap_pair) | architecture | ported |
-| 28 | And then merge them, running `astMapMerge` over the sub-list that starts at the new adjacency | pcdmap.c:1635-1658 (fn MapMerge) | mappings/simplify.rs:3310-3315 (fn pcd_swap_strategy) | architecture | ported |
-| 29 | With no Mapping available for merging, a swap may still pay because the swapped Mappings may be simpler | pcdmap.c:1659-1663 (fn MapMerge) | mappings/simplify.rs:3320-3322 (fn pcd_swap_strategy) | architecture | ported |
-| 30 | Try swapping with each possible neighbor in turn | pcdmap.c:1664-1666 (fn MapMerge) | mappings/simplify.rs:3374 (fn pcd_speculative_swap) | architecture | ported |
-| 31 | Set up the class and pointers for the pair to be swapped, the lower neighbor first and then the upper | pcdmap.c:1667-1682 (fn MapMerge) | mappings/simplify.rs:3375-3381 (fn pcd_speculative_swap) | architecture | ported |
-| 32 | Proceed only when there is a Mapping to swap with | pcdmap.c:1683-1685 (fn MapMerge) | mappings/simplify.rs:3379-3380 (fn pcd_speculative_swap) | architecture | ported |
-| 33 | Take copies of the Mappings and Invert flags so the supplied values are not changed | pcdmap.c:1686-1692 (fn MapMerge) | mappings/simplify.rs:3433-3437 (fn pcd_clone_pair) | architecture | ported |
-| 34 | Swap these Mappings | pcdmap.c:1693-1699 (fn MapMerge) | mappings/simplify.rs:3384-3390 (fn pcd_speculative_swap) | architecture | ported |
-| 35 | If neither swapped Mapping simplifies to a different class there is no point in swapping, so discard the copies | pcdmap.c:1700-1710 (fn MapMerge) | mappings/simplify.rs:3395-3406 (fn pcd_speculative_swap) | architecture | ported |
-| 36 | Otherwise annul the supplied Mappings, store the swapped pair with its Invert flags, record the first index and stop | pcdmap.c:1711-1727 (fn MapMerge) | mappings/simplify.rs:3409-3413 (fn pcd_speculative_swap) | architecture | ported |
+| 19 | If no direct merge was possible, consider whether swapping the PcdMap with a neighbor would be worthwhile | pcdmap.c:1523-1533 (fn MapMerge) | mappings/simplify.rs:3257 (fn pcd_map_merge) | architecture | ported |
+| 20 | Set a flag for whether the PcdMap could swap with its higher neighbor | pcdmap.c:1534-1543 (fn MapMerge) | mappings/simplify.rs:3275 (fn pcd_swap_strategy) | architecture | ported |
+| 21 | If so, step forward through the following Mappings looking for one the PcdMap could merge with | pcdmap.c:1544-1553 (fn MapMerge) | mappings/simplify.rs:3281-3285 (fn pcd_swap_strategy) | architecture | ported |
+| 22 | On finding a UnitMap or PcdMap, note the number of Mappings separating the two and leave the loop | pcdmap.c:1554-1563 (fn MapMerge) | mappings/simplify.rs:3352-3357 (fn pcd_steps_to_merge_target) | architecture | ported |
+| 23 | On finding a Mapping the PcdMap could not swap past, leave with -1 steps; only ZoomMaps and PermMaps may be stepped over | pcdmap.c:1564-1575 (fn MapMerge) | mappings/simplify.rs:3359-3361 (fn pcd_steps_to_merge_target) | architecture | ported |
+| 24 | Do the same working from the PcdMap towards the start of the list | pcdmap.c:1576-1607 (fn MapMerge) | mappings/simplify.rs:3276 (fn pcd_swap_strategy),3279-3283 (fn pcd_swap_strategy) | architecture | ported |
+| 25 | Choose which neighbor to swap with so the PcdMap moves towards the nearest Mapping it can merge with | pcdmap.c:1608-1621 (fn MapMerge) | mappings/simplify.rs:3293-3299 (fn pcd_swap_strategy) | architecture | ported |
+| 26 | With a target Mapping in reach, replace the supplied pair with the swapped pair | pcdmap.c:1622-1626 (fn MapMerge) | mappings/simplify.rs:3302-3304 (fn pcd_swap_strategy) | architecture | ported |
+| 27 | Swap the Mappings, by the ZoomMap route or the PermMap route | pcdmap.c:1627-1634 (fn MapMerge) | mappings/simplify.rs:3448-3506 (fn pcd_swap_pair) | architecture | ported |
+| 28 | And then merge them, running `astMapMerge` over the sub-list that starts at the new adjacency | pcdmap.c:1635-1658 (fn MapMerge) | mappings/simplify.rs:3311-3316 (fn pcd_swap_strategy) | architecture | ported |
+| 29 | With no Mapping available for merging, a swap may still pay because the swapped Mappings may be simpler | pcdmap.c:1659-1663 (fn MapMerge) | mappings/simplify.rs:3321-3323 (fn pcd_swap_strategy) | architecture | ported |
+| 30 | Try swapping with each possible neighbor in turn | pcdmap.c:1664-1666 (fn MapMerge) | mappings/simplify.rs:3375 (fn pcd_speculative_swap) | architecture | ported |
+| 31 | Set up the class and pointers for the pair to be swapped, the lower neighbor first and then the upper | pcdmap.c:1667-1682 (fn MapMerge) | mappings/simplify.rs:3376-3382 (fn pcd_speculative_swap) | architecture | ported |
+| 32 | Proceed only when there is a Mapping to swap with | pcdmap.c:1683-1685 (fn MapMerge) | mappings/simplify.rs:3380-3381 (fn pcd_speculative_swap) | architecture | ported |
+| 33 | Take copies of the Mappings and Invert flags so the supplied values are not changed | pcdmap.c:1686-1692 (fn MapMerge) | mappings/simplify.rs:3434-3438 (fn pcd_clone_pair) | architecture | ported |
+| 34 | Swap these Mappings | pcdmap.c:1693-1699 (fn MapMerge) | mappings/simplify.rs:3385-3391 (fn pcd_speculative_swap) | architecture | ported |
+| 35 | If neither swapped Mapping simplifies to a different class there is no point in swapping, so discard the copies | pcdmap.c:1700-1710 (fn MapMerge) | mappings/simplify.rs:3396-3407 (fn pcd_speculative_swap) | architecture | ported |
+| 36 | Otherwise annul the supplied Mappings, store the swapped pair with its Invert flags, record the first index and stop | pcdmap.c:1711-1727 (fn MapMerge) | mappings/simplify.rs:3410-3414 (fn pcd_speculative_swap) | architecture | ported |
 | 37 | Annul the simplified Mappings | pcdmap.c:1728-1736 (fn MapMerge) | -- | ceremony | n/a: the simplification is an owned value dropped at the end of the worthwhile test |
-| 38 | In parallel, a PcdMap cannot combine with any other Mapping | pcdmap.c:1737-1742 (fn MapMerge) | mappings/simplify.rs:3241-3243 (fn pcd_map_merge) | architecture | ported |
-| 39 | Return the result | pcdmap.c:1743-1744 (fn MapMerge) | mappings/simplify.rs:3256 (fn pcd_map_merge) | ceremony | ported |
+| 38 | In parallel, a PcdMap cannot combine with any other Mapping | pcdmap.c:1737-1742 (fn MapMerge) | mappings/simplify.rs:3242-3244 (fn pcd_map_merge) | architecture | ported |
+| 39 | Return the result | pcdmap.c:1743-1744 (fn MapMerge) | mappings/simplify.rs:3257 (fn pcd_map_merge) | ceremony | ported |
 | 40 | Setting or clearing Disco clears the simplified record | pcdmap.c:2596 (fn astMAKE_CLEAR1),2599 (fn astMAKE_SET1) | pcdmap.rs:165-184 (fn set_disc) | ceremony | ported |
 
 ## Rows 3 to 6 — the reduction, and the ordering around it
@@ -153,7 +153,7 @@ C's `astGetClass( smc0 ) == astGetClass( mc[0] )` compares — C interns class
 names, so that is a pointer comparison of identities, not a string compare.
 
 This is the same rule `MatrixMap` and `WinMap` apply in their own swap halves
-(`matrix_merge.rs:937-984 (fn try_speculative_swap)`, `winmap_merge.rs:989-1041 (fn try_speculative_swap)`), and
+(`matrix_merge.rs:939-986 (fn try_speculative_swap)`, `winmap_merge.rs:986-1038 (fn try_speculative_swap)`), and
 PcdMap now shares their shape rather than declining the case.
 
 ## Row 27 and row 34 — the swap arithmetic forms the factor the list applies
@@ -165,7 +165,7 @@ being applied, and it is `Transform` that reciprocates — so the factor the mer
 list actually applies has to be formed explicitly
 (`pcdmap.c:2376-2382 (fn PcdZoom)`), and the ZoomMap the swap creates is stored
 with a cleared Invert flag so it holds that factor directly. The port does the
-same in `mappings/simplify.rs:3471 (fn pcd_swap_pair)`, gated by
+same in `mappings/simplify.rs:3472 (fn pcd_swap_pair)`, gated by
 `pcdmap_swap_past_an_inverted_zoommap_preserves_the_transformation` in
 `crates/starlink-ast/tests/test_pcdmap.rs`. C read the stored factor raw until
 `3a4a2a7b`; `docs/issues/c-library-quirks.md` carries the history.

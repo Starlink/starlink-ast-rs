@@ -21,10 +21,10 @@ rows 37 to 58, and it admits only a PermMap.
 `simplify::wcs_map_merge` (`mappings/simplify.rs:1292-1465 (fn wcs_map_merge)`), so Rust
 sites below are in `mappings/simplify.rs` unless stated. The driver calls three
 helpers, one per C function it needs: `can_swap_wcsmap_past_permmap`
-(`mappings/simplify.rs:2294-2363 (fn can_swap_wcsmap_past_permmap)`) is `CanSwap`,
-`can_merge_wcsmaps` (`mappings/simplify.rs:2254-2269 (fn can_merge_wcsmaps)`) is
+(`mappings/simplify.rs:2295-2364 (fn can_swap_wcsmap_past_permmap)`) is `CanSwap`,
+`can_merge_wcsmaps` (`mappings/simplify.rs:2255-2270 (fn can_merge_wcsmaps)`) is
 `CanMerge` (`wcsmap.c:873-981 (fn CanMerge)`) applied to a list entry, and
-`wcs_perm_at` (`mappings/simplify.rs:2370-2421 (fn wcs_perm_at)`) is `WcsPerm`
+`wcs_perm_at` (`mappings/simplify.rs:2371-2422 (fn wcs_perm_at)`) is `WcsPerm`
 (`wcsmap.c:4639-4879 (fn WcsPerm)`).
 
 | # | C step | C site | Rust site | extension point | verdict |
@@ -67,26 +67,26 @@ helpers, one per C function it needs: `can_swap_wcsmap_past_permmap`
 | 36 | Return the result | wcsmap.c:3509-3510 (fn MapMerge) | mappings/simplify.rs:1464 (fn wcs_map_merge) | ceremony | ported |
 | 37 | `CanSwap` initializes the returned flag, the simpler flag and the swapped WcsMap | wcsmap.c:1061-1065 (fn CanSwap) | -- | ceremony | n/a: the helper returns `Option<(bool, Option<WcsMap>)>`, so "cannot swap" is `None` rather than a cleared flag |
 | 38 | Check the global error status and bail out | wcsmap.c:1066-1068 (fn CanSwap) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 39 | Temporarily set both Mappings' Invert attributes to the supplied values | wcsmap.c:1069-1076 (fn CanSwap) | mappings/simplify.rs:2310 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 40 | Get the classes of the two Mappings | wcsmap.c:1077-1081 (fn CanSwap) | mappings/simplify.rs:2298-2299 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 41 | Get a pointer to the non-WcsMap Mapping, noting which of the pair the WcsMap is | wcsmap.c:1082-1094 (fn CanSwap) | mappings/simplify.rs:2303-2308 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 42 | The Mappings can be swapped only if the other one is a PermMap, and then only on two conditions | wcsmap.c:1095-1102 (fn CanSwap) | mappings/simplify.rs:2298-2302 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 43 | Get the PermMap's input and output coordinate counts | wcsmap.c:1103-1106 (fn CanSwap) | mappings/simplify.rs:2311-2312 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 44 | Get the PermMap's axis permutation arrays and constants array | wcsmap.c:1107-1111 (fn CanSwap) | mappings/simplify.rs:2275-2281 (fn effective_perms), via mappings/simplify.rs:2310 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 39 | Temporarily set both Mappings' Invert attributes to the supplied values | wcsmap.c:1069-1076 (fn CanSwap) | mappings/simplify.rs:2311 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 40 | Get the classes of the two Mappings | wcsmap.c:1077-1081 (fn CanSwap) | mappings/simplify.rs:2299-2300 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 41 | Get a pointer to the non-WcsMap Mapping, noting which of the pair the WcsMap is | wcsmap.c:1082-1094 (fn CanSwap) | mappings/simplify.rs:2304-2309 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 42 | The Mappings can be swapped only if the other one is a PermMap, and then only on two conditions | wcsmap.c:1095-1102 (fn CanSwap) | mappings/simplify.rs:2299-2303 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 43 | Get the PermMap's input and output coordinate counts | wcsmap.c:1103-1106 (fn CanSwap) | mappings/simplify.rs:2312-2313 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 44 | Get the PermMap's axis permutation arrays and constants array | wcsmap.c:1107-1111 (fn CanSwap) | mappings/simplify.rs:2276-2282 (fn effective_perms), via mappings/simplify.rs:2311 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
 | 45 | Indicate we can swap with the PermMap | wcsmap.c:1112-1114 (fn CanSwap) | -- | ceremony | n/a: the helper returns `Some` only where C's flag would still be set, so there is no optimistic flag to clear on the way out |
-| 46 | Check each output axis, rejecting the swap if a link between axes is not bi-directional | wcsmap.c:1115-1125 (fn CanSwap) | mappings/simplify.rs:2317-2321 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 47 | Check each input axis the same way | wcsmap.c:1126-1136 (fn CanSwap) | mappings/simplify.rs:2322-2326 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 48 | Check that the longitude and latitude axes both have bi-directional links, or are both unassigned | wcsmap.c:1137-1140 (fn CanSwap) | mappings/simplify.rs:2328-2353 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 49 | Get the indices of the longitude and latitude axes in the WcsMap | wcsmap.c:1141-1144 (fn CanSwap) | mappings/simplify.rs:2331-2332 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 50 | With the WcsMap applied first, read the two links through the PermMap's `inperm` | wcsmap.c:1145-1153 (fn CanSwap) | mappings/simplify.rs:2333-2337 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 51 | With the WcsMap applied second, read them through `outperm` against the input count instead | wcsmap.c:1154-1164 (fn CanSwap) | mappings/simplify.rs:2333-2346 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 52 | Where the swap is allowed, report whether the swapped Mappings are intrinsically simpler, which is when the PermMap loses axes in the direction it is applied | wcsmap.c:1165-1174 (fn CanSwap) | mappings/simplify.rs:2355-2361 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 46 | Check each output axis, rejecting the swap if a link between axes is not bi-directional | wcsmap.c:1115-1125 (fn CanSwap) | mappings/simplify.rs:2318-2322 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 47 | Check each input axis the same way | wcsmap.c:1126-1136 (fn CanSwap) | mappings/simplify.rs:2323-2327 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 48 | Check that the longitude and latitude axes both have bi-directional links, or are both unassigned | wcsmap.c:1137-1140 (fn CanSwap) | mappings/simplify.rs:2329-2354 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 49 | Get the indices of the longitude and latitude axes in the WcsMap | wcsmap.c:1141-1144 (fn CanSwap) | mappings/simplify.rs:2332-2333 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 50 | With the WcsMap applied first, read the two links through the PermMap's `inperm` | wcsmap.c:1145-1153 (fn CanSwap) | mappings/simplify.rs:2334-2338 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 51 | With the WcsMap applied second, read them through `outperm` against the input count instead | wcsmap.c:1154-1164 (fn CanSwap) | mappings/simplify.rs:2334-2347 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 52 | Where the swap is allowed, report whether the swapped Mappings are intrinsically simpler, which is when the PermMap loses axes in the direction it is applied | wcsmap.c:1165-1174 (fn CanSwap) | mappings/simplify.rs:2356-2362 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
 | 53 | Free the axis permutation and constants arrays | wcsmap.c:1175-1182 (fn CanSwap) | -- | ceremony | n/a: the arrays are borrowed from the PermMap rather than copied out of it |
 | 54 | Re-instate the original settings of the Invert attributes | wcsmap.c:1183-1187 (fn CanSwap) | -- | ceremony | n/a: the list entries are read, never mutated, so there is nothing to put back |
-| 55 | Where the Mappings can swap, get the equivalent swapped Mappings | wcsmap.c:1188-1195 (fn CanSwap) | wcsmap.rs:974-1001 (fn with_permuted_axes), via mappings/simplify.rs:2352 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 56 | Return a pointer to the swapped WcsMap | wcsmap.c:1196-1198 (fn CanSwap) | mappings/simplify.rs:2343-2353 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 55 | Where the Mappings can swap, get the equivalent swapped Mappings | wcsmap.c:1188-1195 (fn CanSwap) | wcsmap.rs:974-1001 (fn with_permuted_axes), via mappings/simplify.rs:2353 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 56 | Return a pointer to the swapped WcsMap | wcsmap.c:1196-1198 (fn CanSwap) | mappings/simplify.rs:2344-2354 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
 | 57 | Free the swapped copies | wcsmap.c:1199-1203 (fn CanSwap) | -- | ceremony | n/a: owned values are dropped |
-| 58 | Return the answer | wcsmap.c:1204-1205 (fn CanSwap) | mappings/simplify.rs:2362 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 58 | Return the answer | wcsmap.c:1204-1205 (fn CanSwap) | mappings/simplify.rs:2363 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
 
 ## Rows 42 and 55 — one predicate, one swap, both C's
 
