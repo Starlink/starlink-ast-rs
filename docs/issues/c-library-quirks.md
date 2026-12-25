@@ -54,7 +54,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [SkyAxis formats an infinite value as `inf:00:00.1`](#skyaxis-formats-an-infinite-value-as-inf00001)
 - [A PointList's `Transform` moves its shared uncertainty Region twice per list point](#a-pointlists-transform-moves-its-shared-uncertainty-region-twice-per-list-point)
 - [SelectorMap's `Transform` negates and re-closes each selector Region in place](#selectormaps-transform-negates-and-re-closes-each-selector-region-in-place)
-- [`CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and column](#compressmatrix-recomputes-sqrt-dbl_epsilon--for-every-row-and-column)
 - [PolyMap's `Transform` branches on every power of every term](#polymaps-transform-branches-on-every-power-of-every-term)
 - [MatrixMap's full-matrix `Transform` loops over points outermost and branches on every value](#matrixmaps-full-matrix-transform-loops-over-points-outermost-and-branches-on-every-value)
 - [A LutMap returns a stale result after its LutInterp changes](#a-lutmap-returns-a-stale-result-after-its-lutinterp-changes)
@@ -228,7 +227,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
-- [`IsMapLinear` takes an infinite output range to have zero width](#ismaplinear-takes-an-infinite-output-range-to-have-zero-width)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -252,6 +250,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 
 ### [Resolved upstream](#resolved-upstream)
 
+- [RESOLVED (upstream 8abdf2d5): `CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and column](#resolved-upstream-8abdf2d5-compressmatrix-recomputes-sqrt-dbl_epsilon--for-every-row-and-column)
+- [RESOLVED (upstream e8880df5): `IsMapLinear` takes an infinite output range to have zero width](#resolved-upstream-e8880df5-ismaplinear-takes-an-infinite-output-range-to-have-zero-width)
 - [RESOLVED (upstream e256cf92): A PolyMap's iterative inverse gives minus infinity for a bad target](#resolved-upstream-e256cf92-a-polymaps-iterative-inverse-gives-minus-infinity-for-a-bad-target)
 - [RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9](#resolved-upstream-ad35a285-yamlchan-writes-outside-an-array-for-a-remap_axes-input-index-outside-0-to-9)
 - [RESOLVED (reference branch b431c141): YamlChan crashes writing a FrameSet with an identity step between two SkyFrames](#resolved-reference-branch-b431c141-yamlchan-crashes-writing-a-frameset-with-an-identity-step-between-two-skyframes)
@@ -791,17 +791,6 @@ The call-count parity test licenses the extra `sqrt` calls it causes for every S
 
 The port transforms a negated copy whose cache persists between calls.
 A C speed-up: keep a negated copy of each selector Region alongside the original.
-
-### `CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and column
-
-C location: `matrixmap.c` `CompressMatrix`, the `colmax[ j ] *= sqrt( DBL_EPSILON )` and `rowmax[ k ] *= sqrt( DBL_EPSILON )` loops.
-
-The scale factor is a constant, but it is computed once per column and once per row of every MatrixMap compressed.
-That includes the MatrixMap a PolyMap builds for its iterative inverse's first guess (`LinearGuess`), which a FrameSet transform rebuilds on every call because it copies the PolyMap.
-
-Consequence: negligible on its own, but it shows up in the call-count parity test for every FrameSet with an iteratively inverted PolyMap (the LSST and SIP headers), which licenses it.
-The port computes the factor once per compression (`compress_matrix`).
-A C speed-up: compute it once, or make it a static.
 
 ### PolyMap's `Transform` branches on every power of every term
 
@@ -2268,19 +2257,19 @@ Question for upstream: should `MakeTree` refuse nesting past a fixed depth?
 
 ### The default LONPOLE ignores the native longitude of the fiducial point
 
-C location: `fitschan.c` `WcsNatPole` and `SkyPole`, at upstream 68ece4ad.
+C location: `fitschan.c` `WcsNatPole`, at upstream c0962e3d, where `docs/issues/2026-12-24-lonpole-default.md` records it as open.
 
 The FITS Standard 4.0, section 8.3, gives the default of LONPOLE as phi_0 if delta_0 >= theta_0 and phi_0 + 180 degrees otherwise, where phi_0 is the native longitude of the fiducial point, zero unless `PVi_1` is set.
 FITS-WCS paper II, section 2.2, gives plain 0 and 180 degrees, and C uses those.
 So for a header with a non-zero `PVi_0`, a non-zero `PVi_1` and no LONPOLE, C's positions are rotated about the reference point from wcslib's, by 2.1 degrees at the corners of an SFL image 20 degrees across with `PV1_1 = 20`; with LONPOLE set to the value C assumes, the two agree to 5e-14 degrees.
-`SkyPole` leaves LONPOLE out of a header when it has the same default, so another reader of a header C wrote can take a different pole.
+`SkyPole` always writes LONPOLE if `PVi_1` is not zero, since 6d7ba3b5, so a header C writes gives the same positions whichever default its reader takes.
 
 The port mirrors both: `wcs_nat_pole`, which the reader and writer share, and `sky_pole`, both in `crates/starlink-ast/src/fitschan/fset_to_store/sky_pole.rs`.
 The `*_at_20_35` cases of `crates/starlink-ast/tests/test_fitschan_fiducial_oracle.rs` hold C's values, and would change with a fix.
 
 ### Writing a FITS header takes about eight times as long for each axis WCSAXES adds
 
-C location: `fitschan.c` `IsMapLinear` (fitschan.c:19964), called from `LogAxis` (fitschan.c:21445) and `OtherAxes` (fitschan.c:25200) as `Write` describes each axis, through `cmpmap.c` `MapSplit` (cmpmap.c:3096).
+C location: `fitschan.c` `IsMapLinear` (fitschan.c:21149), called from `LogAxis` (fitschan.c:22901) and `OtherAxes` (fitschan.c:26168) as `Write` describes each axis, through `cmpmap.c` `MapSplit` (cmpmap.c:3092).
 
 These five cards describe a 2-dimensional image with nine WCS axes:
 
@@ -2294,6 +2283,7 @@ WCSAXES =                    9
 
 Reading them is immediate, but writing the FrameSet read from them back to a FitsChan with the default (FITS-WCS) Encoding takes 27.6 s in C at fe26cc9b (a release build on macOS arm64).
 With `WCSAXES` set to 7, 8 and 9 the write takes 0.39 s, 2.9 s and 27.6 s, so each axis multiplies the time by about eight; `WCSAXES` may be as large as 99.
+At c0962e3d the write takes 25 s and then finds that the offset axes are not linear, so nothing is written.
 Almost all of the time is in `astMapSplit` on the pixel-to-WCS CmpMap, split once for each output `IsMapLinear` tests.
 Consequence: a header of a few cards makes any program that writes the WCS it reads (a copy, a reprojection) run for minutes or longer.
 The port does the same work, as its `fset_to_store::is_map_linear` and `CmpMap::map_split` follow C, and takes about 9 s for the nine axes; the fuzz target `fitschan_read_write` reached it, and its inputs that take more than ten seconds are not in `tests/regressions/`.
@@ -2311,7 +2301,7 @@ It is left as C has it until the C library is changed (PLAN.md §2).
 
 ### The `badmat` warning is never given, as reading a matrix that cannot be inverted fails first
 
-C location: `fitschan.c` `WcsIntWorld` (fitschan.c:38813-38819) and `WcsPCMatrix` (fitschan.c:39177).
+C location: `fitschan.c` `WcsIntWorld` (fitschan.c:40049) and `WcsPCMatrix` (fitschan.c:40432).
 
 `WcsIntWorld` makes the PC matrix's MatrixMap with `WcsPCMatrix` and then adds the `badmat` warning, "The pixel rotation matrix in the original FITS header (specified by CD or PC keywords) could not be inverted...", if the MatrixMap has no inverse.
 But `WcsPCMatrix` has already failed with `AST__BDFTS` "Unusable rotation matrix (PC or CD) found in the FITS-WCS header - the matrix cannot be inverted." in that case, so the warning is never added, and a header with such a matrix cannot be read at all, though `badmat` is a documented warning condition.
@@ -3219,16 +3209,6 @@ The port's `axis_in` (`crates/starlink-ast/src/frames/skyaxis.rs`) takes an infi
 Such a value reached `AxisIn` before infinities became numbers, and still does; only the infinite case is guarded.
 A fix in C would test the value with `astISFINITE` first, or reduce it with `fmod`.
 
-### `IsMapLinear` takes an infinite output range to have zero width
-
-`fitschan.c` `IsMapLinear` (:20083) asks `astMapBox` for the range of the output it tests and, when `astEQUAL` finds the two bounds equal, replaces them with a small range about their mean, or [-1, 1] when the mean is near zero.
-`astEQUAL(-inf, inf)` is true: the difference is infinite, and so is the tolerance, which scales with the sum of the magnitudes.
-The mean is then NaN, which fails the test against `1.0E-15`, and the range becomes [-1, 1].
-A TAN WcsMap over [-1, 1] radians in both inputs reaches the native equator, where the projection is infinite, so `astMapBox` gives its first output the range -inf to inf; along [-1, 1] the inverse gives both inputs as 0, which do not vary and are skipped, and the output is reported linear.
-The port's `is_map_linear` (`crates/starlink-ast/src/fitschan/fset_to_store/is_map_linear.rs`) mirrors this, and `tan_reaching_the_native_equator_is_found_linear_as_in_c` holds it there; `astMapBox`'s range is captured from C as `TAN_MAP_BOX` in `tools/oracle_fixtures/infinity_probe.c`.
-A fix in C would test the bounds with `astISFINITE` before the `astEQUAL` test and report a Mapping with an infinite output range as not linear.
-Question for the maintainer: should `IsMapLinear` treat an infinite output range as non-linear?
-
 ## Addressed here, and not going upstream
 
 Each of these was investigated to a conclusion: the C behavior is deliberate, or is inherent to a representation C has chosen, and no upstream change is expected.
@@ -3744,6 +3724,24 @@ The port refuses, with `AST__BDFTS` "... holds 'é' (U+00E9), but a FITS header 
 
 Each entry names the commit that fixed it.
 Where the port mirrored the defect, the entry also records the inversion, because a mirror of a fixed bug is a bug.
+
+### RESOLVED (upstream 8abdf2d5): `CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and column
+
+`matrixmap.c` `CompressMatrix` computed the factor by which it scales the largest element of each row and column once for every row and column of every MatrixMap.
+That included the MatrixMap a PolyMap builds for its iterative inverse's first guess (`LinearGuess`), which a FrameSet transform rebuilds on every call because it copies the PolyMap, so the call-count parity test licensed it.
+
+The factor is now the constant `MTRZERO`, `1.0E3*DBL_EPSILON`, which also keeps rotations of less than 1.5E-8 radians that `sqrt( DBL_EPSILON )` discarded.
+The port follows in `compress_matrix`.
+
+### RESOLVED (upstream e8880df5): `IsMapLinear` takes an infinite output range to have zero width
+
+`fitschan.c` `IsMapLinear` asks `astMapBox` for the range of the output it tests and, when `astEQUAL` found the two bounds equal, replaced them with a small range about their mean, or [-1, 1] when the mean was near zero.
+`astEQUAL(-inf, inf)` is true: the difference is infinite, and so is the tolerance, which scales with the sum of the magnitudes.
+So an infinite range became [-1, 1], and a TAN projection that reaches the native equator, where it is infinite, was reported linear.
+`OFLN-TAN` and `OFLT-TAN` axes with pixels of one degree were then written to a FITS-WCS header as linear axes, which they are not.
+
+C now replaces the bounds only if their difference is small compared with their mean, so an infinite range is kept, no position in it has an inverse, and an output for which no input was found to vary is not linear unless the forward transformation shows that it is.
+The port mirrored the defect and follows the fix: `tan_reaching_the_native_equator_is_not_linear` in `crates/starlink-ast/src/fitschan/fset_to_store/is_map_linear.rs`.
 
 ### RESOLVED (upstream e256cf92): A PolyMap's iterative inverse gives minus infinity for a bad target
 

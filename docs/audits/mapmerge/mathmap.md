@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/mathmap.c
 Rust: crates/starlink-ast/src/mappings/mathmap/mod.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin 68ece4ad
+Citations: verified against pin c0962e3d
 Extension points: classified
 
 Uncited C steps:
@@ -66,7 +66,7 @@ point into the shared helper.
 
 Every rule above needs a neighbor. `mathmap.c` has no `Simplify` vtab slot, so
 a MathMap on its own is returned unchanged, and the base `Simplify` reaches this
-`MapMerge` by nominating it in a list of one (`mapping.c:17001-17013 (fn Simplify)`). The port
+`MapMerge` by nominating it in a list of one (`mapping.c:17038-17050 (fn Simplify)`). The port
 matches that by implementing `map_merge` and leaving `Mapping::simplified` at its
 default, which means a lone MathMap can never be stamped as simplified in
 isolation.

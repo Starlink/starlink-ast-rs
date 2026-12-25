@@ -14,6 +14,8 @@ C sets the trial System on the FrameSet, whose `RemapFrame` and `TidyNodes` simp
 
 The checks listed as partly covered on 2026-10-13 are also there: 876, 880 and 882, 4-11, 500-534 (with 600-609, the spectral systems written beside them), 680-684, the DATE-OBS block's 650-659, 740-747, 808-809, and 810-821.
 
+The functions added at `c0962e3d` (`testgls`, `testglssfl`, `testshifted`, `testequator`, `testclass`, `testclassref` and `testclassaxes`) are in `test_fitschan_projections.rs`.
+
 ## No Rust equivalent
 
 - **994-998**: Test of the read-only Ncard, Nkey, CardType and AllWarnings, and `astGetC(Class)` (C 2059-2076).

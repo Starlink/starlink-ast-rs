@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/slamap.c
 Rust: crates/starlink-ast/src/mappings/slamap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 68ece4ad
+Citations: verified against pin c0962e3d
 Extension points: classified
 
 Uncited C steps:
@@ -174,7 +174,7 @@ arguments repeat, so there is nothing held across a merge to invalidate.
 C's guard admits a parallel nomination when the list holds a single Mapping. The
 only caller that passes `series == 0` is a parallel CmpMap's own `MapMerge`, whose
 list always holds both components, and the base `Simplify` nominates with
-`series = 1` (`mapping.c:17001-17013 (fn Simplify)`). So the disjunct cannot be reached, and
+`series = 1` (`mapping.c:17038-17050 (fn Simplify)`). So the disjunct cannot be reached, and
 `sla_map_merge` delegating every parallel nomination to `default_map_merge` is
 equivalent rather than narrower.
 

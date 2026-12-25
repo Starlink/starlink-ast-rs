@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/grismmap.c
 Rust: crates/starlink-ast/src/mappings/grismmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 68ece4ad
+Citations: verified against pin c0962e3d
 Extension points: classified
 
 Uncited C steps:
@@ -63,7 +63,7 @@ Every rule above needs a neighbor: two GrismMaps that cancel, or a GrismMap and
 a ZoomMap that fold together. `grismmap.c` has no `Simplify` vtab slot, so a
 GrismMap on its own is returned unchanged, and the base `Simplify` reaches this
 `MapMerge` by nominating it in a list of one
-(`mapping.c:17001-17013 (fn Simplify)`). The port matches that by implementing
+(`mapping.c:17038-17050 (fn Simplify)`). The port matches that by implementing
 `map_merge` and leaving `Mapping::simplified` at its default, which means a lone
 GrismMap can never be stamped as simplified in isolation.
 

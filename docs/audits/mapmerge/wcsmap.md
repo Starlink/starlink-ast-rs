@@ -3,18 +3,18 @@
 C source: reference/starlink-ast/src/wcsmap.c
 Rust: crates/starlink-ast/src/mappings/wcsmap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 68ece4ad
+Citations: verified against pin c0962e3d
 Extension points: classified
 
 Uncited C steps:
-- wcsmap.c:3218 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
-- wcsmap.c:1042 (fn CanSwap) — `Local Variables:` is the local-variable declaration block, not a step
+- wcsmap.c:3234 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
+- wcsmap.c:1058 (fn CanSwap) — `Local Variables:` is the local-variable declaration block, not a step
 
-C's body runs `wcsmap.c:3241-3510 (fn MapMerge)` in four parts: replace an
+C's body runs `wcsmap.c:3257-3526 (fn MapMerge)` in four parts: replace an
 `AST__WCSBAD` WcsMap with a UnitMap; cancel a WcsMap against its own inverse;
 swap it past a PermMap towards a distant WcsMap it could cancel against; and,
 failing that, swap speculatively because the swapped pair may itself be simpler.
-The swap predicate is `CanSwap` (`wcsmap.c:983-1283 (fn CanSwap)`), enumerated as
+The swap predicate is `CanSwap` (`wcsmap.c:999-1299 (fn CanSwap)`), enumerated as
 rows 37 to 58, and it admits only a PermMap.
 
 `WcsMap::map_merge` (`wcsmap.rs:1275-1282 (fn map_merge)`) delegates to
@@ -23,70 +23,70 @@ sites below are in `mappings/simplify.rs` unless stated. The driver calls three
 helpers, one per C function it needs: `can_swap_wcsmap_past_permmap`
 (`mappings/simplify.rs:2295-2364 (fn can_swap_wcsmap_past_permmap)`) is `CanSwap`,
 `can_merge_wcsmaps` (`mappings/simplify.rs:2255-2270 (fn can_merge_wcsmaps)`) is
-`CanMerge` (`wcsmap.c:873-981 (fn CanMerge)`) applied to a list entry, and
+`CanMerge` (`wcsmap.c:884-997 (fn CanMerge)`) applied to a list entry, and
 `wcs_perm_at` (`mappings/simplify.rs:2371-2422 (fn wcs_perm_at)`) is `WcsPerm`
-(`wcsmap.c:4639-4879 (fn WcsPerm)`).
+(`wcsmap.c:4655-4895 (fn WcsPerm)`).
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | Initialize the returned result to -1 | wcsmap.c:3241-3242 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
-| 2 | Check the global error status and bail out | wcsmap.c:3244-3245 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | Initialize the pair indices to avoid "used of uninitialized variable" messages from dumb compilers | wcsmap.c:3247-3250 (fn MapMerge) | -- | ceremony | n/a: the Rust indices are computed where they are used |
-| 4 | Get the number of axes for the WcsMap | wcsmap.c:3252-3254 (fn MapMerge) | mappings/simplify.rs:1308 (fn wcs_map_merge) | architecture | ported |
-| 5 | See whether the WcsMap can be replaced by a simpler Mapping, without reference to the neighboring Mappings | wcsmap.c:3255-3257 (fn MapMerge) | mappings/simplify.rs:1296-1299 (fn wcs_map_merge) | architecture | ported |
-| 6 | A WcsMap with map type `AST__WCSBAD` is equivalent to a UnitMap | wcsmap.c:3258-3261 (fn MapMerge) | mappings/simplify.rs:1296 (fn wcs_map_merge) | architecture | ported |
-| 7 | Annul the WcsMap pointer and replace it with a UnitMap used in the forward sense | wcsmap.c:3262-3268 (fn MapMerge) | mappings/simplify.rs:1308 (fn wcs_map_merge) | architecture | ported |
-| 8 | Return the index of the first modified element | wcsmap.c:3269-3271 (fn MapMerge) | mappings/simplify.rs:1309 (fn wcs_map_merge) | architecture | ported |
-| 9 | Otherwise try the neighbors, which for a WcsMap can only be done in series | wcsmap.c:3272-3276 (fn MapMerge) | mappings/simplify.rs:1312 (fn wcs_map_merge) | architecture | ported |
-| 10 | Store the classes of the neighboring Mappings | wcsmap.c:3278-3281 (fn MapMerge) | mappings/simplify.rs:1325-1327 (fn wcs_map_merge) | architecture | ported |
-| 11 | A WcsMap can only combine with its own inverse; note that no mergeable neighbor has been found yet | wcsmap.c:3282-3286 (fn MapMerge) | mappings/simplify.rs:1317-1321 (fn wcs_map_merge) | architecture | ported |
-| 12 | Check the lower neighbor first | wcsmap.c:3287-3294 (fn MapMerge) | mappings/simplify.rs:1318 (fn wcs_map_merge),1318-1325 (fn wcs_map_merge) | architecture | ported |
-| 13 | If the lower neighbor did not merge, check the upper neighbor the same way | wcsmap.c:3295-3303 (fn MapMerge) | mappings/simplify.rs:1319 (fn wcs_map_merge),1317 (fn wcs_map_merge) | architecture | ported |
-| 14 | A neighbor that passed the checks is this WcsMap's inverse, so the pair can be replaced by a single UnitMap | wcsmap.c:3304-3308 (fn MapMerge) | wcsmap.rs:1284-1310 (fn try_merge) | architecture | ported |
-| 15 | Annul the two WcsMaps | wcsmap.c:3309-3312 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 16 | Create the UnitMap and store it in place of the first WcsMap, with a cleared Invert flag | wcsmap.c:3313-3317 (fn MapMerge) | wcsmap.rs:1306 (fn try_merge) | architecture | ported |
-| 17 | Shuffle the remaining Mappings down to fill the hole left by the second WcsMap | wcsmap.c:3318-3324 (fn MapMerge) | mappings/simplify.rs:1331 (fn wcs_map_merge) | architecture | ported |
-| 18 | Clear the vacated element at the end | wcsmap.c:3325-3328 (fn MapMerge) | -- | ceremony | n/a: the list is a `Vec`, so removing the second entry leaves no slot to clear |
-| 19 | Decrement the Mapping count and return the index of the first modified element | wcsmap.c:3329-3333 (fn MapMerge) | mappings/simplify.rs:1331-1332 (fn wcs_map_merge) | architecture | ported |
-| 20 | If neither neighbor merged directly, consider whether swapping the WcsMap with a neighbor would bring it next to a Mapping it can merge with | wcsmap.c:3334-3343 (fn MapMerge) | mappings/simplify.rs:1336-1339 (fn wcs_map_merge) | architecture | ported |
-| 21 | Set a flag if the WcsMap could swap with its higher neighbor, and a second flag if the swap would simplify either Mapping | wcsmap.c:3344-3358 (fn MapMerge) | mappings/simplify.rs:1341-1353 (fn wcs_map_merge) | architecture | ported |
-| 22 | Step through the Mappings which follow the WcsMap, looking for one it could merge with directly | wcsmap.c:3359-3368 (fn MapMerge) | mappings/simplify.rs:1360-1362 (fn wcs_map_merge) | architecture | ported |
-| 23 | On finding one, note the number of steps between the two Mappings and leave the loop | wcsmap.c:3369-3376 (fn MapMerge) | mappings/simplify.rs:1363-1366 (fn wcs_map_merge) | architecture | ported |
-| 24 | Leave the loop with no step count when a Mapping is reached that the WcsMap could not swap past, since WcsMaps swap only with some PermMaps | wcsmap.c:3377-3388 (fn MapMerge) | mappings/simplify.rs:1367-1369 (fn wcs_map_merge) | architecture | ported |
-| 25 | Do the same working from the WcsMap towards the start of the list | wcsmap.c:3389-3421 (fn MapMerge) | mappings/simplify.rs:1374-1398 (fn wcs_map_merge) | architecture | ported |
-| 26 | Choose which neighbor to swap with so the WcsMap moves towards the nearest Mapping it can merge with | wcsmap.c:3422-3436 (fn MapMerge) | mappings/simplify.rs:1405-1411 (fn wcs_map_merge) | architecture | ported |
-| 27 | With a target Mapping in the list, replace the pair with the swapped Mappings | wcsmap.c:3437-3442 (fn MapMerge) | mappings/simplify.rs:1414-1415 (fn wcs_map_merge) | architecture | ported |
-| 28 | Store the index of the first modified Mapping | wcsmap.c:3443-3445 (fn MapMerge) | mappings/simplify.rs:1415 (fn wcs_map_merge) | architecture | ported |
-| 29 | With no Mapping available for merging, a swap may still be advantageous because the swapped Mappings may be simpler | wcsmap.c:3446-3450 (fn MapMerge) | mappings/simplify.rs:1428 (fn wcs_map_merge) | architecture | ported |
-| 30 | Choose a neighbor to swap with, the lower one when both are suitable | wcsmap.c:3451-3462 (fn MapMerge) | mappings/simplify.rs:1429 (fn wcs_map_merge) | architecture | ported |
-| 31 | Take copies of the Mapping and Invert flag arrays so the supplied values are not changed | wcsmap.c:3463-3469 (fn MapMerge) | mappings/simplify.rs:1429-1436 (fn wcs_map_merge) | architecture | ported |
-| 32 | Swap the copied Mappings | wcsmap.c:3470-3472 (fn MapMerge) | mappings/simplify.rs:1438 (fn wcs_map_merge) | architecture | ported |
-| 33 | If neither swapped Mapping simplifies further, there is no point in swapping, so annul the copies | wcsmap.c:3473-3483 (fn MapMerge) | mappings/simplify.rs:1442-1454 (fn wcs_map_merge) | architecture | ported |
-| 34 | If one or both could be simplified, return the swapped Mappings and store the index of the first modified Mapping | wcsmap.c:3484-3500 (fn MapMerge) | mappings/simplify.rs:1456-1459 (fn wcs_map_merge) | architecture | ported |
-| 35 | Annul the simplified Mappings | wcsmap.c:3501-3508 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 36 | Return the result | wcsmap.c:3509-3510 (fn MapMerge) | mappings/simplify.rs:1464 (fn wcs_map_merge) | ceremony | ported |
-| 37 | `CanSwap` initializes the returned flag, the simpler flag and the swapped WcsMap | wcsmap.c:1061-1065 (fn CanSwap) | -- | ceremony | n/a: the helper returns `Option<(bool, Option<WcsMap>)>`, so "cannot swap" is `None` rather than a cleared flag |
-| 38 | Check the global error status and bail out | wcsmap.c:1066-1068 (fn CanSwap) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 39 | Temporarily set both Mappings' Invert attributes to the supplied values | wcsmap.c:1069-1076 (fn CanSwap) | mappings/simplify.rs:2311 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 40 | Get the classes of the two Mappings | wcsmap.c:1077-1081 (fn CanSwap) | mappings/simplify.rs:2299-2300 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 41 | Get a pointer to the non-WcsMap Mapping, noting which of the pair the WcsMap is | wcsmap.c:1082-1094 (fn CanSwap) | mappings/simplify.rs:2304-2309 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 42 | The Mappings can be swapped only if the other one is a PermMap, and then only on two conditions | wcsmap.c:1095-1102 (fn CanSwap) | mappings/simplify.rs:2299-2303 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 43 | Get the PermMap's input and output coordinate counts | wcsmap.c:1103-1106 (fn CanSwap) | mappings/simplify.rs:2312-2313 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 44 | Get the PermMap's axis permutation arrays and constants array | wcsmap.c:1107-1111 (fn CanSwap) | mappings/simplify.rs:2276-2282 (fn effective_perms), via mappings/simplify.rs:2311 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 45 | Indicate we can swap with the PermMap | wcsmap.c:1112-1114 (fn CanSwap) | -- | ceremony | n/a: the helper returns `Some` only where C's flag would still be set, so there is no optimistic flag to clear on the way out |
-| 46 | Check each output axis, rejecting the swap if a link between axes is not bi-directional | wcsmap.c:1115-1125 (fn CanSwap) | mappings/simplify.rs:2318-2322 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 47 | Check each input axis the same way | wcsmap.c:1126-1136 (fn CanSwap) | mappings/simplify.rs:2323-2327 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 48 | Check that the longitude and latitude axes both have bi-directional links, or are both unassigned | wcsmap.c:1137-1140 (fn CanSwap) | mappings/simplify.rs:2329-2354 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 49 | Get the indices of the longitude and latitude axes in the WcsMap | wcsmap.c:1141-1144 (fn CanSwap) | mappings/simplify.rs:2332-2333 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 50 | With the WcsMap applied first, read the two links through the PermMap's `inperm` | wcsmap.c:1145-1153 (fn CanSwap) | mappings/simplify.rs:2334-2338 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 51 | With the WcsMap applied second, read them through `outperm` against the input count instead | wcsmap.c:1154-1164 (fn CanSwap) | mappings/simplify.rs:2334-2347 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 52 | Where the swap is allowed, report whether the swapped Mappings are intrinsically simpler, which is when the PermMap loses axes in the direction it is applied | wcsmap.c:1165-1174 (fn CanSwap) | mappings/simplify.rs:2356-2362 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 53 | Free the axis permutation and constants arrays | wcsmap.c:1175-1182 (fn CanSwap) | -- | ceremony | n/a: the arrays are borrowed from the PermMap rather than copied out of it |
-| 54 | Re-instate the original settings of the Invert attributes | wcsmap.c:1183-1187 (fn CanSwap) | -- | ceremony | n/a: the list entries are read, never mutated, so there is nothing to put back |
-| 55 | Where the Mappings can swap, get the equivalent swapped Mappings | wcsmap.c:1188-1195 (fn CanSwap) | wcsmap.rs:974-1001 (fn with_permuted_axes), via mappings/simplify.rs:2353 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 56 | Return a pointer to the swapped WcsMap | wcsmap.c:1196-1198 (fn CanSwap) | mappings/simplify.rs:2344-2354 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
-| 57 | Free the swapped copies | wcsmap.c:1199-1203 (fn CanSwap) | -- | ceremony | n/a: owned values are dropped |
-| 58 | Return the answer | wcsmap.c:1204-1205 (fn CanSwap) | mappings/simplify.rs:2363 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 1 | Initialize the returned result to -1 | wcsmap.c:3257-3258 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
+| 2 | Check the global error status and bail out | wcsmap.c:3260-3261 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | Initialize the pair indices to avoid "used of uninitialized variable" messages from dumb compilers | wcsmap.c:3263-3266 (fn MapMerge) | -- | ceremony | n/a: the Rust indices are computed where they are used |
+| 4 | Get the number of axes for the WcsMap | wcsmap.c:3268-3270 (fn MapMerge) | mappings/simplify.rs:1308 (fn wcs_map_merge) | architecture | ported |
+| 5 | See whether the WcsMap can be replaced by a simpler Mapping, without reference to the neighboring Mappings | wcsmap.c:3271-3273 (fn MapMerge) | mappings/simplify.rs:1296-1299 (fn wcs_map_merge) | architecture | ported |
+| 6 | A WcsMap with map type `AST__WCSBAD` is equivalent to a UnitMap | wcsmap.c:3274-3277 (fn MapMerge) | mappings/simplify.rs:1296 (fn wcs_map_merge) | architecture | ported |
+| 7 | Annul the WcsMap pointer and replace it with a UnitMap used in the forward sense | wcsmap.c:3278-3284 (fn MapMerge) | mappings/simplify.rs:1308 (fn wcs_map_merge) | architecture | ported |
+| 8 | Return the index of the first modified element | wcsmap.c:3285-3287 (fn MapMerge) | mappings/simplify.rs:1309 (fn wcs_map_merge) | architecture | ported |
+| 9 | Otherwise try the neighbors, which for a WcsMap can only be done in series | wcsmap.c:3288-3292 (fn MapMerge) | mappings/simplify.rs:1312 (fn wcs_map_merge) | architecture | ported |
+| 10 | Store the classes of the neighboring Mappings | wcsmap.c:3294-3297 (fn MapMerge) | mappings/simplify.rs:1325-1327 (fn wcs_map_merge) | architecture | ported |
+| 11 | A WcsMap can only combine with its own inverse; note that no mergeable neighbor has been found yet | wcsmap.c:3298-3302 (fn MapMerge) | mappings/simplify.rs:1317-1321 (fn wcs_map_merge) | architecture | ported |
+| 12 | Check the lower neighbor first | wcsmap.c:3303-3310 (fn MapMerge) | mappings/simplify.rs:1318 (fn wcs_map_merge),1318-1325 (fn wcs_map_merge) | architecture | ported |
+| 13 | If the lower neighbor did not merge, check the upper neighbor the same way | wcsmap.c:3311-3319 (fn MapMerge) | mappings/simplify.rs:1319 (fn wcs_map_merge),1317 (fn wcs_map_merge) | architecture | ported |
+| 14 | A neighbor that passed the checks is this WcsMap's inverse, so the pair can be replaced by a single UnitMap | wcsmap.c:3320-3324 (fn MapMerge) | wcsmap.rs:1284-1310 (fn try_merge) | architecture | ported |
+| 15 | Annul the two WcsMaps | wcsmap.c:3325-3328 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
+| 16 | Create the UnitMap and store it in place of the first WcsMap, with a cleared Invert flag | wcsmap.c:3329-3333 (fn MapMerge) | wcsmap.rs:1306 (fn try_merge) | architecture | ported |
+| 17 | Shuffle the remaining Mappings down to fill the hole left by the second WcsMap | wcsmap.c:3334-3340 (fn MapMerge) | mappings/simplify.rs:1331 (fn wcs_map_merge) | architecture | ported |
+| 18 | Clear the vacated element at the end | wcsmap.c:3341-3344 (fn MapMerge) | -- | ceremony | n/a: the list is a `Vec`, so removing the second entry leaves no slot to clear |
+| 19 | Decrement the Mapping count and return the index of the first modified element | wcsmap.c:3345-3349 (fn MapMerge) | mappings/simplify.rs:1331-1332 (fn wcs_map_merge) | architecture | ported |
+| 20 | If neither neighbor merged directly, consider whether swapping the WcsMap with a neighbor would bring it next to a Mapping it can merge with | wcsmap.c:3350-3359 (fn MapMerge) | mappings/simplify.rs:1336-1339 (fn wcs_map_merge) | architecture | ported |
+| 21 | Set a flag if the WcsMap could swap with its higher neighbor, and a second flag if the swap would simplify either Mapping | wcsmap.c:3360-3374 (fn MapMerge) | mappings/simplify.rs:1341-1353 (fn wcs_map_merge) | architecture | ported |
+| 22 | Step through the Mappings which follow the WcsMap, looking for one it could merge with directly | wcsmap.c:3375-3384 (fn MapMerge) | mappings/simplify.rs:1360-1362 (fn wcs_map_merge) | architecture | ported |
+| 23 | On finding one, note the number of steps between the two Mappings and leave the loop | wcsmap.c:3385-3392 (fn MapMerge) | mappings/simplify.rs:1363-1366 (fn wcs_map_merge) | architecture | ported |
+| 24 | Leave the loop with no step count when a Mapping is reached that the WcsMap could not swap past, since WcsMaps swap only with some PermMaps | wcsmap.c:3393-3404 (fn MapMerge) | mappings/simplify.rs:1367-1369 (fn wcs_map_merge) | architecture | ported |
+| 25 | Do the same working from the WcsMap towards the start of the list | wcsmap.c:3405-3437 (fn MapMerge) | mappings/simplify.rs:1374-1398 (fn wcs_map_merge) | architecture | ported |
+| 26 | Choose which neighbor to swap with so the WcsMap moves towards the nearest Mapping it can merge with | wcsmap.c:3438-3452 (fn MapMerge) | mappings/simplify.rs:1405-1411 (fn wcs_map_merge) | architecture | ported |
+| 27 | With a target Mapping in the list, replace the pair with the swapped Mappings | wcsmap.c:3453-3458 (fn MapMerge) | mappings/simplify.rs:1414-1415 (fn wcs_map_merge) | architecture | ported |
+| 28 | Store the index of the first modified Mapping | wcsmap.c:3459-3461 (fn MapMerge) | mappings/simplify.rs:1415 (fn wcs_map_merge) | architecture | ported |
+| 29 | With no Mapping available for merging, a swap may still be advantageous because the swapped Mappings may be simpler | wcsmap.c:3462-3466 (fn MapMerge) | mappings/simplify.rs:1428 (fn wcs_map_merge) | architecture | ported |
+| 30 | Choose a neighbor to swap with, the lower one when both are suitable | wcsmap.c:3467-3478 (fn MapMerge) | mappings/simplify.rs:1429 (fn wcs_map_merge) | architecture | ported |
+| 31 | Take copies of the Mapping and Invert flag arrays so the supplied values are not changed | wcsmap.c:3479-3485 (fn MapMerge) | mappings/simplify.rs:1429-1436 (fn wcs_map_merge) | architecture | ported |
+| 32 | Swap the copied Mappings | wcsmap.c:3486-3488 (fn MapMerge) | mappings/simplify.rs:1438 (fn wcs_map_merge) | architecture | ported |
+| 33 | If neither swapped Mapping simplifies further, there is no point in swapping, so annul the copies | wcsmap.c:3489-3499 (fn MapMerge) | mappings/simplify.rs:1442-1454 (fn wcs_map_merge) | architecture | ported |
+| 34 | If one or both could be simplified, return the swapped Mappings and store the index of the first modified Mapping | wcsmap.c:3500-3516 (fn MapMerge) | mappings/simplify.rs:1456-1459 (fn wcs_map_merge) | architecture | ported |
+| 35 | Annul the simplified Mappings | wcsmap.c:3517-3524 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
+| 36 | Return the result | wcsmap.c:3525-3526 (fn MapMerge) | mappings/simplify.rs:1464 (fn wcs_map_merge) | ceremony | ported |
+| 37 | `CanSwap` initializes the returned flag, the simpler flag and the swapped WcsMap | wcsmap.c:1077-1081 (fn CanSwap) | -- | ceremony | n/a: the helper returns `Option<(bool, Option<WcsMap>)>`, so "cannot swap" is `None` rather than a cleared flag |
+| 38 | Check the global error status and bail out | wcsmap.c:1082-1084 (fn CanSwap) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 39 | Temporarily set both Mappings' Invert attributes to the supplied values | wcsmap.c:1085-1092 (fn CanSwap) | mappings/simplify.rs:2311 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 40 | Get the classes of the two Mappings | wcsmap.c:1093-1097 (fn CanSwap) | mappings/simplify.rs:2299-2300 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 41 | Get a pointer to the non-WcsMap Mapping, noting which of the pair the WcsMap is | wcsmap.c:1098-1110 (fn CanSwap) | mappings/simplify.rs:2304-2309 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 42 | The Mappings can be swapped only if the other one is a PermMap, and then only on two conditions | wcsmap.c:1111-1118 (fn CanSwap) | mappings/simplify.rs:2299-2303 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 43 | Get the PermMap's input and output coordinate counts | wcsmap.c:1119-1122 (fn CanSwap) | mappings/simplify.rs:2312-2313 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 44 | Get the PermMap's axis permutation arrays and constants array | wcsmap.c:1123-1127 (fn CanSwap) | mappings/simplify.rs:2276-2282 (fn effective_perms), via mappings/simplify.rs:2311 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 45 | Indicate we can swap with the PermMap | wcsmap.c:1128-1130 (fn CanSwap) | -- | ceremony | n/a: the helper returns `Some` only where C's flag would still be set, so there is no optimistic flag to clear on the way out |
+| 46 | Check each output axis, rejecting the swap if a link between axes is not bi-directional | wcsmap.c:1131-1141 (fn CanSwap) | mappings/simplify.rs:2318-2322 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 47 | Check each input axis the same way | wcsmap.c:1142-1152 (fn CanSwap) | mappings/simplify.rs:2323-2327 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 48 | Check that the longitude and latitude axes both have bi-directional links, or are both unassigned | wcsmap.c:1153-1156 (fn CanSwap) | mappings/simplify.rs:2329-2354 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 49 | Get the indices of the longitude and latitude axes in the WcsMap | wcsmap.c:1157-1160 (fn CanSwap) | mappings/simplify.rs:2332-2333 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 50 | With the WcsMap applied first, read the two links through the PermMap's `inperm` | wcsmap.c:1161-1169 (fn CanSwap) | mappings/simplify.rs:2334-2338 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 51 | With the WcsMap applied second, read them through `outperm` against the input count instead | wcsmap.c:1170-1180 (fn CanSwap) | mappings/simplify.rs:2334-2347 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 52 | Where the swap is allowed, report whether the swapped Mappings are intrinsically simpler, which is when the PermMap loses axes in the direction it is applied | wcsmap.c:1181-1190 (fn CanSwap) | mappings/simplify.rs:2356-2362 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 53 | Free the axis permutation and constants arrays | wcsmap.c:1191-1198 (fn CanSwap) | -- | ceremony | n/a: the arrays are borrowed from the PermMap rather than copied out of it |
+| 54 | Re-instate the original settings of the Invert attributes | wcsmap.c:1199-1203 (fn CanSwap) | -- | ceremony | n/a: the list entries are read, never mutated, so there is nothing to put back |
+| 55 | Where the Mappings can swap, get the equivalent swapped Mappings | wcsmap.c:1204-1211 (fn CanSwap) | wcsmap.rs:974-1001 (fn with_permuted_axes), via mappings/simplify.rs:2353 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 56 | Return a pointer to the swapped WcsMap | wcsmap.c:1212-1214 (fn CanSwap) | mappings/simplify.rs:2344-2354 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
+| 57 | Free the swapped copies | wcsmap.c:1215-1219 (fn CanSwap) | -- | ceremony | n/a: owned values are dropped |
+| 58 | Return the answer | wcsmap.c:1220-1221 (fn CanSwap) | mappings/simplify.rs:2363 (fn can_swap_wcsmap_past_permmap) | architecture | ported |
 
 ## Rows 42 and 55 — one predicate, one swap, both C's
 
@@ -103,7 +103,7 @@ The port splits the two differently from C in one respect. C obtains
 out of the result; the port builds it directly with
 `WcsMap::with_permuted_axes`, the same call `wcs_perm_at` makes for the
 list entry. The value is the same object either way: `WcsPerm`'s WcsMap half is
-that rebuild and nothing else (`wcsmap.c:4829-4875 (fn WcsPerm)`).
+that rebuild and nothing else (`wcsmap.c:4845-4891 (fn WcsPerm)`).
 
 ## Rows 22 to 28 — the step walk decides which neighbor moves
 
@@ -138,11 +138,11 @@ The `AST__WCSBAD` replacement is C's opening move, before any neighbor is
 considered, and `mappings/simplify.rs:1296-1299 (fn wcs_map_merge)` puts it in the same
 position. `wcsmap.c` has no `Simplify` vtab slot, so the base `Simplify` reaches
 this `MapMerge` by nominating the WcsMap in a list of one
-(`mapping.c:17001-17013 (fn Simplify)`). C makes the replacement the `if` of an if/else
-whose `else` holds the whole neighbor search (`wcsmap.c:3260 (fn MapMerge)`,3113), which
+(`mapping.c:17038-17050 (fn Simplify)`). C makes the replacement the `if` of an if/else
+whose `else` holds the whole neighbor search (`wcsmap.c:3276 (fn MapMerge)`,3113), which
 is what the early return encodes: a reduced WcsMap never looks at a neighbor in
 the same pass. The replacement carries a cleared Invert flag
-(`wcsmap.c:3267 (fn MapMerge)`), so both flags are stored false.
+(`wcsmap.c:3283 (fn MapMerge)`), so both flags are stored false.
 
 ## Row 36 — the fall-through is wider than C's return
 

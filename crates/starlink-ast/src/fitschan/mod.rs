@@ -276,8 +276,13 @@ pub enum Encoding {
     ///   velocity, sampled linearly in frequency, in the LSRK, LSRD,
     ///   barycentric or geocentric standard of rest.
     /// - A sky projection can be written only if its projection parameters
-    ///   all have their default values, and the AIT, SFL and MER
-    ///   projections only if the longitude and latitude CRVAL are zero.
+    ///   all have their default values, and the AIT and MER projections
+    ///   only if the longitude and latitude CRVAL are zero.
+    /// - The SFL projection is written using the older code `GLS`. AIPS
+    ///   defines this so that the lines of constant longitude and latitude
+    ///   are never rotated, so it can be used only for an image that was
+    ///   read from a header with the AIPS GLS projection, or that has a
+    ///   reference latitude of zero.
     /// - There are no alternate axis descriptions: a write uses only the
     ///   base and current Frames.
     /// - With more than 2 axes, any rotation must be confined to the
@@ -308,9 +313,12 @@ pub enum Encoding {
     /// - There must be a pair of celestial axes, either RA and Dec, in
     ///   FK4 B1950 or FK5 J2000, or galactic longitude and latitude.
     /// - Only the TAN, ARC, STG, AIT, SFL and SIN projections can be used:
-    ///   for AIT and SFL the reference point must be at the origin of
-    ///   longitude and latitude, and for SIN both projection parameters must
-    ///   be zero.
+    ///   for AIT the reference point must be at the origin of longitude and
+    ///   latitude, SFL is written as `GLS` with the same restriction as in
+    ///   `FitsAips` unless the celestial axes span a single pixel, and for
+    ///   SIN both projection parameters must be zero.
+    /// - A header that gives no projection code for the celestial axes is
+    ///   assumed to use the GLS projection, which CLASS calls RADIO.
     /// - The celestial axes may not be rotated, unless they span a single
     ///   pixel.
     /// - The frequency axis is written in the source's rest frame, as

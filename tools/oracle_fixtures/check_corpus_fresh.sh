@@ -9,6 +9,9 @@
 # captured on another platform and is reported but tolerated. Structural drift
 # should never happen and exits non-zero.
 #
+# The oracle is built in build-dir, and kept there for the next run. It is built
+# again when the submodule has another commit checked out or changed sources.
+#
 #   ./tools/oracle_fixtures/check_corpus_fresh.sh [build-dir]
 set -e
 # A conda environment's compiler settings break these links: its LDFLAGS put
@@ -19,7 +22,8 @@ DEST=${1:-${TMPDIR:-/tmp}/ast-corpus-oracle}
 SRC=$HERE/reference/starlink-ast
 [ -d "$SRC/src" ] || { echo "reference submodule not initialised"; exit 1; }
 
-if [ ! -x "$DEST/wcsconverter" ]; then
+version=$(cd "$SRC" && git rev-parse HEAD && git diff HEAD | git hash-object --stdin)
+if [ ! -x "$DEST/wcsconverter" ] || [ "$(cat "$DEST/.version" 2>/dev/null)" != "$version" ]; then
    rm -rf "$DEST"; mkdir -p "$DEST"
    ( cd "$SRC" && git ls-files ) > "$DEST/.files"
    ( cd "$SRC" && tar cf - -T "$DEST/.files" ) | ( cd "$DEST" && tar xf - )
@@ -30,6 +34,7 @@ if [ ! -x "$DEST/wcsconverter" ]; then
 #  and would need updating again whenever that link line changes.
    cmake --build "$DEST/build" --target wcsconverter -j8 > "$DEST/build.log" 2>&1
    cp "$DEST/build/ast_tester/wcsconverter" "$DEST/wcsconverter"
+   printf '%s\n' "$version" > "$DEST/.version"
 fi
 
 exec python3 "$HERE/tools/oracle_fixtures/check_corpus_fresh.py" \
