@@ -21,15 +21,15 @@ ChebyMap in a list of one (`mapping.c:17038-17050 (fn Simplify)`) and calls
 default.
 
 The Rust ChebyMap does not delegate to `PolyMap::map_merge`
-(`polymap.rs:2095-2117 (fn map_merge)`). It has its own
+(`polymap.rs:2014-2036 (fn map_merge)`). It has its own
 (`chebymap.rs:2103-2158 (fn map_merge)`), which runs the coefficient consolidation
 through `PolyMap::consolidated_terms`
-(`polymap.rs:933-977 (fn consolidated_terms)`) and then falls through to the
+(`polymap.rs:908-952 (fn consolidated_terms)`) and then falls through to the
 shared direct merge; the neighbor cancellation is
 `ChebyMap::try_merge` (`chebymap.rs:2062-2101 (fn try_merge)`).
 
 C's linear replacement is there too, reached through
-`PolyMap::linear_replacement` (`polymap.rs:992-1055 (fn linear_replacement)`) with
+`PolyMap::linear_replacement` (`polymap.rs:967-1030 (fn linear_replacement)`) with
 the ChebyMap's own `scale_f` / `offset_f` passed as the normalization. Until AST
 9.5.0 that half dropped the Chebyshev domain scaling and so changed the
 transformation, and the port declined it; upstream `abe5baae` folds the
@@ -41,12 +41,12 @@ normalization into the matrix and the offsets, and the port follows.
 | 2 | Check the global error status and bail out | polymap.c:3805-3806 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Save a pointer to the nominated PolyMap | polymap.c:3808-3809 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
 | 4 | See if the PolyMap can be replaced by a simpler Mapping, without reference to its neighbors | polymap.c:3811-3813 (fn MapMerge) | chebymap.rs:2125-2155 (fn map_merge) | architecture | ported |
-| 5 | Get the input and output counts of the transformation as constructed | polymap.c:3815-3823 (fn MapMerge) | polymap.rs:1005-1006 (fn linear_replacement) | architecture | ported |
+| 5 | Get the input and output counts of the transformation as constructed | polymap.c:3815-3823 (fn MapMerge) | polymap.rs:980-981 (fn linear_replacement) | architecture | ported |
 | 6 | Take a deep copy to modify | polymap.c:3825-3827 (fn MapMerge) | chebymap.rs:2147-2148 (fn map_merge) | architecture | ported |
-| 7 | Combine coefficients that refer to the same combination of input powers, forward then inverse | polymap.c:3829-3935 (fn MapMerge) | polymap.rs:933-977 (fn consolidated_terms) | architecture | ported |
-| 8 | If any transformation changed, store the new PolyMap in place of the old and report a change | polymap.c:3937-3950 (fn MapMerge) | polymap.rs:972-976 (fn consolidated_terms), chebymap.rs:2153-2154 (fn map_merge) | architecture | ported |
-| 9 | Test whether the forward transformation is linear, accumulating an offset vector and a matrix with the input normalization folded in | polymap.c:3952-4069 (fn MapMerge) | polymap.rs:997-1042 (fn linear_replacement), chebymap.rs:2135-2137 (fn map_merge) | architecture | ported |
-| 10 | If it is linear, build the ShiftMap and MatrixMap and compose them | polymap.c:4071-4082 (fn MapMerge) | polymap.rs:1044-1054 (fn linear_replacement) | architecture | ported |
+| 7 | Combine coefficients that refer to the same combination of input powers, forward then inverse | polymap.c:3829-3935 (fn MapMerge) | polymap.rs:908-952 (fn consolidated_terms) | architecture | ported |
+| 8 | If any transformation changed, store the new PolyMap in place of the old and report a change | polymap.c:3937-3950 (fn MapMerge) | polymap.rs:947-951 (fn consolidated_terms), chebymap.rs:2153-2154 (fn map_merge) | architecture | ported |
+| 9 | Test whether the forward transformation is linear, accumulating an offset vector and a matrix with the input normalization folded in | polymap.c:3952-4069 (fn MapMerge) | polymap.rs:972-1017 (fn linear_replacement), chebymap.rs:2135-2137 (fn map_merge) | architecture | ported |
+| 10 | If it is linear, build the ShiftMap and MatrixMap and compose them | polymap.c:4071-4082 (fn MapMerge) | polymap.rs:1019-1029 (fn linear_replacement) | architecture | ported |
 | 11 | Replace the PolyMap in the list with that composition | polymap.c:4084-4091 (fn MapMerge) | chebymap.rs:2139 (fn map_merge) | architecture | ported |
 | 12 | Return the index of the first modified element | polymap.c:4092-4094 (fn MapMerge) | chebymap.rs:2140 (fn map_merge) | architecture | ported |
 | 13 | Free the offset and matrix arrays | polymap.c:4096-4099 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |

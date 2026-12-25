@@ -66,8 +66,6 @@ mod test_matrixmap;
 mod test_matrixmapblock;
 #[path = "../test_merge_rules_oracle.rs"]
 mod test_merge_rules_oracle;
-#[path = "../test_nan_input_parity.rs"]
-mod test_nan_input_parity;
 #[path = "../test_nan_outputs.rs"]
 mod test_nan_outputs;
 #[path = "../test_normmap.rs"]
@@ -84,8 +82,6 @@ mod test_poly_bad;
 mod test_poly_iter_inverse_oracle;
 #[path = "../test_polymap.rs"]
 mod test_polymap;
-#[path = "../test_polymap_simd.rs"]
-mod test_polymap_simd;
 #[path = "../test_polymapblock.rs"]
 mod test_polymapblock;
 #[path = "../test_polymapinv.rs"]

@@ -218,6 +218,10 @@ Each crate is versioned on its own, so a version heading names its crate, and an
   A hole in a Region, or an island of it, smaller than a cell at MinOrder is no longer missed.
   For a Region, MinOrder now changes only the time taken; a Region whose boundary cannot be traced by a mesh, and a pixel mask given to `Moc::add_pixel_mask`, are still searched by testing nine points in each cell.
 
+### Removed
+
+- `starlink-ast`: the `simd-eval` feature and the module `mappings::polymap_simd`, a prototype whose results differed from PolyMap's in the last bits; PolyMap's own forward transform is now faster than it.
+
 ### Fixed
 
 - `starlink-ast`: a `FitsChan` read of a header whose longitude axis has a non-zero `PVi_0`, which gives the CRVAL values to the point with native coordinates `PVi_1` and `PVi_2`, puts that point at CRPIX, as the C library does; the shift of origin was left out, so every position was wrong, by 50 degrees for an SFL projection with a native latitude of 50.

@@ -8,11 +8,6 @@
 //! for bit. `common/blocks.rs` lists what the Rust test cannot check. The
 //! cases of four inputs, of non-finite values and of an iterative inverse over
 //! many points are not in the C test.
-//!
-//! The optional `simd-eval` kernels replace the default loops for 128 points or
-//! more of a PolyMap with two inputs and two outputs. They use fused
-//! multiply-adds and give an infinity for a bad coefficient, so the three tests
-//! that would compare them with the default loops run only without that feature.
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::mappings::{ChebyMap, Mapping, PolyMap};
@@ -215,10 +210,6 @@ fn shapes() {
 
 /// A bad coefficient makes its output bad everywhere and only there.
 #[test]
-#[cfg_attr(
-    feature = "simd-eval",
-    ignore = "the simd-eval kernels do not give the same bits as the default loops"
-)]
 fn bad_coefficient() {
     let mut u = Uniform::new();
     let np = 300;
@@ -248,10 +239,6 @@ fn not_finite() {
 /// The inverse coefficients, directly and through an inverted PolyMap, and
 /// the iterative inverse.
 #[test]
-#[cfg_attr(
-    feature = "simd-eval",
-    ignore = "the simd-eval kernels do not give the same bits as the default loops"
-)]
 fn inverses() {
     let mut u = Uniform::new();
     let np = 600;
@@ -273,10 +260,6 @@ fn inverses() {
 /// The iterative inverse over many points, of which some have no solution and
 /// so use every iteration while their neighbors converge.
 #[test]
-#[cfg_attr(
-    feature = "simd-eval",
-    ignore = "the simd-eval kernels do not give the same bits as the default loops"
-)]
 fn iterative_inverse_of_many_points() {
     let mut u = Uniform::new();
     let np = 5000;

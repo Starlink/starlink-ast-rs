@@ -713,31 +713,6 @@ impl PolyMap {
         *self.lintrunc.borrow_mut() = None;
     }
 
-    /// Gather forward terms per output axis for the 2D SIMD prototype.
-    ///
-    /// Returns `(out0_terms, out1_terms, [max_p0, max_p1])`. Only valid when
-    /// `nin == nout == 2`; the caller guards on shape before invoking this.
-    /// References point into `self.forward`; the returned `Vec<&PolyTerm>`s
-    /// own only the indirection table, not the term bodies.
-    #[cfg(feature = "simd-eval")]
-    pub(crate) fn simd_forward_layout_2d(&self) -> (Vec<&PolyTerm>, Vec<&PolyTerm>, [usize; 2]) {
-        debug_assert_eq!(self.nin, 2);
-        debug_assert_eq!(self.nout, 2);
-        let out0: Vec<&PolyTerm> = self.forward_by_output[0]
-            .iter()
-            .map(|&i| &self.forward[i])
-            .collect();
-        let out1: Vec<&PolyTerm> = self.forward_by_output[1]
-            .iter()
-            .map(|&i| &self.forward[i])
-            .collect();
-        (
-            out0,
-            out1,
-            [self.forward_max_pows[0], self.forward_max_pows[1]],
-        )
-    }
-
     fn effective_forward(&self, forward: bool) -> bool {
         forward != self.inverted
     }
@@ -1970,20 +1945,6 @@ impl Mapping for PolyMap {
         let fwd = self.effective_forward(forward);
 
         if fwd {
-            // Try the cross-lane SIMD forward path when the `simd-eval`
-            // feature is built. It handles its own preconditions (shape,
-            // npoint threshold) and returns `Fell` when ineligible, in which
-            // case we drop through to the scalar path. The SIMD path
-            // produces the same polynomial value with the same BAD-value
-            // semantics; only timing differs.
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.forward_simd_2d_into(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
-
             if let Some(tables) = self.term_tables(true) {
                 poly_transform(self, true, &tables, &pts, &mut out, BAD_VALUE);
             }
@@ -1993,19 +1954,6 @@ impl Mapping for PolyMap {
             // coefficients are typically only an approximation of the true
             // inverse (the FITS-SIP convention).
             if self.iter_inverse() {
-                // Try the cross-lane SIMD NR path when the `simd-eval` feature
-                // is built. It handles its own preconditions (shape, npoint
-                // threshold) and returns `Fell` when ineligible, in which case
-                // we drop through to the scalar NR. The SIMD path computes the
-                // same NR fixed point with the same niter/tol, so behavior is
-                // identical when it runs — only timing differs.
-                #[cfg(feature = "simd-eval")]
-                {
-                    use super::polymap_simd::SimdPath;
-                    if self.inverse_simd_2d_into(&pts, &mut out)? == SimdPath::Took {
-                        return Ok(());
-                    }
-                }
                 let target = PointSet::from_points(&pts);
                 let mut result = PointSet::zeros(target.npoint(), self.nin);
                 self.newton_raphson_inverse(&target, &mut result)?;
@@ -2021,19 +1969,9 @@ impl Mapping for PolyMap {
         Ok(())
     }
 
-    /// NaN-as-bad fast path for [`PolyMap`].
-    ///
-    /// Three sub-cases, mirroring `transform_into`:
-    ///
-    /// 1. **Forward polynomial eval.** Tries SIMD when the `simd-eval` feature
-    ///    is built (already NaN-correct end-to-end); otherwise runs the scalar
-    ///    power-table loop with the per-point `point_has_bad` check dropped —
-    ///    NaN inputs produce NaN outputs through the arithmetic.
-    /// 2. **Explicit inverse polynomial.** Same shape as forward — drop the
-    ///    `point_has_bad` check, NaN propagates.
-    /// 3. **Iterative NR inverse.** SIMD path is NaN-correct.
-    ///    The scalar fallback marks bad values with `BAD_VALUE`, so NaN inputs are translated to `BAD_VALUE` before it and bad outputs to NaN after it.
-    // The scalar fallback is `newton_raphson_inverse`.
+    /// The transformations of [`transform_into`](Mapping::transform_into) with
+    /// NaN for a bad value. The iterative inverse marks bad values with
+    /// `BAD_VALUE`, so its inputs and outputs are converted.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
@@ -2044,33 +1982,14 @@ impl Mapping for PolyMap {
         let fwd = self.effective_forward(forward);
 
         if fwd {
-            // Use the protocol-internal SIMD variant: NaN stays inside the
-            // pipeline, public-API NaN → BAD post-pass is skipped (the
-            // pipeline-level boundary does it once at the end).
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.forward_simd_2d_into_nan(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
             if let Some(tables) = self.term_tables(true) {
                 poly_transform(self, true, &tables, &pts, &mut out, f64::NAN);
             }
         } else if self.iter_inverse() {
             // The iterative inverse takes priority over any supplied inverse
-            // coefficients (polymap.c:6092).
-            // Protocol-internal SIMD variant — see forward branch comment.
-            #[cfg(feature = "simd-eval")]
-            {
-                use super::polymap_simd::SimdPath;
-                if self.inverse_simd_2d_into_nan(&pts, &mut out)? == SimdPath::Took {
-                    return Ok(());
-                }
-            }
-            // Fallback: the scalar iterative inverse works in C's bad values,
-            // so NaN inputs become BAD_VALUE on the way in and bad outputs
-            // NaN on the way out.
+            // coefficients (polymap.c:6092). It works in C's bad values, so
+            // NaN inputs become BAD_VALUE on the way in and bad outputs NaN
+            // on the way out.
             let mut bad_in = PointSet::from_points(&pts);
             {
                 let mut view = bad_in.view_mut();
