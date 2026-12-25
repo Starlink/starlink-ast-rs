@@ -20,9 +20,9 @@ levenberg-marquardt = "0.15"
 # The YAML emitter of a YamlChan write. The bytes written are its own, so a
 # new version needs the YamlChan write oracle re-run against it first.
 libyaml-safer = "=0.3.0"
-nalgebra = { version = "0.34", default-features = false, features = ["std"] }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 ndarray = "0.17"
-quick-xml = { version = "0.41", default-features = false }
+quick-xml = { version = "0.42", default-features = false }
 saphyr-parser = "0.4"
 smallvec = "1"
 tracing = "0.1"
