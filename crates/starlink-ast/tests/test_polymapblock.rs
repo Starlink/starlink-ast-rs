@@ -253,8 +253,12 @@ fn inverses() {
 
     let pm = polymap(2, 2, &QUAD);
     assert!(pm.iter_inverse());
+    axes[1][200] = f64::NAN;
     let out = check_agree("iterative inverse", &pm, &axes, false, 13);
-    assert!(is_bad(out[0][100]) && !is_bad(out[0][101]));
+    for axis in &out {
+        assert!(is_bad(axis[100]) && !is_bad(axis[101]));
+        assert!(is_bad(axis[200]) && !is_bad(axis[201]));
+    }
 }
 
 /// The iterative inverse over many points, of which some have no solution and

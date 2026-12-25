@@ -87,10 +87,10 @@ pub struct PolyMap {
     id: crate::object_id::ObjectId,
     /// The flags C keeps on the base Mapping class (mapping.c).
     mapping_flags: crate::mappings::MappingFlags,
-    /// The derivatives of the forward transformation, one polynomial for each
-    /// input, held whenever the iterative inverse can be used (polymap.c
-    /// `GetJacobian`).
-    jacobian: Option<Vec<Derivative>>,
+    /// The forward transformation and its derivatives, as
+    /// [`with_derivatives`] arranges them, built on first use by the iterative
+    /// inverse and dropped when the coefficients change.
+    newton: std::cell::OnceCell<IndexedTerms>,
     /// C's `lintrunc`: the linear truncation [`PolyMap::linear_guess`]
     /// builds for the iterative inverse's first guess, kept once built
     /// (polymap.c `LinearGuess`) and cleared when the coefficients change.
@@ -263,7 +263,7 @@ impl PolyMap {
             (None, Vec::new())
         };
 
-        let mut pm = Self {
+        Ok(Self {
             nin,
             nout,
             forward: fwd_vec,
@@ -277,19 +277,13 @@ impl PolyMap {
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
-            jacobian: None,
+            newton: Default::default(),
             lintrunc: Default::default(),
             forward_by_output,
             forward_max_pows,
             inverse_by_output,
             inverse_max_pows,
-        };
-        // The IterInverse default may enable the iterative inverse
-        // immediately, so pre-build the Jacobian cache it relies on.
-        if pm.nin == pm.nout && pm.iter_inverse() {
-            pm.jacobian = Some(derivatives(&pm.forward, pm.nin));
-        }
-        Ok(pm)
+        })
     }
 
     /// Whether the inverse transformation of the original PolyMap is an
@@ -381,11 +375,6 @@ impl PolyMap {
             self.simplified.clear();
         }
         self.iter_inverse = Some(v);
-        if v && self.nin == self.nout && self.jacobian.is_none() {
-            self.jacobian = Some(derivatives(&self.forward, self.nin));
-        } else if !v {
-            self.jacobian = None;
-        }
         Ok(())
     }
 
@@ -402,13 +391,6 @@ impl PolyMap {
         // As for `set_iter_inverse` (polymap.c:6340).
         self.simplified.clear();
         self.iter_inverse = None;
-        if self.nin == self.nout && self.iter_inverse() {
-            if self.jacobian.is_none() {
-                self.jacobian = Some(derivatives(&self.forward, self.nin));
-            }
-        } else {
-            self.jacobian = None;
-        }
     }
 
     /// The maximum number of Newton-Raphson iterations the iterative inverse
@@ -707,9 +689,8 @@ impl PolyMap {
             self.inverse_max_pows = compute_max_powers(&terms, self.nout);
             self.inverse = Some(terms);
         }
-        self.jacobian = (self.nin == self.nout && self.iter_inverse())
-            .then(|| derivatives(&self.forward, self.nin));
-        // The linear truncation is no longer reliable (polymap.c:4110).
+        // Neither is reliable any longer (polymap.c:4110).
+        self.newton.take();
         *self.lintrunc.borrow_mut() = None;
     }
 
@@ -811,8 +792,7 @@ impl PolyMap {
     /// The iterative inverse, transcribing polymap.c `Transform` with
     /// IterInverse set. The initial guess is the inverse of
     /// [`PolyMap::linear_guess`]. Each Newton-Raphson iteration transforms
-    /// the current guesses with the forward transformation and with the
-    /// Jacobian's PolyMaps, one per input, as C's `astTransform` calls do,
+    /// the current guesses with the forward transformation and its derivatives,
     /// and solves the Jacobian equation for each point not yet converged
     /// in [`newton_step`]. Each result C gets from `astTransform` has its NaN
     /// values replaced by bad ones, as `astTransform` does, and so does the
@@ -822,10 +802,9 @@ impl PolyMap {
         let ncoord = self.nin; // nin == nout for iterative inverse
         debug_assert_eq!(self.nin, self.nout);
 
-        let jacobian = self
-            .jacobian
-            .as_deref()
-            .expect("an iterative inverse holds its Jacobian");
+        let newton = self
+            .newton
+            .get_or_init(|| with_derivatives(&self.forward, self.nin));
 
         if self.lintrunc.borrow().is_none() {
             *self.lintrunc.borrow_mut() = Some(self.linear_guess()?);
@@ -839,34 +818,26 @@ impl PolyMap {
 
         let maxiter = self.niter_inverse();
         let maxerr = self.tol_inverse() * self.tol_inverse();
-        let tables = self
-            .term_tables(true)
-            .expect("an iterative inverse needs forward coefficients");
-        let mut work = PointSet::zeros(npoint, ncoord);
-        let mut ps_jac: Vec<PointSet> = (0..ncoord)
-            .map(|_| PointSet::zeros(npoint, ncoord))
-            .collect();
+        // The outputs at the current guesses, which become their offsets from
+        // the targets, and then the derivatives, an output at a time.
+        let mut values = PointSet::zeros(npoint, ncoord * (ncoord + 1));
         let mut flags = vec![false; npoint];
         let mut nconv = 0;
 
         let mut iter = 0;
         while iter < maxiter && nconv < npoint {
             iter += 1;
-            let evaluate = |tables: &TermTables<'_>, out: &mut PointSet| {
-                let guesses = result.as_points();
-                poly_transform(
-                    self,
-                    true,
-                    tables,
-                    &guesses,
-                    &mut out.as_points_mut(),
-                    BAD_VALUE,
-                );
-            };
-            evaluate(&tables, &mut work);
+            poly_transform(
+                self,
+                true,
+                &newton.tables(),
+                &result.as_points(),
+                &mut values.as_points_mut(),
+                BAD_VALUE,
+            );
             for ic in 0..ncoord {
                 let t = target.axis(ic);
-                for (w, &t) in work.axis_mut(ic).iter_mut().zip(t) {
+                for (w, &t) in values.axis_mut(ic).iter_mut().zip(t) {
                     *w = if t != BAD_VALUE && *w != BAD_VALUE {
                         t - *w
                     } else {
@@ -874,24 +845,18 @@ impl PolyMap {
                     };
                 }
             }
-            for (derivative, ps) in jacobian.iter().zip(ps_jac.iter_mut()) {
-                evaluate(&derivative.tables(), ps);
-            }
 
             // A constant number of axes lets the compiler unroll the loops
             // over them.
-            let slopes: Vec<&[f64]> = (0..ncoord * ncoord)
-                .map(|i| ps_jac[i % ncoord].axis(i / ncoord))
-                .collect();
-            let offsets = work.as_points();
-            let offsets = offsets.axis_slices();
+            let values = values.as_points();
+            let (offsets, slopes) = values.axis_slices().split_at(ncoord);
             let mut guesses = result.as_points_mut();
             let guesses = guesses.axis_list_mut();
             nconv += match ncoord {
-                1 => newton_step(1, &slopes, offsets, guesses, maxerr, &mut flags),
-                2 => newton_step(2, &slopes, offsets, guesses, maxerr, &mut flags),
-                3 => newton_step(3, &slopes, offsets, guesses, maxerr, &mut flags),
-                n => newton_step(n, &slopes, offsets, guesses, maxerr, &mut flags),
+                1 => newton_step(1, slopes, offsets, guesses, maxerr, &mut flags),
+                2 => newton_step(2, slopes, offsets, guesses, maxerr, &mut flags),
+                3 => newton_step(3, slopes, offsets, guesses, maxerr, &mut flags),
+                n => newton_step(n, slopes, offsets, guesses, maxerr, &mut flags),
             };
         }
         super::substitute_nan_to_bad_in_place(result);
@@ -1724,16 +1689,15 @@ fn newton_step(
     resolved
 }
 
-/// The derivatives of every output of a polynomial with respect to one of its
-/// inputs, as the terms of a polynomial and the indices that evaluate them.
+/// The terms of a polynomial and the indices that evaluate them.
 #[derive(Debug, Clone)]
-struct Derivative {
+struct IndexedTerms {
     terms: Vec<PolyTerm>,
     by_output: Vec<Vec<usize>>,
     max_pows: Vec<usize>,
 }
 
-impl Derivative {
+impl IndexedTerms {
     fn tables(&self) -> TermTables<'_> {
         TermTables {
             terms: &self.terms,
@@ -1743,34 +1707,34 @@ impl Derivative {
     }
 }
 
-/// The Jacobian of the polynomial with the terms `forward`, which has as many
-/// outputs as its `ncoord` inputs: one [`Derivative`] for each input.
+/// The polynomial with the terms `forward`, which has as many outputs as its
+/// `ncoord` inputs, and its derivatives, as one polynomial: the outputs of the
+/// first, then for each of them its derivative with respect to each input.
 ///
-/// An output that does not depend on the input has no terms, and so has a
-/// derivative of zero.
-fn derivatives(forward: &[PolyTerm], ncoord: usize) -> Vec<Derivative> {
-    (0..ncoord)
-        .map(|axis| {
-            let terms: Vec<PolyTerm> = forward
-                .iter()
-                .filter(|term| term.powers[axis] > 0)
-                .map(|term| {
-                    let mut powers = term.powers.clone();
-                    powers[axis] -= 1;
-                    PolyTerm {
-                        coeff: term.coeff * (term.powers[axis] as f64),
-                        powers,
-                        out_axis: term.out_axis,
-                    }
-                })
-                .collect();
-            Derivative {
-                by_output: compute_terms_by_output(&terms, ncoord),
-                max_pows: compute_max_powers(&terms, ncoord),
-                terms,
-            }
-        })
-        .collect()
+/// An output that does not depend on an input has no terms for that
+/// derivative, which is then zero.
+// C holds the derivatives as a PolyMap for each input (polymap.c
+// `GetJacobian`) and transforms the guesses with each, which forms the same
+// powers every time. A derivative has no power above the polynomial's own, so
+// evaluating them together forms the powers once.
+fn with_derivatives(forward: &[PolyTerm], ncoord: usize) -> IndexedTerms {
+    let mut terms = forward.to_vec();
+    for axis in 0..ncoord {
+        for term in forward.iter().filter(|term| term.powers[axis] > 0) {
+            let mut powers = term.powers.clone();
+            powers[axis] -= 1;
+            terms.push(PolyTerm {
+                coeff: term.coeff * (term.powers[axis] as f64),
+                powers,
+                out_axis: ncoord * term.out_axis + axis + 1,
+            });
+        }
+    }
+    IndexedTerms {
+        by_output: compute_terms_by_output(&terms, ncoord * (ncoord + 1)),
+        max_pows: compute_max_powers(&terms, ncoord),
+        terms,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2418,14 +2382,7 @@ impl Serializable for PolyMap {
 
         // Build directly rather than using `new()` to avoid re-validation
         // of terms that may include BAD_VALUE sentinel coefficients from the
-        // serialized format. The Jacobian cache is needed whenever the
-        // effective IterInverse (explicit or default) is on.
-        let iter_effective = iter_inv.unwrap_or_else(|| {
-            inverse
-                .as_ref()
-                .is_none_or(|v: &Vec<PolyTerm>| v.is_empty())
-        });
-        let jacobian = (iter_effective && nin == nout).then(|| derivatives(&forward, nin));
+        // serialized format.
         let forward_by_output = compute_terms_by_output(&forward, nout);
         let forward_max_pows = compute_max_powers(&forward, nin);
         let (inverse_by_output, inverse_max_pows) = if let Some(ref inv) = inverse {
@@ -2450,7 +2407,7 @@ impl Serializable for PolyMap {
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
-            jacobian,
+            newton: Default::default(),
             lintrunc: Default::default(),
             forward_by_output,
             forward_max_pows,

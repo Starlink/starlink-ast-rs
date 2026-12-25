@@ -454,9 +454,10 @@ pub struct ChebyMap {
     id: crate::object_id::ObjectId,
     /// The flags C keeps on the base Mapping class (mapping.c).
     mapping_flags: crate::mappings::MappingFlags,
-    /// The Jacobian of the original forward transformation, one ChebyMap per
-    /// input, built on first use by the iterative inverse (C `jacobian`).
-    jacobian: RefCell<Option<Vec<ChebyMap>>>,
+    /// The original forward transformation and its derivatives, as
+    /// [`ChebyMap::with_derivatives`] arranges them, built on first use by the
+    /// iterative inverse.
+    newton: RefCell<Option<Box<ChebyMap>>>,
     /// The affine approximation that seeds the iterative inverse, built on
     /// first use (C `lintrunc`).
     lintrunc: RefCell<Option<DynMapping>>,
@@ -654,7 +655,7 @@ impl ChebyMap {
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
-            jacobian: RefCell::new(None),
+            newton: RefCell::new(None),
             lintrunc: RefCell::new(None),
         })
     }
@@ -679,10 +680,10 @@ impl ChebyMap {
         by_output
     }
 
-    /// Drop the Jacobian and the seed, which describe the coefficients and
+    /// Drop the derivatives and the seed, which describe the coefficients and
     /// the box as they were (polymap.c `StoreArrays` frees both).
     fn clear_caches(&self) {
-        *self.jacobian.borrow_mut() = None;
+        *self.newton.borrow_mut() = None;
         *self.lintrunc.borrow_mut() = None;
     }
 
@@ -1212,29 +1213,32 @@ impl ChebyMap {
         result
     }
 
-    /// The Jacobian of the original forward transformation as one ChebyMap
-    /// per input, each giving the derivative of every output with respect to
-    /// that input, built on first use and kept until the coefficients or the
-    /// box change (chebymap.c `GetJacobian`).
+    /// The original forward transformation and its derivatives as one
+    /// ChebyMap: the outputs of the first, then for each of them its
+    /// derivative with respect to each input. It is built on first use and
+    /// kept until the coefficients or the box change.
     ///
     /// The derivative of `Tn` is `2n (T(n-1) + T(n-3) + ...)`, the series
     /// ending in `n T0` when `n` is odd; each derivative term carries the
-    /// input's scale factor, equal terms are combined, and a column with no
-    /// terms is one zero coefficient. The derivatives are built on the
-    /// canonical box [-1, 1] and then given this ChebyMap's normalization,
-    /// which adds no rounding and stands for a box narrower than the
-    /// resolution of its own center.
-    fn jacobian(&self) -> AstResult<Ref<'_, Vec<ChebyMap>>> {
-        if self.jacobian.borrow().is_none() {
-            let built = self.build_jacobian()?;
-            *self.jacobian.borrow_mut() = Some(built);
+    /// input's scale factor, and equal terms are combined. The ChebyMap is
+    /// built on the canonical box [-1, 1] and then given this one's
+    /// normalization, which adds no rounding and stands for a box narrower
+    /// than the resolution of its own center.
+    // C holds the derivatives as a ChebyMap for each input (chebymap.c
+    // `GetJacobian`) and transforms the guesses with each, which forms the
+    // same Chebyshev polynomials every time. A derivative has no degree above
+    // the series' own, so evaluating them together forms them once.
+    fn with_derivatives(&self) -> AstResult<Ref<'_, ChebyMap>> {
+        if self.newton.borrow().is_none() {
+            let built = self.build_with_derivatives()?;
+            *self.newton.borrow_mut() = Some(Box::new(built));
         }
-        Ok(Ref::map(self.jacobian.borrow(), |j| {
-            j.as_ref().expect("the Jacobian was built above")
+        Ok(Ref::map(self.newton.borrow(), |j| {
+            j.as_deref().expect("the ChebyMap was built above")
         }))
     }
 
-    fn build_jacobian(&self) -> AstResult<Vec<ChebyMap>> {
+    fn build_with_derivatives(&self) -> AstResult<ChebyMap> {
         let (Some(scale_f), Some(offset_f)) = (self.scale_f.as_deref(), self.offset_f.as_deref())
         else {
             return Err(AstError::new(
@@ -1252,8 +1256,9 @@ impl ChebyMap {
         }
         let (nin, nout) = self.orig_dims();
         let by_output = self.forward_terms_by_output(nout);
-        let mut jacobian = Vec::with_capacity(nin);
+        let mut combined: Vec<PolyTerm> = self.poly.forward_terms().to_vec();
         for axis in 0..nin {
+            let first = combined.len();
             let mut terms: Vec<DerivTerm> = Vec::new();
             for (out, row) in by_output.iter().enumerate() {
                 for term in row {
@@ -1276,13 +1281,13 @@ impl ChebyMap {
                     }
                 }
             }
-            // Combine equal terms before constructing the derivative Mapping
-            // (C `CompareDerivTerms`: by output, then by the powers).
+            // Combine equal terms (C `CompareDerivTerms`: by output, then by
+            // the powers).
             terms.sort_by(|a, b| (a.output, &a.powers).cmp(&(b.output, &b.powers)));
-            let mut combined: Vec<PolyTerm> = Vec::new();
             for term in &terms {
-                match combined.last_mut() {
-                    Some(last) if last.out_axis == term.output && last.powers == term.powers => {
+                let output = nout + (term.output - 1) * nin + axis + 1;
+                match combined[first..].last_mut() {
+                    Some(last) if last.out_axis == output && last.powers == term.powers => {
                         last.coeff = if last.coeff == BAD_VALUE || term.coeff == BAD_VALUE {
                             BAD_VALUE
                         } else {
@@ -1292,37 +1297,34 @@ impl ChebyMap {
                     _ => combined.push(PolyTerm {
                         coeff: term.coeff,
                         powers: term.powers.clone(),
-                        out_axis: term.output,
+                        out_axis: output,
                     }),
                 }
             }
-            // No terms means a defined zero column, not an undefined
-            // transformation.
-            if combined.is_empty() {
-                combined.push(PolyTerm {
-                    coeff: 0.0,
-                    powers: vec![0; nin],
-                    out_axis: 1,
-                });
-            }
-            let mut deriv = ChebyMap::new(
-                nin,
-                nout,
-                &combined,
-                None,
-                &vec![-1.0; nin],
-                &vec![1.0; nin],
-                None,
-                None,
-            )?;
-            deriv.poly.set_iter_inverse_as("ChebyMap", false)?;
-            deriv.scale_f = Some(scale_f.to_vec());
-            deriv.offset_f = Some(offset_f.to_vec());
-            deriv.lbnd_f = self.lbnd_f.clone();
-            deriv.ubnd_f = self.ubnd_f.clone();
-            jacobian.push(deriv);
         }
-        Ok(jacobian)
+        // No terms means a transformation that is zero, not an undefined one.
+        if combined.is_empty() {
+            combined.push(PolyTerm {
+                coeff: 0.0,
+                powers: vec![0; nin],
+                out_axis: 1,
+            });
+        }
+        let mut result = ChebyMap::new(
+            nin,
+            nout * (nin + 1),
+            &combined,
+            None,
+            &vec![-1.0; nin],
+            &vec![1.0; nin],
+            None,
+            None,
+        )?;
+        result.scale_f = Some(scale_f.to_vec());
+        result.offset_f = Some(offset_f.to_vec());
+        result.lbnd_f = self.lbnd_f.clone();
+        result.ubnd_f = self.ubnd_f.clone();
+        Ok(result)
     }
 
     /// An affine approximation to the original forward transformation whose
@@ -1351,21 +1353,11 @@ impl ChebyMap {
                  (internal AST programming error).",
             ));
         }
-        let jac = self.jacobian()?;
+        let newton = self.with_derivatives()?;
         let center: Vec<f64> = (0..nin).map(|i| -offset_f[i] / scale_f[i]).collect();
         let center_ps = PointSet::from_rows([center.as_slice()]);
-        let mut value: Vec<f64> = self
-            .transform(&center_ps, !self.inverted)?
-            .point(0)
-            .to_vec();
-        let mut matrix = vec![0.0; nin * nin];
-        for (j, deriv) in jac.iter().enumerate() {
-            let column = deriv.transform(&center_ps, true)?;
-            let column = column.point(0);
-            for i in 0..nin {
-                matrix[i * nin + j] = column[i];
-            }
-        }
+        let mut value: Vec<f64> = newton.transform(&center_ps, true)?.point(0).to_vec();
+        let mut matrix = value.split_off(nin);
         let by_output = self.forward_terms_by_output(nout);
         let mut mm: Option<MatrixMap> = None;
         for attempt in 0..2 {
@@ -1525,14 +1517,12 @@ impl ChebyMap {
         let outscale: Vec<f64> = (0..ncoord)
             .map(|irow| self.output_scale(irow, ncoord))
             .collect();
-        let mut work = PointSet::zeros(npoint, ncoord);
-        let fwd = !self.inverted;
         // "result" holds the returned input positions, "pts" the supplied
         // output positions: inputs and outputs of the forward transformation.
         let mut result = PointSet::zeros(npoint, ncoord);
-        let mut ps_jac: Vec<PointSet> = (0..ncoord)
-            .map(|_| PointSet::zeros(npoint, ncoord))
-            .collect();
+        // The outputs at the current guesses, which become their offsets from
+        // the targets, and then the derivatives, an output at a time.
+        let mut values = PointSet::zeros(npoint, ncoord * (ncoord + 1));
         let mut flags = vec![false; npoint];
         let mut nudged = vec![false; npoint];
         let mut scales = vec![0.0; npoint * ncoord];
@@ -1545,13 +1535,13 @@ impl ChebyMap {
         // the forward transformation.
         let lintrunc = self.linear_guess()?;
         lintrunc.transform_into(pts.clone(), false, result.as_points_mut())?;
-        let jacob = self.jacobian()?;
+        let newton = self.with_derivatives()?;
 
         let maxiter = self.niter_inverse();
         let tol = self.tol_inverse();
         let mut nconv = 0usize;
-        // Positions whose forward value at the top of the next iteration
-        // cannot be taken from the previous iteration's trial.
+        // Positions whose values at the top of the next iteration cannot be
+        // taken from the previous iteration's trial.
         let mut stale = 0usize;
 
         // The iteration controls are validated by their setters, so only the
@@ -1596,35 +1586,26 @@ impl ChebyMap {
         // the last candidate.
         let mut iter = 0;
         while iter <= maxiter && nconv < npoint {
-            // The forward transformation of the current guesses. Every
-            // position still iterating was either just stepped, which
-            // recorded its forward value, or nudged, which did not; only the
-            // first iteration and a nudge need a fresh evaluation of the
+            // The forward transformation and its derivatives at the current
+            // guesses. Every position still iterating was either just
+            // stepped, which recorded them, or nudged, which did not; only
+            // the first iteration and a nudge need a fresh evaluation of the
             // whole batch.
             if iter == 0 || stale > 0 {
-                self.transform_into(result.as_points(), fwd, work.as_points_mut())?;
+                newton.transform_into(result.as_points(), true, values.as_points_mut())?;
                 stale = 0;
             }
 
             // The offsets from the output positions the current guesses give
             // to the required output positions.
             for (icoord, target) in targets.iter().enumerate() {
-                for (b, &a) in work.axis_mut(icoord).iter_mut().zip(*target) {
+                for (b, &a) in values.axis_mut(icoord).iter_mut().zip(*target) {
                     *b = if a != BAD_VALUE && *b != BAD_VALUE {
                         a - *b
                     } else {
                         BAD_VALUE
                     };
                 }
-            }
-
-            // The Jacobian matrix at the current guesses.
-            for icoord in 0..ncoord {
-                jacob[icoord].transform_into(
-                    result.as_points(),
-                    true,
-                    ps_jac[icoord].as_points_mut(),
-                )?;
             }
 
             // Solve for every position's step. A constant number of axes lets
@@ -1645,26 +1626,25 @@ impl ChebyMap {
                 nconv: &mut nconv,
                 stale: &mut stale,
             };
-            let offsets = work.as_points();
-            let slopes: Vec<&[f64]> = (0..ncoord * ncoord)
-                .map(|i| ps_jac[i % ncoord].axis(i / ncoord))
-                .collect();
+            let current = values.as_points();
+            let (offsets, slopes) = current.axis_slices().split_at(ncoord);
             let mut guesses = result.as_points_mut();
             let guesses = guesses.axis_list_mut();
             match ncoord {
-                1 => solver.solve(1, &slopes, offsets.axis_slices(), guesses),
-                2 => solver.solve(2, &slopes, offsets.axis_slices(), guesses),
-                3 => solver.solve(3, &slopes, offsets.axis_slices(), guesses),
-                n => solver.solve(n, &slopes, offsets.axis_slices(), guesses),
+                1 => solver.solve(1, slopes, offsets, guesses),
+                2 => solver.solve(2, slopes, offsets, guesses),
+                3 => solver.solve(3, slopes, offsets, guesses),
+                n => solver.solve(n, slopes, offsets, guesses),
             }
 
             // Apply the deferred Newton updates for the whole batch.
-            self.iter_steps(
+            Self::iter_steps(
+                &newton,
                 npoint,
                 ncoord,
                 guesses,
                 targets,
-                work.as_points_mut().axis_list_mut(),
+                values.as_points_mut().axis_list_mut(),
                 &lbnd,
                 &ubnd,
                 &width,
@@ -1689,14 +1669,19 @@ impl ChebyMap {
     /// all the positions at one trial size sharing one evaluation of the
     /// forward transformation (chebymap.c `IterSteps`). A position with no
     /// acceptable step is unsolved.
+    ///
+    /// `newton` is the forward transformation with its derivatives, and
+    /// `values` receives its outputs at each accepted trial. The next
+    /// iteration needs the derivatives there, so evaluating them with the
+    /// trial saves forming the Chebyshev polynomials again.
     #[allow(clippy::too_many_arguments)]
     fn iter_steps(
-        &self,
+        newton: &ChebyMap,
         npoint: usize,
         ncoord: usize,
         inputs: &mut [&mut [f64]],
         outputs: &[&[f64]],
-        work: &mut [&mut [f64]],
+        values: &mut [&mut [f64]],
         lbnd: &[f64],
         ubnd: &[f64],
         width: &[f64],
@@ -1712,7 +1697,6 @@ impl ChebyMap {
             return Ok(());
         }
         let mut index = vec![0usize; nsearch];
-        let fwd = !self.inverted;
 
         // Try the full correction first, then successive halvings.
         let mut alpha = 1.0;
@@ -1754,8 +1738,8 @@ impl ChebyMap {
             // reduces the scaled residual.
             if ntrial > 0 {
                 let trial = Points::new((0..ncoord).map(|i| &x.axis(i)[..ntrial]))?;
-                let mut y = PointSet::zeros(ntrial, ncoord);
-                self.transform_into(trial, fwd, y.as_points_mut())?;
+                let mut y = PointSet::zeros(ntrial, values.len());
+                newton.transform_into(trial, true, y.as_points_mut())?;
                 let (trial, y) = (x.as_points(), y.as_points());
                 let (trial, y) = (trial.axis_slices(), y.axis_slices());
                 for (jpoint, &ipoint) in index.iter().enumerate().take(ntrial) {
@@ -1781,7 +1765,9 @@ impl ChebyMap {
                     if valid && newnorm < norms[ipoint] {
                         for i in 0..ncoord {
                             inputs[i][ipoint] = trial[i][jpoint];
-                            work[i][ipoint] = y[i][jpoint];
+                        }
+                        for (value, y) in values.iter_mut().zip(y) {
+                            value[ipoint] = y[jpoint];
                         }
                         stepping[ipoint] = false;
                         nsearch -= 1;
@@ -2593,7 +2579,7 @@ impl Serializable for ChebyMap {
             ident: None,
             id: Default::default(),
             mapping_flags: crate::mappings::MappingFlags::default(),
-            jacobian: RefCell::new(None),
+            newton: RefCell::new(None),
             lintrunc: RefCell::new(None),
         })
     }
@@ -2659,6 +2645,12 @@ mod tests {
         n as f64 * value
     }
 
+    /// The derivative of a ChebyMap with one input and one output.
+    fn derivs(newton: &ChebyMap, x: &[f64]) -> Vec<f64> {
+        let points = PointSet::from_rows(x.iter().map(|&x| [x]));
+        newton.transform(&points, true).unwrap().axis(1).to_vec()
+    }
+
     #[test]
     fn derivatives() {
         let (lbnd, ubnd) = (-3.0, 13.0);
@@ -2666,13 +2658,10 @@ mod tests {
         for n in 0..=12 {
             let mut cm = cheby(1, &[2.5, 1.0, n as f64], &[lbnd], &[ubnd]);
             let got = {
-                let jac = cm.jacobian().unwrap();
-                assert!(jac[0].has_forward(), "Zero derivative must be defined");
-                assert!(
-                    !jac[0].iter_inverse(),
-                    "Derivative inverse must be disabled"
-                );
-                tran1(&jac[0], &x, true)
+                let newton = cm.with_derivatives().unwrap();
+                assert!(newton.has_forward(), "Zero derivative must be defined");
+                assert!(!newton.has_inverse(), "Derivatives have no inverse");
+                derivs(&newton, &x)
             };
             for i in 0..5 {
                 near(
@@ -2682,7 +2671,7 @@ mod tests {
                 );
             }
             cm.invert();
-            let after = tran1(&cm.jacobian().unwrap()[0], &x, true);
+            let after = derivs(&cm.with_derivatives().unwrap(), &x);
             assert_eq!(after, got, "Jacobian describes original forward");
         }
 
@@ -2700,10 +2689,11 @@ mod tests {
         let cm = cheby(3, &coeffs, &lo, &hi);
         let at = PointSet::from_rows([[6.0, 2.0, 10.5]]);
         let (z, w, t) = (0.2, 0.25, -0.5);
-        let jac = cm.jacobian().unwrap();
-        for (i, deriv) in jac.iter().enumerate() {
-            let value = deriv.transform(&at, true).unwrap();
-            let value = value.point(0);
+        let newton = cm.with_derivatives().unwrap().transform(&at, true).unwrap();
+        let forward = cm.transform(&at, true).unwrap();
+        assert_eq!(newton.point(0).to_vec()[..3], forward.point(0).to_vec());
+        for i in 0..3 {
+            let value: Vec<f64> = (0..3).map(|out| newton.axis(3 + 3 * out + i)[0]).collect();
             let want0 = match i {
                 0 => 3.0 * 0.2 * tprime(3, z) * (2.0 * w * w - 1.0),
                 1 => 3.0 * 0.25 * (4.0 * z * z * z - 3.0 * z) * tprime(2, w),
@@ -2796,17 +2786,17 @@ mod tests {
     #[test]
     fn caches() {
         let mut cm = cheby(1, &[2.0, 1.0, 1.0], &[-1.0], &[1.0]);
-        assert!(cm.jacobian.borrow().is_none());
+        assert!(cm.newton.borrow().is_none());
         assert!(cm.lintrunc.borrow().is_none());
         let _ = cm.linear_guess().unwrap();
-        assert!(cm.jacobian.borrow().is_some());
+        assert!(cm.newton.borrow().is_some());
         assert!(cm.lintrunc.borrow().is_some());
         cm.store_terms(true, &c_terms(1, &[3.0, 1.0, 1.0]));
-        assert!(cm.jacobian.borrow().is_none());
+        assert!(cm.newton.borrow().is_none());
         assert!(cm.lintrunc.borrow().is_none());
         let _ = cm.linear_guess().unwrap();
         cm.set_fit_box(true, vec![0.5], vec![0.0]);
-        assert!(cm.jacobian.borrow().is_none());
+        assert!(cm.newton.borrow().is_none());
         assert!(cm.lintrunc.borrow().is_none());
     }
 }
