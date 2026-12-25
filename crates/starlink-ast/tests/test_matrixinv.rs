@@ -15,7 +15,7 @@
 
 use ndarray::Array2;
 use starlink_ast::AnyObject;
-use starlink_ast::channel::Channel;
+use starlink_ast::channel::{Channel, NativeChannel};
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
 use starlink_ast::fitschan::{Encoding, FitsChan};
@@ -39,6 +39,10 @@ const PIXTOL: f64 = 1.0e-6;
 /// axis. CRPIX is written to the nearest millionth of a pixel, which is less
 /// than this fraction of the range of any axis used here.
 const WORLDTOL: f64 = 1.0e-7;
+
+/// The rounding error allowed in a world coordinate, as a fraction of its
+/// value.
+const ROUNDTOL: f64 = 1.0e-14;
 
 /// One position through `map`.
 fn tran(map: &dyn Mapping, point: &[f64], forward: bool) -> Vec<f64> {
@@ -94,24 +98,25 @@ fn check_inverse(test: &str, map: &dyn Mapping) {
     }
 }
 
-/// Write a FrameSet as FITS-WCS, read it back, and check that the result
-/// gives the original world coordinates. Pixel axes that the original does
-/// not have are given the value 1. The difference on each WCS axis is
-/// compared with the range of values on that axis.
-fn check_write(test: &str, fs: &FrameSet) {
+/// Write a FrameSet as FITS-WCS, read it back, and find the ways in which the
+/// result does not give the original world coordinates. Pixel axes that the
+/// original does not have are given the value 1. The difference on each WCS
+/// axis is compared with the range of values on that axis, or with the
+/// rounding error in the values if the axis is degenerate.
+fn write_errors(fs: &FrameSet) -> Vec<String> {
     let (nin, nout) = (fs.nin(), fs.nout());
     let mut fc = FitsChan::new().unwrap();
     fc.set_encoding(Encoding::FitsWcs);
-    assert_eq!(
-        fc.write(&AnyObject::FrameSet(fs.clone())).unwrap(),
-        1,
-        "{test}: the FrameSet could not be written"
-    );
+    match fc.write(&AnyObject::FrameSet(fs.clone())) {
+        Ok(1) => (),
+        other => return vec![format!("the FrameSet could not be written: {other:?}")],
+    }
     fc.clear_card().unwrap();
-    let Some(AnyObject::FrameSet(fs2)) = fc.read().unwrap() else {
-        panic!("{test}: the header written cannot be read back");
+    let fs2 = match fc.read() {
+        Ok(Some(AnyObject::FrameSet(fs2))) if (fs2.nin(), fs2.nout()) == (nout, nout) => fs2,
+        Err(e) => return vec![format!("the header written cannot be read back: {e:?}")],
+        Ok(_) => return vec!["the header written cannot be read back".into()],
     };
-    assert_eq!((fs2.nin(), fs2.nout()), (nout, nout), "{test}: axis counts");
 
     let mut lo = vec![f64::INFINITY; nout];
     let mut hi = vec![f64::NEG_INFINITY; nout];
@@ -124,18 +129,32 @@ fn check_write(test: &str, fs: &FrameSet) {
             lo[i] = lo[i].min(out[i]);
             hi[i] = hi[i].max(out[i]);
             let error = (out2[i] - out[i]).abs();
-            assert!(!error.is_nan(), "{test}: axis {} is NaN", i + 1);
-            worst[i] = worst[i].max(error);
+            if error.is_nan() || error > worst[i] {
+                worst[i] = error;
+            }
         }
     }
-    for i in 0..nout {
-        assert!(
-            worst[i] <= WORLDTOL * (hi[i] - lo[i]),
-            "{test}: the header written is wrong by {:.2e} of the range of axis {}",
-            worst[i] / (hi[i] - lo[i]),
-            i + 1
-        );
-    }
+    (0..nout)
+        .filter(|&i| {
+            let tol = WORLDTOL * (hi[i] - lo[i]) + ROUNDTOL * hi[i].abs();
+            worst[i].is_nan() || worst[i] > tol
+        })
+        .map(|i| {
+            format!(
+                "the header written is wrong by {:.2e} on axis {}, which has a range of {:.2e}",
+                worst[i],
+                i + 1,
+                hi[i] - lo[i]
+            )
+        })
+        .collect()
+}
+
+/// Check that a FrameSet written as FITS-WCS and read back gives the original
+/// world coordinates.
+fn check_write(test: &str, fs: &FrameSet) {
+    let errors = write_errors(fs);
+    assert!(errors.is_empty(), "{test}: {}", errors.join("; "));
 }
 
 /// The spectral axis of a cube: its CTYPE, CUNIT, CRVAL and CDELT.
@@ -266,6 +285,99 @@ fn a_cube_with_four_wcs_axes_has_an_inverse_and_is_written() {
     let fs = read_cards(&FOUR);
     check_inverse("cube with four WCS axes", &fs);
     check_write("cube with four WCS axes", &fs);
+}
+
+/// An integral-field image in which the spectral axis varies across the image
+/// at an angle to the pixel axes, with and without a rotation on the sky. The
+/// header written has a third pixel axis, and the matrix elements for that
+/// must not be so large that the others on the same row are lost.
+#[test]
+fn a_tilted_integral_field_image_is_written_whatever_its_spectral_unit() {
+    let spectral: [Spectral; 5] = [
+        ("WAVE", "m", 6.563e-7, 2.5e-10),
+        ("WAVE", "nm", 656.3, 0.25),
+        ("FREQ", "Hz", 4.5679e14, -1.74e11),
+        ("FREQ", "Hz", 1.4e9, 1.0e4),
+        ("ENER", "J", 3.02675e-19, -1.153e-22),
+    ];
+    let mut images = 0;
+    let mut failures = Vec::new();
+    for (ctype, cunit, crval, cdelt) in spectral {
+        for pixel in [2.778e-4, 5.556e-5, 1.111e-6] {
+            for (c, s) in [(1.0, 0.0), (0.8, 0.6)] {
+                for tilt in [[1.0, 0.2], [0.23, -0.028], [-0.6, 1.3], [0.0, 1.0]] {
+                    let fs = read_cards(&[
+                        "NAXIS   = 2".into(),
+                        "NAXIS1  = 40".into(),
+                        "NAXIS2  = 20".into(),
+                        "WCSAXES = 3".into(),
+                        "CTYPE1  = 'RA---TAN'".into(),
+                        "CTYPE2  = 'DEC--TAN'".into(),
+                        format!("CTYPE3  = '{ctype}'"),
+                        format!("CUNIT3  = '{cunit}'"),
+                        "CRPIX1  = 20.5".into(),
+                        "CRPIX2  = 10.5".into(),
+                        "CRVAL1  = 150.125".into(),
+                        "CRVAL2  = 2.2".into(),
+                        format!("CRVAL3  = {crval:E}"),
+                        format!("CDELT1  = {:E}", -pixel),
+                        format!("CDELT2  = {pixel:E}"),
+                        format!("CDELT3  = {cdelt:E}"),
+                        format!("PC1_1   = {c:E}"),
+                        format!("PC1_2   = {:E}", -s),
+                        format!("PC2_1   = {s:E}"),
+                        format!("PC2_2   = {c:E}"),
+                        format!("PC3_1   = {:E}", tilt[0]),
+                        format!("PC3_2   = {:E}", tilt[1]),
+                        "RADESYS = 'ICRS'".into(),
+                        "SPECSYS = 'BARYCENT'".into(),
+                    ]);
+                    images += 1;
+                    failures.extend(write_errors(&fs).into_iter().map(|e| {
+                        format!(
+                            "{ctype} image in {cunit} from {crval:e}, pixel {pixel:e} deg, tilt \
+                             {tilt:?}, rotation ({c}, {s}): {e}"
+                        )
+                    }));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} failures in {images} images\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// The path of a fixture.
+fn fixture(name: &str) -> String {
+    format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+}
+
+/// A fixture that has more WCS axes than pixel axes: an integral-field image.
+#[test]
+fn an_integral_field_fixture_is_written() {
+    let mut fc = FitsChan::new().unwrap();
+    fc.set_source_file(&fixture("ifu.head")).unwrap();
+    fc.clear_card().unwrap();
+    let Some(AnyObject::FrameSet(fs)) = fc.read().unwrap() else {
+        panic!("ifu.head: the fixture cannot be read");
+    };
+    check_write("ifu.head", &fs);
+}
+
+/// A fixture that has more WCS axes than pixel axes, one of which is degenerate.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn a_fixture_with_degenerate_axes_is_written() {
+    let mut ch = NativeChannel::new();
+    ch.set_source_file(&fixture("wcsconv/inputs/degen1.ast"));
+    let Some(AnyObject::FrameSet(fs)) = ch.read().unwrap() else {
+        panic!("degen1.ast: the fixture cannot be read");
+    };
+    check_write("degen1.ast", &fs);
 }
 
 /// A rotation followed by a scaling into radians and meters. Both have an
@@ -438,8 +550,8 @@ fn an_inverse_does_not_connect_unrelated_axes() {
     let mm = matrix(&[
         0.0011434105703382626,
         0.0,
-        -5.7443339402812361e-15,
-        5.7443339402812361e-15,
+        -5.744333940281236e-15,
+        5.744333940281236e-15,
     ]);
     assert_eq!(tran(&mm, &[0.0, 4.4], false)[0], 0.0);
 }

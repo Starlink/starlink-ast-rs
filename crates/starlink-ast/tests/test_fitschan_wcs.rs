@@ -498,7 +498,7 @@ fn skyref_alt_reads_versioned_sref() {
 /// transform. C passes AST__BAD and lets WcsNatPole choose per projection.
 ///
 /// Golden values sourced from `tests/fixtures/oracle/headers.oracle`, section
-/// `[gls.head  nin=2 nout=2 dir=forward]`, rows 1 and 4.
+/// `[wcsconv/inputs/gls.head  nin=2 nout=2 dir=forward]`, rows 1 and 4.
 #[test]
 #[allow(clippy::excessive_precision)] // oracle values; extra digits are from C reference output
 fn gls_lonpole_default_matches_c() {
@@ -521,12 +521,12 @@ fn gls_lonpole_default_matches_c() {
         let lon = out.point(0)[0];
         let lat = out.point(0)[1];
         assert!(
-            (lon - 0.20594209297728069_f64).abs() < 1e-9,
-            "gls fwd (1,1) lon: expected 0.20594209297728069, got {lon}"
+            (lon - 0.20594216442575497_f64).abs() < 1e-9,
+            "gls fwd (1,1) lon: expected 0.20594216442575497, got {lon}"
         );
         assert!(
-            (lat - 0.071602883102475187_f64).abs() < 1e-9,
-            "gls fwd (1,1) lat: expected 0.071602883102475187, got {lat}"
+            (lat - 0.071645765794367211_f64).abs() < 1e-9,
+            "gls fwd (1,1) lat: expected 0.071645765794367211, got {lat}"
         );
     }
 
@@ -541,8 +541,8 @@ fn gls_lonpole_default_matches_c() {
             "gls fwd (180.5,90.5) lon: expected 0.17453292519943275, got {lon}"
         );
         assert!(
-            (lat - 0.087266462599716377_f64).abs() < 1e-9,
-            "gls fwd (180.5,90.5) lat: expected 0.087266462599716377, got {lat}"
+            (lat - 0.087266462599716474_f64).abs() < 1e-9,
+            "gls fwd (180.5,90.5) lat: expected 0.087266462599716474, got {lat}"
         );
     }
 }
@@ -691,7 +691,8 @@ fn unknown_cel2_builds_unknown_skyframe() {
 /// SpecTrans translation #11 rewrites `-GLS` to `-SFL`. The decoded projection
 /// is therefore sinusoidal (SFL), not linear (CAR).
 ///
-/// Golden values from `tests/fixtures/oracle/headers.oracle:1044-1094`.
+/// Golden values from the `wcsconv/inputs/class-noproj.head` sections of
+/// `tests/fixtures/oracle/headers.oracle`.
 #[test]
 #[allow(clippy::excessive_precision)] // oracle literals; extra digits are exact C reference output
 fn class_noproj_builds_sfl() {
@@ -707,25 +708,25 @@ fn class_noproj_builds_sfl() {
         .expect("class-noproj.head should produce a FrameSet");
     let mapping = obj.as_mapping().expect("FrameSet is a Mapping");
 
-    // Forward. Oracle rows (headers.oracle:1045-1068): pix2=pix3=1 are fixed;
-    // celestial output is constant SFL (0.71082041703064114, 1.0984753171674055).
+    // Forward. Oracle rows: pix2=pix3=1 are fixed;
+    // celestial output is constant SFL (0.71082041702877585, 1.098475324620191).
     // Spectral axis (freq) varies with pix1.
     let fwd_cases: &[([f64; 3], [f64; 3])] = &[
         (
             [1.0, 1.0, 1.0],
-            [110181373831.25, 0.71082041703064114, 1.0984753171674055],
+            [110181373831.25, 0.71082041702877585, 1.098475324620191],
         ),
         (
             [512.5, 1.0, 1.0],
-            [110201354300.0, 0.71082041703064114, 1.0984753171674055],
+            [110201354300.0, 0.71082041702877585, 1.098475324620191],
         ),
         (
             [1024.0, 1.0, 1.0],
-            [110221334768.75, 0.71082041703064114, 1.0984753171674055],
+            [110221334768.75, 0.71082041702877585, 1.098475324620191],
         ),
         (
             [256.75, 1.0, 1.0],
-            [110191364065.625, 0.71082041703064114, 1.0984753171674055],
+            [110191364065.625, 0.71082041702877585, 1.098475324620191],
         ),
     ];
     for (pix, want) in fwd_cases {
@@ -743,15 +744,15 @@ fn class_noproj_builds_sfl() {
         }
     }
 
-    // Inverse. Oracle rows (headers.oracle:1071-1094): world → pixel.
+    // Inverse. Oracle rows: world → pixel.
     let inv_cases: &[([f64; 3], [f64; 3])] = &[
         (
-            [110201354300.0, 0.71082041703064114, 1.0984753171674055],
-            [512.5, 1.0000000000000495, 1.0000000000005198],
+            [110201354300.0, 0.71082041702877585, 1.098475324620191],
+            [512.5, 0.99999999999963562, 1.0],
         ),
         (
-            [110181373831.25, 0.71082041703064114, 1.0984753171674055],
-            [1.0000000000000231, 1.0000000000000495, 1.0000000000005198],
+            [110181373831.25, 0.71082041702877585, 1.098475324620191],
+            [1.0, 0.99999999999963562, 1.0],
         ),
     ];
     for (world, want) in inv_cases {

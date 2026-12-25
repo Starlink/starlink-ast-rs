@@ -28,6 +28,7 @@ use crate::frames::{Frame, FrameRef, FrameSet};
 use crate::mappings::helpers::is_bad;
 use crate::mappings::{CmpMap, Composition, DynMapping, ShiftMap, UnitMap};
 
+use super::axis_error::axis_error;
 use super::is_map_linear::is_map_linear;
 use super::log_axis::log_axis;
 use super::map_tab::{is_map_tab_1d, store_tab_axis, with_table};
@@ -136,7 +137,7 @@ pub(crate) fn other_axes(mut args: OtherAxesArgs<'_>) -> AstResult<DynMapping> {
             if args.tab.tab_ok <= 0 {
                 return Ok(None);
             }
-            let (store, wperm, tab) = (&mut *args.store, &*args.wperm, args.tab);
+            let (store, tab) = (&mut *args.store, args.tab);
             with_table(tab, |table| {
                 let Some(axis) = is_map_tab_1d(
                     map.as_ref(),
@@ -152,35 +153,39 @@ pub(crate) fn other_axes(mut args: OtherAxesArgs<'_>) -> AstResult<DynMapping> {
                     return Ok(None);
                 };
                 let table = table.as_mut().expect("is_map_tab_1d made the table");
-                store_tab_axis(tab.tab_ok, axis, table, store, iax, fits_i, nwcs, wperm).map(Some)
+                store_tab_axis(tab.tab_ok, axis, table, store, iax, fits_i, nwcs).map(Some)
             })
         };
-        let axmap: DynMapping = if !force_tab && is_map_linear(map.as_ref(), &lbnd_p, &ubnd_p, iax)?
-        {
-            // Linear path. Mirrors C:24240-24245.
-            let shift = ShiftMap::new(vec![-crval])?;
-            add_unit_maps(Box::new(shift), iax, nwcs)?
-        } else if let Some(lm) = (!force_tab)
-            .then(|| log_axis(map.as_ref(), iax, nwcs, &lbnd_p, &ubnd_p, crval))
-            .transpose()?
-            .flatten()
-        {
-            // -LOG algorithm path. Mirrors C:24252-24255.
-            log_axis_used = true;
-            lm
-        } else if let Some(m) = tab_map(&mut args)? {
-            // -TAB algorithm, whose IWC are grid coordinates, so CRVAL is
-            // zero (fixed upstream in 9efa99f3).
-            tab_axis_used = true;
-            args.store.crval[fits_i] = Some(0.0);
-            m
-        } else {
-            // Fallback: build the same ShiftMap as the linear case;
-            // make_int_world will reject the resulting non-linear
-            // pixel→IWC. Mirrors C:24341-24347.
-            let shift = ShiftMap::new(vec![-crval])?;
-            add_unit_maps(Box::new(shift), iax, nwcs)?
-        };
+        // An axis that varies by a very small fraction of its value may not
+        // appear to be linear, or may appear to be logarithmic, because of
+        // rounding errors, so they are allowed for.
+        let err = axis_error(wcsfrm, iax, None, crval, 0.0)?;
+        let axmap: DynMapping =
+            if !force_tab && is_map_linear(map.as_ref(), &lbnd_p, &ubnd_p, iax, err)? {
+                // Linear path. Mirrors C:24240-24245.
+                let shift = ShiftMap::new(vec![-crval])?;
+                add_unit_maps(Box::new(shift), iax, nwcs)?
+            } else if let Some(lm) = (!force_tab)
+                .then(|| log_axis(map.as_ref(), iax, nwcs, &lbnd_p, &ubnd_p, crval))
+                .transpose()?
+                .flatten()
+            {
+                // -LOG algorithm path. Mirrors C:24252-24255.
+                log_axis_used = true;
+                lm
+            } else if let Some(m) = tab_map(&mut args)? {
+                // -TAB algorithm, whose IWC are grid coordinates, so CRVAL is
+                // zero (fixed upstream in 9efa99f3).
+                tab_axis_used = true;
+                args.store.crval[fits_i] = Some(0.0);
+                m
+            } else {
+                // Fallback: build the same ShiftMap as the linear case;
+                // make_int_world will reject the resulting non-linear
+                // pixel→IWC. Mirrors C:24341-24347.
+                let shift = ShiftMap::new(vec![-crval])?;
+                add_unit_maps(Box::new(shift), iax, nwcs)?
+            };
 
         // Compose with the running result. Mirrors C:24350-24356.
         ret = Some(match ret.take() {

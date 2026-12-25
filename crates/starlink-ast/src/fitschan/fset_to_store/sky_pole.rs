@@ -3,27 +3,20 @@
 
 //! Port of `fitschan.c::SkyPole` (~29399).
 //!
-//! Sets `LONPOLE` and `LATPOLE` keyword values in the [`FitsStore`]
-//! based on the WcsMap's PV-3 / PV-4 longitude-axis parameters
-//! (zenithal projections) or by running the FITS-WCS-paper-II
-//! equations-8-9-10 helper [`wcs_nat_pole`] (non-zenithal). Both
-//! keywords describe the longitude / latitude of the celestial
-//! north pole in the projection's native spherical coordinates.
+//! Sets `LONPOLE` and `LATPOLE` keyword values in the [`FitsStore`]: the
+//! longitude and latitude of the celestial north pole in the projection's
+//! native spherical coordinates.
 //!
-//! ## Zenithal vs. non-zenithal
+//! For a **zenithal** projection whose fiducial point is the native pole, any
+//! values can be used simply by introducing an extra rotation into the plane
+//! of the projection, so those stored in the WcsMap as PV-3 and PV-4 of the
+//! longitude axis are used, if there are any. TPN uses those parameters for
+//! its polynomial.
 //!
-//! For **zenithal** projections (`AZP`, `SZP`, `TAN`, `STG`, `SIN`,
-//! `ARC`, `ZPN`, `ZEA`, `AIR`, `XPH`, `HPX` — TPN is a separate
-//! AST-extension case) the LONPOLE/LATPOLE values can be set
-//! freely; FITS-WCS paper II expresses them as projection
-//! parameters PV-3 / PV-4 on the longitude axis. We read those.
-//!
-//! For **non-zenithal** projections (`CYP`, `CEA`, `CAR`, `MER`,
-//! `COP`, `COE`, `COD`, `COO`, `SFL`, `PAR`, `MOL`, `AIT`, `BON`,
-//! `PCO`, `TSC`, `CSC`, `QSC`) we invert the post-WcsMap chain
-//! (`map3`) on the celestial north pole to get its native
-//! coordinates, then call [`wcs_nat_pole`] to pick the default
-//! LATPOLE. Mirrors the C path at fitschan.c:29625-29685.
+//! For **others** the Mapping from native to celestial coordinates (`map3`) is
+//! inverted at the celestial north pole to find its native coordinates, and
+//! [`wcs_nat_pole`] gives the default LATPOLE. A value equal to its default is
+//! not stored.
 
 #![allow(dead_code)]
 #![allow(clippy::too_many_arguments)] // sky_pole mirrors the C 8-arg signature
@@ -51,9 +44,8 @@ const TOL2: f64 = 1.0e-10;
 /// `fitschan.c::SkyPole`.
 ///
 /// `wcsmap` is the projection mapping. `map3` is the post-WcsMap
-/// chain (native-spherical → celestial); only consulted for
-/// non-zenithal projections to find the celestial-north-pole's
-/// native-coord position. `ilon` / `ilat` are the 0-based output-
+/// chain (native-spherical → celestial); not used for a zenithal
+/// projection whose fiducial point is the native pole. `ilon` / `ilat` are the 0-based output-
 /// axis indices in `map3` for the celestial pair (the C `ilon` /
 /// `ilat` arguments). `fits_ilon` / `fits_ilat` are the 0-based
 /// FITS-axis indices for the celestial pair (after `wperm`
@@ -91,12 +83,12 @@ pub(crate) fn sky_pole(
     let mut lonpole_rad: Option<f64> = None;
     let mut latpole_rad: Option<f64> = None;
 
-    if wcsmap.is_zenithal() {
-        // Zenithal projections (other than TPN): read the explicit
-        // PV-3 / PV-4 overrides if the user set them. Mirrors
-        // C:29505-29511. WcsMap PV parameters are stored in FITS-WCS
-        // degrees, so convert to radians for this function's internal
-        // (radian) contract before the final `* DR2D` store.
+    let (phi0, theta0) = get_fiducial_nsc(wcsmap);
+    if wcsmap.is_zenithal() && ast_equal(crate::math::sin(theta0), 1.0) {
+        // Read the explicit PV-3 / PV-4 values if they are set. WcsMap PV
+        // parameters are stored in FITS-WCS degrees, so convert to radians
+        // for this function's internal (radian) contract before the final
+        // `* DR2D` store.
         if proj != WcsProjection::Tpn {
             lonpole_rad = wcsmap.stored_pv(axlon_1based, 3).map(|v| v * DD2R);
             latpole_rad = wcsmap.stored_pv(axlon_1based, 4).map(|v| v * DD2R);
@@ -104,9 +96,8 @@ pub(crate) fn sky_pole(
         // For TPN both stay None — TPN uses PV(lonax, 3/4) as
         // polynomial slots.
     } else {
-        // Non-zenithal: invert map3 on the celestial north pole to
-        // find its native coords, then run wcs_nat_pole to pick the
-        // default LATPOLE. Mirrors C:29514-29578.
+        // Invert map3 on the celestial north pole to find its native
+        // coordinates.
         let nax2 = map3.nout();
         if ilon >= nax2 || ilat >= nax2 {
             // Indexing failure — leave both keywords as None.
@@ -128,7 +119,7 @@ pub(crate) fn sky_pole(
         if axlon_0based >= nax1 || axlat_0based >= nax1 {
             return Ok(());
         }
-        let phip_in = native_row[axlon_0based];
+        let mut phip_in = native_row[axlon_0based];
         let actual_native_lat = native_row[axlat_0based];
         if !phip_in.is_finite() || !actual_native_lat.is_finite() {
             return Ok(());
@@ -140,7 +131,22 @@ pub(crate) fn sky_pole(
         let alpha0 = store.crval.get(fits_ilon).copied().flatten().unwrap_or(0.0) * DD2R;
         let delta0 = store.crval.get(fits_ilat).copied().flatten().unwrap_or(0.0) * DD2R;
 
-        // C passes a LATPOLE of 999.0 and no FitsChan (fitschan.c:30012).
+        // The default LONPOLE is zero if the celestial latitude at the
+        // fiducial point is no less than the native latitude there, and 180
+        // degrees otherwise.
+        let default_lonpole = if delta0 >= theta0 { 0.0 } else { DPI };
+
+        // If the celestial pole is at a native pole its native longitude found
+        // above is arbitrary, and LONPOLE has no effect unless the fiducial
+        // point is also at a native pole (see below). So use the default,
+        // relative to the native longitude of the fiducial point. A value 90
+        // degrees from that longitude must be avoided, since LATPOLE may then be
+        // needed. The test for a pole is the one that a SphMap uses.
+        if crate::math::cos(actual_native_lat).abs() < 1000.0 * f64::EPSILON {
+            phip_in = phi0 + default_lonpole;
+        }
+
+        // C passes a LATPOLE of 999.0 and no FitsChan (fitschan.c `SkyPole`).
         let (_, pole) = wcs_nat_pole(wcsmap, alpha0, delta0, Some(999.0), Some(phip_in), None)?;
         if let Some((_, deltap)) = pole {
             // If the default LATPOLE matches the actual native lat
@@ -157,18 +163,38 @@ pub(crate) fn sky_pole(
             latpole_rad = Some(actual_native_lat);
         }
 
-        // LONPOLE: dranrm of phip_in. The default is 0 (delta0 >=
-        // theta0) or π. If equal, store None. A rounding error may give a
-        // value just below 360 degrees where the default is zero, so
-        // compare them as angles. C fitschan.c `SkyPole`.
-        let (_phi0, theta0) = get_fiducial_nsc(wcsmap);
-        let default_lonpole = if delta0 >= theta0 { 0.0 } else { DPI };
+        // The native longitude is meaningless if the celestial pole is at a
+        // native pole, and inaccurate if it is close to one, as when the
+        // fiducial point is a native pole at or near a celestial pole. So use
+        // the native longitude of the point on the celestial equator with the
+        // celestial longitude of the fiducial point. The meridian through the
+        // fiducial point goes through this point and the celestial north pole,
+        // so seen from the fiducial point the two are in the same direction if
+        // the fiducial point is south of the equator, and in opposite directions
+        // if it is north of it.
+        if ast_equal(crate::math::sin(theta0).abs(), 1.0) && delta0.abs() > 0.5 * DPIBY2 {
+            let mut equator = vec![0.0_f64; nax2];
+            equator[ilon] = alpha0;
+            let native = map3.transform(&PointSet::from_rows([equator]), false)?;
+            phip_in = native.point(0)[axlon_0based];
+            if delta0 > 0.0 {
+                phip_in += DPI;
+            }
+        }
         let lp = crate::pal::dranrm(phip_in);
-        lonpole_rad = if super::celestial_axes::zero_angle(crate::pal::drange(lp - default_lonpole))
-        {
+
+        // A LONPOLE equal to the default is not stored. A rounding error may
+        // give a value just below 360 degrees where the default is zero, so
+        // compare them as angles. The FITS Standard adds the native longitude
+        // of the fiducial point to the default used above but FITS-WCS paper II
+        // does not, so a value is always stored if that longitude is not zero.
+        let zero_angle = super::celestial_axes::zero_angle;
+        lonpole_rad = if !zero_angle(crate::pal::drange(lp - default_lonpole)) {
+            Some(lp)
+        } else if zero_angle(phi0) {
             None
         } else {
-            Some(lp)
+            Some(default_lonpole)
         };
     }
 

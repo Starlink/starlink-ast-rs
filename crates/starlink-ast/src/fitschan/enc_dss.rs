@@ -68,6 +68,12 @@ pub(crate) fn read_from_cards(cards: &CardList) -> AstResult<FitsStore> {
         }
     };
 
+    // Keywords that describe nothing the FrameSet needs. They are marked as
+    // read so that they are not left behind to be written out again.
+    for keyword in ["PLTSCALE", "PPO1", "PPO2", "PPO4", "PPO5"] {
+        cards.get_float_marked(keyword);
+    }
+
     // The polynomial co-efficients. Absent ones default to None (C: AST__BAD),
     // which means the corresponding PV term is left unset.
     let mut amdx = [None; 20];
@@ -201,12 +207,22 @@ pub(crate) fn write_to_cards(store: &FitsStore, cards: &mut CardList) -> AstResu
         return Ok(false);
     }
 
-    // LONPOLE undefined or 180.
-    if let Some(v) = store.lonpole {
-        if v != 180.0 {
-            return Ok(false);
-        }
+    // The projection parameters of a TAN projection must not shift its
+    // fiducial point.
+    if store.is_shifted(0, 1)? {
+        return Ok(false);
     }
+
+    // LONPOLE must be 180 degrees. This is the default value, unless the
+    // fiducial point is the celestial north pole.
+    let lonpole = store.lonpole.unwrap_or(match store.crval[1] {
+        Some(v) if v >= 90.0 => 0.0,
+        _ => 180.0,
+    });
+    if lonpole != 180.0 {
+        return Ok(false);
+    }
+
     // RADESYS must be FK5.
     if store.radesys.as_deref() != Some("FK5") {
         return Ok(false);

@@ -1,0 +1,149 @@
+/* Copyright 2026 Association of Universities for Research in Astronomy (AURA) */
+/* SPDX-License-Identifier: LGPL-3.0-or-later */
+
+/* fitschan_corpus_write_probe -- read each WCS description in wcsconv/inputs, and
+ * the headers below, and write it with each FITS encoding. A FrameSet read
+ * from a header is written back to the FitsChan it was read from, so that the
+ * new cards are placed among those already there. One read from an AST dump
+ * is written to a FitsChan that holds only the dimensions of its pixel axes.
+ *
+ * Prints Rust source for
+ * crates/starlink-ast/tests/fitschan_corpus_write_oracle/cases.rs, run from
+ * crates/starlink-ast/tests/fixtures:
+ *
+ *   ../../../../tools/oracle_fixtures/fitschan_corpus_write_probe 2>/dev/null \
+ *     > ../fitschan_corpus_write_oracle/cases.rs
+ *
+ * Each write is recorded as the status, the value returned by astWrite and
+ * the cards then in the FitsChan, in order: the keyword of each and, if it is
+ * a string, the value. The values of numerical keywords are left out, so that
+ * the results do not depend on the platform.
+ */
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ast.h"
+
+static const char *encodings[] = { "FITS-WCS", "FITS-PC", "FITS-IRAF", "FITS-AIPS",
+                                   "FITS-AIPS++", "FITS-CLASS", "DSS", NULL };
+
+/* Headers read in addition to the files: the name, then the cards. */
+static const char *headers[][ 20 ] = {
+
+/* Frequencies of X-rays with the rest frequency of the 21 cm line. The
+   velocity that FITS-CLASS needs then exceeds that of light, so has no value. */
+   { "impossible-velocity",
+     "NAXIS   = 3", "NAXIS1  = 40", "NAXIS2  = 30", "NAXIS3  = 50",
+     "CTYPE1  = 'RA---TAN'", "CTYPE2  = 'DEC--TAN'", "CTYPE3  = 'FREQ'", "CRPIX1  = 20.5",
+     "CRPIX2  = 15.5", "CRPIX3  = 1.0", "CRVAL1  = 150.125", "CRVAL2  = 32.25",
+     "CRVAL3  = 2.5E18", "CDELT1  = -5.0E-5", "CDELT2  = 5.0E-5", "CDELT3  = 1.0E15",
+     "SPECSYS = 'BARYCENT'", "RESTFRQ = 1.420405752E9", NULL },
+};
+#define NHEADER ( (int) ( sizeof( headers )/sizeof( headers[ 0 ] ) ) )
+
+static FILE *fd;
+static char line[ 10000 ];
+
+static const char *source( void ) {
+   if( !fgets( line, sizeof( line ), fd ) ) return NULL;
+   line[ strcspn( line, "\r\n" ) ] = 0;
+   return line;
+}
+
+static int compare( const void *a, const void *b ) {
+   return strcmp( *(char *const *) a, *(char *const *) b );
+}
+
+/* Read the FrameSet in file "name" or, if "name" is NULL, in "cards". Returns
+   the FitsChan to write it to in "*fc". */
+static AstObject *get_object( const char *name, const char *const *cards, AstFitsChan **fc ) {
+   static const int dims[] = { 40, 30, 50, 1, 1, 1 };
+   AstObject *obj = NULL;
+   char card[ 81 ], path[ 1000 ];
+   int i, nin;
+
+   *fc = astFitsChan( NULL, NULL, " " );
+   if( !name ) {
+      for( i = 0; cards[ i ]; i++ ) astPutFits( *fc, cards[ i ], 0 );
+      astClear( *fc, "Card" );
+      return astRead( *fc );
+   }
+   snprintf( path, sizeof( path ), "wcsconv/inputs/%s", name );
+   fd = fopen( path, "r" );
+   if( !fd ) exit( 1 );
+   if( !strcmp( name + strlen( name ) - 4, ".ast" ) ) {
+      obj = astRead( astChannel( source, NULL, " " ) );
+      if( obj && astIsAFrameSet( obj ) ) {
+         nin = astGetI( obj, "Nin" );
+         snprintf( card, sizeof( card ), "NAXIS   = %d", nin );
+         astPutFits( *fc, card, 0 );
+         for( i = 0; i < nin && i < 6; i++ ) {
+            snprintf( card, sizeof( card ), "NAXIS%d  = %d", i + 1, dims[ i ] );
+            astPutFits( *fc, card, 0 );
+         }
+      }
+   } else {
+      while( source() ) astPutFits( *fc, line, 0 );
+      astClear( *fc, "Card" );
+      obj = astRead( *fc );
+   }
+   fclose( fd );
+   return obj;
+}
+
+static void write_all( const char *label, const char *name, const char *const *cards ) {
+   AstFitsChan *fc;
+   AstObject *obj;
+   char card[ 81 ];
+   int ie, nwrite, status;
+
+   for( ie = 0; encodings[ ie ]; ie++ ) {
+      astBegin;
+      obj = get_object( name, cards, &fc );
+      if( !astOK || !obj || !astIsAFrameSet( obj ) ) {
+         astClearStatus;
+         astEnd;
+         return;
+      }
+      astSet( fc, "Encoding=%s", encodings[ ie ] );
+      nwrite = astWrite( fc, obj );
+      status = astStatus;
+      astClearStatus;
+      printf( "    (\"%s\", \"%s\", %d, %d, \"", label, encodings[ ie ], status, nwrite );
+      astClear( fc, "Card" );
+      while( astFindFits( fc, "%f", card, 1 ) ) {
+         printf( "%.*s", (int) strcspn( card, " =" ), card );
+         if( !strncmp( card + 8, "= '", 3 ) ) {
+            printf( "=%.*s", (int) strcspn( card + 11, "'" ), card + 11 );
+         }
+         printf( "|" );
+      }
+      printf( "\"),\n" );
+      if( !astOK ) exit( 1 );
+      astEnd;
+   }
+}
+
+int main( void ) {
+   DIR *dir;
+   char *names[ 1000 ];
+   int i, n = 0, status = 0;
+   struct dirent *entry;
+
+   astWatch( &status );
+   printf( "// Generated by tools/oracle_fixtures/fitschan_corpus_write_probe.c. Do not edit.\n\n" );
+   printf( "/// `(input, encoding, status, what the write returned, the cards left)`.\n" );
+   printf( "pub const CASES: &[(&str, &str, i32, usize, &str)] = &[\n" );
+   dir = opendir( "wcsconv/inputs" );
+   if( !dir ) return 1;
+   while( ( entry = readdir( dir ) ) && n < 1000 ) {
+      if( entry->d_name[ 0 ] != '.' ) names[ n++ ] = strdup( entry->d_name );
+   }
+   closedir( dir );
+   qsort( names, n, sizeof( *names ), compare );
+   for( i = 0; i < n; i++ ) write_all( names[ i ], names[ i ], NULL );
+   for( i = 0; i < NHEADER; i++ ) write_all( headers[ i ][ 0 ], NULL, headers[ i ] + 1 );
+   printf( "];\n" );
+   return 0;
+}

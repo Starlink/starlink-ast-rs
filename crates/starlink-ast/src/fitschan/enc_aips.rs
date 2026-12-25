@@ -17,20 +17,23 @@
 use ndarray::Array2;
 
 use super::card_list::CardList;
-use super::fits_store::FitsStore;
+use super::fits_store::{FitsStore, names_start_of};
 use crate::error::AstResult;
 
 /// Whether `store` can be written with FITS-AIPS (`pp` false) or
-/// FITS-AIPS++ (`pp` true): the checks C's `AIPSFromStore`
-/// (fitschan.c:3428-3713) and `AIPSPPFromStore` (fitschan.c:3982-4220)
-/// make before writing, and the CRPIX, CRVAL and CTYPE values they need
-/// while writing.
-fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
-    use super::fits_store::names_start_of;
+/// FITS-AIPS++ (`pp` true): the checks C's `AIPSFromStore` and
+/// `AIPSPPFromStore` make before writing, and the CRPIX, CRVAL and CTYPE
+/// values they need while writing.
+///
+/// `None` if it cannot, and otherwise whether the projection is to be written
+/// with the code `-GLS`, which implies the native coordinates of its fiducial
+/// point (see [`FitsStore::is_gls`]).
+fn aips_store_ok(store: &FitsStore, pp: bool) -> AstResult<Option<bool>> {
     use super::wcs_celestial::wcs_prj_type;
     use crate::wcslib::WcsProjection as P;
 
     let mut ok = true;
+    let mut gls = false;
     let naxis = store.max_crpix_axis().map_or(0, |m| m + 1);
     let (axlon, axlat, axspec) = store.lon_lat_spec_axes();
     if let (Some(axlon), Some(axlat)) = (axlon, axlat) {
@@ -55,6 +58,14 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
             if matches!(prj, None | Some(P::Tpn)) {
                 ok = false;
             }
+            // Parameters of the longitude axis are ignored, so a projection
+            // in which they shift the fiducial point cannot be described. The
+            // exception is an SFL projection that is the same as the AIPS GLS
+            // projection, since the GLS code implies the shift.
+            if ok && store.is_shifted(axlon, axlat)? {
+                gls = prj == Some(P::Sfl) && store.is_gls(axlon, axlat);
+                ok = gls;
+            }
             // Only the latitude axis may have projection parameters, and
             // only the first 10.
             if let Some(maxm) = store.max_pv_m() {
@@ -77,8 +88,17 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
         } else {
             match prj {
                 None => ok = false,
+                // AIPS uses the older code GLS for the SFL projection, but the
+                // graticule is never rotated.
+                Some(P::Sfl) => {
+                    gls = store.is_gls(axlon, axlat);
+                    if !gls {
+                        ok = false;
+                    }
+                }
                 Some(P::Sin) => {
-                    // SIN, with parameters both zero or making it NCP.
+                    // SIN, with parameters both zero or making it NCP, and a
+                    // fiducial point that is not shifted.
                     let pv = |m: usize| {
                         store
                             .pv
@@ -91,6 +111,7 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
                     let (p1, p2) = (pv(1), pv(2));
                     let latval = latval.unwrap_or(crate::constants::BAD_VALUE);
                     ok = p1 == 0.0
+                        && !store.is_shifted(axlon, axlat)?
                         && (p2 == 0.0
                             || (p2.abs() >= 1.0e14 && latval == 0.0)
                             || (p2 * crate::math::tan(latval.to_radians()) - 1.0).abs() < 0.01);
@@ -98,7 +119,7 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
                 Some(p) => {
                     if store.max_pv_m().is_some()
                         || p == P::Tpn
-                        || (matches!(p, P::Mer | P::Ait | P::Sfl)
+                        || (matches!(p, P::Mer | P::Ait)
                             && (latval != Some(0.0) || lonval != Some(0.0)))
                     {
                         ok = false;
@@ -114,7 +135,8 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
         {
             ok = false;
         }
-        if !pp && (store.latpole.is_some() || store.lonpole.is_some()) {
+        // The GLS code implies the value of LONPOLE.
+        if !pp && !gls && (store.latpole.is_some() || store.lonpole.is_some()) {
             ok = false;
         }
     }
@@ -150,8 +172,9 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
             Some(_) => {}
         }
     }
-    // No WCSAXES in these encodings.
-    if naxis != store.naxis {
+    // These encodings have no WCSAXES, so there must be a WCS axis for each
+    // pixel axis. The store has a WCSAXES value when there are more.
+    if naxis != store.naxis || store.wcsaxes.is_some() {
         ok = false;
     }
 
@@ -229,7 +252,8 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
     }
 
     // The values written for every axis.
-    ok && (0..naxis).all(|j| store.crpix[j].is_some())
+    let ok = ok
+        && (0..naxis).all(|j| store.crpix[j].is_some())
         && (0..naxis).all(|i| store.crval[i].is_some())
         && (0..naxis)
             .filter(|&i| Some(i) != axlat && Some(i) != axlon && Some(i) != axspec)
@@ -237,7 +261,8 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> bool {
                 store.ctype[i]
                     .as_deref()
                     .is_some_and(|c| c.len() < 5 || c.get(4..) != Some("-TAB"))
-            })
+            });
+    Ok(ok.then_some(gls))
 }
 
 /// Write a [`FitsStore`] as plain AIPS-style WCS keywords into a [`CardList`].
@@ -258,9 +283,9 @@ pub(crate) fn write_to_cards(
     s: char,
     is_last: bool,
 ) -> AstResult<bool> {
-    if !aips_store_ok(store, false) {
+    let Some(gls) = aips_store_ok(store, false)? else {
         return Ok(false);
-    }
+    };
     use super::wcs_keywords::key_for;
     let naxis = store.naxis;
 
@@ -300,29 +325,13 @@ pub(crate) fn write_to_cards(
     // Also fold SIN-with-NCP-PV back to the legacy `-NCP` projection
     // suffix (mirrors fitschan.c:3343-3366).
     let ncp_axes = super::wcs_keywords::sin_should_emit_as_ncp(store);
-    // SFL → GLS rename when CRVAL = (0, 0). FITS-AIPS encodes
-    // Sanson-Flamsteed at the celestial origin using the legacy GLS
-    // projection code. Mirrors fitschan.c::AIPSFromStore lines
-    // 3257-3267: when the lat/lon axis pair has prj==SFL and both
-    // CRVAL values are zero, rewrite the projection suffix to GLS.
-    let sfl_to_gls = if let Some((lon_axis, lat_axis)) = store.celestial_axes() {
-        let lon_zero = store.crval[lon_axis].unwrap_or(0.0) == 0.0;
-        let lat_zero = store.crval[lat_axis].unwrap_or(0.0) == 0.0;
-        let is_sfl = store.ctype[lon_axis]
-            .as_deref()
-            .is_some_and(|c| c.len() >= 8 && c[5..8].eq_ignore_ascii_case("SFL"));
-        is_sfl && lon_zero && lat_zero
-    } else {
-        false
-    };
-
     for i in 0..naxis {
         if let Some(ref ctype) = store.ctype[i] {
             let mut aips_ctype = translate_aips_spectral_write(ctype, store.specsys.as_deref());
             if ncp_axes && aips_ctype.len() >= 8 && aips_ctype[5..8].eq_ignore_ascii_case("SIN") {
                 aips_ctype.replace_range(5.., "NCP");
             }
-            if sfl_to_gls && aips_ctype.len() >= 8 && aips_ctype[5..8].eq_ignore_ascii_case("SFL") {
+            if gls && aips_ctype.len() >= 8 && aips_ctype[5..8].eq_ignore_ascii_case("SFL") {
                 aips_ctype.replace_range(5.., "GLS");
             }
             let key = key_for("CTYPE", Some(i + 1), s);
@@ -589,11 +598,25 @@ pub(crate) fn write_to_cards_pp(
     s: char,
     is_last: bool,
 ) -> AstResult<bool> {
-    if !aips_store_ok(store, true) {
+    let Some(gls) = aips_store_ok(store, true)? else {
         return Ok(false);
-    }
+    };
     use super::wcs_keywords::{key_for, key_for_2};
     let naxis = store.naxis;
+
+    // Compute CROTA via the two-rho-average. If consistent (Some), the
+    // adjusted CDELT absorbs the cosine factor and we emit CDELT + CROTA.
+    // Otherwise (None: rotation isn't expressible as a single CROTA),
+    // fall back to the CDi_j matrix. Mirrors fitschan.c:4030-4051,
+    // 4081-4106.
+    let mut cdelt_vals = build_cdelt_diag(store);
+    let cd = build_cd_matrix(store);
+    let crota_deg = compute_crota_and_adjust_cdelt(&mut cdelt_vals, &cd, store);
+    // The AIPS convention has no CDi_j keywords, and `spec_trans` takes GLS to
+    // be another name for SFL in a header that has them.
+    if gls && crota_deg.is_none() {
+        return Ok(false);
+    }
 
     // CRPIXi.
     #[allow(clippy::needless_range_loop)]
@@ -627,7 +650,10 @@ pub(crate) fn write_to_cards_pp(
     // CTYPEi — AIPS spectral convention. Use ctype_com when set.
     for i in 0..naxis {
         if let Some(ref ctype) = store.ctype[i] {
-            let aips_ctype = translate_aips_spectral_write(ctype, store.specsys.as_deref());
+            let mut aips_ctype = translate_aips_spectral_write(ctype, store.specsys.as_deref());
+            if gls && aips_ctype.len() >= 8 && aips_ctype[5..8].eq_ignore_ascii_case("SFL") {
+                aips_ctype.replace_range(5.., "GLS");
+            }
             let key = key_for("CTYPE", Some(i + 1), s);
             let comment = store.ctype_com[i]
                 .clone()
@@ -635,15 +661,6 @@ pub(crate) fn write_to_cards_pp(
             cards.set_string(&key, &aips_ctype, &comment);
         }
     }
-
-    // Compute CROTA via the two-rho-average. If consistent (Some), the
-    // adjusted CDELT absorbs the cosine factor and we emit CDELT + CROTA.
-    // Otherwise (None: rotation isn't expressible as a single CROTA),
-    // fall back to the CDi_j matrix. Mirrors fitschan.c:4030-4051,
-    // 4081-4106.
-    let mut cdelt_vals = build_cdelt_diag(store);
-    let cd = build_cd_matrix(store);
-    let crota_deg = compute_crota_and_adjust_cdelt(&mut cdelt_vals, &cd, store);
 
     // CDELTi — always emitted.
     if let (Some(ax), Some((_, factor))) = (axspec, spec_remap) {
@@ -702,15 +719,12 @@ pub(crate) fn write_to_cards_pp(
         cards.set_float(&key, equinox, "Epoch of reference equinox");
     }
 
-    // LATPOLE / LONPOLE if set (mirrors fitschan.c:4192-4200). LONPOLE
-    // default 180° for zenithal projections is suppressed.
+    // LATPOLE and LONPOLE, if set.
     if let Some(latpole) = store.latpole {
         let key = key_for("LATPOLE", None, s);
         cards.set_float(&key, latpole, "Latitude of native north pole");
     }
-    if let Some(lonpole) = store.lonpole
-        && lonpole != 180.0
-    {
+    if let Some(lonpole) = store.lonpole {
         let key = key_for("LONPOLE", None, s);
         cards.set_float(&key, lonpole, "Longitude of native north pole");
     }
@@ -758,39 +772,39 @@ pub(crate) fn write_to_cards_pp(
 // Private helpers
 // ---------------------------------------------------------------------------
 
-/// Translate a standard spectral CTYPE back to AIPS format using the given SPECSYS.
+/// Translate a standard spectral CTYPE to its AIPS equivalent, which includes
+/// the standard of rest given by `specsys`: `VRAD` with `LSRK` is `VELO-LSR`.
 ///
-/// For example: ("VRAD", Some("LSRK")) -> "VELO-LSR"
-///
-/// If the CTYPE is not a spectral type that maps to an AIPS convention, it is
-/// returned unchanged.
+/// Each value need only be the start of the one it stands for, so a plain
+/// `VOPT` is `FELO`, as `VOPT-F2W` is. A CTYPE without an AIPS equivalent is
+/// returned as it is.
 fn translate_aips_spectral_write(ctype: &str, specsys: Option<&str>) -> String {
-    // Mirrors fitschan.c::AIPSFromStore lines 3320-3327. The AIPS
-    // encoder only knows three modern spectral CTYPE values, all
-    // matched against the trimmed prefix:
-    //   FREQ      → FREQ
-    //   VRAD      → VELO
-    //   VOPT-F2W  → FELO
-    // Anything else falls through unchanged; the encoder's caller
-    // marks the result as not-AIPS-encodable.
-    let trimmed = ctype.trim_end();
-    let aips_prefix = match trimmed {
-        "FREQ" => "FREQ",
-        "VRAD" => "VELO",
-        "VOPT-F2W" => "FELO",
-        _ => return ctype.to_string(),
+    // C's AIPSFromStore and AIPSPPFromStore (fitschan.c).
+    let find = |value: &str, table: &[(&str, &'static str)]| {
+        table
+            .iter()
+            .find(|(name, _)| names_start_of(value, name))
+            .map(|&(_, code)| code)
     };
-
-    let frame = match specsys {
-        Some(s) if s.starts_with("LSRK") => "LSR",
-        Some(s) if s.starts_with("LSRD") => "LSD",
-        Some(s) if s.starts_with("BARYCENT") => "HEL",
-        Some(s) if s.starts_with("GEOCENTR") => "GEO",
-        Some(s) if s.starts_with("TOPOCENT") => "OBS",
-        _ => return ctype.to_string(),
-    };
-
-    format!("{aips_prefix}-{frame}")
+    let code = find(
+        ctype,
+        &[("FREQ", "FREQ"), ("VRAD", "VELO"), ("VOPT-F2W", "FELO")],
+    );
+    let frame = specsys.and_then(|specsys| {
+        find(
+            specsys,
+            &[
+                ("LSRK", "LSR"),
+                ("LSRD", "LSD"),
+                ("BARYCENT", "HEL"),
+                ("GEOCENTR", "GEO"),
+            ],
+        )
+    });
+    match (code, frame) {
+        (Some(code), Some(frame)) => format!("{code}-{frame}"),
+        _ => ctype.to_string(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1188,16 +1202,14 @@ END";
         store.ctype[1] = Some("DEC--TAN".to_string());
         store.cdelt[0] = Some(-0.001);
         store.cdelt[1] = Some(0.001);
-        // 180° is the FITS-WCS default for zenithal projections; suppress it.
         store.lonpole = Some(180.0);
         store.latpole = Some(-30.0);
 
         let mut cards = CardList::new();
         write_to_cards_pp(&store, &mut cards, ' ', true).unwrap();
 
-        // Default LONPOLE (180°) must NOT be emitted — matches C library.
-        assert_eq!(cards.get_float("LONPOLE"), None);
-        // Non-default LATPOLE must be emitted.
+        // Both are written, whether or not they have their default values.
+        assert_eq!(cards.get_float("LONPOLE"), Some(180.0));
         assert_eq!(cards.get_float("LATPOLE"), Some(-30.0));
     }
 

@@ -48,6 +48,6 @@ The C library's 2-D plot draws only the first two axes of the cube's 3-D Frame, 
 
 ## How it is checked
 
-`crates/ast-plotter-wasm`'s tests compare its three outputs with the C library's, byte for byte, for the nine examples and nine other cases, except seven outputs that show port defects, named in `PLOTTER_EXCLUDED` with their reasons, and the cube's SVG, compared with the projector's as above; the page draws with two `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, and an equal-aspect square with text sized to it).
+`crates/ast-plotter-wasm`'s tests compare its three outputs with the C library's, byte for byte, for the nine examples and nine other cases, except three outputs that show a port defect, named in `PLOTTER_EXCLUDED` with the reason, and the cube's SVG, compared with the projector's as above; the page draws with two `SvgGrf` settings the comparison leaves off (text drawn over a cleared box, and an equal-aspect square with text sized to it).
 The page itself is checked by eye.
 The smoke test and the page need Node, rustup and the pinned `wasm-bindgen-cli`, so they are run by hand; CI builds the WebAssembly and runs the native tests only, and the turning of a 3-D grid is checked by eye.

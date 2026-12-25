@@ -142,7 +142,14 @@ pub(crate) fn read_from_cards(cards: &CardList) -> AstResult<FitsStore> {
 /// and projection parameters. A description that cannot be written leaves
 /// no cards; an alternate one needs the primary one, and the write fails
 /// when that cannot be written. Returns whether anything was written.
-pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut CardList) -> bool {
+///
+/// The parameters of the longitude axis are not written, so a projection in
+/// which they shift the fiducial point cannot be described.
+pub(crate) fn write_pc(
+    planes: &[&FitsStore],
+    letters: &[char],
+    cards: &mut CardList,
+) -> AstResult<bool> {
     use super::card_list::NewScope;
     use super::fits_store::equal_ang;
     use super::wcs_celestial::wcs_prj_type;
@@ -151,7 +158,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
     use crate::wcslib::WcsProjection as P;
 
     if letters.iter().any(|&s| s > 'I') {
-        return false;
+        return Ok(false);
     }
     let mut ret = false;
     let mut primpc: Vec<f64> = Vec::new();
@@ -180,7 +187,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                 format!("C{is}{alt}{i}")
             }
         };
-        let ok = (|| {
+        let ok = (|| -> AstResult<bool> {
             let naxis = match store.wcsaxes {
                 Some(n) => {
                     let key = if primary {
@@ -219,12 +226,12 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
             } else if naxis != primnaxis
                 || !matrix.iter().zip(&primpc).all(|(a, b)| ast_equal(*a, *b))
             {
-                return false;
+                return Ok(false);
             }
 
             for i in 0..naxis {
                 let Some(val) = store.cdelt.get(i).copied().flatten() else {
-                    return false;
+                    return Ok(false);
                 };
                 cards.set_float(
                     &key("CDELT", "ELT", i + 1),
@@ -234,7 +241,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
             }
             for j in 0..naxis {
                 let Some(val) = store.crpix.get(j).copied().flatten() else {
-                    return false;
+                    return Ok(false);
                 };
                 cards.set_float(
                     &key("CRPIX", "PIX", j + 1),
@@ -244,7 +251,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
             }
             for i in 0..naxis {
                 let Some(val) = store.crval.get(i).copied().flatten() else {
-                    return false;
+                    return Ok(false);
                 };
                 cards.set_float(
                     &key("CRVAL", "VAL", i + 1),
@@ -252,13 +259,14 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                     &format!("Value at ref. pixel on axis {}", i + 1),
                 );
             }
+            let (axlon, axlat, _) = store.lon_lat_spec_axes();
             for i in 0..naxis {
                 let Some(cval) = store.ctype.get(i).and_then(|c| c.as_deref()) else {
-                    return false;
+                    return Ok(false);
                 };
                 let nc = cval.len();
                 if nc > 4 && cval.get(4..) == Some("-TAB") {
-                    return false;
+                    return Ok(false);
                 }
                 let comment = store.ctype_com[i]
                     .clone()
@@ -268,7 +276,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                     || cval.get(2..5) == Some("LN-")
                     || (nc > 4 && cval.get(4..).is_some_and(|t| t.starts_with("-TAB")))
                 {
-                    return false;
+                    return Ok(false);
                 }
                 let prj = if nc > 4 {
                     cval.get(4..).and_then(wcs_prj_type)
@@ -278,8 +286,22 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                 // SFL is written with the older code GLS, and TPN not at
                 // all.
                 let cval = match prj {
-                    Some(P::Sfl) => format!("{}-GLS", &cval[..4]),
-                    Some(P::Tpn) => return false,
+                    Some(P::Sfl) => {
+                        // In AIPS the same code describes a different
+                        // projection if the reference latitude is not zero.
+                        // `spec_trans` uses the PCiiijjj keywords to see which
+                        // is meant, so ensure there is at least one, even if
+                        // it has its default value.
+                        if primary
+                            && axlat.is_some_and(|lat| {
+                                store.crval.get(lat).copied().flatten() != Some(0.0)
+                            })
+                        {
+                            cards.set_float("PC001001", primpc[0], "");
+                        }
+                        format!("{}-GLS", &cval[..4])
+                    }
+                    Some(P::Tpn) => return Ok(false),
                     _ => cval.to_string(),
                 };
                 cards.set_string(&key("CTYPE", "YPE", i + 1), &cval, &comment);
@@ -298,7 +320,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                     primsys = Some(sys.to_string());
                     cards.set_string("RADECSYS", sys, "Reference frame for RA/DEC values");
                 } else if primsys.as_deref() != Some(sys) {
-                    return false;
+                    return Ok(false);
                 }
             }
             let val = store.equinox.unwrap_or(BAD_VALUE);
@@ -308,7 +330,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                     cards.set_float("EQUINOX", val, "Epoch of reference equinox");
                 }
             } else if !ast_equal(val, primeq) {
-                return false;
+                return Ok(false);
             }
             let val = store.latpole.unwrap_or(BAD_VALUE);
             if primary {
@@ -317,7 +339,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                     cards.set_float("LATPOLE", val, "Latitude of native north pole");
                 }
             } else if !equal_ang(val, primlt) {
-                return false;
+                return Ok(false);
             }
             let val = store.lonpole.unwrap_or(BAD_VALUE);
             if primary {
@@ -326,7 +348,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                     cards.set_float("LONGPOLE", val, "Longitude of native north pole");
                 }
             } else if !equal_ang(val, primln) {
-                return false;
+                return Ok(false);
             }
             // MJD-OBS is kept for the primary description only; an
             // alternate one has none, and shares the primary one's.
@@ -344,12 +366,17 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                     }
                 }
             } else if val != BAD_VALUE && !ast_equal(val, primdt) {
-                return false;
+                return Ok(false);
+            }
+
+            if let (Some(axlon), Some(axlat)) = (axlon, axlat)
+                && store.is_shifted(axlon, axlat)?
+            {
+                return Ok(false);
             }
 
             // Projection parameters, only on the latitude axis, only the
             // first 10, and none for TAN.
-            let (axlon, axlat, _) = store.lon_lat_spec_axes();
             let maxm = if primary {
                 primmaxm
             } else {
@@ -377,7 +404,7 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                         if primary {
                             if val != BAD_VALUE {
                                 if i != axlat || prj == Some(P::Tan) || m >= 10 {
-                                    return false;
+                                    return Ok(false);
                                 }
                                 cards.set_float(&format!("PROJP{m}"), val, "Projection parameter");
                             }
@@ -387,22 +414,23 @@ pub(crate) fn write_pc(planes: &[&FitsStore], letters: &[char], cards: &mut Card
                         } else if ((i != axlat || m >= 10) && val != BAD_VALUE)
                             || (i == axlat && m < 10 && !ast_equal(val, primpv[m]))
                         {
-                            return false;
+                            return Ok(false);
                         }
                     }
                 }
             }
-            true
-        })();
+            Ok(true)
+        })()?;
         if ok {
             ret = true;
         }
         cards.fix_new(NewScope::Version, !ok);
+        cards.position_write_cursor();
         if primary && !ok {
             break;
         }
     }
-    ret
+    Ok(ret)
 }
 
 // ---------------------------------------------------------------------------
@@ -542,7 +570,7 @@ END";
         store.equinox = Some(2000.0);
 
         let mut cards = CardList::new();
-        assert!(write_pc(&[&store], &[' '], &mut cards));
+        assert!(write_pc(&[&store], &[' '], &mut cards).unwrap());
 
         // Should have PC keywords in 3-digit format
         assert!(cards.get_float("PC001001").is_some());
@@ -577,7 +605,7 @@ END";
 
         let mut cards = CardList::new();
         cards.begin_marking_new();
-        assert!(!write_pc(&[&store], &[' '], &mut cards));
+        assert!(!write_pc(&[&store], &[' '], &mut cards).unwrap());
         assert_eq!(cards.len(), 0);
     }
 
@@ -594,7 +622,7 @@ END";
         store.cdelt[1] = Some(0.01);
 
         let mut cards = CardList::new();
-        assert!(write_pc(&[&store], &[' '], &mut cards));
+        assert!(write_pc(&[&store], &[' '], &mut cards).unwrap());
 
         // SFL should be translated to GLS on PC write
         assert_eq!(cards.get_string("CTYPE1"), Some("GLON-GLS".to_string()));
@@ -641,7 +669,7 @@ END";
         store.pc[1][1] = Some(1.0);
 
         let mut cards = CardList::new();
-        assert!(write_pc(&[&store], &[' '], &mut cards));
+        assert!(write_pc(&[&store], &[' '], &mut cards).unwrap());
 
         // Identity PC values should not be written
         assert!(cards.get_float("PC001001").is_none());

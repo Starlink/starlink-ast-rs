@@ -28,7 +28,7 @@ use starlink_ast::frames::{Frame, FrameRef};
 use starlink_ast::mappings::Mapping;
 
 /// Exact section count across the three committed transform oracles.
-const EXPECTED_ORACLE_SECTION_COUNT: usize = 2508;
+const EXPECTED_ORACLE_SECTION_COUNT: usize = 2576;
 
 /// Golden tolerance: live outputs vs recorded oracle values. Wide enough to
 /// absorb cross-architecture libm differences (~5e-9 near singularities)
@@ -2015,7 +2015,7 @@ mod driver_tests {
         let oracle = std::fs::read_to_string(format!("{dir}/framesets.oracle")).unwrap();
         let ov = committed_overrides(dir);
         let reports = run_oracle(&oracle, &ov);
-        assert_eq!(reports.len(), 368, "framesets.oracle has 368 sections");
+        assert_eq!(reports.len(), 402, "framesets.oracle has 402 sections");
     }
 }
 
@@ -2408,8 +2408,8 @@ const HEAD_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// `.head` sections the gate compares, exactly, so that a rename, deletion or
 /// addition of a fixture fails it; then the round-trip and equivalence checks
 /// those sections run.
-const HEAD_SECTION_FLOOR: usize = 420;
-const HEAD_RTRIP_CHECKS: usize = 207;
+const HEAD_SECTION_FLOOR: usize = 454;
+const HEAD_RTRIP_CHECKS: usize = 224;
 const HEAD_EQUIV_CHECKS: usize = 0;
 
 /// Is this oracle section a `.head` FITS-read fixture?
@@ -2513,8 +2513,8 @@ const SIMPLIFY_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// each pin move, not derived. The round-trip and equivalence counts after
 /// it are the checks those sections run, which depend on the oracle's
 /// section order.
-const SIMPLIFY_SECTION_FLOOR: usize = 1938;
-const SIMPLIFY_RTRIP_CHECKS: usize = 175;
+const SIMPLIFY_SECTION_FLOOR: usize = 1972;
+const SIMPLIFY_RTRIP_CHECKS: usize = 192;
 const SIMPLIFY_EQUIV_CHECKS: usize = 324;
 
 /// Is this oracle section part of the simplify corpus (a `simplify/`

@@ -467,8 +467,8 @@ fn encoding_selects_what_is_read() -> AstResult<()> {
 
 /// The Native fixtures found, the Objects read from them, the files at which
 /// the Native Channel stops with an error, and the Objects compared.
-const ROUND_TRIP_FILES: usize = 1072;
-const ROUND_TRIP_OBJECTS: usize = 1072;
+const ROUND_TRIP_FILES: usize = 1089;
+const ROUND_TRIP_OBJECTS: usize = 1089;
 const ROUND_TRIP_UNREAD: usize = 0;
 
 /// Round trips through a YamlChan in the NATIVE encoding known to fail, as

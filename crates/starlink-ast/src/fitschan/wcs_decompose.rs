@@ -11,6 +11,7 @@
 use ndarray::Array2;
 
 use crate::coords::PointSet;
+use crate::error::AstResult;
 use crate::mappings::Mapping;
 use crate::mappings::helpers::is_bad;
 
@@ -22,7 +23,7 @@ use crate::mappings::helpers::is_bad;
 /// coordinates at it, and a per-output-axis tolerance derived from
 /// the local Jacobian (used by `FitLine` to decide whether the fit is
 /// usable). All vectors are length `nout` for `w0` / `tol` and length
-/// `nin` for `g0`.
+/// `nin` for `g0`; `step` has `nin` vectors of length `nout`.
 ///
 /// Used by [`crate::fitschan::fset_to_store::make_int_world`] (the
 /// MakeIntWorld port).
@@ -32,8 +33,21 @@ pub(crate) struct BasisVectors {
     pub g0: Vec<f64>,
     /// `mapping(g0)`.
     pub w0: Vec<f64>,
+    /// `mapping` of the position one pixel from `g0` along each input axis.
+    pub step: Vec<Vec<f64>>,
     /// Per-output-axis fit tolerance (RMS).
     pub tol: Vec<f64>,
+}
+
+impl BasisVectors {
+    /// The number of input axes along which moving one pixel changes any
+    /// output.
+    pub fn n_used(&self) -> usize {
+        self.step
+            .iter()
+            .filter(|step| step.iter().zip(&self.w0).any(|(s, w)| s != w))
+            .count()
+    }
 }
 
 /// Probe the mapping at a candidate pixel `g0` and check that no output of
@@ -173,7 +187,7 @@ pub(crate) fn find_basis_vectors(
         tol[j] = t;
     }
 
-    Some(BasisVectors { g0, w0, tol })
+    Some(BasisVectors { g0, w0, step, tol })
 }
 
 /// RMS-residual gate. Mirrors `FitOK` (fitschan.c:11066).
@@ -300,28 +314,118 @@ pub(crate) fn fit_line(
     Some(col)
 }
 
-/// Build a square `nout × nout` CD matrix using `FitLine` to extract
-/// each column from the supplied `mapping`. Returns `None` if any
-/// `FitLine` call fails (i.e. the mapping is not linear within
-/// tolerance on some axis). Mirrors the per-axis `FitLine` loop in
-/// `MakeIntWorld` (fitschan.c:22089-22106).
-pub(crate) fn fit_line_cd(
+/// Whether the effect of each grid axis (input of `mapping`) does not depend
+/// on the others.
+///
+/// [`fit_line`] finds that a Mapping is linear along the lines through `g0`
+/// parallel to each grid axis, which does not show that it is linear: an
+/// output `x + y + c*x*y` is linear along every such line, but the change made
+/// by one pixel in `x` depends on `y`. The wavelength in an image of a tilted
+/// slit has this form.
+///
+/// So the outputs are found on a grid of positions in the plane of each pair
+/// of grid axes, and each is compared with the sum of the changes made by
+/// moving along each axis separately. The Mapping is linear if these agree and
+/// it is linear along each axis. The changes along each axis come from single
+/// lines of positions, so a rounding error in one affects a whole row or column
+/// of differences, and the mean of each row and column is removed; a term
+/// `c*x*y` has a mean of zero in both.
+///
+/// `dim` holds the length of each grid axis in pixels, if known, and `tol` the
+/// largest acceptable RMS difference for each output. Positions at which the
+/// Mapping is undefined are ignored.
+// C: CrossOK (fitschan.c).
+pub(crate) fn cross_ok(
     mapping: &dyn Mapping,
-    nin: usize,
-    nout: usize,
     g0: &[f64],
-    w0: &[f64],
     dim: &[Option<f64>],
     tol: &[f64],
-) -> Option<Array2<f64>> {
-    let mut cd = Array2::<f64>::zeros((nout, nout));
-    for i in 0..nin {
-        let column = fit_line(mapping, i, g0, w0, dim.get(i).copied().flatten(), tol)?;
-        for j in 0..nout {
-            cd[[j, i]] = column[j];
+) -> AstResult<bool> {
+    // The positions either side of `g0`, those on each axis, and those that
+    // `fit_line` uses on each axis.
+    const NPO2: usize = 5;
+    const NP: usize = 2 * NPO2 + 1;
+    const NPLINE: f64 = 101.0;
+
+    let nin = g0.len();
+    let length = |axis: usize| dim.get(axis).copied().flatten();
+
+    // Every pair of grid axes that both have more than one pixel.
+    for i1 in 0..nin {
+        if length(i1) == Some(1.0) {
+            continue;
+        }
+        for i2 in i1 + 1..nin {
+            if length(i2) == Some(1.0) {
+                continue;
+            }
+
+            // Use every tenth position that `fit_line` uses on each axis.
+            // They cover the length of the axis, or 100 pixels if it is not
+            // known, but do not quite reach the ends: the edges of a map of
+            // the whole sky are often at a native longitude of exactly -180
+            // and +180 degrees, where a rounding error would move a position
+            // to the opposite edge. Position (k1, k2) is number `k1*NP + k2`,
+            // so `g0` is in the middle.
+            let gap1 = 10.0 * length(i1).map_or(1.0, |d| d / NPLINE);
+            let gap2 = 10.0 * length(i2).map_or(1.0, |d| d / NPLINE);
+            let offset = |k: usize| k as f64 - NPO2 as f64;
+            let rows: Vec<Vec<f64>> = (0..NP * NP)
+                .map(|k| {
+                    let mut row = g0.to_vec();
+                    row[i1] += gap1 * offset(k / NP);
+                    row[i2] += gap2 * offset(k % NP);
+                    row
+                })
+                .collect();
+            let out = mapping.transform(&PointSet::from_rows(rows), true)?;
+            let view = out.view();
+
+            for (i, &tol) in tol.iter().enumerate() {
+                let w = |k1: usize, k2: usize| view[[i, k1 * NP + k2]];
+                let w0 = w(NPO2, NPO2);
+
+                // The change made by moving from `g0` to each position, less
+                // the changes made by moving as far along each axis alone.
+                let mut diff: Vec<Option<f64>> = (0..NP * NP)
+                    .map(|k| {
+                        let (k1, k2) = (k / NP, k % NP);
+                        let values = [w(k1, k2), w(k1, NPO2), w(NPO2, k2), w0];
+                        (!values.iter().any(|&v| is_bad(v)))
+                            .then(|| (values[0] - values[1]) - (values[2] - values[3]))
+                    })
+                    .collect();
+
+                // Remove the mean of each row, then of each column.
+                for (start, step) in [(NP, 1), (1, NP)] {
+                    for k1 in 0..NP {
+                        let line = || (0..NP).map(|k2| k1 * start + k2 * step);
+                        let (mut sum, mut ngood) = (0.0, 0.0);
+                        for d in line().filter_map(|k| diff[k]) {
+                            sum += d;
+                            ngood += 1.0;
+                        }
+                        for k in line() {
+                            if let Some(d) = &mut diff[k] {
+                                *d -= sum / ngood;
+                            }
+                        }
+                    }
+                }
+
+                // Check the RMS of what remains.
+                let (mut sum, mut ngood) = (0.0, 0.0);
+                for d in diff.into_iter().flatten() {
+                    sum += d * d;
+                    ngood += 1.0;
+                }
+                if sum > ngood * tol * tol {
+                    return Ok(false);
+                }
+            }
         }
     }
-    Some(cd)
+    Ok(true)
 }
 
 /// Split a CD matrix into CDELT (diagonal scale) and PC (rotation) components.

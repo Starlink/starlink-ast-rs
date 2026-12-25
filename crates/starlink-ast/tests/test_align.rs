@@ -200,7 +200,7 @@ fn two_headers_for_the_same_image_give_a_unitmap() {
 fn a_header_with_rounded_values_gives_a_linear_mapping() {
     for i in 0..40 {
         let proj = if i % 2 == 1 { "SIN" } else { "TAN" };
-        let ra = 359.876_543_210_987_65 - 9.123_456_789_012_345 * f64::from(i);
+        let ra = 359.876_543_210_987_7 - 9.123_456_789_012_345 * f64::from(i);
         let dec = -88.765_432_109_876_54 + 4.543_210_987_654_321 * f64::from(i);
         let pixel = 10.0_f64.powi(-2 - i % 5);
         let angle = 17.0 * f64::from(i);

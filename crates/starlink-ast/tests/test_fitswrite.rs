@@ -613,10 +613,10 @@ fn a_skyframe_outside_the_sky_domain_is_an_ordinary_axis() {
 }
 
 /// Not in the C test: a degenerate axis of a SkyFrame outside the SKY Domain
-/// keeps the unit scale of an ordinary axis, not the scale of its partner
-/// axis (values from the C library at the pinned commit).
+/// has a pixel axis of its own, with a scale of the same size as that of its
+/// partner axis (values from the C library at the pinned commit).
 #[test]
-fn a_degenerate_axis_outside_the_sky_domain_has_a_unit_scale() {
+fn a_degenerate_axis_outside_the_sky_domain_has_the_scale_of_its_partner() {
     let sky = tan_frameset();
     let mut second = SkyFrame::new(SkySystem::Icrs);
     second.set_attribute("Domain", "POLANAL").unwrap();
@@ -635,7 +635,7 @@ fn a_degenerate_axis_outside_the_sky_domain_has_a_unit_scale() {
         let mut fc = fitschan(&format!("Encoding={encoding}"), &[]);
         check_write(&mut fc, fs.clone(), 1).unwrap_or_else(|e| panic!("{encoding}: {e}"));
         check_card(&mut fc, "CDELT3", true, Some(" 0.57295779513082312")).unwrap();
-        check_card(&mut fc, "CDELT4", true, Some("                 1.0 ")).unwrap();
+        check_card(&mut fc, "CDELT4", true, Some("-0.57295779513082312")).unwrap();
         check_card(&mut fc, "CRVAL4", true, Some("  28.647889756541161")).unwrap();
     }
 }

@@ -96,57 +96,26 @@ pub(crate) fn encode_wcs(
         tables.borrow_mut().take();
     }
 
-    // Emit the primary plane followed by each alt plane (per-axis cards
-    // only — their global emissions are gated by `s == ' '`).
+    // Emit the primary description followed by each alternate one.
     //
     // Each version either writes a complete axis description or none at
     // all: the cards a failed version emitted before the defect was
-    // found are removed again, as C does with `FixNew( this, NEW2, !ok,
-    // ... )` at the tail of every pass of its version loop
-    // (fitschan.c:37927). An alternate description is only meaningful
-    // alongside a primary one, so a failed primary abandons the whole
-    // header rather than leaving alternates behind — C's `if( !primok )
-    // break;` at fitschan.c:37941.
-    let mut primok = false;
+    // found are removed again, as C's WcsFromStore does with `FixNew` at the
+    // end of every pass of its version loop. An alternate description is only
+    // meaningful alongside a primary one, so a failed primary abandons the
+    // whole header rather than leaving alternates behind.
+    //
+    // The cards that each version adds follow the last WCS card in the
+    // header, so the axis descriptions come before the SIP coefficients of
+    // all of them.
     let mut ret = false;
-    for (i, plane) in planes.iter().enumerate() {
-        let s = if i == 0 { ' ' } else { plane.letter };
-        let ok = write_store_to_cards(&plane.store, cards, use_cd, s)?;
-        if ok {
-            ret = true;
-        }
-        if i == 0 {
-            primok = ok;
-        }
+    for plane in &planes {
+        let ok = write_store_to_cards(&plane.store, cards, use_cd, plane.letter)?;
         cards.fix_new(NewScope::Version, !ok);
-        if !primok {
+        cards.position_write_cursor();
+        ret |= ok;
+        if plane.letter == ' ' && !ok {
             break;
-        }
-    }
-
-    // SIP block, emitted only for a primary description that succeeded.
-    // C emits these coefficients inside its version loop, before the
-    // `FixNew` that discards a failed version's cards; here the block is
-    // emitted after the loop because the alt-plane axis cards must land
-    // between the primary axis block and the coefficients to match the
-    // reference headers. Gating on `primok` gives the same outcome, since
-    // only the primary plane carries SIP.
-    if primok {
-        if let Some(primary) = planes.first() {
-            write_sip_block(primary.store.sip_a_order, &primary.store.sip_a, "A", cards);
-            write_sip_block(primary.store.sip_b_order, &primary.store.sip_b, "B", cards);
-            write_sip_block(
-                primary.store.sip_ap_order,
-                &primary.store.sip_ap,
-                "AP",
-                cards,
-            );
-            write_sip_block(
-                primary.store.sip_bp_order,
-                &primary.store.sip_bp,
-                "BP",
-                cards,
-            );
         }
     }
     Ok(ret)
@@ -199,7 +168,7 @@ pub(crate) fn encode_pc(
         ));
     };
     let tables = attrs.tables.clone();
-    let mut planes = collect_plane_stores(frameset, dim, crate::fitschan::Encoding::FitsPc, attrs)?;
+    let planes = collect_plane_stores(frameset, dim, crate::fitschan::Encoding::FitsPc, attrs)?;
     // With no primary description C makes no store, and so hands the
     // FitsChan no table.
     if planes.is_empty() {
@@ -208,14 +177,9 @@ pub(crate) fn encode_pc(
     if planes.is_empty() {
         return Ok(false);
     }
-    planes[1..].sort_by_key(|p| p.letter);
     let stores: Vec<&FitsStore> = planes.iter().map(|p| &p.store).collect();
-    let letters: Vec<char> = planes
-        .iter()
-        .enumerate()
-        .map(|(i, p)| if i == 0 { ' ' } else { p.letter })
-        .collect();
-    Ok(crate::fitschan::enc_pc::write_pc(&stores, &letters, cards))
+    let letters: Vec<char> = planes.iter().map(|p| p.letter).collect();
+    crate::fitschan::enc_pc::write_pc(&stores, &letters, cards)
 }
 
 /// Variant of `encode_wcs_to_store` that drives a per-plane writer.
@@ -693,10 +657,11 @@ fn write_store_to_cards(
         }
     }
 
-    // SIP distortion coefficients are emitted by the caller after
-    // the per-plane axis loop (so alt-plane axis cards land between
-    // the primary axis block and the SIP coefficient block, matching
-    // C `WcsFromStore`'s tail emission at fitschan.c:37507-37542).
+    // SIP distortion coefficients, forward and then inverse.
+    write_sip_block(store.sip_a_order, &store.sip_a, "A", cards, s);
+    write_sip_block(store.sip_b_order, &store.sip_b, "B", cards, s);
+    write_sip_block(store.sip_ap_order, &store.sip_ap, "AP", cards, s);
+    write_sip_block(store.sip_bp_order, &store.sip_bp, "BP", cards, s);
 
     Ok(true)
 }
@@ -719,22 +684,18 @@ fn write_cd_matrix(store: &FitsStore, cards: &mut CardList, s: char) {
 
 /// Emit one SIP coefficient block (A_*, B_*, AP_*, BP_*).
 ///
-/// Mirrors `SIPIntWorld`'s store loops (fitschan.c:29050-29097) and
-/// the C writer at fitschan.c:37507-37542. The store table is
-/// initialized with `AST__BAD` for every (i, jm) pair `≤ (imax,
-/// jmmax)`, then real coefficients overwrite some slots. The C
-/// `WcsFromStore` writer iterates `p ∈ [0, pmax]` × `q ∈ [0, qmax]`
-/// and emits a card only when `GetItem` returns a non-`AST__BAD`
-/// value. The order keyword `<prefix>_ORDER` is emitted only when
-/// at least one good coefficient was emitted, with the value being
-/// the maximum `p + q` across emitted cards.
-///
-/// The comments are those of C's `WcsFromStore`: "SIP forward distortion
-/// coeff" and "SIP max order" for the forward blocks, "SIP inverse
-/// distortion coeff" and "SIP inverse max order" for the inverse ones.
-fn write_sip_block(order: Option<usize>, coeffs: &[Vec<f64>], prefix: &str, cards: &mut CardList) {
-    let Some(_order) = order else { return };
-    if coeffs.is_empty() {
+/// A coefficient is written for each pair of powers that has a good value in
+/// the store. The order keyword holds the largest sum of the two powers and is
+/// written if that is not zero. It has no version letter: SIP has only one for
+/// the whole header, so the last version written gives its value.
+fn write_sip_block(
+    order: Option<usize>,
+    coeffs: &[Vec<f64>],
+    prefix: &str,
+    cards: &mut CardList,
+    s: char,
+) {
+    if order.is_none() || coeffs.is_empty() {
         return;
     }
     let (order_comment, coeff_comment) = match prefix {
@@ -750,8 +711,7 @@ fn write_sip_block(order: Option<usize>, coeffs: &[Vec<f64>], prefix: &str, card
         .unwrap_or(0)
         .saturating_sub(1);
 
-    let mut emitted_order: usize = 0;
-    let mut any = false;
+    let mut max_order: usize = 0;
     for p in 0..=pmax {
         let row = match coeffs.get(p) {
             Some(r) => r,
@@ -762,19 +722,13 @@ fn write_sip_block(order: Option<usize>, coeffs: &[Vec<f64>], prefix: &str, card
             if val == BAD_VALUE {
                 continue;
             }
-            cards.set_float(&format!("{prefix}_{p}_{q}"), val, coeff_comment);
-            if p + q > emitted_order {
-                emitted_order = p + q;
-            }
-            any = true;
+            let key = fmt_matrix_key(&format!("{prefix}_"), p, q, s);
+            cards.set_float(&key, val, coeff_comment);
+            max_order = max_order.max(p + q);
         }
     }
-    if any {
-        cards.set_int(
-            &format!("{prefix}_ORDER"),
-            emitted_order as i64,
-            order_comment,
-        );
+    if max_order > 0 {
+        cards.set_int(&format!("{prefix}_ORDER"), max_order as i64, order_comment);
     }
 }
 

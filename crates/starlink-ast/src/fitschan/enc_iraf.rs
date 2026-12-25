@@ -131,8 +131,9 @@ pub(crate) fn read_from_cards(cards: &CardList) -> AstResult<FitsStore> {
 /// CRPIX, CRVAL and CTYPE values it needs while writing. Celestial axes
 /// need a projection other than TPN with no parameters, or a SIN one
 /// equivalent to SIN or NCP; RA, galactic or ecliptic longitude; and no
-/// LONPOLE or LATPOLE. There must be a CRPIX for each axis and no other.
-fn iraf_store_ok(store: &FitsStore) -> bool {
+/// LONPOLE or LATPOLE. The parameters of a SIN projection must not shift its
+/// fiducial point. There must be a CRPIX for each axis and no other.
+fn iraf_store_ok(store: &FitsStore) -> AstResult<bool> {
     use super::wcs_celestial::wcs_prj_type;
     use crate::wcslib::WcsProjection as P;
 
@@ -142,7 +143,7 @@ fn iraf_store_ok(store: &FitsStore) -> bool {
         let (Some(lontype), Some(lattype)) =
             (store.ctype[axlon].as_deref(), store.ctype[axlat].as_deref())
         else {
-            return false;
+            return Ok(false);
         };
         ok = match lattype.get(4..).and_then(wcs_prj_type) {
             None | Some(P::Tpn) => false,
@@ -160,6 +161,7 @@ fn iraf_store_ok(store: &FitsStore) -> bool {
                 match store.crval[axlat] {
                     Some(val) => {
                         p1 == 0.0
+                            && !store.is_shifted(axlon, axlat)?
                             && (p2 == 0.0
                                 || (p2.abs() >= 1.0e14 && val == 0.0)
                                 || (p2 * crate::math::tan(val.to_radians()) - 1.0).abs() < 0.01)
@@ -180,16 +182,18 @@ fn iraf_store_ok(store: &FitsStore) -> bool {
         }
     }
     let naxis = store.max_crpix_axis().map_or(0, |m| m + 1);
-    if naxis != store.naxis || !ok {
-        return false;
+    // The encoding has no WCSAXES, so there must be a WCS axis for each pixel
+    // axis. The store has a WCSAXES value when there are more.
+    if naxis != store.naxis || store.wcsaxes.is_some() || !ok {
+        return Ok(false);
     }
-    (0..naxis).all(|i| store.crpix[i].is_some())
+    Ok((0..naxis).all(|i| store.crpix[i].is_some())
         && (0..naxis).all(|i| store.crval[i].is_some())
         && (0..naxis).all(|i| {
             store.ctype[i]
                 .as_deref()
                 .is_some_and(|c| !(c.len() > 4 && c.get(4..) == Some("-TAB")))
-        })
+        }))
 }
 
 /// Write a [`FitsStore`] as IRAF-style WCS keywords into a [`CardList`].
@@ -210,7 +214,7 @@ pub(crate) fn write_to_cards(
     is_last: bool,
 ) -> AstResult<bool> {
     use super::wcs_keywords::key_for;
-    if !iraf_store_ok(store) {
+    if !iraf_store_ok(store)? {
         return Ok(false);
     }
     let naxis = store.naxis;

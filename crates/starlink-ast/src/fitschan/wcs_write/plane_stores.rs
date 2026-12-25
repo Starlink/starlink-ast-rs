@@ -98,7 +98,8 @@ fn free_version(used: &[bool; 26], mut s: u8) -> u8 {
 }
 
 /// Build per-plane FitsStores for every coordinate-version letter
-/// the FrameSet carries, in the order C's `FsetToStore` makes them
+/// the FrameSet carries, in order of letter, as the FITS writers want them.
+/// They are made in the order of C's `FsetToStore`
 /// (fitschan.c:12384-12489): the primary description from the current
 /// Frame; unless AltAxes is NONE, one of absolute coordinates if the
 /// current Frame is an offset SkyFrame; then for each Frame given a
@@ -163,6 +164,11 @@ pub(crate) fn collect_plane_stores(
             }
         }
     }
+
+    // The letter of a description of absolute coordinates may come before
+    // those of descriptions made earlier. C's writers loop over the letters
+    // (fitschan.c WcsFromStore), of which a space, the primary, is the first.
+    planes.sort_by_key(|plane| plane.letter);
     Ok(planes)
 }
 

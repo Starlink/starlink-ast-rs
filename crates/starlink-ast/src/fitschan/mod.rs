@@ -2903,6 +2903,31 @@ impl FitsChan {
             };
             crval.push(fc.cards.get_float(&key)?);
         }
+
+        // In the FITS-CLASS encoding, the CRVAL keyword for the spectral axis
+        // holds the offset from the rest frequency. So replace the values
+        // obtained above with any translated values that will be used when the
+        // FrameSet is read.
+        if fc.encoding().ok()? == Encoding::FitsClass {
+            let trans = spec_trans::spec_trans(
+                &fc.cards,
+                Encoding::FitsClass,
+                fc.trans_attrs(),
+                &mut spec_trans::TransWarnings::default(),
+                &fc.warn_list("astRead"),
+            )
+            .ok()?;
+            for (value, iax) in crval.iter_mut().zip(1..) {
+                let key = if s == ' ' {
+                    format!("CRVAL{iax}")
+                } else {
+                    format!("CRVAL{iax}{s}")
+                };
+                if let Some(v) = trans.get_float(&key) {
+                    *value = v;
+                }
+            }
+        }
         fc.cards.clear_card();
         let Ok(Some(AnyObject::FrameSet(mut fs))) = fc.read() else {
             return None;
@@ -3805,7 +3830,7 @@ impl FitsChan {
                 // (fitschan.c:41600-41604), before positioning the cursor.
                 let dims = match obj {
                     AnyObject::FrameSet(fs) => {
-                        extract_naxis_dims(&self.cards, crate::mappings::Mapping::nin(fs))?
+                        extract_naxis_dims(&self.cards, crate::mappings::Mapping::nin(fs), enc)?
                     }
                     _ => Vec::new(),
                 };
@@ -3862,26 +3887,19 @@ impl FitsChan {
                         attrs,
                         enc_aips::write_to_cards_pp,
                     ),
-                    Encoding::FitsClass => {
-                        let ok = wcs_write::encode_wcs_per_plane(
-                            obj,
-                            &mut self.cards,
-                            &dims,
-                            Encoding::FitsClass,
-                            attrs,
-                            enc_class::write_to_cards,
-                        )?;
-                        // Then run the SpecFrame velocity computation
-                        // that needs the FrameSet directly. Mirrors
-                        // fitschan.c:6930-6985.
-                        if ok {
-                            if let AnyObject::FrameSet(fs) = obj {
-                                enc_class::write_velocities_from_frameset(fs, &mut self.cards)?;
-                                enc_class::write_azel_from_frameset(fs, &mut self.cards)?;
+                    Encoding::FitsClass => wcs_write::encode_wcs_per_plane(
+                        obj,
+                        &mut self.cards,
+                        &dims,
+                        Encoding::FitsClass,
+                        attrs,
+                        |store, cards, _, _| match obj {
+                            AnyObject::FrameSet(fs) => {
+                                enc_class::write_to_cards(store, cards, fs, &dims)
                             }
-                        }
-                        Ok(ok)
-                    }
+                            _ => Ok(false),
+                        },
+                    ),
                     Encoding::Dss => wcs_write::encode_wcs_to_store(
                         obj,
                         &mut self.cards,
@@ -3965,10 +3983,37 @@ fn move_cursor_to_last_naxis(cards: &mut CardList, naxes: usize) {
 /// The size of each of `naxis` pixel axes: the value of `NAXIS<i>` as a
 /// floating point number, or `None` if there is none, which fails for one
 /// whose value is not a number.
-// C: `Write` reads them with `astGetFitsF` (fitschan.c:41600-41604).
-fn extract_naxis_dims(cards: &CardList, naxis: usize) -> AstResult<Vec<Option<f64>>> {
+///
+/// A FITS-WCS header may describe axes that the image does not have. The FITS
+/// standard does not allow an `NAXIS<i>` keyword for an axis with an index
+/// larger than the value of NAXIS, and FITS-WCS paper I (section 2.2) says that
+/// such an axis has a single pixel. The number of axes that should have the
+/// keyword is not known if NAXIS does not describe the image: it is zero if
+/// there is no data array, and is the number of axes in the table if the image
+/// is in a binary table, as a compressed image is.
+// C: `Write`, which reads them with `astGetFitsF`.
+fn extract_naxis_dims(
+    cards: &CardList,
+    naxis: usize,
+    encoding: Encoding,
+) -> AstResult<Vec<Option<f64>>> {
+    let ndim = match cards.get_fits_float("NAXIS")? {
+        Some(ndim)
+            if encoding == Encoding::FitsWcs
+                && ndim >= 1.0
+                && cards
+                    .get_string("XTENSION")
+                    .is_none_or(|x| x.starts_with("IMAGE")) =>
+        {
+            ndim as usize
+        }
+        _ => naxis,
+    };
     (1..=naxis)
-        .map(|i| cards.get_fits_float(&format!("NAXIS{i}")))
+        .map(|i| {
+            let dim = cards.get_fits_float(&format!("NAXIS{i}"))?;
+            Ok(dim.or((i > ndim).then_some(1.0)))
+        })
         .collect()
 }
 

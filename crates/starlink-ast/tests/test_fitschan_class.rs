@@ -70,16 +70,11 @@ CDELT1  =                -0.01
 CDELT2  =                 0.01
 ";
 
-/// A CLASS header with a blank projection code gets `-GLS` from `ClassTrans`
-/// (fitschan.c:7191-7212), and that `-GLS` survives: the `-GLS` → `-SFL`
-/// rewrite at fitschan.c:31930 is gated on the projection code captured at the
-/// *top* of the SpecTrans loop (fitschan.c:31251-31274), which for a blank
-/// CTYPE is blank, not `-GLS`. So the frame reports the GLS description
-/// "sinusoidal", not the SFL description "Sanson-Flamsteed". The two are the
-/// same projection math (wcsmap.c:698, :712 share `astSFLfwd`/`astSFLrev`) and
-/// differ only in name.
+/// A CLASS header with a blank projection code is read as if the code were
+/// `-GLS`, which in such a header is the AIPS projection of that name: SFL
+/// with its reference point at the latitude that CRVAL gives.
 #[test]
-fn blank_class_projection_keeps_the_gls_description() {
+fn a_blank_class_projection_is_read_as_gls() {
     let obj = FitsChan::from_header(CLASS_BLANK_PROJECTION)
         .expect("header parses")
         .read()
@@ -89,12 +84,10 @@ fn blank_class_projection_keeps_the_gls_description() {
         panic!("read should produce a FrameSet");
     };
     let sky = find_skyframe(fs.current()).expect("a SkyFrame component");
-    assert_eq!(sky.projection(), Some("sinusoidal"));
+    assert_eq!(sky.projection(), Some("Sanson-Flamsteed"));
 }
 
-/// The companion: an *explicit* `-GLS` does hit the fitschan.c:31930 rewrite,
-/// becomes `-SFL`, and reports the SFL description. This is the other side of
-/// the same guard, and what `inputs/gls.head` covers in the wcsconv corpus.
+/// An explicit `-GLS` is also described as SFL.
 #[test]
 fn explicit_gls_projection_becomes_sfl() {
     let obj = FitsChan::from_header(EXPLICIT_GLS)

@@ -36,6 +36,7 @@ escapes_probe	fast	tools	-	-	crates/starlink-ast/tests/escapes_oracle/cases.rs	-
 fitschan_alt_epoch_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_alt_epoch_oracle/cases.rs	-
 fitschan_alt_naxes_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_alt_naxes_oracle/cases.rs	-
 fitschan_axis_count_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_axis_count_oracle/cases.rs	-
+fitschan_corpus_write_probe	make	fixtures	-	-	crates/starlink-ast/tests/fitschan_corpus_write_oracle/cases.rs	-
 fitschan_coupled_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_coupled_oracle/cases.rs	-
 fitschan_cursor_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_cursor_oracle/cases.rs	-
 fitschan_encodings_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_encodings_oracle/cases.rs	-

@@ -20,15 +20,9 @@
 use crate::coords::PointSet;
 use crate::error::AstResult;
 use crate::mappings::Mapping;
+use crate::mappings::helpers::{ast_equal, is_bad};
 
 use crate::fitschan::wcs_decompose::find_basis_vectors;
-
-/// AST's `astEQUAL` tolerance: `1e5 * DBL_EPSILON`.
-const AST_EQUAL_TOL: f64 = 1.0e5 * f64::EPSILON;
-
-fn ast_equal(a: f64, b: f64) -> bool {
-    (a - b).abs() <= AST_EQUAL_TOL * a.abs().max(b.abs()).max(f64::MIN_POSITIVE)
-}
 
 /// Returns `perm[i] = pixel-axis-index` for each WCS output axis `i`,
 /// or `None` if the mapping cannot be analyzed (e.g. all outputs are
@@ -126,7 +120,10 @@ fn world_axes_bidirectional(
         Some(b) => b,
         None => return Ok(None),
     };
-    let mut g0 = basis.g0;
+    let mut g0 = basis.g0.clone();
+    let n_used = basis.n_used();
+    // The change in output `i` made by one pixel along input `j`.
+    let jac = |i: usize, j: usize| basis.step[j][i] - basis.w0[i];
 
     // Probe pixel positions: g0 and g0 + (1,1,...,1). Two points.
     // Mirrors C:39901-39905.
@@ -144,7 +141,7 @@ fn world_axes_bidirectional(
     for i in 0..nout {
         let a = view2[[i, 0]];
         let b = view2[[i, 1]];
-        if a.is_finite() && b.is_finite() {
+        if !is_bad(a) && !is_bad(b) {
             w0[i] = a;
             let mut delta = 0.1 * (b - a).abs();
             if delta <= 0.001 * a.abs() {
@@ -159,10 +156,7 @@ fn world_axes_bidirectional(
     let pset1_back = map.transform(&pset2, false)?;
     let view1_back = pset1_back.view();
     for j in 0..nin {
-        let v = view1_back[[j, 0]];
-        if v.is_finite() {
-            g0[j] = v;
-        }
+        g0[j] = view1_back[[j, 0]];
     }
 
     // For each WCS axis, perturb `w0` along axis i by `dw[i]`, invert,
@@ -183,18 +177,30 @@ fn world_axes_bidirectional(
         let pset1_probe = map.transform(&pset2_probe, false)?;
         let view1_probe = pset1_probe.view();
 
-        // Read the resulting pixel position.
-        let mut pix = vec![0.0_f64; nin];
-        let mut all_finite = true;
-        for j2 in 0..nin {
-            let v = view1_probe[[j2, 0]];
-            if !v.is_finite() {
-                all_finite = false;
-                break;
+        // The resulting pixel position.
+        let pix: Vec<f64> = (0..nin).map(|j| view1_probe[[j, 0]]).collect();
+
+        // With fewer pixel axes that have an effect than WCS axes, multiply
+        // the rate at which the WCS value changes along the pixel axis by the
+        // rate at which the pixel position changes along the WCS axis. These
+        // products sum to one over the WCS axes, so each is the fraction of
+        // the pixel position that is found from the WCS axis, and is zero but
+        // for rounding errors if the WCS value is constant. The pixel axis
+        // goes to the WCS axis with the largest fraction, so its reciprocal
+        // takes the place of the tan.
+        if n_used < nout {
+            for j in 0..nin {
+                if !is_bad(pix[j]) {
+                    let frac = jac(i, j) * (pix[j] - g0[j]) / d;
+                    if frac > 1.0e-6 {
+                        tn[i * nin + j] = Some(1.0 / frac);
+                        wt[i * nin + j] = 1.0;
+                    }
+                }
             }
-            pix[j2] = v;
+            continue;
         }
-        if !all_finite {
+        if pix.iter().any(|&v| is_bad(v)) {
             continue;
         }
 
