@@ -227,6 +227,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
+- [`testgls` and `testglssfl` write their new CTYPE cards over the NAXIS cards](#testgls-and-testglssfl-write-their-new-ctype-cards-over-the-naxis-cards)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -3208,6 +3209,28 @@ An infinite value is unchanged by either, so the loop never ends; a finite value
 The port's `axis_in` (`crates/starlink-ast/src/frames/skyaxis.rs`) takes an infinite angle to be in no range; it keeps C's loop for a large finite value, so the port hangs on one as C does.
 Such a value reached `AxisIn` before infinities became numbers, and still does; only the infinite case is guarded.
 A fix in C would test the value with `astISFINITE` first, or reduce it with `fmod`.
+
+### `testgls` and `testglssfl` write their new CTYPE cards over the NAXIS cards
+
+C location: `ast_tester/testfitschan.c` `testgls` and `testglssfl`, at upstream c0962e3d, in the calls of `astSetFitsS` that follow `glsheader`.
+
+Both tests take the header that `glsheader` makes and give it another CTYPE: Galactic axes in `testglssfl`, and FITS-CLASS axes with no projection code in `testgls`.
+They do so by calling `astSetFitsS` with `overwrite` set to 1, which replaces the current card whatever its keyword.
+`glsheader` leaves the first card current, so a new CTYPE card replaces NAXIS, a second one replaces NAXIS1, and the CTYPE cards that they were meant to replace are still there:
+
+```text
+CTYPE1  = 'GLON-GLS'
+CTYPE2  = 'GLAT-GLS'
+NAXIS2  =                   80
+CTYPE1  = 'RA---GLS'
+CTYPE2  = 'DEC--GLS'
+```
+
+Consequence: the library is not at fault, and the tests pass, since a read uses the first of the two cards.
+But each header has two cards for a keyword and lacks one or two of those that give the size of the image, so what is tested is not quite what the comments describe.
+A fix would find each CTYPE card with `astFindFits` before replacing it.
+
+The port's `test_fitschan_projections.rs` replaces the right cards, with its `set_ctype`, and passes the same checks.
 
 ## Addressed here, and not going upstream
 
