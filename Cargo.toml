@@ -22,7 +22,7 @@ levenberg-marquardt = "0.15"
 libyaml-safer = "=0.3.0"
 nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 ndarray = "0.17"
-quick-xml = { version = "0.41", default-features = false }
+quick-xml = { version = "0.42", default-features = false }
 saphyr-parser = "0.4"
 smallvec = "1"
 tracing = "0.1"
