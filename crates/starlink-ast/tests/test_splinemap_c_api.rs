@@ -204,8 +204,7 @@ fn inverted_rate_is_the_inverse_rate() {
 mod inverse_cases;
 
 /// The forward transformation, and the iterative inverse of its results,
-/// bit for bit against C's (`tools/oracle_fixtures/spline_inverse_probe.c`):
-/// the inverse's Newton-Raphson steps are solved by palDmat, as in C.
+/// bit for bit against C's (`tools/oracle_fixtures/spline_inverse_probe.c`).
 #[test]
 fn forward_and_inverse_match_the_c_library_bit_for_bit() {
     let s = read_spline();

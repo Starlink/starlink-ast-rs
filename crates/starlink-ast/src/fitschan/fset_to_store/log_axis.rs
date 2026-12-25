@@ -66,7 +66,7 @@ pub(crate) fn log_axis(
         Composition::Series,
     )?);
 
-    if !is_map_linear(composition.as_ref(), lbnd_p, ubnd_p, iax)? {
+    if !is_map_linear(composition.as_ref(), lbnd_p, ubnd_p, iax, 0.0)? {
         return Ok(None);
     }
 

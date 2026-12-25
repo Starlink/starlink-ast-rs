@@ -36,11 +36,13 @@ escapes_probe	fast	tools	-	-	crates/starlink-ast/tests/escapes_oracle/cases.rs	-
 fitschan_alt_epoch_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_alt_epoch_oracle/cases.rs	-
 fitschan_alt_naxes_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_alt_naxes_oracle/cases.rs	-
 fitschan_axis_count_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_axis_count_oracle/cases.rs	-
+fitschan_corpus_write_probe	make	fixtures	-	-	crates/starlink-ast/tests/fitschan_corpus_write_oracle/cases.rs	-
 fitschan_coupled_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_coupled_oracle/cases.rs	-
 fitschan_cursor_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_cursor_oracle/cases.rs	-
 fitschan_encodings_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_encodings_oracle/cases.rs	-
 fitschan_labels_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_labels_oracle/cases.rs	-
 fitschan_linear_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_linear_oracle/cases.rs	-
+fitschan_fiducial_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_fiducial_oracle/cases.rs	-
 fitschan_read_chain_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_read_chain_oracle/cases.rs	-
 fitschan_sipok_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_sipok_oracle/cases.rs	-
 fitschan_spec_unit_probe	make	tools	-	-	crates/starlink-ast/tests/fitschan_spec_unit_oracle/cases.rs	-
@@ -79,6 +81,7 @@ match_axes_probe	make	tools	-	-	crates/starlink-ast/tests/match_axes_oracle/case
 merge_rules_probe	make	tools	-	-	crates/starlink-ast/tests/merge_rules_oracle/cases.rs	-
 min_max_axes_probe	make	tools	-	-	crates/starlink-ast/tests/min_max_axes_oracle/cases.rs	-
 mocchan_probe	make	tools	-	-	crates/starlink-ast/tests/mocchan_oracle/cases.rs	-
+mtr_solve_probe	protected	tools	-	-	crates/starlink-ast/tests/mtr_solve_oracle/cases.rs	-
 new_unit_probe	make	tools	-	-	crates/starlink-ast/tests/new_unit_oracle/cases.rs	-
 norm_points_probe	make	tools	-	-	crates/starlink-ast/tests/norm_points_oracle/cases.rs	-
 object_id_probe	make	tools	-	-	crates/starlink-ast/tests/object_id_oracle/cases.rs	-

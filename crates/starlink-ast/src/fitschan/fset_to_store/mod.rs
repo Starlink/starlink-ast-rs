@@ -27,15 +27,15 @@
 #![allow(dead_code)]
 #![allow(clippy::needless_range_loop)]
 
+mod add_columns;
+mod axis_error;
 mod celestial_axes;
 pub(crate) mod fiducial;
 mod grism;
-mod invertable;
 mod is_map_linear;
 mod log_axis;
 mod make_int_world;
 pub(crate) mod map_tab;
-mod orth;
 mod other_axes;
 mod sip_int_world;
 pub(crate) mod sky_pole;
@@ -368,9 +368,7 @@ fn fset_to_store_impl(
     )?;
 
     // Step 8: post-processing, which only means anything for a
-    // description Step 7 managed to build. Mirrors C's `if( ret )` at
-    // fitschan.c:3069, guarding WCSNAME, the CRVAL snap and the CRPIX
-    // rounding alike.
+    // description Step 7 managed to build.
     if ok {
         // (a) Store the WCS Frame's Domain as WCSNAME when explicitly set.
         //     Mirrors C:2892-2895 (which uses astTestDomain). Each Frame
@@ -400,59 +398,32 @@ fn fset_to_store_impl(
                 store.dtai = Some(cur.dtai());
             }
         }
-
-        // (b) Snap small-CRVAL residue to zero (when |CRVAL| is much
-        //     smaller than the per-pixel scale). Mirrors C:2920-2942.
-        snap_small_crval(&mut store, &wperm, nwcs);
-
-        // (c) Round CRPIX values to the nearest microsecond pixel.
-        //     Mirrors C:2945-2954.
-        round_crpix(&mut store);
-    }
-
-    // (d) FITS-CLASS spatial-CRVAL adjustment when the spatial pixel
-    //     axes are degenerate. Mirrors fitschan.c:6552-6583 inside
-    //     CLASSFromStore. Done here (rather than in the enc_class
-    //     writer) because it mutates the FitsStore based on the
-    //     FrameSet, which the writer does not have access to.
-    if matches!(encoding, Encoding::FitsClass) {
-        class_adjust_spatial_crval(fs, &mut store, dim, &wperm)?;
     }
 
     Ok((store, ok))
 }
 
-/// Mirrors C `MakeFitsFrameSet` (fitschan.c:21194) — the writer-side
-/// preconditioning that ensures the FrameSet matches FITS-WCS paper
-/// requirements before per-axis encoding runs.
+/// C `MakeFitsFrameSet`: a FrameSet equivalent to `fs` that meets the
+/// requirements of FITS-WCS, or `None` if there is not one.
 ///
-/// Currently models only the SpecFrame/SkyFrame fiducial propagation:
-/// when the WCS Frame contains both a SpecFrame and a SkyFrame, the
-/// SpecFrame's RefRA/RefDec are overwritten with the celestial axes'
-/// fiducial position (computed via the WcsMap), through the FrameSet
-/// integrity machinery — which re-fuses the pixel→spec mapping. C
-/// always overwrites RefRA/RefDec when both attributes are already
-/// set and a SkyFrame is present (see fitschan.c:21455-21620); we
-/// mirror that exactly.
+/// - The values of an axis that is neither spectral nor celestial are in its
+///   external units (see [`apply_unit_remap`]).
+/// - RefRA and RefDec of a SpecFrame that has them set, in a Frame that has
+///   celestial axes, are the reference point of the projection of those axes.
+///   They are changed through the FrameSet, so the Mapping to the spectral
+///   axis changes to suit.
+/// - For FITS-CLASS, the current Frame is one of source frequency and an
+///   equatorial or galactic sky system.
 ///
-/// The other branches of C `MakeFitsFrameSet` — adding new sky axes
-/// when the SpecFrame has RefRA/RefDec but no SkyFrame, and remapping
-/// non-SkyFrame celestial axes from radians to degrees — are
-/// out-of-scope for the current fixture coverage and tracked in
-/// docs/issues/fset_to_store-port-gaps.md.
+/// There is none with two SpecFrames, two SkyFrames, or celestial axes whose
+/// reference point cannot be found.
+///
+/// C also adds celestial axes for RefRA and RefDec to a FrameSet of one or two
+/// axes that has none, which is not done here (`PLAN.md` §5).
 pub(crate) fn make_fits_frameset(fs: &FrameSet, encoding: Encoding) -> AstResult<Option<FrameSet>> {
     use crate::fitschan::fset_to_store::celestial_axes;
     use crate::frames::{SkySystem, SpecFrame};
 
-    // C `MakeFitsFrameSet` (fitschan.c:21345-21416) first walks every
-    // WCS axis and, for any axis that is neither a SpecFrame nor an
-    // `IsASkyFrame` (Domain == "SKY") axis, remaps it from its internal
-    // units into its external units. The only axes that reach this in
-    // our fixtures are offset SkyFrame axes (Domain == SKY_ORIGIN /
-    // SKY_POLE), whose internal "rad" must be converted to external
-    // "deg" so the extracted CD matrix is in degrees. Apply that remap
-    // first, rebuilding `owned` as a fresh pixel→(remapped WCS)
-    // FrameSet, exactly as C does.
     let mut owned = apply_unit_remap(fs)?;
 
     // Locate spec/sky in the world frame. Walk the axes via
@@ -517,40 +488,14 @@ pub(crate) fn make_fits_frameset(fs: &FrameSet, encoding: Encoding) -> AstResult
         return Ok(Some(owned));
     }
 
-    // Save the SkyFrame's System / Equinox is-set state plus the
-    // current values so we can restore them after computing the
-    // FK5/J2000 fiducial. Mirrors C:21446-21459 — C uses `astTest`
-    // and only re-sets the attribute if it was originally set.
-    // We must not silently "restore" an unset attribute by calling
-    // set_*: that would mark it as explicitly set with the default
-    // value, which then trips downstream attribute-test gates (e.g.
-    // `astTestEpoch` in SkySys at fitschan.c:29832, which controls
-    // whether MJD-OBS is emitted).
-    //
-    // Epoch is intentionally NOT touched here — C's
-    // MakeFitsFrameSet (fitschan.c:21552-21616) only saves and
-    // restores System and Equinox on the celestial axes; it never
-    // reaches Epoch.
-    let (orig_sys_set, orig_sys, orig_eqn_set, orig_equinox) = {
-        let cur = owned.current();
-        let Some(sky) = peek_sky(cur) else {
-            return Ok(Some(owned));
-        };
-        (
-            sky.test_system(),
-            sky.system(),
-            sky.test_equinox(),
-            sky.equinox_mjd(),
-        )
-    };
-
-    // Step 1: switch SkyFrame to FK5/J2000 via FrameSet integrity.
-    // The CmpFrame::map_from delta picks up the SkyFrame change and
-    // re-fuses the pixel→world mapping so the celestial axes now
-    // produce FK5 J2000 RA/Dec. Mirrors C:21452-21459 (which sets
-    // System and Equinox via astSetC on the FrameSet — Epoch is
-    // intentionally not touched).
-    owned.with_integrity(|cur| {
+    // RefRA and RefDec are in FK5 J2000, so the celestial reference point is
+    // needed in that system. Find it in a copy of the FrameSet whose SkyFrame
+    // is changed to FK5 J2000. This is not done within the FrameSet itself
+    // because the conversions to FK5 and back would then both be left in the
+    // Mapping. They do not always cancel when the Mapping is simplified, and
+    // then the longitude and latitude axes cannot be separated.
+    let mut fk5 = owned.clone();
+    fk5.with_integrity(|cur| {
         if let Some(sky) = sky_mut(cur) {
             sky.set_system(SkySystem::Fk5);
             sky.set_equinox_year(2000.0);
@@ -558,40 +503,13 @@ pub(crate) fn make_fits_frameset(fs: &FrameSet, encoding: Encoding) -> AstResult
         Ok(())
     })?;
 
-    // Step 2: compute the celestial fiducial via SplitMap +
-    // GetFiducialWCS. Mirrors C:21468-21474. SplitMap finds the
-    // (map1, WcsMap, map3) triple within the pixel→WCS mapping;
-    // GetFiducialWCS feeds the WcsMap's native fiducial through
-    // map3 to land in the celestial Frame.
-    // Helper: restore SkyFrame system/equinox to their pre-step-1
-    // is-set state. Mirrors C:21503-21505 — only re-set attributes
-    // that were originally set; clear those that weren't, so the
-    // FK5/J2000 override doesn't leak as an explicit value.
-    let restore_sky = |cur: &mut dyn crate::frames::Frame| -> AstResult<()> {
-        if let Some(sky) = sky_mut(cur) {
-            if orig_sys_set {
-                sky.set_system(orig_sys);
-            } else {
-                sky.set_system(orig_sys);
-                sky.clear_system();
-            }
-            if orig_eqn_set {
-                sky.set_equinox_mjd(orig_equinox);
-            } else {
-                sky.clear_equinox();
-            }
-        }
-        Ok(())
-    };
-
-    let mapping = owned.mapping(FrameRef::Base, FrameRef::Current)?;
+    // The reference point is that of the one projection in the Mapping, taken
+    // from native spherical coordinates to the celestial Frame by the Mappings
+    // that follow the projection. Without a projection the celestial axes have
+    // no reference point, and the FrameSet is used as it is.
+    let mapping = fk5.mapping(FrameRef::Base, FrameRef::Current)?;
     let Some((_map1, wcsmap, map3)) = celestial_axes::split_map(mapping.as_ref(), ilon, ilat)?
     else {
-        // No WcsMap found — celestial axes have no reference point;
-        // C falls through and returns the FrameSet as-is. Restore
-        // the SkyFrame's original system/equinox first so we don't
-        // leak the FK5/J2000 override.
-        owned.with_integrity(restore_sky)?;
         return Ok(Some(owned));
     };
 
@@ -601,19 +519,9 @@ pub(crate) fn make_fits_frameset(fs: &FrameSet, encoding: Encoding) -> AstResult
         return Ok(None);
     };
 
-    // Step 3: set RefRA/RefDec on the SpecFrame via FrameSet
-    // integrity. The SpecFrame::map_from delta for RefRA/RefDec is
-    // generally identity (these only affect rest-frame conversions),
-    // but going through FrameSet integrity matches C's flow and
-    // ensures any future SpecFrame integrity logic kicks in. Mirrors
-    // C:21483-21484.
-    //
-    // C uses `astSetC(tfs, "RefRA", astFormat(tfs, ilon, reflon))`, but
-    // upstream (fitschan.c, commit ad04291c) temporarily raises the
-    // SkyFrame's Digits to 20 before the format/unformat round-trip so no
-    // precision is lost. The net effect is that the SpecFrame receives the
-    // full-precision fiducial position, so we set the values directly
-    // rather than replaying a lossy default-precision round-trip.
+    // Set RefRA and RefDec on the SpecFrame through the FrameSet, which keeps
+    // its integrity. C formats the values with 20 digits and reads them back,
+    // so they arrive with full precision and are set directly here.
     //
     // Normalize to AST's canonical ranges: RA in `[0, 2π)` (via `eraAnp`),
     // Dec in `(-π, π]` (via `eraAnpm`). Without this, the SlaMap output's
@@ -630,12 +538,7 @@ pub(crate) fn make_fits_frameset(fs: &FrameSet, encoding: Encoding) -> AstResult
         Ok(())
     })?;
 
-    // Step 4: restore SkyFrame's original system/equinox is-set
-    // state. Mirrors C:21503-21505.
-    owned.with_integrity(restore_sky)?;
-
-    // Step 5 (fitschan.c:21628 → AddEncodingFrame at fitschan.c:2504):
-    // per-encoding postprocessing. For FITS-CLASS this swaps the
+    // C's AddEncodingFrame: per-encoding postprocessing. For FITS-CLASS this swaps the
     // current Frame for a CmpFrame(SpecFrame{Freq,Source,Hz},
     // SkyFrame{FK5/FK4/Galactic}) so the downstream FitsStore
     // extraction sees Source-rest-frame Hz CRVALs.
@@ -646,21 +549,18 @@ pub(crate) fn make_fits_frameset(fs: &FrameSet, encoding: Encoding) -> AstResult
     Ok(Some(owned))
 }
 
-/// Mirrors the unit-remap pass of C `MakeFitsFrameSet`
-/// (fitschan.c:21345-21431): for every WCS axis that is neither a
-/// SpecFrame axis nor an `IsASkyFrame` (Domain == "SKY") axis, convert
-/// the axis from its internal units to its external units. The per-axis
-/// conversions are composed into a parallel `remap`; if the simplified
-/// `remap` is non-trivial it is appended (in series) to the pixel→WCS
-/// Mapping, and a fresh two-Frame FrameSet (pixel base, remapped WCS
-/// current) is returned. Otherwise the supplied FrameSet is cloned
-/// unchanged.
+/// The unit pass of C `MakeFitsFrameSet`: the values of every WCS axis that
+/// is neither a SpecFrame axis nor an axis of a SkyFrame with Domain `SKY`
+/// are converted from the internal units of the axis to its external units.
 ///
-/// In our fixtures the only axes that trigger a conversion are offset
-/// SkyFrame axes (Domain == SKY_ORIGIN / SKY_POLE): their internal
-/// "rad" maps to external "deg" via a ZoomMap(DR2D), which is what
-/// turns the radian-valued pixel→offset-sky Mapping into the
-/// degree-valued one whose CD matrix the writer extracts.
+/// An axis with no conversion between the two is given its internal units as
+/// its Unit, except that radians are converted to degrees. An offset
+/// SkyFrame (Domain `SKY_ORIGIN` or `SKY_POLE`) is the usual case: its
+/// external units are a sexagesimal format, and its axes are written as
+/// linear ones in degrees, with a CUNIT to say so.
+///
+/// The FrameSet returned has the pixel Frame of `fs` as its base and the WCS
+/// Frame as its current Frame, or is a copy of `fs` when nothing changed.
 fn apply_unit_remap(fs: &FrameSet) -> AstResult<FrameSet> {
     use crate::frames::{DSBSpecFrame, SpecFrame};
     use crate::mappings::{Composition, UnitMap, ZoomMap};
@@ -668,73 +568,60 @@ fn apply_unit_remap(fs: &FrameSet) -> AstResult<FrameSet> {
     const DR2D: f64 = 180.0 / std::f64::consts::PI;
 
     let wcsfrm = fs.current();
-    let nwcs = wcsfrm.naxes();
+    let mut new_frame = None;
 
-    // Build a parallel CmpMap of per-axis unit conversions. Mirrors
-    // C's `remap` accumulator (fitschan.c:21417-21429).
+    // The conversions of the axes, in parallel.
     let mut remap: Option<DynMapping> = None;
-    let mut any_remap = false;
-    for iax in 0..nwcs {
-        let (pframe, paxis_0) = wcsfrm.primary_frame(iax);
-        let paxis_1 = paxis_0 + 1;
-
-        // Skip SpecFrame and IsASkyFrame (Domain == "SKY") axes — they
-        // are handled elsewhere. Mirrors C's `astIsASpecFrame` /
-        // `IsASkyFrame` branches (fitschan.c:21353-21374).
+    for iax in 0..wcsfrm.naxes() {
+        let (pframe, paxis) = wcsfrm.primary_frame(iax);
         let is_spec = pframe.as_any().is::<SpecFrame>() || pframe.as_any().is::<DSBSpecFrame>();
-        let is_sky_domain = pframe.as_any().is::<crate::frames::SkyFrame>()
-            && crate::frames::Frame::domain(pframe) == "SKY";
-
-        let axmap: DynMapping = if is_spec || is_sky_domain {
-            Box::new(UnitMap::new(1)?)
-        } else {
-            let extunit = pframe.unit(paxis_1)?;
-            let intunit = pframe.internal_unit(paxis_1)?;
-            if intunit == extunit {
-                Box::new(UnitMap::new(1)?)
-            } else if let Some(umap) = crate::units::unit_mapper(&intunit, &extunit)? {
-                any_remap = true;
-                umap
-            } else if intunit == "rad" {
-                // C fallback (fitschan.c:21400-21410): when the unit
-                // mapper fails and the internal unit is "rad", convert
-                // radians to external degrees via a ZoomMap(DR2D).
-                any_remap = true;
-                Box::new(ZoomMap::new(1, DR2D)?)
-            } else {
-                Box::new(UnitMap::new(1)?)
+        let mut axmap: Option<DynMapping> = None;
+        if !is_spec && !celestial_axes::is_a_sky_frame(pframe) {
+            let extunit = pframe.unit(paxis + 1)?;
+            let intunit = pframe.internal_unit(paxis + 1)?;
+            if extunit != intunit {
+                axmap = crate::units::unit_mapper(&intunit, &extunit)?;
+                if axmap.is_none() {
+                    let unit = if intunit == "rad" {
+                        axmap = Some(Box::new(ZoomMap::new(1, DR2D)?));
+                        "deg"
+                    } else {
+                        &intunit
+                    };
+                    new_frame
+                        .get_or_insert_with(|| wcsfrm.snapshot())
+                        .set_unit(iax + 1, unit)?;
+                }
             }
+        }
+        let axmap = match axmap {
+            Some(axmap) => axmap,
+            None => Box::new(UnitMap::new(1)?),
         };
-
         remap = Some(match remap.take() {
             None => axmap,
             Some(prev) => Box::new(CmpMap::new(prev, axmap, Composition::Parallel)?),
         });
     }
 
-    // If no axis needed remapping, the FrameSet is used as-is.
-    if !any_remap {
-        return Ok(fs.clone());
-    }
-
+    // The conversions are added to the Mapping unless they do nothing.
     let remap = match remap {
-        Some(m) => m.simplify()?,
-        None => return Ok(fs.clone()),
+        Some(remap) if !remap.simplify()?.as_any().is::<UnitMap>() => Some(remap),
+        _ => None,
     };
-    if remap.as_any().is::<UnitMap>() {
+    if remap.is_none() && new_frame.is_none() {
         return Ok(fs.clone());
     }
-
-    // Build the pixel→(remapped WCS) Mapping and a fresh two-Frame
-    // FrameSet, mirroring C's `astFrameSet(pixfrm, …)` +
-    // `astAddFrame(ret, AST__BASE, map, wcsfrm)` (fitschan.c:21636-21671
-    // for the no-SpecFrame return path).
-    let map = fs.mapping(FrameRef::Base, FrameRef::Current)?;
-    let new_map: DynMapping = Box::new(CmpMap::new(map, remap, Composition::Series)?);
-    let pixfrm = fs.base().snapshot();
-    let wcsfrm_owned = fs.current().snapshot();
-    let mut ret = FrameSet::new(pixfrm);
-    ret.add_frame(FrameRef::Base, new_map, wcsfrm_owned)?;
+    let mut map = fs.mapping(FrameRef::Base, FrameRef::Current)?;
+    if let Some(remap) = remap {
+        map = Box::new(CmpMap::new(map, remap, Composition::Series)?);
+    }
+    let mut ret = FrameSet::new(fs.base().snapshot());
+    ret.add_frame(
+        FrameRef::Base,
+        map,
+        new_frame.unwrap_or_else(|| wcsfrm.snapshot()),
+    )?;
     Ok(ret)
 }
 
@@ -962,178 +849,6 @@ fn sky_mut(frame: &mut dyn crate::frames::Frame) -> Option<&mut crate::frames::S
     None
 }
 
-/// For each WCS axis: if `|CRVAL| < sqrt(DBL_EPSILON · cdelt²)`, set
-/// CRVAL = 0. The squared-pixel-scale `cdelt2` multiplies the squared
-/// CDELT by the squared L2 norm of the PC row. Mirrors fitschan.c:2989-3011.
-fn snap_small_crval(store: &mut FitsStore, wperm: &[usize], nwcs: usize) {
-    for iax in 0..nwcs {
-        let fits_i = wperm[iax];
-        let Some(crval) = store.crval.get(fits_i).copied().flatten() else {
-            continue;
-        };
-        // L2 norm² of the PC row (defaulted to identity).
-        let mut row_norm2 = 0.0_f64;
-        for fits_j in 0..nwcs {
-            let pc = store
-                .pc
-                .get(fits_i)
-                .and_then(|row| row.get(fits_j))
-                .copied()
-                .flatten()
-                .unwrap_or(if fits_i == fits_j { 1.0 } else { 0.0 });
-            row_norm2 += pc * pc;
-        }
-        let cdelt = store.cdelt.get(fits_i).copied().flatten().unwrap_or(1.0);
-        let cdelt2 = row_norm2 * cdelt * cdelt;
-        if crval.abs() < crate::math::sqrt(f64::EPSILON * cdelt2) {
-            store.crval[fits_i] = Some(0.0);
-        }
-    }
-}
-
-/// Find longitude / latitude / spectral axis indices in a FitsStore by
-/// inspecting CTYPE prefixes. Mirrors `fitschan.c::FindLonLatSpecAxes`
-/// (line 10571). Returns `(axlon, axlat, axspec)`, each `None` when no
-/// matching axis is found.
-fn find_lon_lat_spec_axes(store: &FitsStore) -> (Option<usize>, Option<usize>, Option<usize>) {
-    let mut axlon: Option<usize> = None;
-    let mut axlat: Option<usize> = None;
-    let mut axspec: Option<usize> = None;
-    let wcsaxes = store.wcsaxes.unwrap_or(store.naxis);
-    let nax = wcsaxes.min(store.ctype.len());
-    for i in 0..nax {
-        let ctype = match store.ctype[i].as_deref() {
-            Some(s) => s,
-            None => continue,
-        };
-        // Spectral axes: handled by the spectral_axes writer; we
-        // recognize "FREQ", "VRAD" etc. via a 4-char check on common
-        // forms, plus AIPS-style "FELO-LSR" / "VELO-OBS". A simpler
-        // pragmatic check matches the FITS-WCS Paper III spectral
-        // CTYPE prefixes used by AST.
-        let ct4: &str = if ctype.len() >= 4 { &ctype[..4] } else { ctype };
-        if matches!(
-            ct4,
-            "FREQ" | "ENER" | "WAVN" | "VRAD" | "WAVE" | "VOPT" | "ZOPT" | "AWAV" | "VELO" | "BETA"
-        ) {
-            axspec = Some(i);
-            continue;
-        }
-        // AIPS-style spectral codes "FELO-...", "VELO-..." both already
-        // match the VELO branch above; explicit "FELO" prefix:
-        if ctype.starts_with("FELO") {
-            axspec = Some(i);
-            continue;
-        }
-        // Celestial axes: 5th char must be '-' (e.g. "RA---TAN",
-        // "GLON-TAN", "DEC--TAN"). C: ctype[4] == '-'.
-        if ctype.len() <= 4 || ctype.as_bytes()[4] != b'-' {
-            continue;
-        }
-        let b = ctype.as_bytes();
-        // Longitude: "RA--", "AZ--", "xLON", "xxLN".
-        let is_lon = (&b[..4] == b"RA--")
-            || (&b[..4] == b"AZ--")
-            || (b.len() >= 4 && &b[1..4] == b"LON")
-            || (b.len() >= 4 && &b[2..4] == b"LN");
-        if is_lon {
-            axlon = Some(i);
-            continue;
-        }
-        // Latitude: "DEC-", "EL--", "xLAT", "xxLT".
-        let is_lat = (&b[..4] == b"DEC-")
-            || (&b[..4] == b"EL--")
-            || (b.len() >= 4 && &b[1..4] == b"LAT")
-            || (b.len() >= 4 && &b[2..4] == b"LT");
-        if is_lat {
-            axlat = Some(i);
-        }
-    }
-    (axlon, axlat, axspec)
-}
-
-/// FITS-CLASS spatial-CRVAL adjustment for degenerate spatial axes.
-///
-/// Mirrors `fitschan.c::CLASSFromStore` lines 6465-6496: when both
-/// spatial pixel axes span exactly one pixel (`dim[axlon] == 1.0 &&
-/// dim[axlat] == 1.0`), re-evaluate the WCS at pixel `(1, 1, 1)` and
-/// update `store.crval[axlon]`, `store.crval[axlat]`, and the two
-/// CRPIX values to put the reference at the center of the one and
-/// only spatial pixel.
-fn class_adjust_spatial_crval(
-    fs: &FrameSet,
-    store: &mut FitsStore,
-    dim: &[Option<f64>],
-    wperm: &[usize],
-) -> AstResult<()> {
-    use crate::coords::PointSet;
-
-    let (axlon, axlat, _axspec) = find_lon_lat_spec_axes(store);
-    let (Some(axlon), Some(axlat)) = (axlon, axlat) else {
-        return Ok(());
-    };
-
-    if store.naxis < 3 {
-        return Ok(());
-    }
-    let lon_is_degen = matches!(dim.get(axlon).copied().flatten(), Some(d) if d == 1.0);
-    let lat_is_degen = matches!(dim.get(axlat).copied().flatten(), Some(d) if d == 1.0);
-    if !(lon_is_degen && lat_is_degen) {
-        return Ok(());
-    }
-
-    // Transform pixel (1, 1, 1) through pixel→WCS. The resulting xout
-    // is indexed by WCS axis (output of the FrameSet mapping), not by
-    // FITS axis. C uses `astHasAttribute(curfrm, "IsLonAxis(i+1)")`
-    // to find which output axis is lon vs lat; we already have wperm,
-    // which maps WCS axis → FITS axis, so the WCS axis whose
-    // wperm[wcs_iax] == axlon is the longitude output.
-    let mapping = fs.mapping(FrameRef::Base, FrameRef::Current)?;
-    let nin = mapping.nin();
-    let nout = mapping.nout();
-    if nin < 3 || nout < 3 {
-        return Ok(());
-    }
-    let pts = PointSet::from_rows([vec![1.0; nin]]);
-    let out = mapping.transform(&pts, true)?;
-    let xout = out.point(0);
-
-    let mut lon_world_idx: Option<usize> = None;
-    let mut lat_world_idx: Option<usize> = None;
-    for (wi, &fi) in wperm.iter().enumerate() {
-        if fi == axlon {
-            lon_world_idx = Some(wi);
-        } else if fi == axlat {
-            lat_world_idx = Some(wi);
-        }
-    }
-    let (Some(lon_world_idx), Some(lat_world_idx)) = (lon_world_idx, lat_world_idx) else {
-        return Ok(());
-    };
-
-    let lonval_rad = xout[lon_world_idx];
-    let latval_rad = xout[lat_world_idx];
-    if lonval_rad == crate::constants::BAD_VALUE || latval_rad == crate::constants::BAD_VALUE {
-        return Ok(());
-    }
-    const D2R: f64 = std::f64::consts::PI / 180.0;
-    store.crval[axlon] = Some(lonval_rad / D2R);
-    store.crval[axlat] = Some(latval_rad / D2R);
-    store.crpix[axlon] = Some(1.0);
-    store.crpix[axlat] = Some(1.0);
-    Ok(())
-}
-
-/// Round each CRPIX value to the nearest microsecond-of-a-pixel.
-/// Mirrors fitschan.c:3014-3023.
-fn round_crpix(store: &mut FitsStore) {
-    for slot in store.crpix.iter_mut() {
-        if let Some(v) = slot {
-            *slot = Some((*v * 1.0e6 + 0.5).floor() * 1.0e-6);
-        }
-    }
-}
-
 /// C's `FitsAxisOrder` (fitschan.c:11296): the zero-based FITS axis for
 /// each axis of `wcsfrm` that the FitsAxisOrder value `attr` gives, and
 /// whether it gives one (it does unless `attr` is `<auto>`; `<copy>` gives
@@ -1207,9 +922,8 @@ fn fits_axis_order(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::constants::BAD_VALUE;
     use crate::frames::{BasicFrameBuilder, FrameSet};
-    use crate::mappings::{PermMap, ShiftMap, UnitMap};
+    use crate::mappings::{ShiftMap, UnitMap};
 
     /// Smoke test: a 2-axis BasicFrame → BasicFrame chain with no
     /// celestial / spectral axes, using a per-axis ShiftMap. Expect
@@ -1291,36 +1005,5 @@ mod tests {
         // dim=100 ⇒ g0 = floor(0.5*(1+100)) = 50.
         assert!((crpix0 - 50.0).abs() < 1e-6, "CRPIX1 = {crpix0}");
         assert!((crpix1 - 50.0).abs() < 1e-6, "CRPIX2 = {crpix1}");
-    }
-
-    /// A spatial pixel that has no sky position leaves the reference
-    /// point of a FITS-CLASS store alone, as C's test for bad values does.
-    #[test]
-    fn class_spatial_crval_ignores_a_bad_sky_position() {
-        let pixel = BasicFrameBuilder::new(3).build().unwrap();
-        let world = BasicFrameBuilder::new(3).build().unwrap();
-        let mut fs = FrameSet::new(Box::new(pixel));
-        fs.add_frame(
-            FrameRef::Base,
-            Box::new(PermMap::new(&[1, 2, 3], &[1, -1, -1], &[BAD_VALUE]).unwrap()),
-            Box::new(world),
-        )
-        .unwrap();
-
-        let mut store = FitsStore::new(3);
-        store.ctype[0] = Some("FREQ".to_string());
-        store.ctype[1] = Some("RA---SIN".to_string());
-        store.ctype[2] = Some("DEC--SIN".to_string());
-        store.crval[1] = Some(10.0);
-        store.crval[2] = Some(20.0);
-        store.crpix[1] = Some(1000.0);
-        store.crpix[2] = Some(1000.0);
-        let dim = vec![Some(10.0), Some(1.0), Some(1.0)];
-
-        class_adjust_spatial_crval(&fs, &mut store, &dim, &[0, 1, 2]).unwrap();
-        assert_eq!(store.crval[1], Some(10.0));
-        assert_eq!(store.crval[2], Some(20.0));
-        assert_eq!(store.crpix[1], Some(1000.0));
-        assert_eq!(store.crpix[2], Some(1000.0));
     }
 }

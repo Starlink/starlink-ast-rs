@@ -30,6 +30,7 @@ pub(crate) mod kernels;
 use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::mtr_solve::mtr_solve;
 use crate::mappings::{DynMapping, Mapping, nonfinite_to_bad_in_place};
 use crate::pixel::PixelValue;
 
@@ -1000,8 +1001,7 @@ pub(crate) fn matrix_det(nrow: usize, ncol: usize, matrix: &[f64]) -> f64 {
         2 => sqmat[0] * sqmat[3] - sqmat[1] * sqmat[2],
         _ => {
             let mut a = sqmat;
-            let mut y = vec![1.0; ndim];
-            crate::pal::dmat_det(ndim, &mut a, &mut y).1
+            mtr_solve(ndim, &mut a, None).unwrap_or(0.0)
         }
     }
 }

@@ -1,8 +1,8 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! Port of `fitschan.c::GetFiducialNSC` (~12649) and `GetFiducialWCS`
-//! (~12823).
+//! Port of `fitschan.c::GetFiducialNSC`, `GetFiducialPPC` and
+//! `GetFiducialWCS`.
 //!
 //! Computes the celestial coordinates of a WcsMap projection's
 //! fiducial point — the structural input that lets `celestial_axes`
@@ -61,6 +61,29 @@ pub(crate) fn get_fiducial_nsc(wcsmap: &WcsMap) -> (f64, f64) {
         }
     }
     (wcsmap.nat_lon(), wcsmap.nat_lat())
+}
+
+/// Return the projection plane coordinates `(x0, y0)` of the projection's
+/// fiducial point, in radians, each `BAD_VALUE` if the projection does not
+/// reach that point.
+///
+/// `wcsmap` is the inverted WcsMap of a pixel→WCS chain, whose inverse
+/// transformation is the projection. Projection plane coordinates are the
+/// intermediate world coordinates of a FITS header shifted by these values,
+/// which are zero unless PV-parameter 0 of the longitude axis moves the
+/// fiducial point away from the projection's reference point.
+///
+/// Mirrors `fitschan.c::GetFiducialPPC`.
+pub(crate) fn get_fiducial_ppc(wcsmap: &WcsMap) -> AstResult<(f64, f64)> {
+    let axlon = wcsmap.lonax_0based();
+    let axlat = wcsmap.latax_0based();
+    let (phi, theta) = get_fiducial_nsc(wcsmap);
+    let mut native = vec![0.0_f64; wcsmap.nin()];
+    native[axlon] = phi;
+    native[axlat] = theta;
+    let plane = wcsmap.transform(&PointSet::from_rows([native]), false)?;
+    let plane = plane.point(0);
+    Ok((plane[axlon], plane[axlat]))
 }
 
 /// Return the celestial WCS coordinates `(fidlon, fidlat)` at the

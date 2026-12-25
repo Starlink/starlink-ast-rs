@@ -18,7 +18,7 @@
 //!   - emits the SIP A/B/AP/BP coefficient tables (and the `-SIP`
 //!     CTYPE suffix) into the store;
 //!   - returns the original mapping with its SIP `PolyMap` replaced
-//!     by linear flanks, so the subsequent `fit_line_cd` linearity
+//!     by linear flanks, so the subsequent `fit_line` linearity
 //!     test on the celestial axes succeeds; and
 //!   - returns the celestial CRPIX and CD values directly.
 //!
@@ -36,17 +36,15 @@ use ndarray::Array2;
 
 use crate::error::AstResult;
 use crate::fitschan::fits_store::FitsStore;
-use crate::fitschan::wcs_decompose::{find_basis_vectors, fit_line_cd, split_cd};
+use crate::fitschan::wcs_decompose::{cross_ok, find_basis_vectors, fit_line, split_cd};
 use crate::frames::{BasicFrame, Frame, SkyFrame};
 use crate::mappings::Mapping;
 use crate::mappings::helpers::ast_equal;
+use crate::mappings::mtr_solve::mtr_solve;
 
-use super::invertable::make_invertable;
-use super::orth::orth_vector_set;
+use super::add_columns::{SkyAxes, add_columns};
+use super::axis_error::axis_error;
 use super::sip_int_world::sip_int_world;
-
-/// Degrees → radians. Matches C's `AST__DD2R`.
-const DD2R: f64 = std::f64::consts::PI / 180.0;
 
 /// Extract `CRPIX` / `CD` / `PC` / `CDELT` (and `WCSAXES`) from a
 /// `pixel→IWC` mapping into `store`. Mirrors `fitschan.c::MakeIntWorld`.
@@ -60,7 +58,14 @@ const DD2R: f64 = std::f64::consts::PI / 180.0;
 /// frame contains a celestial pair, the chain is routed through
 /// [`super::sip_int_world::sip_int_world`] (see module docs).
 ///
-/// Mirrors fitschan.c::MakeIntWorld @ line 21689.
+/// With fewer grid axes than WCS axes, or a grid axis that spans a single
+/// pixel and has no effect on the WCS position, [`add_columns`] invents the
+/// columns of the missing grid axes, whose CRPIX is put so that they are used
+/// at pixel 1.
+///
+/// CRVAL must already be in `store`; it is changed for a WCS axis that depends
+/// only on a missing grid axis, and set to zero where it is negligible compared
+/// with the size of a pixel.
 pub(crate) fn make_int_world(
     cmap: &dyn Mapping,
     fr: &dyn Frame,
@@ -122,51 +127,55 @@ pub(crate) fn make_int_world(
     // Step 3: nwcs — the WCS-frame axis count. Mirrors C:21901.
     let nwcs = fr.naxes();
 
-    // Step 4: probe for basis vectors (root pixel + IWC step sizes)
-    // and per-output tolerances. Mirrors C:21940-21966.
+    // Step 4: find a root grid position whose IWC position is good, and the
+    // IWC positions one pixel from it along each grid axis, with a tolerance
+    // for each IWC axis.
     let basis = match find_basis_vectors(map.as_ref(), nin, nout, dim, fitstol) {
         Some(b) => b,
         None => return Ok(false),
     };
+    let mut tol = basis.tol.clone();
 
-    // Step 5: per-axis FitLine to extract CD column-vectors. Mirrors
-    // C:21978-21995.
-    let cd_partial = match fit_line_cd(
-        map.as_ref(),
-        nin,
-        nout,
-        &basis.g0,
-        &basis.w0,
-        dim,
-        &basis.tol,
-    ) {
-        Some(c) => c,
-        None => return Ok(false),
-    };
-
-    // Translate the CD matrix into the (per-input) column-vector form
-    // that orth_vector_set expects: partmat[i] is the i'th column of
-    // the CD matrix, length nout. Mirrors C's `partmat[i]` = FitLine's
-    // returned column.
-    let mut partmat: Vec<Vec<f64>> = Vec::with_capacity(nin);
-    for i in 0..nin {
-        let mut col = vec![0.0_f64; nout];
+    // With fewer grid axes than WCS axes, not counting a grid axis that has no
+    // effect, a WCS axis may be constant except for rounding errors (such as
+    // the right ascension along a slit that is aligned with north), and would
+    // not appear to be linear if the tolerance were smaller than those errors.
+    // So get the WCS value at the root position, and estimate the rounding
+    // error in the IWC values.
+    let mut wcsval = vec![0.0_f64; nout];
+    let mut rnderr = vec![0.0_f64; nout];
+    if basis.n_used() < nout {
         for j in 0..nout {
-            col[j] = cd_partial[[j, i]];
+            let crv = store.crval[wperm[j]].unwrap_or(0.0);
+            wcsval[j] = crv + basis.w0[j];
+            rnderr[j] = axis_error(fr, j, store.cunit[wperm[j]].as_deref(), crv, basis.w0[j])?;
+            if tol[j] < rnderr[j] {
+                tol[j] = rnderr[j];
+            }
         }
-        partmat.push(col);
     }
 
-    // If the celestial axes were routed through SIPIntWorld, replace
-    // the four CD entries for the celestial pair with the values it
-    // returned, since the linear-fit values from fit_line_cd above
-    // describe the *stripped* mapping (without the SIP polynomial
-    // distortion), not the original. Mirrors fitschan.c:22110-22115.
-    //
-    // partmat layout: partmat[input_axis][output_axis], so we set the
-    // (sipax[0], lonax), (sipax[1], lonax), (sipax[0], latax),
-    // (sipax[1], latax) entries from cd_sip's row-major order
-    // (CDlon_j1, CDlon_j2, CDlat_j1, CDlat_j2).
+    // Step 5: fit a line along each grid axis. `partmat[i]` is column `i` of
+    // the CD matrix, the change in the IWC position made by one pixel along
+    // grid axis `i`.
+    let axis_len = |i: usize| dim.get(i).copied().flatten();
+    let mut partmat: Vec<Vec<f64>> = Vec::with_capacity(nin);
+    for i in 0..nin {
+        match fit_line(map.as_ref(), i, &basis.g0, &basis.w0, axis_len(i), &tol) {
+            Some(col) => partmat.push(col),
+            None => return Ok(false),
+        }
+    }
+
+    // That only shows that the Mapping is linear along each grid axis. The
+    // effect of each must not depend on the others.
+    if !cross_ok(map.as_ref(), &basis.g0, dim, &tol)? {
+        return Ok(false);
+    }
+
+    // The lines were fitted to a Mapping without the SIP distortion, so for
+    // the celestial axes use the values that `sip_int_world` found, in the
+    // order CDlon_j1, CDlon_j2, CDlat_j1, CDlat_j2.
     if havesip {
         let lon = lonax.expect("havesip implies lonax is set");
         let lat = latax.expect("havesip implies latax is set");
@@ -176,249 +185,118 @@ pub(crate) fn make_int_world(
         partmat[sipax[1]][lat] = cd_sip[3];
     }
 
-    // Step 6: pad partial column vectors out to a full nout × nout
-    // matrix using OrthVectorSet. Mirrors C:22012.
-    let fullmat_cols = match orth_vector_set(&partmat, nout) {
-        Some(c) => c,
-        None => return Ok(false),
+    // A WCS axis whose value changes over the whole grid by no more than the
+    // rounding error is constant. A grid axis of unknown length is taken to
+    // have 100 pixels.
+    for j in 0..nout {
+        let mut change = 0.0;
+        for (i, col) in partmat.iter().enumerate() {
+            change += axis_len(i).unwrap_or(100.0) * col[j].abs();
+        }
+        if change <= rnderr[j] {
+            for col in &mut partmat {
+                col[j] = 0.0;
+            }
+        }
+    }
+
+    // A grid axis that spans a single pixel and has no effect on the WCS
+    // position is no different to one that is missing.
+    let partmat: Vec<Option<Vec<f64>>> = partmat
+        .into_iter()
+        .enumerate()
+        .map(|(i, col)| {
+            let missing = axis_len(i) == Some(1.0) && col.iter().all(|&v| v == 0.0);
+            (!missing).then_some(col)
+        })
+        .collect();
+    let supplied = |j: usize| partmat.get(j).is_some_and(Option::is_some);
+
+    // Step 6: invent the columns of the missing grid axes, since the matrix
+    // has to be square.
+    let sky = lonax.zip(latax).map(|(lon, lat)| SkyAxes { lon, lat });
+    let Some(fullmat) = add_columns(nout, &partmat, sky, wperm, &wcsval, &rnderr) else {
+        return Ok(false);
     };
 
-    // Build a row-major Array2 from the column vectors:
-    // fullmat[[j, i]] = fullmat_cols[i][j].
-    let mut fullmat = Array2::<f64>::zeros((nout, nout));
+    // Step 7: note the axes for which the Mapping from IWC to WCS is linear,
+    // taken to be those of a simple Frame.
+    let lin: Vec<bool> = (0..nout)
+        .map(|i| fr.primary_frame(i).0.as_any().is::<BasicFrame>())
+        .collect();
+
+    // Step 8: the reference point satisfies `w0 = fullmat*(g0 - crpix)`. Solve
+    // for `y = g0 - crpix`, where `g0` is zero on a missing grid axis. There is
+    // no solution if the matrix is singular.
+    let mut mat = Vec::with_capacity(nout * nout);
     for i in 0..nout {
-        for j in 0..nout {
-            fullmat[[j, i]] = fullmat_cols[i][j];
-        }
-    }
-
-    // Step 7: patch any degenerate-axis singularities. Mirrors C:22021.
-    make_invertable(&mut fullmat, dim);
-
-    // Step 8: classify each output axis (linear-only-Frame? celestial?)
-    // and build pperm = inverse permutation of wperm. Mirrors
-    // C:22023-22056.
-    let mut pperm = vec![0_usize; nout];
-    let mut lin = vec![false; nout]; // "linear" = primary frame is plain Frame
-    let mut skycol = vec![0_usize; nout]; // 1 = lon, 2 = lat, 0 = neither
-    let mut skydiag0 = None::<f64>;
-    let mut skydiag1 = None::<f64>;
-    let mut skycol0: Option<usize> = None;
-    let mut skycol1: Option<usize> = None;
-    let mut sky_seen: Option<*const dyn Frame> = None;
-
-    for i in 0..nout {
-        pperm[wperm[i]] = i;
-        let (pfrm, paxis) = fr.primary_frame(i);
-        if super::celestial_axes::is_a_sky_frame(pfrm) {
-            skycol[wperm[i]] = paxis + 1;
-            lin[i] = false;
-            // First sky axis seen → skycol0 / skydiag0.
-            // Second sky axis from the *same* SkyFrame → skycol1.
-            let pfrm_ptr = pfrm as *const dyn Frame;
-            match sky_seen {
-                None => {
-                    sky_seen = Some(pfrm_ptr);
-                    skycol0 = Some(wperm[i]);
-                    skydiag0 = Some(fullmat[[wperm[i], i]]);
-                }
-                Some(prev) if std::ptr::addr_eq(prev, pfrm_ptr) => {
-                    skycol1 = Some(wperm[i]);
-                    skydiag1 = Some(fullmat[[wperm[i], i]]);
-                }
-                _ => {}
-            }
-        } else {
-            skycol[wperm[i]] = 0;
-            // C: lin[i] = !strcmp(astGetClass(pfrm), "Frame"). The
-            // analog here is "is exactly a BasicFrame, not a SkyFrame /
-            // SpecFrame / etc."
-            lin[i] = pfrm.as_any().is::<BasicFrame>();
-        }
-    }
-
-    // Step 9: solve fullmat · y = w0 for y. y will be over-written.
-    // Mirrors C:22072-22082 (palDmat solve).
-    let mut mat = vec![0.0_f64; nout * nout];
-    for i in 0..nout {
-        for j in 0..nout {
-            // Note column-major-ish: C does `*(m++) = fullmat[j][i]`
-            // for i outer, j inner — so the linear stream is
-            // (i=0,j=0..n), (i=1,j=0..n), ... which is mat[i*n + j] =
-            // fullmat[j][i] in their 2D layout.
-            //
-            // But our fullmat is `[[row, col]]` = `[[output, input]]` =
-            // C `fullmat[input][output]`. So `fullmat[j][i]` (C) =
-            // `fullmat[[i, j]]` (Rust). Below we set
-            // mat[i*n + j] = fullmat[[i, j]]. palDmat uses
-            // row-major mat[row * n + col]; row=i, col=j. So we are
-            // populating it as A[i][j] = fullmat[[i, j]] which gives
-            // the same matrix we want to invert.
-            mat[i * nout + j] = fullmat[[i, j]];
+        for col in &fullmat {
+            mat.push(col[i]);
         }
     }
     let mut y = basis.w0.clone();
-    // C ignores palDmat's singularity flag, a degenerate matrix leaving
-    // `y` as far as the solve got.
-    let _ = crate::pal::dmat(nout, &mut mat, &mut y);
+    if mtr_solve(nout, &mut mat, Some(&mut y)).is_none() {
+        return Ok(false);
+    }
 
-    // Step 10: walk every output axis. For axes within nin, CRPIX
-    // comes from g0 - y; for "missing" axes (j >= nin), CRPIX = 1 - y.
-    // Then deal with the degenerate-axis CDELT/CRPIX scaling tricks
-    // for j >= nin && crp != 0. Mirrors C:22086-22205.
-    //
-    // We accumulate the full CD matrix in cdmat (row index = wperm-
-    // permuted output axis, col index = j) so it can be split into
-    // CDELT/PC at the end.
+    // Step 9: store CRPIX, and the CD matrix with its rows in FITS axis order.
     let mut cdmat = Array2::<f64>::zeros((nout, nout));
-    let mut crpix_out = vec![0.0_f64; nout];
-
-    for j in 0..nout {
-        // The j'th column of fullmat as a fresh Vec<f64>.
-        let colvec: Vec<f64> = (0..nout).map(|i| fullmat[[i, j]]).collect();
-
-        let mut crp = if j < nin {
-            let mut crp = basis.g0[j] - y[j];
-            // SIP overrides for the two celestial input axes —
-            // mirrors fitschan.c:22207-22213.
-            if havesip {
-                if j == sipax[0] {
-                    crp = crpix_sip[0];
-                } else if j == sipax[1] {
-                    crp = crpix_sip[1];
-                }
-            }
-            crp
+    for (j, col) in fullmat.iter().enumerate() {
+        let crp = if supplied(j) {
+            // Round to the nearest millionth of a pixel.
+            let crp = match sipax.iter().position(|&ax| havesip && ax == j) {
+                Some(k) => crpix_sip[k],
+                None => basis.g0[j] - y[j],
+            };
+            (crp * 1.0e6 + 0.5).floor() * 1.0e-6
         } else {
+            // The solution has a grid value of zero on a missing axis, but its
+            // FITS grid value is 1. This is not rounded, since the size of a
+            // pixel on such an axis is arbitrary, and a millionth of it may be
+            // significant.
             1.0 - y[j]
         };
-
-        if j < nin || crp == 0.0 {
-            // Direct-store path. Mirrors C:22117-22120.
-            for i in 0..nout {
-                cdmat[[wperm[i], j]] = colvec[i];
-            }
-            crpix_out[j] = crp;
-        } else {
-            // Degenerate-axis scaling path. Mirrors C:22122-22200.
-            //
-            // Try, in order:
-            //   1. If we have a matched sky-axis pair, scale the
-            //      latitude column to mirror the longitude diagonal
-            //      (or vice versa).
-            //   2. Otherwise, scale to make a diagonally-opposite
-            //      element equal-and-opposite in value.
-            //   3. Otherwise, snap the diagonal to ±1° (sky) or 1
-            //      (other), based on `skycol[j]`.
-            //   4. Else, leave at 1.0 (no scaling).
-            let mut k: Option<f64> = None;
-
-            if let (Some(d0), Some(d1)) = (skydiag0, skydiag1) {
-                if skycol0 == Some(j) && skycol1.map(|c1| c1 < nin).unwrap_or(false) && d0 != 0.0 {
-                    k = Some(-d1 / d0);
-                } else if skycol1 == Some(j)
-                    && skycol0.map(|c0| c0 < nin).unwrap_or(false)
-                    && d1 != 0.0
-                {
-                    k = Some(-d0 / d1);
-                }
-            }
-
-            if k.is_none() {
-                // Largest opposite-diagonal element.
-                let mut mxcv = 0.0_f64;
-                let ii = pperm[j];
-                for i in 0..nout {
-                    let jj = wperm[i];
-                    if jj < nin {
-                        let cv = fullmat[[jj, ii]];
-                        if !ast_equal(colvec[i], 0.0) && cv.abs() > mxcv {
-                            mxcv = cv.abs();
-                            k = Some(-cv / colvec[i]);
-                        }
-                    }
-                }
-            }
-
-            if k.is_none() && colvec[pperm[j]] != 0.0 {
-                k = Some(if skycol[j] != 0 {
-                    let mag = DD2R / colvec[pperm[j]];
-                    if skycol[j] == 1 { -mag } else { mag }
-                } else {
-                    1.0 / colvec[pperm[j]]
-                });
-            }
-
-            let k_val = k.unwrap_or(1.0);
-
-            for i in 0..nout {
-                cdmat[[wperm[i], j]] = k_val * colvec[i];
-            }
-
-            crp = 1.0 + (crp - 1.0) / k_val;
-            crpix_out[j] = crp;
+        for i in 0..nout {
+            cdmat[[wperm[i], j]] = col[i];
         }
+        store.crpix[j] = Some(crp);
     }
 
-    // Now publish CRPIX values to the store. Mirrors C:22120 / 22200.
-    for j in 0..nout {
-        store.crpix[j] = Some(crpix_out[j]);
-    }
-
-    // Step 11: degenerate-axis CRPIX-snap to 1.0 for axes whose
-    // intermediate→world mapping is linear and which depend on a single
-    // degenerate pixel axis. Mirrors C:22207-22259.
+    // Step 10: put the reference point at pixel 1 of each missing grid axis
+    // that alone feeds a linear axis and feeds no other.
     for i in 0..nout {
         if !lin[i] {
             continue;
         }
-
-        // Find the unique j (output of fullmat) that contributes to
-        // intermediate axis i.
-        let mut jax: Option<usize> = None;
-        for j in 0..nout {
-            if !ast_equal(fullmat[[j, i]], 0.0) {
-                if jax.is_none() {
-                    jax = Some(j);
-                } else {
-                    jax = None;
-                    break;
-                }
-            }
-        }
-        // Only adjust for "degenerate" (j >= nin) axes.
-        let Some(jax) = jax.filter(|&j| j >= nin) else {
+        let mut feeds = (0..nout).filter(|&j| fullmat[j][i] != 0.0);
+        let (Some(jax), None) = (feeds.next(), feeds.next()) else {
             continue;
         };
-
-        // Verify that pixel axis jax contributes only to world axis i.
-        let mut sole_contributor = true;
-        for ii in 0..nout {
-            if ii != i && !ast_equal(fullmat[[jax, ii]], 0.0) {
-                sole_contributor = false;
-                break;
-            }
-        }
-        if !sole_contributor {
+        if supplied(jax) || (0..nout).any(|ii| ii != i && fullmat[jax][ii] != 0.0) {
             continue;
         }
-
-        let crv = store.crval[wperm[i]];
-        let cd = cdmat[[wperm[i], jax]];
-        let crp = store.crpix[jax];
-        if let (Some(crv), Some(crp)) = (crv, crp) {
-            // C also gates on `cd != AST__BAD`; cdmat is initialized to
-            // 0 (not BAD) here, but the chunk above never writes it
-            // along the SIP-replacement path so `cd` is always a real
-            // number. The subsequent multiply-and-add still produces a
-            // sensible result for cd == 0.
+        if let (Some(crv), Some(crp)) = (store.crval[wperm[i]], store.crpix[jax]) {
             store.crpix[jax] = Some(1.0);
-            store.crval[wperm[i]] = Some(cd * (1.0 - crp) + crv);
-            let _ = cd;
+            store.crval[wperm[i]] = Some(cdmat[[wperm[i], jax]] * (1.0 - crp) + crv);
         }
     }
 
-    // Step 12: write WCSAXES if nin < nwcs. Mirrors C:22263.
+    // Step 11: set a CRVAL that is very small compared to the pixel size to
+    // zero. The pixel size on a missing grid axis is arbitrary, so it is not
+    // included.
+    for i in 0..nout {
+        if let Some(crv) = store.crval[wperm[i]] {
+            let mut size2 = 0.0;
+            for col in partmat.iter().flatten() {
+                size2 += col[i] * col[i];
+            }
+            if crv.abs() < crate::math::sqrt(f64::EPSILON * size2) {
+                store.crval[wperm[i]] = Some(0.0);
+            }
+        }
+    }
+
+    // Step 12: write WCSAXES if nin < nwcs.
     if nin < nwcs {
         store.wcsaxes = Some(nwcs);
     }

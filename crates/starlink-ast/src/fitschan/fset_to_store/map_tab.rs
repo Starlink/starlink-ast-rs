@@ -384,8 +384,22 @@ pub(crate) fn is_map_tab_2d(
                             Composition::Series,
                         )?));
                     }
-                    2 => ret = Some(split),
-                    _ => {}
+                    // The outputs of the split are in the order of the grid
+                    // axes, but the grid axis for the first WCS axis must
+                    // come first. Swap them if the first WCS axis feeds the
+                    // second. If the split Mapping cannot itself be split, it
+                    // is not used.
+                    _ => match split.map_split_zero_based(&[0])? {
+                        Some((outs, one)) if one.nout() == 1 => {
+                            ret = Some(if outs[0] == 1 {
+                                let pm = PermMap::new(&[2, 1], &[2, 1], &[])?;
+                                Box::new(CmpMap::new(split, Box::new(pm), Composition::Series)?)
+                            } else {
+                                split
+                            });
+                        }
+                        _ => {}
+                    },
                 }
             }
             // Otherwise the two 1-D Mappings side by side. They may not be
@@ -428,7 +442,7 @@ fn remove_columns(table: &mut Option<FitsTable>, axis: &TabAxis) -> AstResult<()
 /// `store` and `table`, as C's `OtherAxes` and `SpectralAxes` do, and
 /// return the WCS to IWC Mapping, in which IWC are the grid coordinates of
 /// the look-up: the axis's Mapping beside UnitMaps for the other `nwcs`
-/// axes, after a PermMap into FITS axis order `wperm`.
+/// axes. Its outputs are in the order of the WCS Frame axes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn store_tab_axis(
     tab_ok: i32,
@@ -438,7 +452,6 @@ pub(crate) fn store_tab_axis(
     iax: usize,
     fits_i: usize,
     nwcs: usize,
-    wperm: &[usize],
 ) -> AstResult<DynMapping> {
     store.ps[fits_i][0] = Some(TABEXTNAME.to_string());
     store.pv[fits_i][1] = Some(f64::from(tab_ok));
@@ -449,32 +462,7 @@ pub(crate) fn store_tab_axis(
     }
     store.pv[fits_i][4] = Some(f64::from(axis.interp));
 
-    let tmap1 = super::other_axes::add_unit_maps(axis.map, iax, nwcs)?;
-    Ok(Box::new(CmpMap::new(
-        Box::new(fits_order_perm(wperm)?),
-        tmap1,
-        Composition::Series,
-    )?))
-}
-
-/// The PermMap from WCS axis order to FITS axis order `wperm`.
-pub(crate) fn fits_order_perm(wperm: &[usize]) -> AstResult<PermMap> {
-    // `wperm` can name an axis past the last when two world axes depend on
-    // one pixel axis. C then stores past its array, and the PermMap takes
-    // the index as a bad value, so the write fails later; here such an index
-    // is a bad value, and an output no axis feeds is bad too.
-    let n = wperm.len();
-    let mut outperm = vec![0i64; n];
-    let inperm: Vec<i64> = wperm
-        .iter()
-        .map(|&w| if w < n { w as i64 + 1 } else { 0 })
-        .collect();
-    for (i, &w) in wperm.iter().enumerate() {
-        if w < n {
-            outperm[w] = i as i64 + 1;
-        }
-    }
-    PermMap::new(&inperm, &outperm, &[])
+    super::other_axes::add_unit_maps(axis.map, iax, nwcs)
 }
 
 /// A `TabWrite` with TabOK and ForceTab unset, for unit tests.

@@ -2155,7 +2155,8 @@ fn merge_loop_restricted(
 /// Construct the (Linear', PermMap') pair that results from swapping a
 /// Linear and PermMap. `linear_iwm == 0` means the Linear was *before* the
 /// PermMap (forward direction); `linear_iwm == 1` means it was *after*
-/// (mirror direction).
+/// (mirror direction). No two axes of the PermMap may use the same constant,
+/// since each is changed by the Linear's terms for its own axis.
 ///
 /// Matches winmap.c:3075-3209 (WinPerm).
 pub(crate) fn build_winperm_swap(

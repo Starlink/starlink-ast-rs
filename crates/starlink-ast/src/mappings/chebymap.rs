@@ -43,6 +43,7 @@ use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
 use super::helpers::ast_equal;
+use super::mtr_solve::mtr_solve_vec;
 use super::polymap::{PolyFit, PolyMap, PolyPowers, PolyTerm, monomial_powers, poly_transform};
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
@@ -1500,7 +1501,7 @@ impl ChebyMap {
                     sing = true;
                 }
                 if !sing {
-                    sing = !crate::pal::dmat(ncoord, &mut mat, &mut vec);
+                    sing = !mtr_solve_vec(ncoord, &mut mat, &mut vec);
                 }
 
                 if sing {

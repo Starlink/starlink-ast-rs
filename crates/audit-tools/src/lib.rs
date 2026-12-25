@@ -595,6 +595,176 @@ fn c_definition_name(lines: &[&str], i: usize) -> Option<CDefinition> {
     None
 }
 
+/// What a citation's file name designates in the tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resolution {
+    /// Exactly one file matches.
+    Found(std::path::PathBuf),
+    /// No file matches. For a C citation this means the submodule is absent.
+    Missing,
+    /// More than one file matches, so the citation designates nothing until it
+    /// is qualified with enough leading path components to single one out.
+    Ambiguous(Vec<std::path::PathBuf>),
+}
+
+/// Resolve a citation's file name against the tree.
+///
+/// A Rust name is matched by whole path components against `starlink-ast`'s source,
+/// so `simplify.rs` matches both `units/simplify.rs` and `mappings/simplify.rs`
+/// and is reported ambiguous, while `mappings/simplify.rs` matches one.
+/// Matching whole components keeps `pointlist.rs` from matching
+/// `regions/cmp_pointlist.rs`. A C name is looked up directly in the pinned
+/// source directory.
+pub fn resolve_source(root: &std::path::Path, file: &str) -> Resolution {
+    use std::path::PathBuf;
+    if !file.ends_with(".rs") {
+        let path = root.join("reference/starlink-ast/src").join(file);
+        return if path.is_file() {
+            Resolution::Found(path)
+        } else {
+            Resolution::Missing
+        };
+    }
+    let wanted: Vec<&str> = file.split('/').filter(|s| !s.is_empty()).collect();
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut stack = vec![root.join("crates/starlink-ast/src")];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let parts: Vec<&str> = path
+                .components()
+                .filter_map(|c| c.as_os_str().to_str())
+                .collect();
+            if parts.len() >= wanted.len() && parts[parts.len() - wanted.len()..] == wanted[..] {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    match found.len() {
+        0 => Resolution::Missing,
+        1 => Resolution::Found(found.remove(0)),
+        _ => Resolution::Ambiguous(found),
+    }
+}
+
+/// Every `fn` in `src` declared inside an `impl <Trait> for <Type>` block or a
+/// `trait <Trait>` definition.
+///
+/// These are the port's equivalent of C's vtab slots: the methods a generic
+/// driver reaches per class. A base class's own module declares them in the
+/// trait rather than in an implementation of it, and a default method there is
+/// dispatched per class exactly as an implemented one is.
+pub fn trait_method_names(src: &str) -> Vec<String> {
+    let headers = block_headers(src);
+    rust_items(src)
+        .into_iter()
+        .filter(|(_, _, last)| {
+            headers
+                .get(last - 1)
+                .and_then(Option::as_ref)
+                .is_some_and(|header| declares_trait_methods(header))
+        })
+        .map(|(name, _, _)| name)
+        .collect()
+}
+
+/// A Rust source's lines and items, parsed once for the call-graph search.
+struct Parsed {
+    /// Each line with comments and literal bodies stripped.
+    code: Vec<String>,
+    items: Vec<(String, usize, usize)>,
+}
+
+impl Parsed {
+    fn new(src: &str) -> Self {
+        Parsed {
+            code: code_lines(src),
+            items: rust_items(src),
+        }
+    }
+}
+
+/// The names `item` calls, as identifiers that appear before a `(` in its body.
+///
+/// Over-collecting is harmless here — a name that calls nothing contributes
+/// nothing to the reachable set — so this looks for the shape of a call rather
+/// than resolving one.
+fn called_names(src: &Parsed, item: &str) -> Vec<String> {
+    const KEYWORDS: &[&str] = &[
+        "if", "while", "for", "match", "return", "fn", "let", "as", "in", "else", "loop", "move",
+    ];
+    let Some((_, first, last)) = src.items.iter().find(|(name, _, _)| name == item) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for code in &src.code[first - 1..*last] {
+        let chars: Vec<char> = code.chars().collect();
+        for (i, c) in chars.iter().enumerate() {
+            if *c != '(' {
+                continue;
+            }
+            let mut start = i;
+            while start > 0 && is_ident(chars[start - 1]) {
+                start -= 1;
+            }
+            let name: String = chars[start..i].iter().collect();
+            if !name.is_empty()
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+                && !KEYWORDS.contains(&name.as_str())
+            {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
+/// Whether `item` is a trait method of the class, or code such a method owns.
+///
+/// A class's per-class algorithm does not always sit in the trait method
+/// itself: the `MapMerge` bodies live in `mappings/simplify.rs` and the trait
+/// method calls one. What the audit needs to know is that the per-class seam
+/// exists and the code hangs off it, so this follows calls out of the class's
+/// trait methods, through `class_src` and `cited_src`, and reports whether they
+/// reach `item`.
+pub fn reached_from_trait_method(class_src: &str, cited_src: &str, item: &str) -> bool {
+    use std::collections::BTreeSet;
+    let parsed = [Parsed::new(class_src), Parsed::new(cited_src)];
+    let mut frontier = trait_method_names(class_src);
+    let mut seen: BTreeSet<String> = frontier.iter().cloned().collect();
+    // Deep enough for the port's longest chain: the trait method calls the
+    // class's merge body, which calls a pattern matcher, which calls an
+    // extractor.
+    for _ in 0..4 {
+        if seen.contains(item) {
+            return true;
+        }
+        let mut next = Vec::new();
+        for name in frontier.drain(..) {
+            for src in &parsed {
+                for callee in called_names(src, &name) {
+                    if seen.insert(callee.clone()) {
+                        next.push(callee);
+                    }
+                }
+            }
+        }
+        frontier = next;
+        if frontier.is_empty() {
+            break;
+        }
+    }
+    seen.contains(item)
+}
+
 #[cfg(test)]
 mod tests {
     /// A class whose trait method delegates its algorithm to a free function in
@@ -1071,174 +1241,4 @@ trait T {
         assert_eq!(c.item.as_deref(), Some("simplified"));
         assert!(parse_citation("prose with no citation").is_none());
     }
-}
-
-/// What a citation's file name designates in the tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Resolution {
-    /// Exactly one file matches.
-    Found(std::path::PathBuf),
-    /// No file matches. For a C citation this means the submodule is absent.
-    Missing,
-    /// More than one file matches, so the citation designates nothing until it
-    /// is qualified with enough leading path components to single one out.
-    Ambiguous(Vec<std::path::PathBuf>),
-}
-
-/// Resolve a citation's file name against the tree.
-///
-/// A Rust name is matched by whole path components against `starlink-ast`'s source,
-/// so `simplify.rs` matches both `units/simplify.rs` and `mappings/simplify.rs`
-/// and is reported ambiguous, while `mappings/simplify.rs` matches one.
-/// Matching whole components keeps `pointlist.rs` from matching
-/// `regions/cmp_pointlist.rs`. A C name is looked up directly in the pinned
-/// source directory.
-pub fn resolve_source(root: &std::path::Path, file: &str) -> Resolution {
-    use std::path::PathBuf;
-    if !file.ends_with(".rs") {
-        let path = root.join("reference/starlink-ast/src").join(file);
-        return if path.is_file() {
-            Resolution::Found(path)
-        } else {
-            Resolution::Missing
-        };
-    }
-    let wanted: Vec<&str> = file.split('/').filter(|s| !s.is_empty()).collect();
-    let mut found: Vec<PathBuf> = Vec::new();
-    let mut stack = vec![root.join("crates/starlink-ast/src")];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            let parts: Vec<&str> = path
-                .components()
-                .filter_map(|c| c.as_os_str().to_str())
-                .collect();
-            if parts.len() >= wanted.len() && parts[parts.len() - wanted.len()..] == wanted[..] {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    match found.len() {
-        0 => Resolution::Missing,
-        1 => Resolution::Found(found.remove(0)),
-        _ => Resolution::Ambiguous(found),
-    }
-}
-
-/// Every `fn` in `src` declared inside an `impl <Trait> for <Type>` block or a
-/// `trait <Trait>` definition.
-///
-/// These are the port's equivalent of C's vtab slots: the methods a generic
-/// driver reaches per class. A base class's own module declares them in the
-/// trait rather than in an implementation of it, and a default method there is
-/// dispatched per class exactly as an implemented one is.
-pub fn trait_method_names(src: &str) -> Vec<String> {
-    let headers = block_headers(src);
-    rust_items(src)
-        .into_iter()
-        .filter(|(_, _, last)| {
-            headers
-                .get(last - 1)
-                .and_then(Option::as_ref)
-                .is_some_and(|header| declares_trait_methods(header))
-        })
-        .map(|(name, _, _)| name)
-        .collect()
-}
-
-/// A Rust source's lines and items, parsed once for the call-graph search.
-struct Parsed {
-    /// Each line with comments and literal bodies stripped.
-    code: Vec<String>,
-    items: Vec<(String, usize, usize)>,
-}
-
-impl Parsed {
-    fn new(src: &str) -> Self {
-        Parsed {
-            code: code_lines(src),
-            items: rust_items(src),
-        }
-    }
-}
-
-/// The names `item` calls, as identifiers that appear before a `(` in its body.
-///
-/// Over-collecting is harmless here — a name that calls nothing contributes
-/// nothing to the reachable set — so this looks for the shape of a call rather
-/// than resolving one.
-fn called_names(src: &Parsed, item: &str) -> Vec<String> {
-    const KEYWORDS: &[&str] = &[
-        "if", "while", "for", "match", "return", "fn", "let", "as", "in", "else", "loop", "move",
-    ];
-    let Some((_, first, last)) = src.items.iter().find(|(name, _, _)| name == item) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for code in &src.code[first - 1..*last] {
-        let chars: Vec<char> = code.chars().collect();
-        for (i, c) in chars.iter().enumerate() {
-            if *c != '(' {
-                continue;
-            }
-            let mut start = i;
-            while start > 0 && is_ident(chars[start - 1]) {
-                start -= 1;
-            }
-            let name: String = chars[start..i].iter().collect();
-            if !name.is_empty()
-                && !name.starts_with(|c: char| c.is_ascii_digit())
-                && !KEYWORDS.contains(&name.as_str())
-            {
-                out.push(name);
-            }
-        }
-    }
-    out
-}
-
-/// Whether `item` is a trait method of the class, or code such a method owns.
-///
-/// A class's per-class algorithm does not always sit in the trait method
-/// itself: the `MapMerge` bodies live in `mappings/simplify.rs` and the trait
-/// method calls one. What the audit needs to know is that the per-class seam
-/// exists and the code hangs off it, so this follows calls out of the class's
-/// trait methods, through `class_src` and `cited_src`, and reports whether they
-/// reach `item`.
-pub fn reached_from_trait_method(class_src: &str, cited_src: &str, item: &str) -> bool {
-    use std::collections::BTreeSet;
-    let parsed = [Parsed::new(class_src), Parsed::new(cited_src)];
-    let mut frontier = trait_method_names(class_src);
-    let mut seen: BTreeSet<String> = frontier.iter().cloned().collect();
-    // Deep enough for the port's longest chain: the trait method calls the
-    // class's merge body, which calls a pattern matcher, which calls an
-    // extractor.
-    for _ in 0..4 {
-        if seen.contains(item) {
-            return true;
-        }
-        let mut next = Vec::new();
-        for name in frontier.drain(..) {
-            for src in &parsed {
-                for callee in called_names(src, &name) {
-                    if seen.insert(callee.clone()) {
-                        next.push(callee);
-                    }
-                }
-            }
-        }
-        frontier = next;
-        if frontier.is_empty() {
-            break;
-        }
-    }
-    seen.contains(item)
 }

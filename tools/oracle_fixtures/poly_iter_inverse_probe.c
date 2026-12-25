@@ -4,7 +4,7 @@
 /* poly_iter_inverse_probe -- capture the iterative inverse of PolyMaps that
  * have no inverse coefficients (polymap.c Transform with IterInverse set):
  * the initial guess from the linear truncation (LinearGuess), Newton-Raphson
- * steps solved by palDmat, and convergence when |dx|^2 <= tol^2 |x|^2.
+ * steps solved by astMtrSolveVec, and convergence when |dx|^2 <= tol^2 |x|^2.
  * Outputs are compared bit for bit.
  *
  * Prints Rust source for crates/starlink-ast/tests/poly_iter_inverse_oracle/cases.rs:
@@ -91,7 +91,7 @@ int main( void ) {
    double o3[] = { 1.0, -2.0, 3.5, 0.0, AST__BAD,
                    0.5, 4.0, -1.5, 0.0, 2.0 };
 
-   /* A 3-D map, solved by palDmat with pivoting. */
+   /* A 3-D map, solved with pivoting. */
    double c4[] = { 0.1, 1, 0, 1, 0,  1.0, 1, 0, 0, 1,  0.001, 1, 2, 0, 0,
                    1.0, 2, 1, 0, 0,  0.2, 2, 0, 0, 1,  0.002, 2, 0, 2, 1,
                    0.3, 3, 1, 0, 0,  1.0, 3, 0, 1, 0,  0.003, 3, 1, 1, 1 };

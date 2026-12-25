@@ -308,6 +308,50 @@ GAttr STYLE=1.0000 prim=LINE
         values: &["0.00072722052166430398", "0.00029088820866572158", "-1.7976931348623157e+308", "-1.7976931348623157e+308", "-3.0056024160385681", "0.21351194516063965", "left", "bottom", "-1.7976931348623157e+308", "-1.7976931348623157e+308", "0", "0", "0", "0", "0", "0", "5", "4", "1", "1", "0", "0", "1", "exterior", "1"],
     },
     GridValues {
+        name: "hpxsky-gal",
+        log: r##"GScales alpha=200.000 beta=200.000
+"##,
+        svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
+<rect width="100%" height="100%" fill="black"/>
+</svg>
+"##),
+        values: &["0.78539816339744828", "0.52359877559829882", "-1.7976931348623157e+308", "-1.7976931348623157e+308", "-3.1415926535897931", "-1.5707963267948966", "bottom", "left", "-1.7976931348623157e+308", "-1.7976931348623157e+308", "0", "0", "0", "0", "0", "0", "3", "6", "1", "1", "0", "0", "1", "exterior", "1"],
+    },
+    GridValues {
+        name: "hpxsky-fk5",
+        log: r##"GScales alpha=200.000 beta=200.000
+"##,
+        svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
+<rect width="100%" height="100%" fill="black"/>
+</svg>
+"##),
+        values: &["0.52359877559829882", "0.52359877559829882", "-1.7976931348623157e+308", "-1.7976931348623157e+308", "0", "-1.5707963267948966", "left", "bottom", "0", "0", "0", "0", "0", "0", "0", "0", "4", "6", "0", "0", "0", "0", "1", "interior", "0"],
+    },
+    GridValues {
+        name: "chipass-fk5",
+        log: r##"GScales alpha=200.000 beta=200.000
+"##,
+        svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
+<rect width="100%" height="100%" fill="black"/>
+</svg>
+"##),
+        values: &["0.78539816339744828", "0.52359877559829882", "-1.7976931348623157e+308", "-1.7976931348623157e+308", "0", "-1.5707963267948966", "left", "bottom", "0", "0", "0", "0", "0", "0", "0", "0", "6", "6", "0", "0", "0", "0", "1", "interior", "0"],
+    },
+    GridValues {
+        name: "aitsky-fk5",
+        log: r##"GScales alpha=200.000 beta=200.000
+"##,
+        svg: Svg::Text(r##"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="540" viewBox="0 0 720 540">
+<rect width="100%" height="100%" fill="black"/>
+</svg>
+"##),
+        values: &["0.78539816339744828", "0.52359877559829882", "-1.7976931348623157e+308", "-1.7976931348623157e+308", "0", "-1.5707963267948966", "left", "bottom", "0", "0", "0", "0", "0", "0", "0", "0", "6", "6", "0", "0", "0", "0", "1", "interior", "0"],
+    },
+    GridValues {
         name: "timeplot_month_end",
         log: r##"GAttr SIZE=0.9000 prim=LINE
 GScales alpha=200.000 beta=200.000

@@ -398,9 +398,9 @@ pub const CASES: &[Case] = &[
     Case {
         name: "spline",
         forward: false,
-        out: &[&[-1099.9999999999998, -1099.9999999999998, 1099.9999999999998, BAD], &[1099.9999999999998, -1099.9999999999998, -1099.9999999999998, BAD]],
+        out: &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]],
         simplified_class: "SplineMap",
-        simplified_out: &[&[-1099.9999999999998, -1099.9999999999998, 1099.9999999999998, BAD], &[1099.9999999999998, -1099.9999999999998, -1099.9999999999998, BAD]],
+        simplified_out: &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]],
     },
     Case {
         name: "unitnorm_4_inf_centre",
@@ -433,17 +433,17 @@ pub const CASES: &[Case] = &[
 ];
 
 /// The SplineMap's inverse of each point alone.
-pub const SPLINE_INVERSE_ALONE: &[&[f64]] = &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, BAD], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, BAD]];
+pub const SPLINE_INVERSE_ALONE: &[&[f64]] = &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]];
 
 /// The SplineMap's inverse of the points together.
-pub const SPLINE_INVERSE_TOGETHER: &[&[f64]] = &[&[-1099.9999999999998, -1099.9999999999998, 1099.9999999999998, BAD], &[1099.9999999999998, -1099.9999999999998, -1099.9999999999998, BAD]];
+pub const SPLINE_INVERSE_TOGETHER: &[&[f64]] = &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]];
 
 /// astTranGrid of the ShiftMap over [1, 2] x [1, 3].
 pub const SHIFT_INF_GRID: &[&[f64]] = &[&[f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY], &[2.0, 2.0, 3.0, 3.0, 4.0, 4.0]];
 
 /// astQuadApprox of the ShiftMap over [0, 2] x [0, 3]: its
 /// coefficients, RMS residual and whether it was fitted.
-pub const SHIFT_INF_QUAD: (&[f64], f64, bool) = (&[BAD, BAD, BAD, BAD, BAD, BAD, 0.9999999999999987, -4.662936703425662e-15, 1.000000000000002, -2.960594732333749e-16, 2.6645352591003777e-15, -3.9474596431116744e-16], 0.0, true);
+pub const SHIFT_INF_QUAD: (&[f64], f64, bool) = (&[BAD, BAD, BAD, BAD, BAD, BAD, 1.0000000000000004, -1.184237892933505e-15, 0.9999999999999992, 0.0, 5.921189464667525e-16, 2.631639762074443e-16], 0.0, true);
 
 /// astMapBox of a TAN WcsMap over [-1, 1] x [-1, 1]: the lower and
 /// upper bound of each output.

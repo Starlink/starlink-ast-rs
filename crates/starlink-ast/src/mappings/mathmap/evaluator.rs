@@ -8,6 +8,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::constants::BAD_VALUE;
+use crate::math::{frexp, ldexp};
 
 use super::opcode::{CompiledExpr, Opcode};
 use super::rng::MathMapRng;
@@ -1156,51 +1157,4 @@ fn bit_oper(x1: f64, x2: f64, op: impl Fn(u64, u64) -> u64) -> f64 {
         result -= 2.0;
     }
     ldexp(result, expon)
-}
-
-/// Split `x` into a fraction of magnitude in [0.5, 1) with the sign of `x` and a power of two, as C's `frexp` does.
-/// Zero, infinities and NaN are returned unchanged with a power of zero.
-fn frexp(x: f64) -> (f64, i32) {
-    let bits = x.to_bits();
-    let biased = ((bits >> 52) & 0x7ff) as i32;
-    if biased == 0 {
-        if x == 0.0 {
-            return (x, 0);
-        }
-        // A subnormal: scale it into the normal range by 2**64 first.
-        let (frac, expon) = frexp(x * f64::from_bits(0x43f0_0000_0000_0000));
-        return (frac, expon - 64);
-    }
-    if biased == 0x7ff {
-        return (x, 0);
-    }
-    let frac_bits = (bits & 0x800f_ffff_ffff_ffff) | (0x3fe_u64 << 52);
-    (f64::from_bits(frac_bits), biased - 0x3fe)
-}
-
-/// `x` times 2 to the power `n`, rounded once, as C's `ldexp` does.
-/// The result overflows to infinity, or underflows through the subnormals to zero, only where the exact product does.
-fn ldexp(x: f64, mut n: i32) -> f64 {
-    let two_1023 = f64::from_bits(0x7fe0_0000_0000_0000);
-    // 2**-1022 * 2**53: a step down that keeps 53 bits clear of the subnormal range, so that only the final multiplication rounds.
-    let two_m969 = f64::from_bits(0x0010_0000_0000_0000) * f64::from_bits(0x4340_0000_0000_0000);
-    let mut y = x;
-    if n > 1023 {
-        y *= two_1023;
-        n -= 1023;
-        if n > 1023 {
-            y *= two_1023;
-            n -= 1023;
-            n = n.min(1023);
-        }
-    } else if n < -1022 {
-        y *= two_m969;
-        n += 1022 - 53;
-        if n < -1022 {
-            y *= two_m969;
-            n += 1022 - 53;
-            n = n.max(-1022);
-        }
-    }
-    y * f64::from_bits(((0x3ff + n) as u64) << 52)
 }

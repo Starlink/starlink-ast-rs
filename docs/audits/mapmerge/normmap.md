@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/normmap.c
 Rust: crates/starlink-ast/src/mappings/normmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 68ece4ad
+Citations: verified against pin c0962e3d
 Extension points: classified
 
 Uncited C steps:
@@ -72,7 +72,7 @@ yields a NormMap. `cap_normmap_cmpframe` is what holds the order: its CmpFrame
 reduces, so C rebuilds rather than reaching row 6.
 
 Row 5 needs a Frame-level `astSimplify`, which C has because `Simplify` is a
-Mapping slot every Frame inherits (`mapping.c:16983 (fn Simplify)`) and `CmpFrame`
+Mapping slot every Frame inherits (`mapping.c:17020 (fn Simplify)`) and `CmpFrame`
 (`cmpframe.c:9259 (fn Simplify)`), `FrameSet` and every Region override. `Frame::simplify_frame`
 (`frames/mod.rs:740 (fn simplify_frame)`) is the port of that slot, and `None` is what C signals by
 handing back the pointer it was given, which is the `smap != map->frame` test at

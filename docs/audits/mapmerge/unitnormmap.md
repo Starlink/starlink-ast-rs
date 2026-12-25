@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/unitnormmap.c
 Rust: crates/starlink-ast/src/mappings/unitnormmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 68ece4ad
+Citations: verified against pin c0962e3d
 Extension points: classified
 
 Uncited C steps:
@@ -98,7 +98,7 @@ Every rule above needs a neighbor: an adjacent ShiftMap or unit-scale WinMap to
 absorb, or an opposite-direction UnitNormMap to cancel against.
 `unitnormmap.c` has no `Simplify` vtab slot, so a UnitNormMap on its own is
 returned unchanged, and the base `Simplify` reaches this `MapMerge` by nominating
-it in a list of one (`mapping.c:17001-17013 (fn Simplify)`). The port matches that by
+it in a list of one (`mapping.c:17038-17050 (fn Simplify)`). The port matches that by
 implementing `map_merge` and leaving `Mapping::simplified` at its default, so a
 lone UnitNormMap can never be stamped as simplified in isolation.
 

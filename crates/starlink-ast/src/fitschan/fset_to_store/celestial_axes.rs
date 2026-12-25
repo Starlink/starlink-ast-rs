@@ -33,14 +33,15 @@ use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
 use crate::error::AstResult;
 use crate::fitschan::fits_store::FitsStore;
+pub(super) use crate::fitschan::fits_store::zero_ang as zero_angle;
 use crate::frames::{Frame, FrameRef, FrameSet, SkyFrame};
 use crate::mappings::{
     CmpMap, Composition, DynMapping, Mapping, MatrixMap, PermMap, ShiftMap, UnitMap, WcsMap,
 };
 use crate::wcslib::WcsProjection;
 
-use super::fiducial::{get_fiducial_nsc, get_fiducial_wcs};
-use super::map_tab::{TABEXTNAME, fits_order_perm, is_map_tab_2d, set_extver, with_table};
+use super::fiducial::{get_fiducial_ppc, get_fiducial_wcs};
+use super::map_tab::{TABEXTNAME, is_map_tab_2d, set_extver, with_table};
 use super::sky_pole::sky_pole;
 use super::sky_sys::sky_sys;
 use super::world_axes::world_axes;
@@ -204,8 +205,7 @@ fn celestial_tab(
         store.pv[fits_ilat][4] = Some(f64::from(axes.second.interp));
 
         // The look-ups beside a UnitMap for the other axes, with their
-        // inputs and outputs permuted from WCS Frame order, then a PermMap
-        // into FITS axis order.
+        // inputs and outputs permuted from WCS Frame order.
         let tmap2: DynMapping = if nwcs > 2 {
             Box::new(CmpMap::new(
                 tmap0,
@@ -226,12 +226,7 @@ fn celestial_tab(
         let mut pm_inv = pm.clone();
         pm_inv.invert();
         let tmap3 = CmpMap::new(Box::new(pm), tmap2, Composition::Series)?;
-        let tmap2 = CmpMap::new(Box::new(tmap3), Box::new(pm_inv), Composition::Series)?;
-        let ret = CmpMap::new(
-            Box::new(tmap2),
-            Box::new(fits_order_perm(args.wperm)?),
-            Composition::Series,
-        )?;
+        let ret = CmpMap::new(Box::new(tmap3), Box::new(pm_inv), Composition::Series)?;
         Ok(Some(ret))
     })?;
     match ret {
@@ -390,12 +385,14 @@ pub(crate) fn celestial_axes(mut args: CelestialAxesArgs<'_>) -> AstResult<DynMa
     // by inverting the WcsMap on the native fiducial.
     let mut ppcfid = vec![0.0_f64; nwcs];
     if !tpn && wcsmap_full.stored_pv(axlon_1, 0).unwrap_or(0.0) != 0.0 {
-        if let Some((x0, y0)) = compute_fiducial_ppc(wcsmap)? {
-            // x0/y0 are radians at the native lon/lat axes — convert
-            // to degrees for IWC and place at ilon/ilat positions in
-            // the nwcs-wide vector.
-            ppcfid[ilon] = DR2D * x0;
-            ppcfid[ilat] = DR2D * y0;
+        // x0/y0 are radians at the native lon/lat axes — convert to
+        // degrees for IWC and place at ilon/ilat positions in the
+        // nwcs-wide vector. A bad one is no shift.
+        let (x0, y0) = get_fiducial_ppc(wcsmap)?;
+        for (axis, value) in [(ilon, x0), (ilat, y0)] {
+            if value != BAD_VALUE {
+                ppcfid[axis] = DR2D * value;
+            }
         }
     }
 
@@ -496,11 +493,6 @@ pub(crate) fn celestial_axes(mut args: CelestialAxesArgs<'_>) -> AstResult<DynMa
 
     // Step 9: simplify and return. Mirrors C:5591-5595.
     ret.simplify()
-}
-
-/// C `ZEROANG(aa) (fabs(aa) < 1.0E-9)` from fitschan.c:1392.
-fn zero_angle(v: f64) -> bool {
-    v.abs() < 1.0e-9
 }
 
 /// Decompose the pixel->WCS Mapping `map` into `(map1, map2, map3)` in
@@ -857,40 +849,6 @@ fn compose_series(mut parts: Vec<DynMapping>) -> AstResult<DynMapping> {
     Ok(acc)
 }
 
-/// Compute the projection-plane-coordinate fiducial offset (radians).
-/// Mirrors `fitschan.c::GetFiducialPPC` — invert the WcsMap on the
-/// native fiducial.
-fn compute_fiducial_ppc(wcsmap: &WcsMap) -> AstResult<Option<(f64, f64)>> {
-    let (phi, theta) = get_fiducial_nsc(wcsmap);
-    if !phi.is_finite() || !theta.is_finite() {
-        return Ok(None);
-    }
-    let naxin = wcsmap.nin();
-    if naxin == 0 {
-        return Ok(None);
-    }
-    let mut input = vec![0.0_f64; naxin];
-    let axlon = wcsmap.lonax_0based();
-    let axlat = wcsmap.latax_0based();
-    if axlon >= naxin || axlat >= naxin {
-        return Ok(None);
-    }
-    input[axlon] = phi;
-    input[axlat] = theta;
-    let pts = PointSet::from_rows([input]);
-    // Inverse direction: native → PPC.
-    let out = wcsmap.transform(&pts, false)?;
-    let row = out.point(0);
-    if axlon >= row.len() || axlat >= row.len() {
-        return Ok(None);
-    }
-    let (x, y) = (row[axlon], row[axlat]);
-    if !x.is_finite() || !y.is_finite() {
-        return Ok(None);
-    }
-    Ok(Some((x, y)))
-}
-
 /// Build the WCS→IWC mapping for the celestial pair. We construct
 /// IWC→WCS first (matching the C source), then invert.
 ///
@@ -979,25 +937,29 @@ fn build_wcs_to_iwc(
     // one and leaves a residual projection round-trip whose ~1e-15 FP
     // noise breaks the degenerate-axis FitLine linearity test in
     // MakeIntWorld (see degen1 wcsconv fixture).
-    // `map2b` is a clone of the full N-axis WcsMap, inverted so its
-    // forward direction is PPC → native spherical. C also clears the
-    // longitude axis's PVi_3 / PVi_4 (LONPOLE / LATPOLE encoded as
-    // projection parameters) for non-TPN projections so that WcsNative
-    // reads those pole angles from the FitsStore instead
-    // (fitschan.c:5286-5290). We do not clear them here: the
-    // native→celestial rotation built above already receives the
-    // store's LONPOLE / LATPOLE as explicit arguments, so the pole is
-    // already correct; and keeping `map2b`'s PVs byte-identical to the
-    // pixel→WCS WcsMap is exactly what lets the simplifier cancel the
-    // deproject/reproject round-trip (clearing them would make the two
-    // WcsMaps unequal and block the merge).
     //
-    // `map2b` is used in the same orientation as C's `astCopy(map2)`
-    // (fitschan.c:5286-5317): C composes `astCmpMap(map2b, WcsNative)`
-    // without inverting map2b. The whole IWC→WCS chain is inverted at
-    // the end to yield WCS→IWC, which flips map2b into the opposite
-    // direction from the (inverted) pixel→WCS WcsMap, so the two cancel.
-    let map2b = src_wcsmap.clone();
+    // C clears PVi_3 and PVi_4 of the longitude axis on `map2b`, unless the
+    // projection is TPN, and `WcsNative` then sets each again from the
+    // LONPOLE or LATPOLE in the FitsStore, if there is one. `SkyPole`
+    // stores none when the value is the default, so the parameters of
+    // `map2b` can differ from those of the pixel→WCS WcsMap, and the two
+    // are then left as they are.
+    //
+    // `map2b` is used in the same orientation as C's `astCopy(map2)`:
+    // C composes `astCmpMap(map2b, WcsNative)` without inverting map2b.
+    // The whole IWC→WCS chain is inverted at the end to yield WCS→IWC,
+    // which flips map2b into the opposite direction from the (inverted)
+    // pixel→WCS WcsMap, so the two cancel.
+    let mut map2b = src_wcsmap.clone();
+    if map2b.projection() != WcsProjection::Tpn {
+        let lon = map2b.lonax();
+        for (m, value) in [(3, store_lonpole), (4, store_latpole)] {
+            map2b.clear_pv(lon, m)?;
+            if let Some(value) = value {
+                map2b.set_pv(lon, m, value)?;
+            }
+        }
+    }
 
     // Embed the 2-axis native→celestial rotation into the N-axis frame.
     // Mirrors C `WcsNative` (fitschan.c:38463-38506): add a UnitMap in
@@ -1005,14 +967,26 @@ fn build_wcs_to_iwc(
     // between a PermMap and its inverse so the celestial pair sits at
     // (axlon, axlat). The rotation built above always has lon/lat at
     // its leading axes 0/1.
-    let wcs_native: DynMapping = embed_native_rotation(wcs_native_rot, nwcs, axlon, axlat)?;
+    let mut nwcsmap = map2b.nin();
+    let wcs_native: DynMapping = embed_native_rotation(wcs_native_rot, nwcsmap, axlon, axlat)?;
 
     // tmap3 = map2b ∘ WcsNative (PPC → WCS). Mirrors fitschan.c:5317.
-    let cel_nd: DynMapping = Box::new(CmpMap::new(
+    let mut cel_nd: DynMapping = Box::new(CmpMap::new(
         Box::new(map2b),
         wcs_native,
         Composition::Series,
     )?);
+
+    // The WcsMap may have fewer axes than the WCS Frame, if the others are
+    // given constant values. Pass the extra WCS axes unchanged.
+    if nwcsmap < nwcs {
+        cel_nd = Box::new(CmpMap::new(
+            cel_nd,
+            Box::new(UnitMap::new(nwcs - nwcsmap)?),
+            Composition::Parallel,
+        )?);
+        nwcsmap = nwcs;
+    }
 
     // The pixel→WCS Mapping may include a PermMap that places the
     // celestial pair at WCS-Frame axes (ilon, ilat) which differ from
@@ -1024,9 +998,11 @@ fn build_wcs_to_iwc(
     // but the surrounding `shift`/`scale` operate on (ilon, ilat).
     // When they differ, sandwich `cel_nd` between a PermMap (mapping
     // ilon→axlon, ilat→axlat) and its inverse so its celestial input /
-    // output axes line up with (ilon, ilat). Mirrors fitschan.c:5333-5383
+    // output axes line up with (ilon, ilat). The same PermMap selects the
+    // axes to use if the WcsMap has more than the WCS Frame. Mirrors
+    // fitschan.c:5333-5383
     // (`if( nwcsmap != nwcs || ilon != axlon || ilat != axlat )`).
-    let cel_nd: DynMapping = if ilon != axlon || ilat != axlat {
+    let cel_nd: DynMapping = if nwcsmap != nwcs || ilon != axlon || ilat != axlat {
         // inperm[i] = WcsMap-side axis fed from WCS-Frame axis i
         // (C inperm, fitschan.c:5344-5356; 0-based, PermMap entries
         // are 1-based so we add 1 below).
@@ -1045,7 +1021,7 @@ fn build_wcs_to_iwc(
         }
         // outperm[j] = WCS-Frame axis fed from WcsMap-side output j
         // (C outperm, fitschan.c:5359-5366).
-        let mut outperm = vec![-1_i64; nwcs];
+        let mut outperm = vec![-1_i64; nwcsmap];
         outperm[axlon] = ilon as i64;
         outperm[axlat] = ilat as i64;
         let mut jax = 0_usize;

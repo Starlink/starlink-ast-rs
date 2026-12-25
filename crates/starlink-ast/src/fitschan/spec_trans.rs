@@ -25,6 +25,12 @@ use super::fits_match::match_keyword;
 use super::warning::{Warning, Warnings};
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::mtr_solve::mtr_solve_vec;
+
+/// Degrees to radians.
+const DD2R: f64 = std::f64::consts::PI / 180.0;
+/// Radians to degrees.
+const DR2D: f64 = 180.0 / std::f64::consts::PI;
 
 /// The FitsChan attributes the translations depend on.
 #[derive(Clone, Copy, Debug)]
@@ -172,9 +178,27 @@ pub(crate) fn spec_trans_inplace(
     // when MJD-OBS is absent. Primary plane only; no encoding gate.
     translate_date_obs(cards);
 
-    // Translation 11 (fitschan.c:31811-31904): AIPS NCP/GLS
-    // projections. Per-version letter; no encoding gate.
-    translate_ncp_gls(cards);
+    // Translation 23: things specific to the CLASS encoding. Primary plane
+    // only. An axis that has no projection code is given the GLS projection,
+    // which translation 11 then translates if both axes now have it.
+    let mut primary_prj = projection_code(cards, ' ');
+    if encoding == Encoding::FitsClass {
+        translate_class(cards, &mut warnings.entry)?;
+        if let Some((axlon, axlat)) = celestial_axes(cards, ' ') {
+            let code = |ax: usize| {
+                cards
+                    .get_string(&format!("CTYPE{ax}"))
+                    .and_then(|c| c.get(4..8).map(str::to_string))
+            };
+            if code(axlon) == code(axlat) {
+                primary_prj = projection_code(cards, ' ');
+            }
+        }
+    }
+
+    // Translation 11: AIPS NCP/GLS projections. Per-version letter; no
+    // encoding gate.
+    translate_ncp_gls(cards, &src, primary_prj)?;
 
     // Translation 12 (fitschan.c:31211-31261): early paper-III
     // spectral CTYPE algorithm codes. Per-version letter, no
@@ -224,15 +248,13 @@ pub(crate) fn spec_trans_inplace(
     // encoding gate.
     translate_iraf_tnx(cards, &mut warnings.end);
 
-    // Translation 19 (fitschan.c:31670-31700): MSX CAR projection.
-    // Some MSX images have CAR projections whose CRPIX puts the
-    // valid native longitude range entirely outside the image; C
-    // shifts CRPIX1 by ±360°/CDELT1 to bring it back in range.
-    // Suppressed when CarLin is set, because a linear CAR reading has no
-    // restricted native longitude range to bring the array into.
-    // Per-version letter, no encoding gate.
+    // Translation 19: a CAR projection whose reference point is so far
+    // outside the image that the image is outside the range of native
+    // longitude for which the projection is defined. Suppressed when CarLin
+    // is set, because a linear CAR reading has no such range.
+    // Primary plane only, no encoding gate.
     if !attrs.car_lin {
-        translate_msx_car(cards)?;
+        shift_car(cards)?;
     }
 
     // Translation 20 (fitschan.c:31702-31743): RESTFREQ → RESTFRQ
@@ -249,14 +271,6 @@ pub(crate) fn spec_trans_inplace(
     // canonicalization: "Hz", "Angstrom", "km/s", "m/s" → canonical
     // case. Per-version letter, no encoding gate.
     translate_cunit_case(cards);
-
-    // Translation 23 (fitschan.c:31385-31457): CLASS-specific
-    // rewrites. Mirrors the `ClassTrans` helper called inside the
-    // per-version loop; only fires for primary plane + FITS-CLASS
-    // encoding.
-    if encoding == Encoding::FitsClass {
-        translate_class(cards, &mut warnings.entry);
-    }
 
     // Translation 24 (fitschan.c:31815-31839): IRAF mini-WCS
     // keyword strip (WAT*, MWCS*, WSV*, LTM*, LTV*). Outside the
@@ -349,9 +363,34 @@ fn classify_celestial(ctype: &str) -> Option<bool> {
 
 /// Locate the (longitude, latitude) celestial axis pair (1-based)
 /// within version letter `s`. Returns `None` when one or both are
-/// absent. Mirrors the celestial-axis identification at the top of
-/// C `SpecTrans`'s per-version loop (fitschan.c:31169-31189).
+/// absent.
 fn celestial_axes(cards: &CardList, s: char) -> Option<(usize, usize)> {
+    let (axlon, axlat) = lon_lat_axes(cards, s);
+    axlon.zip(axlat)
+}
+
+/// The projection code of version `s`, characters 5 to 8 of the CTYPE value of
+/// whichever celestial axis comes last, in upper case. `None` unless there are
+/// both a longitude axis and a latitude axis.
+fn projection_code(cards: &CardList, s: char) -> Option<String> {
+    let (axlon, axlat) = celestial_axes(cards, s)?;
+    let ctype = cards.get_string(&versioned(&format!("CTYPE{}", axlon.max(axlat)), s))?;
+    ctype.get(4..8).map(str::to_ascii_uppercase)
+}
+
+/// The error for a header that has no value for a keyword it needs.
+fn no_value(key: &str) -> AstError {
+    AstError::new(
+        ErrorCode::Bdfts,
+        format!("astRead(FitsChan): Unable to find a value for FITS keyword \"{key}\"."),
+    )
+}
+
+/// The longitude axis and the latitude axis (1-based) of version `s`, each of
+/// which may be absent. The last axis of each kind is the one given.
+// C: the celestial-axis identification at the top of `SpecTrans`'s
+// per-version loop.
+fn lon_lat_axes(cards: &CardList, s: char) -> (Option<usize>, Option<usize>) {
     let mut axlon = None;
     let mut axlat = None;
     for j in 1..=9 {
@@ -369,7 +408,7 @@ fn celestial_axes(cards: &CardList, s: char) -> Option<(usize, usize)> {
             None => {}
         }
     }
-    axlon.zip(axlat)
+    (axlon, axlat)
 }
 
 // =============================================================
@@ -1228,80 +1267,142 @@ pub(crate) fn concat_wat(cards: &CardList, axis: usize) -> String {
     }
     out
 }
-/// Translation #19 helper: MSX CAR projection longitude wrap.
-///
-/// CAR images that span more than 360° in pixel space need their
-/// CRPIX shifted so the image's mid-pixel longitude lies in
-/// [-180°, 180°]. Mirrors fitschan.c:32073-32101. Primary plane only;
-/// no encoding gate. The caller applies C's `!astGetCarLin( this )` gate.
-fn translate_msx_car(cards: &mut CardList) -> AstResult<()> {
-    let Some((axlon, _axlat)) = celestial_axes(cards, ' ') else {
-        return Ok(());
-    };
-    let Some(ctype_lon) = cards.get_string(&format!("CTYPE{axlon}")) else {
-        return Ok(());
-    };
-    if !projection_suffix(ctype_lon.trim()).is_some_and(|p| p.eq_ignore_ascii_case("CAR")) {
-        return Ok(());
-    }
-    // C `SpecTrans` converts a CD matrix to PC + CDELT (CDELT = row-vector
-    // length, fitschan.c:31460) before this block, so its longitude scale
-    // comes from CDELT even for a CDi_j-only header. The Rust store keeps the
-    // CD matrix directly, so derive the effective longitude CDELT the same way
-    // when the CDELT keyword is absent. C reads it reporting an error if
-    // there is none (fitschan.c:33175).
-    let key = format!("CDELT{axlon}");
-    let Some(cdelti) = cards.get_float(&key).or_else(|| cd_row_cdelt(cards, axlon)) else {
-        return Err(AstError::new(
-            ErrorCode::Bdfts,
-            format!("astRead(FitsChan): Unable to find a value for FITS keyword \"{key}\"."),
-        ));
-    };
-    let Some(crpix_old) = cards.get_float(&format!("CRPIX{axlon}")) else {
-        return Ok(());
-    };
-    if cdelti == 0.0 {
-        return Ok(());
-    }
-    let dim = cards.get_int(&format!("NAXIS{axlon}")).unwrap_or(0) as f64;
-    let offset = 0.5 * (dim + 1.0);
-    // C: dval = offset + DR2D * palDrange(DD2R * (dval - offset) * cdelti) / cdelti.
-    // palDrange wraps to [-π, π]. We use `rem_euclid` then shift.
-    let theta_rad = (crpix_old - offset) * cdelti.to_radians();
-    let wrapped = crate::pal::drange(theta_rad);
-    let crpix_new = offset + wrapped.to_degrees() / cdelti;
-    let comment = cards
-        .find(&format!("CRPIX{axlon}"))
-        .and_then(|c| c.comment.clone())
-        .unwrap_or_default();
-    cards.set_float(&format!("CRPIX{axlon}"), crpix_new, &comment);
-    Ok(())
-}
 
-/// Effective CDELT for a matrix row derived from CD keywords, matching C's
-/// CD→PC/CDELT conversion (fitschan.c:32459-32482): the length of the row
-/// vector, signed by the diagonal element. C converts the rows and columns
-/// up to the highest row index of the `CD<j>_<i>` keywords present
-/// (`astKeyFields`), so this returns `None` when there are none, or none
-/// with a row index as high as `row`, and the caller falls through as it
-/// would for a header with neither CDELT nor CD.
-fn cd_row_cdelt(cards: &CardList, row: usize) -> Option<f64> {
-    let (nmatch, ubnd) = key_fields(cards, "CD%d_%d", 1);
-    let naxis = ubnd[0].max(0) as usize;
-    if nmatch == 0 || row > naxis {
-        return None;
+/// Translation #19 helper: bring an image with a CAR projection into the valid
+/// range of longitude.
+///
+/// The CAR projection is only defined for native longitudes from -180 to +180
+/// degrees, where zero is the native longitude of the reference pixel. If the
+/// center of the image is outside this range, store new CRPIX values that
+/// change the native longitude of every pixel by the same number of complete
+/// turns and leave the values on the other world axes unchanged.
+///
+/// Any pixel axis may contribute to the native longitude, for instance if the
+/// image is rotated or the world axes are in a different order to the pixel
+/// axes, so both the number of turns and the change in CRPIX are found using
+/// the whole of the PCi_j matrix, to which any other form of matrix must already
+/// have been converted. The header is left unchanged if there is no set of
+/// CRPIX values with this effect, which only happens if the matrix is singular.
+///
+/// If the header does not give the size of the image, the reference pixel is
+/// taken to be at its center, unless the image would then be more than 360
+/// degrees across. The reference pixel is then a long way from the image, and
+/// the first pixel is used in place of the center.
+///
+/// Primary axis description only; no encoding gate. The caller tests CarLin.
+// C: ShiftCAR (fitschan.c).
+fn shift_car(cards: &mut CardList) -> AstResult<()> {
+    let Some((lon, lat)) = celestial_axes(cards, ' ') else {
+        return Ok(());
+    };
+    // C takes the projection from the last of the two axes.
+    let is_car = cards
+        .get_string(&format!("CTYPE{}", lon.max(lat)))
+        .is_some_and(|c| {
+            projection_suffix(c.trim()).is_some_and(|p| p.eq_ignore_ascii_case("CAR"))
+        });
+    if !is_car {
+        return Ok(());
     }
-    let mut rowsum2 = 0.0;
-    let mut diag = 1.0;
-    for i in 1..=naxis {
-        if let Some(v) = cards.get_float(&format!("CD{row}_{i}")) {
-            rowsum2 += v * v;
-            if i == row {
-                diag = if v >= 0.0 { 1.0 } else { -1.0 };
+
+    // The highest axis index used by any of the relevant keywords, and zero
+    // based axis indices.
+    let naxis = [("CTYPE%d", 1), ("CRPIX%d", 1), ("PC%d_%d", 2)]
+        .into_iter()
+        .flat_map(|(template, nfld)| key_fields(cards, template, nfld).1)
+        .fold(lon.max(lat), |n, top| {
+            n.max(usize::try_from(top).unwrap_or(0))
+        });
+    let (axlon, axlat) = (lon - 1, lat - 1);
+
+    // The matrix that converts an offset in pixels into an offset on each
+    // world axis. An axis with no CDELT has the default of 1.0, except that
+    // the longitude axis must have one.
+    let mut mat = vec![0.0; naxis * naxis];
+    for i in 0..naxis {
+        let key = format!("CDELT{}", i + 1);
+        let cdelt = match cards.get_float(&key) {
+            Some(v) => v,
+            None if i == axlon => {
+                return Err(no_value(&key));
+            }
+            None => 1.0,
+        };
+        for j in 0..naxis {
+            let unit = if i == j { 1.0 } else { 0.0 };
+            let pc = cards.get_float(&format!("PC{}_{}", i + 1, j + 1));
+            mat[i * naxis + j] = pc.unwrap_or(unit) * cdelt;
+        }
+    }
+
+    // The native longitude at the center of the image. On a pixel axis of
+    // unknown size the reference pixel, which has a native longitude of zero,
+    // is taken to be at the center.
+    let mut x = 0.0;
+    let mut xfirst = 0.0;
+    let mut distant = false;
+    let mut crpix = vec![0.0; naxis];
+    for j in 0..naxis {
+        crpix[j] = cards.get_float(&format!("CRPIX{}", j + 1)).unwrap_or(0.0);
+        let per_pixel = mat[axlon * naxis + j];
+        if let Some(dim) = cards.get_int(&format!("NAXIS{}", j + 1)) {
+            x += per_pixel * (0.5 * (dim as f64 + 1.0) - crpix[j]);
+        } else {
+            // This cannot be right if the reference pixel is before the start
+            // of the image, or would make the image more than 360 degrees
+            // across. Images of the whole sky often have an extra pixel, so
+            // allow for one at each end.
+            xfirst += per_pixel * (0.5 - crpix[j]);
+            let scale = crate::math::hypot(per_pixel, mat[axlat * naxis + j]);
+            if scale != 0.0 && (crpix[j] < 0.5 || scale * (crpix[j] - 1.5) > 180.0) {
+                distant = true;
             }
         }
     }
-    Some(crate::math::sqrt(rowsum2) * diag)
+    if distant {
+        x += xfirst;
+    }
+
+    // The number of complete turns between this and the equivalent value from
+    // -180 to +180.
+    let turns = if x.is_finite() {
+        ((x - DR2D * crate::pal::drange(DD2R * x)) / 360.0 + 0.5).floor()
+    } else {
+        0.0
+    };
+    if turns == 0.0 {
+        return Ok(());
+    }
+
+    // If a pixel axis affects the longitude and no other world axis, all that
+    // is needed is to change the reference pixel on that axis. This can be used
+    // even if some unrelated part of the matrix is singular. If possible, use
+    // the pixel axis with the same index as the longitude axis.
+    let only_lon = |&j: &usize| (0..naxis).all(|i| (mat[i * naxis + j] != 0.0) == (i == axlon));
+    let jlon = (0..naxis).map(|k| (axlon + k) % naxis).find(only_lon);
+    let mut shift = vec![0.0; naxis];
+    if let Some(jlon) = jlon {
+        shift[jlon] = 360.0 * turns / mat[axlon * naxis + jlon];
+    } else {
+        // Otherwise find the change in pixel position equivalent to that number
+        // of turns in longitude and no change on any other world axis.
+        shift[axlon] = 360.0 * turns;
+        if !mtr_solve_vec(naxis, &mut mat, &mut shift) {
+            return Ok(());
+        }
+    }
+
+    for (j, shift) in shift.into_iter().enumerate() {
+        if shift != 0.0 {
+            let key = format!("CRPIX{}", j + 1);
+            let comment = cards
+                .find(&key)
+                .and_then(|c| c.comment.clone())
+                .unwrap_or_default();
+            cards.set_float(&key, crpix[j] + shift, &comment);
+        }
+    }
+    Ok(())
 }
 
 /// Translation #20 helper: RESTFREQ → RESTFRQ with MHz/GHz unit
@@ -1430,128 +1531,106 @@ fn translate_cunit_case(cards: &mut CardList) {
     }
 }
 
+/// The keywords CLASS uses to describe the velocity axis equivalent to the
+/// frequency axis.
+const CLASS_VELOCITY_KEYS: [&str; 8] = [
+    "DELTAV", "VLSR", "VELO-HEL", "VELO-OBS", "VELO-TOP", "VELO-EAR", "VELO-GEO", "VELO-LSR",
+];
+
 /// Translation #23 helper: CLASS-specific rewrites.
 ///
-/// Mirrors fitschan.c::ClassTrans (line 6990-7163):
+///  1. The CRVAL value of the frequency axis, which CLASS stores as an offset
+///     from the rest frequency, is increased by the rest frequency, and SPECSYS
+///     is set to `SOURCE`.
+///  2. A celestial CTYPE with no projection code is given the code `-GLS`,
+///     which translation #11 then translates.
+///  3. SSYSSRC, the rest frame in which the source velocity is specified, is
+///     set from whichever velocity reference keyword is present, and ZSOURCE
+///     from its value and the frequency of the reference channel.
 ///
-///  1. If the spectral axis (the one that is neither lon nor lat) has a
-///     `FREQ` CTYPE, shift its CRVAL by RESTFREQ — CLASS stores the spectral
-///     CRVAL as an offset from the rest frequency — and set SPECSYS to
-///     `SOURCE`. Both live in the same branch, so a header whose spectral axis
-///     index does not resolve to a CTYPE card gets neither.
-///  2. If CTYPE for the celestial pair has an empty projection
-///     suffix, default to `-GLS` (which translation #11 then maps to
-///     `-SFL`). C runs ClassTrans from inside the SpecTrans loop
-///     before the GLS rewrite, so the rewrite chain works.
-///  3. Unconditionally pick a velocity reference from VELO-HEL / VELO-OBS /
-///     VELO-TOP / VELO-EAR / VELO-GEO / VELO-LSR / VLSR and emit SSYSSRC and
-///     ZSOURCE from it. This block runs even when the header has no celestial
-///     axes and step 1 found no spectral CTYPE.
+/// This applies to the primary axis descriptions only. It fails if there is no
+/// rest frequency, or if the axis that goes with a longitude and a latitude
+/// axis is not frequency.
 ///
-/// FitsClass-only; primary plane only.
-fn translate_class(cards: &mut CardList, warnings: &mut Vec<Warning>) {
-    // Axis indices are 0-based here, as in C, and are -1 when the
-    // corresponding axis is absent: C's `SpecTrans` sets `axlon = axlat = -1`
-    // before each coordinate version (fitschan.c:31239-31240) and calls
-    // `ClassTrans` unconditionally for the primary plane (fitschan.c:31855),
-    // so a header with no celestial axes still runs this translation. The
-    // `+ 1` at each keyword lookup mirrors C's `FormatKey( "CTYPE",
-    // axlon + 1, ... )`, which yields an unmatchable `CTYPE0` for an absent
-    // axis and so makes the corresponding block a no-op.
-    let (axlon, axlat) = match celestial_axes(cards, ' ') {
-        Some((lon, lat)) => (lon as i32 - 1, lat as i32 - 1),
-        None => (-1, -1),
-    };
-    // Spectral axis = the one that is neither lon nor lat. Mirrors
-    // fitschan.c:7154-7160; the final `else` is a catch-all, reached both for
-    // the {0,2} celestial pair and for a header with no celestial axes at all.
-    let axspec: i32 = if axlat + axlon == 1 {
-        2
-    } else if axlat + axlon == 3 {
-        0
-    } else {
-        1
-    };
-
-    // Get RESTFREQ. Try the standard then the AIPS-spelling. Every read in this
-    // function goes through C's `GetValue2`, which marks the source card as used
-    // (fitschan.c:18456-18458), so the `_marked` getters are the faithful
-    // analogue: the cards these reads consume are excluded from the output.
-    let restfreq = cards
+/// Every value used, and every other CLASS velocity keyword, is marked as read,
+/// since they describe the same axis. If they were left in the header after it
+/// had been given a new description in another encoding, it would still be
+/// identified as a FITS-CLASS header.
+// C: `ClassTrans`.
+fn translate_class(cards: &mut CardList, warnings: &mut Vec<Warning>) -> AstResult<()> {
+    let Some(restfreq) = cards
         .get_float_marked("RESTFRQ")
-        .or_else(|| cards.get_float_marked("RESTFREQ"));
-    let Some(restfreq) = restfreq else {
-        // C errors out; we silently skip. Downstream readers will
-        // produce a clearer error.
-        return;
+        .or_else(|| cards.get_float_marked("RESTFREQ"))
+    else {
+        return Err(AstError::new(
+            ErrorCode::Bdfts,
+            "astRead(FitsChan): Keyword RESTFREQ not found in CLASS FITS header.",
+        ));
     };
+    let (axlon, axlat) = lon_lat_axes(cards, ' ');
 
-    // Reference-channel frequency, used below to derive the source velocity.
-    //
-    // C declares `crval` without an initializer (fitschan.c:7132) and assigns
-    // it only inside the spectral-CTYPE branch below. When that branch does not
-    // run — no `CTYPE<axspec+1>` card, as for a 1-axis CLASS header whose only
-    // axis lands outside `axspec` — C reads the uninitialized stack slot at
-    // fitschan.c:7248. That is undefined behavior in C, confirmed under
-    // valgrind ("uninitialized value ... created by a stack allocation in
-    // ClassTrans", flowing into SetValue for ZSOURCE). In the reference build
-    // the slot reads as zero, which is the value the committed `class-spec` and
-    // `class-hel` expectations encode, so zero is what this port uses. Unlike
-    // C's, this read is defined.
-    let mut crval = 0.0_f64;
+    // The index of the frequency axis.
+    let naxis = key_fields(cards, "CTYPE%d", 1).1[0];
+    let axspec = (1..=naxis).find(|i| {
+        cards
+            .get_string_marked(&format!("CTYPE{i}"))
+            .is_some_and(|c| c.trim_end().eq_ignore_ascii_case("FREQ"))
+    });
 
-    // Spectral CTYPE check + CRVAL shift: CLASS stores the spectral CRVAL as an
-    // offset from the rest frequency. C increments `crval` in place
-    // (fitschan.c:7180) and reuses that incremented value for the
-    // reference-channel radio velocity `v0` (fitschan.c:7248).
-    if let Some(ctype_spec) = cards.get_string_marked(&format!("CTYPE{}", axspec + 1)) {
-        if ctype_spec.trim().eq_ignore_ascii_case("FREQ") {
-            let key = format!("CRVAL{}", axspec + 1);
-            if let Some(orig) = cards.get_float_marked(&key) {
-                crval = orig + restfreq;
-                let comment = cards
-                    .find(&key)
-                    .and_then(|c| c.comment.clone())
-                    .unwrap_or_default();
-                cards.set_float(&key, crval, &comment);
-            }
-        }
-        // C errors out for non-FREQ axes; we silently skip.
-
-        // SPECSYS = SOURCE. CLASS frequency axes describe source-frame
-        // frequencies. C sets this inside the same CTYPE branch
-        // (fitschan.c:7187-7189), so a header without that CTYPE keeps
-        // whatever SPECSYS it already carried.
-        cards.set_string("SPECSYS", "SOURCE", "Standard of rest");
-    }
-
-    // Mirrors C ClassTrans (fitschan.c:7247-7269): a celestial CTYPE whose
-    // projection code is blank, such as 'RA--    ', defaults to "-GLS",
-    // which SpecTrans translation #11 later remaps to "-SFL". C tests for
-    // four spaces after the first four characters of the value as stored,
-    // trailing spaces included. The coordinate name is padded to 4 chars
-    // before "-GLS" is appended, matching C's strncpy(newtype, cval, 4).
-    for ax in [axlon, axlat] {
-        let key = format!("CTYPE{}", ax + 1);
-        if let Some(ctype) = cards.get_string_marked(&key)
-            && ctype.len() > 4
-            && ctype.as_bytes().get(4..8) == Some(b"    ".as_slice())
-        {
-            let coord = format!("{:<4}", &ctype[..4]);
-            let new_ctype = format!("{coord}-GLS");
+    // The frequency at the reference channel is taken to be zero if it is not
+    // known.
+    let mut crval = 0.0;
+    if let Some(axspec) = axspec {
+        // CRVAL for the frequency axis needs to be incremented by RESTFREQ.
+        let key = format!("CRVAL{axspec}");
+        if let Some(offset) = cards.get_float_marked(&key) {
+            crval = offset + restfreq;
             let comment = cards
                 .find(&key)
                 .and_then(|c| c.comment.clone())
                 .unwrap_or_default();
-            cards.set_string(&key, &new_ctype, &comment);
+            cards.set_float(&key, crval, &comment);
+        } else {
+            return Err(no_value(&key));
+        }
+
+        // CLASS frequency axes describe source frame frequencies.
+        cards.set_string("SPECSYS", "SOURCE", "Standard of rest");
+    } else if let (Some(axlon), Some(axlat)) = (axlon, axlat) {
+        // Only frequency axes are supported, so it is an error if there are
+        // celestial axes and the first other axis has some other type.
+        let key = (1..)
+            .find(|&i| i != axlon && i != axlat)
+            .map(|i| format!("CTYPE{i}"))
+            .unwrap_or_default();
+        if let Some(ctype) = cards.get_string_marked(&key) {
+            return Err(AstError::new(
+                ErrorCode::Bdfts,
+                format!(
+                    "astRead(FitsChan): FITS-CLASS keyword {key} has value \"{ctype}\" - \
+                     CLASS support in AST only includes \"FREQ\" axes."
+                ),
+            ));
         }
     }
 
-    // Look for velocity-reference keywords. The standard of rest is determined
-    // by which keyword name matched, so the variants are tried in C's order
-    // (fitschan.c:7215-7241) and each `or_else` mirrors C's short-circuiting
-    // `||`: the second variant is only read when the first is absent, so only
-    // the keyword actually used is consumed.
+    // The projection code is blank if there are four spaces after the first
+    // four characters of the value as stored, trailing spaces included.
+    for ax in [axlon, axlat].into_iter().flatten() {
+        let key = format!("CTYPE{ax}");
+        if let Some(ctype) = cards.get_string_marked(&key)
+            && ctype.as_bytes().get(4..8) == Some(b"    ".as_slice())
+        {
+            let comment = cards
+                .find(&key)
+                .and_then(|c| c.comment.clone())
+                .unwrap_or_default();
+            cards.set_string(&key, &format!("{}-GLS", &ctype[..4]), &comment);
+        }
+    }
+
+    // The standard of rest is determined by the keyword name. The second name
+    // for one standard of rest is only used if the first is absent.
     let (ssyssrc, vref) = if let Some(v) = cards.get_float_marked("VELO-HEL") {
         ("BARYCENT", v)
     } else if let Some(v) = cards
@@ -1577,19 +1656,25 @@ fn translate_class(cards: &mut CardList, warnings: &mut Vec<Warning>) {
         ));
         ("LSRK", 0.0)
     };
-
-    // Radio velocity at the reference channel, in the source rest frame:
-    //   v0 = c * (restfreq - crval) / restfreq
-    // Mirrors fitschan.c:7248.
-    const C_LIGHT_M_S: f64 = 299_792_458.0;
-    let v0 = C_LIGHT_M_S * (restfreq - crval) / restfreq;
-    let vsource = vref - v0;
-
+    for key in CLASS_VELOCITY_KEYS {
+        cards.record_consumed(key);
+    }
     cards.set_string("SSYSSRC", ssyssrc, "Source standard of rest");
 
-    // Convert from radio velocity to redshift; ZSOURCE = c/(c-vsource) - 1.
-    let zsource = C_LIGHT_M_S / (C_LIGHT_M_S - vsource) - 1.0;
-    cards.set_float("ZSOURCE", zsource, "Redshift of source");
+    // `vref` is the radio velocity of the reference channel, so the frequency
+    // of the channel in the rest frame given by the keyword name is
+    // restfreq*( 1 - vref/c ). Its frequency in the rest frame of the source is
+    // `crval`. The ratio of the two gives the redshift of the source. Rounding
+    // errors dominate the ratio if the reference channel is at a frequency close
+    // to zero, as it is in some headers written by the C library V9.6.0 and
+    // earlier, so the velocity is left undefined in such cases. The test on
+    // `crval` also fails if the rest frequency is not positive.
+    const C_LIGHT_M_S: f64 = 299_792_458.0;
+    if crval > 1.0e-3 * restfreq && crval < 1.0e3 * restfreq && vref < C_LIGHT_M_S {
+        let zsource = (crval / restfreq) * (C_LIGHT_M_S / (C_LIGHT_M_S - vref)) - 1.0;
+        cards.set_float("ZSOURCE", zsource, "Redshift of source");
+    }
+    Ok(())
 }
 
 /// Translation #24 helper: strip IRAF mini-WCS keywords (`WAT*`,
@@ -1629,66 +1714,99 @@ fn translate_iraf_mini_wcs_strip(cards: &mut CardList) {
 /// per FITS-WCS paper II Sec. 5.1.5. Skipped when sin(δ_ref) is zero
 /// (the limit doesn't apply at the equator).
 ///
-/// `-GLS` is renamed to `-SFL`. The C source has a "shifted" branch
-/// for non-origin CRVAL but it's permanently disabled (`if( 0 &&
-/// shifted )`); we mirror the disabled state.
+/// `-GLS` is replaced with `-SFL`. GLS has two meanings, which differ if the
+/// reference latitude is not zero. IRAF uses it as another name for SFL (see
+/// the IRAF file wfgls.x), as did the draft of FITS-WCS paper II that the
+/// FITS-PC encoding is based on. The AIPS convention has none of the keywords
+/// which these use for the rotation of an image (`CDi_j`, `CDiiijjj` or
+/// `PCiiijjj`) and for secondary axis descriptions (`CmVALi`), so a header
+/// `src` that has any of them is taken to mean SFL.
 ///
-/// Mirrors fitschan.c:31811-31904. Per-version letter; no encoding gate.
-fn translate_ncp_gls(cards: &mut CardList) {
+/// Otherwise it is the AIPS projection, in which the graticule is not rotated,
+/// whatever its reference position. FITS-WCS paper II (section 6.1.4) describes
+/// how to handle this, but requires that the axes are not rotated. Instead, the
+/// native latitude of the fiducial point, theta_0, is set to the reference
+/// latitude, as is done in the wcslib function `celfix` (see also FITS-WCS paper
+/// II section 2.5). This is only needed if the reference latitude is not zero.
+///
+/// `primary_prj` is the projection code of the primary axis descriptions; see
+/// [`projection_code`] for the others. Per-version letter; no encoding gate.
+// C: the "AIPS NCP" and "AIPS GLS" sections of `SpecTrans`.
+fn translate_ncp_gls(
+    cards: &mut CardList,
+    src: &CardList,
+    primary_prj: Option<String>,
+) -> AstResult<()> {
+    // Replace the projection code of a celestial axis.
+    fn set_projection(cards: &mut CardList, key: &str, code: &str) {
+        if let Some(ctype) = cards.get_string(key)
+            && let Some(head) = ctype.get(..4)
+        {
+            let comment = cards
+                .find(key)
+                .and_then(|c| c.comment.clone())
+                .unwrap_or_default();
+            cards.set_string(key, &format!("{head}{code}"), &comment);
+        }
+    }
+
     for s in std::iter::once(' ').chain('A'..='Z') {
         let Some((axlon, axlat)) = celestial_axes(cards, s) else {
             continue;
         };
-        let key = |prefix: &str, n: usize| {
-            if s == ' ' {
-                format!("{prefix}{n}")
-            } else {
-                format!("{prefix}{n}{s}")
-            }
+        let key = |prefix: &str, n: usize| versioned(&format!("{prefix}{n}"), s);
+        let pv_key = |i: usize, m: usize| versioned(&format!("PV{i}_{m}"), s);
+        let prj = if s == ' ' {
+            primary_prj.clone()
+        } else {
+            projection_code(cards, s)
         };
-        let lon_ctype = match cards.get_string(&key("CTYPE", axlon)) {
-            Some(c) => c.trim().to_string(),
-            None => continue,
-        };
-        let lat_ctype = match cards.get_string(&key("CTYPE", axlat)) {
-            Some(c) => c.trim().to_string(),
-            None => continue,
-        };
-        let lon_prj = projection_suffix(&lon_ctype);
-        let lat_prj = projection_suffix(&lat_ctype);
-        if lon_prj != lat_prj {
-            continue;
-        }
-        let Some(prj) = lon_prj else { continue };
-        if prj.eq_ignore_ascii_case("NCP") {
-            // Need CRVAL{axlat}{s} for the cot calculation.
-            let Some(crval_lat_deg) = cards.get_float(&key("CRVAL", axlat)) else {
-                continue;
-            };
-            let sinval = crate::math::sin(crval_lat_deg.to_radians());
-            if sinval == 0.0 {
-                continue;
-            }
-            let cot = crate::math::cos(crval_lat_deg.to_radians()) / sinval;
-            // Replace -NCP with -SIN on both CTYPEs.
-            replace_projection_suffix(cards, &key("CTYPE", axlon), "SIN");
-            replace_projection_suffix(cards, &key("CTYPE", axlat), "SIN");
-            // PV{axlat}_1 = 0, PV{axlat}_2 = cot(δ_ref).
-            let pv_key = |i: usize, m: usize| {
-                if s == ' ' {
-                    format!("PV{i}_{m}")
-                } else {
-                    format!("PV{i}_{m}{s}")
+        match prj.as_deref() {
+            Some("-NCP") => {
+                let crval_key = key("CRVAL", axlat);
+                let crval = cards
+                    .get_float(&crval_key)
+                    .ok_or_else(|| no_value(&crval_key))?;
+                let sinval = crate::math::sin(crval * DD2R);
+                if sinval == 0.0 {
+                    continue;
                 }
-            };
-            cards.set_float(&pv_key(axlat, 1), 0.0, "Projection parameter");
-            cards.set_float(&pv_key(axlat, 2), cot, "Projection parameter");
-        } else if prj.eq_ignore_ascii_case("GLS") {
-            // Rename -GLS to -SFL on both CTYPEs.
-            replace_projection_suffix(cards, &key("CTYPE", axlon), "SFL");
-            replace_projection_suffix(cards, &key("CTYPE", axlat), "SFL");
+                let cot = crate::math::cos(crval * DD2R) / sinval;
+                set_projection(cards, &key("CTYPE", axlon), "-SIN");
+                set_projection(cards, &key("CTYPE", axlat), "-SIN");
+                cards.set_float(&pv_key(axlat, 1), 0.0, "Projection parameter");
+                cards.set_float(&pv_key(axlat, 2), cot, "Projection parameter");
+            }
+            Some("-GLS") => {
+                set_projection(cards, &key("CTYPE", axlon), "-SFL");
+                set_projection(cards, &key("CTYPE", axlat), "-SFL");
+
+                let cd = versioned("CD%d_%d", s);
+                let is_sfl = [cd.as_str(), "CD%3d%3d", "PC%3d%3d", "C%1dVAL%d"]
+                    .iter()
+                    .any(|template| key_fields(src, template, 0).0 > 0);
+                let crval = match cards.get_float(&key("CRVAL", axlat)) {
+                    Some(v) if !is_sfl && v != 0.0 => v,
+                    _ => continue,
+                };
+                cards.set_float(&pv_key(axlon, 2), crval, "Projection parameter");
+                cards.set_float(&pv_key(axlon, 1), 0.0, "Projection parameter");
+                cards.set_float(&pv_key(axlon, 0), 1.0, "Projection parameter");
+
+                // If the reference point is at the north pole, the default
+                // value of LONPOLE (zero) would rotate the graticule through
+                // 180 degrees.
+                let lonpole = versioned("LONPOLE", s);
+                if crate::mappings::helpers::ast_equal(crate::math::sin(crval * DD2R), 1.0)
+                    && cards.get_float(&lonpole).is_none()
+                {
+                    cards.set_float(&lonpole, 180.0, "Longitude of native north pole");
+                }
+            }
+            _ => {}
         }
     }
+    Ok(())
 }
 
 /// Return the 3-letter projection suffix at characters 5-7 of a CTYPE
@@ -2990,6 +3108,11 @@ mod tests {
         let mut cards = CardList::from_header(
             "CTYPE1  = 'RA---ATF'\n\
              CTYPE2  = 'DEC--ATF'\n\
+             CTYPE3  = 'FREQ    '\n\
+             CRVAL3  =                  0.0\n\
+             CDELT3  =                1.0E4\n\
+             CRPIX3  =                  1.0\n\
+             RESTFREQ=               1.42E9\n\
              END",
         )
         .unwrap();

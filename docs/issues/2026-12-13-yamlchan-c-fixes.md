@@ -19,9 +19,9 @@ The defects still open, each with a question for the maintainer, are the YamlCha
   The writer writes a Mapping or a Frame that is not a FrameSet under such a root, and the reader reads only a `wcs`, so neither reads back ("YamlChan does not read a document whose root is a `transform` or `frame`").
   Whether to read such roots, or to stop writing them, is deferred to a later ticket.
 - **A PolyMap's iterative inverse of a bad target.**
-  It gives minus infinity rather than the bad value ("OPEN: A PolyMap's iterative inverse gives minus infinity for a bad target"); the port mirrors it until the maintainer rules.
+  It gave minus infinity rather than the bad value; Starlink/ast pull request 136 makes it give the bad value ("RESOLVED (upstream e256cf92): A PolyMap's iterative inverse gives minus infinity for a bad target"), and the port follows.
 - **`IsMapLinear` and an infinite output range.**
-  It takes an infinite range to have zero width, so a projection that reaches infinity can be found linear ("`IsMapLinear` takes an infinite output range to have zero width").
+  It took an infinite range to have zero width, so a projection that reaches infinity could be found linear; Starlink/ast pull request 136 fixes it ("RESOLVED (upstream e8880df5): `IsMapLinear` takes an infinite output range to have zero width"), and the port follows.
 - **gwcs compatibility.**
   The writer writes `naxes` alone for a frame that lists no axis property; gwcs reads `naxes` only with `axes_type`, so gwcs cannot build such a frame (`a58d9e63` says so in the comments).
   The documents carry no `#ASDF_STANDARD` line, without which gwcs 1.0.4 does not recognize the `step-1.0.0` and `frame-1.0.0` tags; Starlink/ast pull request 91's `cfd280a2` adds the line.

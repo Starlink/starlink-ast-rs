@@ -56,6 +56,8 @@ mod test_mapping;
 mod test_mapping_bad;
 #[path = "../test_mathmap.rs"]
 mod test_mathmap;
+#[path = "../test_matrixinv.rs"]
+mod test_matrixinv;
 #[path = "../test_matrixmap.rs"]
 mod test_matrixmap;
 #[path = "../test_merge_rules_oracle.rs"]

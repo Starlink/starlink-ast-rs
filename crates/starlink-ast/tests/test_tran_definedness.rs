@@ -103,7 +103,7 @@ fn matrixmap_invert_swaps_definedness() {
 
 #[test]
 fn matrixmap_singular_square_has_no_inverse() {
-    // Rank-1: palDmat reports it singular, so no inverse is stored.
+    // Rank-1, so singular: no inverse is stored.
     let m = Array2::from_shape_vec((2, 2), vec![1.0, 2.0, 2.0, 4.0]).unwrap();
     let mm = MatrixMap::new(m).unwrap();
     assert!(mm.has_forward());

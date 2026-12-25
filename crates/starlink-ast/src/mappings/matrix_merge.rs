@@ -402,7 +402,7 @@ fn mat_perm(
     if !usable(&p) || !usable(&product) {
         return Ok(None);
     }
-    if super::matrix::is_identity_matrix_pub(&product) {
+    if super::matrix::is_identity_matrix(&product) {
         return Ok(Some(Box::new(UnitMap::new(product.nrows())?)));
     }
     Ok(Some(Box::new(MatrixMap::new(product)?)))
@@ -547,46 +547,37 @@ fn can_swap(map1: &dyn Mapping, inv1: bool, map2: &dyn Mapping, inv2: bool) -> (
     (false, false)
 }
 
-/// C `matrixmap.c::ScalingRowCol` (5275): whether row and column `axis` of a
-/// square matrix are all (effectively) zero except for a non-zero diagonal
-/// term. Uses the `DBL_EPSILON` magnitude test C uses on a FULL matrix; a
-/// non-FULL (diagonal/unit) matrix trivially qualifies.
+/// C `matrixmap.c::ScalingRowCol` (6099): whether row and column `axis` of a
+/// square matrix are all zero except for a non-zero diagonal term.
+///
+/// The elements are compared with exactly zero, since they carry the units of
+/// the axes that they connect, and so a significant element may have any
+/// size. `compress_full` has already replaced by zero any element that is
+/// negligible compared with the others in its row and column.
 fn scaling_row_col(m: StoredMatrix<'_>, axis: usize) -> bool {
-    // A diagonal matrix is a simple scaling on every axis.
-    if m.square_diagonal().is_some() {
+    // A unit or diagonal matrix is a simple scaling on every axis.
+    if !m.is_full() {
         return true;
     }
     let n = m.nrow();
-    if axis >= n {
-        return false;
-    }
-    for i in 0..n {
-        let el = m.get(axis, i).abs();
-        if i == axis {
-            if el <= f64::EPSILON {
-                return false;
-            }
-        } else if el > f64::EPSILON {
-            return false;
-        }
-    }
-    for i in 0..n {
-        let el = m.get(i, axis).abs();
-        if i == axis {
-            if el <= f64::EPSILON {
-                return false;
-            }
-        } else if el > f64::EPSILON {
-            return false;
-        }
-    }
-    true
+    axis < n
+        && (0..n).all(|i| (i == axis) != (m.get(axis, i) == 0.0))
+        && (0..n).all(|i| (i == axis) != (m.get(i, axis) == 0.0))
+}
+
+/// Convert a permutation array from [`perm_get`] to the form that
+/// [`PermMap::new`] takes, in which a link is a 1-based index.
+pub(super) fn to_one_based(perm: &[i64]) -> Vec<i64> {
+    perm.iter()
+        .map(|&p| if p >= 0 { p + 1 } else { p })
+        .collect()
 }
 
 /// C `matrixmap.c::PermGet` (4055): return the PermMap's `(outperm, inperm,
 /// consts)` as 0-based arrays for the given effective direction. Connected
 /// links are 0-based indices; constant axes are encoded as `-(k+1)` referring
-/// to `consts[k]`.
+/// to `consts[k]`. No constant is used by more than one axis, so a caller can
+/// change the constant of one axis without affecting another.
 ///
 /// Ported faithfully from C: rather than reading the stored permutation
 /// arrays, the arrays are *derived* by transforming probe positions through
@@ -597,7 +588,7 @@ fn scaling_row_col(m: StoredMatrix<'_>, axis: usize) -> bool {
 /// `inv` is the effective Invert flag to apply to the PermMap (C's
 /// `astSetInvert(map, inv)` before probing). The "forward" probe uses the
 /// PermMap in that effective direction; the "inverse" probe uses the opposite.
-fn perm_get(pm: &PermMap, inv: bool) -> (Vec<i64>, Vec<i64>, Vec<f64>) {
+pub(super) fn perm_get(pm: &PermMap, inv: bool) -> (Vec<i64>, Vec<i64>, Vec<f64>) {
     // Clone and force the PermMap into the requested absolute Invert state,
     // matching C's `astSetInvert( map, inv )`. Probes then use the API-level
     // forward (direction 1) and inverse (direction 0) transforms.
@@ -910,14 +901,7 @@ fn mat_perm_swap(
 
     let mmnew = MatrixMap::new(out_mat)?;
 
-    // Rebuild the PermMap. Rust `PermMap::new` uses 1-based connected links
-    // with negative constant refs; `perm_get` returned 0-based links, so add
-    // 1 back to the non-negative entries.
-    let to_one_based = |arr: &[i64]| -> Vec<i64> {
-        arr.iter()
-            .map(|&p| if p >= 0 { p + 1 } else { p })
-            .collect()
-    };
+    // Rebuild the PermMap.
     let pmnew = PermMap::new(&to_one_based(&inperm), &to_one_based(&outperm), &consts)?;
 
     // Simplify both, recording their resulting Invert flags (C stores each in

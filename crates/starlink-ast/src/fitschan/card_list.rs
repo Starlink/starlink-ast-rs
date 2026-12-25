@@ -1223,139 +1223,72 @@ impl Default for CardList {
 // WCS keyword identification
 // ---------------------------------------------------------------------------
 
-/// Cursor-anchor predicate mirroring C's `FindWcs` match list
-/// (fitschan.c:10904-10960). Used only by [`CardList::position_write_cursor`]
-/// to position the new-card insertion cursor: C inserts freshly
-/// synthesized WCS cards in front of "the card just past the last
-/// FindWcs-recognized keyword in the input". RESTFREQ, the AIPS
-/// spelling, is translated by SpecTrans but is not in C's FindWcs
-/// list, so C inserts new cards *before* a trailing RESTFREQ card
-/// rather than after it.
+/// Whether a keyword is one that C's `FindWcs` (fitschan.c) looks for, each
+/// given as a keyword template. RESTFREQ, RESTWAV and the SIP coefficients
+/// are among those that are not.
 fn is_findwcs_keyword(keyword: &str) -> bool {
-    let kw = keyword.to_ascii_uppercase();
-
-    // Exact-match keywords from FindWcs (with `%0c` alt-letter
-    // suffix expansions handled by the optional-trailing-letter
-    // logic below).
-    let bare = if !kw.is_empty() && kw.as_bytes()[kw.len() - 1].is_ascii_uppercase() {
-        // Optional alt-letter suffix: try stripping one letter.
-        let stripped = &kw[..kw.len() - 1];
-        match stripped {
-            "LONPOLE" | "LATPOLE" | "EQUINOX" | "RADESYS" | "RESTFRQ" | "WCSNAME" | "SPECSYS"
-            | "SSYSSRC" | "ZSOURCE" | "VELOSYS" | "MJD_AVG" => return true,
-            _ => &kw[..],
-        }
-    } else {
-        &kw[..]
-    };
-    if matches!(
-        bare,
-        "LONGPOLE"
-            | "LONPOLE"
-            | "LATPOLE"
-            | "EPOCH"
-            | "EQUINOX"
-            | "MJD-OBS"
-            | "DATE-OBS"
-            | "TIMESYS"
-            | "RADECSYS"
-            | "RADESYS"
-            | "WCSNAME"
-            | "SPECSYS"
-            | "SSYSSRC"
-            | "ZSOURCE"
-            | "VELOSYS"
-            | "RESTFRQ"
-            | "MJD_AVG"
-            | "OBSGEO-X"
-            | "OBSGEO-Y"
-            | "OBSGEO-Z"
-            | "CNPIX1"
-            | "CNPIX2"
-            | "XPIXELSZ"
-            | "YPIXELSZ"
-            | "PLTRAH"
-            | "PLTRAM"
-            | "PLTRAS"
-            | "PLTDECD"
-            | "PLTDECM"
-            | "PLTDECS"
-            | "PLTDECSN"
-            | "PLTSCALE"
-            | "PPO1"
-            | "PPO2"
-            | "PPO4"
-            | "PPO5"
-    ) {
-        return true;
-    }
-
-    // Per-axis WCS keywords (CRPIXn, CRVALn, etc.) and PC/CD/PV/PS
-    // matrices, but not the AIPS-specific aliases (RESTFREQ, etc.);
-    // DSS-only keywords are enumerated above.
-    if let (Some(prefix5), Some(rest)) = (kw.get(..5), kw.get(5..))
-        && !rest.is_empty()
-    {
-        if matches!(prefix5, "CRPIX" | "CRVAL" | "CDELT" | "CTYPE" | "CUNIT")
-            && rest
-                .chars()
-                .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
-        {
-            return true;
-        }
-        if kw.starts_with("CROTA") {
-            return true;
-        }
-    }
-    if kw.starts_with("CD") && kw.len() >= 4 {
-        let rest = &kw[2..];
-        if rest.contains('_') && rest.chars().all(|c| c.is_ascii_digit() || c == '_') {
-            return true;
-        }
-        if rest.chars().all(|c| c.is_ascii_digit()) {
-            return true;
-        }
-    }
-    if kw.starts_with("PC") && kw.len() >= 4 {
-        let rest = &kw[2..];
-        if rest.contains('_') && rest.chars().all(|c| c.is_ascii_digit() || c == '_') {
-            return true;
-        }
-        if rest.chars().all(|c| c.is_ascii_digit()) {
-            return true;
-        }
-    }
-    if (kw.starts_with("PV") || kw.starts_with("PS")) && kw.len() >= 4 {
-        let rest = &kw[2..];
-        if rest.contains('_') && rest.chars().all(|c| c.is_ascii_digit() || c == '_') {
-            return true;
-        }
-    }
-    if kw.starts_with("PROJP") {
-        return true;
-    }
-    if kw.starts_with("AMDX") || kw.starts_with("AMDY") {
-        return true;
-    }
-    if kw.starts_with("PPO") && kw.len() >= 4 {
-        let rest = &kw[3..];
-        if rest.chars().all(|c| c.is_ascii_digit()) {
-            return true;
-        }
-    }
-    if kw.len() >= 5 && kw.starts_with('C') && kw.as_bytes()[1].is_ascii_digit() {
-        let suffix = &kw[2..];
-        if suffix.starts_with("VAL")
-            || suffix.starts_with("PIX")
-            || suffix.starts_with("ELT")
-            || suffix.starts_with("YPE")
-            || suffix.starts_with("NIT")
-        {
-            return true;
-        }
-    }
-
-    false
+    const TEMPLATES: [&str; 57] = [
+        "CRVAL%d%0c",
+        "CRPIX%d%0c",
+        "CDELT%d%0c",
+        "CROTA%d",
+        "CTYPE%d%0c",
+        "CUNIT%d%0c",
+        "PC%3d%3d%0c",
+        "CD%3d%3d%0c",
+        "CD%1d_%1d%0c",
+        "PC%1d_%1d%0c",
+        "LONGPOLE",
+        "LONPOLE%0c",
+        "LATPOLE%0c",
+        "PROJP%d",
+        "PV%d_%d%0c",
+        "PS%d_%d%0c",
+        "EPOCH",
+        "EQUINOX%0c",
+        "MJD-OBS",
+        "DATE-OBS",
+        "TIMESYS",
+        "RADECSYS",
+        "RADESYS%0c",
+        "C%1dVAL%d",
+        "C%1dPIX%d",
+        "C%1dELT%d",
+        "C%1dYPE%d",
+        "C%1dNIT%d",
+        "CNPIX1",
+        "CNPIX2",
+        "PPO%d",
+        "AMDX%d",
+        "AMDY%d",
+        "XPIXELSZ",
+        "YPIXELSZ",
+        "PLTRAH",
+        "PLTRAM",
+        "PLTRAS",
+        "PLTDECD",
+        "PLTDECM",
+        "PLTDECS",
+        "PLTDECSN",
+        "PLTSCALE",
+        "PPO1",
+        "PPO2",
+        "PPO4",
+        "PPO5",
+        "WCSNAME%0c",
+        "SPECSYS%0c",
+        "SSYSSRC%0c",
+        "ZSOURCE%0c",
+        "VELOSYS%0c",
+        "RESTFRQ%0c",
+        "MJD_AVG%0c",
+        "OBSGEO-X",
+        "OBSGEO-Y",
+        "OBSGEO-Z",
+    ];
+    TEMPLATES
+        .iter()
+        .any(|template| match_keyword(keyword, template, 0).is_some())
 }
 
 /// Is the value of a card being overwritten unchanged, as C's `SetFits`

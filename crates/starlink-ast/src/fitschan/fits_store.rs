@@ -7,6 +7,8 @@
 //! header in a structured form ready for interpretation by the WCS
 //! pipeline. This mirrors the C library's `FitsStore` structure.
 
+use crate::error::AstResult;
+
 /// Intermediate storage for extracted FITS WCS keywords.
 ///
 /// All axis-indexed vectors use 0-based indexing internally (i.e. axis 1
@@ -335,6 +337,127 @@ impl FitsStore {
         }
         None
     }
+}
+
+impl FitsStore {
+    /// Projection parameter `m` of axis `axis` (0-based), if it is set.
+    pub(crate) fn pv_item(&self, axis: usize, m: usize) -> Option<f64> {
+        self.pv.get(axis).and_then(|a| a.get(m)).copied().flatten()
+    }
+
+    /// Whether the SFL projection the store describes, with longitude axis
+    /// `axlon` and latitude axis `axlat` (0-based), is the one AIPS calls GLS.
+    ///
+    /// The AIPS GLS projection is an SFL projection in which the native
+    /// latitude of the fiducial point is equal to its celestial latitude, and
+    /// the native and celestial poles coincide, so that the graticule is not
+    /// rotated. The `-GLS` code then describes it in the AIPS convention with
+    /// no projection parameters, LONPOLE or LATPOLE, which `spec_trans` turns
+    /// back into SFL. IRAF and FITS-PC use the same code for any SFL
+    /// projection.
+    // C: `IsGLS`.
+    pub(crate) fn is_gls(&self, axlon: usize, axlat: usize) -> bool {
+        use crate::mappings::helpers::ast_equal;
+
+        let Some(crval) = self.crval.get(axlat).copied().flatten() else {
+            return false;
+        };
+
+        // The native coordinates of the fiducial point, in degrees: the
+        // reference point of the projection, (0,0), unless parameter 0 of the
+        // longitude axis is non-zero.
+        let (phi0, theta0) = if self.pv_item(axlon, 0).is_some_and(|v| v != 0.0) {
+            (
+                self.pv_item(axlon, 1).unwrap_or(0.0),
+                self.pv_item(axlon, 2).unwrap_or(0.0),
+            )
+        } else {
+            (0.0, 0.0)
+        };
+        if !zero_ang(phi0 * DD2R) || !equal_ang(theta0 * DD2R, crval * DD2R) {
+            return false;
+        }
+
+        // The poles do not coincide if LATPOLE has been set.
+        if self.latpole.is_some() {
+            return false;
+        }
+        let lonpole = self
+            .lonpole
+            .unwrap_or(if crval >= theta0 { 0.0 } else { 180.0 })
+            * DD2R;
+
+        // If the fiducial point is at a pole, LONPOLE gives the direction of
+        // the meridian on which longitude is zero in the native system, so
+        // only one value gives a graticule that is not rotated.
+        let sin_theta0 = crate::math::sin(theta0 * DD2R);
+        if ast_equal(sin_theta0, 1.0) {
+            zero_ang(crate::pal::drange(lonpole - std::f64::consts::PI))
+        } else if ast_equal(sin_theta0, -1.0) {
+            zero_ang(crate::pal::drange(lonpole))
+        } else {
+            // Otherwise, the poles coincide if LONPOLE is 0 or 180 degrees,
+            // and the position of the fiducial point fixes the zero of native
+            // longitude.
+            zero_ang(crate::math::sin(lonpole))
+        }
+    }
+
+    /// Whether projection parameters 0, 1 and 2 of the longitude axis `axlon`
+    /// (0-based) put the fiducial point of the projection, whose celestial
+    /// coordinates CRVAL gives, anywhere but at the reference point of the
+    /// projection (FITS-WCS paper II section 2.5). `axlat` is the latitude
+    /// axis.
+    ///
+    /// Such a projection cannot be described by an encoding that has no
+    /// projection parameters for the longitude axis.
+    // C: `IsShifted`.
+    pub(crate) fn is_shifted(&self, axlon: usize, axlat: usize) -> AstResult<bool> {
+        use crate::constants::BAD_VALUE;
+        use crate::wcslib::WcsProjection;
+
+        // Parameters 1 and 2 have no effect if parameter 0 is zero.
+        if self.pv_item(axlon, 0).is_none_or(|v| v == 0.0) {
+            return Ok(false);
+        }
+
+        // The parameters of a TPN projection are polynomial coefficients.
+        let prj = self
+            .ctype
+            .get(axlat)
+            .and_then(|c| c.as_deref())
+            .and_then(|c| c.get(4..))
+            .and_then(super::wcs_celestial::wcs_prj_type);
+        let prj = match prj {
+            None | Some(WcsProjection::Tpn) => return Ok(false),
+            Some(prj) => prj,
+        };
+
+        // A WcsMap for the projection gives its reference point, which in a
+        // conic projection depends on parameter 1 of the latitude axis.
+        let mut map = crate::mappings::WcsMap::new(2, prj, 1, 2)?;
+        if let Some(val) = self.pv_item(axlat, 1) {
+            map.set_pv(2, 1, val)?;
+        }
+
+        // The fiducial point of a zenithal projection is a native pole, which
+        // has no definite longitude.
+        let angle = |v: f64| if v == BAD_VALUE { v } else { v * DD2R };
+        let phi0 = self.pv_item(axlon, 1);
+        let theta0 = self.pv_item(axlon, 2);
+        Ok(
+            phi0.is_some_and(|v| !map.is_zenithal() && !equal_ang(angle(v), map.nat_lon()))
+                || theta0.is_some_and(|v| !equal_ang(angle(v), map.nat_lat())),
+        )
+    }
+}
+
+/// Degrees to radians.
+const DD2R: f64 = std::f64::consts::PI / 180.0;
+
+/// C's `ZEROANG`: whether an angle in radians is zero, to within 1.0E-9.
+pub(crate) fn zero_ang(a: f64) -> bool {
+    a.abs() < 1.0e-9
 }
 
 /// C's `EQUALANG` (fitschan.c:1596): two angles equal, both bad, or within

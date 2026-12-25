@@ -60,6 +60,14 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          (MEASURED_BOUND), each case failing if it matches C exactly",
     ),
     (
+        "test_tran_grid_oracle.rs",
+        "SPHMAP_DRIFT_LICENSED_QUADS",
+        1,
+        "the quadratic fit of tan, 9 of whose 140 fitted values are 1 ULP from C's: values computed through SphMap, whose vectorized \
+         sines, cosines and arctangents are each within 1 ULP of C's, compared within 1 ULP or 6e-23 absolute, the most measured \
+         (MEASURED_QUAD_BOUND), the case failing if it matches C exactly",
+    ),
+    (
         "test_fitschan_encodings_oracle.rs",
         "SPHMAP_DRIFT_LICENSED",
         2,
@@ -68,10 +76,20 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          (MEASURED_BOUND), each case failing if it matches C exactly",
     ),
     (
+        "test_fitschan_fiducial_oracle.rs",
+        "SPHMAP_DRIFT_LICENSED",
+        99,
+        "headers read and written with a fiducial point away from the reference point, 99 of 119: \
+         values computed through SphMap, whose vectorized sines, cosines and arctangents are each \
+         within 1 ULP of C's, compared within 2 ULP or 3e-13 absolute, the most measured \
+         (MEASURED_BOUND), each case failing if it matches C exactly; the native dumps are compared \
+         exactly",
+    ),
+    (
         "test_fitschan_cursor_oracle.rs",
         "SPHMAP_DRIFT_LICENSED",
-        1,
-        "the sky_offset_system_rw transcript: values computed through SphMap, whose vectorized \
+        2,
+        "the sky_offset_system_rw and alt_axes_alt_offset transcripts: values computed through SphMap, whose vectorized \
          sines, cosines and arctangents are each within 1 ULP of C's, compared within 7e-16 absolute, the most measured \
          (MEASURED_BOUND), each case failing if it matches C exactly",
     ),
@@ -325,12 +343,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "../../ast-plotter-wasm/tests/test_plotter.rs",
         "PLOTTER_EXCLUDED",
-        6,
+        3,
         "outputs of the FITS plotter that differ from fplottest.f run on the C \
-         library: SOLAR's FITS-WCS write puts PV2_1B after the CDELTs, not over \
-         the card the read used (3 cases); SOLAR's heliographic rotation \
-         MatrixMap has an inverse 1 to 2 ULP from C's (3 cases). \
-         exclusions_still_differ fails when one matches C",
+         library: SOLAR's heliographic rotation MatrixMap has an inverse 1 to 2 \
+         ULP from C's (3 cases). exclusions_still_differ fails when one matches C",
     ),
     (
         "test_grf.rs",
@@ -1034,7 +1050,7 @@ fn every_relaxation_is_the_size_the_ledger_says() {
             "simplify manifest: skip_string_compare" => 158,
             "simplify manifest: negative fixtures stripping IsSimp" => 160,
             "simplify manifest: astequal compare mode" => 2,
-            "wcsconv manifest: astequal compare mode" => 13,
+            "wcsconv manifest: astequal compare mode" => 15,
             other => panic!("unledgered manifest relaxation: {other}"),
         };
         if got != want {

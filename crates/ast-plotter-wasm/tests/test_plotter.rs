@@ -29,17 +29,11 @@ use starlink_ast::plot3d::{Draw3d, Plot3D};
 /// the reason. Each is a port defect found by this comparison, recorded in
 /// `PLAN.md`; `exclusions_still_differ` fails when one starts to match.
 const PLOTTER_EXCLUDED: &[(&str, &str, &str)] = &[
-    ("solar", "fits", PV_IN_PLACE),
-    ("solar_version_a", "fits", PV_IN_PLACE),
-    ("solar_version_pixel", "fits", PV_IN_PLACE),
     ("solar", "ast", ROTATION_INVERSE),
     ("solar_version_a", "ast", ROTATION_INVERSE),
     ("solar_version_pixel", "ast", ROTATION_INVERSE),
 ];
 
-const PV_IN_PLACE: &str = "C's FITS-WCS write puts PV2_1B over the card the read used, \
-    after CRVAL2B and with the header's comment; the port writes it as a new card after \
-    the CDELTs";
 const ROTATION_INVERSE: &str = "the heliographic 3x3 rotation MatrixMap: C's inverse \
     values IM0, IM6 and IM8 differ from the forward matrix's transpose by 1 to 2 ULP, \
     the port's are the transpose exactly";

@@ -226,7 +226,7 @@ impl MathMapRng {
     fn initialise(&mut self) {
         // Compute static-like values
         let lbits = {
-            let (_, exp) = frexp(M1 as f64);
+            let (_, exp) = crate::math::frexp(M1 as f64);
             exp
         };
         // f64 has 53 mantissa digits, radix 2
@@ -299,16 +299,4 @@ fn log_gamma(x: f64) -> f64 {
         ser += c / y;
     }
     -tmp + crate::math::ln(2.506_628_274_631_000_5 * ser / x)
-}
-
-/// frexp equivalent — decompose into fraction and exponent
-fn frexp(x: f64) -> (f64, i32) {
-    if x == 0.0 {
-        return (0.0, 0);
-    }
-    let bits = x.to_bits();
-    let exp = ((bits >> 52) & 0x7FF) as i32 - 1022;
-    // Set exponent to -1 (biased: 1022) to get fraction in [0.5, 1.0)
-    let frac_bits = (bits & 0x800F_FFFF_FFFF_FFFF) | (1022_u64 << 52);
-    (f64::from_bits(frac_bits), exp)
 }

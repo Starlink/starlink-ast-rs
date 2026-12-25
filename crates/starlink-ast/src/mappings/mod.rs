@@ -18,6 +18,7 @@ mod shift;
 pub use shift::ShiftMap;
 mod matrix;
 mod matrix_merge;
+pub(crate) mod mtr_solve;
 pub use matrix::MatrixMap;
 pub(crate) use matrix::{EulerOrder, compress_full_matrix};
 mod perm;

@@ -960,7 +960,7 @@ impl Mapping for PermMap {
 
             // Result = A * P (MatrixMap applied after PermMap).
             let product = super::matrix::mtr_product(&a, &perm_mat);
-            if super::matrix::is_identity_matrix_pub(&product) {
+            if super::matrix::is_identity_matrix(&product) {
                 return Some(Box::new(UnitMap::within_limit(product.nrows())));
             }
             // A dimension-changing PermMap (perm_nin != perm_nout) produces a
@@ -987,16 +987,12 @@ impl Mapping for PermMap {
         if let Some((lin_shifts, lin_scales)) =
             super::winmap::extract_linear_params(other, other_inv)
         {
-            let eff_outperm = if self_inv {
-                &self.inperm
-            } else {
-                &self.outperm
-            };
-            let eff_inperm = if self_inv {
-                &self.outperm
-            } else {
-                &self.inperm
-            };
+            // Each axis has a constant of its own in these arrays, so that the
+            // linear transform of one axis does not change another.
+            let (eff_outperm, eff_inperm, mut new_constants) =
+                super::matrix_merge::perm_get(self, self_inv);
+            let eff_outperm = super::matrix_merge::to_one_based(&eff_outperm);
+            let eff_inperm = super::matrix_merge::to_one_based(&eff_inperm);
             let nout = eff_outperm.len();
             if lin_shifts.len() != nout {
                 return None;
@@ -1004,10 +1000,9 @@ impl Mapping for PermMap {
             // Check: for each output axis, either:
             // - it passes through an input (positive perm entry) and the linear
             //   transform on that axis is identity (shift=0, scale=1), OR
-            // - it injects a constant (negative perm entry) or BAD (0), and
-            //   the linear transform can be folded into the constant.
+            // - it injects a constant (negative perm entry), which may be BAD,
+            //   and the linear transform can be folded into the constant.
             let mut can_fold = true;
-            let mut new_constants = self.constants.clone();
             for (k, &p) in eff_outperm.iter().enumerate() {
                 if p > 0 {
                     if !super::helpers::ast_equal(lin_shifts[k], 0.0)
@@ -1016,21 +1011,15 @@ impl Mapping for PermMap {
                         can_fold = false;
                         break;
                     }
-                } else if p < 0 {
-                    let cidx = (-p - 1) as usize;
-                    // No such constant is a bad value, which stays bad.
-                    let Some(old_val) = named_constant(&new_constants, p) else {
-                        continue;
-                    };
-                    if super::helpers::is_bad(old_val) {
-                        continue;
+                } else {
+                    let constant = &mut new_constants[(-p - 1) as usize];
+                    if !super::helpers::is_bad(*constant) {
+                        *constant = lin_shifts[k] + lin_scales[k] * *constant;
                     }
-                    new_constants[cidx] = lin_shifts[k] + lin_scales[k] * old_val;
                 }
-                // p == 0 (BAD): linear transform on BAD produces BAD, no change needed
             }
             if can_fold {
-                let result = PermMap::new(eff_inperm, eff_outperm, &new_constants).ok()?;
+                let result = PermMap::new(&eff_inperm, &eff_outperm, &new_constants).ok()?;
                 return Some(Box::new(result));
             }
             return None;
@@ -1414,6 +1403,7 @@ impl Serializable for PermMap {
 mod tests {
     use super::*;
     use crate::constants::BAD_VALUE;
+    use crate::mappings::{ShiftMap, ZoomMap};
 
     /// The inverse of `map` at the one point `outputs`.
     fn inverse_at(map: &dyn Mapping, outputs: &[f64]) -> Vec<f64> {
@@ -1427,6 +1417,37 @@ mod tests {
     /// and the input fed from `inperm`.
     fn constant(inperm: i64) -> DynMapping {
         Box::new(PermMap::new(&[inperm], &[-1], &[7.5]).unwrap())
+    }
+
+    /// Two axes that use one constant can have different linear Mappings
+    /// after them, so that they no longer have the same value.
+    #[test]
+    fn a_constant_shared_by_two_axes_is_changed_separately_for_each() {
+        let perm = PermMap::new(&[1], &[1, -1, -1], &[1.0]).unwrap();
+        let shift = ShiftMap::new(vec![0.0, 10.0, 100.0]).unwrap();
+        let scale = ZoomMap::new(3, 2.0).unwrap();
+        for (linear, want) in [
+            (Box::new(shift) as DynMapping, [3.0, 11.0, 101.0]),
+            (Box::new(scale), [6.0, 2.0, 2.0]),
+        ] {
+            let map = CmpMap::new(Box::new(perm.clone()), linear, Composition::Series).unwrap();
+            let simp = (&map as &dyn Mapping).simplify().unwrap();
+            for m in [&map as &dyn Mapping, simp.as_ref()] {
+                let out = m.transform(&PointSet::from_rows([[3.0]]), true).unwrap();
+                assert_eq!(out.point(0).to_vec(), want);
+            }
+        }
+
+        // The same for the inputs, with the linear Mapping first.
+        let shift = ShiftMap::new(vec![0.0, 10.0, 100.0]).unwrap();
+        let mut perm = perm;
+        perm.invert();
+        let map = CmpMap::new(Box::new(shift), Box::new(perm), Composition::Series).unwrap();
+        let simp = (&map as &dyn Mapping).simplify().unwrap();
+        for m in [&map as &dyn Mapping, simp.as_ref()] {
+            let out = m.transform(&PointSet::from_rows([[3.0]]), false).unwrap();
+            assert_eq!(out.point(0).to_vec(), [3.0, -9.0, -99.0]);
+        }
     }
 
     /// A UnitMap to the left of a PermMap in parallel is merged with it, as

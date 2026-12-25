@@ -17,14 +17,15 @@
 //! `-GRA` grism algorithm via `try_grism_cascade` + the
 //! standalone `extract_grism_map` helper, RESTFRQ vs RESTWAV
 //! choice, OBSGEO emission, axis-Label → CTYPE-comment/CNAME,
-//! source-velocity → ZSOURCE/SSYSSRC, and the `-TAB` algorithm when no
-//! other fits or `ForceTab` is set.
+//! source-velocity → ZSOURCE/SSYSSRC, the `-TAB` algorithm when no
+//! other fits or `ForceTab` is set, and otherwise a description as if
+//! linear, which `make_int_world` accepts if the axis is near enough so.
 
 // Wired in by `fset_to_store::fset_to_store` (Group 7); until then
 // only reachable from cfg(test).
 #![allow(dead_code)]
 #![allow(clippy::needless_range_loop)]
-#![allow(clippy::type_complexity)] // try_grism_cascade returns a 4-tuple of (Mapping, String, Vec, f64)
+#![allow(clippy::type_complexity)] // try_grism_cascade returns a tuple of (Mapping, String, Vec)
 
 use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
@@ -36,12 +37,13 @@ use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, ShiftMap, UnitMa
 
 use crate::mappings::helpers::is_bad;
 
+use super::axis_error::axis_error;
 use super::is_map_linear::is_map_linear;
 use super::log_axis::log_axis;
 use super::map_tab::{is_map_tab_1d, store_tab_axis, with_table};
 
 /// Speed of light in vacuum (m/s). Mirrors C `AST__C`.
-const SPEED_OF_LIGHT: f64 = 299_792_458.0;
+pub(super) const SPEED_OF_LIGHT: f64 = 299_792_458.0;
 
 /// Arguments for [`spectral_axes`]. Same shape as
 /// [`super::celestial_axes::CelestialAxesArgs`] minus the `isoff`
@@ -112,17 +114,6 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
     let system = specfrm.system();
     let orig_system_str = system.as_str();
 
-    // Step 3a: algorithm cascade. Mirrors C:30340-30609 — try the
-    // linear path first (CTYPE = orig_system); fall through to log
-    // (CTYPE = orig_system + "-LOG"). Non-linear (-X2P), grism
-    // (-GRI/-GRA), and -TAB paths are still TODO; tracked in
-    // fset_to_store-port-gaps.md. When none of the algorithms
-    // matches, fall back to the always-linear ShiftMap (the C
-    // "fallback" doesn't exist in SpectralAxes — when nothing
-    // matches, ctype stays empty and the axis isn't described.
-    // We deviate slightly: build a ShiftMap anyway so callers can
-    // proceed, but emit ctype = orig_system; make_int_world will
-    // reject the resulting non-linear pixel→IWC).
     let mut map = args.fs.mapping(FrameRef::Base, FrameRef::Current)?;
     let npix = map.nin();
     let lbnd_p: Vec<f64> = vec![1.0; npix];
@@ -141,9 +132,10 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
         }
     };
 
-    // The bounds of the spectral axis over the pixel grid.
+    // The bounds of the spectral axis over the pixel grid, and a position at
+    // which it has its lowest value.
     let bounds = map.map_box(&lbnd_p, &ubnd_p, true, spec_iax + 1)?;
-    let (mut lbnd_s, mut ubnd_s) = (bounds.lbnd_out, bounds.ubnd_out);
+    let (mut lbnd_s, mut ubnd_s, mut lowest) = (bounds.lbnd_out, bounds.ubnd_out, bounds.xl);
 
     // FITS-WCS paper III requires CRVAL etc. in linear units. C finds the
     // Mapping from the SpecFrame's Unit to its default Unit, and if that is
@@ -158,12 +150,12 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
         return Ok(Box::new(UnitMap::new(nwcs)?));
     };
     let tmap1 = tfs.mapping(FrameRef::Base, FrameRef::Current)?;
-    let unit_cleared = !is_map_linear(tmap1.as_ref(), &[lbnd_s], &[ubnd_s], 0)?;
+    let unit_cleared = !is_map_linear(tmap1.as_ref(), &[lbnd_s], &[ubnd_s], 0, 0.0)?;
     if unit_cleared {
         let embedded = embed_axis(tmap1.clone_box(), spec_iax, nwcs)?;
         map = Box::new(CmpMap::new(map, embedded, Composition::Series)?);
         let bounds = map.map_box(&lbnd_p, &ubnd_p, true, spec_iax + 1)?;
-        (lbnd_s, ubnd_s) = (bounds.lbnd_out, bounds.ubnd_out);
+        (lbnd_s, ubnd_s, lowest) = (bounds.lbnd_out, bounds.ubnd_out, bounds.xl);
         let out = tmap1.transform(&PointSet::from_rows([[crval]]), true)?;
         crval = out.point(0)[0];
     }
@@ -172,15 +164,29 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
     // The linear spectral Unit now in use.
     let lin_unit = specfrm.unit_or_default().to_string();
 
-    // The default CRVAL: the middle of the spectral range if the size of
-    // the spectral pixel axis is known, otherwise its first pixel
-    // (fitschan.c:30840-30847).
+    // The default CRVAL: the middle of the spectral range if the size of the
+    // spectral pixel axis is known, otherwise its lower bound.
     if is_bad(crval) {
-        let dim_known = pax.is_some_and(|p| args.dim.get(p).copied().flatten().is_some());
-        if dim_known && !is_bad(lbnd_s) && !is_bad(ubnd_s) {
+        if pax.is_some_and(|p| args.dim.get(p).copied().flatten().is_some()) {
             crval = 0.5 * (lbnd_s + ubnd_s);
-        } else if !is_bad(lbnd_s) {
+        } else {
             crval = lbnd_s;
+
+            // The lower bound should be at a corner of the pixel grid. If the
+            // value at the nearest corner is not as low, the spectral value may
+            // become infinite within the number of pixels assumed above (a
+            // wavelength does if the frequency changes sign), so use the value
+            // at the first pixel. The bounds are then meaningless, so the
+            // difference is judged by the change between these two corners.
+            for (x, (&lo, &hi)) in lowest.iter_mut().zip(lbnd_p.iter().zip(&ubnd_p)) {
+                *x = if *x < 0.5 * (lo + hi) { lo } else { hi };
+            }
+            let ends = map.transform(&PointSet::from_rows([lowest, lbnd_p.clone()]), true)?;
+            let (corner, first) = (ends.point(0)[spec_iax], ends.point(1)[spec_iax]);
+            if !is_bad(first) && (is_bad(corner) || corner - lbnd_s > 0.01 * (corner - first).abs())
+            {
+                crval = first;
+            }
         }
     }
     if is_bad(crval) {
@@ -193,18 +199,28 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
     // line 30333 (`crval = NearestPix(map, crval, iax, status)`).
     crval = nearest_pix_value(map.as_ref(), crval, spec_iax)?;
 
-    // Step 3: choose the algorithm. Mirrors fitschan.c SpectralAxes: linear,
-    // non-linear -X2P, -LOG and grism, all skipped when ForceTab is set,
-    // then, when TabOK is positive, -TAB. When none applies the axis is not
-    // described here, and is left to `other_axes`.
+    // Step 3: choose the algorithm: linear, non-linear -X2P, -LOG and grism,
+    // all skipped when ForceTab is set, then, when TabOK is positive, -TAB, and
+    // if none of these can be used, as if linear.
+    //
+    // Rounding errors may stop an axis that varies by a very small fraction of
+    // its value appearing to be linear, or make another algorithm appear to
+    // describe it, so the linearity test allows for them. An axis with the same
+    // value at every pixel is described as linear too, since nothing describes
+    // it better, unless the grid has a single pixel on any axis, which may be
+    // why the value is the same.
+    let constant = lbnd_s == ubnd_s && lbnd_p.iter().zip(&ubnd_p).all(|(lo, hi)| hi > lo);
     let force_tab = args.tab.force_tab;
+    let as_linear = |crval: f64| -> AstResult<(DynMapping, String)> {
+        let shift = ShiftMap::new(vec![-crval])?;
+        let mapping = embed_axis(Box::new(shift), spec_iax, nwcs)?;
+        Ok((mapping, orig_system_str.to_string()))
+    };
     let mut chosen: Option<(DynMapping, String)> = None;
     if !force_tab {
-        if is_map_linear(map.as_ref(), &lbnd_p, &ubnd_p, spec_iax)? {
-            // Linear path: ShiftMap(-crval).
-            let shift = ShiftMap::new(vec![-crval])?;
-            let mapping = embed_axis(Box::new(shift), spec_iax, nwcs)?;
-            chosen = Some((mapping, orig_system_str.to_string()));
+        let err = axis_error(wcsfrm, spec_iax, Some(&lin_unit), crval, 0.0)?;
+        if constant || is_map_linear(map.as_ref(), &lbnd_p, &ubnd_p, spec_iax, err)? {
+            chosen = Some(as_linear(crval)?);
         } else if let Some((axmap, ctype)) = try_x2p_cascade(
             specfrm,
             map.as_ref(),
@@ -222,32 +238,30 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
         } else if let Some(lm) = log_axis(map.as_ref(), spec_iax, nwcs, &lbnd_p, &ubnd_p, crval)? {
             // -LOG algorithm. Mirrors C:30467-30477.
             chosen = Some((lm, format!("{orig_system_str}-LOG")));
-        } else if let Some((axmap, ctype, grism_pv, new_crval)) = try_grism_cascade(
+        } else if let Some((axmap, ctype, grism_pv)) = try_grism_cascade(
             specfrm,
             map.as_ref(),
             spec_iax,
             nwcs,
             &lbnd_p,
             &ubnd_p,
+            &mut crval,
             orig_system_str,
         )? {
-            // -GRI / -GRA grism algorithm. Mirrors C:30480-30599. Stores
-            // the grism PV parameters; reuses the grism-derived CRVAL
-            // (which the C path also overwrites — its `crval` is reset
-            // to grism.wave_r converted into the original system).
+            // -GRI / -GRA grism algorithm, whose reference value is that of
+            // the grism.
             for (m, value) in grism_pv {
                 if fits_i < args.store.pv.len() && m < args.store.pv[fits_i].len() {
                     args.store.pv[fits_i][m] = Some(value);
                 }
             }
-            crval = new_crval;
             chosen = Some((axmap, ctype));
         }
     }
     if chosen.is_none() && args.tab.tab_ok > 0 {
         // -TAB, whose IWC are grid coordinates: the CRVAL found above, the
         // observation center, is kept as AXREF and CRVAL is zero.
-        let (store, wperm, tab) = (&mut *args.store, &*args.wperm, args.tab);
+        let (store, tab) = (&mut *args.store, args.tab);
         let tabbed = with_table(tab, |table| {
             let Some(axis) = is_map_tab_1d(
                 map.as_ref(),
@@ -264,15 +278,17 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
             };
             store.axref[fits_i] = Some(crval);
             let table = table.as_mut().expect("is_map_tab_1d made the table");
-            store_tab_axis(
-                tab.tab_ok, axis, table, store, spec_iax, fits_i, nwcs, wperm,
-            )
-            .map(Some)
+            store_tab_axis(tab.tab_ok, axis, table, store, spec_iax, fits_i, nwcs).map(Some)
         })?;
         if let Some(axmap) = tabbed {
             crval = 0.0;
             chosen = Some((axmap, format!("{:.4}-TAB", orig_system_str)));
         }
+    }
+    // An axis that none of these describes may still be near enough to linear,
+    // which is decided when the pixel to IWC Mapping is written.
+    if chosen.is_none() && !is_bad(crval) {
+        chosen = Some(as_linear(crval)?);
     }
     let Some((axmap, ctype)) = chosen else {
         if unit_cleared {
@@ -339,8 +355,11 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
     // SPECSYS from the standard-of-rest.
     args.store.specsys = Some(specsys_string(specfrm.std_of_rest()));
 
-    // SourceVel → ZSOURCE + SSYSSRC. Mirrors C:30761-30772.
-    if specfrm.test_source_vel()
+    // SourceVel → ZSOURCE + SSYSSRC. A spectrum in the rest frame of the source
+    // needs the default velocity of zero too, if there is a value for the
+    // standard of rest to which it refers.
+    if (specfrm.test_source_vel()
+        || (specfrm.std_of_rest() == StdOfRest::Source && specfrm.test_source_vrf()))
         && let vsource = specfrm.source_vel()
         && vsource.abs() < SPEED_OF_LIGHT
     {
@@ -394,6 +413,9 @@ pub(crate) fn spectral_axes(args: SpectralAxesArgs<'_>) -> AstResult<DynMapping>
 ///        embedded at spec_iax.
 ///      - CTYPE = `<orig>-X2P` per the C convention.
 ///
+/// The X system that is linearly related to S is not tried, since the caller
+/// has found that S is not linear in pixels, and it has no algorithm code.
+///
 /// Returns `None` when no X system is linearly related to pixels.
 /// Mirrors `fitschan.c::SpectralAxes` lines 30359-30454.
 #[allow(clippy::too_many_arguments)]
@@ -415,17 +437,28 @@ fn try_x2p_cascade(
         SpecSystem::Vrel,
     ];
 
+    // The letter of the X system that is linearly related to S.
+    let p_char = match orig_system_str {
+        "FREQ" | "ENER" | "WAVN" | "VRAD" => 'F',
+        "WAVE" | "VOPT" | "ZOPT" => 'W',
+        "AWAV" => 'A',
+        _ => 'V',
+    };
+
     for &x_sys in &X_SYSTEMS {
-        // Skip the trivial case where X == orig_system: that's the
-        // linear path and the caller has already tested it.
-        if x_sys == specfrm.system() {
+        let x_char = match x_sys {
+            SpecSystem::Freq => 'F',
+            SpecSystem::Wavelen => 'W',
+            SpecSystem::Airwave => 'A',
+            SpecSystem::Vrel => 'V',
+            _ => unreachable!("X_SYSTEMS only contains the 4 above"),
+        };
+        if x_char == p_char {
             continue;
         }
 
         // Build a SpecFrame copy with the trial X system + default
-        // unit. Mirrors the C `astSetC(fs, system_attr, x_sys[ix]);
-        // astClear(fs, unit_attr);` (line 30374-30375) — but we work
-        // on a clone rather than mutating the FrameSet in place.
+        // unit.
         let mut x_frame = specfrm.clone();
         x_frame.set_system(x_sys)?;
         x_frame.clear_unit(1)?;
@@ -441,20 +474,25 @@ fn try_x2p_cascade(
         // S→X for the linearity probe and the IWC chain.
         let mut s2x = x2s.clone_box();
         s2x.invert();
-        // C sets the trial System on the FrameSet being written, whose
-        // integrity step remaps the current Frame (frameset.c `RemapFrame`)
-        // and so joins the pixel-to-S Mapping and the S-to-X conversion into
-        // one simplified Mapping (`TidyNodes`, frameset.c:11214). The
-        // linearity test sees that simplified Mapping, in which a conversion
-        // that undoes the pixel axis's own System cancels.
         let s2x_padded = embed_axis(s2x.clone_box(), spec_iax, nwcs)?;
-        let pixel_to_x = <dyn crate::mappings::Mapping>::simplify(&CmpMap::new(
+        let pixel_to_x: DynMapping = Box::new(CmpMap::new(
             pixel_to_s_map.clone_box(),
             s2x_padded,
             Composition::Series,
-        )?)?;
+        )?);
 
-        if !is_map_linear(pixel_to_x.as_ref(), lbnd_p, ubnd_p, spec_iax)? {
+        // If this Mapping does not show that X is linear in pixels, look at the
+        // simplified Mapping. The first may convert from X to S and back to X,
+        // which does not give the original value where the axis is not
+        // physical: a relativistic velocity does not depend on the sign of the
+        // frequency, which may become negative within the number of pixels
+        // assumed for an axis of unknown length. Simplifying removes both
+        // conversions, but can introduce rounding errors large enough to affect
+        // the test, so the simplified Mapping is not used on its own.
+        let linear = |m: &dyn Mapping| -> AstResult<bool> {
+            is_map_linear(m, lbnd_p, ubnd_p, spec_iax, 0.0)
+        };
+        if !linear(pixel_to_x.as_ref())? && !linear(pixel_to_x.simplify()?.as_ref())? {
             continue;
         }
 
@@ -497,22 +535,8 @@ fn try_x2p_cascade(
 
         // Build the -X2P CTYPE. Mirrors C:30385-30409:
         //   First 4 chars = orig_system.
-        //   Suffix is "-X2P" where:
-        //     - X = F (FREQ), W (WAVE), A (AWAV), V (VELO).
-        //     - P depends on orig_system.
-        let x_char = match x_sys {
-            SpecSystem::Freq => 'F',
-            SpecSystem::Wavelen => 'W',
-            SpecSystem::Airwave => 'A',
-            SpecSystem::Vrel => 'V',
-            _ => unreachable!("X_SYSTEMS only contains the 4 above"),
-        };
-        let p_char = match orig_system_str {
-            "FREQ" | "ENER" | "WAVN" | "VRAD" => 'F',
-            "WAVE" | "VOPT" | "ZOPT" => 'W',
-            "AWAV" => 'A',
-            _ => 'V',
-        };
+        //   Suffix is "-X2P" where X and P are the letters of the X system
+        //   and of the one linearly related to S.
         let ctype = format!("{orig_system_str}-{x_char}2{p_char}");
         return Ok(Some((axmap, ctype)));
     }
@@ -532,11 +556,10 @@ fn try_x2p_cascade(
 ///      Wavelen) or `-GRA` (for Airwave) CTYPE plus the grism PV
 ///      parameters.
 ///
-/// On success returns `Some((axmap, ctype, pv_pairs, new_crval))`.
-/// `new_crval` is the grism's reference wavelength converted into
-/// the SpecFrame's original system.
-///
-/// Mirrors `fitschan.c::SpectralAxes` C:30480-30599.
+/// On success returns `Some((axmap, ctype, pv_pairs))`. `crval` is set to
+/// the grism's reference wavelength in the SpecFrame's original system
+/// whenever a GrismMap is found in a chain that is otherwise linear, even if
+/// the grism algorithm then cannot be used.
 #[allow(clippy::too_many_arguments)]
 fn try_grism_cascade(
     specfrm: &SpecFrame,
@@ -545,8 +568,9 @@ fn try_grism_cascade(
     nwcs: usize,
     lbnd_p: &[f64],
     ubnd_p: &[f64],
+    crval: &mut f64,
     orig_system_str: &str,
-) -> AstResult<Option<(DynMapping, String, Vec<(usize, f64)>, f64)>> {
+) -> AstResult<Option<(DynMapping, String, Vec<(usize, f64)>)>> {
     use crate::mappings::ZoomMap;
     use std::f64::consts::PI;
 
@@ -593,38 +617,21 @@ fn try_grism_cascade(
 
         // The GrismMap-free chain must be linear in pixel coords on
         // the spectral axis. Mirrors C:30508.
-        if !is_map_linear(sans_grism.as_ref(), lbnd_p, ubnd_p, spec_iax)? {
+        if !is_map_linear(sans_grism.as_ref(), lbnd_p, ubnd_p, spec_iax, 0.0)? {
             continue;
         }
 
-        // Recover the grism reference wavelength (in m) and convert
-        // it to the SpecFrame's original system. Mirrors
-        // C:30511-30529.
-        let crval_wave = grism.grism_wave_r();
-        if !crval_wave.is_finite() {
-            continue;
-        }
-        // wave→S forward Mapping for the conversion.
-        let wave_to_s = match wave_frame.make_spec_mapping(specfrm) {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        let pts_wave = PointSet::from_rows([[crval_wave]]);
-        let pts_s = match wave_to_s.transform(&pts_wave, true) {
-            Ok(p) => p,
-            Err(_) => continue,
-        };
-        let new_crval = pts_s.point(0)[0];
-        if !new_crval.is_finite() {
-            continue;
-        }
+        // The grism reference wavelength (in m), converted to the SpecFrame's
+        // original system.
+        let pts_wave = PointSet::from_rows([[grism.grism_wave_r()]]);
+        *crval = s_to_wave.transform(&pts_wave, false)?.point(0)[0];
 
         // Invert the GrismMap, so that it goes from wavelength to grism
         // parameter, and find the rate of change of grism parameter with
         // respect to S at the reference point.
         let mut grism_inv = grism.clone();
         grism_inv.invert();
-        let dgbyds = grism_rate(&grism_inv, s_to_wave.as_ref(), new_crval)?;
+        let dgbyds = grism_rate(&grism_inv, s_to_wave.as_ref(), *crval)?;
 
         // The rate is undefined if the reference ray is not diffracted, and
         // zero if the grism has no dispersion. In neither case does the
@@ -700,7 +707,7 @@ fn try_grism_cascade(
             pv_pairs.push((6, theta * DR2D));
         }
 
-        return Ok(Some((axmap, ctype, pv_pairs, new_crval)));
+        return Ok(Some((axmap, ctype, pv_pairs)));
     }
 
     Ok(None)
@@ -720,7 +727,7 @@ fn is_spec_or_dsb(frame: &dyn Frame) -> bool {
 /// inner spec of a `DSBSpecFrame`. Mirrors C's idiom of upcasting a
 /// DSBSpecFrame pointer to SpecFrame for use with SpecFrame
 /// accessors.
-fn spec_or_inner(frame: &dyn Frame) -> Option<&SpecFrame> {
+pub(super) fn spec_or_inner(frame: &dyn Frame) -> Option<&SpecFrame> {
     use crate::frames::DSBSpecFrame;
     if let Some(sf) = frame.as_any().downcast_ref::<SpecFrame>() {
         return Some(sf);
@@ -943,11 +950,21 @@ mod tests {
         let lbnd_p = vec![1.0, 1.0];
         let ubnd_p = vec![100.0, 100.0];
 
-        let result = try_grism_cascade(&spec, &chain_2d, 1, 2, &lbnd_p, &ubnd_p, "WAVE")
-            .unwrap()
-            .expect("expected -GRI detection");
+        let mut new_crval = BAD_VALUE;
+        let result = try_grism_cascade(
+            &spec,
+            &chain_2d,
+            1,
+            2,
+            &lbnd_p,
+            &ubnd_p,
+            &mut new_crval,
+            "WAVE",
+        )
+        .unwrap()
+        .expect("expected -GRI detection");
 
-        let (axmap, ctype, pv_pairs, new_crval) = result;
+        let (axmap, ctype, pv_pairs) = result;
         assert_eq!(ctype, "WAVE-GRI");
         // Returned mapping has the right shape.
         assert_eq!(axmap.nin(), 2);

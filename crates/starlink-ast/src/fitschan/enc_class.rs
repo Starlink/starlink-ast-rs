@@ -17,318 +17,355 @@
 //! - [`write_to_cards`]: write a FitsStore as CLASS keywords into a CardList
 
 use super::card_list::CardList;
-use super::fits_store::FitsStore;
-use crate::error::AstResult;
+use super::fits_store::{FitsStore, names_start_of};
+use super::wcs_celestial::wcs_prj_type;
+use crate::constants::BAD_VALUE;
+use crate::coords::PointSet;
+use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{
     Frame, FrameRef, FrameSet, SkyFrame, SkySystem, SpecFrame, SpecSystem, StdOfRest,
 };
+use crate::mappings::Mapping;
+use crate::mappings::helpers::is_bad;
+use crate::wcslib::WcsProjection as P;
 
-/// Whether `store` can be written with FITS-CLASS: the checks C's
-/// `CLASSFromStore` (fitschan.c:6635-6907) makes before writing, and the
-/// CRPIX, CRVAL and CTYPE values it needs while writing. The spectral and
-/// celestial axes must be the first three; the projection TAN, ARC, STG,
-/// AIT or SFL (AIT and SFL at the origin), or SIN with no parameters; the
-/// longitude RA or galactic; the spectral axis FREQ in the SOURCE frame,
-/// in Hz, kHz, MHz or GHz; no rotation unless both spatial axes span one
-/// pixel; FK4 or FK5 with an equinox the IAU 1984 rule allows; a rest
-/// frequency; and, unless both spatial axes span one pixel, no LATPOLE
-/// and no LONPOLE other than +180 or -180 degrees.
-fn class_store_ok(store: &FitsStore, cards: &CardList) -> bool {
-    use super::fits_store::names_start_of;
-    use super::wcs_celestial::wcs_prj_type;
-    use crate::wcslib::WcsProjection as P;
+/// Degrees to radians.
+const DD2R: f64 = std::f64::consts::PI / 180.0;
+/// Radians to degrees.
+const DR2D: f64 = 180.0 / std::f64::consts::PI;
 
-    let (axlon, axlat, axspec) = store.lon_lat_spec_axes();
-    let (Some(axlon), Some(axlat), Some(axspec)) = (axlon, axlat, axspec) else {
-        return false;
-    };
-    if axlon >= 3 || axlat >= 3 || axspec >= 3 {
-        return false;
-    }
-    // C also clears `ok` for a missing CRVAL or longitude CTYPE, but the
-    // test of the projection that follows sets it again whatever it was.
-    let latval = store.crval[axlat];
-    let lonval = store.crval[axlon];
-    let lontype = store.ctype[axlon].as_deref();
-    let prj = store.ctype[axlat]
-        .as_deref()
-        .and_then(|c| c.get(4..))
-        .and_then(wcs_prj_type);
-    let mut ok;
-    match prj {
-        None => ok = false,
-        Some(P::Sin) => {
-            let pv = |m: usize| {
-                store
-                    .pv
-                    .get(axlat)
-                    .and_then(|a| a.get(m))
-                    .copied()
-                    .flatten()
-                    .unwrap_or(0.0)
-            };
-            ok = pv(1) == 0.0 && pv(2) == 0.0;
-        }
-        Some(p) => {
-            ok = matches!(p, P::Tan | P::Arc | P::Stg | P::Ait | P::Sfl)
-                && (!matches!(p, P::Ait | P::Sfl) || (latval == Some(0.0) && lonval == Some(0.0)));
-        }
-    }
-    if ok && !lontype.is_some_and(|t| t.starts_with("RA--") || t.starts_with("GLON")) {
-        ok = false;
-    }
-    match store.ctype[axspec].as_deref() {
-        Some(c) if names_start_of(c, "FREQ") => {}
-        _ => ok = false,
-    }
-    match store.specsys.as_deref() {
-        None => ok = false,
-        Some(c) if ok && !names_start_of(c, "SOURCE") => ok = false,
-        Some(_) => {}
-    }
-    match store.cunit[axspec].as_deref() {
-        None => ok = false,
-        Some(c) if ok && !["Hz", "kHz", "MHz", "GHz"].contains(&c) => ok = false,
-        Some(_) => {}
-    }
-
-    // Only the first three WCS axes are written.
-    let naxis = store.max_crpix_axis().map_or(0, |m| m + 1).min(3);
-    let naxis2 = cards.get_int(&format!("NAXIS{}", axlon + 1)).unwrap_or(0);
-    let naxis3 = cards.get_int(&format!("NAXIS{}", axlat + 1)).unwrap_or(0);
-    let degenerate = naxis2 == 1 && naxis3 == 1;
-    if ok && !degenerate {
-        'rows: for i in 0..naxis {
-            for j in 0..naxis {
-                if i != j && store.cd_element(i, j) != 0.0 {
-                    ok = false;
-                    break 'rows;
-                }
-            }
-        }
-    }
-    if let Some(sys) = store.radesys.as_deref() {
-        match (sys, store.equinox) {
-            ("FK4", Some(e)) if e >= 1984.0 => ok = false,
-            ("FK5", Some(e)) if e < 1984.0 => ok = false,
-            ("FK4" | "FK5", _) => {}
-            _ => ok = false,
-        }
-    }
-    if store.restfrq.is_none() {
-        ok = false;
-    }
-    if ok
-        && !degenerate
-        && (store.lonpole.is_some_and(|l| l != -180.0 && l != 180.0) || store.latpole.is_some())
-    {
-        ok = false;
-    }
-    ok && (0..naxis).all(|j| store.crpix[j].is_some())
-        && (0..naxis).all(|i| store.crval[i].is_some())
-        && (0..naxis).all(|i| store.ctype[i].is_some())
+/// The values a FITS-CLASS header derives its velocity and horizon keywords
+/// from.
+struct Reference {
+    /// Frequency of the reference channel in the source rest frame, in Hz.
+    freq: f64,
+    /// Channel spacing in Hz.
+    width: f64,
+    /// Celestial longitude of the reference point, in degrees.
+    lon: f64,
+    /// Celestial latitude of the reference point, in degrees.
+    lat: f64,
 }
 
-/// Write a [`FitsStore`] as CLASS-style WCS keywords into a [`CardList`].
+/// Write the [`FitsStore`] made from the FrameSet `fs`, whose pixel axes have
+/// the sizes `dim`, as FITS-CLASS keywords into a [`CardList`], and return
+/// whether it can be described in this encoding.
 ///
-/// Key behaviors:
-/// - Writes NAXIS
-/// - Translates standard projection codes SFL and AIT back to GLS and ATF
-/// - Subtracts RESTFREQ from the spectral axis CRVAL (absolute → offset)
-/// - Computes and writes DELTAV and VELO-LSR from the spectral axis parameters
-/// - Writes EQUINOX and DATE-OBS, but not MJD-OBS, SPECSYS or RADESYS
-///
-/// `s` is the coordinate-version letter; `is_last` gates the
-/// observation-global keyword emission. See `enc_pc::write_to_cards`
-/// for the contract.
+/// - The celestial and spectral axes must be the first three.
+/// - The projection must be TAN, ARC, STG, SIN with no parameters, AIT with its
+///   reference point at the origin, or an SFL projection that is the AIPS GLS
+///   projection (see [`FitsStore::is_gls`]). AIT and SFL are written with the
+///   older codes ATF and GLS.
+/// - The celestial axes must be equatorial, FK4 or FK5, or galactic.
+/// - The spectral axis must be frequency in the rest frame of the source. Its
+///   CRVAL is written as an offset from the rest frequency.
+/// - There must be no rotation, unless there is only one spatial pixel.
+// C: `CLASSFromStore`.
 pub(crate) fn write_to_cards(
     store: &FitsStore,
     cards: &mut CardList,
-    s: char,
-    is_last: bool,
+    fs: &FrameSet,
+    dim: &[Option<f64>],
 ) -> AstResult<bool> {
-    use super::wcs_keywords::key_for;
-    if !class_store_ok(store, cards) {
+    let mut store = store.clone();
+    let single = centre_on_single_pixel(&mut store, fs, dim)?;
+    let Some(reference) = write_store(&store, cards, fs.nin(), single)? else {
+        return Ok(false);
+    };
+    write_velocities(fs, &reference, cards)?;
+    write_azel(fs, &reference, cards)?;
+    Ok(true)
+}
+
+/// If the spatial pixel axes span only a single pixel, put the reference point
+/// of `store` at the center of that pixel, and return whether this was done.
+/// The position of the pixel then does not depend on the projection.
+fn centre_on_single_pixel(
+    store: &mut FitsStore,
+    fs: &FrameSet,
+    dim: &[Option<f64>],
+) -> AstResult<bool> {
+    let (Some(axlon), Some(axlat), Some(axspec)) = store.lon_lat_spec_axes() else {
+        return Ok(false);
+    };
+    let one_pixel = |ax: usize| dim.get(ax).copied().flatten() == Some(1.0);
+    if axlon.max(axlat).max(axspec) >= 3 || fs.nin() < 3 || !one_pixel(axlon) || !one_pixel(axlat) {
         return Ok(false);
     }
-    let naxis = store.naxis;
 
-    // FITS-CLASS does not emit a plain NAXIS keyword. C
-    // CLASSFromStore (fitschan.c:6795-6810) only sets NAXIS when
-    // the spatial axes are degenerate (store->naxis == 1) and the
-    // existing keyword needs to be force-3 with NAXIS2/NAXIS3 = 1.
-    // Otherwise NAXIS is left to whatever the caller already had in
-    // the CardList. The test fixtures provide explicit NAXIS1..3
-    // entries via the input header, which carry through unchanged.
-    let _ = is_last;
+    let out = fs.transform(&PointSet::from_rows([vec![1.0; fs.nin()]]), true)?;
+    let world = out.point(0);
 
-    // Find spectral axis and rest frequency for later use.
-    let spec_idx = store.spectral_axis();
-    let restfreq = store.restfrq;
-
-    // Mirror the keyword order of fitschan.c CLASSFromStore
-    // (lines 6726-6944): CRPIX → CRVAL → CTYPE → CDELT → EQUINOX
-    // → DATE-OBS → RESTFREQ → IMAGFREQ → OBJECT/LINE → velocities
-    // → AZIMUTH/ELEVATIO. MJD-OBS, NAXIS, SPECSYS, RADESYS, CUNIT
-    // are deliberately NOT emitted (C never SetValue's them on the
-    // CLASS path; they carry through from the input header
-    // unchanged or stay absent).
-
-    // CRPIXi (C:6730-6739)
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..naxis {
-        if let Some(val) = store.crpix[i] {
-            let key = key_for("CRPIX", Some(i + 1), s);
-            cards.set_float(&key, val, &format!("Reference pixel on axis {}", i + 1));
-        }
-    }
-
-    // CRVALi (C:6744-6757) — subtract RESTFREQ from spectral axis
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..naxis {
-        if let Some(val) = store.crval[i] {
-            let output_val = if Some(i) == spec_idx {
-                if let Some(rf) = restfreq {
-                    val - rf
-                } else {
-                    val
-                }
+    // The spatial axes of the current Frame may not have the same indices as
+    // those of the header, so look for them.
+    let frame = fs.current();
+    let (mut lon, mut lat) = (BAD_VALUE, BAD_VALUE);
+    for (i, &value) in world.iter().enumerate() {
+        let (primary, axis) = frame.primary_frame(i);
+        if let Some(sky) = primary.as_any().downcast_ref::<SkyFrame>() {
+            if sky.is_lon_axis(axis + 1)? {
+                lon = value;
             } else {
-                val
-            };
-            let key = key_for("CRVAL", Some(i + 1), s);
-            cards.set_float(
-                &key,
-                output_val,
-                &format!("Value at ref. pixel on axis {}", i + 1),
-            );
+                lat = value;
+            }
         }
     }
+    if lon == BAD_VALUE || lat == BAD_VALUE {
+        return Ok(false);
+    }
+    store.crval[axlon] = Some(lon * DR2D);
+    store.crval[axlat] = Some(lat * DR2D);
+    store.crpix[axlon] = Some(1.0);
+    store.crpix[axlat] = Some(1.0);
+    Ok(true)
+}
 
-    // CTYPEi (C:6763-6784) — translate SFL→GLS, AIT→ATF for CLASS
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..naxis {
-        if let Some(ref ctype) = store.ctype[i] {
-            let class_ctype = translate_class_projection_write(ctype);
-            let key = key_for("CTYPE", Some(i + 1), s);
-            cards.set_string(
-                &key,
-                &class_ctype,
-                &format!("Type of co-ordinate on axis {}", i + 1),
-            );
+/// Write the keywords that depend only on `store`, or return `None` if it
+/// does not meet the requirements of FITS-CLASS.
+///
+/// `npix` is the number of pixel axes in the FrameSet, and `single` says
+/// whether the reference pixel is the only spatial pixel.
+fn write_store(
+    store: &FitsStore,
+    cards: &mut CardList,
+    npix: usize,
+    single: bool,
+) -> AstResult<Option<Reference>> {
+    // Spectral and celestial axes must be present in the first three axes.
+    let (Some(axlon), Some(axlat), Some(axspec)) = store.lon_lat_spec_axes() else {
+        return Ok(None);
+    };
+    if axlon.max(axlat).max(axspec) >= 3 {
+        return Ok(None);
+    }
+    let (Some(lonval), Some(latval)) = (store.crval[axlon], store.crval[axlat]) else {
+        return Ok(None);
+    };
+    let (Some(lontype), Some(lattype)) =
+        (store.ctype[axlon].as_deref(), store.ctype[axlat].as_deref())
+    else {
+        return Ok(None);
+    };
+
+    // The older code for the projection, if there is one.
+    let mut gls = false;
+    let mut code = None;
+    match lattype.get(4..).and_then(wcs_prj_type) {
+        // CLASS uses the older code GLS for the SFL projection, and like AIPS
+        // has a graticule that is never rotated.
+        Some(P::Sfl) => {
+            gls = store.is_gls(axlon, axlat);
+            if !gls && !single {
+                return Ok(None);
+            }
+            code = Some("-GLS");
         }
-    }
-
-    // CDELTi (C:6786-6791)
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..naxis {
-        if let Some(val) = store.cdelt[i] {
-            let key = key_for("CDELT", Some(i + 1), s);
-            cards.set_float(&key, val, "Pixel size");
+        // CLASS has no projection parameters, so cannot describe any other
+        // projection in which they shift the fiducial point.
+        Some(_) if !single && store.is_shifted(axlon, axlat)? => return Ok(None),
+        // SIN projections are only acceptable if the projection parameters
+        // are both zero.
+        Some(P::Sin) => {
+            if [1, 2]
+                .iter()
+                .any(|&m| store.pv_item(axlat, m).is_some_and(|v| v != 0.0))
+            {
+                return Ok(None);
+            }
         }
+        Some(P::Tan | P::Arc | P::Stg) => {}
+        // AIT must have its reference point at the origin of the celestial
+        // co-ordinate system.
+        Some(P::Ait) => {
+            if latval != 0.0 || lonval != 0.0 {
+                return Ok(None);
+            }
+            code = Some("-ATF");
+        }
+        _ => return Ok(None),
+    }
+    let ctype = |old: &str| match (code, old.get(..4)) {
+        (Some(code), Some(head)) => format!("{head}{code}"),
+        _ => old.to_string(),
+    };
+
+    // Only RA and galactic longitude can be stored.
+    if !lontype.starts_with("RA--") && !lontype.starts_with("GLON") {
+        return Ok(None);
     }
 
-    // EQUINOX (C:6794) — per-version-letter, but CLASS only writes
-    // primary so equivalent to EQUINOX without suffix.
-    if is_last && let Some(equinox) = store.equinox {
-        let key = key_for("EQUINOX", None, s);
-        cards.set_float(&key, equinox, "Epoch of reference equinox");
+    // The spectral axis must be frequency in the rest frame of the source.
+    if !store.ctype[axspec]
+        .as_deref()
+        .is_some_and(|c| names_start_of(c, "FREQ"))
+        || !store
+            .specsys
+            .as_deref()
+            .is_some_and(|c| names_start_of(c, "SOURCE"))
+    {
+        return Ok(None);
+    }
+    let specfactor = match store.cunit[axspec].as_deref() {
+        Some("Hz") => 1.0,
+        Some("kHz") => 1.0e3,
+        Some("MHz") => 1.0e6,
+        Some("GHz") => 1.0e9,
+        _ => return Ok(None),
+    };
+
+    // Any WCS axes after the first three are ignored. Each of those three
+    // needs a reference pixel.
+    const NAXIS: usize = 3;
+    if store.max_crpix_axis().is_none_or(|top| top + 1 < NAXIS) {
+        return Ok(None);
     }
 
-    // DATE-OBS (C:6797-6821) — only on last plane.
-    if is_last && let Some(ref dateobs) = store.dateobs {
+    // There must be no rotation, unless the spatial axes cover only a single
+    // pixel.
+    let one_pixel = |ax: usize| cards.get_int(&format!("NAXIS{}", ax + 1)) == Some(1);
+    let degenerate = one_pixel(axlon) && one_pixel(axlat);
+    let rotated = (0..NAXIS)
+        .flat_map(|i| (0..NAXIS).map(move |j| (i, j)))
+        .any(|(i, j)| i != j && store.cd_element(i, j) != 0.0);
+    if rotated && !degenerate {
+        return Ok(None);
+    }
+    let mut cdelt: [f64; NAXIS] = std::array::from_fn(|i| store.cd_element(i, i));
+
+    // Only FK4 and FK5 are supported, with an equinox that is consistent with
+    // the IAU 1984 rule.
+    let equinox = match (store.radesys.as_deref(), store.equinox) {
+        (None, equinox) => equinox,
+        (Some("FK4"), None) => Some(1950.0),
+        (Some("FK5"), None) => Some(2000.0),
+        (Some("FK4"), Some(e)) if e < 1984.0 => Some(e),
+        (Some("FK5"), Some(e)) if e >= 1984.0 => Some(e),
+        _ => return Ok(None),
+    };
+    let Some(restfreq) = store.restfrq else {
+        return Ok(None);
+    };
+
+    // LONPOLE and LATPOLE cannot be written, unless there is only one spatial
+    // pixel or the GLS code implies the value. LONPOLE values of +/- 180
+    // degrees can be tolerated, since they are the default for a zenithal
+    // projection unless its reference point is the celestial north pole.
+    if !gls
+        && !degenerate
+        && (store.latpole.is_some()
+            || store
+                .lonpole
+                .is_some_and(|v| v.abs() != 180.0 || latval >= 90.0))
+    {
+        return Ok(None);
+    }
+
+    // The CLASS encoding does not support the WCSAXES keyword, so if celestial
+    // axes have been added to a spectrum the header needs three main array
+    // axes. NAXIS2 and NAXIS3 follow NAXIS1, or NAXIS if there is no NAXIS1,
+    // and are 1 since the spatial axes are degenerate.
+    if npix == 1 {
+        cards.clear_card();
+        cards.set_int("NAXIS", 3, "");
+        if cards.find_key_card("NAXIS1", "astWrite")? {
+            cards.move_card(1);
+        }
+        cards.set_int("NAXIS2", 1, "");
+        cards.set_int("NAXIS3", 1, "");
+        cards.position_write_cursor();
+    }
+
+    for (j, &val) in store.crpix.iter().enumerate().take(NAXIS) {
+        let Some(val) = val else {
+            return Ok(None);
+        };
+        cards.set_float(
+            &format!("CRPIX{}", j + 1),
+            val,
+            &format!("Reference pixel on axis {}", j + 1),
+        );
+    }
+
+    // The CRVAL of the frequency axis is the offset from the rest frequency.
+    let mut freq = 0.0;
+    for (i, &val) in store.crval.iter().enumerate().take(NAXIS) {
+        let Some(mut val) = val else {
+            return Ok(None);
+        };
+        if i == axspec {
+            freq = val * specfactor;
+            val = freq - restfreq;
+        }
+        cards.set_float(
+            &format!("CRVAL{}", i + 1),
+            val,
+            &format!("Value at ref. pixel on axis {}", i + 1),
+        );
+    }
+
+    for (i, comment) in store.ctype_com.iter().enumerate().take(NAXIS) {
+        let value = if i == axlat {
+            ctype(lattype)
+        } else if i == axlon {
+            ctype(lontype)
+        } else {
+            "FREQ".to_string()
+        };
+        let comment = comment
+            .clone()
+            .unwrap_or_else(|| format!("Type of co-ordinate on axis {}", i + 1));
+        cards.set_string(&format!("CTYPE{}", i + 1), &value, &comment);
+    }
+
+    cdelt[axspec] *= specfactor;
+    for (i, &val) in cdelt.iter().enumerate() {
+        cards.set_float(&format!("CDELT{}", i + 1), val, "Pixel size");
+    }
+
+    if let Some(equinox) = equinox {
+        cards.set_float("EQUINOX", equinox, "Epoch of reference equinox");
+    }
+    if let Some(dateobs) = &store.dateobs {
         cards.set_string("DATE-OBS", dateobs, "Date of observation");
     }
-    // A read leaves any MJD-OBS card in the header, since other
-    // software may use it; update it so that it agrees with DATE-OBS.
-    if is_last
-        && cards.find("MJD-OBS").is_some()
+    // A read leaves any MJD-OBS card in the header, since other software may
+    // use it, so update it to agree with DATE-OBS.
+    if cards.find("MJD-OBS").is_some()
         && let Some(mjdobs) = store.mjdobs
     {
         cards.set_float("MJD-OBS", mjdobs, "Modified Julian Date of observation");
     }
+    cards.set_float("RESTFREQ", restfreq, "[Hz] Rest frequency");
 
-    // RESTFREQ (C:6824) — only on last plane.
-    if is_last && let Some(rf) = restfreq {
-        cards.set_float("RESTFREQ", rf, "[Hz] Rest frequency");
+    // The image frequency corresponding to the rest frequency, for double
+    // sideband data.
+    if let Some(imagfreq) = store.imagfreq {
+        cards.set_float("IMAGFREQ", imagfreq, "[Hz] Image frequency");
     }
 
-    // IMAGFREQ (C:6826-6831) — only on last plane, only for DSB.
-    if is_last && let Some(im_freq) = store.imagfreq {
-        cards.set_float("IMAGFREQ", im_freq, "[Hz] Image frequency");
-    }
-
-    // OBJECT and LINE placeholders (C:6833-6841) — only on last
-    // plane, always emit a single-blank value if not already set.
-    if is_last {
-        if cards.find("OBJECT").is_none() {
-            cards.set_string("OBJECT", " ", "");
-        }
-        if cards.find("LINE").is_none() {
-            cards.set_string("LINE", " ", "");
+    // CLASS needs OBJECT and LINE keywords.
+    for key in ["OBJECT", "LINE"] {
+        if cards.find(key).is_none() {
+            cards.set_string(key, " ", "");
         }
     }
-
-    // VELO-LSR / VLSR / DELTAV (C:6843-6898) — emitted by
-    // [`write_velocities_from_frameset`] via the SpecFrame find_frame
-    // pipeline; can't be done here because we need the FrameSet, not
-    // just the FitsStore. The dispatch site in fitschan/mod.rs calls
-    // both functions in sequence.
-    let _ = (spec_idx, restfreq);
-
-    // AZIMUTH and ELEVATIO (C:6901-6944) — Az/El conversion for the
-    // spatial reference point. Deferred to a follow-up; the simpler
-    // CLASS fixtures (class-ait, class-sin, etc.) include
-    // pre-computed AZIMUTH/ELEVATIO that carry through from the
-    // input header unchanged.
-
-    Ok(true)
+    Ok(Some(Reference {
+        freq,
+        width: cdelt[axspec],
+        lon: lonval,
+        lat: latval,
+    }))
 }
 
-// ---------------------------------------------------------------------------
-// Private helpers
-// ---------------------------------------------------------------------------
-
-/// Translate standard projection codes back to CLASS format on write.
+/// Write VELO-LSR, VLSR and DELTAV.
 ///
-/// - SFL → GLS
-/// - AIT → ATF
-fn translate_class_projection_write(ctype: &str) -> String {
-    if ctype.len() >= 8 {
-        let base = &ctype[..5];
-        let proj = &ctype[5..];
-        let new_proj = match proj.to_uppercase().as_str() {
-            "SFL" => "GLS",
-            "AIT" => "ATF",
-            _ => return ctype.to_string(),
-        };
-        return format!("{base}{new_proj}");
-    }
-    ctype
-        .replace("SFL", "GLS")
-        .replace("AIT", "ATF")
-        .replace("sfl", "GLS")
-        .replace("ait", "ATF")
-}
-
-/// FITS-CLASS velocity emission. Mirrors fitschan.c:6930-6985.
-///
-/// Computes VELO-LSR / VLSR / DELTAV from the FrameSet's SpecFrame
-/// component using the find_frame + convert pipeline. Run after the
-/// per-axis FitsStore extraction has already emitted CRPIX / CRVAL /
-/// etc. via [`write_to_cards`]; this function adds the four velocity-
-/// keyword cards in their canonical position.
-pub(crate) fn write_velocities_from_frameset(fs: &FrameSet, cards: &mut CardList) -> AstResult<()> {
-    use crate::coords::PointSet;
-
-    // C `CLASSFromStore` receives the ORIGINAL input FrameSet (the
-    // `(AstFrameSet*) object` passed to FitsFromStore at fitschan.c:40550),
-    // NOT the post-MakeFitsFrameSet FrameSet. The modifications applied by
-    // MakeFitsFrameSet (RefRA/RefDec format/parse roundtrip, AddEncodingFrame)
-    // operate on a *copy* and feed only into the FitsStore extraction.
-    // The SpecFrame used by `astFindFrame(curfrm, velofrm, "")` here keeps
-    // its astRead-derived high-precision RefRA/RefDec.
-
+/// CLASS expects VELO-LSR to hold the radio velocity of the reference channel
+/// with respect to the LSRK rest frame, and DELTAV the radio velocity channel
+/// spacing in the LSR. Both are found by converting frequencies from the rest
+/// frame of the source, with every attribute that the conversion depends on
+/// taken from the spectral axis of `fs` as supplied, before any change made to
+/// describe it in FITS.
+fn write_velocities(fs: &FrameSet, reference: &Reference, cards: &mut CardList) -> AstResult<()> {
     // Locate the matched SpecFrame in the cube via find_frame with a
     // velocity SpecFrame template. C constructs:
     //   velofrm = SpecFrame(System=vrad, StdOfRest=lsrk, Unit=m/s,
@@ -365,67 +402,18 @@ pub(crate) fn write_velocities_from_frameset(fs: &FrameSet, cards: &mut CardList
     };
     let mapping = conv_fs.mapping(FrameRef::Base, FrameRef::Current)?;
 
-    // Pull the spectral CRVAL and CDELT from the cards. The
-    // spectral FITS axis is whichever CTYPEi is FREQ-/WAVE-/etc;
-    // C uses the `axspec` index returned by FindLonLatSpecAxes
-    // (fitschan.c:3287) and reads `crval[axspec]` and
-    // `cdelt[axspec]`. We scan the CTYPE cards to find the same
-    // 1-based index. Mirrors C:6881-6882.
-    //
-    // The FitsStore's CRVAL for the spectral axis was emitted as an
-    // offset from RESTFREQ (see `write_to_cards` above), so adding
-    // RESTFREQ recovers the absolute Source-Hz frequency.
-    let restfreq = cards.get_float("RESTFREQ");
-    let Some(rf) = restfreq else {
-        return Ok(());
-    };
-
-    let mut spec_axis_1based: Option<usize> = None;
-    for i in 1..=99 {
-        let key = format!("CTYPE{i}");
-        if let Some(ct) = cards.get_string(&key) {
-            let prefix = ct.get(..4).unwrap_or("");
-            if matches!(
-                prefix,
-                "FREQ"
-                    | "ENER"
-                    | "WAVN"
-                    | "VRAD"
-                    | "WAVE"
-                    | "VOPT"
-                    | "ZOPT"
-                    | "AWAV"
-                    | "VELO"
-                    | "BETA"
-            ) {
-                spec_axis_1based = Some(i);
-                break;
-            }
-        } else if i > 1 {
-            break;
-        }
-    }
-    let Some(axspec_1) = spec_axis_1based else {
-        return Ok(());
-    };
-
-    let crval_key = format!("CRVAL{axspec_1}");
-    let cdelt_key = format!("CDELT{axspec_1}");
-    let crval = cards.get_float(&crval_key);
-    let cdelt = cards.get_float(&cdelt_key);
-
-    let (Some(crval), Some(cdelt)) = (crval, cdelt) else {
-        return Ok(());
-    };
-
-    let aval0_in = crval + rf;
-    let aval1_in = aval0_in + cdelt;
-
-    // Push the two values through the mapping (Source-Hz → LSRK-vrad-m/s).
-    let pts = PointSet::from_rows([vec![aval0_in], vec![aval1_in]]);
+    // Transform the frequencies of the reference channel and its neighbor.
+    let pts = PointSet::from_rows([vec![reference.freq], vec![reference.freq + reference.width]]);
     let out = mapping.transform(&pts, true)?;
     let velo_lsr = out.point(0)[0];
     let velo_next = out.point(1)[0];
+
+    if is_bad(velo_lsr) {
+        return Err(AstError::new(
+            ErrorCode::Bdfts,
+            "astWrite(FitsChan): The required FITS keyword \"VELO-LSR\" is indeterminate.",
+        ));
+    }
 
     cards.set_float("VELO-LSR", velo_lsr, "[m/s] Reference velocity");
     cards.set_float("VLSR", velo_lsr, "[m/s] Reference velocity");
@@ -434,79 +422,15 @@ pub(crate) fn write_velocities_from_frameset(fs: &FrameSet, cards: &mut CardList
     Ok(())
 }
 
-/// FITS-CLASS AZIMUTH / ELEVATIO emission. Mirrors fitschan.c:6988-7031.
+/// Write AZIMUTH and ELEVATIO, the horizon coordinates equivalent to the
+/// reference point, in degrees.
 ///
-/// Takes the spatial reference point's (RA, Dec) in radians, converts
-/// it to (Az, El) in radians, normalizes, and emits AZIMUTH / ELEVATIO
-/// in degrees.
-///
-/// The conversion goes through two find_frame calls:
-/// 1. find_frame(curfrm, SkyFrame{Permute=0, MinAxes=3, MaxAxes=3})
-///    → Mapping curfrm → matched RA/Dec frame, "fsconv1".
-/// 2. find_frame(curfrm, SkyFrame{System=AzEl, Permute=0, MinAxes=3,
-///    MaxAxes=3}) → Mapping curfrm → matched Az/El frame, "fsconv2".
-///
-/// Composing fsconv1.inverse with fsconv2 gives radec → azel.
-///
-/// The (lon, lat) values fed into the chain are the CRVAL of the
-/// longitude / latitude FITS axes (located via [`find_lon_lat_axes`]),
-/// matching C's `crval[axlon]` / `crval[axlat]` (fitschan.c:7009).
-/// Find the 1-based longitude / latitude FITS axis indices by scanning the
-/// CTYPE cards. Mirrors the celestial-axis identification in C
-/// `FindLonLatSpecAxes` (fitschan.c:3290): the longitude axis CTYPE begins
-/// with `RA--` or `xLON` (the `x` being the system code, e.g. `G` for
-/// galactic, `E` for ecliptic), and the latitude axis CTYPE begins with
-/// `DEC-` or `xLAT`. Returns `(None, None)` when either is absent.
-fn find_lon_lat_axes(cards: &CardList) -> (Option<usize>, Option<usize>) {
-    let is_lon =
-        |ct: &str| -> bool { ct.starts_with("RA--") || (ct.len() >= 4 && &ct[1..4] == "LON") };
-    let is_lat =
-        |ct: &str| -> bool { ct.starts_with("DEC-") || (ct.len() >= 4 && &ct[1..4] == "LAT") };
-
-    let mut axlon = None;
-    let mut axlat = None;
-    for i in 1..=99 {
-        let key = format!("CTYPE{i}");
-        let Some(ct) = cards.get_string(&key) else {
-            if i > 1 {
-                break;
-            }
-            continue;
-        };
-        if axlon.is_none() && is_lon(&ct) {
-            axlon = Some(i);
-        }
-        if axlat.is_none() && is_lat(&ct) {
-            axlat = Some(i);
-        }
-    }
-    (axlon, axlat)
-}
-
-pub(crate) fn write_azel_from_frameset(fs: &FrameSet, cards: &mut CardList) -> AstResult<()> {
-    use crate::coords::PointSet;
+/// The conversion depends on the position of the telescope, the epoch and so
+/// on, all of which are taken from the current Frame of `fs` as supplied. The
+/// Mapping from the celestial system of the header to that Frame is followed
+/// by the one from that Frame to horizon coordinates.
+fn write_azel(fs: &FrameSet, reference: &Reference, cards: &mut CardList) -> AstResult<()> {
     use crate::mappings::{CmpMap, Composition};
-
-    // Spatial reference point in degrees: C uses `crval[axlon]` /
-    // `crval[axlat]` (fitschan.c:7009-7010), where `axlon` / `axlat` are
-    // the longitude / latitude FITS axis indices found by
-    // `FindLonLatSpecAxes` (fitschan.c:3290). Locate the same axes by
-    // scanning the CTYPE cards for the standard celestial-axis prefixes
-    // (RA--/DEC-, and the generic `xLON`/`xLAT` forms for galactic,
-    // ecliptic, etc). The spatial axes are not necessarily axes 2 and 3.
-    let (Some(axlon_1), Some(axlat_1)) = find_lon_lat_axes(cards) else {
-        return Ok(());
-    };
-    let (Some(crval_lon), Some(crval_lat)) = (
-        cards.get_float(&format!("CRVAL{axlon_1}")),
-        cards.get_float(&format!("CRVAL{axlat_1}")),
-    ) else {
-        return Ok(());
-    };
-
-    // C `CLASSFromStore` receives the ORIGINAL input FrameSet, NOT the
-    // post-MakeFitsFrameSet one (see `write_velocities_from_frameset`).
-    // The current Frame here is the user-supplied frame as read by astRead.
 
     // C invokes astFindFrame on the current Frame (extracted via
     // astGetFrame), not on the FrameSet itself. So the dispatch is
@@ -556,12 +480,12 @@ pub(crate) fn write_azel_from_frameset(fs: &FrameSet, cards: &mut CardList) -> A
         Composition::Series,
     )?);
 
-    // Convert (CRVAL_lon, CRVAL_lat) deg → rad and push through.
-    const D2R: f64 = std::f64::consts::PI / 180.0;
-    const R2D: f64 = 180.0 / std::f64::consts::PI;
-    let pts = PointSet::from_rows([vec![crval_lon * D2R, crval_lat * D2R]]);
+    let pts = PointSet::from_rows([vec![reference.lon * DD2R, reference.lat * DD2R]]);
     let out = map_radec_to_azel.transform(&pts, true)?;
     let mut out_pair = [out.point(0)[0], out.point(0)[1]];
+    if out_pair.contains(&BAD_VALUE) {
+        return Ok(());
+    }
 
     // Normalize via the matched AzEl SkyFrame (C:6929) and read the
     // azimuth / elevation back from the SkyFrame's external axes
@@ -576,8 +500,8 @@ pub(crate) fn write_azel_from_frameset(fs: &FrameSet, cards: &mut CardList) -> A
         (out_pair[0], out_pair[1])
     };
 
-    cards.set_float("AZIMUTH", az * R2D, "[Deg] Telescope azimuth");
-    cards.set_float("ELEVATIO", el * R2D, "[Deg] Telescope elevation");
+    cards.set_float("AZIMUTH", az * DR2D, "[Deg] Telescope azimuth");
+    cards.set_float("ELEVATIO", el * DR2D, "[Deg] Telescope elevation");
 
     Ok(())
 }
@@ -787,7 +711,7 @@ DELTAV  = -0.106265872717E+003
         store.cunit[0] = Some("Hz".to_string());
 
         let mut cards = CardList::new();
-        assert!(write_to_cards(&store, &mut cards, ' ', true).unwrap());
+        assert!(write_store(&store, &mut cards, 3, false).unwrap().is_some());
 
         // The output CRVAL1 should be approximately 0 (absolute - restfreq)
         let crval1 = cards.get_float("CRVAL1").unwrap();
@@ -798,17 +722,10 @@ DELTAV  = -0.106265872717E+003
         assert!((crval2 - 40.738).abs() < 1e-10);
     }
 
-    // DELTAV / VELO-LSR are no longer computed inside
-    // `write_to_cards`; they're emitted by
-    // `write_velocities_from_frameset`, which needs a FrameSet
-    // (not a raw FitsStore) and the velocity-Mapping from
-    // SpecFrame::convert. The end-to-end pipeline is exercised by
-    // the wcsconv fixtures (class-ait, class-sin, etc.).
-
     #[test]
     fn write_class_sfl_to_gls() {
-        // SFL → GLS on write, for an SFL projection at the origin, the
-        // only one FITS-CLASS can describe.
+        // An SFL projection with its reference point at the origin is the
+        // same as GLS.
         let mut store = FitsStore::new(3);
         store.ctype[0] = Some("FREQ".to_string());
         store.crval[0] = Some(1.0e11);
@@ -827,7 +744,7 @@ DELTAV  = -0.106265872717E+003
         store.cunit[0] = Some("Hz".to_string());
 
         let mut cards = CardList::new();
-        assert!(write_to_cards(&store, &mut cards, ' ', true).unwrap());
+        assert!(write_store(&store, &mut cards, 3, false).unwrap().is_some());
 
         assert_eq!(cards.get_string("CTYPE2"), Some("GLON-GLS".to_string()));
         assert_eq!(cards.get_string("CTYPE3"), Some("GLAT-GLS".to_string()));
@@ -874,7 +791,11 @@ DELTAV  = -0.106265872717E+003
         store.cunit[0] = Some("Hz".to_string());
 
         let mut cards_out = CardList::new();
-        assert!(write_to_cards(&store, &mut cards_out, ' ', true).unwrap());
+        assert!(
+            write_store(&store, &mut cards_out, 3, false)
+                .unwrap()
+                .is_some()
+        );
 
         let cards_out_translated = spec_trans(
             &cards_out,
@@ -898,5 +819,43 @@ DELTAV  = -0.106265872717E+003
         let crval2_orig = store.crval[1].unwrap();
         let crval2_rt = store2.crval[1].unwrap();
         assert!((crval2_orig - crval2_rt).abs() < 1e-10);
+    }
+
+    /// A spatial pixel that has no sky position leaves the reference point
+    /// of the store alone.
+    #[test]
+    fn a_single_pixel_with_no_sky_position_does_not_move_the_reference_point() {
+        use crate::frames::{BasicFrameBuilder, CmpFrame};
+        use crate::mappings::PermMap;
+
+        let mut fs = FrameSet::new(Box::new(BasicFrameBuilder::new(3).build().unwrap()));
+        fs.add_frame(
+            FrameRef::Base,
+            Box::new(PermMap::new(&[1, 2, 3], &[1, -1, -1], &[BAD_VALUE]).unwrap()),
+            Box::new(
+                CmpFrame::new(
+                    Box::new(SpecFrame::new(SpecSystem::Freq)),
+                    Box::new(SkyFrame::new(SkySystem::Icrs)),
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap();
+
+        let mut store = FitsStore::new(3);
+        store.ctype[0] = Some("FREQ".to_string());
+        store.ctype[1] = Some("RA---SIN".to_string());
+        store.ctype[2] = Some("DEC--SIN".to_string());
+        store.crval[1] = Some(10.0);
+        store.crval[2] = Some(20.0);
+        store.crpix[1] = Some(1000.0);
+        store.crpix[2] = Some(1000.0);
+        let dim = [Some(10.0), Some(1.0), Some(1.0)];
+
+        assert!(!centre_on_single_pixel(&mut store, &fs, &dim).unwrap());
+        assert_eq!(store.crval[1], Some(10.0));
+        assert_eq!(store.crval[2], Some(20.0));
+        assert_eq!(store.crpix[1], Some(1000.0));
+        assert_eq!(store.crpix[2], Some(1000.0));
     }
 }

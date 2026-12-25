@@ -62,6 +62,7 @@ When writing a FrameSet to a FitsChan, the pixel coordinates of the reference po
   These values are then transformed into the pixel Frame, and the closest integer pixel values are used as the CRPIX keywords.
 - If the above step could not be performed for any reason, the central pixel is used as the reference point.
   This requires the image dimensions to be present in the FitsChan in the form of a set of NAXIS*j* keyword values.
+  An axis that has no such keyword because its index is larger than the value of the NAXIS keyword is taken to have a single pixel.
 - If both the above two steps failed for any axis, then the pixel reference position is set to a value of 1.0 on the pixel axis.
 
 The pixel to WCS Mapping is then used to find the corresponding CRVAL*j* values.
@@ -122,14 +123,19 @@ If none of the above conditions hold, the write operation will be unsuccessful.
 
 When writing a FrameSet to a FitsChan, the choice of LONPOLE and LATPOLE values is determined as follows:
 
-1. If the projection represented by the WcsMap is azimuthal, then any values set for attributes "PV*i*_3" and "PV*i*_4" (where "*i*" is the index of the longitude axis) within the WcsMap are used as the LONPOLE and LATPOLE values.
+1. If the projection represented by the WcsMap is azimuthal, and its fiducial point is at the native pole (as it is unless the user has defined a different one, as described below), then any values set for attributes "PV*i*_3" and "PV*i*_4" (where "*i*" is the index of the longitude axis) within the WcsMap are used as the LONPOLE and LATPOLE values.
    Reading a FrameSet from a FITS-WCS header results in the original LONPOLE and LATPOLE values being stored within a WcsMap within the FrameSet.
    Consequently, if a FrameSet is read from a FITS-WCS header and it is subsequently written out to a new FITS-WCS header, the original LONPOLE and LATPOLE values will usually be used in the new header (the exception being if the WcsMap has been explicitly modified before being written out again).
    Any extra rotation of the sky is absorbed into the CD*i_j* or PC*i_j* matrix (this is possible only if the projection is azimuthal).
-2. If the projection represented by the WcsMap is azimuthal but no values have been set for the "PV*i*_3" and "PV*i*_4" attributes within the WcsMap, then the default LONPOLE and LATPOLE values are used.
+2. If the projection represented by the WcsMap is azimuthal, and its fiducial point is at the native pole, but no values have been set for the "PV*i*_3" and "PV*i*_4" attributes within the WcsMap, then the default LONPOLE and LATPOLE values are used.
    This results in no LONPOLE or LATPOLE keywords being stored in the header since default values are never stored.
    Any extra rotation of the sky is absorbed into the CD*i_j* or PC*i_j* matrix (this is possible only if the projection is azimuthal).
-3. If the projection represented by the WcsMap is not azimuthal, then the values of LONPOLE and LATPOLE are found by transforming the coordinates of the celestial north pole (*i.e.* longitude zero, latitude +π/2) into native spherical coordinates using the inverse of the Mapping which follows the WcsMap.
+3. If the projection represented by the WcsMap is not azimuthal, or if its fiducial point is not at the native pole, then the values of LONPOLE and LATPOLE are found by transforming the coordinates of the celestial north pole (*i.e.* longitude zero, latitude +π/2) into native spherical coordinates using the inverse of the Mapping which follows the WcsMap.
+   If this puts it at a native pole, its native longitude is not defined.
+   LONPOLE then has its default value or, if the fiducial point is also at a native pole, the value that gives the image the right orientation.
+
+In the third case, default values are not stored in the header, with one exception.
+If the user has defined a fiducial point with a native longitude other than zero, LONPOLE is always stored, because its default value then depends on whether the header is read according to paper II or according to version 4.0 of the FITS Standard.
 
 ### User Defined Fiducial Points
 
@@ -157,6 +163,9 @@ The supported non-standard features include:
   Projection parameter values are read from any WAT*i_nnn* keywords, and corresponding PV attributes are set in the WcsMap.
   If the TNX projection cannot be converted exactly into a TPN projection, ASTWARN keywords are added to the FitsChan containing a warning message (but only if the Warnings attribute of the FitsChan, [`warning_conditions`](crate::FitsChan::warning_conditions), is set appropriately).
   Currently, TNX projections that use half cross-terms, in either simple or Chebyshev representation, are supported.
+- The AIPS "GLS" projection, which is also assumed for a FITS-CLASS header that gives no projection code, is represented by a WcsMap with a projection of [`WcsProjection::Sfl`](crate::mappings::WcsProjection::Sfl).
+  If the reference latitude is not zero, the PV*i*_0, PV*i*_1 and PV*i*_2 attributes of the WcsMap (where "*i*" is the index of the longitude axis) are set so that the graticule is not rotated, as required by the AIPS definition of the projection.
+  However, if the header contains any CD*i_j*, CD*iiijjj*, PC*iiijjj* or C*m*VAL*i* keywords, none of which are used by AIPS, "GLS" is taken to be another name for "SFL", as it is in IRAF and in the FITS-PC encoding.
 - "QV" parameters for TAN projections (as produced by AUTOASTROM, SUN/242) are renamed to the equivalent "PV" parameters.
 - TAN projections that have associated "PV" parameters on the latitude axis are converted to the corresponding TPN (distorted TAN) projections.
   This conversion can be controlled using the PolyTan attribute of the FitsChan class ([`poly_tan`](crate::FitsChan::poly_tan)).

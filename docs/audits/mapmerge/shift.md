@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/shiftmap.c
 Rust: crates/starlink-ast/src/mappings/shift.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 68ece4ad
+Citations: verified against pin c0962e3d
 Extension points: classified
 
 Uncited C steps:
@@ -37,7 +37,7 @@ An effectively inverted one is rebuilt forward with negated shift terms by the
 revert path (rows 9 and 11, `shift.rs:285-301 (fn map_merge)`). An all-zero one never comes
 back at all: `win_map_merge`'s replace-with-simpler step sees every shift zero
 and yields a diagonal `MatrixMap`, which reduces on to a `UnitMap`
-(`winmap_merge.rs:415-430 (fn win_map_merge)`, C `winmap.c:1815 (fn MapMerge)`).
+(`winmap_merge.rs:412-427 (fn win_map_merge)`, C `winmap.c:1815 (fn MapMerge)`).
 
 ## Notes on rows 9 and 10
 

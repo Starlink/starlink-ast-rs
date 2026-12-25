@@ -16,6 +16,7 @@ use crate::serial::{
 use super::cmpmap::{CmpMap, Composition};
 use super::helpers::ast_equal;
 use super::matrix::MatrixMap;
+use super::mtr_solve::mtr_solve_vec;
 use super::rate::numeric_rate;
 use super::shift::ShiftMap;
 use super::unit::UnitMap;
@@ -862,10 +863,9 @@ impl PolyMap {
     /// the current guesses with the forward transformation and with the
     /// Jacobian's PolyMaps, one per input, as C's `astTransform` calls do,
     /// and solves the Jacobian equation for each point not yet converged
-    /// with `palDmat`. A singular Jacobian makes the point bad. A point has
-    /// converged when `|dx|^2 <= tol^2 |x|^2`. Bad values are carried
-    /// through the arithmetic as C carries them, so a point bad on one axis
-    /// can keep a value on another. Each result C gets from `astTransform`
+    /// with [`mtr_solve_vec`]. A singular Jacobian, or a bad value in it or in
+    /// the offset from the target, makes the point bad. A point has
+    /// converged when `|dx|^2 <= tol^2 |x|^2`. Each result C gets from `astTransform`
     /// has its non-finite values replaced by bad ones, as `astTransform`
     /// does, and so does the final one.
     fn newton_raphson_inverse(&self, target: &PointSet, result: &mut PointSet) -> AstResult<()> {
@@ -935,13 +935,17 @@ impl PolyMap {
                 if *flag {
                     continue;
                 }
+                let mut good = true;
                 for irow in 0..ncoord {
                     for icol in 0..ncoord {
-                        mat[irow * ncoord + icol] = ps_jac[icol].axis(irow)[ip];
+                        let slope = ps_jac[icol].axis(irow)[ip];
+                        mat[irow * ncoord + icol] = slope;
+                        good &= slope != BAD_VALUE;
                     }
                     vec[irow] = work.axis(irow)[ip];
+                    good &= vec[irow] != BAD_VALUE;
                 }
-                if !crate::pal::dmat(ncoord, &mut mat, &mut vec) {
+                if !(good && mtr_solve_vec(ncoord, &mut mat, &mut vec)) {
                     for ic in 0..ncoord {
                         result.axis_mut(ic)[ip] = BAD_VALUE;
                     }

@@ -524,7 +524,7 @@ If this happens, nothing will have been written.
 
 If your choice of encoding proves inadequate, the probable reason is that the changes you have made to the FrameSet have caused it to depart from the data model which the encoding assumes.
 AST knows about the data model used by each encoding and will attempt to simplify the FrameSet you provide so as to fit into that model, thus relieving you of the need to understand the details and limitations of each encoding yourself.
-(Storing values in the FitsChan for FITS headers NAXIS1, NAXIS2, *etc.* (the grid dimensions in pixels), before invoking `write` can sometimes help to produce a successful write.)
+(Storing values in the FitsChan for FITS headers NAXIS (the number of grid axes) and NAXIS1, NAXIS2, *etc.* (the grid dimensions in pixels), before invoking `write` can sometimes help to produce a successful write.)
 When this attempt fails, however, you must consider what alternative encoding to use.
 
 Ideally, you would probably want to try a sequence of alternative encodings, using an approach such as the following:

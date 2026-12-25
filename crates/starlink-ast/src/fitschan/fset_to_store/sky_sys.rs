@@ -45,7 +45,11 @@ fn wcs_prj_name(proj: WcsProjection) -> &'static str {
         WcsProjection::Coe => "-COE",
         WcsProjection::Cod => "-COD",
         WcsProjection::Coo => "-COO",
-        WcsProjection::Sfl => "-SFL",
+        // GLS is another name for SFL, but is not one of the FITS-WCS
+        // projection codes. Software that knows it, including `spec_trans`,
+        // can take it to be the AIPS projection of that name, which differs
+        // from SFL if the reference latitude is not zero.
+        WcsProjection::Sfl | WcsProjection::Gls => "-SFL",
         WcsProjection::Par => "-PAR",
         WcsProjection::Mol => "-MOL",
         WcsProjection::Ait => "-AIT",

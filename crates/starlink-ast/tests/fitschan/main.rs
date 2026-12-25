@@ -14,12 +14,16 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+#[path = "../test_align.rs"]
+mod test_align;
 #[path = "../test_alt_wcs_read.rs"]
 mod test_alt_wcs_read;
 #[path = "../test_alt_wcs_round_trip.rs"]
 mod test_alt_wcs_round_trip;
 #[path = "../test_fits_characters.rs"]
 mod test_fits_characters;
+#[path = "../test_fitsaxes.rs"]
+mod test_fitsaxes;
 #[path = "../test_fitschan.rs"]
 mod test_fitschan;
 #[path = "../test_fitschan_alt_epoch_oracle.rs"]
@@ -34,6 +38,8 @@ mod test_fitschan_axis_count_oracle;
 mod test_fitschan_c_inline;
 #[path = "../test_fitschan_class.rs"]
 mod test_fitschan_class;
+#[path = "../test_fitschan_corpus_write_oracle.rs"]
+mod test_fitschan_corpus_write_oracle;
 #[path = "../test_fitschan_coupled_oracle.rs"]
 mod test_fitschan_coupled_oracle;
 #[path = "../test_fitschan_cursor_oracle.rs"]
@@ -49,12 +55,16 @@ mod test_fitswrite;
 #[cfg(feature = "attribute-strings")]
 #[path = "../test_fitschan_errors.rs"]
 mod test_fitschan_errors;
+#[path = "../test_fitschan_fiducial_oracle.rs"]
+mod test_fitschan_fiducial_oracle;
 #[path = "../test_fitschan_labels_oracle.rs"]
 mod test_fitschan_labels_oracle;
 #[path = "../test_fitschan_linear_oracle.rs"]
 mod test_fitschan_linear_oracle;
 #[path = "../test_fitschan_native_keyword.rs"]
 mod test_fitschan_native_keyword;
+#[path = "../test_fitschan_projections.rs"]
+mod test_fitschan_projections;
 #[path = "../test_fitschan_read.rs"]
 mod test_fitschan_read;
 #[path = "../test_fitschan_read_chain_oracle.rs"]

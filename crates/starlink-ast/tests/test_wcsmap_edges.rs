@@ -60,7 +60,8 @@ fn check_value(label: &str, which: &str, got: f64, want: f64, tol: f64) {
     let bad = if tol == 0.0 {
         deg != want
     } else {
-        (deg - want).abs() > tol
+        // A NaN is within no tolerance.
+        !matches!((deg - want).abs().partial_cmp(&tol), Some(o) if o.is_le())
     };
     assert!(
         !bad,
@@ -146,7 +147,7 @@ fn check_round_trip(
 }
 
 /// Forward then reverse at a pole. The longitude of a pole is arbitrary, so
-/// only theta is compared; phi must not be bad.
+/// only theta is compared; phi must not be bad or a NaN.
 fn check_pole_round_trip(
     label: &str,
     proj: WcsProjection,
@@ -162,7 +163,10 @@ fn check_pole_round_trip(
         "{label}: the forward projection was bad"
     );
     let (phi_out, theta_out) = tran(&map, false, x, y);
-    assert!(phi_out != BAD_VALUE, "{label}: phi at the pole is bad");
+    assert!(
+        phi_out != BAD_VALUE && !phi_out.is_nan(),
+        "{label}: phi at the pole is bad or a NaN"
+    );
     check_value(label, "theta", theta_out, theta, tol);
 }
 
@@ -390,6 +394,88 @@ fn hpx_phi_plus_180() {
         -60.0,
         180.0,
         -79.55771365940052,
+        1.0e-10,
+    );
+}
+
+/// XPH at the last native longitude below +180: adding 180 to find the facet
+/// gives a sum that rounds to 360, but the point is still on the far edge of
+/// the last facet. wcslib 8.6 puts it on the near edge, at longitude 90. The
+/// wanted values are wcslib's for the previous longitude, 179.99999999999994.
+#[test]
+fn xph_phi_just_below_plus_180() {
+    for (label, theta, x, y) in [
+        ("north", 60.0, 0.0, 40.345896247562393),
+        ("equator", 0.0, 31.819805153394675, 95.459415460183862),
+        ("south", -60.0, 86.933324366016166, 127.27922061357852),
+    ] {
+        check_fwd(
+            &format!("xph phi just below +180, {label}"),
+            WcsProjection::Xph,
+            &[],
+            179.99999999999997,
+            theta,
+            x,
+            y,
+            1.0e-10,
+        );
+    }
+}
+
+/// XPH reverse next to the center, which is the north pole. The distance from
+/// the pole must not be found by subtracting from 90, since that gives zero
+/// and then a NaN for the longitude, as it does in wcslib 8.6. The reference
+/// pixel of an image is often this close to the center because of rounding
+/// errors.
+#[test]
+fn xph_next_to_the_centre() {
+    for (label, x, y, phi) in [
+        ("xph next to the centre, x=y", 1.0e-15, 1.0e-15, 135.0),
+        ("xph next to the centre", -3.0e-15, 1.0e-15, -112.5),
+        ("xph centre", 0.0, 0.0, 0.0),
+    ] {
+        check_rev(label, WcsProjection::Xph, &[], x, y, phi, 90.0, 1.0e-10);
+    }
+}
+
+/// XPH at the south pole, which is at the tip of each facet, and close to it,
+/// where the sine of the latitude does not define the latitude accurately. The
+/// wanted value 5e-7 degrees from the pole was found using 50 digits.
+#[test]
+fn xph_at_the_south_pole() {
+    let xph = WcsProjection::Xph;
+    check_pole_round_trip("xph south pole phi=-135", xph, &[], -135.0, -90.0, 1.0e-10);
+    check_pole_round_trip("xph south pole phi=45", xph, &[], 45.0, -90.0, 1.0e-10);
+    let near = 127.27922027349117;
+    check_fwd(
+        "xph near the south pole",
+        xph,
+        &[],
+        -135.0,
+        -89.9999995,
+        -near,
+        near,
+        1.0e-12,
+    );
+    check_rev(
+        "xph near the south pole reverse",
+        xph,
+        &[],
+        -near,
+        near,
+        -135.0,
+        -89.9999995,
+        1.0e-10,
+    );
+    let beyond = 127.27922061357866;
+    check_rev(
+        "xph 1e-13 beyond the south pole",
+        xph,
+        &[],
+        beyond,
+        beyond,
+        135.0,
+        -90.0,
         1.0e-10,
     );
 }

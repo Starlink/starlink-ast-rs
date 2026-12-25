@@ -1167,20 +1167,16 @@ fn polymap_bulk_nr_inverse_bad_values() {
     assert!((inv.point(0)[0] - 3.0).abs() < 1e-3);
     assert!((inv.point(0)[1] - 4.0).abs() < 1e-3);
 
-    // Point 1: C's iteration carries the bad u through its arithmetic as a
-    // number without spoiling y, which C gives as 4: the bad guess for x
-    // plus the bad offset, -DBL_MAX twice, is minus infinity, which C's
-    // transform keeps.
-    assert_eq!(inv.point(1)[0], f64::NEG_INFINITY);
-    assert_eq!(inv.point(1)[1], 4.0);
+    // Point 1: the iteration solves for both axes together, so a bad u makes
+    // y bad too.
+    assert_eq!(inv.point(1), [BAD_VALUE; 2]);
 
     // Point 2: good
     assert!((inv.point(2)[0] - 4.0).abs() < 1e-3);
     assert!((inv.point(2)[1] - 5.0).abs() < 1e-3);
 
-    // Point 3: likewise, C gives x = 3 and y minus infinity.
-    assert_eq!(inv.point(3)[0], 3.0);
-    assert_eq!(inv.point(3)[1], f64::NEG_INFINITY);
+    // Point 3: likewise, a bad v makes x bad too.
+    assert_eq!(inv.point(3), [BAD_VALUE; 2]);
 }
 
 // ---------------------------------------------------------------------------
