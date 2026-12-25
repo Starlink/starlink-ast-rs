@@ -112,7 +112,7 @@ cdshealpix = "0.10.2"
 # for its error type.
 moc = "0.19"
 stc-s = "0.1"
-nom = "7"
+nom = "8"
 
 [features]
 # Emit every constructed `AstError` as a `tracing::error!` event. Off by
