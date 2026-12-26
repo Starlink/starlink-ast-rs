@@ -27,12 +27,12 @@ starlink-ast-rs/
 │   ├── starlink-ast-capi/     # cdylib; re-exports ast.h symbols
 │   ├── ast-plugins/           # Grf / Grf3d backends (PLplot, SVG, logging)
 │   ├── ast-plot-demo/         # egui window drawing Plot grids (not a default member)
-│   ├── ast-plotter-wasm/      # the browser FITS plotter's WebAssembly (web/plotter/)
 │   ├── ast-js/                # the npm package's binding: plain-Rust layer + wasm-bindgen wrappers
 │   ├── ast-ffi-tests/         # builds starlink-ast-capi, runs C ast_tester programs
 │   ├── ast-oracle-tests/      # links starlink-ast + reference libast.a
 │   └── ast-bench/             # transform benchmarks: Rust, optionally vs C
 ├── js/                        # the npm package `starlink-ast`: TypeScript layer, Node tests, README
+├── web/plotter/               # the browser FITS plotter's page, built on the npm package
 ├── reference/
 │   └── starlink-ast/          # git submodule, OPTIONAL, used by tier-3/4 tests
 ├── docs/

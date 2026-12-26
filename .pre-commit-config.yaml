@@ -25,7 +25,7 @@ exclude: |
     crates/starlink-ast/tests/yamlchan_write_oracle/.*|
     crates/starlink-ast/tests/yamlchan_native_oracle/.*|
     fuzz/open/.*|
-    crates/ast-plotter-wasm/tests/fixtures/.*|
+    web/plotter/test/fixtures/.*|
     reference/.*
   )$
 

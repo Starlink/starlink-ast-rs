@@ -1,6 +1,7 @@
 # Browser FITS plotter and attribute strings design
 
 Status: implemented, 2026-11-22: stage 1 on `u/timj/wasm-plotter-1-attrs`, stage 2 on `u/timj/wasm-plotter-2-page`; serving or hosting the page and issue #12's JavaScript API are left.
+Since 2026-12-19 the page is built on the npm package and `crates/ast-plotter-wasm` is retired: see [`2026-12-19-js-plot-design.md`](2026-12-19-js-plot-design.md), section 7.
 Branches: one per stage, the first `u/timj/wasm-plotter-1-attrs`, stacked on `u/timj/plot-7-egui`.
 Related: [Starlink/starlink-ast-rs#12](https://github.com/Starlink/starlink-ast-rs/issues/12) (a JavaScript API for the WebAssembly build); the Plot design, [`2026-10-30-plot-design.md`](2026-10-30-plot-design.md).
 

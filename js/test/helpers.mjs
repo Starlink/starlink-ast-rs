@@ -20,6 +20,27 @@ export function repoText(path) {
   return readFileSync(new URL(path, root), "utf8");
 }
 
+/**
+ * Asserts that `copy`, a test's copy of a function of the README less its
+ * types, is the README's function of that name: the signatures alike but for
+ * the README's types and the layout of their lines, and the bodies exactly.
+ */
+export function assertReadmeFunction(copy) {
+  const readme = repoText("js/README.md");
+  const head = `function ${copy.name}(`;
+  const start = readme.indexOf(head);
+  assert.ok(start >= 0, `the README has no ${copy.name}`);
+  assert.equal(readme.indexOf(head, start + 1), -1, `the README has two of ${copy.name}`);
+  const typed = readme.slice(start, readme.indexOf("\n}\n", start) + 2);
+  const text = copy.toString();
+  const signature = (source) => source.slice(0, source.indexOf("{\n")).replace(/\s+/g, " ");
+  const untyped = signature(typed)
+    .replace(/: [A-Za-z]+ $/, " ")
+    .replace(/: [A-Za-z]+(?=[,)])/g, "");
+  assert.equal(untyped, signature(text));
+  assert.equal(typed.slice(typed.indexOf("{\n")), text.slice(text.indexOf("{\n")));
+}
+
 /** The cards of a header fixture, one per line. */
 export function headerCards(path) {
   const lines = repoText(path).split("\n");

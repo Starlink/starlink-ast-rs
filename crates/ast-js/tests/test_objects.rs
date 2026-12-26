@@ -93,24 +93,44 @@ fn classes_without_a_wrapper_are_unsupported() {
         .unwrap();
     let message = unsupported(objects::wrap(AnyObject::from_frame(&circle).unwrap()));
     assert!(message.contains("Circle"), "{message}");
+    let message = unsupported(objects::wrap(AnyObject::KeyMap(Box::new(KeyMap::new()))));
+    assert!(message.contains("KeyMap"), "{message}");
+}
+
+/// A Plot and a Plot3D read from Native text keep their classes, and write
+/// the text they were read from.
+#[test]
+fn wrap_returns_a_plot_and_a_plot3d() {
     let plot = Plot::new(
         &BasicFrameBuilder::new(2).build().unwrap(),
         [0.0, 0.0, 1.0, 1.0],
         [0.0, 0.0, 1.0, 1.0],
     )
     .unwrap();
-    let message = unsupported(objects::wrap(AnyObject::from_frame(&plot).unwrap()));
-    assert!(message.contains("Plot"), "{message}");
+    let text = objects::to_native(&AnyObject::from_frame(&plot).unwrap(), None, None).unwrap();
+    match objects::from_native(&text).unwrap() {
+        Wrapped::Plot(read) => {
+            let again =
+                objects::to_native(&AnyObject::from_frame(&*read).unwrap(), None, None).unwrap();
+            assert_eq!(again, text);
+        }
+        _ => panic!("a Plot is read as a Plot"),
+    }
     let plot3d = Plot3D::new(
         &BasicFrameBuilder::new(3).build().unwrap(),
         [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
         [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
     )
     .unwrap();
-    let message = unsupported(objects::wrap(AnyObject::from_frame(&plot3d).unwrap()));
-    assert!(message.contains("Plot3D"), "{message}");
-    let message = unsupported(objects::wrap(AnyObject::KeyMap(Box::new(KeyMap::new()))));
-    assert!(message.contains("KeyMap"), "{message}");
+    let text = objects::to_native(&AnyObject::from_frame(&plot3d).unwrap(), None, None).unwrap();
+    match objects::from_native(&text).unwrap() {
+        Wrapped::Plot3D(read) => {
+            let again =
+                objects::to_native(&AnyObject::from_frame(&*read).unwrap(), None, None).unwrap();
+            assert_eq!(again, text);
+        }
+        _ => panic!("a Plot3D is read as a Plot3D"),
+    }
 }
 
 #[test]

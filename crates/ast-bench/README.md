@@ -144,3 +144,21 @@ On Linux, `perf record -g` on the same command, then `perf report --no-children`
 The "Sort by top of stack" section at the end of `sample`'s report is the self time per function.
 Read it by grouping `pthread_getspecific` and `pthread_once`, which every `astOK` and `astGET_GLOBALS` costs in a thread-safe build; the `pthread_mutex_*` calls and `ManageLock`, the mutex each Object carries; the malloc library; and the `ast*` object functions.
 `docs/perf/2026-10-26-macos-aarch64-c-fixed-cost.txt` is one such reading.
+
+## Where the port's time goes
+
+To see where the cycles go in one Rust transform, profile `ast-bench run` on a set file holding just that case.
+One case at one point count runs for under a second, too short to sample, so name the case ten times; each copy is timed again, which keeps one process busy for several seconds.
+On macOS:
+
+    cargo build --release -p ast-bench
+    yes 'framesets wcsconv/inputs/dss.ast' | head -10 > target/perf/profile.txt
+    target/release/ast-bench run --set-file target/perf/profile.txt --npoints 100000 > /dev/null &
+    sample ast-bench 5 1 -file target/perf/sample-dss.txt
+
+On Linux, `perf record -g` on the same `ast-bench` command, then `perf report --no-children`.
+`--npoints` picks the point count to profile; without it the five seconds of sampling mix all five default counts.
+At 100 000 points the report is the kernels, here the TPN (polynomial gnomonic) projection, `pal::dcc2s`, `pal::dcs2c` and `atan2`; at 1 point it is the cost of each call, mostly the allocator.
+Each copy times the forward and inverse transforms as both `rust` and `rust-cols`, so the profile covers all four.
+The release profile keeps symbol names, so `sample` names each function, but a function the compiler inlined is charged to its caller.
+The names are in Rust's v0 mangling, which spells the module path as length-prefixed pieces: `12starlink_ast6wcslib3prj12kernel_slice` is `starlink_ast::wcslib::prj::kernel_slice`.
