@@ -586,7 +586,7 @@ Nanoseconds per point at 65 536 points on macOS aarch64 (Apple M4 Max), from `as
 | `pipe_fwd` | 114 | 29.0 | 27.3 | 12.0 |
 
 With one point the port's PolyMap inverse goes from 2036 ns to 490, its ChebyMap inverse from 1615 to 1110 and its degree-2 forward transform from 127 to 78.
-`lsst.ast` goes from 8.9 to 5.3 µs forward with one point, since a FrameSet copies its Mappings for each transform and a PolyMap no longer carries derivatives that nothing has used, and from 244 to 133 ns per point for the inverse of 100 000.
+`lsst.ast` goes from 7.7 to 5.0 µs forward with one point, since a FrameSet copies its Mappings for each transform and a PolyMap no longer carries derivatives that nothing has used, and from 244 to 133 ns per point for the inverse of 100 000.
 Bad inputs cost a PolyMap or ChebyMap nothing: a degree-3 PolyMap transforms 217 million points per second and a ChebyMap 162 whether none, a tenth, half or all of the points are bad, where they gave 21 to 85 and 22 to 29 before.
 C is slower for bad input (its `docs/issues/2026-12-24-block-transforms-slow-for-bad-input.md`).
 
