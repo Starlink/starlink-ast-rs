@@ -11,7 +11,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{BadRule, Checked, Propagate, ast_equal, is_bad};
 use super::rate::numeric_rate;
 use super::shift::ShiftMap;
 use super::unit::UnitMap;
@@ -160,7 +160,7 @@ impl UnitNormMap {
 /// same reason, so the square root is taken for every point and counted, as
 /// a C call, only where C takes it.
 macro_rules! forward_fixed {
-    ($centre:expr, $pin:expr, $units:expr, $norms:expr, [$($c:tt),+]) => {{
+    ($R:ident, $centre:expr, $pin:expr, $units:expr, $norms:expr, [$($c:tt),+]) => {{
         let n = $norms.len();
         let x = ($( &$pin[$c][..n], )+);
         let cen = ($( $centre[$c], )+);
@@ -181,8 +181,8 @@ macro_rules! forward_fixed {
             $(
                 let v = x.$c[k];
                 let rel = v - cen.$c;
-                c_bad |= is_bad(v);
-                bad |= (v == BAD_VALUE) | !rel.is_finite();
+                c_bad |= $R::is_bad(v);
+                bad |= ($R::CHECKS & (v == BAD_VALUE)) | !rel.is_finite();
                 let abs_relin = rel.abs();
                 max = if abs_relin > max { abs_relin } else { max };
             )+
@@ -195,19 +195,180 @@ macro_rules! forward_fixed {
             let norm = max * crate::math::sqrt_counted_if(sum, !c_bad && max != 0.0);
             let good = !bad && max != 0.0;
             $(
-                u.$c[k] = if good { (x.$c[k] - cen.$c) / norm } else { BAD_VALUE };
+                u.$c[k] = if good { (x.$c[k] - cen.$c) / norm } else { $R::BAD };
             )+
             *norm_out = if c_bad {
-                BAD_VALUE
+                $R::BAD
             } else if max == 0.0 {
                 0.0
             } else if bad {
-                BAD_VALUE
+                $R::BAD
             } else {
                 norm
             };
         }
     }};
+}
+
+impl UnitNormMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        let ncoord = self.ncoord();
+
+        // Check if any center coordinate is bad — if so, all outputs are bad.
+        for &c in &self.centre {
+            if is_bad(c) {
+                let n = pts.npoint();
+                let nout = if fwd { ncoord + 1 } else { ncoord };
+                for axis in out.axes_iter_mut().take(nout) {
+                    axis[..n].fill(R::BAD);
+                }
+                return Ok(());
+            }
+        }
+
+        let n = pts.npoint();
+        let pin = pts.axis_slices();
+        // Up to three coordinates, which covers the unit vectors AST builds,
+        // use one unrolled loop over points. More use the blocked passes
+        // below; their extra passes cost little at large point counts but
+        // dominate a call of a few points.
+        if fwd && ncoord <= 3 {
+            // The unit-vector axes, then the norm: fixed-size, so taking them
+            // costs nothing per call.
+            let missing = || unreachable!("validated output axes");
+            match ncoord {
+                1 => {
+                    let Some([u0, nm]) = out.first_axes_mut() else {
+                        missing()
+                    };
+                    let mut units = [u0];
+                    forward_fixed!(R, self.centre, pin, units, &mut nm[..n], [0])
+                }
+                2 => {
+                    let Some([u0, u1, nm]) = out.first_axes_mut() else {
+                        missing()
+                    };
+                    let mut units = [u0, u1];
+                    forward_fixed!(R, self.centre, pin, units, &mut nm[..n], [0, 1])
+                }
+                _ => {
+                    let Some([u0, u1, u2, nm]) = out.first_axes_mut() else {
+                        missing()
+                    };
+                    let mut units = [u0, u1, u2];
+                    forward_fixed!(R, self.centre, pin, units, &mut nm[..n], [0, 1, 2])
+                }
+            }
+        } else if fwd {
+            // Forward: vector → unit vector + norm.
+            // The passes below run over blocks of points that stay in cache,
+            // doing each point's arithmetic in the same order as a per-point
+            // loop. The norm output axis holds each point's state between
+            // passes: bad for a bad input, otherwise the largest
+            // |v - c|, and finally the norm. The first unit-vector axis holds
+            // the scaled sum of squares until the last pass overwrites it.
+            const BLOCK: usize = 512;
+            let axes = out.axis_list_mut();
+            let (units, rest) = axes.split_at_mut(ncoord);
+            for lo in (0..n).step_by(BLOCK) {
+                let hi = (lo + BLOCK).min(n);
+                let norms = &mut rest[0][lo..hi];
+                norms.fill(0.0);
+                for (axis, &c) in pin[..ncoord].iter().zip(&self.centre) {
+                    for (m, &v) in norms.iter_mut().zip(&axis[lo..hi]) {
+                        let abs_relin = (v - c).abs();
+                        *m = if R::is_bad(*m) | R::is_bad(v) {
+                            R::BAD
+                        } else if abs_relin > *m {
+                            abs_relin
+                        } else {
+                            *m
+                        };
+                    }
+                }
+
+                // Compute norm using scaled sum to avoid overflow.
+                let sums = &mut units[0][lo..hi];
+                sums.fill(0.0);
+                for (axis, &c) in pin[..ncoord].iter().zip(&self.centre) {
+                    for ((s, &m), &v) in sums.iter_mut().zip(norms.iter()).zip(&axis[lo..hi]) {
+                        let scaled = (v - c) / m;
+                        *s += scaled * scaled;
+                    }
+                }
+                for (m, &s) in norms.iter_mut().zip(sums.iter()) {
+                    // A zero largest |v - c| leaves the norm 0. As in C,
+                    // only a good, non-zero point takes a square root.
+                    // An infinite coordinate is a number, as in C; an
+                    // infinite largest offset over itself gives a NaN norm.
+                    // So does an offset that is NaN, an infinite input at an
+                    // infinite center coordinate, when another offset is not
+                    // zero; the NaN offset is never the largest, so with
+                    // every other offset zero the norm stays 0. A NaN norm
+                    // is bad, and so is the unit vector.
+                    let max = *m;
+                    let good = !R::is_bad(max) & (max != 0.0) & (max != f64::INFINITY);
+                    let norm = max * crate::math::sqrt_counted_if(s, good);
+                    *m = if max == 0.0 {
+                        max
+                    } else if (max == f64::INFINITY)
+                        | (R::CHECKS & ((max == BAD_VALUE) | norm.is_nan()))
+                    {
+                        R::BAD
+                    } else {
+                        norm
+                    };
+                }
+
+                // Output unit vector. A bad input makes every output bad, and
+                // a zero norm leaves the unit vector unknown.
+                for ((unit, axis), &c) in units.iter_mut().zip(&pin[..ncoord]).zip(&self.centre) {
+                    for ((u, &v), &norm) in
+                        unit[lo..hi].iter_mut().zip(&axis[lo..hi]).zip(norms.iter())
+                    {
+                        *u = if (R::CHECKS & is_bad(norm)) | (norm == 0.0) {
+                            R::BAD
+                        } else {
+                            (v - c) / norm
+                        };
+                    }
+                }
+            }
+        } else {
+            // Inverse: unit vector + norm → vector.
+            // The last input coordinate is the norm.
+            let norms = &pin[ncoord][..n];
+            for ((outp, axis), &c) in out.axes_iter_mut().zip(&pin[..ncoord]).zip(&self.centre) {
+                for ((o, &v), &norm) in outp[..n].iter_mut().zip(&axis[..n]).zip(norms) {
+                    // Multiply unit vector by norm and add center. A zero
+                    // norm gives the center whatever the unit vector; a bad
+                    // norm or unit vector gives a bad output, as does a NaN
+                    // result, which a NaN input or infinite values make and
+                    // which is already bad where NaN marks bad.
+                    let r = v * norm + c;
+                    let bad = R::CHECKS & ((norm == BAD_VALUE) | (v == BAD_VALUE) | r.is_nan());
+                    *o = if norm == 0.0 {
+                        c
+                    } else if bad {
+                        R::BAD
+                    } else {
+                        r
+                    };
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Mapping for UnitNormMap {
@@ -253,153 +414,17 @@ impl Mapping for UnitNormMap {
         Ok(out)
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        let ncoord = self.ncoord();
-
-        // Check if any center coordinate is bad — if so, all outputs are bad.
-        for &c in &self.centre {
-            if is_bad(c) {
-                let n = pts.npoint();
-                let nout = if fwd { ncoord + 1 } else { ncoord };
-                for axis in out.axes_iter_mut().take(nout) {
-                    axis[..n].fill(BAD_VALUE);
-                }
-                return Ok(());
-            }
-        }
-
-        let n = pts.npoint();
-        let pin = pts.axis_slices();
-        // Up to three coordinates, which covers the unit vectors AST builds,
-        // use one unrolled loop over points. More use the blocked passes
-        // below; their extra passes cost little at large point counts but
-        // dominate a call of a few points.
-        if fwd && ncoord <= 3 {
-            // The unit-vector axes, then the norm: fixed-size, so taking them
-            // costs nothing per call.
-            let missing = || unreachable!("validated output axes");
-            match ncoord {
-                1 => {
-                    let Some([u0, nm]) = out.first_axes_mut() else {
-                        missing()
-                    };
-                    let mut units = [u0];
-                    forward_fixed!(self.centre, pin, units, &mut nm[..n], [0])
-                }
-                2 => {
-                    let Some([u0, u1, nm]) = out.first_axes_mut() else {
-                        missing()
-                    };
-                    let mut units = [u0, u1];
-                    forward_fixed!(self.centre, pin, units, &mut nm[..n], [0, 1])
-                }
-                _ => {
-                    let Some([u0, u1, u2, nm]) = out.first_axes_mut() else {
-                        missing()
-                    };
-                    let mut units = [u0, u1, u2];
-                    forward_fixed!(self.centre, pin, units, &mut nm[..n], [0, 1, 2])
-                }
-            }
-        } else if fwd {
-            // Forward: vector → unit vector + norm.
-            // The passes below run over blocks of points that stay in cache,
-            // doing each point's arithmetic in the same order as a per-point
-            // loop. The norm output axis holds each point's state between
-            // passes: BAD_VALUE for a bad input, otherwise the largest
-            // |v - c|, and finally the norm. The first unit-vector axis holds
-            // the scaled sum of squares until the last pass overwrites it.
-            const BLOCK: usize = 512;
-            let axes = out.axis_list_mut();
-            let (units, rest) = axes.split_at_mut(ncoord);
-            for lo in (0..n).step_by(BLOCK) {
-                let hi = (lo + BLOCK).min(n);
-                let norms = &mut rest[0][lo..hi];
-                norms.fill(0.0);
-                for (axis, &c) in pin[..ncoord].iter().zip(&self.centre) {
-                    for (m, &v) in norms.iter_mut().zip(&axis[lo..hi]) {
-                        let abs_relin = (v - c).abs();
-                        *m = if *m == BAD_VALUE || is_bad(v) {
-                            BAD_VALUE
-                        } else if abs_relin > *m {
-                            abs_relin
-                        } else {
-                            *m
-                        };
-                    }
-                }
-
-                // Compute norm using scaled sum to avoid overflow.
-                let sums = &mut units[0][lo..hi];
-                sums.fill(0.0);
-                for (axis, &c) in pin[..ncoord].iter().zip(&self.centre) {
-                    for ((s, &m), &v) in sums.iter_mut().zip(norms.iter()).zip(&axis[lo..hi]) {
-                        let scaled = (v - c) / m;
-                        *s += scaled * scaled;
-                    }
-                }
-                for (m, &s) in norms.iter_mut().zip(sums.iter()) {
-                    // A zero largest |v - c| leaves the norm 0. As in C,
-                    // only a good, non-zero point takes a square root.
-                    // An infinite coordinate is a number, as in C; an
-                    // infinite largest offset over itself gives a NaN norm.
-                    // So does an offset that is NaN, an infinite input at an
-                    // infinite center coordinate, when another offset is not
-                    // zero; the NaN offset is never the largest, so with
-                    // every other offset zero the norm stays 0. A NaN norm
-                    // is bad, and so is the unit vector.
-                    if *m == f64::INFINITY {
-                        *m = BAD_VALUE;
-                    } else if *m != BAD_VALUE && *m != 0.0 {
-                        let norm = *m * crate::math::sqrt(s);
-                        *m = if norm.is_nan() { BAD_VALUE } else { norm };
-                    }
-                }
-
-                // Output unit vector. A bad input makes every output bad, and
-                // a zero norm leaves the unit vector unknown.
-                for ((unit, axis), &c) in units.iter_mut().zip(&pin[..ncoord]).zip(&self.centre) {
-                    for ((u, &v), &norm) in
-                        unit[lo..hi].iter_mut().zip(&axis[lo..hi]).zip(norms.iter())
-                    {
-                        *u = if norm == BAD_VALUE || norm == 0.0 {
-                            BAD_VALUE
-                        } else {
-                            (v - c) / norm
-                        };
-                    }
-                }
-            }
-        } else {
-            // Inverse: unit vector + norm → vector.
-            // The last input coordinate is the norm.
-            let norms = &pin[ncoord][..n];
-            for ((outp, axis), &c) in out.axes_iter_mut().zip(&pin[..ncoord]).zip(&self.centre) {
-                for ((o, &v), &norm) in outp[..n].iter_mut().zip(&axis[..n]).zip(norms) {
-                    // Multiply unit vector by norm and add center. A zero
-                    // norm gives the center whatever the unit vector; a bad
-                    // norm or unit vector gives a bad output, as does a NaN
-                    // result, which a NaN input or infinite values make.
-                    let r = v * norm + c;
-                    let bad = (norm == BAD_VALUE) | (v == BAD_VALUE) | r.is_nan();
-                    *o = if norm == 0.0 {
-                        c
-                    } else if bad {
-                        BAD_VALUE
-                    } else {
-                        r
-                    };
-                }
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {

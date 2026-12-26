@@ -260,6 +260,18 @@ impl SphMap {
     }
 }
 
+/// Count the calls C makes of the PAL function `name` for the points `axes`:
+/// `calls` less one for each bad point, which C does not pass to PAL. Only a
+/// build that counts calls looks for those.
+fn count_calls(name: &'static str, calls: u64, axes: &[&[f64]]) {
+    if crate::CALL_COUNTS_ENABLED {
+        let nbad = (0..axes[0].len())
+            .filter(|&i| axes.iter().any(|axis| is_bad(axis[i])))
+            .count();
+        crate::call_counts::hit_n(name, calls - nbad as u64);
+    }
+}
+
 /// `v`, or under [`Checked`] the bad value if it is a NaN, which arithmetic on
 /// an infinite coordinate can make.
 #[inline(always)]
@@ -283,10 +295,9 @@ impl SphMap {
 
         if fwd {
             // Every point goes through the slice entry, which a loop of
-            // independent points lets the compiler vectorize; bad and pole
-            // points are then overwritten with what C gives them without
-            // calling PAL. Computing a bad point is harmless: the arithmetic
-            // does not trap.
+            // independent points lets the compiler vectorize and which gives
+            // a bad point bad outputs; pole points are then overwritten with
+            // what C gives them without calling PAL.
             // Forward: Cartesian (x, y, z) -> Spherical (lon, lat)
             let in0 = &pts.axis(0)[..n];
             let in1 = &pts.axis(1)[..n];
@@ -296,17 +307,15 @@ impl SphMap {
             };
             let out0 = &mut out0[..n];
             let out1 = &mut out1[..n];
-            pal::dcc2s_slice(in0, in1, in2, out0, out1);
+            pal::dcc2s_slice(in0, in1, in2, out0, out1, R::BAD);
             let mut calls = n as u64;
             for i in 0..n {
-                // A point with any coordinate bad is bad under both rules:
-                // PAL's arithmetic does not carry a bad z into the longitude.
-                let fixed = if is_bad(in0[i]) || is_bad(in1[i]) || is_bad(in2[i]) {
-                    Some((R::BAD, R::BAD))
-                } else {
-                    self.pole(in0[i], in1[i], in2[i], R::BAD)
-                };
-                if let Some((lon, lat)) = fixed {
+                // `BAD_VALUE` is a number to the pole's test, which NaN fails.
+                let (x, y, z) = (in0[i], in1[i], in2[i]);
+                if R::CHECKS && (is_bad(x) || is_bad(y) || is_bad(z)) {
+                    continue;
+                }
+                if let Some((lon, lat)) = self.pole(x, y, z, R::BAD) {
                     out0[i] = lon;
                     out1[i] = lat;
                     calls -= 1;
@@ -317,7 +326,7 @@ impl SphMap {
                     out1[i] = nan_bad::<R>(out1[i]);
                 }
             }
-            crate::call_counts::hit_n("astPalDcc2s", calls);
+            count_calls("astPalDcc2s", calls, &[in0, in1, in2]);
         } else {
             // Inverse: Spherical (lon, lat) -> Cartesian (x, y, z)
             let in0 = &pts.axis(0)[..n];
@@ -328,23 +337,15 @@ impl SphMap {
             let out0 = &mut out0[..n];
             let out1 = &mut out1[..n];
             let out2 = &mut out2[..n];
-            pal::dcs2c_slice(in0, in1, out0, out1, out2);
-            let mut calls = n as u64;
-            for i in 0..n {
-                // As forward: z depends on the latitude alone, so a bad
-                // longitude is tested for under both rules.
-                if is_bad(in0[i]) || is_bad(in1[i]) {
-                    out0[i] = R::BAD;
-                    out1[i] = R::BAD;
-                    out2[i] = R::BAD;
-                    calls -= 1;
-                } else {
+            pal::dcs2c_slice(in0, in1, out0, out1, out2, R::BAD);
+            if R::CHECKS {
+                for i in 0..n {
                     out0[i] = nan_bad::<R>(out0[i]);
                     out1[i] = nan_bad::<R>(out1[i]);
                     out2[i] = nan_bad::<R>(out2[i]);
                 }
             }
-            crate::call_counts::hit_n("astPalDcs2c", calls);
+            count_calls("astPalDcs2c", n as u64, &[in0, in1]);
         }
         Ok(())
     }

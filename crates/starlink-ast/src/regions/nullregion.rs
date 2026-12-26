@@ -11,6 +11,7 @@ use crate::constants::BAD_VALUE;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::AstResult;
 use crate::frames::{AxisKind, DynFrame, Frame, FrameRef, FrameSet, simplify_frame_via_mapping};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::mappings::{Composition, DynMapping, Mapping, UnitMap, ViaSimplify};
 
 use super::data::{RegionData, RegionGeometry};
@@ -665,6 +666,35 @@ impl Frame for NullRegion {
 // Mapping trait — delegate to region_transform
 // ============================================================================
 
+impl NullRegion {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    // nullregion.c `Transform`: the parent Transform, Frame's, copies the
+    // points unchanged, which a negated NullRegion keeps, as it contains
+    // every point; an un-negated one contains none, so every value is BAD.
+    // Neither looks at the FrameSet.
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        for (axis, input) in out.axes_iter_mut().zip(pts.axis_slices()) {
+            let axis = &mut axis[..input.len()];
+            if self.data.negated {
+                for (o, &v) in axis.iter_mut().zip(*input) {
+                    *o = if R::CHECKS && v.is_nan() { R::BAD } else { v };
+                }
+            } else {
+                axis.fill(R::BAD);
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for NullRegion {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.data.mapping_flags
@@ -721,28 +751,17 @@ impl Mapping for NullRegion {
         // is direction-independent), so inverting has no effect on behavior.
     }
 
-    // nullregion.c `Transform`: the parent Transform, Frame's, copies the
-    // points unchanged, which a negated NullRegion keeps, as it contains
-    // every point; an un-negated one contains none, so every value is BAD.
-    // Neither looks at the FrameSet.
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        // A NullRegion contains no points, so every point is outside it, and
-        // a negated one contains every point.
-        if self.data.negated {
-            out.copy_from(&pts);
-        } else {
-            let n = pts.npoint();
-            for axis in out.axes_iter_mut().take(pts.ncoord()) {
-                axis[..n].fill(BAD_VALUE);
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn simplified(&self, _gate: ViaSimplify) -> AstResult<(DynMapping, bool)> {

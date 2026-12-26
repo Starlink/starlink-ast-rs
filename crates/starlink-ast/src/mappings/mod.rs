@@ -536,36 +536,49 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
         Ok((xout, yout))
     }
 
-    /// Transform points using the "NaN-as-bad" internal protocol.
+    /// Transform points as [`Mapping::transform_into`] does, with NaN rather
+    /// than [`BAD_VALUE`](crate::constants::BAD_VALUE) for a bad value, in the
+    /// input and in the output.
     ///
-    /// This variant of [`Mapping::transform_into`] is the low-level entry that
-    /// compositional mappings (e.g. [`CmpMap`]) use to call sub-mappings
-    /// without re-running the boundary BAD↔NaN substitution at each stage.
-    /// Implementers should assume:
+    /// This is the method to call for data that never holds `BAD_VALUE`: data
+    /// with no bad values, or data that marks them with NaN. Arithmetic
+    /// carries NaN to the output by itself, so most Mappings transform
+    /// without testing for bad values at all, which makes this as fast as
+    /// `transform_into` or faster, however many points are bad. Nothing is
+    /// converted on the way in, between the Mappings of a compound one, or on
+    /// the way out, apart from the output of an [`IntraMap`] whose function
+    /// has no NaN path of its own ([`IntraTransform::transform_nan`]).
     ///
-    /// - The caller has already converted `BAD_VALUE` inputs to `f64::NAN`
-    ///   exactly once at the top of the pipeline (via
-    ///   [`dyn Mapping::transform_nan_protocol`]).
-    /// - The implementation may skip per-point BAD checks. NaN propagates
-    ///   through arithmetic naturally, so polynomial / linear / trigonometric
-    ///   stages just compute through.
-    /// - The output is allowed to contain `f64::NAN` for bad points; the
-    ///   top-level entry converts NaN → `BAD_VALUE` once at the bottom.
+    /// The results are those of `transform_into`, with NaN in place of
+    /// `BAD_VALUE`. The output holds NaN for each position that cannot be
+    /// transformed, and never `BAD_VALUE`. A `BAD_VALUE` in the input is not
+    /// recognized as bad: it is the number -1.797e308. For data that may hold
+    /// it, call `transform_into`, or [`dyn Mapping::transform_nan_protocol`],
+    /// which converts it first.
     ///
     /// It checks its arguments as [`Mapping::transform_into`] does and fails
     /// with the same errors.
     ///
-    /// The default implementation runs [`Mapping::transform_into`], whose
-    /// `is_bad` checks treat a NaN input as bad, and turns the `BAD_VALUE` it
-    /// writes into NaN, so that a later stage of the pipeline, which may not
-    /// check, cannot take it for a number. Classes that opt in to the
-    /// protocol override this method to drop the per-point checks.
+    /// ```
+    /// use starlink_ast::coords::PointSet;
+    /// use starlink_ast::mappings::{Mapping, ZoomMap};
     ///
-    /// [`CmpMap`], [`TranMap`] and [`FrameSet`](crate::frames::FrameSet)
-    /// override this to call `transform_into_nan` on the Mappings they hold,
-    /// so a chain of Mappings that all override it carries NaN from end to
-    /// end and converts no value. A Mapping in the chain that inherits the
-    /// default makes its own checks, and one pass over its own output.
+    /// let map = ZoomMap::new(1, 2.0)?;
+    /// let input = PointSet::from_columns(&[&[1.0, f64::NAN, 3.0]])?;
+    /// let mut out = PointSet::zeros(3, 1);
+    /// map.transform_into_nan(input.as_points(), true, out.as_points_mut())?;
+    /// assert_eq!(out.axis(0)[0], 2.0);
+    /// assert!(out.axis(0)[1].is_nan());
+    /// assert_eq!(out.axis(0)[2], 6.0);
+    /// # Ok::<(), starlink_ast::error::AstError>(())
+    /// ```
+    ///
+    /// # Implementing it
+    ///
+    /// The default runs `transform_into`, which takes a NaN input as bad, and
+    /// makes a pass over the output to turn the `BAD_VALUE` it writes into
+    /// NaN. Every Mapping of this crate has its own version instead. One that
+    /// holds other Mappings calls this method on them.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
@@ -1359,27 +1372,21 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
 }
 
 impl dyn Mapping {
-    /// Transform using the NaN-as-bad protocol: substitute `BAD_VALUE → NaN`
-    /// at the input boundary once, delegate to [`Mapping::transform_into_nan`]
-    /// (which compositional mappings thread through their sub-mappings
-    /// without re-substituting), then `NaN → BAD_VALUE` at the output boundary
-    /// once.
+    /// Transform points that may hold `BAD_VALUE` through
+    /// [`Mapping::transform_into_nan`]: the input is copied with NaN for
+    /// `BAD_VALUE`, and NaN in the output is turned back.
     ///
-    /// This is the fast public entry for transforms that go through a
-    /// multi-stage chain: each stage's `transform_into_nan` skips the
-    /// per-point BAD check that `transform_into` performs, since the protocol
-    /// guarantees there are no `BAD_VALUE` sentinels inside the pipeline.
-    /// Naive Mappings (which only override `transform_into`) still work
-    /// correctly — the default `transform_into_nan` falls through to
-    /// `transform_into`, which re-imposes the BAD-check at that stage. The
-    /// speedup scales with how many stages opt in.
+    /// The two conversions cost a pass over the points each, so this is for
+    /// comparing the two ways of transforming. For data with no `BAD_VALUE`
+    /// in it, call [`Mapping::transform_into_nan`], which converts nothing;
+    /// for other data, [`Mapping::transform`].
     ///
     /// The result is the same as [`Mapping::transform`]'s: a NaN output is
     /// returned as `BAD_VALUE`, since no Mapping's output holds a NaN, and an
     /// infinite output is kept.
     pub fn transform_nan_protocol(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
         validate_transform(self, pts, forward, None)?;
-        // Boundary substitution: BAD_VALUE → NaN. Allocates a new PointSet
+        // BAD_VALUE → NaN. Allocates a new PointSet
         // rather than mutating the caller's input. For very large inputs we
         // could add an in-place variant if profiling motivates it.
         let pts_nan = substitute_bad_to_nan(pts);
@@ -1388,7 +1395,7 @@ impl dyn Mapping {
         let mut out = PointSet::zeros(pts.npoint(), nout);
         self.transform_into_nan(pts_nan.as_points(), forward, out.as_points_mut())?;
 
-        // Boundary substitution: NaN → BAD_VALUE (in place on the output).
+        // NaN → BAD_VALUE, in place.
         substitute_nan_to_bad_in_place(&mut out);
         Ok(out)
     }
@@ -1554,9 +1561,11 @@ pub(crate) fn bad_to_nan<M: Mapping + ?Sized>(
     let nout = if forward { map.nout() } else { map.nin() };
     for axis in out.axes_iter_mut().take(nout) {
         for v in &mut axis[..npoint] {
-            if *v == crate::constants::BAD_VALUE {
-                *v = f64::NAN;
-            }
+            *v = if *v == crate::constants::BAD_VALUE {
+                f64::NAN
+            } else {
+                *v
+            };
         }
     }
 }

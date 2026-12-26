@@ -11,7 +11,7 @@ use crate::frames::axis::FrameAxis;
 use crate::frames::sky_convert::{SkyRefIs, SkySystem, make_offset_mapping};
 use crate::frames::skyaxis::{SkyAxis, default_dhms_format, dhms_unit, unformat_sky_axis};
 use crate::frames::{AxisKind, DynFrame, Frame, FrameRef, LineDef, SkyLineDef};
-use crate::mappings::helpers::is_c_bad;
+use crate::mappings::helpers::{is_bad, is_c_bad};
 use crate::mappings::{CmpMap, Composition, DynMapping, UnitMap};
 use crate::pal;
 use crate::serial::{Node, Serializable};
@@ -2405,6 +2405,12 @@ impl Frame for SkyFrame {
                 if is_c_bad(px) || is_c_bad(py) {
                     continue;
                 }
+                // A NaN coordinate makes both distances NaN; saying so here
+                // saves working it out.
+                if px.is_nan() || py.is_nan() {
+                    (d1v[ip], d2v[ip]) = (f64::NAN, f64::NAN);
+                    continue;
+                }
 
                 // Permute the outlying point into (lon,lat) order.
                 let mut p3 = [0.0f64; 2];
@@ -2529,7 +2535,9 @@ impl Frame for SkyFrame {
         let bp = self.lat_pos();
         let mut lon = coords[lp];
         let mut lat = coords[bp];
-        if !is_c_bad(lon) && !is_c_bad(lat) {
+        // A NaN stays NaN whatever is done to it, so it is left alone as
+        // `BAD_VALUE` is, without the cost of reducing it.
+        if !is_bad(lon) && !is_bad(lat) {
             lon = pal::dranrm(lon);
             lat = pal::drange(lat);
             if lat > PI / 2.0 {
@@ -2539,9 +2547,9 @@ impl Frame for SkyFrame {
                 lon += if lon < PI { PI } else { -PI };
                 lat = -PI - lat;
             }
-        } else if !is_c_bad(lon) {
+        } else if !is_bad(lon) {
             lon = pal::dranrm(lon);
-        } else if !is_c_bad(lat) {
+        } else if !is_bad(lat) {
             lat = pal::drange(lat);
             if lat > PI / 2.0 {
                 lat = PI - lat;

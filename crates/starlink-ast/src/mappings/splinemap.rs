@@ -19,7 +19,7 @@ use crate::serial::{
     MXLOADEL, Node, Serializable, read_mapping_base, too_many_values, write_mapping_base,
 };
 
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{BadRule, Checked, Propagate, ast_equal, is_bad};
 use super::mtr_solve::mtr_solve_vec;
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
@@ -613,20 +613,28 @@ impl SplineMap {
     /// - `x`: evaluation point
     /// - `inbv`: initial search hint (set to 0 for first call)
     ///
-    /// Returns the value or BAD_VALUE if out of range.
+    /// Returns the value, or `R::BAD` if out of range.
     ///
     /// This runs several times per point, so each order has its own copy
     /// ([`Self::dbvalu_k`]) whose loops have fixed lengths; the arithmetic
     /// is C's, in C's order.
-    fn dbvalu(t: &[f64], a: &[f64], n: usize, k: usize, ideriv: usize, x: f64, inbv: usize) -> f64 {
+    fn dbvalu<R: BadRule>(
+        t: &[f64],
+        a: &[f64],
+        n: usize,
+        k: usize,
+        ideriv: usize,
+        x: f64,
+        inbv: usize,
+    ) -> f64 {
         match k {
-            1 => Self::dbvalu_k::<1>(t, a, n, ideriv, x, inbv),
-            2 => Self::dbvalu_k::<2>(t, a, n, ideriv, x, inbv),
-            3 => Self::dbvalu_k::<3>(t, a, n, ideriv, x, inbv),
-            4 => Self::dbvalu_k::<4>(t, a, n, ideriv, x, inbv),
-            5 => Self::dbvalu_k::<5>(t, a, n, ideriv, x, inbv),
-            6 => Self::dbvalu_k::<6>(t, a, n, ideriv, x, inbv),
-            _ => BAD_VALUE,
+            1 => Self::dbvalu_k::<R, 1>(t, a, n, ideriv, x, inbv),
+            2 => Self::dbvalu_k::<R, 2>(t, a, n, ideriv, x, inbv),
+            3 => Self::dbvalu_k::<R, 3>(t, a, n, ideriv, x, inbv),
+            4 => Self::dbvalu_k::<R, 4>(t, a, n, ideriv, x, inbv),
+            5 => Self::dbvalu_k::<R, 5>(t, a, n, ideriv, x, inbv),
+            6 => Self::dbvalu_k::<R, 6>(t, a, n, ideriv, x, inbv),
+            _ => R::BAD,
         }
     }
 
@@ -634,7 +642,7 @@ impl SplineMap {
     /// then `dp`, then `dm`, `K` values each; here they are three arrays.
     // C's range tests are negated so that a NaN fails them.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
-    fn dbvalu_k<const K: usize>(
+    fn dbvalu_k<R: BadRule, const K: usize>(
         t: &[f64],
         a: &[f64],
         n: usize,
@@ -643,7 +651,7 @@ impl SplineMap {
         inbv: usize,
     ) -> f64 {
         if n < K {
-            return BAD_VALUE;
+            return R::BAD;
         }
 
         // A spline of order k is a piecewise polynomial of degree k-1, so a
@@ -656,7 +664,7 @@ impl SplineMap {
 
         // Written so that a NaN fails it too (splinemap.c `Dbvalu`).
         if !(x >= t[K - 1]) {
-            return BAD_VALUE;
+            return R::BAD;
         }
 
         // Find i in [K-1, n-1] such that t[i] <= x < t[i+1], or
@@ -666,13 +674,13 @@ impl SplineMap {
 
         if mflag != 0 {
             if x > t[i] {
-                return BAD_VALUE;
+                return R::BAD;
             }
             // Step back to the last knot interval of non-zero width; there
             // is no left limit if the first interval has zero width too.
             loop {
                 if i == K - 1 {
-                    return BAD_VALUE;
+                    return R::BAD;
                 }
                 i -= 1;
                 if x != t[i] {
@@ -729,10 +737,21 @@ impl SplineMap {
     /// - `idx`, `idy`: derivative orders in x and y
     /// - `bcoef`: coefficient array (nx * ny)
     ///
-    /// Returns the spline value or `def` if out of range.
+    /// Returns the spline value, `def` if out of range, or `R::BAD` if the
+    /// value is bad. A coefficient can be `BAD_VALUE` under either rule, and
+    /// arithmetic on it can give `BAD_VALUE` again, so the values computed
+    /// from the coefficients are tested for both.
     // C's range tests are negated so that a NaN fails them.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
-    fn db2val(&self, def: f64, xval: f64, yval: f64, idx: usize, idy: usize, bcoef: &[f64]) -> f64 {
+    fn db2val<R: BadRule>(
+        &self,
+        def: f64,
+        xval: f64,
+        yval: f64,
+        idx: usize,
+        idy: usize,
+        bcoef: &[f64],
+    ) -> f64 {
         let tx = &self.tx;
         let ty = &self.ty;
         let nx = self.nx;
@@ -760,11 +779,11 @@ impl SplineMap {
         // from below; none if the first interval has zero width too.
         if mflag != 0 {
             if yval > ty[lefty] {
-                return BAD_VALUE;
+                return R::BAD;
             }
             loop {
                 if lefty == ky - 1 {
-                    return BAD_VALUE;
+                    return R::BAD;
                 }
                 lefty -= 1;
                 if yval != ty[lefty] {
@@ -780,24 +799,32 @@ impl SplineMap {
         for c in ycoef.iter_mut().take(ky) {
             kcol += 1;
             let coef_offset = nx * kcol as usize;
-            *c = Self::dbvalu(tx, &bcoef[coef_offset..], nx, kx, idx, xval, 0);
+            *c = Self::dbvalu::<R>(tx, &bcoef[coef_offset..], nx, kx, idx, xval, 0);
             // No value if no knot interval in x has a non-zero width.
-            if *c == BAD_VALUE {
-                return BAD_VALUE;
+            if is_bad(*c) {
+                return R::BAD;
             }
         }
 
         // Now evaluate the resulting 1-D B-spline in y.
         let kcol_start = (lefty as isize - ky as isize + 1) as usize;
-        Self::dbvalu(&ty[kcol_start..], &ycoef[..ky], ky, ky, idy, yval, 0)
+        R::stored(Self::dbvalu::<R>(
+            &ty[kcol_start..],
+            &ycoef[..ky],
+            ky,
+            ky,
+            idy,
+            yval,
+            0,
+        ))
     }
 
     /// Evaluate the forward transform for a single point.
-    fn forward_point(&self, x: f64, y: f64) -> (f64, f64) {
-        let def_u = if self.out_unit() { x } else { BAD_VALUE };
-        let def_v = if self.out_unit() { y } else { BAD_VALUE };
-        let u = self.db2val(def_u, x, y, 0, 0, &self.cu);
-        let v = self.db2val(def_v, x, y, 0, 0, &self.cv);
+    fn forward_point<R: BadRule>(&self, x: f64, y: f64) -> (f64, f64) {
+        let def_u = if self.out_unit() { x } else { R::BAD };
+        let def_v = if self.out_unit() { y } else { R::BAD };
+        let u = self.db2val::<R>(def_u, x, y, 0, 0, &self.cu);
+        let v = self.db2val::<R>(def_v, x, y, 0, 0, &self.cv);
         (u, v)
     }
 
@@ -806,7 +833,7 @@ impl SplineMap {
     /// Transforms output positions (u, v) back to input positions (x, y)
     /// using Newton-Raphson iteration.
     #[allow(clippy::needless_range_loop)]
-    fn iter_inverse(&self, pts: &Points<'_>, out: &mut PointsMut<'_>) {
+    fn iter_inverse<R: BadRule>(&self, pts: &Points<'_>, out: &mut PointsMut<'_>) {
         let npoint = pts.npoint();
         let maxiter = self.inv_niter();
         let maxerr = self.inv_tol() * self.inv_tol(); // squared tolerance
@@ -837,35 +864,35 @@ impl SplineMap {
             let u = tu[ipoint];
             let v = tv[ipoint];
 
-            if is_bad(u) || is_bad(v) {
-                ox[ipoint] = BAD_VALUE;
-                oy[ipoint] = BAD_VALUE;
+            if R::is_bad(u) || R::is_bad(v) {
+                ox[ipoint] = R::BAD;
+                oy[ipoint] = R::BAD;
                 flags[ipoint] = true;
                 nconv += 1;
                 continue;
             }
 
-            let def_u = if self.out_unit() { u } else { BAD_VALUE };
-            let def_v = if self.out_unit() { v } else { BAD_VALUE };
+            let def_u = if self.out_unit() { u } else { R::BAD };
+            let def_v = if self.out_unit() { v } else { R::BAD };
 
-            let a_val = self.db2val(def_u, u, v, 0, 0, &self.cu);
-            if !is_bad(u) && !is_bad(a_val) {
+            let a_val = self.db2val::<R>(def_u, u, v, 0, 0, &self.cu);
+            if !R::is_bad(u) && !R::is_bad(a_val) {
                 ox[ipoint] = 2.0 * u - a_val;
             } else {
                 ox[ipoint] = u;
             }
 
-            let a_val = self.db2val(def_v, u, v, 0, 0, &self.cv);
-            if !is_bad(v) && !is_bad(a_val) {
+            let a_val = self.db2val::<R>(def_v, u, v, 0, 0, &self.cv);
+            if !R::is_bad(v) && !R::is_bad(a_val) {
                 oy[ipoint] = 2.0 * v - a_val;
             } else {
                 oy[ipoint] = v;
             }
 
             // Check if initial guess is bad
-            if is_bad(ox[ipoint]) || is_bad(oy[ipoint]) {
-                ox[ipoint] = BAD_VALUE;
-                oy[ipoint] = BAD_VALUE;
+            if R::is_bad(ox[ipoint]) || R::is_bad(oy[ipoint]) {
+                ox[ipoint] = R::BAD;
+                oy[ipoint] = R::BAD;
                 flags[ipoint] = true;
                 nconv += 1;
             }
@@ -883,12 +910,12 @@ impl SplineMap {
             // Clamp every guess to the knot domain, converged ones included,
             // as C does at the start of each iteration.
             for x in ox.iter_mut() {
-                if !is_bad(*x) {
+                if !(R::CHECKS && is_bad(*x)) {
                     *x = x.clamp(xlo, xhi);
                 }
             }
             for y in oy.iter_mut() {
-                if !is_bad(*y) {
+                if !(R::CHECKS && is_bad(*y)) {
                     *y = y.clamp(ylo, yhi);
                 }
             }
@@ -896,27 +923,27 @@ impl SplineMap {
             // Forward-transform the current input guesses
             for ipoint in 0..npoint {
                 let (x, y) = (ox[ipoint], oy[ipoint]);
-                if is_bad(x) || is_bad(y) {
-                    wu[ipoint] = BAD_VALUE;
-                    wv[ipoint] = BAD_VALUE;
+                if R::is_bad(x) || R::is_bad(y) {
+                    wu[ipoint] = R::BAD;
+                    wv[ipoint] = R::BAD;
                 } else {
-                    (wu[ipoint], wv[ipoint]) = self.forward_point(x, y);
+                    (wu[ipoint], wv[ipoint]) = self.forward_point::<R>(x, y);
                 }
             }
 
             // Compute D_out = target - forward(guess)
             for (w, &t) in wu.iter_mut().zip(tu) {
-                *w = if !is_bad(t) && !is_bad(*w) {
-                    t - *w
+                *w = if R::CHECKS && (is_bad(t) | is_bad(*w)) {
+                    R::BAD
                 } else {
-                    BAD_VALUE
+                    t - *w
                 };
             }
             for (w, &t) in wv.iter_mut().zip(tv) {
-                *w = if !is_bad(t) && !is_bad(*w) {
-                    t - *w
+                *w = if R::CHECKS && (is_bad(t) | is_bad(*w)) {
+                    R::BAD
                 } else {
-                    BAD_VALUE
+                    t - *w
                 };
             }
 
@@ -930,30 +957,30 @@ impl SplineMap {
                 let outp_y = oy[ipoint];
 
                 // Compute Jacobian at current guess
-                let def_du_dx = if self.out_unit() { 1.0 } else { BAD_VALUE };
-                let def_du_dy = if self.out_unit() { 0.0 } else { BAD_VALUE };
-                let def_dv_dx = if self.out_unit() { 0.0 } else { BAD_VALUE };
-                let def_dv_dy = if self.out_unit() { 1.0 } else { BAD_VALUE };
+                let def_du_dx = if self.out_unit() { 1.0 } else { R::BAD };
+                let def_du_dy = if self.out_unit() { 0.0 } else { R::BAD };
+                let def_dv_dx = if self.out_unit() { 0.0 } else { R::BAD };
+                let def_dv_dy = if self.out_unit() { 1.0 } else { R::BAD };
 
-                let j00 = self.db2val(def_du_dx, outp_x, outp_y, 1, 0, &self.cu);
-                let j01 = self.db2val(def_du_dy, outp_x, outp_y, 0, 1, &self.cu);
-                let j10 = self.db2val(def_dv_dx, outp_x, outp_y, 1, 0, &self.cv);
-                let j11 = self.db2val(def_dv_dy, outp_x, outp_y, 0, 1, &self.cv);
+                let j00 = self.db2val::<R>(def_du_dx, outp_x, outp_y, 1, 0, &self.cu);
+                let j01 = self.db2val::<R>(def_du_dy, outp_x, outp_y, 0, 1, &self.cu);
+                let j10 = self.db2val::<R>(def_dv_dx, outp_x, outp_y, 1, 0, &self.cv);
+                let j11 = self.db2val::<R>(def_dv_dy, outp_x, outp_y, 0, 1, &self.cv);
 
                 let vec0 = wu[ipoint];
                 let vec1 = wv[ipoint];
 
                 // Solve 2x2 system: J * d = vec
-                if is_bad(vec0)
-                    || is_bad(vec1)
-                    || is_bad(j00)
-                    || is_bad(j01)
-                    || is_bad(j10)
-                    || is_bad(j11)
+                if R::is_bad(vec0)
+                    || R::is_bad(vec1)
+                    || R::is_bad(j00)
+                    || R::is_bad(j01)
+                    || R::is_bad(j10)
+                    || R::is_bad(j11)
                 {
                     // Singular or bad — mark as converged with BAD
-                    ox[ipoint] = BAD_VALUE;
-                    oy[ipoint] = BAD_VALUE;
+                    ox[ipoint] = R::BAD;
+                    oy[ipoint] = R::BAD;
                     flags[ipoint] = true;
                     nconv += 1;
                     continue;
@@ -963,8 +990,8 @@ impl SplineMap {
                 let mut mat = [j00, j01, j10, j11];
                 let mut vec = [vec0, vec1];
                 if !mtr_solve_vec(2, &mut mat, &mut vec) {
-                    ox[ipoint] = BAD_VALUE;
-                    oy[ipoint] = BAD_VALUE;
+                    ox[ipoint] = R::BAD;
+                    oy[ipoint] = R::BAD;
                     flags[ipoint] = true;
                     nconv += 1;
                     continue;
@@ -989,11 +1016,57 @@ impl SplineMap {
         if nconv < npoint {
             for ipoint in 0..npoint {
                 if !flags[ipoint] {
-                    ox[ipoint] = BAD_VALUE;
-                    oy[ipoint] = BAD_VALUE;
+                    ox[ipoint] = R::BAD;
+                    oy[ipoint] = R::BAD;
                 }
             }
         }
+    }
+}
+
+impl SplineMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+
+        if fwd {
+            // Forward: evaluate B-splines
+            let n = pts.npoint();
+            let (x, y) = (&pts.axis(0)[..n], &pts.axis(1)[..n]);
+            let (ou, ov) = out.axis_pair_mut(0, 1);
+            let (ou, ov) = (&mut ou[..n], &mut ov[..n]);
+            // An infinite coordinate is a number, as in C (outside the knots
+            // it takes the default); a NaN its arithmetic makes is bad.
+            for i in 0..n {
+                if R::is_bad(x[i]) || R::is_bad(y[i]) {
+                    ou[i] = R::BAD;
+                    ov[i] = R::BAD;
+                } else {
+                    (ou[i], ov[i]) = self.forward_point::<R>(x[i], y[i]);
+                }
+            }
+        } else {
+            // Inverse: iterative Newton-Raphson. Its guesses live in the output
+            // until the last iteration, so a NaN that arithmetic on an
+            // infinity leaves there is made bad after it.
+            self.iter_inverse::<R>(&pts, &mut out);
+            if R::CHECKS {
+                for axis in out.axes_iter_mut().take(2) {
+                    for v in &mut axis[..pts.npoint()] {
+                        *v = if v.is_nan() { R::BAD } else { *v };
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1042,42 +1115,17 @@ impl Mapping for SplineMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-
-        if fwd {
-            // Forward: evaluate B-splines
-            let n = pts.npoint();
-            let (x, y) = (&pts.axis(0)[..n], &pts.axis(1)[..n]);
-            let (ou, ov) = out.axis_pair_mut(0, 1);
-            let (ou, ov) = (&mut ou[..n], &mut ov[..n]);
-            // An infinite coordinate is a number, as in C (outside the knots
-            // it takes the default); a NaN its arithmetic makes is bad.
-            for i in 0..n {
-                if is_bad(x[i]) || is_bad(y[i]) {
-                    ou[i] = BAD_VALUE;
-                    ov[i] = BAD_VALUE;
-                } else {
-                    let (u, v) = self.forward_point(x[i], y[i]);
-                    ou[i] = if u.is_nan() { BAD_VALUE } else { u };
-                    ov[i] = if v.is_nan() { BAD_VALUE } else { v };
-                }
-            }
-        } else {
-            // Inverse: iterative Newton-Raphson. Its guesses, which can be
-            // NaN, live in the output until the last iteration, so a NaN
-            // left there is made bad in one pass after it, beside which the
-            // iterations' cost is large.
-            self.iter_inverse(&pts, &mut out);
-            crate::mappings::nan_to_bad(self, forward, pts.npoint(), &mut out);
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(
@@ -1113,7 +1161,7 @@ impl Mapping for SplineMap {
         } else {
             BAD_VALUE
         };
-        Ok(self.db2val(def, at[0], at[1], xder, yder, coef))
+        Ok(self.db2val::<Checked>(def, at[0], at[1], xder, yder, coef))
     }
 
     fn equal(&self, other: &dyn Mapping) -> bool {
@@ -1537,12 +1585,15 @@ mod tests {
         .unwrap();
         for (x, y) in [(f64::NAN, 2.0), (0.5, f64::NAN)] {
             for (idx, idy) in [(0, 0), (1, 0), (0, 1)] {
-                assert_eq!(map.db2val(BAD_VALUE, x, y, idx, idy, &map.cu), BAD_VALUE);
+                assert_eq!(
+                    map.db2val::<Checked>(BAD_VALUE, x, y, idx, idy, &map.cu),
+                    BAD_VALUE
+                );
             }
         }
         let t = [0.0, 0.0, 1.0, 1.0];
         assert_eq!(
-            SplineMap::dbvalu(&t, &[1.0, 2.0], 2, 2, 0, f64::NAN, 0),
+            SplineMap::dbvalu::<Checked>(&t, &[1.0, 2.0], 2, 2, 0, f64::NAN, 0),
             BAD_VALUE
         );
     }
@@ -1553,7 +1604,7 @@ mod tests {
     fn dbvalu_high_order_derivative_is_zero() {
         let t = [0.0, 1.0];
         let a = [1.5];
-        assert_eq!(SplineMap::dbvalu(&t, &a, 1, 1, 0, 0.5, 0), 1.5);
-        assert_eq!(SplineMap::dbvalu(&t, &a, 1, 1, 1, 0.5, 0), 0.0);
+        assert_eq!(SplineMap::dbvalu::<Checked>(&t, &a, 1, 1, 0, 0.5, 0), 1.5);
+        assert_eq!(SplineMap::dbvalu::<Checked>(&t, &a, 1, 1, 1, 0.5, 0), 0.0);
     }
 }

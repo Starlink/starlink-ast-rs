@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/nullregion.c
 Rust: crates/starlink-ast/src/regions/nullregion.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin b8c42f7b
+Citations: verified against pin f814383a
 Extension points: classified
 
 Uncited C steps:
@@ -18,10 +18,10 @@ when the base-to-current Mapping is not a UnitMap, rebuilds the NullRegion on th
 current Frame. `GetDefUnc` (`nullregion.c:228-248 (fn GetDefUnc)`) is a zero-radius Circle
 at the origin.
 
-`NullRegion::map_merge` (`nullregion.rs:854-857 (fn map_merge)`) delegates to
+`NullRegion::map_merge` (`nullregion.rs:873-876 (fn map_merge)`) delegates to
 `simplify::region_map_merge` (`mappings/simplify.rs:1879-1946 (fn region_map_merge)`), which every
-Region shares; `NullRegion::simplified` (`nullregion.rs:748-817 (fn simplified)`) and
-`NullRegion::get_def_unc` (`nullregion.rs:401-411 (fn get_def_unc)`) are the other two.
+Region shares; `NullRegion::simplified` (`nullregion.rs:767-836 (fn simplified)`) and
+`NullRegion::get_def_unc` (`nullregion.rs:402-412 (fn get_def_unc)`) are the other two.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
@@ -46,19 +46,19 @@ Region shares; `NullRegion::simplified` (`nullregion.rs:748-817 (fn simplified)`
 | 19 | `Simplify`: initialize the returned pointer | nullregion.c:1379-1381 (fn Simplify) | -- | ceremony | n/a: the Rust returns `AstResult<(DynMapping, bool)>`, so there is no sentinel to initialize |
 | 20 | Check the global error status and bail out | nullregion.c:1382-1384 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 21 | Get a pointer to the supplied Region structure | nullregion.c:1385-1387 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 22 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and the uncertainty | nullregion.c:1388-1391 (fn Simplify) | nullregion.rs:748-761 (fn simplified) | architecture | ported |
-| 23 | If the base-to-current Mapping is a UnitMap, no further simplification is possible, so clone the parent's result | nullregion.c:1392-1397 (fn Simplify) | nullregion.rs:765-772 (fn simplified) | architecture | ported |
-| 24 | Otherwise take the other branch | nullregion.c:1398-1399 (fn Simplify) | nullregion.rs:773 (fn simplified) | architecture | ported |
-| 25 | Create a NullRegion from the current Frame, carrying the parent's uncertainty | nullregion.c:1400-1403 (fn Simplify) | nullregion.rs:776-798 (fn simplified) | architecture | ported |
+| 22 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and the uncertainty | nullregion.c:1388-1391 (fn Simplify) | nullregion.rs:767-780 (fn simplified) | architecture | ported |
+| 23 | If the base-to-current Mapping is a UnitMap, no further simplification is possible, so clone the parent's result | nullregion.c:1392-1397 (fn Simplify) | nullregion.rs:784-791 (fn simplified) | architecture | ported |
+| 24 | Otherwise take the other branch | nullregion.c:1398-1399 (fn Simplify) | nullregion.rs:792 (fn simplified) | architecture | ported |
+| 25 | Create a NullRegion from the current Frame, carrying the parent's uncertainty | nullregion.c:1400-1403 (fn Simplify) | nullregion.rs:795-817 (fn simplified) | architecture | ported |
 | 26 | Free the Frame | nullregion.c:1404-1407 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 27 | Annul the Mapping and the parent's Region | nullregion.c:1408-1410 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 28 | If anything simplified, overlay the supplied Region's attributes onto the result | nullregion.c:1411-1416 (fn Simplify) | nullregion.rs:810-812 (fn simplified) | architecture | ported |
+| 28 | If anything simplified, overlay the supplied Region's attributes onto the result | nullregion.c:1411-1416 (fn Simplify) | nullregion.rs:829-831 (fn simplified) | architecture | ported |
 | 29 | Annul the returned pointer if an error occurred | nullregion.c:1417-1419 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 30 | Return the result | nullregion.c:1420-1422 (fn Simplify) | nullregion.rs:813 (fn simplified),786 (fn simplified) | architecture | ported |
+| 30 | Return the result | nullregion.c:1420-1422 (fn Simplify) | nullregion.rs:832 (fn simplified),805 (fn simplified) | architecture | ported |
 | 31 | `GetDefUnc`: initialize | nullregion.c:228-230 (fn GetDefUnc) | -- | ceremony | n/a: the Rust returns `AstResult<DynRegion>`, so there is no sentinel to initialize |
 | 32 | Check the inherited status | nullregion.c:231-233 (fn GetDefUnc) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 33 | Create a Circle centered on the base Frame origin with zero radius | nullregion.c:234-245 (fn GetDefUnc) | nullregion.rs:405-410 (fn get_def_unc) | architecture | ported |
-| 34 | Return the default uncertainty Region | nullregion.c:246-248 (fn GetDefUnc) | nullregion.rs:410 (fn get_def_unc) | architecture | ported |
+| 33 | Create a Circle centered on the base Frame origin with zero radius | nullregion.c:234-245 (fn GetDefUnc) | nullregion.rs:406-411 (fn get_def_unc) | architecture | ported |
+| 34 | Return the default uncertainty Region | nullregion.c:246-248 (fn GetDefUnc) | nullregion.rs:411 (fn get_def_unc) | architecture | ported |
 
 ## Row 33 — a Circle, not the bounding box
 
@@ -73,7 +73,7 @@ The rebuilt NullRegion is created on the *parent-simplified* current Frame and
 carries the parent's uncertainty, not the original's, so the FrameSet and
 uncertainty simplification the parent performed is not discarded by the rebuild.
 The remaining Region attributes are copied across the rebuild as well
-(`nullregion.rs:779-786 (fn simplified)`), because a fresh `RegionData` would otherwise
+(`nullregion.rs:798-805 (fn simplified)`), because a fresh `RegionData` would otherwise
 default them; row 28's `reg_overlay` then restores the *supplied* Region's
 values over the top, which is what C's `astRegOverlay` does.
 
@@ -83,7 +83,7 @@ C has no `simpler` flag: it compares `result != this_mapping`
 (`nullregion.c:1415 (fn Simplify)`), which is true whenever the non-UnitMap branch built a
 fresh NullRegion, and true through the UnitMap branch only when the parent
 returned something other than the supplied pointer — `astClone( new )` is that
-pointer exactly when the parent simplified nothing. `nullregion.rs:810 (fn simplified)`
+pointer exactly when the parent simplified nothing. `nullregion.rs:829 (fn simplified)`
 spells the same condition as `simpler || !map.as_any().is::<UnitMap>()`, where
 `simpler` records whether the parent changed anything.
 
@@ -93,7 +93,7 @@ C offers the lower neighbor before the upper, and passes `intfirst = 0` for the
 first and `1` for the second, which is the order the merged Region's axes end up
 in. `region_map_merge` keeps that order and that flag
 (`mappings/simplify.rs:1915 (fn region_map_merge)`,1480). The lower-neighbor case cannot come
-through `NullRegion::try_merge` (`nullregion.rs:833-846 (fn try_merge)`), because
+through `NullRegion::try_merge` (`nullregion.rs:852-865 (fn try_merge)`), because
 `default_map_merge` only ever offers a nominee the entry at `where + 1`; sharing
 this body across the Region classes is what gives every one of them C's
 lower-neighbor branch.

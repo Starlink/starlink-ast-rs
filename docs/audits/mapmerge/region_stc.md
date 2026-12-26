@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/stc.c
 Rust: crates/starlink-ast/src/regions/stc.rs
 Audited: 2026-10-09 against pin f24ee843
-Citations: verified against pin b8c42f7b
+Citations: verified against pin f814383a
 Extension points: classified
 
 Uncited C steps:
@@ -17,35 +17,35 @@ the current Frame, and does the same for each Region in the AstroCoords
 elements. `GetDefUnc` (`stc.c:939-964 (fn GetDefUnc)`) prefers the encapsulated
 Region's own uncertainty.
 
-`Stc::simplified` (`regions/stc.rs:1312-1382 (fn simplified)`) and `Stc::get_def_unc`
+`Stc::simplified` (`regions/stc.rs:1308-1378 (fn simplified)`) and `Stc::get_def_unc`
 (`regions/stc.rs:1111-1117 (fn get_def_unc)`) are the two.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
 | 1 | `Simplify`: check the global error status | stc.c:2651-2652 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 2 | Invoke the parent Region `Simplify`, which simplifies the FrameSet and the uncertainty | stc.c:2654-2656 (fn Simplify) | regions/stc.rs:1313-1322 (fn simplified) | architecture | ported |
-| 3 | If the Stc is negated, move the negation onto the encapsulated Region | stc.c:2658-2660 (fn Simplify) | regions/stc.rs:1331 (fn simplified) | architecture | ported |
-| 4 | Copy the supplied Stc first if the parent returned it unchanged | stc.c:2662-2668 (fn Simplify) | regions/stc.rs:1324-1329 (fn simplified),1332 (fn simplified) | architecture | ported |
-| 5 | Negate both the Stc and its encapsulated Region | stc.c:2670-2675 (fn Simplify) | regions/stc.rs:1333-1334 (fn simplified) | architecture | ported |
-| 6 | Get the base->current Mapping and the current Frame | stc.c:2677-2680 (fn Simplify) | regions/stc.rs:1337-1342 (fn simplified) | architecture | ported |
-| 7 | Where that Mapping is not a UnitMap, map the encapsulated Region into the current Frame and simplify it | stc.c:2682-2690 (fn Simplify) | regions/stc.rs:1349-1351 (fn simplified),1355 (fn simplified) | architecture | ported |
-| 8 | Otherwise simplify the encapsulated Region as it is | stc.c:2692-2697 (fn Simplify) | regions/stc.rs:1347-1348 (fn simplified) | architecture | ported |
-| 9 | If the encapsulated Region changed, store it in the returned Stc | stc.c:2699-2701 (fn Simplify) | regions/stc.rs:1356 (fn simplified) | architecture | ported |
-| 10 | Copy the supplied Stc first if that has not been done | stc.c:2703-2709 (fn Simplify) | regions/stc.rs:1357 (fn simplified) | architecture | ported |
-| 11 | Store the new Region, annulling the old | stc.c:2711-2715 (fn Simplify) | regions/stc.rs:1358 (fn simplified) | architecture | ported |
-| 12 | The Region now describes the current Frame, so give the Stc a FrameSet of that Frame alone | stc.c:2717-2723 (fn Simplify) | regions/stc.rs:1359-1361 (fn simplified) | architecture | ported |
+| 2 | Invoke the parent Region `Simplify`, which simplifies the FrameSet and the uncertainty | stc.c:2654-2656 (fn Simplify) | regions/stc.rs:1309-1318 (fn simplified) | architecture | ported |
+| 3 | If the Stc is negated, move the negation onto the encapsulated Region | stc.c:2658-2660 (fn Simplify) | regions/stc.rs:1327 (fn simplified) | architecture | ported |
+| 4 | Copy the supplied Stc first if the parent returned it unchanged | stc.c:2662-2668 (fn Simplify) | regions/stc.rs:1320-1325 (fn simplified),1328 (fn simplified) | architecture | ported |
+| 5 | Negate both the Stc and its encapsulated Region | stc.c:2670-2675 (fn Simplify) | regions/stc.rs:1329-1330 (fn simplified) | architecture | ported |
+| 6 | Get the base->current Mapping and the current Frame | stc.c:2677-2680 (fn Simplify) | regions/stc.rs:1333-1338 (fn simplified) | architecture | ported |
+| 7 | Where that Mapping is not a UnitMap, map the encapsulated Region into the current Frame and simplify it | stc.c:2682-2690 (fn Simplify) | regions/stc.rs:1345-1347 (fn simplified),1351 (fn simplified) | architecture | ported |
+| 8 | Otherwise simplify the encapsulated Region as it is | stc.c:2692-2697 (fn Simplify) | regions/stc.rs:1343-1344 (fn simplified) | architecture | ported |
+| 9 | If the encapsulated Region changed, store it in the returned Stc | stc.c:2699-2701 (fn Simplify) | regions/stc.rs:1352 (fn simplified) | architecture | ported |
+| 10 | Copy the supplied Stc first if that has not been done | stc.c:2703-2709 (fn Simplify) | regions/stc.rs:1353 (fn simplified) | architecture | ported |
+| 11 | Store the new Region, annulling the old | stc.c:2711-2715 (fn Simplify) | regions/stc.rs:1354 (fn simplified) | architecture | ported |
+| 12 | The Region now describes the current Frame, so give the Stc a FrameSet of that Frame alone | stc.c:2717-2723 (fn Simplify) | regions/stc.rs:1355-1357 (fn simplified) | architecture | ported |
 | 13 | Free the simplified Region pointer | stc.c:2725-2726 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 14 | Loop round the AstroCoords elements | stc.c:2728-2731 (fn Simplify) | regions/stc.rs:1364 (fn simplified) | architecture | ported |
+| 14 | Loop round the AstroCoords elements | stc.c:2728-2731 (fn Simplify) | regions/stc.rs:1360 (fn simplified) | architecture | ported |
 | 15 | Get a pointer to the element's KeyMap | stc.c:2733-2735 (fn Simplify) | -- | ceremony | n/a: the loop indexes the Stc's KeyMaps where they are stored |
-| 16 | Loop round the keys that may hold a Region | stc.c:2737-2739 (fn Simplify) | regions/stc.rs:1365 (fn simplified) | architecture | ported |
-| 17 | Get the Region the KeyMap holds for the key, if any | stc.c:2741-2743 (fn Simplify) | regions/stc.rs:1366-1368 (fn simplified) | architecture | ported |
-| 18 | Map the Region into the new base Frame unless the Mapping is a UnitMap | stc.c:2745-2760 (fn Simplify) | regions/stc.rs:1369 (fn simplified),1349-1351 (fn simplified) | architecture | ported |
-| 19 | Simplify the Region | stc.c:2762-2763 (fn Simplify) | regions/stc.rs:1369 (fn simplified),1348 (fn simplified) | architecture | ported |
-| 20 | If it changed, copy the supplied Stc first if needed, and store it back with its comment | stc.c:2765-2780 (fn Simplify) | regions/stc.rs:1370-1373 (fn simplified) | architecture | ported |
+| 16 | Loop round the keys that may hold a Region | stc.c:2737-2739 (fn Simplify) | regions/stc.rs:1361 (fn simplified) | architecture | ported |
+| 17 | Get the Region the KeyMap holds for the key, if any | stc.c:2741-2743 (fn Simplify) | regions/stc.rs:1362-1364 (fn simplified) | architecture | ported |
+| 18 | Map the Region into the new base Frame unless the Mapping is a UnitMap | stc.c:2745-2760 (fn Simplify) | regions/stc.rs:1365 (fn simplified),1345-1347 (fn simplified) | architecture | ported |
+| 19 | Simplify the Region | stc.c:2762-2763 (fn Simplify) | regions/stc.rs:1365 (fn simplified),1344 (fn simplified) | architecture | ported |
+| 20 | If it changed, copy the supplied Stc first if needed, and store it back with its comment | stc.c:2765-2780 (fn Simplify) | regions/stc.rs:1366-1369 (fn simplified) | architecture | ported |
 | 21 | Free the Region pointers, and close the loops | stc.c:2782-2790 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 22 | Free the Mapping and Frame | stc.c:2792-2794 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 23 | Annul the result if an error occurred | stc.c:2796-2797 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 24 | Return the result | stc.c:2799-2800 (fn Simplify) | regions/stc.rs:1377-1381 (fn simplified) | architecture | ported |
+| 24 | Return the result | stc.c:2799-2800 (fn Simplify) | regions/stc.rs:1373-1377 (fn simplified) | architecture | ported |
 | 25 | `GetDefUnc`: initialize | stc.c:939-940 (fn GetDefUnc) | -- | ceremony | n/a: the Rust returns `AstResult<DynRegion>`, so there is no sentinel to initialize |
 | 26 | Check the global error status | stc.c:942-943 (fn GetDefUnc) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 27 | Get a pointer to the Stc | stc.c:945-946 (fn GetDefUnc) | -- | ceremony | n/a: the Rust method already has `&self` |
@@ -60,14 +60,14 @@ An Stc's Negated is read from and set on its encapsulated Region, so after
 `astNegate( stc )` and `astNegate( stc->region )` the Region is negated once
 more and the Stc's own field is cleared to false: the Stc stays negated, through
 its Region. The port's `negate` sets both, as stc.c `SetNegated` does
-(`regions/stc.rs:1333-1334 (fn simplified)`), and the net state is the same.
+(`regions/stc.rs:1329-1330 (fn simplified)`), and the net state is the same.
 
 ## Rows 4, 10 and 20 — the copy
 
 C copies the supplied Stc the first time it is about to change it, unless the
 parent `Simplify` already returned a new one. `astCopy` clears `RegionFS` on the
 copy and on each Region it holds, so the port clears it there too, once
-(`regions/stc.rs:1324-1329 (fn simplified)`), and returns the copy, with `true` for
+(`regions/stc.rs:1320-1325 (fn simplified)`), and returns the copy, with `true` for
 "simplified", exactly when C returns a pointer other than the one supplied.
 
 ## Rows 7, 8, 18 and 19 — "changed"
@@ -75,4 +75,4 @@ copy and on each Region it holds, so the port clears it there too, once
 C tests whether `astSimplify` gave back a different pointer. Where the Mapping is
 not a UnitMap the Region simplified is a new, mapped one, so the test always
 passes; where it is a UnitMap the port asks `simplify_reporting_change`
-(`regions/stc.rs:1347-1352 (fn simplified)`).
+(`regions/stc.rs:1343-1348 (fn simplified)`).

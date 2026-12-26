@@ -9,6 +9,7 @@ use std::fmt;
 
 use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{MappingToNode, Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::unit::UnitMap;
@@ -224,6 +225,47 @@ impl Clone for RateMap {
     }
 }
 
+impl RateMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let npoint = pts.npoint();
+        // A RateMap defines no inverse (no forward when inverted), and
+        // validate_transform_into has refused that direction.
+        debug_assert!(forward != self.inverted);
+
+        // ratemap.c Transform asks the encapsulated Mapping's Rate at every
+        // point, bad inputs included, since an analytic Rate may not depend
+        // on the axis that is bad. The Mapping is first set back to the
+        // orientation it had when the RateMap was made.
+        let reoriented;
+        let emap: &dyn Mapping = if self.map.is_inverted() != self.invert_snapshot {
+            let mut m = self.map.clone_box();
+            m.invert();
+            reoriented = m;
+            reoriented.as_ref()
+        } else {
+            self.map.as_ref()
+        };
+        let mut at = vec![0.0; pts.ncoord()];
+        let rates = &mut out.axis_mut(0)[..npoint];
+        for (i, rate) in rates.iter_mut().enumerate() {
+            for (v, axis) in at.iter_mut().zip(pts.axis_slices()) {
+                *v = axis[i];
+            }
+            *rate = R::stored(emap.rate(&at, self.ax1, self.ax2)?);
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for RateMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -273,40 +315,17 @@ impl Mapping for RateMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let npoint = pts.npoint();
-        // A RateMap defines no inverse (no forward when inverted), and
-        // validate_transform_into has refused that direction.
-        debug_assert!(forward != self.inverted);
-
-        // ratemap.c Transform asks the encapsulated Mapping's Rate at every
-        // point, bad inputs included, since an analytic Rate may not depend
-        // on the axis that is bad. The Mapping is first set back to the
-        // orientation it had when the RateMap was made.
-        let reoriented;
-        let emap: &dyn Mapping = if self.map.is_inverted() != self.invert_snapshot {
-            let mut m = self.map.clone_box();
-            m.invert();
-            reoriented = m;
-            reoriented.as_ref()
-        } else {
-            self.map.as_ref()
-        };
-        let mut at = vec![0.0; pts.ncoord()];
-        let rates = &mut out.axis_mut(0)[..npoint];
-        for (i, rate) in rates.iter_mut().enumerate() {
-            for (v, axis) in at.iter_mut().zip(pts.axis_slices()) {
-                *v = axis[i];
-            }
-            *rate = emap.rate(&at, self.ax1, self.ax2)?;
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(

@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/slamap.c
 Rust: crates/starlink-ast/src/mappings/slamap.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin b8c42f7b
+Citations: verified against pin f814383a
 Extension points: classified
 
 Uncited C steps:
@@ -14,7 +14,7 @@ TimeMap: gather the conversion steps of a run of adjacent SlaMaps, normalize
 each for its applied direction, simplify the accumulated list until nothing more
 goes, and rebuild one SlaMap or a UnitMap.
 
-`SlaMap::map_merge` (`slamap.rs:1557-1564 (fn map_merge)`) delegates to `sla_map_merge`
+`SlaMap::map_merge` (`slamap.rs:1583-1590 (fn map_merge)`) delegates to `sla_map_merge`
 (`slamap.rs:734-786 (fn sla_map_merge)`); the helpers are `sla_normalized_steps`
 (`slamap.rs:622-649 (fn sla_normalized_steps)`), `sla_simplify_steps`
 (`slamap.rs:656-724 (fn sla_simplify_steps)`) and `try_cancel_pair`

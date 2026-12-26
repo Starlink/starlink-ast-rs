@@ -260,6 +260,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream 8abdf2d5): `CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and column](#resolved-upstream-8abdf2d5-compressmatrix-recomputes-sqrt-dbl_epsilon--for-every-row-and-column)
 - [RESOLVED (upstream e8880df5): `IsMapLinear` takes an infinite output range to have zero width](#resolved-upstream-e8880df5-ismaplinear-takes-an-infinite-output-range-to-have-zero-width)
 - [RESOLVED (upstream e256cf92): A PolyMap's iterative inverse gives minus infinity for a bad target](#resolved-upstream-e256cf92-a-polymaps-iterative-inverse-gives-minus-infinity-for-a-bad-target)
+- [RESOLVED (reference branch afdeadb4): MathMap uses a NaN as a number, so `isbad` of an operation with no value is 0](#resolved-reference-branch-afdeadb4-mathmap-uses-a-nan-as-a-number-so-isbad-of-an-operation-with-no-value-is-0)
+- [RESOLVED (reference branch f814383a): MathMap's `gauss` never returns for a mean of positive infinity and a zero standard deviation](#resolved-reference-branch-f814383a-mathmaps-gauss-never-returns-for-a-mean-of-positive-infinity-and-a-zero-standard-deviation)
 - [RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9](#resolved-upstream-ad35a285-yamlchan-writes-outside-an-array-for-a-remap_axes-input-index-outside-0-to-9)
 - [RESOLVED (reference branch b431c141): YamlChan crashes writing a FrameSet with an identity step between two SkyFrames](#resolved-reference-branch-b431c141-yamlchan-crashes-writing-a-frameset-with-an-identity-step-between-two-skyframes)
 - [RESOLVED (reference branch 9dfab813): YamlChan crashes writing a step whose Mapping it cannot write between Frames that are not SkyFrames](#resolved-reference-branch-9dfab813-yamlchan-crashes-writing-a-step-whose-mapping-it-cannot-write-between-frames-that-are-not-skyframes)
@@ -3906,7 +3908,7 @@ So the port gives a NaN input the result C gives `AST__BAD`.
 
 ### The port refuses a MathMap expression nested more than 100 deep, which C compiles
 
-C location: `mathmap.c` `EvaluationSort` (mathmap.c:2787).
+C location: `mathmap.c` `EvaluationSort` (mathmap.c:2823).
 
 C orders an expression's symbols for evaluation with an explicit stack, so it compiles an expression nested to any depth: `y=(((…x…)))` with 100 000 pairs of parentheses gives a MathMap (probe as in `docs/issues/c-oracle-probe-recipe.md`).
 The port compiles with a recursive operator-precedence parser (`mappings/mathmap/parser.rs`), which recurses once for each parenthesis, function argument, unary operator and right operand of `**`, so it refuses an expression nested more than `constants::MAX_EXPRESSION_NESTING` (100) deep with `AST__MIOPA` "the expression is nested more than 100 deep", rather than overflowing the stack.
@@ -4003,6 +4005,30 @@ The step and the guess were then both infinite, so the convergence test `vlensq 
 Fixed upstream in Starlink/ast pull request 136: a bad element of the Jacobian or of the offset now marks the point as bad on every axis, as a singular matrix does.
 
 **Rust behavior:** the port does what the fixed C does (`test_polymap.rs`, `crates/starlink-ast/tests/poly_iter_inverse_oracle/cases.rs`).
+
+### RESOLVED (reference branch afdeadb4): MathMap uses a NaN as a number, so `isbad` of an operation with no value is 0
+
+C location: `mathmap.c` `EvaluateFunction`, at `b8c42f7b`.
+
+The `astMathMap` documentation says that a numerical error gives `<bad>`, but the tests that trap one look for an overflow or an invalid finite argument.
+An operation that has no value for an infinity (`x - x`, `x*0`, `x/x`, `sin(x)`) left a NaN, which the operators after it used as a number, as they did a NaN given as a coordinate: for an infinite `x`, `isbad(x - x)` was 0, `(x - x) == 0` was 0 and `(x - x) || 0` was 1.
+
+Fixed on the reference branch `u/timj/mathmap-nan`, not yet upstream: every test of an argument takes a NaN as bad, as does `isbad`, and a NaN left in the result of an expression is returned as `AST__BAD`.
+Results for finite coordinates change only where `dim`, which does not trap an overflow, gives an infinity: `dim(x, -x) - dim(x, -x)` at 1e308 was NaN and is now bad.
+An infinity is still a good value.
+
+**Rust behavior:** the port does what the fixed C does (`test_mathmap_nan_oracle.rs`, `crates/starlink-ast/tests/mathmap_nan_oracle/cases.rs`).
+
+### RESOLVED (reference branch f814383a): MathMap's `gauss` never returns for a mean of positive infinity and a zero standard deviation
+
+C location: `mathmap.c` `EvaluateFunction`, `OP_GAUSS`, at `afdeadb4`.
+
+The function draws samples until one does not overflow.
+`SAFE_ADD( result, (x1) )` takes the sum to be an overflow when the sample is not negative and the mean is positive infinity, so with a standard deviation of zero, which makes every sample zero, the loop never ends.
+
+Fixed on the reference branch `u/timj/mathmap-nan`, not yet upstream: an infinite mean is added as it is, and the result is that infinity.
+
+**Rust behavior:** the port does what the fixed C does, held by the same oracle, which evaluates `gauss(x, 0)` and `gauss(x, y)`.
 
 ### RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9
 

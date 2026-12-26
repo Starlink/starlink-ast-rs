@@ -161,7 +161,8 @@ reconsider — you're regressing the hot path.
 **The performance gate is `ast-bench`.**
 `cargo run --release -p ast-bench -- compare --set bench --base main` times the current tree against `main` on the same machine and fails on a slowdown; `crates/ast-bench/README.md` has the details.
 `cargo run --release -p ast-bench -- bits --base main` is the check for a change that must not alter results: it fails if any corpus transform's output bits differ from `main`'s.
-CI does not run either yet, so run them by hand when you touch a transform path.
+`cargo run --release -p ast-bench -- nan-paths` times each Mapping's `transform_into_nan` against its `transform_into` and fails if it is slower: that path is for callers whose data never holds `BAD_VALUE`, and it neither converts nor makes a test the other does not.
+CI does not run any of them yet, so run them by hand when you touch a transform path.
 
 ## Bulk-transform optimisation (per-mapping evaluation)
 

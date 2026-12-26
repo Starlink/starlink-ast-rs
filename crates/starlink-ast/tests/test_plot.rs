@@ -233,7 +233,6 @@ fn plot_forwards_the_frameset_methods_c_inherits() {
     let inherited = [
         "tran1",
         "tran2",
-        "transform_into_nan",
         "linear_approx",
         "quad_approx",
         "tran_grid",

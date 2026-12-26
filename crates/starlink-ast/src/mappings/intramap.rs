@@ -38,8 +38,10 @@ use std::cell::RefCell;
 use std::fmt;
 use std::sync::Arc;
 
+use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::unit::UnitMap;
@@ -132,6 +134,38 @@ pub trait IntraTransform: Send + Sync {
         forward: bool,
         out: &mut PointsMut<'_>,
     ) -> AstResult<()>;
+
+    /// [`transform`](IntraTransform::transform) with NaN as the bad value in
+    /// both directions, which
+    /// [`Mapping::transform_into_nan`](crate::mappings::Mapping::transform_into_nan)
+    /// of the IntraMap calls.
+    ///
+    /// The default calls `transform` and then sets each `BAD_VALUE` it wrote
+    /// to NaN, so a transformation needs a method of its own only to save the
+    /// time that takes.
+    /// It gives `transform` the input as it is, with NaN for a bad value.
+    ///
+    /// Such a method is trusted.
+    /// A bad input value is always a NaN, and a bad output value must be
+    /// written as a NaN and never as
+    /// [`BAD_VALUE`](crate::constants::BAD_VALUE), which the next Mapping
+    /// would take for a number.
+    /// Its results must otherwise be those of `transform`.
+    /// Only a build with debug assertions checks for a `BAD_VALUE`, and
+    /// panics if it finds one.
+    fn transform_nan(
+        &self,
+        map: &IntraMap,
+        input: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
+        self.transform(map, input, forward, out)?;
+        // `forward` is the transformation's own direction, which an inverted
+        // IntraMap applies as its inverse.
+        crate::mappings::bad_to_nan(map, forward != map.inverted, input.npoint(), out);
+        Ok(())
+    }
 }
 
 /// The name of a transformation as C's `CleanName` (intramap.c) makes it,
@@ -441,6 +475,56 @@ impl fmt::Debug for IntraMap {
     }
 }
 
+impl IntraMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    // intramap.c `Transform`: the transformation applied in the direction
+    // the Invert flag makes of `forward`, an error from it reported as one
+    // signaled by the named function.
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let own_forward = forward != self.inverted;
+        let result = if R::CHECKS {
+            self.transform
+                .transform(self, &pts, own_forward, &mut out)
+                .map(|()| crate::mappings::nan_to_bad(self, forward, pts.npoint(), &mut out))
+        } else {
+            self.transform
+                .transform_nan(self, &pts, own_forward, &mut out)
+                .map(|()| {
+                    let nout = if forward { self.nout() } else { self.nin() };
+                    debug_assert!(
+                        out.axes_iter_mut()
+                            .take(nout)
+                            .all(|axis| !axis[..pts.npoint()].contains(&BAD_VALUE)),
+                        "transform_nan of \"{}\" wrote BAD_VALUE for a bad value, not a NaN",
+                        self.name
+                    );
+                })
+        };
+        result.map_err(|e| {
+            // C reports its message after any the function reported; a
+            // function that only set the status reported none.
+            let signalled = format!(
+                "astTransform(IntraMap): Error signalled by \"{}\" transformation function.",
+                self.name
+            );
+            let message = if e.message().is_empty() {
+                signalled
+            } else {
+                format!("{}\n{signalled}", e.message())
+            };
+            AstError::new(e.code(), message)
+        })
+    }
+}
+
 impl Mapping for IntraMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -486,33 +570,17 @@ impl Mapping for IntraMap {
         self.inverted = !self.inverted;
     }
 
-    // intramap.c `Transform`: the transformation applied in the direction
-    // the Invert flag makes of `forward`, an error from it reported as one
-    // signaled by the named function.
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        self.transform
-            .transform(self, &pts, forward != self.inverted, &mut out)
-            .map(|()| crate::mappings::nan_to_bad(self, forward, pts.npoint(), &mut out))
-            .map_err(|e| {
-                // C reports its message after any the function reported; a
-                // function that only set the status reported none.
-                let signalled = format!(
-                    "astTransform(IntraMap): Error signalled by \"{}\" transformation function.",
-                    self.name
-                );
-                let message = if e.message().is_empty() {
-                    signalled
-                } else {
-                    format!("{}\n{signalled}", e.message())
-                };
-                AstError::new(e.code(), message)
-            })
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     /// A numerical estimate of the rate, as [`Mapping::rate`] describes for any

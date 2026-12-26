@@ -23,7 +23,7 @@ use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{
     AxisKind, CmpFrame, DynFrame, Frame, FrameRef, FrameSet, simplify_frame_via_mapping,
 };
-use crate::mappings::helpers::{is_bad, point_has_bad};
+use crate::mappings::helpers::{Checked, Propagate, is_bad, point_has_bad};
 use crate::mappings::{DynMapping, Mapping, ViaSimplify};
 
 use super::data::{RegionData, RegionGeometry};
@@ -1240,21 +1240,17 @@ impl Mapping for Prism {
         // is direction-independent), so inverting has no effect on behavior.
     }
 
-    fn transform(&self, pts: &PointSet, forward: bool) -> AstResult<PointSet> {
-        crate::mappings::validate_transform(self, pts, forward, None)?;
-        super::data::region_transform(self, pts)
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        super::data::region_transform::<Checked>(self, pts, forward, out)
     }
 
-    fn transform_into(
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let result = self.transform(&PointSet::from_points(&pts), forward)?;
-        out.copy_from(&result.as_points());
-        Ok(())
+        super::data::region_transform::<Propagate>(self, pts, forward, out)
     }
 
     fn simplified(&self, _gate: ViaSimplify) -> AstResult<(DynMapping, bool)> {

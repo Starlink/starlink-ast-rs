@@ -8,7 +8,7 @@ pub(crate) mod poly_tran;
 pub mod scale_poly_inputs;
 
 use crate::constants::BAD_VALUE;
-use crate::coords::{PointSet, Points, PointsMut};
+use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, PermMap};
 
@@ -58,21 +58,51 @@ pub(crate) fn is_c_bad(v: f64) -> bool {
 /// - [`Checked`], behind [`Mapping::transform_into`], tests each input value
 ///   and writes `BAD_VALUE` for a bad point, and for a NaN result, which
 ///   arithmetic on infinite values can make;
-/// - [`Propagate`], behind [`Mapping::transform_into_nan`], tests nothing: a
-///   bad input is NaN, which the arithmetic carries to the output, and a
-///   point the kernel itself rejects is written as NaN.
+/// - [`Propagate`], behind [`Mapping::transform_into_nan`], tests nothing that
+///   arithmetic settles: a bad input is NaN, which the arithmetic carries to
+///   the output, and a point the kernel itself rejects is written as NaN.
 ///
 /// Each kernel keeps its own test of what a bad input is, behind
 /// [`BadRule::CHECKS`]. A test that decides more than whether the arithmetic
 /// is poisoned, such as a bad coefficient blanking an axis or a zero matrix
 /// element masking an input, runs under both rules, so that the two give the
 /// same results with `BAD_VALUE` and NaN taken as the same bad value.
+///
+/// A kernel whose test skips arithmetic that costs much more than the test,
+/// or whose arithmetic would not carry NaN to every output, tests under both
+/// rules with [`BadRule::is_bad`], and writes [`BadRule::BAD`] in several
+/// steps or one: what one step writes as bad, the next recognizes.
+///
+/// Nothing converts between the two bad values, before, inside or after a
+/// kernel, and a kernel is never slower under [`Propagate`] than under
+/// [`Checked`]. Three things have made one so, where good and bad points are
+/// mixed:
+///
+/// - "if NaN, write bad", which does nothing under [`Propagate`] but costs a
+///   branch that such points mispredict: it goes behind
+///   [`BadRule::CHECKS`];
+/// - a test left out that skipped expensive arithmetic, or one made after
+///   some of the arithmetic, which delays the branch;
+/// - a branch on whether a result is good, where a select will do.
+///
+/// `ast-bench nan-paths` times the two over the corpus.
 pub(crate) trait BadRule {
     /// Whether the kernel tests each input value for bad.
     const CHECKS: bool;
 
     /// The value written for a bad point.
     const BAD: f64;
+
+    /// Whether `v`, an input value or one a step of the kernel wrote, is bad.
+    fn is_bad(v: f64) -> bool;
+
+    /// `v` as this rule writes it, where `v` marks bad as a Mapping's own
+    /// values do under either rule, with `BAD_VALUE`: an entry of a table, or
+    /// what a function that knows no other bad value returned.
+    #[inline]
+    fn stored(v: f64) -> f64 {
+        if is_bad(v) { Self::BAD } else { v }
+    }
 
     /// Transform through a component Mapping under this rule.
     fn transform(
@@ -81,21 +111,6 @@ pub(crate) trait BadRule {
         forward: bool,
         out: PointsMut<'_>,
     ) -> AstResult<()>;
-
-    /// Ready `pts` for a kernel that recognizes only `BAD_VALUE`, such as an
-    /// iterative inverse: under [`Propagate`] its NaN values become
-    /// `BAD_VALUE`.
-    fn to_bad_value(pts: &mut PointSet);
-
-    /// Undo [`BadRule::to_bad_value`] on what that kernel wrote for `npoint`
-    /// points of `map` in direction `forward`: under [`Propagate`] its
-    /// `BAD_VALUE`s become NaN.
-    fn from_bad_value<M: Mapping + ?Sized>(
-        map: &M,
-        forward: bool,
-        npoint: usize,
-        out: &mut PointsMut<'_>,
-    );
 }
 
 /// The rule of [`Mapping::transform_into`]; see [`BadRule`].
@@ -109,6 +124,11 @@ impl BadRule for Checked {
     const BAD: f64 = BAD_VALUE;
 
     #[inline]
+    fn is_bad(v: f64) -> bool {
+        is_bad(v)
+    }
+
+    #[inline]
     fn transform(
         map: &dyn Mapping,
         pts: Points<'_>,
@@ -117,23 +137,16 @@ impl BadRule for Checked {
     ) -> AstResult<()> {
         map.transform_into(pts, forward, out)
     }
-
-    #[inline]
-    fn to_bad_value(_pts: &mut PointSet) {}
-
-    #[inline]
-    fn from_bad_value<M: Mapping + ?Sized>(
-        _map: &M,
-        _forward: bool,
-        _npoint: usize,
-        _out: &mut PointsMut<'_>,
-    ) {
-    }
 }
 
 impl BadRule for Propagate {
     const CHECKS: bool = false;
     const BAD: f64 = f64::NAN;
+
+    #[inline]
+    fn is_bad(v: f64) -> bool {
+        v.is_nan()
+    }
 
     #[inline]
     fn transform(
@@ -143,25 +156,6 @@ impl BadRule for Propagate {
         out: PointsMut<'_>,
     ) -> AstResult<()> {
         map.transform_into_nan(pts, forward, out)
-    }
-
-    fn to_bad_value(pts: &mut PointSet) {
-        for j in 0..pts.ncoord() {
-            for v in pts.axis_mut(j) {
-                if v.is_nan() {
-                    *v = BAD_VALUE;
-                }
-            }
-        }
-    }
-
-    fn from_bad_value<M: Mapping + ?Sized>(
-        map: &M,
-        forward: bool,
-        npoint: usize,
-        out: &mut PointsMut<'_>,
-    ) {
-        crate::mappings::bad_to_nan(map, forward, npoint, out);
     }
 }
 

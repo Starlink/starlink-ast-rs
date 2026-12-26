@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/pointlist.c
 Rust: crates/starlink-ast/src/regions/pointlist.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin b8c42f7b
+Citations: verified against pin f814383a
 Extension points: classified
 
 Uncited C steps:
@@ -20,11 +20,11 @@ PointList over the combined axes. `Simplify`
 Mapping is already a UnitMap, transforms the defining points into the current
 Frame and rebuilds the PointList there, so the result needs only a UnitMap.
 
-`PointList::map_merge` (`regions/pointlist.rs:1042-1045 (fn map_merge)`) delegates to
+`PointList::map_merge` (`regions/pointlist.rs:1038-1041 (fn map_merge)`) delegates to
 `simplify::region_map_merge` (`mappings/simplify.rs:1879-1946 (fn region_map_merge)`), which
 every Region shares. `PointList::region_merge`
 (`regions/pointlist.rs:649-771 (fn region_merge)`) is `MergePointList`, and
-`PointList::simplified` (`regions/pointlist.rs:955-1009 (fn simplified)`) is `Simplify`.
+`PointList::simplified` (`regions/pointlist.rs:951-1005 (fn simplified)`) is `Simplify`.
 
 `MergePointList` shares its whole tail with `MergeBox` and `MergeInterval`, so the
 rows from the constructor onwards cite `merge_util.rs`, where that tail lives once.
@@ -88,20 +88,20 @@ rows from the constructor onwards cite `merge_util.rs`, where that tail lives on
 | 55 | `Simplify`: initialize the returned pointer | pointlist.c:2253-2255 (fn Simplify) | -- | ceremony | n/a: the Rust returns `AstResult<(DynMapping, bool)>`, so there is no sentinel to initialize |
 | 56 | Check the global error status and bail out | pointlist.c:2256-2258 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 57 | Obtain a pointer to the Region structure | pointlist.c:2259-2261 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 58 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | pointlist.c:2262-2265 (fn Simplify) | regions/pointlist.rs:955 (fn simplified) | architecture | ported |
-| 59 | Note whether any simplification took place, from whether the returned pointer changed | pointlist.c:2266-2270 (fn Simplify) | regions/pointlist.rs:969 (fn simplified) | architecture | ported |
-| 60 | Get the base-to-current Mapping and act only when it is not already a UnitMap | pointlist.c:2271-2277 (fn Simplify) | regions/pointlist.rs:971-975 (fn simplified) | architecture | ported |
-| 61 | Get a pointer to the current Region Frame | pointlist.c:2278-2280 (fn Simplify) | regions/pointlist.rs:987 (fn simplified) | architecture | ported |
-| 62 | Get the PointSet holding the base Frame positions that define this PointList | pointlist.c:2281-2284 (fn Simplify) | regions/pointlist.rs:989 (fn simplified) | architecture | ported |
-| 63 | Transform the PointSet using that Mapping | pointlist.c:2285-2287 (fn Simplify) | regions/pointlist.rs:986 (fn simplified) | architecture | ported |
-| 64 | Get the positional uncertainty of the simplified PointList in its current Frame | pointlist.c:2288-2291 (fn Simplify) | regions/pointlist.rs:997 (fn simplified) | architecture | ported |
-| 65 | Create a new PointList from the transformed points and that uncertainty, use it in place of the original, and record that something simplified | pointlist.c:2292-2297 (fn Simplify) | regions/pointlist.rs:999-1001 (fn simplified),982 (fn simplified) | architecture | ported |
+| 58 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | pointlist.c:2262-2265 (fn Simplify) | regions/pointlist.rs:951 (fn simplified) | architecture | ported |
+| 59 | Note whether any simplification took place, from whether the returned pointer changed | pointlist.c:2266-2270 (fn Simplify) | regions/pointlist.rs:965 (fn simplified) | architecture | ported |
+| 60 | Get the base-to-current Mapping and act only when it is not already a UnitMap | pointlist.c:2271-2277 (fn Simplify) | regions/pointlist.rs:967-971 (fn simplified) | architecture | ported |
+| 61 | Get a pointer to the current Region Frame | pointlist.c:2278-2280 (fn Simplify) | regions/pointlist.rs:983 (fn simplified) | architecture | ported |
+| 62 | Get the PointSet holding the base Frame positions that define this PointList | pointlist.c:2281-2284 (fn Simplify) | regions/pointlist.rs:985 (fn simplified) | architecture | ported |
+| 63 | Transform the PointSet using that Mapping | pointlist.c:2285-2287 (fn Simplify) | regions/pointlist.rs:982 (fn simplified) | architecture | ported |
+| 64 | Get the positional uncertainty of the simplified PointList in its current Frame | pointlist.c:2288-2291 (fn Simplify) | regions/pointlist.rs:993 (fn simplified) | architecture | ported |
+| 65 | Create a new PointList from the transformed points and that uncertainty, use it in place of the original, and record that something simplified | pointlist.c:2292-2297 (fn Simplify) | regions/pointlist.rs:995-997 (fn simplified),978 (fn simplified) | architecture | ported |
 | 66 | Free the Frame, PointSet and uncertainty resources | pointlist.c:2298-2302 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
 | 67 | Free the base-to-current Mapping | pointlist.c:2303-2306 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 68 | If anything simplified, overlay the supplied Region's attributes onto the result and return it | pointlist.c:2307-2314 (fn Simplify) | regions/pointlist.rs:1001 (fn simplified),982 (fn simplified) | architecture | ported |
-| 69 | Otherwise return a clone of the supplied pointer | pointlist.c:2315-2319 (fn Simplify) | regions/pointlist.rs:977-982 (fn simplified) | architecture | ported |
+| 68 | If anything simplified, overlay the supplied Region's attributes onto the result and return it | pointlist.c:2307-2314 (fn Simplify) | regions/pointlist.rs:997 (fn simplified),978 (fn simplified) | architecture | ported |
+| 69 | Otherwise return a clone of the supplied pointer | pointlist.c:2315-2319 (fn Simplify) | regions/pointlist.rs:973-978 (fn simplified) | architecture | ported |
 | 70 | Annul the returned pointer if an error occurred | pointlist.c:2320-2322 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, and owned values are dropped |
-| 71 | Return the result | pointlist.c:2323-2325 (fn Simplify) | regions/pointlist.rs:1008 (fn simplified) | architecture | ported |
+| 71 | Return the result | pointlist.c:2323-2325 (fn Simplify) | regions/pointlist.rs:1004 (fn simplified) | architecture | ported |
 
 ## Row 60 — why the rebuild is worth doing
 
@@ -109,7 +109,7 @@ C's comment gives the reason: rebuilding the PointList in the current Frame mean
 the simplified Region needs only a UnitMap, which lets the rest of the simplifier
 treat it as already reduced and lets the serializer record one Frame instead of a
 whole FrameSet. The port keeps the same short-circuit when the Mapping is already
-a UnitMap (`regions/pointlist.rs:975 (fn simplified)`), so the rebuild happens exactly when it
+a UnitMap (`regions/pointlist.rs:971 (fn simplified)`), so the rebuild happens exactly when it
 buys something.
 
 ## Rows 64 and 65 — the uncertainty is installed through the constructor
@@ -122,7 +122,7 @@ defining position (`region.c:11247-11252 (fn SetUnc)`). Reading in the current F
 what makes the mapping meaningful: the rebuilt PointList's base Frame *is* the old
 current Frame. The port takes the same two steps —
 `get_unc_frm(FrameRef::Current)` then `set_uncertainty`
-(`regions/pointlist.rs:997 (fn simplified)`,874) — where `set_uncertainty` is the port of that
+(`regions/pointlist.rs:993 (fn simplified)`,874) — where `set_uncertainty` is the port of that
 private `SetUnc`. The `reg_overlay` of row 68 then clears the result's uncertainty
 again when the supplied Region had none of its own, which is why row 64 needs no
 `astTestUnc` guard.
@@ -131,8 +131,8 @@ again when the supplied Region had none of its own, which is why row 64 needs no
 
 C reaches one tail from both branches, because its UnitMap test only decides
 whether `new` was rebuilt. The port returns from inside the UnitMap branch
-(`regions/pointlist.rs:979-987 (fn simplified)`) and again at the end
-(`regions/pointlist.rs:1005-1008 (fn simplified)`), so the `reg_overlay`-and-return pair appears
+(`regions/pointlist.rs:975-983 (fn simplified)`) and again at the end
+(`regions/pointlist.rs:1001-1004 (fn simplified)`), so the `reg_overlay`-and-return pair appears
 twice. The conditions agree: the second copy is reached only through the
 non-UnitMap branch, where C has already set `simpler = 1` unconditionally, so its
 `true` is not an assumption.

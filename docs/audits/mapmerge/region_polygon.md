@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polygon.c
 Rust: crates/starlink-ast/src/regions/polygon.rs
 Audited: 2026-08-24 against pin 07fbe2dc
-Citations: verified against pin b8c42f7b
+Citations: verified against pin f814383a
 Extension points: classified
 
 Uncited C steps:
@@ -17,27 +17,27 @@ re-fitted — the vertices go where the Mapping sends them — so the checks C m
 before adopting the result are the only thing standing between a transformed
 polygon and a wrong one.
 
-`Polygon::simplified` (`polygon.rs:2368-2467 (fn simplified)`) is the port of it.
+`Polygon::simplified` (`polygon.rs:2364-2463 (fn simplified)`) is the port of it.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
 | 1 | Initialize the result and check the global error status | polygon.c:5407-5411 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 2 | Obtain a pointer to the supplied Region structure | polygon.c:5413-5414 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 3 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and the uncertainty | polygon.c:5416-5418 (fn Simplify) | polygon.rs:2368-2381 (fn simplified) | architecture | ported |
-| 4 | Note that simplification took place if the parent returned a different pointer | polygon.c:5420-5423 (fn Simplify) | polygon.rs:2382 (fn simplified) | architecture | ported |
-| 5 | Re-express the vertices only when the base-to-current Mapping is not a UnitMap and has two outputs | polygon.c:5425-5433 (fn Simplify) | polygon.rs:2400-2409 (fn simplified) | architecture | ported |
-| 6 | Get the Frame the Polygon represents | polygon.c:5435-5436 (fn Simplify) | polygon.rs:2407 (fn simplified) | architecture | ported |
-| 7 | Get the uncertainty Region in that Frame | polygon.c:5438-5439 (fn Simplify) | polygon.rs:2411 (fn simplified) | architecture | ported |
-| 8 | Transform the vertices into that Frame | polygon.c:5441-5443 (fn Simplify) | polygon.rs:2416-2421 (fn simplified) | architecture | ported |
-| 9 | Get the number of vertices | polygon.c:5445-5446 (fn Simplify) | polygon.rs:2423 (fn simplified) | architecture | ported |
-| 10 | Re-organize the vertex axis values into the order the Polygon constructor wants | polygon.c:5448-5461 (fn Simplify) | polygon.rs:2423-2433 (fn simplified) | ceremony | n/a: the Rust constructor takes a slice per vertex, so there is no axis-major buffer to build |
-| 11 | Clear `ok` if any transformed vertex value is `AST__BAD` | polygon.c:5452-5461 (fn Simplify) | polygon.rs:2424-2433 (fn simplified) | architecture | ported |
-| 12 | Build the new Polygon from the transformed vertices, only if `ok` | polygon.c:5463-5465 (fn Simplify) | polygon.rs:2444-2447 (fn simplified) | architecture | ported |
-| 13 | When `SimpVertices` is zero, mesh the original Polygon and require every mesh point to lie on the new Polygon's boundary, annulling the new Polygon otherwise | polygon.c:5467-5484 (fn Simplify) | polygon.rs:2453-2460 (fn simplified) | architecture | ported |
-| 14 | If a new Polygon survives, use it in place of the original and record a simplification | polygon.c:5486-5492 (fn Simplify) | polygon.rs:2462-2466 (fn simplified) | architecture | ported |
+| 3 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and the uncertainty | polygon.c:5416-5418 (fn Simplify) | polygon.rs:2364-2377 (fn simplified) | architecture | ported |
+| 4 | Note that simplification took place if the parent returned a different pointer | polygon.c:5420-5423 (fn Simplify) | polygon.rs:2378 (fn simplified) | architecture | ported |
+| 5 | Re-express the vertices only when the base-to-current Mapping is not a UnitMap and has two outputs | polygon.c:5425-5433 (fn Simplify) | polygon.rs:2396-2405 (fn simplified) | architecture | ported |
+| 6 | Get the Frame the Polygon represents | polygon.c:5435-5436 (fn Simplify) | polygon.rs:2403 (fn simplified) | architecture | ported |
+| 7 | Get the uncertainty Region in that Frame | polygon.c:5438-5439 (fn Simplify) | polygon.rs:2407 (fn simplified) | architecture | ported |
+| 8 | Transform the vertices into that Frame | polygon.c:5441-5443 (fn Simplify) | polygon.rs:2412-2417 (fn simplified) | architecture | ported |
+| 9 | Get the number of vertices | polygon.c:5445-5446 (fn Simplify) | polygon.rs:2419 (fn simplified) | architecture | ported |
+| 10 | Re-organize the vertex axis values into the order the Polygon constructor wants | polygon.c:5448-5461 (fn Simplify) | polygon.rs:2419-2429 (fn simplified) | ceremony | n/a: the Rust constructor takes a slice per vertex, so there is no axis-major buffer to build |
+| 11 | Clear `ok` if any transformed vertex value is `AST__BAD` | polygon.c:5452-5461 (fn Simplify) | polygon.rs:2420-2429 (fn simplified) | architecture | ported |
+| 12 | Build the new Polygon from the transformed vertices, only if `ok` | polygon.c:5463-5465 (fn Simplify) | polygon.rs:2440-2443 (fn simplified) | architecture | ported |
+| 13 | When `SimpVertices` is zero, mesh the original Polygon and require every mesh point to lie on the new Polygon's boundary, annulling the new Polygon otherwise | polygon.c:5467-5484 (fn Simplify) | polygon.rs:2449-2456 (fn simplified) | architecture | ported |
+| 14 | If a new Polygon survives, use it in place of the original and record a simplification | polygon.c:5486-5492 (fn Simplify) | polygon.rs:2458-2462 (fn simplified) | architecture | ported |
 | 15 | Free the Frame, the uncertainty, the transformed points, the vertex buffer and the Mapping | polygon.c:5496-5502 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 16 | On simplification, overlay the supplied Region's attributes onto the result and return it | polygon.c:5504-5510 (fn Simplify) | polygon.rs:2464-2466 (fn simplified) | architecture | ported |
-| 17 | Otherwise return the supplied Region unchanged | polygon.c:5512-5515 (fn Simplify) | polygon.rs:2387-2394 (fn simplified) | architecture | ported |
+| 16 | On simplification, overlay the supplied Region's attributes onto the result and return it | polygon.c:5504-5510 (fn Simplify) | polygon.rs:2460-2462 (fn simplified) | architecture | ported |
+| 17 | Otherwise return the supplied Region unchanged | polygon.c:5512-5515 (fn Simplify) | polygon.rs:2383-2390 (fn simplified) | architecture | ported |
 | 18 | Annul the returned pointer if an error occurred, then return | polygon.c:5517-5522 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
 
 ## Rows 7, 11, 12 and 13 — the guards C makes before adopting the result
@@ -79,7 +79,7 @@ sentinel), so row 13's check is skipped unless a fixture clears it.
 
 ## Row 12 — the winding order is restored, as the C constructor does
 
-`polygon.rs:2449 (fn simplified)` calls `ensure_inside` after building the new Polygon.
+`polygon.rs:2445 (fn simplified)` calls `ensure_inside` after building the new Polygon.
 That is not an addition: C's own constructor calls `EnsureInside` at
 `polygon.c:7220 (fn astInitPolygon_)`, inside `astInitPolygon_`, so every `astPolygon( … )` — including
 the one at `polygon.c:5465 (fn Simplify)` — already normalizes the vertex order so the

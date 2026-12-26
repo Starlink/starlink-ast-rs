@@ -68,6 +68,7 @@ grf3d_log_probe	grf3dlog	build	-	-	crates/starlink-ast/tests/grf3d_log_oracle/ca
 grf_log_probe	grflog	tools	-	-	crates/starlink-ast/tests/grf_log_oracle/cases.rs	-
 ident_probe	make	tools	-	-	crates/starlink-ast/tests/ident_oracle/cases.rs	-
 infinity_probe	make	tools	-	-	crates/starlink-ast/tests/infinity_oracle/cases.rs	-
+mathmap_nan_probe	make	tools	-	-	crates/starlink-ast/tests/mathmap_nan_oracle/cases.rs	-
 integrity_probe	make	tools	-	-	crates/starlink-ast/tests/integrity_oracle/cases.rs	-
 intramap_probe	make	tools	-	-	crates/starlink-ast/tests/intramap_oracle/cases.rs	-
 line_geometry_probe	plain	tools	-	-	crates/starlink-ast/tests/line_geometry_oracle/cases.rs	-

@@ -60,9 +60,10 @@ use crate::mappings::SimplifiedRecord;
 /// `SINGULAR_SLOPE`).
 const SINGULAR_SLOPE: f64 = 1.0e-10;
 
-/// C's `astISGOOD`: neither bad nor non-finite.
-fn is_good(x: f64) -> bool {
-    x != BAD_VALUE && x.is_finite()
+/// C's `astISGOOD`: neither bad, as the rule `R` marks it, nor non-finite.
+#[inline(always)]
+fn is_good<R: BadRule>(x: f64) -> bool {
+    !(R::CHECKS && x == BAD_VALUE) && x.is_finite()
 }
 
 /// C's `astMAX`, which keeps the second value when the comparison fails.
@@ -223,7 +224,7 @@ impl NewtonSolver<'_> {
     /// with respect to each input, an output at a time, `offsets` the distance
     /// of each output from its target, and `guesses` the current inputs.
     #[inline(always)]
-    fn solve(
+    fn solve<R: BadRule>(
         &mut self,
         n: usize,
         slopes: &[&[f64]],
@@ -259,7 +260,7 @@ impl NewtonSolver<'_> {
             let mut valid = true;
             let mut exact = true;
             for &v in &*vec {
-                if !is_good(v) {
+                if !is_good::<R>(v) {
                     valid = false;
                 }
                 if v != 0.0 {
@@ -284,7 +285,7 @@ impl NewtonSolver<'_> {
                 let row = &mut mat[irow * n..][..n];
                 scale[irow] = 0.0;
                 for (m, &w) in row.iter_mut().zip(width) {
-                    if !is_good(*m) {
+                    if !is_good::<R>(*m) {
                         valid = false;
                     }
                     *m *= w;
@@ -340,7 +341,7 @@ impl NewtonSolver<'_> {
                         };
                     }
                 } else {
-                    ChebyMap::mark_unsolved(guesses, ipoint, self.flags, self.nconv);
+                    ChebyMap::mark_unsolved::<R>(guesses, ipoint, self.flags, self.nconv);
                 }
                 continue;
             }
@@ -367,7 +368,7 @@ impl NewtonSolver<'_> {
                 self.flags[ipoint] = true;
                 *self.nconv += 1;
             } else if !valid || self.last {
-                ChebyMap::mark_unsolved(guesses, ipoint, self.flags, self.nconv);
+                ChebyMap::mark_unsolved::<R>(guesses, ipoint, self.flags, self.nconv);
             } else {
                 // Defer the backtracking search, so that all the positions
                 // looking for an acceptable step share one evaluation of the
@@ -1460,14 +1461,14 @@ impl ChebyMap {
 
     /// Mark the position `ipoint` as one that cannot be solved (chebymap.c
     /// `MarkUnsolved`).
-    fn mark_unsolved(
+    fn mark_unsolved<R: BadRule>(
         inputs: &mut [&mut [f64]],
         ipoint: usize,
         flags: &mut [bool],
         nconv: &mut usize,
     ) {
         for axis in inputs {
-            axis[ipoint] = BAD_VALUE;
+            axis[ipoint] = R::BAD;
         }
         flags[ipoint] = true;
         *nconv += 1;
@@ -1476,7 +1477,11 @@ impl ChebyMap {
     /// The inverse of the original forward transformation found by iteration
     /// within the forward bounding box (chebymap.c `IterInverse`): `pts` are
     /// the supplied output positions and `out` receives the input positions.
-    fn iter_inverse_transform(&self, pts: Points<'_>, out: &mut PointsMut<'_>) -> AstResult<()> {
+    fn iter_inverse_transform<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        out: &mut PointsMut<'_>,
+    ) -> AstResult<()> {
         let ncoord = self.nin();
         if ncoord != self.nout() {
             return Err(AstError::new(
@@ -1493,8 +1498,7 @@ impl ChebyMap {
         // for it.
         if self.scale_f.is_none() {
             let mut result = PointSet::zeros(npoint, ncoord);
-            self.poly
-                .transform_into(pts, self.inverted, result.as_points_mut())?;
+            R::transform(&self.poly, pts, self.inverted, result.as_points_mut())?;
             for icoord in 0..ncoord {
                 out.axis_mut(icoord)[..npoint].copy_from_slice(result.axis(icoord));
             }
@@ -1507,7 +1511,7 @@ impl ChebyMap {
         // position is returned bad instead.
         let Some((lbnd, ubnd)) = self.get_iter_domain() else {
             for icoord in 0..ncoord {
-                out.axis_mut(icoord)[..npoint].fill(BAD_VALUE);
+                out.axis_mut(icoord)[..npoint].fill(R::BAD);
             }
             return Ok(());
         };
@@ -1535,7 +1539,7 @@ impl ChebyMap {
         // output positions through the inverse of an affine approximation to
         // the forward transformation.
         let lintrunc = self.linear_guess()?;
-        lintrunc.transform_into(pts.clone(), false, result.as_points_mut())?;
+        R::transform(&*lintrunc, pts.clone(), false, result.as_points_mut())?;
         let newton = self.with_derivatives()?;
 
         let maxiter = self.niter_inverse();
@@ -1567,17 +1571,17 @@ impl ChebyMap {
             for ipoint in 0..npoint {
                 let mut good = valid;
                 for (icoord, (target, guess)) in targets.iter().zip(&mut *guesses).enumerate() {
-                    if !is_good(target[ipoint]) {
+                    if !is_good::<R>(target[ipoint]) {
                         good = false;
                     }
                     let mut xx = guess[ipoint];
-                    if !is_good(xx) {
+                    if !is_good::<R>(xx) {
                         xx = 0.5 * lbnd[icoord] + 0.5 * ubnd[icoord];
                     }
                     guess[ipoint] = c_max(lbnd[icoord], c_min(ubnd[icoord], xx));
                 }
                 if !good {
-                    Self::mark_unsolved(guesses, ipoint, &mut flags, &mut nconv);
+                    Self::mark_unsolved::<R>(guesses, ipoint, &mut flags, &mut nconv);
                 }
             }
         }
@@ -1593,7 +1597,7 @@ impl ChebyMap {
             // the first iteration and a nudge need a fresh evaluation of the
             // whole batch.
             if iter == 0 || stale > 0 {
-                newton.transform_into(result.as_points(), true, values.as_points_mut())?;
+                R::transform(&*newton, result.as_points(), true, values.as_points_mut())?;
                 stale = 0;
             }
 
@@ -1601,10 +1605,10 @@ impl ChebyMap {
             // to the required output positions.
             for (icoord, target) in targets.iter().enumerate() {
                 for (b, &a) in values.axis_mut(icoord).iter_mut().zip(*target) {
-                    *b = if a != BAD_VALUE && *b != BAD_VALUE {
-                        a - *b
+                    *b = if R::CHECKS && ((a == BAD_VALUE) | (*b == BAD_VALUE)) {
+                        R::BAD
                     } else {
-                        BAD_VALUE
+                        a - *b
                     };
                 }
             }
@@ -1632,14 +1636,14 @@ impl ChebyMap {
             let mut guesses = result.as_points_mut();
             let guesses = guesses.axis_list_mut();
             match ncoord {
-                1 => solver.solve(1, slopes, offsets, guesses),
-                2 => solver.solve(2, slopes, offsets, guesses),
-                3 => solver.solve(3, slopes, offsets, guesses),
-                n => solver.solve(n, slopes, offsets, guesses),
+                1 => solver.solve::<R>(1, slopes, offsets, guesses),
+                2 => solver.solve::<R>(2, slopes, offsets, guesses),
+                3 => solver.solve::<R>(3, slopes, offsets, guesses),
+                n => solver.solve::<R>(n, slopes, offsets, guesses),
             }
 
             // Apply the deferred Newton updates for the whole batch.
-            Self::iter_steps(
+            Self::iter_steps::<R>(
                 &newton,
                 npoint,
                 ncoord,
@@ -1676,7 +1680,7 @@ impl ChebyMap {
     /// iteration needs the derivatives there, so evaluating them with the
     /// trial saves forming the Chebyshev polynomials again.
     #[allow(clippy::too_many_arguments)]
-    fn iter_steps(
+    fn iter_steps<R: BadRule>(
         newton: &ChebyMap,
         npoint: usize,
         ncoord: usize,
@@ -1729,7 +1733,7 @@ impl ChebyMap {
                     index[ntrial] = ipoint;
                     ntrial += 1;
                 } else {
-                    Self::mark_unsolved(inputs, ipoint, flags, nconv);
+                    Self::mark_unsolved::<R>(inputs, ipoint, flags, nconv);
                     stepping[ipoint] = false;
                     nsearch -= 1;
                 }
@@ -1740,7 +1744,7 @@ impl ChebyMap {
             if ntrial > 0 {
                 let trial = Points::new((0..ncoord).map(|i| &x.axis(i)[..ntrial]))?;
                 let mut y = PointSet::zeros(ntrial, values.len());
-                newton.transform_into(trial, true, y.as_points_mut())?;
+                R::transform(newton, trial, true, y.as_points_mut())?;
                 let (trial, y) = (x.as_points(), y.as_points());
                 let (trial, y) = (trial.axis_slices(), y.axis_slices());
                 for (jpoint, &ipoint) in index.iter().enumerate().take(ntrial) {
@@ -1749,7 +1753,7 @@ impl ChebyMap {
                     let mut newnorm = 0.0;
                     for i in 0..ncoord {
                         let value = y[i][jpoint];
-                        if !is_good(value) {
+                        if !is_good::<R>(value) {
                             valid = false;
                             break;
                         }
@@ -1782,7 +1786,7 @@ impl ChebyMap {
         // Any position that exhausted the trials has no acceptable step.
         for (ipoint, searching) in stepping.iter_mut().enumerate() {
             if *searching {
-                Self::mark_unsolved(inputs, ipoint, flags, nconv);
+                Self::mark_unsolved::<R>(inputs, ipoint, flags, nconv);
                 *searching = false;
             }
         }
@@ -1983,15 +1987,7 @@ impl ChebyMap {
         crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
         let fwd = self.effective_forward(forward);
         if !fwd && self.poly.iter_inverse() {
-            if R::CHECKS {
-                return self.iter_inverse_transform(pts, &mut out);
-            }
-            // The iterative inverse recognizes only BAD_VALUE.
-            let mut bad_in = PointSet::from_points(&pts);
-            R::to_bad_value(&mut bad_in);
-            self.iter_inverse_transform(bad_in.as_points(), &mut out)?;
-            R::from_bad_value(self, forward, bad_in.npoint(), &mut out);
-            return Ok(());
+            return self.iter_inverse_transform::<R>(pts, &mut out);
         }
         if let Some(tables) = self.poly.term_tables(fwd) {
             poly_transform(self, fwd, &tables, &pts, &mut out, R::BAD);

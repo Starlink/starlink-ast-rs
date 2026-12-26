@@ -820,11 +820,10 @@ fn plot3d_forwards_the_frameset_methods_c_inherits() {
     // Methods the trait restricts to Sized implementors keep their default.
     let sized_only = ["match_axes"];
     // Methods FrameSet does not override in C keep the trait default, which
-    // transforms through the Plot3D itself (INHERIT_MAPPING in the generator).
+    // transforms through the Plot3D itself (INHERIT_MAPPING_3D in the generator).
     let inherited = [
         "tran1",
         "tran2",
-        "transform_into_nan",
         "linear_approx",
         "quad_approx",
         "tran_grid",

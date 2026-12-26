@@ -59,6 +59,18 @@ A report names what got slower, not why.
 Changing one Mapping's code can move another's hot loop in the binary: making ZoomMap slower on purpose also made PolyMap's forward transform 20% slower in the same build, although PolyMap does not use ZoomMap.
 That slowdown is real for that binary, so `compare` is right to report it, but read a report that lists unrelated classes with this in mind.
 
+## Checking that the NaN path is not the slower one
+
+    ast-bench nan-paths [--set <name> | --set-file <path>]
+
+times `transform_into`, on points whose bad values are `BAD_VALUE`, against `transform_into_nan`, on the same points with NaN in their place, and fails on a case whose NaN path is more than 10% slower.
+The NaN path is for callers whose data never holds `BAD_VALUE`, and makes no test that the other does not, so it should never cost more.
+Each transform is timed with 1, 100 and 65 536 points, and with 65 536 of which half, scattered at random, are bad: a kernel that branches on a bad point mispredicts there, which good points alone do not show.
+A suspect is timed again, with the two paths' points changing places in memory, and reported only if it is slow every time.
+On a busy machine a cheap transform can still be reported by chance: it is slower only if it is reported in every run.
+`timemap_taiutc.map` is, with half its points bad, on an Apple M4 Max, though its machine code does no more on the NaN path (`docs/issues/nan-native-mappings.md`).
+Without a set it times the whole sweep corpus on one thread; split the corpus into set files to run several at once, and time what those report once more alone.
+
 ## Checking that results did not change
 
     ast-bench bits [--base <git-ref>]

@@ -25,7 +25,7 @@
 //! `golden_tests` checks every routine against values captured from the C it
 //! was ported from.
 
-use crate::constants::BAD_VALUE;
+use crate::mappings::helpers::is_bad;
 
 mod addet;
 mod ampqk;
@@ -145,20 +145,27 @@ pub(crate) fn dcc2s(v: &[f64; 3]) -> (f64, f64) {
 /// and `y` are within 8 ULP of the exact products, rounded; [`dcs2c`] takes
 /// its sines and cosines from the platform libm. Each point gets the same
 /// bits whatever the slice's length, and whichever build of the loop runs:
-/// on x86-64 one for AVX2 and FMA when the CPU has them. A `BAD_VALUE`
-/// coordinate gives `BAD_VALUE` outputs, without the cost of computing them.
+/// on x86-64 one for AVX2 and FMA when the CPU has them. A coordinate that is
+/// `BAD_VALUE` or NaN gives `bad` in every output.
 ///
 /// Counts no calls: a caller that skips some points afterwards, as C skips
 /// them before calling, counts the calls C makes with
 /// [`crate::call_counts::hit_n`].
-pub(crate) fn dcs2c_slice(a: &[f64], b: &[f64], x: &mut [f64], y: &mut [f64], z: &mut [f64]) {
+pub(crate) fn dcs2c_slice(
+    a: &[f64],
+    b: &[f64],
+    x: &mut [f64],
+    y: &mut [f64],
+    z: &mut [f64],
+    bad: f64,
+) {
     #[cfg(target_arch = "x86_64")]
     if crate::vmath::x86_has_avx2_fma() {
         // SAFETY: the CPU has AVX2 and FMA, which is all the function's
         // target features require.
-        return unsafe { dcs2c_slice_avx2_fma(a, b, x, y, z) };
+        return unsafe { dcs2c_slice_avx2_fma(a, b, x, y, z, bad) };
     }
-    dcs2c_slice_body(a, b, x, y, z);
+    dcs2c_slice_body(a, b, x, y, z, bad);
 }
 
 /// [`dcs2c_slice_body`] built for AVX2 and FMA, so its loop runs four wide.
@@ -169,12 +176,19 @@ pub(crate) fn dcs2c_slice(a: &[f64], b: &[f64], x: &mut [f64], y: &mut [f64], z:
 /// 1.85, predates safe functions with target features.)
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn dcs2c_slice_avx2_fma(a: &[f64], b: &[f64], x: &mut [f64], y: &mut [f64], z: &mut [f64]) {
-    dcs2c_slice_body(a, b, x, y, z);
+unsafe fn dcs2c_slice_avx2_fma(
+    a: &[f64],
+    b: &[f64],
+    x: &mut [f64],
+    y: &mut [f64],
+    z: &mut [f64],
+    bad: f64,
+) {
+    dcs2c_slice_body(a, b, x, y, z, bad);
 }
 
 #[inline(always)]
-fn dcs2c_slice_body(a: &[f64], b: &[f64], x: &mut [f64], y: &mut [f64], z: &mut [f64]) {
+fn dcs2c_slice_body(a: &[f64], b: &[f64], x: &mut [f64], y: &mut [f64], z: &mut [f64], bad: f64) {
     let n = a.len();
     assert!(b.len() == n && x.len() == n && y.len() == n && z.len() == n);
     // The branchless kernel over every point, so the loop vectorizes, then
@@ -183,8 +197,8 @@ fn dcs2c_slice_body(a: &[f64], b: &[f64], x: &mut [f64], y: &mut [f64], z: &mut 
         [x[i], y[i], z[i]] = crate::erfa::s2c_kernel(a[i], b[i]);
     }
     for i in 0..n {
-        if a[i] == BAD_VALUE || b[i] == BAD_VALUE {
-            [x[i], y[i], z[i]] = [BAD_VALUE; 3];
+        if is_bad(a[i]) || is_bad(b[i]) {
+            [x[i], y[i], z[i]] = [bad; 3];
         } else if crate::erfa::s2c_needs_special(a[i], b[i]) {
             [x[i], y[i], z[i]] = crate::erfa::s2c(a[i], b[i]);
         }
@@ -195,17 +209,17 @@ fn dcs2c_slice_body(a: &[f64], b: &[f64], x: &mut [f64], y: &mut [f64], z: &mut 
 /// signed-zero canonicalization included, within 1 ULP of [`dcc2s`]: the
 /// slice runs a vectorizable kernel. Each point gets the same bits whatever
 /// the slice's length, and whichever build of the loop runs: on x86-64 one
-/// for AVX2 and FMA when the CPU has them. A `BAD_VALUE` coordinate gives
-/// `BAD_VALUE` outputs, as for [`dcs2c_slice`], which this also follows in
-/// counting no calls.
-pub(crate) fn dcc2s_slice(x: &[f64], y: &[f64], z: &[f64], a: &mut [f64], b: &mut [f64]) {
+/// for AVX2 and FMA when the CPU has them. A coordinate that is `BAD_VALUE` or
+/// NaN gives `bad` in both outputs, as for [`dcs2c_slice`], which this also
+/// follows in counting no calls.
+pub(crate) fn dcc2s_slice(x: &[f64], y: &[f64], z: &[f64], a: &mut [f64], b: &mut [f64], bad: f64) {
     #[cfg(target_arch = "x86_64")]
     if crate::vmath::x86_has_avx2_fma() {
         // SAFETY: the CPU has AVX2 and FMA, which is all the function's
         // target features require.
-        return unsafe { dcc2s_slice_avx2_fma(x, y, z, a, b) };
+        return unsafe { dcc2s_slice_avx2_fma(x, y, z, a, b, bad) };
     }
-    dcc2s_slice_body::<{ crate::vmath::HAS_FMA }>(x, y, z, a, b);
+    dcc2s_slice_body::<{ crate::vmath::HAS_FMA }>(x, y, z, a, b, bad);
 }
 
 /// [`dcc2s_slice_body`] built for AVX2 and FMA, so its loop runs four wide
@@ -217,8 +231,15 @@ pub(crate) fn dcc2s_slice(x: &[f64], y: &[f64], z: &[f64], a: &mut [f64], b: &mu
 /// 1.85, predates safe functions with target features.)
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn dcc2s_slice_avx2_fma(x: &[f64], y: &[f64], z: &[f64], a: &mut [f64], b: &mut [f64]) {
-    dcc2s_slice_body::<true>(x, y, z, a, b);
+unsafe fn dcc2s_slice_avx2_fma(
+    x: &[f64],
+    y: &[f64],
+    z: &[f64],
+    a: &mut [f64],
+    b: &mut [f64],
+    bad: f64,
+) {
+    dcc2s_slice_body::<true>(x, y, z, a, b, bad);
 }
 
 #[inline(always)]
@@ -228,6 +249,7 @@ fn dcc2s_slice_body<const FMA: bool>(
     z: &[f64],
     a: &mut [f64],
     b: &mut [f64],
+    bad: f64,
 ) {
     let n = x.len();
     assert!(y.len() == n && z.len() == n && a.len() == n && b.len() == n);
@@ -245,11 +267,10 @@ fn dcc2s_slice_body<const FMA: bool>(
         b[i] = phi;
     }
     for i in 0..n {
-        let p = [x[i] + 0.0, y[i] + 0.0, z[i] + 0.0];
-        if p.contains(&BAD_VALUE) {
-            (a[i], b[i]) = (BAD_VALUE, BAD_VALUE);
+        if is_bad(x[i]) || is_bad(y[i]) || is_bad(z[i]) {
+            (a[i], b[i]) = (bad, bad);
         } else if a[i].is_nan() {
-            (a[i], b[i]) = crate::erfa::c2s(p);
+            (a[i], b[i]) = crate::erfa::c2s([x[i] + 0.0, y[i] + 0.0, z[i] + 0.0]);
         }
     }
 }
@@ -875,6 +896,7 @@ pub(crate) fn dtf2d(ihour: i32, imin: i32, sec: f64) -> (f64, Option<crate::erfa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constants::BAD_VALUE;
     use crate::test_inputs::{angle_pairs, specials, unit_vectors};
     use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -914,7 +936,7 @@ mod tests {
         let y: Vec<f64> = v.iter().map(|p| p[1]).collect();
         let z: Vec<f64> = v.iter().map(|p| p[2]).collect();
         let (mut a, mut b) = (vec![0.0; v.len()], vec![0.0; v.len()]);
-        dcc2s_slice(&x, &y, &z, &mut a, &mut b);
+        dcc2s_slice(&x, &y, &z, &mut a, &mut b, BAD_VALUE);
         a.into_iter().zip(b).collect()
     }
 
@@ -940,7 +962,7 @@ mod tests {
     fn dcc2s_slice_is_within_one_ulp_of_dcc2s() {
         let all = mixed_vectors();
         for (p, (a, b)) in all.iter().zip(slice_c2s(&all)) {
-            if p.contains(&crate::constants::BAD_VALUE) {
+            if p.iter().any(|&v| is_bad(v)) {
                 continue;
             }
             let (ea, eb) = dcc2s(p);
@@ -957,7 +979,7 @@ mod tests {
         let b: Vec<f64> = v.iter().map(|p| p.1).collect();
         let n = v.len();
         let (mut x, mut y, mut z) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
-        dcs2c_slice(&a, &b, &mut x, &mut y, &mut z);
+        dcs2c_slice(&a, &b, &mut x, &mut y, &mut z, BAD_VALUE);
         (0..n).map(|i| [x[i], y[i], z[i]]).collect()
     }
 
@@ -992,14 +1014,15 @@ mod tests {
                 .map(|f| f.to_bits())
                 .collect::<Vec<u64>>()
         };
-        let unfused = c2s_with(&|a, b| dcc2s_slice_body::<false>(&x, &y, &z, a, b));
-        let fused = c2s_with(&|a, b| dcc2s_slice_body::<true>(&x, &y, &z, a, b));
+        let unfused = c2s_with(&|a, b| dcc2s_slice_body::<false>(&x, &y, &z, a, b, BAD_VALUE));
+        let fused = c2s_with(&|a, b| dcc2s_slice_body::<true>(&x, &y, &z, a, b, BAD_VALUE));
         assert_eq!(fused, unfused, "dcc2s with and without FMA");
 
         #[cfg(target_arch = "x86_64")]
         if crate::vmath::x86_has_avx2_fma() {
             // SAFETY: the CPU has AVX2 and FMA, checked just now.
-            let wide = c2s_with(&|a, b| unsafe { dcc2s_slice_avx2_fma(&x, &y, &z, a, b) });
+            let wide =
+                c2s_with(&|a, b| unsafe { dcc2s_slice_avx2_fma(&x, &y, &z, a, b, BAD_VALUE) });
             assert_eq!(wide, unfused, "dcc2s built for AVX2 and FMA");
 
             let angles = mixed_angles();
@@ -1016,38 +1039,36 @@ mod tests {
                     .map(|f| f.to_bits())
                     .collect::<Vec<u64>>()
             };
-            let base = s2c_with(&|x, y, z| dcs2c_slice_body(&a, &b, x, y, z));
+            let base = s2c_with(&|x, y, z| dcs2c_slice_body(&a, &b, x, y, z, BAD_VALUE));
             // SAFETY: as above.
-            let wide = s2c_with(&|x, y, z| unsafe { dcs2c_slice_avx2_fma(&a, &b, x, y, z) });
+            let wide =
+                s2c_with(&|x, y, z| unsafe { dcs2c_slice_avx2_fma(&a, &b, x, y, z, BAD_VALUE) });
             assert_eq!(wide, base, "dcs2c built for AVX2 and FMA");
         }
     }
 
+    /// Whichever value marks a bad coordinate, and whichever is asked for.
     #[test]
-    fn slices_give_bad_outputs_for_a_bad_coordinate() {
-        use crate::constants::BAD_VALUE;
-        let (mut a, mut b) = ([0.0; 3], [0.0; 3]);
-        dcc2s_slice(
-            &[1.0, BAD_VALUE, 1.0],
-            &[2.0, 0.5, 2.0],
-            &[3.0, 0.5, BAD_VALUE],
-            &mut a,
-            &mut b,
-        );
-        assert_eq!(
-            (a[1], b[1], a[2], b[2]),
-            (BAD_VALUE, BAD_VALUE, BAD_VALUE, BAD_VALUE)
-        );
-        assert_eq!((a[0], b[0]), dcc2s(&[1.0, 2.0, 3.0]));
-        let (mut x, mut y, mut z) = ([0.0; 2], [0.0; 2], [0.0; 2]);
-        dcs2c_slice(
-            &[BAD_VALUE, 0.5],
-            &[0.25, BAD_VALUE],
-            &mut x,
-            &mut y,
-            &mut z,
-        );
-        assert_eq!([x, y, z], [[BAD_VALUE; 2]; 3]);
+    fn slices_give_the_bad_value_asked_for_where_a_coordinate_is_bad() {
+        let same = |v: f64, bad: f64| v == bad || (v.is_nan() && bad.is_nan());
+        for given in [BAD_VALUE, f64::NAN] {
+            for bad in [BAD_VALUE, f64::NAN] {
+                let (mut a, mut b) = ([0.0; 4], [0.0; 4]);
+                dcc2s_slice(
+                    &[1.0, given, 1.0, 1.0],
+                    &[2.0, 0.5, given, 2.0],
+                    &[3.0, 0.5, 2.0, given],
+                    &mut a,
+                    &mut b,
+                    bad,
+                );
+                assert!(a[1..].iter().chain(&b[1..]).all(|&v| same(v, bad)));
+                assert_eq!((a[0], b[0]), dcc2s(&[1.0, 2.0, 3.0]));
+                let (mut x, mut y, mut z) = ([0.0; 2], [0.0; 2], [0.0; 2]);
+                dcs2c_slice(&[given, 0.5], &[0.25, given], &mut x, &mut y, &mut z, bad);
+                assert!([x, y, z].as_flattened().iter().all(|&v| same(v, bad)));
+            }
+        }
     }
 
     #[test]
@@ -1073,10 +1094,9 @@ mod tests {
     #[test]
     fn dcs2c_slice_is_within_the_s2c_kernel_bound_of_the_exact_value() {
         let all = mixed_angles();
-        let bad = crate::constants::BAD_VALUE;
         let same = |a: f64, b: f64| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan());
         for (p, r) in all.iter().zip(slice_s2c(&all)) {
-            if p.0 == bad || p.1 == bad {
+            if is_bad(p.0) || is_bad(p.1) {
                 continue;
             }
             if crate::erfa::s2c_needs_special(p.0, p.1) {
