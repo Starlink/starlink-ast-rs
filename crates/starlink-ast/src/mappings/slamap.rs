@@ -1509,7 +1509,7 @@ impl SlaMap {
             // bad, else apply the conversion.
             for i in 0..npoint {
                 let (alpha, delta) = (oa[i], od[i]);
-                let (a, d) = if R::is_bad(alpha) || R::is_bad(delta) {
+                let (a, d) = if R::is_bad(alpha) | R::is_bad(delta) {
                     (R::BAD, R::BAD)
                 } else if fwd {
                     apply_step_forward(cvt.cvt_type, &cvt.args, alpha, delta, &step)

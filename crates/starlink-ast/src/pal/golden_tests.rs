@@ -28,6 +28,7 @@
 //! cast, an `abs(INT_MIN)`) are not in the file; the port's value for them is
 //! pinned by `undefined_inputs_give_the_documented_values`.
 
+use crate::constants::BAD_VALUE;
 use std::collections::BTreeMap;
 
 use super::*;

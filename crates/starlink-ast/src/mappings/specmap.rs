@@ -540,6 +540,19 @@ struct SpecConversion {
     args: Vec<f64>,
 }
 
+impl SpecConversion {
+    /// The conversion of coordinate system to apply in the direction
+    /// `forward`: C applies the inverse of one as the conversion of the
+    /// opposite type.
+    fn applied_type(&self, forward: bool) -> SpecCvtType {
+        if forward {
+            self.cvt_type
+        } else {
+            self.cvt_type.inverse()
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // SpecMap
 // ---------------------------------------------------------------------------
@@ -758,31 +771,34 @@ impl SpecMap {
         let Some([o_spec, o_ra, o_dec]) = out.first_axes_mut() else {
             unreachable!("a 3-D SpecMap has three outputs")
         };
-        let nconv = self.conversions.len();
-        for i in 0..n {
-            let (ra, dec) = (ras[i], decs[i]);
-            let mut val = spec[i];
-            for k in 0..nconv {
-                let cvt = &self.conversions[if forward { k } else { nconv - 1 - k }];
-                if R::is_bad(val) {
-                    break;
+        let (ras, decs) = (&ras[..n], &decs[..n]);
+        let o_spec = &mut o_spec[..n];
+        o_spec.copy_from_slice(&spec[..n]);
+        for cvt in self.steps(forward).map(|ci| &self.conversions[ci]) {
+            if cvt.cvt_type.is_frame_change() {
+                for ((v, &ra), &dec) in o_spec.iter_mut().zip(ras).zip(decs) {
+                    *v = frame_change_at::<R>(cvt, *v, ra, dec, forward);
                 }
-                val = if cvt.cvt_type.is_frame_change() {
-                    frame_change_at::<R>(cvt, val, ra, dec, forward)
-                } else if forward {
-                    system_change_forward::<R>(cvt, val)
-                } else {
-                    system_change_inverse::<R>(cvt, val)
-                };
+            } else {
+                system_change_slice::<R>(cvt.applied_type(forward), &cvt.args, o_spec);
             }
-            if !val.is_finite() {
-                val = R::BAD;
-            }
-            o_spec[i] = val;
-            // A position copied through is bad if it was given as NaN.
-            o_ra[i] = if ra.is_nan() { R::BAD } else { ra };
-            o_dec[i] = if dec.is_nan() { R::BAD } else { dec };
         }
+        for v in o_spec.iter_mut() {
+            *v = finite_or_bad::<R>(*v);
+        }
+        // A position copied through is bad if it was given as NaN.
+        for (o, axis) in [(o_ra, ras), (o_dec, decs)] {
+            for (o, &v) in o.iter_mut().zip(axis) {
+                *o = if R::CHECKS && v.is_nan() { R::BAD } else { v };
+            }
+        }
+    }
+
+    /// The places of the conversions in the order the direction `forward`
+    /// applies them.
+    fn steps(&self, forward: bool) -> impl Iterator<Item = usize> + use<> {
+        let nconv = self.conversions.len();
+        (0..nconv).map(move |k| if forward { k } else { nconv - 1 - k })
     }
 
     /// The frequency-correction factor of rest-frame step `ci`: the value in
@@ -944,8 +960,30 @@ fn user_vel(ra: f64, dec: f64, veluser: f64, refra: f64, refdec: f64) -> f64 {
 // Core transform logic
 // ---------------------------------------------------------------------------
 
+/// `v`, or the bad value if it is infinite or a NaN.
+///
+/// Where NaN marks bad, arithmetic does this without a test: `v - v` is zero
+/// for a finite `v`, and taking zero away leaves every value as it was, a
+/// negative zero included, while it is NaN for an infinity.
+#[inline(always)]
+#[allow(clippy::eq_op)] // `v - v` is NaN for an infinity and a NaN
+fn finite_or_bad<R: BadRule>(v: f64) -> f64 {
+    if !R::CHECKS {
+        v - (v - v)
+    } else if v.is_finite() {
+        v
+    } else {
+        R::BAD
+    }
+}
+
 /// Apply the system-change conversion `cvt_type`, with arguments `args`, to
 /// one value. Returns the transformed value, or `R::BAD` on error.
+///
+/// Where C tests a denominator for zero or a ratio for being negative before
+/// it uses them, the arithmetic is done whatever they are and its result
+/// tested: a zero denominator gives an infinity or a NaN, and the square root
+/// of a negative ratio a NaN. A test of the result alone needs no branch.
 #[inline(always)]
 fn system_change<R: BadRule>(cvt_type: SpecCvtType, args: &[f64], val: f64) -> f64 {
     match cvt_type {
@@ -964,31 +1002,15 @@ fn system_change<R: BadRule>(cvt_type: SpecCvtType, args: &[f64], val: f64) -> f
             }
             let rf2 = args[0] * args[0];
             let f2 = val * val;
-            let d = rf2 + f2;
-            if d > 0.0 {
-                let result = C_LIGHT * ((rf2 - f2) / d);
-                if result.is_finite() { result } else { R::BAD }
-            } else {
-                R::BAD
-            }
+            finite_or_bad::<R>(C_LIGHT * ((rf2 - f2) / (rf2 + f2)))
         }
         SpecCvtType::VlToFr => {
             // Relativistic velocity to frequency: f = rf * sqrt((c-v)/(c+v))
             if args[0] == BAD_VALUE {
                 return R::BAD;
             }
-            let d = C_LIGHT + val;
-            if d != 0.0 {
-                let ratio = (C_LIGHT - val) / d;
-                if ratio >= 0.0 {
-                    let result = args[0] * crate::math::sqrt(ratio);
-                    if result.is_finite() { result } else { R::BAD }
-                } else {
-                    R::BAD
-                }
-            } else {
-                R::BAD
-            }
+            let ratio = (C_LIGHT - val) / (C_LIGHT + val);
+            finite_or_bad::<R>(args[0] * crate::math::sqrt_counted_if(ratio, ratio >= 0.0))
         }
         SpecCvtType::EnToFr => {
             // Energy to frequency: f = E / h
@@ -1008,21 +1030,11 @@ fn system_change<R: BadRule>(cvt_type: SpecCvtType, args: &[f64], val: f64) -> f
         }
         SpecCvtType::WvToFr => {
             // Wavelength (vacuum) to frequency: f = c / wv
-            if val != 0.0 {
-                let result = C_LIGHT / val;
-                if result.is_finite() { result } else { R::BAD }
-            } else {
-                R::BAD
-            }
+            finite_or_bad::<R>(C_LIGHT / val)
         }
         SpecCvtType::FrToWv => {
             // Frequency to wavelength (vacuum): wv = c / f
-            if val != 0.0 {
-                let result = C_LIGHT / val;
-                if result.is_finite() { result } else { R::BAD }
-            } else {
-                R::BAD
-            }
+            finite_or_bad::<R>(C_LIGHT / val)
         }
         SpecCvtType::AwToFr => {
             // Wavelength (air) to frequency: f = c / (wv_air * n(wv_air))
@@ -1054,72 +1066,39 @@ fn system_change<R: BadRule>(cvt_type: SpecCvtType, args: &[f64], val: f64) -> f
             // temp = 1 - vr/c; v = c*(1 - temp^2)/(1 + temp^2)
             let temp = 1.0 - val / C_LIGHT;
             let temp2 = temp * temp;
-            let result = C_LIGHT * (1.0 - temp2) / (1.0 + temp2);
-            if result.is_finite() { result } else { R::BAD }
+            finite_or_bad::<R>(C_LIGHT * (1.0 - temp2) / (1.0 + temp2))
         }
         SpecCvtType::VlToVr => {
             // Relativistic to radio velocity
             // vr = c * (1 - sqrt((c-v)/(c+v)))
-            let denom = C_LIGHT + val;
-            if denom != 0.0 {
-                let ratio = (C_LIGHT - val) / denom;
-                if ratio >= 0.0 {
-                    let result = C_LIGHT * (1.0 - crate::math::sqrt(ratio));
-                    if result.is_finite() { result } else { R::BAD }
-                } else {
-                    R::BAD
-                }
-            } else {
-                R::BAD
-            }
+            let ratio = (C_LIGHT - val) / (C_LIGHT + val);
+            finite_or_bad::<R>(C_LIGHT * (1.0 - crate::math::sqrt_counted_if(ratio, ratio >= 0.0)))
         }
         SpecCvtType::VoToVl => {
             // Optical velocity to relativistic velocity
             // temp = (1 + vo/c)^2; v = c*(temp - 1)/(temp + 1)
             let temp = 1.0 + val / C_LIGHT;
             let temp2 = temp * temp;
-            let result = C_LIGHT * (temp2 - 1.0) / (temp2 + 1.0);
-            if result.is_finite() { result } else { R::BAD }
+            finite_or_bad::<R>(C_LIGHT * (temp2 - 1.0) / (temp2 + 1.0))
         }
         SpecCvtType::VlToVo => {
             // Relativistic to optical velocity
             // vo = c*(sqrt((c+v)/(c-v)) - 1)
-            let denom = C_LIGHT - val;
-            if denom != 0.0 {
-                let ratio = (C_LIGHT + val) / denom;
-                if ratio >= 0.0 {
-                    let result = C_LIGHT * (crate::math::sqrt(ratio) - 1.0);
-                    if result.is_finite() { result } else { R::BAD }
-                } else {
-                    R::BAD
-                }
-            } else {
-                R::BAD
-            }
+            let ratio = (C_LIGHT + val) / (C_LIGHT - val);
+            finite_or_bad::<R>(C_LIGHT * (crate::math::sqrt_counted_if(ratio, ratio >= 0.0) - 1.0))
         }
         SpecCvtType::ZoToVl => {
             // Redshift to relativistic velocity
             // temp = (1+z)^2; v = c*(temp - 1)/(temp + 1)
             let temp = 1.0 + val;
             let temp2 = temp * temp;
-            let result = C_LIGHT * (temp2 - 1.0) / (temp2 + 1.0);
-            if result.is_finite() { result } else { R::BAD }
+            finite_or_bad::<R>(C_LIGHT * (temp2 - 1.0) / (temp2 + 1.0))
         }
         SpecCvtType::VlToZo => {
             // Relativistic velocity to redshift
             // z = sqrt((c+v)/(c-v)) - 1
-            let denom = C_LIGHT - val;
-            if denom != 0.0 {
-                let ratio = (C_LIGHT + val) / denom;
-                if ratio >= 0.0 {
-                    let result = crate::math::sqrt(ratio) - 1.0;
-                    if result.is_finite() { result } else { R::BAD }
-                } else {
-                    R::BAD
-                }
-            } else {
-                R::BAD
-            }
+            let ratio = (C_LIGHT + val) / (C_LIGHT - val);
+            finite_or_bad::<R>(crate::math::sqrt_counted_if(ratio, ratio >= 0.0) - 1.0)
         }
         SpecCvtType::BtToVl => {
             // Beta to relativistic velocity: v = beta * c
@@ -1134,44 +1113,51 @@ fn system_change<R: BadRule>(cvt_type: SpecCvtType, args: &[f64], val: f64) -> f
     }
 }
 
-/// Apply a system change in the inverse direction.
+/// Replace each good value `v` of `o` with `f(v)`, leaving bad ones. `f` gives
+/// a bad value for NaN, so under [`Propagate`] the test is made only when
+/// `SKIPS` says that `f` costs more than it does.
 ///
-/// The C code handles inverse by calling the forward function of the inverse type.
-fn system_change_inverse<R: BadRule>(cvt: &SpecConversion, val: f64) -> f64 {
-    system_change::<R>(cvt.cvt_type.inverse(), &cvt.args, val)
-}
-
-/// Apply a system change in the forward direction.
-fn system_change_forward<R: BadRule>(cvt: &SpecConversion, val: f64) -> f64 {
-    system_change::<R>(cvt.cvt_type, &cvt.args, val)
+/// It is its own function for each `f`: inlined together, what every loop
+/// needs is worked out before the choice between them, which costs a single
+/// value more than its conversion.
+#[inline(never)]
+fn for_good<R: BadRule, const SKIPS: bool>(o: &mut [f64], f: impl Fn(f64) -> f64) {
+    // One value does not pay to set up a vectorized loop.
+    if let ([v], false) = (&mut *o, R::CHECKS || SKIPS) {
+        *v = f(*v);
+        return;
+    }
+    for v in o {
+        *v = if (R::CHECKS || SKIPS) && R::is_bad(*v) {
+            *v
+        } else {
+            f(*v)
+        };
+    }
 }
 
 /// Apply the system change `cvt_type` with arguments `args` to every good
 /// value of `o`, as C's `SystemChange` does over its array (specmap.c:3065):
 /// the conversion is chosen once, outside the loop over values. Each arm
 /// passes its type as a constant, so the match inside `system_change` folds
-/// away and a cheap conversion's loop vectorizes.
+/// away and a cheap conversion's loop vectorizes. The `true` arms, through the
+/// refractive index of air, are the ones that cost more than a test.
 fn system_change_slice<R: BadRule>(cvt_type: SpecCvtType, args: &[f64], o: &mut [f64]) {
     macro_rules! unswitched {
-        ($($t:ident),*) => {
+        ($($t:ident $skips:literal),*) => {
             match cvt_type {
-                $(SpecCvtType::$t => {
-                    for v in o.iter_mut() {
-                        *v = if R::is_bad(*v) {
-                            *v
-                        } else {
-                            system_change::<R>(SpecCvtType::$t, args, *v)
-                        };
-                    }
-                })*
+                $(SpecCvtType::$t => for_good::<R, $skips>(o, |v| {
+                    system_change::<R>(SpecCvtType::$t, args, v)
+                }),)*
                 // Frame changes are applied by the caller.
                 _ => {}
             }
         };
     }
     unswitched!(
-        FrToVl, VlToFr, EnToFr, FrToEn, WnToFr, FrToWn, WvToFr, FrToWv, AwToFr, FrToAw, VrToVl,
-        VlToVr, VoToVl, VlToVo, ZoToVl, VlToZo, BtToVl, VlToBt
+        FrToVl false, VlToFr false, EnToFr false, FrToEn false, WnToFr false, FrToWn false,
+        WvToFr false, FrToWv false, AwToFr true, FrToAw true, VrToVl false, VlToVr false,
+        VoToVl false, VlToVo false, ZoToVl false, VlToZo false, BtToVl false, VlToBt false
     );
 }
 
@@ -1505,9 +1491,7 @@ impl SpecMap {
         let npoint = pts.npoint();
         let o = &mut out.axis_mut(0)[..npoint];
         o.copy_from_slice(pts.axis(0));
-        let nconv = self.conversions.len();
-        for k in 0..nconv {
-            let ci = if fwd { k } else { nconv - 1 - k };
+        for ci in self.steps(fwd) {
             let cvt = &self.conversions[ci];
             if cvt.cvt_type.is_frame_change() {
                 match frame_change_factor(self.frame_factor(ci, cvt), fwd) {
@@ -1520,18 +1504,13 @@ impl SpecMap {
                     }
                 }
             } else {
-                let cvt_type = if fwd {
-                    cvt.cvt_type
-                } else {
-                    cvt.cvt_type.inverse()
-                };
-                system_change_slice::<R>(cvt_type, &cvt.args, o);
+                system_change_slice::<R>(cvt.applied_type(fwd), &cvt.args, o);
             }
         }
+        // A select, since a branch is mispredicted wherever good and bad
+        // points are mixed.
         for v in o.iter_mut() {
-            if !v.is_finite() {
-                *v = R::BAD;
-            }
+            *v = finite_or_bad::<R>(*v);
         }
 
         Ok(())
@@ -1832,5 +1811,31 @@ impl Serializable for SpecMap {
         spec.set_has_been_simplified(base.has_been_simplified);
 
         Ok(spec)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finite_or_bad_keeps_the_bits_of_a_finite_value_and_nothing_else() {
+        let finite = [
+            0.0,
+            -0.0,
+            1.0,
+            -1.42e9,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            f64::MAX,
+        ];
+        for v in finite {
+            assert_eq!(finite_or_bad::<Checked>(v).to_bits(), v.to_bits());
+            assert_eq!(finite_or_bad::<Propagate>(v).to_bits(), v.to_bits());
+        }
+        for v in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(finite_or_bad::<Checked>(v), BAD_VALUE);
+            assert!(finite_or_bad::<Propagate>(v).is_nan());
+        }
     }
 }

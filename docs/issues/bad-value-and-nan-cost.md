@@ -184,7 +184,7 @@ Six tests hold this.
 `a_class_that_transforms_through_a_mapping_passes_the_nan_call_to_it` tells the routing of a FrameSet and a CmpFrame from the inherited default, whose results are the same, by a NaN with bits of its own, which only a chain that carries NaN hands back.
 
 The two points left open then are settled.
-The documentation recommends the NaN entry for data that never holds `BAD_VALUE`, which it converts nowhere (`nan-native-mappings.md`).
+The documentation recommends the NaN entry for data that never holds `BAD_VALUE`, which it converts nowhere and transforms no more slowly (`nan-native-mappings.md`).
 An input of exactly `BAD_VALUE` given straight to it is a number, and is not recognized as bad.
 
 Infinity is not settled by this.

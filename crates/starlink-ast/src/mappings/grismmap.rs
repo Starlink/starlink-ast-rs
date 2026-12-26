@@ -757,10 +757,12 @@ impl GrismMap {
         }
 
         if fwd {
-            // Forward: grism parameter → wavelength
+            // Forward: grism parameter → wavelength. A bad point is tested for
+            // under both rules, since the test costs less than the
+            // trigonometry it skips.
             for i in 0..n {
                 let value_in = xin[i];
-                if R::CHECKS && is_bad(value_in) {
+                if R::is_bad(value_in) {
                     xout[i] = R::BAD;
                     continue;
                 }
@@ -774,7 +776,7 @@ impl GrismMap {
             // Inverse: wavelength → grism parameter
             for i in 0..n {
                 let value_in = xin[i];
-                if R::CHECKS && is_bad(value_in) {
+                if R::is_bad(value_in) {
                     xout[i] = R::BAD;
                     continue;
                 }

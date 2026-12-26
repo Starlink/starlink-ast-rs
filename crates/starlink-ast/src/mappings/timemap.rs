@@ -436,6 +436,19 @@ struct TimeConversion {
     cvt_type: TimeCvtType,
     /// Full argument array including derived values.
     args: Vec<f64>,
+    /// Whether any of `args` is `BAD_VALUE`, which marks an argument as not
+    /// given or bad.
+    any_bad_arg: bool,
+}
+
+impl TimeConversion {
+    fn new(cvt_type: TimeCvtType, args: Vec<f64>) -> Self {
+        TimeConversion {
+            cvt_type,
+            any_bad_arg: args.contains(&BAD_VALUE),
+            args,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -563,10 +576,8 @@ impl TimeMap {
         full_args[..n_copy].copy_from_slice(&args[..n_copy]);
         // Compute derived arguments.
         add_args(cvt_type, &mut full_args);
-        self.conversions.push(TimeConversion {
-            cvt_type,
-            args: full_args,
-        });
+        self.conversions
+            .push(TimeConversion::new(cvt_type, full_args));
     }
 
     /// Number of conversion steps in the chain.
@@ -697,11 +708,7 @@ const TAI_STARTS: [f64; erfa::LEAP_SECONDS.len()] = {
 /// none or `mjd` is NaN.
 #[inline(never)]
 fn leap_entry(starts: &[f64; erfa::LEAP_SECONDS.len()], mjd: f64) -> usize {
-    if mjd.is_nan() {
-        0
-    } else {
-        starts.iter().rposition(|&s| mjd >= s).unwrap_or(0)
-    }
+    starts.iter().rposition(|&s| mjd >= s).unwrap_or(0)
 }
 
 /// Return TAI-UTC (in seconds) given UTC as an absolute MJD (`forward=true`),
@@ -873,8 +880,10 @@ fn rcc(tdb: f64, ut1: f64, wl: f64, u: f64, v: f64) -> f64 {
 
 /// Replace each good value `t` of `times` with `f(t)`, leaving bad ones, as
 /// C's per-step loops do. Dispatching on the step once per slice, rather than
-/// once per value, lets each step's loop compile to straight-line code.
-#[inline]
+/// once per value, lets each step's loop compile to straight-line code. Each
+/// is its own function: inlined together, what every loop needs is worked out
+/// before the dispatch, which costs a single time more than its conversion.
+#[inline(never)]
 fn for_good<R: BadRule>(times: &mut [f64], f: impl Fn(f64) -> f64) {
     for t in times {
         if !R::is_bad(*t) {
@@ -883,21 +892,21 @@ fn for_good<R: BadRule>(times: &mut [f64], f: impl Fn(f64) -> f64) {
     }
 }
 
-/// [`for_good`] for an `f` of a few additions and multiplications by the
-/// step's arguments `args`, which gives NaN for NaN. Under [`Propagate`] it
-/// runs on every value: the test costs more than such an `f`, and keeps the
-/// loop from being vectorized.
+/// [`for_good`] for the step `cvt` whose `f` is a few additions and
+/// multiplications by its arguments, which gives NaN for NaN. Under
+/// [`Propagate`] it runs on every value: the test costs more than such an `f`,
+/// and keeps the loop from being vectorized.
 ///
 /// A bad argument takes part in the arithmetic as the number it is, as in C,
 /// and a time added to that number is `BAD_VALUE` again, and so bad.
-#[inline]
-fn for_good_linear<R: BadRule>(args: &[f64], times: &mut [f64], f: impl Fn(f64) -> f64) {
+#[inline(never)]
+fn for_good_linear<R: BadRule>(cvt: &TimeConversion, times: &mut [f64], f: impl Fn(f64) -> f64) {
     for t in times.iter_mut() {
         if !(R::CHECKS && is_bad(*t)) {
             *t = f(*t);
         }
     }
-    if !R::CHECKS && args.contains(&BAD_VALUE) {
+    if !R::CHECKS && cvt.any_bad_arg {
         for t in times {
             if *t == BAD_VALUE {
                 *t = R::BAD;
@@ -906,42 +915,49 @@ fn for_good_linear<R: BadRule>(args: &[f64], times: &mut [f64], f: impl Fn(f64) 
     }
 }
 
+/// Add to each good value of `times` the difference between UTC and TAI that
+/// [`ast_dat`] gives for it in the direction `forward`, or the TAI-UTC given
+/// as the step's second argument.
+fn add_leap_seconds<R: BadRule>(cvt: &TimeConversion, times: &mut [f64], forward: bool) {
+    let (offset, given) = (cvt.args[0], cvt.args[1]);
+    if is_bad(given) {
+        for_good::<R>(times, |time| time + ast_dat(time + offset, forward) / SPD);
+    } else {
+        let delta = if forward { given } else { -given };
+        for_good_linear::<R>(cvt, times, |time| time + delta / SPD);
+    }
+}
+
 /// Apply a single conversion step in the forward direction to every good
-/// value of `times`, in place.
+/// value of `times`, in place. An argument is read before the loop over the
+/// times that uses it, which might be thought to change it.
 fn apply_step_forward<R: BadRule>(cvt: &TimeConversion, times: &mut [f64]) {
     let args = &cvt.args;
     match cvt.cvt_type {
         TimeCvtType::MjdToMjd | TimeCvtType::MjdToJd | TimeCvtType::JdToMjd => {
-            for_good_linear::<R>(args, times, |time| time + args[2])
+            let arg = args[2];
+            for_good_linear::<R>(cvt, times, |time| time + arg)
         }
-        TimeCvtType::MjdToBep => for_good_linear::<R>(args, times, |time| pal::epb(time) + args[2]),
+        TimeCvtType::MjdToBep => {
+            let arg = args[2];
+            for_good_linear::<R>(cvt, times, |time| pal::epb(time) + arg)
+        }
         TimeCvtType::BepToMjd => {
-            for_good_linear::<R>(args, times, |time| pal::epb2d(time) + args[2])
+            let arg = args[2];
+            for_good_linear::<R>(cvt, times, |time| pal::epb2d(time) + arg)
         }
-        TimeCvtType::MjdToJep => for_good_linear::<R>(args, times, |time| pal::epj(time) + args[2]),
+        TimeCvtType::MjdToJep => {
+            let arg = args[2];
+            for_good_linear::<R>(cvt, times, |time| pal::epj(time) + arg)
+        }
         TimeCvtType::JepToMjd => {
-            for_good_linear::<R>(args, times, |time| pal::epj2d(time) + args[2])
+            let arg = args[2];
+            for_good_linear::<R>(cvt, times, |time| pal::epj2d(time) + arg)
         }
-        TimeCvtType::TaiToUtc => for_good::<R>(times, |time| {
-            // TAI->UTC: utc = tai + (UTC-TAI)/SPD
-            let delta = if is_bad(args[1]) {
-                ast_dat(time + args[0], false)
-            } else {
-                -args[1]
-            };
-            time + delta / SPD
-        }),
-        TimeCvtType::UtcToTai => for_good::<R>(times, |time| {
-            // UTC->TAI: tai = utc + (TAI-UTC)/SPD
-            let delta = if is_bad(args[1]) {
-                ast_dat(time + args[0], true)
-            } else {
-                args[1]
-            };
-            time + delta / SPD
-        }),
-        TimeCvtType::TaiToTt => for_good_linear::<R>(args, times, |time| time + (TTOFF / SPD)),
-        TimeCvtType::TtToTai => for_good_linear::<R>(args, times, |time| time - (TTOFF / SPD)),
+        TimeCvtType::TaiToUtc => add_leap_seconds::<R>(cvt, times, false),
+        TimeCvtType::UtcToTai => add_leap_seconds::<R>(cvt, times, true),
+        TimeCvtType::TaiToTt => for_good_linear::<R>(cvt, times, |time| time + (TTOFF / SPD)),
+        TimeCvtType::TtToTai => for_good_linear::<R>(cvt, times, |time| time - (TTOFF / SPD)),
         TimeCvtType::TtToTdb => for_good::<R>(times, |time| {
             // TT -> TDB: add relativistic correction
             let tt = time + args[0];
@@ -966,32 +982,50 @@ fn apply_step_forward<R: BadRule>(cvt: &TimeConversion, times: &mut [f64]) {
                 } / SPD;
             time - rcc(tdb, utc, args[1], args[5], args[6]) / SPD
         }),
-        TimeCvtType::TtToTcg => for_good_linear::<R>(args, times, |time| {
-            // TT -> TCG: C adds the correction as one term (`+=`), which rounds once
-            time + (time * LG + args[1])
-        }),
-        TimeCvtType::TcgToTt => for_good_linear::<R>(args, times, |time| {
-            // TCG -> TT: tt = (tcg - offset) / (1 + LG)
-            (time - args[1]) / (1.0 + LG)
-        }),
-        TimeCvtType::TdbToTcb => for_good_linear::<R>(args, times, |time| {
-            // TDB -> TCB: C adds the correction as one term (`+=`), which rounds once
-            time + (time * LB + args[1])
-        }),
-        TimeCvtType::TcbToTdb => for_good_linear::<R>(args, times, |time| {
-            // TCB -> TDB: tdb = (tcb - offset) / (1 + LB)
-            (time - args[1]) / (1.0 + LB)
-        }),
+        TimeCvtType::TtToTcg => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // TT -> TCG: C adds the correction as one term (`+=`), which rounds once
+                time + (time * LG + arg)
+            })
+        }
+        TimeCvtType::TcgToTt => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // TCG -> TT: tt = (tcg - offset) / (1 + LG)
+                (time - arg) / (1.0 + LG)
+            })
+        }
+        TimeCvtType::TdbToTcb => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // TDB -> TCB: C adds the correction as one term (`+=`), which rounds once
+                time + (time * LB + arg)
+            })
+        }
+        TimeCvtType::TcbToTdb => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // TCB -> TDB: tdb = (tcb - offset) / (1 + LB)
+                (time - arg) / (1.0 + LB)
+            })
+        }
         TimeCvtType::UtToGmst => for_good::<R>(times, |time| gmsta::<R>(time, args[0], true)),
         TimeCvtType::GmstToUt => for_good::<R>(times, |time| gmsta::<R>(time, args[0], false)),
-        TimeCvtType::GmstToLmst => for_good_linear::<R>(args, times, |time| {
-            // GMST -> LMST: subtract longitude/2pi
-            time - args[1] / D2PI
-        }),
-        TimeCvtType::LmstToGmst => for_good_linear::<R>(args, times, |time| {
-            // LMST -> GMST: add longitude/2pi
-            time + args[1] / D2PI
-        }),
+        TimeCvtType::GmstToLmst => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // GMST -> LMST: subtract longitude/2pi
+                time - arg / D2PI
+            })
+        }
+        TimeCvtType::LmstToGmst => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // LMST -> GMST: add longitude/2pi
+                time + arg / D2PI
+            })
+        }
         TimeCvtType::LmstToLast => for_good::<R>(times, |time| {
             // LMST -> LAST: add equation of equinoxes
             // Need to estimate TDB for eqeqx: convert LMST->GMST->UT1->~TDB
@@ -1005,22 +1039,34 @@ fn apply_step_forward<R: BadRule>(cvt: &TimeConversion, times: &mut [f64]) {
             let tdb = gmsta::<R>(gmstx, args[0], false) + args[0] + (32.0 + TTOFF) / SPD;
             time - pal::eqeqx(tdb) / D2PI
         }),
-        TimeCvtType::UtToUtc => for_good_linear::<R>(args, times, |time| {
-            // UT1 -> UTC: subtract DUT1/86400
-            time - args[0] / 86400.0
-        }),
-        TimeCvtType::UtcToUt => for_good_linear::<R>(args, times, |time| {
-            // UTC -> UT1: add DUT1/86400
-            time + args[0] / 86400.0
-        }),
-        TimeCvtType::LtToUtc => for_good_linear::<R>(args, times, |time| {
-            // LT -> UTC: subtract LTOFF/24 (hours to days)
-            time - args[0] / 24.0
-        }),
-        TimeCvtType::UtcToLt => for_good_linear::<R>(args, times, |time| {
-            // UTC -> LT: add LTOFF/24 (hours to days)
-            time + args[0] / 24.0
-        }),
+        TimeCvtType::UtToUtc => {
+            let arg = args[0];
+            for_good_linear::<R>(cvt, times, |time| {
+                // UT1 -> UTC: subtract DUT1/86400
+                time - arg / 86400.0
+            })
+        }
+        TimeCvtType::UtcToUt => {
+            let arg = args[0];
+            for_good_linear::<R>(cvt, times, |time| {
+                // UTC -> UT1: add DUT1/86400
+                time + arg / 86400.0
+            })
+        }
+        TimeCvtType::LtToUtc => {
+            let arg = args[0];
+            for_good_linear::<R>(cvt, times, |time| {
+                // LT -> UTC: subtract LTOFF/24 (hours to days)
+                time - arg / 24.0
+            })
+        }
+        TimeCvtType::UtcToLt => {
+            let arg = args[0];
+            for_good_linear::<R>(cvt, times, |time| {
+                // UTC -> LT: add LTOFF/24 (hours to days)
+                time + arg / 24.0
+            })
+        }
     }
 }
 
@@ -1030,36 +1076,29 @@ fn apply_step_inverse<R: BadRule>(cvt: &TimeConversion, times: &mut [f64]) {
     let args = &cvt.args;
     match cvt.cvt_type {
         TimeCvtType::MjdToMjd | TimeCvtType::MjdToJd | TimeCvtType::JdToMjd => {
-            for_good_linear::<R>(args, times, |time| time - args[2])
+            let arg = args[2];
+            for_good_linear::<R>(cvt, times, |time| time - arg)
         }
         TimeCvtType::MjdToBep => {
-            for_good_linear::<R>(args, times, |time| pal::epb2d(time) + args[3])
+            let arg = args[3];
+            for_good_linear::<R>(cvt, times, |time| pal::epb2d(time) + arg)
         }
-        TimeCvtType::BepToMjd => for_good_linear::<R>(args, times, |time| pal::epb(time) + args[3]),
+        TimeCvtType::BepToMjd => {
+            let arg = args[3];
+            for_good_linear::<R>(cvt, times, |time| pal::epb(time) + arg)
+        }
         TimeCvtType::MjdToJep => {
-            for_good_linear::<R>(args, times, |time| pal::epj2d(time) + args[3])
+            let arg = args[3];
+            for_good_linear::<R>(cvt, times, |time| pal::epj2d(time) + arg)
         }
-        TimeCvtType::JepToMjd => for_good_linear::<R>(args, times, |time| pal::epj(time) + args[3]),
-        TimeCvtType::TaiToUtc => for_good::<R>(times, |time| {
-            // Inverse of TAI->UTC is UTC->TAI
-            let delta = if is_bad(args[1]) {
-                ast_dat(time + args[0], true)
-            } else {
-                args[1]
-            };
-            time + delta / SPD
-        }),
-        TimeCvtType::UtcToTai => for_good::<R>(times, |time| {
-            // Inverse of UTC->TAI is TAI->UTC
-            let delta = if is_bad(args[1]) {
-                ast_dat(time + args[0], false)
-            } else {
-                -args[1]
-            };
-            time + delta / SPD
-        }),
-        TimeCvtType::TaiToTt => for_good_linear::<R>(args, times, |time| time - (TTOFF / SPD)),
-        TimeCvtType::TtToTai => for_good_linear::<R>(args, times, |time| time + (TTOFF / SPD)),
+        TimeCvtType::JepToMjd => {
+            let arg = args[3];
+            for_good_linear::<R>(cvt, times, |time| pal::epj(time) + arg)
+        }
+        TimeCvtType::TaiToUtc => add_leap_seconds::<R>(cvt, times, true),
+        TimeCvtType::UtcToTai => add_leap_seconds::<R>(cvt, times, false),
+        TimeCvtType::TaiToTt => for_good_linear::<R>(cvt, times, |time| time - (TTOFF / SPD)),
+        TimeCvtType::TtToTai => for_good_linear::<R>(cvt, times, |time| time + (TTOFF / SPD)),
         TimeCvtType::TtToTdb => for_good::<R>(times, |time| {
             // Inverse of TT->TDB is TDB->TT
             let tdb = time + args[0];
@@ -1084,26 +1123,44 @@ fn apply_step_inverse<R: BadRule>(cvt: &TimeConversion, times: &mut [f64]) {
                 } / SPD;
             time + rcc(tt, utc, args[1], args[5], args[6]) / SPD
         }),
-        TimeCvtType::TtToTcg => for_good_linear::<R>(args, times, |time| {
-            // Inverse of TT->TCG is TCG->TT
-            (time - args[1]) / (1.0 + LG)
-        }),
-        TimeCvtType::TcgToTt => for_good_linear::<R>(args, times, |time| {
-            // Inverse of TCG->TT is TT->TCG
-            time + (time * LG + args[1])
-        }),
-        TimeCvtType::TdbToTcb => for_good_linear::<R>(args, times, |time| {
-            // Inverse of TDB->TCB is TCB->TDB
-            (time - args[1]) / (1.0 + LB)
-        }),
-        TimeCvtType::TcbToTdb => for_good_linear::<R>(args, times, |time| {
-            // Inverse of TCB->TDB is TDB->TCB
-            time + (time * LB + args[1])
-        }),
+        TimeCvtType::TtToTcg => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // Inverse of TT->TCG is TCG->TT
+                (time - arg) / (1.0 + LG)
+            })
+        }
+        TimeCvtType::TcgToTt => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // Inverse of TCG->TT is TT->TCG
+                time + (time * LG + arg)
+            })
+        }
+        TimeCvtType::TdbToTcb => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // Inverse of TDB->TCB is TCB->TDB
+                (time - arg) / (1.0 + LB)
+            })
+        }
+        TimeCvtType::TcbToTdb => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| {
+                // Inverse of TCB->TDB is TDB->TCB
+                time + (time * LB + arg)
+            })
+        }
         TimeCvtType::UtToGmst => for_good::<R>(times, |time| gmsta::<R>(time, args[0], false)),
         TimeCvtType::GmstToUt => for_good::<R>(times, |time| gmsta::<R>(time, args[0], true)),
-        TimeCvtType::GmstToLmst => for_good_linear::<R>(args, times, |time| time + args[1] / D2PI),
-        TimeCvtType::LmstToGmst => for_good_linear::<R>(args, times, |time| time - args[1] / D2PI),
+        TimeCvtType::GmstToLmst => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| time + arg / D2PI)
+        }
+        TimeCvtType::LmstToGmst => {
+            let arg = args[1];
+            for_good_linear::<R>(cvt, times, |time| time - arg / D2PI)
+        }
         TimeCvtType::LmstToLast => for_good::<R>(times, |time| {
             // Inverse of LMST->LAST is LAST->LMST
             let gmstx = time + args[1] / D2PI;
@@ -1116,10 +1173,22 @@ fn apply_step_inverse<R: BadRule>(cvt: &TimeConversion, times: &mut [f64]) {
             let tdb = gmsta::<R>(gmstx, args[0], false) + args[0] + (32.0 + TTOFF) / SPD;
             time + pal::eqeqx(tdb) / D2PI
         }),
-        TimeCvtType::UtToUtc => for_good_linear::<R>(args, times, |time| time + args[0] / 86400.0),
-        TimeCvtType::UtcToUt => for_good_linear::<R>(args, times, |time| time - args[0] / 86400.0),
-        TimeCvtType::LtToUtc => for_good_linear::<R>(args, times, |time| time + args[0] / 24.0),
-        TimeCvtType::UtcToLt => for_good_linear::<R>(args, times, |time| time - args[0] / 24.0),
+        TimeCvtType::UtToUtc => {
+            let arg = args[0];
+            for_good_linear::<R>(cvt, times, |time| time + arg / 86400.0)
+        }
+        TimeCvtType::UtcToUt => {
+            let arg = args[0];
+            for_good_linear::<R>(cvt, times, |time| time - arg / 86400.0)
+        }
+        TimeCvtType::LtToUtc => {
+            let arg = args[0];
+            for_good_linear::<R>(cvt, times, |time| time + arg / 24.0)
+        }
+        TimeCvtType::UtcToLt => {
+            let arg = args[0];
+            for_good_linear::<R>(cvt, times, |time| time - arg / 24.0)
+        }
     }
 }
 
@@ -1165,10 +1234,7 @@ fn time_normalized_steps(tm: &TimeMap, inv: bool) -> Vec<TimeConversion> {
             }
             // Recompute derived arguments.
             add_args(inv_type, &mut new_args);
-            TimeConversion {
-                cvt_type: inv_type,
-                args: new_args,
-            }
+            TimeConversion::new(inv_type, new_args)
         })
         .collect()
 }
@@ -1651,7 +1717,7 @@ impl Serializable for TimeMap {
                 args[int_j] =
                     node.get_double(&format!("Time{idx}{}", arg_letter(ext_j)), BAD_VALUE);
             }
-            tm.conversions.push(TimeConversion { cvt_type, args });
+            tm.conversions.push(TimeConversion::new(cvt_type, args));
         }
 
         if base.inverted {

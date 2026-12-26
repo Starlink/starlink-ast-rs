@@ -1,6 +1,6 @@
 # Plan: a NaN path with no conversion between stages
 
-Status: agreed 2026-12-23; every step of the order of work is done.
+Status: agreed 2026-12-23; every step of the order of work is done, and since 2026-12-25 nothing in the crate converts on the NaN path (see "Nothing converts, and the NaN path is never the slower one").
 It follows the JavaScript API work and does not block it.
 See also `bad-value-and-nan-cost.md`, which records why `Mapping::transform_into_nan` exists and which classes have a kernel for it.
 Measurements are from macOS aarch64 (Apple M1 Ultra), release builds, 4 096 points unless stated, on 2026-12-23.
@@ -8,7 +8,7 @@ Measurements are from macOS aarch64 (Apple M1 Ultra), release builds, 4 096 poin
 ## The problem
 
 Before this work, twenty-seven Mapping classes inherited the default `transform_into_nan`, which runs `transform_into`, which writes `BAD_VALUE`, and then makes a pass over the output to turn that into NaN.
-Only Plot still does.
+None does now.
 The cost is per stage, not per chain.
 A chain with a TimeMap in the middle and another later makes the pass twice, even when every other stage carries NaN.
 
@@ -140,8 +140,8 @@ Not recommended.
 | RateMap | B | `Mapping::rate` returns `BAD_VALUE`, tested once per value as it is stored |
 | MathMap | B where the results are copied out, after a change to the C library | See below |
 | IntraMap | Call the function's own NaN path | See below; the default converts for a function without one |
-| SplineMap, PolyMap and ChebyMap iterative inverses | Convert at the edges | The iteration compares with `BAD_VALUE`, and takes hundreds of times longer than the pass. PolyMap and ChebyMap already do this inside their overrides |
-| Plot | Leave | It normalizes each position and applies clipping, which cost far more |
+| SplineMap, PolyMap and ChebyMap iterative inverses | B; first converted at the edges | The iteration takes far longer than a conversion pass, but nothing in it needs `BAD_VALUE` |
+| Plot | B; first left on the default | It normalizes each position and applies clipping, which cost far more than the pass, but it can write its path's own bad value as it goes |
 
 ### MathMap needed the C library changed first
 
@@ -221,8 +221,57 @@ Each step stands on its own:
    Done.
 5. MathMap: change `mathmap.c` on the submodule branch, with a case in its test program for each expression in the table above; move the pin; port the change; then option B.
    Done.
-6. The iterative inverses keep a conversion at their edges.
-   Done: PolyMap and ChebyMap convert the target before the iteration and the solution after it, and SplineMap converts as it writes the solution.
+6. The iterative inverses, which first kept a conversion at their edges, and Plot, which first kept the default, by option B.
+   Done.
+7. Time the two paths against each other over the corpus, and correct every kernel that is slower on the NaN path.
+   Done.
 
-No conversion pass is left between stages except around the iterative inverses, an IntraMap whose function has no NaN path, and Plot.
-`test_nan_kernels` lists the classes that inherit the default, with a reason for each, so that a new class cannot join them unnoticed.
+## Nothing converts, and the NaN path is never the slower one
+
+The path is for callers whose data never holds `BAD_VALUE`, such as the JavaScript package and Python code that marks a missing value with NaN.
+They should be able to use it always, so it has to meet two conditions.
+
+**No Mapping of the crate converts.**
+What remains is outside its Mappings:
+
+- an IntraMap whose function does not implement `transform_nan` knows only `BAD_VALUE`, so its output is converted;
+- a Mapping defined outside the crate without a `transform_into_nan` of its own inherits the trait's, which converts;
+- `transform_nan_protocol` takes and gives `BAD_VALUE`, and converts both ways.
+
+`test_nan_kernels` holds this: no class may inherit the trait's version, and only the places it lists may call a function that converts an array.
+Values that a Mapping stores with `BAD_VALUE` for bad, such as a LutMap's table entries, are still translated one at a time as they are written, as is what `Mapping::rate` and MathMap's evaluator return; the ordinary path makes the same test of the same value.
+
+**It is never slower.**
+It makes no test that the ordinary path does not, so there is no reason for it to be.
+Yet when the two were first timed against each other over the whole corpus, with each path given its own bad value, it was more than 10% slower in 329 of the timings, up to 5 times.
+Nearly all had half the points bad, scattered at random, so that no branch on a bad point can be predicted.
+The causes were in the kernels:
+
+- **A test for NaN that writes NaN.**
+  `if v.is_nan() { R::BAD } else { v }` is needed on the ordinary path, and does nothing on the other but mispredict a branch.
+  It goes behind `R::CHECKS`, or becomes a select.
+- **Arithmetic on a NaN where the ordinary path skips a `BAD_VALUE`.**
+  GrismMap, SphMap and the Frame geometry tested only for `BAD_VALUE` before an expensive step.
+  They now test for the path's own bad value.
+- **A test made late.**
+  SpecMap and UnitNormMap found a bad point at the end of their arithmetic, from its result.
+- **A bad point tested twice.**
+  LutMap's inverse tested for one before its search and again after it, so half the points mispredicted twice.
+  Interpolating a NaN gives NaN, so the second test is made only on the ordinary path.
+- **Other work done for every point.**
+  LutMap tested the two entries around each point for a bad one even where the table has none, which the ordinary path skipped for a bad point.
+  A table without a bad entry now has no such test on either path, which makes the forward transform 30% faster on the ordinary one.
+- **A NaN recognized after a `BAD_VALUE`.**
+  Interval tested each coordinate for one and then the other, and then its limits, each a branch.
+  It now tests an axis at a time without a branch, on both paths, and NaN needs no test since it is within no limits.
+- **Set-up that a single point pays for.**
+  TimeMap's and SpecMap's loops, once vectorized, were all inlined in one function, and the compiler prepared the constants of every one of them before choosing the one to run.
+  Each step's loop is now a function of its own.
+  A UnitMap without the test for NaN is a call of `memcpy`, which takes longer than copying the one value.
+
+`ast-bench nan-paths` makes the comparison, for one point, 100, 65 536, and 65 536 with half of them bad, and fails if the NaN path is more than 10% slower.
+Run it for any change to a kernel.
+
+Over the 10 368 timings of the corpus on 2026-12-25 (Apple M4 Max), the NaN path takes 0.98 of the ordinary path's time for one point, 0.90 for 100, 0.89 for 65 536 and 0.81 with half of those bad.
+One case is slower every time: `timemap_taiutc.map`, a TimeMap between TAI and UTC, by about a quarter (4.2 to 5.2 ns per point) with half the points bad.
+Its machine code on the two paths has the same branches in the same places, and one comparison fewer for each point on the NaN path, so the kernel has nothing left to remove; looking a NaN up without a branch was tried, and was slower still.

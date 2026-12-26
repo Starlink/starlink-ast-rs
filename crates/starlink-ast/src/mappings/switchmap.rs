@@ -10,7 +10,7 @@ use std::fmt;
 use crate::constants::BAD_VALUE;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::mappings::helpers::{BadRule, Checked, Propagate, is_bad};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 
 use super::{DynMapping, Mapping, UnitMap};
 use crate::mappings::SimplifiedRecord;
@@ -515,19 +515,17 @@ impl Clone for SwitchMap {
     }
 }
 
-/// The 0-based route a selector value picks, if any: C takes
-/// `(int)round(sel) - 1` and ignores an index outside the routes. Testing the
-/// rounded value against `1..=nroute` before converting it gives the same
-/// answer for every value, including those beyond any integer.
-fn route_index(sel: f64, nroute: usize) -> Option<usize> {
-    if is_bad(sel) {
-        return None;
-    }
+/// The number of the route a selector value picks, counted from 1, or 0 for
+/// none: C takes `(int)round(sel)` and ignores one outside the routes. Testing
+/// the rounded value against `1..=nroute` before converting it gives the same
+/// answer for every value, including those beyond any integer, and rejects a
+/// bad value and a NaN as it does any other.
+fn route_number(sel: f64, nroute: usize) -> usize {
     let r = sel.round();
-    if r >= 1.0 && r <= nroute as f64 {
-        Some(r as usize - 1)
+    if (r >= 1.0) & (r <= nroute as f64) {
+        r as usize
     } else {
-        None
+        0
     }
 }
 
@@ -565,21 +563,19 @@ impl SwitchMap {
         let mut sel_out = PointSet::zeros(npoint, nsel);
         R::transform(sel.as_ref(), pts.clone(), forward, sel_out.as_points_mut())?;
 
-        let mut route_points: Vec<Vec<usize>> = vec![Vec::new(); nroute];
-        let mut unrouted = false;
+        // The points of each route, after those with none: a list for those
+        // too means that no branch depends on the route.
+        let mut route_points: Vec<Vec<usize>> = vec![Vec::new(); nroute + 1];
         for (ipoint, &sv) in sel_out.axis(0).iter().enumerate() {
-            match route_index(sv, nroute) {
-                Some(iroute) => route_points[iroute].push(ipoint),
-                None => unrouted = true,
-            }
+            route_points[route_number(sv, nroute)].push(ipoint);
         }
-        if unrouted {
+        if !route_points[0].is_empty() {
             for axis in out.axes_iter_mut().take(ncout) {
                 axis[..npoint].fill(R::BAD);
             }
         }
 
-        for (iroute, points) in route_points.iter().enumerate() {
+        for (iroute, points) in route_points[1..].iter().enumerate() {
             if points.is_empty() {
                 continue;
             }
@@ -754,7 +750,7 @@ impl Mapping for SwitchMap {
         let sel_out = sel.transform(&pts, true)?;
         let sv = sel_out.axis(0)[0];
 
-        let Some(idx) = route_index(sv, self.route_maps.len()) else {
+        let Some(idx) = route_number(sv, self.route_maps.len()).checked_sub(1) else {
             return Ok(BAD_VALUE);
         };
 
