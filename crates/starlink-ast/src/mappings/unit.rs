@@ -93,7 +93,16 @@ impl UnitMap {
         crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
         let n = pts.npoint();
         for j in 0..pts.ncoord() {
-            for (o, &v) in out.axis_mut(j)[..n].iter_mut().zip(pts.axis(j)) {
+            let (o, v) = (&mut out.axis_mut(j)[..n], pts.axis(j));
+            // Without the test the loop is a call of `memcpy`, which takes
+            // longer than copying one value.
+            if let ([o], [v]) = (&mut *o, v)
+                && !R::CHECKS
+            {
+                *o = *v;
+                continue;
+            }
+            for (o, &v) in o.iter_mut().zip(v) {
                 *o = if R::CHECKS && v.is_nan() { R::BAD } else { v };
             }
         }

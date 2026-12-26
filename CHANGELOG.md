@@ -293,6 +293,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: `transform_into_nan` of a LutMap, UnitNormMap, XphMap, DssMap, RateMap, SwitchMap and SelectorMap writes NaN as it goes, which makes it up to 35% faster, and a SwitchMap transforms large numbers of points in about half the time through either method.
 - `starlink-ast`: `Mapping::transform_into_nan` is the method to call for data that never holds `BAD_VALUE`, and is documented as such: no Mapping converts between NaN and `BAD_VALUE` in it any more, apart from an IntraMap whose function has no NaN path of its own.
   The iterative inverses of PolyMap and ChebyMap copied and converted their input and output, and a Plot converted its output.
+  Nor is it slower than `transform_into` where many of the points are bad, as it was by up to 5 times for a SpecMap, UnitNormMap, GrismMap, SphMap, TimeMap and others, though a TimeMap between TAI and UTC can be slower by a quarter, depending on how the crate is compiled.
+- `starlink-ast`: the forward transform of a LutMap whose table has no bad entry is about 30% faster, and the inverse of any LutMap about 14% for a single point and 5% for many.
 
 ### Removed
 

@@ -149,7 +149,7 @@ impl XphMap {
         let bad = (R::BAD, R::BAD);
         // C tests for AST__BAD only, so an infinite coordinate is a position,
         // which no cell holds; a NaN is bad, as for every Mapping.
-        if R::is_bad(x) || R::is_bad(y) {
+        if R::is_bad(x) | R::is_bad(y) {
             return bad;
         }
         let nppf = f64::from(1u32 << self.order);

@@ -2836,7 +2836,7 @@ pub trait Frame: AsAny + AsDynFrame + Send + fmt::Debug {
         input: &crate::coords::PointSet,
     ) -> AstResult<crate::coords::PointSet> {
         use crate::constants::BAD_VALUE;
-        use crate::mappings::helpers::is_c_bad;
+        use crate::mappings::helpers::{is_bad, is_c_bad};
         let nax = self.naxes();
         assert_points_len("resolve_points", nax, &[point1, point2]);
         let npoint = input.npoint();
@@ -2869,16 +2869,18 @@ pub trait Frame: AsAny + AsDynFrame + Send + fmt::Debug {
             for p in 0..npoint {
                 let row = input.point(p);
                 let mut dp = 0.0;
-                let mut good = true;
+                let (mut bad, mut bad_or_nan) = (false, false);
                 for (i, &bi) in basisv.iter().enumerate() {
                     let d = row[i] - point1[i];
-                    if is_c_bad(d) {
-                        good = false;
-                        break;
-                    }
+                    bad |= is_c_bad(d);
+                    bad_or_nan |= is_bad(d);
                     dp += bi * d;
                 }
-                if !good {
+                // A NaN offset makes both distances NaN, unless another is
+                // bad; saying so here saves working them out.
+                if bad_or_nan {
+                    let v = if bad { BAD_VALUE } else { f64::NAN };
+                    (d1v[p], d2v[p]) = (v, v);
                     continue;
                 }
                 let d1 = dp / bv;

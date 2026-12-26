@@ -493,7 +493,7 @@ pub(crate) trait RegionGeometry {
     /// which is where region.c `BTransform` hands them to it. The default is
     /// the test every class but Stc and CmpRegion makes: inside the
     /// un-negated Region unless Negated, and outside wherever an axis value
-    /// is bad. A class whose `Transform` decides differently overrides this.
+    /// is bad, as either `BAD_VALUE` or NaN. A class whose `Transform` decides differently overrides this.
     fn reg_base_mask(&self, base_pts: &PointSet) -> AstResult<Vec<bool>> {
         let negated = self.region_data().negated;
         let mut mask = self.reg_base_inside(base_pts)?;
@@ -807,22 +807,25 @@ pub(crate) fn region_transform<R: BadRule>(
 
     // Transform the points from the current Frame to the base Frame, which is
     // the inverse of the Region's FrameSet, to test them there. The test
-    // knows `BAD_VALUE`, and only it sees these positions, so they are the
-    // classical ones under either rule.
+    // takes either bad value to be outside.
     let frameset = &region.region_data().frameset;
     let mut base_pts = PointSet::zeros(npoint, Mapping::nin(frameset));
-    Mapping::transform_into(frameset, pts.clone(), false, base_pts.as_points_mut())?;
+    R::transform(frameset, pts.clone(), false, base_pts.as_points_mut())?;
     let inside = region_base_mask(region, &base_pts)?;
 
     for j in 0..pts.ncoord() {
+        // The value is chosen by its bits, since the compiler makes a branch
+        // of an `if` here, which points scattered inside and outside
+        // mispredict.
         for ((dst, &src), &inside) in out.axis_mut(j)[..npoint]
             .iter_mut()
             .zip(pts.axis(j))
             .zip(&inside)
         {
             // The test does not see a coordinate that the FrameSet drops.
-            let good = inside && !(R::CHECKS && src.is_nan());
-            *dst = if good { src } else { R::BAD };
+            let good = inside & !(R::CHECKS & src.is_nan());
+            let mask = u64::from(good).wrapping_neg();
+            *dst = f64::from_bits((src.to_bits() & mask) | (R::BAD.to_bits() & !mask));
         }
     }
     Ok(())

@@ -287,7 +287,7 @@ impl UnitNormMap {
                 for (axis, &c) in pin[..ncoord].iter().zip(&self.centre) {
                     for (m, &v) in norms.iter_mut().zip(&axis[lo..hi]) {
                         let abs_relin = (v - c).abs();
-                        *m = if R::is_bad(*m) || R::is_bad(v) {
+                        *m = if R::is_bad(*m) | R::is_bad(v) {
                             R::BAD
                         } else if abs_relin > *m {
                             abs_relin
@@ -316,12 +316,18 @@ impl UnitNormMap {
                     // zero; the NaN offset is never the largest, so with
                     // every other offset zero the norm stays 0. A NaN norm
                     // is bad, and so is the unit vector.
-                    if *m == f64::INFINITY {
-                        *m = R::BAD;
-                    } else if !R::is_bad(*m) && *m != 0.0 {
-                        let norm = *m * crate::math::sqrt(s);
-                        *m = if norm.is_nan() { R::BAD } else { norm };
-                    }
+                    let max = *m;
+                    let good = !R::is_bad(max) & (max != 0.0) & (max != f64::INFINITY);
+                    let norm = max * crate::math::sqrt_counted_if(s, good);
+                    *m = if max == 0.0 {
+                        max
+                    } else if (max == f64::INFINITY)
+                        | (R::CHECKS & ((max == BAD_VALUE) | norm.is_nan()))
+                    {
+                        R::BAD
+                    } else {
+                        norm
+                    };
                 }
 
                 // Output unit vector. A bad input makes every output bad, and
@@ -330,7 +336,7 @@ impl UnitNormMap {
                     for ((u, &v), &norm) in
                         unit[lo..hi].iter_mut().zip(&axis[lo..hi]).zip(norms.iter())
                     {
-                        *u = if R::is_bad(norm) || norm == 0.0 {
+                        *u = if (R::CHECKS & is_bad(norm)) | (norm == 0.0) {
                             R::BAD
                         } else {
                             (v - c) / norm
@@ -347,9 +353,10 @@ impl UnitNormMap {
                     // Multiply unit vector by norm and add center. A zero
                     // norm gives the center whatever the unit vector; a bad
                     // norm or unit vector gives a bad output, as does a NaN
-                    // result, which a NaN input or infinite values make.
+                    // result, which a NaN input or infinite values make and
+                    // which is already bad where NaN marks bad.
                     let r = v * norm + c;
-                    let bad = (R::CHECKS & ((norm == BAD_VALUE) | (v == BAD_VALUE))) | r.is_nan();
+                    let bad = R::CHECKS & ((norm == BAD_VALUE) | (v == BAD_VALUE) | r.is_nan());
                     *o = if norm == 0.0 {
                         c
                     } else if bad {

@@ -69,6 +69,7 @@ The NaN path is for callers whose data never holds `BAD_VALUE`, and makes no tes
 Each transform is timed with 1, 100 and 65 536 points, and with 65 536 of which half, scattered at random, are bad: a kernel that branches on a bad point mispredicts there, which good points alone do not show.
 A suspect is timed again, with the two paths' points changing places in memory, and reported only if it is slow every time.
 On a busy machine a cheap transform can still be reported by chance: it is slower only if it is reported in every run.
+`timemap_taiutc.map`, with half its points bad, is slower in some builds and not in others, since both paths branch on a bad point and where the code is placed decides how well that is predicted (`docs/issues/nan-native-mappings.md`).
 Without a set it times the whole sweep corpus on one thread; split the corpus into set files to run several at once, and time what those report once more alone.
 
 ## Checking that results did not change

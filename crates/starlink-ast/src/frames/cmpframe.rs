@@ -807,6 +807,16 @@ impl Frame for CmpFrame {
             }
             if !is_c_bad(d1_1) && !is_c_bad(d1_2) {
                 let d1 = (b1 * d1_1 + b2 * d1_2) / b;
+                if d1.is_nan() {
+                    // The distance from the NaN position this gives is NaN,
+                    // or bad to a bad one; saying so here saves working it
+                    // out.
+                    d1v[ipoint] = d1;
+                    if !point_has_c_bad(&input.point(ipoint)[..nax]) {
+                        d2v[ipoint] = d1;
+                    }
+                    continue;
+                }
                 let p4 = self.offset(point1, point2, d1)?;
                 d1v[ipoint] = d1;
                 d2v[ipoint] = self.distance(&p4, &input.point(ipoint)[..nax])?;

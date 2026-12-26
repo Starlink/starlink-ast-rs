@@ -18,7 +18,7 @@ use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{AxisKind, DynFrame, Frame, FrameRef, FrameSet, simplify_frame_via_mapping};
 use crate::mappings::helpers::{
-    Checked, Propagate, ast_equals as helper_ast_equals, is_bad, point_has_bad,
+    Checked, Propagate, ast_equals as helper_ast_equals, is_bad, is_c_bad, point_has_bad,
 };
 use crate::mappings::{DynMapping, Mapping, UnitMap, ViaSimplify};
 
@@ -958,6 +958,14 @@ impl Interval {
 // RegionGeometry implementation
 // ============================================================================
 
+/// Clear each of `inside` whose coordinate on `axis` is bad or fails `test`,
+/// which a NaN must fail.
+fn keep(inside: &mut [bool], axis: &[f64], test: impl Fn(f64) -> bool) {
+    for (inside, &p) in inside.iter_mut().zip(axis) {
+        *inside &= !is_c_bad(p) & test(p);
+    }
+}
+
 impl RegionGeometry for Interval {
     fn region_data(&self) -> &RegionData {
         &self.data
@@ -994,23 +1002,20 @@ impl RegionGeometry for Interval {
             }
         }
 
-        let axes: Vec<&[f64]> = (0..naxes).map(|ax| &pts.axis(ax)[..npoint]).collect();
-        let mut result = vec![false; npoint];
-        for (idx, inside) in result.iter_mut().enumerate() {
-            // BAD input coordinates mean the point is outside.
-            if axes.iter().any(|axis| is_bad(axis[idx])) {
-                continue;
+        // An axis at a time and with no branch that depends on a point, which
+        // points scattered inside and outside would mispredict. A bad
+        // coordinate puts the point outside: `BAD_VALUE` needs a test for
+        // that, and a NaN passes no comparison.
+        let mut result = vec![true; npoint];
+        for ax in 0..naxes {
+            let (lb, ub) = (lbnd[ax], ubnd[ax]);
+            let (inside, axis) = (&mut result[..], pts.axis(ax));
+            match (closed, lb <= ub) {
+                (true, true) => keep(inside, axis, |p| (lb <= p) & (p <= ub)),
+                (true, false) => keep(inside, axis, |p| (p <= ub) | (lb <= p)),
+                (false, true) => keep(inside, axis, |p| (lb < p) & (p < ub)),
+                (false, false) => keep(inside, axis, |p| (p < ub) | (lb < p)),
             }
-
-            *inside = (0..naxes).all(|ax| {
-                let (p, lb, ub) = (axes[ax][idx], lbnd[ax], ubnd[ax]);
-                match (closed, lb <= ub) {
-                    (true, true) => lb <= p && p <= ub,
-                    (true, false) => p <= ub || lb <= p,
-                    (false, true) => lb < p && p < ub,
-                    (false, false) => p < ub || lb < p,
-                }
-            });
         }
 
         Ok(result)

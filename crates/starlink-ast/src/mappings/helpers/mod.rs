@@ -74,7 +74,18 @@ pub(crate) fn is_c_bad(v: f64) -> bool {
 /// steps or one: what one step writes as bad, the next recognizes.
 ///
 /// Nothing converts between the two bad values, before, inside or after a
-/// kernel.
+/// kernel, and a kernel is never slower under [`Propagate`] than under
+/// [`Checked`]. Three things have made one so, where good and bad points are
+/// mixed:
+///
+/// - "if NaN, write bad", which does nothing under [`Propagate`] but costs a
+///   branch that such points mispredict: it goes behind
+///   [`BadRule::CHECKS`];
+/// - a test left out that skipped expensive arithmetic, or one made after
+///   some of the arithmetic, which delays the branch;
+/// - a branch on whether a result is good, where a select will do.
+///
+/// `ast-bench nan-paths` times the two over the corpus.
 pub(crate) trait BadRule {
     /// Whether the kernel tests each input value for bad.
     const CHECKS: bool;
