@@ -11,8 +11,7 @@ the same way; its Transform is the FrameSet's, not Plot's. This script reads
 the `Frame` and `Mapping` trait definitions and writes a forwarding method to
 the FrameSet for every trait method not in OWN_FRAME or OWN_MAPPING (and
 their Plot3D counterparts), which `plot/mod.rs` and `plot3d/mod.rs`
-implement by hand, or in INHERIT_MAPPING (INHERIT_MAPPING_3D for a Plot3D),
-which keep the trait's default body.
+implement by hand, or in INHERIT_MAPPING, which keep the trait's default body.
 
 Rerun it whenever either trait gains, loses or changes a method:
 
@@ -52,7 +51,8 @@ OWN_FRAME = {
 }
 OWN_MAPPING = {
     "transform": "self.plot_transform(pts, forward)",
-    "transform_into": "self.plot_transform_into(pts, forward, out)",
+    "transform_into": "self.plot_transform_under::<Checked>(pts, forward, out)",
+    "transform_into_nan": "self.plot_transform_under::<Propagate>(pts, forward, out)",
     "clone_box": "Box::new(self.clone())",
     "equal": "self.mapping_equal(other)",
     "simplified": "self.plot_simplified(gate)",
@@ -135,16 +135,11 @@ FEATURE_GATED = {
 INHERIT_MAPPING = {
     "tran1",
     "tran2",
-    "transform_into_nan",
     "linear_approx",
     "quad_approx",
     "tran_grid",
     "map_box",
 }
-
-# As INHERIT_MAPPING, for a Plot3D: its transform is its FrameSet's, so the
-# NaN entry is passed on to the FrameSet as the classical one is.
-INHERIT_MAPPING_3D = INHERIT_MAPPING - {"transform_into_nan"}
 
 
 def trait_body(path, header):
@@ -235,12 +230,13 @@ def forward(trait, name, generics, params, ret, where, targets, body=None, wrap_
     receiver, args = parts[0], parts[1:]
     names = [a.split(":", 1)[0].strip().removeprefix("mut ") for a in args]
     target = targets[1] if "mut" in receiver else targets[0]
+    # An argument is only passed on, so a `mut` binding the trait's default
+    # body needed is dropped.
+    args = [a.strip().removeprefix("mut ") for a in args]
     if body is not None:
         # The trait may name an argument with a leading underscore.
         call = body
-        parts = [receiver] + [
-            a.strip().lstrip("_") if a.strip().startswith("_") else a.strip() for a in args
-        ]
+        parts = [receiver] + [a.lstrip("_") for a in args]
     else:
         call = f"{trait}::{name}({', '.join([target] + names)})"
         if wrap_mut and trait == "Frame" and "mut" in receiver and "&" not in ret and "'" not in ret:
@@ -252,9 +248,7 @@ def forward(trait, name, generics, params, ret, where, targets, body=None, wrap_
                 call = f"{wrap}(|fs| {inner})"
             elif not ret:
                 call = f"let _ = {wrap}(|fs| {{\n            {inner};\n            Ok(())\n        }});"
-        # A forwarded argument is only passed on, so a `mut` binding the
-        # trait's default body needed is dropped.
-        parts = [receiver] + [a.strip().removeprefix("mut ") for a in args]
+        parts = [receiver] + args
     sig = f"fn {name}{generics}({', '.join(parts)})"
     if ret:
         sig += f" {ret}"
@@ -283,7 +277,7 @@ TARGETS = {
         ("self.plot.frameset()", "self.plot.frameset_mut()"),
         OWN_FRAME_3D,
         OWN_MAPPING_3D,
-        INHERIT_MAPPING_3D,
+        INHERIT_MAPPING,
         "// traits; do not edit. Every method a Plot3D does not implement\n"
         "// itself does what the FrameSet of its Plot part does, as a C Plot3D\n"
         "// inherits it; a Frame method that changes the FrameSet does so\n"
@@ -329,6 +323,7 @@ def generate(module):
         "use crate::error::AstResult;\n",
         "use crate::frames::*;\n",
         "use crate::mappings::*;\n",
+        "use crate::mappings::helpers::{Checked, Propagate};\n",
         "\n",
         f"impl Frame for {ty} {{\n",
     ]

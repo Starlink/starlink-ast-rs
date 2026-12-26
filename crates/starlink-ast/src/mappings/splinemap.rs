@@ -811,8 +811,9 @@ impl SplineMap {
                 self.eval_block::<R, false, N>(input[0], input[1], &mut work, &mut values);
                 for (out, values) in output.into_iter().zip(&values) {
                     for (out, &v) in out.iter_mut().zip(&values[..n]) {
-                        // Under `Propagate` a NaN is already the bad value.
-                        *out = if v.is_nan() { R::BAD } else { v };
+                        // A coefficient can be BAD_VALUE under either rule,
+                        // and so can a value worked out from one.
+                        *out = R::stored(v);
                     }
                 }
             } else {

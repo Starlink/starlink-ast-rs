@@ -291,6 +291,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   Results are the same, except that a number that arithmetic makes exactly `-f64::MAX`, the value of `BAD_VALUE`, can stay a number where it was made NaN; this applies to the other classes below too.
 - `starlink-ast`: transforming points through a Region no longer copies them twice on the way, so `transform_into` is up to 20% faster for a simple shape, and `transform_into_nan`, which now writes NaN as it goes, a little more.
 - `starlink-ast`: `transform_into_nan` of a LutMap, UnitNormMap, XphMap, DssMap, RateMap, SwitchMap and SelectorMap writes NaN as it goes, which makes it up to 35% faster, and a SwitchMap transforms large numbers of points in about half the time through either method.
+- `starlink-ast`: `Mapping::transform_into_nan` is the method to call for data that never holds `BAD_VALUE`, and is documented as such: no Mapping converts between NaN and `BAD_VALUE` in it any more, apart from an IntraMap whose function has no NaN path of its own.
+  The iterative inverses of PolyMap and ChebyMap copied and converted their input and output, and a Plot converted its output.
 
 ### Removed
 

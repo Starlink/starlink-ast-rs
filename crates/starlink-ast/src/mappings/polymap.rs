@@ -797,10 +797,13 @@ impl PolyMap {
     /// and solves the Jacobian equation for each point not yet converged
     /// in [`newton_step`]. Each result C gets from `astTransform` has its NaN
     /// values replaced by bad ones, as `astTransform` does, and so does the
-    /// final one.
+    /// final one, under [`Checked`].
+    ///
+    /// Under [`Propagate`] a bad target, a guess that cannot be transformed and
+    /// a point that cannot be solved are NaN throughout, so nothing is replaced.
     ///
     /// `target` holds the outputs whose inputs are stored in `result`.
-    fn newton_raphson_inverse(
+    fn newton_raphson_inverse<R: BadRule>(
         &self,
         target: Points<'_>,
         result: &mut PointsMut<'_>,
@@ -817,12 +820,15 @@ impl PolyMap {
         if self.lintrunc.borrow().is_none() {
             *self.lintrunc.borrow_mut() = Some(self.linear_guess()?);
         }
-        self.lintrunc
-            .borrow()
-            .as_ref()
-            .expect("built above")
-            .transform_into(target.clone(), false, result.reborrow())?;
-        super::nan_to_bad(self, self.inverted, npoint, result);
+        R::transform(
+            self.lintrunc.borrow().as_deref().expect("built above"),
+            target.clone(),
+            false,
+            result.reborrow(),
+        )?;
+        if R::CHECKS {
+            super::nan_to_bad(self, self.inverted, npoint, result);
+        }
 
         let maxiter = self.niter_inverse();
         let maxerr = self.tol_inverse() * self.tol_inverse();
@@ -841,15 +847,15 @@ impl PolyMap {
                 &newton.tables(),
                 &result.as_points(),
                 &mut values,
-                BAD_VALUE,
+                R::BAD,
             );
             for ic in 0..ncoord {
                 let t = target.axis(ic);
                 for (w, &t) in values.axis_mut(ic).iter_mut().zip(t) {
-                    *w = if t != BAD_VALUE && *w != BAD_VALUE {
-                        t - *w
+                    *w = if R::CHECKS && ((t == BAD_VALUE) | (*w == BAD_VALUE)) {
+                        R::BAD
                     } else {
-                        BAD_VALUE
+                        t - *w
                     };
                 }
             }
@@ -860,13 +866,15 @@ impl PolyMap {
             let (offsets, slopes) = values.axis_slices().split_at(ncoord);
             let guesses = result.axis_list_mut();
             nconv += match ncoord {
-                1 => newton_step(1, slopes, offsets, guesses, maxerr, flags),
-                2 => newton_step(2, slopes, offsets, guesses, maxerr, flags),
-                3 => newton_step(3, slopes, offsets, guesses, maxerr, flags),
-                n => newton_step(n, slopes, offsets, guesses, maxerr, flags),
+                1 => newton_step::<R>(1, slopes, offsets, guesses, maxerr, flags),
+                2 => newton_step::<R>(2, slopes, offsets, guesses, maxerr, flags),
+                3 => newton_step::<R>(3, slopes, offsets, guesses, maxerr, flags),
+                n => newton_step::<R>(n, slopes, offsets, guesses, maxerr, flags),
             };
         }
-        super::nan_to_bad(self, self.inverted, npoint, result);
+        if R::CHECKS {
+            super::nan_to_bad(self, self.inverted, npoint, result);
+        }
         Ok(())
     }
 
@@ -1830,7 +1838,7 @@ pub(crate) fn clear<T: Copy + Default>(space: &mut Vec<T>, len: usize) -> &mut [
 /// Jacobian, or a bad value in it or in the offset, makes the point bad. A
 /// point has converged when `|dx|^2 <= maxerr |x|^2`.
 #[inline(always)]
-fn newton_step(
+fn newton_step<R: BadRule>(
     n: usize,
     slopes: &[&[f64]],
     offsets: &[&[f64]],
@@ -1852,15 +1860,15 @@ fn newton_step(
         let mut good = true;
         for (m, slope) in mat.iter_mut().zip(slopes) {
             *m = slope[ip];
-            good &= *m != BAD_VALUE;
+            good &= !R::is_bad(*m);
         }
         for (v, offset) in vec.iter_mut().zip(offsets) {
             *v = offset[ip];
-            good &= *v != BAD_VALUE;
+            good &= !R::is_bad(*v);
         }
         if !(good && mtr_solve_vec(n, mat, vec)) {
             for guess in &mut *guesses {
-                guess[ip] = BAD_VALUE;
+                guess[ip] = R::BAD;
             }
             *flag = true;
             resolved += 1;
@@ -2076,21 +2084,11 @@ impl PolyMap {
             // The iterative inverse takes priority over any supplied inverse
             // coefficients (polymap.c:6092), which are typically only an
             // approximation of the true inverse (the FITS-SIP convention).
-            // It recognizes only BAD_VALUE.
-            let mut bad_in = None;
-            let target = if R::CHECKS {
-                pts.clone()
-            } else {
-                let bad_in = bad_in.insert(PointSet::from_points(&pts));
-                R::to_bad_value(bad_in);
-                bad_in.as_points()
-            };
             let mut space = InverseSpace::default();
             for batch in inverse_batches(pts.npoint()) {
                 let mut result = out.points_mut(batch.clone());
-                self.newton_raphson_inverse(target.points(batch), &mut result, &mut space)?;
+                self.newton_raphson_inverse::<R>(pts.points(batch), &mut result, &mut space)?;
             }
-            R::from_bad_value(self, forward, pts.npoint(), &mut out);
         } else if let Some(tables) = self.term_tables(false) {
             poly_transform(self, false, &tables, &pts, &mut out, R::BAD);
         } else {

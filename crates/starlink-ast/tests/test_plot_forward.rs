@@ -751,6 +751,17 @@ fn plot_own() -> Vec<Own<Plot>> {
             },
         },
         Own {
+            name: "Mapping::transform_into_nan",
+            reason: "as transform",
+            check: |p: &mut Plot| {
+                let input = graphics(p);
+                let mut out = PointSet::zeros(input.npoint(), Mapping::nout(p));
+                Mapping::transform_into_nan(p, input.as_points(), true, out.as_points_mut())
+                    .unwrap();
+                assert_eq!(d(out), d(Mapping::transform(p, &input, true).unwrap()));
+            },
+        },
+        Own {
             name: "Mapping::clone_box",
             reason: "a copy of a Plot is a Plot",
             check: |p: &mut Plot| assert!(Mapping::equal(&*Mapping::clone_box(p), p)),
@@ -801,7 +812,7 @@ fn plot3d_own() -> Vec<Own<Plot3D>> {
         },
         Own {
             name: "Mapping::transform_into_nan",
-            reason: "as its FrameSet does, where a Plot keeps the trait's default",
+            reason: "as its FrameSet does, where a Plot normalises and clips",
             check: |p: &mut Plot3D| {
                 let input = PointSet::from_rows([[0.0, 0.0, 0.0], [0.1, f64::NAN, 0.3]]);
                 let bits = |m: &dyn Mapping| {

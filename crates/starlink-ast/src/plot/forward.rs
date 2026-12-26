@@ -11,6 +11,7 @@ use super::Plot;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::AstResult;
 use crate::frames::*;
+use crate::mappings::helpers::{Checked, Propagate};
 use crate::mappings::*;
 
 impl Frame for Plot {
@@ -637,7 +638,15 @@ impl Mapping for Plot {
         self.plot_transform(pts, forward)
     }
     fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
-        self.plot_transform_into(pts, forward, out)
+        self.plot_transform_under::<Checked>(pts, forward, out)
+    }
+    fn transform_into_nan(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        self.plot_transform_under::<Propagate>(pts, forward, out)
     }
     fn simplified(&self, gate: ViaSimplify) -> AstResult<(DynMapping, bool)> {
         self.plot_simplified(gate)

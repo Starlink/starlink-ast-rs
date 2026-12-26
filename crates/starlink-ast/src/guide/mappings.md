@@ -168,6 +168,9 @@ assert_eq!(y, [10.0, BAD_VALUE]);
 
 A coordinate given as `f64::NAN` is also taken as missing, though the result always uses `BAD_VALUE`.
 
+A program whose data never holds `BAD_VALUE`, because nothing is missing or because NaN marks what is, should call [`transform_into_nan`](crate::mappings::Mapping::transform_into_nan) instead.
+It gives the same results with NaN for a missing value, converts nothing on the way, and leaves out most of the tests for one, so it is as fast or faster.
+
 Note how the presence of the `BAD_VALUE` value in one input dimension does not necessarily result in the loss of information for all output dimensions.
 Sometimes, such loss will be unavoidable, but in general an attempt is made to preserve information as far as possible.
 The exact behavior will depend on the Mapping involved.

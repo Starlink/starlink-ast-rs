@@ -8,7 +8,7 @@ pub(crate) mod poly_tran;
 pub mod scale_poly_inputs;
 
 use crate::constants::BAD_VALUE;
-use crate::coords::{PointSet, Points, PointsMut};
+use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, PermMap};
 
@@ -72,6 +72,9 @@ pub(crate) fn is_c_bad(v: f64) -> bool {
 /// or whose arithmetic would not carry NaN to every output, tests under both
 /// rules with [`BadRule::is_bad`], and writes [`BadRule::BAD`] in several
 /// steps or one: what one step writes as bad, the next recognizes.
+///
+/// Nothing converts between the two bad values, before, inside or after a
+/// kernel.
 pub(crate) trait BadRule {
     /// Whether the kernel tests each input value for bad.
     const CHECKS: bool;
@@ -97,21 +100,6 @@ pub(crate) trait BadRule {
         forward: bool,
         out: PointsMut<'_>,
     ) -> AstResult<()>;
-
-    /// Ready `pts` for a kernel that recognizes only `BAD_VALUE`, such as an
-    /// iterative inverse: under [`Propagate`] its NaN values become
-    /// `BAD_VALUE`.
-    fn to_bad_value(pts: &mut PointSet);
-
-    /// Undo [`BadRule::to_bad_value`] on what that kernel wrote for `npoint`
-    /// points of `map` in direction `forward`: under [`Propagate`] its
-    /// `BAD_VALUE`s become NaN.
-    fn from_bad_value<M: Mapping + ?Sized>(
-        map: &M,
-        forward: bool,
-        npoint: usize,
-        out: &mut PointsMut<'_>,
-    );
 }
 
 /// The rule of [`Mapping::transform_into`]; see [`BadRule`].
@@ -138,18 +126,6 @@ impl BadRule for Checked {
     ) -> AstResult<()> {
         map.transform_into(pts, forward, out)
     }
-
-    #[inline]
-    fn to_bad_value(_pts: &mut PointSet) {}
-
-    #[inline]
-    fn from_bad_value<M: Mapping + ?Sized>(
-        _map: &M,
-        _forward: bool,
-        _npoint: usize,
-        _out: &mut PointsMut<'_>,
-    ) {
-    }
 }
 
 impl BadRule for Propagate {
@@ -169,25 +145,6 @@ impl BadRule for Propagate {
         out: PointsMut<'_>,
     ) -> AstResult<()> {
         map.transform_into_nan(pts, forward, out)
-    }
-
-    fn to_bad_value(pts: &mut PointSet) {
-        for j in 0..pts.ncoord() {
-            for v in pts.axis_mut(j) {
-                if v.is_nan() {
-                    *v = BAD_VALUE;
-                }
-            }
-        }
-    }
-
-    fn from_bad_value<M: Mapping + ?Sized>(
-        map: &M,
-        forward: bool,
-        npoint: usize,
-        out: &mut PointsMut<'_>,
-    ) {
-        crate::mappings::bad_to_nan(map, forward, npoint, out);
     }
 }
 
