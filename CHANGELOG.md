@@ -256,6 +256,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: transforming points through a Region no longer copies them twice on the way, so `transform_into` is up to 20% faster for a simple shape, and `transform_into_nan`, which now writes NaN as it goes, a little more.
 - `starlink-ast`: `transform_into_nan` of a LutMap, UnitNormMap, XphMap, DssMap, SplineMap, RateMap, SwitchMap and SelectorMap writes NaN as it goes, which makes it up to 35% faster, and a SwitchMap transforms large numbers of points in about half the time through either method.
 - `starlink-ast`: a MathMap transforms points without copying its input, which makes it about 10% faster for a single point, and its `transform_into_nan` writes NaN as it goes, which makes that about 20% faster for a single point and 10% for many.
+- `starlink-ast`: `Mapping::transform_into_nan` is the method to call for data that never holds `BAD_VALUE`, and is documented as such: no Mapping converts between NaN and `BAD_VALUE` in it any more, apart from an IntraMap whose function has no NaN path of its own.
+  The iterative inverses of PolyMap, ChebyMap and SplineMap copied and converted their input and output, and a Plot converted its output.
 
 ### Removed
 

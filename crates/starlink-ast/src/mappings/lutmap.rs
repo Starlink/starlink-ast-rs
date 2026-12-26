@@ -522,7 +522,7 @@ impl LutMap {
             i1
         };
         // A NaN that the arithmetic below makes from an infinity is bad.
-        let nan_to_bad = |v: f64| if v.is_nan() { R::BAD } else { v };
+        let or_bad = |v: f64| if v.is_nan() { R::BAD } else { v };
         let one = |y: f64, i1: isize| -> f64 {
             if i1 == isize::MIN {
                 return R::BAD;
@@ -562,7 +562,7 @@ impl LutMap {
                 // table.
                 let Some(lut_lo) = lut_lo else {
                     return if lut[i2] == y {
-                        nan_to_bad(self.start + self.inc * table_index(i2) as f64)
+                        or_bad(self.start + self.inc * table_index(i2) as f64)
                     } else {
                         R::BAD
                     };
@@ -573,13 +573,13 @@ impl LutMap {
                     return R::BAD;
                 }
                 let nearest = if d1.abs() < d2.abs() { i1 as usize } else { i2 };
-                return nan_to_bad(self.start + self.inc * table_index(nearest) as f64);
+                return or_bad(self.start + self.inc * table_index(nearest) as f64);
             }
 
             // Linear: interpolate within the bracketing pair, or extrapolate
             // from the first or last pair when `y` lies outside the table.
             let i1 = i1.clamp(0, nlutm1 as isize - 1) as usize;
-            nan_to_bad(
+            or_bad(
                 self.start
                     + self.inc * (table_index(i1) as f64 + (y - lut[i1]) / (lut[i1 + 1] - lut[i1])),
             )

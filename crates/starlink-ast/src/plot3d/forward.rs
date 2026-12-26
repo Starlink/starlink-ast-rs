@@ -14,6 +14,7 @@ use super::Plot3D;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::AstResult;
 use crate::frames::*;
+use crate::mappings::helpers::{Checked, Propagate};
 use crate::mappings::*;
 
 impl Frame for Plot3D {

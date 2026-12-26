@@ -1146,6 +1146,68 @@ fn every_unitnormmap_gives_the_same_bits_on_both_entries() {
     }
 }
 
+/// The iterative inverses, whose guesses, offsets and Jacobians are all worked
+/// out under the bad-value rule of the entry that was called.
+#[test]
+fn every_iterative_inverse_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::SplineMap;
+    for name in [
+        "neg_chebymap_iterinverse_2d",
+        "neg_chebymap_iterinverse_3d",
+        "neg_polymap_iterinverse_3d",
+    ] {
+        let path = format!(
+            "{}/tests/fixtures/simplify/{name}.map",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let map = from_native_string(&std::fs::read_to_string(path).unwrap())
+            .unwrap()
+            .into_mapping()
+            .unwrap();
+        let base = vec![0.25; map.nin()];
+        let there = map
+            .transform(&PointSet::from_rows([base.clone()]), true)
+            .unwrap()
+            .point(0)
+            .to_vec();
+        for base in [base, there] {
+            let rows = positions(&base, &telling_values(&[0.5, 1.0e6]));
+            assert_both_entries_agree(map.as_ref(), &rows, name);
+        }
+    }
+    // A coefficient that is bad makes bad the positions that use it.
+    let knots = vec![0.0, 0.0, 1.0, 1.0];
+    for cu in with_each_argument_bad(&[0.0, 1.0, 0.0, 1.0]) {
+        for out_unit in [false, true] {
+            let what = format!("SplineMap {cu:?} out_unit={out_unit}");
+            let cv = vec![0.0, 0.1, 1.0, 1.1];
+            let mut map =
+                SplineMap::new(2, 2, 2, 2, knots.clone(), knots.clone(), cu.clone(), cv).unwrap();
+            map.set_out_unit(out_unit);
+            let rows = positions(&[0.5, 0.25], &telling_values(&[0.75, 2.0]));
+            assert_both_entries_agree(&map, &rows, &what);
+        }
+    }
+}
+
+/// A Plot, which normalizes what its FrameSet gives and makes bad the
+/// positions its clip region leaves out.
+#[test]
+fn a_clipped_plot_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::plot::{Draw, Plot};
+    let frame = BasicFrameBuilder::new(2).build().unwrap();
+    let mut plot = Plot::new(&frame, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 10.0, 10.0]).unwrap();
+    let rows = positions(&[0.5, 0.5], &telling_values(&[0.05, 0.95]));
+    assert_both_entries_agree(&plot, &rows, "Plot");
+    plot.set_clip_region(FrameRef::Current, &[2.0, 2.0], &[8.0, 8.0])
+        .unwrap();
+    for clip_op in [false, true] {
+        plot.set_clip_op(clip_op);
+        let what = format!("clipped Plot clip_op={clip_op}");
+        assert_both_entries_agree(&plot, &rows, &what);
+    }
+}
+
 /// A MathMap of several outputs and an intermediate result, whose expressions
 /// pass a bad value on, test for one, replace one and make one, one of them
 /// from finite values by arithmetic.
