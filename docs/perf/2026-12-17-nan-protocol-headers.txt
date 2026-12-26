@@ -1,0 +1,12 @@
+# FITS headers read through a FitsChan, in the shapes the image and cube
+# viewers load, for timing the NaN protocol against the plain transform
+# (docs/issues/bad-value-and-nan-cost.md, "Decision").
+# Each line: <oracle> <relpath> # reason, as crates/ast-bench/sets/*.txt.
+headers wcsconv/inputs/tan-cdmatrix.head # plain TAN image with a CD matrix
+headers wcsconv/inputs/sin-plain.head # SIN image, radio interferometry
+headers wcsconv/inputs/sip2.head # TAN-SIP image, optical distortion
+headers wcsconv/inputs/tnx-cheb.head # IRAF TNX Chebyshev distortion
+headers wcsconv/inputs/zpn.head # ZPN wide-field image
+headers wcsconv/inputs/hpx-wholesky.head # HEALPix all-sky map
+headers wcsconv/inputs/sip-3d.head # spectral cube with a TAN-SIP sky
+headers wcsconv/inputs/vopt-wav.head # spectral axis, optical velocity to wavelength

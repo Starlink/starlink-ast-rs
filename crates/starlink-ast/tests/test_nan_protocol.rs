@@ -14,8 +14,9 @@
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
+use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet};
 use starlink_ast::from_native_string;
-use starlink_ast::mappings::Mapping;
+use starlink_ast::mappings::{Mapping, UnitMap};
 
 fn load_lsst() -> Box<dyn Mapping> {
     let text = std::fs::read_to_string(concat!(
@@ -430,5 +431,85 @@ fn nan_protocol_carries_a_bad_output_of_a_mapping_without_its_own_nan_path() {
             via_nan.point(i).to_vec(),
             "point {i}"
         );
+    }
+}
+
+/// Each Mapping class with more than one input that writes its own NaN kernel
+/// treats a point with some coordinates bad the same way on both entries:
+/// every point with one coordinate bad, in turn, gives the same bits through
+/// `transform` and `transform_nan_protocol`. The good values include zeros, so
+/// a kernel that skips arithmetic for a zero coordinate is exercised too.
+#[test]
+fn a_point_with_one_coordinate_bad_gives_the_same_bits_on_both_entries() {
+    use ndarray::Array2;
+    use starlink_ast::frames::{SkyFrame, SkySystem};
+    use starlink_ast::mappings::{MatrixMap, NormMap, PcdMap, PermMap, SphMap, WinMap, ZoomMap};
+    let matrix = Array2::from_shape_vec((2, 2), vec![1.5, 0.2, -0.3, 1.1]).unwrap();
+    let maps: Vec<Box<dyn Mapping>> = vec![
+        Box::new(SphMap::new()),
+        Box::new(PcdMap::new(1e-3, [0.5, -0.5])),
+        Box::new(MatrixMap::new(matrix).unwrap()),
+        Box::new(WinMap::new(&[1.0, -2.0], &[2.0, 3.0]).unwrap()),
+        Box::new(ZoomMap::new(2, 2.0).unwrap()),
+        Box::new(PermMap::new(&[2, 1], &[2, 1], &[]).unwrap()),
+        Box::new(NormMap::new(Box::new(SkyFrame::new(SkySystem::Icrs)))),
+    ];
+    for map in &maps {
+        for forward in [true, false] {
+            let n = if forward { map.nin() } else { map.nout() };
+            let mut rows = Vec::new();
+            for good in [[1.0, 2.0, 0.3], [0.0, 1.0, 0.0]] {
+                rows.push(good[..n].to_vec());
+                for k in 0..n {
+                    let mut row = good[..n].to_vec();
+                    row[k] = BAD_VALUE;
+                    rows.push(row);
+                }
+            }
+            let pts = PointSet::from_rows(rows);
+            let plain = map.transform(&pts, forward).unwrap();
+            let via_nan = map.transform_nan_protocol(&pts, forward).unwrap();
+            for i in 0..pts.npoint() {
+                let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert_eq!(
+                    bits(&plain.point(i)),
+                    bits(&via_nan.point(i)),
+                    "{map:?} forward={forward} input {:?}: transform {:?}, NaN protocol {:?}",
+                    pts.point(i),
+                    plain.point(i),
+                    via_nan.point(i)
+                );
+            }
+        }
+    }
+}
+
+/// A FrameSet passes the NaN call to the Mapping between its Frames rather
+/// than running that Mapping's `transform_into` and converting what it
+/// writes. A UnitMap's NaN kernel copies its input, so a NaN with bits of its
+/// own comes out with them, where a converted `BAD_VALUE` is `f64::NAN`.
+#[test]
+fn a_frameset_passes_the_nan_call_to_its_mapping() {
+    let marked = f64::from_bits(f64::NAN.to_bits() | 0x2a);
+    let frame = || Box::new(BasicFrameBuilder::new(2).build().unwrap());
+    let mut frameset = FrameSet::new(frame());
+    frameset
+        .add_frame(FrameRef::Base, Box::new(UnitMap::new(2).unwrap()), frame())
+        .unwrap();
+    let pts = PointSet::from_rows([[marked, 1.0], [2.0, marked]]);
+    for forward in [true, false] {
+        let mut out = PointSet::zeros(2, 2);
+        frameset
+            .transform_into_nan(pts.as_points(), forward, out.as_points_mut())
+            .unwrap();
+        for i in 0..2 {
+            for (got, given) in out.point(i).iter().zip(pts.point(i).iter()) {
+                assert_eq!(
+                    got.to_bits(),
+                    given.to_bits(),
+                    "forward={forward} point {i}"
+                );
+            }
+        }
     }
 }

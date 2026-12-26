@@ -552,16 +552,20 @@ pub trait Mapping: AsAny + AsDynMapping + Send + fmt::Debug {
     /// - The output is allowed to contain `f64::NAN` for bad points; the
     ///   top-level entry converts NaN → `BAD_VALUE` once at the bottom.
     ///
+    /// It checks its arguments as [`Mapping::transform_into`] does and fails
+    /// with the same errors.
+    ///
     /// The default implementation runs [`Mapping::transform_into`], whose
     /// `is_bad` checks treat a NaN input as bad, and turns the `BAD_VALUE` it
     /// writes into NaN, so that a later stage of the pipeline, which may not
     /// check, cannot take it for a number. Classes that opt in to the
     /// protocol override this method to drop the per-point checks.
     ///
-    /// Compositional mappings (`CmpMap`, `FrameSet`-as-Mapping, etc.) should
-    /// override this to recursively call `transform_into_nan` on their
-    /// sub-mappings — that's where the bulk of the saving is, since a chain
-    /// of seven NaN-aware stages avoids seven separate per-point BAD scans.
+    /// [`CmpMap`], [`TranMap`] and [`FrameSet`](crate::frames::FrameSet)
+    /// override this to call `transform_into_nan` on the Mappings they hold,
+    /// so a chain of Mappings that all override it carries NaN from end to
+    /// end and converts no value. A Mapping in the chain that inherits the
+    /// default makes its own checks, and one pass over its own output.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
@@ -1580,8 +1584,11 @@ pub(crate) fn nan_to_bad<M: Mapping + ?Sized>(
 }
 
 /// [`validate_transform`] with the output's type known, so its checks
-/// inline into each class's `transform_into`.
-#[inline]
+/// inline into each class's transform kernels. Left to choose, the compiler
+/// calls this function from a class that has more than one kernel, which costs
+/// a single-point transform 1 to 2 ns, so inlining is forced, and the errors
+/// are made out of line to keep what is inlined small.
+#[inline(always)]
 pub(crate) fn validate_transform_into<M: Mapping + ?Sized, O: PointShape + ?Sized>(
     map: &M,
     pts: &impl PointShape,
@@ -1595,42 +1602,60 @@ pub(crate) fn validate_transform_into<M: Mapping + ?Sized, O: PointShape + ?Size
         (map.nout(), map.nin())
     };
     if pts.ncoord() != nin {
-        return Err(AstError::new(
-            ErrorCode::Ncpin,
-            format!(
-                "astTransform: bad number of coordinate values ({}) in the input; \
-                 the Mapping requires {nin} for each point",
-                pts.ncoord()
-            ),
-        ));
+        return Err(input_axes_error(pts.ncoord(), nin));
     }
     if let Some(out) = out {
         if out.npoint() < pts.npoint() {
-            return Err(AstError::new(
-                ErrorCode::Nopts,
-                format!(
-                    "astTransform: too few points ({}) in the output; {} are needed",
-                    out.npoint(),
-                    pts.npoint()
-                ),
-            ));
+            return Err(output_points_error(out.npoint(), pts.npoint()));
         }
         if out.ncoord() < nout {
-            return Err(AstError::new(
-                ErrorCode::Nocts,
-                format!(
-                    "astTransform: too few coordinate values per point ({}) in the \
-                     output; {nout} are needed",
-                    out.ncoord()
-                ),
-            ));
+            return Err(output_axes_error(out.ncoord(), nout));
         }
     }
     Ok(())
 }
 
+/// The error for an input of `ncoord` axes to a transform that takes `nin`.
+#[cold]
+#[inline(never)]
+fn input_axes_error(ncoord: usize, nin: usize) -> AstError {
+    AstError::new(
+        ErrorCode::Ncpin,
+        format!(
+            "astTransform: bad number of coordinate values ({ncoord}) in the input; \
+             the Mapping requires {nin} for each point"
+        ),
+    )
+}
+
+/// The error for an output with room for `have` points where `needed` are
+/// transformed.
+#[cold]
+#[inline(never)]
+fn output_points_error(have: usize, needed: usize) -> AstError {
+    AstError::new(
+        ErrorCode::Nopts,
+        format!("astTransform: too few points ({have}) in the output; {needed} are needed"),
+    )
+}
+
+/// The error for an output of `ncoord` axes from a transform that gives
+/// `nout`.
+#[cold]
+#[inline(never)]
+fn output_axes_error(ncoord: usize, nout: usize) -> AstError {
+    AstError::new(
+        ErrorCode::Nocts,
+        format!(
+            "astTransform: too few coordinate values per point ({ncoord}) in the \
+             output; {nout} are needed"
+        ),
+    )
+}
+
 /// An `AST__TRNND` error when `map` does not define the requested direction,
 /// as C's base `Transform` reports (mapping.c).
+#[inline(always)]
 pub(crate) fn require_direction<M: Mapping + ?Sized>(
     map: &M,
     forward: bool,
@@ -1642,13 +1667,20 @@ pub(crate) fn require_direction<M: Mapping + ?Sized>(
         map.has_inverse()
     };
     if !defined {
-        let dir = if forward { "forward" } else { "inverse" };
-        return Err(AstError::new(
-            ErrorCode::Trnnd,
-            format!("{method}: the {dir} coordinate transformation is not defined"),
-        ));
+        return Err(undefined_direction_error(forward, method));
     }
     Ok(())
+}
+
+/// The error for a transform in a direction its Mapping does not define.
+#[cold]
+#[inline(never)]
+fn undefined_direction_error(forward: bool, method: &str) -> AstError {
+    let dir = if forward { "forward" } else { "inverse" };
+    AstError::new(
+        ErrorCode::Trnnd,
+        format!("{method}: the {dir} coordinate transformation is not defined"),
+    )
 }
 
 /// Shared argument validation for [`Mapping::tran1`] and [`Mapping::tran2`].

@@ -5,9 +5,9 @@
 //!
 //! See [`NormMap`].
 
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use std::fmt;
 
-use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{BasicFrame, DynFrame, Frame};
@@ -114,6 +114,40 @@ impl Clone for NormMap {
     }
 }
 
+impl NormMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let naxes = self.naxes();
+
+        let pin = pts.axis_slices();
+        let pout = out.axis_list_mut();
+        let mut point = vec![0.0; naxes];
+        for ipoint in 0..pts.npoint() {
+            // C normalizes every point, bad values included, and leaves each
+            // Frame's Norm to decide what a bad value means (normmap.c
+            // Transform): a SkyFrame still wraps the longitude of a point
+            // whose latitude is bad. Both directions normalize.
+            for (v, axis) in point.iter_mut().zip(pin) {
+                *v = axis[ipoint];
+            }
+            self.frame.norm(&mut point)?;
+            for (axis, &v) in pout.iter_mut().zip(&point) {
+                axis[ipoint] = if R::CHECKS && v.is_nan() { R::BAD } else { v };
+            }
+        }
+
+        Ok(())
+    }
+}
+
 impl Mapping for NormMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -150,59 +184,17 @@ impl Mapping for NormMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let _ = forward;
-        let naxes = self.naxes();
-
-        let pin = pts.axis_slices();
-        let pout = out.axis_list_mut();
-        let mut point = vec![0.0; naxes];
-        for ipoint in 0..pts.npoint() {
-            // C normalizes every point, bad values included, and leaves each
-            // Frame's Norm to decide what a bad value means (normmap.c
-            // Transform): a SkyFrame still wraps the longitude of a point
-            // whose latitude is bad. Both directions normalize.
-            for (v, axis) in point.iter_mut().zip(pin) {
-                *v = axis[ipoint];
-            }
-            self.frame.norm(&mut point)?;
-            for (axis, &v) in pout.iter_mut().zip(&point) {
-                axis[ipoint] = if v.is_nan() { BAD_VALUE } else { v };
-            }
-        }
-
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad fast path, the same as `transform_into`: every
-    /// `Frame::norm` treats a NaN coordinate as it treats a bad one.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let _ = forward;
-        let naxes = self.naxes();
-        let pin = pts.axis_slices();
-        let pout = out.axis_list_mut();
-        let mut point = vec![0.0; naxes];
-        for ipoint in 0..pts.npoint() {
-            for (v, axis) in point.iter_mut().zip(pin) {
-                *v = axis[ipoint];
-            }
-            self.frame.norm(&mut point)?;
-            for (axis, &v) in pout.iter_mut().zip(&point) {
-                axis[ipoint] = v;
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(
