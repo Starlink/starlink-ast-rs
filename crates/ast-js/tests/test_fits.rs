@@ -8,8 +8,8 @@ use std::path::Path;
 
 use ast_js::Fault;
 use ast_js::fits::{
-    cards, column_names, column_type, new_fitschan, new_table, put_card_array, read,
-    tables_from_keymap, tables_to_keymap, write,
+    cards, column_data, column_from_strings, column_names, column_strings, column_type,
+    new_fitschan, new_table, put_card_array, read, tables_from_keymap, tables_to_keymap, write,
 };
 use ast_js::objects::{self, Wrapped};
 use starlink_ast::error::ErrorCode;
@@ -43,7 +43,7 @@ fn read_frameset(chan: &mut FitsChan) -> FrameSet {
 }
 
 fn native(frameset: &FrameSet) -> String {
-    objects::to_native(&objects::frame_to_any(frameset).unwrap(), true, 0).unwrap()
+    objects::to_native(&objects::frame_to_any(frameset).unwrap(), None, None).unwrap()
 }
 
 /// The FITS-WCS cards `frameset` is written as.
@@ -331,4 +331,56 @@ fn new_table_takes_its_header_from_a_fitschan() {
     .unwrap();
     let table = new_table(Some(&mut header)).unwrap();
     assert_eq!(column_names(&table), ["COORDS"]);
+}
+
+#[test]
+fn strings_cross_as_a_column_padded_with_nulls() {
+    let strings: Vec<String> = ["hello", "to", "wörld", ""].map(str::to_string).to_vec();
+    let data = column_from_strings(&strings).unwrap();
+    let ColumnData::String { len, values } = &data else {
+        panic!("a string column, got {data:?}");
+    };
+    assert_eq!(*len, "wörld".len());
+    assert_eq!(values[1], b"to\0\0\0\0");
+    assert_eq!(column_strings(values), strings);
+
+    let mut table = new_table(None).unwrap();
+    table.add_column("s", AstType::String, &[], "").unwrap();
+    table.put_column_data("s", &data).unwrap();
+    let ColumnData::String { values, .. } = column_data(&table, "s").unwrap() else {
+        panic!("a string column");
+    };
+    assert_eq!(column_strings(&values), strings);
+}
+
+#[test]
+fn a_string_holding_a_null_is_a_range_fault() {
+    let strings: Vec<String> = ["one", "t\0wo"].map(str::to_string).to_vec();
+    match column_from_strings(&strings) {
+        Err(Fault::Range(message)) => assert!(message.contains("element 2 of data"), "{message}"),
+        other => panic!("a Range fault, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_null_float_reads_as_nan() {
+    let mut table = new_table(None).unwrap();
+    table.add_column("d", AstType::Double, &[], "").unwrap();
+    table.add_column("f", AstType::Float, &[], "").unwrap();
+    table
+        .put_column_data("d", &ColumnData::Double(vec![1.0, f64::NAN]))
+        .unwrap();
+    table
+        .put_column_data("f", &ColumnData::Float(vec![f32::NAN, 2.0]))
+        .unwrap();
+    let ColumnData::Double(d) = column_data(&table, "d").unwrap() else {
+        panic!("a double column");
+    };
+    assert_eq!(d[0], 1.0);
+    assert!(d[1].is_nan());
+    let ColumnData::Float(f) = column_data(&table, "f").unwrap() else {
+        panic!("a float column");
+    };
+    assert!(f[0].is_nan());
+    assert_eq!(f[1], 2.0);
 }

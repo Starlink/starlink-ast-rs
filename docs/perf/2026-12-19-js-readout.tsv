@@ -1,0 +1,4 @@
+# tree: ba3092ce; js/bench/readout.mjs: tranPoint with out, then formatPoint, through a FrameSet read from crates/starlink-ast/tests/fixtures/wcsconv/inputs/tan-cdmatrix.head
+# 100000 calls to warm up, then 1000000 timed; the pixel moves on every call
+date	machine	node	iterations	ns_per_readout
+2026-12-19	Apple M1 Ultra; Darwin 27.3.0	v26.15.1	1000000	5001.2
