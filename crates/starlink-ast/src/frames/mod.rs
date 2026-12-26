@@ -276,7 +276,7 @@ pub(crate) fn simplify_frame_via_mapping(m: &dyn Mapping) -> AstResult<Option<Dy
         return Ok(None);
     }
     // Every class that implements `Frame` has an `AnyObject` variant, and
-    // `any_object_from_mapping_covers_as_mapping` keeps that true, so a `None`
+    // `the_class_lookups_name_every_object_the_fixtures_dump` keeps that true, so a `None`
     // here is a Mapping-valued result rather than a missing case.
     Ok(AnyObject::from_mapping(simplified.as_ref()).and_then(|o| o.into_frame()))
 }

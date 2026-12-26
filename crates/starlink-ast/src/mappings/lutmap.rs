@@ -675,6 +675,26 @@ fn get_monotonic(lut: &[f64]) -> (i8, Option<InverseTable>) {
 }
 
 impl Mapping for LutMap {
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::lutmap_set(self, setting)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::mapping_classes::lutmap_get(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::mapping_classes::lutmap_test(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::lutmap_clear(self, name)
+    }
+
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
     }

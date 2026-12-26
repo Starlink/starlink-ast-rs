@@ -24,6 +24,8 @@ mod test_channel;
 mod test_channel_dump_oracle;
 #[path = "../test_channel_read_oracle.rs"]
 mod test_channel_read_oracle;
+#[path = "../test_classes.rs"]
+mod test_classes;
 #[path = "../test_corruptinput.rs"]
 mod test_corruptinput;
 #[path = "../test_deferred_fixtures.rs"]

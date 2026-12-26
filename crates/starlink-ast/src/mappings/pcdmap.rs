@@ -199,13 +199,7 @@ impl PcdMap {
         // convention at mapping.h:449-472). BAD_VALUE restores the default and
         // leaves the axis untested, as the sentinel does in C
         // (pcdmap.c:2637-2639).
-        if !(1..=2).contains(&axis) {
-            return Err(AstError::new(
-                ErrorCode::Axiin,
-                format!("axis index {axis} is out of range 1..=2"),
-            ));
-        }
-        let i = axis - 1;
+        let i = Self::pcd_cen_index(axis, "astSetPcdCen")?;
         if value != self.stored_pcdcen(i) {
             self.simplified.clear();
         }
@@ -272,14 +266,20 @@ impl PcdMap {
         if (1..=2).contains(&axis) {
             Ok(axis - 1)
         } else {
-            Err(AstError::new(
-                ErrorCode::Axiin,
-                format!(
-                    "{method}(PcdMap): Index ({axis}) is invalid for attribute PcdCen - it \
-                     should be in the range 1 to 2."
-                ),
-            ))
+            Err(Self::pcd_cen_invalid(method, axis))
         }
+    }
+
+    /// The error for a `PcdCen` axis outside 1 to 2, from the function
+    /// `method`.
+    pub(crate) fn pcd_cen_invalid(method: &str, axis: impl std::fmt::Display) -> AstError {
+        AstError::new(
+            ErrorCode::Axiin,
+            format!(
+                "{method}(PcdMap): Index ({axis}) is invalid for attribute PcdCen - it should be \
+                 in the range 1 to 2."
+            ),
+        )
     }
 
     /// Get the effective distortion coefficient, accounting for inversion state.
@@ -322,6 +322,26 @@ impl PcdMap {
 }
 
 impl Mapping for PcdMap {
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::pcdmap_set(self, setting)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::mapping_classes::pcdmap_get(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::mapping_classes::pcdmap_test(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::mapping_classes::pcdmap_clear(self, name)
+    }
+
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
     }

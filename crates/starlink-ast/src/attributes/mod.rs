@@ -15,7 +15,13 @@
 //!
 //! It covers `Plot`, `Plot3D`, `FrameSet`, the Frame classes `BasicFrame`,
 //! `SkyFrame`, `SpecFrame`, `DSBSpecFrame`, `TimeFrame` and `CmpFrame`, and
-//! `FitsChan`. A Plot3D also takes a Plot attribute name with a plane suffix,
+//! `FitsChan`, and every Mapping held as a `dyn Mapping` through the Mapping
+//! attributes (`Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`,
+//! `TranForward`, `TranInverse`) and the Object ones (`Class`, `ID`, `Ident`,
+//! `UseDefs`), and the classes' own, such as `Zoom` on a ZoomMap or
+//! `TolInverse` on a PolyMap.
+//! A Mapping stores no `UseDefs`, which reads as its default and cannot be
+//! set or cleared. A Plot3D also takes a Plot attribute name with a plane suffix,
 //! `_XY`, `_XZ` or `_YZ` (`Grid_XY`, `Colour_YZ(Axes)`), which reaches the
 //! inner Plot of that plane alone; the suffix may name its axes in either
 //! order.
@@ -40,6 +46,13 @@
 // FrameSet overrides to restore its integrity once per call: those are the
 // hidden `attr_vset` and `attr_clear_list`.
 //
+// A Mapping held as a `dyn Mapping` is reached the same way through the
+// hidden `map_attr_*` methods of the `Mapping` trait: their defaults are the
+// Mapping class's functions and its Object link (`mapping.rs`), a class with
+// attributes of its own overrides them with its functions
+// (`mapping_classes.rs`), and a class that is also a Frame (FrameSet, Plot,
+// Plot3D, CmpFrame) overrides them with its Frame chain.
+//
 // C reports an error as a series of messages under one status. The first is
 // the `AstError`'s message and the others are its context, in order.
 
@@ -56,6 +69,8 @@ pub(crate) mod frame;
 pub(crate) mod frameset;
 #[cfg(feature = "attribute-strings")]
 pub(crate) mod mapping;
+#[cfg(feature = "attribute-strings")]
+pub(crate) mod mapping_classes;
 pub(crate) mod object;
 #[cfg(feature = "attribute-strings")]
 pub(crate) mod plot;
