@@ -13,6 +13,7 @@ use ast_bench::compare::{
     unmatched_rows,
 };
 use ast_bench::fingerprint::Fingerprint;
+use ast_bench::nan_paths::{SHAPES, mean_ratio, time_paths};
 use ast_bench::points::{NPOINTS, parse_npoints};
 use ast_bench::report::{Row, table, tsv};
 use ast_bench::run::{Engines, check_not_counting, run_set, run_set_with};
@@ -25,6 +26,7 @@ commands:
   compare --set <name> [--engine rust|c|both] [--base <git-ref>]
   sweep [--nan]
   snapshot --set <name>
+  nan-paths [--set <name> | --set-file <path>]
   bits [--base <git-ref>]
   values
   ulps --base <git-ref> [--max N]
@@ -204,6 +206,41 @@ fn sweep(args: &[String]) -> Result<Vec<String>, String> {
         println!("  {u}");
     }
     Ok(Vec::new())
+}
+
+/// `nan-paths`: time the NaN path of every corpus transform, or of the set
+/// the arguments name, against `transform_into`; each timing where it is
+/// slower is an error.
+fn nan_paths(args: &[String]) -> Result<Vec<String>, String> {
+    check_not_counting()?;
+    let cases = match (opt(args, "--set"), opt(args, "--set-file")) {
+        (None, None) => all_cases()?,
+        _ => cases(args)?,
+    };
+    let (mut pairs, mut untimed) = (Vec::new(), Vec::new());
+    for r in time_paths(&cases) {
+        match r {
+            Ok(pair) => pairs.push(pair),
+            Err(e) => untimed.push(e),
+        }
+    }
+    for shape in SHAPES {
+        let (mean, count) = mean_ratio(&pairs, shape);
+        let bad = if shape.half_bad { ", half bad" } else { "" };
+        println!(
+            "N={}{bad}: the NaN path takes {mean:.3} of the time, over {count} transforms",
+            shape.n
+        );
+    }
+    println!("{} timings could not be made:", untimed.len());
+    for u in &untimed {
+        println!("  {u}");
+    }
+    Ok(pairs
+        .iter()
+        .filter(|p| p.nan_is_slower())
+        .map(|p| format!("NaN path slower: {p}"))
+        .collect())
 }
 
 /// `bits`: print the output-bit hashes of every corpus transform, or with
@@ -403,6 +440,7 @@ fn main() -> ExitCode {
         Some("compare") => compare(&args[1..]),
         Some("snapshot") => snapshot(&args[1..]),
         Some("sweep") => sweep(&args[1..]),
+        Some("nan-paths") => nan_paths(&args[1..]),
         Some("bits") => bits(&args[1..]),
         Some("values") => check_not_counting()
             .and_then(|()| ast_bench::ulps::all_values())
