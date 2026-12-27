@@ -6,6 +6,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::AstResult;
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
@@ -94,6 +95,44 @@ impl ShiftMap {
     }
 }
 
+impl ShiftMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        let sign = if fwd { 1.0 } else { -1.0 };
+        let n = pts.npoint();
+        for (j, &shift) in self.shift.iter().enumerate().take(pts.ncoord()) {
+            let o = &mut out.axis_mut(j)[..n];
+            // A bad shift makes its axis bad (shiftmap.c Transform).
+            if shift == BAD_VALUE {
+                o.fill(R::BAD);
+                continue;
+            }
+            let d = sign * shift;
+            // shiftmap.c `Transform`: an input is bad only if it is
+            // `BAD_VALUE` (or NaN), so an infinite one is shifted; a NaN
+            // result is bad.
+            for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
+                let r = v + d;
+                *o = if R::CHECKS && ((v == BAD_VALUE) | r.is_nan()) {
+                    R::BAD
+                } else {
+                    r
+                };
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for ShiftMap {
     fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
         &self.mapping_flags
@@ -122,62 +161,17 @@ impl Mapping for ShiftMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        let sign = if fwd { 1.0 } else { -1.0 };
-        let n = pts.npoint();
-        for (j, &shift) in self.shift.iter().enumerate().take(pts.ncoord()) {
-            let o = &mut out.axis_mut(j)[..n];
-            // A bad shift makes its axis bad (shiftmap.c Transform).
-            if shift == BAD_VALUE {
-                o.fill(BAD_VALUE);
-                continue;
-            }
-            let d = sign * shift;
-            // shiftmap.c `Transform`: an input is bad only if it is
-            // `BAD_VALUE` (or NaN), so an infinite one is shifted; a NaN
-            // result is bad.
-            for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
-                let r = v + d;
-                *o = if (v == BAD_VALUE) | r.is_nan() {
-                    BAD_VALUE
-                } else {
-                    r
-                };
-            }
-        }
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad fast path: pure linear addition; NaN propagates cleanly,
-    /// and an axis with a bad shift is NaN.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-        let sign = if fwd { 1.0 } else { -1.0 };
-        let n = pts.npoint();
-        for (j, &shift) in self.shift.iter().enumerate().take(pts.ncoord()) {
-            let o = &mut out.axis_mut(j)[..n];
-            if shift == BAD_VALUE {
-                o.fill(f64::NAN);
-                continue;
-            }
-            let d = sign * shift;
-            for (o, &v) in o.iter_mut().zip(pts.axis(j)) {
-                *o = v + d;
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, _at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {

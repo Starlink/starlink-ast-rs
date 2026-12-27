@@ -6,6 +6,7 @@
 use crate::constants::BAD_VALUE;
 use crate::coords::{Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
+use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use crate::serial::{Node, NodeValue, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
@@ -160,6 +161,37 @@ impl ZoomMap {
     }
 }
 
+impl ZoomMap {
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        let scale = if fwd { self.zoom() } else { 1.0 / self.zoom() };
+        let n = pts.npoint();
+        for j in 0..pts.ncoord() {
+            // zoommap.c `Transform`: an input is bad only if it is
+            // `BAD_VALUE` (or NaN), so an infinite one is scaled; a NaN
+            // result is bad.
+            for (o, &v) in out.axis_mut(j)[..n].iter_mut().zip(pts.axis(j)) {
+                let r = v * scale;
+                *o = if R::CHECKS && ((v == BAD_VALUE) | r.is_nan()) {
+                    R::BAD
+                } else {
+                    r
+                };
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for ZoomMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -208,53 +240,17 @@ impl Mapping for ZoomMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        let scale = if fwd { self.zoom() } else { 1.0 / self.zoom() };
-        let n = pts.npoint();
-        for j in 0..pts.ncoord() {
-            // zoommap.c `Transform`: an input is bad only if it is
-            // `BAD_VALUE` (or NaN), so an infinite one is scaled; a NaN
-            // result is bad.
-            for (o, &v) in out.axis_mut(j)[..n].iter_mut().zip(pts.axis(j)) {
-                let r = v * scale;
-                *o = if (v == BAD_VALUE) | r.is_nan() {
-                    BAD_VALUE
-                } else {
-                    r
-                };
-            }
-        }
-        Ok(())
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
     }
 
-    /// NaN-as-bad fast path: drop the per-point `is_bad(v)` check and let
-    /// the multiplication propagate NaN naturally. `ZoomMap::new` rejects
-    /// `factor == 0.0` so the inverse direction's `1.0 / factor` is always
-    /// well-defined; a BAD or non-finite `factor` produces garbage in both
-    /// the scalar path (which only gates on `v`, not on `scale`) and this
-    /// kernel, so behavior is unchanged on those inputs.
     fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        let fwd = self.effective_forward(forward);
-        let scale = if fwd { self.zoom() } else { 1.0 / self.zoom() };
-        let n = pts.npoint();
-        for j in 0..pts.ncoord() {
-            for (o, &v) in out.axis_mut(j)[..n].iter_mut().zip(pts.axis(j)) {
-                *o = v * scale;
-            }
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(

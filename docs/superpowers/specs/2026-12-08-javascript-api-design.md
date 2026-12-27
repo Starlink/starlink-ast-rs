@@ -1,6 +1,6 @@
 # JavaScript API design
 
-Status: reviewed by CARTA and Firefly, 2026-12-10; revised 2026-12-11 with their answers; amended 2026-12-17 in §9 item 9 with the CmpFrame exception the implementation found.
+Status: reviewed by CARTA and Firefly, 2026-12-10; revised 2026-12-11 with their answers; amended 2026-12-17 in §9 item 9 with the CmpFrame exception the implementation found, and 2026-12-18 in §9 item 7 with the NaN protocol's decision.
 This is the proposal iterated with the CARTA and Firefly developers in [Starlink/starlink-ast-rs#12](https://github.com/Starlink/starlink-ast-rs/issues/12) and [pull request 39](https://github.com/Starlink/starlink-ast-rs/pull/39); nothing in it is built.
 Both projects accept the design; "Review by CARTA and Firefly" records their answers and what each changed here.
 The implementation plan can now be written: the review left aliasing as drafted, neither project has a preference on names, constructor shape or the package name, and the user settled the name, the casing and the TypeScript minimum on 2026-12-11.
@@ -538,6 +538,9 @@ Each is an addition to `starlink-ast`'s public API, with tests and a `CHANGELOG.
    The step: audit every override for logic duplicated from `transform_into` rather than shared with it; time the two entries on the `bench` set and the sweep with `ast-bench run --nan` against the plain run, on the shapes the viewers use (one point, a few thousand points, a FitsChan chain); and confirm `ast-bench bits`, which already requires the two paths to agree bit for bit, still holds.
    Then decide, and record the decision in that document and `PLAN.md`: the protocol stays as the bulk path, with a test that every Mapping class either overrides it sharing its kernel with `transform_into` or inherits the default, so a new class cannot be half in; or `transform_into` becomes the one kernel, `transform_into_nan` goes, and the binding makes its one pass.
    This step needs nothing from the consumers' review and can start now.
+   Decided 2026-12-18: the protocol stays, and each Mapping that overrides `transform_into_nan` writes one kernel, generic over the bad-value rule, that both entries call; `test_nan_kernels` holds every override to that shape, and `ast-bench`'s corpus test requires the two entries to give the same bits.
+   The timing rule did not decide it: its NaN timing paid two conversion passes that a caller holding NaN, as the binding does, never makes; the figures and the reasoning are in the document's "Decision" section.
+   `tran` calls `transform_into_nan` on data that already holds NaN for a bad value.
 8. **Whether an object has an attribute.**
    A port gap: `astHasAttribute` is a public C function, and the ledger (`docs/audits/c-docs/ledger.tsv`) records it as `c-api-only` with the reason that Rust attributes are methods checked at compile time.
    That reason held until the attribute-strings layer was added and does not hold for it: `astSet`, `astGetC`, `astTest` and `astClear` have their `Attributes` methods and this one function was left behind.

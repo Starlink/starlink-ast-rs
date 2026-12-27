@@ -13,6 +13,7 @@ Whenever the Rust engine runs, it also times `rust-cols`: the same transform cal
 `rust-cols` against `c` is what a C program would see on switching libraries; tables show it in the `cols ns/pt` column.
 `run --nan` and `sweep --nan` also time `rust-nan`: the port through the NaN protocol (`transform_nan_protocol`) with its BAD↔NaN boundary passes inside the timing and its buffers allocated once, which is what an entry point using the protocol would cost; tables show it in the `nan ns/pt` column.
 It is opt-in because `compare` reports a timing missing from the base as unmatched, and a baseline cannot be saved with it.
+`run --npoints 1,4096,1000000` times at the counts given instead of the default 1, 10, 100, 100 000 and 1 000 000; a baseline cannot be saved with it either, since `compare` times the default counts.
 
 ## Sets
 

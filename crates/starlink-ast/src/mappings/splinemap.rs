@@ -1042,25 +1042,6 @@ impl Mapping for SplineMap {
         self.inverted = !self.inverted;
     }
 
-    /// NaN-as-bad fast path. B-spline evaluation has knot-domain BAD
-    /// emit sites in the inner `forward_point`/`inverse_point` routines
-    /// (out-of-range coordinate, no monotonic interval, singular
-    /// boundary). Delegate-and-post-process keeps the existing
-    /// well-tested evaluator and translates `BAD_VALUE` outputs to
-    /// `f64::NAN` so downstream NaN-aware stages see the protocol-
-    /// canonical sentinel.
-    fn transform_into_nan(
-        &self,
-        pts: Points<'_>,
-        forward: bool,
-        mut out: PointsMut<'_>,
-    ) -> AstResult<()> {
-        let npoint = pts.npoint();
-        self.transform_into(pts, forward, out.reborrow())?;
-        crate::mappings::bad_to_nan(self, forward, npoint, &mut out);
-        Ok(())
-    }
-
     fn transform_into(
         &self,
         pts: Points<'_>,
