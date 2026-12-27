@@ -3,6 +3,7 @@
 
 //! A backend that draws to SVG.
 
+use std::fmt;
 use std::io::Write;
 
 use super::page::{DEFAULT_CHR_HT, TextMetrics, VirtualPage};
@@ -72,6 +73,12 @@ pub struct SvgOptions {
     /// label as U+2212. The default is `false`, so a Plot hands the backend
     /// the ASCII text the C library's logging backend writes.
     pub unicode: bool,
+    /// Write positions to a hundredth of a pixel, rather than rounding them
+    /// to whole pixels, so that a curve or a slanted line, which a Plot draws
+    /// as many short segments, is drawn smooth rather than as a staircase.
+    /// The default is `false`, as the C library's logging backend rounds
+    /// them, which keeps its pictures the same on every platform.
+    pub subpixel: bool,
 }
 
 impl Default for SvgOptions {
@@ -82,6 +89,38 @@ impl Default for SvgOptions {
             erase_under_text: true,
             equal_aspect: false,
             unicode: false,
+            subpixel: false,
+        }
+    }
+}
+
+/// A position in pixels as the SVG writes it.
+#[derive(Debug, Clone, Copy)]
+enum Px {
+    /// Rounded to a whole pixel.
+    Whole(i32),
+    /// Rounded to a hundredth of a pixel.
+    Hundredths(f64),
+}
+
+impl Px {
+    /// `px`, rounded as `subpixel` says.
+    fn new(px: f32, subpixel: bool) -> Self {
+        let px = f64::from(px);
+        if subpixel {
+            // Adding zero writes a position just below zero as 0, not -0.
+            Px::Hundredths((px * 100.0).round() / 100.0 + 0.0)
+        } else {
+            Px::Whole(px.round() as i32)
+        }
+    }
+}
+
+impl fmt::Display for Px {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Px::Whole(px) => write!(f, "{px}"),
+            Px::Hundredths(px) => write!(f, "{px}"),
         }
     }
 }
@@ -131,6 +170,7 @@ pub struct SvgGrf<W: Write> {
     page: VirtualPage,
     erase_under_text: bool,
     unicode: bool,
+    subpixel: bool,
     /// Where graphics coordinates are drawn, with `equal_aspect`.
     square: Option<Square>,
 }
@@ -213,6 +253,7 @@ impl<W: Write> SvgGrf<W> {
             page,
             erase_under_text: options.erase_under_text,
             unicode: options.unicode,
+            subpixel: options.subpixel,
             square,
         })
     }
@@ -230,24 +271,27 @@ impl<W: Write> SvgGrf<W> {
     }
 
     /// The pixel column of graphics x coordinate `wx`.
-    // C: SvgX (grf_log.c:146), `(int) round( wx * (float)svg_w )`.
-    fn svg_x(&self, wx: f32) -> i32 {
-        match self.square {
-            Some(sq) => f64::from(sq.x0 + wx * sq.side).round() as i32,
-            None => f64::from(wx * self.width as f32).round() as i32,
-        }
+    // C: SvgX (grf_log.c:146), `(int) round( wx * (float)svg_w )`, unless
+    // `subpixel`.
+    fn svg_x(&self, wx: f32) -> Px {
+        let px = match self.square {
+            Some(sq) => sq.x0 + wx * sq.side,
+            None => wx * self.width as f32,
+        };
+        Px::new(px, self.subpixel)
     }
 
     /// The pixel row of graphics y coordinate `wy`.
-    // C: SvgY (grf_log.c:150).
-    fn svg_y(&self, wy: f32) -> i32 {
-        match self.square {
-            Some(sq) => f64::from(sq.y0 + sq.side - wy * sq.side).round() as i32,
+    // C: SvgY (grf_log.c:150), unless `subpixel`.
+    fn svg_y(&self, wy: f32) -> Px {
+        let px = match self.square {
+            Some(sq) => sq.y0 + sq.side - wy * sq.side,
             None => {
                 let h = self.height as f32;
-                f64::from(h - wy * h).round() as i32
+                h - wy * h
             }
-        }
+        };
+        Px::new(px, self.subpixel)
     }
 
     /// The pixels per text-size unit: 14, as C draws, or PGPLOT's character

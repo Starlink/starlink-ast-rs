@@ -4,7 +4,7 @@
 /* fits_plotter_probe -- run the steps of fplottest.f, the program behind the
  * AST FITS plotter CGI page, for each example of web/plotter/examples.txt
  * and a few cases that fail, and write its three outputs as fixtures for
- * crates/ast-plotter-wasm.
+ * the browser plotter's tests, web/plotter/test/.
  *
  * For each case it writes <dir>/<case>.fits (the header rewritten as
  * FITS-WCS), <dir>/<case>.ast (the FrameSet as Native text) and
@@ -19,7 +19,9 @@
  *
  * fplottest.f: https://starlink.eao.hawaii.edu/cgi-bin/ast/file?file=fplottest.f
  * (fetched 2026-11-22). Its PGPLOT window is PGWNAD( 0.0, 1.0, 0.0, 1.0 ),
- * whose world coordinates PGQWIN reports as 0 to 1 on each axis.
+ * whose world coordinates PGQWIN reports as 0 to 1 on each axis. Where
+ * fplottest reads NAXISn by parsing the card's value field itself, the probe
+ * reads it with astGetFitsI, as the page does through the npm package.
  *
  * The probe defines astPutErr itself to collect messages, so it does not
  * link libast_err. Build and run from reference/starlink-ast/build
@@ -32,7 +34,7 @@
  *      -o ../../../tools/oracle_fixtures/fits_plotter_probe
  *   ../../../tools/oracle_fixtures/fits_plotter_probe \
  *      ../../../web/plotter/examples.txt \
- *      ../../../crates/ast-plotter-wasm/tests/fixtures
+ *      ../../../web/plotter/test/fixtures
  */
 #include <ctype.h>
 #include <math.h>
@@ -206,15 +208,14 @@ static void sink( const char *line ) {
    fprintf( ast_out, "%s\n", line );
 }
 
-/* NAXISn as fplottest reads it: the card's value field read list-directed
-   as an integer, 100 if the keyword is absent. */
+/* NAXISn as the page reads it: the keyword's value as an integer, through
+   astGetFitsI from the first card, 100 if the keyword is absent. A value
+   that is not an integer is the library's error, left set, so that every
+   output is that error. */
 static int naxis( AstFitsChan *fc, const char *key ) {
-   char card[ 81 ];
-   int value = 100;
+   int value;
    astClear( fc, "Card" );
-   if( astFindFits( fc, key, card, 1 ) ) {
-      if( sscanf( card + 10, "%d", &value ) != 1 ) value = 100;
-   }
+   if( !astGetFitsI( fc, key, &value ) ) value = 100;
    return value;
 }
 
@@ -364,8 +365,8 @@ int main( int argc, char **argv ) {
    set_card( &cases[ ncase - 1 ], "NAXIS2", "NAXIS2  =                    0" );
    write_head( argv[ 2 ], &cases[ ncase - 1 ] );
 
-   /* AITOFF with a string NAXIS1: the read fails, as the image dimensions
-      are read with astGetFitsF. */
+   /* AITOFF with a string NAXIS1: reading the image dimensions with
+      astGetFitsI fails, and so does every output. */
    derive( "aitoff", "string_naxis1", NULL, NULL, ' ' );
    set_card( &cases[ ncase - 1 ], "NAXIS1", "NAXIS1  = 'abc'" );
    write_head( argv[ 2 ], &cases[ ncase - 1 ] );

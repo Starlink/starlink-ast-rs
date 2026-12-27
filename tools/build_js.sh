@@ -96,9 +96,8 @@ if [ ! -x "$tsc" ]; then
   exit 1
 fi
 
-# Link-time optimisation in a target directory of its own, as
-# tools/build_plotter.sh builds, so that other release builds keep their
-# settings and artefacts.
+# Link-time optimisation in a target directory of its own, so that other
+# release builds keep their settings and artefacts.
 export CARGO_TARGET_DIR=target/js/cargo
 export CARGO_PROFILE_RELEASE_LTO=fat
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1

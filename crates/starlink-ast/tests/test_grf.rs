@@ -610,6 +610,51 @@ fn equal_aspect_draws_on_the_centred_square() {
     assert!(svg.contains("font-size=\"15\""), "{svg}");
 }
 
+/// With subpixel, positions are written to a hundredth of a pixel, so a
+/// curve drawn as many short segments stays smooth; without it they are
+/// rounded to whole pixels, as C's logging backend writes them.
+#[test]
+fn subpixel_writes_positions_to_a_hundredth_of_a_pixel() {
+    let draw = |subpixel: bool| {
+        let mut options = SvgOptions::default();
+        options.width = 600;
+        options.height = 400;
+        options.subpixel = subpixel;
+        let mut grf = SvgGrf::new(Vec::new(), options).unwrap();
+        grf.line(&[0.1234, 0.5], &[0.25, 0.0005]).unwrap();
+        grf.line(&[-1e-6, 1.0], &[1.0, 1.0]).unwrap();
+        grf.mark(&[0.1234], &[0.25], 1).unwrap();
+        let bl = Justification::from_code("BL").unwrap();
+        grf.text("x", 0.1234, 0.25, bl, [-1.0, 1.0]).unwrap();
+        grf.fill_polygon(&[0.1234, 0.5, 0.5], &[0.25, 0.25, 0.0005])
+            .unwrap();
+        String::from_utf8(grf.finish().unwrap()).unwrap()
+    };
+    let svg = draw(true);
+    for expected in [
+        "points=\"74.04,300 300,399.8 \"",
+        // A position just below zero is written as 0, not -0.
+        "points=\"0,0 600,0 \"",
+        "<circle cx=\"74.04\" cy=\"300\"",
+        "<text x=\"74.04\" y=\"300\"",
+        "transform=\"rotate(-45,74.04,300)\"",
+        "points=\"74.04,300 300,300 300,399.8 \"",
+    ] {
+        assert!(svg.contains(expected), "{expected} in {svg}");
+    }
+    let svg = draw(false);
+    for expected in [
+        "points=\"74,300 300,400 \"",
+        "points=\"0,0 600,0 \"",
+        "<circle cx=\"74\" cy=\"300\"",
+        "<text x=\"74\" y=\"300\"",
+        "transform=\"rotate(-45,74,300)\"",
+        "points=\"74,300 300,300 300,400 \"",
+    ] {
+        assert!(svg.contains(expected), "{expected} in {svg}");
+    }
+}
+
 /// With equal_aspect text turns the way its up vector points to a tenth of
 /// a degree, so it sits in the box its extent gives: an up vector pointing
 /// left reads upwards, a quarter turn anticlockwise on the screen. Without

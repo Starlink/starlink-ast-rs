@@ -287,6 +287,123 @@ The table source runs inside `read()`, which has three consequences:
 A `FitsTable` holds columns of `"byte"`, `"short"`, `"int"`, `"long"`, `"float"`, `"double"` or `"string"` values, put and got as `Uint8Array`, `Int16Array`, `Int32Array`, `BigInt64Array`, `Float32Array`, `Float64Array` and `string[]`; a null float or double reads as `NaN`.
 A FITS string ends at its first NUL character, so a string holding one is a `RangeError`.
 
+## Drawing
+
+A `Plot` is a FrameSet that draws: coordinate grids with their tick marks, labels and title, the border of the valid region, curves, markers and text, each in the coordinates of its current Frame.
+`new Plot(frame, graphbox, basebox, options)` copies `frame`, a Frame, FrameSet or Plot, and draws in `graphbox`, `[x1, y1, x2, y2]` in graphics coordinates, onto which the box `basebox` of `frame`'s base Frame maps; for a header's FrameSet, `basebox` is in pixels.
+The new Plot's base Frame is the graphics coordinates, and the FrameSet's Frames follow it.
+
+Each drawing method, `grid`, `border`, `gridLine`, `curve`, `genCurve`, `polyCurve`, `mark` and `text`, takes the backend to draw through as its first argument.
+`SvgGrf` draws an SVG document, in which graphics coordinates 0 to 1 span the image, and `finish()` returns it:
+
+```ts
+import { FitsChan, FrameSet, Plot, SvgGrf } from "starlink-ast";
+import { writeFile } from "node:fs/promises";
+declare const header: string;
+
+const chan = new FitsChan();
+chan.putCards(header);
+const wcs = chan.read();
+if (!(wcs instanceof FrameSet)) {
+  throw new Error("the header has no WCS");
+}
+const plot = new Plot(wcs, [0.1, 0.1, 0.9, 0.9], [0.5, 0.5, 1024.5, 1024.5], "Grid=1,Colour(grid)=2");
+const svg = new SvgGrf({ width: 600, height: 600 });
+plot.grid(svg);
+await writeFile("grid.svg", svg.finish()); // svg is spent: using it again throws
+```
+
+`SvgGrf` rounds positions to whole pixels, as the C library's logging backend does; with the option `subpixel` it places them to a hundredth of a pixel, so curves and slanted lines are drawn smooth.
+
+Any object with the methods of the `Grf` interface is a backend too, called with the object as `this`: `line(x, y)`, `mark(x, y, type)`, `text(text, x, y, just, upx, upy)`, `textExtent(...)`, `charHeight()`, `scales()`, `attr(attr, value, prim)` and `cap(cap, value)`, and, if it has them, `fillPolygon`, `beginBuffer`, `endBuffer` and `flush`.
+Positions are graphics coordinates in `Float32Array`s, and the TypeScript declarations document each method.
+Three rules hold for a backend:
+
+- **It is synchronous.** A Promise it returns is not awaited.
+- **It may throw.** The drawing method stops and throws the same value, and the Plot draws again afterwards.
+- **It does not use the Plot being drawn**, which is borrowed while it draws: a call on it throws `Error: recursive use of an object detected`. Other objects of the package are free to use.
+
+`clip(which, lbnd, ubnd)` clips what is drawn to a box in one of the Plot's Frames, `clearClip()` removes it, and `boundingBox()` gives the box, `{ lbnd, ubnd }` in graphics coordinates, that the last drawing method drew in.
+Some attributes' defaults, such as `Gap(1)`, depend on how the grid is drawn: `get(name, grf)` works them out through the backend that will draw it, and `get(name)` through a backend that draws nothing.
+
+## A grid on a canvas
+
+`CanvasGrf` draws on a canvas 2-D context, on a page or in a Worker, in the canvas's pixels with y running up from the bottom edge, and measures text with the context's fonts.
+With the option `unitSquare`, graphics coordinates run from 0 to 1 across the canvas each way instead, as an `SvgGrf`'s run across its image.
+The two axes still have equal scales, so on a canvas that is not square a Plot turns text along a sloping line as if the canvas were square, as on an `SvgGrf`; a graphics box in pixels turns it along the line as drawn.
+`Colour`, `Font` and marker types index lists of CSS colours, CSS font families and glyphs, given as options and PGPLOT's by default; `fontSize` and `lineWidth` are the pixels at `Size` and `Width` 1, which a canvas sized in device pixels wants multiplied by `devicePixelRatio`.
+
+This is CARTA's grid, the image's pixels `x1` to `x2` and `y1` to `y2` fitted at equal aspect inside the canvas less paddings:
+
+```ts
+import { CanvasGrf, FrameSet, Plot } from "starlink-ast";
+declare const image: FrameSet; // the image's WCS, read from its header
+declare const context: CanvasRenderingContext2D;
+
+/** The canvas pixels kept clear on each side of the grid, for its labels. */
+interface Paddings {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+function plotGrid(fs: FrameSet, x1: number, x2: number, y1: number, y2: number,
+                  width: number, height: number, pad: Paddings, options: string, grf: CanvasGrf): void {
+  const nx = x2 - x1, ny = y2 - y1;
+  const gx1 = pad.left, gx2 = width - pad.right, gy1 = pad.bottom, gy2 = height - pad.top;
+  const scale = Math.min((gx2 - gx1) / nx, (gy2 - gy1) / ny);
+  const cx = (gx1 + gx2) / 2, cy = (gy1 + gy2) / 2;
+  using plot = new Plot(fs, [cx - nx * scale / 2, cy - ny * scale / 2, cx + nx * scale / 2, cy + ny * scale / 2],
+                        [x1, y1, x2, y2], options);
+  plot.grid(grf);
+}
+
+const { width, height } = context.canvas;
+context.clearRect(0, 0, width, height);
+plotGrid(image, 0.5, 1024.5, 0.5, 1024.5, width, height,
+         { left: 70, right: 20, top: 40, bottom: 50 }, "Grid=1,Colour(grid)=14", new CanvasGrf(context));
+```
+
+The pixel box runs from the edge of the first pixel, 0.5, to the edge of the last; the Plot is freed when `plotGrid` returns, and clearing the canvas before a drawing is the caller's.
+
+## A cube in 3-D
+
+A `Plot3D` draws a cube's grid as a `Plot` draws an image's: `new Plot3D(frame, graphbox, basebox, options)` takes the boxes as `[x1, y1, z1, x2, y2, z2]`.
+Its drawing methods take a backend with the methods of the `Grf3D` interface, which draws in three-dimensional graphics coordinates under the same three rules, or a `Scene`, which records the drawing.
+A scene is projected through a 2-D backend, such as `SvgGrf`, or `CanvasGrf` made with `unitSquare`, from any viewpoint and as often as the view changes, without drawing the grid again.
+
+`Orbit.auto(lbnd, ubnd)` gives the automatic view of a box of graphics coordinates: an `orbit` about the box's `center`, and the `window`, the part of the camera's screen that frames the box.
+`withAzimuth`, `withElevation` (in degrees), `withDistance` and `withPerspective` give the orbit changed, `camera(center)` gives its camera, and `window.scaled(factor)` shows more of the screen, or with a factor below one less.
+`legibleScale(window)` is the scale, in millimeters per world unit, at which a scene's text seen through the window is drawn at the backend's own text size:
+
+```ts
+import { FrameSet, Orbit, Plot3D, Scene, SvgGrf, legibleScale } from "starlink-ast";
+import { writeFile } from "node:fs/promises";
+declare const cube: FrameSet; // read as above, the sky on pixel axes 1 and 2
+
+function cubeGrid(fs: FrameSet, nx: number, ny: number, nz: number,
+                  azimuth: number, elevation: number, width: number): string {
+  using plot = new Plot3D(fs, [0, 0, 0, 1, 1, 1], [0.5, 0.5, 0.5, nx + 0.5, ny + 0.5, nz + 0.5], "Grid=1");
+  const auto = Orbit.auto([0, 0, 0], [1, 1, 1]);
+  using orbit = auto.orbit, window = auto.window;
+  using scene = new Scene(legibleScale(window));
+  plot.grid(scene);
+  using turned = orbit.withAzimuth(azimuth), raised = turned.withElevation(elevation);
+  using camera = raised.camera(auto.center);
+  const height = Math.round(width * (window.y2 - window.y1) / (window.x2 - window.x1));
+  using svg = new SvgGrf({ width, height });
+  scene.project(camera, window, svg, { pageWidth: width, pageHeight: height });
+  return svg.finish();
+}
+
+// A cube of 100 by 100 by 100 pixels, from an azimuth of 30 degrees and an elevation of 20.
+await writeFile("cube.svg", cubeGrid(cube, 100, 100, 100, 30, 20, 600));
+```
+
+The projection stretches the window over the backend's graphics coordinates, 0 to 1 each way, so the image is given the window's aspect ratio.
+Text is drawn in the plane the Plot3D put it in; `screenAlignedText: true` draws it facing the camera instead, which reads better in a view the user turns.
+
 ## Native text
 
 `toNative(obj, options)` writes an object as AST's Native text, and `fromNative(text)` reads one back.
@@ -301,7 +418,7 @@ const obj = fromNative(text);
 const compact = toNative(obj, { comment: false, full: -1 });
 ```
 
-A Region, Plot, KeyMap, Table or Channel in Native text throws an `Error` naming its class: this release reads FrameSets, Frames and Mappings only.
+A Region, KeyMap, Table or Channel in Native text throws an `Error` naming its class: this release reads FrameSets, Plots, Plot3Ds, Frames and Mappings only.
 
 ## Errors
 

@@ -587,6 +587,45 @@ fn plot_dumps_round_trip() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Merging a FrameSet into a Plot merges it into the Plot's FrameSet, as the
+/// C library's Plot inherits the FrameSet's AddFrame: the merged FrameSet's
+/// current Frame becomes current.
+#[test]
+fn add_frameset_merges_into_the_plots_frameset() {
+    let mut plot = Plot::new(
+        &BasicFrameBuilder::new(2).build().unwrap(),
+        [0.0, 0.0, 1.0, 1.0],
+        [0.0, 0.0, 10.0, 10.0],
+    )
+    .unwrap();
+    let mut other = FrameSet::new(Box::new(BasicFrameBuilder::new(2).build().unwrap()));
+    other
+        .add_frame(
+            FrameRef::Base,
+            Box::new(ZoomMap::new(2, 2.0).unwrap()),
+            Box::new(BasicFrameBuilder::new(2).build().unwrap()),
+        )
+        .unwrap();
+    let mut expected = plot.frameset().clone();
+    expected
+        .add_frameset(
+            FrameRef::Current,
+            Box::new(UnitMap::new(2).unwrap()),
+            other.clone(),
+        )
+        .unwrap();
+    plot.add_frameset(FrameRef::Current, Box::new(UnitMap::new(2).unwrap()), other)
+        .unwrap();
+    let fs = plot.frameset();
+    assert_eq!(fs.nframe(), expected.nframe());
+    assert_eq!(fs.nframe(), 4);
+    assert_eq!(fs.current_index(), expected.current_index());
+    let map = fs.mapping(FrameRef::Base, FrameRef::Current).unwrap();
+    let (x, y) = map.tran2(&[0.5], &[0.25], true).unwrap();
+    // The UnitMap joins the anchor to the merged current Frame.
+    assert_eq!((x[0], y[0]), (5.0, 2.5));
+}
+
 #[test]
 fn clipped_transform_matches_the_c_library() {
     let mut failures = Vec::new();

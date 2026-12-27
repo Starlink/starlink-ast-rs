@@ -77,8 +77,8 @@ Two demonstrations draw with the port, and each has its own README with the full
 
 - The egui window, `crates/ast-plot-demo`, draws Plot grids, 3-D grids, and STC-S regions with their MOCs.
   It is not a default workspace member, so run it with `cargo run -p ast-plot-demo --release`; [crates/ast-plot-demo/README.md](crates/ast-plot-demo/README.md) describes the cases, the MOC controls, and the gestures.
-- The browser FITS plotter, `web/plotter`, is a single HTML page on the port compiled to WebAssembly (`crates/ast-plotter-wasm`).
-  Build it with `tools/build_plotter.sh`, which writes `target/plotter/fits-plotter.html` for a browser to open from the file system; [web/plotter/README.md](web/plotter/README.md) lists the toolchain it needs (the `wasm32-unknown-unknown` target, `wasm-bindgen-cli`, `python3`, and `node` for `--smoke`).
+- The browser FITS plotter, `web/plotter`, is a single HTML page built on the npm package, `js/`, and a worked example of it.
+  Build it with `tools/build_plotter.sh`, which writes `target/plotter/fits-plotter.html` for a browser to open from the file system; [web/plotter/README.md](web/plotter/README.md) lists the toolchain it needs (what `tools/build_js.sh` needs, and `python3`).
 
 ## Repository Layout
 
@@ -90,13 +90,12 @@ starlink-ast-rs/
 │   ├── starlink-ast-capi/ # cdylib; re-exports ast.h symbols
 │   ├── ast-plugins/       # Grf / Grf3d backends
 │   ├── ast-plot-demo/     # egui demo window (see "Demos")
-│   ├── ast-plotter-wasm/  # the browser FITS plotter's WebAssembly (see "Demos")
 │   ├── ast-js/            # the npm package's WebAssembly (see "JavaScript and TypeScript")
 │   ├── ast-ffi-tests/     # tier 3: C tests vs Rust libast
 │   ├── ast-oracle-tests/  # tier 4: bit/ULP comparison
 │   └── ast-bench/         # tier 5: transform benchmarks
 ├── js/                    # the npm package, built by tools/build_js.sh
-├── web/plotter/           # the browser FITS plotter's page, built by tools/build_plotter.sh
+├── web/plotter/           # the browser FITS plotter's page, on the npm package, built by tools/build_plotter.sh
 ├── reference/             # git submodule (optional, for tier 3+4)
 └── docs/                  # design specs and implementation plans
 ```
