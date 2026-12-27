@@ -90,6 +90,38 @@ impl CmpFrame {
 }
 
 impl Mapping for CmpFrame {
+    // The attribute strings of this class are its Frame chain's, so that it
+    // answers the same held as a Mapping or as a Frame.
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_vset(&mut self, assignments: &[String], text: &str) -> AstResult<()> {
+        Frame::attr_vset(self, assignments, text)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
+        Frame::attr_set(self, setting)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_get(&self, name: &str) -> AstResult<String> {
+        Frame::attr_get(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_test(&self, name: &str) -> AstResult<bool> {
+        Frame::attr_test(self, name)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear_list(&mut self, names: &str) -> AstResult<()> {
+        Frame::attr_clear_list(self, names)
+    }
+
+    #[cfg(feature = "attribute-strings")]
+    fn map_attr_clear(&mut self, name: &str) -> AstResult<()> {
+        Frame::attr_clear(self, name)
+    }
+
     fn mapping_flags(&self) -> &MappingFlags {
         &self.mapping_flags
     }

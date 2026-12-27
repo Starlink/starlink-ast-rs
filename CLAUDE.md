@@ -324,7 +324,10 @@ it lands).
    `crates/starlink-ast/tests/fixtures/`.
 8. Mark the test ported in `PLAN.md`'s "C → Rust test migration"
    tracker.
-9. Give each public item mapped from a C header its `#[doc(alias)]` and
+9. Give the class its row in the table of `crates/starlink-ast/src/classes.rs`,
+   with its C parent; `tools/oracle_fixtures/check_class_parents.sh` holds
+   the table to the C headers.
+10. Give each public item mapped from a C header its `#[doc(alias)]` and
    ledger row; the C documentation gates in `test_c_docs_audit.rs` fail
    otherwise.
    Write the docs for the Rust: no C file or line citations and no

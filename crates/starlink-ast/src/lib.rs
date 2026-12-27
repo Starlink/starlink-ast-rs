@@ -44,6 +44,7 @@ pub mod attributes;
 #[cfg(not(feature = "attribute-strings"))]
 pub(crate) mod attributes;
 pub mod channel;
+pub mod classes;
 pub(crate) mod clock;
 pub mod constants;
 pub mod coords;

@@ -75,6 +75,7 @@ lsst_probe	make	tools	-	-	crates/starlink-ast/tests/lsst_oracle/cases.rs	-
 lutmap_forward_probe	make	tools	-	-	crates/starlink-ast/tests/lutmap_forward_oracle/cases.rs	-
 lutmap_inverse_probe	make	tools	-	-	crates/starlink-ast/tests/lutmap_inverse_oracle/cases.rs	-
 map_split_probe	make	tools	-	-	crates/starlink-ast/tests/map_split_oracle/cases.rs	-
+mapping_attr_strings_probe	grflog-ownerr	build	-	-	crates/starlink-ast/tests/mapping_attr_strings_oracle/cases.rs	-
 mapping_bad_probe	make	tools	-	-	crates/starlink-ast/tests/mapping_bad_oracle/cases.rs	-
 mapping_load_probe	make	tools	-	-	crates/starlink-ast/tests/mapping_load_oracle/cases.rs	-
 match_axes_probe	make	tools	-	-	crates/starlink-ast/tests/match_axes_oracle/cases.rs	-

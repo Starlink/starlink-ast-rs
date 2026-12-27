@@ -786,6 +786,8 @@ fn plot_own() -> Vec<Own<Plot>> {
     ];
     #[cfg(feature = "attribute-strings")]
     v.extend(attr_own::<Plot>());
+    #[cfg(feature = "attribute-strings")]
+    v.extend(map_attr_own::<Plot>());
     v
 }
 
@@ -904,6 +906,8 @@ fn plot3d_own() -> Vec<Own<Plot3D>> {
     ];
     #[cfg(feature = "attribute-strings")]
     v.extend(attr_own::<Plot3D>());
+    #[cfg(feature = "attribute-strings")]
+    v.extend(map_attr_own::<Plot3D>());
     v
 }
 
@@ -985,6 +989,76 @@ fn attr_own<P: Frame>() -> Vec<Own<P>> {
                 p.set_title("Set").unwrap();
                 p.attr_clear_list("grid,title").unwrap();
                 assert!(!p.attr_test("grid").unwrap());
+                assert!(!p.test_title());
+            },
+        },
+    ]
+}
+
+/// The attribute-string methods of a Plot held as a Mapping, which are those
+/// it has held as a Frame, so that a Plot reached as a `dyn Mapping` still
+/// knows its own attributes.
+#[cfg(feature = "attribute-strings")]
+fn map_attr_own<P: Frame + Mapping>() -> Vec<Own<P>> {
+    vec![
+        Own {
+            name: "Mapping::map_attr_set",
+            reason: "a Plot has attributes a FrameSet does not",
+            check: |p: &mut P| {
+                Mapping::map_attr_set(p, "grid=1").unwrap();
+                assert_eq!(Frame::attr_get(p, "grid").unwrap(), "1");
+                let mut fs = Frame::as_frameset(p).unwrap().clone();
+                assert!(Mapping::map_attr_set(&mut fs, "grid=1").is_err());
+            },
+        },
+        Own {
+            name: "Mapping::map_attr_get",
+            reason: "a Plot has attributes a FrameSet does not",
+            check: |p: &mut P| {
+                assert!(Mapping::map_attr_get(p, "grid").is_ok());
+                assert!(Mapping::map_attr_get(Frame::as_frameset(p).unwrap(), "grid").is_err());
+                assert_eq!(
+                    Mapping::map_attr_get(p, "class").unwrap(),
+                    Frame::attr_class(p)
+                );
+            },
+        },
+        Own {
+            name: "Mapping::map_attr_test",
+            reason: "a Plot has attributes a FrameSet does not",
+            check: |p: &mut P| {
+                assert!(!Mapping::map_attr_test(p, "grid").unwrap());
+                Frame::attr_set(p, "grid=1").unwrap();
+                assert!(Mapping::map_attr_test(p, "grid").unwrap());
+            },
+        },
+        Own {
+            name: "Mapping::map_attr_clear",
+            reason: "a Plot has attributes a FrameSet does not",
+            check: |p: &mut P| {
+                Frame::attr_set(p, "grid=1").unwrap();
+                Mapping::map_attr_clear(p, "grid").unwrap();
+                assert!(!Frame::attr_test(p, "grid").unwrap());
+            },
+        },
+        Own {
+            name: "Mapping::map_attr_vset",
+            reason: "a Plot has attributes a FrameSet does not",
+            check: |p: &mut P| {
+                let settings = ["grid=1".to_string(), "title=Set".to_string()];
+                Mapping::map_attr_vset(p, &settings, "Grid=1,Title=Set").unwrap();
+                assert_eq!(Frame::attr_get(p, "grid").unwrap(), "1");
+                assert_eq!(p.title().unwrap(), "Set");
+            },
+        },
+        Own {
+            name: "Mapping::map_attr_clear_list",
+            reason: "a Plot has attributes a FrameSet does not",
+            check: |p: &mut P| {
+                Frame::attr_set(p, "grid=1").unwrap();
+                p.set_title("Set").unwrap();
+                Mapping::map_attr_clear_list(p, "grid,title").unwrap();
+                assert!(!Frame::attr_test(p, "grid").unwrap());
                 assert!(!p.test_title());
             },
         },

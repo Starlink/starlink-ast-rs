@@ -14,7 +14,7 @@ SphMap against the SphMap that follows it in the opposite direction; and rewrite
 a `SphMap(inverted), diagonal, SphMap(forward)` sandwich into
 `WinMap, SphMap, SphMap`, adjusting `PolarLong`.
 
-`SphMap::map_merge` (`sphmap.rs:420-427 (fn map_merge)`) delegates to
+`SphMap::map_merge` (`sphmap.rs:440-447 (fn map_merge)`) delegates to
 `simplify::sph_map_merge` (`mappings/simplify.rs:3605-3623 (fn sph_map_merge)`); the sandwich body is
 `try_sphmap_diagonal_pattern_at` (`mappings/simplify.rs:3517-3593 (fn try_sphmap_diagonal_pattern_at)`).
 
@@ -23,12 +23,12 @@ a `SphMap(inverted), diagonal, SphMap(forward)` sandwich into
 | 2 | Initialize the returned result to -1 | sphmap.c:734-735 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
 | 3 | Check the global error status and bail out | sphmap.c:737-738 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Further initialization | sphmap.c:740-743 (fn MapMerge) | -- | ceremony | n/a: the sentinels C clears here are C's own — a null replacement Mapping, a "simplified" flag and an axis count — and the Rust code has no state to clear before the search begins |
-| 4 | Handle series only, and only the nominated SphMap with the Mapping that follows it | sphmap.c:745-749 (fn MapMerge) | sphmap.rs:436-438 (fn try_merge) | architecture | ported |
+| 4 | Handle series only, and only the nominated SphMap with the Mapping that follows it | sphmap.c:745-749 (fn MapMerge) | sphmap.rs:456-458 (fn try_merge) | architecture | ported |
 | 5 | Take the indices of the two potential SphMaps | sphmap.c:750-753 (fn MapMerge) | mappings/simplify.rs:1759-1832 (fn default_map_merge) | architecture | ported |
-| 6 | Require the second Mapping to be a SphMap | sphmap.c:754-758 (fn MapMerge) | sphmap.rs:443 (fn try_merge) | architecture | ported |
-| 7 | An inverted SphMap followed by a forward one simplifies | sphmap.c:759-766 (fn MapMerge) | sphmap.rs:466-473 (fn try_merge) | architecture | ported |
-| 8 | A forward SphMap followed by an inverted one simplifies only under the extra condition C names | sphmap.c:767-776 (fn MapMerge) | sphmap.rs:474-483 (fn try_merge) | architecture | ported |
-| 9 | Create a UnitMap to replace the pair | sphmap.c:777-781 (fn MapMerge) | sphmap.rs:484 (fn try_merge) | architecture | ported |
+| 6 | Require the second Mapping to be a SphMap | sphmap.c:754-758 (fn MapMerge) | sphmap.rs:463 (fn try_merge) | architecture | ported |
+| 7 | An inverted SphMap followed by a forward one simplifies | sphmap.c:759-766 (fn MapMerge) | sphmap.rs:486-493 (fn try_merge) | architecture | ported |
+| 8 | A forward SphMap followed by an inverted one simplifies only under the extra condition C names | sphmap.c:767-776 (fn MapMerge) | sphmap.rs:494-503 (fn try_merge) | architecture | ported |
+| 9 | Create a UnitMap to replace the pair | sphmap.c:777-781 (fn MapMerge) | sphmap.rs:504 (fn try_merge) | architecture | ported |
 | 10 | Annul the two SphMap pointers | sphmap.c:782-786 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 11 | Insert the replacement and initialize its invert flag | sphmap.c:787-791 (fn MapMerge) | mappings/simplify.rs:1759-1832 (fn default_map_merge) | architecture | ported |
 | 12 | Close the gap, clear the vacated slots, and return the first modified index | sphmap.c:792-810 (fn MapMerge) | mappings/simplify.rs:1759-1832 (fn default_map_merge) | architecture | ported |

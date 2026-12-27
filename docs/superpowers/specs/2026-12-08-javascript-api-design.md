@@ -1,6 +1,6 @@
 # JavaScript API design
 
-Status: reviewed by CARTA and Firefly, 2026-12-10; revised 2026-12-11 with their answers.
+Status: reviewed by CARTA and Firefly, 2026-12-10; revised 2026-12-11 with their answers; amended 2026-12-17 in §9 item 9 with the CmpFrame exception the implementation found.
 This is the proposal iterated with the CARTA and Firefly developers in [Starlink/starlink-ast-rs#12](https://github.com/Starlink/starlink-ast-rs/issues/12) and [pull request 39](https://github.com/Starlink/starlink-ast-rs/pull/39); nothing in it is built.
 Both projects accept the design; "Review by CARTA and Firefly" records their answers and what each changed here.
 The implementation plan can now be written: the review left aliasing as drafted, neither project has a preference on names, constructor shape or the package name, and the user settled the name, the casing and the TypeScript minimum on 2026-12-11.
@@ -550,6 +550,7 @@ Each is an addition to `starlink-ast`'s public API, with tests and a `CHANGELOG.
    The addition is a public test of whether a Frame or a Mapping is of a named AST class or one derived from it, beside the class name of item 5; `isA` and `frameIsA` are this and nothing more.
    Its table is C's class hierarchy between concrete classes, and the port's traits above them: a Frame class is a `Frame` and not a `Mapping`, as the sibling traits have it and as `as_mapping` already answers, and FrameSet and the Regions are both.
    The test must agree with `as_mapping`, `as_frame` and `as_region` wherever they answer, which a test over every class holds it to.
+   The one exception is a CmpFrame: the port gives it a Mapping, so `as_mapping` answers for it, but the table follows the rule for Frame classes and calls it a `Frame` and not a `Mapping`, so that a SpecFluxFrame, which is a CmpFrame in C, and the `Frame` that `Frame.compound` returns (§8) answer alike.
    It also says whether a name is an AST class at all, which is what lets the binding throw on a misspelled one.
    The ledger row for `astIsA<Class>` changes with it.
 10. **Nothing for `setFrameAttr`.**

@@ -35,6 +35,13 @@ jobs:
       - name: Fixture tree matches upstream
         run: ./tools/fixtures/check_mirror.sh
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - name: Class table matches the C class tree
+        run: ./tools/oracle_fixtures/check_class_parents.sh
+
   build-and-test:
     # Cover both glibc x86_64 (ubuntu-latest) and Apple aarch64 (macos-latest)
     # so platform-specific libm precision issues surface in CI rather than

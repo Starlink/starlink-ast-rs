@@ -10,6 +10,7 @@ use super::{
 use crate::error::AstResult;
 use crate::fitschan::FitsChan;
 use crate::frames::Frame;
+use crate::mappings::Mapping;
 
 /// Set, get, test and clear an object's attributes by name, from strings.
 ///
@@ -22,14 +23,16 @@ use crate::frames::Frame;
 /// A few errors have no C counterpart: the not-yet-supported error for a
 /// class whose attributes cannot be reached yet; a get of `Nobject`,
 /// `ObjSize` or `RefCount`, which count the C library's handles and memory;
-/// and setting or clearing `Invert` or `Report` on a Frame that is not a
-/// `FrameSet` or `Plot`, which stores no Mapping flags here.
+/// setting or clearing `Invert` or `Report` on a Frame that is not a
+/// `FrameSet` or `Plot`, which stores no Mapping flags here; and setting or
+/// clearing `UseDefs` on a Mapping that is not a Frame or a Region, which
+/// stores none here and which no Mapping reads.
 ///
 /// Values may hold any Unicode text, such as accented labels and titles;
 /// the C library, written before Unicode, handles them byte by byte.
 ///
 /// It is implemented for `Plot`, `Plot3D`, `FrameSet` and every Frame,
-/// including a `dyn Frame`, and for `FitsChan`.
+/// including a `dyn Frame`, for a `dyn Mapping`, and for `FitsChan`.
 /// The classes whose attributes can be reached are listed in the
 /// [module documentation](crate::attributes); on any other the methods fail with
 /// [`ErrorCode::Badat`](crate::error::ErrorCode::Badat).
@@ -118,6 +121,21 @@ pub trait Attributes {
     /// object does not have, or a read-only attribute.
     #[doc(alias = "astClear")]
     fn clear_attributes(&mut self, names: &str) -> AstResult<()>;
+
+    /// Whether the object has an attribute of this name: whether
+    /// [`get_attribute`](Self::get_attribute) gives it a value.
+    ///
+    /// A blank name, a misspelled one and one that names an attribute of
+    /// another class are all `false`, as is a per-axis attribute the axis
+    /// does not have, such as `IsLatAxis(1)` on a Frame that is not a sky
+    /// Frame.
+    /// Since the answer is a get, it does the work a get does: a
+    /// `FitsChan`'s reads its cards.
+    #[doc(alias = "astHasAttribute")]
+    fn has_attribute(&mut self, name: &str) -> bool {
+        // C: astHasAttribute is astGet with error reporting off.
+        self.get_attribute(name).is_ok()
+    }
 }
 
 impl<T: Frame + ?Sized> Attributes for T {
@@ -144,6 +162,36 @@ impl<T: Frame + ?Sized> Attributes for T {
 
     fn clear_attributes(&mut self, names: &str) -> AstResult<()> {
         self.attr_clear_list(names)
+    }
+}
+
+/// A Mapping held as a `dyn Mapping`: a FrameSet, a Plot or a CmpFrame
+/// keeps its Frame attributes and a FrameSet its integrity, as through a
+/// `dyn Frame`.
+impl Attributes for dyn Mapping {
+    fn set_attributes(&mut self, settings: &str) -> AstResult<()> {
+        self.map_attr_vset(&split_settings(settings), settings)
+    }
+
+    fn set_attribute(&mut self, name: &str, value: &str) -> AstResult<()> {
+        let (assignments, text) = split_setting_c(name, value);
+        self.map_attr_vset(&assignments, &text)
+    }
+
+    fn get_attribute(&mut self, name: &str) -> AstResult<String> {
+        let name = normalise_name(name);
+        if name.is_empty() {
+            return Err(blank_get(crate::serial::mapping_class_name(self)));
+        }
+        Ok(strip_escapes(&self.map_attr_get(&name)?))
+    }
+
+    fn test_attribute(&self, name: &str) -> AstResult<bool> {
+        self.map_attr_test(&normalise_name(name))
+    }
+
+    fn clear_attributes(&mut self, names: &str) -> AstResult<()> {
+        self.map_attr_clear_list(names)
     }
 }
 

@@ -152,9 +152,11 @@ fn generate_error_codes(vendor_dir: &Path) {
     let mut facility_code: u64 = 0;
     let mut severity: u64 = 0;
     let mut message_number: u64 = 0;
+    let mut prefix = String::new();
 
     // Collect all error codes first
     let mut variants: Vec<(String, u64, String)> = Vec::new(); // (name, value, description)
+    let mut c_names: Vec<String> = Vec::new();
 
     for line in contents.lines() {
         let line = line.trim();
@@ -170,6 +172,9 @@ fn generate_error_codes(vendor_dir: &Path) {
                 let after_comma = &rest[comma_pos + 1..];
                 if let Some(slash_pos) = after_comma.find('/') {
                     facility_code = after_comma[..slash_pos].parse().unwrap();
+                    if let Some(p) = after_comma[slash_pos..].strip_prefix("/PREFIX=") {
+                        prefix = p.trim().to_string();
+                    }
                 }
             }
             continue;
@@ -211,6 +216,7 @@ fn generate_error_codes(vendor_dir: &Path) {
                 let variant_name = to_pascal_case(name);
 
                 variants.push((variant_name, errcode, description.to_string()));
+                c_names.push(format!("{prefix}{name}"));
                 message_number += 1;
             }
         }
@@ -295,6 +301,21 @@ fn generate_error_codes(vendor_dir: &Path) {
         writeln!(out, "            {value} => Some(ErrorCode::{name}),").unwrap();
     }
     writeln!(out, "            _ => None,").unwrap();
+    writeln!(out, "        }}").unwrap();
+    writeln!(out, "    }}").unwrap();
+    writeln!(out).unwrap();
+
+    // Write c_name method: the message file's own names, with its prefix.
+    writeln!(
+        out,
+        "    /// The name of the code's C constant, such as `\"AST__BADIN\"`."
+    )
+    .unwrap();
+    writeln!(out, "    pub fn c_name(self) -> &'static str {{").unwrap();
+    writeln!(out, "        match self {{").unwrap();
+    for ((name, _, _), c_name) in variants.iter().zip(&c_names) {
+        writeln!(out, "            ErrorCode::{name} => \"{c_name}\",").unwrap();
+    }
     writeln!(out, "        }}").unwrap();
     writeln!(out, "    }}").unwrap();
     writeln!(out, "}}").unwrap();

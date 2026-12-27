@@ -9,6 +9,16 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Added
 
+- `starlink-ast`: the `classes` module, whose `mapping_class_name` and `frame_class_name` give the class of an object held as a bare `dyn Mapping` or `dyn Frame`, as the C library's `Class` attribute gives it.
+- `starlink-ast`: `classes::class_is_a` and `AnyObject::is_a`, which test a class against an ancestor through the C library's class tree, as `astIsA<Class>` does, so a DSBSpecFrame is a `SpecFrame` and a ChebyMap a `PolyMap`; a name that is no AST class gives `None`.
+  The tree is the C library's but for this library's sibling traits: a Frame is not a Mapping, and a FrameSet and a Region are both.
+- `starlink-ast`: `Attributes::has_attribute`, whether an object has an attribute of a given name, as the C library's `astHasAttribute` answers: whether a get of it succeeds.
+- `starlink-ast`: `Attributes` for a `dyn Mapping`, so a Mapping's attributes can be set, read, tested and cleared by name as a Frame's are: the Mapping attributes `Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`, `TranForward` and `TranInverse`, and `Class`, `ID`, `Ident` and `UseDefs`, with the C library's values and errors.
+  A FrameSet, a Plot or a CmpFrame held as a `dyn Mapping` answers with its Frame attributes, as held as a `dyn Frame`; a Region's attributes cannot yet be reached.
+  A Mapping stores no `UseDefs`: it reads as 1 and unset, and setting or clearing it is an error.
+  The classes' own attributes are reached too, with the C library's values and errors: a ZoomMap's `Zoom`, a LutMap's `LutInterp` and `LutEpsilon`, a PolyMap's and a ChebyMap's `IterInverse`, `NiterInverse` and `TolInverse`, a SphMap's `UnitRadius` and `PolarLong`, a MathMap's `Seed`, `SimpFI` and `SimpIF`, a PcdMap's `Disco` and `PcdCen`, a GrismMap's eight `Grism` attributes, and a SplineMap's `InvNiter`, `InvTol` and `OutUnit`, with its read-only `SplineKx`, `SplineKy`, `SplineNx` and `SplineNy`, an IntraMap's `IntraFlag`, and a WcsMap's `PVi_m` and `ProjP(m)`, with its read-only `WcsType`, `NatLat`, `NatLon`, `WcsAxis(i)` and `PVMax(i)`.
+- `starlink-ast`: `AnyObject::from_frame`, which wraps a `dyn Frame` in its variant, as `AnyObject::from_mapping` wraps a `dyn Mapping`.
+- `starlink-ast`: `ErrorCode::c_name`, the name of an error code's C constant, such as `AST__BADIN`.
 - `starlink-ast`: `YamlChan`, a Channel for YAML, with the `YamlEncoding`, `VerboseRead` and `PreserveName` attributes (`YamlChan::yaml_encoding`, `verbose_read` and `preserve_name`, with their `set_`, `test_` and `clear_` forms) and the `YamlEncoding` enum.
   A YamlChan is saved and loaded in the Native encoding as the C library writes it (`AnyObject::YamlChan`); its `Indent` defaults to 2, and `YamlChan::set_indent` refuses a value outside 1 to 10 with `ErrorCode::Atser`.
   A read gives the FrameSet that the first GWCS `wcs` object of an ASDF document describes, its frames read as SkyFrames (ICRS, FK4, FK4-NO-E, FK5, galactic, supergalactic, ecliptic, under the tag `ecliptic` or `barycentricmeanecliptic`, and AzEl, with their epochs, equinoxes and observatory positions) and basic Frames; the ASDF transforms are read (`identity`, `scale`, `multiplyscale`, `shift`, `remap_axes`, `constant`, `linear1d`, `planar2d`, `rotate2d`, `rotate3d`, `rotate_sequence_3d`, `affine`, `spherical_cartesian`, the sky projections, `healpix` and `healpix_polar` among them, `compose`, `concatenate`, `fix_inputs`, `polynomial`, `ortho_polynomial`, `divide` and `fitswcs_imaging`), with an explicit `inverse` folded into its transform as the C library folds it; a `divide` or `fitswcs_imaging` is read as the Mappings the C library builds for it, with the transform's description in their associated KeyMap.
@@ -144,6 +154,9 @@ Each crate is versioned on its own, so a version heading names its crate, and an
 
 ### Changed
 
+- `starlink-ast`: `SplineMap::inv_niter` and `set_inv_niter` use an `i32`, as the C library does: a count of zero or less makes no iterations, and a Native dump's negative `NiterInv` is kept rather than read as 0.
+- `starlink-ast`: `WcsMap::set_pv`, `get_pv` and `clear_pv` given an axis or parameter index the WcsMap does not have fail with the C library's messages.
+- `starlink-ast`: `PcdMap::set_pcd_cen` given an axis other than 1 or 2 fails with the C library's message, as `test_pcd_cen` and `clear_pcd_cen` already did.
 - `starlink-ast`: every Mapping's transform, rate and the merges of terms in a simplification treat an infinite coordinate, shift, scale, matrix element or constant as a number, as the C library does, where they made it bad; a coordinate is bad if it is `BAD_VALUE` or NaN, and a NaN result, such as infinity less infinity or infinity times zero, is bad.
   Where the C library itself takes a non-finite value to be bad (a WinMap's corners, a MatrixMap's or LutMap's elements when it is made, the results of a SpecMap or DssMap), so does the port.
   `transform_nan_protocol` gives the same results as `transform`: it no longer makes an infinite input bad, and keeps an infinite output.

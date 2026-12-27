@@ -32,7 +32,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CRATE = ROOT / "crates" / "starlink-ast" / "src"
 
 # Methods a Plot implements itself, with the body each gets; plot/mod.rs
-# holds the helpers they call.
+# holds the helpers they call. Its attribute strings held as a Mapping are
+# those it has held as a Frame.
 OWN_FRAME = {
     "snapshot": "self.plot_snapshot()",
     "equal": "self.frame_equal(other)",
@@ -57,12 +58,19 @@ OWN_MAPPING = {
     "simplified": "self.plot_simplified(gate)",
     "mapping_without_regions": "self.plot_mapping_without_regions()",
     "as_frameset": "Some(&self.frameset)",
+    "map_attr_vset": "Frame::attr_vset(self, assignments, text)",
+    "map_attr_set": "Frame::attr_set(self, setting)",
+    "map_attr_get": "Frame::attr_get(self, name)",
+    "map_attr_test": "Frame::attr_test(self, name)",
+    "map_attr_clear_list": "Frame::attr_clear_list(self, names)",
+    "map_attr_clear": "Frame::attr_clear(self, name)",
 }
 
 # Methods a Plot3D implements itself, with the body each gets; plot3d/mod.rs
 # holds the helpers they call. Transform is not among them: a Plot3D
 # transforms as its FrameSet does (plot3d.c Transform). Its attribute strings
-# are those of its Plot part. It gives no mutable FrameSet, and a search that
+# are plot3d.c's, which pass the Plot names to its Plot part. It gives no
+# mutable FrameSet, and a search that
 # selects one of its Frames does so through its own set_current and set_base,
 # as frameset.c's FindFrame and ConvertX reach plot3d.c's SetCurrent through
 # the vtab, so that the inner Plots follow the current Frame.
@@ -77,12 +85,12 @@ OWN_FRAME_3D = {
     "select_current_frame": "self.set_current(FrameRef::Index(iframe))",
     "select_base_frame": "self.set_base(FrameRef::Index(iframe))",
     "attr_class": '"Plot3D"',
-    "attr_vset": "Frame::attr_vset(&mut self.plot, assignments, text)",
-    "attr_clear_list": "Frame::attr_clear_list(&mut self.plot, names)",
-    "attr_set": "Frame::attr_set(&mut self.plot, setting)",
-    "attr_get": "Frame::attr_get(&self.plot, name)",
-    "attr_test": "Frame::attr_test(&self.plot, name)",
-    "attr_clear": "Frame::attr_clear(&mut self.plot, name)",
+    "attr_vset": "crate::attributes::plot3d::plot3d_vset(self, assignments, text)",
+    "attr_clear_list": "crate::attributes::plot3d::plot3d_clear_list(self, names)",
+    "attr_set": "crate::attributes::plot3d::plot3d_set(self, setting)",
+    "attr_get": "crate::attributes::plot3d::plot3d_get(self, name)",
+    "attr_test": "crate::attributes::plot3d::plot3d_test(self, name)",
+    "attr_clear": "crate::attributes::plot3d::plot3d_clear(self, name)",
 }
 OWN_MAPPING_3D = {
     "clone_box": "Box::new(self.clone())",
@@ -90,10 +98,16 @@ OWN_MAPPING_3D = {
     "simplified": "self.plot3d_simplified(gate)",
     "mapping_without_regions": "self.plot3d_mapping_without_regions()",
     "as_frameset": "Some(self.plot.frameset())",
+    "map_attr_vset": "Frame::attr_vset(self, assignments, text)",
+    "map_attr_set": "Frame::attr_set(self, setting)",
+    "map_attr_get": "Frame::attr_get(self, name)",
+    "map_attr_test": "Frame::attr_test(self, name)",
+    "map_attr_clear_list": "Frame::attr_clear_list(self, names)",
+    "map_attr_clear": "Frame::attr_clear(self, name)",
 }
 
-# The hidden Frame methods of the attribute-string layer, which exist only
-# with the attribute-strings feature.
+# The hidden Frame and Mapping methods of the attribute-string layer, which
+# exist only with the attribute-strings feature.
 FEATURE_GATED = {
     "attr_class",
     "attr_vset",
@@ -104,7 +118,12 @@ FEATURE_GATED = {
     "attr_clear",
     "attr_axis",
     "attr_axis_mut",
-    "primary_frame_mut",
+    "map_attr_vset",
+    "map_attr_set",
+    "map_attr_get",
+    "map_attr_test",
+    "map_attr_clear_list",
+    "map_attr_clear",
 }
 
 # Methods a Plot inherits from the Mapping class rather than from FrameSet,
