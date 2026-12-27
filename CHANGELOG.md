@@ -1,14 +1,19 @@
 # Changelog
 
-All notable changes to the published crates of this repository, `starlink-ast` and, once it is published, `starlink-ast-capi`, are recorded here.
+All notable changes to the published crates of this repository, `starlink-ast` and, once it is published, `starlink-ast-capi`, and to its npm package are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The crates follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) as Cargo applies it: while a version is `0.y.z`, a change that breaks the public API raises `y` and anything else raises `z`.
 Each crate is versioned on its own, so a version heading names its crate, and an entry under `Unreleased` names its crate when the repository publishes more than one.
+The npm package `starlink-ast`, built from `js/`, is versioned on its own too: its version headings and its entries under `Unreleased` name it `js`.
 
 ## [Unreleased]
 
 ### Added
 
+- `js`: the npm package `starlink-ast`, the library compiled to WebAssembly with a TypeScript layer, for browsers and Node 24 and newer.
+  It reads and writes FITS headers, with the FitsChan card API, warnings as a list and `-TAB` tables from typed arrays, and Native text; constructs the Frame classes and the simple Mappings; transforms points per axis with `NaN` for a bad value in both directions, through `tran`, `tranPoint` with an output array, and `formatPoint` for a pointer readout; offers the FrameSet operations, with `findIdent`, `pickAxes` and `mapSplit`; reaches every object's attributes by name; and throws an `AstError` with AST's code and messages.
+  Every object argument is copied, and an object is freed with `free()` or a `using` declaration.
+  `js/README.md` documents it, and its examples are type-checked with TypeScript 6.0 and the current release.
 - `starlink-ast`: the `classes` module, whose `mapping_class_name` and `frame_class_name` give the class of an object held as a bare `dyn Mapping` or `dyn Frame`, as the C library's `Class` attribute gives it.
 - `starlink-ast`: `classes::class_is_a` and `AnyObject::is_a`, which test a class against an ancestor through the C library's class tree, as `astIsA<Class>` does, so a DSBSpecFrame is a `SpecFrame` and a ChebyMap a `PolyMap`; a name that is no AST class gives `None`.
   The tree is the C library's but for this library's sibling traits: a Frame is not a Mapping, and a FrameSet and a Region are both.

@@ -15,4 +15,7 @@ pub mod objects;
 pub mod points;
 pub mod whole;
 
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+
 pub use fault::{Fault, Outcome};

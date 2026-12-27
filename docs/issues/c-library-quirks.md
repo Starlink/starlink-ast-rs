@@ -229,6 +229,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [`astClearStatus` in an error handler frees the deferred message it was handed](#astclearstatus-in-an-error-handler-frees-the-deferred-message-it-was-handed)
 - [WcsMap `ClearAttrib` looks for `prpjp(m)`, so a `ProjP` cannot be cleared by name](#wcsmap-clearattrib-looks-for-prpjpm-so-a-projp-cannot-be-cleared-by-name)
 - [WcsMap's read-only `PVMax(i)` is not among its read-only names](#wcsmaps-read-only-pvmaxi-is-not-among-its-read-only-names)
+- [`astGetFits<X>` with no name at end-of-file names the keyword `(null)` in its error](#astgetfitsx-with-no-name-at-end-of-file-names-the-keyword-null-in-its-error)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -249,6 +250,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [A `%c` Format writes a byte of the value, which outside ASCII is not text](#a-c-format-writes-a-byte-of-the-value-which-outside-ascii-is-not-text)
 - [An error message is cut to 1023 characters](#an-error-message-is-cut-to-1023-characters)
 - [The port refuses to make a FITS card holding a character that is not printable ASCII](#the-port-refuses-to-make-a-fits-card-holding-a-character-that-is-not-printable-ascii)
+- [An empty attribute value is stored as one space](#an-empty-attribute-value-is-stored-as-one-space)
 
 ### [Resolved upstream](#resolved-upstream)
 
@@ -3256,6 +3258,19 @@ The port mirrors it: `wcsmap_set`, `wcsmap_test` and `wcsmap_clear` in `crates/s
 
 A C fix: add `MATCH2( "pvmax" )` to `SetAttrib`'s read-only test, and the `pvmax(%d)` scan to those of `TestAttrib` and `ClearAttrib`.
 
+### `astGetFits<X>` with no name at end-of-file names the keyword `(null)` in its error
+
+C location: `fitschan.c`, the `MAKE_FGET` macro that defines `GetFitsS` and the other `GetFits<X>` functions (:16131-16138 at upstream `f0b825e2`), and `CnvType` (:7986-7988).
+
+With a null name, `GetFits<X>` converts the current card, and at end-of-file there is none, so `CnvType` has no value to convert and the macro reports `AST__FTCNV` with the current card's name, which `CardName` gives as a null pointer there.
+The message passes that pointer to `%s`, which C leaves undefined; macOS prints `astGetFitsS(FitsChan): Cannot convert FITS keyword '(null)' to string.`
+A probe of `astGetFitsS( fc, NULL, &value )` on an empty FitsChan, and again with the current card past the last card, gave that error both times against the library at `f0b825e2`, linked with `ast_err` (without it the error reporting itself crashes the probe).
+
+The port raises the same `AST__FTCNV` with the name empty, `Cannot convert FITS keyword '' to string.` (`get_value` in `crates/starlink-ast/src/fitschan/mod.rs`, which every `get_fits_*` method calls), which the npm package's `getFitsS()` with no name shows too.
+It does not mirror the `(null)`, where the STC-S reader's unsupported-unit message does; whether to mirror it is open.
+
+A C fix: report end-of-file as its own error, or give `CardName`'s null result as an empty name, before formatting the message.
+
 ## Addressed here, and not going upstream
 
 Each of these was investigated to a conclusion: the C behavior is deliberate, or is inherent to a representation C has chosen, and no upstream change is expected.
@@ -3766,6 +3781,15 @@ Such a character at the end of a card is cut with the trailing blanks, in the po
 For a keyword name holding such a character, C's `CheckFitsName` reads byte by byte and so names the first byte of the character, as a negative value where `char` is signed; the port's `badkeyname` warning names the character.
 The port refuses, with `AST__BDFTS` "... holds 'é' (U+00E9), but a FITS header may hold only printable ASCII characters.", to make such a card itself: a keyword name, string value or comment given to a `set_fits_*` method (as `astropy.io.fits` raises `ValueError` for), and a write whose cards would hold another character, such as a Native write of a Frame whose Title is `Flux in µJy`, which fails the same way and leaves the FitsChan as it found it.
 `tests/test_fits_characters.rs` holds each.
+
+### An empty attribute value is stored as one space
+
+C location: `object.c` `VSet` (:5090-5106 at upstream `f0b825e2`).
+
+`VSet` passes each assignment to `SetAttrib`, which finds the attribute with patterns such as `"title=%n%*[^\n]%n"` (`frame.c`:10497), and `%*[^\n]` matches only when at least one character follows the `=`.
+So that `"Title="` matches, `VSet` appends a space to an assignment that ends at its `=`, and the attribute is set to `" "`: `astSet( frame, "Label(2)=" )`, `astSetC( frame, "Label(1)", "" )` and `astSetC( frame, "Title", "" )` each read back as `" "` with `astTest` true, in a probe against the library at `f0b825e2`.
+
+The port mirrors it (`split_settings` and `split_setting_c` in `crates/starlink-ast/src/attributes/mod.rs`, tested by `split_settings("Title=")`), and so does the npm package's `setAttr(name, "")`, whose `getNumber` reads the space as `NaN`.
 
 ## Resolved upstream
 

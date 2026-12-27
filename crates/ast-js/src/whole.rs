@@ -57,3 +57,18 @@ pub fn to_i64s(xs: &[f64], what: &str) -> Outcome<Vec<i64>> {
         })
         .collect()
 }
+
+/// `x`, named `what` in a fault, as a whole number from `i32::MIN` to
+/// `i32::MAX`, the C library's `int`.
+pub fn to_i32(x: f64, what: &str) -> Outcome<i32> {
+    if x.fract() == 0.0 && x >= f64::from(i32::MIN) && x <= f64::from(i32::MAX) {
+        Ok(x as i32)
+    } else {
+        Err(Fault::Range(format!(
+            "{what} {} is not a whole number from {} to {}",
+            attr_text(AttrValue::Number(x)),
+            i32::MIN,
+            i32::MAX
+        )))
+    }
+}
