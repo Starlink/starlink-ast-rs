@@ -80,11 +80,14 @@ pub(crate) fn x86_has_avx2_fma() -> bool {
 }
 
 /// Whether the CPU has everything that the loops built for AVX-512 use, and
-/// the operating system supports its wider registers.
+/// the operating system supports its wider registers. False whatever the CPU
+/// in a build with `--cfg ast_no_avx512` in `RUSTFLAGS`, which is how the
+/// loops are timed against those built for AVX2.
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 pub(crate) fn x86_has_avx512() -> bool {
-    std::arch::is_x86_feature_detected!("avx512f")
+    !cfg!(ast_no_avx512)
+        && std::arch::is_x86_feature_detected!("avx512f")
         && std::arch::is_x86_feature_detected!("avx512dq")
         && std::arch::is_x86_feature_detected!("avx512vl")
         && x86_has_avx2_fma()

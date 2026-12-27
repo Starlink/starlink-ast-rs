@@ -563,8 +563,8 @@ pub(crate) fn fk45z(r1950: f64, d1950: f64, bepoch: f64) -> (f64, f64) {
 /// exact value, rounded, where [`fk45z`] takes them from the platform libm,
 /// and gives the positions outside the kernel's domain to [`fk45z`]. Each
 /// position gets the same bits whatever the slice's length. On x86-64 the
-/// loop is one built for AVX2 and FMA when the CPU has them, whose results can
-/// differ in the last bits.
+/// loop is one built for AVX-512, or for AVX2 and FMA, when the CPU has them,
+/// whose results can differ in the last bits.
 ///
 /// Counts no calls, as [`dcs2c_slice`] does.
 pub(crate) fn fk45z_slice(
@@ -574,6 +574,11 @@ pub(crate) fn fk45z_slice(
     r2000: &mut [f64],
     d2000: &mut [f64],
 ) {
+    #[cfg(target_arch = "x86_64")]
+    if crate::vmath::x86_has_avx512() {
+        // SAFETY: the CPU has all of the function's target features.
+        return unsafe { fk45z_slice_avx512(bepoch, r1950, d1950, r2000, d2000) };
+    }
     #[cfg(target_arch = "x86_64")]
     if crate::vmath::x86_has_avx2_fma() {
         // SAFETY: the CPU has AVX2 and FMA, which is all the function's
@@ -592,6 +597,24 @@ pub(crate) fn fk45z_slice(
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn fk45z_slice_avx2_fma(
+    bepoch: f64,
+    r1950: &[f64],
+    d1950: &[f64],
+    r2000: &mut [f64],
+    d2000: &mut [f64],
+) {
+    fk45z_slice_body::<true>(bepoch, r1950, d1950, r2000, d2000);
+}
+
+/// [`fk45z_slice_body`] built for AVX-512, so its loop runs eight wide, with
+/// the results of [`fk45z_slice_avx2_fma`].
+///
+/// # Safety
+///
+/// The CPU must have the features [`crate::vmath::x86_has_avx512`] tests for.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma,avx512f,avx512dq,avx512vl")]
+unsafe fn fk45z_slice_avx512(
     bepoch: f64,
     r1950: &[f64],
     d1950: &[f64],
@@ -644,8 +667,8 @@ pub(crate) fn fk54z(r2000: f64, d2000: f64, bepoch: f64) -> (f64, f64, f64, f64)
 /// 1 ULP of the exact value, rounded, where [`fk54z`] takes them from the
 /// platform libm, and gives the positions outside the kernel's domain to
 /// [`fk54z`]. Each position gets the same bits whatever the slice's length.
-/// On x86-64 the loop is one built for AVX2 and FMA when the CPU has them,
-/// whose results can differ in the last bits.
+/// On x86-64 the loop is one built for AVX-512, or for AVX2 and FMA, when the
+/// CPU has them, whose results can differ in the last bits.
 ///
 /// Counts no calls, as [`dcs2c_slice`] does.
 pub(crate) fn fk54z_slice(
@@ -655,6 +678,11 @@ pub(crate) fn fk54z_slice(
     r1950: &mut [f64],
     d1950: &mut [f64],
 ) {
+    #[cfg(target_arch = "x86_64")]
+    if crate::vmath::x86_has_avx512() {
+        // SAFETY: the CPU has all of the function's target features.
+        return unsafe { fk54z_slice_avx512(bepoch, r2000, d2000, r1950, d1950) };
+    }
     #[cfg(target_arch = "x86_64")]
     if crate::vmath::x86_has_avx2_fma() {
         // SAFETY: the CPU has AVX2 and FMA, which is all the function's
@@ -673,6 +701,24 @@ pub(crate) fn fk54z_slice(
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn fk54z_slice_avx2_fma(
+    bepoch: f64,
+    r2000: &[f64],
+    d2000: &[f64],
+    r1950: &mut [f64],
+    d1950: &mut [f64],
+) {
+    fk54z_slice_body::<true>(bepoch, r2000, d2000, r1950, d1950);
+}
+
+/// [`fk54z_slice_body`] built for AVX-512, so its loop runs eight wide, with
+/// the results of [`fk54z_slice_avx2_fma`].
+///
+/// # Safety
+///
+/// The CPU must have the features [`crate::vmath::x86_has_avx512`] tests for.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma,avx512f,avx512dq,avx512vl")]
+unsafe fn fk54z_slice_avx512(
     bepoch: f64,
     r2000: &[f64],
     d2000: &[f64],
@@ -1270,8 +1316,7 @@ mod tests {
 
         #[cfg(target_arch = "x86_64")]
         if crate::vmath::x86_has_avx2_fma() {
-            let bits =
-                |v: &[Vec<f64>]| v.concat().into_iter().map(f64::to_bits).collect::<Vec<_>>();
+            let bits = |v: &[Vec<f64>]| v.concat().into_iter().map(bits_or_nan).collect::<Vec<_>>();
             // SAFETY: the CPU has AVX2 and FMA, checked just now.
             let wide = c2s_with(&|a, b| unsafe {
                 dcc2s_slice_avx2_fma([&x, &y, &z], POLAR_LONG, f64::NAN, a, b)
@@ -1284,8 +1329,7 @@ mod tests {
         }
         #[cfg(target_arch = "x86_64")]
         if crate::vmath::x86_has_avx512() {
-            let bits =
-                |v: &[Vec<f64>]| v.concat().into_iter().map(f64::to_bits).collect::<Vec<_>>();
+            let bits = |v: &[Vec<f64>]| v.concat().into_iter().map(bits_or_nan).collect::<Vec<_>>();
             // SAFETY: the CPU has the functions' target features, checked just
             // now.
             let wide = c2s_with(&|a, b| unsafe {
@@ -1411,6 +1455,12 @@ mod tests {
         all
     }
 
+    /// The bits of `v`, and those of [`f64::NAN`] for any NaN: the sign of a
+    /// NaN depends on the order the compiler gives an operation's operands.
+    fn bits_or_nan(v: f64) -> u64 {
+        if v.is_nan() { f64::NAN } else { v }.to_bits()
+    }
+
     /// An FK slice entry over `v` at `bepoch`, one position per row.
     fn through_fk_slice(slice: FkSliceFn, bepoch: f64, v: &[(f64, f64)]) -> Vec<(u64, u64)> {
         let (a, b): (Vec<f64>, Vec<f64>) = v.iter().copied().unzip();
@@ -1418,7 +1468,7 @@ mod tests {
         slice(bepoch, &a, &b, &mut c, &mut d);
         c.into_iter()
             .zip(d)
-            .map(|(c, d)| (c.to_bits(), d.to_bits()))
+            .map(|(c, d)| (bits_or_nan(c), bits_or_nan(d)))
             .collect()
     }
 
@@ -1469,7 +1519,7 @@ mod tests {
                     let (er, ed) = crate::erfa::fk45z(r, d, bepoch);
                     assert_eq!(
                         g,
-                        (er.to_bits(), ed.to_bits()),
+                        (bits_or_nan(er), bits_or_nan(ed)),
                         "({r:e}, {d:e}) at {bepoch}"
                     );
                     declined += 1;
@@ -1497,7 +1547,7 @@ mod tests {
                     let (er, ed, _, _) = crate::erfa::fk54z(r, d, bepoch);
                     assert_eq!(
                         g,
-                        (er.to_bits(), ed.to_bits()),
+                        (bits_or_nan(er), bits_or_nan(ed)),
                         "({r:e}, {d:e}) at {bepoch}"
                     );
                     declined += 1;
@@ -1543,6 +1593,26 @@ mod tests {
                     &all,
                 );
                 assert_eq!(wide, fk54z_fused, "fk54z built for AVX2 and FMA");
+            }
+            #[cfg(target_arch = "x86_64")]
+            if crate::vmath::x86_has_avx512() {
+                let wide = through_fk_slice(
+                    // SAFETY: the CPU has the function's target features,
+                    // checked just now.
+                    |e, a, b, c, d| unsafe { fk45z_slice_avx512(e, a, b, c, d) },
+                    bepoch,
+                    &all,
+                );
+                assert_eq!(wide, fk45z_fused, "fk45z built for AVX-512");
+                let wide = through_fk_slice(
+                    // SAFETY: as above.
+                    |e, a, b, c, d| unsafe { fk54z_slice_avx512(e, a, b, c, d) },
+                    bepoch,
+                    &all,
+                );
+                assert_eq!(wide, fk54z_fused, "fk54z built for AVX-512");
+            } else {
+                println!("the AVX-512 build was not tested, as this CPU cannot run it");
             }
         }
     }

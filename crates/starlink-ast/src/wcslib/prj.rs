@@ -1356,8 +1356,9 @@ const SHORT_KERNEL_BLOCK: usize = 4;
 /// [`slice_apply`] for the body `K` run through the vectorizable kernels:
 /// the same `prep` and `finish`, bad pairs, errors and counting, with each
 /// output within the kernels' drift of [`Libm`]'s. Each element gets the same
-/// bits whatever the slice's length. On x86-64 the loop is one built for AVX2
-/// and FMA when the CPU has them, whose results can differ in the last bits.
+/// bits whatever the slice's length. On x86-64 the loop is one built for
+/// AVX-512, or for AVX2 and FMA, when the CPU has them, whose results can
+/// differ in the last bits.
 ///
 /// `prep` and `finish` run in passes of their own, before and after the
 /// kernel loops, which costs less at small lengths than running them inside
@@ -1397,6 +1398,11 @@ fn kernel_loops<K: KernelBody>(
     redo: &impl Fn(f64, f64) -> bool,
 ) -> AstResult<()> {
     #[cfg(target_arch = "x86_64")]
+    if crate::vmath::x86_has_avx512() {
+        // SAFETY: the CPU has all of the function's target features.
+        return unsafe { kernel_slice_avx512::<K>(prm, a, b, counter, redo) };
+    }
+    #[cfg(target_arch = "x86_64")]
     if crate::vmath::x86_has_avx2_fma() {
         // SAFETY: the CPU has AVX2 and FMA, which is all the function's
         // target features require.
@@ -1430,6 +1436,24 @@ fn kernel_slice_blocks<K: KernelBody, const FMA: bool>(
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn kernel_slice_avx2_fma<K: KernelBody>(
+    prm: &PrjPrm,
+    a: &mut [f64],
+    b: &mut [f64],
+    counter: &'static str,
+    redo: &impl Fn(f64, f64) -> bool,
+) -> AstResult<()> {
+    kernel_slice_blocks::<K, true>(prm, a, b, counter, redo)
+}
+
+/// [`kernel_slice_body`] built for AVX-512, so its kernel loop runs eight
+/// wide, with the results of [`kernel_slice_avx2_fma`].
+///
+/// # Safety
+///
+/// The CPU must have the features [`crate::vmath::x86_has_avx512`] tests for.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma,avx512f,avx512dq,avx512vl")]
+unsafe fn kernel_slice_avx512<K: KernelBody>(
     prm: &PrjPrm,
     a: &mut [f64],
     b: &mut [f64],
@@ -1985,8 +2009,9 @@ mod tests {
 
     /// `K`'s kernel loop makes the same points bad with and without fused
     /// multiply-adds, since the kernels never change a point's status from
-    /// [`Libm`]'s; and on an x86-64 CPU with AVX2 and FMA, the copy built for
-    /// them gives the bits of the fused loop built for the baseline.
+    /// [`Libm`]'s; and on an x86-64 CPU with AVX2 and FMA, or with AVX-512, the
+    /// copies built for them give the bits of the fused loop built for the
+    /// baseline.
     fn assert_builds_agree<K: KernelBody>(p: &Prj, pairs: &[(f64, f64)]) {
         type Loop = fn(&PrjPrm, &mut [f64], &mut [f64]) -> AstResult<()>;
         let run = |kernels: Loop| {
@@ -2011,16 +2036,12 @@ mod tests {
             }
         }
         #[cfg(target_arch = "x86_64")]
-        if crate::vmath::x86_has_avx2_fma() {
-            let wide = run(|prm, a, b| {
-                // SAFETY: the CPU has AVX2 and FMA, checked just now.
-                unsafe { kernel_slice_avx2_fma::<K>(prm, a, b, "wcs_fwd", &no_redo) }
-            });
+        let assert_same = |wide: (Vec<f64>, Vec<f64>), built_for: &str| {
             for i in 0..pairs.len() {
                 assert!(
                     same_bits_or_both_nan(wide.0[i], fused.0[i])
                         && same_bits_or_both_nan(wide.1[i], fused.1[i]),
-                    "{}: {:?} gives ({:e}, {:e}) and ({:e}, {:e})",
+                    "{} built for {built_for}: {:?} gives ({:e}, {:e}) and ({:e}, {:e})",
                     p.proj.code(),
                     pairs[i],
                     wide.0[i],
@@ -2029,6 +2050,25 @@ mod tests {
                     fused.1[i],
                 );
             }
+        };
+        #[cfg(target_arch = "x86_64")]
+        if crate::vmath::x86_has_avx2_fma() {
+            let wide = run(|prm, a, b| {
+                // SAFETY: the CPU has AVX2 and FMA, checked just now.
+                unsafe { kernel_slice_avx2_fma::<K>(prm, a, b, "wcs_fwd", &no_redo) }
+            });
+            assert_same(wide, "AVX2 and FMA");
+        }
+        #[cfg(target_arch = "x86_64")]
+        if crate::vmath::x86_has_avx512() {
+            let wide = run(|prm, a, b| {
+                // SAFETY: the CPU has the function's target features, checked
+                // just now.
+                unsafe { kernel_slice_avx512::<K>(prm, a, b, "wcs_fwd", &no_redo) }
+            });
+            assert_same(wide, "AVX-512");
+        } else {
+            println!("the AVX-512 build was not tested, as this CPU cannot run it");
         }
     }
 

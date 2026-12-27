@@ -11,6 +11,8 @@ fn main() {
     let vendor_dir = manifest_dir.join("vendor");
 
     declare_dist_tier(&manifest_dir);
+    // Leaves the loops built for AVX-512 unused, to time them against the rest.
+    println!("cargo::rustc-check-cfg=cfg(ast_no_avx512)");
     generate_error_codes(&vendor_dir);
     generate_wcsconv_tests(&manifest_dir);
     generate_guide(&manifest_dir);

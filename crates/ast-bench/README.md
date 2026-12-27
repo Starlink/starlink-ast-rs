@@ -83,6 +83,17 @@ A base from before the `values` command existed is measured with this tree's `as
 The worktree is put back as the base has it afterwards.
 That needs this tree's `ast-bench` to compile against the base's `starlink-ast`.
 
+## Timing the AVX-512 loops
+
+    tools/perf/time_avx512.sh
+
+runs on an x86-64 machine that has AVX-512, which neither CI nor macOS offers.
+SphMap, WcsMap and SlaMap's FK4 conversions have loops built for AVX-512 and for AVX2, chosen at run time.
+The script first runs the tests that the builds of each loop give the same bits, and stops if the CPU cannot run the AVX-512 ones.
+It then builds `ast-bench` as usual and with `--cfg ast_no_avx512` in `RUSTFLAGS`, which leaves the AVX-512 loops unused, times the `native` set with the two in three alternating rounds, and prints the time per point with AVX-512 and the gain over AVX2.
+The transforms in the set that have no such loop, such as those of SpecMap and TimeMap, show how much of a difference is noise; two identical builds give gains within 0.03 of 1.
+The timings and the table are left in `target/perf/avx512/`.
+
 ## A yardstick for vectorized SphMap
 
     ast-bench vforce [--max-n N] [--reps R]     # macOS, needs --features vforce
