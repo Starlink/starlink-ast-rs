@@ -97,11 +97,14 @@ default.
 The port computes what the source writes, as the vendored C does (it is
 built with the same flag), so an oracle built with contraction reports
 spurious last-bit differences.
-Check a build with `otool -tv libast.dylib | grep -c fmadd`, which is zero
-when contraction is off.
+The exception is `src/vmath.c`, whose sines, cosines and arctangents for
+SphMap ask for the fused instruction by name on every processor that has it;
+the port's do the same.
+Check a build with `otool -tv libast.dylib`: when contraction is off, `fmadd`
+is found only in the `vmath` functions, as `capture_grid_logs.sh` tests.
 A table that passes only against a contracted build was captured with the
 wrong oracle; regenerate it.
-A library built with `-ffp-contract=off` on macOS aarch64 fails seven `gridgeom_*-oblique-galactic` ctests that a default-flags build passes (`c-library-quirks.md`), so take C test-suite results from a default-flags build and use this one only as the oracle.
+A library built with `-ffp-contract=off` on macOS aarch64 fails six `gridgeom_*-oblique-galactic` ctests that a default-flags build passes (`c-library-quirks.md`), so take C test-suite results from a default-flags build and use this one only as the oracle.
 
 ### Trap 1b — a `libast` older than the pinned source
 

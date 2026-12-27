@@ -26,7 +26,8 @@ Every case in a set must have a row that is good on both engines, since the smal
 ## Fairness rules
 
 - Both engines at `-O3` (Rust: the release profile).
-- C built with `-ffp-contract=off`, because Rust never fuses into FMA.
+- C built with `-ffp-contract=off`, because Rust fuses a multiply and an add only where the code asks for it.
+  Both engines ask for it in the sines, cosines and arctangents of SphMap, and the port in those of WcsMap and SlaMap too.
 - No explicit SIMD; auto-vectorization is allowed on both sides.
 - Every timed case is covered by an asserting oracle gate.
 
