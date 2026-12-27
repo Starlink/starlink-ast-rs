@@ -80,10 +80,12 @@ pub(crate) fn s2c(theta: f64, phi: f64) -> [f64; 3] {
 /// components, products of two, are within 8 ULP of the exact products,
 /// rounded. [`s2c`] takes its sines and cosines from the platform libm, so
 /// the two also differ by libm's own error.
+///
+/// `FMA` is passed to [`vmath::sin_cos`].
 #[inline(always)]
-pub(crate) fn s2c_kernel(theta: f64, phi: f64) -> [f64; 3] {
-    let (st, ct) = vmath::sin_cos(theta);
-    let (sp, cp) = vmath::sin_cos(phi);
+pub(crate) fn s2c_kernel<const FMA: bool>(theta: f64, phi: f64) -> [f64; 3] {
+    let (st, ct) = vmath::sin_cos::<FMA>(theta);
+    let (sp, cp) = vmath::sin_cos::<FMA>(phi);
     [ct * cp, st * cp, sp]
 }
 
@@ -113,10 +115,21 @@ pub(crate) fn s2c_reference(theta: f64, phi: f64) -> [f64; 3] {
 }
 
 /// Whether (`theta`, `phi`) is outside [`s2c_kernel`]'s domain; such angles
-/// go to [`s2c`].
+/// go to [`s2c_by_value`].
 #[inline(always)]
 pub(crate) fn s2c_needs_special(theta: f64, phi: f64) -> bool {
     !(vmath::sin_cos_covers(theta) && vmath::sin_cos_covers(phi))
+}
+
+/// [`s2c`] of any angles, with the sine and cosine of each from the kernel if
+/// it accepts that angle and from the platform libm otherwise, so that a zero
+/// in one angle does not change how those of the other are found. Gives
+/// [`s2c_kernel`]'s bits for angles that accepts.
+#[inline(always)]
+pub(crate) fn s2c_by_value<const FMA: bool>(theta: f64, phi: f64) -> [f64; 3] {
+    let (st, ct) = vmath::sin_cos_value::<FMA>(theta);
+    let (sp, cp) = vmath::sin_cos_value::<FMA>(phi);
+    [ct * cp, st * cp, sp]
 }
 
 #[cfg(test)]
@@ -135,7 +148,7 @@ mod tests {
             .into_iter()
             .filter(|&(t, p)| !s2c_needs_special(t, p))
         {
-            let k = s2c_kernel(theta, phi);
+            let k = s2c_kernel::<{ vmath::HAS_FMA }>(theta, phi);
             let e = s2c_reference(theta, phi);
             for i in 0..3 {
                 let d = ulps(k[i], e[i]);

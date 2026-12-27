@@ -190,9 +190,8 @@ impl Trig for Libm {
 /// `R2D`, whose rounding can take them 2 ULP from [`Libm`]'s. `tand`,
 /// `asind` and `acosd` are [`Libm`]'s.
 ///
-/// `FMA` is passed to [`crate::vmath::atan2`]: whether the code this is
-/// inlined into may use fused multiply-adds. The result is the same either
-/// way.
+/// `FMA` is passed to the kernels: whether the code this is inlined into may
+/// use fused multiply-adds.
 pub(crate) struct Kernel<const FMA: bool>;
 
 impl<const FMA: bool> Trig for Kernel<FMA> {
@@ -201,12 +200,12 @@ impl<const FMA: bool> Trig for Kernel<FMA> {
     #[inline(always)]
     fn sind(angle: f64) -> f64 {
         // The argument is rounded as wcslib rounds the one it gives libm.
-        vmath::sin_cos(angle * D2R).0
+        vmath::sin_cos::<FMA>(angle * D2R).0
     }
 
     #[inline(always)]
     fn cosd(angle: f64) -> f64 {
-        vmath::sin_cos(angle * D2R).1
+        vmath::sin_cos::<FMA>(angle * D2R).1
     }
 
     #[inline(always)]
@@ -290,16 +289,16 @@ pub(crate) fn atan2d_covers(y: f64, x: f64) -> bool {
 /// Whether [`Kernel`]'s `atand` is valid for `v`: finite and none of -1, 0
 /// and 1, which [`Libm`] answers exactly.
 // No `vmath::atan2_covers(v, 1.0)` is needed. That cover keeps the
-// quotient's residual `y - q x`, which the builds with and without fused
-// multiply-adds compute differently, where both are exact. With x = 1 the
+// quotient's residual `y - q x`, which the kernel computes differently with
+// and without fused multiply-adds, where both ways are exact. With x = 1 the
 // quotient is `v` and the residual is exactly 0 in both builds for every
 // finite `v`: the fused multiply-add gives `v - v * 1` rounded once, 0;
 // Dekker's product of `v` and 1 is `v` with an error term of 0, or NaN where
 // the split of a huge `v` overflows, and `atan2` maps a non-finite
 // correction to 0; and for a subnormal `v` the split's halves sum back to
-// `v` exactly, so the error term cancels. The two builds therefore agree
-// wherever `v` is finite, which
-// `atand_builds_agree_at_extreme_arguments` checks.
+// `v` exactly, so the error term cancels. The arctangent is therefore as
+// accurate as within the cover wherever `v` is finite, which
+// `atand_is_accurate_at_extreme_arguments` checks.
 #[inline(always)]
 pub(crate) fn atand_covers(v: f64) -> bool {
     v.is_finite() && v != -1.0 && v != 0.0 && v != 1.0
@@ -512,13 +511,13 @@ mod tests {
         }
     }
 
-    /// [`Kernel`]'s `atand` gives the same bits from the builds with and
-    /// without fused multiply-adds at the extremes of the finite doubles,
+    /// [`Kernel`]'s `atand` is within its bound of [`Libm`]'s, with and
+    /// without fused multiply-adds, at the extremes of the finite doubles,
     /// where `atan2_covers(v, 1.0)` rejects `v`, at that cover's edges,
     /// 2^-967 and 2^996, and either side of where the split of `v`
     /// overflows, near 1.34e300.
     #[test]
-    fn atand_builds_agree_at_extreme_arguments() {
+    fn atand_is_accurate_at_extreme_arguments() {
         let mut values = vec![1e-310, 5e-324, 1e300, f64::MAX];
         values.extend([
             f64::MIN_POSITIVE,
@@ -530,12 +529,13 @@ mod tests {
         let values: Vec<f64> = values.iter().flat_map(|&v| [v, -v]).collect();
         for v in values {
             assert!(atand_covers(v), "{v:e}");
-            let (fma, dekker) = (Kernel::<true>::atand(v), Kernel::<false>::atand(v));
-            assert_eq!(
-                fma.to_bits(),
-                dekker.to_bits(),
-                "{v:e}: {fma:e} vs {dekker:e}"
-            );
+            let want = Libm::atand(v);
+            for got in [Kernel::<true>::atand(v), Kernel::<false>::atand(v)] {
+                assert!(
+                    ulps(got, want) <= R2D_PRODUCT_ULPS,
+                    "{v:e}: {got:e} vs {want:e}"
+                );
+            }
         }
     }
 

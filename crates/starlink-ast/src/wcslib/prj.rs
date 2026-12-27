@@ -1107,9 +1107,9 @@ trait KernelBody {
     /// Whether the stage at (`u`, `v`) needs [`Libm`], where the stage runs
     /// with the trigonometry `T`.
     fn needs_special<T: Trig>(prm: &PrjPrm, u: f64, v: f64) -> bool;
-    /// The rest of the body at (`u`, `v`) on the stage's result, or `None`
-    /// to redo the point with [`Libm`].
-    fn finish(prm: &PrjPrm, u: f64, v: f64, stage: Stage) -> Option<(Status, f64, f64)>;
+    /// The rest of the body at (`u`, `v`) on the result of the stage run with
+    /// the trigonometry `T`, or `None` to redo the point with [`Libm`].
+    fn finish<T: Trig>(prm: &PrjPrm, u: f64, v: f64, stage: Stage) -> Option<(Status, f64, f64)>;
     /// The whole body with [`Libm`].
     fn libm(prm: &PrjPrm, u: f64, v: f64) -> (Status, f64, f64);
     /// The bound on how far the longitude `lon` of a reverse projection,
@@ -1164,7 +1164,7 @@ macro_rules! kernel_body {
                 $special::<T>(prm, u, v)
             }
             #[inline(always)]
-            fn finish(
+            fn finish<T: Trig>(
                 prm: &PrjPrm,
                 u: f64,
                 v: f64,
@@ -1194,8 +1194,13 @@ macro_rules! kernel_body {
                 $special::<T>(prm, u, v)
             }
             #[inline(always)]
-            fn finish(prm: &PrjPrm, u: f64, v: f64, stage: Stage) -> Option<(Status, f64, f64)> {
-                $finish(prm, u, v, stage)
+            fn finish<T: Trig>(
+                prm: &PrjPrm,
+                u: f64,
+                v: f64,
+                stage: Stage,
+            ) -> Option<(Status, f64, f64)> {
+                $finish::<T>(prm, u, v, stage)
             }
             #[inline(always)]
             fn libm(prm: &PrjPrm, u: f64, v: f64) -> (Status, f64, f64) {
@@ -1351,8 +1356,8 @@ const SHORT_KERNEL_BLOCK: usize = 4;
 /// [`slice_apply`] for the body `K` run through the vectorizable kernels:
 /// the same `prep` and `finish`, bad pairs, errors and counting, with each
 /// output within the kernels' drift of [`Libm`]'s. Each element gets the same
-/// bits whatever the slice's length, and whichever build of the loop runs: on
-/// x86-64 one for AVX2 and FMA when the CPU has them.
+/// bits whatever the slice's length. On x86-64 the loop is one built for AVX2
+/// and FMA when the CPU has them, whose results can differ in the last bits.
 ///
 /// `prep` and `finish` run in passes of their own, before and after the
 /// kernel loops, which costs less at small lengths than running them inside
@@ -1417,12 +1422,11 @@ fn kernel_slice_blocks<K: KernelBody, const FMA: bool>(
 }
 
 /// [`kernel_slice_body`] built for AVX2 and FMA, so its kernel loop runs
-/// four wide and the arctangent's residual is one fused multiply-add.
+/// four wide with fused multiply-adds.
 ///
 /// # Safety
 ///
-/// The CPU must have AVX2 and FMA. (An `unsafe fn` because the crate's MSRV,
-/// 1.85, predates safe functions with target features.)
+/// The CPU must have AVX2 and FMA.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn kernel_slice_avx2_fma<K: KernelBody>(
@@ -1505,7 +1509,7 @@ fn kernel_slice_body<K: KernelBody, const FMA: bool, const BLOCK: usize>(
             let kernels = if special[j] {
                 None
             } else {
-                K::finish(prm, u[j], v[j], (status[j], p[j], q[j], r[j]))
+                K::finish::<Kernel<FMA>>(prm, u[j], v[j], (status[j], p[j], q[j], r[j]))
             };
             let out = match kernels {
                 Some((Status::Ok, lon, _)) if redo(lon, K::lon_drift(prm, lon)) => None,
@@ -1979,39 +1983,52 @@ mod tests {
         assert_same_bits_at_any_length(&prj(WcsProjection::Tan), &interleaved_inputs());
     }
 
-    /// Both builds of `K`'s kernel loop, with and without fused
-    /// multiply-adds, give the same bits.
+    /// `K`'s kernel loop makes the same points bad with and without fused
+    /// multiply-adds, since the kernels never change a point's status from
+    /// [`Libm`]'s; and on an x86-64 CPU with AVX2 and FMA, the copy built for
+    /// them gives the bits of the fused loop built for the baseline.
     fn assert_builds_agree<K: KernelBody>(p: &Prj, pairs: &[(f64, f64)]) {
-        let run = |fma: bool| {
-            let mut a: Vec<f64> = pairs.iter().map(|q| q.0).collect();
-            let mut b: Vec<f64> = pairs.iter().map(|q| q.1).collect();
-            let prm = &p.prm;
-            if fma {
-                kernel_slice_body::<K, true, KERNEL_BLOCK>(
-                    prm, &mut a, &mut b, "wcs_fwd", &no_redo,
-                )
-                .unwrap();
-            } else {
-                kernel_slice_body::<K, false, KERNEL_BLOCK>(
-                    prm, &mut a, &mut b, "wcs_fwd", &no_redo,
-                )
-                .unwrap();
-            }
+        type Loop = fn(&PrjPrm, &mut [f64], &mut [f64]) -> AstResult<()>;
+        let run = |kernels: Loop| {
+            let (mut a, mut b): (Vec<f64>, Vec<f64>) = pairs.iter().copied().unzip();
+            kernels(&p.prm, &mut a, &mut b).unwrap();
             (a, b)
         };
-        let (a0, b0) = run(false);
-        let (a1, b1) = run(true);
-        for i in 0..a0.len() {
-            assert!(
-                same_bits_or_both_nan(a0[i], a1[i]) && same_bits_or_both_nan(b0[i], b1[i]),
-                "{}: {:?} gives ({:e}, {:e}) and ({:e}, {:e})",
-                p.proj.code(),
-                pairs[i],
-                a0[i],
-                b0[i],
-                a1[i],
-                b1[i]
-            );
+        let fused = run(|prm, a, b| {
+            kernel_slice_body::<K, true, KERNEL_BLOCK>(prm, a, b, "wcs_fwd", &no_redo)
+        });
+        let unfused = run(|prm, a, b| {
+            kernel_slice_body::<K, false, KERNEL_BLOCK>(prm, a, b, "wcs_fwd", &no_redo)
+        });
+        for i in 0..pairs.len() {
+            for (f, u) in [(fused.0[i], unfused.0[i]), (fused.1[i], unfused.1[i])] {
+                assert!(
+                    (f == BAD_VALUE) == (u == BAD_VALUE) && f.is_nan() == u.is_nan(),
+                    "{}: {:?} gives {f:e} and {u:e}",
+                    p.proj.code(),
+                    pairs[i],
+                );
+            }
+        }
+        #[cfg(target_arch = "x86_64")]
+        if crate::vmath::x86_has_avx2_fma() {
+            let wide = run(|prm, a, b| {
+                // SAFETY: the CPU has AVX2 and FMA, checked just now.
+                unsafe { kernel_slice_avx2_fma::<K>(prm, a, b, "wcs_fwd", &no_redo) }
+            });
+            for i in 0..pairs.len() {
+                assert!(
+                    same_bits_or_both_nan(wide.0[i], fused.0[i])
+                        && same_bits_or_both_nan(wide.1[i], fused.1[i]),
+                    "{}: {:?} gives ({:e}, {:e}) and ({:e}, {:e})",
+                    p.proj.code(),
+                    pairs[i],
+                    wide.0[i],
+                    wide.1[i],
+                    fused.0[i],
+                    fused.1[i],
+                );
+            }
         }
     }
 

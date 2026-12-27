@@ -169,6 +169,11 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Changed
 
+- `starlink-ast`: the sines, cosines and arctangents of SphMap, WcsMap and SlaMap's FK4 conversions use fused multiply-adds on a processor that has them, as the C library's SphMap does since its pull request 142.
+  Results may differ from earlier releases by a few ULP, and between processors with and without the instruction.
+  On both, SphMap now gives the C library's results bit for bit, for a vector whose components are below 1e153.
+- `starlink-ast`: SphMap transforms large point sets faster, by about 1.3 times forward and 1.5 inverse on Apple silicon, and on x86-64 has a build of its loops for AVX-512, used when the CPU has it and the crate is compiled with Rust 1.89 or later.
+- `starlink-ast`: SphMap takes a coordinate that is exactly zero, infinite or very large by itself, as the C library does, so it does not change how the other coordinate of its point is found.
 - `starlink-ast`: `SplineMap::inv_niter` and `set_inv_niter` use an `i32`, as the C library does: a count of zero or less makes no iterations, and a Native dump's negative `NiterInv` is kept rather than read as 0.
 - `starlink-ast`: `WcsMap::set_pv`, `get_pv` and `clear_pv` given an axis or parameter index the WcsMap does not have fail with the C library's messages.
 - `starlink-ast`: `PcdMap::set_pcd_cen` given an axis other than 1 or 2 fails with the C library's message, as `test_pcd_cen` and `clear_pcd_cen` already did.

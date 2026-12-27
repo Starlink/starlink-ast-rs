@@ -118,42 +118,6 @@ fn hash(out: &PointSet) -> u64 {
     h
 }
 
-/// Cases on a Mapping that runs SphMap whose values differ from C by
-/// rounding: each is compared with C by `sphmap_drift_eq` within
-/// [`MEASURED_BOUND`], and one that matches C exactly fails, so the list
-/// cannot go stale.
-const SPHMAP_DRIFT_LICENSED: &[&str] = &["tan_small_exact", "tan_small_divided", "tan_big"];
-
-/// The most a licensed grid's sampled positions moved from C (2026-10-28):
-/// 1 ULP in `tan_small_exact` and `tan_small_divided`, and 4 ULP (1.1e-19) in
-/// `tan_big`, whose linear fits carry an endpoint's difference along a row.
-const MEASURED_BOUND: crate::common::DriftTol = crate::common::DriftTol { ulps: 4, atol: 0.0 };
-
-/// Quadratic fits of a Mapping that runs SphMap whose coefficients differ from
-/// C by rounding, held to the same rule as [`SPHMAP_DRIFT_LICENSED`] within
-/// [`MEASURED_QUAD_BOUND`].
-const SPHMAP_DRIFT_LICENSED_QUADS: &[&str] = &["tan"];
-
-/// The most a licensed fit's coefficients moved from C (2026-12-22). Of the 70
-/// positions `tan` fits, 3 values of the first output and 6 of the second are
-/// 1 ULP from C's. That moves two coefficients of about 1e-5 by 1 ULP, and one
-/// of 7e-14, which is what cancellation leaves of sums of about 1e-3, by
-/// 5.4e-23.
-const MEASURED_QUAD_BOUND: crate::common::DriftTol = crate::common::DriftTol {
-    ulps: 1,
-    atol: 6.0e-23,
-};
-
-/// The hash of the port's own output for each grid on a Mapping in
-/// [`SPHMAP_DRIFT_LICENSED`], which no longer matches C's hash: compared
-/// on the capture platform so every position is still pinned bit for bit,
-/// as a change detector.
-const PORT_HASHES: &[(&str, u64)] = &[
-    ("tan_small_exact", 3743099716318498607),
-    ("tan_small_divided", 3743099716318498607),
-    ("tan_big", 5464972125550257172),
-];
-
 #[test]
 fn grids_match_c() {
     for &(name, map, lbnd, ubnd, tol, maxpix, forward, want_hash, sample) in cases::GRIDS {
@@ -163,38 +127,12 @@ fn grids_match_c() {
             .step_by(97)
             .flat_map(|i| out.point(i).to_vec())
             .collect();
-        let drift = SPHMAP_DRIFT_LICENSED.contains(&name);
-        if drift {
-            assert!(
-                crate::common::sphmap_drift_values_eq(&got, sample, MEASURED_BOUND),
-                "{name}: sampled positions: got {got:?}, C gives {sample:?}"
-            );
-        } else {
-            crate::common::assert_c_values(&got, sample, &format!("{name}: sampled positions"));
-        }
+        crate::common::assert_c_values(&got, sample, &format!("{name}: sampled positions"));
         // The hash pins every value bit for bit, so it is compared only on
         // the platform the C values were captured on; elsewhere the samples,
-        // compared within libm rounding, are the check. A case that drifts
-        // from C is pinned to the port's own hash instead.
+        // compared within libm rounding, are the check.
         if crate::common::on_capture_platform() {
-            if drift {
-                assert_ne!(
-                    hash(&out),
-                    want_hash,
-                    "{name}: matches C exactly; remove it from SPHMAP_DRIFT_LICENSED"
-                );
-                let port = PORT_HASHES
-                    .iter()
-                    .find(|(n, _)| *n == name)
-                    .map(|&(_, h)| h);
-                assert_eq!(
-                    Some(hash(&out)),
-                    port,
-                    "{name}: every position, against the port's pinned hash"
-                );
-            } else {
-                assert_eq!(hash(&out), want_hash, "{name}: every position");
-            }
+            assert_eq!(hash(&out), want_hash, "{name}: every position");
         }
     }
 }
@@ -219,29 +157,9 @@ fn quadratic_fits_match_c() {
     for &(name, map, lbnd, ubnd, nx, ny, fitted, rms, coeffs) in cases::QUADS {
         let fit = mapping(map).quad_approx(lbnd, ubnd, nx, ny).unwrap();
         assert_eq!(fit.fitted, fitted, "{name}: returned value");
-        if SPHMAP_DRIFT_LICENSED_QUADS.contains(&name) {
-            let exact = crate::common::on_capture_platform()
-                && fit.rms.to_bits() == rms.to_bits()
-                && fit
-                    .coeffs
-                    .iter()
-                    .zip(coeffs.iter())
-                    .all(|(g, w)| g.to_bits() == w.to_bits());
-            assert!(
-                !exact,
-                "{name}: matches C exactly; remove it from SPHMAP_DRIFT_LICENSED_QUADS"
-            );
-            assert!(
-                crate::common::sphmap_drift_eq(fit.rms, rms, MEASURED_QUAD_BOUND)
-                    && crate::common::sphmap_drift_values_eq(
-                        &fit.coeffs,
-                        coeffs,
-                        MEASURED_QUAD_BOUND
-                    ),
-                "{name}: rms {} coefficients\n got {:?}\nwant {coeffs:?}",
-                fit.rms,
-                fit.coeffs
-            );
+        if !crate::common::on_capture_platform() {
+            crate::common::assert_c_values(&[fit.rms], &[rms], &format!("{name}: rms"));
+            crate::common::assert_c_values(&fit.coeffs, coeffs, &format!("{name}: coefficients"));
             continue;
         }
         assert_eq!(fit.rms.to_bits(), rms.to_bits(), "{name}: rms {}", fit.rms);

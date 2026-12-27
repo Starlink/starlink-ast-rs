@@ -11,11 +11,12 @@
 //! order, so one-off callers get ERFA's results. A function that callers
 //! loop over may also have a vectorizable kernel, within a stated bound of
 //! the per-value form on a stated domain, which the slice entry point runs
-//! over every element before giving the elements outside that domain to the
-//! per-value form. A slice gives each element the same bits whatever the
-//! slice's length, so a caller that sends every point through the slice,
-//! even a single point, gets results that do not depend on how many points
-//! are transformed together.
+//! over every element before computing the elements outside that domain one
+//! at a time. A slice gives each element the same bits whatever the slice's
+//! length, so a caller that sends every point through the slice, even a
+//! single point, gets results that do not depend on how many points are
+//! transformed together. A kernel uses fused multiply-adds where the
+//! processor has them, which can change the last bits of its results.
 //!
 //! Calls made inside these functions are past the boundary where the
 //! `call-counts` feature counts calls, as the C library's counts stop at its
@@ -261,10 +262,10 @@ pub(crate) fn dsign(a: f64, b: f64) -> f64 {
     if b < 0.0 { -a.abs() } else { a.abs() }
 }
 
-pub(crate) use c2s::{c2s, c2s_kernel, c2s_needs_special};
+pub(crate) use c2s::{c2s, c2s_by_value, c2s_radius};
 #[cfg(test)]
 pub(crate) use s2c::{S2C_PRODUCT_ULPS, s2c_reference};
-pub(crate) use s2c::{s2c, s2c_kernel, s2c_needs_special};
+pub(crate) use s2c::{s2c, s2c_by_value, s2c_kernel, s2c_needs_special};
 
 /// The sine and cosine of `x`, as an optimizing C compiler computes them for
 /// C code that calls `sin(x)` and `cos(x)`; see [`crate::math::sincos_as_c_uncounted`].
@@ -284,13 +285,13 @@ pub(crate) trait KernelTrig {
 
 /// [`KernelTrig`] by the vectorizable kernels of [`crate::vmath`], each
 /// within 1 ULP of the exact value, rounded, where its `*_covers` predicate
-/// holds. `FMA` is passed to [`crate::vmath::atan2`].
+/// holds. `FMA` is passed to the kernels.
 pub(crate) struct VmathTrig<const FMA: bool>;
 
 impl<const FMA: bool> KernelTrig for VmathTrig<FMA> {
     #[inline(always)]
     fn sin_cos(x: f64) -> (f64, f64) {
-        crate::vmath::sin_cos(x)
+        crate::vmath::sin_cos::<FMA>(x)
     }
 
     #[inline(always)]
@@ -304,13 +305,13 @@ impl<const FMA: bool> KernelTrig for VmathTrig<FMA> {
 /// elementary functions inside a kernel body over its test inputs. The
 /// references use no libm except to seed the arctangent's refinement.
 #[cfg(test)]
-pub(crate) struct CheckedTrig;
+pub(crate) struct CheckedTrig<const FMA: bool>;
 
 #[cfg(test)]
-impl KernelTrig for CheckedTrig {
+impl<const FMA: bool> KernelTrig for CheckedTrig<FMA> {
     fn sin_cos(x: f64) -> (f64, f64) {
         use crate::test_inputs::{sin_cos_reference, ulps};
-        let (s, c) = crate::vmath::sin_cos(x);
+        let (s, c) = crate::vmath::sin_cos::<FMA>(x);
         if crate::vmath::sin_cos_covers(x) {
             let (rs, rc) = sin_cos_reference(x);
             assert!(
@@ -323,7 +324,7 @@ impl KernelTrig for CheckedTrig {
 
     fn atan2(y: f64, x: f64) -> f64 {
         use crate::test_inputs::{atan2_reference, ulps};
-        let a = crate::vmath::atan2::<{ crate::vmath::HAS_FMA }>(y, x);
+        let a = crate::vmath::atan2::<FMA>(y, x);
         if crate::vmath::atan2_covers(y, x) {
             let r = atan2_reference(y, x);
             assert!(ulps(a, r) <= 1, "atan2({y:e}, {x:e}) = {a:e}, exact {r:e}");

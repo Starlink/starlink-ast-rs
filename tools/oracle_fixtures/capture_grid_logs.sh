@@ -17,7 +17,7 @@
 # and AST_BUILD its build directory (default $AST_REFERENCE/build), which must
 # be configured with -DCMAKE_C_FLAGS=-ffp-contract=off, since the port does
 # not fuse multiplies and adds: the script fails if libast contains a fused
-# multiply-add.
+# multiply-add outside vmath.c, whose kernels fuse whatever the flags are.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -33,11 +33,11 @@ for f in "$build"/libast.dylib "$build"/libast.so; do
    if [ -e "$f" ]; then lib=$f; break; fi
 done
 [ -n "$lib" ] || { echo "no libast in $build" >&2; exit 1; }
-if [ "$(uname)" = Darwin ]; then
-   nfma=$(otool -tv "$lib" | grep -c fmadd || true)
-else
-   nfma=$(objdump -d "$lib" | grep -c 'v\?fmadd' || true)
-fi
+if [ "$(uname)" = Darwin ]; then disasm="otool -tv"; else disasm="objdump -d"; fi
+nfma=$($disasm "$lib" | awk '
+   /^_.*:$/ || /^[0-9a-f]+ <.*>:$/ { vmath = /astVmath|(Sph|Cart)(Point|To)/ }
+   /fmadd|fnmadd|fmsub|fnmsub/ && !vmath { n++ }
+   END { print n + 0 }')
 if [ "$nfma" != 0 ]; then
    echo "$lib has $nfma fused multiply-adds; configure with -DCMAKE_C_FLAGS=-ffp-contract=off" >&2
    exit 1

@@ -1423,18 +1423,6 @@ fn ax_norm_on_the_longitude_axis_matches_c() {
 // sky_offset_map
 // ===========================================================================
 
-/// Offset maps whose CmpMap runs SphMap, compared by `sphmap_drift_values_eq`
-/// within [`OFFSET_MAP_MEASURED_BOUND`]; one that matches C exactly fails,
-/// so the list cannot go stale.
-const SKY_OFFSET_SPHMAP_DRIFT_LICENSED: &[&str] =
-    &["origin", "origin_refp", "permuted_origin", "pole"];
-
-/// The most these offset maps moved from C was 16 ULP (2026-10-28).
-const OFFSET_MAP_MEASURED_BOUND: crate::common::DriftTol = crate::common::DriftTol {
-    ulps: 16,
-    atol: 0.0,
-};
-
 /// `sky_offset_map` gives the Mapping C's `astSkyOffsetMap` gives: a UnitMap
 /// without an offset coordinate system, and otherwise a CmpMap whose
 /// transformations match the C library's.
@@ -1488,10 +1476,10 @@ fn sky_offset_map_follows_the_c_library() {
             [
                 [-1.1102230246251563e-16, 0.0],
                 [0.27218691839587611, -0.78698270081011723],
-                [1.0925418109024947, 1.4986324283930401],
+                [1.0925418109024936, 1.4986324283930401],
             ],
             [
-                [2.3237151508126428, 0.70503416433600519],
+                [2.3237151508126428, 0.70503416433600508],
                 [2.1069058376653653, -0.09351516272737756],
                 [-1.6784670157476533, 0.69445018981625195],
             ],
@@ -1506,12 +1494,12 @@ fn sky_offset_map_follows_the_c_library() {
             [
                 [5.5511151231257815e-17, 1.1102230246251563e-16],
                 [-0.10210991864465951, -0.81817389036490573],
-                [1.4897499824922824, 1.1484701853536217],
+                [1.4897499824922822, 1.1484701853536217],
             ],
             [
                 [2.4249301423352168, 1.0122189985077705],
                 [2.2733863215807153, 0.19733240519296935],
-                [-1.331861624286645, 0.50678292502143429],
+                [-1.331861624286645, 0.50678292502143441],
             ],
         ),
         (
@@ -1524,7 +1512,7 @@ fn sky_offset_map_follows_the_c_library() {
             [
                 [0.0, 1.5707963267948966],
                 [-2.879757185700063, 0.74775553502988812],
-                [-0.064090627261980476, 0.033189282448934675],
+                [-0.064090627261980504, 0.033189282448934786],
             ],
             [
                 [-0.31463876459691453, 0.7022845055472241],
@@ -1563,10 +1551,10 @@ fn sky_offset_map_follows_the_c_library() {
             [
                 [-1.1102230246251563e-16, 0.0],
                 [0.27218691839587611, -0.78698270081011723],
-                [1.0925418109024947, 1.4986324283930401],
+                [1.0925418109024936, 1.4986324283930401],
             ],
             [
-                [2.3237151508126428, 0.70503416433600519],
+                [2.3237151508126428, 0.70503416433600508],
                 [2.1069058376653653, -0.09351516272737756],
                 [-1.6784670157476533, 0.69445018981625195],
             ],
@@ -1593,32 +1581,16 @@ fn sky_offset_map_follows_the_c_library() {
         } else {
             assert!(map.as_ref().as_any().is::<CmpMap>(), "{name}: a CmpMap");
         }
-        let licensed = SKY_OFFSET_SPHMAP_DRIFT_LICENSED.contains(&name);
-        let mut exact = true;
         for (forward, want) in [(true, fwd), (false, inv)] {
             let out = map.transform(&input, forward).unwrap();
             for (i, w) in want.iter().enumerate() {
-                exact &= crate::common::matches_c_bits(&out.point(i), w);
-                let ok = if licensed {
-                    crate::common::sphmap_drift_values_eq(
-                        &out.point(i),
-                        w,
-                        OFFSET_MAP_MEASURED_BOUND,
-                    )
-                } else {
-                    crate::common::c_values_eq(&out.point(i), w)
-                };
                 assert!(
-                    ok,
+                    crate::common::c_values_eq(&out.point(i), w),
                     "{name} forward={forward} point {i}: got {:?}, C gives {w:?}",
                     out.point(i)
                 );
             }
         }
-        assert!(
-            !(licensed && exact),
-            "{name}: matches C exactly; remove it from SKY_OFFSET_SPHMAP_DRIFT_LICENSED"
-        );
     }
 
     // A SkyRefP that coincides with SkyRef defines no orientation.

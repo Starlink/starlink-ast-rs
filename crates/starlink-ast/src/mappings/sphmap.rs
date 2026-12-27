@@ -238,36 +238,6 @@ impl Default for SphMap {
 }
 
 impl SphMap {
-    /// The output for a point at a pole, or `None` for any other point: C's
-    /// test, with x and y effectively zero relative to z, i.e. both below
-    /// `|1000 z| * DBL_EPSILON`. When z is also zero that bound is zero and
-    /// no point passes, so the zero vector goes to `pal::dcc2s`, which
-    /// returns (0, 0); `zero` is kept for that branch to match C.
-    #[inline(always)]
-    fn pole(&self, x: f64, y: f64, z: f64, zero: f64) -> Option<(f64, f64)> {
-        let mxerr = (1000.0 * z).abs() * f64::EPSILON;
-        if x.abs() < mxerr && y.abs() < mxerr {
-            Some(if z < 0.0 {
-                (self.polar_long, -std::f64::consts::FRAC_PI_2)
-            } else if z > 0.0 {
-                (self.polar_long, std::f64::consts::FRAC_PI_2)
-            } else {
-                (zero, zero)
-            })
-        } else {
-            None
-        }
-    }
-}
-
-/// `v`, or under [`Checked`] the bad value if it is a NaN, which arithmetic on
-/// an infinite coordinate can make.
-#[inline(always)]
-fn nan_bad<R: BadRule>(v: f64) -> f64 {
-    if R::CHECKS && v.is_nan() { R::BAD } else { v }
-}
-
-impl SphMap {
     /// The transformation under the bad-value rule `R`: [`Checked`] for
     /// [`Mapping::transform_into`], [`Propagate`] for
     /// [`Mapping::transform_into_nan`].
@@ -282,11 +252,6 @@ impl SphMap {
         let n = pts.npoint();
 
         if fwd {
-            // Every point goes through the slice entry, which a loop of
-            // independent points lets the compiler vectorize; bad and pole
-            // points are then overwritten with what C gives them without
-            // calling PAL. Computing a bad point is harmless: the arithmetic
-            // does not trap.
             // Forward: Cartesian (x, y, z) -> Spherical (lon, lat)
             let in0 = &pts.axis(0)[..n];
             let in1 = &pts.axis(1)[..n];
@@ -296,28 +261,7 @@ impl SphMap {
             };
             let out0 = &mut out0[..n];
             let out1 = &mut out1[..n];
-            pal::dcc2s_slice(in0, in1, in2, out0, out1);
-            let mut calls = n as u64;
-            for i in 0..n {
-                // A point with any coordinate bad is bad under both rules:
-                // PAL's arithmetic does not carry a bad z into the longitude.
-                let fixed = if is_bad(in0[i]) || is_bad(in1[i]) || is_bad(in2[i]) {
-                    Some((R::BAD, R::BAD))
-                } else {
-                    self.pole(in0[i], in1[i], in2[i], R::BAD)
-                };
-                if let Some((lon, lat)) = fixed {
-                    out0[i] = lon;
-                    out1[i] = lat;
-                    calls -= 1;
-                } else {
-                    // An infinite coordinate is a number, as in C; a NaN
-                    // the arithmetic makes from one is bad.
-                    out0[i] = nan_bad::<R>(out0[i]);
-                    out1[i] = nan_bad::<R>(out1[i]);
-                }
-            }
-            crate::call_counts::hit_n("astPalDcc2s", calls);
+            pal::dcc2s_slice([in0, in1, in2], self.polar_long, R::BAD, out0, out1);
         } else {
             // Inverse: Spherical (lon, lat) -> Cartesian (x, y, z)
             let in0 = &pts.axis(0)[..n];
@@ -328,23 +272,7 @@ impl SphMap {
             let out0 = &mut out0[..n];
             let out1 = &mut out1[..n];
             let out2 = &mut out2[..n];
-            pal::dcs2c_slice(in0, in1, out0, out1, out2);
-            let mut calls = n as u64;
-            for i in 0..n {
-                // As forward: z depends on the latitude alone, so a bad
-                // longitude is tested for under both rules.
-                if is_bad(in0[i]) || is_bad(in1[i]) {
-                    out0[i] = R::BAD;
-                    out1[i] = R::BAD;
-                    out2[i] = R::BAD;
-                    calls -= 1;
-                } else {
-                    out0[i] = nan_bad::<R>(out0[i]);
-                    out1[i] = nan_bad::<R>(out1[i]);
-                    out2[i] = nan_bad::<R>(out2[i]);
-                }
-            }
-            crate::call_counts::hit_n("astPalDcs2c", calls);
+            pal::dcs2c_slice(in0, in1, R::BAD, out0, out1, out2);
         }
         Ok(())
     }
@@ -789,23 +717,29 @@ mod count_tests {
     use super::*;
     use crate::coords::PointSet;
 
-    /// C calls palDcc2s and palDcs2c only for points that are neither bad
-    /// nor, forward, at a pole; the counts say the same of the port.
+    /// C takes a square root for each point forward, and another for one the
+    /// kernels do not cover, but for a bad point or a pole; it calls libm's
+    /// functions only for arguments the kernels do not cover, and PAL's
+    /// never. The counts say the same of the port.
     #[test]
     fn counts_only_the_calls_c_makes() {
+        let expect = |v: [(&str, u64); 2]| v.map(|(k, n)| (k.to_string(), n)).into();
         let m = SphMap::new();
         let fwd = PointSet::from_rows([
             [1.0, 2.0, 3.0],
             [BAD_VALUE, 2.0, 3.0],
             [0.0, 0.0, 1.0],
             [-1.0, 0.5, 0.25],
+            [1.0, 0.0, 0.25],
         ]);
         crate::call_counts::reset();
         m.transform(&fwd, true).unwrap();
-        assert_eq!(crate::call_counts::snapshot().get("astPalDcc2s"), Some(&2));
-        let inv = PointSet::from_rows([[1.0, 0.5], [BAD_VALUE, 0.5], [2.0, -0.5]]);
+        let counts = crate::call_counts::snapshot();
+        assert_eq!(counts, expect([("atan2", 1), ("sqrt", 6)]));
+        let inv = PointSet::from_rows([[1.0, 0.5], [BAD_VALUE, 0.5], [0.0, -0.5], [1.0e7, 0.5]]);
         crate::call_counts::reset();
         m.transform(&inv, false).unwrap();
-        assert_eq!(crate::call_counts::snapshot().get("astPalDcs2c"), Some(&2));
+        let counts = crate::call_counts::snapshot();
+        assert_eq!(counts, expect([("cos", 1), ("sin", 1)]));
     }
 }

@@ -36,90 +36,39 @@ fn fixtures() -> PathBuf {
 /// Fields: source file, const name, expected entry count, reason.
 const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
-        "test_frameset_integrity.rs",
-        "SPHMAP_DRIFT_LICENSED",
-        1,
-        "sky_alignoffset_galactic: values computed through SphMap, whose vectorized \
-         sines, cosines and arctangents are each within 1 ULP of C's, compared within 3 ULP, the most measured \
-         (MEASURED_BOUND), each case failing if it matches C exactly",
-    ),
-    (
-        "test_skyframe.rs",
-        "SKY_OFFSET_SPHMAP_DRIFT_LICENSED",
-        4,
-        "the origin, origin_refp, permuted_origin and pole offset maps: values computed through SphMap, whose vectorized \
-         sines, cosines and arctangents are each within 1 ULP of C's, compared within 16 ULP, the most measured \
-         (MEASURED_BOUND), each case failing if it matches C exactly",
-    ),
-    (
-        "test_tran_grid_oracle.rs",
-        "SPHMAP_DRIFT_LICENSED",
-        3,
-        "the tan_small_exact, tan_small_divided and tan_big grids, the last carrying an endpoint's difference along each row: values computed through SphMap, whose vectorized \
-         sines, cosines and arctangents are each within 1 ULP of C's, compared within 4 ULP, the most measured \
-         (MEASURED_BOUND), each case failing if it matches C exactly",
-    ),
-    (
-        "test_tran_grid_oracle.rs",
-        "SPHMAP_DRIFT_LICENSED_QUADS",
-        1,
-        "the quadratic fit of tan, 9 of whose 140 fitted values are 1 ULP from C's: values computed through SphMap, whose vectorized \
-         sines, cosines and arctangents are each within 1 ULP of C's, compared within 1 ULP or 6e-23 absolute, the most measured \
-         (MEASURED_QUAD_BOUND), the case failing if it matches C exactly",
-    ),
-    (
-        "test_fitschan_encodings_oracle.rs",
-        "SPHMAP_DRIFT_LICENSED",
-        2,
-        "the FITS-WCS writes of tan_offset_origin and tan_offset_pole, whose PC matrix comes through it: values computed through SphMap, whose vectorized \
-         sines, cosines and arctangents are each within 1 ULP of C's, compared within 1 ULP or 2e-17 absolute, the most measured \
-         (MEASURED_BOUND), each case failing if it matches C exactly",
+        "test_fitschan_fiducial_oracle.rs",
+        "WCSMAP_DRIFT_LICENSED",
+        10,
+        "headers whose positions go through a projection that WcsMap computes on vectorized \
+         sines, cosines and arctangents, each within 1 ULP of the exact value, where C calls \
+         libm: compared within 3e-14 absolute, the most measured (WCSMAP_BOUND), each case \
+         failing if it matches C exactly; the native dumps are compared exactly",
     ),
     (
         "test_fitschan_fiducial_oracle.rs",
-        "SPHMAP_DRIFT_LICENSED",
-        99,
-        "headers read and written with a fiducial point away from the reference point, 99 of 119: \
-         values computed through SphMap, whose vectorized sines, cosines and arctangents are each \
-         within 1 ULP of C's, compared within 2 ULP or 3e-13 absolute, the most measured \
-         (MEASURED_BOUND), each case failing if it matches C exactly; the native dumps are compared \
-         exactly",
-    ),
-    (
-        "test_fitschan_cursor_oracle.rs",
-        "SPHMAP_DRIFT_LICENSED",
-        2,
-        "the sky_offset_system_rw and alt_axes_alt_offset transcripts: values computed through SphMap, whose vectorized \
-         sines, cosines and arctangents are each within 1 ULP of C's, compared within 7e-16 absolute, the most measured \
-         (MEASURED_BOUND), each case failing if it matches C exactly",
-    ),
-    (
-        "test_lsst_oracle.rs",
-        "SPHMAP_DRIFT_LICENSED",
-        4,
-        "the LSST FrameSet's forward transforms (one value 1 ULP from C) and inverse transforms \
-         (up to 4.5e-10 pixel), as read and simplified: values computed through SphMap, whose vectorized \
-         sines, cosines and arctangents are each within 1 ULP of C's, the inverse's difference carried \
-         by PolyMap's iterative inverse, which stops at the Mapping's TolInv of 1e-7 pixel; each \
-         comparison failing if it matches C exactly",
+        "POLY_FIT_LICENSED",
+        1,
+        "the sip header, whose polynomial inverse is a least-squares fit that the port and C \
+         each stop within a tolerance of the minimum, by different code: compared within 6e-14 \
+         absolute, the most measured (POLY_FIT_BOUND), failing if it matches C exactly; the \
+         native dump is compared exactly",
     ),
     (
         "test_plot3d.rs",
-        "SPHMAP_DRIFT_LICENSED",
+        "WCSMAP_DRIFT_LICENSED",
         2,
-        "the cube and cube_perm construction cases, whose points go through the FITS header's sky \
-         projection: values computed through SphMap, whose vectorized sines, cosines and arctangents \
-         are each within 1 ULP of C's, compared within 1 ULP or 2e-14 absolute, the most measured, the \
-         floor for graphics coordinates whose sky rounding the pixel scale magnifies; a case failing if \
-         it matches C exactly",
+        "the cube and cube_perm construction cases, whose inverse goes through the FITS header's \
+         TAN projection, which WcsMap computes on vectorized sines and cosines, each within 1 ULP \
+         of the exact value, where C calls libm: compared within 2 ULP, the most measured \
+         (MEASURED_BOUND), a case failing if it matches C exactly",
     ),
     (
         "test_plot3d.rs",
-        "SPHMAP_DRIFT_LICENSED_CHANGES",
-        10,
+        "WCSMAP_DRIFT_LICENSED_CHANGES",
+        9,
         "the changes of the cube whose points drift as the construction cases' do (set_current:3, \
          clear_current, add_galactic, add_frameset, remap_zoom:2, remap_zoom:2;remap_zoom:2, \
-         remove_frame:1, add_perm, add_perm;set_current:3;find_frame:PERM and set_unit:3:GHz), compared within the \
+         add_perm, add_perm;set_current:3;find_frame:PERM and set_unit:3:GHz), compared within the \
          same bound; the cube's other changes match C exactly and are compared exactly; a licensed \
          change failing if it matches C exactly",
     ),
@@ -238,10 +187,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "../../ast-oracle-tests/tests/call_count_parity.rs",
         "COUNT_PARITY_EXCLUDED",
-        53,
+        48,
         "tier 4, not run in CI: sections whose libm/PAL/ERFA call counts differ \
          from C's because C does work the port does not need (selector Regions \
-         re-closed in place, CompressMatrix's per-row sqrt); never the port \
+         re-closed in place); never the port \
          skipping work",
     ),
     (
@@ -442,8 +391,19 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_grid.rs",
         "GRID_LOG_EXCLUDED",
-        0,
-        "no skip mode: kept empty and gated against refilling",
+        1,
+        "hpxsky-gal, whose label at the southern tip of a facet is a tie between the meridians \
+         that meet there, which C itself breaks differently from one host to another; the log of \
+         its lines alone is compared, and excluded_grid_logs_still_differ fails if the full log \
+         starts to match",
+    ),
+    (
+        "test_grid.rs",
+        "UNFUSED_EXCLUDED",
+        1,
+        "tsc, one of whose curves breaks at a point that the last bits of SphMap's arctangents \
+         decide, so that C draws one grid with fused multiply-adds and another without; the \
+         logs hold the first, and are not compared on a processor without the instruction",
     ),
     (
         "test_grid.rs",
@@ -595,15 +555,14 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_sky_convert.rs",
         "FK_SLICE_DRIFT_LICENSED",
-        318,
+        289,
         "conversions through FK4 whose SlaMap FK45Z or FK54Z step runs on vectorized \
          kernels, whose sines, cosines and arctangents are each within 1 ULP of the \
          exact value where C's come from libm: compared within 1.33e-15 radian, the \
          most measured (FK_MEASURED_BOUND), each case failing if it matches C \
          exactly; no value changes between bad and good. Re-measured on macOS \
-         aarch64 at f1473813, whose precession matrix changes the bits that reach \
-         the FK steps: 15 cases returned to C's bits and 27 moved off them, by at \
-         most 8 ULP, 6.7e-16 radian",
+         aarch64 at 9b6bbab0, with fused arithmetic in the kernels: 30 cases returned \
+         to C's bits and 1 moved off them",
     ),
     (
         "test_frame_in_map_slot.rs",
@@ -732,6 +691,16 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "empty: every case of the write oracle gives what C gives. Kept so a \
          newly diagnosed difference has a home; excluded_cases_still_differ \
          fails when an entry matches",
+    ),
+    (
+        "test_fitschan_fiducial_oracle.rs",
+        "OFF_PLATFORM_DRIFT_LICENSED",
+        5,
+        "off the capture platform only: headers with a pixel coordinate near 1 found from \
+         an offset of 50 to 200 pixels, compared within 3e-13 (1.7e-13 measured on macOS \
+         x86-64), and TPN_at_20_35, whose reference pixel may also be found where C's \
+         inverse gives up (TPN_REFERENCE_PIXEL); compared as any other header on the \
+         capture platform",
     ),
     (
         "test_infinity_oracle.rs",

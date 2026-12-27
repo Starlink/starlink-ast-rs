@@ -127,6 +127,8 @@ mod test_specmap;
 mod test_specmap_3d;
 #[path = "../test_sphmap.rs"]
 mod test_sphmap;
+#[path = "../test_sphmapblock.rs"]
+mod test_sphmapblock;
 #[path = "../test_splinemap.rs"]
 mod test_splinemap;
 #[path = "../test_splinemap_c_api.rs"]

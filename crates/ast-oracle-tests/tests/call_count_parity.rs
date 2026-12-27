@@ -36,12 +36,6 @@ const POINTLIST_RECENTRE: &str = "C re-centres the shared uncertainty twice per 
 /// `Transform` negates and re-closes each selector Region in place".
 const SELECTOR_IN_PLACE: &str = "C negates its selector Regions in place, resetting their caches";
 
-/// C's `CompressMatrix` computes `sqrt(DBL_EPSILON)` once per row and column;
-/// the port once per matrix. `docs/issues/c-library-quirks.md`,
-/// "`CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and
-/// column".
-const COMPRESS_SQRT_EPS: &str = "C recomputes sqrt(DBL_EPSILON) per row and column";
-
 /// Sections whose counts differ for an understood reason, each with that
 /// reason. Keys are `"<relpath> dir=forward|inverse"`. Every entry is C doing
 /// work the port does not need; none is the port skipping work.
@@ -238,17 +232,6 @@ const COUNT_PARITY_EXCLUDED: &[(&str, &str)] = &[
         "programs/teststcschan/stcschan-test1-doc3.ast dir=inverse",
         POINTLIST_RECENTRE,
     ),
-    ("serialisation/lsst.ast dir=inverse", COMPRESS_SQRT_EPS),
-    (
-        "wcsconv/framesets/lsst-ast.ast dir=inverse",
-        COMPRESS_SQRT_EPS,
-    ),
-    (
-        "wcsconv/framesets/sip2-head.ast dir=inverse",
-        COMPRESS_SQRT_EPS,
-    ),
-    ("wcsconv/inputs/lsst.ast dir=inverse", COMPRESS_SQRT_EPS),
-    ("wcsconv/inputs/lsst2.ast dir=inverse", COMPRESS_SQRT_EPS),
 ];
 
 /// Per section, each name whose count differs: (rust, c).
@@ -366,13 +349,11 @@ fn rust_and_c_make_the_same_library_calls() {
         .iter()
         .filter(|(k, _)| !COUNT_PARITY_EXCLUDED.iter().any(|(e, _)| e == k))
         .collect();
+    // Together, so that a section that cannot be compared hides no mismatch.
     assert!(
-        errors.is_empty(),
-        "sections that could not be compared:\n{errors:#?}"
-    );
-    assert!(
-        unexplained.is_empty(),
-        "{} sections differ (name: (rust, c)):\n{unexplained:#?}",
+        errors.is_empty() && unexplained.is_empty(),
+        "{} sections differ (name: (rust, c)):\n{unexplained:#?}\n\
+         sections that could not be compared:\n{errors:#?}",
         unexplained.len()
     );
 }
