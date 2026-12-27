@@ -33,28 +33,40 @@ pub fn measure(
     npoint: usize,
     ops: &mut [Op<'_>],
 ) -> Result<Vec<Stats>, String> {
+    let start = Instant::now();
+    measure_by(|| start.elapsed(), budget, min_samples, npoint, ops)
+}
+
+/// [`measure`] by `clock`, which gives the time since some fixed moment.
+fn measure_by(
+    clock: impl Fn() -> Duration,
+    budget: Duration,
+    min_samples: usize,
+    npoint: usize,
+    ops: &mut [Op<'_>],
+) -> Result<Vec<Stats>, String> {
     let mut reps = vec![1usize; ops.len()];
     for (k, op) in ops.iter_mut().enumerate() {
         loop {
-            let t = Instant::now();
+            let t = clock();
             for _ in 0..reps[k] {
                 op()?;
             }
-            if t.elapsed() >= MIN_SAMPLE || reps[k] >= 1 << 24 {
+            if clock() - t >= MIN_SAMPLE || reps[k] >= 1 << 24 {
                 break;
             }
             reps[k] *= 2;
         }
     }
     let mut samples: Vec<Vec<f64>> = vec![Vec::new(); ops.len()];
-    let start = Instant::now();
-    while samples.iter().any(|s| s.len() < min_samples) || start.elapsed() < budget {
+    let start = clock();
+    while samples.iter().any(|s| s.len() < min_samples) || clock() - start < budget {
         for (k, op) in ops.iter_mut().enumerate() {
-            let t = Instant::now();
+            let t = clock();
             for _ in 0..reps[k] {
                 op()?;
             }
-            samples[k].push(t.elapsed().as_nanos() as f64 / (reps[k] * npoint.max(1)) as f64);
+            samples[k].push((clock() - t).as_nanos() as f64 / (reps[k] * npoint.max(1)) as f64);
         }
     }
     Ok(samples
@@ -73,50 +85,72 @@ pub fn measure(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::cell::Cell;
+
+    /// Time an op by a clock that only the op moves, by the next of `costs`
+    /// at each call and by the last of them once they run out.
+    ///
+    /// How long real work takes varies several times over from one moment to
+    /// the next on a loaded machine, so no bound on it holds everywhere.
+    fn measure_costs(budget: Duration, min_samples: usize, npoint: usize, costs: &[u64]) -> Stats {
+        let now = Cell::new(Duration::ZERO);
+        let mut calls = 0;
+        let mut op = || -> Result<(), String> {
+            let micros = costs[calls.min(costs.len() - 1)];
+            now.set(now.get() + Duration::from_micros(micros));
+            calls += 1;
+            Ok(())
+        };
+        measure_by(|| now.get(), budget, min_samples, npoint, &mut [&mut op]).unwrap()[0]
+    }
 
     #[test]
     fn measure_reports_per_point_time() {
-        // A fixed amount of arithmetic stands in for a transform. It costs the
-        // same per call whatever `npoint` says, so the time per point must be
-        // that cost over `reps * npoint`; its fastest run is the cost of the
-        // work itself, which is the same from one measurement to the next. A
-        // sleep is not: its floor on a loaded macOS runner moved from 190 µs
-        // to 916 µs between two measurements 20 ms apart.
-        let work = || {
-            let mut acc = 0u64;
-            for i in 0..20_000u64 {
-                acc = acc
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(std::hint::black_box(i));
-            }
-            std::hint::black_box(acc);
-        };
-        let mut f = || -> Result<(), String> {
-            work();
-            Ok(())
-        };
-        // The fastest of some direct calls is what one clean call costs.
-        let direct_ns = (0..50)
-            .map(|_| {
-                let t = Instant::now();
-                work();
-                t.elapsed().as_nanos() as f64
-            })
-            .fold(f64::INFINITY, f64::min);
-        let per_point = measure(Duration::from_millis(20), 5, 1000, &mut [&mut f]).unwrap()[0];
-        let per_call = measure(Duration::from_millis(20), 5, 1, &mut [&mut f]).unwrap()[0];
-        assert!(per_point.samples >= 5 && per_call.samples >= 5);
-        assert!(per_point.min_ns_per_point <= per_point.median_ns_per_point);
-        // A sample's time is spread over `reps` calls and `npoint` points, so
-        // the fastest sample, times the point count, is one call's cost.
-        for (stats, npoint) in [(per_point, 1000.0), (per_call, 1.0)] {
-            let ratio = stats.min_ns_per_point * npoint / direct_ns;
-            assert!(
-                (0.5..=2.0).contains(&ratio),
-                "{stats:?} at {npoint} points against {direct_ns} ns per call: ratio {ratio}"
+        // A call takes 100 µs, so a sample needs 16 of them to last a
+        // millisecond. Its time is spread over those calls and the points.
+        for (npoint, ns_per_point) in [(1, 100_000.0), (1000, 100.0)] {
+            let stats = measure_costs(Duration::ZERO, 5, npoint, &[100]);
+            assert_eq!(
+                stats,
+                Stats {
+                    median_ns_per_point: ns_per_point,
+                    min_ns_per_point: ns_per_point,
+                    samples: 5,
+                }
             );
         }
+    }
+
+    #[test]
+    fn measure_reports_the_median_and_the_fastest_sample() {
+        // Each call is long enough to be a sample. The first sets the number
+        // of calls in a sample and is not one itself.
+        let stats = measure_costs(Duration::ZERO, 3, 1, &[2_000, 9_000, 1_000, 4_000]);
+        assert_eq!(
+            stats,
+            Stats {
+                median_ns_per_point: 4_000_000.0,
+                min_ns_per_point: 1_000_000.0,
+                samples: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn measure_samples_until_the_budget_has_passed() {
+        let stats = measure_costs(Duration::from_millis(20), 5, 1, &[2_000]);
+        assert_eq!(stats.samples, 10);
+    }
+
+    #[test]
+    fn measure_reads_the_real_clock() {
+        // A sleep may last far longer than asked for, but never less.
+        let mut nap = || -> Result<(), String> {
+            std::thread::sleep(Duration::from_millis(2));
+            Ok(())
+        };
+        let stats = measure(Duration::ZERO, 1, 1, &mut [&mut nap]).unwrap()[0];
+        assert!(stats.min_ns_per_point >= 2e6, "{stats:?}");
     }
 
     #[test]

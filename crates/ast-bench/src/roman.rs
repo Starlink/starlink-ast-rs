@@ -225,12 +225,22 @@ pub fn time_batches(
     reps: usize,
     op: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<Vec<f64>, String> {
+    let start = Instant::now();
+    time_batches_by(|| start.elapsed(), reps, op)
+}
+
+/// [`time_batches`] by `clock`, which gives the time since some fixed moment.
+fn time_batches_by(
+    clock: impl Fn() -> Duration,
+    reps: usize,
+    op: &mut dyn FnMut() -> Result<(), String>,
+) -> Result<Vec<f64>, String> {
     let mut batch = |ncalls: usize| -> Result<f64, String> {
-        let t = Instant::now();
+        let t = clock();
         for _ in 0..ncalls {
             op()?;
         }
-        Ok(t.elapsed().as_secs_f64())
+        Ok((clock() - t).as_secs_f64())
     };
     let mut ncalls = 1;
     loop {
@@ -567,16 +577,19 @@ mod tests {
 
     #[test]
     fn batches_report_one_time_per_rep() {
+        // Only a call moves the clock, by 5 ms, so what the machine is doing
+        // cannot change the times. Batches of 1, 2 and 4 calls find that 4
+        // reach 20 ms, and each rep is a batch of 4.
+        let now = std::cell::Cell::new(Duration::ZERO);
         let mut calls = 0;
         let mut op = || -> Result<(), String> {
             calls += 1;
-            std::thread::sleep(Duration::from_millis(5));
+            now.set(now.get() + Duration::from_millis(5));
             Ok(())
         };
-        let t = time_batches(3, &mut op).unwrap();
-        assert_eq!(t.len(), 3);
-        // A 5 ms call reaches 20 ms in a batch of 4.
-        assert!(t.iter().all(|&dt| (0.005..0.05).contains(&dt)), "{t:?}");
+        let t = time_batches_by(|| now.get(), 3, &mut op).unwrap();
+        assert_eq!(t, [0.005; 3]);
+        assert_eq!(calls, 1 + 2 + 4 + 3 * 4);
         assert_eq!(median(&[3.0, 1.0, 2.0]), 2.0);
         assert_eq!(median(&[4.0, 1.0, 3.0, 2.0]), 3.0);
     }
