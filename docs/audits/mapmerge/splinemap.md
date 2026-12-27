@@ -14,7 +14,7 @@ against an adjacent SplineMap used in the opposite direction, replacing both wit
 UnitMaps.
 
 `SplineMap::map_merge` (`splinemap.rs:1083-1095 (fn map_merge)`) calls `default_map_merge`
-(`mappings/simplify.rs:1759-1852 (fn default_map_merge)`), whose neighbor attempt reaches
+(`mappings/simplify.rs:1759-1851 (fn default_map_merge)`), whose neighbor attempt reaches
 `SplineMap::try_merge` (`splinemap.rs:1155-1203 (fn try_merge)`).
 
 | # | C step | C site | Rust site | extension point | verdict |

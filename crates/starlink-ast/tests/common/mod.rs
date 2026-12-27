@@ -623,14 +623,15 @@ pub fn impl_method_names(text: &str, header: &str) -> std::collections::BTreeSet
     let mut names = std::collections::BTreeSet::new();
     for line in text[start..].lines() {
         let in_comment_line = line.trim_start().starts_with("//");
-        if depth == 1 && !in_comment_line {
-            if let Some(rest) = line.trim_start().strip_prefix("fn ") {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
-                names.insert(name);
-            }
+        if depth == 1
+            && !in_comment_line
+            && let Some(rest) = line.trim_start().strip_prefix("fn ")
+        {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            names.insert(name);
         }
         if !in_comment_line {
             depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;

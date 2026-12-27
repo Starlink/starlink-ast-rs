@@ -329,10 +329,10 @@ impl FitsStore {
     /// Returns the 0-based axis index, or `None` if no spectral axis found.
     pub(crate) fn spectral_axis(&self) -> Option<usize> {
         for (i, ct) in self.ctype.iter().enumerate() {
-            if let Some(ctype) = ct {
-                if is_spectral_ctype(ctype) {
-                    return Some(i);
-                }
+            if let Some(ctype) = ct
+                && is_spectral_ctype(ctype)
+            {
+                return Some(i);
             }
         }
         None

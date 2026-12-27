@@ -335,10 +335,10 @@ impl TimeFrame {
     /// The TimeOrigin as a TDB MJD when one is set, else J2000.0
     /// (timeframe.c `GetEpoch`).
     fn frame_default_epoch(&self) -> f64 {
-        if self.time_origin.is_some() {
-            if let Ok(mjd) = self.epoch_from_time_origin() {
-                return mjd;
-            }
+        if self.time_origin.is_some()
+            && let Ok(mjd) = self.epoch_from_time_origin()
+        {
+            return mjd;
         }
         super::frame_attrs::default_epoch_mjd()
     }
@@ -873,17 +873,18 @@ impl TimeFrame {
 
         // Append the TimeOrigin offset as an absolute iso.0 date/time when a
         // non-zero origin is set (C timeframe.c:2670-2699).
-        if !is_date && self.time_origin() != 0.0 {
-            if let Ok(mut date) = self.format_iso0_zero() {
-                // Strip a trailing "00:00:00" time-of-day, keeping the space
-                // that precedes it — C only nulls the last 8 characters
-                // (timeframe.c:2696-2698).
-                if let Some(stripped) = date.strip_suffix("00:00:00") {
-                    date = stripped.to_string();
-                }
-                result.push_str(" offset from ");
-                result.push_str(&date);
+        if !is_date
+            && self.time_origin() != 0.0
+            && let Ok(mut date) = self.format_iso0_zero()
+        {
+            // Strip a trailing "00:00:00" time-of-day, keeping the space
+            // that precedes it — C only nulls the last 8 characters
+            // (timeframe.c:2696-2698).
+            if let Some(stripped) = date.strip_suffix("00:00:00") {
+                date = stripped.to_string();
             }
+            result.push_str(" offset from ");
+            result.push_str(&date);
         }
         if !is_date {
             result = super::frame_attrs::relabel_for_unit(
@@ -941,10 +942,10 @@ impl TimeFrame {
         if let Some(e) = self.attrs.epoch {
             return e;
         }
-        if self.time_origin.is_some() {
-            if let Ok(mjd) = self.epoch_from_time_origin() {
-                return mjd;
-            }
+        if self.time_origin.is_some()
+            && let Ok(mjd) = self.epoch_from_time_origin()
+        {
+            return mjd;
         }
         51544.5
     }
@@ -1687,18 +1688,18 @@ fn date_format(fmt: &str) -> (bool, i32, char) {
     if let Some(rest) = trimmed.strip_prefix("iso.") {
         // Read the integer N from the start of `rest`.
         let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if !digits.is_empty() {
-            if let Ok(ndp) = digits.parse::<i32>() {
-                // The fraction of a second is an int in C, which limits the
-                // seconds to 9 decimal places.
-                let ndp = ndp.min(9);
-                let after = &rest[digits.len()..];
-                let sep = match after.chars().next() {
-                    Some('T') | Some('t') => 'T',
-                    _ => ' ',
-                };
-                return (true, ndp, sep);
-            }
+        if !digits.is_empty()
+            && let Ok(ndp) = digits.parse::<i32>()
+        {
+            // The fraction of a second is an int in C, which limits the
+            // seconds to 9 decimal places.
+            let ndp = ndp.min(9);
+            let after = &rest[digits.len()..];
+            let sep = match after.chars().next() {
+                Some('T') | Some('t') => 'T',
+                _ => ' ',
+            };
+            return (true, ndp, sep);
         }
     }
     // Plain "iso" (or "iso." with no integer): date only.
@@ -1862,11 +1863,11 @@ impl Frame for TimeFrame {
     }
     fn clear_unit(&mut self, axis: usize) -> AstResult<()> {
         // The Frame class's ClearUnit (frame.c:2527).
-        if let Some(old) = self.ax_mut(axis)?.unit.take() {
-            if self.get_active_unit() {
-                let new = Frame::unit(self, axis)?;
-                super::frame_attrs::new_unit(&mut self.axis, &old, &new)?;
-            }
+        if let Some(old) = self.ax_mut(axis)?.unit.take()
+            && self.get_active_unit()
+        {
+            let new = Frame::unit(self, axis)?;
+            super::frame_attrs::new_unit(&mut self.axis, &old, &new)?;
         }
         Ok(())
     }
@@ -2475,12 +2476,13 @@ fn timeframe_overlay(
     template_axes: &[i32],
     result: &mut dyn Frame,
 ) -> AstResult<()> {
-    if let Some(result_time) = result.as_any_mut().downcast_mut::<TimeFrame>() {
-        if template_time.system != result_time.system && template_time.test_system() {
-            result_time.clear_title();
-            result_time.axis.label = None;
-            result_time.axis.symbol = None;
-        }
+    if let Some(result_time) = result.as_any_mut().downcast_mut::<TimeFrame>()
+        && template_time.system != result_time.system
+        && template_time.test_system()
+    {
+        result_time.clear_title();
+        result_time.axis.label = None;
+        result_time.axis.symbol = None;
     }
 
     super::overlay::frame_overlay(template_time, template_axes, result)?;

@@ -635,10 +635,10 @@ fn write_store_to_cards(
     // IMAGFREQ — DSB image-sideband frequency (AST extension, JACH).
     // Mirrors C:37358-37361. Primary-only in the C source (no
     // FormatKey suffix variant exists on this card).
-    if s == ' ' {
-        if let Some(imagfreq) = store.imagfreq {
-            cards.set_float("IMAGFREQ", imagfreq, "[Hz] Image frequency");
-        }
+    if s == ' '
+        && let Some(imagfreq) = store.imagfreq
+    {
+        cards.set_float("IMAGFREQ", imagfreq, "[Hz] Image frequency");
     }
 
     // OBSGEO-X/Y/Z — observer geocentric coordinates. FITS-WCS

@@ -35,8 +35,8 @@ self-simplification itself, in `SelectorMap::reduced_children`
 | 10 | Failing that, check the lower neighbor the same way | selectormap.c:744-754 (fn MapMerge) | mappings/simplify.rs:1783-1792 (fn default_map_merge) | architecture | ported |
 | 11 | Cancel the pair only if the two SelectorMaps are equal with opposite invert flags | selectormap.c:755-763 (fn MapMerge) | selectormap.rs:450-466 (fn try_merge) | architecture | ported |
 | 12 | Replace the first of the pair with a UnitMap and set its invert flag, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | selectormap.c:764-771 (fn MapMerge) | selectormap.rs:468 (fn try_merge) | architecture | ported |
-| 13 | Annul the second and shuffle the rest down, clearing the vacated slot | selectormap.c:772-783 (fn MapMerge) | mappings/simplify.rs:1848-1849 (fn default_map_merge) | architecture | ported |
-| 14 | Decrement the Mapping count and return the index of the first modified element | selectormap.c:784-791 (fn MapMerge) | mappings/simplify.rs:1849-1850 (fn default_map_merge) | architecture | ported |
+| 13 | Annul the second and shuffle the rest down, clearing the vacated slot | selectormap.c:772-783 (fn MapMerge) | mappings/simplify.rs:1847-1848 (fn default_map_merge) | architecture | ported |
+| 14 | Decrement the Mapping count and return the index of the first modified element | selectormap.c:784-791 (fn MapMerge) | mappings/simplify.rs:1848-1849 (fn default_map_merge) | architecture | ported |
 | 15 | Clear the result value if an error occurred | selectormap.c:792-794 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
 | 16 | Return the result | selectormap.c:795-796 (fn MapMerge) | selectormap.rs:436 (fn map_merge) | ceremony | ported |
 

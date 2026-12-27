@@ -438,23 +438,21 @@ impl Mapping for WinMap {
         // is done explicitly on the *raw* (uninverted) terms to avoid the
         // rounding errors introduced by inverting one map's terms — the same
         // reason C compares `wm1->a/b` against `wm2->a/b` directly.
-        if self_inv != other_inv {
-            if let Some(ow) = other.as_any().downcast_ref::<WinMap>() {
-                if self.shifts.len() == ow.shifts.len()
-                    && self
-                        .shifts
-                        .iter()
-                        .zip(&ow.shifts)
-                        .all(|(a, b)| ast_equal_rel(*a, *b))
-                    && self
-                        .scales
-                        .iter()
-                        .zip(&ow.scales)
-                        .all(|(a, b)| ast_equal_rel(*a, *b))
-                {
-                    return Some(Box::new(UnitMap::within_limit(self.shifts.len())));
-                }
-            }
+        if self_inv != other_inv
+            && let Some(ow) = other.as_any().downcast_ref::<WinMap>()
+            && self.shifts.len() == ow.shifts.len()
+            && self
+                .shifts
+                .iter()
+                .zip(&ow.shifts)
+                .all(|(a, b)| ast_equal_rel(*a, *b))
+            && self
+                .scales
+                .iter()
+                .zip(&ow.scales)
+                .all(|(a, b)| ast_equal_rel(*a, *b))
+        {
+            return Some(Box::new(UnitMap::within_limit(self.shifts.len())));
         }
 
         // WinMap (unit scale) + UnitNormMap(forward) → UnitNormMap(forward).
@@ -699,10 +697,10 @@ pub(crate) fn finalize_linear(new_shifts: Vec<f64>, new_scales: Vec<f64>) -> Opt
     // Pure scale (all shifts are 0): zoom or diagonal matrix.
     if new_shifts.iter().all(|&s| s == 0.0) && n > 0 {
         let first = new_scales[0];
-        if (1..n).all(|i| ast_equal_rel(new_scales[i], first)) {
-            if let Ok(zm) = ZoomMap::new(n, first) {
-                return Some(Box::new(zm));
-            }
+        if (1..n).all(|i| ast_equal_rel(new_scales[i], first))
+            && let Ok(zm) = ZoomMap::new(n, first)
+        {
+            return Some(Box::new(zm));
         }
         // Non-uniform scales → diagonal MatrixMap.
         if let Ok(mm) = MatrixMap::diagonal(n, n, &new_scales) {

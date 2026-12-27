@@ -136,10 +136,10 @@ pub(crate) fn replace_transformation<M: PolyFit + Serializable + ?Sized, S: Mapp
 
         // Accept when the target accuracy is met, or the max-order fit
         // beats maxacc (polymap.c:5152-5156).
-        if let Some((terms, racc)) = fit {
-            if racc < acc || (racc < maxacc && order == maxorder) {
-                return Ok(Some(terms));
-            }
+        if let Some((terms, racc)) = fit
+            && (racc < acc || (racc < maxacc && order == maxorder))
+        {
+            return Ok(Some(terms));
         }
     }
 

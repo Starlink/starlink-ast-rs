@@ -37,11 +37,11 @@ basic-Frame test of row 6 only when the Frame did not reduce.
 | 12 | Likewise consider the upper neighbor | normmap.c:668-681 (fn MapMerge) | mappings/simplify.rs:1770-1779 (fn default_map_merge) | architecture | ported |
 | 13 | On a cancel, replace both with UnitMaps and report the lower index, its axis count that of an existing Mapping, so within `AST__MXAXES` (`UnitMap::within_limit`) | normmap.c:682-691 (fn MapMerge) | normmap.rs:256 (fn try_merge) | architecture | ported |
 | 14 | Otherwise look for a run of identical NormMaps following the nominated one | normmap.c:692-696 (fn MapMerge) | normmap.rs:261-268 (fn try_merge) | architecture | ported |
-| 15 | Walk forward until the list ends or a non-NormMap is reached | normmap.c:697-704 (fn MapMerge) | -- | architecture | n/a: the run collapses a pair at a time, the driver re-nominating the survivor until a pass makes no change (`mappings/simplify.rs:2041-2103 (fn run_nominate_loop)`) |
+| 15 | Walk forward until the list ends or a non-NormMap is reached | normmap.c:697-704 (fn MapMerge) | -- | architecture | n/a: the run collapses a pair at a time, the driver re-nominating the survivor until a pass makes no change (`mappings/simplify.rs:2040-2102 (fn run_nominate_loop)`) |
 | 16 | Require the Invert flags to be equal | normmap.c:705-707 (fn MapMerge) | normmap.rs:254-264 (fn try_merge) | architecture | ported |
 | 17 | Require the Frames to be equal | normmap.c:708-711 (fn MapMerge) | normmap.rs:264 (fn try_merge) | architecture | ported |
 | 18 | Replace each later NormMap with a UnitMap | normmap.c:712-716 (fn MapMerge) | normmap.rs:265-267 (fn try_merge) | architecture | ported |
-| 19 | Report the index of the *first* modified Mapping, so a later change does not overwrite it | normmap.c:717-725 (fn MapMerge) | mappings/simplify.rs:1849-1851 (fn default_map_merge) | architecture | ported |
+| 19 | Report the index of the *first* modified Mapping, so a later change does not overwrite it | normmap.c:717-725 (fn MapMerge) | mappings/simplify.rs:1848-1850 (fn default_map_merge) | architecture | ported |
 | 20 | Free resources | normmap.c:726-728 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 21 | Re-instate the nominated NormMap's Invert attribute | normmap.c:729-731 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 22 | Clear the result value if an error occurred | normmap.c:732-734 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |

@@ -1529,13 +1529,11 @@ pub(crate) fn add_extra_axes(axes: &mut [i32], i1: usize, i2: usize, following: 
     }
     // Fallback scan in the opposite direction (handles arrays that
     // start with -1's in the natural direction).
-    if !found {
-        if let Some((_, v)) = scan(!following) {
-            extra = v + if !following { 1 } else { 0 };
-        }
-        // If still nothing was found, `extra` stays at 0 (an array
-        // entirely filled with -1).
+    if !found && let Some((_, v)) = scan(!following) {
+        extra = v + if !following { 1 } else { 0 };
     }
+    // If still nothing was found, `extra` stays at 0 (an array
+    // entirely filled with -1).
 
     // Now scan only the slice [i1..=i2] in the natural direction.
     let indices: Box<dyn Iterator<Item = usize>> = if following {

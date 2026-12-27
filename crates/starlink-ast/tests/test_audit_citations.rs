@@ -362,10 +362,10 @@ fn every_c_step_in_a_cited_body_is_covered_by_a_row() {
                 continue;
             };
             let src = std::fs::read_to_string(&src_path).expect("source readable");
-            if let Some(func) = audit_tools::enclosing_c_function(&src, *start) {
-                if !bodies.iter().any(|(f, g)| f == file && *g == func) {
-                    bodies.push((file.clone(), func));
-                }
+            if let Some(func) = audit_tools::enclosing_c_function(&src, *start)
+                && !bodies.iter().any(|(f, g)| f == file && *g == func)
+            {
+                bodies.push((file.clone(), func));
             }
         }
 

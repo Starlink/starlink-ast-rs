@@ -189,30 +189,30 @@ fn read_stcs(chan: &mut StcsChan, file: &str, out: &mut String) -> AstResult<Opt
 ///
 /// Passes on any error from getting a warning from the KeyMap.
 fn report_warnings(chan: &StcsChan, file: Option<&str>, out: &mut String) -> AstResult<()> {
-    if chan.config().report_level() > 0 {
-        if let Some(warnings) = chan.warnings() {
-            match file {
-                Some(file) => {
-                    writeln!(
-                        out,
-                        "\nThe following warnings were issued reading file '{file}':"
-                    )
-                }
-                None => writeln!(
+    if chan.config().report_level() > 0
+        && let Some(warnings) = chan.warnings()
+    {
+        match file {
+            Some(file) => {
+                writeln!(
                     out,
-                    "\nThe following warnings were issued converting an AST Region into an \
+                    "\nThe following warnings were issued reading file '{file}':"
+                )
+            }
+            None => writeln!(
+                out,
+                "\nThe following warnings were issued converting an AST Region into an \
                      STC-S description:"
-                ),
-            }
-            .unwrap();
+            ),
+        }
+        .unwrap();
 
-            // The warnings KeyMap holds them under the keys Warning_1,
-            // Warning_2, ...
-            let mut iwarn = 1;
-            while let Some(message) = warnings.get_0c(&format!("Warning_{iwarn}"))? {
-                writeln!(out, "\n- {message}").unwrap();
-                iwarn += 1;
-            }
+        // The warnings KeyMap holds them under the keys Warning_1,
+        // Warning_2, ...
+        let mut iwarn = 1;
+        while let Some(message) = warnings.get_0c(&format!("Warning_{iwarn}"))? {
+            writeln!(out, "\n- {message}").unwrap();
+            iwarn += 1;
         }
     }
     Ok(())

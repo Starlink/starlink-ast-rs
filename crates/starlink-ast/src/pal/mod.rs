@@ -172,7 +172,7 @@ pub(crate) fn dcs2c_slice(
     y: &mut [f64],
     z: &mut [f64],
 ) {
-    #[cfg(ast_avx512)]
+    #[cfg(target_arch = "x86_64")]
     if crate::vmath::x86_has_avx512() {
         // SAFETY: the CPU has all of the function's target features.
         return unsafe { dcs2c_slice_avx512(a, b, bad, x, y, z) };
@@ -211,7 +211,7 @@ unsafe fn dcs2c_slice_avx2_fma(
 /// # Safety
 ///
 /// The CPU must have the features [`crate::vmath::x86_has_avx512`] tests for.
-#[cfg(ast_avx512)]
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma,avx512f,avx512dq,avx512vl")]
 unsafe fn dcs2c_slice_avx512(
     a: &[f64],
@@ -330,7 +330,7 @@ pub(crate) fn dcc2s_slice(
     a: &mut [f64],
     b: &mut [f64],
 ) {
-    #[cfg(ast_avx512)]
+    #[cfg(target_arch = "x86_64")]
     if crate::vmath::x86_has_avx512() {
         // SAFETY: the CPU has all of the function's target features.
         return unsafe { dcc2s_slice_avx512([x, y, z], polar_long, bad, a, b) };
@@ -368,7 +368,7 @@ unsafe fn dcc2s_slice_avx2_fma(
 /// # Safety
 ///
 /// The CPU must have the features [`crate::vmath::x86_has_avx512`] tests for.
-#[cfg(ast_avx512)]
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma,avx512f,avx512dq,avx512vl")]
 unsafe fn dcc2s_slice_avx512(
     xyz: [&[f64]; 3],
@@ -1282,7 +1282,7 @@ mod tests {
                 s2c_with(&|x, y, z| unsafe { dcs2c_slice_avx2_fma(&a, &b, f64::NAN, x, y, z) });
             assert_eq!(bits(&wide), bits(&xyz), "dcs2c built for AVX2 and FMA");
         }
-        #[cfg(ast_avx512)]
+        #[cfg(target_arch = "x86_64")]
         if crate::vmath::x86_has_avx512() {
             let bits =
                 |v: &[Vec<f64>]| v.concat().into_iter().map(f64::to_bits).collect::<Vec<_>>();

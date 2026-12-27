@@ -1875,16 +1875,15 @@ fn run_oracle(oracle_text: &str, overrides: &Overrides) -> Vec<SectionReport> {
         // Round-trip: an inverse section of a GRID fixture paired with the
         // immediately-preceding forward section of the same fixture.
         let grid = has_ext(&s.relpath, ".head") || has_ext(&s.relpath, ".ast");
-        if !s.forward && grid {
-            if let Some(fwd) = prev_fwd
+        if !s.forward
+            && grid
+            && let Some(fwd) = prev_fwd
                 .as_ref()
                 .filter(|f| f.relpath == s.relpath && f.nin == s.nout && f.npoint() == s.npoint())
-            {
-                if let Some((rtol, atol)) = overrides.rtrip(&s.relpath) {
-                    misses.extend(compare_rtrip(map, fwd, &live, &s.outputs, rtol, atol));
-                    rtrip_ran = true;
-                }
-            }
+            && let Some((rtol, atol)) = overrides.rtrip(&s.relpath)
+        {
+            misses.extend(compare_rtrip(map, fwd, &live, &s.outputs, rtol, atol));
+            rtrip_ran = true;
         }
 
         // Equivalence: a .simp forward whose stem matches the cached .map fwd.
@@ -2912,19 +2911,20 @@ fn reference_rtrip_gaps_are_exactly_the_recorded_set() {
         let mut prev_fwd: Option<&Section> = None;
         for s in &sections {
             let grid = has_ext(&s.relpath, ".head") || has_ext(&s.relpath, ".ast");
-            if !s.forward && grid {
-                if let Some(fwd) = prev_fwd.filter(|f| {
+            if !s.forward
+                && grid
+                && let Some(fwd) = prev_fwd.filter(|f| {
                     f.relpath == s.relpath && f.nin == s.nout && f.npoint() == s.npoint()
-                }) {
-                    for row in 0..fwd.npoint() {
-                        // `compare_rtrip` skips a row whose forward output was
-                        // BAD before any comparison happens.
-                        if (0..fwd.nout).any(|b| fwd.outputs[b][row] == BAD_VALUE) {
-                            continue;
-                        }
-                        if !reference_round_trips(fwd, &s.outputs, row, RTRIP_RTOL, RTRIP_ATOL) {
-                            found.entry(s.relpath.clone()).or_default().push(row);
-                        }
+                })
+            {
+                for row in 0..fwd.npoint() {
+                    // `compare_rtrip` skips a row whose forward output was
+                    // BAD before any comparison happens.
+                    if (0..fwd.nout).any(|b| fwd.outputs[b][row] == BAD_VALUE) {
+                        continue;
+                    }
+                    if !reference_round_trips(fwd, &s.outputs, row, RTRIP_RTOL, RTRIP_ATOL) {
+                        found.entry(s.relpath.clone()).or_default().push(row);
                     }
                 }
             }

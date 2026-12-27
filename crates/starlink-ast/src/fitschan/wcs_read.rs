@@ -365,12 +365,11 @@ fn set_sky_ref_from_celestial(
     // already set (fitschan.c:36484), and the AXREF one unconditionally
     // (fitschan.c:36599). An offset SkyFrame gets it too: TidyOffsets later
     // sets its SkyRefIs, and the stored position is its origin or pole.
-    if !forced {
-        if let Some(sky) = peek_sky(fs.current()) {
-            if sky.test_sky_ref(1)? {
-                return Ok(());
-            }
-        }
+    if !forced
+        && let Some(sky) = peek_sky(fs.current())
+        && sky.test_sky_ref(1)?
+    {
+        return Ok(());
     }
 
     if reflon == crate::constants::BAD_VALUE || reflat == crate::constants::BAD_VALUE {

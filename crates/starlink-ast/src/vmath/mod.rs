@@ -81,7 +81,7 @@ pub(crate) fn x86_has_avx2_fma() -> bool {
 
 /// Whether the CPU has everything that the loops built for AVX-512 use, and
 /// the operating system supports its wider registers.
-#[cfg(ast_avx512)]
+#[cfg(target_arch = "x86_64")]
 #[inline(always)]
 pub(crate) fn x86_has_avx512() -> bool {
     std::arch::is_x86_feature_detected!("avx512f")

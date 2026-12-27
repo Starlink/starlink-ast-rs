@@ -324,10 +324,10 @@ fn installs_simplify_seam(line: &str) -> bool {
     for prefix in ["vtab->", "mapping->"] {
         if let Some(rest) = line.strip_prefix(prefix) {
             for slot in ["MapMerge", "Simplify"] {
-                if let Some(tail) = rest.strip_prefix(slot) {
-                    if tail.trim_start().starts_with('=') {
-                        return true;
-                    }
+                if let Some(tail) = rest.strip_prefix(slot)
+                    && tail.trim_start().starts_with('=')
+                {
+                    return true;
                 }
             }
         }

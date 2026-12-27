@@ -234,14 +234,14 @@ fn dump_entry(node: &mut Node, n: usize, key: &str, entry: &MapEntry) -> AstResu
 
     // C tests both the pointer and the first character, so an empty
     // comment is not written.
-    if let Some(comment) = &entry.comment {
-        if !comment.is_empty() {
-            node.push_string(
-                &format!("Com{n}"),
-                comment,
-                Some("Item comment".to_string()),
-            );
-        }
+    if let Some(comment) = &entry.comment
+        && !comment.is_empty()
+    {
+        node.push_string(
+            &format!("Com{n}"),
+            comment,
+            Some("Item comment".to_string()),
+        );
     }
 
     let ast_type = entry.value.ast_type();

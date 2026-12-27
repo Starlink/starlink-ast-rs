@@ -62,18 +62,16 @@ pub(crate) fn match_with_subclass(
     if let Some(m) = template.match_template(target, match_sub)? {
         return Ok(Some(m));
     }
-    if match_sub {
-        if let Some(mut super_this) = template.cast(target)? {
-            // Re-fix the Domain: the parent class may default it
-            // differently (frame.c:15505-15509).
-            if target.test_domain() {
-                let dom = template.domain();
-                if !dom.is_empty() {
-                    super_this.set_domain(dom)?;
-                }
+    if match_sub && let Some(mut super_this) = template.cast(target)? {
+        // Re-fix the Domain: the parent class may default it
+        // differently (frame.c:15505-15509).
+        if target.test_domain() {
+            let dom = template.domain();
+            if !dom.is_empty() {
+                super_this.set_domain(dom)?;
             }
-            return super_this.match_template(target, match_sub);
         }
+        return super_this.match_template(target, match_sub);
     }
     Ok(None)
 }
@@ -720,68 +718,67 @@ pub(crate) fn default_sub_frame(
     // between the corresponding target and result axes become real
     // conversions (frame.c:11077-11154).
     let mut map = map;
-    if let Some(t) = template {
-        if t.get_active_unit() && result.get_active_unit() {
-            // Accumulate a parallel CmpMap of per-axis units Mappings.
-            let mut umap: Option<DynMapping> = None;
-            let mut uunit = true;
-            let mut matched = true;
+    if let Some(t) = template
+        && t.get_active_unit()
+        && result.get_active_unit()
+    {
+        // Accumulate a parallel CmpMap of per-axis units Mappings.
+        let mut umap: Option<DynMapping> = None;
+        let mut uunit = true;
+        let mut matched = true;
 
-            for (result_axis, &outperm) in target_axes.iter().enumerate().take(result_naxes) {
-                // Corresponding target axis: result_axis when the
-                // permutation is the identity (unit), else the
-                // outperm value (frame.c:11089-11094). target_axes is
-                // the 0-based outperm with -1 for unassociated.
-                let target_axis = if unit { result_axis as i32 } else { outperm };
+        for (result_axis, &outperm) in target_axes.iter().enumerate().take(result_naxes) {
+            // Corresponding target axis: result_axis when the
+            // permutation is the identity (unit), else the
+            // outperm value (frame.c:11089-11094). target_axes is
+            // the 0-based outperm with -1 for unassociated.
+            let target_axis = if unit { result_axis as i32 } else { outperm };
 
-                let aumap = if target_axis >= 0 {
-                    let tu = target.unit(target_axis as usize + 1)?;
-                    let ru = result.unit(result_axis + 1)?;
-                    crate::units::unit_mapper(&tu, &ru)?
-                } else {
-                    None
-                };
+            let aumap = if target_axis >= 0 {
+                let tu = target.unit(target_axis as usize + 1)?;
+                let ru = result.unit(result_axis + 1)?;
+                crate::units::unit_mapper(&tu, &ru)?
+            } else {
+                None
+            };
 
-                match aumap {
-                    None => {
-                        // No units mapping: the units could not be
-                        // matched (frame.c:11113-11117).
-                        matched = false;
-                        break;
+            match aumap {
+                None => {
+                    // No units mapping: the units could not be
+                    // matched (frame.c:11113-11117).
+                    matched = false;
+                    break;
+                }
+                Some(am) => {
+                    if !is_unit_map(am.as_ref()) {
+                        uunit = false;
                     }
-                    Some(am) => {
-                        if !is_unit_map(am.as_ref()) {
-                            uunit = false;
-                        }
-                        umap = Some(match umap {
-                            None => am,
-                            Some(prev) => Box::new(crate::mappings::CmpMap::new(
-                                prev,
-                                am,
-                                crate::mappings::Composition::Parallel,
-                            )?),
-                        });
-                    }
+                    umap = Some(match umap {
+                        None => am,
+                        Some(prev) => Box::new(crate::mappings::CmpMap::new(
+                            prev,
+                            am,
+                            crate::mappings::Composition::Parallel,
+                        )?),
+                    });
                 }
             }
+        }
 
-            // If the units could not be matched, annul the returned
-            // Mapping (frame.c:11141: match=0 => *map annulled).
-            if !matched {
-                return Ok(None);
-            }
+        // If the units could not be matched, annul the returned
+        // Mapping (frame.c:11141: match=0 => *map annulled).
+        if !matched {
+            return Ok(None);
+        }
 
-            // If the assembled units CmpMap is not just a UnitMap, add it
-            // in series after the permutation Mapping (frame.c:11147-11153).
-            if !uunit {
-                if let Some(um) = umap {
-                    map = Box::new(crate::mappings::CmpMap::new(
-                        map,
-                        um,
-                        crate::mappings::Composition::Series,
-                    )?);
-                }
-            }
+        // If the assembled units CmpMap is not just a UnitMap, add it
+        // in series after the permutation Mapping (frame.c:11147-11153).
+        if !uunit && let Some(um) = umap {
+            map = Box::new(crate::mappings::CmpMap::new(
+                map,
+                um,
+                crate::mappings::Composition::Series,
+            )?);
         }
     }
 

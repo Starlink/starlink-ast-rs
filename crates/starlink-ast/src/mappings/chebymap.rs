@@ -2360,71 +2360,71 @@ impl Serializable for ChebyMap {
         }
 
         // Inverse terms.
-        if let Some(inv_terms) = self.poly.inverse_terms() {
-            if !inv_terms.is_empty() {
-                let mut mxpow_i = vec![0usize; base_nout];
-                for term in inv_terms {
-                    for (i, &p) in term.powers.iter().enumerate() {
-                        if p > mxpow_i[i] {
-                            mxpow_i[i] = p;
-                        }
+        if let Some(inv_terms) = self.poly.inverse_terms()
+            && !inv_terms.is_empty()
+        {
+            let mut mxpow_i = vec![0usize; base_nout];
+            for term in inv_terms {
+                for (i, &p) in term.powers.iter().enumerate() {
+                    if p > mxpow_i[i] {
+                        mxpow_i[i] = p;
                     }
                 }
-                for (i, &mp) in mxpow_i.iter().enumerate() {
-                    node.push_int(
-                        &format!("MPI{}", i + 1),
-                        mp as i64,
-                        Some(format!(
-                            "Max. power of output {} in any inverse polynomial",
-                            i + 1
-                        )),
-                    );
-                }
+            }
+            for (i, &mp) in mxpow_i.iter().enumerate() {
+                node.push_int(
+                    &format!("MPI{}", i + 1),
+                    mp as i64,
+                    Some(format!(
+                        "Max. power of output {} in any inverse polynomial",
+                        i + 1
+                    )),
+                );
+            }
 
-                let mut terms_by_out: Vec<Vec<&PolyTerm>> = vec![Vec::new(); base_nin];
-                for term in inv_terms {
-                    terms_by_out[term.out_axis - 1].push(term);
-                }
+            let mut terms_by_out: Vec<Vec<&PolyTerm>> = vec![Vec::new(); base_nin];
+            for term in inv_terms {
+                terms_by_out[term.out_axis - 1].push(term);
+            }
 
-                for (i, terms) in terms_by_out.iter().enumerate() {
-                    node.push_int(
-                        &format!("NCI{}", i + 1),
-                        terms.len() as i64,
-                        Some(format!("No. of coeff.s for inverse polynomial {}", i + 1)),
-                    );
-                }
+            for (i, terms) in terms_by_out.iter().enumerate() {
+                node.push_int(
+                    &format!("NCI{}", i + 1),
+                    terms.len() as i64,
+                    Some(format!("No. of coeff.s for inverse polynomial {}", i + 1)),
+                );
+            }
 
-                let mut iv = 0usize;
-                for (i, terms) in terms_by_out.iter().enumerate() {
-                    for (j, term) in terms.iter().enumerate() {
+            let mut iv = 0usize;
+            for (i, terms) in terms_by_out.iter().enumerate() {
+                for (j, term) in terms.iter().enumerate() {
+                    iv += 1;
+                    if term.coeff != BAD_VALUE {
+                        node.push_double(
+                            &format!("CI{iv}"),
+                            term.coeff,
+                            Some(format!("Coeff {} of inverse polynomial {}", j + 1, i + 1)),
+                        );
+                    }
+                }
+            }
+
+            iv = 0;
+            for (i, terms) in terms_by_out.iter().enumerate() {
+                for (j, term) in terms.iter().enumerate() {
+                    for (k, &p) in term.powers.iter().enumerate() {
                         iv += 1;
-                        if term.coeff != BAD_VALUE {
+                        if p > 0 {
                             node.push_double(
-                                &format!("CI{iv}"),
-                                term.coeff,
-                                Some(format!("Coeff {} of inverse polynomial {}", j + 1, i + 1)),
+                                &format!("PI{iv}"),
+                                p as f64,
+                                Some(format!(
+                                    "Power of o/p {} for coeff {} of inv poly {}",
+                                    k + 1,
+                                    j + 1,
+                                    i + 1,
+                                )),
                             );
-                        }
-                    }
-                }
-
-                iv = 0;
-                for (i, terms) in terms_by_out.iter().enumerate() {
-                    for (j, term) in terms.iter().enumerate() {
-                        for (k, &p) in term.powers.iter().enumerate() {
-                            iv += 1;
-                            if p > 0 {
-                                node.push_double(
-                                    &format!("PI{iv}"),
-                                    p as f64,
-                                    Some(format!(
-                                        "Power of o/p {} for coeff {} of inv poly {}",
-                                        k + 1,
-                                        j + 1,
-                                        i + 1,
-                                    )),
-                                );
-                            }
                         }
                     }
                 }

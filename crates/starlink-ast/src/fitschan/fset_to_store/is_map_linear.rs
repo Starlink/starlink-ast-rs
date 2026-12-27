@@ -305,7 +305,7 @@ fn is_fwd_linear(
     if tol < 4.0 * err {
         tol = 4.0 * err;
     }
-    for ((i, j), line) in lines().zip(p.chunks_exact(NP)) {
+    for ((i, j), line) in lines().zip(p.as_chunks::<NP>().0) {
         let step = if j == i { 0.0 } else { sign(i, j) };
         for (k, v) in line.iter().enumerate() {
             if (v - v0 - frac(k) * (grad[i] + step * grad[j])).abs() > tol {

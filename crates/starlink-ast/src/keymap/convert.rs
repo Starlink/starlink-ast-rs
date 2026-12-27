@@ -223,11 +223,11 @@ fn parse_hex_float(s: &str) -> Option<f64> {
         while j < b.len() && b[j].is_ascii_digit() {
             j += 1;
         }
-        if j > digits_start {
-            if let Ok(mag) = s[digits_start..j].parse::<i64>() {
-                exp = if exp_neg { -mag } else { mag };
-                i = j;
-            }
+        if j > digits_start
+            && let Ok(mag) = s[digits_start..j].parse::<i64>()
+        {
+            exp = if exp_neg { -mag } else { mag };
+            i = j;
         }
     }
 

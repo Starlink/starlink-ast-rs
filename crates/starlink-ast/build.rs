@@ -11,7 +11,6 @@ fn main() {
     let vendor_dir = manifest_dir.join("vendor");
 
     declare_dist_tier(&manifest_dir);
-    declare_avx512();
     generate_error_codes(&vendor_dir);
     generate_wcsconv_tests(&manifest_dir);
     generate_guide(&manifest_dir);
@@ -66,31 +65,6 @@ fn declare_dist_tier(manifest_dir: &Path) {
         Err(e) => panic!("{}: {e}", marker.display()),
     };
     println!("cargo::rustc-cfg=ast_dist_tier=\"{tier}\"");
-}
-
-/// Set `cfg(ast_avx512)` for an x86-64 target when the compiler can build
-/// functions for AVX-512, which Rust has allowed since 1.89, later than the
-/// crate's `rust-version`. An older compiler builds the crate without them.
-fn declare_avx512() {
-    println!("cargo::rustc-check-cfg=cfg(ast_avx512)");
-    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("x86_64") {
-        return;
-    }
-    let output = std::process::Command::new(env::var("RUSTC").unwrap())
-        .arg("--version")
-        .output()
-        .expect("run rustc --version");
-    // "rustc 1.89.0 (29483883e 2025-08-04)"
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut numbers = text
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or_default()
-        .split('.')
-        .map_while(|n| n.parse::<u32>().ok());
-    if (numbers.next(), numbers.next()) >= (Some(1), Some(89)) {
-        println!("cargo::rustc-cfg=ast_avx512");
-    }
 }
 
 /// Read `tests/fixtures/wcsconv/cases.txt` and emit one
@@ -229,22 +203,22 @@ fn generate_error_codes(vendor_dir: &Path) {
         }
 
         // Parse message definition: NAME <description>
-        if let Some(angle_start) = line.find('<') {
-            if let Some(angle_end) = line.find('>') {
-                let name = line[..angle_start].trim();
-                let description = &line[angle_start + 1..angle_end];
+        if let Some(angle_start) = line.find('<')
+            && let Some(angle_end) = line.find('>')
+        {
+            let name = line[..angle_start].trim();
+            let description = &line[angle_start + 1..angle_end];
 
-                // Starlink MESSGEN formula
-                let errcode =
-                    ((facility_code | 0x800) << 16) + ((message_number | 0x1000) << 3) + severity;
+            // Starlink MESSGEN formula
+            let errcode =
+                ((facility_code | 0x800) << 16) + ((message_number | 0x1000) << 3) + severity;
 
-                // Convert name to PascalCase: "ATGER" -> "Atger", "3DFSET" -> "ThreeDfset"
-                let variant_name = to_pascal_case(name);
+            // Convert name to PascalCase: "ATGER" -> "Atger", "3DFSET" -> "ThreeDfset"
+            let variant_name = to_pascal_case(name);
 
-                variants.push((variant_name, errcode, description.to_string()));
-                c_names.push(format!("{prefix}{name}"));
-                message_number += 1;
-            }
+            variants.push((variant_name, errcode, description.to_string()));
+            c_names.push(format!("{prefix}{name}"));
+            message_number += 1;
         }
     }
 

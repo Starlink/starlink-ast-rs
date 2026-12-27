@@ -2229,77 +2229,77 @@ impl Serializable for PolyMap {
         }
 
         // Inverse transformation.
-        if let Some(ref inv_terms) = self.inverse {
-            if !inv_terms.is_empty() {
-                // Compute max power of each output axis (inverse input).
-                let mut mxpow_i = vec![0usize; nout];
-                for term in inv_terms {
-                    for (i, &p) in term.powers.iter().enumerate() {
-                        if p > mxpow_i[i] {
-                            mxpow_i[i] = p;
-                        }
+        if let Some(ref inv_terms) = self.inverse
+            && !inv_terms.is_empty()
+        {
+            // Compute max power of each output axis (inverse input).
+            let mut mxpow_i = vec![0usize; nout];
+            for term in inv_terms {
+                for (i, &p) in term.powers.iter().enumerate() {
+                    if p > mxpow_i[i] {
+                        mxpow_i[i] = p;
                     }
                 }
-                for (i, &mp) in mxpow_i.iter().enumerate() {
-                    node.push_int(
-                        &format!("MPI{}", i + 1),
-                        mp as i64,
-                        Some(format!(
-                            "Max. power of output {} in any inverse polynomial",
-                            i + 1
-                        )),
-                    );
-                }
+            }
+            for (i, &mp) in mxpow_i.iter().enumerate() {
+                node.push_int(
+                    &format!("MPI{}", i + 1),
+                    mp as i64,
+                    Some(format!(
+                        "Max. power of output {} in any inverse polynomial",
+                        i + 1
+                    )),
+                );
+            }
 
-                // Group inverse terms by their output axis (which maps
-                // to input axes of the PolyMap).
-                let mut terms_by_out: Vec<Vec<&PolyTerm>> = vec![Vec::new(); nin];
-                for term in inv_terms {
-                    terms_by_out[term.out_axis - 1].push(term);
-                }
+            // Group inverse terms by their output axis (which maps
+            // to input axes of the PolyMap).
+            let mut terms_by_out: Vec<Vec<&PolyTerm>> = vec![Vec::new(); nin];
+            for term in inv_terms {
+                terms_by_out[term.out_axis - 1].push(term);
+            }
 
-                // Write number of coefficients per output.
-                for (i, terms) in terms_by_out.iter().enumerate() {
-                    node.push_int(
-                        &format!("NCI{}", i + 1),
-                        terms.len() as i64,
-                        Some(format!("No. of coeff.s for inverse polynomial {}", i + 1)),
-                    );
-                }
+            // Write number of coefficients per output.
+            for (i, terms) in terms_by_out.iter().enumerate() {
+                node.push_int(
+                    &format!("NCI{}", i + 1),
+                    terms.len() as i64,
+                    Some(format!("No. of coeff.s for inverse polynomial {}", i + 1)),
+                );
+            }
 
-                // Write coefficient values.
-                let mut iv = 0usize;
-                for (i, terms) in terms_by_out.iter().enumerate() {
-                    for (j, term) in terms.iter().enumerate() {
+            // Write coefficient values.
+            let mut iv = 0usize;
+            for (i, terms) in terms_by_out.iter().enumerate() {
+                for (j, term) in terms.iter().enumerate() {
+                    iv += 1;
+                    if term.coeff != BAD_VALUE {
+                        node.push_double(
+                            &format!("CI{iv}"),
+                            term.coeff,
+                            Some(format!("Coeff {} of inverse polynomial {}", j + 1, i + 1)),
+                        );
+                    }
+                }
+            }
+
+            // Write powers.
+            iv = 0;
+            for (out_idx, terms) in terms_by_out.iter().enumerate() {
+                for (term_idx, term) in terms.iter().enumerate() {
+                    for (k, &p) in term.powers.iter().enumerate() {
                         iv += 1;
-                        if term.coeff != BAD_VALUE {
+                        if p > 0 {
                             node.push_double(
-                                &format!("CI{iv}"),
-                                term.coeff,
-                                Some(format!("Coeff {} of inverse polynomial {}", j + 1, i + 1)),
+                                &format!("PI{iv}"),
+                                p as f64,
+                                Some(format!(
+                                    "Power of o/p {} for coeff {} of inv poly {}",
+                                    k + 1,
+                                    term_idx + 1,
+                                    out_idx + 1
+                                )),
                             );
-                        }
-                    }
-                }
-
-                // Write powers.
-                iv = 0;
-                for (out_idx, terms) in terms_by_out.iter().enumerate() {
-                    for (term_idx, term) in terms.iter().enumerate() {
-                        for (k, &p) in term.powers.iter().enumerate() {
-                            iv += 1;
-                            if p > 0 {
-                                node.push_double(
-                                    &format!("PI{iv}"),
-                                    p as f64,
-                                    Some(format!(
-                                        "Power of o/p {} for coeff {} of inv poly {}",
-                                        k + 1,
-                                        term_idx + 1,
-                                        out_idx + 1
-                                    )),
-                                );
-                            }
                         }
                     }
                 }

@@ -666,22 +666,20 @@ fn translate_qv_to_pv(cards: &mut CardList) {
             }
         }
         // If QV was found and the projection is TAN, rewrite to TPN.
-        if any_qv {
-            if let Some((axlon, axlat)) = celestial_axes(cards, s) {
-                let key = |prefix: &str, n: usize| {
-                    if s == ' ' {
-                        format!("{prefix}{n}")
-                    } else {
-                        format!("{prefix}{n}{s}")
-                    }
-                };
-                let Some(ctype) = cards.get_string(&key("CTYPE", axlon)) else {
-                    continue;
-                };
-                if projection_suffix(ctype.trim()).is_some_and(|p| p.eq_ignore_ascii_case("TAN")) {
-                    replace_projection_suffix(cards, &key("CTYPE", axlon), "TPN");
-                    replace_projection_suffix(cards, &key("CTYPE", axlat), "TPN");
+        if any_qv && let Some((axlon, axlat)) = celestial_axes(cards, s) {
+            let key = |prefix: &str, n: usize| {
+                if s == ' ' {
+                    format!("{prefix}{n}")
+                } else {
+                    format!("{prefix}{n}{s}")
                 }
+            };
+            let Some(ctype) = cards.get_string(&key("CTYPE", axlon)) else {
+                continue;
+            };
+            if projection_suffix(ctype.trim()).is_some_and(|p| p.eq_ignore_ascii_case("TAN")) {
+                replace_projection_suffix(cards, &key("CTYPE", axlon), "TPN");
+                replace_projection_suffix(cards, &key("CTYPE", axlat), "TPN");
             }
         }
     }

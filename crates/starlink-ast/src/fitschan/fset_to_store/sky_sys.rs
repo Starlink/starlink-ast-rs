@@ -313,14 +313,15 @@ pub(crate) fn sky_sys(
     // The date of observation, unless it takes its default value, and only
     // for the primary axis description: FITS has a single MJD-OBS, which an
     // alternate description must not change (fitschan.c:30310).
-    if !defdate && s == ' ' {
-        if let Some(e) = ep {
-            store.mjdobs = Some(e);
-            // C derives DATE-OBS from the same MJD at write time, and
-            // writes none for a date with no calendar equivalent
-            // (fitschan.c MjdToDateObs).
-            store.dateobs = crate::fitschan::wcs_write::mjd_to_date_obs(e);
-        }
+    if !defdate
+        && s == ' '
+        && let Some(e) = ep
+    {
+        store.mjdobs = Some(e);
+        // C derives DATE-OBS from the same MJD at write time, and
+        // writes none for a date with no calendar equivalent
+        // (fitschan.c MjdToDateObs).
+        store.dateobs = crate::fitschan::wcs_write::mjd_to_date_obs(e);
     }
 
     // CTYPE construction. Skip the projection suffix path when

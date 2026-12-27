@@ -805,11 +805,11 @@ impl Mapping for PermMap {
         for (iout, &p) in outp.iter().enumerate() {
             if p > 0 {
                 let iin = (p as usize) - 1;
-                if iin < npin {
-                    if let Some(pos) = in_axes.iter().position(|&v| v == iin) {
-                        outpm.push((pos as i64) + 1);
-                        kept_outs.push(iout);
-                    }
+                if iin < npin
+                    && let Some(pos) = in_axes.iter().position(|&v| v == iin)
+                {
+                    outpm.push((pos as i64) + 1);
+                    kept_outs.push(iout);
                 }
             }
             // p <= 0 (constant or BAD) or p out-of-range: output is dropped.

@@ -436,10 +436,10 @@ fn test_serialisation_with_unit_and_format() {
 fn default_title(tf: TimeFrame) -> String {
     let text = native_dump(&AnyObject::TimeFrame(tf)).unwrap();
     for line in text.lines() {
-        if let Some(rest) = line.trim_start().strip_prefix("#   Title = \"") {
-            if let Some(end) = rest.find('"') {
-                return rest[..end].to_string();
-            }
+        if let Some(rest) = line.trim_start().strip_prefix("#   Title = \"")
+            && let Some(end) = rest.find('"')
+        {
+            return rest[..end].to_string();
         }
     }
     panic!("no default Title line in dump:\n{text}");

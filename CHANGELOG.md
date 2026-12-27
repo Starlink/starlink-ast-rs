@@ -172,7 +172,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: the sines, cosines and arctangents of SphMap, WcsMap and SlaMap's FK4 conversions use fused multiply-adds on a processor that has them, as the C library's SphMap does since its pull request 142.
   Results may differ from earlier releases by a few ULP, and between processors with and without the instruction.
   On both, SphMap now gives the C library's results bit for bit, for a vector whose components are below 1e153.
-- `starlink-ast`: SphMap transforms large point sets faster, by about 1.3 times forward and 1.5 inverse on Apple silicon, and on x86-64 has a build of its loops for AVX-512, used when the CPU has it and the crate is compiled with Rust 1.89 or later.
+- `starlink-ast`: SphMap transforms large point sets faster, by about 1.3 times forward and 1.5 inverse on Apple silicon, and on x86-64 has a build of its loops for AVX-512, used when the CPU has it.
 - `starlink-ast`: SphMap takes a coordinate that is exactly zero, infinite or very large by itself, as the C library does, so it does not change how the other coordinate of its point is found.
 - `starlink-ast`: `SplineMap::inv_niter` and `set_inv_niter` use an `i32`, as the C library does: a count of zero or less makes no iterations, and a Native dump's negative `NiterInv` is kept rather than read as 0.
 - `starlink-ast`: `WcsMap::set_pv`, `get_pv` and `clear_pv` given an axis or parameter index the WcsMap does not have fail with the C library's messages.
@@ -220,7 +220,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: a `PolyMap` created without forward coefficients has no iterative inverse: `iter_inverse` defaults to false for it, so one with no coefficients at all has no inverse transformation, and `set_iter_inverse(true)`, or a Native dump with `IterInv = 1`, fails with `ErrorCode::Attin`. Its error messages are now the C library's.
 - `starlink-ast`: a FITS header with a CDELT of zero now gives that axis a pixel size of a millionth of its CRVAL, or 1.0 if CRVAL is zero or absent, as the C library now does; it was 1.0 whatever CRVAL was.
 - `starlink-ast`: a DssMap gives bad values for a sky position 90 degrees or more from its plate centre, and for a position its plate solution cannot evaluate, as the C library now does; the first had been given the pixel position of the point on the opposite side of the sky.
-- `starlink-ast`: the minimum supported Rust version is now 1.87, which `nalgebra` 0.34 requires; the 1.85 declared before was not enough to build `starlink-ast` with it.
+- `starlink-ast`: the minimum supported Rust version is now 1.89, the first that can build functions for AVX-512; the 1.85 declared before was not enough to build `starlink-ast`, which needed 1.88.
 - `starlink-ast`: `AnyObject` is `#[non_exhaustive]`, so the classes still to be added to it will not each be a breaking change; a `match` on it needs a wildcard arm.
 - `starlink-ast`: building no longer needs a C compiler: PAL and ERFA are now Rust, bit for bit the results of the C they replace.
 - `starlink-ast`: WcsMap projections give upstream wcslib 8.10's results where the wcslib code AST carries had differed: QSC within 0.008 degrees of face 4's centre, HPX with H and K other than 4 and 3, at the poles, on facet edges and at native longitude +180, ZPN with a degree-2 polynomial on the far side (now bad), PCO near the equator, COP at the poles, and MER near the pole.

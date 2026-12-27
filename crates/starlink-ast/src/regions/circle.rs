@@ -1223,26 +1223,26 @@ impl Mapping for Circle {
             // Find the best fitting Circle through the mesh, and see whether
             // every mesh point falls on its boundary within the uncertainty.
             let mut adopted = false;
-            if ok {
-                if let Some(newreg) = best_circle(&mesh, &cen, unc.as_ref())? {
-                    if newreg.reg_pins(&mesh, None)? {
-                        // Use the new Circle in place of the original. Note this
-                        // branch does NOT set simpler (circle.c:1882-1886).
-                        new = Box::new(newreg);
-                        adopted = true;
-                    }
-                }
+            if ok
+                && let Some(newreg) = best_circle(&mesh, &cen, unc.as_ref())?
+                && newreg.reg_pins(&mesh, None)?
+            {
+                // Use the new Circle in place of the original. Note this
+                // branch does NOT set simpler (circle.c:1882-1886).
+                new = Box::new(newreg);
+                adopted = true;
             }
 
             // Otherwise, if the region is 2-D, see whether an Ellipse can
             // represent the mesh.
-            if !adopted && ok && nc == 2 {
-                if let Some(newreg) = super::ellipse::best_ellipse(&mesh, &cen, unc.as_ref())? {
-                    if newreg.reg_pins(&mesh, None)? {
-                        new = Box::new(newreg);
-                        simpler = true;
-                    }
-                }
+            if !adopted
+                && ok
+                && nc == 2
+                && let Some(newreg) = super::ellipse::best_ellipse(&mesh, &cen, unc.as_ref())?
+                && newreg.reg_pins(&mesh, None)?
+            {
+                new = Box::new(newreg);
+                simpler = true;
             }
         }
 

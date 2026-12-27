@@ -228,10 +228,10 @@ pub(crate) fn write_to_cards(store: &FitsStore, cards: &mut CardList) -> AstResu
         return Ok(false);
     }
     // EQUINOX undefined or 2000.
-    if let Some(v) = store.equinox {
-        if v != 2000.0 {
-            return Ok(false);
-        }
+    if let Some(v) = store.equinox
+        && v != 2000.0
+    {
+        return Ok(false);
     }
 
     // Pixel sizes from CDELT * PC. Both CDELTs must be defined and non-zero.
@@ -252,15 +252,15 @@ pub(crate) fn write_to_cards(store: &FitsStore, cards: &mut CardList) -> AstResu
     ypixelsz *= 1000.0;
 
     // No rotation: off-diagonal PC must be unset or zero.
-    if let Some(v) = store.pc[0][1] {
-        if v != 0.0 {
-            return Ok(false);
-        }
+    if let Some(v) = store.pc[0][1]
+        && v != 0.0
+    {
+        return Ok(false);
     }
-    if let Some(v) = store.pc[1][0] {
-        if v != 0.0 {
-            return Ok(false);
-        }
+    if let Some(v) = store.pc[1][0]
+        && v != 0.0
+    {
+        return Ok(false);
     }
 
     // Read PV[axis][0..22]. For a plain TAN, force the identity (pv[1]=1).

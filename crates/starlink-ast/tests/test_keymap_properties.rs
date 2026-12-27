@@ -466,10 +466,10 @@ fn map_copy_is_order_independent() {
         let mut b_puts = gen_puts(&mut rng, b_count, 1);
         // Force an overlap so the replace path is exercised, on every seed
         // (not only the ones where the first key of b happens to be an Int).
-        if let (Some(first), Some(target)) = (a_puts.first().cloned(), b_puts.first_mut()) {
-            if let Some(src_key) = key_of(&first) {
-                *key_of_mut(target) = src_key;
-            }
+        if let (Some(first), Some(target)) = (a_puts.first().cloned(), b_puts.first_mut())
+            && let Some(src_key) = key_of(&first)
+        {
+            *key_of_mut(target) = src_key;
         }
 
         let mut dest = build(&a_puts);

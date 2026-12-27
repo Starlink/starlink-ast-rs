@@ -592,10 +592,10 @@ fn format_int(spec: &Spec, conv: u8, v: i32) -> Vec<u8> {
     } else {
         digits
     };
-    if let Some(p) = spec.prec {
-        if body.len() < p {
-            body = format!("{}{body}", "0".repeat(p - body.len()));
-        }
+    if let Some(p) = spec.prec
+        && body.len() < p
+    {
+        body = format!("{}{body}", "0".repeat(p - body.len()));
     }
     // '#' makes the first octal digit zero, and puts 0x or 0X before a
     // non-zero hexadecimal value.
@@ -812,10 +812,10 @@ pub(crate) fn c_strtod(s: &[u8]) -> Option<(f64, usize)> {
             let close = s[end + 1..]
                 .iter()
                 .position(|b| !(b.is_ascii_alphanumeric() || *b == b'_'));
-            if let Some(k) = close {
-                if s[end + 1 + k] == b')' {
-                    end += k + 2;
-                }
+            if let Some(k) = close
+                && s[end + 1 + k] == b')'
+            {
+                end += k + 2;
             }
         }
         return Some((f64::NAN, end));

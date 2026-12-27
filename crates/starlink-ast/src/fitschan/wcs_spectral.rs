@@ -108,13 +108,13 @@ fn build_spectral_axis(
         frame.set_ref_pos(Some(sky), reflon, reflat)?;
     }
 
-    if let Some(ref specsys) = store.specsys {
-        if let Some(sor) = StdOfRest::parse(specsys) {
-            // A new SpecFrame has no SpecOrigin to re-express.
-            frame
-                .set_std_of_rest(sor)
-                .expect("a SpecFrame with no SpecOrigin accepts any StdOfRest");
-        }
+    if let Some(ref specsys) = store.specsys
+        && let Some(sor) = StdOfRest::parse(specsys)
+    {
+        // A new SpecFrame has no SpecOrigin to re-express.
+        frame
+            .set_std_of_rest(sor)
+            .expect("a SpecFrame with no SpecOrigin accepts any StdOfRest");
     }
 
     if let Some(restfrq) = store.restfrq {

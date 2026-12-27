@@ -145,16 +145,17 @@ pub(crate) fn sip_int_world(
     let mut polymap: Option<PolyMap> = None;
     let mut imap_pm: usize = 0;
     for (i, (m, inv, _)) in chain.iter().enumerate() {
-        if let Some(pm) = m.as_any().downcast_ref::<PolyMap>() {
-            if pm.nin() == 2 && pm.nout() == 2 {
-                let mut clone = pm.clone();
-                if *inv {
-                    clone.invert();
-                }
-                polymap = Some(clone);
-                imap_pm = i;
-                break;
+        if let Some(pm) = m.as_any().downcast_ref::<PolyMap>()
+            && pm.nin() == 2
+            && pm.nout() == 2
+        {
+            let mut clone = pm.clone();
+            if *inv {
+                clone.invert();
             }
+            polymap = Some(clone);
+            imap_pm = i;
+            break;
         }
     }
     let mut polymap = match polymap {

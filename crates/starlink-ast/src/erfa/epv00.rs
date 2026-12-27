@@ -2359,7 +2359,7 @@ pub(crate) fn epv00(date1: f64, date2: f64) -> ((PV, PV), Option<Epv00Warning>) 
         // Obtain component of Sun to Earth ecliptic vector.
 
         // Sun to Earth, T^0 terms.
-        for k in CE0[i].chunks_exact(3) {
+        for k in CE0[i].as_chunks::<3>().0 {
             let (a, b, c) = (k[0], k[1], k[2]);
             let p = b + c * t;
             let (sp, cp) = sincos(p);
@@ -2368,7 +2368,7 @@ pub(crate) fn epv00(date1: f64, date2: f64) -> ((PV, PV), Option<Epv00Warning>) 
         }
 
         // Sun to Earth, T^1 terms.
-        for k in CE1[i].chunks_exact(3) {
+        for k in CE1[i].as_chunks::<3>().0 {
             let (a, b, c) = (k[0], k[1], k[2]);
             let ct = c * t;
             let p = b + ct;
@@ -2378,7 +2378,7 @@ pub(crate) fn epv00(date1: f64, date2: f64) -> ((PV, PV), Option<Epv00Warning>) 
         }
 
         // Sun to Earth, T^2 terms.
-        for k in CE2[i].chunks_exact(3) {
+        for k in CE2[i].as_chunks::<3>().0 {
             let (a, b, c) = (k[0], k[1], k[2]);
             let ct = c * t;
             let p = b + ct;
@@ -2394,7 +2394,7 @@ pub(crate) fn epv00(date1: f64, date2: f64) -> ((PV, PV), Option<Epv00Warning>) 
         // Obtain component of SSB to Earth ecliptic vector.
 
         // SSB to Sun, T^0 terms.
-        for k in CS0[i].chunks_exact(3) {
+        for k in CS0[i].as_chunks::<3>().0 {
             let (a, b, c) = (k[0], k[1], k[2]);
             let p = b + c * t;
             let (sp, cp) = sincos(p);
@@ -2403,7 +2403,7 @@ pub(crate) fn epv00(date1: f64, date2: f64) -> ((PV, PV), Option<Epv00Warning>) 
         }
 
         // SSB to Sun, T^1 terms.
-        for k in CS1[i].chunks_exact(3) {
+        for k in CS1[i].as_chunks::<3>().0 {
             let (a, b, c) = (k[0], k[1], k[2]);
             let ct = c * t;
             let p = b + ct;
@@ -2413,7 +2413,7 @@ pub(crate) fn epv00(date1: f64, date2: f64) -> ((PV, PV), Option<Epv00Warning>) 
         }
 
         // SSB to Sun, T^2 terms.
-        for k in CS2[i].chunks_exact(3) {
+        for k in CS2[i].as_chunks::<3>().0 {
             let (a, b, c) = (k[0], k[1], k[2]);
             let ct = c * t;
             let p = b + ct;

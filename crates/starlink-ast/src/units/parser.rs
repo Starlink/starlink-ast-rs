@@ -298,10 +298,8 @@ pub(crate) fn con_start(text: &str) -> Option<(f64, usize)> {
             break;
         }
         i += 1;
-        if have_digit {
-            if let Ok(v) = text[..i].parse::<f64>() {
-                best = Some((v, i));
-            }
+        if have_digit && let Ok(v) = text[..i].parse::<f64>() {
+            best = Some((v, i));
         }
     }
     best
@@ -642,8 +640,21 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize) -> AstResult<Option<Box<Unit
 
         // Case-sensitive symbol match.
         for unit in iter_known_units() {
-            if let Some((mult, l)) = split_unit(head_str, unit.sym, true) {
-                if l as i32 > maxlen {
+            if let Some((mult, l)) = split_unit(head_str, unit.sym, true)
+                && l as i32 > maxlen
+            {
+                maxlen = l as i32;
+                munit = Some(unit);
+                mmult = mult;
+            }
+        }
+
+        // Case-insensitive symbol match.
+        if munit.is_none() {
+            for unit in iter_known_units() {
+                if let Some((mult, l)) = split_unit(head_str, unit.sym, false)
+                    && l as i32 > maxlen
+                {
                     maxlen = l as i32;
                     munit = Some(unit);
                     mmult = mult;
@@ -651,28 +662,15 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize) -> AstResult<Option<Box<Unit
             }
         }
 
-        // Case-insensitive symbol match.
-        if munit.is_none() {
-            for unit in iter_known_units() {
-                if let Some((mult, l)) = split_unit(head_str, unit.sym, false) {
-                    if l as i32 > maxlen {
-                        maxlen = l as i32;
-                        munit = Some(unit);
-                        mmult = mult;
-                    }
-                }
-            }
-        }
-
         // Case-insensitive label match.
         if munit.is_none() {
             for unit in iter_known_units() {
-                if let Some((mult, l)) = split_unit(head_str, unit.label, false) {
-                    if l as i32 > maxlen {
-                        maxlen = l as i32;
-                        munit = Some(unit);
-                        mmult = mult;
-                    }
+                if let Some((mult, l)) = split_unit(head_str, unit.label, false)
+                    && l as i32 > maxlen
+                {
+                    maxlen = l as i32;
+                    munit = Some(unit);
+                    mmult = mult;
                 }
             }
         }
