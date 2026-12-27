@@ -11,7 +11,7 @@
 #                                     feature and run tools/plotter_smoke.mjs
 #
 # Needs rustup with the wasm32-unknown-unknown target, wasm-bindgen-cli of the
-# version crates/ast-plotter-wasm pins, python3, and node for --smoke.
+# version the workspace's Cargo.toml pins, python3, and node for --smoke.
 
 set -euo pipefail
 
@@ -36,7 +36,7 @@ export PATH
 # A conda environment's compiler settings break the link of build scripts.
 unset CC CFLAGS LDFLAGS
 
-want=$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' crates/ast-plotter-wasm/Cargo.toml)
+want=$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' Cargo.toml)
 have=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)
 if [ "$have" != "$want" ]; then
   echo "wasm-bindgen-cli $want is needed (found ${have:-none}):" >&2
