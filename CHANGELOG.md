@@ -254,6 +254,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
+- `starlink-ast`: a units string that cannot be parsed, such as `()` or `m*()`, is an error with code `ErrorCode::Badun` wherever units are converted, as in the C library since its pull request 140; it was taken for units with no conversion.
+  Writing a FITS header still accepts one, as the C library does.
 - `starlink-ast`: a `FitsChan` read of a header whose longitude axis has a non-zero `PVi_0`, which gives the CRVAL values to the point with native coordinates `PVi_1` and `PVi_2`, puts that point at CRPIX, as the C library does; the shift of origin was left out, so every position was wrong, by 50 degrees for an SFL projection with a native latitude of 50.
 - `starlink-ast`: a `FitsChan` read uses `PVi_3` and `PVi_4` of the longitude axis in preference to `LONPOLE` and `LATPOLE`, as the C library does; it ignored them, so a header giving the pole only in those parameters had wrong positions, and one whose pole does not exist was read where the C library refuses it with `ErrorCode::Bdfts`.
 - `starlink-ast`: a `FitsChan` write as FITS-WCS works out CRPIX, CDELT and the PC matrix from the pole it writes, not the one in the WcsMap's own projection parameters, and simplifies a Mapping before it looks for the axes that feed each output, as the C library does; the values written for a quad-cube CSC projection differed from the C library's, and a FrameSet with a TPN projection that has no inverse was not written.

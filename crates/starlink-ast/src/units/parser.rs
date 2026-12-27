@@ -25,10 +25,13 @@ use crate::error::{AstError, AstResult, ErrorCode};
 /// units with their basic-unit definitions). `false` keeps the tree
 /// referring to derived-unit symbols directly.
 ///
+/// `None` for a blank expression.
+///
 /// # Errors
 ///
-/// `ErrorCode::Badun` with C's message when a function of constants in the
-/// expression cannot be evaluated (see [`fix_constants`]).
+/// `ErrorCode::Badun` with C's message when the expression cannot be parsed
+/// (see [`make_tree`]), when it holds only parentheses, and when a function
+/// of constants in it cannot be evaluated (see [`fix_constants`]).
 pub(crate) fn create_tree(exp: &str, basic: bool) -> AstResult<Option<Box<UnitNode>>> {
     // CleanExp: drop leading/trailing whitespace, collapse internal
     // whitespace, strip whitespace adjacent to operators or parens,
@@ -41,9 +44,8 @@ pub(crate) fn create_tree(exp: &str, basic: bool) -> AstResult<Option<Box<UnitNo
     }
 
     // Build the parsed tree.
-    let Some(mut tree) = make_tree(&cleaned)? else {
-        return Ok(None);
-    };
+    let mut tree =
+        make_tree(&cleaned)?.ok_or_else(|| badun("No units found within the parentheses."))?;
 
     // Replace each subtree which simply combines constants (i.e. has
     // no OP_LDVAR nodes) with a single OP_LDCON node.
@@ -388,35 +390,39 @@ fn starts_with_func(head: &str, func: &str) -> bool {
     h.len() >= f.len() && h[..f.len()].eq_ignore_ascii_case(f)
 }
 
-/// Build a `UnitNode` tree from a (cleaned) unit expression. `nc` is
-/// the number of bytes from `exp` to use. Mirrors C `MakeTree`
-/// (`unit.c`:3599).
+/// An `ErrorCode::Badun` error.
+fn badun(message: impl Into<String>) -> AstError {
+    AstError::new(ErrorCode::Badun, message)
+}
+
+/// Build a `UnitNode` tree from a (cleaned) unit expression. Mirrors C
+/// `MakeTree` (`unit.c`:3728). `None` when there is nothing in the expression
+/// but parentheses, as in `"()"`, for which C returns NULL and reports
+/// nothing.
 ///
 /// # Errors
 ///
-/// `ErrorCode::Badun` when the expression nests more than
-/// [`MAX_UNIT_NESTING`] deep, a limit C's `MakeTree` does not have.
+/// `ErrorCode::Badun` with C's message when the expression cannot be parsed,
+/// and when it nests more than [`MAX_UNIT_NESTING`] deep, a limit C's
+/// `MakeTree` does not have.
 pub(crate) fn make_tree(exp: &str) -> AstResult<Option<Box<UnitNode>>> {
-    let mut too_deep = false;
-    let tree = make_tree_n(exp.as_bytes(), exp.len(), 0, &mut too_deep);
-    if too_deep {
-        return Err(AstError::new(
-            ErrorCode::Badun,
-            format!("The units string is nested more than {MAX_UNIT_NESTING} deep."),
-        ));
-    }
-    Ok(tree)
+    make_tree_n(exp.as_bytes(), exp.len(), 0)
 }
 
-/// `MakeTree` on the first `nc` bytes of `exp`, `level` calls below the
-/// first, setting `too_deep` and giving `None` beyond [`MAX_UNIT_NESTING`].
-fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Option<Box<UnitNode>> {
+/// The text of part of an expression.
+fn text(exp: &[u8]) -> &str {
+    std::str::from_utf8(exp).expect("an expression is divided only at ASCII characters")
+}
+
+/// `MakeTree` on the first `nc` bytes of `exp`, `level` calls below the first.
+fn make_tree_n(exp: &[u8], nc: usize, level: usize) -> AstResult<Option<Box<UnitNode>>> {
     if level > MAX_UNIT_NESTING {
-        *too_deep = true;
-        return None;
+        return Err(badun(format!(
+            "The units string is nested more than {MAX_UNIT_NESTING} deep."
+        )));
     }
     if nc == 0 {
-        return None;
+        return Ok(None);
     }
 
     // -------- Pass 1: rightmost MULT/DIV at depth zero ---------
@@ -430,7 +436,7 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
         if c == b'(' {
             depth -= 1;
             if depth < 0 {
-                return None; // missing closing parenthesis
+                return Err(badun("Missing closing parenthesis."));
             }
             // Implicit MULT before "(" if not at start and prev is
             // not an operator/space/known-function-name end.
@@ -445,16 +451,16 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
                     // a function name like "sqrt(", "exp(", "ln(",
                     // "log(".
                     && !ends_with_func_call(
-                        std::str::from_utf8(&exp[..=i as usize]).ok()?,
+                        text(&exp[..=i as usize]),
                         "sqrt(",
                     )
                     && !ends_with_func_call(
-                        std::str::from_utf8(&exp[..=i as usize]).ok()?,
+                        text(&exp[..=i as usize]),
                         "exp(",
                     )
-                    && !ends_with_func_call(std::str::from_utf8(&exp[..=i as usize]).ok()?, "ln(")
+                    && !ends_with_func_call(text(&exp[..=i as usize]), "ln(")
                     && !ends_with_func_call(
-                        std::str::from_utf8(&exp[..=i as usize]).ok()?,
+                        text(&exp[..=i as usize]),
                         "log(",
                     )
                 {
@@ -514,15 +520,18 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
         let left_len = li;
         let right_start = li + oplen;
         let right_len = nc - li - oplen;
-        let left = make_tree_n(exp, left_len, level + 1, too_deep)?;
-        let right = make_tree_n(&exp[right_start..], right_len, level + 1, too_deep)?;
-        return Some(UnitNode::binary(op, left, right));
+        let symbol = text(&exp[li..right_start]);
+        let left = make_tree_n(exp, left_len, level + 1)?
+            .ok_or_else(|| badun(format!("Missing operand before '{symbol}'.")))?;
+        let right = make_tree_n(&exp[right_start..], right_len, level + 1)?
+            .ok_or_else(|| badun(format!("Missing operand after '{symbol}'.")))?;
+        return Ok(Some(UnitNode::binary(op, left, right)));
     }
 
     // Final depth must be zero by now (if we never found a MULT/DIV
     // and depth is positive, we have a missing opening paren).
     if depth > 0 {
-        return None;
+        return Err(badun("Missing opening parenthesis."));
     }
 
     // -------- Pass 2: leftmost POW operator at depth zero ---------
@@ -537,7 +546,7 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
         } else if c == b')' {
             depth -= 1;
             if depth < 0 {
-                return None;
+                return Err(badun("Missing opening parenthesis."));
             }
         } else if depth == 0 {
             if i + 1 < nc && exp[i] == b'*' && exp[i + 1] == b'*' {
@@ -556,15 +565,18 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
     }
 
     if op != Oper::Null {
-        let left = make_tree_n(exp, split_i, level + 1, too_deep)?;
         let right_start = split_i + oplen;
         let right_len = nc - split_i - oplen;
-        let right = make_tree_n(&exp[right_start..], right_len, level + 1, too_deep)?;
-        return Some(UnitNode::binary(op, left, right));
+        let symbol = text(&exp[split_i..right_start]);
+        let left = make_tree_n(exp, split_i, level + 1)?
+            .ok_or_else(|| badun(format!("Missing operand before '{symbol}'.")))?;
+        let right = make_tree_n(&exp[right_start..], right_len, level + 1)?
+            .ok_or_else(|| badun(format!("Missing operand after '{symbol}'.")))?;
+        return Ok(Some(UnitNode::binary(op, left, right)));
     }
 
     // -------- Branch C: function call at start ---------
-    let head = std::str::from_utf8(&exp[..nc]).ok()?;
+    let head = text(&exp[..nc]);
     let (func_op, func_oplen) = if starts_with_func(head, "sqrt(") {
         (Some(Oper::Sqrt), 4usize)
     } else if starts_with_func(head, "exp(") {
@@ -578,15 +590,14 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
     };
 
     if let Some(fo) = func_op {
-        let arg_start = func_oplen;
-        let arg_len = nc - func_oplen;
-        let arg = make_tree_n(&exp[arg_start..], arg_len, level + 1, too_deep)?;
-        return Some(UnitNode::unary(fo, arg));
+        let arg = make_tree_n(&exp[func_oplen..], nc - func_oplen, level + 1)?
+            .ok_or_else(|| badun(format!("Missing argument for '{}'.", &head[..func_oplen])))?;
+        return Ok(Some(UnitNode::unary(fo, arg)));
     }
 
     // -------- Branch D: whole expression in parentheses ---------
     if exp[0] == b'(' && exp[nc - 1] == b')' {
-        return make_tree_n(&exp[1..], nc - 2, level + 1, too_deep);
+        return make_tree_n(&exp[1..], nc - 2, level + 1);
     }
 
     // -------- Branch E: numerical constant ---------
@@ -594,11 +605,12 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
         if n == nc {
             let mut node = UnitNode::new(Oper::LdCon);
             node.con = con;
-            return Some(Box::new(node));
+            return Ok(Some(Box::new(node)));
         }
-        // Number followed by something — error in C; we treat as
-        // unparseable.
-        return None;
+        return Err(badun(format!(
+            "Missing operator after numerical string '{}'.",
+            &head[..n]
+        )));
     }
 
     // -------- Branch F: named constants pi / e ---------
@@ -612,10 +624,10 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
     // pure LdCon, which never affects the FindFactors / CombineFactors
     // canonicalization of unit-mapper trees.
     if nc == 2 && (head == "pi" || head == "PI") {
-        return Some(UnitNode::ldcon(std::f64::consts::PI));
+        return Ok(Some(UnitNode::ldcon(std::f64::consts::PI)));
     }
     if nc == 1 && (head == "e" || head == "E") {
-        return Some(UnitNode::ldcon(std::f64::consts::E));
+        return Ok(Some(UnitNode::ldcon(std::f64::consts::E)));
     }
 
     // -------- Branch G: unit symbol (with optional multiplier) ---------
@@ -626,7 +638,7 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
     let mut plural = false;
 
     loop {
-        let head_str = std::str::from_utf8(&exp[..nc_search]).ok()?;
+        let head_str = text(&exp[..nc_search]);
 
         // Case-sensitive symbol match.
         for unit in iter_known_units() {
@@ -688,22 +700,22 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
         // chain; here we reuse find_known_unit_by_label to be paranoid
         // when the case-insensitive label match returned an alias).
         let canonical = if unit.alias_of.is_some() {
-            find_known_unit(unit.sym).or_else(|| find_known_unit_by_label(unit.label))
+            find_known_unit(unit.sym)
+                .or_else(|| find_known_unit_by_label(unit.label))
+                .unwrap_or(unit)
         } else {
-            Some(unit)
+            unit
         };
-        let canonical = canonical?;
-        return Some(UnitNode::ldvar(Some(canonical), mmult, canonical.sym));
+        return Ok(Some(UnitNode::ldvar(Some(canonical), mmult, canonical.sym)));
     }
 
     // -------- Branch H: unknown user-defined unit, optionally
     // with a known multiplier prefix ---------
-    let head_str = std::str::from_utf8(&exp[..nc]).ok()?;
     let mut effective_start = 0usize;
     let mut user_mult: Option<&'static Multiplier> = None;
     for (sym, m) in iter_multiplier_spellings() {
         let n_remaining = nc as i32 - sym.len() as i32;
-        if n_remaining > 0 && head_str.starts_with(sym) {
+        if n_remaining > 0 && head.starts_with(sym) {
             effective_start = sym.len();
             user_mult = Some(m);
             break;
@@ -711,12 +723,12 @@ fn make_tree_n(exp: &[u8], nc: usize, level: usize, too_deep: &mut bool) -> Opti
     }
 
     // Disallow non-alpha characters in the rest of the user-defined name.
-    let rest = &head_str[effective_start..];
-    if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_alphabetic()) {
-        return None;
+    let rest = &head[effective_start..];
+    if let Some(c) = rest.chars().find(|c| !c.is_ascii_alphabetic()) {
+        return Err(badun(format!("Illegal character '{c}' found.")));
     }
 
-    Some(UnitNode::ldvar(None, user_mult, rest))
+    Ok(Some(UnitNode::ldvar(None, user_mult, rest)))
 }
 
 #[cfg(test)]

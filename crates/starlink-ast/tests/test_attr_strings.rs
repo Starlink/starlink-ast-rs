@@ -370,10 +370,14 @@ fn units_that_are_not_ascii_do_not_panic() {
         &mut dsb as &mut dyn Frame,
         &mut time as &mut dyn Frame,
     ] {
-        frame.set_attributes("Label(1)=é").unwrap();
         frame.set_attributes("Unit(1)=é").unwrap();
         assert_eq!(frame.get_attribute("Unit(1)").unwrap(), "é");
         frame.clear_attributes("Unit(1)").unwrap();
+        // A change of Unit is applied to a Label that is set, which reads
+        // the units.
+        frame.set_attributes("Label(1)=é").unwrap();
+        let err = frame.set_attributes("Unit(1)=é").unwrap_err();
+        assert_eq!(err.message(), "Illegal character 'é' found.");
         for unit in [
             "éHz", "kmé/s", "é**2", "log(é)", "μm", "Å", "°", "é é", "(é)", "é^é", "sqrt(é)",
             "exp(é", "1éHz", "é*m", "m/é", "ÅÅ", "10**é",

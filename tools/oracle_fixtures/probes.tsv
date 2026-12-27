@@ -168,7 +168,7 @@ time_map_probe	make	tools	-	-	crates/starlink-ast/tests/time_map_oracle/cases.rs
 time_scale_set_probe	make	tools	-	-	crates/starlink-ast/tests/time_scale_set_oracle/cases.rs	-
 tran_definedness_probe	make	tools	-	-	crates/starlink-ast/tests/tran_definedness_oracle/cases.rs	-
 tran_grid_probe	make	tools	AST_REPLACE_NAN=1	-	crates/starlink-ast/tests/tran_grid_oracle/cases.rs	-
-unit_mapper_probe	make	tools	-	-	crates/starlink-ast/tests/unit_mapper_oracle/cases.rs	-
+unit_mapper_probe	grflog-ownerr	tools	-	-	crates/starlink-ast/tests/unit_mapper_oracle/cases.rs	-
 use_defs_probe	make	tools	-	-	crates/starlink-ast/tests/use_defs_oracle/cases.rs	-
 wcsmap_pv_probe	make	tools	-	-	crates/starlink-ast/tests/wcsmap_pv_oracle/cases.rs	-
 xphmap_probe	make	tools	-	-	crates/starlink-ast/tests/xphmap_oracle/cases.rs	-

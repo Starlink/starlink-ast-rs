@@ -580,7 +580,9 @@ fn apply_unit_remap(fs: &FrameSet) -> AstResult<FrameSet> {
             let extunit = pframe.unit(paxis + 1)?;
             let intunit = pframe.internal_unit(paxis + 1)?;
             if extunit != intunit {
-                axmap = crate::units::unit_mapper(&intunit, &extunit)?;
+                // Units that cannot be parsed are units with no conversion
+                // here, as C ignores astUnitMapper's errors.
+                axmap = crate::units::unit_mapper(&intunit, &extunit).unwrap_or(None);
                 if axmap.is_none() {
                     let unit = if intunit == "rad" {
                         axmap = Some(Box::new(ZoomMap::new(1, DR2D)?));
