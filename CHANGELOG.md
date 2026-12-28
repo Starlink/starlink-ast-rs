@@ -174,6 +174,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   On both, SphMap now gives the C library's results bit for bit, for a vector whose components are below 1e153.
 - `starlink-ast`: SphMap transforms large point sets faster, by about 1.3 times forward and 1.5 inverse on Apple silicon.
 - `starlink-ast`: on x86-64, SphMap, WcsMap and SlaMap's FK4 conversions have a build of their loops for AVX-512, used when the CPU has it, with the results of the build for AVX2 and FMA.
+  On large point sets it is about 1.8 times faster than that build for SphMap forward and 2 inverse, 1.6 and 1.8 for the FK4 conversions, and up to 1.2 for a projection.
 - `starlink-ast`: SphMap takes a coordinate that is exactly zero, infinite or very large by itself, as the C library does, so it does not change how the other coordinate of its point is found.
 - `starlink-ast`: `SplineMap::inv_niter` and `set_inv_niter` use an `i32`, as the C library does: a count of zero or less makes no iterations, and a Native dump's negative `NiterInv` is kept rather than read as 0.
 - `starlink-ast`: `WcsMap::set_pv`, `get_pv` and `clear_pv` given an axis or parameter index the WcsMap does not have fail with the C library's messages.

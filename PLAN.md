@@ -190,7 +190,7 @@ Closed (marked historical in-doc, removed as active work):
 | Simplify builds a `TagTree` on every reduction that changes something | `crates/starlink-ast/src/mappings/simplify.rs` (`stamped_tags`) | OPEN — performance only, results are unaffected. The record of the `IsSimple` stamps written on a CmpMap's components is built whenever a reduction returns a new Mapping, in case an outer reduction then fails and C's stamps must be transplanted onto the Mapping returned unsimplified. It is cheaper than the copies it replaced, but most reductions never need it; building it only on the failure path would need the stamps to be recoverable after the fact. Exposed if `ast-bench compare` shows simplify-heavy sets (FitsChan reads, `convert_to`) slower than before it landed. |
 | C line numbers in `//` comments are not re-anchored | `crates/audit-tools` (`reanchor-citations`) | OPEN — about 2,300 `file.c:NNN` citations in `crates/starlink-ast/src` comments point at the C source as it was when each was written, and many have drifted since. The re-anchor hook handles only the `docs/audits/mapmerge/*.md` table rows. It needs a mode that reads `// C: file.c:N` citations from Rust sources, takes each baseline from the blamed commit's submodule pin (fetched into the submodule), relocates the line through the C diff, and validates against the C function the comment names, reporting what it cannot validate. Exposed by any comment whose cited line no longer holds the code it describes. |
 | `vmath::sin_cos`'s quadrant is a `floor` | `crates/starlink-ast/src/vmath/sincos.rs` (`sin_cos`) | DONE 2026-12-27 — the quadrant is found by adding and subtracting a constant, as C's `SinCosKernel` finds it, so the SSE2 build of a loop that calls `sin_cos` makes no library call |
-| The AVX-512 loops have not run on a processor that has AVX-512 | `crates/starlink-ast/src/pal/mod.rs` (`dcs2c_slice_avx512` and the like), `src/wcslib/prj.rs` (`kernel_slice_avx512`) | OPEN — SphMap's, SlaMap's FK4 and WcsMap's loops have a build for AVX-512 since 2026-12-27, chosen at run time by `vmath::x86_has_avx512`. Each compiles to 512-bit instructions, but neither the development machine nor Rosetta has AVX-512, so their results and their speed are untested. `tools/perf/time_avx512.sh` tests that they give the AVX2 build's bits and times them against it. C's SphMap ran 1.8 and 1.9 times faster than with AVX2 on an AMD EPYC 9555; the FK4 loops should gain most of that and the projections less, since each point is gathered, finished and checked one at a time |
+| The AVX-512 loops had not run on a processor that has AVX-512 | `crates/starlink-ast/src/pal/mod.rs` (`dcs2c_slice_avx512` and the like), `src/wcslib/prj.rs` (`kernel_slice_avx512`) | CLOSED 2026-12-27 — SphMap's, SlaMap's FK4 and WcsMap's loops have a build for AVX-512, chosen at run time by `vmath::x86_has_avx512`. `tools/perf/time_avx512.sh` ran on an x86-64 machine that has it: each loop gives the bits of the AVX2 build, and §8 has the timings. A call with one point gains nothing from wider loops and is up to 14 ns slower than with the AVX2 build (SphMap forward 45 ns against 35, FK45Z 124 against 111); the cause was not looked for, and no FrameSet timed is slower by more than the noise |
 | `vmath::atan2_covers` accepts more than C's `Atan2Covers` | `crates/starlink-ast/src/vmath/atan2.rs` | OPEN — C's kernel takes components, and a quotient, below 2^511, and leaves the rest to libm; the port's takes them up to 2^996, where its own tests hold it to 1 ULP. A vector of such a size gives C's result to within 1 ULP rather than its bits. Exposed by a SphMap given a component above 2^511, about 6.7e153 |
 | `call_count_parity` fails on macOS | `crates/ast-oracle-tests` (`call_count_parity`) | OPEN — found 2026-12-27 by the sync to `9b6bbab0`, in sections that hold no SphMap and that the sync does not touch. Four cannot be compared, since C on macOS gives another value than the transform oracles, captured on Linux: 0 for 2 pi in `neg_sla_4arg_mismatch.map`, `neg_sla_prec_no_common.map` and `sla_hpc_cancel.map`, and a bad value for one coordinate of `neg_unitnormmap_inv_fwd_diffcentre.map`. Four count differently: in both directions of `cap_slamap_02.simp` C calls `astPalDcc2s` where the port does not, and in those of `cap_slamap_07.map` the port calls `astPalDrange` four times and `astPalDsep` once more than C. The test is run by hand, so the change that brought the last four is not known. Exposed by running it |
 | The wcslib golden values are checked on macOS aarch64 only | `crates/starlink-ast/src/wcslib/golden_tests.rs` | OPEN — `projections_match_the_captured_wcslib_values` is ignored on every other platform, because `tests/wcslib_golden/projections.tsv` holds the bits macOS aarch64's libm gives, and another platform's values change with its libm version, so no committed file would hold for every Linux. `tools/oracle_fixtures/recapture_wcslib_golden.sh --compare` is the check there: it captures from the reference C on the platform it runs on and runs the test against that capture. It needs the submodule and no CI job runs it, so CI's ubuntu job has no bit-for-bit check of the projections, only the C-oracle tests within libm rounding; the nightly job for tiers 3 and 4 would close this by running it. Exposed by a projection defect that only another libm's rounding reaches |
@@ -590,7 +590,27 @@ Gates at the new pin, run on this host (macOS aarch64): the reference library wa
 `call_count_parity` fails on macOS in eight sections that §6 lists, none of which holds a SphMap.
 
 The library's tests also ran as x86-64 programs under Rosetta, with AVX2 and FMA and without: 10 tests fail in each, all of which fail on `main` too, since the references hold another libm's results.
-The AVX-512 build was compiled there and disassembled, and its loops use the 512-bit registers, but no processor available could run it.
+The AVX-512 build ran on an x86-64 machine that has AVX-512, with `tools/perf/time_avx512.sh`: the 12 tests that the builds agree pass, so each loop gives the AVX2 build's bits.
+Nanoseconds per point there at 100 000 points, and in brackets how many times faster that is than the AVX2 build:
+
+| Transform | Forward | Inverse |
+|---|---:|---:|
+| `sphmap.map` | 3.63 (1.81) | 2.11 (2.00) |
+| `slamap_fk45z.map` | 13.10 (1.59) | 20.68 (1.79) |
+| `wcsmap_tan.map` | 12.56 (1.13) | 9.16 (1.00) |
+| `wcsmap_arc.map` | 8.94 (1.19) | 10.57 (0.99) |
+| `wcsmap_bon.map` | 13.47 (1.23) | 12.07 (1.24) |
+| `lsst.ast` | 42.99 (1.13) | 89.26 (1.08) |
+| `lsst2.ast` | 196.72 (1.03) | 854.52 (1.01) |
+| `a20070718_00010_02_cube.ast` | 37.40 (1.14) | 25.76 (1.28) |
+| `dss.ast` | 59.96 (1.07) | 106.30 (1.11) |
+| `timj.ast` | 41.97 (1.31) | 40.87 (1.58) |
+| `degen1.ast` | 34.47 (1.15) | 23.53 (1.31) |
+
+Of the projections timed, the other forward ones with such a loop (SIN, ZPN, AIT and COD) gain 1.04 to 1.14 times.
+Only the inverses of SZP, COO and BON have one, so the other inverses do not change.
+The transforms with no such loop give 0.98 to 1.05 over all the point counts, which is the noise.
+
 `cargo test -p starlink-ast` gives 5706 passed and 0 failed, `--all-features` 5717 passed and 0 failed; Clippy, fmt, the docs and the doctests are clean with Rust 1.100.1.
 
 ### Done: sync to `b8c42f7b` (Starlink/ast PRs 121 and 128)
