@@ -3430,14 +3430,73 @@ A C fix: report end-of-file as its own error, or give `CardName`'s null result a
 
 ### TPN's inverse gives up where a projection plane coordinate is zero but for rounding
 
-`wcslib/tpn.c` `astTPNfwd` (line 258) finds the projection plane coordinates of a TPN position by Newton's method, and stops when each step is no more than 1e-5 of the coordinate, `fabs(dx) <= tol*fabs(x) && fabs(dy) <= tol*fabs(y)`.
-Where a coordinate is zero the test is relative to the rounding error in it, about 1e-17, so the last bits of the arithmetic decide whether the 50 iterations meet it, and if they do not the position is bad.
-The reference pixel is such a place when the polynomial's constant term (`PVi_0`) is not zero.
-It takes cross terms (`PVi_2`) comparable with the linear ones as well, since the rounding of their products is what the steps then follow: the reference pixel is bad for 590 of 2000 random headers with constant terms up to 1 and cross terms up to 2, for 1 of 2000 with cross terms up to 0.01, and for none of 16 000 with coefficients like those SCAMP writes.
-A pixel 1e-9 from the reference pixel is transformed correctly.
-`TPN_at_20_35` of `fitschan_fiducial_probe.c`, whose `PV1_0`, `PV1_1` and `PV1_2` are 1, 20 and 35, transforms its reference pixel (50, 40) to a sky position and that position back to a bad one; with a change of one unit in the last place of a sine or cosine the same code gives (50, 40).
-A test that also accepts a step below the rounding error of the position being matched settles nearly all of them; the C library's `docs/issues/2026-12-27-tpn-inverse-at-reference-pixel.md` reports it.
-The port mirrors this (`crates/starlink-ast/src/wcslib/tpn.rs`), and `test_fitschan_fiducial_oracle.rs` accepts either result off the macOS capture platform (`TPN_REFERENCE_PIXEL`).
+`wcslib/tpn.c` `astTPNfwd` (line 258) finds the projection plane coordinates of a TPN position by Newton's method, and stops when each step is no more than 1e-5 of the coordinate it changes:
+
+```c
+if( fabs(dx) <= tol*fabs(x) && fabs(dy) <= tol*fabs(y) ) {
+```
+
+At the reference pixel both coordinates should be zero, so the limit is a fraction of a rounding error and may never be met.
+After 50 steps the function gives up, and the sky position of the reference pixel transforms to a bad pixel position.
+It takes an unusual header: the polynomial must have a constant term (`PVi_0`), and cross terms (`PVi_2`) that are not small compared with the linear ones.
+
+This header shows it:
+
+```text
+CTYPE1  = 'RA---TPN'
+CTYPE2  = 'DEC--TPN'
+CRPIX1  = 50.0
+CRPIX2  = 40.0
+CDELT1  = -0.5
+CDELT2  = 0.5
+CRVAL1  = 10.0
+CRVAL2  = 50.0
+RADESYS = 'ICRS'
+PV2_1   = 1.0
+PV1_0   = 1.0
+PV1_1   = 20.0
+PV1_2   = 35.0
+```
+
+Pixel positions transformed to the sky and back, on macOS aarch64 at `9b6bbab0`:
+
+```text
+(50, 40)                     -> (11.555342, 49.989603) -> bad
+(50.000000001, 40.000000001) -> (11.555342, 49.989603) -> (50.000000001, 40.000000001)
+(51, 41)                     -> (23.127961, 49.753463) -> (51, 41)
+```
+
+The last bits of the arithmetic decide the result, so the same header may work on another platform: with a change of one unit in the last place of a sine or cosine the same code gives (50, 40).
+
+Each row here is 2000 headers with random coefficients, and `PVi_1` within 1% of 1:
+
+| Constant terms up to | Cross terms up to | Reference pixel bad |
+|---:|---:|---:|
+| 0 | 2 | 0 |
+| 1 | 0.01 | 1 |
+| 1 | 0.5 | 240 |
+| 1 | 2 | 590 |
+| 1 | 40 | 58 |
+| 0.001 | 40 | 46 |
+
+A pixel 0.0001 away was never bad.
+None of 16 000 headers with coefficients like those SCAMP writes (constant terms up to 0.1 degrees, cross and higher terms up to 0.01) had a bad reference pixel.
+
+The position being matched, `xi`, is equal to the constant term but for a rounding error of about 1e-16, so the solution is about 1e-17 rather than zero.
+The step is found from `f - xi`, which can only be a multiple of the rounding error of the constant term.
+Often it is exactly zero after one step, and the test is met; but if the products with the cross terms round the other way, it changes between values of about that size for ever, and `dx` is as large as `x`.
+
+A possible fix is to accept a step that is negligible compared with the positions as well:
+
+```c
+if( fabs(dx) <= tol*fabs(x) + eps && fabs(dy) <= tol*fabs(y) + eps ) {
+```
+
+with `eps` equal to `4*DBL_EPSILON*prj->r0`, which is 5e-14 degrees.
+In a trial of `astTPNfwd` by itself, with constant terms up to 1 and cross terms up to 2, this reduced the failures at the reference pixel from 2467 to 2 in 20 000, and results elsewhere in the image did not change.
+
+The port mirrors this (`crates/starlink-ast/src/wcslib/tpn.rs`).
+The header above is `TPN_at_20_35` of `fitschan_fiducial_probe.c`, and `test_fitschan_fiducial_oracle.rs` accepts either result for it off the macOS capture platform (`TPN_REFERENCE_PIXEL`), which a fix makes unnecessary.
 
 ## Addressed here, and not going upstream
 
