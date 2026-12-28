@@ -286,13 +286,12 @@ pub(crate) fn item_steps(node: &Node, full: i32) -> impl Iterator<Item = ItemSte
 /// (`keymap.c:2796-2801`: `com = ""` after the first `astWriteInt`), which
 /// must therefore write no `\t#` at all, matching C exactly.
 fn push_comment(buf: &mut String, options: &RenderOptions, comment: Option<&str>) {
-    if options.comment {
-        if let Some(comment) = comment {
-            if !comment.is_empty() {
-                buf.push_str(" \t# ");
-                buf.push_str(comment);
-            }
-        }
+    if options.comment
+        && let Some(comment) = comment
+        && !comment.is_empty()
+    {
+        buf.push_str(" \t# ");
+        buf.push_str(comment);
     }
 }
 

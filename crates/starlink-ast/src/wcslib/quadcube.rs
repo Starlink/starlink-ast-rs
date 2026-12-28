@@ -31,7 +31,7 @@
 use super::math;
 
 use super::prj::{PrjPrm, Stage, Status};
-use super::trig::{D2R, Kernel, R2D, Trig, sincosd_covers};
+use super::trig::{D2R, R2D, Trig, sincosd_covers};
 use super::zenithal::c_copysign;
 use std::f64::consts::PI;
 
@@ -242,7 +242,7 @@ fn tsc_fwd_rest(prm: &PrjPrm, (_, l, m, n): Stage) -> (Status, f64, f64) {
 // rounded quotient of such values is at most 1 in magnitude. So on the face
 // both paths choose, the status is `Ok` on both.
 #[inline(always)]
-pub(super) fn tsc_fwd_finish(
+pub(super) fn tsc_fwd_finish<T: Trig>(
     prm: &PrjPrm,
     _phi: f64,
     _theta: f64,
@@ -418,11 +418,11 @@ pub(super) fn f32_rounding_near(v: f64, margin: u64) -> bool {
 // Everything after the rounding is computed from the single-precision
 // values, so where they are Libm's, the face, the status and the outputs
 // are Libm's bit for bit. The cosine of `theta`, which the stage rounds
-// before it multiplies, is recomputed here with the scalar kernel, which
-// gives the vectorized one's bits: Rust never contracts a multiply and an
-// add into a fused multiply-add, and `vmath::sin_cos` calls no `mul_add`, so
-// its operations and their roundings are the same in scalar and vector
-// code. It and `n` are kernel values, within 2
+// before it multiplies, is recomputed here with the stage's own trigonometry
+// `T`, which gives the vectorized loop's bits: Rust never contracts a
+// multiply and an add into a fused multiply-add, and `T` says which of the
+// kernel's are fused, so its operations and their roundings are the same in
+// scalar and vector code. It and `n` are kernel values, within 2
 // ULP of Libm's (see `Kernel`). `l` and `m` are that cosine in single
 // precision, alike on both paths where its rounding is, times a kernel
 // value, rounded once on each path: within 3 eps of themselves (eps =
@@ -430,14 +430,14 @@ pub(super) fn f32_rounding_near(v: f64, margin: u64) -> bool {
 // / 2 of it. Each is tested against twice its drift, which covers
 // evaluating the test from the kernels' value rather than Libm's.
 #[inline(always)]
-pub(super) fn csc_fwd_finish(
+pub(super) fn csc_fwd_finish<T: Trig>(
     prm: &PrjPrm,
     _phi: f64,
     theta: f64,
     stage: Stage,
 ) -> Option<(Status, f64, f64)> {
     let (_, l, m, n) = stage;
-    let cthe = Kernel::<false>::cosd(theta);
+    let cthe = T::cosd(theta);
     let near = f32_rounding_near(cthe, 4)
         | f32_rounding_near(l, 12)
         | f32_rounding_near(m, 12)

@@ -115,119 +115,88 @@ fn transcript(settings: &str, header: &[&str], dump: bool) -> Vec<String> {
     out
 }
 
-/// The headers whose positions or cards differ from C's by rounding. Their
-/// Mappings run through SphMap, whose sines, cosines and arctangents are each
-/// within 1 ULP of C's, so their lines other than the dump's are compared by
-/// `sphmap_drift_text_eq`.
-const SPHMAP_DRIFT_LICENSED: &[&str] = &[
-    "AZP_at_0_50",
-    "AZP_at_20_35",
+/// The headers whose positions differ from C's by rounding in a projection.
+/// WcsMap projects several points on vectorized sines, cosines and
+/// arctangents, each within 1 ULP of the exact value, where C calls libm.
+const WCSMAP_DRIFT_LICENSED: &[&str] = &[
     "AZP_by_default",
-    "SZP_at_0_50",
-    "SZP_at_20_35",
+    "AZP_at_0_50",
     "SZP_by_default",
     "TAN_at_0_50",
     "TAN_at_20_35",
-    "STG_at_0_50",
-    "STG_at_20_35",
-    "STG_by_default",
-    "SIN_at_0_50",
-    "SIN_at_20_35",
-    "SIN_by_default",
-    "ARC_at_0_50",
-    "ARC_at_20_35",
-    "ARC_by_default",
-    "ZPN_at_0_50",
-    "ZPN_at_20_35",
-    "ZPN_by_default",
-    "ZEA_at_0_50",
     "ZEA_at_20_35",
-    "ZEA_by_default",
-    "AIR_at_0_50",
-    "AIR_by_default",
-    "CYP_at_0_50",
     "CYP_at_20_35",
-    "CYP_by_default",
-    "CEA_at_0_50",
-    "CEA_at_20_35",
-    "CEA_by_default",
-    "CAR_at_0_50",
-    "CAR_at_20_35",
-    "CAR_by_default",
-    "MER_at_0_50",
-    "MER_at_20_35",
-    "MER_by_default",
-    "SFL_at_0_50",
-    "SFL_at_20_35",
-    "SFL_by_default",
-    "PAR_at_0_50",
-    "PAR_at_20_35",
-    "PAR_by_default",
-    "MOL_at_0_50",
-    "MOL_at_20_35",
-    "MOL_by_default",
-    "AIT_at_0_50",
     "AIT_at_20_35",
-    "AIT_by_default",
-    "COP_at_0_50",
-    "COP_by_default",
-    "COE_at_0_50",
-    "COE_by_default",
-    "COD_at_0_50",
-    "COD_at_20_35",
-    "COD_by_default",
-    "COO_at_0_50",
-    "COO_at_20_35",
-    "COO_by_default",
-    "PCO_at_0_50",
-    "PCO_at_20_35",
-    "PCO_by_default",
-    "BON_at_20_35",
-    "BON_by_default",
-    "TSC_at_0_50",
-    "TSC_at_20_35",
     "TSC_by_default",
-    "CSC_at_20_35",
-    "CSC_by_default",
-    "QSC_at_0_50",
-    "QSC_at_20_35",
-    "QSC_by_default",
-    "HPX_at_0_50",
-    "HPX_by_default",
-    "XPH_at_0_50",
-    "XPH_at_20_35",
-    "XPH_by_default",
     "TPN_by_default",
-    "shift",
-    "pv0_zero",
-    "pv0_absent",
-    "pv0_negative",
-    "pv0_fraction",
-    "longitude_only",
-    "latitude_only",
-    "on_latitude_axis",
-    "latitude_first",
-    "rotated",
-    "cube_first",
-    "cube_between",
-    "alternate",
-    "latpole",
-    "pv4",
-    "pv4_and_latpole",
-    "pv4_and_latpole_no_shift",
-    "car",
-    "tpn",
-    "default_encoding",
-    "sip",
 ];
 
-/// The most a value of a header in [`SPHMAP_DRIFT_LICENSED`] moved from C's
-/// (2026-12-24): 3.0e-13 for a pixel coordinate of `tpn`, whose inverse is
-/// iterative, and at most 1e-13 for any other value.
-const MEASURED_BOUND: crate::common::DriftTol = crate::common::DriftTol {
-    ulps: 2,
+/// The most a value of a header in [`WCSMAP_DRIFT_LICENSED`] moved from C's
+/// (2026-12-27): 2.9e-14 for a pixel coordinate of about 70.
+const WCSMAP_BOUND: crate::common::DriftTol = crate::common::DriftTol {
+    ulps: 0,
+    atol: 3.0e-14,
+};
+
+/// The header whose polynomial inverse is a least-squares fit, which the port
+/// and C each stop within a tolerance of the minimum, by different code
+/// (`mappings/helpers/poly_tran.rs`). The positions that go through the fit
+/// and the `AP` and `BP` cards that hold its coefficients differ.
+const POLY_FIT_LICENSED: &[&str] = &["sip"];
+
+/// The most a value of a header in [`POLY_FIT_LICENSED`] moved from C's
+/// (2026-12-27): 5.7e-14 for a pixel coordinate.
+const POLY_FIT_BOUND: crate::common::DriftTol = crate::common::DriftTol {
+    ulps: 0,
+    atol: 6.0e-14,
+};
+
+/// The headers with a pixel coordinate near 1 found from an offset of 50 to
+/// 200 pixels, whose rounding another platform's libm moves by more than
+/// libm rounding of the coordinate itself. Compared as any other header on
+/// the capture platform.
+const OFF_PLATFORM_DRIFT_LICENSED: &[&str] = &[
+    "sip",
+    "tpn",
+    "COO_by_default",
+    "AZP_at_20_35",
+    TPN_REFERENCE_PIXEL,
+];
+
+/// The most a value of a header in [`OFF_PLATFORM_DRIFT_LICENSED`] may
+/// differ from C's off the capture platform: 1.7e-13 was measured on macOS
+/// x86-64 (2026-12-27).
+const OFF_PLATFORM_BOUND: crate::common::DriftTol = crate::common::DriftTol {
+    ulps: 0,
     atol: 3.0e-13,
 };
+
+/// The header whose reference pixel, (50, 40), has projection plane
+/// coordinates that are zero but for rounding. TPN's inverse stops when a
+/// step is below 1e-5 of the coordinate, so the last bits decide whether it
+/// stops, giving the pixel, or gives up, giving a bad position as C does on
+/// the capture platform. Off it, either is accepted.
+const TPN_REFERENCE_PIXEL: &str = "TPN_at_20_35";
+
+/// Whether `got` is the other result of [`TPN_REFERENCE_PIXEL`]'s reference
+/// pixel.
+fn is_reference_pixel(name: &str, got: &str, want: &str) -> bool {
+    name == TPN_REFERENCE_PIXEL
+        && !crate::common::on_capture_platform()
+        && want == "< BAD BAD"
+        && crate::common::drift_text_eq(got, "< 50 40", OFF_PLATFORM_BOUND)
+}
+
+/// The bound a header's values are held to, if they differ from C's.
+fn licence(name: &str) -> Option<crate::common::DriftTol> {
+    if !crate::common::on_capture_platform() && OFF_PLATFORM_DRIFT_LICENSED.contains(&name) {
+        Some(OFF_PLATFORM_BOUND)
+    } else if WCSMAP_DRIFT_LICENSED.contains(&name) {
+        Some(WCSMAP_BOUND)
+    } else {
+        POLY_FIT_LICENSED.contains(&name).then_some(POLY_FIT_BOUND)
+    }
+}
 
 /// The first line, if any, where `got` and `want` differ by `eq`, and how
 /// many lines do.
@@ -250,18 +219,19 @@ fn first_difference(
 fn line_eq(got: &str, want: &str) -> bool {
     const EXACT: crate::common::DriftTol = crate::common::DriftTol { ulps: 0, atol: 0.0 };
     if want.starts_with(['<', '>']) {
-        crate::common::sphmap_drift_text_eq(got, want, EXACT)
+        crate::common::drift_text_eq(got, want, EXACT)
     } else {
         crate::common::c_text_eq(got, want)
     }
 }
 
-/// Whether a transcript line of a licensed header matches C's.
-fn licensed_line_eq(got: &str, want: &str) -> bool {
+/// Whether a transcript line of a header licensed to differ by `tol` matches
+/// C's.
+fn licensed_line_eq(got: &str, want: &str, tol: crate::common::DriftTol) -> bool {
     if want.starts_with('|') {
         crate::common::c_text_eq(got, want)
     } else {
-        crate::common::sphmap_drift_text_eq(got, want, MEASURED_BOUND)
+        crate::common::drift_text_eq(got, want, tol)
     }
 }
 
@@ -271,12 +241,13 @@ fn reads_match_c() {
     for &(name, settings, header, want) in cases::CASES {
         let dump = want.iter().any(|l| l.starts_with('|'));
         let got = transcript(settings, header, dump);
-        let licensed = SPHMAP_DRIFT_LICENSED.contains(&name);
+        let licensed = licence(name);
         let exact = first_difference(&got, want, line_eq);
-        let difference = if licensed {
-            first_difference(&got, want, licensed_line_eq)
-        } else {
-            exact
+        let difference = match licensed {
+            Some(tol) => first_difference(&got, want, |g, w| {
+                licensed_line_eq(g, w, tol) || is_reference_pixel(name, g, w)
+            }),
+            None => exact,
         };
         if let Some((i, n)) = difference {
             failed.push(format!(
@@ -285,10 +256,8 @@ fn reads_match_c() {
                 got.get(i),
                 want.get(i)
             ));
-        } else if licensed && exact.is_none() && crate::common::on_capture_platform() {
-            failed.push(format!(
-                "{name}: matches C exactly; remove it from SPHMAP_DRIFT_LICENSED"
-            ));
+        } else if licensed.is_some() && exact.is_none() && crate::common::on_capture_platform() {
+            failed.push(format!("{name}: matches C exactly; remove its licence"));
         }
     }
     assert!(

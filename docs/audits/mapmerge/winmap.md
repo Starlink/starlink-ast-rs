@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/winmap.c
 Rust: crates/starlink-ast/src/mappings/winmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin b8c42f7b
+Citations: verified against pin 9b6bbab0
 Extension points: classified
 
 Uncited C steps:
@@ -30,7 +30,7 @@ to 13 and 37 to 46); distribute the WinMap into a neighboring parallel CmpMap;
 swap toward the nearest mergeable Mapping; merge with a neighbor in parallel;
 and, only if nothing else fired, convert an all-unit-scale WinMap to a ShiftMap.
 
-`WinMap::map_merge` (`winmap.rs:484-491 (fn map_merge)`) delegates to
+`WinMap::map_merge` (`winmap.rs:482-489 (fn map_merge)`) delegates to
 `winmap_merge::win_map_merge` (`winmap_merge.rs:403-488 (fn win_map_merge)`), so Rust sites are in
 `winmap_merge.rs` unless stated.
 

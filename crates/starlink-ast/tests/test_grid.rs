@@ -153,9 +153,23 @@ fn grid_rejects_a_plot_that_is_not_two_dimensional() {
     assert_eq!(err.code(), ErrorCode::Naxin);
 }
 
+/// Cases whose logs hold what only fused arithmetic gives, each with the
+/// reason; they are not compared on a processor without it.
+const UNFUSED_EXCLUDED: &[(&str, &str)] = &[(
+    "tsc",
+    "a grid curve breaks where it crosses to another face of the cube, and the last bits of \
+     SphMap's arctangents decide the point found: x is 0.659 with fused multiply-adds, as in C \
+     on a processor that has them, and 0.657 without",
+)];
+
 /// Cases whose call log is not compared, each with the reason; a companion
-/// test fails when one starts to match.
-const GRID_LOG_EXCLUDED: &[(&str, &str)] = &[];
+/// test fails when one starts to match. The log of the lines alone is compared
+/// for every case.
+const GRID_LOG_EXCLUDED: &[(&str, &str)] = &[(
+    "hpxsky-gal",
+    "every meridian of a facet meets at the facet's southern tip, so which of them is labelled \
+     there is a tie, which C itself breaks differently from one host to another (cases.txt)",
+)];
 
 /// Cases whose labels are compared with the reference SVG only on Linux,
 /// where the references were drawn, as C's own test leaves them out
@@ -231,7 +245,9 @@ fn first_difference(got: &str, want: &str) -> String {
 fn compare_logs(lines: bool) -> Vec<String> {
     let mut failures = Vec::new();
     for &(name, full, lines_log) in logs::CASES {
-        if GRID_LOG_EXCLUDED.iter().any(|e| e.0 == name) {
+        if (!lines && GRID_LOG_EXCLUDED.iter().any(|e| e.0 == name))
+            || (!crate::common::kernels_are_fused() && UNFUSED_EXCLUDED.iter().any(|e| e.0 == name))
+        {
             continue;
         }
         let (extra, want) = if lines {

@@ -114,10 +114,10 @@ pub(crate) fn complicate_tree(node: &mut Box<UnitNode>) -> bool {
 
     // If the rewrite produced something identical to the existing
     // node, drop it.
-    if let Some(nn) = newnode.as_ref() {
-        if cmp_tree(nn, node, true) == 0 {
-            newnode = None;
-        }
+    if let Some(nn) = newnode.as_ref()
+        && cmp_tree(nn, node, true) == 0
+    {
+        newnode = None;
     }
 
     if let Some(nn) = newnode {

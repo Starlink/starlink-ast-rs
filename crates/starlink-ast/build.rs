@@ -11,6 +11,8 @@ fn main() {
     let vendor_dir = manifest_dir.join("vendor");
 
     declare_dist_tier(&manifest_dir);
+    // Leaves the loops built for AVX-512 unused, to time them against the rest.
+    println!("cargo::rustc-check-cfg=cfg(ast_no_avx512)");
     generate_error_codes(&vendor_dir);
     generate_wcsconv_tests(&manifest_dir);
     generate_guide(&manifest_dir);
@@ -203,22 +205,22 @@ fn generate_error_codes(vendor_dir: &Path) {
         }
 
         // Parse message definition: NAME <description>
-        if let Some(angle_start) = line.find('<') {
-            if let Some(angle_end) = line.find('>') {
-                let name = line[..angle_start].trim();
-                let description = &line[angle_start + 1..angle_end];
+        if let Some(angle_start) = line.find('<')
+            && let Some(angle_end) = line.find('>')
+        {
+            let name = line[..angle_start].trim();
+            let description = &line[angle_start + 1..angle_end];
 
-                // Starlink MESSGEN formula
-                let errcode =
-                    ((facility_code | 0x800) << 16) + ((message_number | 0x1000) << 3) + severity;
+            // Starlink MESSGEN formula
+            let errcode =
+                ((facility_code | 0x800) << 16) + ((message_number | 0x1000) << 3) + severity;
 
-                // Convert name to PascalCase: "ATGER" -> "Atger", "3DFSET" -> "ThreeDfset"
-                let variant_name = to_pascal_case(name);
+            // Convert name to PascalCase: "ATGER" -> "Atger", "3DFSET" -> "ThreeDfset"
+            let variant_name = to_pascal_case(name);
 
-                variants.push((variant_name, errcode, description.to_string()));
-                c_names.push(format!("{prefix}{name}"));
-                message_number += 1;
-            }
+            variants.push((variant_name, errcode, description.to_string()));
+            c_names.push(format!("{prefix}{name}"));
+            message_number += 1;
         }
     }
 

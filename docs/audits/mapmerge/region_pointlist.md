@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/pointlist.c
 Rust: crates/starlink-ast/src/regions/pointlist.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin b8c42f7b
+Citations: verified against pin 9b6bbab0
 Extension points: classified
 
 Uncited C steps:
@@ -21,7 +21,7 @@ Mapping is already a UnitMap, transforms the defining points into the current
 Frame and rebuilds the PointList there, so the result needs only a UnitMap.
 
 `PointList::map_merge` (`regions/pointlist.rs:1042-1045 (fn map_merge)`) delegates to
-`simplify::region_map_merge` (`mappings/simplify.rs:1879-1946 (fn region_map_merge)`), which
+`simplify::region_map_merge` (`mappings/simplify.rs:1878-1945 (fn region_map_merge)`), which
 every Region shares. `PointList::region_merge`
 (`regions/pointlist.rs:649-771 (fn region_merge)`) is `MergePointList`, and
 `PointList::simplified` (`regions/pointlist.rs:955-1009 (fn simplified)`) is `Simplify`.
@@ -35,20 +35,20 @@ rows from the constructor onwards cite `merge_util.rs`, where that tail lives on
 | 2 | Check the global error status and bail out | pointlist.c:1147-1149 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Get a pointer to the PointList | pointlist.c:1150-1152 (fn MapMerge) | -- | ceremony | n/a: the Rust function already has `this: &dyn Region` |
 | 4 | Banner: first see whether the PointList reduces on its own, without reference to its neighbors | pointlist.c:1153-1156 (fn MapMerge) | -- | ceremony | n/a: a section banner, not a step |
-| 5 | Simplify the PointList, assuming a changed pointer means something happened | pointlist.c:1157-1160 (fn MapMerge) | mappings/simplify.rs:1893-1894 (fn region_map_merge) | architecture | ported |
-| 6 | Annul the PointList pointer in the list, replace it with the new Region, and mark it forward | pointlist.c:1161-1167 (fn MapMerge) | mappings/simplify.rs:1895 (fn region_map_merge) | architecture | ported |
-| 7 | Return the index of the first modified element | pointlist.c:1168-1171 (fn MapMerge) | mappings/simplify.rs:1896 (fn region_map_merge) | architecture | ported |
-| 8 | Failing that, merge with the Regions on either side — which is possible in parallel only | pointlist.c:1172-1176 (fn MapMerge) | mappings/simplify.rs:1906 (fn region_map_merge) | architecture | ported |
+| 5 | Simplify the PointList, assuming a changed pointer means something happened | pointlist.c:1157-1160 (fn MapMerge) | mappings/simplify.rs:1892-1893 (fn region_map_merge) | architecture | ported |
+| 6 | Annul the PointList pointer in the list, replace it with the new Region, and mark it forward | pointlist.c:1161-1167 (fn MapMerge) | mappings/simplify.rs:1894 (fn region_map_merge) | architecture | ported |
+| 7 | Return the index of the first modified element | pointlist.c:1168-1171 (fn MapMerge) | mappings/simplify.rs:1895 (fn region_map_merge) | architecture | ported |
+| 8 | Failing that, merge with the Regions on either side — which is possible in parallel only | pointlist.c:1172-1176 (fn MapMerge) | mappings/simplify.rs:1905 (fn region_map_merge) | architecture | ported |
 | 9 | Annul the unwanted simplified pointer | pointlist.c:1177-1178 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 10 | Attempt to merge the PointList with its lower neighbor, if that neighbor is a Region | pointlist.c:1179-1187 (fn MapMerge) | mappings/simplify.rs:1909-1923 (fn region_map_merge) | architecture | ported |
-| 11 | Failing that, attempt the upper neighbor the same way | pointlist.c:1188-1198 (fn MapMerge) | mappings/simplify.rs:1927-1942 (fn region_map_merge) | architecture | ported |
-| 12 | Act only if one of the two produced a merged Region | pointlist.c:1199-1201 (fn MapMerge) | mappings/simplify.rs:1917 (fn region_map_merge),1919 (fn region_map_merge) | architecture | ported |
+| 10 | Attempt to merge the PointList with its lower neighbor, if that neighbor is a Region | pointlist.c:1179-1187 (fn MapMerge) | mappings/simplify.rs:1908-1922 (fn region_map_merge) | architecture | ported |
+| 11 | Failing that, attempt the upper neighbor the same way | pointlist.c:1188-1198 (fn MapMerge) | mappings/simplify.rs:1926-1941 (fn region_map_merge) | architecture | ported |
+| 12 | Act only if one of the two produced a merged Region | pointlist.c:1199-1201 (fn MapMerge) | mappings/simplify.rs:1916 (fn region_map_merge),1918 (fn region_map_merge) | architecture | ported |
 | 13 | Annul the first of the two Mappings, replace it with the merged Region, and clear its invert flag | pointlist.c:1202-1207 (fn MapMerge) | mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
 | 14 | Annul the second and shuffle the rest of the list down to fill the gap | pointlist.c:1208-1215 (fn MapMerge) | mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
 | 15 | Clear the vacated element at the end | pointlist.c:1216-1219 (fn MapMerge) | -- | ceremony | n/a: the list is a `Vec`, so the removed entry leaves no slot to blank |
-| 16 | Decrement the Mapping count and return the index of the first modified element | pointlist.c:1220-1225 (fn MapMerge) | mappings/simplify.rs:1919 (fn region_map_merge),1921 (fn region_map_merge) | architecture | ported |
+| 16 | Decrement the Mapping count and return the index of the first modified element | pointlist.c:1220-1225 (fn MapMerge) | mappings/simplify.rs:1918 (fn region_map_merge),1920 (fn region_map_merge) | architecture | ported |
 | 17 | In series, annul the simplified pointer and do nothing | pointlist.c:1226-1229 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped, and the series case falls through to `None` |
-| 18 | Return the result | pointlist.c:1230-1232 (fn MapMerge) | mappings/simplify.rs:1945 (fn region_map_merge) | architecture | ported |
+| 18 | Return the result | pointlist.c:1230-1232 (fn MapMerge) | mappings/simplify.rs:1944 (fn region_map_merge) | architecture | ported |
 | 19 | `MergePointList`: initialize the returned pointer | pointlist.c:1309-1311 (fn MergePointList) | -- | ceremony | n/a: the Rust returns `Option<DynMapping>`, so "no merge" is `None` |
 | 20 | Check the local error status and bail out | pointlist.c:1312-1314 (fn MergePointList) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 21 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | pointlist.c:1315-1321 (fn MergePointList) | regions/pointlist.rs:665-666 (fn region_merge) | architecture | ported |

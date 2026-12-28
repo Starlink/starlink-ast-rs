@@ -157,18 +157,18 @@ fn read_stcs(chan: &mut StcsChan, file: &str, out: &mut String) -> AstResult<Opt
     // STC-S description into a Region, if its ReportLevel asks for them to
     // be recorded. The warnings KeyMap holds them under the keys
     // Warning_1, Warning_2, ...
-    if chan.config().report_level() > 0 {
-        if let Some(warnings) = chan.warnings() {
-            writeln!(
-                out,
-                "\nThe following warnings were issued reading file '{file}':"
-            )
-            .unwrap();
-            let mut iwarn = 1;
-            while let Some(message) = warnings.get_0c(&format!("Warning_{iwarn}"))? {
-                writeln!(out, "\n- {message}").unwrap();
-                iwarn += 1;
-            }
+    if chan.config().report_level() > 0
+        && let Some(warnings) = chan.warnings()
+    {
+        writeln!(
+            out,
+            "\nThe following warnings were issued reading file '{file}':"
+        )
+        .unwrap();
+        let mut iwarn = 1;
+        while let Some(message) = warnings.get_0c(&format!("Warning_{iwarn}"))? {
+            writeln!(out, "\n- {message}").unwrap();
+            iwarn += 1;
         }
     }
     Ok(result)

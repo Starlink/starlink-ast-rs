@@ -123,14 +123,14 @@ impl AxisKind {
     // C: `astAxisNorm`: `axis.c:1070` for a plain axis, `skyaxis.c:1057` for a
     // sky axis.
     pub fn norm(&self, value: &mut f64) {
-        if let Self::Sky { centre_zero, .. } = self {
-            if !crate::mappings::helpers::is_c_bad(*value) {
-                *value = if *centre_zero {
-                    crate::pal::drange(*value)
-                } else {
-                    crate::pal::dranrm(*value)
-                };
-            }
+        if let Self::Sky { centre_zero, .. } = self
+            && !crate::mappings::helpers::is_c_bad(*value)
+        {
+            *value = if *centre_zero {
+                crate::pal::drange(*value)
+            } else {
+                crate::pal::dranrm(*value)
+            };
         }
     }
 
@@ -2969,10 +2969,10 @@ pub trait Frame: AsAny + AsDynFrame + Send + fmt::Debug {
                 // PreserveAxes set, the result Frame carries the target
                 // (pfrm) axis order. So the result slot whose target axis
                 // is `pax` gives the frm1 (template) axis there.
-                if let Some(pos) = m.target_axes.iter().position(|&t| t == pax as i32) {
-                    if m.template_axes[pos] >= 0 {
-                        *slot = m.template_axes[pos] + 1;
-                    }
+                if let Some(pos) = m.target_axes.iter().position(|&t| t == pax as i32)
+                    && m.template_axes[pos] >= 0
+                {
+                    *slot = m.template_axes[pos] + 1;
                 }
             }
         }

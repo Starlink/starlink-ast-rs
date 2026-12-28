@@ -116,6 +116,36 @@ fn unknown_unit_returns_none() {
     assert!(unit_mapper("xyzzy", "bar").unwrap().is_none());
 }
 
+/// A units string that holds no units is an error, reported by every function
+/// that reads one but `norm_unit`, which returns a string it cannot parse
+/// unchanged.
+// ast_tester/testunit.c, test_no_units.
+#[test]
+fn units_with_nothing_in_the_parentheses_are_an_error() {
+    let badun =
+        |err: crate::error::AstError| assert_eq!(err.code(), crate::error::ErrorCode::Badun);
+    for bad in [
+        "()", "( )", " () ", "(())", "( ( ) )", "m()", "()m", "sqrt()", "()**2",
+    ] {
+        badun(unit_mapper(bad, "m").unwrap_err());
+        badun(unit_mapper("m", bad).unwrap_err());
+        badun(unit_mapper(bad, "").unwrap_err());
+        badun(super::unit_normaliser(bad).unwrap_err());
+        badun(super::parser::create_tree(bad, true).unwrap_err());
+        assert_eq!(super::norm_unit(bad), bad);
+    }
+}
+
+/// There is no Mapping between blank and other units, but it is not an error
+/// to ask for one.
+#[test]
+fn blank_units_are_not_an_error() {
+    assert!(unit_mapper(" ", "m").unwrap().is_none());
+    assert!(unit_mapper("m", "").unwrap().is_none());
+    let map = unit_mapper(" ", "").unwrap().unwrap();
+    assert!(map.as_any().is::<UnitMap>());
+}
+
 #[test]
 fn incompatible_dimensions_return_none() {
     assert!(unit_mapper("m", "s").unwrap().is_none());

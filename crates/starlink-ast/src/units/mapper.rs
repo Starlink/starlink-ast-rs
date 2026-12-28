@@ -28,7 +28,7 @@ use super::cmp::cmp_tree;
 use super::concat::concat_tree;
 use super::dim_anal::{fix_units, locate_units};
 use super::invert::invert_tree;
-use super::parser::{clean_exp, create_tree};
+use super::parser::create_tree;
 use super::simplify::simplify_tree;
 use super::to_expr::make_exp;
 use super::tree::{Oper, UnitNode};
@@ -188,8 +188,8 @@ fn mapping_tree(in_tree: &UnitNode, out_tree: &UnitNode) -> AstResult<Option<Box
 }
 
 /// Build a `Mapping` between two unit strings. Returns `None` if
-/// the units are dimensionally incompatible, unparseable, or
-/// uninvertible.
+/// the units are dimensionally incompatible or uninvertible, or if only one
+/// of them is blank.
 ///
 /// Mirrors C `astUnitMapper_` (`unit.c`:5238).
 ///
@@ -202,18 +202,12 @@ pub(crate) fn unit_mapper(in_unit: &str, out_unit: &str) -> AstResult<Option<Dyn
         return Ok(Some(Box::new(UnitMap::within_limit(1))));
     }
 
-    // Equivalent normalized strings — also a UnitMap.
-    let cleaned_in = clean_exp(in_unit);
-    let cleaned_out = clean_exp(out_unit);
-    if cleaned_in == cleaned_out {
-        return Ok(Some(Box::new(UnitMap::within_limit(1))));
-    }
-
     // Parse both with basic-unit substitution.
-    let (Some(in_tree), Some(out_tree)) =
-        (create_tree(in_unit, true)?, create_tree(out_unit, true)?)
-    else {
-        return Ok(None);
+    let (in_tree, out_tree) = match (create_tree(in_unit, true)?, create_tree(out_unit, true)?) {
+        // Blank units on both sides.
+        (None, None) => return Ok(Some(Box::new(UnitMap::within_limit(1)))),
+        (Some(i), Some(o)) => (i, o),
+        _ => return Ok(None),
     };
     let Some(final_tree) = mapping_tree(&in_tree, &out_tree)? else {
         return Ok(None);

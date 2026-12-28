@@ -22,7 +22,7 @@ HERE=$(cd "$(dirname "$0")/../.." && pwd)
 SRC=$HERE/reference/starlink-ast
 DEST=$HERE/target/perf/c/$VARIANT
 [ -d "$SRC/src" ] || { echo "reference submodule not initialised"; exit 1; }
-# Rust never fuses a multiply and an add, so neither may C.
+# Rust fuses a multiply and an add only where the code asks, so nor may C.
 CFLAGS_PINNED="-O3 -ffp-contract=off"
 
 rm -rf "$DEST"; mkdir -p "$DEST/src"

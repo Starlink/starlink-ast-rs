@@ -1405,24 +1405,24 @@ impl Mapping for Ellipse {
         // Find the best fitting Circle through the mesh, degrading the Ellipse
         // to a Circle if every mesh point falls on the Circle boundary.
         let mut adopted = false;
-        if ok {
-            if let Some(newreg) = super::circle::best_circle(&mesh, &cen, unc.as_ref())? {
-                if newreg.reg_pins(&mesh, None)? {
-                    new = Box::new(newreg);
-                    simpler = true;
-                    adopted = true;
-                }
-            }
+        if ok
+            && let Some(newreg) = super::circle::best_circle(&mesh, &cen, unc.as_ref())?
+            && newreg.reg_pins(&mesh, None)?
+        {
+            new = Box::new(newreg);
+            simpler = true;
+            adopted = true;
         }
 
         // Otherwise, if the region is 2-D, re-fit an Ellipse to the mesh.
-        if !adopted && ok && nc == 2 {
-            if let Some(newreg) = best_ellipse(&mesh, &cen, unc.as_ref())? {
-                if newreg.reg_pins(&mesh, None)? {
-                    new = Box::new(newreg);
-                    simpler = true;
-                }
-            }
+        if !adopted
+            && ok
+            && nc == 2
+            && let Some(newreg) = best_ellipse(&mesh, &cen, unc.as_ref())?
+            && newreg.reg_pins(&mesh, None)?
+        {
+            new = Box::new(newreg);
+            simpler = true;
         }
 
         if simpler {

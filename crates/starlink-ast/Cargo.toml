@@ -46,6 +46,7 @@ include = [
     # DIST_MANIFEST, entry for entry.
     "/tests/fixtures/DIST_MANIFEST",
     "/tests/fixtures/programs/**",
+    "/tests/fixtures/vmath/**",
     "/tests/fixtures/stcs/**",
     "/tests/fixtures/xml/**",
     "/tests/fixtures/serialisation/c_dssmap.ast",

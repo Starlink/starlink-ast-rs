@@ -324,10 +324,10 @@ fn translate_iraf_ctype_read(ctype: &str) -> String {
 /// Translate standard projections back to IRAF legacy codes on write:
 /// - SFL → GLS
 fn translate_iraf_ctype_write(ctype: &str) -> String {
-    if let (Some(head), Some(suffix)) = (ctype.get(..4), ctype.get(5..8)) {
-        if suffix.eq_ignore_ascii_case("SFL") {
-            return format!("{head}-GLS");
-        }
+    if let (Some(head), Some(suffix)) = (ctype.get(..4), ctype.get(5..8))
+        && suffix.eq_ignore_ascii_case("SFL")
+    {
+        return format!("{head}-GLS");
     }
     ctype.to_string()
 }

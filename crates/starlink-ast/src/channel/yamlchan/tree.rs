@@ -375,10 +375,10 @@ fn store_source_text(km: &mut KeyMap, text: &str, quoted: bool) -> AstResult<()>
             None,
         )?;
     }
-    if let Some(AnyObject::KeyMap(texts)) = km.object_mut(SOURCE_TEXT) {
-        if !texts.map_has_key(&key)? {
-            texts.put_0c(&key, text, None)?;
-        }
+    if let Some(AnyObject::KeyMap(texts)) = km.object_mut(SOURCE_TEXT)
+        && !texts.map_has_key(&key)?
+    {
+        texts.put_0c(&key, text, None)?;
     }
     Ok(())
 }

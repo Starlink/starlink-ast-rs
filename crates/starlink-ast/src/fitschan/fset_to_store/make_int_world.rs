@@ -112,16 +112,15 @@ pub(crate) fn make_int_world(
     let mut sipax = [0_usize; 2];
     let mut crpix_sip = [0.0_f64; 2];
     let mut cd_sip = [0.0_f64; 4];
-    if sipok {
-        if let (Some(lon), Some(lat)) = (lonax, latax) {
-            if let Some(sip) = sip_int_world(map.as_ref(), fitstol, lon, lat, store, dim)? {
-                havesip = true;
-                sipax = sip.in_axes;
-                crpix_sip = sip.crpix;
-                cd_sip = sip.cd;
-                map = sip.stripped;
-            }
-        }
+    if sipok
+        && let (Some(lon), Some(lat)) = (lonax, latax)
+        && let Some(sip) = sip_int_world(map.as_ref(), fitstol, lon, lat, store, dim)?
+    {
+        havesip = true;
+        sipax = sip.in_axes;
+        crpix_sip = sip.crpix;
+        cd_sip = sip.cd;
+        map = sip.stripped;
     }
 
     // Step 3: nwcs — the WCS-frame axis count. Mirrors C:21901.

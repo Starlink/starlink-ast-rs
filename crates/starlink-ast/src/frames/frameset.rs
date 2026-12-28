@@ -1852,12 +1852,12 @@ impl FrameSet {
                 } else {
                     None
                 };
-                if let Some(nb) = neighbor {
-                    if !visited[nb] {
-                        visited[nb] = true;
-                        parent[nb] = Some(current);
-                        queue.push_back(nb);
-                    }
+                if let Some(nb) = neighbor
+                    && !visited[nb]
+                {
+                    visited[nb] = true;
+                    parent[nb] = Some(current);
+                    queue.push_back(nb);
                 }
             }
         }

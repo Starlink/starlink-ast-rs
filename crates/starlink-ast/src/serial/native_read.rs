@@ -79,10 +79,9 @@ pub(crate) fn parse_scalar_value(s: &str) -> NodeValue {
     if !s.eq_ignore_ascii_case("inf")
         && !s.eq_ignore_ascii_case("infinity")
         && !s.eq_ignore_ascii_case("nan")
+        && let Ok(v) = s.parse::<f64>()
     {
-        if let Ok(v) = s.parse::<f64>() {
-            return NodeValue::Double(v);
-        }
+        return NodeValue::Double(v);
     }
 
     // Unquoted string (e.g. `GALACTIC`).
@@ -450,10 +449,10 @@ mod tests {
                 if item.key == "Incr" && matches!(&item.value, NodeValue::Unset(_)) {
                     return true;
                 }
-                if let NodeValue::Object(child) = &item.value {
-                    if has_unset_incr(child) {
-                        return true;
-                    }
+                if let NodeValue::Object(child) = &item.value
+                    && has_unset_incr(child)
+                {
+                    return true;
                 }
             }
             false
@@ -573,10 +572,10 @@ mod tests {
                 if item.key == key && matches!(&item.value, NodeValue::Unset(_)) {
                     return true;
                 }
-                if let NodeValue::Object(child) = &item.value {
-                    if has_unset_key(child, key) {
-                        return true;
-                    }
+                if let NodeValue::Object(child) = &item.value
+                    && has_unset_key(child, key)
+                {
+                    return true;
                 }
             }
             false

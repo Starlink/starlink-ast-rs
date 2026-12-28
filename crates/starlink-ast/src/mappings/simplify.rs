@@ -482,17 +482,17 @@ fn decomposition_is_simpler(mapping: &dyn Mapping, inv: bool, series: bool) -> b
     } else {
         Composition::Parallel
     };
-    if let Some(cmp) = mapping.as_any().downcast_ref::<CmpMap>() {
-        if cmp.composition() == target_kind {
-            // Effective inversion of this node and of each child, computed
-            // exactly as in `flatten`.
-            let cmp_inv = inv != cmp.is_inverted();
-            let child_inv_a = cmp_inv != (cmp.inv_a() != cmp.first().is_inverted());
-            let child_inv_b = cmp_inv != (cmp.inv_b() != cmp.second().is_inverted());
-            return cmp_inv
-                || decomposition_is_simpler(cmp.first(), child_inv_a, series)
-                || decomposition_is_simpler(cmp.second(), child_inv_b, series);
-        }
+    if let Some(cmp) = mapping.as_any().downcast_ref::<CmpMap>()
+        && cmp.composition() == target_kind
+    {
+        // Effective inversion of this node and of each child, computed
+        // exactly as in `flatten`.
+        let cmp_inv = inv != cmp.is_inverted();
+        let child_inv_a = cmp_inv != (cmp.inv_a() != cmp.first().is_inverted());
+        let child_inv_b = cmp_inv != (cmp.inv_b() != cmp.second().is_inverted());
+        return cmp_inv
+            || decomposition_is_simpler(cmp.first(), child_inv_a, series)
+            || decomposition_is_simpler(cmp.second(), child_inv_b, series);
     }
     false
 }
@@ -1822,17 +1822,16 @@ pub(crate) fn default_map_merge(ctx: &mut MergeCtx, where_: usize, series: bool)
     } else {
         Composition::Parallel
     };
-    if let Some(cmp) = m.as_any().downcast_ref::<CmpMap>() {
-        if cmp.composition() == target_kind {
-            if let Ok(expanded) = flatten(m.as_ref(), false, series) {
-                list.remove(i + 1);
-                list.remove(i);
-                for (idx, item) in expanded.into_iter().enumerate() {
-                    list.insert(i + idx, item);
-                }
-                return Some(i);
-            }
+    if let Some(cmp) = m.as_any().downcast_ref::<CmpMap>()
+        && cmp.composition() == target_kind
+        && let Ok(expanded) = flatten(m.as_ref(), false, series)
+    {
+        list.remove(i + 1);
+        list.remove(i);
+        for (idx, item) in expanded.into_iter().enumerate() {
+            list.insert(i + idx, item);
         }
+        return Some(i);
     }
 
     // Normalize exactly as [`MergeCtx::replace_pair_with`] does: a merge may
@@ -3629,11 +3628,11 @@ pub(crate) fn sph_map_merge(
 /// matrix/factor for sign determination. The C code also ignores the Invert
 /// flag for this purpose (sphmap.c:822-823).
 fn extract_3d_diagonal(m: &dyn Mapping, _inv: bool) -> Option<[f64; 3]> {
-    if let Some(zm) = m.as_any().downcast_ref::<ZoomMap>() {
-        if zm.nin() == 3 {
-            let f = zm.zoom();
-            return Some([f, f, f]);
-        }
+    if let Some(zm) = m.as_any().downcast_ref::<ZoomMap>()
+        && zm.nin() == 3
+    {
+        let f = zm.zoom();
+        return Some([f, f, f]);
     }
     if let Some(mm) = m.as_any().downcast_ref::<MatrixMap>()
         && let Some(&[d0, d1, d2]) = mm.square_diagonal(false).as_deref()
@@ -3844,10 +3843,10 @@ fn reconstruct_inner(list: Vec<(DynMapping, bool, bool)>, series: bool) -> AstRe
             if !cmp.first().as_any().is::<CmpMap>() {
                 cmp.set_first_orientation(m_orig);
             }
-            if let Some(o) = seed_orig.take() {
-                if !cmp.second().as_any().is::<CmpMap>() {
-                    cmp.set_second_orientation(o);
-                }
+            if let Some(o) = seed_orig.take()
+                && !cmp.second().as_any().is::<CmpMap>()
+            {
+                cmp.set_second_orientation(o);
             }
         }
 

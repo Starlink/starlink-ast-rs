@@ -33,7 +33,7 @@ PROGS := stcs_moc_probe fitschan_corpus_write_probe fitschan_read_chain_probe fi
          frame_axis_attrs_probe skyframe_attrs_probe \
          picked_skyaxis_probe class_attrs_probe sky_geometry_probe \
          match_axes_probe sky_convert_probe integrity_probe \
-         spec_convert_probe unit_mapper_probe time_convert_probe \
+         spec_convert_probe time_convert_probe \
          min_max_axes_probe time_map_probe overlay_probe \
          flux_unit_system_probe system_change_probe new_unit_probe \
          sky_norm_probe specflux_cmp_probe \

@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/box.c
 Rust: crates/starlink-ast/src/regions/box_region.rs
 Audited: 2026-09-03 against pin 3e60abaa
-Citations: verified against pin b8c42f7b
+Citations: verified against pin 9b6bbab0
 Extension points: classified
 
 Uncited C steps:
@@ -22,7 +22,7 @@ explicit PermMap axis swap, a best-fitting Box in the current Frame, a Polygon
 for the 2-D case, and a split into a Prism.
 
 `BoxRegion::map_merge` (`box_region.rs:2096 (fn map_merge)`) delegates to
-`simplify::region_map_merge` (`mappings/simplify.rs:1881-1945 (fn region_map_merge)`);
+`simplify::region_map_merge` (`mappings/simplify.rs:1880-1944 (fn region_map_merge)`);
 `BoxRegion::region_merge` is `box_region.rs:1615-1791 (fn region_merge)` and
 `BoxRegion::simplified` is `box_region.rs:1963-2059 (fn simplified)`. The four
 merge helpers shared with `Interval`, `NullRegion` and `PointList` live in
@@ -37,20 +37,20 @@ merge helpers shared with `Interval`, `NullRegion` and `PointList` live in
 | 2 | Check the global error status and bail out | box.c:1547-1549 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 3 | Get a pointer to the Box | box.c:1550-1552 (fn MapMerge) | -- | ceremony | n/a: the Rust function already has `this: &dyn Region` |
 | 4 | Banner: first see whether the Box reduces on its own, without reference to its neighbors | box.c:1553-1556 (fn MapMerge) | -- | ceremony | n/a: a section banner, not a step |
-| 5 | Simplify the Box, assuming a changed pointer means something happened | box.c:1557-1560 (fn MapMerge) | mappings/simplify.rs:1893-1894 (fn region_map_merge) | architecture | ported |
-| 6 | Annul the Box pointer in the list, replace it with the new Region, and mark it forward | box.c:1561-1567 (fn MapMerge) | mappings/simplify.rs:1895 (fn region_map_merge) | architecture | ported |
-| 7 | Return the index of the first modified element | box.c:1568-1571 (fn MapMerge) | mappings/simplify.rs:1896 (fn region_map_merge) | architecture | ported |
-| 8 | Failing that, merge with the Regions on either side — which is possible in parallel only | box.c:1572-1576 (fn MapMerge) | mappings/simplify.rs:1906 (fn region_map_merge) | architecture | ported |
+| 5 | Simplify the Box, assuming a changed pointer means something happened | box.c:1557-1560 (fn MapMerge) | mappings/simplify.rs:1892-1893 (fn region_map_merge) | architecture | ported |
+| 6 | Annul the Box pointer in the list, replace it with the new Region, and mark it forward | box.c:1561-1567 (fn MapMerge) | mappings/simplify.rs:1894 (fn region_map_merge) | architecture | ported |
+| 7 | Return the index of the first modified element | box.c:1568-1571 (fn MapMerge) | mappings/simplify.rs:1895 (fn region_map_merge) | architecture | ported |
+| 8 | Failing that, merge with the Regions on either side — which is possible in parallel only | box.c:1572-1576 (fn MapMerge) | mappings/simplify.rs:1905 (fn region_map_merge) | architecture | ported |
 | 9 | Annul the unwanted simplified pointer | box.c:1577-1578 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 10 | Attempt to merge the Box with its lower neighbor, if that neighbor is a Region | box.c:1579-1587 (fn MapMerge) | mappings/simplify.rs:1909-1923 (fn region_map_merge) | architecture | ported |
-| 11 | Failing that, attempt the upper neighbor the same way | box.c:1588-1598 (fn MapMerge) | mappings/simplify.rs:1927-1942 (fn region_map_merge) | architecture | ported |
-| 12 | Act only if one of the two produced a merged Region | box.c:1599-1601 (fn MapMerge) | mappings/simplify.rs:1917 (fn region_map_merge),1919 (fn region_map_merge) | architecture | ported |
+| 10 | Attempt to merge the Box with its lower neighbor, if that neighbor is a Region | box.c:1579-1587 (fn MapMerge) | mappings/simplify.rs:1908-1922 (fn region_map_merge) | architecture | ported |
+| 11 | Failing that, attempt the upper neighbor the same way | box.c:1588-1598 (fn MapMerge) | mappings/simplify.rs:1926-1941 (fn region_map_merge) | architecture | ported |
+| 12 | Act only if one of the two produced a merged Region | box.c:1599-1601 (fn MapMerge) | mappings/simplify.rs:1916 (fn region_map_merge),1918 (fn region_map_merge) | architecture | ported |
 | 13 | Annul the first of the two Mappings, replace it with the merged Region, and clear its invert flag | box.c:1602-1607 (fn MapMerge) | mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
 | 14 | Annul the second and shuffle the rest of the list down to fill the gap | box.c:1608-1615 (fn MapMerge) | mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
 | 15 | Clear the vacated element at the end | box.c:1616-1619 (fn MapMerge) | -- | ceremony | n/a: the list is a `Vec`, so the removed entry leaves no slot to blank |
-| 16 | Decrement the Mapping count and return the index of the first modified element | box.c:1620-1625 (fn MapMerge) | mappings/simplify.rs:1919 (fn region_map_merge),1921 (fn region_map_merge) | architecture | ported |
+| 16 | Decrement the Mapping count and return the index of the first modified element | box.c:1620-1625 (fn MapMerge) | mappings/simplify.rs:1918 (fn region_map_merge),1920 (fn region_map_merge) | architecture | ported |
 | 17 | In series, annul the simplified pointer and do nothing | box.c:1626-1629 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped, and the series case falls through to `None` |
-| 18 | Return the result | box.c:1630-1632 (fn MapMerge) | mappings/simplify.rs:1945 (fn region_map_merge) | architecture | ported |
+| 18 | Return the result | box.c:1630-1632 (fn MapMerge) | mappings/simplify.rs:1944 (fn region_map_merge) | architecture | ported |
 | 19 | `MergeBox`: initialize the returned pointer and the working arrays | box.c:1716-1718 (fn MergeBox) | -- | ceremony | n/a: the Rust returns `Option<DynMapping>`, so "no merge" is `None` |
 | 20 | Check the local error status and bail out | box.c:1719-1721 (fn MergeBox) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 21 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | box.c:1722-1728 (fn MergeBox) | box_region.rs:1624-1628 (fn region_merge) | architecture | ported |
@@ -198,7 +198,7 @@ C wraps the whole neighbor-merge half of `MapMerge` in a parallel test, because
 two Regions in series are not a Region: the first Region's output feeds the
 second's input, which is a constraint on a transformed position rather than a
 region of a combined Frame. `region_map_merge`
-(`mappings/simplify.rs:1906 (fn region_map_merge)`) makes the same test and returns
+(`mappings/simplify.rs:1905 (fn region_map_merge)`) makes the same test and returns
 `None` for series, which sends the pair back to the generic path.
 
 ## Rows 49 to 51 — a zero-width Box, tested without aliasing

@@ -10,6 +10,8 @@
 //! - `UNIT_CASES`: `astConvert` between two one-axis Frames that have
 //!   ActiveUnit set, so the units Mapping comes from `astUnitMapper`
 //!   (frame.c SubFrame).
+//! - `INVALID_CASES`: the same between units strings that hold no units or
+//!   cannot be parsed, which C reports as errors.
 //! - `SPEC_CASES`: `astConvert` between two SpecFrames that differ only in
 //!   Unit. The result is a chain of forward and inverted unit ZoomMaps that
 //!   zoommap.c `MapMerge` folds into one factor.
@@ -24,6 +26,7 @@
 mod cases;
 
 use starlink_ast::coords::PointSet;
+use starlink_ast::error::ErrorCode;
 use starlink_ast::frames::FrameSearch;
 use starlink_ast::frames::{BasicFrameBuilder, Frame, FrameRef, SpecFrame, SpecSystem};
 use starlink_ast::mappings::{CmpMap, Composition, DynMapping, Mapping, ZoomMap};
@@ -70,6 +73,37 @@ fn unit_mappings_match_the_c_library() {
     for (from, to, want) in cases::UNIT_CASES {
         let map = convert(&frame(from), &frame(to));
         check(format!("{from} -> {to}"), map.as_ref(), want, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A units string that cannot be parsed, or that holds only parentheses, is
+/// an error with C's message, and not merely units with no conversion.
+#[test]
+fn invalid_units_are_reported_as_the_c_library_does() {
+    let frame = |unit: &str| {
+        let mut f = BasicFrameBuilder::new(1).unit(1, unit).build().unwrap();
+        f.set_active_unit(true);
+        f
+    };
+    let mut failures = Vec::new();
+    for &(from, to, want) in cases::INVALID_CASES {
+        let got = match frame(from)
+            .snapshot()
+            .convert_to(frame(to).snapshot().as_mut(), &[])
+        {
+            Ok(found) => {
+                assert!(found.is_none(), "{from:?} -> {to:?} has a conversion");
+                None
+            }
+            Err(e) => {
+                assert_eq!(e.code(), ErrorCode::Badun, "{from:?} -> {to:?}");
+                Some(e.message().to_string())
+            }
+        };
+        if got.as_deref() != want {
+            failures.push(format!("{from:?} -> {to:?}: {got:?}, C gives {want:?}"));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

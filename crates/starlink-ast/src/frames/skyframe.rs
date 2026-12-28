@@ -3480,10 +3480,10 @@ fn skyframe_overlay(
         if template_sky.test_equinox() {
             result_sky.set_equinox_mjd(template_sky.equinox_mjd());
         }
-        if template_sky.test_projection() {
-            if let Some(p) = template_sky.projection() {
-                result_sky.set_projection(p);
-            }
+        if template_sky.test_projection()
+            && let Some(p) = template_sky.projection()
+        {
+            result_sky.set_projection(p);
         }
         if template_sky.test_neg_lon() {
             result_sky.set_neg_lon(template_sky.neg_lon());
@@ -3516,17 +3516,17 @@ fn skyframe_overlay(
         // or `tax1` onto result axis 1 or 2 (0-based in C).
         let template_axis = |t: i32| (0..2).contains(&t).then(|| t as usize + 1);
         for (result_axis, t) in [(1, tax0), (2, tax1)] {
-            if let Some(t) = template_axis(t) {
-                if template_sky.test_sky_ref(t)? {
-                    result_sky.set_sky_ref(result_axis, template_sky.sky_ref(t)?)?;
-                }
+            if let Some(t) = template_axis(t)
+                && template_sky.test_sky_ref(t)?
+            {
+                result_sky.set_sky_ref(result_axis, template_sky.sky_ref(t)?)?;
             }
         }
         for (result_axis, t) in [(1, tax0), (2, tax1)] {
-            if let Some(t) = template_axis(t) {
-                if template_sky.test_sky_ref_p(t)? {
-                    result_sky.set_sky_ref_p(result_axis, template_sky.sky_ref_p(t)?)?;
-                }
+            if let Some(t) = template_axis(t)
+                && template_sky.test_sky_ref_p(t)?
+            {
+                result_sky.set_sky_ref_p(result_axis, template_sky.sky_ref_p(t)?)?;
             }
         }
     }

@@ -179,10 +179,10 @@ fn match_inner(
 
     // If the strings match and the leading field is an integer, decode it.
     if matched && front.ty == Some('d') && a > 0 {
-        if *nfld < maxfld {
-            if let Ok(v) = std::str::from_utf8(&test[..a]).unwrap_or("").parse::<i32>() {
-                fields.push(v);
-            }
+        if *nfld < maxfld
+            && let Ok(v) = std::str::from_utf8(&test[..a]).unwrap_or("").parse::<i32>()
+        {
+            fields.push(v);
         }
         *nfld += 1;
     }

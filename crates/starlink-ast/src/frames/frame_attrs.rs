@@ -1591,12 +1591,11 @@ pub(crate) fn new_unit(
     new_units: &str,
 ) -> AstResult<()> {
     for text in [&mut axis.label, &mut axis.symbol] {
-        if let Some(current) = text.as_deref() {
-            if let Some((_, Some(rewritten))) =
+        if let Some(current) = text.as_deref()
+            && let Some((_, Some(rewritten))) =
                 crate::units::unit_mapper_label(old_units, new_units, current)?
-            {
-                *text = Some(rewritten);
-            }
+        {
+            *text = Some(rewritten);
         }
     }
     if old_units != new_units {

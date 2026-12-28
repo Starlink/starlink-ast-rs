@@ -98,7 +98,7 @@ pub(crate) fn fk54z(r2000: f64, d2000: f64, bepoch: f64) -> (f64, f64, f64, f64)
 ///
 /// Its four sines and cosines and four arctangents are each within 1 ULP of
 /// the exact value, rounded; everything else is [`fk54z`]'s arithmetic. `FMA`
-/// is passed to [`crate::vmath::atan2`]; the result is the same either way.
+/// is passed to the kernels.
 #[inline(always)]
 pub(crate) fn fk54z_kernel<const FMA: bool>(
     r2000: f64,
@@ -183,13 +183,19 @@ mod tests {
     /// Every sine, cosine and arctangent [`fk54z_kernel`] uses is within 1
     /// ULP of the exact value, rounded, which [`CheckedTrig`] asserts at
     /// each call, and its (R.A., Dec) are within [`FK54Z_SKY_BOUND`] of
-    /// [`fk54z`]'s, over the FK test positions at every test epoch.
+    /// [`fk54z`]'s, over the FK test positions at every test epoch, with and
+    /// without fused multiply-adds.
     #[test]
     fn fk54z_kernel_is_within_bound_of_fk54z() {
+        assert_within_bound::<true>();
+        assert_within_bound::<false>();
+    }
+
+    fn assert_within_bound<const FMA: bool>() {
         let mut differ = 0;
         for bepoch in fk_epochs() {
             for (r, d) in fk_positions(1_500) {
-                let (ka, kd, special) = fk54z_kernel_with::<CheckedTrig>(r, d, bepoch);
+                let (ka, kd, special) = fk54z_kernel_with::<CheckedTrig<FMA>>(r, d, bepoch);
                 if special {
                     continue;
                 }

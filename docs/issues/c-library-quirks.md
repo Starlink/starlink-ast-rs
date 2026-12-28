@@ -223,7 +223,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [YamlChan reports a document whose root mapping is the tagged Object as an unknown formatting system](#yamlchan-reports-a-document-whose-root-mapping-is-the-tagged-object-as-an-unknown-formatting-system)
 - [YamlChan refuses an empty YAML stream as a parse error](#yamlchan-refuses-an-empty-yaml-stream-as-a-parse-error)
 - [A YamlChan writes each Object as a document of its own, and reads no stream of two](#a-yamlchan-writes-each-object-as-a-document-of-its-own-and-reads-no-stream-of-two)
-- [Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-seven-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
+- [Plot's grid aborts with too many breaks for six oblique Galactic rows when the library is built without contraction on macOS aarch64](#plots-grid-aborts-with-too-many-breaks-for-six-oblique-galactic-rows-when-the-library-is-built-without-contraction-on-macos-aarch64)
 - [WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap](#winmaps-merge-passes-over-a-parallel-cmpmap-above-it-when-the-mapping-below-is-a-series-cmpmap)
 - [SkyAxis `AxisIn` never returns for an infinite angle](#skyaxis-axisin-never-returns-for-an-infinite-angle)
 - [`testgls` and `testglssfl` write their new CTYPE cards over the NAXIS cards](#testgls-and-testglssfl-write-their-new-ctype-cards-over-the-naxis-cards)
@@ -231,6 +231,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [WcsMap `ClearAttrib` looks for `prpjp(m)`, so a `ProjP` cannot be cleared by name](#wcsmap-clearattrib-looks-for-prpjpm-so-a-projp-cannot-be-cleared-by-name)
 - [WcsMap's read-only `PVMax(i)` is not among its read-only names](#wcsmaps-read-only-pvmaxi-is-not-among-its-read-only-names)
 - [`astGetFits<X>` with no name at end-of-file names the keyword `(null)` in its error](#astgetfitsx-with-no-name-at-end-of-file-names-the-keyword-null-in-its-error)
+- [TPN's inverse gives up where a projection plane coordinate is zero but for rounding](#tpns-inverse-gives-up-where-a-projection-plane-coordinate-is-zero-but-for-rounding)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -1098,11 +1099,11 @@ A C fix: change the two descriptions to "Convert a LAST MJD to a LMST MJD" and "
 
 ### The `astSphMap` documentation says a zero vector transforms to `AST__BAD`
 
-C location: `sphmap.c`, the `astSphMap` prologue's Notes (line 1671) and `Transform` (lines 1250-1266).
+C location: `sphmap.c`, the `astSphMap` prologue's Notes (line 1612), and `NearPole` and `SphPoint` in `vmath.c` (lines 596 and 608).
 
 The note says "If the Cartesian coordinates are all zero, then the longitude and latitude are set to the value AST__BAD".
-The code sends a point to the `AST__BAD` branch only when `fabs( v[0] )` and `fabs( v[1] )` are below `mxerr = fabs( 1000.0*v[2] )*DBL_EPSILON`, which is zero for a zero vector, so the strict comparisons fail.
-The zero vector then goes to `palDcc2s`, which returns a longitude and latitude of zero.
+The code takes a point to be at a pole only when `fabs( x )` and `fabs( y )` are below `mxerr = fabs( 1000.0*z )*DBL_EPSILON`, which is zero for a zero vector, so the strict comparisons fail.
+The zero vector is then converted as any other, to a longitude and latitude of zero.
 
 Consequence: documentation only; a caller testing for `AST__BAD` to detect a zero vector never sees it.
 
@@ -1504,7 +1505,7 @@ For two identical points the cross product is exactly zero only when each compon
 On arm64 macOS, where clang contracts by default, the C library at the submodule pin returns `(0.1 + pi, 0)` for `astOffset` from `(0.1, 0)` to itself by pi; built without contraction it returns bad coordinates, as the source prescribes.
 This is the same failure as the `UnitNormMap` entry above: a guard that must hold exactly, written against a contractable expression.
 
-**Rust behavior (no mirror):** the port computes the cross product in Rust, and Rust never contracts a multiply and an add into a fused multiply-add, so it computes what the source says on every platform.
+**Rust behavior (no mirror):** the port computes the cross product in Rust, and Rust fuses a multiply and an add only where the code asks for it, which this code does not, so it computes what the source says on every platform.
 Before PAL was ported, the port called the vendored C PAL and inherited the platform's answer; `offset_normalises_the_longitude_it_returns` in `crates/starlink-ast/tests/test_skyframe.rs` failed on arm64 for that reason (it is what failed CI on `macos-latest`).
 The crate now compiles no C.
 
@@ -3274,18 +3275,19 @@ The NATIVE oracle's `doc-reads` case `two-documents` holds the stream C writes f
 **Rust behavior (mirrors C):** `YamlChan::read` (`crates/starlink-ast/src/channel/yamlchan/mod.rs`) gives C's errors, read by read; `test_yamlchan_native::every_document_stream_reads_as_c_reads_it` compares all three.
 The guide's NATIVE section and the YamlChan module documentation say that a sink to be read back holds one Object.
 
-### Plot's grid aborts with too many breaks for seven oblique Galactic rows when the library is built without contraction on macOS aarch64
+### Plot's grid aborts with too many breaks for six oblique Galactic rows when the library is built without contraction on macOS aarch64
 
 C location: `plot.c`, the curve drawer's break detection (`Crv`, which stops at `CRV_MXBRK` breaks), reached from `astGrid` in `ast_tester/testgridgeom.c`, at upstream 4202290b.
 
-The seven rows `cyp-oblique-galactic`, `mer-oblique-galactic`, `cop-oblique-galactic`, `cod-oblique-galactic`, `coo-oblique-galactic`, `pco-oblique-galactic` and `hpx-oblique-galactic` of `ast_tester/fixtures/plot/geometry.txt` (attributes `Grid=1,System=Galactic`, headers `plot/proj/<prj>-oblique.head`) fail their `gridgeom_*` ctests on macOS aarch64 when the library is built with `-ffp-contract=off`, as this repository's reference build is (`docs/issues/c-oracle-probe-recipe.md`).
+The six rows `cyp-oblique-galactic`, `mer-oblique-galactic`, `cop-oblique-galactic`, `cod-oblique-galactic`, `coo-oblique-galactic` and `hpx-oblique-galactic` of `ast_tester/fixtures/plot/geometry.txt` (attributes `Grid=1,System=Galactic`, headers `plot/proj/<prj>-oblique.head`) fail their `gridgeom_*` ctests on macOS aarch64 when the library is built with `-ffp-contract=off`, as this repository's reference build is (`docs/issues/c-oracle-probe-recipe.md`).
 Each fails at its `astGrid` call with `astGrid(Plot): Number of breaks in plotted curve exceeds 1000.` and `astGrid(Plot): Number of breaks in curve exceeds 1000.`
 The same commit built with default flags (Release, Apple clang), as upstream CI builds it, passes all 146 `gridgeom_*` tests, and upstream CI passes on Linux x86-64, which does not fuse multiply-adds by default, as well as on macOS.
-So on aarch64 these seven grids are drawn only with fused multiply-adds, and the trigger is not simply contraction on or off; the failures are the same with and without the reference branch's own changes.
+`pco-oblique-galactic` failed too until SphMap's own fused arithmetic (Starlink/ast PR 142) moved it off the edge.
+So on aarch64 these grids are drawn only with fused multiply-adds, and the trigger is not simply contraction on or off; the failures are the same with and without the reference branch's own changes.
 Where in `plot.c` the two builds diverge has not been found; the break detection for curves along the projections' native seam in Galactic coordinates, sitting on a rounding edge, is the likely place, and `PLAN.md` §6 records the port's matching analysis for six of the rows (the Galactic meridian at longitude 120 lies on the native seam, so the edge a point lands on is the sign of a rounding residual).
 A C fix is not yet known.
 
-**Rust behavior (follows the arithmetic the source writes, as the no-contraction build does):** in the port's ordinary build on macOS six of the rows (`cyp`, `mer`, `cop`, `cod`, `coo`, `hpx`) abort with `ErrorCode::Cvbrk`, which `GRIDGEOM_EXCLUDED_OFF_LINUX` in `crates/starlink-ast/tests/test_gridgeom.rs` records and `excluded_geometry_rows_still_fail_off_linux` pins, and `pco-oblique-galactic` draws and passes `every_grid_line_lies_on_its_curve_and_is_drawn_where_visible`; on Linux all seven draw and pass (`excluded_geometry_rows_pass_on_linux`).
+**Rust behavior (follows the arithmetic the source writes, as the no-contraction build does):** in the port's ordinary build on macOS six of the rows (`cyp`, `mer`, `cop`, `cod`, `coo`, `hpx`) abort with `ErrorCode::Cvbrk`, which `GRIDGEOM_EXCLUDED_OFF_LINUX` in `crates/starlink-ast/tests/test_gridgeom.rs` records and `excluded_geometry_rows_still_fail_off_linux` pins, and `pco-oblique-galactic` draws and passes `every_grid_line_lies_on_its_curve_and_is_drawn_where_visible`; on Linux all of them draw and pass (`excluded_geometry_rows_pass_on_linux`).
 
 ### WinMap's merge passes over a parallel CmpMap above it when the Mapping below is a series CmpMap
 
@@ -3425,6 +3427,76 @@ The port raises the same `AST__FTCNV` with the name empty, `Cannot convert FITS 
 It does not mirror the `(null)`, where the STC-S reader's unsupported-unit message does; whether to mirror it is open.
 
 A C fix: report end-of-file as its own error, or give `CardName`'s null result as an empty name, before formatting the message.
+
+### TPN's inverse gives up where a projection plane coordinate is zero but for rounding
+
+`wcslib/tpn.c` `astTPNfwd` (line 258) finds the projection plane coordinates of a TPN position by Newton's method, and stops when each step is no more than 1e-5 of the coordinate it changes:
+
+```c
+if( fabs(dx) <= tol*fabs(x) && fabs(dy) <= tol*fabs(y) ) {
+```
+
+At the reference pixel both coordinates should be zero, so the limit is a fraction of a rounding error and may never be met.
+After 50 steps the function gives up, and the sky position of the reference pixel transforms to a bad pixel position.
+It takes an unusual header: the polynomial must have a constant term (`PVi_0`), and cross terms (`PVi_2`) that are not small compared with the linear ones.
+
+This header shows it:
+
+```text
+CTYPE1  = 'RA---TPN'
+CTYPE2  = 'DEC--TPN'
+CRPIX1  = 50.0
+CRPIX2  = 40.0
+CDELT1  = -0.5
+CDELT2  = 0.5
+CRVAL1  = 10.0
+CRVAL2  = 50.0
+RADESYS = 'ICRS'
+PV2_1   = 1.0
+PV1_0   = 1.0
+PV1_1   = 20.0
+PV1_2   = 35.0
+```
+
+Pixel positions transformed to the sky and back, on macOS aarch64 at `9b6bbab0`:
+
+```text
+(50, 40)                     -> (11.555342, 49.989603) -> bad
+(50.000000001, 40.000000001) -> (11.555342, 49.989603) -> (50.000000001, 40.000000001)
+(51, 41)                     -> (23.127961, 49.753463) -> (51, 41)
+```
+
+The last bits of the arithmetic decide the result, so the same header may work on another platform: with a change of one unit in the last place of a sine or cosine the same code gives (50, 40).
+
+Each row here is 2000 headers with random coefficients, and `PVi_1` within 1% of 1:
+
+| Constant terms up to | Cross terms up to | Reference pixel bad |
+|---:|---:|---:|
+| 0 | 2 | 0 |
+| 1 | 0.01 | 1 |
+| 1 | 0.5 | 240 |
+| 1 | 2 | 590 |
+| 1 | 40 | 58 |
+| 0.001 | 40 | 46 |
+
+A pixel 0.0001 away was never bad.
+None of 16 000 headers with coefficients like those SCAMP writes (constant terms up to 0.1 degrees, cross and higher terms up to 0.01) had a bad reference pixel.
+
+The position being matched, `xi`, is equal to the constant term but for a rounding error of about 1e-16, so the solution is about 1e-17 rather than zero.
+The step is found from `f - xi`, which can only be a multiple of the rounding error of the constant term.
+Often it is exactly zero after one step, and the test is met; but if the products with the cross terms round the other way, it changes between values of about that size for ever, and `dx` is as large as `x`.
+
+A possible fix is to accept a step that is negligible compared with the positions as well:
+
+```c
+if( fabs(dx) <= tol*fabs(x) + eps && fabs(dy) <= tol*fabs(y) + eps ) {
+```
+
+with `eps` equal to `4*DBL_EPSILON*prj->r0`, which is 5e-14 degrees.
+In a trial of `astTPNfwd` by itself, with constant terms up to 1 and cross terms up to 2, this reduced the failures at the reference pixel from 2467 to 2 in 20 000, and results elsewhere in the image did not change.
+
+The port mirrors this (`crates/starlink-ast/src/wcslib/tpn.rs`).
+The header above is `TPN_at_20_35` of `fitschan_fiducial_probe.c`, and `test_fitschan_fiducial_oracle.rs` accepts either result for it off the macOS capture platform (`TPN_REFERENCE_PIXEL`), which a fix makes unnecessary.
 
 ## Addressed here, and not going upstream
 

@@ -254,10 +254,10 @@ fn nearness(a: &Element, b: &Element) -> i64 {
         .zip(&b.points)
         .map(|(p, q)| i64::from((p.0 - q.0).abs() + (p.1 - q.1).abs()))
         .sum::<i64>();
-    if let (Kind::Text { text: t1, .. }, Kind::Text { text: t2, .. }) = (&a.kind, &b.kind) {
-        if t1 != t2 {
-            cost += 10_000;
-        }
+    if let (Kind::Text { text: t1, .. }, Kind::Text { text: t2, .. }) = (&a.kind, &b.kind)
+        && t1 != t2
+    {
+        cost += 10_000;
     }
     cost + 1_000
 }

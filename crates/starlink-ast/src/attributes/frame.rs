@@ -390,10 +390,11 @@ pub(crate) fn frame_get<F: FrameClass + ?Sized>(frame: &F, name: &str) -> AstRes
     if let Some(result) = axis_path_get(frame, name) {
         return result;
     }
-    if !name.contains('(') && frame.naxes() == 1 {
-        if let Some(result) = frame_get_own(frame, &format!("{name}(1)")) {
-            return result;
-        }
+    if !name.contains('(')
+        && frame.naxes() == 1
+        && let Some(result) = frame_get_own(frame, &format!("{name}(1)"))
+    {
+        return result;
     }
     mapping_get(frame, name)
 }
@@ -495,10 +496,11 @@ pub(crate) fn frame_test<F: FrameClass + ?Sized>(frame: &F, name: &str) -> AstRe
     if let Some(result) = axis_path_test(frame, name) {
         return result;
     }
-    if !name.contains('(') && frame.naxes() == 1 {
-        if let Some(result) = frame_test_own(frame, &format!("{name}(1)")) {
-            return result;
-        }
+    if !name.contains('(')
+        && frame.naxes() == 1
+        && let Some(result) = frame_test_own(frame, &format!("{name}(1)"))
+    {
+        return result;
     }
     mapping_test(frame, name)
 }
@@ -595,10 +597,11 @@ pub(crate) fn frame_clear<F: FrameClass + ?Sized>(frame: &mut F, name: &str) -> 
     if let Some(result) = axis_path_clear(frame, name) {
         return result;
     }
-    if !name.contains('(') && frame.naxes() == 1 {
-        if let Some(result) = frame_clear_own(frame, &format!("{name}(1)")) {
-            return result;
-        }
+    if !name.contains('(')
+        && frame.naxes() == 1
+        && let Some(result) = frame_clear_own(frame, &format!("{name}(1)"))
+    {
+        return result;
     }
     mapping_clear(frame, name)
 }

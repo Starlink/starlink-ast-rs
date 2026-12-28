@@ -626,10 +626,10 @@ pub(crate) fn dhms_format(fmt: &str, digs: i32, value: f64) -> String {
         }
     }
     if f.min {
-        if let DHmsSep::Char(sep) = f.sep {
-            if f.dh {
-                out.push(sep);
-            }
+        if let DHmsSep::Char(sep) = f.sep
+            && f.dh
+        {
+            out.push(sep);
         }
         let width = if f.dh || f.lead_zero { 2 } else { 1 };
         out.push_str(&format!("{imin:0width$.0}"));
@@ -638,10 +638,10 @@ pub(crate) fn dhms_format(fmt: &str, digs: i32, value: f64) -> String {
         }
     }
     if f.sec {
-        if let DHmsSep::Char(sep) = f.sep {
-            if f.dh || f.min {
-                out.push(sep);
-            }
+        if let DHmsSep::Char(sep) = f.sep
+            && (f.dh || f.min)
+        {
+            out.push(sep);
         }
         let width = if f.dh || f.min || f.lead_zero { 2 } else { 1 };
         out.push_str(&format!("{isec:0width$.0}"));

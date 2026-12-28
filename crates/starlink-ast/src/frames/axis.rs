@@ -665,11 +665,11 @@ pub(crate) fn plain_axis_fields(
                 out.fields = vec![start..start + nc0, p..p + 5];
                 out.value = 0.0;
             }
-        } else if let Some((value, n)) = scan_lg(&s[p..]) {
-            if value == 0.0 {
-                out.fields = std::iter::once(start..p + n).collect();
-                out.value = 0.0;
-            }
+        } else if let Some((value, n)) = scan_lg(&s[p..])
+            && value == 0.0
+        {
+            out.fields = std::iter::once(start..p + n).collect();
+            out.value = 0.0;
         }
     } else if let Some((value, n)) = scan_lg(s) {
         // `"%lg %n"`: the space before `%n` also consumes trailing white

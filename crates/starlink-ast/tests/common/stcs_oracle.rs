@@ -781,7 +781,9 @@ impl CompoundVisitor for CdsBracket {
         // A trailing odd value is ignored, as the crate pairs the values.
         let vertices = polygon
             .vertices()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|v| Ok((self.lon(v[0])?, self.lat(v[1])?)))
             .collect::<Result<Vec<(f64, f64)>, OracleError>>()?;
         Ok(polygon_coverage(self.depth, &vertices, true))
@@ -843,11 +845,15 @@ impl SpaceVisitor for CdsBracket {
         // crate pairs them.
         let corners = interval
             .lo_hi_limits
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|v| Ok((self.lon(v[0])?, self.lat(v[1])?)))
             .collect::<Result<Vec<(f64, f64)>, OracleError>>()?;
         let bmoc = corners
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|z| zone_coverage(self.depth, z[0].0, z[0].1, z[1].0, z[1].1))
             .reduce(|acc, b| acc.or(&b))
             .unwrap_or_else(|| BMOC::new_empty(self.depth));

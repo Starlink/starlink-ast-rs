@@ -2384,11 +2384,11 @@ impl Frame for SpecFrame {
         self.ax(axis)?;
         self.used_units[self.system.used_units_index()] = None;
         // The Frame class's ClearUnit follows (frame.c:2527).
-        if let Some(old) = self.axis.unit.take() {
-            if self.get_active_unit() {
-                let new = self.unit_or_default().to_string();
-                super::frame_attrs::new_unit(&mut self.axis, &old, &new)?;
-            }
+        if let Some(old) = self.axis.unit.take()
+            && self.get_active_unit()
+        {
+            let new = self.unit_or_default().to_string();
+            super::frame_attrs::new_unit(&mut self.axis, &old, &new)?;
         }
         Ok(())
     }
@@ -2710,20 +2710,20 @@ fn specframe_overlay(
         if template_spec.test_align_spec_offset() {
             result_spec.set_align_spec_offset(template_spec.align_spec_offset());
         }
-        if template_spec.test_ref_dec() {
-            if let Some(v) = template_spec.ref_dec {
-                result_spec.set_ref_dec(v);
-            }
+        if template_spec.test_ref_dec()
+            && let Some(v) = template_spec.ref_dec
+        {
+            result_spec.set_ref_dec(v);
         }
-        if template_spec.test_ref_ra() {
-            if let Some(v) = template_spec.ref_ra {
-                result_spec.set_ref_ra(v);
-            }
+        if template_spec.test_ref_ra()
+            && let Some(v) = template_spec.ref_ra
+        {
+            result_spec.set_ref_ra(v);
         }
-        if template_spec.test_rest_freq() {
-            if let Some(v) = template_spec.rest_freq {
-                result_spec.set_rest_freq(v);
-            }
+        if template_spec.test_rest_freq()
+            && let Some(v) = template_spec.rest_freq
+        {
+            result_spec.set_rest_freq(v);
         }
         if template_spec.test_source_sys() {
             result_spec.set_source_sys(template_spec.source_sys())?;
@@ -2731,18 +2731,18 @@ fn specframe_overlay(
         if template_spec.test_source_vrf() {
             result_spec.set_source_vrf(template_spec.source_vrf())?;
         }
-        if template_spec.test_source_vel() {
-            if let Some(v) = template_spec.source_vel {
-                result_spec.set_source_vel(v);
-            }
+        if template_spec.test_source_vel()
+            && let Some(v) = template_spec.source_vel
+        {
+            result_spec.set_source_vel(v);
         }
         if template_spec.test_std_of_rest() {
             result_spec.set_std_of_rest(template_spec.std_of_rest)?;
         }
-        if template_spec.test_spec_origin() {
-            if let Some(v) = template_spec.spec_origin {
-                result_spec.set_spec_origin(v);
-            }
+        if template_spec.test_spec_origin()
+            && let Some(v) = template_spec.spec_origin
+        {
+            result_spec.set_spec_origin(v);
         }
     }
     Ok(())

@@ -45,9 +45,13 @@ pub(crate) use mapper::{unit_mapper, unit_mapper_label};
 use crate::error::AstResult;
 use crate::keymap::convert::scan_double;
 
-/// Return a standard FITS-WCS form of a units string, or `None` if it
-/// cannot be parsed as a units expression (where C reports `AST__BADUN`),
-/// or the unit parser's error.
+/// Return a standard FITS-WCS form of a units string, or `None` if it is
+/// blank.
+///
+/// # Errors
+///
+/// The unit parser's error if it is not a units expression.
+///
 /// Mirrors C `astUnitNormaliser_` (`unit.c`:5869).
 pub(crate) fn unit_normaliser(input: &str) -> AstResult<Option<String>> {
     let Some(mut tree) = parser::create_tree(input, false)? else {

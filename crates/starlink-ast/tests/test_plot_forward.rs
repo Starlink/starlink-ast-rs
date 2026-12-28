@@ -1185,14 +1185,14 @@ fn compare<P: Frame + Mapping + Clone>(
                 case.name
             ));
         }
-        if let Some((_, pinned, reason)) = unobserved.iter().find(|u| u.0 == case.name) {
-            if got != *pinned || ftext(&reference) != before {
-                failures.push(format!(
-                    "{}: listed as showing nothing ({reason}), but gives\n  {got}\n\
+        if let Some((_, pinned, reason)) = unobserved.iter().find(|u| u.0 == case.name)
+            && (got != *pinned || ftext(&reference) != before)
+        {
+            failures.push(format!(
+                "{}: listed as showing nothing ({reason}), but gives\n  {got}\n\
                      where the list has\n  {pinned}\nor changes its FrameSet",
-                    case.name
-                ));
-            }
+                case.name
+            ));
         }
     }
     for (name, _, _) in unobserved {

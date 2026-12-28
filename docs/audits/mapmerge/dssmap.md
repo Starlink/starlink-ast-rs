@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/dssmap.c
 Rust: crates/starlink-ast/src/mappings/dssmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin b8c42f7b
+Citations: verified against pin 9b6bbab0
 Extension points: classified
 
 Uncited C steps:
@@ -17,7 +17,7 @@ the WinMap's scale and shift into the DssMap's pixel origin and pixel size, and
 rebuilding the DssMap from the amended FITS cards.
 
 `DssMap::map_merge` (`dssmap.rs:531-543 (fn map_merge)`) calls `default_map_merge`
-(`mappings/simplify.rs:1759-1852 (fn default_map_merge)`), whose neighbor attempt reaches
+(`mappings/simplify.rs:1759-1851 (fn default_map_merge)`), whose neighbor attempt reaches
 `DssMap::try_merge` (`dssmap.rs:581-664 (fn try_merge)`).
 
 | # | C step | C site | Rust site | extension point | verdict |
@@ -34,9 +34,9 @@ rebuilding the DssMap from the amended FITS cards.
 | 10 | Take a copy of the FitsChan holding the DssMap's defining cards | dssmap.c:1079-1084 (fn MapMerge) | -- | ceremony | n/a: the port stores the plate parameters as fields, so it amends those directly instead of round-tripping a FitsChan; the round trip's one numeric effect, the plate center passing through its sexagesimal cards, is reproduced by `plate_centre_through_fits` (`tests/test_dss_merge_oracle.rs`) |
 | 11 | Update each changed keyword in that copy | dssmap.c:1085-1115 (fn MapMerge) | dssmap.rs:652-658 (fn try_merge) | architecture | ported |
 | 12 | If every keyword updated, build the new DssMap from the amended cards | dssmap.c:1116-1120 (fn MapMerge) | dssmap.rs:652-660 (fn try_merge) | architecture | ported |
-| 13 | Replace the DssMap in the list with the new one, leaving the invert flag alone | dssmap.c:1121-1125 (fn MapMerge) | mappings/simplify.rs:1844-1849 (fn default_map_merge) | architecture | ported |
-| 14 | Annul the WinMap and shuffle the remaining Mappings down, clearing the vacated slot | dssmap.c:1126-1137 (fn MapMerge) | mappings/simplify.rs:1849 (fn default_map_merge) | architecture | ported |
-| 15 | Decrement the Mapping count and return the index of the first modified element | dssmap.c:1138-1144 (fn MapMerge) | mappings/simplify.rs:1850-1851 (fn default_map_merge) | architecture | ported |
+| 13 | Replace the DssMap in the list with the new one, leaving the invert flag alone | dssmap.c:1121-1125 (fn MapMerge) | mappings/simplify.rs:1843-1848 (fn default_map_merge) | architecture | ported |
+| 14 | Annul the WinMap and shuffle the remaining Mappings down, clearing the vacated slot | dssmap.c:1126-1137 (fn MapMerge) | mappings/simplify.rs:1848 (fn default_map_merge) | architecture | ported |
+| 15 | Decrement the Mapping count and return the index of the first modified element | dssmap.c:1138-1144 (fn MapMerge) | mappings/simplify.rs:1849-1850 (fn default_map_merge) | architecture | ported |
 | 16 | Annul the amended FitsChan | dssmap.c:1145-1149 (fn MapMerge) | -- | ceremony | n/a: no FitsChan is created |
 | 17 | Free the scale and shift arrays | dssmap.c:1150-1153 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 18 | Re-instate the WinMap's original Invert attribute | dssmap.c:1154-1161 (fn MapMerge) | -- | ceremony | n/a: the WinMap entry is read without being mutated |

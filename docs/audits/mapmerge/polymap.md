@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/polymap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin b8c42f7b
+Citations: verified against pin 9b6bbab0
 Extension points: classified
 
 Uncited C steps:
@@ -53,7 +53,7 @@ input normalization as an argument. What differs is only which of them
 | 21 | Use astEqual to check the coefficients and the rest are equal | polymap.c:4150-4152 (fn MapMerge) | polymap.rs:2032-2034 (fn try_merge), polymap.rs:2042-2078 (fn equal) | architecture | ported |
 | 22 | Re-instate the neighbor's Invert flag | polymap.c:4154-4155 (fn MapMerge) | -- | ceremony | n/a: the two PolyMaps are compared as copies, so the list entries are never mutated and nothing is restored |
 | 23 | Move on if the neighbor differs | polymap.c:4157-4159 (fn MapMerge) | polymap.rs:2032-2034 (fn try_merge) | architecture | ported |
-| 24 | Otherwise replace both with UnitMaps and leave the loop | polymap.c:4161-4183 (fn MapMerge) | polymap.rs:2038-2039 (fn try_merge), mappings/simplify.rs:1844-1851 (fn default_map_merge) | architecture | ported |
+| 24 | Otherwise replace both with UnitMaps and leave the loop | polymap.c:4161-4183 (fn MapMerge) | polymap.rs:2038-2039 (fn try_merge), mappings/simplify.rs:1843-1850 (fn default_map_merge) | architecture | ported |
 | 25 | Re-instate the nominated PolyMap's Invert flag if it was not replaced | polymap.c:4186-4188 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 26 | Return the result | polymap.c:4191-4192 (fn MapMerge) | polymap.rs:1994 (fn map_merge) | ceremony | ported |
 | 27 | Setting or clearing IterInverse, NiterInverse or TolInverse clears the simplified record | polymap.c:7203 (fn astMAKE_CLEAR1), polymap.c:7209-7216 (fn astMAKE_SET1) | polymap.rs:375-376 (fn set_iter_inverse_as), polymap.rs:393 (fn clear_iter_inverse), polymap.rs:423-425 (fn set_niter_inverse), polymap.rs:496-497 (fn set_tol_inverse_as) | ceremony | ported |

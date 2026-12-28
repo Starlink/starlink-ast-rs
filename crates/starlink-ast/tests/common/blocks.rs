@@ -1,8 +1,8 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! What `testpolymapblock.c`, `testchebymapblock.c` and
-//! `testmatrixmapblock.c` in `ast_tester/` share: a Mapping must give the
+//! What `testpolymapblock.c`, `testchebymapblock.c`, `testmatrixmapblock.c`
+//! and `testsphmapblock.c` in `ast_tester/` share: a Mapping must give the
 //! same results however many points it transforms at once.
 //!
 //! Divergences from the C tests:

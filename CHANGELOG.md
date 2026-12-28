@@ -169,6 +169,13 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Changed
 
+- `starlink-ast`: the sines, cosines and arctangents of SphMap, WcsMap and SlaMap's FK4 conversions use fused multiply-adds on a processor that has them, as the C library's SphMap does since its pull request 142.
+  Results may differ from earlier releases by a few ULP, and between processors with and without the instruction.
+  On both, SphMap now gives the C library's results bit for bit, for a vector whose components are below 1e153.
+- `starlink-ast`: SphMap transforms large point sets faster, by about 1.3 times forward and 1.5 inverse on Apple silicon.
+- `starlink-ast`: on x86-64, SphMap, WcsMap and SlaMap's FK4 conversions have a build of their loops for AVX-512, used when the CPU has it, with the results of the build for AVX2 and FMA.
+  On large point sets it is about 1.8 times faster than that build for SphMap forward and 2 inverse, 1.6 and 1.8 for the FK4 conversions, and up to 1.2 for a projection.
+- `starlink-ast`: SphMap takes a coordinate that is exactly zero, infinite or very large by itself, as the C library does, so it does not change how the other coordinate of its point is found.
 - `starlink-ast`: `SplineMap::inv_niter` and `set_inv_niter` use an `i32`, as the C library does: a count of zero or less makes no iterations, and a Native dump's negative `NiterInv` is kept rather than read as 0.
 - `starlink-ast`: `WcsMap::set_pv`, `get_pv` and `clear_pv` given an axis or parameter index the WcsMap does not have fail with the C library's messages.
 - `starlink-ast`: `PcdMap::set_pcd_cen` given an axis other than 1 or 2 fails with the C library's message, as `test_pcd_cen` and `clear_pcd_cen` already did.
@@ -215,7 +222,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: a `PolyMap` created without forward coefficients has no iterative inverse: `iter_inverse` defaults to false for it, so one with no coefficients at all has no inverse transformation, and `set_iter_inverse(true)`, or a Native dump with `IterInv = 1`, fails with `ErrorCode::Attin`. Its error messages are now the C library's.
 - `starlink-ast`: a FITS header with a CDELT of zero now gives that axis a pixel size of a millionth of its CRVAL, or 1.0 if CRVAL is zero or absent, as the C library now does; it was 1.0 whatever CRVAL was.
 - `starlink-ast`: a DssMap gives bad values for a sky position 90 degrees or more from its plate centre, and for a position its plate solution cannot evaluate, as the C library now does; the first had been given the pixel position of the point on the opposite side of the sky.
-- `starlink-ast`: the minimum supported Rust version is now 1.87, which `nalgebra` 0.34 requires; the 1.85 declared before was not enough to build `starlink-ast` with it.
+- `starlink-ast`: the minimum supported Rust version is now 1.89, the first that can build functions for AVX-512; the 1.85 declared before was not enough to build `starlink-ast`, which needed 1.88.
 - `starlink-ast`: `AnyObject` is `#[non_exhaustive]`, so the classes still to be added to it will not each be a breaking change; a `match` on it needs a wildcard arm.
 - `starlink-ast`: building no longer needs a C compiler: PAL and ERFA are now Rust, bit for bit the results of the C they replace.
 - `starlink-ast`: WcsMap projections give upstream wcslib 8.10's results where the wcslib code AST carries had differed: QSC within 0.008 degrees of face 4's centre, HPX with H and K other than 4 and 3, at the poles, on facet edges and at native longitude +180, ZPN with a degree-2 polynomial on the far side (now bad), PCO near the equator, COP at the poles, and MER near the pole.
@@ -254,6 +261,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
+- `starlink-ast`: a units string that cannot be parsed, such as `()` or `m*()`, is an error with code `ErrorCode::Badun` wherever units are converted, as in the C library since its pull request 140; it was taken for units with no conversion.
+  Writing a FITS header still accepts one, as the C library does.
 - `starlink-ast`: a `FitsChan` read of a header whose longitude axis has a non-zero `PVi_0`, which gives the CRVAL values to the point with native coordinates `PVi_1` and `PVi_2`, puts that point at CRPIX, as the C library does; the shift of origin was left out, so every position was wrong, by 50 degrees for an SFL projection with a native latitude of 50.
 - `starlink-ast`: a `FitsChan` read uses `PVi_3` and `PVi_4` of the longitude axis in preference to `LONPOLE` and `LATPOLE`, as the C library does; it ignored them, so a header giving the pole only in those parameters had wrong positions, and one whose pole does not exist was read where the C library refuses it with `ErrorCode::Bdfts`.
 - `starlink-ast`: a `FitsChan` write as FITS-WCS works out CRPIX, CDELT and the PC matrix from the pole it writes, not the one in the WcsMap's own projection parameters, and simplifies a Mapping before it looks for the axes that feed each output, as the C library does; the values written for a quad-cube CSC projection differed from the C library's, and a FrameSet with a TPN projection that has no inverse was not written.

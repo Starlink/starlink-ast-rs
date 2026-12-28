@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/mathmap.c
 Rust: crates/starlink-ast/src/mappings/mathmap/mod.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin b8c42f7b
+Citations: verified against pin 9b6bbab0
 Extension points: classified
 
 Uncited C steps:
@@ -15,7 +15,7 @@ each other and both permit the cancellation, replacing the pair with a UnitMap.
 There is no replace-with-simpler step and no lower-neighbor case.
 
 `MathMap::map_merge` (`mathmap/mod.rs:784-795 (fn map_merge)`) calls `default_map_merge`
-(`mappings/simplify.rs:1759-1852 (fn default_map_merge)`), whose neighbor attempt reaches
+(`mappings/simplify.rs:1759-1851 (fn default_map_merge)`), whose neighbor attempt reaches
 `MathMap::try_merge` (`mathmap/mod.rs:826-899 (fn try_merge)`).
 
 The last row is not part of `MapMerge` but of the rule that governs it: an
@@ -38,10 +38,10 @@ simplified record.
 | 12 | Repeat that comparison for the inverse of the first against the forward of the second | mathmap.c:4262-4277 (fn MapMerge) | mathmap/mod.rs:879-895 (fn try_merge) | architecture | ported |
 | 13 | If the two can be merged, create a UnitMap as the replacement | mathmap.c:4279-4282 (fn MapMerge) | mathmap/mod.rs:897-898 (fn try_merge) | architecture | ported |
 | 14 | Annul the pointers to the two original MathMaps | mathmap.c:4284-4287 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 15 | Store the UnitMap in place of the first of the pair, with a cleared invert flag | mathmap.c:4289-4292 (fn MapMerge) | mappings/simplify.rs:1844-1849 (fn default_map_merge) | architecture | ported |
-| 16 | Shuffle the following Mappings and invert flags down to close the gap | mathmap.c:4294-4299 (fn MapMerge) | mappings/simplify.rs:1849 (fn default_map_merge) | architecture | ported |
+| 15 | Store the UnitMap in place of the first of the pair, with a cleared invert flag | mathmap.c:4289-4292 (fn MapMerge) | mappings/simplify.rs:1843-1848 (fn default_map_merge) | architecture | ported |
+| 16 | Shuffle the following Mappings and invert flags down to close the gap | mathmap.c:4294-4299 (fn MapMerge) | mappings/simplify.rs:1848 (fn default_map_merge) | architecture | ported |
 | 17 | Clear the final entry in each array | mathmap.c:4301-4303 (fn MapMerge) | -- | ceremony | n/a: the Rust list is a `Vec`, so removing the second of the pair shortens it; there is no vacated slot to clear |
-| 18 | Decrement the Mapping count and return the index of the first modified element | mathmap.c:4305-4308 (fn MapMerge) | mappings/simplify.rs:1849-1850 (fn default_map_merge) | architecture | ported |
+| 18 | Decrement the Mapping count and return the index of the first modified element | mathmap.c:4305-4308 (fn MapMerge) | mappings/simplify.rs:1848-1849 (fn default_map_merge) | architecture | ported |
 | 19 | Clear the returned value if an error occurred | mathmap.c:4312-4313 (fn MapMerge) | -- | ceremony | n/a: an error is an `Err`, not a value that has to be scrubbed on the way out |
 | 20 | Return the result | mathmap.c:4315-4316 (fn MapMerge) | mathmap/mod.rs:794 (fn map_merge) | ceremony | ported |
 | 21 | Setting or clearing Seed, SimpFI or SimpIF clears the simplified record | mathmap.c:5798-5811 (fn astMAKE_CLEAR1), mathmap.c:5883-5890 (fn astMAKE_CLEAR1), mathmap.c:5958-5965 (fn astMAKE_CLEAR1) | mathmap/mod.rs:459-469 (fn set_simp_fi), mathmap/mod.rs:493-529 (fn set_simp_if), mathmap/mod.rs:555-570 (fn set_seed), mathmap/mod.rs:582-586 (fn clear_seed) | ceremony | ported |

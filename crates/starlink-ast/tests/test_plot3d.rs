@@ -316,38 +316,30 @@ fn inner_differences(plot: &Plot, want: &construct::Inner) -> Vec<String> {
     out
 }
 
-/// Construction cases whose current Frame is reached through SphMap, the
-/// cube's sky axes, so that their transformed points carry the last-bit
-/// drift of the port's trigonometric kernels against C's libm, magnified by
-/// the pixel scale on the way back to graphics coordinates; they are
-/// compared within [`MEASURED_BOUND`]. A licensed case whose points
+/// Construction cases whose inverse transformation differs from C's by
+/// rounding in the cube's sky projection, which WcsMap computes on vectorized
+/// sines and cosines within 1 ULP of the exact value, where C calls libm;
+/// they are compared within [`MEASURED_BOUND`]. A licensed case whose points
 /// match C exactly fails, so the list cannot go stale.
-const SPHMAP_DRIFT_LICENSED: &[&str] = &["cube", "cube_perm"];
+const WCSMAP_DRIFT_LICENSED: &[&str] = &["cube", "cube_perm"];
 
 /// Changes of the cube whose points drift likewise, `(id, op)`; the cube's
 /// other changes match C exactly and are compared exactly.
-const SPHMAP_DRIFT_LICENSED_CHANGES: &[(&str, &str)] = &[
+const WCSMAP_DRIFT_LICENSED_CHANGES: &[(&str, &str)] = &[
     ("cube", "set_current:3"),
     ("cube", "clear_current"),
     ("cube", "add_galactic"),
     ("cube", "add_frameset"),
     ("cube", "remap_zoom:2"),
     ("cube", "remap_zoom:2;remap_zoom:2"),
-    ("cube", "remove_frame:1"),
     ("cube", "add_perm"),
     ("cube", "add_perm;set_current:3;find_frame:PERM"),
     ("cube", "set_unit:3:GHz"),
 ];
 
 /// The most a licensed point moved from C on the capture platform
-/// (2026-11-30): 1 ULP on most coordinates, and 4.2e-15 and 1.13e-14 on
-/// the second and third graphics coordinates of the permuted cube's fifth
-/// point, the inverse of sky coordinates whose own rounding the pixel scale
-/// magnifies.
-const MEASURED_BOUND: crate::common::DriftTol = crate::common::DriftTol {
-    ulps: 1,
-    atol: 2.0e-14,
-};
+/// (2026-12-27).
+const MEASURED_BOUND: crate::common::DriftTol = crate::common::DriftTol { ulps: 2, atol: 0.0 };
 
 /// How the Plot3D differs from the state the probe recorded: its Frames,
 /// graphics box and pixel Frame, its three Plots, and points transformed
@@ -392,7 +384,7 @@ fn state_differences(p3d: &Plot3D, case: &construct::Construct, licensed: bool) 
     }
     let eq = |got: &[f64], want: &[f64]| {
         if licensed {
-            crate::common::sphmap_drift_values_eq(got, want, MEASURED_BOUND)
+            crate::common::drift_values_eq(got, want, MEASURED_BOUND)
         } else {
             crate::common::c_values_eq(got, want)
         }
@@ -425,7 +417,7 @@ fn state_differences(p3d: &Plot3D, case: &construct::Construct, licensed: bool) 
     }
     if licensed && crate::common::matches_c_bits(&got_all, &want_all) {
         failures.push(
-            "points match C exactly; remove the case from the SphMap drift licence".to_string(),
+            "points match C exactly; remove the case from the WcsMap drift licence".to_string(),
         );
     }
     failures
@@ -442,7 +434,7 @@ fn plot3d_construction_matches_the_c_library() {
                 continue;
             }
         };
-        for d in state_differences(&p3d, case, SPHMAP_DRIFT_LICENSED.contains(&case.id)) {
+        for d in state_differences(&p3d, case, WCSMAP_DRIFT_LICENSED.contains(&case.id)) {
             failures.push(format!("case {n} ({}) {d}", case.id));
         }
     }
@@ -571,7 +563,7 @@ fn plot3d_frameset_changes_match_the_c_library() {
             failures.push(format!("change {n} ({} {}): {e}", case.id, case.op));
             continue;
         }
-        let licensed = SPHMAP_DRIFT_LICENSED_CHANGES.contains(&(case.id, case.op));
+        let licensed = WCSMAP_DRIFT_LICENSED_CHANGES.contains(&(case.id, case.op));
         for d in state_differences(&p3d, &case.state, licensed) {
             failures.push(format!("change {n} ({} {}) {d}", case.id, case.op));
         }

@@ -172,14 +172,14 @@ fn read_gregorian(value: &str) -> Result<f64, String> {
         // Day plus hours:minutes(:seconds). Try with a trailing seconds field
         // first: " %2d%*1[ ] %2d %1[:/-] %2d %1[:/-]%n".
         let mut matched = false;
-        if let Some((iday, h, s3, m, s4, nc)) = scan_day_hms_head(rest) {
-            if s3 == s4 {
-                day = iday as f64;
-                hour = h;
-                minute = m;
-                matched = true;
-                pos = nc; // offset within `rest` past "day hh:mm:"
-            }
+        if let Some((iday, h, s3, m, s4, nc)) = scan_day_hms_head(rest)
+            && s3 == s4
+        {
+            day = iday as f64;
+            hour = h;
+            minute = m;
+            matched = true;
+            pos = nc; // offset within `rest` past "day hh:mm:"
         }
 
         if matched {
@@ -259,29 +259,29 @@ fn read_gregorian(value: &str) -> Result<f64, String> {
 fn scan_year_month(b: &[u8]) -> Option<(i32, Option<String>, i32, usize)> {
     // " %d %1[:/-] %2d %1[:/-]%n" — numeric month, ":/-" separators
     // (whitespace permitted around both separators).
-    if let Some((y, s1, mon, s2, nc)) = scan_ym_numeric(b, b":/-", true) {
-        if s1 == s2 {
-            return Some((y, None, mon, nc));
-        }
+    if let Some((y, s1, mon, s2, nc)) = scan_ym_numeric(b, b":/-", true)
+        && s1 == s2
+    {
+        return Some((y, None, mon, nc));
     }
     // " %d%1[ ] %2d%1[ ]%n" — numeric month, the separator IS a single space
     // (matched immediately, with no extra whitespace skipped before it).
-    if let Some((y, s1, mon, s2, nc)) = scan_ym_numeric(b, b" ", false) {
-        if s1 == s2 {
-            return Some((y, None, mon, nc));
-        }
+    if let Some((y, s1, mon, s2, nc)) = scan_ym_numeric(b, b" ", false)
+        && s1 == s2
+    {
+        return Some((y, None, mon, nc));
     }
     // " %d %1[:/-] %3[A-Za-z] %1[:/-]%n" — named month, ":/-" separators.
-    if let Some((y, s1, name, s2, nc)) = scan_ym_named(b, b":/-", true) {
-        if s1 == s2 {
-            return Some((y, Some(name), 0, nc));
-        }
+    if let Some((y, s1, name, s2, nc)) = scan_ym_named(b, b":/-", true)
+        && s1 == s2
+    {
+        return Some((y, Some(name), 0, nc));
     }
     // " %d%1[ ] %3[A-Za-z]%1[ ]%n" — named month, space separator.
-    if let Some((y, s1, name, s2, nc)) = scan_ym_named(b, b" ", false) {
-        if s1 == s2 {
-            return Some((y, Some(name), 0, nc));
-        }
+    if let Some((y, s1, name, s2, nc)) = scan_ym_named(b, b" ", false)
+        && s1 == s2
+    {
+        return Some((y, Some(name), 0, nc));
     }
     None
 }

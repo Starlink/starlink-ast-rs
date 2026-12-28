@@ -85,6 +85,7 @@ Until the vendored C is gone, the user has decided:
 - One-off callers are therefore not changed by vectorization.
 
 This is reassessed when the vendored-code removal is complete; one option is to adopt the same branchless kernels in C AST, after which the per-value entries could use them without moving away from the oracle.
+(2026-12-27: C AST's SphMap adopted them in Starlink/ast PR 142, and the port's SphMap gives its bits; C's PAL, ERFA and wcslib still call libm, so the per-value entries stay as they are.)
 
 #### ULP bound: per elementary function (2026-10-27)
 
@@ -217,6 +218,7 @@ Gated by:
 - The timing comparison.
 
 Because the kernels are pure Rust and the port never contracts into FMA, their results are the same on every platform, unlike today's libm-dependent results.
+(Amended 2026-12-27: the kernels now use fused multiply-adds where the processor has them, as C AST's do since Starlink/ast PR 142, so there are two sets of results, one for processors with the instruction and one for those without; each is the same on every platform, and equal to C's bit for bit.)
 The keep-or-reject decision for each kernel is made once, from the timings, and applied on every platform.
 A kernel that cannot be made both faster than libm and within 1 ULP of the exact value stays scalar on libm; the user has said this is acceptable for `sin`/`cos` in particular.
 
@@ -337,7 +339,9 @@ Because those machines are shared, x86-64 comparisons use `compare --base`, whic
 No `target-cpu` is set.
 (Amended 2026-10-28: the first version also ruled out runtime CPU dispatch.
 The SphMap kernels ran at 0.79 of C's speed on the default SSE2 target, so their slice loops gained a copy built with AVX2 and FMA, chosen at run time when the CPU has them, and giving the same bits as the SSE2 build; `pal.rs`'s `dcc2s_slice` is the pattern.
-Later stages follow it wherever a kernel uses FMA for its residuals.)
+Later stages follow it wherever a kernel uses FMA for its residuals.
+Amended 2026-12-27: the AVX2 and FMA copy also uses fused multiply-adds, so its results differ from the SSE2 build's in the last bit; a call of any length takes the same copy.
+SphMap's, SlaMap's FK4 and WcsMap's loops also have a copy built for AVX-512, with the results of the AVX2 and FMA one.)
 There is no numeric pass threshold: success is the recorded gain on the six FrameSets and the class cases, with no slowdown at small N.
 
 ### ULP verification

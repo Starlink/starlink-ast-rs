@@ -762,68 +762,66 @@ fn simplify_regression() {
         // no card-level license and so gives up the whole dump, while this
         // harness can license the one value and keep comparing the rest.
         let licensed_per_card = NUMERIC_PLATFORM_DRIFT.iter().any(|(f, ..)| *f == name);
-        if compare != Compare::None || ignore_is_simp_line || licensed_per_card {
-            if let Some(simp_str) = mapping_to_native_string(simplified.as_ref()) {
-                let (got, want) = if ignore_is_simp_line {
-                    (
-                        common::strip_is_simp(&simp_str),
-                        common::strip_is_simp(&ref_text),
-                    )
-                } else {
-                    (simp_str.clone(), ref_text.clone())
-                };
-                let (got, want, residue_problems) = drop_licensed_residue(name, &got, &want);
-                other_failures.extend(residue_problems);
-                let (got, want, aliasing_problems) = drop_aliasing_lines(name, &got, &want);
-                other_failures.extend(aliasing_problems);
-                // A negative fixture's reference is its own input, which was
-                // never simplified and so carries no `IsSimp` at all, so the
-                // strip above would hide a result tagged wrongly at the top
-                // level. `astSimplify` stamps whatever it returns
-                // (mapping.c:24783), and the card is written when
-                // `astGetIsSimple` reports it (mapping.c:23781) — which a
-                // Frame, a FrameSet and a Region never do, because the getter
-                // is overridden on the Frame class to return zero
-                // (frame.c:5590). So the card is required exactly when the
-                // result is not Frame-kind, and forbidden when it is.
-                if ignore_is_simp_line {
-                    let card = has_top_level_is_simp(&simp_str);
-                    let frame_kind = result_is_frame_kind(simplified.as_ref());
-                    if card && frame_kind {
-                        other_failures.push(format!(
-                            "{name}: IsSimp card on a Frame-kind result (frame.c:5590)"
-                        ));
-                    } else if !card && !frame_kind {
-                        other_failures.push(format!("{name}: simplify() produced no IsSimp card"));
-                    }
+        if (compare != Compare::None || ignore_is_simp_line || licensed_per_card)
+            && let Some(simp_str) = mapping_to_native_string(simplified.as_ref())
+        {
+            let (got, want) = if ignore_is_simp_line {
+                (
+                    common::strip_is_simp(&simp_str),
+                    common::strip_is_simp(&ref_text),
+                )
+            } else {
+                (simp_str.clone(), ref_text.clone())
+            };
+            let (got, want, residue_problems) = drop_licensed_residue(name, &got, &want);
+            other_failures.extend(residue_problems);
+            let (got, want, aliasing_problems) = drop_aliasing_lines(name, &got, &want);
+            other_failures.extend(aliasing_problems);
+            // A negative fixture's reference is its own input, which was
+            // never simplified and so carries no `IsSimp` at all, so the
+            // strip above would hide a result tagged wrongly at the top
+            // level. `astSimplify` stamps whatever it returns
+            // (mapping.c:24783), and the card is written when
+            // `astGetIsSimple` reports it (mapping.c:23781) — which a
+            // Frame, a FrameSet and a Region never do, because the getter
+            // is overridden on the Frame class to return zero
+            // (frame.c:5590). So the card is required exactly when the
+            // result is not Frame-kind, and forbidden when it is.
+            if ignore_is_simp_line {
+                let card = has_top_level_is_simp(&simp_str);
+                let frame_kind = result_is_frame_kind(simplified.as_ref());
+                if card && frame_kind {
+                    other_failures.push(format!(
+                        "{name}: IsSimp card on a Frame-kind result (frame.c:5590)"
+                    ));
+                } else if !card && !frame_kind {
+                    other_failures.push(format!("{name}: simplify() produced no IsSimp card"));
                 }
-                let matched = match compare {
-                    Compare::AstEqual => common::native_strings_astequal(&got, &want),
-                    Compare::Ulp | Compare::None => {
-                        common::native_strings_equivalent(&got, &want, 4)
-                    }
-                };
-                if !matched {
-                    serial_failures.push(name.to_string());
-                    // Diagnostic only: `SIMPLIFY_DIFF=1` prints the first few
-                    // differing lines per failing case. Off by default so the
-                    // failure list stays readable; it never changes the verdict.
-                    if std::env::var("SIMPLIFY_DIFF").is_ok_and(|v| !v.is_empty()) {
-                        let (g, w): (Vec<&str>, Vec<&str>) =
-                            (got.lines().collect(), want.lines().collect());
-                        eprintln!("=== {name} ===");
-                        let mut shown = 0;
-                        for i in 0..g.len().max(w.len()) {
-                            let a = g.get(i).copied().unwrap_or("<eof>").trim();
-                            let b = w.get(i).copied().unwrap_or("<eof>").trim();
-                            if a != b {
-                                eprintln!("  line {}: got  {a:?}", i + 1);
-                                eprintln!("           want {b:?}");
-                                shown += 1;
-                                if shown >= 4 {
-                                    eprintln!("  ...");
-                                    break;
-                                }
+            }
+            let matched = match compare {
+                Compare::AstEqual => common::native_strings_astequal(&got, &want),
+                Compare::Ulp | Compare::None => common::native_strings_equivalent(&got, &want, 4),
+            };
+            if !matched {
+                serial_failures.push(name.to_string());
+                // Diagnostic only: `SIMPLIFY_DIFF=1` prints the first few
+                // differing lines per failing case. Off by default so the
+                // failure list stays readable; it never changes the verdict.
+                if std::env::var("SIMPLIFY_DIFF").is_ok_and(|v| !v.is_empty()) {
+                    let (g, w): (Vec<&str>, Vec<&str>) =
+                        (got.lines().collect(), want.lines().collect());
+                    eprintln!("=== {name} ===");
+                    let mut shown = 0;
+                    for i in 0..g.len().max(w.len()) {
+                        let a = g.get(i).copied().unwrap_or("<eof>").trim();
+                        let b = w.get(i).copied().unwrap_or("<eof>").trim();
+                        if a != b {
+                            eprintln!("  line {}: got  {a:?}", i + 1);
+                            eprintln!("           want {b:?}");
+                            shown += 1;
+                            if shown >= 4 {
+                                eprintln!("  ...");
+                                break;
                             }
                         }
                     }

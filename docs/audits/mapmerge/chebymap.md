@@ -3,7 +3,7 @@
 C source: reference/starlink-ast/src/polymap.c
 Rust: crates/starlink-ast/src/mappings/chebymap.rs
 Audited: 2026-08-24 against pin d0346c0d
-Citations: verified against pin b8c42f7b
+Citations: verified against pin 9b6bbab0
 Extension points: classified
 
 Uncited C steps:
@@ -60,7 +60,7 @@ normalization into the matrix and the offsets, and the port follows.
 | 21 | Use astEqual to check the coefficients and the rest are equal | polymap.c:4150-4152 (fn MapMerge) | chebymap.rs:2095-2097 (fn try_merge), chebymap.rs:2166-2197 (fn equal) | architecture | ported |
 | 22 | Re-instate the neighbor's Invert flag | polymap.c:4154-4155 (fn MapMerge) | -- | ceremony | n/a: the two ChebyMaps are compared as copies, so the list entries are never mutated and nothing is restored |
 | 23 | Move on if the neighbor differs | polymap.c:4157-4159 (fn MapMerge) | chebymap.rs:2095-2097 (fn try_merge) | architecture | ported |
-| 24 | Replace both entries with UnitMaps and leave the loop | polymap.c:4161-4183 (fn MapMerge) | chebymap.rs:2100-2101 (fn try_merge), mappings/simplify.rs:1844-1851 (fn default_map_merge) | architecture | ported |
+| 24 | Replace both entries with UnitMaps and leave the loop | polymap.c:4161-4183 (fn MapMerge) | chebymap.rs:2100-2101 (fn try_merge), mappings/simplify.rs:1843-1850 (fn default_map_merge) | architecture | ported |
 | 25 | Re-instate the nominated PolyMap's Invert flag if it was not replaced | polymap.c:4186-4188 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 26 | Return the result | polymap.c:4191-4192 (fn MapMerge) | chebymap.rs:2158 (fn map_merge) | ceremony | ported |
 

@@ -13,11 +13,15 @@
 // Algorithm and constants from fdlibm's e_rem_pio2.c, k_sin.c and k_cos.c via
 // musl src/math/__rem_pio2.c, __sin.c and __cos.c: the three-part reduction
 // by pi/2 done in full for every argument, and the quadrant chosen by selects
-// on a floating-point quadrant number rather than an integer.
+// on a floating-point quadrant number rather than an integer. The constants
+// PIO2_2F and PIO2_3F, for the reduction with fused multiply-adds, are those
+// of AST's src/vmath.c.
 
 // The constants are fdlibm's, written as fdlibm writes them so they can be
 // checked against it digit for digit.
 #![allow(clippy::excessive_precision, clippy::approx_constant)]
+
+use super::ma;
 
 /// 1.5 * 2^52: adding and subtracting it rounds to the nearest integer.
 const TOINT: f64 = 1.5 / f64::EPSILON;
@@ -27,6 +31,9 @@ const PIO2_1: f64 = 1.57079632673412561417e+00;
 const PIO2_2: f64 = 6.07710050630396597660e-11;
 const PIO2_3: f64 = 2.02226624871116645580e-21;
 const PIO2_3T: f64 = 8.47842766036889956997e-32;
+/// What remains of pi/2 after [`PIO2_1`], in two parts of 53 bits.
+const PIO2_2F: f64 = 6.077100506506192e-11;
+const PIO2_3F: f64 = 3.5215598651832e-27;
 
 const S1: f64 = -1.66666666666666324348e-01;
 const S2: f64 = 8.33333333332248946124e-03;
@@ -57,29 +64,39 @@ fn two_sum(a: f64, b: f64) -> (f64, f64) {
 
 /// sin(x + y) for |x + y| <= pi/4, y the low part of the reduced argument.
 #[inline(always)]
-fn k_sin(x: f64, y: f64) -> f64 {
+fn k_sin<const FMA: bool>(x: f64, y: f64) -> f64 {
     let z = x * x;
     let w = z * z;
-    let r = S2 + z * (S3 + z * S4) + z * w * (S5 + z * S6);
+    let ra = ma::<FMA>(z, S4, S3);
+    let rb = ma::<FMA>(z, S6, S5);
+    let r = if FMA {
+        z.mul_add(w.mul_add(rb, ra), S2)
+    } else {
+        S2 + z * ra + z * w * rb
+    };
     let v = z * x;
-    x - ((z * (0.5 * y - v * r) - y) - v * S1)
+    let t = ma::<FMA>(z, ma::<FMA>(-v, r, 0.5 * y), -y);
+    x - ma::<FMA>(-v, S1, t)
 }
 
 /// cos(x + y) for |x + y| <= pi/4.
 #[inline(always)]
-fn k_cos(x: f64, y: f64) -> f64 {
+fn k_cos<const FMA: bool>(x: f64, y: f64) -> f64 {
     let z = x * x;
     let w = z * z;
-    let r = z * (C1 + z * (C2 + z * C3)) + w * w * (C4 + z * (C5 + z * C6));
+    let ra = ma::<FMA>(z, ma::<FMA>(z, C3, C2), C1);
+    let rb = ma::<FMA>(z, ma::<FMA>(z, C6, C5), C4);
+    let r = ma::<FMA>(z, ra, w * w * rb);
     let hz = 0.5 * z;
-    let w = 1.0 - hz;
-    w + (((1.0 - w) - hz) + (z * r - x * y))
+    let u = 1.0 - hz;
+    u + (((1.0 - u) - hz) + ma::<FMA>(z, r, -(x * y)))
 }
 
 /// (sin x, cos x) for non-zero |x| <= 1e6 (see [`sin_cos_covers`]); any
-/// other input gives an unspecified value.
+/// other input gives an unspecified value. `FMA` is as the [module](super)
+/// describes; the result can differ in the last bit.
 #[inline(always)]
-pub(crate) fn sin_cos(x: f64) -> (f64, f64) {
+pub(crate) fn sin_cos<const FMA: bool>(x: f64) -> (f64, f64) {
     // The nearest multiple of pi/2, and x reduced by it in three parts.
     // fdlibm takes the second and third rounds only when the first cancels
     // heavily, and its third round relies on the second subtraction then
@@ -87,31 +104,44 @@ pub(crate) fn sin_cos(x: f64) -> (f64, f64) {
     // rounding error is carried by an exact two-sum instead, which holds
     // whether or not the subtraction cancels. Each product of the quadrant
     // number and a 33-bit part of pi/2 is exact, and so is x minus the first.
-    let fnum = x * INVPIO2 + TOINT - TOINT;
-    let r1 = x - fnum * PIO2_1;
-    let (r2, e2) = two_sum(r1, -(fnum * PIO2_2));
-    let (r3, e3) = two_sum(r2, -(fnum * PIO2_3));
-    let c = (e2 + e3) - fnum * PIO2_3T;
-    let y0 = r3 + c;
-    let y1 = (r3 - y0) + c;
-    let (s, c) = (k_sin(y0, y1), k_cos(y0, y1));
-    // The quadrant, fnum mod 4, as a float so the selects vectorize.
-    let q = fnum - 4.0 * (fnum * 0.25).floor();
+    //
+    // With a fused multiply-add the second part need not be short, as the
+    // rounding error of its product can be found, so two parts are enough.
+    let fnum = ma::<FMA>(x, INVPIO2, TOINT) - TOINT;
+    let r1 = ma::<FMA>(-fnum, PIO2_1, x);
+    let (r, e) = if FMA {
+        let w = fnum * PIO2_2F;
+        let ew = fnum.mul_add(PIO2_2F, -w);
+        let (r2, e2) = two_sum(r1, -w);
+        (r2, (-fnum).mul_add(PIO2_3F, e2 - ew))
+    } else {
+        let (r2, e2) = two_sum(r1, -(fnum * PIO2_2));
+        let (r3, e3) = two_sum(r2, -(fnum * PIO2_3));
+        (r3, (e2 + e3) - fnum * PIO2_3T)
+    };
+    let y0 = r + e;
+    let y1 = (r - y0) + e;
+    let (s, c) = (k_sin::<FMA>(y0, y1), k_cos::<FMA>(y0, y1));
+    // The quadrant, fnum mod 4, as a float so the selects vectorize. Rounding
+    // to the nearest multiple of 4 leaves it from -2 to 2, where -1 is the
+    // same quadrant as 3 and -2 the same as 2.
+    let q = fnum - 4.0 * ((fnum * 0.25 + TOINT) - TOINT);
+    let aq = q.abs();
     let sin = if q == 0.0 {
         s
+    } else if aq == 2.0 {
+        -s
     } else if q == 1.0 {
         c
-    } else if q == 2.0 {
-        -s
     } else {
         -c
     };
     let cos = if q == 0.0 {
         c
+    } else if aq == 2.0 {
+        -c
     } else if q == 1.0 {
         -s
-    } else if q == 2.0 {
-        -c
     } else {
         s
     };
@@ -132,7 +162,7 @@ mod tests {
     use crate::test_inputs::{angle_pairs, sin_cos_reference, specials, ulps};
 
     /// [`sin_cos`] is within 1 ULP of the exact sine and cosine, rounded,
-    /// on every platform. It is compared with a reference computed in
+    /// with and without fused multiply-adds. It is compared with a reference computed in
     /// double-double arithmetic rather than with libm, which can itself be
     /// further from the exact values: macOS's on x86-64 is 2.65 ULP from
     /// the sine at -6.452961993231616e5.
@@ -151,14 +181,15 @@ mod tests {
         }
         let mut differ = 0;
         for x in xs.into_iter().filter(|&x| sin_cos_covers(x)) {
-            let (s, c) = sin_cos(x);
             let (es, ec) = sin_cos_reference(x);
-            let (ds, dc) = (ulps(s, es), ulps(c, ec));
-            assert!(
-                ds <= 1 && dc <= 1,
-                "sin_cos({x:e}) = ({s:e}, {c:e}), exact ({es:e}, {ec:e})"
-            );
-            differ += usize::from(ds + dc > 0);
+            for (s, c) in [sin_cos::<true>(x), sin_cos::<false>(x)] {
+                let (ds, dc) = (ulps(s, es), ulps(c, ec));
+                assert!(
+                    ds <= 1 && dc <= 1,
+                    "sin_cos({x:e}) = ({s:e}, {c:e}), exact ({es:e}, {ec:e})"
+                );
+                differ += usize::from(ds + dc > 0);
+            }
         }
         // The kernel is not correctly rounded everywhere, so some differ.
         assert!(

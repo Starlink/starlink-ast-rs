@@ -924,11 +924,11 @@ impl Frame for FluxFrame {
         let system = self.system()?;
         self.used_units[system.index()] = None;
         // The Frame class's ClearUnit (frame.c:2527).
-        if let Some(old) = self.axis.unit.take() {
-            if self.get_active_unit() {
-                let new = Frame::unit(self, axis)?;
-                super::frame_attrs::new_unit(&mut self.axis, &old, &new)?;
-            }
+        if let Some(old) = self.axis.unit.take()
+            && self.get_active_unit()
+        {
+            let new = Frame::unit(self, axis)?;
+            super::frame_attrs::new_unit(&mut self.axis, &old, &new)?;
         }
         Ok(())
     }
@@ -1166,10 +1166,10 @@ fn fluxframe_overlay(
 
     super::overlay::frame_overlay(template_flux, template_axes, result)?;
 
-    if let Some(result_flux) = result.as_any_mut().downcast_mut::<FluxFrame>() {
-        if let Some(v) = template_flux.spec_val {
-            result_flux.set_spec_val(v);
-        }
+    if let Some(result_flux) = result.as_any_mut().downcast_mut::<FluxFrame>()
+        && let Some(v) = template_flux.spec_val
+    {
+        result_flux.set_spec_val(v);
     }
     Ok(())
 }

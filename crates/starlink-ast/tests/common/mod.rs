@@ -204,6 +204,18 @@ pub fn on_capture_platform() -> bool {
     cfg!(target_os = "macos") && std::env::var_os("AST_ORACLE_TOLERANT").is_none()
 }
 
+/// Whether this processor runs the vectorized sines, cosines and arctangents
+/// with fused multiply-adds, as the C library does on the platform the C
+/// values were captured on: every aarch64 one, and an x86-64 one with AVX2
+/// and FMA.
+pub fn kernels_are_fused() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    let fused = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
+    #[cfg(not(target_arch = "x86_64"))]
+    let fused = cfg!(target_arch = "aarch64");
+    fused
+}
+
 /// Relative tolerance for a C value on any other platform, where libm rounds
 /// some last bits differently. The largest difference the Linux CI run of
 /// 2026-10-15 showed across 24 oracle tests was 3.6e-14 relative; 1e-13 keeps
@@ -342,26 +354,22 @@ pub fn matches_c_bits(got: &[f64], want: &[f64]) -> bool {
 /// matches, as it does for [`c_value_eq`]: `tol` is the drift measured on
 /// the capture platform, and another libm moves a value that drifts no less
 /// than it moves one that does not.
-pub fn sphmap_drift_eq(got: f64, want: f64, tol: DriftTol) -> bool {
+pub fn drift_eq(got: f64, want: f64, tol: DriftTol) -> bool {
     got == want
         || ulp_close(got, want, tol.ulps)
         || (got - want).abs() <= tol.atol
         || (!on_capture_platform() && within_libm_rounding(got, want))
 }
 
-/// [`sphmap_drift_eq`] element by element, with equal lengths.
-pub fn sphmap_drift_values_eq(got: &[f64], want: &[f64], tol: DriftTol) -> bool {
-    got.len() == want.len()
-        && got
-            .iter()
-            .zip(want)
-            .all(|(g, w)| sphmap_drift_eq(*g, *w, tol))
+/// [`drift_eq`] element by element, with equal lengths.
+pub fn drift_values_eq(got: &[f64], want: &[f64], tol: DriftTol) -> bool {
+    got.len() == want.len() && got.iter().zip(want).all(|(g, w)| drift_eq(*g, *w, tol))
 }
 
-/// [`c_text_eq`] for a case whose numbers go through SphMap: every numeric
-/// token by [`sphmap_drift_eq`], every other token exactly.
-pub fn sphmap_drift_text_eq(got: &str, want: &str, tol: DriftTol) -> bool {
-    got == want || text_numbers_match(got, want, |g, w| sphmap_drift_eq(g, w, tol))
+/// [`c_text_eq`] for a case whose numbers drift from C's: every numeric token
+/// by [`drift_eq`], every other token exactly.
+pub fn drift_text_eq(got: &str, want: &str, tol: DriftTol) -> bool {
+    got == want || text_numbers_match(got, want, |g, w| drift_eq(g, w, tol))
 }
 
 /// True for a KeyMap `MapSz` card line.
@@ -615,14 +623,15 @@ pub fn impl_method_names(text: &str, header: &str) -> std::collections::BTreeSet
     let mut names = std::collections::BTreeSet::new();
     for line in text[start..].lines() {
         let in_comment_line = line.trim_start().starts_with("//");
-        if depth == 1 && !in_comment_line {
-            if let Some(rest) = line.trim_start().strip_prefix("fn ") {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
-                names.insert(name);
-            }
+        if depth == 1
+            && !in_comment_line
+            && let Some(rest) = line.trim_start().strip_prefix("fn ")
+        {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            names.insert(name);
         }
         if !in_comment_line {
             depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
