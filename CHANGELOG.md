@@ -295,6 +295,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: a FITS header with a SIP distortion keeps its reference pixel when it is read and written again, as in the C library since its pull request 152; it moved by about 0.01 pixels, or by several if the distortion had constant terms, and every position with it.
   The new header has no constant or linear terms in its `A` and `B` polynomials, which the SIP convention does not allow: they go into the reference pixel and the CD matrix, and an inverse polynomial is changed to match.
   A distortion with no linear terms can be written, and the inverse polynomial is included whenever one can be fitted to within 0.01 pixels everywhere in the image.
+- `starlink-ast`: a `FitsChan` keeps the integer its SipOK or IgnoreBadAlt attribute is given in an attribute string or a dump, and gives it back there, as the C library does: `SipOK=5` became 1.
 - `starlink-ast`: `SpecMap::rate` is exact for the spectral axis, as in the C library since its pull request 152; it could be wrong by 4% for a radio or optical velocity of zero, and gave a value where the SpecMap itself gives `BAD_VALUE`.
 - `starlink-ast`: a Mapping that is a rotation or reflection between two SphMaps simplifies to a shift in longitude whenever their PolarLong values allow it, as in the C library since its pull request 152, and not only if the values do not differ by whole turns.
   So an image with an SFL projection centered on a celestial pole can be written to a FITS header.

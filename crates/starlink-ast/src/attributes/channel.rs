@@ -106,19 +106,19 @@ type IntSetter = fn(&mut FitsChan, i32);
 
 /// FitsChan's `SetAttrib`.
 pub(crate) fn fitschan_set(fc: &mut FitsChan, setting: &str) -> AstResult<()> {
-    let flags: [(&str, FlagSetter); 6] = [
+    let flags: [(&str, FlagSetter); 4] = [
         ("cdmatrix", FitsChan::set_cd_matrix),
         ("defb1950", FitsChan::set_def_b1950),
-        ("ignorebadalt", FitsChan::set_ignore_bad_alt),
         ("carlin", FitsChan::set_car_lin),
-        ("sipok", FitsChan::set_sip_ok),
         ("iwc", FitsChan::set_iwc),
     ];
-    let ints: [(&str, IntSetter); 6] = [
+    let ints: [(&str, IntSetter); 8] = [
         ("fitsdigits", FitsChan::set_fits_digits),
         ("fitsrounding", FitsChan::set_fits_rounding),
         ("tabok", FitsChan::set_tab_ok),
         ("forcetab", FitsChan::set_force_tab_value),
+        ("ignorebadalt", FitsChan::set_ignore_bad_alt_value),
+        ("sipok", FitsChan::set_sip_ok_value),
         ("polytan", FitsChan::set_poly_tan_value),
         ("sipreplace", |fc, v| fc.set_sip_replace(v.into())),
     ];
@@ -241,12 +241,12 @@ pub(crate) fn fitschan_get(fc: &mut FitsChan, name: &str) -> AstResult<String> {
         "defb1950" => flag(fc.def_b1950()?),
         "tabok" => fmt_int(fc.tab_ok()),
         "forcetab" => fmt_int(fc.force_tab_value()),
-        "ignorebadalt" => flag(fc.ignore_bad_alt()),
+        "ignorebadalt" => fmt_int(fc.ignore_bad_alt_value()),
         "carlin" => flag(fc.car_lin()),
         "sipreplace" => fmt_int(fc.sip_replace() as i32),
         "fitstol" => fmt_double(fc.fits_tol()),
         "polytan" => fmt_int(fc.poly_tan_value()),
-        "sipok" => flag(fc.sip_ok()),
+        "sipok" => fmt_int(fc.sip_ok_value()),
         "iwc" => flag(fc.iwc()),
         "clean" => flag(fc.clean()),
         "fitsaxisorder" => fc.fits_axis_order().to_string(),

@@ -586,7 +586,7 @@ pub struct FitsChan {
     /// The PolyTan attribute, `None` when unset.
     poly_tan: Option<i32>,
     /// The IgnoreBadAlt attribute, `None` when unset.
-    ignore_bad_alt: Option<bool>,
+    ignore_bad_alt: Option<i32>,
     /// The Warnings attribute, `None` when unset.
     warning_conditions: Option<String>,
     /// The AltAxes attribute, `None` when unset.
@@ -608,7 +608,7 @@ pub struct FitsChan {
     /// The Clean attribute, when set.
     clean: Option<bool>,
     /// The SipOK attribute, when set.
-    sip_ok: Option<bool>,
+    sip_ok: Option<i32>,
     /// The Object-class Ident attribute, when set.
     ident: Option<String>,
     /// The Object-class UseDefs attribute, when set: only through
@@ -2351,12 +2351,24 @@ impl FitsChan {
     /// Default: true.
     #[doc(alias = "SipOK")]
     pub fn sip_ok(&self) -> bool {
-        self.sip_ok.unwrap_or(true)
+        self.sip_ok_value() != 0
     }
 
     /// Set [SipOK](Self::sip_ok).
     pub fn set_sip_ok(&mut self, sip_ok: bool) {
-        self.sip_ok = Some(sip_ok);
+        self.set_sip_ok_value(i32::from(sip_ok));
+    }
+
+    /// The integer SipOK has in an attribute string and a dump, which is the
+    /// one it was given there.
+    // C: fitschan.c `GetSipOK` and `SetSipOK`, which keep any integer.
+    pub(crate) fn sip_ok_value(&self) -> i32 {
+        self.sip_ok.unwrap_or(1)
+    }
+
+    /// Set the integer [`sip_ok_value`](Self::sip_ok_value) gives.
+    pub(crate) fn set_sip_ok_value(&mut self, v: i32) {
+        self.sip_ok = Some(v);
     }
 
     /// Whether [SipOK](Self::sip_ok) is set.
@@ -2599,7 +2611,7 @@ impl FitsChan {
 
     /// Set [IgnoreBadAlt](Self::ignore_bad_alt).
     pub fn set_ignore_bad_alt(&mut self, v: bool) {
-        self.ignore_bad_alt = Some(v);
+        self.set_ignore_bad_alt_value(i32::from(v));
     }
 
     /// The IgnoreBadAlt attribute: whether a read leaves out an alternate
@@ -2615,7 +2627,21 @@ impl FitsChan {
     /// Default: false.
     #[doc(alias = "IgnoreBadAlt")]
     pub fn ignore_bad_alt(&self) -> bool {
-        self.ignore_bad_alt.unwrap_or(false)
+        self.ignore_bad_alt_value() != 0
+    }
+
+    /// The integer IgnoreBadAlt has in an attribute string and a dump, which
+    /// is the one it was given there.
+    // C: fitschan.c `GetIgnoreBadAlt` and `SetIgnoreBadAlt`, which keep any
+    // integer.
+    pub(crate) fn ignore_bad_alt_value(&self) -> i32 {
+        self.ignore_bad_alt.unwrap_or(0)
+    }
+
+    /// Set the integer [`ignore_bad_alt_value`](Self::ignore_bad_alt_value)
+    /// gives.
+    pub(crate) fn set_ignore_bad_alt_value(&mut self, v: i32) {
+        self.ignore_bad_alt = Some(v);
     }
 
     /// Whether [IgnoreBadAlt](Self::ignore_bad_alt) has been set.

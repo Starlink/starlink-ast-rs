@@ -155,13 +155,13 @@ impl Serializable for FitsChan {
                 "Only use -TAB if necessary"
             },
         );
-        let ignore = fc.ignore_bad_alt();
+        let ignore = fc.ignore_bad_alt_value();
         put(
             &mut node,
             "IgBdAl",
             fc.test_ignore_bad_alt(),
             NodeValue::Int(i64::from(ignore)),
-            if ignore {
+            if ignore != 0 {
                 "Skip unreadable alternate axes"
             } else {
                 "Abort on unreadable alternate axes"
@@ -213,13 +213,13 @@ impl Serializable for FitsChan {
                 "Use standard TAN convention"
             },
         );
-        let sip_ok = fc.sip_ok();
+        let sip_ok = fc.sip_ok_value();
         put_unhelpful_int(
             &mut node,
             "SipOK",
             fc.test_sip_ok(),
             i64::from(sip_ok),
-            if sip_ok {
+            if sip_ok != 0 {
                 "Use SIP distortion convention"
             } else {
                 "Ignore SIP keywords"
@@ -308,7 +308,7 @@ impl Serializable for FitsChan {
             fc.set_force_tab_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("IgBdAl") {
-            fc.set_ignore_bad_alt(v != 0);
+            fc.set_ignore_bad_alt_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("CdMat") {
             fc.set_cd_matrix(v != 0);
@@ -326,7 +326,7 @@ impl Serializable for FitsChan {
             fc.set_poly_tan_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("SipOK") {
-            fc.set_sip_ok(v != 0);
+            fc.set_sip_ok_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("Iwc") {
             fc.set_iwc(v != 0);

@@ -288,12 +288,15 @@ fn integer_settings_are_the_typed_values() {
     for (n, sip_replace, poly_tan, full, report_level) in cases {
         let mut fc = FitsChan::new().unwrap();
         fc.set_attributes(&format!(
-            "SipReplace={n},PolyTan={n},Full={n},ReportLevel={n},ForceTab={n}"
+            "SipReplace={n},PolyTan={n},Full={n},ReportLevel={n},ForceTab={n},SipOK={n},\
+             IgnoreBadAlt={n}"
         ))
         .unwrap();
         assert_eq!(fc.sip_replace(), sip_replace, "SipReplace={n}");
         assert_eq!(fc.poly_tan(), poly_tan, "PolyTan={n}");
         assert_eq!(fc.force_tab(), n != 0, "ForceTab={n}");
+        assert_eq!(fc.sip_ok(), n != 0, "SipOK={n}");
+        assert_eq!(fc.ignore_bad_alt(), n != 0, "IgnoreBadAlt={n}");
         assert_eq!(fc.config().full(), full, "Full={n}");
         assert_eq!(fc.config().report_level(), report_level, "ReportLevel={n}");
     }
@@ -319,9 +322,13 @@ fn typed_values_are_the_integers_of_c() {
         fc.set_poly_tan(poly_tan);
         assert_eq!(fc.get_attribute("PolyTan").unwrap(), text);
     }
-    for (force_tab, text) in [(false, "0"), (true, "1")] {
-        fc.set_force_tab(force_tab);
-        assert_eq!(fc.get_attribute("ForceTab").unwrap(), text);
+    for (flag, text) in [(false, "0"), (true, "1")] {
+        fc.set_force_tab(flag);
+        fc.set_sip_ok(flag);
+        fc.set_ignore_bad_alt(flag);
+        for name in ["ForceTab", "SipOK", "IgnoreBadAlt"] {
+            assert_eq!(fc.get_attribute(name).unwrap(), text, "{name}");
+        }
     }
     for (full, text) in [
         (Full::Minimal, "-1"),
@@ -342,12 +349,11 @@ fn typed_values_are_the_integers_of_c() {
     }
 }
 
-/// A dump keeps the integer PolyTan, ForceTab and ReportLevel were given, as
-/// C's does.
+/// A dump keeps the integer an attribute was given where C's does.
 #[test]
 fn a_dump_keeps_the_integer_of_a_setting() {
     let mut fc = FitsChan::new().unwrap();
-    fc.set_attributes("PolyTan=5,ForceTab=4,ReportLevel=7")
+    fc.set_attributes("PolyTan=5,ForceTab=4,ReportLevel=7,SipOK=6,IgnoreBadAlt=3")
         .unwrap();
     let text = AnyObject::FitsChan(Box::new(fc))
         .to_native_string()
@@ -359,6 +365,10 @@ fn a_dump_keeps_the_integer_of_a_setting() {
     assert_eq!(back.poly_tan(), PolyTan::Yes);
     assert_eq!(back.get_attribute("ForceTab").unwrap(), "4");
     assert!(back.force_tab());
+    assert_eq!(back.get_attribute("SipOK").unwrap(), "6");
+    assert!(back.sip_ok());
+    assert_eq!(back.get_attribute("IgnoreBadAlt").unwrap(), "3");
+    assert!(back.ignore_bad_alt());
     assert_eq!(back.get_attribute("ReportLevel").unwrap(), "7");
     assert_eq!(back.config().report_level(), ReportLevel::All);
 }

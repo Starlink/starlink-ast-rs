@@ -9,9 +9,9 @@
   makes one from C's integer, so attribute strings, dumps and the shim keep
   the integers.
   ForceTab, a flag that was an `i32`, is a `bool`.
-  C keeps any integer PolyTan, ReportLevel or ForceTab is given, and shows it
-  in a get and a dump, so those three are stored as the integer and the typed
-  getter gives the choice it stands for.
+  C keeps any integer PolyTan, ReportLevel, ForceTab, SipOK or IgnoreBadAlt is
+  given, and shows it in a get and a dump, so those are stored as the integer
+  and the typed getter gives the choice it stands for.
 - **2026-12-23 (rev 49)**: "Handle registry in the owned-value world" said
   that `Arc<RefCell<T>>` is `Send`; it is not, so the registry sketched there
   cannot be shared by threads as written.
