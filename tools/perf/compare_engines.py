@@ -176,6 +176,13 @@ def tables(args):
                     cells += [f"{row[engine] / row[e]:.2f}" for e in ("rust-nan", "c")]
                 print(f"| {case} | {' | '.join(cells)} |")
 
+    print(f"\n## Microseconds for a call with one point\n\n| Case | Direction | {head} |\n| --- | --- | {rule} |")
+    for case in read_cases():
+        for way in ("forward", "inverse"):
+            cells = [times.get(Key(case, way, 1, e)) for e in engines]
+            if all(cells):
+                print(f"| {case} | {way} | {' | '.join(number(c * 1e6) for c in cells)} |")
+
     print(f"\n## Milliseconds to read an image and simplify its Mapping\n\n| Case | {head} |\n| --- | {rule} |")
     for case in (c for c, image in read_cases().items() if image):
         cells = [times.get(Key(case, "load", 1, e)) for e in engines]
@@ -187,7 +194,7 @@ def tables(args):
 
 INK, FAINT, GRID = "#191919", "#666666", "#e4e4e4"
 SERIES = {
-    "rust-nan": ("Rust", "#257de0"),
+    "rust-nan": ("Rust, NaN path", "#257de0"),
     "c": ("C", "#f47230"),
     "js": ("JavaScript", "#00b894"),
 }
@@ -204,7 +211,7 @@ def panel(times, case, way, x0, y0):
             lines[engine] = found
     top = max(v for line in lines.values() for _, v in line)
     step = next(s for s in (1, 2, 5, 10, 20, 50) if top / s <= 5)
-    height = step * math.ceil(top * 1.05 / step)
+    height = step * math.ceil(top * 1.02 / step)
     span = math.log10(1 << 24)
 
     def at(n, v):
@@ -251,7 +258,7 @@ def figure(args):
     for label, color in SERIES.values():
         out.append(f'<line x1="{x}" x2="{x + 18}" y1="34" y2="34" stroke="{color}" stroke-width="2"/>')
         out.append(f'<text x="{x + 24}" y="38" fill="{INK}">{label}</text>')
-        x += 24 + 8 * len(label) + 20
+        x += 24 + 7 * len(label) + 24
     for row, case in enumerate(CAMERAS):
         for column, way in enumerate(("forward", "inverse")):
             out += panel(times, case, way, LEFT + column * (PANEL_W + GAP_X), TOP + row * (PANEL_H + GAP_Y))
