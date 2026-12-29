@@ -509,19 +509,17 @@ fn skip_blanks(text: &str) -> &str {
 /// an ASDF time with a value, an optional format and a time scale; the
 /// observer's position is that of `frm`.
 ///
-/// The value is read as a TimeFrame reads a time.
-/// A format of `byear`, `jyear` or `jd` does not change how a number is
-/// read: it is read as an MJD, as in the C library.
+/// The value is read as a TimeFrame reads a time, after the prefix that a
+/// TimeFrame needs for the format (`B`, `J`, `JD` or `MJD`), which is added if
+/// the value does not have it.
 ///
 /// # Errors
 ///
 /// - [`ErrorCode::Byaml`] if the property is neither a string nor a time,
-///   the format is not one of `iso`, `byear`, `jyear`, `jd` and `mjd`, or
-///   the value cannot be read as a time.
+///   the format is not one of `iso`, `byear`, `byear_str`, `jyear`,
+///   `jyear_str`, `jd` and `mjd`, or the value cannot be read as a time.
 /// - [`ErrorCode::Attin`] for a time scale the TimeFrame does not know.
-// C: GetTime (:5695). C decides whether to put `B`, `J`, `JD ` or `MJD `
-// before the value by testing the format, not the value, against those
-// letters, so it never does.
+// C: GetTime (:5755).
 pub(super) fn get_time(km: &KeyMap, name: &str, frm: &dyn Frame) -> AstResult<f64> {
     let (value, format, scale) = match km.map_type(name)? {
         AstType::String => (get0_c(km, name, true, Some(" "))?, None, None),
@@ -555,7 +553,16 @@ pub(super) fn get_time(km: &KeyMap, name: &str, frm: &dyn Frame) -> AstResult<f6
             let format = format.map(|v| skip_blanks(&v).to_string());
             let scale = scale.map(|v| skip_blanks(&v).to_string());
             if let Some(format) = format.as_deref()
-                && !["iso", "byear", "jyear", "jd", "mjd"].contains(&format)
+                && ![
+                    "iso",
+                    "byear",
+                    "byear_str",
+                    "jyear",
+                    "jyear_str",
+                    "jd",
+                    "mjd",
+                ]
+                .contains(&format)
             {
                 return Err(read_error(
                     ErrorCode::Byaml,
@@ -581,18 +588,14 @@ pub(super) fn get_time(km: &KeyMap, name: &str, frm: &dyn Frame) -> AstResult<f6
 
     let mut value = value.unwrap_or_default();
     if let Some(format) = format.as_deref() {
-        let prefix = if format == "byear" && !starts_like(format.as_bytes(), b"B", 1) {
-            Some("B")
-        } else if format == "jyear" && !starts_like(format.as_bytes(), b"J", 1) {
-            Some("J")
-        } else if format == "jd" && !starts_like(format.as_bytes(), b"JD", 2) {
-            Some("JD ")
-        } else if format == "mjd" && !starts_like(format.as_bytes(), b"MJD", 2) {
-            Some("MJD ")
-        } else {
-            None
+        let (start, prefix) = match format {
+            "byear" | "byear_str" => ("B", "B"),
+            "jyear" | "jyear_str" => ("J", "J"),
+            "jd" => ("JD", "JD "),
+            "mjd" => ("MJD", "MJD "),
+            _ => ("", ""),
         };
-        if let Some(prefix) = prefix {
+        if !starts_like(value.as_bytes(), start.as_bytes(), start.len()) {
             value = format!("{prefix}{value}");
         }
     }
@@ -797,13 +800,26 @@ mod tests {
     }
 
     #[test]
-    fn a_numeric_format_reads_the_value_as_an_mjd() {
-        for format in ["byear", "jyear", "jd", "mjd"] {
-            let mjd = time(&format!(
-                "!s!asdf/time/time-1.1.0 {{value: '51544.5', format: {format}, scale: tdb}}"
-            ))
-            .unwrap();
-            assert!((mjd - 51544.5).abs() < 1e-9, "{format}: {mjd}");
+    fn a_format_gives_the_value_the_prefix_it_lacks() {
+        for (format, value, mjd) in [
+            ("jyear", "2000.0", 51544.5),
+            ("jyear", "J2000.0", 51544.5),
+            ("jyear_str", "j2000.0", 51544.5),
+            ("jyear_str", "2000.0", 51544.5),
+            ("byear", "1950.0", 33281.923),
+            ("byear", "B1950.0", 33281.923),
+            ("byear_str", "B1950.0", 33281.923),
+            ("byear_str", "1950.0", 33281.923),
+            ("jd", "2451545.0", 51544.5),
+            ("jd", "JD 2451545.0", 51544.5),
+            ("mjd", "51544.5", 51544.5),
+            ("mjd", "MJD 51544.5", 51544.5),
+        ] {
+            let text = format!(
+                "!s!asdf/time/time-1.1.0 {{value: '{value}', format: {format}, scale: tdb}}"
+            );
+            let got = time(&text).unwrap();
+            assert!((got - mjd).abs() < 0.001, "{format} {value}: {got}");
         }
     }
 

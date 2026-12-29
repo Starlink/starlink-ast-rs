@@ -309,7 +309,7 @@ function	astNullRegion	astNullRegion	nullregion.c	0f6afedf37b8b2cb
 class	Object	Object	object.c	8968689731b8df33
 function	astAnnul	astAnnul	object.c	2523c4970ab30207
 function	astClear	astClear	object.c	b2989dae2b6ff805
-function	astClone	astClone	object.c	8166dcd4d49857f5
+function	astClone	astClone	object.c	a4fa9bad7e4adf75
 function	astCopy	astCopy	object.c	4025ea878e7d3bf6
 function	astDelete	astDelete	object.c	c092409fbe4e65f9
 function	astGet<X>	astGet	object.c	1e2ffd97a9f02d82
@@ -338,7 +338,7 @@ function	astEnd	astEnd	object.c	9ffb5b03d23c77d3
 function	astExempt	astExempt	object.c	ed615dbba74557ab
 function	astExport	astExport	object.c	44a4aea515833ff1
 function	astImport	astImport	object.c	f82c53ff5e564573
-function	astLock	astLock	object.c	66102c106c04ad26
+function	astLock	astLock	object.c	8abccac7b43f2012
 function	astUnlock	astUnlock	object.c	7032454381f1f436
 function	astThread	astThread	object.c	719f3e43a22ce938
 function	astVersion	astVersion	object.c	ed48f7186f214547
@@ -587,7 +587,7 @@ function	astXmlChan	astXmlChan	xmlchan.c	0f6d96039db700be
 class	YamlChan	YamlChan	yamlchan.c	89caa2e95651d2ab
 attribute	VerboseRead	VerboseRead	yamlchan.c	31d6055984ee217a
 attribute	PreserveName	PreserveName	yamlchan.c	779038a1e405e75a
-attribute	YamlEncoding	YamlEncoding	yamlchan.c	38c2c528062e7338
+attribute	YamlEncoding	YamlEncoding	yamlchan.c	dbea85971e0e5c6e
 function	astYamlChan	astYamlChan	yamlchan.c	2769d4ac28b15386
 class	ZoomMap	ZoomMap	zoommap.c	e3e1786812811621
 attribute	Zoom	Zoom	zoommap.c	2b30728ea7bd97ba

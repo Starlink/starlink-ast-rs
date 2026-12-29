@@ -76,7 +76,8 @@
 //!   `galactic`, `supergalactic`, `altaz`, and `barycentricmeanecliptic` or
 //!   `ecliptic`, each a SkyFrame; any other frame is a basic Frame.
 //! - Earth locations must be on the WGS84 ellipsoid, and times in one of the
-//!   formats `iso`, `byear`, `jyear`, `jd` and `mjd`.
+//!   formats `iso`, `byear`, `byear_str`, `jyear`, `jyear_str`, `jd` and
+//!   `mjd`.
 //! - The transforms read are `identity`, `scale`, `multiplyscale`,
 //!   `remap_axes`, `shift`, `compose`, `concatenate`, `constant`,
 //!   `fix_inputs`, `affine`, `rotate2d`, `rotate_sequence_3d`, `rotate3d`,
@@ -91,10 +92,8 @@
 //!   Each Mapping keeps the transform's description in its associated
 //!   KeyMap, the copies of a `divide`'s two transforms counting towards the
 //!   limits on the Mappings a read builds.
-//! - An `ortho_polynomial` is read as a Chebyshev polynomial whatever its
-//!   `polynomial_type`: a Legendre or Hermite polynomial is read, without an
-//!   error, as the Chebyshev polynomial with the same coefficients, as in the
-//!   C library.
+//! - An `ortho_polynomial` must have the `polynomial_type` `chebyshev`, or
+//!   none; AST has no Mapping for the `legendre` and `hermite` ones.
 //!
 //! An ASDF document that does not fit these, or the schemas, fails with
 //! [`ErrorCode::Basdf`] or [`ErrorCode::Byaml`], and text that is not YAML
@@ -180,7 +179,7 @@
 //! let mut channel = YamlChan::with_string_sink();
 //! assert_eq!(channel.write(&AnyObject::CmpMap(map))?, 1);
 //! let text = channel.into_string();
-//! assert!(text.starts_with("#ASDF 1.0.0\n%YAML 1.1\n"));
+//! assert!(text.starts_with("#ASDF 1.0.0\n#ASDF_STANDARD 1.5.0\n%YAML 1.1\n"));
 //! assert!(text.contains("transform: !transform/compose-1.2.0\n"));
 //!
 //! // Pixel coordinates to ICRS, through a scaling to radians.

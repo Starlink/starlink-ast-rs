@@ -228,7 +228,7 @@ pub(super) const ICRS: ClassTest = test("astropy/coordinates/frames/Icrs", 1, 3)
 pub(super) const TIME: ClassTest = test("asdf/time/Time", 1, 4);
 pub(super) const EARTH_LOCATION: ClassTest = test("astropy/coordinates/EarthLocation", 1, 2);
 pub(super) const QUANTITY: ClassTest = test("asdf/unit/Quantity", 1, 3);
-pub(super) const NDARRAY: ClassTest = test("asdf/core/NDArray", 1, 1);
+pub(super) const NDARRAY: ClassTest = test("asdf/core/NDArray", 1, 2);
 
 // The classes with subclasses: a minor version below `minor` is refused.
 // C: the invocations of the second MAKE_TEST (:6382-6394).
@@ -400,8 +400,6 @@ enum MinorRule {
 /// [`ErrorCode::Basdf`] for a class with no version, for a matching class
 /// whose version is not three numbers, and for a matching class with an
 /// unsupported major or minor version.
-/// A minor version refused for being above the supported one is reported as
-/// "should be at least", as C words it.
 fn version_test(t: &ClassTest, class: &str, rule: MinorRule) -> ClassResult {
     let Some(p) = class.find('-') else {
         return Err(ClassError::failed(read_error(
@@ -427,16 +425,16 @@ fn version_test(t: &ClassTest, class: &str, rule: MinorRule) -> ClassResult {
             ),
         )));
     }
-    let refused = match rule {
-        MinorRule::Above => minor > t.minor,
-        MinorRule::Below => minor < t.minor,
+    let (refused, limit) = match rule {
+        MinorRule::Above => (minor > t.minor, "most"),
+        MinorRule::Below => (minor < t.minor, "least"),
     };
     if refused {
         return Err(ClassError::passed(read_error(
             ErrorCode::Basdf,
             &format!(
                 "ASDF class ({class}) unsupported minor version number {minor} (should be at \
-                 least {}).",
+                 {limit} {}).",
                 t.minor
             ),
         )));
@@ -1094,7 +1092,7 @@ mod tests {
                 is_a_leaf(t, &above).unwrap_err().err.message(),
                 format!(
                     "astRead(YamlChan): ASDF class ({above}) unsupported minor version number \
-                     {} (should be at least {}).",
+                     {} (should be at most {}).",
                     t.minor + 1,
                     t.minor
                 )
@@ -1112,7 +1110,7 @@ mod tests {
             (
                 "gwcs/wcs-1.9.0",
                 "ASDF class (gwcs/wcs-1.9.0) unsupported minor version number 9 (should be at \
-                 least 4).",
+                 most 4).",
             ),
             (
                 "gwcs/wcs-1.x",

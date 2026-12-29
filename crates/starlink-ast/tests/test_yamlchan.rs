@@ -1053,6 +1053,59 @@ pub(super) fn read_program_fixture(name: &str) -> starlink_ast::frames::FrameSet
     read_frameset(&mut YamlChan::from_string(&text))
 }
 
+/// `test_jyear_equinox`: an equinox given as the number 2000.0 with the format
+/// `jyear` is J2000.0.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn jyear_equinox() {
+    let fs = read_program_fixture("fk5_jyear_equinox.asdf");
+    let current = fs.frame(FrameRef::Current).expect("the current Frame");
+    let sky = current
+        .as_any()
+        .downcast_ref::<starlink_ast::frames::SkyFrame>()
+        .expect("a SkyFrame");
+    assert!(
+        (sky.equinox_mjd() - 51544.5).abs() <= 4.0e-4,
+        "{}",
+        sky.equinox_mjd()
+    );
+}
+
+/// `test_ortho_polynomial_basis`: an `ortho_polynomial` of the Chebyshev
+/// basis is read, and one of another basis refused. The fixtures differ only
+/// in `polynomial_type`; at 0.3 the value is 9.18 for `chebyshev`, and would
+/// be 9.635 for `legendre`.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn ortho_polynomial_basis() {
+    let fs = read_program_fixture("ortho_chebyshev.asdf");
+    let pts = starlink_ast::coords::PointSet::from_columns(&[&[0.3], &[0.0]]).expect("points");
+    let got = fs.transform(&pts, true).expect("transform").axis(0)[0];
+    assert!((got - 9.18).abs() <= 1.0e-10, "{got}");
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/programs/testyamlchan/ortho_legendre.asdf");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let err = YamlChan::from_string(&text).read().expect_err("a refusal");
+    assert_eq!(err.code(), ErrorCode::Byaml);
+    assert!(
+        err.message().contains("The 'legendre' polynomial_type"),
+        "{}",
+        err.message()
+    );
+}
+
+/// `test_ndarray_1_2`: an inline `core/ndarray-1.2.0` is read.
+#[test]
+#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
+fn ndarray_1_2() {
+    let fs = read_program_fixture("ndarray_1_2.asdf");
+    let (x, y) = fs.tran2(&[1.0, 1.0], &[1.0, 2.0], true).expect("transform");
+    for (got, want) in x.iter().chain(&y).zip([7.0, 7.0, 10.0, 13.0]) {
+        assert!((got - want).abs() <= 1.0e-10, "{x:?} {y:?}");
+    }
+}
+
 /// A Cartesian `rotate_sequence_3d` of 90 degrees about x.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]

@@ -57,7 +57,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [SelectorMap's `Transform` negates and re-closes each selector Region in place](#selectormaps-transform-negates-and-re-closes-each-selector-region-in-place)
 - [A LutMap returns a stale result after its LutInterp changes](#a-lutmap-returns-a-stale-result-after-its-lutinterp-changes)
 - [LutMap's inverse interleaves each point's bisection with the rest of its work](#lutmaps-inverse-interleaves-each-points-bisection-with-the-rest-of-its-work)
-- [RESOLVED (upstream e810f6af): SplineMap's `Dbvalu` loops to the spline order at run time](#resolved-upstream-e810f6af-splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
 - [SwitchMap converts its selector to `int` without a range check](#switchmap-converts-its-selector-to-int-without-a-range-check)
 - [RemoveRegions replaces a FrameSet component by a UnitMap, discarding its Mapping](#removeregions-replaces-a-frameset-component-by-a-unitmap-discarding-its-mapping)
 - [A split of a CmpFrame drops what its FrameSet and Region components do](#a-split-of-a-cmpframe-drops-what-its-frameset-and-region-components-do)
@@ -196,8 +195,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
 - [STC-X `StcMetadataReader` joins two literals of a warning with no space between them](#stc-x-stcmetadatareader-joins-two-literals-of-a-warning-with-no-space-between-them)
 - [STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole](#stc-x-readers-give-a-per-axis-unit-list-such-as-deg-deg-to-the-unit-mapper-whole)
-- [YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
-- [YamlChan reports a minor version that is too new as one that is too old](#yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
 - [A YamlChan dump with VerboseRead or PreserveName set cannot be read back](#a-yamlchan-dump-with-verboseread-or-preservename-set-cannot-be-read-back)
 - [YamlChan reports a property of the wrong length with its two numbers swapped](#yamlchan-reports-a-property-of-the-wrong-length-with-its-two-numbers-swapped)
 - [YamlChan scales an `arcsec` celestial axis as `arcmin`](#yamlchan-scales-an-arcsec-celestial-axis-as-arcmin)
@@ -208,7 +205,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch fe0bef7f): YamlChan reports a negative `constant` dimension as a failure to allocate memory](#resolved-reference-branch-fe0bef7f-yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
 - [YamlChan refuses a `rotate3d` that does not rotate](#yamlchan-refuses-a-rotate3d-that-does-not-rotate)
 - [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
-- [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
 - [YamlChan reads a quoted number as a number](#yamlchan-reads-a-quoted-number-as-a-number)
 - [YamlChan writes projection parameters in the hash order of a KeyMap](#yamlchan-writes-projection-parameters-in-the-hash-order-of-a-keymap)
@@ -415,6 +411,10 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The default uncertainty had zero width on an axis constant at zero](#the-default-uncertainty-had-zero-width-on-an-axis-constant-at-zero)
 - [RESOLVED (upstream 60483ea3): The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign](#resolved-upstream-60483ea3-the-chebymap-documentation-gives-the-chebyshev-recurrence-with-the-wrong-sign)
 - [RESOLVED (upstream f5a2a1cb): XmlChan `OutputText` loops when XmlLength is shorter than an attribute token](#resolved-upstream-f5a2a1cb-xmlchan-outputtext-loops-when-xmllength-is-shorter-than-an-attribute-token)
+- [RESOLVED (upstream e810f6af): SplineMap's `Dbvalu` loops to the spline order at run time](#resolved-upstream-e810f6af-splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
+- [RESOLVED (upstream 7dd65f4e): YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#resolved-upstream-7dd65f4e-yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
+- [RESOLVED (upstream 52c0a373): YamlChan reports a minor version that is too new as one that is too old](#resolved-upstream-52c0a373-yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
+- [RESOLVED (upstream 60cf85f9): YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#resolved-upstream-60cf85f9-yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 
 ---
 
@@ -983,16 +983,6 @@ The port (`inverse_slice` in `crates/starlink-ast/src/mappings/lutmap.rs`) runs 
 That took the port's inverse of a 100-entry table from 16.7 to 13.8 ns per point at 1 000 000 points on macOS aarch64, where C takes 13.0.
 C's loop is shorter than the port's single-loop version was, so its gain will be smaller; it has not been measured.
 A C speed-up: the same split, with the bisection results for a block held in a small array.
-
-### RESOLVED (upstream e810f6af): SplineMap's `Dbvalu` loops to the spline order at run time
-
-C location: `splinemap.c` `Dbvalu`, until Starlink/ast pull request 149.
-
-Every loop in `Dbvalu` ran to the order `k`, a run-time argument, and the coefficients and the differences shared one work array indexed by sums of `k` and the loop counters, so the compiler could not unroll the loops or keep the values in registers.
-It was a performance cost only.
-
-Fixed upstream in Starlink/ast pull request 149: `vspline.c` evaluates the splines for a block of points at a time, and `Dbvalu` is gone.
-The port does the same in `crates/starlink-ast/src/mappings/vspline.rs`.
 
 ### SwitchMap converts its selector to `int` without a range check
 
@@ -2947,29 +2937,6 @@ The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` are those o
 A C fix: split the attribute with `astChrSplit` as `Position2DReader` does and convert the n-th axis value with the n-th unit, the first unit for both axes when there is one, and the radius, the Ellipse's semi-axes and a Box's sides with the unit of the first axis.
 The `teststc-eg7` and `teststc-eg8` dumps would then hold a Circle centred at (0, 1.5707963267948966), pi/2, with a radius of 0.034906585039886591, 2 degrees, and regenerating them exposes the change; the port's five readers and its holding test change with it.
 
-### YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD
-
-C location: `yamlchan.c` `GetTime` (:5018-5030), at upstream f0b825e2.
-
-To turn a time value into text `astUnformat` reads, `GetTime` prefixes it with `B`, `J`, `JD` or `MJD` for the `byear`, `jyear`, `jd` and `mjd` formats unless it already starts with the prefix, but the test is made on the format name, not the value: `strncasecmp( format, "B", 1 )` and its siblings are always zero, as each format name starts with the letters tested, so no prefix is ever added.
-A value written as a number, as astropy writes these formats, is then read by the TimeFrame as an MJD: `{format: byear, scale: tt, value: '1960.5'}` as an FK4 obstime gives an Epoch of 1864.2447845195154 rather than 1960.5, `jyear` the same, and `{format: jd, value: '2437117.0'}` an Epoch of 8531.3415468857311.
-The `mjd` format is read correctly only because the number is an MJD, and a value that carries its own prefix with no `format`, as in `time_equinox.asdf`, is read correctly.
-The YAML corpus rows `obstime-byear`, `obstime-jyear` and `obstime-jd` hold C's Epochs, and `obstime-mjd` and `obstime-iso` the correct ones; the port's `get_time` is to mirror them.
-A C fix: test `value`, not `format`, in the four conditions; the three rows would then give Epochs of 1960.5 and the JD's date, and regenerating them exposes the change.
-
-Upstream pull request 91 (Starlink/ast, open, not merged) tests the value in the four conditions (its commit `e5372e0b`, comparing three letters for `MJD`), which changes this behavior; the port follows when the pin moves past it.
-
-### YamlChan reports a minor version that is too new as one that is too old
-
-C location: `yamlchan.c`, the leaf-class `MAKE_TEST` macro (:5414-5417), at upstream f0b825e2.
-
-A leaf class is refused when the minor version of its tag is greater than the largest the module handles, but the message says the minor version should be "at least" that number: `astRead(YamlChan): ASDF class (asdf/transform/shift-1.9.0) unsupported minor version number 9 (should be at least 4).`, AST__BASDF, in the YAML corpus row `rejected/bad-minor`.
-The test of the classes with subclasses (:5543-5547) refuses a minor version smaller than its number with the same text, which is right there.
-The port is to give C's text, as the error texts are C's verbatim.
-A C fix: say "at most" in the leaf-class message; the row's `.error` would change with it.
-
-Upstream pull request 91 (Starlink/ast, open, not merged) says "at most" in the leaf-class message (its commit `34837ad5`), which changes this behavior; the port follows when the pin moves past it. The same commit also changes the message of the classes with subclasses, where a minor version is refused for being too small, to "at most", which is not right there; no class with subclasses has a minimum minor version above 0, so no document reaches it.
-
 ### A YamlChan dump with VerboseRead or PreserveName set cannot be read back
 
 C location: `yamlchan.c` `Dump` (:19709) and `astLoadYamlChan` (:20555), and `channel.c` `MAX_NAME` (:156), at upstream f0b825e2.
@@ -3086,19 +3053,6 @@ For one input the window's single axis decides, so the corpus row `ortho-polynom
 A C fix: build the WinMap before resetting the corners, or use separate arrays for the ChebyMap's bounds.
 
 **Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d-window`.
-
-### YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial
-
-C location: `yamlchan.c` `ReadOrthoPolynomial` (:8716) and `ReadPoly` (:8861), at upstream 8a8f7e80.
-
-An ASDF `ortho_polynomial` names its kind in `polynomial_type`: `chebyshev`, `legendre` or `hermite`.
-The reader never reads that property and always builds a ChebyMap, so a Legendre or Hermite polynomial is read as a Chebyshev polynomial with the same coefficients, a different transformation, without an error.
-The writer always writes `polynomial_type: chebyshev`, so a document the C library wrote reads back correctly.
-A C fix: refuse a `polynomial_type` other than `chebyshev` with `AST__BYAML`, since AST has no Mapping for the other kinds.
-
-**Rust behavior (mirror):** the port's `read_ortho_polynomial` ignores `polynomial_type` as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-legendre.asdf`, which C and the port both read to the ChebyMap of the corpus row `ortho-polynomial-1d`.
-
-Upstream pull request 91 (Starlink/ast, open, not merged) refuses an `ortho_polynomial` whose `polynomial_type` is not `chebyshev` with AST__BYAML, taking a missing one as `chebyshev` (its commit `e9f9eabe`), which changes this behavior; the port follows when the pin moves past it.
 
 ### YamlChan reports a `frame` or `baseframe` with no version number twice
 
@@ -8144,3 +8098,45 @@ At 25a8d20c the YAML corpus row `proj-zenithal-perspective` (`mu: 1.5`, `gamma: 
 Fixed in `6d8461fa` (Starlink/ast PR 132, merged as `f0b825e2`): both directions use AZP, and `ast_tester/testyamlchan.c` reads `fixtures/programs/testyamlchan/zenithal_perspective.asdf` as an AZP WcsMap and round-trips one.
 The corpus row was regenerated at `f0b825e2` and now holds `Type = "AZP"`, and the row `zenithal-perspective-fixture` mirrors the upstream fixture.
 The port's YamlChan reader was written after the fix and reads `zenithal_perspective` as AZP, so it never mirrored the SZP reading; `test_yamlchan::zenithal_perspective_fixture` and the corpus rows `proj-zenithal-perspective` and `zenithal-perspective-fixture` compare it with C.
+
+### RESOLVED (upstream e810f6af): SplineMap's `Dbvalu` loops to the spline order at run time
+
+C location: `splinemap.c` `Dbvalu`, until Starlink/ast pull request 149.
+
+Every loop in `Dbvalu` ran to the order `k`, a run-time argument, and the coefficients and the differences shared one work array indexed by sums of `k` and the loop counters, so the compiler could not unroll the loops or keep the values in registers.
+It was a performance cost only.
+
+Fixed upstream in Starlink/ast pull request 149: `vspline.c` evaluates the splines for a block of points at a time, and `Dbvalu` is gone.
+The port does the same in `crates/starlink-ast/src/mappings/vspline.rs`.
+
+### RESOLVED (upstream 7dd65f4e): YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD
+
+C location: `yamlchan.c` `GetTime` (:5018-5030), at upstream f0b825e2.
+
+To turn a time value into text `astUnformat` reads, `GetTime` prefixes it with `B`, `J`, `JD` or `MJD` for the `byear`, `jyear`, `jd` and `mjd` formats unless it already starts with the prefix, but the test was made on the format name, not the value, so no prefix was ever added.
+A value written as a number, as astropy writes these formats, was then read by the TimeFrame as an MJD: `{format: byear, scale: tt, value: '1960.5'}` as an FK4 obstime gave an Epoch of 1864.2447845195154 rather than 1960.5.
+
+Fixed upstream in Starlink/ast pull request 91, which tests the value, and accepts the `byear_str` and `jyear_str` formats too (`7e67dddf`).
+
+**Rust behavior:** the port's `get_time` mirrored the fault, and now does what the fixed C does; the YAML corpus rows `obstime-byear`, `obstime-jyear`, `obstime-jd`, `obstime-byear-str` and `obstime-jyear-str` hold it.
+
+### RESOLVED (upstream 52c0a373): YamlChan reports a minor version that is too new as one that is too old
+
+C location: `yamlchan.c`, the leaf-class `MAKE_TEST` macro (:5414-5417), at upstream f0b825e2.
+
+A leaf class is refused when the minor version of its tag is greater than the largest the module handles, but the message said the minor version should be "at least" that number.
+
+Fixed upstream in Starlink/ast pull request 91, which says "at most" in that message; the message of the classes with subclasses, whose minor version is refused for being too small, still says "at least".
+
+**Rust behavior:** the port gives the C library's text (`version_test` in `crates/starlink-ast/src/channel/yamlchan/asdf/class.rs`), held by the YAML corpus row `rejected/bad-minor` and the reader-branch captures.
+
+### RESOLVED (upstream 60cf85f9): YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial
+
+C location: `yamlchan.c` `ReadOrthoPolynomial` (:8716) and `ReadPoly` (:8861), at upstream 8a8f7e80.
+
+An ASDF `ortho_polynomial` names its kind in `polynomial_type`: `chebyshev`, `legendre` or `hermite`.
+The reader never read that property and always built a ChebyMap, so a Legendre or Hermite polynomial was read as a Chebyshev polynomial with the same coefficients, a different transformation, without an error.
+
+Fixed upstream in Starlink/ast pull request 91: a `polynomial_type` other than `chebyshev` is refused with `AST__BYAML`, and a missing one is taken as `chebyshev`.
+
+**Rust behavior:** the port's `read_poly` mirrored the fault, and now does what the fixed C does; the reader-branch capture `ortho-polynomial-legendre` and `test_yamlchan::ortho_polynomial_basis` hold it.
