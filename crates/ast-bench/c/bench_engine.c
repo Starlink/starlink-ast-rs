@@ -29,6 +29,25 @@ void *abe_load( const char *root, const char *relpath, char *err, int errlen ) {
    return map;
 }
 
+void *abe_simplify( void *map ) {
+   AstMapping *result;
+   astBegin;
+   if( astIsAFrameSet( (AstMapping *) map ) ) {
+      result = astGetMapping( (AstFrameSet *) map, AST__BASE, AST__CURRENT );
+   } else {
+      result = astClone( (AstMapping *) map );
+   }
+   result = astSimplify( result );
+   if( result && astOK ) astExempt( result );
+   astEnd;
+   astAnnul( (AstMapping *) map );
+   if( !astOK || !result ) {
+      astClearStatus;
+      return NULL;
+   }
+   return result;
+}
+
 int abe_nin( void *map ) { return astGetI( (AstMapping *) map, "Nin" ); }
 int abe_nout( void *map ) { return astGetI( (AstMapping *) map, "Nout" ); }
 

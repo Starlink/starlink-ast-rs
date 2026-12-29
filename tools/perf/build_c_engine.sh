@@ -8,22 +8,26 @@
 #   tools/perf/build_c_engine.sh bench       # timing build
 #   tools/perf/build_c_engine.sh count       # counts calls into libm, PAL, ERFA and wcslib
 #   tools/perf/build_c_engine.sh nothreads   # the timing build without pthreads
+#   tools/perf/build_c_engine.sh release     # the options of C's own release build
 #
 # Output: target/perf/c/<variant>/libast_bench_engine.{dylib,so} and
-# build-info.txt for bench and count.  bench also writes gen_bench_fixtures,
+# build-info.txt for bench, count and release.  bench also writes gen_bench_fixtures,
 # gen_roman_fixtures and prof_tran; nothreads writes prof_tran alone, since
 # ast-bench times only the thread-safe library.
 # The submodule is never modified: the build works on a copy.
 set -e
-USAGE="usage: $0 bench|count|nothreads"
+USAGE="usage: $0 bench|count|nothreads|release"
 VARIANT=${1:?$USAGE}
-case "$VARIANT" in bench|count|nothreads) ;; *) echo "$USAGE"; exit 2 ;; esac
+case "$VARIANT" in bench|count|nothreads|release) ;; *) echo "$USAGE"; exit 2 ;; esac
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 SRC=$HERE/reference/starlink-ast
 DEST=$HERE/target/perf/c/$VARIANT
 [ -d "$SRC/src" ] || { echo "reference submodule not initialised"; exit 1; }
 # Rust fuses a multiply and an add only where the code asks, so nor may C.
 CFLAGS_PINNED="-O3 -ffp-contract=off"
+# People build the library with CMake's own options for a release, which let
+# the compiler fuse them.
+if [ "$VARIANT" = release ]; then CFLAGS_PINNED="-O3 -DNDEBUG"; fi
 
 rm -rf "$DEST"; mkdir -p "$DEST/src"
 ( cd "$SRC" && git ls-files ) > "$DEST/.files"
@@ -77,7 +81,7 @@ if [ "$VARIANT" != nothreads ]; then
       $EXTRA $ARCHIVES ${YAML:+-L "$YAML"} -lyaml -lm $THREADS
 fi
 
-if [ "$VARIANT" != count ]; then
+if [ "$VARIANT" = bench ] || [ "$VARIANT" = nothreads ]; then
    # The harness that decomposes the fixed cost of a one-point astTranN.
    # shellcheck disable=SC2086
    cc $CFLAGS_PINNED -o "$DEST/prof_tran" \
