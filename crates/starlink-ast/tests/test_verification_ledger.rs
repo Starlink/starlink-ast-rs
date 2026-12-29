@@ -300,6 +300,17 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          matches C",
     ),
     (
+        "../../../web/plotter/test/compare.test.mjs",
+        "WASM_ATAN2_RELAXED",
+        7,
+        "outputs of the browser FITS plotter for the reference position of the \
+         examples AITOFF and HPX (4 FrameSets of AITOFF's header, HPX's, and the two \
+         grids), where WebAssembly's atan2 is one ULP from the native one: compared \
+         with C's to 4 ULP and to a pixel. The native library matches C byte for byte \
+         (test_plotter_fixtures.rs of ast-js). \"relaxed outputs still differ\" fails \
+         when one matches C",
+    ),
+    (
         "test_grf.rs",
         "TEXT_WIDTH_EXCLUDED",
         3,

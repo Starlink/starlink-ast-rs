@@ -66,6 +66,7 @@ A browser that gives the page no WebGL context, or a Worker no `OffscreenCanvas`
 
 The C library's 2-D plot draws only the first two axes of the cube's 3-D Frame, so the cube's fixture is an ordinary 2-D grid that the page's 3-D SVG is not compared with; the tests compare the cube's SVG with `js/test/expected/plot/plotter_cube.svg`, which the Rust library draws natively by the page's steps (`crates/ast-js/tests/expected_plot.rs`).
 They match byte for byte but for positions, which may differ by the hundredth of a pixel they are written to: the native and WebAssembly builds use different maths libraries, which can differ in the last bit.
+For the same reason the FrameSets and grids of the AITOFF and HPX examples are compared with C's to within rounding (`WASM_ATAN2_RELAXED` in `test/compare.test.mjs`), and byte for byte in the native build (`crates/ast-js/tests/test_plotter_fixtures.rs`).
 
 ## Drawn with SVG, Canvas or WebGL
 
