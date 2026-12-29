@@ -203,8 +203,23 @@ fn inverted_rate_is_the_inverse_rate() {
 #[path = "spline_inverse_oracle/cases.rs"]
 mod inverse_cases;
 
+#[rustfmt::skip]
+#[path = "spline_inverse_oracle/unfused.rs"]
+mod unfused_cases;
+
+/// Whether this processor fuses a multiply and an add, which decides the
+/// build of the spline kernels that is used, here and in C.
+fn is_fused() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return std::arch::is_x86_feature_detected!("avx2")
+        && std::arch::is_x86_feature_detected!("fma");
+    #[cfg(not(target_arch = "x86_64"))]
+    cfg!(target_arch = "aarch64")
+}
+
 /// The forward transformation, and the iterative inverse of its results,
-/// bit for bit against C's (`tools/oracle_fixtures/spline_inverse_probe.c`).
+/// bit for bit against C's (`tools/oracle_fixtures/spline_inverse_probe.c`),
+/// whose last bits depend on whether the processor has fused arithmetic.
 #[test]
 fn forward_and_inverse_match_the_c_library_bit_for_bit() {
     let s = read_spline();
@@ -212,8 +227,15 @@ fn forward_and_inverse_match_the_c_library_bit_for_bit() {
     let (u, v) = sm.tran2(&XIN, &YIN, true).unwrap();
     let (x, y) = sm.tran2(&u, &v, false).unwrap();
     let bits = |a: &[f64]| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-    assert_eq!(bits(&u), bits(&inverse_cases::U), "forward u");
-    assert_eq!(bits(&v), bits(&inverse_cases::V), "forward v");
-    assert_eq!(bits(&x), bits(&inverse_cases::X), "inverse x");
-    assert_eq!(bits(&y), bits(&inverse_cases::Y), "inverse y");
+    let [want_u, want_v, want_x, want_y] = if is_fused() {
+        use inverse_cases::{U, V, X, Y};
+        [U, V, X, Y]
+    } else {
+        use unfused_cases::{U, V, X, Y};
+        [U, V, X, Y]
+    };
+    assert_eq!(bits(&u), bits(&want_u), "forward u");
+    assert_eq!(bits(&v), bits(&want_v), "forward v");
+    assert_eq!(bits(&x), bits(&want_x), "inverse x");
+    assert_eq!(bits(&y), bits(&want_y), "inverse y");
 }
