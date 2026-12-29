@@ -133,6 +133,8 @@ mod test_sphmapblock;
 mod test_splinemap;
 #[path = "../test_splinemap_c_api.rs"]
 mod test_splinemap_c_api;
+#[path = "../test_splinemapblock.rs"]
+mod test_splinemapblock;
 #[path = "../test_splinemapedge.rs"]
 mod test_splinemapedge;
 #[path = "../test_switchmap.rs"]

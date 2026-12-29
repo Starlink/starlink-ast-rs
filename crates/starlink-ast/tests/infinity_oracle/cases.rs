@@ -398,9 +398,9 @@ pub const CASES: &[Case] = &[
     Case {
         name: "spline",
         forward: false,
-        out: &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]],
+        out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
         simplified_class: "SplineMap",
-        simplified_out: &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]],
+        simplified_out: &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]],
     },
     Case {
         name: "unitnorm_4_inf_centre",
@@ -433,10 +433,10 @@ pub const CASES: &[Case] = &[
 ];
 
 /// The SplineMap's inverse of each point alone.
-pub const SPLINE_INVERSE_ALONE: &[&[f64]] = &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]];
+pub const SPLINE_INVERSE_ALONE: &[&[f64]] = &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]];
 
 /// The SplineMap's inverse of the points together.
-pub const SPLINE_INVERSE_TOGETHER: &[&[f64]] = &[&[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], &[f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]];
+pub const SPLINE_INVERSE_TOGETHER: &[&[f64]] = &[&[BAD, BAD, BAD, BAD], &[BAD, BAD, BAD, BAD]];
 
 /// astTranGrid of the ShiftMap over [1, 2] x [1, 3].
 pub const SHIFT_INF_GRID: &[&[f64]] = &[&[f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY], &[2.0, 2.0, 3.0, 3.0, 4.0, 4.0]];

@@ -18,7 +18,7 @@
 //! simplification gives.
 //!
 //! The probe also captures the SplineMap's inverse of each point alone and
-//! of the points together, which differ in C, and `tran_grid` and
+//! of the points together, and `tran_grid` and
 //! `quad_approx` of a ShiftMap with an infinite shift, which keep the
 //! infinity as C does, and `map_box` of a TAN WcsMap over a box whose
 //! projection is infinite at its edge.
@@ -332,13 +332,10 @@ fn check_axes(what: &str, got: &PointSet, want: &[&[f64]]) {
     }
 }
 
-/// The SplineMap's inverse gives an infinite target the same value alone as
-/// among other infinite targets, as C's does. C moves every guess into the knot
-/// domain at the start of each iteration, but each of these targets converges
-/// at the first. `POINT_COUNT_EXCLUDED` lists fixtures where another point still
-/// iterates.
+/// An infinite target has no position in the SplineMap's inverse, alone or
+/// among others.
 #[test]
-fn spline_inverse_of_infinite_targets_converges_at_once_as_in_c() {
+fn spline_inverse_of_an_infinite_target_is_bad_as_in_c() {
     let map = spline();
     let pts = input(&map, false);
     let together = map.transform(&pts, false).unwrap();
@@ -422,56 +419,18 @@ fn odd_points(nin: usize) -> PointSet {
     pts
 }
 
-/// The points of simplification-corpus Mappings whose transformation of an
-/// infinite coordinate depends on the other points transformed with it, as
-/// it does in C, by fixture, direction (`true` for forward) and index into
-/// `odd_points`, with the reason. C's behavior is captured by the probe and
-/// checked by `spline_inverse_depends_on_the_other_points_as_in_c`.
-const POINT_COUNT_EXCLUDED: &[(&str, bool, &[usize], &str)] = &[
-    (
-        "neg_spline_nonspline_neighbour.map",
-        false,
-        &[1, 2, 3],
-        "SplineMap inverse: C's iteration moves every guess, converged ones \
-         included, into the knot domain at the start of each iteration \
-         (splinemap.c IterInverse), so an infinite target that converges at \
-         once stays infinite alone but is moved to the domain's edge while \
-         other points still iterate",
-    ),
-    (
-        "neg_spline_parallel.map",
-        false,
-        &[1, 2, 3],
-        "SplineMap inverse: as neg_spline_nonspline_neighbour.map",
-    ),
-    (
-        "neg_spline_same_direction.map",
-        false,
-        &[1],
-        "SplineMap inverse: as neg_spline_nonspline_neighbour.map, the moved \
-         guess then failing to converge and becoming bad",
-    ),
-];
-
 /// The number of transforms the corpus check makes: one per direction that
 /// each fixture's Mapping defines.
 const CORPUS_TRANSFORMS: usize = 1013;
 
-/// What the corpus check finds: each failure of the output contract, and
-/// the excluded points that do differ alone and together.
-struct CorpusResult {
-    checked: usize,
-    failures: Vec<String>,
-    excluded_differing: std::collections::BTreeSet<(String, bool, usize)>,
-}
-
 /// Transform the odd points by every Mapping of the simplification corpus,
 /// in each direction it has: the outputs must hold no NaN, the NaN protocol
 /// must give the same bits as `transform`, and each point must give the same
-/// bits alone as among the others, but for `POINT_COUNT_EXCLUDED`.
+/// bits alone as among the others. Returns the number of transforms checked and
+/// each failure.
 /// The fixtures are read with the C test programs' IntraMap transformations
 /// registered, and one that cannot be read or transformed is a failure.
-fn run_corpus() -> CorpusResult {
+fn run_corpus() -> (usize, Vec<String>) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/simplify");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -482,7 +441,6 @@ fn run_corpus() -> CorpusResult {
     assert!(paths.len() > 100);
     let mut checked = 0;
     let mut failures = Vec::new();
-    let mut excluded_differing = std::collections::BTreeSet::new();
     for path in &paths {
         let text = std::fs::read_to_string(path).unwrap();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
@@ -550,58 +508,28 @@ fn run_corpus() -> CorpusResult {
                     if alone.axis(k)[0].to_bits() == direct.axis(k)[i].to_bits() {
                         continue;
                     }
-                    let excluded = POINT_COUNT_EXCLUDED
-                        .iter()
-                        .any(|(n, f, p, _)| *n == name && *f == forward && p.contains(&i));
-                    if excluded {
-                        excluded_differing.insert((name.clone(), forward, i));
-                    } else {
-                        failures.push(format!(
-                            "{name} forward={forward} point {i} axis {}: alone {}, among others {}",
-                            k + 1,
-                            alone.axis(k)[0],
-                            direct.axis(k)[i]
-                        ));
-                    }
+                    failures.push(format!(
+                        "{name} forward={forward} point {i} axis {}: alone {}, among others {}",
+                        k + 1,
+                        alone.axis(k)[0],
+                        direct.axis(k)[i]
+                    ));
                 }
             }
             checked += 1;
         }
     }
-    CorpusResult {
-        checked,
-        failures,
-        excluded_differing,
-    }
+    (checked, failures)
 }
 
 /// Every Mapping of the simplification corpus, of every class, takes
 /// infinite coordinates without a NaN in its outputs, gives the same bits
 /// through the NaN protocol as through `transform`, and gives each point
-/// the same bits alone as among the others, but for `POINT_COUNT_EXCLUDED`.
+/// the same bits alone as among the others.
 #[test]
 #[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
 fn infinite_inputs_keep_the_output_contract_for_every_class() {
-    let result = run_corpus();
-    assert!(result.failures.is_empty(), "{}", result.failures.join("\n"));
-    assert_eq!(result.checked, CORPUS_TRANSFORMS);
-}
-
-/// Each point in `POINT_COUNT_EXCLUDED` still gives different bits alone
-/// and among others; one that no longer does leaves the list.
-#[test]
-#[cfg_attr(ast_dist_tier = "cutdown", ignore = "fixture not distributed")]
-fn point_count_excluded_mappings_still_differ() {
-    let result = run_corpus();
-    for (name, forward, points, reason) in POINT_COUNT_EXCLUDED {
-        for &i in *points {
-            assert!(
-                result
-                    .excluded_differing
-                    .contains(&(name.to_string(), *forward, i)),
-                "{name} forward={forward} point {i} now gives the same bits alone \
-                 and together; remove it from POINT_COUNT_EXCLUDED ({reason})"
-            );
-        }
-    }
+    let (checked, failures) = run_corpus();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert_eq!(checked, CORPUS_TRANSFORMS);
 }

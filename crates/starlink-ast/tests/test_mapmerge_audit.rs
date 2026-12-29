@@ -19,6 +19,7 @@ const MAPPING_HELPERS: &[&str] = &[
     "helpers",
     "matrix_merge",
     "mtr_solve",
+    "vspline",
     "winmap_merge",
     "linear_approx",
     "map_box",

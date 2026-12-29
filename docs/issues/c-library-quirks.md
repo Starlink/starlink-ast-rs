@@ -57,7 +57,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [SelectorMap's `Transform` negates and re-closes each selector Region in place](#selectormaps-transform-negates-and-re-closes-each-selector-region-in-place)
 - [A LutMap returns a stale result after its LutInterp changes](#a-lutmap-returns-a-stale-result-after-its-lutinterp-changes)
 - [LutMap's inverse interleaves each point's bisection with the rest of its work](#lutmaps-inverse-interleaves-each-points-bisection-with-the-rest-of-its-work)
-- [SplineMap's `Dbvalu` loops to the spline order at run time](#splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
+- [RESOLVED (upstream e810f6af): SplineMap's `Dbvalu` loops to the spline order at run time](#resolved-upstream-e810f6af-splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
 - [SwitchMap converts its selector to `int` without a range check](#switchmap-converts-its-selector-to-int-without-a-range-check)
 - [RemoveRegions replaces a FrameSet component by a UnitMap, discarding its Mapping](#removeregions-replaces-a-frameset-component-by-a-unitmap-discarding-its-mapping)
 - [A split of a CmpFrame drops what its FrameSet and Region components do](#a-split-of-a-cmpframe-drops-what-its-frameset-and-region-components-do)
@@ -982,19 +982,15 @@ That took the port's inverse of a 100-entry table from 16.7 to 13.8 ns per point
 C's loop is shorter than the port's single-loop version was, so its gain will be smaller; it has not been measured.
 A C speed-up: the same split, with the bisection results for a block held in a small array.
 
-### SplineMap's `Dbvalu` loops to the spline order at run time
+### RESOLVED (upstream e810f6af): SplineMap's `Dbvalu` loops to the spline order at run time
 
-C location: `splinemap.c` `Dbvalu` (from line 645), called `ky + 1` times per output value by `Db2val`, so ten times per point for a bicubic spline's forward transform.
+C location: `splinemap.c` `Dbvalu`, until Starlink/ast pull request 149.
 
-Every loop in `Dbvalu` runs to the order `k`, a run-time argument, and the coefficients, `dp` and `dm` share one work array indexed by sums of `k` and the loop counters.
-The compiler cannot unroll or keep the values in registers, though `k` is at most `MAX_K` (6) and is almost always 4.
+Every loop in `Dbvalu` ran to the order `k`, a run-time argument, and the coefficients and the differences shared one work array indexed by sums of `k` and the loop counters, so the compiler could not unroll the loops or keep the values in registers.
+It was a performance cost only.
 
-Consequence: a performance cost only; the result is the same.
-
-The port (`dbvalu_k` in `crates/starlink-ast/src/mappings/splinemap.rs`) has one copy per order, chosen by a `match` on `k`, with the coefficients, `dp` and `dm` in three fixed-size arrays and C's arithmetic in C's order; output bits are unchanged on every corpus transform.
-With that, and `Dintrv` inlined, the bicubic SplineMap from the Rubin `lsst2.ast` FrameSet takes 170 ns per point forward and 762 inverse at 100 000 points, where C takes 206 and 850, on macOS aarch64.
-Part of the port's own gain (281 to 170 forward) came from removing bounds checks C never had, so the gain in C will be smaller; it has not been measured.
-A C speed-up: a `Dbvalu` per order (or a macro instantiated for each `k` up to `MAX_K`) with constant loop bounds, selected by a `switch` on `k`.
+Fixed upstream in Starlink/ast pull request 149: `vspline.c` evaluates the splines for a block of points at a time, and `Dbvalu` is gone.
+The port does the same in `crates/starlink-ast/src/mappings/vspline.rs`.
 
 ### SwitchMap converts its selector to `int` without a range check
 

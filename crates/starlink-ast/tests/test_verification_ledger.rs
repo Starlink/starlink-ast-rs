@@ -714,17 +714,6 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          and every value exactly on the capture platform",
     ),
     (
-        "test_infinity_oracle.rs",
-        "POINT_COUNT_EXCLUDED",
-        3,
-        "points of simplification-corpus Mappings whose transformation of an \
-         infinite coordinate depends on the other points transformed with it, as \
-         it does in C: seven points of three SplineMap inverses, named by \
-         direction and index, whose iteration moves converged guesses into the \
-         knot domain while other points iterate (splinemap.c IterInverse). Gated \
-         by point_count_excluded_mappings_still_differ",
-    ),
-    (
         "test_yamlchan_write.rs",
         "WRITE_READ_BACK_EXCLUDED",
         1,

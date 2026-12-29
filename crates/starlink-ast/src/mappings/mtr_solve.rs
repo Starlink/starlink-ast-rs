@@ -28,12 +28,12 @@ const NSMALL2: usize = 128;
 /// determinant that [`mtr_solve_vec`] finds for a 2x2 or 3x3 matrix, which is
 /// then singular. It allows for errors of a few times `f64::EPSILON` in each
 /// element.
-const DETTOL: f64 = 16.0 * f64::EPSILON;
+pub(super) const DETTOL: f64 = 16.0 * f64::EPSILON;
 
 /// The range of that sum for which [`mtr_solve_vec`] evaluates the terms
 /// directly. The terms may underflow or overflow outside it.
-const MINSUM: f64 = 1.0e-200;
-const MAXSUM: f64 = 1.0e200;
+pub(super) const MINSUM: f64 = 1.0e-200;
+pub(super) const MAXSUM: f64 = 1.0e200;
 
 /// Replace the `n` by `n` matrix `a`, held row by row, by its inverse, and
 /// the vector `y`, if one is given, by the vector X for which A.X = Y.

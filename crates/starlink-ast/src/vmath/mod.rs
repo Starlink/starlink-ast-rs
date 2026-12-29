@@ -34,7 +34,7 @@ pub(crate) use sincos::{sin_cos, sin_cos_covers};
 /// a * b + c: rounded once, by a fused multiply-add, when `FMA` is set, and
 /// twice otherwise.
 #[inline(always)]
-fn ma<const FMA: bool>(a: f64, b: f64, c: f64) -> f64 {
+pub(crate) fn ma<const FMA: bool>(a: f64, b: f64, c: f64) -> f64 {
     if FMA { a.mul_add(b, c) } else { a * b + c }
 }
 

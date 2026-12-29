@@ -171,6 +171,10 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 - `starlink-ast`: PolyMap and ChebyMap are faster: on x86-64 their forward transformations use AVX2 or AVX-512 where the processor has them, on every processor two short terms share a pass over the points, blocks are used from 8 points instead of 16, and the iterative inverse works on 12,000 points at a time so that its arrays stay in cache.
   The results are unchanged, bit for bit.
+- `starlink-ast`: SplineMap is faster, as the C library's is since its pull request 149: on an Apple M4 Max a cubic spline transforms 10,000 points about 9 times faster forward and 18 times inverse, and a single point 2.4 and 10 times.
+  Results may change in the last digits, and differ in them between processors with and without a fused multiply-add.
+  The inverse of a position no longer depends on the other positions transformed with it, and a value that is infinite, or whose square overflows, has no inverse.
+  `SplineMap::rate` gives a bad value if all the knots on either axis coincide, whatever the order of the spline.
 - `starlink-ast`: the sines, cosines and arctangents of SphMap, WcsMap and SlaMap's FK4 conversions use fused multiply-adds on a processor that has them, as the C library's SphMap does since its pull request 142.
   Results may differ from earlier releases by a few ULP, and between processors with and without the instruction.
   On both, SphMap now gives the C library's results bit for bit, for a vector whose components are below 1e153.
