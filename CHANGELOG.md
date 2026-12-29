@@ -274,6 +274,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
+- `starlink-ast`: `SpecMap::rate` is exact for the spectral axis, as in the C library since its pull request 152; it could be wrong by 4% for a radio or optical velocity of zero, and gave a value where the SpecMap itself gives `BAD_VALUE`.
 - `starlink-ast`: a Mapping that is a rotation or reflection between two SphMaps simplifies to a shift in longitude whenever their PolarLong values allow it, as in the C library since its pull request 152, and not only if the values do not differ by whole turns.
   So an image with an SFL projection centered on a celestial pole can be written to a FITS header.
 - `starlink-ast`: the MathMap functions `exp`, `sinh` and `cosh` and the operators `**`, `<<` and `>>` give infinity where an infinite argument makes the result infinite, as in the C library, where they gave a bad value, and `csch` of minus infinity is -0, not 0.

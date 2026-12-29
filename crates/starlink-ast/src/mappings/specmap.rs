@@ -836,6 +836,16 @@ fn refrac(wavelen: f64) -> f64 {
     1.0 + 1.0e-6 * (287.6155 + 1.62887 * w2 + 0.01360 * w2 * w2)
 }
 
+/// The rate of change of [`refrac`] with wavelength, per meter.
+fn refrac_rate(wavelen: f64) -> f64 {
+    if wavelen == 0.0 {
+        return 0.0;
+    }
+    // Squared wave number in (per micrometer)^2
+    let w2 = 1.0e-12 / (wavelen * wavelen);
+    -1.0e-6 * (2.0 * 1.62887 * w2 + 4.0 * 0.01360 * w2 * w2) / wavelen
+}
+
 // ---------------------------------------------------------------------------
 // Velocity computation functions for frame changes
 // ---------------------------------------------------------------------------
@@ -1175,6 +1185,121 @@ fn system_change(cvt_type: SpecCvtType, args: &[f64], val: f64) -> f64 {
         // Frame changes are handled separately
         _ => val,
     }
+}
+
+/// The derivative of [`system_change`] at `val`, which is not bad, or
+/// `BAD_VALUE` where it is undefined or infinite.
+fn system_rate(cvt_type: SpecCvtType, args: &[f64], val: f64) -> f64 {
+    // The conversions from relativistic velocity all depend on
+    // sqrt((c - v)/(c + v)), or its inverse, which can be written in terms of
+    // this root. It is defined between -c and +c, and is zero, giving an
+    // infinite rate, at both.
+    let square = (C_LIGHT - val) * (C_LIGHT + val);
+    let root = if square > 0.0 {
+        crate::math::sqrt(square)
+    } else {
+        0.0
+    };
+
+    let rate = match cvt_type {
+        SpecCvtType::FrToVl => {
+            if args[0] == BAD_VALUE {
+                return BAD_VALUE;
+            }
+            let rf2 = args[0] * args[0];
+            let d = rf2 + val * val;
+            if d > 0.0 {
+                -4.0 * C_LIGHT * (rf2 / d) * (val / d)
+            } else {
+                BAD_VALUE
+            }
+        }
+        SpecCvtType::VlToFr => {
+            if args[0] != BAD_VALUE && root > 0.0 {
+                -args[0] * C_LIGHT / ((C_LIGHT + val) * root)
+            } else {
+                BAD_VALUE
+            }
+        }
+        SpecCvtType::EnToFr => 1.0 / H_PLANCK,
+        SpecCvtType::FrToEn => H_PLANCK,
+        SpecCvtType::WnToFr => C_LIGHT,
+        SpecCvtType::FrToWn => 1.0 / C_LIGHT,
+        SpecCvtType::WvToFr | SpecCvtType::FrToWv => {
+            if val != 0.0 {
+                -C_LIGHT / (val * val)
+            } else {
+                BAD_VALUE
+            }
+        }
+        SpecCvtType::AwToFr => {
+            if val != 0.0 {
+                let n = refrac(val);
+                let d = val * n;
+                -C_LIGHT * (n + val * refrac_rate(val)) / (d * d)
+            } else {
+                BAD_VALUE
+            }
+        }
+        SpecCvtType::FrToAw => {
+            // The wavelength in air is found by iteration, so differentiate
+            // each step with respect to the wavelength in vacuum.
+            if val != 0.0 {
+                let vacuum = C_LIGHT / val;
+                let mut air = vacuum;
+                let mut rate = 1.0;
+                for _ in 0..3 {
+                    let n = refrac(air);
+                    rate = (1.0 - (vacuum / n) * refrac_rate(air) * rate) / n;
+                    air = vacuum / n;
+                }
+                -rate * C_LIGHT / (val * val)
+            } else {
+                BAD_VALUE
+            }
+        }
+        SpecCvtType::VrToVl => {
+            let temp = 1.0 - val / C_LIGHT;
+            let d = 1.0 + temp * temp;
+            4.0 * temp / (d * d)
+        }
+        SpecCvtType::VlToVr => {
+            if root > 0.0 {
+                C_LIGHT * C_LIGHT / ((C_LIGHT + val) * root)
+            } else {
+                BAD_VALUE
+            }
+        }
+        SpecCvtType::VoToVl => {
+            let temp = 1.0 + val / C_LIGHT;
+            let d = 1.0 + temp * temp;
+            4.0 * temp / (d * d)
+        }
+        SpecCvtType::VlToVo => {
+            if root > 0.0 {
+                C_LIGHT * C_LIGHT / ((C_LIGHT - val) * root)
+            } else {
+                BAD_VALUE
+            }
+        }
+        SpecCvtType::ZoToVl => {
+            let temp = 1.0 + val;
+            let d = 1.0 + temp * temp;
+            4.0 * C_LIGHT * temp / (d * d)
+        }
+        SpecCvtType::VlToZo => {
+            if root > 0.0 {
+                C_LIGHT / ((C_LIGHT - val) * root)
+            } else {
+                BAD_VALUE
+            }
+        }
+        SpecCvtType::BtToVl => C_LIGHT,
+        SpecCvtType::VlToBt => 1.0 / C_LIGHT,
+        // A change of rest frame is not a change of system.
+        _ => BAD_VALUE,
+    };
+    if rate.is_finite() { rate } else { BAD_VALUE }
 }
 
 /// Apply a system change in the inverse direction.
@@ -1598,34 +1723,66 @@ impl Mapping for SpecMap {
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {
         crate::mappings::validate_rate(self, at, ax1, ax2)?;
-        // SpecMap overrides the base finite-difference `astRate` with an
-        // analytic derivative for a single frequency<->wavelength conversion,
-        // mirroring `Rate` in `reference/starlink-ast/src/specmap.c:2640`.
-        //
-        // A SpecMap with no conversions is the identity, so its rate is 1.0
-        // (specmap.c:2710). For a single WVTOFR/FRTOWV step the analytic
-        // expression `d/dx (c/x) = -c/x^2` holds in both directions, because
-        // frequency<->wavelength is the reciprocal relation `y = c/x` either
-        // way. C reads the *raw* first conversion type (`cvttype[0]`) and
-        // ignores the invert flag for exactly this reason (specmap.c:2713).
-        // Any other shape (more than one step, or a first step that is not a
-        // freq<->wave pair) defers to the parent finite-difference estimator
-        // (specmap.c:2718-2720).
-        if self.conversions.is_empty() {
-            return Ok(1.0);
+        // The RA and Dec axes are not changed.
+        if ax1 != 1 {
+            return Ok(if ax1 == ax2 { 1.0 } else { 0.0 });
         }
-        let cvt = self.conversions[0].cvt_type;
-        if self.nin == 1
-            && self.conversions.len() == 1
-            && matches!(cvt, SpecCvtType::WvToFr | SpecCvtType::FrToWv)
-        {
-            let x = at[ax2 - 1];
-            if is_bad(x) {
+        // If there are no conversions, neither is the spectral axis. Otherwise
+        // it depends on the sky position, and that rate is found numerically.
+        if ax2 != 1 {
+            if self.conversions.is_empty() {
+                return Ok(0.0);
+            }
+            return numeric_rate(self, at, ax1, ax2);
+        }
+
+        // The rate of change of the spectral axis is the product of the exact
+        // derivatives of the conversions. A value found numerically would not
+        // be accurate enough to scale a FITS spectral axis, and would be slow
+        // to calculate for a SpecFluxFrame.
+        let forward = !self.inverted;
+        let nconv = self.conversions.len();
+        let mut value = at[0];
+        let mut result = 1.0;
+        for k in 0..nconv {
+            if is_bad(value) {
+                break;
+            }
+            let ci = if forward { k } else { nconv - 1 - k };
+            let cvt = &self.conversions[ci];
+            let factor;
+            if cvt.cvt_type.is_frame_change() {
+                // A change of rest frame multiplies the frequency by a factor,
+                // which is the rate.
+                factor = if self.nin == 3 {
+                    frame_change_at(cvt, 1.0, at[1], at[2], forward)
+                } else {
+                    frame_change_factor(self.frame_factor(ci, cvt), forward)
+                };
+                value = if factor == BAD_VALUE {
+                    BAD_VALUE
+                } else {
+                    value * factor
+                };
+            } else {
+                let cvt_type = if forward {
+                    cvt.cvt_type
+                } else {
+                    cvt.cvt_type.inverse()
+                };
+                factor = system_rate(cvt_type, &cvt.args, value);
+                value = system_change(cvt_type, &cvt.args, value);
+            }
+            if factor == BAD_VALUE || is_bad(value) {
                 return Ok(BAD_VALUE);
             }
-            return Ok(-C_LIGHT / (x * x));
+            result *= factor;
         }
-        numeric_rate(self, at, ax1, ax2)
+        Ok(if !is_bad(value) && result.is_finite() {
+            result
+        } else {
+            BAD_VALUE
+        })
     }
 
     fn map_merge(
