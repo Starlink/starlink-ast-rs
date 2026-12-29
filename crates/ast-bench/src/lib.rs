@@ -14,6 +14,7 @@ pub mod cases;
 pub mod compare;
 pub mod fingerprint;
 pub mod load;
+pub mod nan_paths;
 pub mod oracle;
 pub mod points;
 pub mod report;

@@ -120,6 +120,7 @@ use crate::constants::BAD_VALUE;
 use crate::coords::{PointSet, Points, PointsMut};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::frames::{BasicFrameBuilder, DynFrame, Frame, FrameRef, FrameSet, pick_axes};
+use crate::mappings::helpers::{BadRule, Checked};
 use crate::mappings::{DynMapping, Mapping, PermMap, ViaSimplify, WinMap};
 
 /// A clipping region: points whose position in a chosen Frame of the Plot
@@ -546,12 +547,7 @@ impl Plot {
         self.trans_with(None, None, pts, forward, true)
     }
 
-    /// Transform points through `mapping`, the Plot's base to current
-    /// Mapping or one standing for it (the Plot's FrameSet if `None`),
-    /// normalising forward results in `frm` (the current Frame if `None`)
-    /// when `norm` is set, then setting points outside the clipping region
-    /// bad.
-    // C: Trans (plot.c:28181).
+    /// [`trans_under`](Plot::trans_under) with `BAD_VALUE` for bad.
     pub(crate) fn trans_with(
         &self,
         mapping: Option<&dyn Mapping>,
@@ -560,10 +556,30 @@ impl Plot {
         forward: bool,
         norm: bool,
     ) -> AstResult<PointSet> {
-        let mut result = match mapping {
-            Some(map) => map.transform(pts, forward)?,
-            None => Mapping::transform(&self.frameset, pts, forward)?,
+        self.trans_under::<Checked>(mapping, frm, pts, forward, norm)
+    }
+
+    /// Transform points through `mapping`, the Plot's base to current
+    /// Mapping or one standing for it (the Plot's FrameSet if `None`),
+    /// normalising forward results in `frm` (the current Frame if `None`)
+    /// when `norm` is set, then setting points outside the clipping region
+    /// bad, under the bad-value rule `R`.
+    // C: Trans (plot.c:28181).
+    fn trans_under<R: BadRule>(
+        &self,
+        mapping: Option<&dyn Mapping>,
+        frm: Option<&dyn Frame>,
+        pts: &PointSet,
+        forward: bool,
+        norm: bool,
+    ) -> AstResult<PointSet> {
+        let transform = |map: &dyn Mapping, pts: &PointSet, forward: bool| {
+            let nout = if forward { map.nout() } else { map.nin() };
+            let mut out = PointSet::zeros(pts.npoint(), nout);
+            R::transform(map, pts.as_points(), forward, out.as_points_mut())?;
+            AstResult::Ok(out)
         };
+        let mut result = transform(mapping.unwrap_or(&self.frameset), pts, forward)?;
         let npoint = result.npoint();
         if forward && norm {
             let cfr = frm.unwrap_or_else(|| self.frameset.current());
@@ -644,7 +660,7 @@ impl Plot {
                 FrameRef::Base
             };
             let map = self.frameset.mapping(from, FrameRef::Index(clip_frame))?;
-            map.transform(&result, true)?
+            transform(&*map, &result, true)?
         };
         if clip_norm {
             for i in 0..npoint {
@@ -662,7 +678,7 @@ impl Plot {
             let mut clipit = clip_or;
             for i in 0..naxes {
                 let axval = clip_pts.axis(i)[j];
-                if axval == BAD_VALUE {
+                if R::is_bad(axval) {
                     clipit = true;
                     break;
                 }
@@ -682,7 +698,7 @@ impl Plot {
             }
             if clipit {
                 for i in 0..nbad {
-                    result.axis_mut(i)[j] = BAD_VALUE;
+                    result.axis_mut(i)[j] = R::BAD;
                 }
             }
         }
@@ -762,18 +778,18 @@ impl Plot {
         self.trans(pts, forward)
     }
 
-    pub(crate) fn plot_transform_into(
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`](crate::mappings::helpers::Propagate)
+    /// for [`Mapping::transform_into_nan`].
+    pub(crate) fn plot_transform_under<R: BadRule>(
         &self,
         pts: Points<'_>,
         forward: bool,
         mut out: PointsMut<'_>,
     ) -> AstResult<()> {
         crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let mut input = PointSet::zeros(pts.npoint(), pts.ncoord());
-        for j in 0..pts.ncoord() {
-            input.axis_mut(j).copy_from_slice(pts.axis(j));
-        }
-        let result = self.trans(&input, forward)?;
+        let input = PointSet::from_points(&pts);
+        let result = self.trans_under::<R>(None, None, &input, forward, true)?;
         out.copy_from(&result.as_points());
         Ok(())
     }

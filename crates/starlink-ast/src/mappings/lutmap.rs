@@ -11,7 +11,7 @@ use crate::serial::{
 };
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad, is_bad_or_nonfinite};
+use super::helpers::{BadRule, Checked, Propagate, ast_equal, is_bad, is_bad_or_nonfinite};
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
 use super::winmap::WinMap;
@@ -428,50 +428,59 @@ impl LutMap {
     }
 
     /// Forward transform for a single input value.
-    fn forward_one(&self, value_in: f64) -> f64 {
+    fn forward_one<R: BadRule>(&self, value_in: f64) -> f64 {
         // lutmap.c Transform, forward branch, transcribed: the scale is
         // `1/inc` applied as a product, nearest-neighbor takes
         // `floor(x + 0.5)`, and linear interpolation extrapolates from the
         // last two entries at and above the last node. The constructor
         // refuses a table of fewer than two entries, as C's does.
-        if is_bad(value_in) {
-            return BAD_VALUE;
-        }
         let lut = &self.lut;
         let nlut = lut.len() as i64;
         let nlutm1 = nlut - 1;
         let scale = 1.0 / self.inc;
+        let near = self.interp() == LutInterp::Nearest;
+        // Interpolation makes NaN from NaN without a test.
+        if (R::CHECKS || near) && R::is_bad(value_in) {
+            return R::BAD;
+        }
         let x = (value_in - self.start) * scale;
-        if self.interp() == LutInterp::Nearest {
+        if near {
             let ix = (x + 0.5).floor() as i64;
             return if ix < 0 || ix >= nlut {
-                BAD_VALUE
+                R::BAD
             } else {
-                lut[ix as usize]
+                R::stored(lut[ix as usize])
             };
         }
+
+        // C tests both entries for a point. Only a table with a bad entry has
+        // an inverse table, so without one there is nothing to test.
+        let all_good = self.inverse_table.is_none();
+        let good = |a: f64, b: f64| all_good || (!is_bad(a) && !is_bad(b));
         let xi = x.floor();
         let ix = xi as i64;
         let n1 = nlutm1 as usize;
         if ix < 0 {
-            if !is_bad(lut[0]) && !is_bad(lut[1]) {
+            if good(lut[0], lut[1]) {
                 lut[0] + x * (lut[1] - lut[0])
             } else {
-                BAD_VALUE
+                R::BAD
             }
         } else if ix >= nlutm1 {
-            if !is_bad(lut[n1]) && !is_bad(lut[n1 - 1]) {
+            if good(lut[n1], lut[n1 - 1]) {
                 lut[n1] + (x - nlutm1 as f64) * (lut[n1] - lut[n1 - 1])
             } else {
-                BAD_VALUE
+                R::BAD
             }
         } else {
+            // A NaN comes here, where it is 0 as an index and NaN as a
+            // fraction, so it gives NaN.
             let ix = ix as usize;
-            if !is_bad(lut[ix]) && !is_bad(lut[ix + 1]) {
+            if good(lut[ix], lut[ix + 1]) {
                 let fract = x - xi;
                 lut[ix] * (1.0 - fract) + lut[ix + 1] * fract
             } else {
-                BAD_VALUE
+                R::BAD
             }
         }
     }
@@ -485,9 +494,9 @@ impl LutMap {
     /// A bisection finds the adjacent pair of entries `i1`, `i2 = i1 + 1`
     /// bracketing `y`; `i1` is -1 when `y` lies beyond the first entry, and
     /// `nlut - 2` when it lies beyond the last.
-    fn inverse_slice(&self, input: &[f64], out: &mut [f64]) {
+    fn inverse_slice<R: BadRule>(&self, input: &[f64], out: &mut [f64]) {
         if self.monotonic == 0 {
-            out[..input.len()].fill(BAD_VALUE);
+            out[..input.len()].fill(R::BAD);
             return;
         }
         let (lut, flags, index) = match &self.inverse_table {
@@ -499,11 +508,14 @@ impl LutMap {
         let near = self.interp() == LutInterp::Nearest;
         let table_index = |i: usize| index.map_or(i, |index| index[i]);
 
-        // The index `i1` of the lower entry bracketing `y`, or `isize::MIN`
-        // for a bad `y`.
+        // The index `i1` of the lower entry bracketing `y`, or `none` for a
+        // bad `y`. Where NaN marks bad, that is the index for a value beyond
+        // the first entry, for which `one` below gives NaN without a test: NaN
+        // equals no entry, and interpolating to it gives NaN.
+        let none = if R::CHECKS { isize::MIN } else { -1 };
         let search = |y: f64| -> isize {
-            if is_bad(y) {
-                return isize::MIN;
+            if R::is_bad(y) {
+                return none;
             }
             // The bisection picks which end moves with a select rather
             // than a branch, as C's `*( cond ? &i1 : &i2 ) = i` does: the
@@ -522,37 +534,43 @@ impl LutMap {
             i1
         };
         // A NaN that the arithmetic below makes from an infinity is bad.
-        let nan_to_bad = |v: f64| if v.is_nan() { BAD_VALUE } else { v };
+        let or_bad = |v: f64| {
+            if R::CHECKS && v.is_nan() { R::BAD } else { v }
+        };
         let one = |y: f64, i1: isize| -> f64 {
-            if i1 == isize::MIN {
-                return BAD_VALUE;
+            if R::CHECKS && i1 == none {
+                return R::BAD;
             }
+            // The entries around `y`, or the pair nearest to it when it lies
+            // outside the table.
+            let i = i1.max(0) as usize;
+            let (lut_i, lut_next) = (lut[i], lut[i + 1]);
             let i2 = (i1 + 1) as usize;
 
-            // C reads `lut[i1]` and `flags[i1]` here even when `i1` is -1,
-            // which is outside the array. Below, an `i1` of -1 has no entry,
-            // so it equals no value and is not adjacent to a bad entry.
-            let lo = usize::try_from(i1).ok();
-            let lut_lo = lo.map(|i| lut[i]);
-
             // A value inside a flat run of the table has no unique inverse.
-            let flat = if let Some(i1) = lo
-                && lut[i1] == y
-            {
-                (i1 > 0 && lut[i1 - 1] == y) || lut[i2] == y
-            } else {
-                lut[i2] == y && i2 < nlutm1 && lut[i2 + 1] == y
-            };
-            if flat {
-                return BAD_VALUE;
+            // It equals one of the two entries, which few values do, so that
+            // is tested first, and once. C reads `lut[i1]` here even when `i1`
+            // is -1, which is outside the array; an `i1` of -1 has no entry,
+            // so it equals no value.
+            if (lut_i == y) | (lut_next == y) {
+                let flat = if i1 >= 0 && lut_i == y {
+                    (i > 0 && lut[i - 1] == y) || lut_next == y
+                } else {
+                    lut[i2] == y && i2 < nlutm1 && lut[i2 + 1] == y
+                };
+                if flat {
+                    return R::BAD;
+                }
             }
 
-            // Both entries were next to a bad entry in the full table.
-            if let (Some(flags), Some(i1)) = (flags, lo)
-                && flags[i1]
+            // Both entries were next to a bad entry in the full table. An
+            // `i1` of -1 is not adjacent to one.
+            if let Some(flags) = flags
+                && i1 >= 0
+                && flags[i]
                 && flags[i2]
             {
-                return BAD_VALUE;
+                return R::BAD;
             }
 
             if near {
@@ -560,28 +578,26 @@ impl LutMap {
                 // equals the first entry, whatever `d1` holds (a decreasing
                 // table at its first value); any other value is beyond the
                 // table.
-                let Some(lut_lo) = lut_lo else {
+                if i1 < 0 {
                     return if lut[i2] == y {
-                        nan_to_bad(self.start + self.inc * table_index(i2) as f64)
+                        or_bad(self.start + self.inc * table_index(i2) as f64)
                     } else {
-                        BAD_VALUE
+                        R::BAD
                     };
-                };
-                let d1 = lut_lo - y;
-                let d2 = lut[i2] - y;
-                if (d1 > 0.0 && d2 > 0.0) || (d1 < 0.0 && d2 < 0.0) {
-                    return BAD_VALUE;
                 }
-                let nearest = if d1.abs() < d2.abs() { i1 as usize } else { i2 };
-                return nan_to_bad(self.start + self.inc * table_index(nearest) as f64);
+                let d1 = lut_i - y;
+                let d2 = lut_next - y;
+                if (d1 > 0.0 && d2 > 0.0) || (d1 < 0.0 && d2 < 0.0) {
+                    return R::BAD;
+                }
+                let nearest = if d1.abs() < d2.abs() { i } else { i2 };
+                return or_bad(self.start + self.inc * table_index(nearest) as f64);
             }
 
             // Linear: interpolate within the bracketing pair, or extrapolate
             // from the first or last pair when `y` lies outside the table.
-            let i1 = i1.clamp(0, nlutm1 as isize - 1) as usize;
-            nan_to_bad(
-                self.start
-                    + self.inc * (table_index(i1) as f64 + (y - lut[i1]) / (lut[i1 + 1] - lut[i1])),
+            or_bad(
+                self.start + self.inc * (table_index(i) as f64 + (y - lut_i) / (lut_next - lut_i)),
             )
         };
         // Each bisection is a chain of dependent loads, so its speed depends
@@ -674,6 +690,35 @@ fn get_monotonic(lut: &[f64]) -> (i8, Option<InverseTable>) {
     (result, Some(table))
 }
 
+impl LutMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let fwd = self.effective_forward(forward);
+        let n = pts.npoint();
+        let input = &pts.axis(0)[..n];
+        let output = &mut out.axis_mut(0)[..n];
+        // An infinite value is a number, as in C (lutmap.c Transform tests
+        // for AST__BAD only); a NaN its arithmetic makes is bad.
+        if fwd {
+            for (o, &x) in output.iter_mut().zip(input) {
+                let v = self.forward_one::<R>(x);
+                *o = if R::CHECKS && v.is_nan() { R::BAD } else { v };
+            }
+        } else {
+            self.inverse_slice::<R>(input, output);
+        }
+        Ok(())
+    }
+}
+
 impl Mapping for LutMap {
     #[cfg(feature = "attribute-strings")]
     fn map_attr_set(&mut self, setting: &str) -> AstResult<()> {
@@ -719,28 +764,17 @@ impl Mapping for LutMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-        let n = pts.npoint();
-        let input = &pts.axis(0)[..n];
-        let output = &mut out.axis_mut(0)[..n];
-        // An infinite value is a number, as in C (lutmap.c Transform tests
-        // for AST__BAD only); a NaN its arithmetic makes is bad.
-        if fwd {
-            for (o, &x) in output.iter_mut().zip(input) {
-                let v = self.forward_one(x);
-                *o = if v.is_nan() { BAD_VALUE } else { v };
-            }
-        } else {
-            self.inverse_slice(input, output);
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(

@@ -29,18 +29,18 @@ must discard the simplified record.
 | 5 | Take the input range spanned by the first and last table elements | lutmap.c:1167-1171 (fn MapMerge) | lutmap.rs:385-386 (fn linear_equivalent) | architecture | ported |
 | 6 | Take the matching output range and require the two ends to differ | lutmap.c:1172-1177 (fn MapMerge) | lutmap.rs:387-388 (fn linear_equivalent),330 (fn table_is_linear) | architecture | ported |
 | 7 | Build a WinMap for that linear mapping, swapping the ranges when the invert flag is set | lutmap.c:1178-1185 (fn MapMerge) | lutmap.rs:389-393 (fn linear_equivalent) | architecture | ported |
-| 8 | Replace the LutMap with it and clear the associated invert flag | lutmap.c:1186-1192 (fn MapMerge) | lutmap.rs:756-757 (fn map_merge) | architecture | ported |
-| 9 | Assign the result value | lutmap.c:1193-1197 (fn MapMerge) | lutmap.rs:758 (fn map_merge) | architecture | ported |
-| 10 | Otherwise, in series only, look for an adjacent LutMap to cancel against | lutmap.c:1198-1201 (fn MapMerge) | lutmap.rs:765 (fn map_merge) | architecture | ported |
-| 11 | Check the higher neighbor first, noting the lower index of the pair | lutmap.c:1202-1209 (fn MapMerge) | lutmap.rs:766-768 (fn map_merge) | architecture | ported |
-| 12 | Failing that, check the lower neighbor the same way, and otherwise give up | lutmap.c:1210-1221 (fn MapMerge) | lutmap.rs:769-773 (fn map_merge) | architecture | ported |
-| 13 | Cancel the pair only if the two LutMaps are equal with opposite invert flags | lutmap.c:1222-1232 (fn MapMerge) | lutmap.rs:785-790 (fn map_merge) | architecture | ported |
-| 14 | Replace the first of the pair with a UnitMap and clear its invert flag | lutmap.c:1233-1240 (fn MapMerge) | lutmap.rs:791 (fn map_merge) | architecture | ported |
+| 8 | Replace the LutMap with it and clear the associated invert flag | lutmap.c:1186-1192 (fn MapMerge) | lutmap.rs:790-791 (fn map_merge) | architecture | ported |
+| 9 | Assign the result value | lutmap.c:1193-1197 (fn MapMerge) | lutmap.rs:792 (fn map_merge) | architecture | ported |
+| 10 | Otherwise, in series only, look for an adjacent LutMap to cancel against | lutmap.c:1198-1201 (fn MapMerge) | lutmap.rs:799 (fn map_merge) | architecture | ported |
+| 11 | Check the higher neighbor first, noting the lower index of the pair | lutmap.c:1202-1209 (fn MapMerge) | lutmap.rs:800-802 (fn map_merge) | architecture | ported |
+| 12 | Failing that, check the lower neighbor the same way, and otherwise give up | lutmap.c:1210-1221 (fn MapMerge) | lutmap.rs:803-807 (fn map_merge) | architecture | ported |
+| 13 | Cancel the pair only if the two LutMaps are equal with opposite invert flags | lutmap.c:1222-1232 (fn MapMerge) | lutmap.rs:819-824 (fn map_merge) | architecture | ported |
+| 14 | Replace the first of the pair with a UnitMap and clear its invert flag | lutmap.c:1233-1240 (fn MapMerge) | lutmap.rs:825 (fn map_merge) | architecture | ported |
 | 15 | Annul the second and shuffle the rest of the list down | lutmap.c:1241-1248 (fn MapMerge) | mappings/simplify.rs:731-732 (fn replace_pair_with) | ceremony | ported |
 | 16 | Clear the vacated element at the end | lutmap.c:1249-1252 (fn MapMerge) | -- | ceremony | n/a: the entry is removed from a `Vec`, so no slot is vacated to be cleared |
-| 17 | Decrement the Mapping count and return the index of the nominated element | lutmap.c:1253-1260 (fn MapMerge) | lutmap.rs:794 (fn map_merge) | architecture | ported |
+| 17 | Decrement the Mapping count and return the index of the nominated element | lutmap.c:1253-1260 (fn MapMerge) | lutmap.rs:828 (fn map_merge) | architecture | ported |
 | 18 | Clear the returned result if an error occurred | lutmap.c:1261-1263 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 19 | Return the result | lutmap.c:1264-1265 (fn MapMerge) | lutmap.rs:802 (fn map_merge) | architecture | ported |
+| 19 | Return the result | lutmap.c:1264-1265 (fn MapMerge) | lutmap.rs:836 (fn map_merge) | architecture | ported |
 | 20 | `GetLinear`: initialize the answer to "not linear" | lutmap.c:589-591 (fn GetLinear) | -- | ceremony | n/a: each path returns its own `bool` |
 | 21 | Check the global error status and bail out | lutmap.c:592-594 (fn GetLinear) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
 | 22 | Obtain a typed pointer to the LutMap structure | lutmap.c:595-597 (fn GetLinear) | -- | ceremony | n/a: the Rust method already has `&self` |

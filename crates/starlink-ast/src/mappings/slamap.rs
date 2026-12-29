@@ -10,7 +10,7 @@ use crate::pal;
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
 use super::cmpmap::{CmpMap, Composition};
-use super::helpers::{ast_equal, is_bad};
+use super::helpers::{BadRule, Checked, Propagate, ast_equal, is_bad};
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
 use super::{DynMapping, Mapping};
@@ -1307,17 +1307,23 @@ const SHORT_FK_BLOCK: usize = 4;
 /// `oa` and `od`, with C's per-point bad-value test: a point with either axis
 /// bad becomes bad on both, and the others go through `slice`, a block at a
 /// time. Each good point counts as one call of the PAL function `name`.
-fn apply_fk_step(slice: FkSlice, name: &'static str, bepoch: f64, oa: &mut [f64], od: &mut [f64]) {
+fn apply_fk_step<R: BadRule>(
+    slice: FkSlice,
+    name: &'static str,
+    bepoch: f64,
+    oa: &mut [f64],
+    od: &mut [f64],
+) {
     if oa.len() <= SHORT_FK_BLOCK {
-        apply_fk_step_blocks::<SHORT_FK_BLOCK>(slice, name, bepoch, oa, od);
+        apply_fk_step_blocks::<R, SHORT_FK_BLOCK>(slice, name, bepoch, oa, od);
     } else {
-        apply_fk_step_blocks::<FK_BLOCK>(slice, name, bepoch, oa, od);
+        apply_fk_step_blocks::<R, FK_BLOCK>(slice, name, bepoch, oa, od);
     }
 }
 
 /// [`apply_fk_step`] in blocks of `BLOCK` points.
 #[inline(always)]
-fn apply_fk_step_blocks<const BLOCK: usize>(
+fn apply_fk_step_blocks<R: BadRule, const BLOCK: usize>(
     slice: FkSlice,
     name: &'static str,
     bepoch: f64,
@@ -1333,9 +1339,9 @@ fn apply_fk_step_blocks<const BLOCK: usize>(
         let end = n.min(start + BLOCK);
         let mut good = 0;
         for i in start..end {
-            if is_bad(oa[i]) || is_bad(od[i]) {
-                oa[i] = BAD_VALUE;
-                od[i] = BAD_VALUE;
+            if R::is_bad(oa[i]) || R::is_bad(od[i]) {
+                oa[i] = R::BAD;
+                od[i] = R::BAD;
             } else {
                 index[good] = i;
                 ia[good] = oa[i];
@@ -1410,32 +1416,11 @@ fn apply_step_inverse(
 // Mapping trait
 // ---------------------------------------------------------------------------
 
-impl Mapping for SlaMap {
-    fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
-        &self.mapping_flags
-    }
-
-    fn mapping_flags_mut(&mut self) -> &mut crate::mappings::MappingFlags {
-        &mut self.mapping_flags
-    }
-
-    fn nin(&self) -> usize {
-        2
-    }
-
-    fn nout(&self) -> usize {
-        2
-    }
-
-    fn is_inverted(&self) -> bool {
-        self.inverted
-    }
-
-    fn invert_orientation(&mut self) {
-        self.inverted = !self.inverted;
-    }
-
-    fn transform_into(
+impl SlaMap {
+    /// The transformation, under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
         &self,
         pts: Points<'_>,
         forward: bool,
@@ -1469,8 +1454,8 @@ impl Mapping for SlaMap {
             // point (subsequent conversions then propagate the bad values).
             let nargs = cvt.cvt_type.nargs();
             if cvt.args.iter().take(nargs).any(|&a| is_bad(a)) {
-                oa.fill(BAD_VALUE);
-                od.fill(BAD_VALUE);
+                oa.fill(R::BAD);
+                od.fill(R::BAD);
                 continue;
             }
 
@@ -1488,7 +1473,7 @@ impl Mapping for SlaMap {
                 _ => None,
             };
             if let Some((slice, name)) = fk_slice {
-                apply_fk_step(slice, name, cvt.args[0], oa, od);
+                apply_fk_step::<R>(slice, name, cvt.args[0], oa, od);
                 continue;
             }
 
@@ -1509,8 +1494,8 @@ impl Mapping for SlaMap {
             if let Some(hipparcos) = hipparcos {
                 for i in 0..npoint {
                     let (alpha, delta) = (oa[i], od[i]);
-                    (oa[i], od[i]) = if is_bad(alpha) || is_bad(delta) {
-                        (BAD_VALUE, BAD_VALUE)
+                    (oa[i], od[i]) = if R::is_bad(alpha) || R::is_bad(delta) {
+                        (R::BAD, R::BAD)
                     } else {
                         hipparcos.apply(alpha, delta)
                     };
@@ -1524,8 +1509,8 @@ impl Mapping for SlaMap {
             // bad, else apply the conversion.
             for i in 0..npoint {
                 let (alpha, delta) = (oa[i], od[i]);
-                let (a, d) = if is_bad(alpha) || is_bad(delta) {
-                    (BAD_VALUE, BAD_VALUE)
+                let (a, d) = if R::is_bad(alpha) | R::is_bad(delta) {
+                    (R::BAD, R::BAD)
                 } else if fwd {
                     apply_step_forward(cvt.cvt_type, &cvt.args, alpha, delta, &step)
                 } else {
@@ -1542,11 +1527,52 @@ impl Mapping for SlaMap {
         // a NaN made at an earlier step is bad to the next, which tests for
         // it, and a select on each result in a step's per-point loop slows a
         // long conversion such as AMP by more than the pass costs.
-        for i in 0..npoint {
-            oa[i] = if oa[i].is_nan() { BAD_VALUE } else { oa[i] };
-            od[i] = if od[i].is_nan() { BAD_VALUE } else { od[i] };
+        if R::CHECKS {
+            for i in 0..npoint {
+                oa[i] = if oa[i].is_nan() { R::BAD } else { oa[i] };
+                od[i] = if od[i].is_nan() { R::BAD } else { od[i] };
+            }
         }
         Ok(())
+    }
+}
+
+impl Mapping for SlaMap {
+    fn mapping_flags(&self) -> &crate::mappings::MappingFlags {
+        &self.mapping_flags
+    }
+
+    fn mapping_flags_mut(&mut self) -> &mut crate::mappings::MappingFlags {
+        &mut self.mapping_flags
+    }
+
+    fn nin(&self) -> usize {
+        2
+    }
+
+    fn nout(&self) -> usize {
+        2
+    }
+
+    fn is_inverted(&self) -> bool {
+        self.inverted
+    }
+
+    fn invert_orientation(&mut self) {
+        self.inverted = !self.inverted;
+    }
+
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn rate(&self, at: &[f64], ax1: usize, ax2: usize) -> AstResult<f64> {

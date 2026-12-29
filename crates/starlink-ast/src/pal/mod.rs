@@ -1345,43 +1345,37 @@ mod tests {
         }
     }
 
+    /// Whichever value marks a bad coordinate, and whichever is asked for.
     #[test]
-    fn slices_give_bad_outputs_for_a_bad_coordinate() {
+    fn slices_give_the_bad_value_asked_for_where_a_coordinate_is_bad() {
         use crate::constants::BAD_VALUE;
-        let (mut a, mut b) = ([0.0; 3], [0.0; 3]);
-        dcc2s_slice(
-            [
-                &[1.0, BAD_VALUE, 1.0],
-                &[2.0, 0.5, 2.0],
-                &[3.0, 0.5, BAD_VALUE],
-            ],
-            POLAR_LONG,
-            BAD_VALUE,
-            &mut a,
-            &mut b,
-        );
-        assert_eq!(
-            (a[1], b[1], a[2], b[2]),
-            (BAD_VALUE, BAD_VALUE, BAD_VALUE, BAD_VALUE)
-        );
-        assert_eq!(
-            (a[0], b[0]),
-            if slices_are_fused() {
-                crate::erfa::c2s_by_value::<true>([1.0, 2.0, 3.0])
-            } else {
-                crate::erfa::c2s_by_value::<false>([1.0, 2.0, 3.0])
+        let same = |v: f64, bad: f64| v == bad || (v.is_nan() && bad.is_nan());
+        let good = if slices_are_fused() {
+            crate::erfa::c2s_by_value::<true>([1.0, 2.0, 3.0])
+        } else {
+            crate::erfa::c2s_by_value::<false>([1.0, 2.0, 3.0])
+        };
+        for given in [BAD_VALUE, f64::NAN] {
+            for bad in [BAD_VALUE, f64::NAN] {
+                let (mut a, mut b) = ([0.0; 4], [0.0; 4]);
+                dcc2s_slice(
+                    [
+                        &[1.0, given, 1.0, 1.0],
+                        &[2.0, 0.5, given, 2.0],
+                        &[3.0, 0.5, 2.0, given],
+                    ],
+                    POLAR_LONG,
+                    bad,
+                    &mut a,
+                    &mut b,
+                );
+                assert!(a[1..].iter().chain(&b[1..]).all(|&v| same(v, bad)));
+                assert_eq!((a[0], b[0]), good);
+                let (mut x, mut y, mut z) = ([0.0; 2], [0.0; 2], [0.0; 2]);
+                dcs2c_slice(&[given, 0.5], &[0.25, given], bad, &mut x, &mut y, &mut z);
+                assert!([x, y, z].as_flattened().iter().all(|&v| same(v, bad)));
             }
-        );
-        let (mut x, mut y, mut z) = ([0.0; 2], [0.0; 2], [0.0; 2]);
-        dcs2c_slice(
-            &[BAD_VALUE, 0.5],
-            &[0.25, BAD_VALUE],
-            BAD_VALUE,
-            &mut x,
-            &mut y,
-            &mut z,
-        );
-        assert_eq!([x, y, z], [[BAD_VALUE; 2]; 3]);
+        }
     }
 
     #[test]
