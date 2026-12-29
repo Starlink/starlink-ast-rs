@@ -48,6 +48,8 @@ mod test_fitschan_cursor_oracle;
 mod test_fitschan_encodings;
 #[path = "../test_fitschan_encodings_oracle.rs"]
 mod test_fitschan_encodings_oracle;
+#[path = "../test_fitssip.rs"]
+mod test_fitssip;
 #[cfg(feature = "attribute-strings")]
 #[path = "../test_fitswrite.rs"]
 mod test_fitswrite;

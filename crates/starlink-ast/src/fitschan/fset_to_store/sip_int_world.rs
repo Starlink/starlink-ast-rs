@@ -592,36 +592,6 @@ fn emit_one_direction(
             b_table[i][jm] = val;
         }
     }
-
-    // Compute the FITS ORDER for each populated table — the maximum
-    // i+jm across non-zero / non-BAD entries.
-    let a_order = compute_fits_order(a_table);
-    let b_order = compute_fits_order(b_table);
-
-    if forward {
-        store.sip_a_order = a_order;
-        store.sip_b_order = b_order;
-    } else {
-        store.sip_ap_order = a_order;
-        store.sip_bp_order = b_order;
-    }
-}
-
-/// FITS ORDER = max(i + j) over non-zero, non-BAD entries.
-fn compute_fits_order(table: &[Vec<f64>]) -> Option<usize> {
-    let mut order = None::<usize>;
-    let mut any = false;
-    for (i, row) in table.iter().enumerate() {
-        for (j, &v) in row.iter().enumerate() {
-            if v == BAD_VALUE || v == 0.0 {
-                continue;
-            }
-            any = true;
-            let s = i + j;
-            order = Some(order.map_or(s, |o| o.max(s)));
-        }
-    }
-    if any { order } else { Some(0) }
 }
 
 /// Build the output-side PermMap for the stripped Mapping. Mirrors
@@ -684,6 +654,7 @@ fn build_perm_inputs(nin: usize, inaxes: &[usize; 2], inax2: &[usize]) -> AstRes
 #[allow(clippy::excessive_precision)]
 mod tests {
     use super::*;
+    use crate::fitschan::fits_store::sip_order;
     use crate::mappings::{MatrixMap, PolyTerm, ShiftMap};
     use ndarray::Array2;
 
@@ -937,10 +908,10 @@ mod tests {
         }
 
         // SIP coefficients.
-        assert_eq!(store.sip_a_order, oracle::sip_2d::SIP_A_ORDER);
-        assert_eq!(store.sip_b_order, oracle::sip_2d::SIP_B_ORDER);
-        assert_eq!(store.sip_ap_order, oracle::sip_2d::SIP_AP_ORDER);
-        assert_eq!(store.sip_bp_order, oracle::sip_2d::SIP_BP_ORDER);
+        assert_eq!(sip_order(&store.sip_a), oracle::sip_2d::SIP_A_ORDER);
+        assert_eq!(sip_order(&store.sip_b), oracle::sip_2d::SIP_B_ORDER);
+        assert_eq!(sip_order(&store.sip_ap), oracle::sip_2d::SIP_AP_ORDER);
+        assert_eq!(sip_order(&store.sip_bp), oracle::sip_2d::SIP_BP_ORDER);
         check_sip_table(&store.sip_a, oracle::sip_2d::SIP_A, "SIP_A");
         check_sip_table(&store.sip_b, oracle::sip_2d::SIP_B, "SIP_B");
         check_sip_table(&store.sip_ap, oracle::sip_2d::SIP_AP, "SIP_AP");

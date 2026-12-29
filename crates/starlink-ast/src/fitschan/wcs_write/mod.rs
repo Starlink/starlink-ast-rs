@@ -13,7 +13,7 @@ mod plane_stores;
 pub(crate) use plane_stores::collect_plane_stores;
 
 use super::card_list::{CardList, NewScope};
-use super::fits_store::FitsStore;
+use super::fits_store::{FitsStore, sip_order};
 use super::fset_to_store::WriteAttrs;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -109,8 +109,9 @@ pub(crate) fn encode_wcs(
     // header, so the axis descriptions come before the SIP coefficients of
     // all of them.
     let mut ret = false;
+    let mut orders = SipOrders::default();
     for plane in &planes {
-        let ok = write_store_to_cards(&plane.store, cards, use_cd, plane.letter)?;
+        let ok = write_store_to_cards(&plane.store, cards, use_cd, plane.letter, &mut orders)?;
         cards.fix_new(NewScope::Version, !ok);
         cards.position_write_cursor();
         ret |= ok;
@@ -303,12 +304,14 @@ fn store_from_frameset_to(
 /// Write FitsStore contents as FITS keyword cards.
 ///
 /// `s` is the FITS version letter: `' '` = primary plane (bare keys),
-/// `'A'`–`'Z'` = alt plane (suffixed keys).
+/// `'A'`–`'Z'` = alt plane (suffixed keys). `orders` carries the orders of the
+/// SIP polynomials from one plane to the next.
 fn write_store_to_cards(
     store: &FitsStore,
     cards: &mut CardList,
     use_cd: bool,
     s: char,
+    orders: &mut SipOrders,
 ) -> AstResult<bool> {
     let naxis = store.naxis;
 
@@ -658,10 +661,22 @@ fn write_store_to_cards(
     }
 
     // SIP distortion coefficients, forward and then inverse.
-    write_sip_block(store.sip_a_order, &store.sip_a, "A", cards, s);
-    write_sip_block(store.sip_b_order, &store.sip_b, "B", cards, s);
-    write_sip_block(store.sip_ap_order, &store.sip_ap, "AP", cards, s);
-    write_sip_block(store.sip_bp_order, &store.sip_bp, "BP", cards, s);
+    write_sip(
+        [&store.sip_a, &store.sip_b],
+        &mut orders.forward,
+        ["A", "B"],
+        ["SIP max order", "SIP forward distortion coeff"],
+        cards,
+        s,
+    );
+    write_sip(
+        [&store.sip_ap, &store.sip_bp],
+        &mut orders.inverse,
+        ["AP", "BP"],
+        ["SIP inverse max order", "SIP inverse distortion coeff"],
+        cards,
+        s,
+    );
 
     Ok(true)
 }
@@ -682,53 +697,67 @@ fn write_cd_matrix(store: &FitsStore, cards: &mut CardList, s: char) {
     }
 }
 
-/// Emit one SIP coefficient block (A_*, B_*, AP_*, BP_*).
+/// The values of the keywords that give the orders of the SIP polynomials, for
+/// the descriptions of a header that have been written so far.
 ///
-/// A coefficient is written for each pair of powers that has a good value in
-/// the store. The order keyword holds the largest sum of the two powers and is
-/// written if that is not zero. It has no version letter: SIP has only one for
-/// the whole header, so the last version written gives its value.
-fn write_sip_block(
-    order: Option<usize>,
-    coeffs: &[Vec<f64>],
-    prefix: &str,
+/// The SIP convention allows an order of 2 or more. The keywords have no version
+/// letter, so each value must allow for the polynomials of all the
+/// descriptions.
+struct SipOrders {
+    /// `A_ORDER` and `B_ORDER`.
+    forward: [usize; 2],
+    /// `AP_ORDER` and `BP_ORDER`.
+    inverse: [usize; 2],
+}
+
+impl Default for SipOrders {
+    fn default() -> Self {
+        SipOrders {
+            forward: [2; 2],
+            inverse: [2; 2],
+        }
+    }
+}
+
+/// Write the SIP coefficients of both axes for one direction (`A_*` and `B_*`,
+/// or `AP_*` and `BP_*`).
+///
+/// A coefficient is written for each pair of powers that has a value in the
+/// store. If either axis has one, the order keywords of both are written, since
+/// other software may need both: `orders` has the values that earlier
+/// descriptions need, which are raised to what this one needs.
+fn write_sip(
+    tables: [&[Vec<f64>]; 2],
+    orders: &mut [usize; 2],
+    prefixes: [&str; 2],
+    comments: [&str; 2],
     cards: &mut CardList,
     s: char,
 ) {
-    if order.is_none() || coeffs.is_empty() {
-        return;
-    }
-    let (order_comment, coeff_comment) = match prefix {
-        "AP" | "BP" => ("SIP inverse max order", "SIP inverse distortion coeff"),
-        _ => ("SIP max order", "SIP forward distortion coeff"),
-    };
-
-    let pmax = coeffs.len().saturating_sub(1);
-    let qmax = coeffs
-        .iter()
-        .map(|r| r.len())
-        .max()
-        .unwrap_or(0)
-        .saturating_sub(1);
-
-    let mut max_order: usize = 0;
-    for p in 0..=pmax {
-        let row = match coeffs.get(p) {
-            Some(r) => r,
-            None => continue,
-        };
-        for q in 0..=qmax {
-            let val = row.get(q).copied().unwrap_or(BAD_VALUE);
-            if val == BAD_VALUE {
-                continue;
+    let [order_comment, coeff_comment] = comments;
+    let mut missing = Vec::new();
+    for (i, prefix) in prefixes.into_iter().enumerate() {
+        for (p, row) in tables[i].iter().enumerate() {
+            for (q, &value) in row.iter().enumerate() {
+                if value != BAD_VALUE {
+                    let key = fmt_matrix_key(&format!("{prefix}_"), p, q, s);
+                    cards.set_float(&key, value, coeff_comment);
+                }
             }
-            let key = fmt_matrix_key(&format!("{prefix}_"), p, q, s);
-            cards.set_float(&key, val, coeff_comment);
-            max_order = max_order.max(p + q);
+        }
+        match sip_order(tables[i]) {
+            Some(order) => {
+                orders[i] = orders[i].max(order);
+                cards.set_int(&format!("{prefix}_ORDER"), orders[i] as i64, order_comment);
+            }
+            None => missing.push(i),
         }
     }
-    if max_order > 0 {
-        cards.set_int(&format!("{prefix}_ORDER"), max_order as i64, order_comment);
+    // An axis with no coefficients needs only its order, as those that are not
+    // in the header are zero.
+    if let [i] = missing[..] {
+        let key = format!("{}_ORDER", prefixes[i]);
+        cards.set_int(&key, orders[i] as i64, order_comment);
     }
 }
 
@@ -976,7 +1005,8 @@ mod tests {
         store.skyrefp[1] = Some(0.5);
 
         let mut cards = CardList::new();
-        write_store_to_cards(&store, &mut cards, false, s).expect("write");
+        write_store_to_cards(&store, &mut cards, false, s, &mut SipOrders::default())
+            .expect("write");
         cards
     }
 

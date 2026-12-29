@@ -333,6 +333,7 @@ pub(crate) fn make_int_world(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fitschan::fits_store::sip_order;
     use crate::frames::{BasicFrameBuilder, FrameRef, FrameSet};
     use crate::mappings::{CmpMap, Composition, MatrixMap, ShiftMap, UnitMap, WinMap};
 
@@ -666,10 +667,10 @@ mod tests {
         assert_eq!(store.ctype[1].as_deref(), Some("DEC--TAN-SIP"));
 
         // SIP coefficient tables populated.
-        assert!(store.sip_a_order.is_some(), "A_ORDER should be set");
-        assert!(store.sip_b_order.is_some(), "B_ORDER should be set");
-        assert!(store.sip_ap_order.is_some(), "AP_ORDER should be set");
-        assert!(store.sip_bp_order.is_some(), "BP_ORDER should be set");
+        assert!(sip_order(&store.sip_a).is_some(), "A should be set");
+        assert!(sip_order(&store.sip_b).is_some(), "B should be set");
+        assert!(sip_order(&store.sip_ap).is_some(), "AP should be set");
+        assert!(sip_order(&store.sip_bp).is_some(), "BP should be set");
     }
 
     #[test]

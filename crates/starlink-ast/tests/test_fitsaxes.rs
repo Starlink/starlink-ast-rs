@@ -1770,6 +1770,52 @@ fn wholesky() {
     checks.finish();
 }
 
+/// Maps of the whole sky in the HPX projection. Near the poles the sky is cut
+/// into facets, whose edges are at 45 degrees to the pixel axes and pass through
+/// many pixel centers. A position on an edge has the same celestial coordinates
+/// as one on the edge of the next facet, and the two can be confused because of
+/// rounding errors. That must not make the map appear to be distorted.
+#[test]
+fn facets() {
+    let mut checks = Checks::default();
+    for sized in [false, true] {
+        let dim = if sized { [720, 360] } else { [-720, -360] };
+        for reversed in [false, true] {
+            for nfacet in [4, 3] {
+                for lon in [0.0, 180.0] {
+                    let name = format!(
+                        "facets-{nfacet}-ra{lon}{}{}",
+                        if reversed { "-reversed" } else { "" },
+                        if sized { "" } else { "-nosize" }
+                    );
+                    checks.case(&name, |c| {
+                        let mut fs = read_cards(&[
+                            "CTYPE1  = 'RA---HPX'".into(),
+                            "CTYPE2  = 'DEC--HPX'".into(),
+                            "RADESYS = 'ICRS'".into(),
+                            format!("PV2_1   = {nfacet}"),
+                            "PV2_2   = 3".into(),
+                            "CRPIX1  = 360.5".into(),
+                            "CRPIX2  = 180.5".into(),
+                            format!("CRVAL1  = {lon:.1}"),
+                            "CRVAL2  = 0.0".into(),
+                            "CDELT1  = -0.5".into(),
+                            "CDELT2  = 0.5".into(),
+                        ])?;
+                        if reversed {
+                            let flip = MatrixMap::diagonal(2, 2, &[-1.0, 1.0])?;
+                            let frame = fs.frame(FrameRef::Current)?.snapshot();
+                            fs = frameset(Box::new(mapping(&fs)?.then(Box::new(flip))?), frame)?;
+                        }
+                        c.check_write(&fs, &dim, false, TOL, PIXTOL)
+                    });
+                }
+            }
+        }
+    }
+    checks.finish();
+}
+
 /// The LONPOLE keyword in the header of an image.
 #[derive(Clone, Copy, PartialEq)]
 enum Lonpole {

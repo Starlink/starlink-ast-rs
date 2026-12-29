@@ -261,6 +261,11 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
+- `starlink-ast`: a `FitsChan` read of a header with a SIP distortion gives the right positions whichever `A` and `B` coefficients it has, as in the C library since its pull request 145.
+  The pixel offset that the distortion is added to was left out for an axis if none of its coefficients had a power of that axis, for instance if `A_2_0` was the only one, so every pixel in a row or column could have the same position.
+- `starlink-ast`: a `FitsChan` write of a SIP distortion puts both `A_ORDER` and `B_ORDER` in the header, with values of at least 2, and does the same with `AP_ORDER` and `BP_ORDER` if there are coefficients for the inverse, as other software needs; an alternate axis description with a distortion no longer reduces the values that the primary one needs.
+- `starlink-ast`: a `FitsChan` write of a polynomial distortion with extremely large linear terms keeps the terms of higher order in the SIP coefficients, where they were lost.
+- `starlink-ast`: a `FitsChan` writes whole-sky maps in the HPX projection that it took to be distorted, because a rounding error moved a position from the edge of one polar facet to the edge of the next.
 - `starlink-ast`: a units string that cannot be parsed, such as `()` or `m*()`, is an error with code `ErrorCode::Badun` wherever units are converted, as in the C library since its pull request 140; it was taken for units with no conversion.
   Writing a FITS header still accepts one, as the C library does.
 - `starlink-ast`: a `FitsChan` read of a header whose longitude axis has a non-zero `PVi_0`, which gives the CRVAL values to the point with native coordinates `PVi_1` and `PVi_2`, puts that point at CRPIX, as the C library does; the shift of origin was left out, so every position was wrong, by 50 degrees for an SFL projection with a native latitude of 50.

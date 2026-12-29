@@ -92,21 +92,12 @@ pub(crate) struct FitsStore {
     /// truncating them (fitschan.c:8919-8942) — so this records the answer for
     /// the later `distort_maps` step, which sees only the stripped values.
     pub sip: bool,
-    /// SIP forward polynomial order for axis 1 (A_ORDER). Write path only; the
-    /// read path derives the powers from the coefficient tables as C does.
-    pub sip_a_order: Option<usize>,
-    /// SIP forward polynomial order for axis 2 (B_ORDER). Write path only.
-    pub sip_b_order: Option<usize>,
     /// SIP A coefficients, shape [i][j]. Absent entries hold
     /// [`BAD_VALUE`](crate::constants::BAD_VALUE), mirroring the `AST__BAD`
     /// C `GetItem` reports for an unset `FitsStore` slot.
     pub sip_a: Vec<Vec<f64>>,
     /// SIP B coefficients, shape [i][j].
     pub sip_b: Vec<Vec<f64>>,
-    /// SIP inverse polynomial order for axis 1 (AP_ORDER). Write path only.
-    pub sip_ap_order: Option<usize>,
-    /// SIP inverse polynomial order for axis 2 (BP_ORDER). Write path only.
-    pub sip_bp_order: Option<usize>,
     /// SIP AP coefficients (inverse), shape [i][j].
     pub sip_ap: Vec<Vec<f64>>,
     /// SIP BP coefficients (inverse), shape [i][j].
@@ -192,12 +183,8 @@ impl FitsStore {
             velosys: None,
             wcsaxes: None,
             sip: false,
-            sip_a_order: None,
-            sip_b_order: None,
             sip_a: Vec::new(),
             sip_b: Vec::new(),
-            sip_ap_order: None,
-            sip_bp_order: None,
             sip_ap: Vec::new(),
             sip_bp: Vec::new(),
             skyrefis: None,
@@ -454,6 +441,18 @@ impl FitsStore {
 
 /// Degrees to radians.
 const DD2R: f64 = std::f64::consts::PI / 180.0;
+
+/// The order of a table of SIP coefficients: the largest sum of the two powers
+/// over those that have a value, or `None` if there are none.
+pub(crate) fn sip_order(table: &[Vec<f64>]) -> Option<usize> {
+    let row_order = |(p, row): (usize, &Vec<f64>)| {
+        let last = row
+            .iter()
+            .rposition(|&value| value != crate::constants::BAD_VALUE)?;
+        Some(p + last)
+    };
+    table.iter().enumerate().filter_map(row_order).max()
+}
 
 /// C's `ZEROANG`: whether an angle in radians is zero, to within 1.0E-9.
 pub(crate) fn zero_ang(a: f64) -> bool {

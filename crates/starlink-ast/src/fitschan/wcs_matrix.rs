@@ -550,7 +550,8 @@ fn sip_max_jm(table: &[Vec<f64>]) -> i32 {
 /// `*_ORDER` keyword: `pmax` and `qmax` are the largest indices present, and an
 /// absent slot contributes zero. Since the polynomial describes a *correction*
 /// to the input while the Mapping is a direct transformation, the term matching
-/// the axis itself is incremented by one. Terms whose coefficient works out to
+/// the axis itself is incremented by one, and the powers swept always reach it,
+/// even if no coefficient has such a power. Terms whose coefficient works out to
 /// zero are dropped, and if the store held no value at all for either axis the
 /// whole transformation is undefined and no terms are returned.
 fn build_sip_terms(tables: [&[Vec<f64>]; 2]) -> Vec<PolyTerm> {
@@ -558,8 +559,8 @@ fn build_sip_terms(tables: [&[Vec<f64>]; 2]) -> Vec<PolyTerm> {
     let mut def = false;
 
     for (iax, table) in tables.iter().enumerate() {
-        let pmax = sip_max_i(table);
-        let qmax = sip_max_jm(table);
+        let pmax = sip_max_i(table).max(1 - iax as i32);
+        let qmax = sip_max_jm(table).max(iax as i32);
 
         for p in 0..=pmax {
             for q in 0..=qmax {

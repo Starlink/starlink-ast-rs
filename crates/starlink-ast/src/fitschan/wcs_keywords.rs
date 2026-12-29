@@ -753,10 +753,6 @@ END";
         // SIP should be detected. The read path does not look at the ORDER
         // keywords, so the coefficient tables are the only record of it.
         assert!(store.has_sip());
-        assert_eq!(store.sip_a_order, None);
-        assert_eq!(store.sip_b_order, None);
-        assert_eq!(store.sip_ap_order, None);
-        assert_eq!(store.sip_bp_order, None);
 
         // Check a few SIP coefficients.
         assert!((store.sip_a[0][2] - 2.9656e-06).abs() < 1e-12);

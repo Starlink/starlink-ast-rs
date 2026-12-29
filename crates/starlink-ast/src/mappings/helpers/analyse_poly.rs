@@ -15,7 +15,9 @@
 //!   2×2 `MatrixMap` carrying the linear part.
 //!
 //! Returns `None` if the input is not 2-in/2-out, lacks iterative
-//! inverse, or has a singular linear part with non-identity matrix.
+//! inverse, has no inverse at the origin, has a singular linear part with
+//! non-identity matrix, or has linear terms so large that nothing is left of
+//! the others when they are divided by them.
 
 use std::collections::BTreeMap;
 
@@ -103,8 +105,11 @@ fn merge_shift_2d(forward: &[PolyTerm], shift: [f64; 2]) -> Vec<PolyTerm> {
 /// Returns `None` if the input fails any of:
 /// - 2 inputs and 2 outputs,
 /// - iterative inverse enabled,
+/// - an inverse at the origin of the output system,
 /// - non-singular linear part (or exactly identity, which falls into
-///   the UnitMap branch).
+///   the UnitMap branch),
+/// - a higher order term that is not zero once it has been divided by the
+///   linear part.
 ///
 /// Mirrors `fitschan.c::AnalysePoly`.
 #[allow(dead_code)] // Wired up in Group 6 (sip_int_world).
@@ -251,6 +256,13 @@ pub fn analyse_poly(polymap: &PolyMap) -> AstResult<Option<AnalysePolyResult>> {
 
         // Amalgamate same-power terms (mirrors C's `astSimplify(tmap)`).
         let merged = amalgamate(new_terms);
+
+        // Linear terms can be so large that the scaled coefficients of all the
+        // higher order terms are zero. The rest is linear, and so is not a
+        // PolyMap once it has been simplified.
+        if merged.iter().all(|t| t.powers.iter().sum::<usize>() == 1) {
+            return Ok(None);
+        }
         let mut map2 = PolyMap::new(2, 2, &merged, None)?;
         copy_iter_inverse_attrs_into(&working, &mut map2)?;
 
