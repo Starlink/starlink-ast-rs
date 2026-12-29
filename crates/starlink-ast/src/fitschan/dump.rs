@@ -143,7 +143,7 @@ impl Serializable for FitsChan {
                 "Do not support -TAB CTYPE codes"
             },
         );
-        let force_tab = fc.force_tab();
+        let force_tab = fc.force_tab_value();
         put(
             &mut node,
             "FrcTab",
@@ -305,7 +305,7 @@ impl Serializable for FitsChan {
             fc.set_tab_ok(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("FrcTab") {
-            fc.set_force_tab(v as i32);
+            fc.set_force_tab_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("IgBdAl") {
             fc.set_ignore_bad_alt(v != 0);

@@ -601,7 +601,7 @@ Gates at the new pin, run on this host (macOS aarch64): the reference library wa
 `recapture_wcslib_golden.sh --compare` and `recapture_erfa_pal_golden.sh --compare` give the captures bit for bit.
 The 19 headers with a SIP distortion, read with each value of `SipReplace` and written in two encodings, give C's cards to 6 digits, but for the last digit of a fitted coefficient.
 
-SipReplace, PolyTan, Full, ReportLevel and Plot's Clip are enums in the typed API, with C's integers in attribute strings and dumps.
+SipReplace, PolyTan, Full, ReportLevel and Plot's Clip are enums in the typed API and ForceTab a `bool`, with C's integers in attribute strings and dumps.
 `attr_strings_probe` and `channel_dump_probe` capture what C does with an integer that names no value, such as `PolyTan=5`, and `js/test/read.test.mjs` passes such options to the npm package's FitsChan.
 
 `cargo test -p starlink-ast` gives 5813 passed and 0 failed, `--all-features` 5824 passed and 0 failed; the doctests (328), the docs, Clippy with every feature and fmt are clean.

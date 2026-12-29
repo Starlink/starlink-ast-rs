@@ -8,9 +8,10 @@
   `From<i32>` (`TryFrom<i32>` for `Clip`, which C refuses outside 0 to 3)
   makes one from C's integer, so attribute strings, dumps and the shim keep
   the integers.
-  C keeps any integer PolyTan or ReportLevel is given, and shows it in a get
-  and a dump, so those two are stored as the integer and the typed getter
-  gives the choice it stands for.
+  ForceTab, a flag that was an `i32`, is a `bool`.
+  C keeps any integer PolyTan, ReportLevel or ForceTab is given, and shows it
+  in a get and a dump, so those three are stored as the integer and the typed
+  getter gives the choice it stands for.
 - **2026-12-23 (rev 49)**: "Handle registry in the owned-value world" said
   that `Arc<RefCell<T>>` is `Send`; it is not, so the registry sketched there
   cannot be shared by threads as written.

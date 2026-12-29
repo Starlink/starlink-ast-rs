@@ -118,7 +118,7 @@ pub(crate) fn fitschan_set(fc: &mut FitsChan, setting: &str) -> AstResult<()> {
         ("fitsdigits", FitsChan::set_fits_digits),
         ("fitsrounding", FitsChan::set_fits_rounding),
         ("tabok", FitsChan::set_tab_ok),
-        ("forcetab", FitsChan::set_force_tab),
+        ("forcetab", FitsChan::set_force_tab_value),
         ("polytan", FitsChan::set_poly_tan_value),
         ("sipreplace", |fc, v| fc.set_sip_replace(v.into())),
     ];
@@ -240,7 +240,7 @@ pub(crate) fn fitschan_get(fc: &mut FitsChan, name: &str) -> AstResult<String> {
         "cdmatrix" => flag(fc.cd_matrix()?),
         "defb1950" => flag(fc.def_b1950()?),
         "tabok" => fmt_int(fc.tab_ok()),
-        "forcetab" => fmt_int(fc.force_tab()),
+        "forcetab" => fmt_int(fc.force_tab_value()),
         "ignorebadalt" => flag(fc.ignore_bad_alt()),
         "carlin" => flag(fc.car_lin()),
         "sipreplace" => fmt_int(fc.sip_replace() as i32),

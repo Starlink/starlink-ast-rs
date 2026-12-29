@@ -188,9 +188,9 @@ fn alternate_axes_with_a_bad_set() {
 #[test]
 fn force_tab_and_tab_ok_set_and_clear() {
     let mut fc = FitsChan::new().unwrap();
-    fc.set_force_tab(1);
+    fc.set_force_tab(true);
     assert!(fc.test_force_tab(), "Error 115");
-    assert_eq!(fc.force_tab(), 1, "Error 116");
+    assert!(fc.force_tab(), "Error 116");
     fc.clear_force_tab();
     assert!(!fc.test_force_tab(), "Error 117");
     fc.set_tab_ok(1);

@@ -176,6 +176,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: **breaking:** the other integer attributes whose values stand for choices are enums too, rather than an `i32`: `FitsChan::poly_tan` gives a `PolyTan` (`Auto`, `No` or `Yes` for -1, 0 and 1), `ChannelConfig::full` a `Full` (`Minimal`, `Standard` or `Maximum` for -1, 0 and 1) and `ChannelConfig::report_level` a `ReportLevel` (`None`, `Changes`, `Defaults` or `All` for 0 to 3), and their setters take them.
   `From<i32>` makes each of these, and `SipReplace`, from the C library's integer, taking those outside its range as the C library does.
   Attribute strings and dumps have the integers they had.
+- `starlink-ast`: **breaking:** `FitsChan::force_tab` and `set_force_tab` give and take a `bool` rather than an `i32`, as those of the other flags do.
 - `starlink-ast`: a `FitsChan` read of a header with a SIP distortion fits the polynomial for its inverse over the image and a margin of a tenth of its size on each side, and uses it only if it is accurate to 0.01 pixels everywhere there, as the C library does since its pull request 152.
   It could be wrong by a few hundredths of a pixel, or by many if the reference pixel is far outside the image.
   Otherwise, or if the header does not give the size of the image or either dimension is less than 100 pixels, the inverse is found by iteration.

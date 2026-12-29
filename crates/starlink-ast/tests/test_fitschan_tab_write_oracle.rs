@@ -54,7 +54,7 @@ fn fitschan(attrs: &str, hdr: &str) -> FitsChan {
             "Encoding" => fc.set_encoding(Encoding::from_name(value).unwrap()),
             "CDMatrix" => fc.set_cd_matrix(value != "0"),
             "TabOK" => fc.set_tab_ok(value.parse().unwrap()),
-            "ForceTab" => fc.set_force_tab(value.parse().unwrap()),
+            "ForceTab" => fc.set_force_tab(value != "0"),
             _ => panic!("attribute {name} is not handled"),
         }
     }

@@ -290,7 +290,7 @@ int main( void ) {
                                "    Dt2 = 9876543210", "    Ty3 = \"undef\"", "    Nm3 = \"U\"",
                                "    Dt3 = 4", "    Fl3 = 17", " End FitsChan", NULL };
          const char *t13[] = { " Begin FitsChan", "    RpLev = 7", "    Full = 3",
-                               " IsA Channel", "    SipRpl = -4", "    PolyTan = 5",
+                               " IsA Channel", "    FrcTab = 4", "    SipRpl = -4", "    PolyTan = 5",
                                " End FitsChan", NULL };
          load( "fitschan_values", t5 );
          load( "fitschan_legacy_flag", t6 );

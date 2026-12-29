@@ -2386,7 +2386,7 @@ impl FitsChan {
             fits_axis_order: self.fits_axis_order().to_string(),
             crval_source: Some(std::rc::Rc::new(self.clone())),
             tab_ok: self.tab_ok(),
-            force_tab: self.force_tab() != 0,
+            force_tab: self.force_tab(),
             tables: Default::default(),
         }
     }
@@ -2842,22 +2842,34 @@ impl FitsChan {
     }
 
     /// Set [ForceTab](Self::force_tab).
-    pub fn set_force_tab(&mut self, v: i32) {
-        self.force_tab = Some(v);
+    pub fn set_force_tab(&mut self, v: bool) {
+        self.set_force_tab_value(i32::from(v));
     }
 
-    /// The ForceTab attribute, a flag: whether a FITS-WCS write uses the
-    /// `-TAB` algorithm wherever it can.
+    /// The ForceTab attribute: whether a FITS-WCS write uses the `-TAB`
+    /// algorithm wherever it can.
     ///
     /// It has an effect only when [TabOK](Self::tab_ok) is positive.
-    /// When it is non-zero, the write uses the `-TAB` algorithm even where
-    /// another algorithm could describe an axis; when it is zero, only where
-    /// no other algorithm can.
+    /// When it is `true`, the write uses the `-TAB` algorithm even where
+    /// another algorithm could describe an axis; when it is `false`, only
+    /// where no other algorithm can.
     ///
-    /// Default: 0.
+    /// Default: false.
     #[doc(alias = "ForceTab")]
-    pub fn force_tab(&self) -> i32 {
+    pub fn force_tab(&self) -> bool {
+        self.force_tab_value() != 0
+    }
+
+    /// The integer ForceTab has in an attribute string and a dump, which is
+    /// the one it was given there.
+    // C: fitschan.c `GetForceTab` and `SetForceTab`, which keep any integer.
+    pub(crate) fn force_tab_value(&self) -> i32 {
         self.force_tab.unwrap_or(0)
+    }
+
+    /// Set the integer [`force_tab_value`](Self::force_tab_value) gives.
+    pub(crate) fn set_force_tab_value(&mut self, v: i32) {
+        self.force_tab = Some(v);
     }
 
     /// Whether [ForceTab](Self::force_tab) has been set.
