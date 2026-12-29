@@ -202,6 +202,14 @@ macro_rules! object_text {
                 }
             }
         }
+
+        /// Each class, and whether a reference to one can be shared between
+        /// threads.
+        #[cfg(test)]
+        const SYNC: &[(&str, bool)] = {
+            use tests::NotSync as _;
+            &[$(($class, tests::IsSync::<$ty>::SYNC),)*]
+        };
     };
     (@unbox $x:ident, boxed) => { *$x };
     (@unbox $x:ident) => { $x };
@@ -283,6 +291,31 @@ mod tests {
     use crate::serial::any_object_to_node;
 
     include!("../../tests/show_tostring_oracle/cases.rs");
+
+    /// `IsSync::<T>::SYNC` is whether `T` is `Sync`: the constant of the type
+    /// is preferred to the trait's, and exists only if `T` is.
+    pub(super) struct IsSync<T>(std::marker::PhantomData<T>);
+
+    pub(super) trait NotSync {
+        const SYNC: bool = false;
+    }
+
+    impl<T> NotSync for IsSync<T> {}
+
+    impl<T: Sync> IsSync<T> {
+        pub(super) const SYNC: bool = true;
+    }
+
+    /// An object is used by one thread at a time, which the compiler enforces
+    /// as long as no class is `Sync`. MathMap's random numbers rely on it.
+    // C: `test_unlocked_use_fails` of testthreads.c, where the use of an
+    // Object the thread has not locked is an error.
+    #[test]
+    fn no_class_can_be_shared_between_threads() {
+        const { assert!(IsSync::<f64>::SYNC && !IsSync::<std::cell::Cell<f64>>::SYNC) };
+        let shared: Vec<_> = super::SYNC.iter().filter(|(_, sync)| *sync).collect();
+        assert!(shared.is_empty(), "these classes are Sync: {shared:?}");
+    }
 
     #[test]
     fn show_text_matches_ast_show() {
