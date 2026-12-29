@@ -12,7 +12,9 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
-use starlink_ast::mappings::{Mapping, SphMap};
+use starlink_ast::mappings::{
+    CmpMap, Composition, Mapping, MatrixMap, ShiftMap, SphMap, UnitMap, WinMap, ZoomMap,
+};
 use starlink_ast::{AnyObject, from_native_string};
 
 const TOL: f64 = 1.0e-10;
@@ -470,4 +472,103 @@ fn nan_protocol_gives_bad_for_nan_and_zero_vector_gives_zeros() {
     assert_eq!(out.point(1).to_vec(), vec![0.0, 0.0]);
     let zero = bulk(&m, &[vec![0.0, 0.0, 0.0], vec![1.0, 0.0, 0.0]], true);
     assert_eq!(bits(&zero[0]), bits(&[0.0, 0.0]));
+}
+
+// -----------------------------------------------------------------------
+// Simplifying a change of sign between two SphMaps, from
+// ast_tester/testsphmap.c
+// -----------------------------------------------------------------------
+
+/// The smallest difference between two angles that are equivalent if they
+/// differ by a whole number of turns.
+fn angdiff(a: f64, b: f64) -> f64 {
+    let turn = 2.0 * PI;
+    ((a - b) - turn * ((a - b) / turn).round()).abs()
+}
+
+/// The longitudes and latitudes that `map` gives for the test positions.
+fn on_the_sphere(map: &dyn Mapping) -> (Vec<f64>, Vec<f64>) {
+    let lon = [0.0, 20.0, -130.0, 95.0, 179.0_f64].map(f64::to_radians);
+    let lat = [0.0, 35.0, -70.0, 89.0, -12.0_f64].map(f64::to_radians);
+    let pts = PointSet::from_columns(&[&lon, &lat]).unwrap();
+    let out = map.transform(&pts, true).unwrap();
+    (out.axis(0).to_vec(), out.axis(1).to_vec())
+}
+
+/// Check one combination: the signs of the diagonal elements of the matrix, and
+/// the PolarLong values in degrees. Returns a description of each failure.
+fn check_signs(signs: [f64; 3], polar1: f64, polar2: f64) -> Vec<String> {
+    let sphmap = |polar: f64| {
+        let mut map = SphMap::new();
+        map.set_unit_radius(true);
+        map.set_polar_long(polar.to_radians());
+        map
+    };
+    let mut sph1 = sphmap(polar1);
+    sph1.invert();
+    let sph2 = sphmap(polar2);
+    let matrix = MatrixMap::diagonal(3, 3, &signs).unwrap();
+    let front = CmpMap::new(Box::new(sph1), Box::new(matrix), Composition::Series).unwrap();
+    let map = CmpMap::new(Box::new(front), Box::new(sph2), Composition::Series).unwrap();
+    let map: &dyn Mapping = &map;
+    let simplified = map.simplify().unwrap();
+
+    // A change of sign of both X and Y adds 180 degrees to the longitude, a
+    // change of Y negates it, and a change of X does both.
+    let mut polar = polar1 * signs[0] * signs[1];
+    if signs[0] < 0.0 {
+        polar += 180.0;
+    }
+    let expect = angdiff(polar.to_radians(), polar2.to_radians()) < 1.0e-10;
+
+    let any = simplified.as_any();
+    let simple = any.is::<UnitMap>()
+        || any.is::<ShiftMap>()
+        || any.is::<WinMap>()
+        || any.is::<ZoomMap>()
+        || any.is::<MatrixMap>();
+    let case = format!("signs {signs:?}, PolarLong {polar1} and {polar2}");
+    let mut failures = Vec::new();
+    if simple != expect {
+        failures.push(format!("{case}: simplified: {simple}, expected: {expect}"));
+    }
+
+    // The results must be the same, other than by a whole number of turns.
+    let (lon1, lat1) = on_the_sphere(map);
+    let (lon2, lat2) = on_the_sphere(simplified.as_ref());
+    for i in 0..lon1.len() {
+        let close = angdiff(lon1[i], lon2[i]) <= 1.0e-12 && (lat1[i] - lat2[i]).abs() <= 1.0e-12;
+        if !close {
+            failures.push(format!(
+                "{case}: position {i} is ({}, {}) and not ({}, {}) after simplification",
+                lon2[i], lat2[i], lon1[i], lat1[i]
+            ));
+        }
+    }
+    failures
+}
+
+/// An inverted SphMap, a change of sign of some of the Cartesian axes, and
+/// another SphMap are together a change of longitude and latitude. They differ
+/// from it only at the poles, for which the second SphMap returns its PolarLong
+/// value, so they are simplified if, and only if, the change takes the PolarLong
+/// of the first to that of the second, give or take a whole number of turns.
+#[test]
+fn a_change_of_sign_between_sphmaps_is_simplified_when_polar_long_allows() {
+    const POLAR: [f64; 9] = [0.0, 90.0, 180.0, 270.0, -90.0, -180.0, 30.0, 210.0, -150.0];
+    let mut failures = Vec::new();
+    for signs in 1..8 {
+        let sign = |bit: i32| if signs & bit != 0 { -1.0 } else { 1.0 };
+        for polar1 in POLAR {
+            for polar2 in POLAR {
+                failures.extend(check_signs([sign(1), sign(2), sign(4)], polar1, polar2));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} failures:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }

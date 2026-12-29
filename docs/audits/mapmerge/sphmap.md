@@ -15,8 +15,8 @@ a `SphMap(inverted), diagonal, SphMap(forward)` sandwich into
 `WinMap, SphMap, SphMap`, adjusting `PolarLong`.
 
 `SphMap::map_merge` (`sphmap.rs:344-351 (fn map_merge)`) delegates to
-`simplify::sph_map_merge` (`mappings/simplify.rs:3604-3622 (fn sph_map_merge)`); the sandwich body is
-`try_sphmap_diagonal_pattern_at` (`mappings/simplify.rs:3516-3592 (fn try_sphmap_diagonal_pattern_at)`).
+`simplify::sph_map_merge` (`mappings/simplify.rs:3612-3630 (fn sph_map_merge)`); the sandwich body is
+`try_sphmap_diagonal_pattern_at` (`mappings/simplify.rs:3516-3600 (fn try_sphmap_diagonal_pattern_at)`).
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
@@ -34,21 +34,21 @@ a `SphMap(inverted), diagonal, SphMap(forward)` sandwich into
 | 12 | Close the gap, clear the vacated slots, and return the first modified index | sphmap.c:798-816 (fn MapMerge) | mappings/simplify.rs:1759-1851 (fn default_map_merge) | architecture | ported |
 | 13 | Otherwise look for an inverted SphMap followed by a ZoomMap or diagonal MatrixMap and then a SphMap | sphmap.c:817-831 (fn MapMerge) | mappings/simplify.rs:3521-3531 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
 | 14 | Require the third Mapping to be a non-inverted SphMap | sphmap.c:832-836 (fn MapMerge) | mappings/simplify.rs:3533-3537 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
-| 15 | Require the middle Mapping to be a ZoomMap, or a diagonal MatrixMap whose diagonal elements have equal magnitude | sphmap.c:837-883 (fn MapMerge) | mappings/simplify.rs:3539-3548 (fn try_sphmap_diagonal_pattern_at), mappings/simplify.rs:3630-3643 (fn extract_3d_diagonal) | architecture | ported |
+| 15 | Require the middle Mapping to be a ZoomMap, or a diagonal MatrixMap whose diagonal elements have equal magnitude | sphmap.c:837-883 (fn MapMerge) | mappings/simplify.rs:3539-3548 (fn try_sphmap_diagonal_pattern_at), mappings/simplify.rs:3638-3651 (fn extract_3d_diagonal) | architecture | ported |
 | 16 | Only proceed if all those conditions held | sphmap.c:884-886 (fn MapMerge) | mappings/simplify.rs:3546-3548 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
-| 17 | Create a WinMap that modifies the longitude and latitude values | sphmap.c:887-890 (fn MapMerge) | mappings/simplify.rs:3574-3577 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
+| 17 | Create a WinMap that modifies the longitude and latitude values | sphmap.c:887-890 (fn MapMerge) | mappings/simplify.rs:3582-3585 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
 | 18 | Store scales and offsets that depend only on the signs of the diagonal elements | sphmap.c:891-920 (fn MapMerge) | mappings/simplify.rs:3550-3564 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
-| 19 | The target shape is `(WinMap, SphMap, SphMap)`, leaving an inverted-then-forward SphMap pair | sphmap.c:921-934 (fn MapMerge) | mappings/simplify.rs:3579-3590 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
+| 19 | The target shape is `(WinMap, SphMap, SphMap)`, leaving an inverted-then-forward SphMap pair | sphmap.c:921-934 (fn MapMerge) | mappings/simplify.rs:3587-3598 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
 | 20 | Modify PolarLong to account for the change from `(SphMap, MatrixMap)` to `(WinMap, SphMap)` | sphmap.c:935-938 (fn MapMerge) | mappings/simplify.rs:3568 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
-| 21 | Require the result to equal the second SphMap's PolarLong | sphmap.c:939-941 (fn MapMerge) | mappings/simplify.rs:3569-3571 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
-| 22 | Copy the first SphMap and set its new PolarLong | sphmap.c:942-948 (fn MapMerge) | mappings/simplify.rs:3582-3583 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
+| 21 | Require the result to equal the second SphMap's PolarLong | sphmap.c:939-941 (fn MapMerge) | mappings/simplify.rs:3577-3579 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
+| 22 | Copy the first SphMap and set its new PolarLong | sphmap.c:942-948 (fn MapMerge) | mappings/simplify.rs:3590-3591 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
 | 23 | Annul the SphMap and the MatrixMap or ZoomMap | sphmap.c:949-952 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 24 | Put the modified SphMap in the slot the diagonal Mapping vacated | sphmap.c:953-957 (fn MapMerge) | mappings/simplify.rs:3587 (fn try_sphmap_diagonal_pattern_at), mappings/simplify.rs:3590 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
-| 25 | Put the new WinMap where the first SphMap was | sphmap.c:958-961 (fn MapMerge) | mappings/simplify.rs:3588 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
-| 26 | Return the index of the first modified element | sphmap.c:962-965 (fn MapMerge) | mappings/simplify.rs:3618 (fn sph_map_merge) | architecture | ported |
+| 24 | Put the modified SphMap in the slot the diagonal Mapping vacated | sphmap.c:953-957 (fn MapMerge) | mappings/simplify.rs:3595 (fn try_sphmap_diagonal_pattern_at), mappings/simplify.rs:3598 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
+| 25 | Put the new WinMap where the first SphMap was | sphmap.c:958-961 (fn MapMerge) | mappings/simplify.rs:3596 (fn try_sphmap_diagonal_pattern_at) | architecture | ported |
+| 26 | Return the index of the first modified element | sphmap.c:962-965 (fn MapMerge) | mappings/simplify.rs:3626 (fn sph_map_merge) | architecture | ported |
 | 27 | Free resources | sphmap.c:966-970 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 28 | Clear the returned result if an error occurred | sphmap.c:971-973 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 29 | Return the result | sphmap.c:974-975 (fn MapMerge) | mappings/simplify.rs:3621 (fn sph_map_merge) | architecture | ported |
+| 29 | Return the result | sphmap.c:974-975 (fn MapMerge) | mappings/simplify.rs:3629 (fn sph_map_merge) | architecture | ported |
 | 30 | Setting or clearing PolarLong or UnitRadius clears the simplified record | sphmap.c:1336-1338 (fn astMAKE_CLEAR1), sphmap.c:1378-1380 (fn astMAKE_CLEAR1) | sphmap.rs:131-138 (fn set_unit_radius), sphmap.rs:189-196 (fn set_polar_long) | ceremony | ported |
 
 ## Row 15 — the Invert flag is deliberately ignored
@@ -56,7 +56,7 @@ a `SphMap(inverted), diagonal, SphMap(forward)` sandwich into
 C reads the diagonal without consulting the middle Mapping's Invert flag
 (`sphmap.c:830-831 (fn MapMerge)`), because only the *signs* of the diagonal elements matter to
 the WinMap it builds and inversion does not change them. `extract_3d_diagonal`
-(`mappings/simplify.rs:3630-3643 (fn extract_3d_diagonal)`) uses the forward matrix or factor for the same reason.
+(`mappings/simplify.rs:3638-3651 (fn extract_3d_diagonal)`) uses the forward matrix or factor for the same reason.
 
 ## Row 21 — the PolarLong check is what makes the rewrite legal
 

@@ -3563,9 +3563,17 @@ fn try_sphmap_diagonal_pattern_at(list: &mut Vec<(DynMapping, bool, bool)>, i: u
 
     let lat_scale = if diag[2] < 0.0 { -1.0 } else { 1.0 };
 
-    // Check PolarLong compatibility (C sphmap.c:914-921):
-    // The replacement transforms PolarLong through the WinMap.
-    let new_polarlong = lon_shift + lon_scale * s1.polar_long();
+    // Check PolarLong compatibility (sphmap.c, MapMerge): the replacement
+    // transforms PolarLong through the WinMap. The longitude shift can include
+    // any whole number of turns, so choose the number that brings the modified
+    // value closest to the PolarLong value of the second SphMap. The equivalent
+    // shift for the inverse of the three Mappings is then the exact opposite of
+    // this one, so the two cancel if they are combined.
+    const TURN: f64 = 2.0 * std::f64::consts::PI;
+    let polar_long = lon_shift + lon_scale * s1.polar_long();
+    let turns = TURN * ((s3.polar_long() - polar_long) / TURN + 0.5).floor();
+    let lon_shift = lon_shift + turns;
+    let new_polarlong = polar_long + turns;
     if !ast_equal(new_polarlong, s3.polar_long()) {
         return false;
     }

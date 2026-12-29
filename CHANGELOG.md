@@ -274,6 +274,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
+- `starlink-ast`: a Mapping that is a rotation or reflection between two SphMaps simplifies to a shift in longitude whenever their PolarLong values allow it, as in the C library since its pull request 152, and not only if the values do not differ by whole turns.
+  So an image with an SFL projection centered on a celestial pole can be written to a FITS header.
 - `starlink-ast`: the MathMap functions `exp`, `sinh` and `cosh` and the operators `**`, `<<` and `>>` give infinity where an infinite argument makes the result infinite, as in the C library, where they gave a bad value, and `csch` of minus infinity is -0, not 0.
 - `starlink-ast`: a MathMap's `gauss(x1, x2)` returns positive infinity if that is its mean, `x1`, and its standard deviation is zero, where it never returned.
 - `starlink-ast`: a `FitsChan` read of a header with a SIP distortion gives the right positions whichever `A` and `B` coefficients it has, as in the C library since its pull request 145.
