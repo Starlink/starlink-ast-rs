@@ -29,7 +29,7 @@ use starlink_ast::error::ErrorCode;
 use starlink_ast::frames::{SkyFrame, SkySystem};
 use starlink_ast::mappings::Mapping;
 use starlink_ast::regions::{CircleBuilder, CmpOperator, DynRegion, Moc, Overlap, Region};
-use starlink_ast::{AnyObject, Channel, NativeChannel, from_native_string};
+use starlink_ast::{AnyObject, Channel, Full, NativeChannel, from_native_string};
 
 fn low() -> Moc {
     let mut moc = Moc::new();
@@ -140,7 +140,7 @@ fn mocs_match_c() {
 fn full_dumps_match_c() {
     for &(name, want) in cases::FULL_DUMPS {
         let mut ch = NativeChannel::with_string_sink();
-        ch.config_mut().set_full(1);
+        ch.config_mut().set_full(Full::Maximum);
         ch.write(&AnyObject::from_mapping(&built(name) as &dyn Mapping).unwrap())
             .unwrap();
         crate::common::assert_c_text(&ch.into_string(), want, name);

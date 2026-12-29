@@ -15,7 +15,7 @@ use std::io::Write;
 
 use super::native_write::{RenderOptions, render_native_with_options};
 use super::{AnyObject, Serializable};
-use crate::channel::ChannelConfig;
+use crate::channel::{ChannelConfig, Full};
 use crate::error::{AstError, AstResult, ErrorCode};
 
 /// The text a Native Channel configured by `config` writes for `obj`: each
@@ -40,7 +40,7 @@ fn show_text<T: Serializable + ?Sized>(obj: &T) -> AstResult<String> {
 fn compact_text<T: Serializable + ?Sized>(obj: &T) -> AstResult<String> {
     let mut config = ChannelConfig::default();
     config.set_comment(false);
-    config.set_full(-1);
+    config.set_full(Full::Minimal);
     config.set_indent(0);
     channel_text(obj, &config)
 }
@@ -72,8 +72,8 @@ macro_rules! object_text {
                 ///
                 /// The text is what a [`NativeChannel`](crate::channel::NativeChannel)
                 /// with the default [`ChannelConfig`](crate::channel::ChannelConfig) writes
-                /// (Comment true, Full 0, Indent 3): it includes comments,
-                /// writes as comments the default values that help a reader,
+                /// (Comment `true`, Full [`Full::Standard`](crate::Full::Standard),
+                /// Indent 3): it includes comments, writes as comments the default values that help a reader,
                 /// and indents nested objects.
                 /// Errors writing to standard output are ignored.
                 ///
@@ -90,8 +90,8 @@ macro_rules! object_text {
                 /// This object's minimal Native serialization.
                 ///
                 /// The text is what a [`NativeChannel`](crate::channel::NativeChannel)
-                /// with Comment false, Full -1 and Indent 0 writes: no comments,
-                /// no default values and one leading space on every line, each
+                /// with Comment `false`, Full [`Full::Minimal`](crate::Full::Minimal)
+                /// and Indent 0 writes: no comments, no default values and one leading space on every line, each
                 /// line ending in a newline.
                 /// Read it back with [`from_native_string`](crate::from_native_string).
                 ///
@@ -166,7 +166,8 @@ macro_rules! object_text {
             ///
             /// The text is what a [`NativeChannel`](crate::channel::NativeChannel)
             /// with the default [`ChannelConfig`](crate::channel::ChannelConfig) writes
-            /// (Comment true, Full 0, Indent 3).
+            /// (Comment `true`, Full [`Full::Standard`](crate::Full::Standard),
+            /// Indent 3).
             /// Errors writing to standard output are ignored.
             ///
             /// # Errors
@@ -188,7 +189,8 @@ macro_rules! object_text {
 
             /// The object's minimal Native serialization: the text a
             /// [`NativeChannel`](crate::channel::NativeChannel) with Comment
-            /// false, Full -1 and Indent 0 writes.
+            /// `false`, Full [`Full::Minimal`](crate::Full::Minimal) and Indent 0
+            /// writes.
             /// Read it back with [`from_native_string`](crate::from_native_string).
             ///
             /// # Errors

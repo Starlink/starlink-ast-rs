@@ -17,7 +17,7 @@ use crate::common::native_dump;
 #[path = "channel_read_oracle/cases.rs"]
 mod cases;
 
-use starlink_ast::{Channel, NativeChannel, StringSource};
+use starlink_ast::{Channel, NativeChannel, ReportLevel, StringSource};
 
 /// A Channel made as the probe makes it, with `options` (any of `Skip=1`,
 /// `Strict=1` and `ReportLevel=0`), reading `lines`.
@@ -28,7 +28,7 @@ fn channel(options: &str, lines: &[&str]) -> NativeChannel {
         match option {
             "Skip=1" => ch.config_mut().set_skip(true),
             "Strict=1" => ch.config_mut().set_strict(true),
-            "ReportLevel=0" => ch.config_mut().set_report_level(0),
+            "ReportLevel=0" => ch.config_mut().set_report_level(ReportLevel::None),
             other => panic!("no option {other}"),
         }
     }

@@ -72,6 +72,30 @@ test("warnings() lists those of the most recent read", () => {
   assert.deepEqual(chan.warnings(), []);
 });
 
+test("the integers of the constructor's options decide how a header is read", () => {
+  // PV1_4 is a distortion coefficient under the distorted TAN convention and
+  // the LATPOLE of the published standard, which PolyTan decides between.
+  const tpv = [...headerCards(tan.fixture), "PV1_4   =                  0.5"];
+  const readTan = (options) => toNative(fitsChan(tpv, options).read());
+  const standard = readTan("PolyTan=0");
+  const distorted = readTan("PolyTan=1");
+  assert.notEqual(standard, distorted);
+  assert.equal(readTan(undefined), standard);
+  assert.equal(readTan("SipReplace=1,PolyTan=5"), distorted);
+
+  // Only an inverse found by iteration sets IterInverse.
+  const sip = headerCards("crates/starlink-ast/tests/fixtures/wcsconv/inputs/sip.head");
+  const iterates = (options) => /IterInv = 1/.test(toNative(fitsChan(sip, options).read()));
+  assert.equal(iterates(undefined), false);
+  assert.equal(iterates("SipReplace=1,PolyTan=5"), false);
+  assert.equal(iterates("SipReplace=0"), false);
+  assert.equal(iterates("SipReplace=-1"), true);
+
+  const chan = new FitsChan("SipReplace=-3,PolyTan=5");
+  assert.equal(chan.getNumber("SipReplace"), -1);
+  assert.equal(chan.getNumber("PolyTan"), 5);
+});
+
 test("cards() lists every card and leaves the current card where it was", () => {
   const chan = fitsChan(headerCards(tan.fixture));
   chan.set("Card=3");

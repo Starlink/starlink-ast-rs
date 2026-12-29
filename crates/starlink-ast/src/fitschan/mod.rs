@@ -49,7 +49,7 @@ pub use wcs_tab::TableSource;
 
 use std::sync::Arc;
 
-use crate::channel::{Channel, ChannelConfig, Sink};
+use crate::channel::{Channel, ChannelConfig, ReportLevel, Sink};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::intramap::with_registry;
 use crate::mappings::{IntraRegistry, IntraTransform};
@@ -149,6 +149,42 @@ impl AltAxes {
         [AltAxes::All, AltAxes::Ident, AltAxes::None]
             .into_iter()
             .find(|a| a.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// Whether a read of a foreign encoding takes the `PVi_m` keywords of a
+/// `TAN` projection to be the coefficients of a polynomial distortion: the
+/// values of a FitsChan's [PolyTan](FitsChan::poly_tan) attribute.
+///
+/// Each has the integer that stands for it in an attribute string, such as
+/// `PolyTan=0`, and in a dump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PolyTan {
+    /// The header decides (the default).
+    ///
+    /// The distorted `TAN` convention is used if there are `PVi_m` keywords
+    /// for the latitude axis, or for the longitude axis with `m` greater than
+    /// 4, and the standard otherwise.
+    /// Distortion coefficients that are all zero on either axis are then
+    /// ignored, with a `BadPV` warning.
+    #[default]
+    Auto = -1,
+    /// The header follows the published standard.
+    No = 0,
+    /// The header follows the distorted `TAN` convention.
+    Yes = 1,
+}
+
+impl From<i32> for PolyTan {
+    /// Any positive integer is [`Yes`](Self::Yes), and any negative one
+    /// [`Auto`](Self::Auto).
+    // C: fitschan.c `GetUsedPolyTan`.
+    fn from(value: i32) -> Self {
+        match value {
+            ..0 => PolyTan::Auto,
+            0 => PolyTan::No,
+            1.. => PolyTan::Yes,
+        }
     }
 }
 
@@ -885,7 +921,7 @@ impl FitsChan {
         {
             return Ok(());
         }
-        if self.config.report_level() >= 1 {
+        if self.config.report_level() >= ReportLevel::Changes {
             if self.config.strict() {
                 return Err(warning::strict_error(
                     warning.method.unwrap_or(method),
@@ -904,7 +940,10 @@ impl FitsChan {
     /// force makes a warning [`warn`](Self::warn) would store an error at
     /// the point it is raised, as C's `Warn` makes it.
     fn warn_list(&self, method: &'static str) -> Warnings {
-        if self.config.strict() && !self.clean() && self.config.report_level() >= 1 {
+        if self.config.strict()
+            && !self.clean()
+            && self.config.report_level() >= ReportLevel::Changes
+        {
             Warnings::strict(self.warning_conditions(), method)
         } else {
             Warnings::new()
@@ -2511,8 +2550,8 @@ impl FitsChan {
     }
 
     /// Set [PolyTan](Self::poly_tan).
-    pub fn set_poly_tan(&mut self, v: i32) {
-        self.poly_tan = Some(v);
+    pub fn set_poly_tan(&mut self, v: PolyTan) {
+        self.set_poly_tan_value(v as i32);
     }
 
     /// The PolyTan attribute: how a read of a foreign encoding treats a
@@ -2527,19 +2566,25 @@ impl FitsChan {
     /// (<http://fits.gsfc.nasa.gov/registry/tpvwcs.html>) and is used by the
     /// SCAMP program and the Dark Energy Camera.
     /// A projection read under the convention is the AST `TPN` projection.
+    /// [`PolyTan`] describes the values.
     ///
-    /// - 0: the header follows the published standard.
-    /// - Positive: the header follows the distorted `TAN` convention.
-    /// - Negative: the header decides: the distorted `TAN` convention is used
-    ///   if there are `PVi_m` keywords for the latitude axis, or for the
-    ///   longitude axis with `m` greater than 4, and the standard otherwise.
-    ///   Distortion coefficients that are all zero on either axis are then
-    ///   ignored, with a `BadPV` warning.
-    ///
-    /// Default: -1.
+    /// Default: [`PolyTan::Auto`].
     #[doc(alias = "PolyTan")]
-    pub fn poly_tan(&self) -> i32 {
-        self.poly_tan.unwrap_or(-1)
+    pub fn poly_tan(&self) -> PolyTan {
+        self.poly_tan_value().into()
+    }
+
+    /// The integer PolyTan has in an attribute string and a dump, which is
+    /// the one it was given there.
+    // C: fitschan.c `GetPolyTan` and `SetPolyTan`, which keep any integer,
+    // where `SetSipReplace` keeps its sign alone.
+    pub(crate) fn poly_tan_value(&self) -> i32 {
+        self.poly_tan.unwrap_or(PolyTan::default() as i32)
+    }
+
+    /// Set the integer [`poly_tan_value`](Self::poly_tan_value) gives.
+    pub(crate) fn set_poly_tan_value(&mut self, v: i32) {
+        self.poly_tan = Some(v);
     }
 
     /// Whether [PolyTan](Self::poly_tan) has been set.
@@ -3145,7 +3190,7 @@ impl FitsChan {
         let format = |c: &FitsCard| c.format_with_digits_and_rounding(digits, rounding);
         let options = enc_native::NativeWriteOptions {
             with_comments: comm,
-            full: self.config.full(),
+            full: self.config.full() as i32,
             format: &format,
         };
         enc_native::write_keyword_native(&mut block, node, &options, &mut self.keyseq, &taken)?;
@@ -3526,7 +3571,7 @@ impl Channel for FitsChan {
                     // (channel.c Read; C's FitsChan reads through the
                     // Channel class).
                     let strict = self.config.strict();
-                    let report_level = self.config.report_level();
+                    let report_level = self.config.report_level_value();
                     let mut lines = text.lines().map(str::to_string);
                     let mut next_line = || lines.next();
                     let mut reader = Reader::new(

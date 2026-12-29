@@ -78,10 +78,10 @@ pub(crate) mod vmath;
 pub(crate) mod wcslib;
 pub use channel::source_sink::{FileSink, FileSource, StringSink, StringSource};
 pub use channel::{
-    Channel, ChannelConfig, MocChan, MocFormat, NativeChannel, Sink, Source, StcsChan, XmlChan,
-    XmlFormat, YamlChan, YamlEncoding,
+    Channel, ChannelConfig, Full, MocChan, MocFormat, NativeChannel, ReportLevel, Sink, Source,
+    StcsChan, XmlChan, XmlFormat, YamlChan, YamlEncoding,
 };
-pub use fitschan::{AltAxes, Encoding, FitsChan, SipReplace};
+pub use fitschan::{AltAxes, Encoding, FitsChan, PolyTan, SipReplace};
 pub use fitstable::{ColumnData, ColumnNull, FitsTable};
 pub use keymap::{AstType, KeyMap, SortBy};
 pub use serial::{AnyObject, from_native_string, from_native_string_with};

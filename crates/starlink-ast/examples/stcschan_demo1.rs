@@ -28,7 +28,7 @@ use std::path::Path;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
 use starlink_ast::error::AstResult;
-use starlink_ast::{Channel, StcsChan};
+use starlink_ast::{Channel, ReportLevel, StcsChan};
 
 /// The usage message, shown for `--help`.
 pub const USAGE: &str = "\
@@ -90,7 +90,7 @@ pub fn run(args: &[String]) -> AstResult<(String, i32)> {
         writeln!(out, "Failed to open input file '{file}'.").unwrap();
         return Ok((out, 1));
     };
-    channel.config_mut().set_report_level(3);
+    channel.config_mut().set_report_level(ReportLevel::All);
 
     // Reading from a StcsChan by default returns the AstroCoordsArea as a
     // Region. Setting the StcsArea, StcsCoords and StcsProps attributes

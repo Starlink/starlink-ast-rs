@@ -42,6 +42,54 @@ impl Edge {
     }
 }
 
+/// Which graphics a Plot clips at the edges of its plotting area.
+///
+/// Each has the integer that stands for it in an attribute string, such as
+/// `Clip=3`, and in a saved Plot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Clip {
+    /// Neither curves nor markers.
+    None = 0,
+    /// Curves (the default).
+    #[default]
+    Curves = 1,
+    /// Markers.
+    Markers = 2,
+    /// Curves and markers.
+    Both = 3,
+}
+
+impl Clip {
+    /// Whether curves are clipped.
+    pub(crate) fn curves(self) -> bool {
+        matches!(self, Clip::Curves | Clip::Both)
+    }
+
+    /// Whether markers are clipped.
+    pub(crate) fn markers(self) -> bool {
+        matches!(self, Clip::Markers | Clip::Both)
+    }
+}
+
+impl TryFrom<i32> for Clip {
+    type Error = AstError;
+
+    /// [`ErrorCode::Attin`] for an integer that is not between 0 and 3.
+    // C: plot.c `SetClip`.
+    fn try_from(value: i32) -> AstResult<Self> {
+        match value {
+            0 => Ok(Clip::None),
+            1 => Ok(Clip::Curves),
+            2 => Ok(Clip::Markers),
+            3 => Ok(Clip::Both),
+            _ => Err(AstError::new(
+                ErrorCode::Attin,
+                format!("astSetClip(Plot): Invalid value {value} supplied for Clip attribute"),
+            )),
+        }
+    }
+}
+
 /// Where a Plot puts the numerical labels of a coordinate grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Labelling {
@@ -91,7 +139,7 @@ pub(crate) struct PlotAttrs {
     pub(crate) force_exterior: Option<bool>,
     pub(crate) invisible: Option<bool>,
     pub(crate) border: Option<bool>,
-    pub(crate) clip: Option<i32>,
+    pub(crate) clip: Option<Clip>,
     pub(crate) clip_op: Option<bool>,
     pub(crate) draw_title: Option<bool>,
     pub(crate) escape: Option<bool>,
@@ -407,29 +455,17 @@ impl Plot {
     }
     flag_attr_rest!(grf, set_grf, test_grf, clear_grf, grf);
 
-    /// Which graphics are clipped at the edges of the plotting area, as the
-    /// sum of 1 for curves and 2 for markers.
+    /// Which graphics are clipped at the edges of the plotting area.
     ///
-    /// The default is 1.
+    /// The default is [`Clip::Curves`].
     #[doc(alias = "Clip")]
-    pub fn clip(&self) -> i32 {
-        self.attrs.clip.unwrap_or(1)
+    pub fn clip(&self) -> Clip {
+        self.attrs.clip.unwrap_or_default()
     }
 
     /// Set [`clip`](Plot::clip).
-    ///
-    /// # Errors
-    ///
-    /// - `ErrorCode::Attin` when `value` is not between 0 and 3.
-    pub fn set_clip(&mut self, value: i32) -> AstResult<()> {
-        if !(0..=3).contains(&value) {
-            return Err(AstError::new(
-                ErrorCode::Attin,
-                format!("astSetClip(Plot): Invalid value {value} supplied for Clip attribute"),
-            ));
-        }
+    pub fn set_clip(&mut self, value: Clip) {
         self.attrs.clip = Some(value);
-        Ok(())
     }
 
     /// Whether [`clip`](Plot::clip) is set.

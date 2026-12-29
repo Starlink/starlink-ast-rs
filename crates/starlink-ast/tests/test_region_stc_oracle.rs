@@ -38,7 +38,7 @@ use starlink_ast::regions::{
     StcCatalogEntryLocationBuilder, StcObsDataLocation, StcObsDataLocationBuilder,
     StcResourceProfile, StcResourceProfileBuilder, StcSearchLocationBuilder,
 };
-use starlink_ast::{AnyObject, Channel, NativeChannel, from_native_string};
+use starlink_ast::{AnyObject, Channel, Full, NativeChannel, from_native_string};
 
 fn circle(frame: impl Frame + 'static, centre: [f64; 2], radius: f64) -> DynRegion {
     Box::new(
@@ -226,7 +226,7 @@ fn full_dumps_match_c() {
         let stc = built(name);
         let object = AnyObject::from_mapping(stc.as_ref() as &dyn Mapping).unwrap();
         let mut ch = NativeChannel::with_string_sink();
-        ch.config_mut().set_full(1);
+        ch.config_mut().set_full(Full::Maximum);
         ch.write(&object).unwrap();
         assert_dump(name, &ch.into_string(), want, name);
     }

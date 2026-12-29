@@ -10,7 +10,7 @@
 // dynamic defaults.
 
 use super::Plot;
-use super::attrs::{Edge, Labelling};
+use super::attrs::{Clip, Edge, Labelling};
 use super::curve::CurveData;
 use super::elements::PlotElement;
 use super::ticks::TickInfo;
@@ -521,7 +521,7 @@ impl Plot {
         }
         let clip = if self.test_clip() {
             let c = self.clip();
-            self.set_clip(1)?;
+            self.set_clip(Clip::Curves);
             Some(c)
         } else {
             None
@@ -645,7 +645,7 @@ impl Plot {
             }
         }
         if let Some(c) = clip {
-            self.set_clip(c)?;
+            self.set_clip(c);
         }
         if !self.draw.boxp_freeze {
             self.draw.boxp_lbnd = self.draw.box_lbnd;

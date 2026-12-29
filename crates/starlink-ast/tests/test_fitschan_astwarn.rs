@@ -9,6 +9,7 @@
 //! path that goes through `astGetFits<X>` rather than `GetValue`, and so the
 //! only one that leaves the card cursor moved.
 
+use starlink_ast::ReportLevel;
 use starlink_ast::channel::Channel;
 use starlink_ast::fitschan::FitsChan;
 
@@ -278,7 +279,7 @@ fn report_level_zero_keeps_astwarn_cards_but_records_no_warnings() {
     let count = |report_level: Option<i32>| {
         let mut fc = FitsChan::new().unwrap();
         if let Some(level) = report_level {
-            fc.config_mut().set_report_level(level);
+            fc.config_mut().set_report_level(level.into());
         }
         fc.set_warning_conditions("BadKeyName").unwrap();
         fc.put_fits("BAD!KEY = 1", false).unwrap();
@@ -327,7 +328,7 @@ fn strict_put_fits_warning_is_an_error() {
     assert!(fc.warning_texts().is_empty());
 
     let mut fc = strict_chan("BadKeyName");
-    fc.config_mut().set_report_level(0);
+    fc.config_mut().set_report_level(ReportLevel::None);
     fc.put_fits(card, false).unwrap();
     assert_eq!(fc.ncard().unwrap(), 5);
 
@@ -380,7 +381,7 @@ fn strict_read_warning_is_an_error() {
     assert!(fc.warning_texts().is_empty());
 
     let mut fc = strict_chan("noequinox");
-    fc.config_mut().set_report_level(0);
+    fc.config_mut().set_report_level(ReportLevel::None);
     for card in NO_EQUINOX {
         fc.put_fits(card, false).unwrap();
     }

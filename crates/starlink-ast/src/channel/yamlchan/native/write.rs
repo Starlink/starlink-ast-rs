@@ -66,7 +66,7 @@ use crate::serial::{Node, NodeValue};
 // the Object, which `WriteBegin` keys by its class name at the top level.
 pub(crate) fn write_native_document(base: &mut ChannelBase, node: &Node) -> AstResult<usize> {
     let indent = base.config.indent();
-    let full = base.config.full();
+    let full = base.config.full() as i32;
     write_document(base, indent, YamlEncoding::Native, |out| {
         start_yaml_mapping(out, YamlEncoding::Native, None, None)?;
         write_object(out, &node.class, node, full)?;

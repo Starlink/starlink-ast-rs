@@ -154,7 +154,7 @@ fn native_text_reads_and_writes_as_a_native_channel_does() {
             channel.config_mut().set_comment(comment);
         }
         if let Some(full) = full {
-            channel.config_mut().set_full(full);
+            channel.config_mut().set_full(full.into());
         }
         channel.write(&object).unwrap();
         assert_eq!(

@@ -97,7 +97,7 @@ pub fn to_native(object: &AnyObject, comment: Option<bool>, full: Option<i32>) -
         channel.config_mut().set_comment(comment);
     }
     if let Some(full) = full {
-        channel.config_mut().set_full(full);
+        channel.config_mut().set_full(full.into());
     }
     channel.write(object)?;
     Ok(channel.into_string())

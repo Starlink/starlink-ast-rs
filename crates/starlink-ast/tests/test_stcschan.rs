@@ -19,7 +19,7 @@
 //!   [`write_obj`] does the same.
 
 use starlink_ast::error::AstResult;
-use starlink_ast::{AnyObject, Channel, StcsChan};
+use starlink_ast::{AnyObject, Channel, ReportLevel, StcsChan};
 
 #[rustfmt::skip]
 #[path = "stcschan_read_oracle/cases.rs"]
@@ -53,7 +53,7 @@ pub(crate) fn read_doc(
     props: bool,
 ) -> (AstResult<Option<AnyObject>>, Vec<String>) {
     let mut chan = StcsChan::from_string(text);
-    chan.config_mut().set_report_level(3);
+    chan.config_mut().set_report_level(ReportLevel::All);
     chan.set_stcs_area(area);
     chan.set_stcs_coords(coords);
     chan.set_stcs_props(props);
@@ -72,7 +72,7 @@ pub(crate) fn write_obj(
     stcs_length: Option<i32>,
 ) -> (AstResult<usize>, Vec<String>, Vec<String>) {
     let mut chan = StcsChan::with_string_sink();
-    chan.config_mut().set_report_level(3);
+    chan.config_mut().set_report_level(ReportLevel::All);
     chan.config_mut().set_indent(indent);
     if let Some(len) = stcs_length {
         chan.set_stcs_length(len);
@@ -1146,7 +1146,7 @@ mod oracle {
             let (name, value) = option.split_once('=').expect("name=value");
             let value: i32 = value.parse().expect("an integer value");
             match name {
-                "ReportLevel" => chan.config_mut().set_report_level(value),
+                "ReportLevel" => chan.config_mut().set_report_level(value.into()),
                 "Strict" => chan.config_mut().set_strict(value != 0),
                 "StcsArea" => chan.set_stcs_area(value != 0),
                 "StcsCoords" => chan.set_stcs_coords(value != 0),

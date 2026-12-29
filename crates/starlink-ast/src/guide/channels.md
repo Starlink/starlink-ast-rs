@@ -274,17 +274,17 @@ Beyond these general principles, the best guide to what a particular line of out
 It is not always necessary for the output from `write` ([Writing Objects to a Channel](#writing-objects-to-a-channel)) to be human-readable, so a Channel has attributes that allow the amount of detail in the output to be controlled.
 The attributes every Channel has are held in its [`ChannelConfig`](crate::ChannelConfig), reached through [`config_mut`](crate::Channel::config_mut).
 
-The first of these is the integer attribute Full ([`set_full`](crate::ChannelConfig::set_full)), which controls the extent to which optional, commented out, output lines are produced.
-By default, Full is zero, and this results in the standard style of output ([The Textual Output Format](#the-textual-output-format)) where default values that may be helpful to humans are included.
-To suppress these optional lines, Full should be set to −1:
+The first of these is the attribute Full ([`set_full`](crate::ChannelConfig::set_full)), which controls the extent to which optional, commented out, output lines are produced.
+By default, Full is [`Full::Standard`](crate::Full::Standard), and this results in the standard style of output ([The Textual Output Format](#the-textual-output-format)) where default values that may be helpful to humans are included.
+To suppress these optional lines, Full should be set to [`Full::Minimal`](crate::Full::Minimal):
 
 ```rust
 # use starlink_ast::frames::{SkyFrame, SkySystem};
-# use starlink_ast::{AnyObject, Channel, NativeChannel};
+# use starlink_ast::{AnyObject, Channel, Full, NativeChannel};
 # let mut skyframe = SkyFrame::new(SkySystem::Fk4NoE);
 # skyframe.set_epoch_year(1958.0);
 # let mut channel = NativeChannel::with_string_sink();
-channel.config_mut().set_full(-1);
+channel.config_mut().set_full(Full::Minimal);
 channel.write(&AnyObject::SkyFrame(skyframe))?;
 # assert!(!channel.into_string().contains("#   "));
 # Ok::<(), starlink_ast::error::AstError>(())
@@ -307,7 +307,7 @@ This would result in output containing only the essential information, such as:
  End SkyFrame
 ```
 
-In contrast, setting Full to +1 will result in additional output lines which will reveal every last detail of the Object's construction.
+In contrast, setting Full to [`Full::Maximum`](crate::Full::Maximum) will result in additional output lines which will reveal every last detail of the Object's construction.
 Often this will be rather more than you want, especially for more complex Objects, but it can sometimes help when debugging programs.
 At this level of detail, a SkyFrame's description also lists, as comments, every attribute it shares with all Mappings and Frames, and every attribute of each of its axes.
 
@@ -319,11 +319,11 @@ This is normally appropriate only if you wish to minimize the amount of output, 
 
 ```rust
 # use starlink_ast::frames::{SkyFrame, SkySystem};
-# use starlink_ast::{AnyObject, Channel, NativeChannel};
+# use starlink_ast::{AnyObject, Channel, Full, NativeChannel};
 # let mut skyframe = SkyFrame::new(SkySystem::Fk4NoE);
 # skyframe.set_epoch_year(1958.0);
 # let mut channel = NativeChannel::with_string_sink();
-channel.config_mut().set_full(-1);
+channel.config_mut().set_full(Full::Minimal);
 channel.config_mut().set_comment(false);
 let nobj = channel.write(&AnyObject::SkyFrame(skyframe))?;
 # assert!(!channel.into_string().contains('#'));
@@ -562,7 +562,7 @@ For further details, see the full description of the [`xmlchan`](crate::channel:
 
 The primary XML format used by an XmlChan is a fairly close transliteration of the AST native format produced by the basic Channel.
 Currently, there is no DTD or schema defining the structure of data produced in this format by an XmlChan.
-The following is a native AST representation of a simple 1-D Frame (including comments and with the Full attribute set to zero so that some default attribute values are included as extra comments):
+The following is a native AST representation of a simple 1-D Frame (including comments and with the Full attribute set to `Full::Standard` so that some default attribute values are included as extra comments):
 
 ```text
  Begin Frame 	# Coordinate system description
@@ -582,14 +582,14 @@ Here the same Frame is written through an XmlChan with the [Indent](crate::Chann
 
 ```rust
 use starlink_ast::frames::{BasicFrameBuilder, Frame};
-use starlink_ast::{AnyObject, Channel, XmlChan};
+use starlink_ast::{AnyObject, Channel, Full, XmlChan};
 
 let frame = BasicFrameBuilder::new(1).domain("SCREEN").unit(1, "cm").build()?;
 
 let mut output = XmlChan::with_string_sink();
 output.config_mut().set_indent(1);
 output.config_mut().set_comment(true);
-output.config_mut().set_full(0);
+output.config_mut().set_full(Full::Standard);
 output.write(&AnyObject::BasicFrame(frame))?;
 let text = output.into_string();
 # let expected = r#"<Frame xmlns="http://www.starlink.ac.uk/ast/xml/">
@@ -646,7 +646,7 @@ Notes:
 This is the XmlChan's NATIVE format.
 If its [XmlFormat](crate::XmlChan::set_xml_format) attribute is set to [QUOTED](crate::XmlFormat::Quoted), each element describing a string value also has an XML attribute "quoted" set to "true", so that the native text can be recovered from the XML by putting those values in quotes.
 
-An XmlChan changes the default values of the Comment, Full and Indent attributes (inherited from the base Channel) to false, −1 and zero, resulting in terse output by default.
+An XmlChan changes the default values of the Comment, Full and Indent attributes (inherited from the base Channel) to `false`, [`Full::Minimal`](crate::Full::Minimal) and zero, resulting in terse output by default.
 With the default values for Comment and Full, and Indent set to 1 to lay the XML out over lines, the above XML is reduced to the following:
 
 ```xml

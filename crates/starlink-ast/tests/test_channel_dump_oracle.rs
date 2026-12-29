@@ -24,8 +24,8 @@ use crate::common::native_dump;
 mod cases;
 
 use starlink_ast::{
-    AltAxes, AnyObject, Channel, Encoding, FitsChan, MocChan, MocFormat, NativeChannel, SipReplace,
-    StcsChan,
+    AltAxes, AnyObject, Channel, Encoding, FitsChan, Full, MocChan, MocFormat, NativeChannel,
+    PolyTan, ReportLevel, SipReplace, StcsChan,
 };
 use starlink_ast::{StringSource, from_native_string};
 
@@ -54,28 +54,28 @@ fn object(name: &str) -> AnyObject {
         "channel_set" => channel(|ch| {
             let c = ch.config_mut();
             c.set_comment(false);
-            c.set_full(1);
+            c.set_full(Full::Maximum);
             c.set_indent(5);
-            c.set_report_level(2);
+            c.set_report_level(ReportLevel::Defaults);
             c.set_skip(true);
             c.set_strict(true);
         }),
         "channel_set_defaults" => channel(|ch| {
             let c = ch.config_mut();
             c.set_comment(true);
-            c.set_full(0);
+            c.set_full(Full::Standard);
             c.set_indent(3);
-            c.set_report_level(1);
+            c.set_report_level(ReportLevel::Changes);
             c.set_skip(false);
             c.set_strict(false);
         }),
         "channel_clamped" => channel(|ch| {
             let c = ch.config_mut();
             c.set_comment(true);
-            c.set_full(5);
+            c.set_full(Full::from(5));
             c.set_indent(-2);
         }),
-        "channel_full_negative" => channel(|ch| ch.config_mut().set_full(-4)),
+        "channel_full_negative" => channel(|ch| ch.config_mut().set_full(Full::from(-4))),
         "mocchan" => mocchan(|_| {}),
         "mocchan_string" => mocchan(|ch| {
             ch.set_moc_format(MocFormat::String);
@@ -136,7 +136,7 @@ fn object(name: &str) -> AnyObject {
             fc.set_car_lin(true);
             fc.set_sip_replace(SipReplace::No);
             fc.set_fits_tol(0.5);
-            fc.set_poly_tan(1);
+            fc.set_poly_tan(PolyTan::Yes);
             fc.set_sip_ok(false);
             fc.set_iwc(true);
             fc.set_clean(true);
@@ -144,7 +144,7 @@ fn object(name: &str) -> AnyObject {
             fc.set_fits_axis_order("<copy>");
             fc.set_ident("fc");
             fc.config_mut().set_skip(false);
-            fc.config_mut().set_full(0);
+            fc.config_mut().set_full(Full::Standard);
         }),
         "fitschan_attrs_default" => fitschan(|fc| {
             fc.set_encoding(Encoding::Native);
@@ -156,14 +156,14 @@ fn object(name: &str) -> AnyObject {
             fc.set_car_lin(false);
             fc.set_sip_replace(SipReplace::PolyFit);
             fc.set_fits_tol(0.1);
-            fc.set_poly_tan(-1);
+            fc.set_poly_tan(PolyTan::Auto);
             fc.set_sip_ok(true);
             fc.set_iwc(false);
             fc.set_clean(false);
             // C's astSet stores an empty value as a single space.
             fc.set_warning_conditions(" ").unwrap();
             fc.config_mut().set_skip(true);
-            fc.config_mut().set_full(-1);
+            fc.config_mut().set_full(Full::Minimal);
         }),
         "fitschan_guessed_encoding" => AnyObject::FitsChan(Box::new(wcs_header())),
         "fitschan_source" => fitschan(|fc| fc.set_source(Box::new(StringSource::new(SOURCE)))),
@@ -241,7 +241,7 @@ fn unreadable_dumps_match_c() {
 fn full_dumps_match_c() {
     for &(name, dump) in cases::FULL_DUMPS {
         let mut ch = NativeChannel::with_string_sink();
-        ch.config_mut().set_full(1);
+        ch.config_mut().set_full(Full::Maximum);
         ch.write(&object(name)).unwrap();
         assert_eq!(lines(&ch.into_string()), dump, "{name}");
     }

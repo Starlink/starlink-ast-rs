@@ -201,7 +201,7 @@ impl Serializable for FitsChan {
             NodeValue::Double(fc.fits_tol()),
             "[pixel] Max allowed departure from linearity",
         );
-        let poly_tan = fc.poly_tan();
+        let poly_tan = fc.poly_tan_value();
         put_unhelpful_int(
             &mut node,
             "PolyTan",
@@ -323,7 +323,7 @@ impl Serializable for FitsChan {
             fc.set_fits_tol(v);
         }
         if let Some(v) = part.get_int_any_if_set("PolyTan") {
-            fc.set_poly_tan(v as i32);
+            fc.set_poly_tan_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("SipOK") {
             fc.set_sip_ok(v != 0);

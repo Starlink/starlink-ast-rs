@@ -134,7 +134,7 @@ fn input(name: &str) -> AnyObject {
 fn write_native(obj: &AnyObject, full: i32) -> String {
     let mut chan = YamlChan::with_string_sink();
     chan.set_yaml_encoding(YamlEncoding::Native);
-    chan.config_mut().set_full(full);
+    chan.config_mut().set_full(full.into());
     assert_eq!(chan.write(obj).expect("the write"), 1);
     chan.into_string()
 }

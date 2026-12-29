@@ -601,7 +601,10 @@ Gates at the new pin, run on this host (macOS aarch64): the reference library wa
 `recapture_wcslib_golden.sh --compare` and `recapture_erfa_pal_golden.sh --compare` give the captures bit for bit.
 The 19 headers with a SIP distortion, read with each value of `SipReplace` and written in two encodings, give C's cards to 6 digits, but for the last digit of a fitted coefficient.
 
-`cargo test -p starlink-ast` gives 5810 passed and 0 failed, `--all-features` 5821 passed and 0 failed; the doctests (328), the docs, Clippy with every feature and fmt are clean.
+SipReplace, PolyTan, Full, ReportLevel and Plot's Clip are enums in the typed API, with C's integers in attribute strings and dumps.
+`attr_strings_probe` and `channel_dump_probe` capture what C does with an integer that names no value, such as `PolyTan=5`, and `js/test/read.test.mjs` passes such options to the npm package's FitsChan.
+
+`cargo test -p starlink-ast` gives 5813 passed and 0 failed, `--all-features` 5824 passed and 0 failed; the doctests (328), the docs, Clippy with every feature and fmt are clean.
 The thread tests were each seen to fail with the library changed to break what they hold: unit definitions that a thread could see before they were all made, two tables whose locks were taken in opposite orders, a ChebyMap whose derivatives served only the thread that made them, and a MathMap that was `Sync`.
 The other crates' tests pass, and so do the npm package's 141, but for `call_count_parity`, which fails in four of the sections that §6 lists.
 

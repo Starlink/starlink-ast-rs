@@ -16,7 +16,7 @@ use starlink_ast::error::ErrorCode;
 use starlink_ast::fitstable::{ColumnData, FitsTable};
 use starlink_ast::frames::{BasicFrameBuilder, Frame, FrameRef, FrameSet, SpecFrame, SpecSystem};
 use starlink_ast::mappings::{LutMap, ZoomMap};
-use starlink_ast::{AnyObject, AstType, Channel, FitsChan};
+use starlink_ast::{AnyObject, AstType, Channel, FitsChan, PolyTan, SipReplace};
 
 fn header_lines(name: &str) -> Vec<String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -69,6 +69,31 @@ fn a_header_as_one_string_or_as_cards_gives_the_same_fitschan() {
     );
     assert_eq!(from_string.card().unwrap(), from_array.card().unwrap());
     assert_eq!(from_array.card().unwrap(), 1);
+}
+
+/// The constructor's options reach the typed attributes and the read.
+#[test]
+fn integer_options_are_the_typed_values() {
+    let chan = new_fitschan("SipReplace=1,PolyTan=5").unwrap();
+    assert_eq!(chan.sip_replace(), SipReplace::PolyFit);
+    assert_eq!(chan.poly_tan(), PolyTan::Yes);
+
+    // PV1_4 is a distortion coefficient under the distorted TAN convention
+    // and the LATPOLE of the published standard, which PolyTan decides
+    // between.
+    let mut lines = header_lines("tan-cdmatrix.head");
+    lines.push("PV1_4   =                  0.5".to_string());
+    let read_with = |options: &str| {
+        let mut chan = new_fitschan(options).unwrap();
+        put_card_array(&mut chan, &lines).unwrap();
+        native(&read_frameset(&mut chan))
+    };
+    let standard = read_with("PolyTan=0");
+    let distorted = read_with("PolyTan=1");
+    assert_ne!(standard, distorted);
+    assert_eq!(read_with(""), standard);
+    assert_eq!(read_with("PolyTan=-1"), standard);
+    assert_eq!(read_with("SipReplace=1,PolyTan=5"), distorted);
 }
 
 #[test]

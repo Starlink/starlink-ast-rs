@@ -19,12 +19,12 @@
 // outside this module; allow dead_code module-wide.
 #![allow(dead_code)]
 
-use super::Encoding;
 use super::card_list::CardList;
 use super::celestial_units::card_factor;
 use super::fits_match::match_keyword;
 use super::fset_to_store::fiducial::{NativePole, fiducial_at_native_pole, fiducial_at_pole};
 use super::warning::{Warning, Warnings};
+use super::{Encoding, PolyTan};
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::mtr_solve::mtr_solve_vec;
@@ -35,22 +35,13 @@ const DD2R: f64 = std::f64::consts::PI / 180.0;
 const DR2D: f64 = 180.0 / std::f64::consts::PI;
 
 /// The FitsChan attributes the translations depend on.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct TransAttrs {
     /// CarLin: a `-CAR` projection is linear, so its CRPIX is not wrapped.
     pub car_lin: bool,
     /// PolyTan: whether a `-TAN` projection with PV distortion terms is
-    /// read as `-TPN`; negative to decide from the PV cards present.
-    pub poly_tan: i32,
-}
-
-impl Default for TransAttrs {
-    fn default() -> Self {
-        TransAttrs {
-            car_lin: false,
-            poly_tan: -1,
-        }
-    }
+    /// read as `-TPN`.
+    pub poly_tan: PolyTan,
 }
 
 /// The warnings `SpecTrans` raises, by where C's cursor is when it raises
@@ -681,7 +672,7 @@ fn translate_qv_to_pv(cards: &mut CardList) {
     }
 }
 
-/// Resolve the auto (`PolyTan = -1`) decision from the PV cards, mirroring
+/// Resolve the auto (`PolyTan::Auto`) decision from the PV cards, mirroring
 /// C `GetUsedPolyTan` (fitschan.c:13986-14169).
 ///
 /// Returns `true` when the distorted-TAN (TPN) convention applies: a PVi_m
@@ -708,15 +699,17 @@ fn translate_qv_to_pv(cards: &mut CardList) {
 fn get_used_poly_tan(
     cards: &mut CardList,
     src: &CardList,
-    poly_tan: i32,
+    poly_tan: PolyTan,
     axlon: usize,
     axlat: usize,
     s: char,
     warnings: &mut Vec<Warning>,
 ) -> bool {
-    // A PolyTan that is set decides on its own.
-    if poly_tan >= 0 {
-        return poly_tan != 0;
+    // `Yes` and `No` decide on their own.
+    match poly_tan {
+        PolyTan::Yes => return true,
+        PolyTan::No => return false,
+        PolyTan::Auto => {}
     }
 
     // Build the PVi_m keyword name for axis ax, order m, version s.
@@ -816,7 +809,7 @@ fn get_used_poly_tan(
 /// Translation #16 helper: TPV → TPN, and TAN+PolyTan → TPN.
 ///
 /// Mirrors fitschan.c:31554-31576. For the `-TPV` rename, the CTYPE suffix
-/// is changed directly. For the TAN case, the C default `PolyTan = -1`
+/// is changed directly. For the TAN case, the default `PolyTan::Auto`
 /// (auto-detect) is resolved by `get_used_poly_tan`: if PVi_m distortion
 /// cards are present on the latitude axis (or on the longitude axis with
 /// `m > 4`), the projection is promoted from TAN to TPN.
@@ -826,7 +819,7 @@ fn get_used_poly_tan(
 fn translate_tpv_and_polytan_to_tpn(
     cards: &mut CardList,
     src: &CardList,
-    poly_tan: i32,
+    poly_tan: PolyTan,
     warnings: &mut Vec<Warning>,
 ) {
     for s in std::iter::once(' ').chain('A'..='Z') {

@@ -28,7 +28,7 @@ mod cases;
 
 use std::path::{Path, PathBuf};
 
-use starlink_ast::{Channel, NativeChannel, StringSource};
+use starlink_ast::{Channel, Full, NativeChannel, StringSource};
 
 /// Fixtures whose Full = 1 text differs from C's, with the reason.
 const EXCLUDED: &[(&str, &str)] = &[];
@@ -48,7 +48,7 @@ fn full_dump(fixture: &str) -> Option<String> {
     let mut input = NativeChannel::new();
     input.set_source(Box::new(StringSource::new(&text)));
     let mut out = NativeChannel::with_string_sink();
-    out.config_mut().set_full(1);
+    out.config_mut().set_full(Full::Maximum);
     for _ in 0..10 {
         match input.read() {
             Ok(Some(obj)) => {

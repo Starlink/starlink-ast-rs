@@ -246,10 +246,10 @@ The blank card at the start separates the AST data from any cards before it.
 There are also a number of other differences worth noting:
 
 1. There is no unnecessary information about default values provided for the benefit of the human reader.
-   This is because the Full attribute for a FitsChan defaults to −1, thus suppressing this information (*c.f.* [Controlling the Amount of Output](crate::guide::channels#controlling-the-amount-of-output)).
-   You can restore the information if you wish by setting Full to 0 or +1, in which case additional COMMENT cards will be generated to hold it.
+   This is because the Full attribute for a FitsChan defaults to [`Full::Minimal`](crate::Full::Minimal), thus suppressing this information (*c.f.* [Controlling the Amount of Output](crate::guide::channels#controlling-the-amount-of-output)).
+   You can restore the information if you wish by setting Full to [`Full::Standard`](crate::Full::Standard) or [`Full::Maximum`](crate::Full::Maximum), in which case additional COMMENT cards will be generated to hold it.
 2. The information is not indented, because FITS does not allow this.
-   However, if you change the Full attribute to 0 or +1, comments will be included that are intended to help break up the sequence of headers and highlight its structure.
+   However, if you change the Full attribute to either of these, comments will be included that are intended to help break up the sequence of headers and highlight its structure.
    This will probably only be of use if you are attempting to track down a problem by examining the FITS cards produced in detail.
 3. The FITS keywords which appear to the left of the "=" signs have additional characters ("_A", "_B", *etc.*) appended to them.
    This is done in order to make each keyword unique.

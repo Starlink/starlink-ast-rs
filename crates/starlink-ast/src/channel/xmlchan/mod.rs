@@ -49,7 +49,7 @@
 //!
 //! An XmlChan's defaults differ from other Channels':
 //! [`Comment`](ChannelConfig::comment) is false, [`Full`](ChannelConfig::full)
-//! is -1 and Indent is 0; XmlLength is 0, meaning no limit, and XmlPrefix is
+//! is [`Minimal`](crate::Full::Minimal) and Indent is 0; XmlLength is 0, meaning no limit, and XmlPrefix is
 //! empty.
 //! With Comment set, the description of each class is written as an XML
 //! comment, the first thing in its element, and the comment on each value
@@ -158,7 +158,7 @@
 //!
 //! STC-X describes much that AST cannot represent.
 //! What a reader ignores, or replaces with a default, is reported as a
-//! warning at level 1 of [`ReportLevel`](ChannelConfig::report_level),
+//! warning at [`ReportLevel::Changes`](crate::ReportLevel::Changes),
 //! available from [`Channel::warnings`] after the read; with
 //! [`Strict`](ChannelConfig::strict) set, each such condition is instead the
 //! error [`ErrorCode::Badin`].
@@ -373,8 +373,8 @@ impl Default for XmlChan {
 impl XmlChan {
     /// Create an XmlChan with no source or sink, and every attribute unset.
     ///
-    /// Its `Comment` attribute defaults to false, `Full` to -1 and `Indent`
-    /// to 0.
+    /// Its `Comment` attribute defaults to false, `Full` to
+    /// [`Full::Minimal`](crate::Full::Minimal) and `Indent` to 0.
     #[doc(alias = "astXmlChan")]
     pub fn new() -> Self {
         let mut base = ChannelBase::default();
@@ -787,7 +787,7 @@ impl Channel for XmlChan {
         let options = write::XmlRenderOptions {
             indent: config.indent() != 0,
             comment: config.comment(),
-            full: config.full(),
+            full: config.full() as i32,
             quoted: self.xml_format() == XmlFormat::Quoted,
             prefix: self.xml_prefix(),
         };

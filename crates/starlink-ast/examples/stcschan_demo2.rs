@@ -28,7 +28,7 @@ use std::fmt::Write as _;
 use starlink_ast::error::AstResult;
 use starlink_ast::frames::FrameRef;
 use starlink_ast::regions::{BoxRegionBuilder, Region};
-use starlink_ast::{AnyObject, Channel, FitsChan, StcsChan};
+use starlink_ast::{AnyObject, Channel, FitsChan, ReportLevel, StcsChan};
 
 /// The usage message, shown for `--help`.
 pub const USAGE: &str = "\
@@ -141,7 +141,7 @@ pub fn run(args: &[String]) -> AstResult<(String, i32)> {
     // conversion for later use. Its other attributes keep their default
     // values.
     let mut schan = StcsChan::with_string_sink();
-    schan.config_mut().set_report_level(3);
+    schan.config_mut().set_report_level(ReportLevel::All);
 
     // Write the Region out as an STC-S description.
     let object = AnyObject::from_mapping(wcsbox.as_ref()).expect("a Region is an AnyObject");

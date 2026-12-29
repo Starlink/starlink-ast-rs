@@ -119,7 +119,7 @@ pub(crate) fn fitschan_set(fc: &mut FitsChan, setting: &str) -> AstResult<()> {
         ("fitsrounding", FitsChan::set_fits_rounding),
         ("tabok", FitsChan::set_tab_ok),
         ("forcetab", FitsChan::set_force_tab),
-        ("polytan", FitsChan::set_poly_tan),
+        ("polytan", FitsChan::set_poly_tan_value),
         ("sipreplace", |fc, v| fc.set_sip_replace(v.into())),
     ];
     if let Some(v) = int_value(setting, "card") {
@@ -200,11 +200,11 @@ fn channel_set(fc: &mut FitsChan, setting: &str) -> AstResult<()> {
     if let Some(v) = int_value(setting, "comment") {
         config.set_comment(v != 0);
     } else if let Some(v) = int_value(setting, "full") {
-        config.set_full(v);
+        config.set_full(v.into());
     } else if let Some(v) = int_value(setting, "indent") {
         config.set_indent(v);
     } else if let Some(v) = int_value(setting, "reportlevel") {
-        config.set_report_level(v);
+        config.set_report_level_value(v);
     } else if let Some(v) = int_value(setting, "skip") {
         config.set_skip(v != 0);
     } else if let Some(v) = string_value(setting, "sinkfile") {
@@ -245,7 +245,7 @@ pub(crate) fn fitschan_get(fc: &mut FitsChan, name: &str) -> AstResult<String> {
         "carlin" => flag(fc.car_lin()),
         "sipreplace" => fmt_int(fc.sip_replace() as i32),
         "fitstol" => fmt_double(fc.fits_tol()),
-        "polytan" => fmt_int(fc.poly_tan()),
+        "polytan" => fmt_int(fc.poly_tan_value()),
         "sipok" => flag(fc.sip_ok()),
         "iwc" => flag(fc.iwc()),
         "clean" => flag(fc.clean()),
@@ -268,9 +268,9 @@ fn channel_get(fc: &FitsChan, name: &str) -> AstResult<String> {
     let flag = |v: bool| fmt_int(i32::from(v));
     Ok(match name {
         "comment" => flag(config.comment()),
-        "full" => fmt_int(config.full()),
+        "full" => fmt_int(config.full() as i32),
         "indent" => fmt_int(config.indent()),
-        "reportlevel" => fmt_int(config.report_level()),
+        "reportlevel" => fmt_int(config.report_level_value()),
         "skip" => flag(config.skip()),
         "sourcefile" => fc.source_file().unwrap_or("").to_string(),
         "sinkfile" => fc.sink_file().unwrap_or("").to_string(),

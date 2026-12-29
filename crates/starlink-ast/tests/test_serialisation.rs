@@ -23,7 +23,7 @@ use starlink_ast::regions::{
     BoxRegionBuilder, CircleBuilder, CmpOperator, CmpRegionBuilder, EllipseBuilder,
     IntervalBuilder, NullRegionBuilder, PointListBuilder, PolygonBuilder, PrismBuilder, Region,
 };
-use starlink_ast::{Channel, XmlChan, XmlFormat};
+use starlink_ast::{Channel, Full, XmlChan, XmlFormat};
 
 use ndarray::array;
 
@@ -1531,8 +1531,8 @@ const XML_VARIANTS: &[XmlVariant] = &[
         c.config_mut().set_comment(true);
     }),
     ("prefix", |c| c.set_xml_prefix("ast")),
-    ("full1", |c| c.config_mut().set_full(1)),
-    ("full-1", |c| c.config_mut().set_full(-1)),
+    ("full1", |c| c.config_mut().set_full(Full::Maximum)),
+    ("full-1", |c| c.config_mut().set_full(Full::Minimal)),
     ("len60", |c| c.set_xml_length(60)),
 ];
 

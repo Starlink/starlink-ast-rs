@@ -14,7 +14,7 @@ use starlink_ast::error::ErrorCode;
 use starlink_ast::frames::FrameSearch;
 use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame, SkySystem};
 use starlink_ast::mappings::{CmpMap, Composition, Mapping, ShiftMap, ZoomMap};
-use starlink_ast::{AnyObject, from_native_string};
+use starlink_ast::{AnyObject, Full, ReportLevel, from_native_string};
 
 // ===========================================================================
 // Helper
@@ -205,7 +205,7 @@ fn config_full_minus_one_shorter_output() {
 
     // Write with full=-1 (minimal — skip Unset/default lines).
     let mut ch_minimal = NativeChannel::with_string_sink();
-    ch_minimal.config_mut().set_full(-1);
+    ch_minimal.config_mut().set_full(Full::Minimal);
     ch_minimal.write(&obj).unwrap();
     let text_minimal = ch_minimal.into_string();
 
@@ -386,7 +386,7 @@ fn to_native_string_matches_a_channel_set_as_ast_to_string_sets_it() {
     let want = channel_write(&obj, |ch| {
         let config = ch.config_mut();
         config.set_comment(false);
-        config.set_full(-1);
+        config.set_full(Full::Minimal);
         config.set_indent(0);
     });
     assert_eq!(obj.to_native_string().unwrap(), want);
@@ -504,11 +504,11 @@ fn config_defaults_are_sensible() {
     let ch = NativeChannel::new();
     let cfg = ch.config();
     assert!(cfg.comment());
-    assert_eq!(cfg.full(), 0);
+    assert_eq!(cfg.full(), Full::Standard);
     assert_eq!(cfg.indent(), 3);
     assert!(!cfg.skip());
     assert!(!cfg.strict());
-    assert_eq!(cfg.report_level(), 1);
+    assert_eq!(cfg.report_level(), ReportLevel::Changes);
     assert!(!cfg.test_comment() && !cfg.test_full() && !cfg.test_indent());
 }
 
@@ -516,15 +516,15 @@ fn config_defaults_are_sensible() {
 fn config_mut_is_honoured() {
     let mut ch = NativeChannel::with_string_sink();
     ch.config_mut().set_comment(false);
-    ch.config_mut().set_full(-4);
+    ch.config_mut().set_full(Full::from(-4));
     ch.config_mut().set_indent(5);
 
     assert!(!ch.config().comment());
-    assert_eq!(ch.config().full(), -1);
+    assert_eq!(ch.config().full(), Full::Minimal);
     assert_eq!(ch.config().indent(), 5);
     assert!(ch.config().test_full());
     ch.config_mut().clear_full();
-    assert_eq!(ch.config().full(), 0);
+    assert_eq!(ch.config().full(), Full::Standard);
 }
 
 // ===========================================================================

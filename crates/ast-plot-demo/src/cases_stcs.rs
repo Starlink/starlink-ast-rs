@@ -9,7 +9,7 @@
 use starlink_ast::error::AstResult;
 use starlink_ast::frames::{SkyFrame, SkySystem};
 use starlink_ast::regions::{DynRegion, PickedAxes, pick_axes_region};
-use starlink_ast::{Channel, StcsChan};
+use starlink_ast::{Channel, ReportLevel, StcsChan};
 
 /// The corpus listing, one row per document.
 const CORPUS: &str = include_str!("../../starlink-ast/tests/fixtures/stcs/corpus.txt");
@@ -438,7 +438,7 @@ pub struct SkyDocument {
 pub fn read_sky_document(text: &str) -> AstResult<Option<SkyDocument>> {
     let mut chan = StcsChan::from_string(text);
     chan.set_stcs_area(true);
-    chan.config_mut().set_report_level(3);
+    chan.config_mut().set_report_level(ReportLevel::All);
     let Some(obj) = chan.read()? else {
         return Ok(None);
     };
