@@ -670,3 +670,77 @@ fn native_coordinates_past_a_limit() {
         0.0,
     );
 }
+
+/// CSC's polynomials are evaluated in single precision, but the geometry around
+/// them needs double precision. In single precision it is wrong by up to 3
+/// arc-seconds close to a pole, where the latitude is the arc-sine of a value
+/// close to 1. The tolerance of 0.02 arc-seconds allows for the rounding of the
+/// polynomials.
+#[test]
+fn csc_geometry_is_in_double_precision() {
+    const TOL: f64 = 5.6e-6;
+    for (label, x, y, phi, theta) in [
+        (
+            "csc reverse near the south pole",
+            0.05,
+            -89.93,
+            35.537556454941594,
+            -89.920364783482313,
+        ),
+        (
+            "csc reverse near the north pole",
+            -0.25,
+            89.95,
+            -78.689784583875991,
+            89.763981304378987,
+        ),
+        (
+            "csc reverse past the north pole",
+            0.05,
+            90.4,
+            172.87520974630823,
+            89.626817533598398,
+        ),
+        (
+            "csc reverse face 1",
+            20.0,
+            -30.0,
+            18.991375293932919,
+            -27.308024113752509,
+        ),
+        (
+            "csc reverse face 2",
+            100.0,
+            25.0,
+            99.355921211155291,
+            23.339353809539261,
+        ),
+    ] {
+        check_rev(label, WcsProjection::Csc, &[], x, y, phi, theta, TOL);
+    }
+    for (label, phi, theta, x, y) in [
+        (
+            "csc near the north pole",
+            40.0,
+            89.9,
+            0.06940846040379256,
+            89.917280673980713,
+        ),
+        (
+            "csc face 5",
+            200.0,
+            -70.0,
+            -7.6289373636245728,
+            -110.13409852981567,
+        ),
+        (
+            "csc face 2",
+            100.0,
+            20.0,
+            100.72489857673645,
+            21.587959080934525,
+        ),
+    ] {
+        check_fwd(label, WcsProjection::Csc, &[], phi, theta, x, y, TOL);
+    }
+}

@@ -171,6 +171,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Changed
 
+- `starlink-ast`: the CSC projection gives the results of current versions of WCSLIB, in double precision, as the C library does since its pull request 152.
+  They were wrong by up to 3 arcseconds near the centers of the polar faces and by a few hundredths of an arcsecond elsewhere.
 - `starlink-ast`: PolyMap and ChebyMap are faster: on x86-64 their forward transformations use AVX2 or AVX-512 where the processor has them, on every processor two short terms share a pass over the points, blocks are used from 8 points instead of 16, and the iterative inverse works on 12,000 points at a time so that its arrays stay in cache.
   The results are unchanged, bit for bit.
 - `starlink-ast`: SplineMap is faster, as the C library's is since its pull request 149: on an Apple M4 Max a cubic spline transforms 10,000 points about 9 times faster forward and 18 times inverse, and a single point 2.4 and 10 times.
