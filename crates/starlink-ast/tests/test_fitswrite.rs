@@ -342,17 +342,17 @@ const CASES: &[(&str, Case)] = &[
         check_write(&mut fc, fs2, 1)
     }),
     // The inverse of a polynomial with no linear terms is undefined at the
-    // reference point, so the CRPIX values cannot be found.
+    // reference point.
     ("a polynomial with no linear terms", || {
         let fs = tan_frameset();
         let fs2 = two_frame(base(&fs), poly_sky(&fs, &COEFFS3), current(&fs));
         let mut fc = fitschan("Encoding=FITS-WCS", &["NAXIS1  = 100", "NAXIS2  = 200"]);
-        check_write(&mut fc, fs2, 0)
+        check_write(&mut fc, fs2, 1)
     }),
     // The coefficients cancel the linear terms.
     ("a SIP header with no linear terms", || {
         let mut fc = fitschan("Encoding=FITS-WCS", &["NAXIS1  = 100", "NAXIS2  = 200"]);
-        check_write(&mut fc, read_cards(&SIP_CARDS), 0)
+        check_write(&mut fc, read_cards(&SIP_CARDS), 1)
     }),
     // The other terms are lost when they are divided by the linear ones.
     ("a polynomial with huge linear terms", || {

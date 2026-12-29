@@ -920,6 +920,8 @@ static const struct acase cases[] = {
       SEE( "ForceTab" ), CYCLE( "ForceTab", "ForceTab=1" ),
       SEE( "IgnoreBadAlt" ), CYCLE( "IgnoreBadAlt", "IgnoreBadAlt=1" ),
       SEE( "SipReplace" ), CYCLE( "SipReplace", "SipReplace=0" ),
+      SET( "SipReplace=-3" ), SEE( "SipReplace" ), SET( "SipReplace=7" ),
+      SEE( "SipReplace" ), CLEAR( "SipReplace" ),
       SEE( "FitsTol" ), CYCLE( "FitsTol", "FitsTol=0.5" ),
       SEE( "PolyTan" ), CYCLE( "PolyTan", "PolyTan=1" ),
       SEE( "SipOK" ), CYCLE( "SipOK", "SipOK=0" ),

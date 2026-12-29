@@ -31,7 +31,7 @@ use crate::constants::BAD_VALUE;
 use crate::coords::PointSet;
 use crate::error::AstResult;
 use crate::fitschan::fits_store::FitsStore;
-use crate::fitschan::wcs_spectral::grism_rate;
+use crate::fitschan::wcs_spectral::{chain_rate, grism_rate};
 use crate::frames::{Frame, FrameRef, FrameSet, SpecFrame, SpecSystem, StdOfRest};
 use crate::mappings::{CmpMap, Composition, DynMapping, Mapping, ShiftMap, UnitMap};
 
@@ -510,10 +510,8 @@ fn try_x2p_cascade(
             continue;
         }
 
-        // C:30426 — dsbydx via astRate(tmap5, &xval, 0, 0). tmap5
-        // forward is X→S, so rate(at_xval, output_axis=0,
-        // input_axis=0) = dS/dX at X=xval.
-        let dsbydx = match x2s.rate(&[xval], 1, 1) {
+        // The rate of change of S with respect to X at the reference point.
+        let dsbydx = match chain_rate(x2s.as_ref(), xval) {
             Ok(r) => r,
             Err(_) => continue,
         };

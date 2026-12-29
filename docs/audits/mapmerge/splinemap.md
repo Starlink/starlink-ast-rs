@@ -3,13 +3,13 @@
 C source: reference/starlink-ast/src/splinemap.c
 Rust: crates/starlink-ast/src/mappings/splinemap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 9b6bbab0
+Citations: verified against pin 591b351c
 Extension points: classified
 
 Uncited C steps:
-- splinemap.c:1920 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
+- splinemap.c:1618 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
 
-C's body runs `splinemap.c:1931-2022 (fn MapMerge)` and does one thing: cancel a SplineMap
+C's body runs `splinemap.c:1629-1720 (fn MapMerge)` and does one thing: cancel a SplineMap
 against an adjacent SplineMap used in the opposite direction, replacing both with
 UnitMaps.
 
@@ -19,26 +19,26 @@ UnitMaps.
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | Initialize the returned result to -1 | splinemap.c:1931-1932 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
-| 2 | Check the global error status and bail out | splinemap.c:1934-1935 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | Save a pointer to the nominated SplineMap | splinemap.c:1937-1939 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 4 | The only merge available is with its own inverse, in series | splinemap.c:1940-1945 (fn MapMerge) | splinemap.rs:1030-1032 (fn try_merge) | architecture | ported |
-| 5 | Temporarily set the nominated SplineMap's Invert flag to the required value, saving the original | splinemap.c:1946-1951 (fn MapMerge) | -- | ceremony | n/a: the requested orientation is a separate value in `MergeCtx`, so the object is never mutated to carry it |
-| 6 | Read its input and output counts at that orientation, to size the replacement | splinemap.c:1952-1956 (fn MapMerge) | splinemap.rs:1067 (fn try_merge) | architecture | ported |
-| 7 | Take each neighbor in turn | splinemap.c:1957-1959 (fn MapMerge) | mappings/simplify.rs:1770-1792 (fn default_map_merge) | architecture | ported |
-| 8 | Skip a neighbor that does not exist | splinemap.c:1960-1962 (fn MapMerge) | mappings/simplify.rs:1762-1764 (fn default_map_merge) | architecture | ported |
-| 9 | Skip a neighbor that is not a SplineMap | splinemap.c:1963-1965 (fn MapMerge) | splinemap.rs:1035 (fn try_merge) | architecture | ported |
-| 10 | Get a typed pointer to it | splinemap.c:1966-1968 (fn MapMerge) | splinemap.rs:1035 (fn try_merge) | ceremony | ported |
-| 11 | Require the two to be used in opposite directions | splinemap.c:1969-1972 (fn MapMerge) | splinemap.rs:1037-1039 (fn try_merge) | architecture | ported |
-| 12 | Set the neighbor's Invert flag so the equality test compares like with like | splinemap.c:1973-1982 (fn MapMerge) | splinemap.rs:1040 (fn try_merge) | architecture | ported |
-| 13 | Use astEqual to compare the coefficients and the rest | splinemap.c:1983-1986 (fn MapMerge) | splinemap.rs:1041-1066 (fn try_merge) | architecture | ported |
-| 14 | Re-instate the neighbor's original Invert flag | splinemap.c:1987-1989 (fn MapMerge) | -- | ceremony | n/a: the neighbor entry is read without being mutated |
-| 15 | Move on if the neighbor differs from the nominated SplineMap | splinemap.c:1990-1993 (fn MapMerge) | splinemap.rs:1046-1065 (fn try_merge) | architecture | ported |
-| 16 | Otherwise replace each of the two with a UnitMap | splinemap.c:1994-2011 (fn MapMerge) | splinemap.rs:1067 (fn try_merge) | architecture | ported |
-| 17 | Leave the neighbor loop | splinemap.c:2012-2015 (fn MapMerge) | mappings/simplify.rs:1816 (fn default_map_merge) | architecture | ported |
-| 18 | Re-instate the nominated SplineMap's Invert flag if it was not replaced | splinemap.c:2016-2020 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
-| 19 | Return the result | splinemap.c:2021-2022 (fn MapMerge) | splinemap.rs:964 (fn map_merge) | ceremony | ported |
-| 20 | Setting or clearing InvNiter, InvTol or OutUnit clears the simplified record | splinemap.c:2727-2729 (fn astMAKE_CLEAR1), splinemap.c:2768-2770 (fn astMAKE_CLEAR1), splinemap.c:2814-2816 (fn astMAKE_CLEAR1) | splinemap.rs:382-398 (fn set_inv_niter), splinemap.rs:422-430 (fn set_inv_tol), splinemap.rs:456-508 (fn set_out_unit) | ceremony | ported |
+| 1 | Initialize the returned result to -1 | splinemap.c:1629-1630 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
+| 2 | Check the global error status and bail out | splinemap.c:1632-1633 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | Save a pointer to the nominated SplineMap | splinemap.c:1635-1637 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self` |
+| 4 | The only merge available is with its own inverse, in series | splinemap.c:1638-1643 (fn MapMerge) | splinemap.rs:1030-1032 (fn try_merge) | architecture | ported |
+| 5 | Temporarily set the nominated SplineMap's Invert flag to the required value, saving the original | splinemap.c:1644-1649 (fn MapMerge) | -- | ceremony | n/a: the requested orientation is a separate value in `MergeCtx`, so the object is never mutated to carry it |
+| 6 | Read its input and output counts at that orientation, to size the replacement | splinemap.c:1650-1654 (fn MapMerge) | splinemap.rs:1067 (fn try_merge) | architecture | ported |
+| 7 | Take each neighbor in turn | splinemap.c:1655-1657 (fn MapMerge) | mappings/simplify.rs:1770-1792 (fn default_map_merge) | architecture | ported |
+| 8 | Skip a neighbor that does not exist | splinemap.c:1658-1660 (fn MapMerge) | mappings/simplify.rs:1762-1764 (fn default_map_merge) | architecture | ported |
+| 9 | Skip a neighbor that is not a SplineMap | splinemap.c:1661-1663 (fn MapMerge) | splinemap.rs:1035 (fn try_merge) | architecture | ported |
+| 10 | Get a typed pointer to it | splinemap.c:1664-1666 (fn MapMerge) | splinemap.rs:1035 (fn try_merge) | ceremony | ported |
+| 11 | Require the two to be used in opposite directions | splinemap.c:1667-1670 (fn MapMerge) | splinemap.rs:1037-1039 (fn try_merge) | architecture | ported |
+| 12 | Set the neighbor's Invert flag so the equality test compares like with like | splinemap.c:1671-1680 (fn MapMerge) | splinemap.rs:1040 (fn try_merge) | architecture | ported |
+| 13 | Use astEqual to compare the coefficients and the rest | splinemap.c:1681-1684 (fn MapMerge) | splinemap.rs:1041-1066 (fn try_merge) | architecture | ported |
+| 14 | Re-instate the neighbor's original Invert flag | splinemap.c:1685-1687 (fn MapMerge) | -- | ceremony | n/a: the neighbor entry is read without being mutated |
+| 15 | Move on if the neighbor differs from the nominated SplineMap | splinemap.c:1688-1691 (fn MapMerge) | splinemap.rs:1046-1065 (fn try_merge) | architecture | ported |
+| 16 | Otherwise replace each of the two with a UnitMap | splinemap.c:1692-1709 (fn MapMerge) | splinemap.rs:1067 (fn try_merge) | architecture | ported |
+| 17 | Leave the neighbor loop | splinemap.c:1710-1713 (fn MapMerge) | mappings/simplify.rs:1816 (fn default_map_merge) | architecture | ported |
+| 18 | Re-instate the nominated SplineMap's Invert flag if it was not replaced | splinemap.c:1714-1718 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
+| 19 | Return the result | splinemap.c:1719-1720 (fn MapMerge) | splinemap.rs:964 (fn map_merge) | ceremony | ported |
+| 20 | Setting or clearing InvNiter, InvTol or OutUnit clears the simplified record | splinemap.c:2424-2426 (fn astMAKE_CLEAR1), splinemap.c:2465-2467 (fn astMAKE_CLEAR1), splinemap.c:2511-2513 (fn astMAKE_CLEAR1) | splinemap.rs:382-398 (fn set_inv_niter), splinemap.rs:422-430 (fn set_inv_tol), splinemap.rs:456-508 (fn set_out_unit) | ceremony | ported |
 
 ## Row 12 — the flag C sets, and the comparison Rust makes without it
 

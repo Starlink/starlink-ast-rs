@@ -17,7 +17,8 @@
 use ndarray::Array2;
 
 use super::card_list::CardList;
-use super::fits_store::{FitsStore, names_start_of};
+use super::celestial_units::degree_units;
+use super::fits_store::FitsStore;
 use crate::error::AstResult;
 
 /// Whether `store` can be written with FITS-AIPS (`pp` false) or
@@ -143,24 +144,8 @@ fn aips_store_ok(store: &FitsStore, pp: bool) -> AstResult<Option<bool>> {
     if let Some(axspec) = axspec
         && (pp || ok)
     {
-        match store.ctype[axspec].as_deref() {
-            Some(c)
-                if names_start_of(c, "FREQ")
-                    || names_start_of(c, "VRAD")
-                    || names_start_of(c, "VOPT-F2W") => {}
-            _ => ok = false,
-        }
-        match store.specsys.as_deref() {
-            None => ok = false,
-            Some(c) if pp || ok => {
-                if !["LSRK", "LSRD", "BARYCENT", "GEOCENTR"]
-                    .iter()
-                    .any(|t| names_start_of(c, t))
-                {
-                    ok = false;
-                }
-            }
-            Some(_) => {}
+        if aips_spectral(store, axspec).is_none() {
+            ok = false;
         }
         match store.cunit[axspec].as_deref() {
             None => ok = false,
@@ -306,6 +291,7 @@ pub(crate) fn write_to_cards(
     let spec_remap = axspec
         .and_then(|i| store.cunit[i].as_deref())
         .and_then(aips_spectral_unit);
+    let spectral = axspec.and_then(|i| aips_spectral(store, i));
 
     // CRVALi
     #[allow(clippy::needless_range_loop)]
@@ -327,7 +313,10 @@ pub(crate) fn write_to_cards(
     let ncp_axes = super::wcs_keywords::sin_should_emit_as_ncp(store);
     for i in 0..naxis {
         if let Some(ref ctype) = store.ctype[i] {
-            let mut aips_ctype = translate_aips_spectral_write(ctype, store.specsys.as_deref());
+            let mut aips_ctype = match &spectral {
+                Some((name, _)) if Some(i) == axspec => name.clone(),
+                _ => ctype.clone(),
+            };
             if ncp_axes && aips_ctype.len() >= 8 && aips_ctype[5..8].eq_ignore_ascii_case("SIN") {
                 aips_ctype.replace_range(5.., "NCP");
             }
@@ -374,6 +363,8 @@ pub(crate) fn write_to_cards(
                 val.clone()
             };
             cards.set_string(&key, &emitted, &format!("Units for axis {}", i + 1));
+        } else {
+            degree_units(cards, store, i, &key_for("CUNIT", Some(i + 1), s));
         }
     }
 
@@ -415,6 +406,14 @@ pub(crate) fn write_to_cards(
         // RESTFREQ (AIPS uses RESTFREQ, not RESTFRQ). Mirrors fitschan.c:3695.
         if let Some(restfrq) = store.restfrq {
             cards.set_float("RESTFREQ", restfrq, "[Hz] Rest frequency");
+        }
+        // The standard of rest, and the definition of velocity.
+        if let Some((_, velref)) = &spectral {
+            cards.set_int(
+                "VELREF",
+                *velref,
+                "1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio",
+            );
         }
     }
 
@@ -632,6 +631,7 @@ pub(crate) fn write_to_cards_pp(
     let spec_remap = axspec
         .and_then(|i| store.cunit[i].as_deref())
         .and_then(aips_spectral_unit);
+    let spectral = axspec.and_then(|i| aips_spectral(store, i));
 
     // CRVALi.
     #[allow(clippy::needless_range_loop)]
@@ -650,7 +650,10 @@ pub(crate) fn write_to_cards_pp(
     // CTYPEi — AIPS spectral convention. Use ctype_com when set.
     for i in 0..naxis {
         if let Some(ref ctype) = store.ctype[i] {
-            let mut aips_ctype = translate_aips_spectral_write(ctype, store.specsys.as_deref());
+            let mut aips_ctype = match &spectral {
+                Some((name, _)) if Some(i) == axspec => name.clone(),
+                _ => ctype.clone(),
+            };
             if gls && aips_ctype.len() >= 8 && aips_ctype[5..8].eq_ignore_ascii_case("SFL") {
                 aips_ctype.replace_range(5.., "GLS");
             }
@@ -684,6 +687,8 @@ pub(crate) fn write_to_cards_pp(
                 val.clone()
             };
             cards.set_string(&key, &emitted, &format!("Units for axis {}", i + 1));
+        } else {
+            degree_units(cards, store, i, &key_for("CUNIT", Some(i + 1), s));
         }
     }
 
@@ -763,6 +768,14 @@ pub(crate) fn write_to_cards_pp(
         if let Some(restfrq) = store.restfrq {
             cards.set_float("RESTFREQ", restfrq, "[Hz] Rest frequency");
         }
+        // The standard of rest, and the definition of velocity.
+        if let Some((_, velref)) = &spectral {
+            cards.set_int(
+                "VELREF",
+                *velref,
+                "1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio",
+            );
+        }
     }
 
     Ok(true)
@@ -772,39 +785,32 @@ pub(crate) fn write_to_cards_pp(
 // Private helpers
 // ---------------------------------------------------------------------------
 
-/// Translate a standard spectral CTYPE to its AIPS equivalent, which includes
-/// the standard of rest given by `specsys`: `VRAD` with `LSRK` is `VELO-LSR`.
+/// The AIPS CTYPE of the (0-based) spectral axis `axspec`, which includes the
+/// standard of rest, and the VELREF value that goes with it. `None` if the axis
+/// cannot be described using the AIPS conventions.
 ///
-/// Each value need only be the start of the one it stands for, so a plain
-/// `VOPT` is `FELO`, as `VOPT-F2W` is. A CTYPE without an AIPS equivalent is
-/// returned as it is.
-fn translate_aips_spectral_write(ctype: &str, specsys: Option<&str>) -> String {
-    // C's AIPSFromStore and AIPSPPFromStore (fitschan.c).
-    let find = |value: &str, table: &[(&str, &'static str)]| {
-        table
-            .iter()
-            .find(|(name, _)| names_start_of(value, name))
-            .map(|&(_, code)| code)
+/// A velocity that is linearly sampled is called `VELO`, and VELREF says which
+/// definition of velocity it uses. `FELO` is an optical velocity that is
+/// linearly sampled in frequency.
+// C: AIPSSpectral (fitschan.c).
+fn aips_spectral(store: &FitsStore, axspec: usize) -> Option<(String, i64)> {
+    let trimmed = |text: &Option<String>| text.as_deref().map(|t| t.trim_end_matches(' ').len());
+    let ctype = store.ctype.get(axspec)?;
+    let (name, definition) = match ctype.as_deref()?.get(..trimmed(ctype)?)? {
+        "FREQ" => ("FREQ", 0),
+        "VRAD" => ("VELO", 256),
+        "VOPT" => ("VELO", 0),
+        "VOPT-F2W" => ("FELO", 0),
+        _ => return None,
     };
-    let code = find(
-        ctype,
-        &[("FREQ", "FREQ"), ("VRAD", "VELO"), ("VOPT-F2W", "FELO")],
-    );
-    let frame = specsys.and_then(|specsys| {
-        find(
-            specsys,
-            &[
-                ("LSRK", "LSR"),
-                ("LSRD", "LSD"),
-                ("BARYCENT", "HEL"),
-                ("GEOCENTR", "GEO"),
-            ],
-        )
-    });
-    match (code, frame) {
-        (Some(code), Some(frame)) => format!("{code}-{frame}"),
-        _ => ctype.to_string(),
-    }
+    let (rest, frame) = match store.specsys.as_deref()?.get(..trimmed(&store.specsys)?)? {
+        "LSRK" => ("LSR", 1),
+        "BARYCENT" => ("HEL", 2),
+        "LSRD" => ("LSD", 4),
+        "GEOCENTR" => ("GEO", 5),
+        _ => return None,
+    };
+    Some((format!("{name}-{rest}"), definition + frame))
 }
 
 // ---------------------------------------------------------------------------

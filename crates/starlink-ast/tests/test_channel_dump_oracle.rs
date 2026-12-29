@@ -24,7 +24,8 @@ use crate::common::native_dump;
 mod cases;
 
 use starlink_ast::{
-    AltAxes, AnyObject, Channel, Encoding, FitsChan, MocChan, MocFormat, NativeChannel, StcsChan,
+    AltAxes, AnyObject, Channel, Encoding, FitsChan, MocChan, MocFormat, NativeChannel, SipReplace,
+    StcsChan,
 };
 use starlink_ast::{StringSource, from_native_string};
 
@@ -133,7 +134,7 @@ fn object(name: &str) -> AnyObject {
             fc.set_ignore_bad_alt(true);
             fc.set_cd_matrix(true);
             fc.set_car_lin(true);
-            fc.set_sip_replace(false);
+            fc.set_sip_replace(SipReplace::No);
             fc.set_fits_tol(0.5);
             fc.set_poly_tan(1);
             fc.set_sip_ok(false);
@@ -153,7 +154,7 @@ fn object(name: &str) -> AnyObject {
             fc.set_ignore_bad_alt(false);
             fc.set_cd_matrix(false);
             fc.set_car_lin(false);
-            fc.set_sip_replace(true);
+            fc.set_sip_replace(SipReplace::PolyFit);
             fc.set_fits_tol(0.1);
             fc.set_poly_tan(-1);
             fc.set_sip_ok(true);
@@ -260,6 +261,28 @@ fn loads_match_c() {
                 assert!(dump.is_empty(), "{name}: C read an object");
             }
         }
+    }
+}
+
+/// Every value of SipReplace and a 64-bit integer card survive a dump, and unset attributes stay unset. Port of `testdumpload` in
+/// `reference/starlink-ast/ast_tester/testfitschan.c`.
+#[test]
+fn a_dump_keeps_the_value_of_sip_replace() {
+    for sip_replace in [SipReplace::No, SipReplace::Iterate, SipReplace::PolyFit] {
+        let obj = fitschan(|fc| {
+            fc.set_sip_replace(sip_replace);
+            fc.set_fits_k("BIGINT", 123456789012, "", false).unwrap();
+        });
+        let AnyObject::FitsChan(mut back) =
+            from_native_string(&native_dump(&obj).unwrap()).unwrap()
+        else {
+            panic!("expected a FitsChan");
+        };
+        assert!(back.test_sip_replace());
+        assert_eq!(back.sip_replace(), sip_replace);
+        assert!(!back.test_poly_tan() && !back.test_sip_ok());
+        back.clear_card().unwrap();
+        assert_eq!(back.get_fits_k(Some("BIGINT")).unwrap(), Some(123456789012));
     }
 }
 

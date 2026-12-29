@@ -12,9 +12,10 @@
 //! in the usual place, or a graticule rotated by LONPOLE or LATPOLE.
 //!
 //! C ancestor: `reference/starlink-ast/ast_tester/testfitschan.c`, of whose
-//! functions `testgls`, `testglssfl`, `testshifted`, `testequator`,
-//! `testclass`, `testclassref` and `testclassaxes` are the tests here, in that
-//! order. The cases, positions and tolerances are C's.
+//! functions `testgls`, `testglssfl`, `testshifted`, `testfiducialpoint`,
+//! `testzerofiducial`, `testequator`, `testclass`, `testclassref` and
+//! `testclassaxes` are the tests here, in that order. The cases, positions and
+//! tolerances are C's.
 //!
 //! Divergences from the C test:
 //! - A test makes all its checks and then reports every failure, where C stops
@@ -313,8 +314,10 @@ fn the_aips_gls_projection_is_read_and_written() {
     );
 
     // The reference point can be at a pole.
-    for crval in [[80.0, 90.0], [80.0, -90.0]] {
-        check_gls_encodings(&mut checks, "GLS", &mut header("GLS", crval, None), crval);
+    for lon in [80.0, 180.0] {
+        for crval in [[lon, 90.0], [lon, -90.0]] {
+            check_gls_encodings(&mut checks, "GLS", &mut header("GLS", crval, None), crval);
+        }
     }
 
     // The reference latitude is that of the description that has the GLS
@@ -515,8 +518,19 @@ fn a_shifted_fiducial_point_is_not_written_as_a_different_image() {
         shifted("TAN", 35.0, [0.0, 90.0], None, TAN),
         shifted("SIN", 35.0, [0.0, 90.0], None, SIN),
         shifted_coe(40.0, &[FitsPc, FitsAipsPP]),
-        // So are these, since a native pole has no definite longitude.
-        shifted("TAN", 35.0, [10.0, 90.0], None, TAN),
+        // So are these, since a native pole has no definite longitude. But
+        // PV1_1 is included in the default value of LONPOLE, so the image is
+        // rotated by 10 degrees if LONPOLE is not given. A DSS header cannot
+        // describe that.
+        shifted("TAN", 35.0, [10.0, 90.0], Some("LONPOLE = 180.0"), TAN),
+        shifted("TAN", 35.0, [10.0, 90.0], None, &[FitsPc, FitsAipsPP]),
+        shifted(
+            "SIN",
+            35.0,
+            [10.0, 90.0],
+            Some("LONPOLE = 180.0"),
+            &[FitsPc, FitsAipsPP],
+        ),
         shifted("SIN", 35.0, [10.0, 90.0], None, SIN),
         // Shifted fiducial points.
         shifted("CAR", 35.0, [0.0, 20.0], None, &[]),
@@ -538,12 +552,12 @@ fn a_shifted_fiducial_point_is_not_written_as_a_different_image() {
         shifted("SFL", 35.0, [0.0, 35.0], Some("LONPOLE = 180.0"), GLS),
         shifted("SFL", 35.0, [0.0, 35.0], Some("LONPOLE = 30.0"), GLS),
         shifted("SFL", 90.0, [0.0, 90.0], Some("LONPOLE = 180.0"), GLS),
-        shifted("SFL", -90.0, [0.0, -90.0], None, GLS),
+        shifted("SFL", -90.0, [0.0, -90.0], Some("LONPOLE = 180.0"), GLS),
         // SFL projections that have the fiducial point of an AIPS GLS
         // projection, but a graticule that is rotated by LONPOLE or LATPOLE.
         shifted("SFL", 35.0, [0.0, 35.0], Some("LATPOLE = -20.0"), &[]),
         shifted("SFL", 90.0, [0.0, 90.0], None, &[]),
-        shifted("SFL", -90.0, [0.0, -90.0], Some("LONPOLE = 180.0"), &[]),
+        shifted("SFL", -90.0, [0.0, -90.0], None, &[]),
         // AIPS GLS, but in an image with shear. FITS-AIPS++ needs CDi_j
         // keywords for this, and GLS does not mean the AIPS projection in a
         // header that has them.
@@ -596,6 +610,431 @@ fn a_shifted_fiducial_point_is_not_written_as_a_different_image() {
                     None => ensure(!required, || "not written".into()),
                 }),
             );
+        }
+    }
+    checks.finish();
+}
+
+/// Append the projection parameters `PV1_0`, `PV1_1` and `PV1_2` that are
+/// given to a header, for the description with version `alt`.
+fn append_pv(fc: &mut FitsChan, values: [Option<f64>; 3], alt: &str) {
+    for (m, value) in values.into_iter().enumerate() {
+        if let Some(value) = value {
+            let key = format!("PV1_{m}{alt}");
+            append(fc, &[&format!("{key:<8}= {value:?}")]);
+        }
+    }
+}
+
+/// The number of `ASTWARN` cards in a header that contain `text`.
+fn warning_cards(fc: &mut FitsChan, text: &str) -> usize {
+    fc.clear_card().unwrap();
+    let mut n = 0;
+    while let Some(card) = fc.find_fits("ASTWARN", true).unwrap() {
+        n += usize::from(card.contains(text));
+    }
+    n
+}
+
+/// Projection parameters `PV1_1` and `PV1_2` give the native coordinates of the
+/// point that has the celestial coordinates given by CRVAL. That point is at
+/// CRPIX only if `PV1_0` is not zero. Check the position of pixel (17,61) in
+/// images whose fiducial point is moved by them, and in the header written from
+/// each.
+#[test]
+fn projection_parameters_of_the_longitude_axis_move_the_fiducial_point() {
+    // The projection, CRVAL2, the parameters, LONPOLE and the position in
+    // degrees. The positions are those of WCSLIB 8.10, except for a fiducial
+    // point close to a native pole.
+    type Case = (&'static str, f64, [Option<f64>; 3], Option<f64>, [f64; 2]);
+    let cases: &[Case] = &[
+        // The default LONPOLE is PV1_1.
+        (
+            "SFL",
+            50.0,
+            [Some(1.0), Some(20.0), Some(35.0)],
+            None,
+            [96.348738725995, 54.798634508919],
+        ),
+        // The default LONPOLE is PV1_1 + 180.
+        (
+            "SFL",
+            20.0,
+            [Some(1.0), Some(20.0), Some(35.0)],
+            None,
+            [90.359776048258, 25.536406049679],
+        ),
+        (
+            "CAR",
+            -10.0,
+            [Some(1.0), Some(-30.0), Some(20.0)],
+            None,
+            [87.480026386975, -4.480987251662],
+        ),
+        (
+            "ARC",
+            20.0,
+            [Some(1.0), Some(20.0), Some(35.0)],
+            None,
+            [88.854976582527, 21.461018979403],
+        ),
+        // PV1_1 and PV1_2 are used without PV1_0.
+        (
+            "SFL",
+            50.0,
+            [None, Some(20.0), Some(35.0)],
+            None,
+            [67.580554310569, 19.922463094004],
+        ),
+        (
+            "SFL",
+            20.0,
+            [None, Some(20.0), Some(35.0)],
+            None,
+            [68.17222173288, -9.438021474197],
+        ),
+        (
+            "TAN",
+            45.0,
+            [None, Some(0.0), Some(60.0)],
+            None,
+            [120.212816073974, 77.300156949126],
+        ),
+        (
+            "TAN",
+            45.0,
+            [Some(0.0), None, Some(60.0)],
+            None,
+            [120.212816073974, 77.300156949126],
+        ),
+        (
+            "SIN",
+            45.0,
+            [None, Some(20.0), Some(60.0)],
+            None,
+            [117.21584397669, 74.006459973584],
+        ),
+        (
+            "ARC",
+            20.0,
+            [None, Some(20.0), Some(35.0)],
+            None,
+            [117.055514433508, 74.025569313846],
+        ),
+        (
+            "CAR",
+            35.0,
+            [None, Some(0.0), Some(20.0)],
+            None,
+            [88.751283022061, 20.087199067345],
+        ),
+        (
+            "CAR",
+            35.0,
+            [None, Some(10.0), None],
+            None,
+            [77.71716458069, 40.230004406451],
+        ),
+        (
+            "SFL",
+            35.0,
+            [None, Some(0.0), Some(0.0)],
+            None,
+            [90.76468364952, 39.804000450865],
+        ),
+        // PV1_1 on its own rotates a zenithal projection.
+        (
+            "TAN",
+            45.0,
+            [None, Some(20.0), None],
+            None,
+            [93.749565517564, 46.279321931204],
+        ),
+        (
+            "TAN",
+            45.0,
+            [Some(1.0), Some(20.0), Some(90.0)],
+            None,
+            [93.749565517564, 46.279321931204],
+        ),
+        // A latitude of zero is used if PV1_0 is set.
+        (
+            "ARC",
+            20.0,
+            [Some(1.0), Some(0.0), Some(0.0)],
+            None,
+            [86.102281105523, 24.748203225936],
+        ),
+        // LONPOLE is given.
+        (
+            "SFL",
+            20.0,
+            [Some(1.0), Some(20.0), Some(35.0)],
+            Some(100.0),
+            [75.790313948796, 30.359048640748],
+        ),
+        // Fiducial point at the native south pole.
+        (
+            "SFL",
+            -90.0,
+            [Some(1.0), Some(0.0), Some(-90.0)],
+            None,
+            [350.162339426458, -84.75],
+        ),
+        (
+            "SFL",
+            90.0,
+            [Some(1.0), Some(0.0), Some(-90.0)],
+            None,
+            [349.837660573542, 84.75],
+        ),
+        (
+            "SFL",
+            -90.0,
+            [Some(1.0), Some(30.0), Some(-90.0)],
+            None,
+            [320.162339426458, -84.75],
+        ),
+        (
+            "SFL",
+            -89.99,
+            [Some(1.0), Some(0.0), Some(-90.0)],
+            None,
+            [170.053510192157, -84.75001883643],
+        ),
+        (
+            "SFL",
+            35.0,
+            [Some(1.0), Some(0.0), Some(-90.0)],
+            None,
+            [86.399126288125, 34.817048069156],
+        ),
+        (
+            "CAR",
+            -90.0,
+            [None, Some(0.0), Some(-90.0)],
+            None,
+            [268.25, 5.25],
+        ),
+        (
+            "SFL",
+            -90.0,
+            [Some(1.0), Some(0.0), Some(-90.0)],
+            Some(180.0),
+            [170.162339426458, -84.75],
+        ),
+        // Fiducial point close to a native pole. These values were calculated
+        // from the equations in FITS-WCS paper II with 60 digits.
+        (
+            "SFL",
+            45.0,
+            [Some(1.0), Some(20.0), Some(-89.9998)],
+            None,
+            [87.19122785534443, 46.56029061307436],
+        ),
+        (
+            "SFL",
+            -89.9999,
+            [Some(1.0), Some(0.0), Some(-89.9998)],
+            None,
+            [170.1600026656826, -84.7497997216927],
+        ),
+        (
+            "SFL",
+            -90.0,
+            [Some(1.0), Some(0.0), Some(-89.9998)],
+            None,
+            [170.161090911777, -84.74979944148606],
+        ),
+        (
+            "SFL",
+            45.0,
+            [Some(1.0), Some(20.0), Some(-89.99999999)],
+            None,
+            [87.19106271494053, 46.56020272046301],
+        ),
+        (
+            "ARC",
+            45.0,
+            [Some(1.0), Some(0.0), Some(89.9998)],
+            None,
+            [92.7676069355632, 49.57991066335691],
+        ),
+        (
+            "ARC",
+            45.0,
+            [Some(1.0), Some(0.0), Some(89.9998)],
+            Some(60.0),
+            [66.78362002869363, 48.79368445067003],
+        ),
+        (
+            "ARC",
+            45.0,
+            [Some(1.0), Some(20.0), Some(89.99999999)],
+            Some(60.0),
+            [66.78360557783701, 48.79365489568052],
+        ),
+        (
+            "TAN",
+            45.0,
+            [Some(1.0), Some(20.0), Some(89.9998)],
+            None,
+            [93.74956728439283, 46.27932198700906],
+        ),
+        (
+            "TAN",
+            45.0,
+            [Some(1.0), Some(0.0), Some(89.9998)],
+            Some(100.0),
+            [73.74939639966068, 53.7998376825136],
+        ),
+        (
+            "TAN",
+            89.9999,
+            [Some(1.0), Some(0.0), Some(89.9998)],
+            None,
+            [202.4706979715659, 80.31457039513452],
+        ),
+        (
+            "TAN",
+            89.99999,
+            [Some(1.0), Some(0.0), Some(89.9999)],
+            None,
+            [202.4711428591364, 80.31452359624755],
+        ),
+        (
+            "CAR",
+            10.0,
+            [Some(1.0), Some(0.0), Some(-89.9997)],
+            None,
+            [80.7796026781843, 15.19462401877117],
+        ),
+    ];
+
+    let mut checks = Checks::default();
+    for &(prj, crval2, pv, lonpole, [lon, lat]) in cases {
+        let what = format!("{prj} CRVAL2={crval2} PV1_m={pv:?} LONPOLE={lonpole:?}");
+        let mut fc = header(prj, [80.0, crval2], None);
+        append_pv(&mut fc, pv, "");
+        if let Some(lonpole) = lonpole {
+            append(&mut fc, &[&format!("LONPOLE = {lonpole:?}")]);
+        }
+        let check = |fs: &FrameSet| {
+            let p = position(fs, &[17.0, 61.0]);
+            let (dlon, lat) = (p[0] - lon.to_radians(), lat.to_radians());
+            ensure(
+                p[0] != BAD_VALUE
+                    && ((0.5 * dlon).sin() * lat.cos()).abs() < 1.0e-12
+                    && (p[1] - lat).abs() < 1.0e-12,
+                || {
+                    let p = [p[0].to_degrees(), p[1].to_degrees()];
+                    format!("pixel (17, 61) is at {p:?} degrees")
+                },
+            )
+        };
+        let fs = match read(&mut fc) {
+            Ok(fs) => fs,
+            Err(e) => {
+                checks.add(&what, Err(e));
+                continue;
+            }
+        };
+        checks.add(&what, check(&fs));
+        checks.add(
+            &format!("warnings for {what}"),
+            ensure(warning_cards(&mut fc, "PV1_1") == 0, || {
+                "there is a warning about PV1_1".into()
+            }),
+        );
+
+        // Read the header written from it.
+        let mut out = match write_if(&fs, Encoding::FitsWcs, true) {
+            Ok(out) => out.expect("a header is written"),
+            Err(e) => {
+                checks.add(&format!("{what} written"), Err(e));
+                continue;
+            }
+        };
+        checks.add(
+            &format!("{what} written"),
+            read(&mut out).and_then(|fs| check(&fs)),
+        );
+
+        // Software may take the default LONPOLE to be 0 or 180 degrees, as
+        // FITS-WCS paper II does, without adding PV1_1 as the FITS Standard
+        // does. So there must be a value if they differ.
+        let mut out = write_image(&fs, Encoding::FitsWcs).unwrap().unwrap();
+        let phi0 = out.get_fits_f(Some("PV1_1")).unwrap().unwrap_or(0.0);
+        let lonpole = out.get_fits_f(Some("LONPOLE")).unwrap();
+        checks.add(
+            &format!("LONPOLE for {what}"),
+            ensure(phi0 == 0.0 || lonpole.is_some(), || {
+                format!("PV1_1 is {phi0} and there is no LONPOLE")
+            }),
+        );
+    }
+    checks.finish();
+}
+
+/// A value of zero for `PV1_2` without `PV1_0` puts the fiducial point of a
+/// zenithal projection 90 degrees from the image. It is found in headers in
+/// which the parameters have no meaning, or hold the coefficients of a
+/// polynomial, so it is ignored, with a warning.
+#[test]
+fn a_native_latitude_of_zero_is_ignored_for_a_zenithal_projection() {
+    let zero = [
+        [None, Some(0.0), Some(0.0)],
+        [Some(0.0), Some(0.0), Some(0.0)],
+        [None, Some(1.0), Some(0.0)],
+        [None, None, Some(0.0)],
+    ];
+    let mut checks = Checks::default();
+    for prj in ["TAN", "SIN", "ARC", "STG", "ZEA", "ZPN"] {
+        for alt in [None, Some('B')] {
+            let version = alt.map(String::from).unwrap_or_default();
+            // The FrameSet, whose current Frame is that of the description
+            // under test, the position of a pixel and the number of warnings.
+            let describe = |pv: [Option<f64>; 3]| -> Result<_, String> {
+                let mut fc = header(prj, [80.0, 45.0], alt);
+                if prj == "ZPN" {
+                    let key = format!("PV2_1{version}");
+                    append(&mut fc, &[&format!("{key:<8}= 1.0")]);
+                }
+                append_pv(&mut fc, pv, &version);
+                let mut fs = read(&mut fc)?;
+                if alt.is_some() {
+                    let index = (1..=fs.nframe())
+                        .rev()
+                        .map(FrameRef::Index)
+                        .find(|&i| fs.frame(i).unwrap().ident() == version)
+                        .ok_or("there is no Frame for the description")?;
+                    fs.set_current(index).unwrap();
+                }
+                let p = position(&fs, &[17.0, 61.0]);
+                Ok((fs, p, warning_cards(&mut fc, &format!("PV1_1{version}"))))
+            };
+            let without = describe([None; 3]);
+            for pv in zero {
+                let what = format!("{prj}{version} PV1_m={pv:?}");
+                let result = without.clone().and_then(|(_, want, n)| {
+                    ensure(n == 0, || format!("{n} warnings without the parameters"))?;
+                    let (fs, p, n) = describe(pv)?;
+                    ensure(want[0] != BAD_VALUE && agree(&want, &p, 1.0e-12), || {
+                        format!("the pixel is at {p:?}, not {want:?}")
+                    })?;
+                    ensure(n == 1, || format!("{n} warnings, not 1"))?;
+                    // Other software does not ignore them, so they must not be
+                    // written.
+                    let mut out = write_image(&fs, Encoding::FitsWcs)?.ok_or("not written")?;
+                    for m in [1, 2] {
+                        let key = format!("PV1_{m}{version}");
+                        let value = out.get_fits_f(Some(&key)).unwrap();
+                        ensure(value.is_none(), || format!("{key} is written"))?;
+                    }
+                    Ok(())
+                });
+                checks.add(&what, result);
+            }
         }
     }
     checks.finish();

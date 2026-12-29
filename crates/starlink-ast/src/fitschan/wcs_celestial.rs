@@ -24,7 +24,8 @@ use super::warning::{Warning, Warnings};
 use std::f64::consts::PI;
 
 use super::fits_store::FitsStore;
-use super::fset_to_store::fiducial::get_fiducial_ppc;
+use super::fset_to_store::fiducial::{check_fiducial, get_fiducial_ppc};
+use super::wcs_keywords::key_for;
 use super::wcs_tab::TabLookup;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
@@ -301,7 +302,7 @@ pub(crate) fn build_celestial_with_def_b1950(
         Some((mapping, ref_pos, ref_pos_forced))
     } else {
         build_projected_mapping(
-            store, proj, lon_axis, lat_axis, rfval, car_lin, tab, warnings,
+            store, s, proj, lon_axis, lat_axis, rfval, car_lin, tab, warnings,
         )?
     };
     let Some((mapping, ref_pos, ref_pos_forced)) = built else {
@@ -393,6 +394,7 @@ fn build_unprojected_mapping(
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn build_projected_mapping(
     store: &FitsStore,
+    s: char,
     proj: WcsProjection,
     lon_axis: usize,
     lat_axis: usize,
@@ -414,13 +416,13 @@ fn build_projected_mapping(
     // (fitschan.c:36094-36130): one ascending pass over m up to the highest
     // index present on any axis, checking the latitude axis before the
     // longitude axis at each index, which is the order the ASTWARN cards
-    // appear in.
-    let np = store.pv[lat_axis]
-        .len()
-        .max(store.pv[lon_axis].len())
-        .saturating_sub(1);
+    // appear in. A `-CAR` projection read under CarLin is a linear mapping
+    // that uses no parameters, so C neither stores nor checks them.
+    let is_linear = car_lin && matches!(proj, WcsProjection::Car);
+    let np = store.pv[lat_axis].len().max(store.pv[lon_axis].len());
+    let np = if is_linear { 0 } else { np };
     let prj_name = format!("-{}", proj.code());
-    for m in 0..=np {
+    for m in 0..np {
         for axis in [lat_axis, lon_axis] {
             let Some(val) = store.pv[axis].get(m).copied().flatten() else {
                 continue;
@@ -439,6 +441,19 @@ fn build_projected_mapping(
                 ))?;
             }
         }
+    }
+
+    // Remove any coordinates of the fiducial point that are ignored.
+    if !is_linear && check_fiducial(&mut wcsmap)? {
+        let alt = key_for("", None, s);
+        let axis = lon_axis + 1;
+        warnings.push(Warning::new(
+            "badpv",
+            format!(
+                "PV{axis}_1{alt} and PV{axis}_2{alt} are ignored: they put CRVAL 90 degrees \
+                 from the reference pixel."
+            ),
+        ))?;
     }
 
     // Propagate LONPOLE/LATPOLE into PVi_3 / PVi_4 on the longitude

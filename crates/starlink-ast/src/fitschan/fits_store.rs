@@ -7,6 +7,7 @@
 //! header in a structured form ready for interpretation by the WCS
 //! pipeline. This mirrors the C library's `FitsStore` structure.
 
+use super::SipReplace;
 use crate::error::AstResult;
 
 /// Intermediate storage for extracted FITS WCS keywords.
@@ -27,8 +28,8 @@ pub(crate) struct FitsStore {
     /// `dim` array C threads through WcsMapFrm/SIPMapping for the
     /// astPolyTran sampling bounds.
     pub dims: Vec<Option<f64>>,
-    /// The reading FitsChan's SipReplace attribute (C default 1).
-    pub sip_replace: bool,
+    /// The reading FitsChan's SipReplace attribute.
+    pub sip_replace: SipReplace,
     /// The reading FitsChan's CarLin attribute (C default 0): read `-CAR`
     /// projections as a linear pixel-to-sky mapping.
     pub car_lin: bool,
@@ -160,7 +161,7 @@ impl FitsStore {
             crval: vec![None; naxis],
             cdelt: vec![None; naxis],
             dims: vec![None; naxis],
-            sip_replace: true,
+            sip_replace: SipReplace::default(),
             car_lin: false,
             pc: vec![vec![None; naxis]; naxis],
             cd: vec![vec![None; naxis]; naxis],
@@ -289,7 +290,7 @@ impl FitsStore {
             };
             let b = ctype.as_bytes();
             if is_spectral(ctype).is_some()
-                || crate::fitschan::guess_encoding::is_aips_spectral(ctype).is_some()
+                || crate::fitschan::guess_encoding::is_aips_spectral(ctype, None).is_some()
             {
                 axspec = Some(i);
             } else if b.len() > 4 && b[4] == b'-' {
@@ -344,23 +345,25 @@ impl FitsStore {
     /// projection.
     // C: `IsGLS`.
     pub(crate) fn is_gls(&self, axlon: usize, axlat: usize) -> bool {
-        use crate::mappings::helpers::ast_equal;
+        use super::fset_to_store::fiducial::{
+            NativePole, fiducial_at_native_pole, fiducial_at_pole,
+        };
 
         let Some(crval) = self.crval.get(axlat).copied().flatten() else {
             return false;
         };
 
         // The native coordinates of the fiducial point, in degrees: the
-        // reference point of the projection, (0,0), unless parameter 0 of the
-        // longitude axis is non-zero.
-        let (phi0, theta0) = if self.pv_item(axlon, 0).is_some_and(|v| v != 0.0) {
-            (
-                self.pv_item(axlon, 1).unwrap_or(0.0),
-                self.pv_item(axlon, 2).unwrap_or(0.0),
-            )
-        } else {
-            (0.0, 0.0)
-        };
+        // reference point of the projection, (0,0), unless parameters 1 and 2
+        // of the longitude axis have other values.
+        let phi0 = self.pv_item(axlon, 1).unwrap_or(0.0);
+        let theta0 = self.pv_item(axlon, 2).unwrap_or(0.0);
+
+        // The fiducial point of a GLS projection is at the pixel given by
+        // CRPIX. This needs parameter 0, unless it is the reference point.
+        if self.pv_item(axlon, 0).is_none_or(|v| v == 0.0) && !zero_ang(theta0 * DD2R) {
+            return false;
+        }
         if !zero_ang(phi0 * DD2R) || !equal_ang(theta0 * DD2R, crval * DD2R) {
             return false;
         }
@@ -376,11 +379,12 @@ impl FitsStore {
 
         // If the fiducial point is at a pole, LONPOLE gives the direction of
         // the meridian on which longitude is zero in the native system, so
-        // only one value gives a graticule that is not rotated.
-        let sin_theta0 = crate::math::sin(theta0 * DD2R);
-        if ast_equal(sin_theta0, 1.0) {
+        // only one value gives a graticule that is not rotated. `wcs_nat_pole`
+        // uses the same tolerance to see if the fiducial point is at a pole.
+        let pole = fiducial_at_native_pole(theta0 * DD2R);
+        if pole == Some(NativePole::North) || fiducial_at_pole(theta0 * DD2R, crval * DD2R) {
             zero_ang(crate::pal::drange(lonpole - std::f64::consts::PI))
-        } else if ast_equal(sin_theta0, -1.0) {
+        } else if pole == Some(NativePole::South) {
             zero_ang(crate::pal::drange(lonpole))
         } else {
             // Otherwise, the poles coincide if LONPOLE is 0 or 180 degrees,
@@ -390,7 +394,7 @@ impl FitsStore {
         }
     }
 
-    /// Whether projection parameters 0, 1 and 2 of the longitude axis `axlon`
+    /// Whether projection parameters 1 and 2 of the longitude axis `axlon`
     /// (0-based) put the fiducial point of the projection, whose celestial
     /// coordinates CRVAL gives, anywhere but at the reference point of the
     /// projection (FITS-WCS paper II section 2.5). `axlat` is the latitude
@@ -403,8 +407,10 @@ impl FitsStore {
         use crate::constants::BAD_VALUE;
         use crate::wcslib::WcsProjection;
 
-        // Parameters 1 and 2 have no effect if parameter 0 is zero.
-        if self.pv_item(axlon, 0).is_none_or(|v| v == 0.0) {
+        // Nothing to do if neither parameter is present.
+        let phi0 = self.pv_item(axlon, 1);
+        let theta0 = self.pv_item(axlon, 2);
+        if phi0.is_none() && theta0.is_none() {
             return Ok(false);
         }
 
@@ -430,8 +436,6 @@ impl FitsStore {
         // The fiducial point of a zenithal projection is a native pole, which
         // has no definite longitude.
         let angle = |v: f64| if v == BAD_VALUE { v } else { v * DD2R };
-        let phi0 = self.pv_item(axlon, 1);
-        let theta0 = self.pv_item(axlon, 2);
         Ok(
             phi0.is_some_and(|v| !map.is_zenithal() && !equal_ang(angle(v), map.nat_lon()))
                 || theta0.is_some_and(|v| !equal_ang(angle(v), map.nat_lat())),

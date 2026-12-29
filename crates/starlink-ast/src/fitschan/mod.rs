@@ -10,6 +10,7 @@
 pub mod card;
 pub mod card_list;
 mod card_value;
+pub(crate) mod celestial_units;
 pub(crate) mod dump;
 pub(crate) mod enc_aips;
 pub(crate) mod enc_class;
@@ -24,6 +25,7 @@ pub mod format;
 pub(crate) mod fset_to_store;
 pub(crate) mod guess_encoding;
 mod options;
+pub(crate) mod sip_inverse;
 pub(crate) mod source_sink;
 pub(crate) mod spec_trans;
 pub(crate) mod warning;
@@ -150,6 +152,53 @@ impl AltAxes {
     }
 }
 
+/// Whether a FITS-WCS read replaces the inverse transformation of a SIP
+/// distortion that the header gives, and with what: the values of a
+/// FitsChan's [SipReplace](FitsChan::sip_replace) attribute.
+///
+/// Each has the integer that stands for it in an attribute string, such as
+/// `SipReplace=-1`, and in a dump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SipReplace {
+    /// The SIP keywords describing the inverse are ignored, and the inverse of
+    /// each position is found by iteration.
+    ///
+    /// This is accurate at any distance from the image, but takes longer to
+    /// transform each position.
+    Iterate = -1,
+    /// The SIP keywords describing the inverse are used as they are.
+    ///
+    /// They are often inaccurate.
+    /// The inverse is found by iteration if there are none.
+    No = 0,
+    /// The SIP keywords describing the inverse are ignored, and a polynomial
+    /// is fitted to the forward transformation when the header is read (the
+    /// default).
+    ///
+    /// It covers the image and a margin of a tenth of its width and height on
+    /// each side, within which it is accurate to 0.01 pixels, and usually to
+    /// better than 0.001 pixels.
+    /// It is less accurate further from the image.
+    /// The inverse is found by iteration, as for [`Iterate`](Self::Iterate),
+    /// if there is no such polynomial, if the header does not give the size of
+    /// the image, or if either dimension is less than 100 pixels.
+    #[default]
+    PolyFit = 1,
+}
+
+impl From<i32> for SipReplace {
+    /// Any positive integer is [`PolyFit`](Self::PolyFit), and any negative
+    /// one [`Iterate`](Self::Iterate).
+    // C: fitschan.c `SetSipReplace`.
+    fn from(value: i32) -> Self {
+        match value {
+            ..0 => SipReplace::Iterate,
+            0 => SipReplace::No,
+            1.. => SipReplace::PolyFit,
+        }
+    }
+}
+
 /// The conventions a [`FitsChan`] uses to describe AST objects as FITS
 /// header cards: the values of its [Encoding](FitsChan::encoding)
 /// attribute.
@@ -273,8 +322,11 @@ pub enum Encoding {
     /// - The only celestial coordinate systems are equatorial, galactic and
     ///   ecliptic.
     /// - A spectral axis must be frequency, radio velocity or optical
-    ///   velocity, sampled linearly in frequency, in the LSRK, LSRD,
-    ///   barycentric or geocentric standard of rest.
+    ///   velocity, sampled linearly in frequency or, for a velocity, in
+    ///   velocity, in the LSRK, LSRD, barycentric or geocentric standard of
+    ///   rest.
+    ///   The `VELREF` keyword holds the standard of rest and the definition
+    ///   of velocity.
     /// - A sky projection can be written only if its projection parameters
     ///   all have their default values, and the AIT and MER projections
     ///   only if the longitude and latitude CRVAL are zero.
@@ -488,7 +540,7 @@ pub struct FitsChan {
     /// The CDMatrix attribute, `None` when unset.
     cd_matrix: Option<bool>,
     /// The SipReplace attribute, `None` when unset.
-    sip_replace: Option<bool>,
+    sip_replace: Option<SipReplace>,
     /// The CarLin attribute, `None` when unset.
     car_lin: Option<bool>,
     /// The FitsTol attribute, `None` when unset.
@@ -2316,24 +2368,33 @@ impl FitsChan {
     }
 
     /// Set [SipReplace](Self::sip_replace).
-    pub fn set_sip_replace(&mut self, v: bool) {
+    pub fn set_sip_replace(&mut self, v: SipReplace) {
         self.sip_replace = Some(v);
     }
 
-    /// The SipReplace attribute: whether a read of a FITS-WCS header with
-    /// SIP keywords replaces the inverse transformation they describe.
+    /// The SipReplace attribute: how the inverse transformation of a SIP
+    /// distortion, from world to pixel coordinates, is found when a FITS-WCS
+    /// header is read.
     ///
-    /// When true, the SIP keywords describing the inverse transformation,
-    /// from world to pixel coordinates, are ignored, and a new inverse is
-    /// found by fitting the forward transformation.
-    /// When false, the inverse keywords are used as they are.
     /// The SIP scheme is described at
     /// <http://irsa.ipac.caltech.edu/data/SPITZER/docs/files/spitzer/shupeADASS.pdf>.
+    /// [`SipReplace`] describes the values.
     ///
-    /// Default: true.
+    /// If the header describes only the inverse transformation, it is always
+    /// used, and the forward transformation is found from it by iteration
+    /// unless SipReplace is [`SipReplace::No`], when it is undefined.
+    ///
+    /// The iteration is that of [`PolyMap`](crate::mappings::PolyMap): the
+    /// distortion is a PolyMap with
+    /// [`iter_inverse`](crate::mappings::PolyMap::iter_inverse) set,
+    /// [`niter_inverse`](crate::mappings::PolyMap::niter_inverse) set to 6 and
+    /// [`tol_inverse`](crate::mappings::PolyMap::tol_inverse) to 1e-8, which are
+    /// stricter than the defaults of the last two.
+    ///
+    /// Default: [`SipReplace::PolyFit`].
     #[doc(alias = "SipReplace")]
-    pub fn sip_replace(&self) -> bool {
-        self.sip_replace.unwrap_or(true)
+    pub fn sip_replace(&self) -> SipReplace {
+        self.sip_replace.unwrap_or_default()
     }
 
     /// Whether [SipReplace](Self::sip_replace) has been set.
@@ -2556,7 +2617,7 @@ impl FitsChan {
     /// method that met it.
     ///
     /// Default: `"BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat
-    /// BadCTYPE"`.
+    /// BadCTYPE BadUnit"`.
     #[doc(alias = "Warnings")]
     pub fn warning_conditions(&self) -> &str {
         self.warning_conditions
@@ -2848,6 +2909,9 @@ impl FitsChan {
     /// - `BadPV`: a read of a foreign encoding finds a `PVi_m` keyword for a
     ///   projection parameter the CTYPE projection does not use, or `PV`
     ///   values otherwise unsuited to the projection.
+    /// - `BadUnit`: a read of a foreign encoding finds a `CUNITi` keyword for
+    ///   a celestial axis whose value is not a unit of angle; the values on
+    ///   the axis are taken to be in degrees.
     /// - `BadVal`: a read of a foreign encoding cannot convert the value of a
     ///   keyword to the type expected, as when a string is given for a
     ///   floating value or the keyword has no value, being a commentary
@@ -3120,6 +3184,15 @@ impl FitsChan {
         warnings: &mut Warnings,
     ) -> AstResult<Option<AnyObject>> {
         let mut stores = wcs_keywords::extract_wcs_keywords_with_alts(trans)?;
+        // The rest of the library requires celestial values in degrees. Any
+        // warning goes at the end of the header, where C's current card is.
+        cursors.push((warnings.len(), None));
+        celestial_units::celestial_units(
+            trans,
+            (stores.primary.iter_mut().map(|st| (' ', st)))
+                .chain(stores.alts.iter_mut().map(|(s, st)| (*s, st))),
+            warnings,
+        )?;
         for st in stores
             .primary
             .iter_mut()

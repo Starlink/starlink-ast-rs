@@ -38,7 +38,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_fitschan_fiducial_oracle.rs",
         "WCSMAP_DRIFT_LICENSED",
-        10,
+        11,
         "headers whose positions go through a projection that WcsMap computes on vectorized \
          sines, cosines and arctangents, each within 1 ULP of the exact value, where C calls \
          libm: compared within 3e-14 absolute, the most measured (WCSMAP_BOUND), each case \
@@ -374,7 +374,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_wcsconv.rs",
         "ISSIMP_PLACEMENT_LICENSED",
-        2,
+        3,
         "C's reader reduces Mappings as it assembles them, so its cards record \
          the order that reader worked in; this port simplifies once, at the \
          end. The Mapping is the same and only which sub-Mappings were \

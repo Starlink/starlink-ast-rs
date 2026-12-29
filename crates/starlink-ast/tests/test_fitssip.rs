@@ -29,6 +29,12 @@
 //! may need both keywords of a pair even if one of the two axes has no
 //! coefficients.
 //!
+//! The inverse of a distortion must be accurate, whether it is a polynomial
+//! that is fitted to the forward transformation or is found by iteration, and a
+//! header that is written must describe the same distortion as the original. Its
+//! `AP` and `BP` coefficients must be accurate over the whole image, or be left
+//! out.
+//!
 //! C ancestor: `reference/starlink-ast/ast_tester/testfitssip.c`, whose
 //! functions are the tests here, without the prefix `test_`. The names of the
 //! cases and the tolerances are those of the C.
@@ -40,9 +46,9 @@ use starlink_ast::AnyObject;
 use starlink_ast::channel::Channel;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
-use starlink_ast::fitschan::{Encoding, FitsChan};
+use starlink_ast::fitschan::{Encoding, FitsChan, SipReplace};
 use starlink_ast::frames::{FrameRef, FrameSet};
-use starlink_ast::mappings::{DynMapping, Mapping};
+use starlink_ast::mappings::{CmpMap, DynMapping, Mapping, PolyMap};
 use std::f64::consts::TAU;
 
 /// The number of pixels on each axis.
@@ -66,10 +72,19 @@ const NPOS: usize = 5;
 const TOL: f64 = 1.0e-8;
 
 /// The same for a position that involves a transformation which the library
-/// finds itself, by fitting a polynomial or by iteration. This includes every
-/// position in a header that has been written, since the reference pixel is
-/// found from the inverse.
+/// finds itself, by iteration.
+const ITERTOL: f64 = 1.0e-7;
+
+/// The same for a header that has been written, in which the matrix includes
+/// some of the distortion.
+const MATTOL: f64 = 1.0e-6;
+
+/// The same for an inverse that the library finds by fitting a polynomial,
+/// inside the image.
 const FITTOL: f64 = 1.0e-3;
+
+/// The same within a tenth of the width of the image from its edge.
+const EDGETOL: f64 = 1.0e-2;
 
 /// The four sets of coefficients.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -161,19 +176,33 @@ impl Checks {
         None
     }
 
-    /// Write a FrameSet to a FitsChan that asks for a SIP distortion. Returns
-    /// `None`, having recorded a failure, if it is not written.
-    fn write(&mut self, case: &str, fs: &FrameSet, old: &[String]) -> Option<FitsChan> {
+    /// Write a FrameSet to a FitsChan that asks for a SIP distortion, for an
+    /// image of `npix` pixels on each axis. The FitsChan already has the cards
+    /// `old`, and formats values with `digits` digits. Returns `None`, having
+    /// recorded a failure, if the FrameSet is not written. The first card of
+    /// the FitsChan returned is the current one.
+    fn write(
+        &mut self,
+        case: &str,
+        fs: &FrameSet,
+        npix: usize,
+        digits: i32,
+        old: &[String],
+    ) -> Option<FitsChan> {
         let mut fc = FitsChan::new().unwrap();
         fc.set_encoding(Encoding::FitsWcs);
         fc.set_sip_ok(true);
-        put(&mut fc, &format!("NAXIS1  = {NPIX}"));
-        put(&mut fc, &format!("NAXIS2  = {NPIX}"));
+        fc.set_fits_digits(digits);
+        put(&mut fc, &format!("NAXIS1  = {npix}"));
+        put(&mut fc, &format!("NAXIS2  = {npix}"));
         for card in old {
             put(&mut fc, card);
         }
         match fc.write(&AnyObject::FrameSet(fs.clone())) {
-            Ok(1) => return Some(fc),
+            Ok(1) => {
+                fc.clear_card().unwrap();
+                return Some(fc);
+            }
             Ok(_) => self.fail(case, "the header was not written"),
             Err(e) => self.fail(case, &format!("the header was not written: {e}")),
         }
@@ -231,11 +260,18 @@ impl Checks {
     }
 
     /// Check that the inverse of a Mapping from pixel to celestial coordinates
-    /// applies the `AP` and `BP` polynomials of a header. If `fwdtol` is given,
-    /// the forward transformation must also give the original sky positions for
-    /// the pixel positions that the polynomials give, to within that many
-    /// pixels.
-    fn inverse(&mut self, case: &str, map: &dyn Mapping, sip: &[Coeff], fwdtol: Option<f64>) {
+    /// applies the `AP` and `BP` polynomials of a header, to within `tol`
+    /// pixels. If `fwdtol` is given, the forward transformation must also give
+    /// the original sky positions for the pixel positions that the polynomials
+    /// give, to within that many pixels.
+    fn inverse(
+        &mut self,
+        case: &str,
+        map: &dyn Mapping,
+        sip: &[Coeff],
+        tol: f64,
+        fwdtol: Option<f64>,
+    ) {
         let offsets: Vec<[f64; 2]> = grid()
             .map(|(i, j)| {
                 let fraction = |k: usize| k as f64 / (NPOS as f64 - 1.0);
@@ -260,7 +296,7 @@ impl Checks {
             return;
         };
         let worst = largest_distance(&found, &pixels);
-        if worst > TOL {
+        if worst > tol {
             self.fail(
                 case,
                 &format!("pixel positions are wrong by up to {worst:e} pixels"),
@@ -284,6 +320,16 @@ impl Checks {
                 ),
             );
         }
+    }
+
+    /// The largest error in pixels when a Mapping transforms the pixel
+    /// positions of an image of `npix` pixels on each axis, and of a margin
+    /// around it, to the sky and back.
+    fn round_trip(&mut self, case: &str, map: &dyn Mapping, npix: usize, margin: f64) -> f64 {
+        let pixels = image(npix, margin);
+        self.transform(case, map, &pixels, true)
+            .and_then(|world| self.transform(case, map, &world, false))
+            .map_or(f64::INFINITY, |back| largest_distance(&back, &pixels))
     }
 
     /// Transform a list of positions, or record the error.
@@ -379,6 +425,13 @@ impl Checks {
 /// fastest.
 fn grid() -> impl Iterator<Item = (usize, usize)> {
     (0..NPOS * NPOS).map(|k| (k % NPOS, k / NPOS))
+}
+
+/// The positions of an 11 by 11 grid that covers an image of `npix` pixels on
+/// each axis, and a margin around it.
+fn image(npix: usize, margin: f64) -> Vec<[f64; 2]> {
+    let value = |k: usize| 0.5 - margin + k as f64 * (npix as f64 + 2.0 * margin) / 10.0;
+    (0..121).map(|k| [value(k % 11), value(k / 11)]).collect()
 }
 
 fn put(fc: &mut FitsChan, card: &str) {
@@ -509,11 +562,11 @@ fn forward() {
         let Some(fs) = checks.read(&case, &mut header(&sip, None)) else {
             continue;
         };
-        if let Some(mut fc) = checks.write(&case, &fs, &[]) {
+        if let Some(mut fc) = checks.write(&case, &fs, NPIX, 15, &[]) {
             checks.orders(&case, &mut fc, &sip, &[]);
             fc.clear_card().unwrap();
             if let Some(fs) = checks.read(&case, &mut fc) {
-                checks.forward(&case, &fs, &sip, FITTOL, Some(FITTOL));
+                checks.forward(&case, &fs, &sip, ITERTOL, Some(FITTOL));
             }
         }
     }
@@ -543,10 +596,10 @@ fn cross() {
 }
 
 /// The polynomials for the inverse direction. Those that a header supplies are
-/// used as they are if SipReplace is false, and the direction that has no
+/// used as they are if SipReplace is zero, and the direction that has no
 /// coefficients is then undefined. By default, a header that has polynomials
 /// only for the inverse direction is given a forward transformation that is
-/// fitted to them.
+/// found from them by iteration.
 #[test]
 fn inverse() {
     let mut checks = Checks::default();
@@ -561,11 +614,11 @@ fn inverse() {
             sip.extend(quadratics([Ap, Bp], mask));
             let case = describe(&sip);
             let mut fc = header(&sip, None);
-            fc.set_sip_replace(false);
+            fc.set_sip_replace(SipReplace::No);
             let Some(fs) = checks.read(&case, &mut fc) else {
                 continue;
             };
-            checks.inverse(&case, &fs, &sip, None);
+            checks.inverse(&case, &fs, &sip, TOL, None);
             if forward {
                 checks.forward(&case, &fs, &sip, TOL, None);
             } else if fs.has_forward() {
@@ -584,9 +637,12 @@ fn inverse() {
     sips.push(vec![(Ap, 1, 1, 1.0e-4)]);
     sips.push(vec![(Bp, 1, 1, 1.0e-4)]);
     for sip in sips {
-        let case = format!("{} with a fitted forward transformation", describe(&sip));
+        let case = format!(
+            "{} with a forward transformation found by iteration",
+            describe(&sip)
+        );
         if let Some(fs) = checks.read(&case, &mut header(&sip, None)) {
-            checks.inverse(&case, &fs, &sip, Some(FITTOL));
+            checks.inverse(&case, &fs, &sip, TOL, Some(ITERTOL));
         }
     }
 
@@ -595,9 +651,418 @@ fn inverse() {
         let sip = quadratics([A, B], mask);
         let case = format!("{} and no inverse", describe(&sip));
         let mut fc = header(&sip, None);
-        fc.set_sip_replace(false);
+        fc.set_sip_replace(SipReplace::No);
         if let Some(fs) = checks.read(&case, &mut fc) {
-            checks.forward(&case, &fs, &sip, TOL, Some(FITTOL));
+            checks.forward(&case, &fs, &sip, TOL, Some(ITERTOL));
+        }
+    }
+    checks.finish();
+}
+
+/// A FitsChan that holds a header with a strong cubic distortion, for an image
+/// of size `naxis`. If `poor` is set it also has `AP` and `BP` coefficients that
+/// just reverse the signs of `A` and `B`, which is only a rough inverse. The
+/// coefficients are multiplied by `scale`.
+fn cubic_header(crpix: [f64; 2], poor: bool, scale: f64, naxis: Option<[usize; 2]>) -> FitsChan {
+    let coeffs = [
+        ("0_2", 2.9656e-06),
+        ("0_3", 3.7746e-09),
+        ("1_1", 2.1886e-05),
+        ("1_2", -1.6847e-07),
+        ("2_0", -2.3863e-05),
+        ("2_1", -8.561e-09),
+        ("3_0", -1.4172e-07),
+    ];
+    let mut fc = FitsChan::new().unwrap();
+    if let Some([naxis1, naxis2]) = naxis {
+        put(&mut fc, "NAXIS   = 2");
+        put(&mut fc, &format!("NAXIS1  = {naxis1}"));
+        put(&mut fc, &format!("NAXIS2  = {naxis2}"));
+    }
+    for card in [
+        "CTYPE1  = 'RA---TAN-SIP'",
+        "CTYPE2  = 'DEC--TAN-SIP'",
+        &format!("CRPIX1  = {:.1}", crpix[0]),
+        &format!("CRPIX2  = {:.1}", crpix[1]),
+        "CD1_1   = -0.0003",
+        "CD1_2   = 0.0001",
+        "CD2_1   = 0.0001",
+        "CD2_2   = 0.0003",
+        "CRVAL1  = 202.5",
+        "CRVAL2  = 47.2",
+        "RADESYS = 'ICRS'",
+    ] {
+        put(&mut fc, card);
+    }
+    for (ab, factor) in [("A", 1.0), ("B", 0.7)] {
+        put(&mut fc, &format!("{ab}_ORDER = 3"));
+        if poor {
+            put(&mut fc, &format!("{ab}P_ORDER= 3"));
+        }
+        for (powers, value) in coeffs {
+            let value = scale * factor * value;
+            put(
+                &mut fc,
+                &format!("{:<8}= {value:.16E}", format!("{ab}_{powers}")),
+            );
+            if poor {
+                put(
+                    &mut fc,
+                    &format!("{:<8}= {:.16E}", format!("{ab}P_{powers}"), -value),
+                );
+            }
+        }
+    }
+    fc.clear_card().unwrap();
+    fc
+}
+
+/// Whether a FitsChan has a card with the given keyword.
+fn has_card(fc: &mut FitsChan, keyword: &str) -> bool {
+    fc.clear_card().unwrap();
+    let found = fc.find_fits(keyword, false).unwrap().is_some();
+    fc.clear_card().unwrap();
+    found
+}
+
+/// The inverse of a distortion that a low order polynomial cannot describe
+/// exactly, and the header that a write creates for it.
+#[test]
+fn accuracy() {
+    const SIZE: usize = 256;
+    let mut checks = Checks::default();
+    let crpixes = [
+        [128.0, 128.0],
+        [1.0, 256.0],
+        [600.0, 128.0],
+        [-400.0, 700.0],
+    ];
+    let cases = crpixes.into_iter().flat_map(|crpix| {
+        [false, true]
+            .into_iter()
+            .flat_map(move |poor| [1, 0, -1].map(|replace| (crpix, poor, replace)))
+    });
+    for (crpix, poor, replace) in cases {
+        let case = format!(
+            "a cubic distortion with CRPIX = {crpix:?}{}, SipReplace = {replace}",
+            if poor { ", a poor AP and BP" } else { "" }
+        );
+        let mut fc = cubic_header(crpix, poor, 1.0, Some([SIZE; 2]));
+        if replace != 1 {
+            fc.set_sip_replace(replace.into());
+        }
+        let Some(fs) = checks.read(&case, &mut fc) else {
+            continue;
+        };
+
+        // The inverse is exact unless it is a polynomial.
+        let supplied = replace == 0 && poor;
+        if !supplied {
+            let worst = checks.round_trip(&case, &fs, SIZE, 0.0);
+            if worst > if replace == 1 { FITTOL } else { ITERTOL } {
+                checks.fail(
+                    &case,
+                    &format!(
+                        "pixel positions are not recovered: they are wrong by up to \
+                         {worst:e} pixels"
+                    ),
+                );
+            }
+        }
+
+        // Write it to another header. The reference pixel must not change.
+        let Some(mut fc) = checks.write(&case, &fs, SIZE, 17, &[]) else {
+            continue;
+        };
+        for (keyword, expected) in ["CRPIX1", "CRPIX2"].into_iter().zip(crpix) {
+            fc.clear_card().unwrap();
+            let found = fc.get_fits_f(Some(keyword)).unwrap();
+            if found.is_none_or(|v| (v - expected).abs() > ITERTOL) {
+                checks.fail(
+                    &case,
+                    &format!("{keyword} in the header that was written is {found:?}"),
+                );
+            }
+        }
+
+        // Read the new header using its AP and BP coefficients. The sky
+        // positions must be the original ones. The coefficients must be
+        // accurate, unless they are those of the original header.
+        if !has_card(&mut fc, "AP_ORDER") {
+            checks.fail(&case, "there are no AP coefficients in the new header");
+        }
+        fc.set_sip_replace(SipReplace::No);
+        let Some(fs2) = checks.read(&case, &mut fc) else {
+            continue;
+        };
+        let pixels = image(SIZE, 0.0);
+        if let (Some(world), Some(world2)) = (
+            checks.transform(&case, &fs, &pixels, true),
+            checks.transform(&case, &fs2, &pixels, true),
+        ) {
+            let worst = world
+                .iter()
+                .zip(&world2)
+                .map(|(&a, &b)| sky_distance(a, b))
+                .fold(0.0, f64::max);
+            if worst > ITERTOL {
+                checks.fail(
+                    &case,
+                    &format!(
+                        "sky positions given by the new header are wrong by up to {:e} pixels",
+                        worst * CDELT[1] / 3.0e-4
+                    ),
+                );
+            }
+        }
+        if !supplied {
+            let worst = checks.round_trip(&case, &fs2, SIZE, 0.0);
+            if worst > FITTOL {
+                checks.fail(
+                    &case,
+                    &format!(
+                        "the AP and BP coefficients in the new header are wrong by up to \
+                         {worst:e} pixels"
+                    ),
+                );
+            }
+        }
+    }
+    checks.finish();
+}
+
+/// The `AP` and `BP` coefficients that a write fits to a distortion must be
+/// accurate over the whole image, however strong the distortion is, or be left
+/// out.
+#[test]
+fn strong() {
+    const SIZE: usize = 256;
+    let mut checks = Checks::default();
+    let mut nfound = 0;
+    let mut nscale = 0;
+    for scale in 2..=30 {
+        let case = format!("a distortion {scale} times larger, after a write");
+        let mut fc = cubic_header([128.0; 2], false, f64::from(scale), Some([SIZE; 2]));
+        fc.set_sip_replace(SipReplace::Iterate);
+        let Some(fs) = checks.read(&case, &mut fc) else {
+            continue;
+        };
+        let Some(mut fc) = checks.write(&case, &fs, SIZE, 17, &[]) else {
+            continue;
+        };
+        nscale += 1;
+        fc.set_sip_replace(SipReplace::No);
+        let found = has_card(&mut fc, "AP_ORDER");
+        let fs = checks.read(&case, &mut fc);
+        if let (Some(fs), true) = (fs, found) {
+            nfound += 1;
+            let worst = checks.round_trip(&case, &fs, SIZE, 0.0);
+            if worst > EDGETOL {
+                checks.fail(
+                    &case,
+                    &format!("AP and BP are wrong by up to {worst:e} pixels"),
+                );
+            }
+        }
+    }
+    if nfound == 0 || nfound == nscale {
+        checks.fail(
+            "strong distortions",
+            &format!("{nfound} of {nscale} headers have AP and BP, but only some of them should"),
+        );
+    }
+    checks.finish();
+}
+
+/// The number of coefficients that the PolyMap in a Mapping has for the inverse
+/// transformation, or `None` if there is no PolyMap.
+fn inverse_terms(map: &dyn Mapping) -> Option<usize> {
+    let any = map.as_any();
+    if let Some(polymap) = any.downcast_ref::<PolyMap>() {
+        Some(polymap.coeffs(false).len())
+    } else if let Some(cmpmap) = any.downcast_ref::<CmpMap>() {
+        let (parts, _) = cmpmap.decompose();
+        inverse_terms(parts.map1).or_else(|| inverse_terms(parts.map2))
+    } else {
+        None
+    }
+}
+
+/// How the inverse transformation is found. A polynomial is fitted if
+/// SipReplace is positive, the image is large enough and the fit is good.
+/// Otherwise, the inverse is found by iteration, and must then be exact for any
+/// position, since nothing is known about which positions will be used.
+#[test]
+fn method() {
+    // SipReplace, the image size, the first dimension of the image if it is
+    // compressed, the factor by which to multiply the distortion, and whether a
+    // polynomial is fitted.
+    let size = Some([256, 256]);
+    let cases = [
+        (1, size, None, 1.0, true),
+        (5, size, None, 1.0, true),
+        (-1, size, None, 1.0, false),
+        (-5, size, None, 1.0, false),
+        (0, size, None, 1.0, false),
+        (1, None, None, 1.0, false),
+        (1, Some([1, 1]), None, 1.0, false),
+        (1, Some([256, 1]), None, 1.0, false),
+        (1, Some([24, 256]), None, 1.0, false),
+        // NAXIS1 and NAXIS2 are the size of the table that holds a compressed
+        // image.
+        (1, Some([120, 256]), Some(256), 1.0, true),
+        (1, Some([8, 256]), Some(256), 1.0, true),
+        // No polynomial is accurate enough for a distortion as strong as this.
+        (1, size, None, 10.0, false),
+    ];
+    let mut checks = Checks::default();
+    for (replace, naxis, znaxis1, scale, fitted) in cases {
+        let case = format!(
+            "SipReplace = {replace} for an image of {naxis:?}, compressed {znaxis1:?}, with a \
+             distortion {scale} times larger"
+        );
+        let mut fc = cubic_header([128.0; 2], false, scale, naxis);
+        if let (Some(znaxis1), Some([_, naxis2])) = (znaxis1, naxis) {
+            put(&mut fc, "ZIMAGE  = T");
+            put(&mut fc, "ZNAXIS  = 2");
+            put(&mut fc, &format!("ZNAXIS1 = {znaxis1}"));
+            put(&mut fc, &format!("ZNAXIS2 = {naxis2}"));
+            fc.clear_card().unwrap();
+        }
+        fc.set_sip_replace(replace.into());
+        let Some(fs) = checks.read(&case, &mut fc) else {
+            continue;
+        };
+        let map = fs.mapping(FrameRef::Base, FrameRef::Current).unwrap();
+        let nterm = inverse_terms(map.as_ref());
+        if nterm.is_none_or(|n| (n > 0) != fitted) {
+            checks.fail(
+                &case,
+                &format!("the PolyMap has {nterm:?} coefficients for its inverse"),
+            );
+        }
+        for (place, margin, tol) in [
+            ("in the image", 0.0, FITTOL),
+            ("near the edge of the image", 25.6, EDGETOL),
+        ] {
+            let worst = checks.round_trip(&case, &fs, 256, margin);
+            if worst > if fitted { tol } else { ITERTOL } {
+                checks.fail(
+                    &case,
+                    &format!("pixel positions {place} are wrong by up to {worst:e} pixels"),
+                );
+            }
+        }
+    }
+    checks.finish();
+}
+
+/// The header that a write creates must give the original positions if the
+/// polynomials are unusual. A constant term moves the position that has the
+/// CRVAL coordinates away from the reference pixel, and a coefficient of -1 for
+/// the main term of a polynomial removes the linear term, so that the inverse is
+/// undefined at the reference pixel.
+#[test]
+fn written() {
+    let constant = [(A, 0, 0, 5.0), (A, 2, 0, 1.0e-4), (B, 0, 0, -3.0)];
+    let mut supplied = constant.to_vec();
+    supplied.extend([(Ap, 0, 0, -4.9975), (Bp, 0, 0, 3.0)]);
+    let cases = [
+        (constant.to_vec(), 1, Some(FITTOL)),
+        // The same, with an inverse that is used as supplied.
+        (supplied, 0, None),
+        (
+            vec![
+                (A, 1, 0, -1.0),
+                (A, 0, 2, 1.0e-4),
+                (B, 0, 1, -1.0),
+                (B, 2, 0, 1.0e-4),
+            ],
+            1,
+            None,
+        ),
+    ];
+    let mut checks = Checks::default();
+    for (sip, replace, invtol) in cases {
+        let case = describe(&sip);
+        let mut fc = header(&sip, None);
+        fc.set_sip_replace(replace.into());
+        let Some(fs) = checks.read(&case, &mut fc) else {
+            continue;
+        };
+        checks.forward(&case, &fs, &sip, TOL, invtol);
+        let case = format!("{case}, after a write");
+        let Some(mut fc) = checks.write(&case, &fs, NPIX, 17, &[]) else {
+            continue;
+        };
+        if let Some(fs) = checks.read(&case, &mut fc) {
+            checks.forward(&case, &fs, &sip, MATTOL, invtol);
+        }
+    }
+    checks.finish();
+}
+
+/// The coefficients that are of second order or higher. The others change the
+/// reference pixel and the matrix in a header that is written, so there are no
+/// SIP keywords for them.
+fn high_order(sip: &[Coeff]) -> Vec<Coeff> {
+    sip.iter().copied().filter(|c| c.1 + c.2 > 1).collect()
+}
+
+/// The constant and linear terms of `A` and `B` are not allowed in a SIP header,
+/// so a write must move them into CRPIX and the matrix. If the header has its
+/// own inverse, and it is used, `AP` and `BP` must change to match. The inverses
+/// here are not close to the inverse of `A` and `B`, so that the test fails if
+/// the header has anything other than an equivalent of the original polynomial.
+#[test]
+fn linear() {
+    let sips: [&[Coeff]; 3] = [
+        &[
+            (A, 0, 0, 5.0),
+            (A, 2, 0, 1.0e-4),
+            (B, 0, 0, -3.0),
+            (Ap, 0, 0, -4.0),
+            (Bp, 1, 2, 2.0e-6),
+        ],
+        &[
+            (A, 1, 0, 1.0e-2),
+            (A, 0, 1, -2.0e-2),
+            (B, 1, 0, 3.0e-2),
+            (B, 0, 2, 1.0e-4),
+            (Ap, 3, 1, 1.0e-8),
+            (Bp, 0, 2, -1.0e-4),
+        ],
+        &[
+            (A, 0, 0, 2.0),
+            (A, 0, 1, 1.0e-2),
+            (A, 1, 2, 1.0e-6),
+            (B, 0, 1, -3.0e-2),
+            (B, 1, 1, 1.0e-4),
+            (Ap, 1, 0, 1.0e-2),
+            (Ap, 2, 2, -1.0e-8),
+            (Bp, 1, 1, -2.0e-4),
+        ],
+    ];
+    let mut checks = Checks::default();
+    for sip in sips {
+        let case = format!("{}, after a write", describe(sip));
+        let mut fc = header(sip, None);
+        fc.set_sip_replace(SipReplace::No);
+        let Some(fs) = checks.read(&case, &mut fc) else {
+            continue;
+        };
+        let Some(mut fc) = checks.write(&case, &fs, NPIX, 17, &[]) else {
+            continue;
+        };
+        for keyword in ["A_0_0", "A_1_0", "A_0_1", "B_0_0", "B_1_0", "B_0_1"] {
+            if has_card(&mut fc, keyword) {
+                checks.fail(&case, &format!("the header has an {keyword}"));
+            }
+        }
+        fc.set_sip_replace(SipReplace::No);
+        if let Some(fs) = checks.read(&case, &mut fc) {
+            checks.forward(&case, &fs, sip, MATTOL, None);
+            checks.inverse(&case, &fs, sip, MATTOL, None);
         }
     }
     checks.finish();
@@ -612,9 +1077,6 @@ struct OrderCase {
     alt: &'static [Coeff],
     /// The orders in an old header that is written over, if there is one.
     old: Option<i32>,
-    /// The coefficients only change the reference pixel and the matrix, so they
-    /// are not in the new header.
-    linear: bool,
 }
 
 /// The keywords that give the orders of the polynomials, in other headers that
@@ -632,7 +1094,6 @@ fn orders() {
         },
         OrderCase {
             sip: &[(A, 1, 0, 1.0e-2), (B, 0, 1, -0.7e-2)],
-            linear: true,
             ..Default::default()
         },
         OrderCase {
@@ -641,7 +1102,6 @@ fn orders() {
         },
         OrderCase {
             sip: &[(A, 0, 0, 1.0e-4)],
-            linear: true,
             ..Default::default()
         },
         OrderCase {
@@ -673,13 +1133,7 @@ fn orders() {
         },
     ];
     let mut checks = Checks::default();
-    for OrderCase {
-        sip,
-        alt,
-        old,
-        linear,
-    } in cases
-    {
+    for OrderCase { sip, alt, old } in cases {
         let mut case = format!("{}, after a write", describe(sip));
         if old.is_some() {
             case += " over an old header";
@@ -696,18 +1150,18 @@ fn orders() {
             .iter()
             .flat_map(|n| [format!("A_ORDER = {n}"), format!("B_ORDER = {n}")])
             .collect();
-        let Some(mut fc) = checks.write(&case, &fs, &old) else {
+        let Some(mut fc) = checks.write(&case, &fs, NPIX, 15, &old) else {
             continue;
         };
-        checks.orders(&case, &mut fc, if linear { &[] } else { sip }, alt);
+        checks.orders(&case, &mut fc, &high_order(sip), &high_order(alt));
         fc.clear_card().unwrap();
         let Some(fs) = checks.read(&case, &mut fc) else {
             continue;
         };
-        checks.forward(&case, &fs, sip, FITTOL, Some(FITTOL));
+        checks.forward(&case, &fs, sip, ITERTOL, Some(FITTOL));
         if !alt.is_empty() {
             match ident_mapping(&fs, "A") {
-                Some(map) => checks.forward(&case, map.as_ref(), alt, FITTOL, Some(FITTOL)),
+                Some(map) => checks.forward(&case, map.as_ref(), alt, ITERTOL, Some(FITTOL)),
                 None => checks.fail(&case, "there is no Frame for the alternate description"),
             }
         }

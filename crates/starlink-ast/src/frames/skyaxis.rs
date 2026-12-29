@@ -815,44 +815,6 @@ pub(crate) fn sky_minus_signs(fmt: &str, digits: i32, text: &str) -> Vec<usize> 
     }
 }
 
-/// Normalize a right-ascension (or any 2π-cyclic angle) into `[0, 2π)`.
-///
-/// Mirrors `eraAnp` (SOFA "Angle, Normalize, Positive"): the canonical
-/// range used by SLALIB / palGaleq for celestial RA values stored in
-/// `SkyFrame` and `SpecFrame::ref_ra`. Values that come out of an
-/// `atan2`-based pipeline (e.g. our SlaMap's Cartesian round-trip)
-/// land in `(-π, π]`; without this normalization they don't match
-/// the C library's f64 storage bit-for-bit even when the angle is
-/// physically identical.
-pub(crate) fn normalise_ra(angle: f64) -> f64 {
-    let two_pi = 2.0 * std::f64::consts::PI;
-    let r = angle.rem_euclid(two_pi);
-    // rem_euclid can return exactly two_pi for tiny negative inputs
-    // due to FP rounding; clamp to strictly < 2π to match `eraAnp`.
-    if r >= two_pi { 0.0 } else { r }
-}
-
-/// Normalize a declination-style angle into `(-π, π]`.
-///
-/// Mirrors `eraAnpm` (SOFA "Angle, Normalize, Plus/Minus pi"). Used by
-/// `SpecFrame::set_ref_pos` for `RefDec` so the stored value matches C
-/// after a coordinate-system conversion.
-pub(crate) fn normalise_dec(angle: f64) -> f64 {
-    // Mirror `eraAnpm` exactly: `w = fmod(a, 2π); if |w| >= π { w -= sign(2π, a) }`.
-    // `fmod` is symmetric (truncates toward zero), so for an angle already in
-    // (-π, π) it returns the input bit-for-bit — unlike `rem_euclid`, whose
-    // always-non-negative result forces a small negative angle through
-    // `2π − |a|` and then back, losing low-order bits (~26 ULP on a ~0.01 rad
-    // declination). The bit-exact pass-through matters for RefDec round-trips.
-    let two_pi = 2.0 * std::f64::consts::PI;
-    let w = angle % two_pi;
-    if w.abs() >= std::f64::consts::PI {
-        w - two_pi.copysign(angle)
-    } else {
-        w
-    }
-}
-
 /// The separators a sky coordinate may use (skyaxis.c `sep_list`), whether
 /// each says the value is an angle (1) or a time (2), and which field it
 /// ends when it is a suffix (1 to 3), zero meaning it does not say.
@@ -1591,24 +1553,6 @@ mod tests {
     // ----------------------------------------------------------------
     // SkyAxis defaults
     // ----------------------------------------------------------------
-
-    #[test]
-    fn normalise_dec_passes_small_angles_through_unchanged() {
-        // eraAnpm returns a small in-range angle bit-for-bit (fmod is
-        // symmetric); rem_euclid would round-trip through ~2π and lose ULPs.
-        for &a in &[-0.012636183784438945_f64, 0.5, -0.5, 1.0, -1.0] {
-            assert_eq!(normalise_dec(a), a, "angle {a} should pass through");
-        }
-    }
-
-    #[test]
-    fn normalise_dec_wraps_into_plus_minus_pi() {
-        // Matches eraAnpm: range is -pi <= a < pi.
-        let two_pi = 2.0 * PI;
-        assert!((normalise_dec(1.5 * PI) - (-0.5 * PI)).abs() < TOL);
-        assert!((normalise_dec(-1.5 * PI) - (0.5 * PI)).abs() < TOL);
-        assert!((normalise_dec(two_pi + 0.3) - 0.3).abs() < TOL);
-    }
 
     #[test]
     fn defaults_follow_is_latitude() {

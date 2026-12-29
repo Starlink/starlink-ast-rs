@@ -40,7 +40,10 @@ use crate::mappings::{
 };
 use crate::wcslib::WcsProjection;
 
-use super::fiducial::{get_fiducial_ppc, get_fiducial_wcs};
+use super::fiducial::{
+    NativePole, check_fiducial, fiducial_at_native_pole, get_fiducial_nsc, get_fiducial_ppc,
+    get_fiducial_wcs,
+};
 use super::map_tab::{TABEXTNAME, is_map_tab_2d, set_extver, with_table};
 use super::sky_pole::sky_pole;
 use super::sky_sys::sky_sys;
@@ -291,7 +294,7 @@ pub(crate) fn celestial_axes(mut args: CelestialAxesArgs<'_>) -> AstResult<DynMa
     } else {
         split_map(map.as_ref(), ilon, ilat)?
     };
-    let Some((_pre, wcsmap_full, post)) = split else {
+    let Some((_pre, mut wcsmap_full, post)) = split else {
         let fits_ilon = args.wperm[ilon];
         let fits_ilat = args.wperm[ilat];
         return celestial_tab(
@@ -306,13 +309,27 @@ pub(crate) fn celestial_axes(mut args: CelestialAxesArgs<'_>) -> AstResult<DynMa
     };
     // The WcsMap's axes are those of the whole pixel->WCS Mapping, as
     // `astGetWcsAxis(map2, ...)` gives them.
-    let wcsmap = &wcsmap_full;
     let axlon_0 = wcsmap_full.lonax_0based();
     let axlat_0 = wcsmap_full.latax_0based();
     let axlon_1 = wcsmap_full.lonax();
     let axlat_1 = wcsmap_full.latax();
-    let projection = wcsmap.projection();
+    let projection = wcsmap_full.projection();
     let tpn = projection == WcsProjection::Tpn;
+
+    // Do not write any coordinates of the fiducial point that would be ignored
+    // when the header is read, since other software would use them. If the
+    // fiducial point is the native north pole, its native longitude only affects
+    // the default value of LONPOLE, so do not write that either. This means that
+    // LONPOLE has the same default value for all software.
+    check_fiducial(&mut wcsmap_full)?;
+    let (_, theta0) = get_fiducial_nsc(&wcsmap_full);
+    if !tpn
+        && fiducial_at_native_pole(theta0) == Some(NativePole::North)
+        && wcsmap_full.is_zenithal()
+    {
+        wcsmap_full.clear_pv(axlon_1, 1)?;
+    }
+    let wcsmap = &wcsmap_full;
 
     // Step 4: compute the celestial fiducial via `post` (native →
     // celestial). Mirrors C:5121.

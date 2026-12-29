@@ -13,6 +13,7 @@ mod plane_stores;
 pub(crate) use plane_stores::collect_plane_stores;
 
 use super::card_list::{CardList, NewScope};
+use super::celestial_units::degree_units;
 use super::fits_store::{FitsStore, sip_order};
 use super::fset_to_store::WriteAttrs;
 use crate::constants::BAD_VALUE;
@@ -432,6 +433,8 @@ fn write_store_to_cards(
             let key = fmt_axis_key("CUNIT", i + 1, s);
             let comment = format!("Units for axis {}", i + 1);
             cards.set_string(&key, val, &comment);
+        } else {
+            degree_units(cards, store, i, &fmt_axis_key("CUNIT", i + 1, s));
         }
     }
 

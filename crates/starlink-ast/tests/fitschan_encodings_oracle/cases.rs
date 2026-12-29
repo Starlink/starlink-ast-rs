@@ -1582,7 +1582,7 @@ pub const CASES: &[Case] = &[
             "RADECSYS",
             "DATE-OBS",
           ]),
-          ("FITS-AIPS", 1, 21, &[
+          ("FITS-AIPS", 1, 22, &[
             "NAXIS   =                    3                                                  ",
             "NAXIS1  =                   10                                                  ",
             "NAXIS2  =                   10                                                  ",
@@ -1604,6 +1604,7 @@ pub const CASES: &[Case] = &[
             "EPOCH   =               2000.0 / Epoch of reference equinox                     ",
             "DATE-OBS= '2000-01-01T11:58:55.816' / Date of observation                       ",
             "RESTFREQ=         1420405752.0 / [Hz] Rest frequency                            ",
+            "VELREF  =                    1 / 1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio       ",
           ], &[
             "NAXIS",
             "NAXIS1",
@@ -1630,8 +1631,9 @@ pub const CASES: &[Case] = &[
             "EPOCH",
             "DATE-OBS",
             "RESTFREQ",
+            "VELREF",
           ]),
-          ("FITS-AIPS++", 1, 20, &[
+          ("FITS-AIPS++", 1, 21, &[
             "NAXIS   =                    3                                                  ",
             "NAXIS1  =                   10                                                  ",
             "NAXIS2  =                   10                                                  ",
@@ -1652,6 +1654,7 @@ pub const CASES: &[Case] = &[
             "EPOCH   =               2000.0 / Epoch of reference equinox                     ",
             "DATE-OBS= '2000-01-01T11:58:55.816' / Date of observation                       ",
             "RESTFREQ=         1420405752.0 / [Hz] Rest frequency                            ",
+            "VELREF  =                    1 / 1 LSRK, 2 HEL, 4 LSRD, 5 GEO, +256 radio       ",
           ], &[
             "NAXIS",
             "NAXIS1",
@@ -1677,6 +1680,7 @@ pub const CASES: &[Case] = &[
             "EPOCH",
             "DATE-OBS",
             "RESTFREQ",
+            "VELREF",
           ]),
           ("FITS-CLASS", 1, 26, &[
             "NAXIS   =                    3                                                  ",

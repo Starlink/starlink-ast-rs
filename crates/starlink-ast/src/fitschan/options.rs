@@ -140,7 +140,7 @@ mod tests {
             "#   SipRpl = 1 \t# Replace SIP inverse coefficients?\n",
             "#   FitsTol = 0.10000000000000001 \t# [pixel] Max allowed departure from linearity\n",
             "#   Iwc = 0 \t# Do not include an IWC Frame\n",
-            "#   Warn = \"BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE\" \t# Warnings to be reported\n",
+            "#   Warn = \"BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit\" \t# Warnings to be reported\n",
             " End FitsChan\n",
         );
         let dump = |obj: &AnyObject| {

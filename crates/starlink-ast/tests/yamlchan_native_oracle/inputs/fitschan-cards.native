@@ -14,7 +14,7 @@
 #   SipRpl = 1 	# Replace SIP inverse coefficients?
 #   FitsTol = 0.10000000000000001 	# [pixel] Max allowed departure from linearity
 #   Iwc = 0 	# Do not include an IWC Frame
-#   Warn = "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE" 	# Warnings to be reported
+#   Warn = "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit" 	# Warnings to be reported
     Nm1 = "NAXIS" 	# FITS keyword name
     Ty1 = "integer" 	# FITS keyword data type
     Dt1 = 2 	# FITS keyword value

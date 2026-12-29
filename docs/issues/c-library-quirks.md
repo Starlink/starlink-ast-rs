@@ -140,11 +140,12 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Simplifying an inverted WinMap with a subnormal scale gives a WinMap of NaN and infinity](#simplifying-an-inverted-winmap-with-a-subnormal-scale-gives-a-winmap-of-nan-and-infinity)
 - [SUN/211 shows examples and output that the current library does not produce](#sun211-shows-examples-and-output-that-the-current-library-does-not-produce)
 - [A write keeps one list of replaced cards for every FitsChan in its thread](#a-write-keeps-one-list-of-replaced-cards-for-every-fitschan-in-its-thread)
+- [The Format of a sky axis changes the source position used to write a spectral axis](#the-format-of-a-sky-axis-changes-the-source-position-used-to-write-a-spectral-axis)
+- [`astPolyTran` takes the error of a 2-D fit to be half its true value](#astpolytran-takes-the-error-of-a-2-d-fit-to-be-half-its-true-value)
 - [A Polygon with vertices near 1e308 contains positions outside it](#a-polygon-with-vertices-near-1e308-contains-positions-outside-it)
 - [A Polygon with a vertex at infinity leaves out positions inside it](#a-polygon-with-a-vertex-at-infinity-leaves-out-positions-inside-it)
 - [A dump nested deep enough crashes the reader](#a-dump-nested-deep-enough-crashes-the-reader)
 - [A units string nested deep enough crashes the unit parser](#a-units-string-nested-deep-enough-crashes-the-unit-parser)
-- [The default LONPOLE ignores the native longitude of the fiducial point](#the-default-lonpole-ignores-the-native-longitude-of-the-fiducial-point)
 - [Writing a FITS header takes about eight times as long for each axis WCSAXES adds](#writing-a-fits-header-takes-about-eight-times-as-long-for-each-axis-wcsaxes-adds)
 - [A PolyMap's NiterInverse has no upper limit, so a dump can make its inverse run for hours](#a-polymaps-niterinverse-has-no-upper-limit-so-a-dump-can-make-its-inverse-run-for-hours)
 - [The `badmat` warning is never given, as reading a matrix that cannot be inverted fails first](#the-badmat-warning-is-never-given-as-reading-a-matrix-that-cannot-be-inverted-fails-first)
@@ -415,6 +416,7 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream 7dd65f4e): YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#resolved-upstream-7dd65f4e-yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
 - [RESOLVED (upstream 52c0a373): YamlChan reports a minor version that is too new as one that is too old](#resolved-upstream-52c0a373-yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
 - [RESOLVED (upstream 60cf85f9): YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#resolved-upstream-60cf85f9-yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
+- [RESOLVED (upstream 5d56175d): the default LONPOLE ignored the native longitude of the fiducial point](#resolved-upstream-5d56175d-the-default-lonpole-ignored-the-native-longitude-of-the-fiducial-point)
 
 ---
 
@@ -2310,6 +2312,37 @@ The port keeps the list in each `CardList` (`crates/starlink-ast/src/fitschan/ca
 The fix is to keep the list, and the flag, in the FitsChan.
 
 
+### The Format of a sky axis changes the source position used to write a spectral axis
+
+C location: `fitschan.c` `MakeFitsFrameSet` (fitschan.c:24805), at upstream 591b351c.
+
+To write a FrameSet with celestial and spectral axes, C stores the reference position of the image in the SpecFrame, by formatting the FK5 longitude with the SkyFrame and setting the attribute from the text:
+
+```c
+astSetC( tfs, "RefRA", astFormat( fk5fs, ilon, reflon ) );
+astSetC( tfs, "RefDec", astFormat( fk5fs, ilat, reflat ) );
+```
+
+`fk5fs` is a copy of the caller's SkyFrame, so it has any Format that the caller has set, while `RefRA` is always read as hours or a sexagesimal time.
+A Format that gives degrees, or a decimal value, therefore gives another position, and the keywords that depend on it are wrong.
+For one cube, the source velocity in the new header was 600.392 with no Format, -1696.498 with `Format(1)=dms.3` and 4101.351 with `Format(1)=%.4f`.
+
+The port is not affected: it sets the position from the two angles (`make_fits_frameset` in `crates/starlink-ast/src/fitschan/fset_to_store/mod.rs`).
+A fix in C would do the same with `astSetRefPos`, which takes radians.
+
+### `astPolyTran` takes the error of a 2-D fit to be half its true value
+
+C location: `polymap.c` `FitPoly2D`, at upstream 591b351c, where `docs/issues/2026-12-28-polytran-accuracy-is-half-the-rms.md` records it as open.
+
+The accuracy that `astPolyTran` compares with `acc` and `maxacc` is documented as a geodesic distance.
+For a map with two inputs and two outputs it is exactly half the root mean square distance between the fitted and the true positions, since the sum of the squares of both residuals is divided by twice the number of positions and by the sum of two equal scale factors.
+So a fit up to twice as bad as `maxacc` is accepted, and a lower order than needed may be used.
+A fit of one variable is not affected.
+
+The port mirrors it, in `crates/starlink-ast/src/mappings/helpers/poly_tran.rs`, so that the order chosen and the coefficients are C's.
+A SIP header is not affected in practice, because `sip_inverse` (`crates/starlink-ast/src/fitschan/sip_inverse.rs`) checks the fit at 441 positions as C's `SIPInverse` does.
+If upstream fixes it, the port follows, and captured polynomial fits may change order.
+
 ### A Polygon with vertices near 1e308 contains positions outside it
 
 C location: `polygon.c` `Cache` and `Polywidth`, and frame.c `LineDef`.
@@ -2359,18 +2392,6 @@ Each level also rescans the string, so the work grows with the length times the 
 The port refuses a units string that nests more than `constants::MAX_UNIT_NESTING` (100) deep with `AST__BADUN` "The units string is nested more than 100 deep." (`units::parser::make_tree`), wherever the string is parsed: setting a Unit, converting between units, and the Frames that read their System from their Unit.
 The deepest units string among the tests nests 5 deep; a string nested to the limit is used on a 2 MiB stack in an unoptimized build (`a_unit_nested_to_the_limit_is_used` in `tests/test_nesting_limits.rs`).
 Question for upstream: should `MakeTree` refuse nesting past a fixed depth?
-
-### The default LONPOLE ignores the native longitude of the fiducial point
-
-C location: `fitschan.c` `WcsNatPole`, at upstream c0962e3d, where `docs/issues/2026-12-24-lonpole-default.md` records it as open.
-
-The FITS Standard 4.0, section 8.3, gives the default of LONPOLE as phi_0 if delta_0 >= theta_0 and phi_0 + 180 degrees otherwise, where phi_0 is the native longitude of the fiducial point, zero unless `PVi_1` is set.
-FITS-WCS paper II, section 2.2, gives plain 0 and 180 degrees, and C uses those.
-So for a header with a non-zero `PVi_0`, a non-zero `PVi_1` and no LONPOLE, C's positions are rotated about the reference point from wcslib's, by 2.1 degrees at the corners of an SFL image 20 degrees across with `PV1_1 = 20`; with LONPOLE set to the value C assumes, the two agree to 5e-14 degrees.
-`SkyPole` always writes LONPOLE if `PVi_1` is not zero, since 6d7ba3b5, so a header C writes gives the same positions whichever default its reader takes.
-
-The port mirrors both: `wcs_nat_pole`, which the reader and writer share, and `sky_pole`, both in `crates/starlink-ast/src/fitschan/fset_to_store/sky_pole.rs`.
-The `*_at_20_35` cases of `crates/starlink-ast/tests/test_fitschan_fiducial_oracle.rs` hold C's values, and would change with a fix.
 
 ### Writing a FITS header takes about eight times as long for each axis WCSAXES adds
 
@@ -3674,6 +3695,7 @@ This was confirmed, while the uninstalled function still existed, by instrumenti
 
 **Consequence:** anyone porting or reasoning about `astRate` on a CmpMap must use the whole-map numeric path.
 A port of the chain rule would *diverge* from the oracle: it was measured to shift the FELO/VOPT-F2W spectral CDELT3 produced by `FitsFromStore` by ~1e-7 (the per-component numeric rates multiply to a slightly different residue than differentiating the composition once), which is enough to flip a FITS `CDELT3` comment from "Pixel size" back to the stale input "Channel width (m/s)".
+Since upstream 0b2dbab2 a FitsChan read does not use this estimate for a spectral axis: `ChainRate` in `fitschan.c` multiplies the exact rates of the component Mappings, as `chain_rate` in `crates/starlink-ast/src/fitschan/wcs_spectral.rs` does.
 
 **Rust mirror:** `CmpMap::rate` in `crates/starlink-ast/src/mappings/cmpmap.rs` calls `numeric_rate` on the whole composition, as C does, and has no chain-rule override.
 If upstream installs an exact `Rate`, the port follows it, and the FELO/VOPT-F2W references change with it.
@@ -8140,3 +8162,14 @@ The reader never read that property and always built a ChebyMap, so a Legendre o
 Fixed upstream in Starlink/ast pull request 91: a `polynomial_type` other than `chebyshev` is refused with `AST__BYAML`, and a missing one is taken as `chebyshev`.
 
 **Rust behavior:** the port's `read_poly` mirrored the fault, and now does what the fixed C does; the reader-branch capture `ortho-polynomial-legendre` and `test_yamlchan::ortho_polynomial_basis` hold it.
+
+### RESOLVED (upstream 5d56175d): the default LONPOLE ignored the native longitude of the fiducial point
+
+The FITS Standard 4.0, section 8.3, gives the default of LONPOLE as phi_0 if delta_0 >= theta_0 and phi_0 + 180 degrees otherwise, where phi_0 is the native longitude of the fiducial point, zero unless `PVi_1` is set.
+FITS-WCS paper II, section 2.2, gives plain 0 and 180 degrees, and `WcsNatPole` in `fitschan.c` used those.
+So for a header with a non-zero `PVi_0`, a non-zero `PVi_1` and no LONPOLE, C's positions were rotated about the reference point from wcslib's, by 2.1 degrees at the corners of an SFL image 20 degrees across with `PV1_1 = 20`.
+
+Fixed upstream in Starlink/ast pull request 152, which adds phi_0 to the default.
+
+**Rust behavior:** the port mirrored the old default and now has the new one, in `wcs_nat_pole` (`crates/starlink-ast/src/fitschan/fset_to_store/sky_pole.rs`), which the reader and writer share.
+The `*_at_20_35` cases of `crates/starlink-ast/tests/test_fitschan_fiducial_oracle.rs` hold C's values.

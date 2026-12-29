@@ -106,21 +106,21 @@ type IntSetter = fn(&mut FitsChan, i32);
 
 /// FitsChan's `SetAttrib`.
 pub(crate) fn fitschan_set(fc: &mut FitsChan, setting: &str) -> AstResult<()> {
-    let flags: [(&str, FlagSetter); 7] = [
+    let flags: [(&str, FlagSetter); 6] = [
         ("cdmatrix", FitsChan::set_cd_matrix),
         ("defb1950", FitsChan::set_def_b1950),
         ("ignorebadalt", FitsChan::set_ignore_bad_alt),
         ("carlin", FitsChan::set_car_lin),
-        ("sipreplace", FitsChan::set_sip_replace),
         ("sipok", FitsChan::set_sip_ok),
         ("iwc", FitsChan::set_iwc),
     ];
-    let ints: [(&str, IntSetter); 5] = [
+    let ints: [(&str, IntSetter); 6] = [
         ("fitsdigits", FitsChan::set_fits_digits),
         ("fitsrounding", FitsChan::set_fits_rounding),
         ("tabok", FitsChan::set_tab_ok),
         ("forcetab", FitsChan::set_force_tab),
         ("polytan", FitsChan::set_poly_tan),
+        ("sipreplace", |fc, v| fc.set_sip_replace(v.into())),
     ];
     if let Some(v) = int_value(setting, "card") {
         return fc.set_card(i64::from(v));
@@ -243,7 +243,7 @@ pub(crate) fn fitschan_get(fc: &mut FitsChan, name: &str) -> AstResult<String> {
         "forcetab" => fmt_int(fc.force_tab()),
         "ignorebadalt" => flag(fc.ignore_bad_alt()),
         "carlin" => flag(fc.car_lin()),
-        "sipreplace" => flag(fc.sip_replace()),
+        "sipreplace" => fmt_int(fc.sip_replace() as i32),
         "fitstol" => fmt_double(fc.fits_tol()),
         "polytan" => fmt_int(fc.poly_tan()),
         "sipok" => flag(fc.sip_ok()),

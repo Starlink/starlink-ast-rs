@@ -191,7 +191,7 @@ impl Serializable for FitsChan {
             &mut node,
             "SipRpl",
             fc.test_sip_replace(),
-            NodeValue::Int(i64::from(fc.sip_replace())),
+            NodeValue::Int(fc.sip_replace() as i64),
             "Replace SIP inverse coefficients?",
         );
         put(
@@ -317,7 +317,7 @@ impl Serializable for FitsChan {
             fc.set_car_lin(v != 0);
         }
         if let Some(v) = part.get_int_any_if_set("SipRpl") {
-            fc.set_sip_replace(v != 0);
+            fc.set_sip_replace((v as i32).into());
         }
         if let Some(v) = get_double_if_set(&part, "FitsTol") {
             fc.set_fits_tol(v);

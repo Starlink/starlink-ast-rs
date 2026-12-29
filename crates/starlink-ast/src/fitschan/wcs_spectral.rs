@@ -342,9 +342,8 @@ fn nonlin_spec_wcs(
     let mut x_to_s = s_to_x;
     x_to_s.invert();
 
-    // Rate of change of S with respect to X at X = crv_x. Mirrors
-    // C:23667 — `astRate(map1, &crv_x, 0, 0)` after the invert.
-    let ds = match x_to_s.rate(&[crv_x], 1, 1) {
+    // Rate of change of S with respect to X at X = crv_x.
+    let ds = match chain_rate(x_to_s.as_ref(), crv_x) {
         Ok(r) if r != 0.0 && r.is_finite() => r,
         _ => return Ok((None, warnings)),
     };
@@ -494,6 +493,47 @@ fn grism_spec_wcs(
     Ok(Some(Box::new(ret)))
 }
 
+/// The rate of change of the output of a one-dimensional Mapping with respect
+/// to its input, at the input value `at`, or `BAD_VALUE` if it is undefined.
+/// If the Mapping is made of several Mappings in series, it is the product of
+/// their individual rates.
+///
+/// The rate of a CmpMap is differentiated numerically, but the classes that
+/// describe spectral axes and changes of units provide exact rates. So the
+/// value returned for a Mapping made from them, such as a SpecMap followed by a
+/// change of units, is exact.
+// C: ChainRate (fitschan.c).
+pub(crate) fn chain_rate(map: &dyn Mapping, at: f64) -> AstResult<f64> {
+    // `flatten` gives each Mapping of the series in its forward orientation
+    // and the direction in which it is used.
+    let mut maps = Vec::new();
+    for (mut component, inverted, _) in crate::mappings::simplify::flatten(map, false, true)? {
+        // The rates can only be multiplied if a single value is passed from
+        // each Mapping to the next.
+        if component.nin() != 1 || component.nout() != 1 {
+            return map.rate(&[at], 1, 1);
+        }
+        if inverted {
+            component.invert();
+        }
+        maps.push(component);
+    }
+
+    // Multiply the rates, finding the input value for each Mapping as we go.
+    let mut at = at;
+    let mut result = 1.0;
+    for component in maps {
+        let rate = component.rate(&[at], 1, 1)?;
+        let out = component.transform(&crate::coords::PointSet::from_rows([[at]]), true)?;
+        at = out.point(0)[0];
+        if rate == crate::constants::BAD_VALUE || at == crate::constants::BAD_VALUE {
+            return Ok(crate::constants::BAD_VALUE);
+        }
+        result *= rate;
+    }
+    Ok(result)
+}
+
 /// The rate of change of grism parameter with respect to a spectral system
 /// at the reference point of a grism (C `GrismRate`).
 ///
@@ -507,9 +547,9 @@ fn grism_spec_wcs(
 /// are found separately because the rate of a CmpMap is differentiated
 /// numerically, which for a GrismMap is accurate only to about 1e-9, whereas
 /// the GrismMap provides its own rate analytically (eq. (81) at the reference
-/// wavelength). S may be any spectral system, so the Mapping from S to
-/// wavelength may itself be differentiated numerically; when S is the
-/// wavelength system used by the grism, it is linear.
+/// wavelength). S may be any spectral system, and so the Mapping from S to
+/// wavelength may be a CmpMap that includes a change of units (see
+/// [`chain_rate`]).
 ///
 /// `gmap` is the GrismMap, inverted so that it transforms wavelength into
 /// grism parameter; its reference point is at its GrismWaveR value. `smap`
@@ -518,7 +558,7 @@ fn grism_spec_wcs(
 pub(crate) fn grism_rate(gmap: &GrismMap, smap: &dyn Mapping, sref: f64) -> AstResult<f64> {
     let waver = gmap.grism_wave_r();
     let dgdwave = gmap.rate(&[waver], 1, 1)?;
-    let dwaveds = smap.rate(&[sref], 1, 1)?;
+    let dwaveds = chain_rate(smap, sref)?;
     if dgdwave != crate::constants::BAD_VALUE && dwaveds != crate::constants::BAD_VALUE {
         Ok(dgdwave * dwaveds)
     } else {

@@ -291,7 +291,7 @@ fn run(fc: &mut FitsChan, op: &str, out: &mut String, h: &mut Harness) {
         }),
         "AI" => {
             let (v, set) = match arg(1) {
-                "SipReplace" => (i32::from(fc.sip_replace()), fc.test_sip_replace()),
+                "SipReplace" => (fc.sip_replace() as i32, fc.test_sip_replace()),
                 "CarLin" => (i32::from(fc.car_lin()), fc.test_car_lin()),
                 "FitsRounding" => (fc.fits_rounding(), fc.test_fits_rounding()),
                 "FitsDigits" => (fc.fits_digits(), fc.test_fits_digits()),
@@ -315,7 +315,7 @@ fn run(fc: &mut FitsChan, op: &str, out: &mut String, h: &mut Harness) {
         "ASI" => {
             let v: i32 = arg(2).parse().unwrap();
             match arg(1) {
-                "SipReplace" => fc.set_sip_replace(v != 0),
+                "SipReplace" => fc.set_sip_replace(v.into()),
                 "CarLin" => fc.set_car_lin(v != 0),
                 "FitsRounding" => fc.set_fits_rounding(v),
                 "FitsDigits" => fc.set_fits_digits(v),

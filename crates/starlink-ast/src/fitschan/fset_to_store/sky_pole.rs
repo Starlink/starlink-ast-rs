@@ -28,16 +28,16 @@ use crate::fitschan::fits_store::FitsStore;
 use crate::mappings::{Mapping, WcsMap};
 use crate::wcslib::WcsProjection;
 
-use super::fiducial::get_fiducial_nsc;
+use super::fiducial::{
+    NativePole, TOL2, fiducial_at_native_pole, fiducial_at_pole, get_fiducial_nsc,
+};
 use crate::fitschan::warning::{Warning, Warnings};
-use crate::mappings::helpers::ast_equal;
 
 const DR2D: f64 = 180.0 / std::f64::consts::PI;
 const DD2R: f64 = std::f64::consts::PI / 180.0;
 const DPI: f64 = std::f64::consts::PI;
 const DPIBY2: f64 = std::f64::consts::FRAC_PI_2;
-const TOL1: f64 = 1.0e-13;
-const TOL2: f64 = 1.0e-10;
+const TOL1: f64 = 10.0 * f64::EPSILON;
 
 /// Write LONPOLE / LATPOLE (and the PV-3 / PV-4 copies on the
 /// longitude axis for non-TPN projections) into `store`. Mirrors
@@ -84,7 +84,7 @@ pub(crate) fn sky_pole(
     let mut latpole_rad: Option<f64> = None;
 
     let (phi0, theta0) = get_fiducial_nsc(wcsmap);
-    if wcsmap.is_zenithal() && ast_equal(crate::math::sin(theta0), 1.0) {
+    if wcsmap.is_zenithal() && fiducial_at_native_pole(theta0) == Some(NativePole::North) {
         // Read the explicit PV-3 / PV-4 values if they are set. WcsMap PV
         // parameters are stored in FITS-WCS degrees, so convert to radians
         // for this function's internal (radian) contract before the final
@@ -131,19 +131,19 @@ pub(crate) fn sky_pole(
         let alpha0 = store.crval.get(fits_ilon).copied().flatten().unwrap_or(0.0) * DD2R;
         let delta0 = store.crval.get(fits_ilat).copied().flatten().unwrap_or(0.0) * DD2R;
 
-        // The default LONPOLE is zero if the celestial latitude at the
-        // fiducial point is no less than the native latitude there, and 180
-        // degrees otherwise.
-        let default_lonpole = if delta0 >= theta0 { 0.0 } else { DPI };
+        // The default LONPOLE is the native longitude of the fiducial point if
+        // the celestial latitude there is no less than the native latitude, and
+        // differs from it by 180 degrees otherwise.
+        let default_lonpole = phi0 + if delta0 >= theta0 { 0.0 } else { DPI };
 
         // If the celestial pole is at a native pole its native longitude found
         // above is arbitrary, and LONPOLE has no effect unless the fiducial
-        // point is also at a native pole (see below). So use the default,
-        // relative to the native longitude of the fiducial point. A value 90
-        // degrees from that longitude must be avoided, since LATPOLE may then be
-        // needed. The test for a pole is the one that a SphMap uses.
+        // point is also at a native pole (see below). So use the default. A
+        // value 90 degrees from the native longitude of the fiducial point must
+        // be avoided, since LATPOLE may then be needed. The test for a pole is
+        // the one that a SphMap uses.
         if crate::math::cos(actual_native_lat).abs() < 1000.0 * f64::EPSILON {
-            phip_in = phi0 + default_lonpole;
+            phip_in = default_lonpole;
         }
 
         // C passes a LATPOLE of 999.0 and no FitsChan (fitschan.c `SkyPole`).
@@ -172,7 +172,7 @@ pub(crate) fn sky_pole(
         // so seen from the fiducial point the two are in the same direction if
         // the fiducial point is south of the equator, and in opposite directions
         // if it is north of it.
-        if ast_equal(crate::math::sin(theta0).abs(), 1.0) && delta0.abs() > 0.5 * DPIBY2 {
+        if fiducial_at_native_pole(theta0).is_some() && delta0.abs() > 0.5 * DPIBY2 {
             let mut equator = vec![0.0_f64; nax2];
             equator[ilon] = alpha0;
             let native = map3.transform(&PointSet::from_rows([equator]), false)?;
@@ -180,21 +180,27 @@ pub(crate) fn sky_pole(
             if delta0 > 0.0 {
                 phip_in += DPI;
             }
+            // `wcs_nat_pole` uses a longitude for the native north pole that
+            // differs by 180 degrees in this case.
+            if fiducial_at_pole(theta0, delta0) {
+                phip_in += DPI;
+            }
         }
         let lp = crate::pal::dranrm(phip_in);
 
         // A LONPOLE equal to the default is not stored. A rounding error may
         // give a value just below 360 degrees where the default is zero, so
-        // compare them as angles. The FITS Standard adds the native longitude
-        // of the fiducial point to the default used above but FITS-WCS paper II
-        // does not, so a value is always stored if that longitude is not zero.
+        // compare them as angles. The FITS Standard includes the native
+        // longitude of the fiducial point in the default, but FITS-WCS paper II
+        // does not, and some software follows that. So a value is always stored
+        // if that longitude is not zero.
         let zero_angle = super::celestial_axes::zero_angle;
         lonpole_rad = if !zero_angle(crate::pal::drange(lp - default_lonpole)) {
             Some(lp)
         } else if zero_angle(phi0) {
             None
         } else {
-            Some(default_lonpole)
+            Some(crate::pal::dranrm(default_lonpole))
         };
     }
 
@@ -270,11 +276,14 @@ fn nat_pole(
     let g8 = |v: f64| crate::frames::axis_format::sprintf_double("%.8g", v);
 
     // A default LONPOLE makes celestial latitude increase with native
-    // latitude at the fiducial point.
+    // latitude at the fiducial point. The FITS Standard (version 4.0, section
+    // 8.3) adds the native longitude of the fiducial point to the values of 0
+    // and 180 degrees given by FITS-WCS paper II, which does not consider the
+    // case in which it is not zero.
     let phip = match phip {
         Some(p) => p,
         None => {
-            let p = if delta0 >= theta0 { 0.0 } else { DPI };
+            let p = crate::pal::drange(phi0 + if delta0 >= theta0 { 0.0 } else { DPI });
             warnings.push(Warning::new(
                 "nolonpole",
                 format!(
@@ -287,16 +296,24 @@ fn nat_pole(
         }
     };
 
-    let sin_theta0 = crate::math::sin(theta0);
-    // A fiducial point at the native north pole is the pole; one at the
-    // native south pole is diametrically opposite it.
-    if ast_equal(sin_theta0, 1.0) {
-        return (phip, Some((alpha0, delta0)));
-    }
-    if ast_equal(sin_theta0, -1.0) {
-        return (phip, Some((alpha0 + DPI, -delta0)));
+    // A fiducial point at the native north pole is the pole; one at the native
+    // south pole is diametrically opposite it. But if the latter is a celestial
+    // pole, the native north pole has the longitude of the fiducial point.
+    match fiducial_at_native_pole(theta0) {
+        Some(NativePole::North) => return (phip, Some((alpha0, delta0))),
+        Some(NativePole::South) if fiducial_at_pole(theta0, delta0) => {
+            return (phip, Some((alpha0, -delta0)));
+        }
+        Some(NativePole::South) => return (phip, Some((alpha0 + DPI, -delta0))),
+        None => {}
     }
 
+    // The equations in the paper use sines and cosines of angles that may be
+    // close to 90 degrees, or their inverses, which would lose half the
+    // available precision if the fiducial point is close to a native pole, or
+    // the native pole to a celestial pole. The forms used here are equivalent,
+    // but do not lose any.
+    let sin_theta0 = crate::math::sin(theta0);
     let cos_theta0 = crate::math::cos(theta0);
     let cos_delta0 = crate::math::cos(delta0);
     let cos_phip = crate::math::cos(phip - phi0);
@@ -323,13 +340,15 @@ fn nat_pole(
         if t3.abs() > 1.0 + TOL1 {
             return (phip, None);
         }
-        let t4 = if t3 < -1.0 {
-            DPI
-        } else if t3 > 1.0 {
-            0.0
-        } else {
-            crate::math::acos(t3)
-        };
+        // The angle is the inverse cosine of t3. The square of its sine,
+        // multiplied by t2, is the difference between the squares of the two
+        // cosines below.
+        let t3 = (cos_theta0 * sin_phip).abs();
+        let t3 = (cos_delta0.abs() - t3) * (cos_delta0.abs() + t3);
+        let t4 = crate::math::atan2(
+            if t3 > 0.0 { crate::math::sqrt(t3) } else { 0.0 },
+            sin_delta0,
+        );
         let deltap_1 = crate::pal::drange(t1 + t4);
         let deltap_2 = crate::pal::drange(t1 - t4);
         // Of the two solutions within +/- PI/2, use the one closer to
@@ -375,19 +394,9 @@ fn nat_pole(
     let alphap = if cos_delta0.abs() > TOL2 {
         let cos_deltap = crate::math::cos(deltap);
         let sin_deltap = crate::math::sin(deltap);
-        if cos_deltap.abs() > TOL2 {
-            let t1 = sin_phip * cos_theta0 / cos_delta0;
-            let t2 = (sin_theta0 - sin_deltap * sin_delta0) / (cos_delta0 * cos_deltap);
-            if t1.abs() > TOL2 || t2.abs() > TOL2 {
-                alpha0 - crate::math::atan2(t1, t2)
-            } else {
-                alpha0
-            }
-        } else if sin_deltap > 0.0 {
-            alpha0 + (phip - phi0) - DPI
-        } else {
-            alpha0 - (phip - phi0)
-        }
+        let t1 = cos_theta0 * sin_phip;
+        let t2 = sin_theta0 * cos_deltap - cos_theta0 * sin_deltap * cos_phip;
+        alpha0 - crate::math::atan2(t1, t2)
     } else {
         alpha0
     };

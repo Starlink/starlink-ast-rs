@@ -17,6 +17,7 @@
 //! - [`write_to_cards`]: write a FitsStore as FITS-PC keywords into a CardList
 
 use super::card_list::CardList;
+use super::celestial_units::degree_units;
 use super::fits_store::FitsStore;
 use crate::error::{AstError, AstResult, ErrorCode};
 
@@ -153,6 +154,7 @@ pub(crate) fn write_pc(
     use super::card_list::NewScope;
     use super::fits_store::equal_ang;
     use super::wcs_celestial::wcs_prj_type;
+    use super::wcs_keywords::key_for;
     use crate::constants::BAD_VALUE;
     use crate::mappings::helpers::ast_equal;
     use crate::wcslib::WcsProjection as P;
@@ -313,6 +315,13 @@ pub(crate) fn write_pc(
                         cval,
                         &format!("Units for axis {}", i + 1),
                     );
+                } else {
+                    // A celestial axis of an alternate description may have its
+                    // units in either of the names, both of which are read.
+                    degree_units(cards, store, i, &key_for("CUNIT", Some(i + 1), s));
+                    if !primary {
+                        degree_units(cards, store, i, &key("CUNIT", "NIT", i + 1));
+                    }
                 }
             }
             if let Some(sys) = store.radesys.as_deref() {

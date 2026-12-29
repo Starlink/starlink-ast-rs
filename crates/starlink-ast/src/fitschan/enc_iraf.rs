@@ -14,6 +14,7 @@
 //! - [`write_to_cards`]: write a FitsStore as IRAF-style keywords into a CardList
 
 use super::card_list::CardList;
+use super::celestial_units::degree_units;
 use super::fits_store::FitsStore;
 use crate::error::{AstError, AstResult, ErrorCode};
 
@@ -262,6 +263,8 @@ pub(crate) fn write_to_cards(
         if let Some(ref val) = store.cunit[i] {
             let key = key_for("CUNIT", Some(i + 1), s);
             cards.set_string(&key, val, &format!("Units for axis {}", i + 1));
+        } else {
+            degree_units(cards, store, i, &key_for("CUNIT", Some(i + 1), s));
         }
     }
 

@@ -81,7 +81,7 @@ pub use channel::{
     Channel, ChannelConfig, MocChan, MocFormat, NativeChannel, Sink, Source, StcsChan, XmlChan,
     XmlFormat, YamlChan, YamlEncoding,
 };
-pub use fitschan::{AltAxes, Encoding, FitsChan};
+pub use fitschan::{AltAxes, Encoding, FitsChan, SipReplace};
 pub use fitstable::{ColumnData, ColumnNull, FitsTable};
 pub use keymap::{AstType, KeyMap, SortBy};
 pub use serial::{AnyObject, from_native_string, from_native_string_with};

@@ -10,12 +10,7 @@
 //! coefficient becomes `c * Π scales[j]^pj`.
 //!
 //! Inverse coefficients (when an explicit inverse is present) get
-//! divided by `scales[out_axis - 1]`. Note: in the SIP usage path the
-//! supplied PolyMap always uses `iter_inverse=1`, so the
-//! inverse-coefficients branch is never exercised. The C reference
-//! uses a stale pointer in this branch (logged in
-//! `docs/issues/c-library-quirks.md`); the Rust port indexes
-//! `scales` correctly per the apparent intent.
+//! divided by `scales[out_axis - 1]`.
 
 use crate::error::AstResult;
 use crate::mappings::{Mapping, PolyMap, PolyTerm};
@@ -25,7 +20,6 @@ use crate::mappings::{Mapping, PolyMap, PolyTerm};
 /// Returns `None` if any scale is zero (mirrors the C check at the
 /// top of `ScalePolyInputs`). Returns an error if the rebuilt PolyMap
 /// fails validation.
-#[allow(dead_code)] // Wired up in Group 6 (sip_int_world).
 pub fn scale_poly_inputs(polymap: &PolyMap, scales: &[f64]) -> AstResult<Option<PolyMap>> {
     let nin = polymap.nin();
     let nout = polymap.nout();
@@ -57,9 +51,7 @@ pub fn scale_poly_inputs(polymap: &PolyMap, scales: &[f64]) -> AstResult<Option<
 
     // Inverse terms (if any): each coefficient gets divided by
     // scales[out_axis - 1] of the inverse, which is the original
-    // forward input. (Mirrors C lines 27013-27028 with the apparent
-    // intent — the C source itself uses a stale pointer in this
-    // branch, so the on-paper algorithm is followed in Rust.)
+    // forward input.
     let scaled_inverse: Option<Vec<PolyTerm>> = polymap.inverse_terms().map(|terms| {
         terms
             .iter()

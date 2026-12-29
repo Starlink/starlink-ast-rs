@@ -6,8 +6,11 @@
 //! Port of relevant tests from `reference/starlink-ast/ast_tester/testspecmap.c`.
 
 use crate::common::native_dump;
+use starlink_ast::AnyObject;
+use starlink_ast::channel::Channel;
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
+use starlink_ast::fitschan::FitsChan;
 use starlink_ast::mappings::{Mapping, SpecCvtType, SpecMap};
 
 const C_LIGHT: f64 = 2.99792458e8;
@@ -843,5 +846,47 @@ fn rate_of_a_three_dimensional_specmap() {
             let rate = map.rate(&at, 1, 2).unwrap();
             assert!(rate != BAD_VALUE && rate != 0.0, "{rate:e}");
         }
+    }
+}
+
+/// A FITS spectral axis that is not linear has the right scale, since the rate
+/// of change of a SpecMap is exact. The axis is linear in the last letter of its
+/// `CTYPE` value, and its rate of change at the reference point is `CDELT`. At
+/// zero velocity the rate of change of any type of velocity with any other is
+/// one.
+#[test]
+fn nonlinear_spectral_axes_have_the_right_scale() {
+    let v = -511.5e3;
+    let vrad = C_LIGHT * (1.0 - ((C_LIGHT - v) / (C_LIGHT + v)).sqrt());
+    // The frequency, as a fraction of the rest frequency.
+    let f = 1.0 + 511.5e6 / C_LIGHT;
+    let vopt = C_LIGHT * (1.0 / f - 1.0);
+    for (ctype, cunit, cdelt, want, tol) in [
+        ("VRAD-V2F", "m/s", 1.0e3, vrad, 1.0e-6),
+        ("VRAD-V2F", "km/s", 1.0, vrad / 1.0e3, 1.0e-9),
+        ("VOPT-F2W", "m/s", 1.0e6, vopt, 1.0e-3),
+        ("VOPT-F2W", "km/s", 1.0e3, vopt / 1.0e3, 1.0e-6),
+    ] {
+        let mut fc = FitsChan::from_header(&format!(
+            "NAXIS   = 1\n\
+             NAXIS1  = 1024\n\
+             CTYPE1  = '{ctype}'\n\
+             CUNIT1  = '{cunit}'\n\
+             CRVAL1  = 0.0\n\
+             CRPIX1  = 512.5\n\
+             CDELT1  = {cdelt:?}\n\
+             RESTFRQ = 1.4204E9\n\
+             SPECSYS = 'LSRK'"
+        ))
+        .unwrap();
+        let Some(AnyObject::FrameSet(fs)) = fc.read().unwrap() else {
+            panic!("{ctype} in {cunit}: the header was not read");
+        };
+        let out = fs.transform(&PointSet::from_rows([[1.0]]), true).unwrap();
+        let found = out.point(0)[0];
+        assert!(
+            (found - want).abs() <= tol,
+            "{ctype} in {cunit} is {found:e}, not {want:e}"
+        );
     }
 }

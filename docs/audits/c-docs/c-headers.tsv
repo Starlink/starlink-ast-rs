@@ -69,13 +69,13 @@ function	astTestFits	astTestFits	fitschan.c	7e8051db7a9df283
 function	astWriteFits	astWriteFits	fitschan.c	e5a84d798c485286
 attribute	FitsTol	FitsTol	fitschan.c	faf4354f148adf78
 attribute	Card	Card	fitschan.c	92e9cdaceac47c5e
-attribute	Encoding	Encoding	fitschan.c	1344c6810e80f9e4
+attribute	Encoding	Encoding	fitschan.c	8daf694f79f23fd6
 attribute	DefB1950	DefB1950	fitschan.c	cd6b0f305b57507d
 attribute	TabOK	TabOK	fitschan.c	4dcfbba52bb84680
 attribute	ForceTab	ForceTab	fitschan.c	b528b8d834c82ea3
 attribute	IgnoreBadAlt	IgnoreBadAlt	fitschan.c	af1053d6da0ccf1b
 attribute	CarLin	CarLin	fitschan.c	6fe02c8a06cee554
-attribute	SipReplace	SipReplace	fitschan.c	13cd4d57348c94fd
+attribute	SipReplace	SipReplace	fitschan.c	e257a7032ec6c499
 attribute	PolyTan	PolyTan	fitschan.c	47fa6909b7f217d5
 attribute	SipOK	SipOK	fitschan.c	c16260b5ab9930b9
 attribute	Iwc	Iwc	fitschan.c	199bccf3fa15afbc
@@ -90,8 +90,8 @@ attribute	CardName	CardName	fitschan.c	180403ee8cbb54eb
 attribute	CardType	CardType	fitschan.c	bc0df80a8c15cb44
 attribute	Ncard	Ncard	fitschan.c	b34d865fb589b10e
 attribute	Nkey	Nkey	fitschan.c	312fb6927141943c
-attribute	Warnings	Warnings	fitschan.c	1bc1359e4ae562c1
-attribute	AllWarnings	AllWarnings	fitschan.c	572dab687fc56798
+attribute	Warnings	Warnings	fitschan.c	29a693f17249e9c8
+attribute	AllWarnings	AllWarnings	fitschan.c	d712e8e47357a3b0
 function	astFitsChan	astFitsChan	fitschan.c	3035491096276ee5
 class	FitsTable	FitsTable	fitstable.c	e3fe8311aeda6e74
 function	astColumnNull	astColumnNull	fitstable.c	e67cd08c8687da3f

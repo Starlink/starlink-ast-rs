@@ -98,7 +98,7 @@ The table below describes the use made by AST of each keyword whose meaning is d
 | Keyword | Read | Write |
 |---|---|---|
 | CTYPE*ia* | All coordinate systems and projection types listed in paper II are supported (note, "CUBEFACE" axes are treated as unknown linear axes). In addition, "-HPX" (HEALPix) and "-XPH" (polar HEALPix) are supported. | Determined by the System attribute of the SkyFrame and the projection of the WcsMap within the FrameSet. |
-| CUNIT*ia* | Ignored (assumed to be 'degrees'). | Not written. |
+| CUNIT*ia* | Used to convert the CRVAL and CDELT values of celestial axes to degrees, unless the axis uses the "-TAB" algorithm. Assumed to be 'degrees' if absent, or, with a "BadUnit" warning, if not a unit of angle. | Not written for celestial axes, whose values are always in degrees, except that a card already present is changed to "deg". |
 | PV*i_ma* | Used to create the pixel to WCS Mapping (values are stored as attributes of a WcsMap within this Mapping). | Values are obtained from the WcsMap in the pixel to WCS Mapping. |
 | LONPOLE*a* | Used to create the pixel to WCS Mapping. Also stored as a PV*i_m* attribute for the longitude axis of the WcsMap. | Only written if not equal to the default value defined in paper II (see "Choice of LONPOLE/LATPOLE" below). |
 | LATPOLE*a* | Used to create the pixel to WCS Mapping. Also stored as a PV attribute for the longitude axis of the WcsMap. | Only written if not equal to the default value defined in paper II (see "Choice of LONPOLE/LATPOLE" below). |
@@ -140,8 +140,15 @@ If the user has defined a fiducial point with a native longitude other than zero
 ### User Defined Fiducial Points
 
 When reading a FrameSet from a FitsChan, projection parameters PV*i*_0, PV*i*_1 and PV*i*_2 (for longitude axis "*i*") are used to indicate a user-defined fiducial point as described in section 2.5 of paper II.
-This results in a shift of IWC origin being applied *before* the WcsMap which converts IWC into native spherical coordinates.
+PV*i*_1 and PV*i*_2 are the native longitude and latitude of the point that has the celestial coordinates given by the CRVAL*i* keywords, whether or not PV*i*_0 is present.
+A non-zero value for PV*i*_0 puts this point at the pixel given by the CRPIX*j* keywords, which results in a shift of IWC origin being applied *before* the WcsMap which converts IWC into native spherical coordinates.
 The values of these projection parameters, if supplied, are stored as the corresponding PV*i_m* attributes of the WcsMap.
+If LONPOLE is not present, its default value includes PV*i*_1, as described in version 4.0 of the FITS Standard.
+
+There is one exception.
+If the reference point of the projection is the native north pole (as it is in all azimuthal projections), PV*i*_0 is zero or not present, and PV*i*_2 is zero, then PV*i*_1 and PV*i*_2 are ignored and a "BadPV" warning is issued (see [`all_warning_conditions`](crate::FitsChan::all_warning_conditions)).
+Taken literally, they would put the image 90 degrees away from the position given by CRVAL*i*.
+Such values are found in headers in which all projection parameters have been set to zero, or in which they have another meaning.
 
 When writing a FrameSet to a FitsChan, the PV attributes of the WcsMap determine the native coordinates of the fiducial point (the fixed defaults for each projection described in paper II are used if the PV attributes of the WcsMap have not been assigned a value).
 The corresponding celestial coordinates are used as the CRVAL*i* keywords and the corresponding pixel coordinates as the CRPIX*j* keywords.
@@ -235,6 +242,8 @@ When reading a FrameSet from a FitsChan which includes the "-SIP" distortion cod
 If the "-SIP" distortion code is attached to other axes, it will be ignored.
 The distortion itself is represented by a PolyMap within the resulting FrameSet.
 
-If a FrameSet which includes such a PolyMap is written out to a FitsChan, SIP keywords are written if the SipOK attribute of the FitsChan ([`sip_ok`](crate::FitsChan::sip_ok)) is `true` (the default) and the Mapping can be arranged as the SIP scheme needs.
-Otherwise, the write operation will fail unless the distortion is insignificant (*i.e.* is so small that the tests for linearity built into AST are passed).
+A FrameSet that includes such a distortion can be written out to a FitsChan using the FITS-WCS encoding, whether it was read from a FitsChan or created in some other way.
+If the SipOK attribute of the FitsChan ([`sip_ok`](crate::FitsChan::sip_ok)) is `true` (the default), the "-SIP" code is appended to the CTYPE*i* keyword values and the header includes the coefficients of the polynomial.
+This requires that the Mapping from pixel to sky coordinates can be re-arranged to meet the requirements of the "-SIP" system, as described in the documentation of `sip_ok`.
+If it cannot, or if SipOK is `false` or another foreign encoding is used, the write operation will in general fail unless the distortion is insignificant (*i.e.* is so small that the Mapping passes the test for linearity that is controlled by the FitsTol attribute, [`fits_tol`](crate::FitsChan::fits_tol)).
 In this case, no distortion code will be appended to the resulting CTYPE*i* keyword values.

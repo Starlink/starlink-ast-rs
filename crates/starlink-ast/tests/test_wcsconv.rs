@@ -132,6 +132,12 @@ const ISSIMP_PLACEMENT_LICENSED: &[(&str, usize, usize)] = &[
     // measured against the pinned C, so the residue cannot grow unnoticed.
     ("vopt-f2w_native", 4, 5),
     ("wave-f2w_native", 4, 5),
+    // C's fifth card is on the MatrixMap and SphMap of the sky axes. CmpMap's
+    // merge simplifies them while it tries the sky and velocity Mappings in
+    // another order, keeps the original order, and leaves the record on the
+    // components both orders share (`docs/issues/c-library-quirks.md`, "An
+    // `IsSimp` card can record a merge probe C threw away").
+    ("aips-felo_native", 4, 5),
 ];
 
 fn parse_manifest() -> Vec<TestCase> {
@@ -245,7 +251,7 @@ fn load_input(case: &TestCase) -> Result<(AnyObject, Option<FitsChan>), String> 
         for (key, val) in &case.attrs {
             let on = val == "1" || val.eq_ignore_ascii_case("true");
             match key.as_str() {
-                "sipreplace" => fc.set_sip_replace(on),
+                "sipreplace" => fc.set_sip_replace(val.parse::<i32>().unwrap().into()),
                 "carlin" => fc.set_car_lin(on),
                 _ => {}
             }
