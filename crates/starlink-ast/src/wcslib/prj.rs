@@ -156,21 +156,17 @@
 //! TPN's forward projection opts in its front end, the gnomonic projection
 //! to (xi, eta); the Newton iteration that inverts the polynomial runs per
 //! element on the result, with one step fewer than the per-value entry, and
-//! an element that has not converged by then, or whose result has a
-//! coordinate so near zero that rounding decides the iteration's
-//! convergence test, is redone with [`Libm`]. On
-//! Apple silicon, with the parameters of a DSS plate, on a 1000 by 1000 grid
-//! of the plate it ran at 168 ns per point against 208 for its [`Libm`]
-//! loop, and at 164 against 213 on random points on the plate; the
-//! iteration takes most of that time. At one point it took 249 ns against
-//! 205, the set-up of the slice's loops and the bound on the polynomials'
-//! rounding outweighing the faster trigonometry, which is lost within the
-//! 1.7 microseconds of a one-point transform through the plate's FrameSet.
+//! an element for which rounding could decide where the iteration starts,
+//! where it goes or whether it has converged is redone with [`Libm`]. On
+//! Apple silicon, on a 1000 by 1000 grid of the image it ran at 80 ns per
+//! point against 112 for its [`Libm`] loop with the parameters of a DSS
+//! plate, and at 100 against 129 with those of a chip far from the reference
+//! point; the iteration takes most of that time. At one point the set-up of
+//! the slice's loops and the bound on the polynomials' rounding outweigh the
+//! faster trigonometry, by a time that is lost within the 1.6 microseconds
+//! of a one-point transform through the plate's FrameSet.
 //! A point whose iteration does not converge runs it twice, since only
-//! [`Libm`]'s iteration can say it is bad: on the TNX FrameSet of the
-//! benchmarks, whose inverse has one such point in 24, the inverse at a
-//! million points ran at 995 ns per point against 915, while on its good
-//! points alone it ran at 724 against 776.
+//! [`Libm`]'s iteration can say it is bad.
 //! TPN's reverse projection does not: it is the polynomial then TAN's two
 //! arctangents, and at one point it ran at 135 ns against 54 for its
 //! [`Libm`] loop on the plate grid and at 141 against 89 on random points,
@@ -2393,8 +2389,15 @@ mod tests {
     }
 
     use crate::wcslib::tpn::{
-        NEWTON_MAX_ITERATIONS, NEWTON_RELATIVE_TOLERANCE, tpn_fwd_solve, tpn_fwd_step_noise,
+        NEWTON_MAX_ITERATIONS, Solved, newton_threshold, tpn_fwd_solve, tpn_fwd_start,
+        tpn_fwd_step_noise,
     };
+
+    /// The per-value entry's Newton iteration, with its own limit on the
+    /// number of steps.
+    fn tpn_solve(p: &Prj, xi: f64, eta: f64, max_iterations: usize) -> Solved {
+        tpn_fwd_solve::<false>(&p.prm, xi, eta, max_iterations).unwrap()
+    }
 
     /// The TPN projection of the DSS plate solution in
     /// `tests/fixtures/wcsconv/inputs/dss.ast`: its `PV1_m`, of the
@@ -2425,6 +2428,12 @@ mod tests {
             (9, 6.8491061989569442e-10),
             (10, 7.3325859634708332e-13),
         ];
+        tpn_prj(&pv1, &pv2, tpn_tan)
+    }
+
+    /// The TPN projection with the `PV1_m` in `pv1`, of the longitude axis,
+    /// and the `PV2_m` in `pv2`, of the latitude axis.
+    fn tpn_prj(pv1: &[(usize, f64)], pv2: &[(usize, f64)], tpn_tan: bool) -> Prj {
         let axis = |pv: &[(usize, f64)]| {
             let mut out = vec![None; 22];
             for &(m, v) in pv {
@@ -2435,7 +2444,51 @@ mod tests {
             }
             out
         };
-        Prj::new(WcsProjection::Tpn, &[axis(&pv2), axis(&pv1)], tpn_tan).unwrap()
+        Prj::new(WcsProjection::Tpn, &[axis(pv2), axis(pv1)], tpn_tan).unwrap()
+    }
+
+    /// The TPN projections the slice is tested with, each including the TAN
+    /// projection: [`dss_prj`]'s, and those of `ast_tester/testwcsmap.c`, a
+    /// chip far from the reference point, whose iteration starts from the
+    /// uncorrected position, one with large cross terms, whose iteration
+    /// must not, and one with the scale of a photographic plate.
+    #[allow(clippy::excessive_precision)] // the values, as written there
+    fn tpn_prjs() -> [(&'static str, Prj); 4] {
+        let chip1 = [
+            (0, -0.295878504077707),
+            (1, 0.866011183676709),
+            (2, 2.26750342356808),
+            (4, 0.219348000270931),
+            (5, 0.580325418698329),
+            (6, -6.12064826098557),
+            (7, -0.400748913633612),
+            (8, 0.199777012808791),
+            (9, -0.91899841611033),
+            (10, 5.39787916372972),
+        ];
+        let chip2 = [
+            (0, 0.248275105477227),
+            (1, -0.966265659677964),
+            (2, -0.0419135875361023),
+            (4, 5.40170768186432),
+            (5, -0.00614867079910255),
+            (6, 0.161238624870791),
+            (7, -4.83609948306927),
+            (8, 0.305525497073842),
+            (9, -0.458337350267591),
+            (10, 0.013775093888852),
+        ];
+        let cross = |c| [(1, 1.0), (2, c), (10, 0.3)];
+        let plate = |c0, c2| [(0, c0), (1, 0.0187), (2, c2), (7, 1e-8)];
+        [
+            ("dss", dss_prj(true)),
+            ("chip", tpn_prj(&chip1, &chip2, true)),
+            ("cross", tpn_prj(&cross(3.0), &cross(-3.0), true)),
+            (
+                "plate",
+                tpn_prj(&plate(0.05, 1e-5), &plate(-0.02, -2e-5), true),
+            ),
+        ]
     }
 
     /// Native (phi, theta) for TPN forward: random angles within ±720
@@ -2444,7 +2497,7 @@ mod tests {
     /// above the equator at logarithmic intervals, where the Newton
     /// iteration takes up to 49 steps; and every pairing of the specials
     /// and the multiples of 45 degrees.
-    fn tpn_fwd_inputs(p: &Prj) -> Vec<(f64, f64)> {
+    fn tpn_fwd_inputs() -> Vec<(f64, f64)> {
         let d = degrees(100_000);
         let mut out: Vec<(f64, f64)> = d.iter().copied().zip(d.iter().rev().copied()).collect();
         let e = degrees(100_000);
@@ -2455,7 +2508,6 @@ mod tests {
                 .take(20_000)
                 .map(|(&u, &v)| (u, 90.0 * crate::math::powf(10.0, -12.0 * v.abs() / 720.0))),
         );
-        out.extend(tpn_axis_images(p, &d[..20_000]));
         let mut edges = specials();
         edges.extend((-8..=8).map(|k| 45.0 * f64::from(k)));
         for &u in &edges {
@@ -2468,8 +2520,7 @@ mod tests {
 
     /// The native (phi, theta) of the points (0, c) and (c, 0) of the
     /// projection plane, for each `c`: points whose forward projection has a
-    /// coordinate at zero, below the rounding floor of the Newton
-    /// iteration's convergence test.
+    /// coordinate at zero, which is only ever found to be some rounding error.
     fn tpn_axis_images(p: &Prj, coords: &[f64]) -> Vec<(f64, f64)> {
         let mut out = Vec::new();
         for &c in coords {
@@ -2484,7 +2535,7 @@ mod tests {
 
     /// The largest ratio, over the outputs of TPN's forward slice that
     /// differ from the per-value entry's, of the difference to its bound,
-    /// `NEWTON_RELATIVE_TOLERANCE^2 |x| + 2 nu`, where nu is
+    /// `newton_threshold(x)^2 + 2 nu`, where nu is
     /// `tpn_fwd_step_noise` at the per-value entry's last step.
     /// The slice runs the same Newton iteration as the per-value entry on a
     /// front end within a few ULP of it, and accepts a point only where both
@@ -2494,7 +2545,7 @@ mod tests {
     /// nu, since Newton's method cancels an earlier difference to first
     /// order. Where a convergence test at its threshold passes on one path
     /// and fails on the other, the path that goes on takes one more step,
-    /// of order `NEWTON_RELATIVE_TOLERANCE^2 |x|` by quadratic convergence,
+    /// of order `newton_threshold(x)^2` by quadratic convergence,
     /// with its own rounding, at most nu.
     fn tpn_drift_over_bound(p: &Prj, pairs: &[(f64, f64)]) -> f64 {
         let got = through_slice(p, pairs, true);
@@ -2506,30 +2557,35 @@ mod tests {
     }
 
     /// [`tpn_drift_over_bound`] for one point (`u`, `v`) given (`x`, `y`)
-    /// for it; 0 where either output is bit for bit the per-value entry's,
-    /// or where the per-value entry says the point is bad.
+    /// for it, which must be bad if and only if the per-value entry says so;
+    /// 0 for a bad point, and where both outputs are bit for bit the
+    /// per-value entry's.
     fn tpn_drift_ratio(p: &Prj, u: f64, v: f64, x: f64, y: f64) -> f64 {
         if u == BAD_VALUE || v == BAD_VALUE || u.is_nan() || v.is_nan() {
             return 0.0;
         }
+        let is_bad = x == BAD_VALUE && y == BAD_VALUE;
         let (status, xi, eta) = tpn_fwd_front::<Libm>(&p.prm, u, v);
         if status != Status::Ok {
+            assert!(is_bad, "({u:e}, {v:e}): ({x:e}, {y:e}) for a bad point");
             return 0.0;
         }
-        let solved = tpn_fwd_solve(&p.prm, xi, eta, NEWTON_MAX_ITERATIONS);
+        let solved = tpn_solve(p, xi, eta, NEWTON_MAX_ITERATIONS);
         if solved.status != Status::Ok {
+            assert!(is_bad, "({u:e}, {v:e}): ({x:e}, {y:e}) for a bad point");
             return 0.0;
         }
+        assert!(!is_bad, "({u:e}, {v:e}): bad for a point that is not");
         let (wx, wy) = (solved.x, solved.y);
         let jacobian = solved.jacobian.expect("TPN with a polynomial iterates");
         let ([nu_x, nu_y], det) = tpn_fwd_step_noise(&p.prm, wx, wy, jacobian);
-        let tol2 = NEWTON_RELATIVE_TOLERANCE * NEWTON_RELATIVE_TOLERANCE;
         let mut worst = 0.0f64;
         for (g, w, nu) in [(x, wx, nu_x / det), (y, wy, nu_y / det)] {
             if same_bits_or_both_nan(g, w) {
                 continue;
             }
-            let ratio = (g - w).abs() / (tol2 * w.abs() + 2.0 * nu);
+            let step = newton_threshold(&p.prm, w);
+            let ratio = (g - w).abs() / (step * step + 2.0 * nu);
             assert!(!ratio.is_nan(), "({u:e}, {v:e}): {g:e} vs {w:e}");
             worst = worst.max(ratio);
         }
@@ -2542,14 +2598,13 @@ mod tests {
     /// slice runs [`Libm`], so those are bit for bit the per-value entry.
     #[test]
     fn tpn_slices_are_within_kernel_drift_of_the_per_value_body() {
+        let inputs = tpn_fwd_inputs();
+        for (name, p) in tpn_prjs() {
+            let over = tpn_drift_over_bound(&p, &inputs);
+            assert!(over <= 1.0, "{name} forward: {over} of the bound");
+        }
         let p = dss_prj(true);
-        let inputs = tpn_fwd_inputs(&p);
-        let (fwd_ulps, fwd_rel, fwd_differ) = slice_drift(&p, &inputs, true);
-        let over = tpn_drift_over_bound(&p, &inputs);
-        assert!(
-            over <= 1.0,
-            "forward: {over} of the bound ({fwd_rel:?} relative, {fwd_ulps:?} ULP)"
-        );
+        let (_, _, fwd_differ) = slice_drift(&p, &inputs, true);
         assert!(
             fwd_differ > 0,
             "forward: no output differs; is the kernel in use?"
@@ -2560,32 +2615,95 @@ mod tests {
         assert_eq!((ulps, differ), ([0, 0], 0), "forward without the TAN term");
     }
 
-    /// Points on the axes of the projection plane are below the floor of the
-    /// convergence test and are redone with [`Libm`], so they get the
-    /// per-value entry's bits, bad or good.
+    /// The points of an image on the axes of the projection plane are found
+    /// by both entries, although a coordinate that should be zero is only
+    /// ever found to be some rounding error.
     #[test]
-    fn tpn_axis_points_match_the_per_value_entry_in_a_slice() {
-        let p = dss_prj(true);
-        let pairs = tpn_axis_images(&p, &degrees(20_000));
-        let got = through_slice(&p, &pairs, true);
-        let mut bad = 0;
-        for (&(u, v), &(x, y)) in pairs.iter().zip(&got) {
-            let (status, wx, wy) = p.fwd_raw(u, v);
-            let want = if status == Status::Ok {
-                (wx, wy)
-            } else {
-                bad += 1;
-                (BAD_VALUE, BAD_VALUE)
+    fn tpn_axis_points_are_found_in_a_slice() {
+        for (name, p) in tpn_prjs() {
+            // The images reach the edge of the plate, or half a degree; the
+            // chip's does not reach the axes.
+            let scale = match name {
+                "chip" => continue,
+                "cross" => 0.5,
+                _ => 170.0,
+            } / 720.0;
+            let c: Vec<f64> = degrees(20_000)
+                .iter()
+                .filter(|v| v.abs() <= 720.0)
+                .map(|v| v * scale)
+                .collect();
+            assert!(c.len() > 10_000, "{} coordinates", c.len());
+            let pairs = tpn_axis_images(&p, &c);
+            for &(u, v) in &pairs {
+                assert_eq!(p.fwd_raw(u, v).0, Status::Ok, "{name} ({u:e}, {v:e})");
+            }
+            let over = tpn_drift_over_bound(&p, &pairs);
+            assert!(over <= 1.0, "{name}: {over} of the bound");
+        }
+    }
+
+    /// Whether the iteration for (`xi`, `eta`) starts from there, uncorrected.
+    fn tpn_starts_uncorrected(p: &Prj, xi: f64, eta: f64) -> bool {
+        tpn_fwd_start::<false>(&p.prm, xi, eta) == Some((xi, eta))
+    }
+
+    /// Where the kernels' rounding makes the iteration start from the other of
+    /// the two guesses, the slice does the point again with [`Libm`], so the
+    /// root it finds is the per-value entry's.
+    #[test]
+    fn tpn_slices_start_where_the_per_value_entry_does() {
+        let (a, b) = (degrees(8000), degrees(8000));
+        for (name, p) in tpn_prjs() {
+            let libm = |u, v| {
+                let (_, xi, eta) = tpn_fwd_front::<Libm>(&p.prm, u, v);
+                tpn_starts_uncorrected(&p, xi, eta)
             };
-            assert_eq!(
-                (x.to_bits(), y.to_bits()),
-                (want.0.to_bits(), want.1.to_bits()),
-                "({u:e}, {v:e})"
+            let mut pairs = Vec::new();
+            for (&u, &v) in a.iter().zip(b.iter().rev()) {
+                if !(u.abs() <= 720.0 && v.abs() <= 720.0) {
+                    continue;
+                }
+                // Two latitudes from which the iteration starts differently,
+                // brought together until no double is between them.
+                let (mut lo, mut hi) = (90.0 - v.abs() / 720.0, 90.0 - v.abs() / 8.0);
+                let at_lo = libm(u, lo);
+                if at_lo == libm(u, hi) {
+                    continue;
+                }
+                loop {
+                    let mid = 0.5 * (lo + hi);
+                    if mid == lo || mid == hi {
+                        break;
+                    }
+                    if libm(u, mid) == at_lo {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                pairs.extend([(u, lo), (u, hi)]);
+            }
+
+            let mut differ = 0;
+            for &(u, v) in &pairs {
+                let (_, xi, eta) = tpn_fwd_front::<Kernel<true>>(&p.prm, u, v);
+                if tpn_starts_uncorrected(&p, xi, eta) != libm(u, v) {
+                    differ += 1;
+                    let start = tpn_fwd_start::<true>(&p.prm, xi, eta);
+                    assert_eq!(start, None, "{name} ({u:e}, {v:e})");
+                }
+            }
+            let over = tpn_drift_over_bound(&p, &pairs);
+            assert!(over <= 1.0, "{name}: {over} of the bound");
+            // The cross terms make the linear solution the better guess nearly
+            // everywhere.
+            assert!(
+                differ > 0 || name == "cross",
+                "{name}: 0 of {}",
+                pairs.len()
             );
         }
-        // Some of these points are bad in the per-value entry, its iteration
-        // stepping about a coordinate that is rounding noise.
-        assert!(bad > 0, "no axis point is bad; is the class exercised?");
     }
 
     #[test]
@@ -2622,7 +2740,6 @@ mod tests {
                 pairs.push((phi, theta));
             }
         }
-        slice_drift(&p, &pairs, true);
         let over = tpn_drift_over_bound(&p, &pairs);
         assert!(over <= 1.0, "{over} of the bound");
     }
@@ -2632,15 +2749,15 @@ mod tests {
     /// random points near the equator for high iteration counts. Those
     /// converging at the 51st are bad: the per-value entry stops at the 50th.
     const TPN_CAP_POINTS: [(usize, f64, f64); 9] = [
-        (49, 28.458582279307073, 4.709692032133452e-11),
-        (49, -158.55330477812421, 3.7952685308572407e-11),
-        (49, -134.31793310169147, 6.35517181385545e-11),
-        (50, 55.45920210984241, 2.801028035332779e-11),
-        (50, 90.91227084307462, 3.30257334268539e-11),
-        (50, -21.350194372456656, 3.669788568433079e-11),
-        (51, -113.96782653838751, 1.1827860341910004e-11),
-        (51, -160.2045647649468, 1.5607410389929512e-11),
-        (51, -154.86670272665023, 1.827352429797668e-11),
+        (49, -103.34919338383155, 1.2376631196714052e-13),
+        (49, -116.56008054453618, 1.6996327887313868e-13),
+        (49, 140.92818622591517, 1.3977826998656415e-13),
+        (50, 35.38878855128709, 6.02279143055981e-14),
+        (50, 8.69649344460899, 8.645732166379528e-14),
+        (50, -179.8125969494164, 8.870919997244939e-14),
+        (51, 130.11494266086368, 3.523572078488852e-14),
+        (51, -67.98570872657812, 3.963181878183597e-14),
+        (51, 100.82066291559295, 4.4660337908080165e-14),
     ];
 
     /// A point whose iteration converges at or next to the per-value entry's
@@ -2654,8 +2771,8 @@ mod tests {
             assert_eq!(status, Status::Ok, "({phi}, {theta})");
             assert_eq!(
                 (
-                    tpn_fwd_solve(&p.prm, xi, eta, k - 1).status,
-                    tpn_fwd_solve(&p.prm, xi, eta, k).status
+                    tpn_solve(&p, xi, eta, k - 1).status,
+                    tpn_solve(&p, xi, eta, k).status
                 ),
                 (Status::BadPoint, Status::Ok),
                 "({phi}, {theta}) should converge at iteration {k}"
@@ -2682,8 +2799,8 @@ mod tests {
             }
         }
         // Alone, together, and among other points and points on the axes of
-        // the projection plane; `slice_drift` asserts the agreement on bad
-        // and good.
+        // the projection plane; `tpn_drift_over_bound` asserts the agreement
+        // on bad and good.
         let cap: Vec<(f64, f64)> = TPN_CAP_POINTS.iter().map(|&(_, u, v)| (u, v)).collect();
         let mut mixed = interleaved_inputs();
         mixed.extend(tpn_axis_images(&p, &degrees(2000)));
@@ -2691,7 +2808,6 @@ mod tests {
             mixed.insert(i * 97 + 5, q);
         }
         for pairs in cap.chunks(1).chain([&cap[..], &mixed[..]]) {
-            slice_drift(&p, pairs, true);
             let over = tpn_drift_over_bound(&p, pairs);
             assert!(over <= 1.0, "{over} of the bound");
         }

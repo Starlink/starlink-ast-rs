@@ -225,6 +225,58 @@ fn diagonal_and_unit() {
     assert_eq!(out, axes);
 }
 
+/// A bad diagonal element makes its output bad at every point, and leaves the
+/// other one alone.
+#[test]
+fn bad_diagonal() {
+    let mut u = Uniform::new();
+    let np = 300;
+    let mut axes = [u.fill(np, -10.0, 10.0), u.fill(np, -10.0, 10.0)];
+    axes[0][2] = BAD_VALUE;
+    let mm = MatrixMap::diagonal(2, 2, &[2.0, BAD_VALUE]).unwrap();
+    let out = check_agree("bad diagonal", &mm, &axes, true, 7);
+    for i in 0..np {
+        let want = if i == 2 { BAD_VALUE } else { 2.0 * axes[0][i] };
+        assert_eq!((out[0][i], out[1][i]), (want, BAD_VALUE), "point {i}");
+    }
+}
+
+/// Diagonal matrices that are not square. An input with no output is not
+/// used, and an output with no input is zero, even where the inputs are bad.
+#[test]
+fn diagonal_shapes() {
+    let mut u = Uniform::new();
+    let np = 300;
+    let mut axes = [
+        u.fill(np, -10.0, 10.0),
+        u.fill(np, -10.0, 10.0),
+        u.fill(np, -10.0, 10.0),
+    ];
+    axes[0][2] = BAD_VALUE;
+    axes[2][4] = BAD_VALUE;
+    let first = |i: usize| if i == 2 { BAD_VALUE } else { 2.0 * axes[0][i] };
+
+    let mm = MatrixMap::diagonal(2, 3, &[2.0, 0.5]).unwrap();
+    let out = check_agree("diagonal, three outputs", &mm, &axes[..2], true, 7);
+    for i in 0..np {
+        assert_eq!(
+            (out[0][i], out[1][i], out[2][i]),
+            (first(i), 0.5 * axes[1][i], 0.0),
+            "point {i}"
+        );
+    }
+
+    let mm = MatrixMap::diagonal(3, 2, &[2.0, 0.5]).unwrap();
+    let out = check_agree("diagonal, three inputs", &mm, &axes, true, 7);
+    for i in 0..np {
+        assert_eq!(
+            (out[0][i], out[1][i]),
+            (first(i), 0.5 * axes[1][i]),
+            "point {i}"
+        );
+    }
+}
+
 /// Either side of the threshold between the two loops.
 #[test]
 fn threshold() {

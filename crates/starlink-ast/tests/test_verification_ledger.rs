@@ -500,9 +500,10 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         "test_transform_oracle.rs",
         "RTRIP_REFERENCE_GAPS_LICENSED",
         11,
-        "eleven fixtures, 69 rows, where C's own recorded inverse does not \
-         recover the pixel either: tnx-cheb.head and its dump (all 24 rows \
-         each -- a ChebyMap has no usable inverse), tsc.head and its dump \
+        "eleven fixtures, 63 rows, where C's own recorded inverse does not \
+         recover the pixel either: tnx-cheb.head and its dump (21 of 24 rows \
+         each -- its distortion gives several pixels the same sky position), \
+         tsc.head and its dump \
          (row 10, a 360 deg alias), the six quad-cube sweep headers under \
          plot/proj/ (rows 10, 16 and 22 each, the same alias over an \
          800 px, 360 deg image) and total_hi.head (row 3, an all-sky \
@@ -709,9 +710,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
         5,
         "off the capture platform only: headers with a pixel coordinate near 1 found from \
          an offset of 50 to 200 pixels, compared within 3e-13 (1.7e-13 measured on macOS \
-         x86-64), and TPN_at_20_35, whose reference pixel may also be found where C's \
-         inverse gives up (TPN_REFERENCE_PIXEL); compared as any other header on the \
-         capture platform",
+         x86-64); compared as any other header on the capture platform",
     ),
     (
         "test_infinity_oracle.rs",

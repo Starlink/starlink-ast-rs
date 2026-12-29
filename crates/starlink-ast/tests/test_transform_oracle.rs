@@ -28,7 +28,7 @@ use starlink_ast::frames::{Frame, FrameRef};
 use starlink_ast::mappings::Mapping;
 
 /// Exact section count across the three committed transform oracles.
-const EXPECTED_ORACLE_SECTION_COUNT: usize = 2638;
+const EXPECTED_ORACLE_SECTION_COUNT: usize = 2648;
 
 /// Golden tolerance: live outputs vs recorded oracle values. Wide enough to
 /// absorb cross-architecture libm differences (~5e-9 near singularities)
@@ -1229,22 +1229,21 @@ const RTRIP_REFERENCE_GAPS_LICENSED: &[(&str, &[usize])] = &[
     // Keyed on the full relpath: the same object appears both as a header and as
     // its dump under wcsconv/framesets/, and each needs its own entry.
     //
-    // tnx-cheb's TNX Chebyshev distortion is converted by FitsChan to ordinary
-    // polynomial coefficients for a TPN WcsMap, so no ChebyMap is involved. Its
-    // inverse exists and returns finite coordinates, but the round trip is
-    // inaccurate for every row, and upstream disables the round-trip check for
-    // both relpaths in transform_oracle_overrides.txt until the TPN inverse,
-    // the polynomial branches and the fixture's validity are investigated.
+    // tnx-cheb's TNX Chebyshev distortion, which FitsChan converts to a TPN
+    // WcsMap, is so large that it gives the same sky position to more than one
+    // pixel, so the inverse returns another of them for all but three rows, and
+    // upstream disables the round-trip check for both relpaths in
+    // transform_oracle_overrides.txt.
     (
         "wcsconv/inputs/tnx-cheb.head",
         &[
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+            0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23,
         ],
     ),
     (
         "wcsconv/framesets/tnx-cheb-head.ast",
         &[
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+            0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23,
         ],
     ),
     // tsc row 10 is a 360-degree alias: the image is wider than the quad-cube
@@ -2024,7 +2023,7 @@ mod driver_tests {
         let oracle = std::fs::read_to_string(format!("{dir}/framesets.oracle")).unwrap();
         let ov = committed_overrides(dir);
         let reports = run_oracle(&oracle, &ov);
-        assert_eq!(reports.len(), 430, "framesets.oracle has 430 sections");
+        assert_eq!(reports.len(), 436, "framesets.oracle has 436 sections");
     }
 }
 
@@ -2417,8 +2416,8 @@ const HEAD_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// `.head` sections the gate compares, exactly, so that a rename, deletion or
 /// addition of a fixture fails it; then the round-trip and equivalence checks
 /// those sections run.
-const HEAD_SECTION_FLOOR: usize = 482;
-const HEAD_RTRIP_CHECKS: usize = 238;
+const HEAD_SECTION_FLOOR: usize = 486;
+const HEAD_RTRIP_CHECKS: usize = 240;
 const HEAD_EQUIV_CHECKS: usize = 0;
 
 /// Is this oracle section a `.head` FITS-read fixture?
@@ -2522,8 +2521,8 @@ const SIMPLIFY_ORACLE_EXCLUDED: &[(&str, bool, &str)] = &[];
 /// each pin move, not derived. The round-trip and equivalence counts after
 /// it are the checks those sections run, which depend on the oracle's
 /// section order.
-const SIMPLIFY_SECTION_FLOOR: usize = 2006;
-const SIMPLIFY_RTRIP_CHECKS: usize = 206;
+const SIMPLIFY_SECTION_FLOOR: usize = 2012;
+const SIMPLIFY_RTRIP_CHECKS: usize = 209;
 const SIMPLIFY_EQUIV_CHECKS: usize = 324;
 
 /// Is this oracle section part of the simplify corpus (a `simplify/`

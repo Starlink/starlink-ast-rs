@@ -54,8 +54,8 @@ use starlink_ast::mappings::{
 };
 use starlink_ast::regions::CircleBuilder;
 use starlink_ast::{
-    AnyObject, AstType, Channel, Encoding, FitsChan, StcsChan, Table, XmlChan, YamlChan,
-    YamlEncoding, from_native_string,
+    AnyObject, AstType, Channel, Encoding, FitsChan, NativeChannel, StcsChan, Table, XmlChan,
+    YamlChan, YamlEncoding, from_native_string,
 };
 
 fn expect<T>(result: AstResult<T>, code: ErrorCode, messages: &[&str]) {
@@ -413,6 +413,30 @@ fn format_from_a_dump() {
              or integer value.",
         ],
     );
+}
+
+/// A line that cannot be interpreted is quoted in the error, up to a limit of
+/// 50 characters.
+///
+/// C's `test_long_lines`.
+#[test]
+fn long_lines() {
+    for len in 45..=60 {
+        let line = "?".repeat(len);
+        let mut chan = NativeChannel::from_string(&format!("Begin Frame\n{line}\nEnd Frame\n"));
+        let shown = match len {
+            ..=50 => line.clone(),
+            _ => "?".repeat(50) + "...",
+        };
+        expect(
+            chan.read(),
+            ErrorCode::Badin,
+            &[
+                &format!("astRead(Channel): Cannot interpret the input data: \"{shown}\"."),
+                "Error while reading a Frame from a Channel.",
+            ],
+        );
+    }
 }
 
 /// Attribute names and values that are longer than the buffers C once copied

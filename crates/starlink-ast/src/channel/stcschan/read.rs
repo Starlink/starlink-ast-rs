@@ -858,10 +858,12 @@ pub(super) fn read_props(chan: &mut StcsChan) -> AstResult<KeyMap> {
                     }
 
                     if nunit == 0 {
+                        // The text can end here in a redshift sub-phrase,
+                        // the last of a description.
                         return Err(badin(format!(
                             "astRead(StcsChan): Unsupported units ({}) for the {} sub-phrase \
                              within an STC-S description: '{}'.",
-                            shown(&word),
+                            word.as_deref().unwrap_or(""),
                             subphrase,
                             con.fragment()
                         )));
