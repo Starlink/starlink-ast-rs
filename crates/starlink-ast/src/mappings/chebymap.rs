@@ -46,8 +46,8 @@ use super::cmpmap::{CmpMap, Composition};
 use super::helpers::ast_equal;
 use super::mtr_solve::mtr_solve_vec;
 use super::polymap::{
-    PolyFit, PolyMap, PolyPowers, PolyTerm, PowerBlock, monomial_powers, monomial_powers_block,
-    poly_transform,
+    InverseSpace, PolyFit, PolyMap, PolyPowers, PolyTerm, PowerBlock, clear, grow, inverse_batches,
+    monomial_powers, monomial_powers_block, poly_transform, values_of,
 };
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
@@ -117,6 +117,7 @@ fn nudge_into_domain(mut bound: f64, towards: f64, scale: f64, offset: f64) -> f
 /// end outside the range, most of all where the two terms nearly cancel. A
 /// position further out is left outside, and the series is never evaluated
 /// beyond the range.
+#[inline(always)]
 fn clamp_round_off(x: f64, offset: f64) -> f64 {
     let excess = x.abs() - 1.0;
     if excess > 0.0 && x.is_finite() && excess <= 2.0 * f64::EPSILON * (1.0 + offset.abs()) {
@@ -1492,13 +1493,7 @@ impl ChebyMap {
         // box to restrict the iteration to, so the parent algorithm is used
         // for it.
         if self.scale_f.is_none() {
-            let mut result = PointSet::zeros(npoint, ncoord);
-            self.poly
-                .transform_into(pts, self.inverted, result.as_points_mut())?;
-            for icoord in 0..ncoord {
-                out.axis_mut(icoord)[..npoint].copy_from_slice(result.axis(icoord));
-            }
-            return Ok(());
+            return self.poly.transform_into(pts, self.inverted, out.reborrow());
         }
 
         // A Chebyshev series whose box holds no position that normalizes
@@ -1518,32 +1513,11 @@ impl ChebyMap {
         let outscale: Vec<f64> = (0..ncoord)
             .map(|irow| self.output_scale(irow, ncoord))
             .collect();
-        // "result" holds the returned input positions, "pts" the supplied
-        // output positions: inputs and outputs of the forward transformation.
-        let mut result = PointSet::zeros(npoint, ncoord);
-        // The outputs at the current guesses, which become their offsets from
-        // the targets, and then the derivatives, an output at a time.
-        let mut values = PointSet::zeros(npoint, ncoord * (ncoord + 1));
-        let mut flags = vec![false; npoint];
-        let mut nudged = vec![false; npoint];
-        let mut scales = vec![0.0; npoint * ncoord];
-        let mut steps = vec![0.0; npoint * ncoord];
-        let mut norms = vec![0.0; npoint];
-        let mut stepping = vec![false; npoint];
-
-        // The initial guess at the required input positions: the supplied
-        // output positions through the inverse of an affine approximation to
-        // the forward transformation.
+        // The affine approximation to the forward transformation, whose
+        // inverse gives the initial guesses, and the forward transformation
+        // with its derivatives.
         let lintrunc = self.linear_guess()?;
-        lintrunc.transform_into(pts.clone(), false, result.as_points_mut())?;
         let newton = self.with_derivatives()?;
-
-        let maxiter = self.niter_inverse();
-        let tol = self.tol_inverse();
-        let mut nconv = 0usize;
-        // Positions whose values at the top of the next iteration cannot be
-        // taken from the previous iteration's trial.
-        let mut stale = 0usize;
 
         // The iteration controls are validated by their setters, so only the
         // box need be checked here, then every initial guess is clipped into
@@ -1560,12 +1534,102 @@ impl ChebyMap {
                 valid = false;
             }
         }
+        let iteration = InverseIteration {
+            lintrunc: &*lintrunc,
+            newton: &newton,
+            maxiter: self.niter_inverse(),
+            tol: self.tol_inverse(),
+            lbnd: &lbnd,
+            ubnd: &ubnd,
+            width: &width,
+            outscale: &outscale,
+            valid,
+        };
+        let mut space = ChebyInverseSpace::default();
+        for batch in inverse_batches(npoint) {
+            let mut result = out.points_mut(batch.clone());
+            iteration.batch(pts.points(batch), &mut result, &mut space)?;
+        }
+        Ok(())
+    }
+}
+
+/// Work space of the iterative inverse, which every batch of points uses. All
+/// of it but `parent.flags` and `nudged` means nothing between batches.
+#[derive(Default)]
+struct ChebyInverseSpace {
+    parent: InverseSpace,
+    /// Whether each position has been moved off a singular point.
+    nudged: Vec<bool>,
+    /// The deferred Newton update of each position; see [`NewtonSolver`].
+    scales: Vec<f64>,
+    steps: Vec<f64>,
+    norms: Vec<f64>,
+    stepping: Vec<bool>,
+    /// The trial positions, their outputs with derivatives, and the position
+    /// in the batch that each is for.
+    trial: Vec<f64>,
+    trial_values: Vec<f64>,
+    index: Vec<usize>,
+}
+
+/// The iterative inverse of a ChebyMap, set up for any batch of points.
+struct InverseIteration<'a> {
+    /// The affine approximation whose inverse gives the initial guesses.
+    lintrunc: &'a dyn Mapping,
+    /// The forward transformation with its derivatives, an output at a time.
+    newton: &'a ChebyMap,
+    maxiter: usize,
+    tol: f64,
+    /// The box that holds every guess, and its half-widths.
+    lbnd: &'a [f64],
+    ubnd: &'a [f64],
+    width: &'a [f64],
+    /// The bound on the variation of each output over the box.
+    outscale: &'a [f64],
+    /// Whether the box is usable.
+    valid: bool,
+}
+
+impl InverseIteration<'_> {
+    /// Find the inputs `result` of the forward transformation that give the
+    /// outputs `pts`.
+    fn batch(
+        &self,
+        pts: Points<'_>,
+        result: &mut PointsMut<'_>,
+        space: &mut ChebyInverseSpace,
+    ) -> AstResult<()> {
+        let npoint = pts.npoint();
+        let ncoord = pts.ncoord();
+        let Self { lbnd, ubnd, .. } = *self;
+
+        // The outputs at the current guesses, which become their offsets from
+        // the targets, and then the derivatives, an output at a time.
+        let mut values = values_of(&mut space.parent.values, npoint, ncoord * (ncoord + 1));
+        let flags = clear(&mut space.parent.flags, npoint);
+        let nudged = clear(&mut space.nudged, npoint);
+        let stepping = clear(&mut space.stepping, npoint);
+        let scales = grow(&mut space.scales, npoint * ncoord);
+        let steps = grow(&mut space.steps, npoint * ncoord);
+        let norms = grow(&mut space.norms, npoint);
+        let mut nconv = 0usize;
+        // Positions whose values at the top of the next iteration cannot be
+        // taken from the previous iteration's trial.
+        let mut stale = 0usize;
+
+        // The initial guess at the required input positions: the supplied
+        // output positions through the inverse of an affine approximation to
+        // the forward transformation. Every one is clipped into the box, and
+        // a position with a bad or non-finite target, or an unusable box, is
+        // resolved immediately as bad.
+        self.lintrunc
+            .transform_into(pts.clone(), false, result.reborrow())?;
         let targets = pts.axis_slices();
         {
-            let mut guesses = result.as_points_mut();
-            let guesses = guesses.axis_list_mut();
+            let guesses = result.axis_list_mut();
             for ipoint in 0..npoint {
-                let mut good = valid;
+                let mut good = self.valid;
                 for (icoord, (target, guess)) in targets.iter().zip(&mut *guesses).enumerate() {
                     if !is_good(target[ipoint]) {
                         good = false;
@@ -1577,7 +1641,7 @@ impl ChebyMap {
                     guess[ipoint] = c_max(lbnd[icoord], c_min(ubnd[icoord], xx));
                 }
                 if !good {
-                    Self::mark_unsolved(guesses, ipoint, &mut flags, &mut nconv);
+                    ChebyMap::mark_unsolved(guesses, ipoint, flags, &mut nconv);
                 }
             }
         }
@@ -1586,14 +1650,15 @@ impl ChebyMap {
         // maximum number of updates has been made. The final pass only checks
         // the last candidate.
         let mut iter = 0;
-        while iter <= maxiter && nconv < npoint {
+        while iter <= self.maxiter && nconv < npoint {
             // The forward transformation and its derivatives at the current
             // guesses. Every position still iterating was either just
             // stepped, which recorded them, or nudged, which did not; only
             // the first iteration and a nudge need a fresh evaluation of the
             // whole batch.
             if iter == 0 || stale > 0 {
-                newton.transform_into(result.as_points(), true, values.as_points_mut())?;
+                self.newton
+                    .transform_into(result.as_points(), true, values.reborrow())?;
                 stale = 0;
             }
 
@@ -1612,25 +1677,24 @@ impl ChebyMap {
             // Solve for every position's step. A constant number of axes lets
             // the compiler unroll the loops over them.
             let mut solver = NewtonSolver {
-                last: iter == maxiter,
-                tol,
-                lbnd: &lbnd,
-                ubnd: &ubnd,
-                width: &width,
-                outscale: &outscale,
-                scales: &mut scales,
-                steps: &mut steps,
-                norms: &mut norms,
-                stepping: &mut stepping,
-                flags: &mut flags,
-                nudged: &mut nudged,
+                last: iter == self.maxiter,
+                tol: self.tol,
+                lbnd,
+                ubnd,
+                width: self.width,
+                outscale: self.outscale,
+                scales: &mut *scales,
+                steps: &mut *steps,
+                norms: &mut *norms,
+                stepping: &mut *stepping,
+                flags: &mut *flags,
+                nudged: &mut *nudged,
                 nconv: &mut nconv,
                 stale: &mut stale,
             };
             let current = values.as_points();
             let (offsets, slopes) = current.axis_slices().split_at(ncoord);
-            let mut guesses = result.as_points_mut();
-            let guesses = guesses.axis_list_mut();
+            let guesses = result.axis_list_mut();
             match ncoord {
                 1 => solver.solve(1, slopes, offsets, guesses),
                 2 => solver.solve(2, slopes, offsets, guesses),
@@ -1639,28 +1703,17 @@ impl ChebyMap {
             }
 
             // Apply the deferred Newton updates for the whole batch.
-            Self::iter_steps(
-                &newton,
-                npoint,
-                ncoord,
+            self.steps(
                 guesses,
                 targets,
-                values.as_points_mut().axis_list_mut(),
-                &lbnd,
-                &ubnd,
-                &width,
-                &scales,
-                &steps,
-                &norms,
-                &mut stepping,
-                &mut flags,
+                values.axis_list_mut(),
+                (&*scales, &*steps, &*norms),
+                stepping,
+                flags,
                 &mut nconv,
+                (&mut space.trial, &mut space.trial_values, &mut space.index),
             )?;
             iter += 1;
-        }
-
-        for icoord in 0..ncoord {
-            out.axis_mut(icoord)[..npoint].copy_from_slice(result.axis(icoord));
         }
         Ok(())
     }
@@ -1671,33 +1724,31 @@ impl ChebyMap {
     /// forward transformation (chebymap.c `IterSteps`). A position with no
     /// acceptable step is unsolved.
     ///
-    /// `newton` is the forward transformation with its derivatives, and
-    /// `values` receives its outputs at each accepted trial. The next
-    /// iteration needs the derivatives there, so evaluating them with the
-    /// trial saves forming the Chebyshev polynomials again.
+    /// `values` receives the outputs, with their derivatives, at each accepted
+    /// trial. The next iteration needs the derivatives there, so evaluating
+    /// them with the trial saves forming the Chebyshev polynomials again.
     #[allow(clippy::too_many_arguments)]
-    fn iter_steps(
-        newton: &ChebyMap,
-        npoint: usize,
-        ncoord: usize,
+    fn steps(
+        &self,
         inputs: &mut [&mut [f64]],
         outputs: &[&[f64]],
         values: &mut [&mut [f64]],
-        lbnd: &[f64],
-        ubnd: &[f64],
-        width: &[f64],
-        scales: &[f64],
-        steps: &[f64],
-        norms: &[f64],
+        (scales, steps, norms): (&[f64], &[f64], &[f64]),
         stepping: &mut [bool],
         flags: &mut [bool],
         nconv: &mut usize,
+        (trial_space, value_space, index): (&mut Vec<f64>, &mut Vec<f64>, &mut Vec<usize>),
     ) -> AstResult<()> {
+        let npoint = stepping.len();
+        let ncoord = inputs.len();
+        let Self {
+            lbnd, ubnd, width, ..
+        } = *self;
         let mut nsearch = stepping.iter().filter(|&&s| s).count();
         if nsearch == 0 {
             return Ok(());
         }
-        let mut index = vec![0usize; nsearch];
+        let index = grow(index, nsearch);
 
         // Try the full correction first, then successive halvings.
         let mut alpha = 1.0;
@@ -1707,17 +1758,15 @@ impl ChebyMap {
             // the one it already holds cannot be improved by any smaller
             // correction, so it stops searching.
             let nstart = nsearch;
-            let mut x = PointSet::zeros(nstart, ncoord);
+            let mut trials = values_of(trial_space, nstart, ncoord);
             let mut ntrial = 0;
-            let mut trials = x.as_points_mut();
-            let trials = trials.axis_list_mut();
             for ipoint in 0..npoint {
                 if !stepping[ipoint] {
                     continue;
                 }
                 let step = &steps[ipoint * ncoord..][..ncoord];
                 let mut changed = false;
-                for (i, (trial, guess)) in trials.iter_mut().zip(&*inputs).enumerate() {
+                for (i, (trial, guess)) in trials.axes_iter_mut().zip(&*inputs).enumerate() {
                     let mut value = guess[ipoint] + alpha * step[i] * width[i];
                     value = c_max(lbnd[i], c_min(ubnd[i], value));
                     trial[ntrial] = value;
@@ -1729,7 +1778,7 @@ impl ChebyMap {
                     index[ntrial] = ipoint;
                     ntrial += 1;
                 } else {
-                    Self::mark_unsolved(inputs, ipoint, flags, nconv);
+                    ChebyMap::mark_unsolved(inputs, ipoint, flags, nconv);
                     stepping[ipoint] = false;
                     nsearch -= 1;
                 }
@@ -1738,10 +1787,12 @@ impl ChebyMap {
             // Evaluate them all at once, and accept the first trial that
             // reduces the scaled residual.
             if ntrial > 0 {
-                let trial = Points::new((0..ncoord).map(|i| &x.axis(i)[..ntrial]))?;
-                let mut y = PointSet::zeros(ntrial, values.len());
-                newton.transform_into(trial, true, y.as_points_mut())?;
-                let (trial, y) = (x.as_points(), y.as_points());
+                let trial = trials.points_mut(0..ntrial);
+                let trial = trial.as_points();
+                let mut y = values_of(value_space, ntrial, values.len());
+                self.newton
+                    .transform_into(trial.clone(), true, y.reborrow())?;
+                let y = y.as_points();
                 let (trial, y) = (trial.axis_slices(), y.axis_slices());
                 for (jpoint, &ipoint) in index.iter().enumerate().take(ntrial) {
                     let scale = &scales[ipoint * ncoord..][..ncoord];
@@ -1782,7 +1833,7 @@ impl ChebyMap {
         // Any position that exhausted the trials has no acceptable step.
         for (ipoint, searching) in stepping.iter_mut().enumerate() {
             if *searching {
-                Self::mark_unsolved(inputs, ipoint, flags, nconv);
+                ChebyMap::mark_unsolved(inputs, ipoint, flags, nconv);
                 *searching = false;
             }
         }
@@ -1948,6 +1999,7 @@ impl PolyPowers for ChebyMap {
         all_good
     }
 
+    #[inline(always)]
     fn poly_powers_block(&self, block: &mut PowerBlock<'_>, forward: bool) {
         let Some((scale, offset)) = self.normalization(forward) else {
             return monomial_powers_block(block);

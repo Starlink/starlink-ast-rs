@@ -18,6 +18,7 @@
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{Points, PointsMut};
+use starlink_ast::from_native_string;
 use starlink_ast::mappings::{Mapping, PolyTerm};
 
 /// C's deterministic sequence of values, a linear congruential generator.
@@ -136,4 +137,26 @@ pub fn check_agree(
         }
     }
     one
+}
+
+/// Require the iterative inverse of `map` to give the same bits after `map`
+/// has been used, copied, written and read back, and inverted twice.
+/// `text` is `map` as Native text.
+pub fn check_inverse_after_use(map: &(impl Mapping + Clone), text: &str, axes: &[Vec<f64>]) {
+    let npoint = axes[0].len();
+    let first = tran(map, axes, false, npoint);
+    let mut inverted = map.clone();
+    inverted.invert();
+    assert!(tran(&inverted, axes, true, npoint) == first, "inverted");
+    inverted.invert();
+    let read = from_native_string(text).unwrap();
+    let others: [(&str, &dyn Mapping); 4] = [
+        ("again", map),
+        ("copy", &map.clone()),
+        ("read back", read.as_mapping().unwrap()),
+        ("inverted twice", &inverted),
+    ];
+    for (what, other) in others {
+        assert!(tran(other, axes, false, npoint) == first, "{what}");
+    }
 }

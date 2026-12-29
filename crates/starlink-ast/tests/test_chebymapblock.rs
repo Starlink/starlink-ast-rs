@@ -4,7 +4,7 @@
 //! A ChebyMap gives the same results however many points it transforms at
 //! once.
 //!
-//! Ancestor: `ast_tester/testchebymapblock.c`. Sixteen or more points are
+//! Ancestor: `ast_tester/testchebymapblock.c`. Eight or more points are
 //! transformed in blocks, whose Chebyshev polynomials are formed together,
 //! and fewer one at a time. The two must agree bit for bit.
 //! `common/blocks.rs` lists what the Rust test cannot check. The cases of a
@@ -15,7 +15,7 @@ use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::mappings::{ChebyMap, Mapping, PolyMap};
 use starlink_ast::{AnyObject, from_native_string};
 
-use crate::common::blocks::{Uniform, check_agree, terms, tran};
+use crate::common::blocks::{Uniform, check_agree, check_inverse_after_use, terms, tran};
 
 /// The half-width of the box of the degree-3 ChebyMap.
 const BOX: f64 = 2048.0;
@@ -96,7 +96,7 @@ fn is_bad(v: f64) -> bool {
 }
 
 /// The degree-3 ChebyMap over several blocks, then with bad inputs at the
-/// first and last point, and either side of a boundary between calls of 13
+/// first and last point, and either side of a boundary between calls of 7
 /// points and of one between blocks of 256.
 #[test]
 fn degree_3() {
@@ -104,14 +104,14 @@ fn degree_3() {
     let np = 600;
     let cm = cheby3();
     let mut axes = [u.fill(np, -BOX, BOX), u.fill(np, -BOX, BOX)];
-    check_agree("cheby3", &cm, &axes, true, 13);
+    check_agree("cheby3", &cm, &axes, true, 7);
 
-    for i in [0, 12, 13, np - 1] {
+    for i in [0, 6, 7, np - 1] {
         axes[0][i] = BAD_VALUE;
     }
     axes[1][255] = BAD_VALUE;
     axes[1][256] = BAD_VALUE;
-    let out = check_agree("cheby3 with bad inputs", &cm, &axes, true, 13);
+    let out = check_agree("cheby3 with bad inputs", &cm, &axes, true, 7);
     for i in 0..np {
         let bad = is_bad(axes[0][i]) || is_bad(axes[1][i]);
         assert_eq!(is_bad(out[0][i]), bad, "point {i}");
@@ -132,7 +132,7 @@ fn outside_the_box() {
     axes[0][511] = -BOX;
     axes[1][511] = BOX;
     axes[0][300] = f64::NAN;
-    let out = check_agree("outside the box", &cheby3(), &axes, true, 13);
+    let out = check_agree("outside the box", &cheby3(), &axes, true, 7);
     for o in &out {
         assert!(!is_bad(o[511]), "a point on the edge of the box is bad");
         for i in [0, 12, 256] {
@@ -147,7 +147,7 @@ fn outside_the_box() {
     let mut axes = [u.fill(np, -BOX, BOX), u.fill(np, -BOX, BOX)];
     axes[0][5] = 9999.0;
     let cm = chebymap(2, 2, &SPLIT, BOX);
-    let out = check_agree("one input outside the box", &cm, &axes, true, 13);
+    let out = check_agree("one input outside the box", &cm, &axes, true, 7);
     assert!(is_bad(out[0][5]));
     assert!(!is_bad(out[1][5]));
 }
@@ -170,7 +170,7 @@ fn rounded_edges() {
         )
         .unwrap();
         let axis = (0..np).map(|i| if i % 2 == 0 { lbnd } else { ubnd });
-        let out = check_agree("rounded edges", &cm, &[axis.collect()], true, 13);
+        let out = check_agree("rounded edges", &cm, &[axis.collect()], true, 7);
         assert!(!out[0].iter().any(|&v| is_bad(v)), "[{lbnd}, {ubnd}]");
     }
 }
@@ -193,7 +193,7 @@ fn flagged_blocks() {
         }
     }
     let cm = chebymap(2, 2, &SPLIT, BOX);
-    let out = check_agree("flagged blocks", &cm, &axes, true, 13);
+    let out = check_agree("flagged blocks", &cm, &axes, true, 7);
     for i in 0..np {
         let x_bad = i < 256 || (i >= 512 && i % 2 == 0);
         let y_bad = i >= 512 && i % 2 == 1;
@@ -214,7 +214,7 @@ fn unused_input() {
     axes[2][7] = 100.0;
     axes[2][100] = f64::NAN;
     let cm = chebymap(3, 2, &DEP3, 8.0);
-    let out = check_agree("unused input", &cm, &axes, true, 13);
+    let out = check_agree("unused input", &cm, &axes, true, 7);
     assert!(!out.iter().flatten().any(|&v| is_bad(v)));
 }
 
@@ -227,14 +227,14 @@ fn shapes() {
     axes[0][20] = BAD_VALUE;
     axes[1][40] = 9.0;
     let cm = chebymap(2, 1, &TWO_ONE, 8.0);
-    let out = check_agree("two inputs, one output", &cm, &axes, true, 13);
+    let out = check_agree("two inputs, one output", &cm, &axes, true, 7);
     assert!(is_bad(out[0][20]) && is_bad(out[0][40]) && !is_bad(out[0][41]));
 
     let mut axis = u.fill(np, -4.0, 4.0);
     axis[17] = BAD_VALUE;
     axis[40] = 5.0;
     let cm = chebymap(1, 1, &ONE_ONE, 4.0);
-    let out = check_agree("one input, one output", &cm, &[axis], true, 13);
+    let out = check_agree("one input, one output", &cm, &[axis], true, 7);
     assert!(is_bad(out[0][17]) && is_bad(out[0][40]) && !is_bad(out[0][18]));
 }
 
@@ -261,7 +261,7 @@ fn legacy() {
     let np = 600;
     let mut axes = [u.fill(np, -1.0, 1.0), u.fill(np, -1.0, 1.0)];
     axes[0][30] = BAD_VALUE;
-    let out = check_agree("legacy", &legacy, &axes, true, 13);
+    let out = check_agree("legacy", &legacy, &axes, true, 7);
     assert!(is_bad(out[0][30]) && !is_bad(out[0][31]));
 
     let pm = PolyMap::new(2, 2, &terms(2, &CHEBY3), None).unwrap();
@@ -288,10 +288,10 @@ fn inverse_coefficients() {
     let mut axes = [u.fill(np, -1024.0, 1024.0), u.fill(np, -1024.0, 1024.0)];
     axes[0][100] = BAD_VALUE;
     axes[1][200] = 1500.0;
-    let out = check_agree("inverse coefficients", &cm, &axes, false, 13);
+    let out = check_agree("inverse coefficients", &cm, &axes, false, 7);
     assert!(is_bad(out[0][100]) && is_bad(out[0][200]) && !is_bad(out[0][201]));
     cm.invert();
-    let inverted = check_agree("inverted ChebyMap", &cm, &axes, true, 13);
+    let inverted = check_agree("inverted ChebyMap", &cm, &axes, true, 7);
     assert_eq!(inverted, out);
 }
 
@@ -305,7 +305,7 @@ fn iterative_inverse() {
     assert!(cm.iter_inverse());
     let axes = [u.fill(np, -BOX, BOX), u.fill(np, -BOX, BOX)];
     let fwd = tran(&cm, &axes, true, np);
-    let out = check_agree("iterative inverse", &cm, &fwd, false, 13);
+    let out = check_agree("iterative inverse", &cm, &fwd, false, 7);
     check_agree("iterative inverse", &cm, &fwd, false, 300);
     for i in 0..np {
         for (o, a) in out.iter().zip(&axes) {
@@ -328,7 +328,7 @@ fn iterative_inverse_with_unsolved_points() {
     }
     fwd[1][1024] = BAD_VALUE;
     fwd[1][1025] = f64::INFINITY;
-    let out = check_agree("unsolved points", &cm, &fwd, false, 13);
+    let out = check_agree("unsolved points", &cm, &fwd, false, 7);
     assert!(is_bad(out[0][97]) && is_bad(out[0][1024]) && is_bad(out[0][1025]));
     assert!(!is_bad(out[0][98]));
 
@@ -336,15 +336,88 @@ fn iterative_inverse_with_unsolved_points() {
     // iteration starts.
     let even = chebymap(1, 1, &[1.0, 1., 2.], 4.0);
     let axis = u.fill(np, -1.2, 1.0);
-    let out = check_agree("singular start", &even, &[axis], false, 13);
+    let out = check_agree("singular start", &even, &[axis], false, 7);
     assert!(out[0].iter().any(|&v| is_bad(v)) && !out[0].iter().all(|&v| is_bad(v)));
+}
+
+/// Positions on the edges of boxes whose scales and offsets are not exact,
+/// and the doubles just inside them, are good, and so are the inverses of
+/// their images.
+#[test]
+fn edges() {
+    #[rustfmt::skip]
+    let table = [
+        1.0,  1., 1., 0.,
+        0.05, 1., 2., 0.,
+        1.0,  2., 0., 1.,
+        0.1,  2., 1., 0.,
+        0.02, 2., 0., 3.,
+    ];
+    let boxes = [(0.1, 0.3), (-3.0, 13.0), (1.0e6, 1.0e6 + 0.7)];
+    // Every combination of the four positions on each axis.
+    let positions = |(lo, hi): (f64, f64), stride: usize| -> Vec<f64> {
+        let edges = [lo, hi, lo.next_up(), hi.next_down()];
+        (0..600).map(|i| edges[i / stride % 4]).collect()
+    };
+    for bx in boxes {
+        for by in boxes {
+            let (lbnd, ubnd) = ([bx.0, by.0], [bx.1, by.1]);
+            let what = format!("box {lbnd:?} to {ubnd:?}");
+            let cm =
+                ChebyMap::new(2, 2, &terms(2, &table), None, &lbnd, &ubnd, None, None).unwrap();
+            let axes = [positions(bx, 1), positions(by, 4)];
+            let fwd = check_agree(&what, &cm, &axes, true, 1);
+            assert!(!fwd.iter().flatten().any(|&v| is_bad(v)), "{what}");
+            let back = check_agree(&what, &cm, &fwd, false, 1);
+            for (axis, (back, start)) in back.iter().zip(&axes).enumerate() {
+                for (b, s) in back.iter().zip(start) {
+                    let tol = 0.5e-6 * (ubnd[axis] - lbnd[axis]);
+                    assert!((b - s).abs() <= tol, "{what}: {b} not {s}");
+                }
+            }
+        }
+    }
+}
+
+/// The iterative inverse gives the same bits after the ChebyMap has been used,
+/// copied, written and read back, and inverted twice.
+#[test]
+fn inverse_after_use() {
+    let mut u = Uniform::new();
+    let axes = [u.fill(600, -500.0, 500.0), u.fill(600, -500.0, 500.0)];
+    let cm = cheby3();
+    check_inverse_after_use(&cm, &cm.to_native_string().unwrap(), &axes);
+}
+
+/// Points that are bad, or have no solution, do not affect the others.
+#[test]
+fn inverse_failures() {
+    let cm = cheby3();
+    let np = 600;
+    let all_bad = [vec![BAD_VALUE; np], vec![BAD_VALUE; np]];
+    let out = check_agree("all bad", &cm, &all_bad, false, 1);
+    assert!(out.iter().flatten().all(|&v| is_bad(v)));
+
+    let mut u = Uniform::new();
+    let mut axes = [u.fill(np, -500.0, 500.0), u.fill(np, -500.0, 500.0)];
+    for i in (0..np).step_by(10) {
+        axes[0][i] = 1.0e6;
+    }
+    let out = check_agree("no solution", &cm, &axes, false, 1);
+    for i in 0..np {
+        let bad = i % 10 == 0;
+        assert!(
+            is_bad(out[0][i]) == bad && is_bad(out[1][i]) == bad,
+            "point {i}"
+        );
+    }
 }
 
 /// Either side of the threshold between the two loops.
 #[test]
 fn threshold() {
     let mut u = Uniform::new();
-    for np in [15, 16, 17] {
+    for np in [7, 8, 9] {
         let axes = [u.fill(np, -BOX, BOX), u.fill(np, -BOX, BOX)];
         check_agree(&format!("{np} points"), &cheby3(), &axes, true, 1);
     }

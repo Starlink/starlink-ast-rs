@@ -169,6 +169,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Changed
 
+- `starlink-ast`: PolyMap and ChebyMap are faster: on x86-64 their forward transformations use AVX2 or AVX-512 where the processor has them, on every processor two short terms share a pass over the points, blocks are used from 8 points instead of 16, and the iterative inverse works on 12,000 points at a time so that its arrays stay in cache.
+  The results are unchanged, bit for bit.
 - `starlink-ast`: the sines, cosines and arctangents of SphMap, WcsMap and SlaMap's FK4 conversions use fused multiply-adds on a processor that has them, as the C library's SphMap does since its pull request 142.
   Results may differ from earlier releases by a few ULP, and between processors with and without the instruction.
   On both, SphMap now gives the C library's results bit for bit, for a vector whose components are below 1e153.
