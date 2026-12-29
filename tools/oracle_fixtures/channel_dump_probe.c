@@ -289,6 +289,9 @@ int main( void ) {
                                "    Dr1 = 5", "    Ty2 = \"64 bit integer\"", "    Nm2 = \"K\"",
                                "    Dt2 = 9876543210", "    Ty3 = \"undef\"", "    Nm3 = \"U\"",
                                "    Dt3 = 4", "    Fl3 = 17", " End FitsChan", NULL };
+         const char *t13[] = { " Begin FitsChan", "    RpLev = 7", "    Full = 3",
+                               " IsA Channel", "    FrcTab = 4", "    IgBdAl = 3", "    SipRpl = -4",
+                               "    PolyTan = 5", "    SipOK = 6", " End FitsChan", NULL };
          load( "fitschan_values", t5 );
          load( "fitschan_legacy_flag", t6 );
          load( "fitschan_bad_type", t7 );
@@ -297,6 +300,7 @@ int main( void ) {
          load( "fitschan_bad_altaxes", t10 );
          load( "fitschan_attr_values", t11 );
          load( "fitschan_partial_values", t12 );
+         load( "fitschan_integer_values", t13 );
       }
    }
    printf( "];\n\n" );

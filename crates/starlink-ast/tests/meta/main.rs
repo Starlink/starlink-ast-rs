@@ -39,6 +39,8 @@ mod test_c_compare;
 #[cfg(ast_dist_tier = "full")]
 #[path = "../test_c_docs_audit.rs"]
 mod test_c_docs_audit;
+#[path = "../test_classinit.rs"]
+mod test_classinit;
 #[path = "../test_constructor_checks.rs"]
 mod test_constructor_checks;
 #[path = "../test_dist_manifest.rs"]

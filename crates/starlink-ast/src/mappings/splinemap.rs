@@ -19,15 +19,13 @@ use crate::serial::{
     MXLOADEL, Node, Serializable, read_mapping_base, too_many_values, write_mapping_base,
 };
 
-use super::helpers::{ast_equal, is_bad};
-use super::mtr_solve::mtr_solve_vec;
+use super::helpers::{BadRule, Checked, Propagate, ast_equal, is_bad};
+use super::mtr_solve::{DETTOL, MAXSUM, MINSUM, mtr_solve_vec};
 use super::rate::numeric_rate;
 use super::unit::UnitMap;
+use super::vspline::{self, BLOCK, MAX_ORDER, Outputs, Splines};
 use super::{DynMapping, Mapping};
 use crate::mappings::SimplifiedRecord;
-
-/// Maximum spline order (order 4 = cubic).
-const MAX_K: usize = 6;
 
 /// Default maximum iterations for Newton-Raphson inverse.
 const DEFAULT_INV_NITER: i32 = 6;
@@ -514,485 +512,382 @@ impl SplineMap {
         forward != self.inverted
     }
 
-    // -----------------------------------------------------------------------
-    // B-spline evaluation (port of CMLIB Dbvalu / Db2val / Dintrv)
-    // -----------------------------------------------------------------------
+    /// The splines in the form that [`Splines::eval`] takes.
+    fn splines(&self) -> Splines<'_> {
+        Splines {
+            kx: self.kx,
+            ky: self.ky,
+            nx: self.nx,
+            ny: self.ny,
+            tx: &self.tx,
+            ty: &self.ty,
+            cu: &self.cu,
+            cv: &self.cv,
+        }
+    }
 
-    /// Find the knot interval containing `x`.
+    /// Evaluate the two splines, and their derivatives if `DERIV` is set, at
+    /// any positions (`x`, `y`), of which there must be between 1 and `N`.
     ///
-    /// Computes the largest index `ileft` in [0, lxt-1] such that
-    /// `xt[ileft] <= x`. Returns `(ileft, mflag)` where mflag indicates
-    /// if x is out of bounds: -1 = below, 0 = in range, +1 = above.
+    /// The splines are defined only within the basic interval of each sequence
+    /// of knots, which runs from knot k-1 to knot n and includes both. This is
+    /// the whole extent of the knots if the first k and the last k of them are
+    /// coincident, but is smaller otherwise.
     ///
-    /// Port of CMLIB `Dintrv`. The `ilo` parameter is the initial search
-    /// hint (set to 0 on first call).
+    /// The first rows of `out` receive the outputs, laid out as
+    /// [`Splines::eval`] does. All are bad at a position that is bad under the
+    /// rule `R` on either axis. At one outside that area, they are those of a
+    /// unit transformation if [`out_unit`](Self::out_unit) is true, and bad if
+    /// not. If no knot interval on an axis has a width, they are bad at every
+    /// position inside.
+    // splinemap.c EvalBlock, but for the rule for NaN, which C takes to be
+    // outside the area.
     #[inline]
-    fn dintrv(xt: &[f64], lxt: usize, x: f64, ilo: &mut usize) -> (usize, i32) {
-        let xt = &xt[..lxt];
-        let mut ihi = *ilo + 1;
+    fn eval_block<R: BadRule, const DERIV: bool, const N: usize>(
+        &self,
+        x: &[f64],
+        y: &[f64],
+        work: &mut BlockWork<N>,
+        out: &mut Outputs<N>,
+    ) {
+        let n = x.len();
+        let (xlo, xhi) = (self.tx[self.kx - 1], self.tx[self.nx]);
+        let (ylo, yhi) = (self.ty[self.ky - 1], self.ty[self.ny]);
+        let flat = !(xhi > xlo && yhi > ylo);
+        let nout = if DERIV { 6 } else { 2 };
+        let is_bad = |v: f64| if R::CHECKS { is_bad(v) } else { v.is_nan() };
+        // A NaN fails this. A bad value fails it too, unless the knots extend
+        // that far.
+        let inside = |x: f64, y: f64| x >= xlo && x <= xhi && y >= ylo && y <= yhi;
 
-        if ihi >= lxt - 1 {
-            if x >= xt[lxt - 1] {
-                // x is at or above the last knot
-                *ilo = lxt - 1;
-                return (lxt - 1, 1);
-            }
-            if lxt <= 1 {
-                return (0, -1);
-            }
-            *ilo = lxt - 2;
-            ihi = lxt - 1;
-        }
-
-        if x >= xt[ihi] {
-            // x is above xt[ihi], search upward
-            let mut istep = 1;
-            loop {
-                *ilo = ihi;
-                ihi = *ilo + istep;
-                if ihi >= lxt - 1 {
-                    if x >= xt[lxt - 1] {
-                        *ilo = lxt - 1;
-                        return (lxt - 1, 1);
-                    }
-                    ihi = lxt - 1;
-                    break;
-                }
-                if x < xt[ihi] {
-                    break;
-                }
-                istep *= 2;
-            }
-        } else if x >= xt[*ilo] {
-            // x is in [xt[ilo], xt[ihi])
-            return (*ilo, 0);
-        } else {
-            // x is below xt[ilo], search downward
-            let mut istep = 1;
-            loop {
-                ihi = *ilo;
-                if *ilo <= istep {
-                    *ilo = 0;
-                    if x < xt[0] {
-                        return (0, -1);
-                    }
-                    break;
-                }
-                *ilo = ihi - istep;
-                if x >= xt[*ilo] {
-                    break;
-                }
-                istep *= 2;
+        // Gather the positions at which the splines have a value.
+        let BlockWork {
+            spline,
+            x: xin,
+            y: yin,
+            values,
+        } = work;
+        let mut nin = 0;
+        for (&x, &y) in x.iter().zip(y) {
+            if inside(x, y) && !is_bad(x) && !is_bad(y) && !flat {
+                xin[nin] = x;
+                yin[nin] = y;
+                nin += 1;
             }
         }
+        let (xin, yin) = (&xin[..nin], &yin[..nin]);
+        if nin == n {
+            return self.splines().eval::<DERIV, N>(xin, yin, spline, out);
+        }
+        if nin > 0 {
+            self.splines().eval::<DERIV, N>(xin, yin, spline, values);
+        }
 
-        // Binary search in [ilo, ihi]
-        loop {
-            let middle = (*ilo + ihi) / 2;
-            if middle == *ilo {
-                return (*ilo, 0);
-            }
-            if x < xt[middle] {
-                ihi = middle;
+        // Store the results for all of the positions.
+        let outunit = self.out_unit();
+        let mut nin = 0;
+        for (i, (&x, &y)) in x.iter().zip(y).enumerate() {
+            if is_bad(x) || is_bad(y) || (inside(x, y) && flat) {
+                out[..nout].iter_mut().for_each(|row| row[i] = R::BAD);
+            } else if inside(x, y) {
+                for (out, value) in out[..nout].iter_mut().zip(&*values) {
+                    out[i] = value[nin];
+                }
+                nin += 1;
+            } else if outunit {
+                let unit = [x, y, 1.0, 0.0, 0.0, 1.0];
+                for (out, value) in out[..nout].iter_mut().zip(unit) {
+                    out[i] = value;
+                }
             } else {
-                *ilo = middle;
+                out[..nout].iter_mut().for_each(|row| row[i] = R::BAD);
             }
         }
     }
 
-    /// Evaluate a 1-D B-spline or its derivative at position `x`.
+    /// Find the positions (`x`, `y`) at which the splines have the values
+    /// (`u`, `v`), for between 1 and `N` points, by Newton-Raphson iteration.
     ///
-    /// Port of CMLIB `Dbvalu`.
-    ///
-    /// Parameters:
-    /// - `t`: knot vector of length n + k
-    /// - `a`: coefficient vector of length n
-    /// - `n`: number of coefficients
-    /// - `k`: order of the B-spline (1 to `MAX_K`)
-    /// - `ideriv`: derivative order (0 = function value)
-    /// - `x`: evaluation point
-    /// - `inbv`: initial search hint (set to 0 for first call)
-    ///
-    /// Returns the value or BAD_VALUE if out of range.
-    ///
-    /// This runs several times per point, so each order has its own copy
-    /// ([`Self::dbvalu_k`]) whose loops have fixed lengths; the arithmetic
-    /// is C's, in C's order.
-    fn dbvalu(t: &[f64], a: &[f64], n: usize, k: usize, ideriv: usize, x: f64, inbv: usize) -> f64 {
-        match k {
-            1 => Self::dbvalu_k::<1>(t, a, n, ideriv, x, inbv),
-            2 => Self::dbvalu_k::<2>(t, a, n, ideriv, x, inbv),
-            3 => Self::dbvalu_k::<3>(t, a, n, ideriv, x, inbv),
-            4 => Self::dbvalu_k::<4>(t, a, n, ideriv, x, inbv),
-            5 => Self::dbvalu_k::<5>(t, a, n, ideriv, x, inbv),
-            6 => Self::dbvalu_k::<6>(t, a, n, ideriv, x, inbv),
-            _ => BAD_VALUE,
-        }
-    }
+    /// A point takes no further part in the iterations once it has converged,
+    /// or has been found to have no position, so its result does not depend on
+    /// the other points in the block. It is bad if there is none.
+    // splinemap.c InverseBlock.
+    fn inverse_block<R: BadRule, const N: usize>(
+        &self,
+        settings: &InverseSettings,
+        [u, v]: [&[f64]; 2],
+        [x, y]: [&mut [f64]; 2],
+        work: &mut BlockWork<N>,
+        f: &mut Outputs<N>,
+    ) {
+        let InverseSettings {
+            maxiter,
+            maxerr,
+            box_x,
+            box_y,
+        } = *settings;
 
-    /// [`Self::dbvalu`] for order `K`. C's work array holds the coefficients,
-    /// then `dp`, then `dm`, `K` values each; here they are three arrays.
-    // C's range tests are negated so that a NaN fails them.
-    #[allow(clippy::neg_cmp_op_on_partial_ord)]
-    fn dbvalu_k<const K: usize>(
-        t: &[f64],
-        a: &[f64],
-        n: usize,
-        ideriv: usize,
-        x: f64,
-        inbv: usize,
-    ) -> f64 {
-        if n < K {
-            return BAD_VALUE;
-        }
-
-        // A spline of order k is a piecewise polynomial of degree k-1, so a
-        // derivative of order k or higher is zero within each piece; the
-        // iterative inverse asks for it when taking the Jacobian of an
-        // order-1 spline (splinemap.c `Dbvalu`).
-        if ideriv >= K {
-            return 0.0;
-        }
-
-        // Written so that a NaN fails it too (splinemap.c `Dbvalu`).
-        if !(x >= t[K - 1]) {
-            return BAD_VALUE;
-        }
-
-        // Find i in [K-1, n-1] such that t[i] <= x < t[i+1], or
-        // t[i] < t[i+1] = t[n] for x on the upper limit.
-        let mut inbv_local = inbv;
-        let (mut i, mflag) = Self::dintrv(t, n + 1, x, &mut inbv_local);
-
-        if mflag != 0 {
-            if x > t[i] {
-                return BAD_VALUE;
-            }
-            // Step back to the last knot interval of non-zero width; there
-            // is no left limit if the first interval has zero width too.
-            loop {
-                if i == K - 1 {
-                    return BAD_VALUE;
-                }
-                i -= 1;
-                if x != t[i] {
-                    break;
-                }
+        // Gather the wanted values, leaving out points for which either is
+        // bad, with the point that each is for. All positions are bad until
+        // better ones are found.
+        let is_bad = |v: f64| if R::CHECKS { is_bad(v) } else { v.is_nan() };
+        let (mut uu, mut vv, mut index) = ([0.0; N], [0.0; N], [0usize; N]);
+        let mut nleft = 0;
+        for (i, (&u, &v)) in u.iter().zip(v).enumerate() {
+            if !is_bad(u) && !is_bad(v) {
+                uu[nleft] = u;
+                vv[nleft] = v;
+                index[nleft] = i;
+                nleft += 1;
             }
         }
-
-        // The coefficients and knots the rest reads: a[i+1-K..=i] and
-        // t[i+1-K..=i+K], so t[i+d] is tw[d+K-1].
-        let mut aj: [f64; K] = a[i + 1 - K..=i].try_into().unwrap();
-        let tw: &[f64; 2 * MAX_K] = &{
-            let mut w = [0.0; 2 * MAX_K];
-            w[..2 * K].copy_from_slice(&t[i + 1 - K..=i + K]);
-            w
-        };
-
-        // Difference the coefficients ideriv times.
-        for j in 1..=ideriv {
-            let kmj = K - j;
-            let fkmj = kmj as f64;
-            for jj in 0..kmj {
-                aj[jj] = (aj[jj + 1] - aj[jj]) / (tw[jj + K] - tw[jj + K - kmj]) * fkmj;
-            }
+        x.fill(R::BAD);
+        y.fill(R::BAD);
+        if nleft == 0 {
+            return;
         }
 
-        // Compute value at x
-        if ideriv != K - 1 {
-            let mut dp = [0.0f64; K];
-            let mut dm = [0.0f64; K];
-            for j in 1..=K - ideriv {
-                dp[j - 1] = tw[j + K - 1] - x;
-                dm[j - 1] = x - tw[K - j];
+        // Form the initial guess at each position. It is assumed that the
+        // splines transform (x,y) into (u,v) as follows:
+        //
+        //    u = x + Pu(x,y)
+        //    v = y + Pv(x,y)
+        //
+        // where (Pu,Pv) are small perturbations, so that Pu(x,y) is close to
+        // Pu(u,v) and Pv(x,y) to Pv(u,v):
+        //
+        //    x = u - Pu(u,v)
+        //    y = v - Pv(u,v)
+        //
+        // The splines applied to the supplied (u,v) values give:
+        //
+        //    u' = u + Pu(u,v)
+        //    v' = v + Pv(u,v)
+        //
+        // Eliminating Pu and Pv gives:
+        //
+        //    x = 2.u - u'
+        //    y = 2.v - v'
+        //
+        // If the splines have no value at (u,v), it is (u,v) itself.
+        //
+        // `Checked` marks with BAD_VALUE a guess at which the splines have no
+        // value, whatever `R` is: a NaN among their values is not such a mark.
+        self.eval_block::<Checked, false, N>(&uu[..nleft], &vv[..nleft], work, f);
+        for i in 0..nleft {
+            if f[0][i] == BAD_VALUE {
+                f[0][i] = uu[i];
             }
-            for j in ideriv + 1..K {
-                let kmj = K - j;
-                for jj in 0..kmj {
-                    let ilo = kmj - 1 - jj;
-                    aj[jj] = (aj[jj + 1] * dm[ilo] + aj[jj] * dp[jj]) / (dm[ilo] + dp[jj]);
-                }
-            }
-        }
-
-        aj[0]
-    }
-
-    /// Evaluate a 2-D B-spline or its partial derivative at (xval, yval).
-    ///
-    /// Port of CMLIB `Db2val`.
-    ///
-    /// Parameters:
-    /// - `def`: value to return if (xval, yval) is outside knot domain
-    /// - `xval`, `yval`: evaluation point
-    /// - `idx`, `idy`: derivative orders in x and y
-    /// - `bcoef`: coefficient array (nx * ny)
-    ///
-    /// Returns the spline value or `def` if out of range.
-    // C's range tests are negated so that a NaN fails them.
-    #[allow(clippy::neg_cmp_op_on_partial_ord)]
-    fn db2val(&self, def: f64, xval: f64, yval: f64, idx: usize, idy: usize, bcoef: &[f64]) -> f64 {
-        let tx = &self.tx;
-        let ty = &self.ty;
-        let nx = self.nx;
-        let ny = self.ny;
-        let kx = self.kx;
-        let ky = self.ky;
-
-        // The spline is defined only within the basic interval of each
-        // knot sequence, knot k-1 to knot n, which is the full extent of
-        // the knots only when the first k and last k are coincident. The
-        // test is written so that a NaN fails it too (splinemap.c `Db2val`).
-        if !(xval >= tx[kx - 1] && xval <= tx[nx] && yval >= ty[ky - 1] && yval <= ty[ny]) {
-            return def;
-        }
-
-        // Find lefty such that ty[lefty] <= yval < ty[lefty+1], searching
-        // only the knots up to the end of the basic interval, so that a
-        // position on its upper limit is flagged whatever the multiplicity
-        // of the final knots.
-        let mut iloy: usize = 0;
-        let (mut lefty, mflag) = Self::dintrv(ty, ny + 1, yval, &mut iloy);
-
-        // On the upper limit, step back to the last knot interval of
-        // non-zero width, as Dbvalu does, so that the value is the limit
-        // from below; none if the first interval has zero width too.
-        if mflag != 0 {
-            if yval > ty[lefty] {
-                return BAD_VALUE;
-            }
-            loop {
-                if lefty == ky - 1 {
-                    return BAD_VALUE;
-                }
-                lefty -= 1;
-                if yval != ty[lefty] {
-                    break;
-                }
+            if f[1][i] == BAD_VALUE {
+                f[1][i] = vv[i];
             }
         }
+        let (mut px, mut py) = (f[0], f[1]);
+        vspline::guess(&uu[..nleft], &mut px[..nleft]);
+        vspline::guess(&vv[..nleft], &mut py[..nleft]);
 
-        // Evaluate the ky 1-D B-splines in x for each relevant row, giving
-        // the coefficients of a 1-D B-spline in y.
-        let mut ycoef = [0.0f64; MAX_K];
-        let mut kcol = lefty as isize - ky as isize;
-        for c in ycoef.iter_mut().take(ky) {
-            kcol += 1;
-            let coef_offset = nx * kcol as usize;
-            *c = Self::dbvalu(tx, &bcoef[coef_offset..], nx, kx, idx, xval, 0);
-            // No value if no knot interval in x has a non-zero width.
-            if *c == BAD_VALUE {
-                return BAD_VALUE;
-            }
-        }
-
-        // Now evaluate the resulting 1-D B-spline in y.
-        let kcol_start = (lefty as isize - ky as isize + 1) as usize;
-        Self::dbvalu(&ty[kcol_start..], &ycoef[..ky], ky, ky, idy, yval, 0)
-    }
-
-    /// Evaluate the forward transform for a single point.
-    fn forward_point(&self, x: f64, y: f64) -> (f64, f64) {
-        let def_u = if self.out_unit() { x } else { BAD_VALUE };
-        let def_v = if self.out_unit() { y } else { BAD_VALUE };
-        let u = self.db2val(def_u, x, y, 0, 0, &self.cu);
-        let v = self.db2val(def_v, x, y, 0, 0, &self.cv);
-        (u, v)
-    }
-
-    /// Evaluate the iterative inverse transform.
-    ///
-    /// Transforms output positions (u, v) back to input positions (x, y)
-    /// using Newton-Raphson iteration.
-    #[allow(clippy::needless_range_loop)]
-    fn iter_inverse(&self, pts: &Points<'_>, out: &mut PointsMut<'_>) {
-        let npoint = pts.npoint();
-        let maxiter = self.inv_niter();
-        let maxerr = self.inv_tol() * self.inv_tol(); // squared tolerance
-
-        // Bounds of the knot domain (slightly shrunk to avoid edge issues)
-        let xlo_orig = self.tx[0];
-        let xhi_orig = self.tx[self.nx + self.kx - 1];
-        let a = 1.0e-16 * (xhi_orig - xlo_orig);
-        let xlo = xlo_orig + a;
-        let xhi = xhi_orig - a;
-
-        let ylo_orig = self.ty[0];
-        let yhi_orig = self.ty[self.ny + self.ky - 1];
-        let a = 1.0e-16 * (yhi_orig - ylo_orig);
-        let ylo = ylo_orig + a;
-        let yhi = yhi_orig - a;
-
-        // Flags: true = converged (or bad)
-        let mut flags = vec![false; npoint];
-        let mut nconv = 0usize;
-
-        let (tu, tv) = (&pts.axis(0)[..npoint], &pts.axis(1)[..npoint]);
-        let (ox, oy) = out.axis_pair_mut(0, 1);
-        let (ox, oy) = (&mut ox[..npoint], &mut oy[..npoint]);
-
-        // Initial guess: x = 2*u - spline_u(u,v), y = 2*v - spline_v(u,v)
-        for ipoint in 0..npoint {
-            let u = tu[ipoint];
-            let v = tv[ipoint];
-
-            if is_bad(u) || is_bad(v) {
-                ox[ipoint] = BAD_VALUE;
-                oy[ipoint] = BAD_VALUE;
-                flags[ipoint] = true;
-                nconv += 1;
-                continue;
-            }
-
-            let def_u = if self.out_unit() { u } else { BAD_VALUE };
-            let def_v = if self.out_unit() { v } else { BAD_VALUE };
-
-            let a_val = self.db2val(def_u, u, v, 0, 0, &self.cu);
-            if !is_bad(u) && !is_bad(a_val) {
-                ox[ipoint] = 2.0 * u - a_val;
-            } else {
-                ox[ipoint] = u;
-            }
-
-            let a_val = self.db2val(def_v, u, v, 0, 0, &self.cv);
-            if !is_bad(v) && !is_bad(a_val) {
-                oy[ipoint] = 2.0 * v - a_val;
-            } else {
-                oy[ipoint] = v;
-            }
-
-            // Check if initial guess is bad
-            if is_bad(ox[ipoint]) || is_bad(oy[ipoint]) {
-                ox[ipoint] = BAD_VALUE;
-                oy[ipoint] = BAD_VALUE;
-                flags[ipoint] = true;
-                nconv += 1;
-            }
-        }
-
-        // Newton-Raphson iterations
-        let mut wu = vec![0.0; npoint];
-        let mut wv = vec![0.0; npoint];
-
-        for _iter in 0..maxiter {
-            if nconv >= npoint {
+        // The points that are left are kept together at the start of the
+        // arrays.
+        let (mut dx, mut dy, mut solved) = ([0.0; N], [0.0; N], [false; N]);
+        for _ in 0..maxiter {
+            if nleft == 0 {
                 break;
             }
 
-            // Clamp every guess to the knot domain, converged ones included,
-            // as C does at the start of each iteration.
-            for x in ox.iter_mut() {
-                if !is_bad(*x) {
-                    *x = x.clamp(xlo, xhi);
-                }
+            // Restrict the guesses to the region covered by the knots, and
+            // find the values of the splines and the elements of the Jacobian
+            // matrix there.
+            for (px, py) in px[..nleft].iter_mut().zip(&mut py[..nleft]) {
+                *px = restrict(*px, box_x);
+                *py = restrict(*py, box_y);
             }
-            for y in oy.iter_mut() {
-                if !is_bad(*y) {
-                    *y = y.clamp(ylo, yhi);
-                }
-            }
+            self.eval_block::<Checked, true, N>(&px[..nleft], &py[..nleft], work, f);
 
-            // Forward-transform the current input guesses
-            for ipoint in 0..npoint {
-                let (x, y) = (ox[ipoint], oy[ipoint]);
-                if is_bad(x) || is_bad(y) {
-                    wu[ipoint] = BAD_VALUE;
-                    wv[ipoint] = BAD_VALUE;
-                } else {
-                    (wu[ipoint], wv[ipoint]) = self.forward_point(x, y);
-                }
-            }
-
-            // Compute D_out = target - forward(guess)
-            for (w, &t) in wu.iter_mut().zip(tu) {
-                *w = if !is_bad(t) && !is_bad(*w) {
-                    t - *w
-                } else {
-                    BAD_VALUE
-                };
-            }
-            for (w, &t) in wv.iter_mut().zip(tv) {
-                *w = if !is_bad(t) && !is_bad(*w) {
-                    t - *w
-                } else {
-                    BAD_VALUE
-                };
-            }
-
-            // For each point, solve: Jacobian * D_in = D_out
-            for ipoint in 0..npoint {
-                if flags[ipoint] {
+            // Drop any points at which there is no value, leaving their
+            // positions bad. For the others, replace the values by the offsets
+            // from them to the wanted values.
+            let nused = std::mem::take(&mut nleft);
+            for i in 0..nused {
+                if f.iter().any(|row| row[i] == BAD_VALUE) {
                     continue;
                 }
-
-                let outp_x = ox[ipoint];
-                let outp_y = oy[ipoint];
-
-                // Compute Jacobian at current guess
-                let def_du_dx = if self.out_unit() { 1.0 } else { BAD_VALUE };
-                let def_du_dy = if self.out_unit() { 0.0 } else { BAD_VALUE };
-                let def_dv_dx = if self.out_unit() { 0.0 } else { BAD_VALUE };
-                let def_dv_dy = if self.out_unit() { 1.0 } else { BAD_VALUE };
-
-                let j00 = self.db2val(def_du_dx, outp_x, outp_y, 1, 0, &self.cu);
-                let j01 = self.db2val(def_du_dy, outp_x, outp_y, 0, 1, &self.cu);
-                let j10 = self.db2val(def_dv_dx, outp_x, outp_y, 1, 0, &self.cv);
-                let j11 = self.db2val(def_dv_dy, outp_x, outp_y, 0, 1, &self.cv);
-
-                let vec0 = wu[ipoint];
-                let vec1 = wv[ipoint];
-
-                // Solve 2x2 system: J * d = vec
-                if is_bad(vec0)
-                    || is_bad(vec1)
-                    || is_bad(j00)
-                    || is_bad(j01)
-                    || is_bad(j10)
-                    || is_bad(j11)
-                {
-                    // Singular or bad — mark as converged with BAD
-                    ox[ipoint] = BAD_VALUE;
-                    oy[ipoint] = BAD_VALUE;
-                    flags[ipoint] = true;
-                    nconv += 1;
-                    continue;
+                if nleft < i {
+                    uu[nleft] = uu[i];
+                    vv[nleft] = vv[i];
+                    px[nleft] = px[i];
+                    py[nleft] = py[i];
+                    index[nleft] = index[i];
+                    for row in &mut *f {
+                        row[nleft] = row[i];
+                    }
                 }
+                f[0][nleft] = uu[nleft] - f[0][nleft];
+                f[1][nleft] = vv[nleft] - f[1][nleft];
+                nleft += 1;
+            }
 
-                // A singular matrix makes the point bad.
-                let mut mat = [j00, j01, j10, j11];
-                let mut vec = [vec0, vec1];
-                if !mtr_solve_vec(2, &mut mat, &mut vec) {
-                    ox[ipoint] = BAD_VALUE;
-                    oy[ipoint] = BAD_VALUE;
-                    flags[ipoint] = true;
-                    nconv += 1;
-                    continue;
+            // Solve D_out = Jacobian.D_in for the offsets D_in from the
+            // current guesses to the required positions.
+            vspline::step(nleft, f, &STEP_LIMITS, &mut dx, &mut dy, &mut solved);
+
+            // Keep the points that need another iteration.
+            let nused = std::mem::take(&mut nleft);
+            for i in 0..nused {
+                // Equations that are not suitable for `step` are solved with
+                // more care. A singular matrix leaves the position bad.
+                if !solved[i] {
+                    let mut mat = [f[2][i], f[3][i], f[4][i], f[5][i]];
+                    let mut vec = [f[0][i], f[1][i]];
+                    if !mtr_solve_vec(2, &mut mat, &mut vec) {
+                        continue;
+                    }
+                    [dx[i], dy[i]] = vec;
                 }
-                let [dx, dy] = vec;
+                px[i] += dx[i];
+                py[i] += dy[i];
 
-                // Update guess
-                ox[ipoint] += dx;
-                oy[ipoint] += dy;
-
-                // Check convergence
-                let xlensq = ox[ipoint] * ox[ipoint] + oy[ipoint] * oy[ipoint];
-                let vlensq = dx * dx + dy * dy;
-                if vlensq <= maxerr * xlensq {
-                    flags[ipoint] = true;
-                    nconv += 1;
+                // The position a point converges to may be just outside the
+                // region covered by the knots. If the wanted value is far too
+                // large both sides of the test can overflow, so check that the
+                // step has not.
+                let step = dx[i] * dx[i] + dy[i] * dy[i];
+                if step <= f64::MAX && step <= maxerr * (px[i] * px[i] + py[i] * py[i]) {
+                    x[index[i]] = restrict(px[i], box_x);
+                    y[index[i]] = restrict(py[i], box_y);
+                } else {
+                    uu[nleft] = uu[i];
+                    vv[nleft] = vv[i];
+                    px[nleft] = px[i];
+                    py[nleft] = py[i];
+                    index[nleft] = index[i];
+                    nleft += 1;
                 }
             }
         }
+    }
 
-        // Mark unconverged points as BAD
-        if nconv < npoint {
-            for ipoint in 0..npoint {
-                if !flags[ipoint] {
-                    ox[ipoint] = BAD_VALUE;
-                    oy[ipoint] = BAD_VALUE;
+    /// The transformation under the bad-value rule `R`: [`Checked`] for
+    /// [`Mapping::transform_into`], [`Propagate`] for
+    /// [`Mapping::transform_into_nan`].
+    fn transform_under<R: BadRule>(
+        &self,
+        pts: Points<'_>,
+        forward: bool,
+        mut out: PointsMut<'_>,
+    ) -> AstResult<()> {
+        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
+        let forward = self.effective_forward(forward);
+        // Clearing the work space for a full block would take much longer than
+        // transforming a few points.
+        const FEW: usize = 8;
+        match pts.npoint() {
+            0 | 1 => self.transform_blocks::<R, 1>(&pts, forward, &mut out),
+            2..=FEW => self.transform_blocks::<R, FEW>(&pts, forward, &mut out),
+            _ => self.transform_blocks::<R, BLOCK>(&pts, forward, &mut out),
+        }
+        Ok(())
+    }
+
+    /// Transform one block of up to `N` points after another, by the splines
+    /// if `forward` is true and by their inverse if not.
+    fn transform_blocks<R: BadRule, const N: usize>(
+        &self,
+        pts: &Points<'_>,
+        forward: bool,
+        out: &mut PointsMut<'_>,
+    ) {
+        let settings = InverseSettings::new(self);
+        let mut work = BlockWork::new();
+        let mut values: Outputs<N> = [[0.0; N]; 6];
+        let npoint = pts.npoint();
+        let inputs = [&pts.axis(0)[..npoint], &pts.axis(1)[..npoint]];
+        let (out0, out1) = out.axis_pair_mut(0, 1);
+        for start in (0..npoint).step_by(N) {
+            let end = npoint.min(start + N);
+            let n = end - start;
+            let input = inputs.map(|axis| &axis[start..end]);
+            let output = [&mut out0[start..end], &mut out1[start..end]];
+            if forward {
+                self.eval_block::<R, false, N>(input[0], input[1], &mut work, &mut values);
+                for (out, values) in output.into_iter().zip(&values) {
+                    for (out, &v) in out.iter_mut().zip(&values[..n]) {
+                        // Under `Propagate` a NaN is already the bad value.
+                        *out = if v.is_nan() { R::BAD } else { v };
+                    }
                 }
+            } else {
+                self.inverse_block::<R, N>(&settings, input, output, &mut work, &mut values);
             }
+        }
+    }
+}
+
+/// Work space for transforming blocks of up to `N` points.
+struct BlockWork<const N: usize> {
+    spline: vspline::Work<N>,
+    /// The positions at which the splines have a value, and those values, when
+    /// there are none at others in the block.
+    x: [f64; N],
+    y: [f64; N],
+    values: Outputs<N>,
+}
+
+impl<const N: usize> BlockWork<N> {
+    fn new() -> Self {
+        BlockWork {
+            spline: vspline::Work::new(),
+            x: [0.0; N],
+            y: [0.0; N],
+            values: [[0.0; N]; 6],
+        }
+    }
+}
+
+/// The equations that [`vspline::step`] can solve are those for which
+/// [`mtr_solve_vec`] uses the same formulae.
+const STEP_LIMITS: vspline::Limits = vspline::Limits {
+    det_tol: DETTOL,
+    min_sum: MINSUM,
+    max_sum: MAXSUM,
+};
+
+/// The value nearest to `value` in the range from `lo` to `hi`, or NaN if it
+/// is NaN. Unlike `f64::clamp` it accepts limits that are NaN, which infinite
+/// knots give.
+#[inline(always)]
+fn restrict(value: f64, (lo, hi): (f64, f64)) -> f64 {
+    if value < lo {
+        lo
+    } else if value > hi {
+        hi
+    } else {
+        value
+    }
+}
+
+/// What controls the iterations of an inverse.
+struct InverseSettings {
+    maxiter: i32,
+    /// The square of the largest relative error in a position.
+    maxerr: f64,
+    /// The limits on each axis of the region covered by the knots, which is
+    /// reduced by a tiny amount to avoid edge cases.
+    box_x: (f64, f64),
+    box_y: (f64, f64),
+}
+
+impl InverseSettings {
+    fn new(map: &SplineMap) -> Self {
+        let limits = |knots: &[f64]| {
+            let (lo, hi) = (knots[0], knots[knots.len() - 1]);
+            let a = 1.0e-16 * (hi - lo);
+            (lo + a, hi - a)
+        };
+        InverseSettings {
+            maxiter: map.inv_niter(),
+            maxerr: map.inv_tol() * map.inv_tol(),
+            box_x: limits(&map.tx[..map.nx + map.kx]),
+            box_y: limits(&map.ty[..map.ny + map.ky]),
         }
     }
 }
@@ -1042,42 +937,17 @@ impl Mapping for SplineMap {
         self.inverted = !self.inverted;
     }
 
-    fn transform_into(
+    fn transform_into(&self, pts: Points<'_>, forward: bool, out: PointsMut<'_>) -> AstResult<()> {
+        self.transform_under::<Checked>(pts, forward, out)
+    }
+
+    fn transform_into_nan(
         &self,
         pts: Points<'_>,
         forward: bool,
-        mut out: PointsMut<'_>,
+        out: PointsMut<'_>,
     ) -> AstResult<()> {
-        crate::mappings::validate_transform_into(self, &pts, forward, Some(&out))?;
-        let fwd = self.effective_forward(forward);
-
-        if fwd {
-            // Forward: evaluate B-splines
-            let n = pts.npoint();
-            let (x, y) = (&pts.axis(0)[..n], &pts.axis(1)[..n]);
-            let (ou, ov) = out.axis_pair_mut(0, 1);
-            let (ou, ov) = (&mut ou[..n], &mut ov[..n]);
-            // An infinite coordinate is a number, as in C (outside the knots
-            // it takes the default); a NaN its arithmetic makes is bad.
-            for i in 0..n {
-                if is_bad(x[i]) || is_bad(y[i]) {
-                    ou[i] = BAD_VALUE;
-                    ov[i] = BAD_VALUE;
-                } else {
-                    let (u, v) = self.forward_point(x[i], y[i]);
-                    ou[i] = if u.is_nan() { BAD_VALUE } else { u };
-                    ov[i] = if v.is_nan() { BAD_VALUE } else { v };
-                }
-            }
-        } else {
-            // Inverse: iterative Newton-Raphson. Its guesses, which can be
-            // NaN, live in the output until the last iteration, so a NaN
-            // left there is made bad in one pass after it, beside which the
-            // iterations' cost is large.
-            self.iter_inverse(&pts, &mut out);
-            crate::mappings::nan_to_bad(self, forward, pts.npoint(), &mut out);
-        }
-        Ok(())
+        self.transform_under::<Propagate>(pts, forward, out)
     }
 
     fn map_merge(
@@ -1102,18 +972,16 @@ impl Mapping for SplineMap {
         if self.inverted {
             return numeric_rate(self, at, ax1, ax2);
         }
-        if is_bad(at[0]) || is_bad(at[1]) {
-            return Ok(BAD_VALUE);
-        }
-        // ax1, ax2 are 1-based
-        let coef = if ax1 == 1 { &self.cu } else { &self.cv };
-        let (xder, yder) = if ax2 == 1 { (1, 0) } else { (0, 1) };
-        let def = if self.out_unit() {
-            if ax1 == ax2 { 1.0 } else { 0.0 }
-        } else {
-            BAD_VALUE
-        };
-        Ok(self.db2val(def, at[0], at[1], xder, yder, coef))
+        // Find both values and all four derivatives, and pick out the one that
+        // is wanted.
+        let mut values: Outputs<1> = [[0.0]; 6];
+        self.eval_block::<Checked, true, 1>(
+            &at[..1],
+            &at[1..2],
+            &mut BlockWork::new(),
+            &mut values,
+        );
+        Ok(values[2 + 2 * (ax1 - 1) + (ax2 - 1)][0])
     }
 
     fn equal(&self, other: &dyn Mapping) -> bool {
@@ -1459,11 +1327,11 @@ impl Serializable for SplineMap {
 
 /// C's `CheckSizes` (splinemap.c), shared by the constructor and the
 /// loader, `method` naming the C function: each spline order is in
-/// `1..=MAX_K`, each count of coefficients at least its order, and the
+/// `1..=MAX_ORDER`, each count of coefficients at least its order, and the
 /// counts small enough that the knot and coefficient arrays can be
 /// counted with a C `int`.
 fn check_sizes(method: &str, kx: i64, ky: i64, nx: i64, ny: i64) -> AstResult<()> {
-    let max_k = MAX_K as i64;
+    let max_k = MAX_ORDER as i64;
     let int_max = i64::from(i32::MAX);
     let message = if !(1..=max_k).contains(&kx) {
         format!(
@@ -1517,12 +1385,10 @@ fn check_knots(method: &str, dir: &str, t: &[f64]) -> AstResult<()> {
 mod tests {
     use super::*;
 
-    /// A NaN reaches the evaluators from the iterative inverse, whose
-    /// Jacobian is taken at each guess unchecked; it must be outside the
-    /// spline and give a bad value, where it used to select columns of
-    /// coefficients before the first.
+    /// A NaN reaches the splines from the iterative inverse, and is outside
+    /// the area they cover.
     #[test]
-    fn nan_is_outside_the_spline_in_the_evaluators() {
+    fn nan_is_outside_the_spline() {
         let c: Vec<f64> = (1..=6).map(f64::from).collect();
         let map = SplineMap::from_scipy(
             2,
@@ -1536,24 +1402,19 @@ mod tests {
         )
         .unwrap();
         for (x, y) in [(f64::NAN, 2.0), (0.5, f64::NAN)] {
-            for (idx, idy) in [(0, 0), (1, 0), (0, 1)] {
-                assert_eq!(map.db2val(BAD_VALUE, x, y, idx, idy, &map.cu), BAD_VALUE);
-            }
+            let mut out = [[0.0]; 6];
+            map.eval_block::<Checked, true, 1>(&[x], &[y], &mut BlockWork::new(), &mut out);
+            assert_eq!(out, [[BAD_VALUE]; 6]);
         }
-        let t = [0.0, 0.0, 1.0, 1.0];
-        assert_eq!(
-            SplineMap::dbvalu(&t, &[1.0, 2.0], 2, 2, 0, f64::NAN, 0),
-            BAD_VALUE
-        );
     }
 
-    /// A derivative of the spline's order or higher is zero, not bad
-    /// (splinemap.c `Dbvalu`): an order-1 spline is constant on each piece.
+    /// An order-1 spline is constant on each interval between knots.
     #[test]
-    fn dbvalu_high_order_derivative_is_zero() {
-        let t = [0.0, 1.0];
-        let a = [1.5];
-        assert_eq!(SplineMap::dbvalu(&t, &a, 1, 1, 0, 0.5, 0), 1.5);
-        assert_eq!(SplineMap::dbvalu(&t, &a, 1, 1, 1, 0.5, 0), 0.0);
+    fn derivative_of_an_order_1_spline_is_zero() {
+        let knots = vec![0.0, 1.0];
+        let map = SplineMap::new(1, 1, 1, 1, knots.clone(), knots, vec![1.5], vec![2.5]).unwrap();
+        let mut out = [[0.0]; 6];
+        map.eval_block::<Checked, true, 1>(&[0.5], &[0.5], &mut BlockWork::new(), &mut out);
+        assert_eq!(out, [[1.5], [2.5], [0.0], [0.0], [0.0], [0.0]]);
     }
 }

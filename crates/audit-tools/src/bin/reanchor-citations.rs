@@ -16,8 +16,13 @@
 //! source re-anchors the rows it touches and leaves the rest, and one written
 //! after a pin move is already on the new source while its neighbors are not.
 //! `git blame` names the commit that wrote each line; for a Rust citation that
-//! commit's own tree is the baseline, and for a C citation it is the submodule
-//! pin that commit recorded. A cited line the diff carries through unchanged is
+//! commit's own tree is the baseline, and for a C citation it is the pin the
+//! checklist said, in that commit, its citations were verified against. That is
+//! not always the pin the commit records for the submodule: with `--rust-only` a
+//! row is rewritten without following its C citations, so a commit that moves the
+//! pin can hold rows still anchored to the old one. The commit's own pin is used
+//! for a checklist that did not state one. A cited line the diff carries through
+//! unchanged is
 //! relocated to where it landed; one the diff replaced or deleted is reported.
 //! The relocation is then checked the way the audit gate checks it, against
 //! [`audit_tools::enclosing_rust_item`] or
@@ -110,9 +115,30 @@ fn blame(root: &Path, path: &Path) -> Option<Vec<String>> {
     (!shas.is_empty()).then_some(shas)
 }
 
-/// The submodule pin `rev` recorded, which is the C source a row written at
-/// `rev` was checked against.
-fn pin_at(root: &Path, rev: &str) -> Option<String> {
+/// What a checklist's header puts before the pin its C citations were verified
+/// against.
+const MARKER: &str = "Citations: verified against pin ";
+
+/// The pin a checklist says its C citations were verified against.
+fn stated_pin(text: &str) -> Option<&str> {
+    text.lines()
+        .take(12)
+        .find_map(|l| l.strip_prefix(MARKER))
+        .and_then(|rest| rest.split_whitespace().next())
+}
+
+/// The pin of the C source that the rows `rev` wrote in `checklist` are anchored
+/// to: the one the checklist stated in that commit, or the submodule pin the
+/// commit recorded if it stated none.
+fn pin_at(root: &Path, checklist: &Path, rev: &str) -> Option<String> {
+    let rel = checklist
+        .strip_prefix(root)
+        .unwrap_or(checklist)
+        .to_string_lossy();
+    let then = git(root, &["show", &format!("{rev}:{rel}")]);
+    if let Some(pin) = then.as_deref().and_then(stated_pin) {
+        return Some(pin.to_string());
+    }
     let out = git(root, &["rev-parse", &format!("{rev}:{SUBMODULE}")])?;
     let pin = out.trim().to_string();
     (!pin.is_empty()).then_some(pin)
@@ -247,9 +273,7 @@ impl Sources {
 /// Whether `text` opts into the audit gate, which is what makes its citations
 /// this tool's to move.
 fn opted_in(text: &str) -> bool {
-    text.lines()
-        .take(12)
-        .any(|l| l.starts_with("Citations: verified against pin "))
+    stated_pin(text).is_some()
 }
 
 fn main() {
@@ -286,8 +310,8 @@ fn main() {
                     continue;
                 };
                 // The commit that wrote the row is the state it was checked
-                // against: its own tree for a Rust citation, and the submodule
-                // pin it recorded for a C one.
+                // against: its own tree for a Rust citation, and the pin the
+                // checklist then stated for a C one.
                 let Some(sha) = wrote.get(i).filter(|s| !s.is_empty()) else {
                     stuck.push(format!(
                         "{}:{}: no commit wrote this line, so there is no baseline",
@@ -304,7 +328,7 @@ fn main() {
                 }
                 let in_submodule = src_path.starts_with(root.join(SUBMODULE));
                 let rev = if in_submodule {
-                    match pin_at(&root, sha) {
+                    match pin_at(&root, &path, sha) {
                         Some(pin) => pin,
                         None => {
                             stuck.push(format!(
@@ -426,5 +450,19 @@ fn main() {
         if !warn_stuck {
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stated_pin_is_read_from_the_header() {
+        let header = "# A checklist\n\nCitations: verified against pin 0123abcd\n";
+        assert_eq!(stated_pin(header), Some("0123abcd"));
+        assert_eq!(stated_pin("# A checklist\n"), None);
+        let late = "\n".repeat(20) + "Citations: verified against pin 0123abcd\n";
+        assert_eq!(stated_pin(&late), None);
     }
 }

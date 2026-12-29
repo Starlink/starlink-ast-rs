@@ -513,3 +513,55 @@ fn a_frameset_passes_the_nan_call_to_its_mapping() {
         }
     }
 }
+
+/// A MathMap of several outputs and an intermediate result, whose expressions
+/// pass a bad value on, test for one, replace one and make one, one of them
+/// from finite values by arithmetic.
+#[test]
+fn a_mathmap_gives_the_same_bits_on_both_entries() {
+    use starlink_ast::mappings::MathMap;
+    let map: &dyn Mapping = &MathMap::new(
+        2,
+        4,
+        &[
+            "t = x - x*y",
+            "a = t + 1",
+            "b = qif(isbad(t), y, x/y)",
+            "c = max(x, y, t)",
+            "d = -<max> + 0*x",
+        ],
+        &["x = a/b", "y = min(c, d) || a"],
+    )
+    .unwrap();
+    let values = [
+        -1.5,
+        2.0,
+        f64::MAX,
+        0.0,
+        BAD_VALUE,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for (forward, base) in [(true, &[0.5, 3.0][..]), (false, &[0.5, 3.0, -2.0, 1.0])] {
+        let mut rows = vec![base.to_vec()];
+        for a in 0..base.len() {
+            for b in 0..base.len() {
+                for (v, w) in values.iter().flat_map(|v| values.map(|w| (*v, w))) {
+                    let mut row = base.to_vec();
+                    (row[a], row[b]) = (v, w);
+                    rows.push(row);
+                }
+            }
+        }
+        let pts = PointSet::from_rows(rows);
+        let plain = map.transform(&pts, forward).unwrap();
+        let via_nan = map.transform_nan_protocol(&pts, forward).unwrap();
+        let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        for i in 0..pts.npoint() {
+            let (p, n) = (plain.point(i), via_nan.point(i));
+            assert!(p.iter().all(|v| !v.is_nan()), "{p:?}");
+            assert_eq!(bits(&p), bits(&n), "{:?}: {p:?}, {n:?}", pts.point(i));
+        }
+    }
+}

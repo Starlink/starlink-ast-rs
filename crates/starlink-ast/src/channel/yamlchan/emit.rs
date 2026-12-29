@@ -28,9 +28,9 @@
 //! `\n` line breaks, the YamlChan's Indent as the indentation (libyaml uses 2
 //! for an Indent outside 2 to 9), and libyaml's default width of 80 and
 //! escaping of non-ASCII characters.
-//! An ASDF document starts with the `#ASDF 1.0.0` line, a `%YAML 1.1`
-//! directive and a `%TAG` directive giving `!` for `tag:stsci.edu:asdf/`; a
-//! NATIVE document has no header line, and its `%TAG` directive gives `!`
+//! An ASDF document starts with the lines `#ASDF 1.0.0` and
+//! `#ASDF_STANDARD 1.5.0`, a `%YAML 1.1` directive and a `%TAG` directive
+//! giving `!` for `tag:stsci.edu:asdf/`; a NATIVE document has no header line, and its `%TAG` directive gives `!`
 //! for `tag:starlink.ac.uk:ast/`.
 //! Each ends with an explicit `...`.
 //! The text the emitter writes is given to the channel's sink a whole line at
@@ -118,6 +118,17 @@ const ROOT_TAG: &str = "tag:stsci.edu:asdf/core/asdf-1.1.0";
 /// The first line of an ASDF document.
 // C: ASDF_HEADER, yamlchan.c :640.
 const ASDF_HEADER: &str = "#ASDF 1.0.0";
+
+/// The second line of an ASDF document, the version of the ASDF standard it
+/// declares.
+///
+/// Without it a reader has to assume the oldest version, which does not
+/// include the tags written here. The core, time and unit tags that are
+/// written all belong to version 1.5.0, and are not all in later versions;
+/// `gwcs/fitswcs_imaging-1.0.0` and `gwcs/spherical_cartesian-1.3.0` need
+/// version 1.6.0, so the Python asdf package does not recognize those two.
+// C: ASDF_STANDARD_HEADER, yamlchan.c :681.
+const ASDF_STANDARD_HEADER: &str = "#ASDF_STANDARD 1.5.0";
 
 /// The directives of an ASDF document: YAML 1.1, and `!` for the ASDF tags.
 static ASDF_DIRECTIVES: LazyLock<Option<Directives>> =
@@ -253,6 +264,7 @@ pub(super) fn write_document(
             // C writes the header through its sink function after the
             // STREAM-START event, which writes nothing for UTF-8 output.
             base.write_line(CLASS, ASDF_HEADER)?;
+            base.write_line(CLASS, ASDF_STANDARD_HEADER)?;
             &*ASDF_DIRECTIVES
         }
         YamlEncoding::Native => &*NATIVE_DIRECTIVES,
@@ -1509,6 +1521,7 @@ mod tests {
         put_km(&mut x, "l2", l2);
         let expected = "\
 #ASDF 1.0.0
+#ASDF_STANDARD 1.5.0
 %YAML 1.1
 %TAG ! tag:stsci.edu:asdf/
 --- !core/asdf-1.1.0

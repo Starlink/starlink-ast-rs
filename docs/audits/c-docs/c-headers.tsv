@@ -69,13 +69,13 @@ function	astTestFits	astTestFits	fitschan.c	7e8051db7a9df283
 function	astWriteFits	astWriteFits	fitschan.c	e5a84d798c485286
 attribute	FitsTol	FitsTol	fitschan.c	faf4354f148adf78
 attribute	Card	Card	fitschan.c	92e9cdaceac47c5e
-attribute	Encoding	Encoding	fitschan.c	1344c6810e80f9e4
+attribute	Encoding	Encoding	fitschan.c	8daf694f79f23fd6
 attribute	DefB1950	DefB1950	fitschan.c	cd6b0f305b57507d
 attribute	TabOK	TabOK	fitschan.c	4dcfbba52bb84680
 attribute	ForceTab	ForceTab	fitschan.c	b528b8d834c82ea3
 attribute	IgnoreBadAlt	IgnoreBadAlt	fitschan.c	af1053d6da0ccf1b
 attribute	CarLin	CarLin	fitschan.c	6fe02c8a06cee554
-attribute	SipReplace	SipReplace	fitschan.c	13cd4d57348c94fd
+attribute	SipReplace	SipReplace	fitschan.c	e257a7032ec6c499
 attribute	PolyTan	PolyTan	fitschan.c	47fa6909b7f217d5
 attribute	SipOK	SipOK	fitschan.c	c16260b5ab9930b9
 attribute	Iwc	Iwc	fitschan.c	199bccf3fa15afbc
@@ -90,8 +90,8 @@ attribute	CardName	CardName	fitschan.c	180403ee8cbb54eb
 attribute	CardType	CardType	fitschan.c	bc0df80a8c15cb44
 attribute	Ncard	Ncard	fitschan.c	b34d865fb589b10e
 attribute	Nkey	Nkey	fitschan.c	312fb6927141943c
-attribute	Warnings	Warnings	fitschan.c	1bc1359e4ae562c1
-attribute	AllWarnings	AllWarnings	fitschan.c	572dab687fc56798
+attribute	Warnings	Warnings	fitschan.c	29a693f17249e9c8
+attribute	AllWarnings	AllWarnings	fitschan.c	d712e8e47357a3b0
 function	astFitsChan	astFitsChan	fitschan.c	3035491096276ee5
 class	FitsTable	FitsTable	fitstable.c	e3fe8311aeda6e74
 function	astColumnNull	astColumnNull	fitstable.c	e67cd08c8687da3f
@@ -246,7 +246,7 @@ class	MathMap	MathMap	mathmap.c	ca5bd376a35a9dc2
 attribute	Seed	Seed	mathmap.c	5f06df69e1fd6cb0
 attribute	SimpFI	SimpFI	mathmap.c	98507ea295c81b19
 attribute	SimpIF	SimpIF	mathmap.c	777825e2c561d415
-function	astMathMap	astMathMap	mathmap.c	f1c6ff3922bd24b8
+function	astMathMap	astMathMap	mathmap.c	02b5ea1c8b62a2fe
 class	MatrixMap	MatrixMap	matrixmap.c	e003fcc1202144da
 function	astMatrixMap	astMatrixMap	matrixmap.c	10e939e8ba594a1a
 function	astAppendString	astAppendString	memory.c	92c6978553f3c397
@@ -309,7 +309,7 @@ function	astNullRegion	astNullRegion	nullregion.c	0f6afedf37b8b2cb
 class	Object	Object	object.c	8968689731b8df33
 function	astAnnul	astAnnul	object.c	2523c4970ab30207
 function	astClear	astClear	object.c	b2989dae2b6ff805
-function	astClone	astClone	object.c	8166dcd4d49857f5
+function	astClone	astClone	object.c	a4fa9bad7e4adf75
 function	astCopy	astCopy	object.c	4025ea878e7d3bf6
 function	astDelete	astDelete	object.c	c092409fbe4e65f9
 function	astGet<X>	astGet	object.c	1e2ffd97a9f02d82
@@ -338,7 +338,7 @@ function	astEnd	astEnd	object.c	9ffb5b03d23c77d3
 function	astExempt	astExempt	object.c	ed615dbba74557ab
 function	astExport	astExport	object.c	44a4aea515833ff1
 function	astImport	astImport	object.c	f82c53ff5e564573
-function	astLock	astLock	object.c	66102c106c04ad26
+function	astLock	astLock	object.c	8abccac7b43f2012
 function	astUnlock	astUnlock	object.c	7032454381f1f436
 function	astThread	astThread	object.c	719f3e43a22ce938
 function	astVersion	astVersion	object.c	ed48f7186f214547
@@ -587,7 +587,7 @@ function	astXmlChan	astXmlChan	xmlchan.c	0f6d96039db700be
 class	YamlChan	YamlChan	yamlchan.c	89caa2e95651d2ab
 attribute	VerboseRead	VerboseRead	yamlchan.c	31d6055984ee217a
 attribute	PreserveName	PreserveName	yamlchan.c	779038a1e405e75a
-attribute	YamlEncoding	YamlEncoding	yamlchan.c	38c2c528062e7338
+attribute	YamlEncoding	YamlEncoding	yamlchan.c	dbea85971e0e5c6e
 function	astYamlChan	astYamlChan	yamlchan.c	2769d4ac28b15386
 class	ZoomMap	ZoomMap	zoommap.c	e3e1786812811621
 attribute	Zoom	Zoom	zoommap.c	2b30728ea7bd97ba

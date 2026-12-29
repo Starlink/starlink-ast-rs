@@ -9,7 +9,7 @@
 use starlink_ast::AnyObject;
 use starlink_ast::channel::Channel;
 use starlink_ast::coords::PointSet;
-use starlink_ast::fitschan::{Encoding, FitsChan};
+use starlink_ast::fitschan::{Encoding, FitsChan, SipReplace};
 use starlink_ast::frames::{Frame, FrameRef, SkyFrame, SkyRefIs, SkySystem};
 
 // ===========================================================================
@@ -295,17 +295,14 @@ fn jan_class_no_naxis_keyword() {
 }
 
 // ===========================================================================
-// SipReplace: reading a SIP header refits the inverse via PolyTran
+// SipReplace: the inverse of a SIP distortion
 // ===========================================================================
 
 #[test]
 fn sip_read_default_refits_inverse_via_polytran() {
-    // With SipReplace at its default (true), reading a SIP header
-    // replaces the inverse by an astPolyTran fit over three times the
-    // image area (fitschan.c:29457-29494). The fit on this header
-    // achieves ~6.5e-3 pixel accuracy (verified bit-compatible with
-    // the reference C library's cminpack fit), so pixel→sky→pixel
-    // round trips inside the image must land within 0.02 pixels.
+    // By default, the inverse of the distortion is a polynomial fitted to the
+    // forward transformation over the image, or is found by iteration if no
+    // polynomial is accurate to 0.01 pixels.
     let text = load_sip_header();
     let mut fc = FitsChan::from_header(&text).unwrap();
     fc.set_encoding(Encoding::FitsWcs);
@@ -321,7 +318,7 @@ fn sip_read_default_refits_inverse_via_polytran() {
     let back = starlink_ast::mappings::Mapping::transform(&fs, &sky, false).unwrap();
     for i in 0..3 {
         assert!(
-            (back.point(i)[0] - xs[i]).abs() < 0.02 && (back.point(i)[1] - ys[i]).abs() < 0.02,
+            (back.point(i)[0] - xs[i]).abs() < 0.01 && (back.point(i)[1] - ys[i]).abs() < 0.01,
             "round trip {i}: got ({}, {}), want ({}, {})",
             back.point(i)[0],
             back.point(i)[1],
@@ -333,12 +330,12 @@ fn sip_read_default_refits_inverse_via_polytran() {
 
 #[test]
 fn sip_read_sipreplace_off_keeps_supplied_inverse() {
-    // With SipReplace disabled the supplied AP/BP inverse (or the
-    // IterInverse default when none is supplied) is used as-is.
+    // If SipReplace is `No`, the AP and BP coefficients in the header are used
+    // as they are.
     let text = load_sip_header();
     let mut fc = FitsChan::from_header(&text).unwrap();
     fc.set_encoding(Encoding::FitsWcs);
-    fc.set_sip_replace(false);
+    fc.set_sip_replace(SipReplace::No);
     let obj = fc.read().unwrap().expect("frameset");
     let AnyObject::FrameSet(fs) = obj else {
         panic!("expected FrameSet");
@@ -1030,6 +1027,27 @@ fn read_car1(car_lin: bool) -> starlink_ast::frames::FrameSet {
         panic!("expected FrameSet");
     };
     fs
+}
+
+/// A `-CAR` header read with CarLin set makes no projection, so there is no
+/// warning about parameters the projection would not use. The counts are those
+/// of the C library.
+#[test]
+fn carlin_gives_no_warning_about_projection_parameters() {
+    let header = "CTYPE1  = 'RA---CAR'\nCTYPE2  = 'DEC--CAR'\nCRPIX1  = 1.0\n\
+                  CRPIX2  = 1.0\nCDELT1  = 1.0\nCDELT2  = 1.0\nCRVAL1  = 10.0\n\
+                  CRVAL2  = 0.0\nPV1_9   = 3.0\nPV2_1   = 2.0\nEND";
+    for (car_lin, want) in [(false, 2), (true, 0)] {
+        let mut fc = FitsChan::from_header(header).unwrap();
+        fc.set_car_lin(car_lin);
+        assert!(matches!(fc.read().unwrap(), Some(AnyObject::FrameSet(_))));
+        fc.clear_card().unwrap();
+        let mut found = 0;
+        while let Some(card) = fc.find_fits("ASTWARN", true).unwrap() {
+            found += usize::from(card.contains("Projection parameter"));
+        }
+        assert_eq!(found, want, "CarLin {car_lin}");
+    }
 }
 
 #[test]

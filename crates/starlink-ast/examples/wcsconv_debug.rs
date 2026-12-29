@@ -8,7 +8,26 @@ use starlink_ast::AnyObject;
 use starlink_ast::channel::Channel;
 use starlink_ast::fitschan::{Encoding, FitsChan};
 
+/// Print the `ast::simplify` events the `tracing` feature emits, filtered by
+/// `RUST_LOG` (default `ast::simplify=debug`), as the `simp_one` example does.
+#[cfg(feature = "tracing")]
+fn install_tracing() {
+    use tracing_subscriber::EnvFilter;
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("ast::simplify=debug"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .without_time()
+        .with_ansi(false)
+        .with_target(false)
+        .with_writer(std::io::stderr)
+        .init();
+}
+
 fn main() {
+    #[cfg(feature = "tracing")]
+    install_tracing();
+
     let args: Vec<String> = std::env::args().collect();
     let fixture = args.get(1).expect("input fixture path");
     let target_enc = args.get(2).map(|s| s.as_str()).unwrap_or("fits-wcs");
@@ -28,12 +47,16 @@ fn main() {
                 let on = v == "1" || v.eq_ignore_ascii_case("true");
                 let k = k.trim();
                 if k.eq_ignore_ascii_case("sipreplace") {
-                    fc.set_sip_replace(on);
+                    fc.set_sip_replace(v.parse().unwrap_or(i32::from(on)).into());
                 } else if k.eq_ignore_ascii_case("carlin") {
                     fc.set_car_lin(on);
                 }
             }
         }
+        // Fix the form of the matrix as the input header has it, as
+        // wcsconverter.c does. An explicit setting is applied before the write.
+        let cd_matrix = fc.cd_matrix().unwrap();
+        fc.set_cd_matrix(cd_matrix);
         // Mirror C wcsconverter.c: leave the FitsChan with no explicit
         // encoding; the `read()` path will lazily auto-detect.
         let o = fc.read().unwrap().expect("input parses");
@@ -154,6 +177,8 @@ fn main() {
         obj.show().unwrap();
         return;
     }
+    // New cards go in front of those left from the input header.
+    fc_out.clear_card().unwrap();
     fc_out.write(&obj).unwrap();
     println!("=== {} → {} ===", fixture, target_enc);
     println!("{}", fc_out.to_header().unwrap());

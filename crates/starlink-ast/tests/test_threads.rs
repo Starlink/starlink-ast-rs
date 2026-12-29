@@ -21,6 +21,12 @@
 //! `test_memory_cache` has no counterpart, since there is no memory cache,
 //! nor has `test_lock_and_exit`, since an Object is not locked: a thread
 //! that exits drops the Objects it owns.
+//!
+//! `test_cheby_map_cross_thread_inversion` of `ast_tester/testthreads.c` is
+//! `a_chebymap_takes_its_inverse_to_another_thread`. The other checks there
+//! are of C's locks and handles; that a thread cannot use an Object another
+//! one owns is held by `no_class_can_be_shared_between_threads` in
+//! `src/serial/object_text.rs`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, mpsc};
@@ -36,7 +42,7 @@ use starlink_ast::coords::PointSet;
 use starlink_ast::frames::{BasicFrameBuilder, SkyFrame, SkySystem, SpecFrame, SpecSystem};
 use starlink_ast::grf::LogGrf;
 use starlink_ast::mappings::report::set_report_sink;
-use starlink_ast::mappings::{CmpMap, Composition, MathMap, ShiftMap, ZoomMap};
+use starlink_ast::mappings::{ChebyMap, CmpMap, Composition, MathMap, PolyTerm, ShiftMap, ZoomMap};
 use starlink_ast::plot::{Draw, Plot};
 use starlink_ast::plot3d::Plot3D;
 use starlink_ast::prelude::*;
@@ -236,6 +242,41 @@ fn a_copy_outlives_the_original_and_both_their_threads() {
     let original = thread::spawn(galactic).join().unwrap();
     let copy = thread::spawn(move || original.clone()).join().unwrap();
     thread::spawn(move || check_galactic(copy)).join().unwrap();
+}
+
+/// What a ChebyMap keeps from its first inverse, found by iteration, goes
+/// with it to another thread, which inverts the ChebyMap and gets the inverse
+/// a ChebyMap of its own gives.
+#[test]
+fn a_chebymap_takes_its_inverse_to_another_thread() {
+    let new = || {
+        let term = |coeff, power| PolyTerm {
+            coeff,
+            out_axis: 1,
+            powers: vec![power],
+        };
+        let terms = [term(1.0, 1), term(0.125, 2)];
+        let mut cm = ChebyMap::new(1, 1, &terms, None, &[0.0], &[10.0], None, None).unwrap();
+        cm.set_niter_inverse(20);
+        cm.set_tol_inverse(1e-12).unwrap();
+        cm
+    };
+    let at_zero = |cm: &ChebyMap, forward| {
+        let points = PointSet::from_columns(&[&[0.0]]).unwrap();
+        cm.transform(&points, forward).unwrap().point(0)[0]
+    };
+    let mut used = new();
+    let here = at_zero(&used, false);
+    used.invert();
+    let (there, own) = thread::spawn(move || (at_zero(&used, true), at_zero(&new(), false)))
+        .join()
+        .unwrap();
+
+    // The tolerance is the C test's.
+    let want = 5.0 * (1.0 + 0.25 / (1.0 + 1.125_f64.sqrt()));
+    assert!((there - want).abs() <= 1e-10, "{there} is not {want}");
+    assert_eq!(there.to_bits(), here.to_bits());
+    assert_eq!(there.to_bits(), own.to_bits());
 }
 
 /// A thread that has read a header, and is still alive with what it read,

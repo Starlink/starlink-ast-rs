@@ -27,7 +27,7 @@ use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::Mapping;
 use crate::plot::elements::{NPID, grf_item};
-use crate::plot::{Edge, Labelling, Plot, PlotElement, TextGapType};
+use crate::plot::{Clip, Edge, Labelling, Plot, PlotElement, TextGapType};
 
 const PLANES: [Plane; 3] = [Plane::Xy, Plane::Xz, Plane::Yz];
 
@@ -601,7 +601,7 @@ forwarded_scalar_attrs! {
     (tick_all, set_tick_all, test_tick_all, clear_tick_all, bool),
     (force_exterior, set_force_exterior, test_force_exterior, clear_force_exterior, bool),
     (border, set_border, test_border, clear_border, bool),
-    (clip, set_clip, test_clip, clear_clip, i32),
+    (clip, set_clip, test_clip, clear_clip, Clip),
     (clip_op, set_clip_op, test_clip_op, clear_clip_op, bool),
     (escape, set_escape, test_escape, clear_escape, bool),
     (grid, set_grid, test_grid, clear_grid, bool),

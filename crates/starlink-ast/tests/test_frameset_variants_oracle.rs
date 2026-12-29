@@ -25,7 +25,7 @@ use starlink_ast::frames::{
     SpecSystem,
 };
 use starlink_ast::mappings::{UnitMap, ZoomMap};
-use starlink_ast::{AnyObject, Channel, NativeChannel, from_native_string};
+use starlink_ast::{AnyObject, Channel, Full, NativeChannel, from_native_string};
 
 fn basic(naxes: usize, domain: &str) -> DynFrame {
     Box::new(
@@ -89,7 +89,7 @@ fn dumps_match_c() {
         assert_eq!(native_dump(&back).unwrap(), reread, "{name}: read back");
 
         let mut ch = NativeChannel::with_string_sink();
-        ch.config_mut().set_full(1);
+        ch.config_mut().set_full(Full::Maximum);
         ch.write(&fs).unwrap();
         assert_eq!(ch.into_string(), full, "{name}: Full = 1");
     }

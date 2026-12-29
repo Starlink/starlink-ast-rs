@@ -3,16 +3,17 @@
 
 //! A PolyMap gives the same results however many points it transforms at once.
 //!
-//! Ancestor: `ast_tester/testpolymapblock.c`. Sixteen or more points are
+//! Ancestor: `ast_tester/testpolymapblock.c`. Eight or more points are
 //! transformed in blocks and fewer one at a time, and the two must agree bit
 //! for bit. `common/blocks.rs` lists what the Rust test cannot check. The
 //! cases of four inputs, of non-finite values and of an iterative inverse over
 //! many points are not in the C test.
 
 use starlink_ast::constants::BAD_VALUE;
-use starlink_ast::mappings::{ChebyMap, Mapping, PolyMap};
+use starlink_ast::from_native_string;
+use starlink_ast::mappings::{ChebyMap, Mapping, PolyMap, PolyTerm};
 
-use crate::common::blocks::{Uniform, check_agree, terms};
+use crate::common::blocks::{Uniform, check_agree, check_inverse_after_use, terms, tran};
 
 /// Degree-2 two-dimensional PolyMap, 10 terms.
 #[rustfmt::skip]
@@ -116,7 +117,7 @@ fn poly2() {
     let np = 1030;
     let pm = polymap(2, 2, &POLY2);
     let mut axes = [u.fill(np, -2048.0, 2048.0), u.fill(np, -2048.0, 2048.0)];
-    check_agree("poly2", &pm, &axes, true, 13);
+    check_agree("poly2", &pm, &axes, true, 7);
 
     for i in 0..np {
         if i % 7 == 0 {
@@ -130,7 +131,7 @@ fn poly2() {
     axes[1][256] = BAD_VALUE;
     axes[0][511] = BAD_VALUE;
     axes[0][np - 1] = BAD_VALUE;
-    let out = check_agree("poly2 with bad inputs", &pm, &axes, true, 13);
+    let out = check_agree("poly2 with bad inputs", &pm, &axes, true, 7);
     for i in 0..np {
         let bad = is_bad(axes[0][i]) || is_bad(axes[1][i]);
         assert_eq!(is_bad(out[0][i]), bad, "point {i}");
@@ -246,15 +247,15 @@ fn inverses() {
     axes[0][100] = BAD_VALUE;
 
     let mut pm = PolyMap::new(2, 2, &terms(2, &LIN_F), Some(&terms(2, &LIN_I))).unwrap();
-    check_agree("inverse coefficients", &pm, &axes, false, 13);
+    check_agree("inverse coefficients", &pm, &axes, false, 7);
     pm.invert();
-    let out = check_agree("inverted PolyMap", &pm, &axes, true, 13);
+    let out = check_agree("inverted PolyMap", &pm, &axes, true, 7);
     assert!((out[0][0] - (0.5 * axes[0][0] - 0.125 * axes[1][0])).abs() <= 1.0e-9);
 
     let pm = polymap(2, 2, &QUAD);
     assert!(pm.iter_inverse());
     axes[1][200] = f64::NAN;
-    let out = check_agree("iterative inverse", &pm, &axes, false, 13);
+    let out = check_agree("iterative inverse", &pm, &axes, false, 7);
     for axis in &out {
         assert!(is_bad(axis[100]) && !is_bad(axis[101]));
         assert!(is_bad(axis[200]) && !is_bad(axis[201]));
@@ -275,8 +276,180 @@ fn iterative_inverse_of_many_points() {
     axes[1][1024] = BAD_VALUE;
     for niter in [1, 4, 12] {
         pm.set_niter_inverse(niter);
-        check_agree("iterative inverse of many points", &pm, &axes, false, 13);
+        check_agree("iterative inverse of many points", &pm, &axes, false, 7);
         check_agree("iterative inverse of many points", &pm, &axes, false, 300);
+    }
+}
+
+/// Terms in which the last, the first or every input has a zero power, with
+/// coefficients that are not exact, so that a factor for a zero power would
+/// change the rounding of the sum.
+#[test]
+fn zero_powers() {
+    #[rustfmt::skip]
+    let table = [
+        1.0 / 3.0, 1., 1., 0.,
+        1.0 / 7.0, 1., 0., 1.,
+        0.1,       1., 2., 0.,
+        0.3,       1., 0., 0.,
+        0.3,       2., 0., 0.,
+        0.1,       2., 0., 1.,
+        1.0 / 7.0, 2., 1., 0.,
+        1.0 / 3.0, 2., 1., 1.,
+    ];
+    let mut u = Uniform::new();
+    let axes = [u.fill(600, -10.0, 10.0), u.fill(600, -10.0, 10.0)];
+    check_agree("zero powers", &polymap(2, 2, &table), &axes, true, 7);
+}
+
+/// Five inputs, and terms with one to five factors.
+#[test]
+fn five_inputs() {
+    #[rustfmt::skip]
+    let table = [
+        1.0 / 3.0, 1., 1., 0., 0., 0., 0.,
+        1.0 / 7.0, 1., 0., 1., 0., 2., 0.,
+        0.1,       1., 1., 0., 1., 0., 1.,
+        0.3,       1., 1., 2., 0., 1., 1.,
+        0.7,       1., 1., 1., 1., 1., 0.,
+        1.1,       1., 2., 1., 3., 1., 1.,
+        0.9,       1., 0., 0., 0., 0., 0.,
+    ];
+    let mut u = Uniform::new();
+    let mut axes: [Vec<f64>; 5] = std::array::from_fn(|_| u.fill(600, -2.0, 2.0));
+    axes[4][50] = BAD_VALUE;
+    let out = check_agree("five inputs", &polymap(5, 1, &table), &axes, true, 7);
+    assert!(is_bad(out[0][50]) && !is_bad(out[0][51]));
+}
+
+/// The iterative inverse returns to the original position with one, two and
+/// three axes. With the smallest outputs the determinant of the equations is
+/// too small to be formed directly.
+#[test]
+fn round_trip() {
+    let mut u = Uniform::new();
+    let np = 600;
+    let axes: [Vec<f64>; 3] = std::array::from_fn(|_| u.fill(np, -100.0, 100.0));
+    for nax in 1..=3 {
+        for unit in [1.0, 1.0e-120, 1.0e-250] {
+            // Each output is a multiple of its own input, plus a little of
+            // the next input (or of its own, with one axis) and of its own
+            // square.
+            let term = |coeff: f64, i: usize, input: usize, power: usize| {
+                let mut powers = vec![0; nax];
+                powers[input] = power;
+                PolyTerm {
+                    coeff: coeff * unit,
+                    out_axis: i + 1,
+                    powers,
+                }
+            };
+            let terms: Vec<PolyTerm> = (0..nax)
+                .flat_map(|i| {
+                    [
+                        term(1.5, i, i, 1),
+                        term(0.25, i, (i + 1) % nax, 1),
+                        term(1.0e-4, i, i, 2),
+                    ]
+                })
+                .collect();
+            let mut pm = PolyMap::new(nax, nax, &terms, None).unwrap();
+            pm.set_niter_inverse(20);
+            pm.set_tol_inverse(1.0e-10).unwrap();
+            let back = tran(&pm, &tran(&pm, &axes[..nax], true, np), false, np);
+            for (axis, (back, start)) in back.iter().zip(&axes).enumerate() {
+                for (point, (b, s)) in back.iter().zip(start).enumerate() {
+                    assert!(
+                        (b - s).abs() <= 1.0e-9,
+                        "{nax} axes, unit {unit:e}, axis {axis}, point {point}: {b} not {s}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The iterative inverse gives the same bits after the PolyMap has been used,
+/// copied, written and read back, and inverted twice.
+#[test]
+fn inverse_after_use() {
+    let mut u = Uniform::new();
+    let axes = [u.fill(600, -500.0, 500.0), u.fill(600, -500.0, 500.0)];
+    let pm = polymap(2, 2, &QUAD);
+    check_inverse_after_use(&pm, &pm.to_native_string().unwrap(), &axes);
+}
+
+/// Points that are bad, or have no solution, do not affect the others.
+#[test]
+fn inverse_failures() {
+    let pm = polymap(2, 2, &QUAD);
+    let np = 600;
+    let all_bad = [vec![BAD_VALUE; np], vec![BAD_VALUE; np]];
+    let out = check_agree("all bad", &pm, &all_bad, false, 1);
+    assert!(out.iter().flatten().all(|&v| is_bad(v)));
+
+    let mut u = Uniform::new();
+    let mut axes = [u.fill(np, -500.0, 500.0), u.fill(np, -500.0, 500.0)];
+    for i in (0..np).step_by(10) {
+        axes[0][i] = -1.0e6;
+    }
+    // A PolyMap returns the last iterate where the iteration does not
+    // converge, so nothing says that those points have failed.
+    let out = check_agree("no solution", &pm, &axes, false, 1);
+    for i in (0..np).filter(|i| i % 10 != 0) {
+        assert!(!is_bad(out[0][i]) && !is_bad(out[1][i]), "point {i}");
+    }
+}
+
+/// An iterative inverse is done in batches of 12000 points. The points either
+/// side of the edges of a batch, the last few of an incomplete batch, and
+/// those that share a batch with a point that is bad or has no solution, all
+/// get the results that they get in small calls.
+#[test]
+fn inverse_batches() {
+    let mut u = Uniform::new();
+    let pm = polymap(2, 2, &QUAD);
+    let (lbnd, ubnd) = ([-600.0; 2], [600.0; 2]);
+    let mut cm = ChebyMap::new(2, 2, &terms(2, &QUAD), None, &lbnd, &ubnd, None, None).unwrap();
+    cm.set_iter_inverse(true).unwrap();
+    let maps: [(&dyn Mapping, f64); 2] = [(&pm, 500.0), (&cm, 0.9)];
+    for (map, hi) in maps {
+        let np = 24_011;
+        let mut axes = [u.fill(np, -hi, hi), u.fill(np, -hi, hi)];
+        axes[0][11_998] = BAD_VALUE;
+        axes[1][12_001] = -1.0e6;
+        axes[1][23_999] = BAD_VALUE;
+        axes[0][24_009] = 1.0e6;
+        for np in [11_999, 12_000, 12_001, 24_000, 24_011] {
+            let axes = axes.each_ref().map(|axis| axis[..np].to_vec());
+            let out = check_agree("inverse batches", map, &axes, false, 7);
+            for i in (0..np).filter(|i| ![12_001, 24_009].contains(i)) {
+                let bad = is_bad(out[0][i]) || is_bad(out[1][i]);
+                assert_eq!(bad, i == 11_998 || i == 23_999, "point {i} of {np}");
+            }
+        }
+    }
+}
+
+/// A PolyMap or ChebyMap read from a dump may have a forward transformation
+/// with no terms, which is zero everywhere. No point has an inverse, other
+/// than one that the initial guess already solves.
+#[test]
+fn no_terms() {
+    let dumps = [
+        " Begin PolyMap\n Nin = 1\n IsA Mapping\n MPF1 = 1\n NCF1 = 0\n IterInv = 1\n \
+         End PolyMap\n",
+        " Begin ChebyMap\n Nin = 1\n IsA Mapping\n MPF1 = 1\n NCF1 = 0\n IterInv = 1\n \
+         IsA PolyMap\n FSCL1 = 1\n FOFF1 = 0\n End ChebyMap\n",
+    ];
+    for dump in dumps {
+        let map = from_native_string(dump).unwrap();
+        let map = map.as_mapping().unwrap();
+        assert_eq!(tran(map, &[vec![0.25, 0.5]], true, 2), [[0.0, 0.0]]);
+        assert_eq!(
+            tran(map, &[vec![1.0, 1.0]], false, 2),
+            [[BAD_VALUE, BAD_VALUE]]
+        );
     }
 }
 
@@ -290,7 +463,7 @@ fn chebymap() {
     let cm = ChebyMap::new(2, 2, &terms(2, &POLY2), None, &lbnd, &ubnd, None, None).unwrap();
     let mut axes = [u.fill(np, -2048.0, 2048.0), u.fill(np, -2048.0, 2048.0)];
     axes[0][8] = BAD_VALUE;
-    check_agree("ChebyMap", &cm, &axes, true, 13);
+    check_agree("ChebyMap", &cm, &axes, true, 7);
 }
 
 /// Either side of the threshold between the two loops.
@@ -298,7 +471,7 @@ fn chebymap() {
 fn threshold() {
     let mut u = Uniform::new();
     let pm = polymap(2, 2, &POLY2);
-    for np in [15, 16, 17] {
+    for np in [7, 8, 9] {
         let axes = [u.fill(np, -2048.0, 2048.0), u.fill(np, -2048.0, 2048.0)];
         check_agree(&format!("{np} points"), &pm, &axes, true, 1);
     }

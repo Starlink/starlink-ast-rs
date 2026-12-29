@@ -242,7 +242,7 @@ impl Crv {
             xhi: plot.xhi,
             ylo: plot.ylo,
             yhi: plot.yhi,
-            clip: plot.clip() & 1 != 0,
+            clip: plot.clip().curves(),
             out: true,
             xl: 0.0,
             yl: 0.0,
@@ -1396,7 +1396,7 @@ impl Plot {
         self.grf_attrs(grf, PlotElement::Markers, true, GrfPrimitive::Mark)?;
         let map = self.frameset.mapping(FrameRef::Base, FrameRef::Current)?;
         let graph = self.trans_with(Some(map.as_ref()), None, positions, false, false)?;
-        let clip = self.clip() & 2 != 0;
+        let clip = self.clip().markers();
         let mut x = Vec::with_capacity(graph.npoint());
         let mut y = Vec::with_capacity(graph.npoint());
         for (&xx, &yy) in graph.axis(0).iter().zip(graph.axis(1)) {

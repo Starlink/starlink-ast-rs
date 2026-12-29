@@ -17,11 +17,13 @@
 //!
 //! This follows the C library's `WcsIntWorld` function (fitschan.c:37684).
 
+use super::SipReplace;
 use super::warning::{Warning, Warnings};
 use ndarray::Array2;
 
 use super::card_list::CardList;
 use super::fits_store::FitsStore;
+use super::sip_inverse::sip_inverse;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::{
@@ -138,11 +140,19 @@ fn distort_maps(
 ) -> AstResult<DistortionMaps> {
     let mut ret = DistortionMaps::default();
 
-    // C notes the image dimensions first, reading each `NAXIS<i>` with
-    // `astGetFitsF` (fitschan.c:9263), which fails for one whose value is not
-    // a number. They are not WCS keywords, so are never consumed.
-    for (i, dim) in store.dims.iter_mut().enumerate().take(naxes) {
-        *dim = cards.get_fits_float(&format!("NAXIS{}", i + 1))?;
+    // C's `WcsIntWorld` notes the dimensions of the first two pixel axes
+    // first, reading each with `astGetFitsF` (fitschan.c:41530-41549), which
+    // fails for one whose value is not a number. The NAXISi values of a
+    // compressed image describe the table that holds it, and the ZNAXISi values
+    // the image. They are not WCS keywords, so are never consumed.
+    for (i, dim) in store.dims.iter_mut().enumerate().take(naxes.min(2)) {
+        *dim = cards.get_fits_float(&format!("ZNAXIS{}", i + 1))?;
+    }
+    let naxis = (1..=naxes)
+        .map(|i| cards.get_fits_float(&format!("NAXIS{i}")))
+        .collect::<AstResult<Vec<_>>>()?;
+    for (dim, n) in store.dims.iter_mut().zip(naxis).take(2) {
+        *dim = dim.or(n);
     }
 
     // "-SIP": Spitzer distortion, limited to axes 1 and 2.
@@ -440,7 +450,7 @@ fn build_cdelt_matrix(store: &FitsStore) -> AstResult<DynMapping> {
 /// Axes beyond the first two pass through unchanged, added in parallel with a
 /// UnitMap as C `AddUnitMaps` does.
 ///
-/// Port of C `SIPMapping` (fitschan.c:29287). When neither direction has any
+/// Port of C `SIPMapping` (fitschan.c:32575). When neither direction has any
 /// coefficient in the store the whole distortion is a UnitMap over every axis,
 /// which is the answer for a header that names `-SIP` in its CTYPE values but
 /// supplies no `A_i_j` / `B_i_j` cards.
@@ -457,35 +467,53 @@ fn build_sip_mapping(store: &FitsStore) -> AstResult<DynMapping> {
         return Ok(Box::new(UnitMap::new(naxis)?));
     }
 
-    let inv = if inverse_terms.is_empty() {
-        None
+    // The inverse transformations supplied within SIP headers are often
+    // inaccurate, so are ignored unless SipReplace is `No`.
+    let replace = store.sip_replace != SipReplace::No;
+    let mut has_inverse = !inverse_terms.is_empty() && !replace;
+    let mut polymap = if !forward_terms.is_empty() {
+        let inverse = has_inverse.then_some(inverse_terms.as_slice());
+        PolyMap::new(2, 2, &forward_terms, inverse)?
+    } else if replace {
+        // The header has only the inverse transformation. Make it the forward
+        // transformation of a PolyMap, whose inverse can be found by
+        // iteration, and invert the PolyMap.
+        let mut polymap = PolyMap::new(2, 2, &inverse_terms, None)?;
+        polymap.invert();
+        polymap
     } else {
-        Some(inverse_terms.as_slice())
+        has_inverse = true;
+        PolyMap::new(2, 2, &[], Some(&inverse_terms))?
     };
 
-    // Create the 2-in, 2-out PolyMap for the SIP axes.
-    let mut polymap = PolyMap::new(2, 2, &forward_terms, inv)?;
-    // Mirrors fitschan.c:29457-29494: under SipReplace (default true)
-    // the inverse transformations supplied within SIP headers are often
-    // inaccurate, so replace the missing transformation — or any
-    // existing inverse — by fitting a polynomial to samples of the
-    // supplied transformation over an area three times the image size.
-    // If the fit fails to reach 0.01 pixel accuracy, fall back to the
-    // (slower) iterative inverse. With SipReplace off, the PolyMap is
-    // used as supplied; an inverse-less PolyMap still inverts because
-    // IterInverse defaults on when no inverse coefficients exist
-    // (polymap.c:6311).
-    if store.sip_replace {
-        let lbnd = [
-            store.dims[0].map_or(-1000.0, |d| -d),
-            store.dims[1].map_or(-1000.0, |d| -d),
-        ];
-        let ubnd = [
-            store.dims[0].map_or(2000.0, |d| 2.0 * d),
-            store.dims[1].map_or(2000.0, |d| 2.0 * d),
-        ];
-        let replace_forward = forward_terms.is_empty();
-        match polymap.poly_tran(replace_forward, 0.0001, 0.01, 7, &lbnd, &ubnd)? {
+    // If there is no polynomial for the inverse, find it by iteration. That is
+    // accurate everywhere but slower than a polynomial, so use one that is
+    // fitted to the forward transformation instead if there is one that is good
+    // enough, over the area of the image and a margin on each side.
+    //
+    // The fit would take longer than finding the inverse of every pixel of a
+    // small image by iteration, and a very small value is often not the true
+    // size of the image to which the coordinates refer.
+    if !has_inverse {
+        const MARGIN: f64 = 0.1;
+        const MINDIM: f64 = 100.0;
+        let mut fitted = None;
+        if !forward_terms.is_empty()
+            && store.sip_replace == SipReplace::PolyFit
+            && let (Some(nx), Some(ny)) = (store.dims[0], store.dims[1])
+            && nx >= MINDIM
+            && ny >= MINDIM
+        {
+            let crpix = |i: usize| store.crpix[i].unwrap_or(0.0);
+            let lower = |dim: f64, i: usize| 0.5 - MARGIN * dim - crpix(i);
+            let upper = |dim: f64, i: usize| 0.5 + (1.0 + MARGIN) * dim - crpix(i);
+            fitted = sip_inverse(
+                &polymap,
+                &[lower(nx, 0), lower(ny, 1)],
+                &[upper(nx, 0), upper(ny, 1)],
+            )?;
+        }
+        match fitted {
             Some(fitted) => polymap = fitted,
             None => {
                 polymap.set_iter_inverse(true)?;
@@ -550,7 +578,8 @@ fn sip_max_jm(table: &[Vec<f64>]) -> i32 {
 /// `*_ORDER` keyword: `pmax` and `qmax` are the largest indices present, and an
 /// absent slot contributes zero. Since the polynomial describes a *correction*
 /// to the input while the Mapping is a direct transformation, the term matching
-/// the axis itself is incremented by one. Terms whose coefficient works out to
+/// the axis itself is incremented by one, and the powers swept always reach it,
+/// even if no coefficient has such a power. Terms whose coefficient works out to
 /// zero are dropped, and if the store held no value at all for either axis the
 /// whole transformation is undefined and no terms are returned.
 fn build_sip_terms(tables: [&[Vec<f64>]; 2]) -> Vec<PolyTerm> {
@@ -558,8 +587,8 @@ fn build_sip_terms(tables: [&[Vec<f64>]; 2]) -> Vec<PolyTerm> {
     let mut def = false;
 
     for (iax, table) in tables.iter().enumerate() {
-        let pmax = sip_max_i(table);
-        let qmax = sip_max_jm(table);
+        let pmax = sip_max_i(table).max(1 - iax as i32);
+        let qmax = sip_max_jm(table).max(iax as i32);
 
         for p in 0..=pmax {
             for q in 0..=qmax {

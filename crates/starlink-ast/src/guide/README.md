@@ -18,6 +18,8 @@ It records where the guide in `starlink_ast::guide` came from, so that a later c
 - Between `7e348462` and `68ece4ad` the only change to `sun_master.tex` was a new subsubsection, Strings Returned by AST Functions, in the section AST Objects within Multi-threaded Applications.
   It says that a returned string belongs to the calling thread and is freed when that thread exits, which has no counterpart here, since a returned `String` belongs to the caller.
 - Between `68ece4ad` and `c0962e3d` four passages of `sun_master.tex` changed, and the same passages here follow them: in `guide::foreign_fits` the NAXIS keyword among those that help a write, and in `guide::fits_wcs` the size of an axis beyond NAXIS, the choice of LONPOLE and LATPOLE, and the meaning of the AIPS GLS projection.
+- Between `c0962e3d` and `9b6bbab0` `sun_master.tex` did not change.
+- Between `9b6bbab0` and `591b351c` three passages of `sun_master.tex` changed, and the same passages of `guide::fits_wcs` follow them: the use of CUNIT for celestial axes, user defined fiducial points, and writing a FrameSet with a SIP distortion.
 - Only the C edition is ported: text inside `f+` … `f-` blocks is the Fortran edition's and is ignored, as `selectfc` does.
 - The section Reading and writing ASDF WCS descriptions (YamlChan) at the end of `guide::channels` has no counterpart in `sun_master.tex`, which does not describe the class beyond its reference entry; it is written for the Rust API and so has no row below.
 
@@ -27,7 +29,7 @@ On an upstream sync, `git -C reference/starlink-ast diff 6691f492..<new pin> -- 
 It was generated with:
 
 ```shell
-perl -ne 'BEGIN{$s=1} if(/^[fc]\+ *$/){$s=/^c\+/?1:0; next} if(/^[fc]- *$/){$s=1; next} if($s && $.>=97 && $.<=18657 && /^\s*\\(sub)?section\*?\{(.*)\}\s*$/){my($l,$t)=($1?"2":"1",$2); $t=~s/\\x?label\{[^}]*\}//g; $t=~s/\\ldots/.../g; $t=~s/\\_/_/g; $t=~s/``|'"''"'/"/g; $t=~s/---/ — /g; print "$.\t$l\t$t\n"}' \
+perl -ne 'BEGIN{$s=1} if(/^[fc]\+ *$/){$s=/^c\+/?1:0; next} if(/^[fc]- *$/){$s=1; next} if($s && $.>=97 && $.<=18672 && /^\s*\\(sub)?section\*?\{(.*)\}\s*$/){my($l,$t)=($1?"2":"1",$2); $t=~s/\\x?label\{[^}]*\}//g; $t=~s/\\ldots/.../g; $t=~s/\\_/_/g; $t=~s/``|'"''"'/"/g; $t=~s/---/ — /g; print "$.\t$l\t$t\n"}' \
     reference/starlink-ast/sun_master.tex > crates/starlink-ast/src/guide/sections.tsv
 ```
 
@@ -275,8 +277,8 @@ The `test_guide` gate checks that every row of `sections.tsv` has a row here and
 | 18065 | FITS-WCS Coverage | guide::fits_wcs |
 | 18103 | &nbsp;&nbsp;Paper I - General Linear Coordinates | guide::fits_wcs#paper-i---general-linear-coordinates |
 | 18270 | &nbsp;&nbsp;Paper II - Celestial Coordinates | guide::fits_wcs#paper-ii---celestial-coordinates |
-| 18486 | &nbsp;&nbsp;Paper III - Spectral Coordinates | guide::fits_wcs#paper-iii---spectral-coordinates |
-| 18613 | &nbsp;&nbsp;Paper IV - Coordinate Distortions | guide::fits_wcs#paper-iv---coordinate-distortions |
+| 18502 | &nbsp;&nbsp;Paper III - Spectral Coordinates | guide::fits_wcs#paper-iii---spectral-coordinates |
+| 18629 | &nbsp;&nbsp;Paper IV - Coordinate Distortions | guide::fits_wcs#paper-iv---coordinate-distortions |
 
 ## Authorship
 
@@ -304,4 +306,4 @@ A writer with 10% or more of the counted lines is credited, the larger share as 
 | foreign_fits | 14475–15288 | Rodney Warren-Smith | David Berry |
 | intramaps | 15438–16796 | Rodney Warren-Smith | |
 | plots | 16797–17651 | Rodney Warren-Smith | David Berry |
-| fits_wcs | 18055–18621 | David Berry | |
+| fits_wcs | 18055–18670 | David Berry | |

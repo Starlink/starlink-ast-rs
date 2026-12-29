@@ -23,7 +23,7 @@ use starlink_ast::frames::{BasicFrameBuilder, FrameRef, FrameSet, SkyFrame};
 use starlink_ast::mappings::{
     CmpMap, Composition, DynMapping, IntraMap, PolyMap, PolyTerm, UnitMap, ZoomMap,
 };
-use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
+use starlink_ast::{AnyObject, Channel, Full, NativeChannel, XmlChan, XmlFormat};
 
 /// The Native dump of `obj`.
 fn dump(obj: &AnyObject) -> String {
@@ -74,7 +74,9 @@ mod attributes {
         assert_eq!(chan.xml_length(), 0);
         assert_eq!(chan.xml_prefix(), "");
         assert!(
-            !chan.config().comment() && chan.config().full() == -1 && chan.config().indent() == 0
+            !chan.config().comment()
+                && chan.config().full() == Full::Minimal
+                && chan.config().indent() == 0
         );
         assert!(!chan.test_xml_format() && !chan.test_xml_length() && !chan.test_xml_prefix());
         assert!(chan.warnings().is_none());
@@ -244,7 +246,7 @@ mod reading {
             out_axis: 1,
         }];
         let obj = AnyObject::PolyMap(PolyMap::new(1, 1, &terms, None).unwrap());
-        let text = write_xml(&obj, |c| c.config_mut().set_full(1));
+        let text = write_xml(&obj, |c| c.config_mut().set_full(Full::Maximum));
         let back = read_xml(&text, false).expect("read").expect("an object");
         assert!(!dump(&back).contains("IterInv"), "{}", dump(&back));
     }

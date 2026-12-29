@@ -143,7 +143,7 @@ impl Serializable for FitsChan {
                 "Do not support -TAB CTYPE codes"
             },
         );
-        let force_tab = fc.force_tab();
+        let force_tab = fc.force_tab_value();
         put(
             &mut node,
             "FrcTab",
@@ -155,13 +155,13 @@ impl Serializable for FitsChan {
                 "Only use -TAB if necessary"
             },
         );
-        let ignore = fc.ignore_bad_alt();
+        let ignore = fc.ignore_bad_alt_value();
         put(
             &mut node,
             "IgBdAl",
             fc.test_ignore_bad_alt(),
             NodeValue::Int(i64::from(ignore)),
-            if ignore {
+            if ignore != 0 {
                 "Skip unreadable alternate axes"
             } else {
                 "Abort on unreadable alternate axes"
@@ -191,7 +191,7 @@ impl Serializable for FitsChan {
             &mut node,
             "SipRpl",
             fc.test_sip_replace(),
-            NodeValue::Int(i64::from(fc.sip_replace())),
+            NodeValue::Int(fc.sip_replace() as i64),
             "Replace SIP inverse coefficients?",
         );
         put(
@@ -201,7 +201,7 @@ impl Serializable for FitsChan {
             NodeValue::Double(fc.fits_tol()),
             "[pixel] Max allowed departure from linearity",
         );
-        let poly_tan = fc.poly_tan();
+        let poly_tan = fc.poly_tan_value();
         put_unhelpful_int(
             &mut node,
             "PolyTan",
@@ -213,13 +213,13 @@ impl Serializable for FitsChan {
                 "Use standard TAN convention"
             },
         );
-        let sip_ok = fc.sip_ok();
+        let sip_ok = fc.sip_ok_value();
         put_unhelpful_int(
             &mut node,
             "SipOK",
             fc.test_sip_ok(),
             i64::from(sip_ok),
-            if sip_ok {
+            if sip_ok != 0 {
                 "Use SIP distortion convention"
             } else {
                 "Ignore SIP keywords"
@@ -305,10 +305,10 @@ impl Serializable for FitsChan {
             fc.set_tab_ok(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("FrcTab") {
-            fc.set_force_tab(v as i32);
+            fc.set_force_tab_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("IgBdAl") {
-            fc.set_ignore_bad_alt(v != 0);
+            fc.set_ignore_bad_alt_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("CdMat") {
             fc.set_cd_matrix(v != 0);
@@ -317,16 +317,16 @@ impl Serializable for FitsChan {
             fc.set_car_lin(v != 0);
         }
         if let Some(v) = part.get_int_any_if_set("SipRpl") {
-            fc.set_sip_replace(v != 0);
+            fc.set_sip_replace((v as i32).into());
         }
         if let Some(v) = get_double_if_set(&part, "FitsTol") {
             fc.set_fits_tol(v);
         }
         if let Some(v) = part.get_int_any_if_set("PolyTan") {
-            fc.set_poly_tan(v as i32);
+            fc.set_poly_tan_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("SipOK") {
-            fc.set_sip_ok(v != 0);
+            fc.set_sip_ok_value(v as i32);
         }
         if let Some(v) = part.get_int_any_if_set("Iwc") {
             fc.set_iwc(v != 0);

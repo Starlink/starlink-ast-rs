@@ -38,7 +38,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_fitschan_fiducial_oracle.rs",
         "WCSMAP_DRIFT_LICENSED",
-        10,
+        11,
         "headers whose positions go through a projection that WcsMap computes on vectorized \
          sines, cosines and arctangents, each within 1 ULP of the exact value, where C calls \
          libm: compared within 3e-14 absolute, the most measured (WCSMAP_BOUND), each case \
@@ -300,6 +300,17 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          matches C",
     ),
     (
+        "../../../web/plotter/test/compare.test.mjs",
+        "WASM_ATAN2_RELAXED",
+        7,
+        "outputs of the browser FITS plotter for the reference position of the \
+         examples AITOFF and HPX (4 FrameSets of AITOFF's header, HPX's, and the two \
+         grids), where WebAssembly's atan2 is one ULP from the native one: compared \
+         with C's to 4 ULP and to a pixel. The native library matches C byte for byte \
+         (test_plotter_fixtures.rs of ast-js). \"relaxed outputs still differ\" fails \
+         when one matches C",
+    ),
+    (
         "test_grf.rs",
         "TEXT_WIDTH_EXCLUDED",
         3,
@@ -374,7 +385,7 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
     (
         "test_wcsconv.rs",
         "ISSIMP_PLACEMENT_LICENSED",
-        2,
+        3,
         "C's reader reduces Mappings as it assembles them, so its cards record \
          the order that reader worked in; this port simplifies once, at the \
          end. The Mapping is the same and only which sub-Mappings were \
@@ -712,17 +723,6 @@ const LEDGER: &[(&str, &str, usize, &str)] = &[
          last place in two finite values on Linux x86-64 (CI, 2026-12-16); finite \
          values compare within libm rounding, infinite and bad values exactly, \
          and every value exactly on the capture platform",
-    ),
-    (
-        "test_infinity_oracle.rs",
-        "POINT_COUNT_EXCLUDED",
-        3,
-        "points of simplification-corpus Mappings whose transformation of an \
-         infinite coordinate depends on the other points transformed with it, as \
-         it does in C: seven points of three SplineMap inverses, named by \
-         direction and index, whose iteration moves converged guesses into the \
-         knot domain while other points iterate (splinemap.c IterInverse). Gated \
-         by point_count_excluded_mappings_still_differ",
     ),
     (
         "test_yamlchan_write.rs",

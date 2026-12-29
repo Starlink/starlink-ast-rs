@@ -798,7 +798,14 @@ impl PolyMap {
     /// in [`newton_step`]. Each result C gets from `astTransform` has its NaN
     /// values replaced by bad ones, as `astTransform` does, and so does the
     /// final one.
-    fn newton_raphson_inverse(&self, target: &PointSet, result: &mut PointSet) -> AstResult<()> {
+    ///
+    /// `target` holds the outputs whose inputs are stored in `result`.
+    fn newton_raphson_inverse(
+        &self,
+        target: Points<'_>,
+        result: &mut PointsMut<'_>,
+        space: &mut InverseSpace,
+    ) -> AstResult<()> {
         let npoint = target.npoint();
         let ncoord = self.nin; // nin == nout for iterative inverse
         debug_assert_eq!(self.nin, self.nout);
@@ -814,15 +821,15 @@ impl PolyMap {
             .borrow()
             .as_ref()
             .expect("built above")
-            .transform_into(target.as_points(), false, result.as_points_mut())?;
-        super::substitute_nan_to_bad_in_place(result);
+            .transform_into(target.clone(), false, result.reborrow())?;
+        super::nan_to_bad(self, self.inverted, npoint, result);
 
         let maxiter = self.niter_inverse();
         let maxerr = self.tol_inverse() * self.tol_inverse();
         // The outputs at the current guesses, which become their offsets from
         // the targets, and then the derivatives, an output at a time.
-        let mut values = PointSet::zeros(npoint, ncoord * (ncoord + 1));
-        let mut flags = vec![false; npoint];
+        let mut values = values_of(&mut space.values, npoint, ncoord * (ncoord + 1));
+        let flags = clear(&mut space.flags, npoint);
         let mut nconv = 0;
 
         let mut iter = 0;
@@ -833,7 +840,7 @@ impl PolyMap {
                 true,
                 &newton.tables(),
                 &result.as_points(),
-                &mut values.as_points_mut(),
+                &mut values,
                 BAD_VALUE,
             );
             for ic in 0..ncoord {
@@ -851,16 +858,15 @@ impl PolyMap {
             // over them.
             let values = values.as_points();
             let (offsets, slopes) = values.axis_slices().split_at(ncoord);
-            let mut guesses = result.as_points_mut();
-            let guesses = guesses.axis_list_mut();
+            let guesses = result.axis_list_mut();
             nconv += match ncoord {
-                1 => newton_step(1, slopes, offsets, guesses, maxerr, &mut flags),
-                2 => newton_step(2, slopes, offsets, guesses, maxerr, &mut flags),
-                3 => newton_step(3, slopes, offsets, guesses, maxerr, &mut flags),
-                n => newton_step(n, slopes, offsets, guesses, maxerr, &mut flags),
+                1 => newton_step(1, slopes, offsets, guesses, maxerr, flags),
+                2 => newton_step(2, slopes, offsets, guesses, maxerr, flags),
+                3 => newton_step(3, slopes, offsets, guesses, maxerr, flags),
+                n => newton_step(n, slopes, offsets, guesses, maxerr, flags),
             };
         }
-        super::substitute_nan_to_bad_in_place(result);
+        super::nan_to_bad(self, self.inverted, npoint, result);
         Ok(())
     }
 
@@ -1220,7 +1226,7 @@ pub(crate) fn poly_transform<P: PolyPowers + ?Sized>(
     // Below this many points the per-point loop is faster: the blocked
     // loop's buffers cost more than its vectorized arithmetic saves. Both
     // give the same results.
-    const BLOCKED_MIN: usize = 16;
+    const BLOCKED_MIN: usize = 8;
     if pts.npoint() >= BLOCKED_MIN {
         poly_transform_blocked(basis, forward, tables, pin, pout, pts.npoint(), bad);
         return;
@@ -1322,8 +1328,75 @@ fn eval_point<P: PolyPowers + ?Sized>(
 // The loop order is that of C's `TransformLoopBlocked` (polymap.c). It is
 // kept out of line because the per-point loop, which small point counts use,
 // is about 15% slower when both are inlined into the caller.
+//
+// Nothing is fused, whatever the build, so every CPU gives the same bits.
 #[inline(never)]
 fn poly_transform_blocked<P: PolyPowers + ?Sized>(
+    basis: &P,
+    forward: bool,
+    tables: &TermTables<'_>,
+    pin: &[&[f64]],
+    pout: &mut [&mut [f64]],
+    npoint: usize,
+    bad: f64,
+) {
+    #[cfg(target_arch = "x86_64")]
+    if crate::vmath::x86_has_avx512() {
+        // SAFETY: the CPU has all of the function's target features.
+        return unsafe { poly_blocks_avx512(basis, forward, tables, pin, pout, npoint, bad) };
+    }
+    #[cfg(target_arch = "x86_64")]
+    if crate::vmath::x86_has_avx2_fma() {
+        // SAFETY: the CPU has AVX2, which is all the function's target
+        // feature requires.
+        return unsafe { poly_blocks_avx2(basis, forward, tables, pin, pout, npoint, bad) };
+    }
+    poly_blocks(basis, forward, tables, pin, pout, npoint, bad);
+}
+
+/// [`poly_blocks`] built for AVX2.
+///
+/// # Safety
+///
+/// The CPU must have AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn poly_blocks_avx2<P: PolyPowers + ?Sized>(
+    basis: &P,
+    forward: bool,
+    tables: &TermTables<'_>,
+    pin: &[&[f64]],
+    pout: &mut [&mut [f64]],
+    npoint: usize,
+    bad: f64,
+) {
+    poly_blocks(basis, forward, tables, pin, pout, npoint, bad);
+}
+
+/// [`poly_blocks`] built for AVX-512.
+///
+/// # Safety
+///
+/// The CPU must have the features [`crate::vmath::x86_has_avx512`] tests for.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,avx512f,avx512dq,avx512vl")]
+unsafe fn poly_blocks_avx512<P: PolyPowers + ?Sized>(
+    basis: &P,
+    forward: bool,
+    tables: &TermTables<'_>,
+    pin: &[&[f64]],
+    pout: &mut [&mut [f64]],
+    npoint: usize,
+    bad: f64,
+) {
+    poly_blocks(basis, forward, tables, pin, pout, npoint, bad);
+}
+
+/// The loops of [`poly_transform_blocked`]. This and all that it calls for
+/// each block are inlined, so that each of its callers holds a build of them
+/// for its own target features.
+#[inline(always)]
+fn poly_blocks<P: PolyPowers + ?Sized>(
     basis: &P,
     forward: bool,
     tables: &TermTables<'_>,
@@ -1345,17 +1418,25 @@ fn poly_transform_blocked<P: PolyPowers + ?Sized>(
         })
         .collect();
     let nrows: usize = tables.max_pows.iter().map(|&m| power_rows(m)).sum();
-    let mut rows = vec![0.0; nrows * stride];
+    // The rows, and after them two more for the sum and for a product. They
+    // start at a multiple of 64 bytes, the size of the longest vectors and of
+    // most CPUs' cache lines, so that no vector of a full block's rows is
+    // split between two lines.
+    const ALIGN: usize = 64;
+    const SPARE: usize = ALIGN / size_of::<f64>() - 1;
+    let mut buffer = vec![0.0; (nrows + 2) * stride + SPARE];
+    // `align_offset` may decline to answer, which costs only speed.
+    let skip = buffer.as_ptr().align_offset(ALIGN).min(SPARE);
+    let (rows, work) = buffer[skip..].split_at_mut(nrows * stride);
+    let (acc, term) = work.split_at_mut(stride);
     for &row in &first {
         rows[row * stride..][..stride].fill(1.0);
     }
-    let mut acc = vec![0.0; stride];
-    let mut term = vec![0.0; stride];
     for start in (0..npoint).step_by(BLOCK) {
         let len = BLOCK.min(npoint - start);
         basis.poly_powers_block(
             &mut PowerBlock {
-                rows: &mut rows,
+                rows: &mut *rows,
                 stride,
                 max_pows: tables.max_pows,
                 input: pin,
@@ -1367,22 +1448,85 @@ fn poly_transform_blocked<P: PolyPowers + ?Sized>(
         for (out, term_indices) in pout.iter_mut().zip(tables.by_output) {
             let acc = &mut acc[..len];
             acc.fill(0.0);
-            for &idx in term_indices {
+            let term_of = |idx: usize| {
                 let t = &tables.terms[idx];
                 let coeff = if t.coeff == BAD_VALUE {
                     f64::NAN
                 } else {
                     t.coeff
                 };
-                let mut factors = first
+                let factors = first
                     .iter()
                     .zip(&t.powers)
                     .filter(|&(_, &pow)| pow > 0)
                     .map(|(&first, &pow)| &rows[(first + pow) * stride..][..len]);
-                add_term(acc, coeff, &mut factors, &mut term[..len]);
+                (coeff, factors)
+            };
+            let mut indices = term_indices.iter().copied().peekable();
+            while let Some(idx) = indices.next() {
+                let (c, mut f) = term_of(idx);
+                // Two neighbours with one or two factors each share a pass.
+                if let Some(short) = short_term(f.clone())
+                    && let Some(&next) = indices.peek()
+                {
+                    let (d, g) = term_of(next);
+                    if let Some(next_short) = short_term(g) {
+                        indices.next();
+                        add_pair(acc, c, short, d, next_short);
+                        continue;
+                    }
+                }
+                add_term(acc, c, &mut f, &mut term[..len]);
             }
             for (o, &a) in out[start..start + len].iter_mut().zip(acc.iter()) {
                 *o = if a.is_nan() { bad } else { a };
+            }
+        }
+    }
+}
+
+/// The factors of a term that has one or two of them.
+#[derive(Clone, Copy)]
+enum ShortTerm<'a> {
+    One(&'a [f64]),
+    Two(&'a [f64], &'a [f64]),
+}
+
+/// The factors as a [`ShortTerm`], or `None` if there are none or more than
+/// two.
+#[inline(always)]
+fn short_term<'a>(mut factors: impl Iterator<Item = &'a [f64]>) -> Option<ShortTerm<'a>> {
+    let f1 = factors.next()?;
+    match (factors.next(), factors.next()) {
+        (None, _) => Some(ShortTerm::One(f1)),
+        (Some(f2), None) => Some(ShortTerm::Two(f1, f2)),
+        _ => None,
+    }
+}
+
+/// Add two terms to `acc`, the one with coefficient `c` first. This gives the
+/// bits of two calls of [`add_term`], but loads and stores each sum once.
+#[inline(always)]
+fn add_pair(acc: &mut [f64], c: f64, f: ShortTerm<'_>, d: f64, g: ShortTerm<'_>) {
+    match (f, g) {
+        (ShortTerm::One(f1), ShortTerm::One(g1)) => {
+            for ((a, &f1), &g1) in acc.iter_mut().zip(f1).zip(g1) {
+                *a = *a + c * f1 + d * g1;
+            }
+        }
+        (ShortTerm::One(f1), ShortTerm::Two(g1, g2)) => {
+            for (((a, &f1), &g1), &g2) in acc.iter_mut().zip(f1).zip(g1).zip(g2) {
+                *a = *a + c * f1 + d * g1 * g2;
+            }
+        }
+        (ShortTerm::Two(f1, f2), ShortTerm::One(g1)) => {
+            for (((a, &f1), &f2), &g1) in acc.iter_mut().zip(f1).zip(f2).zip(g1) {
+                *a = *a + c * f1 * f2 + d * g1;
+            }
+        }
+        (ShortTerm::Two(f1, f2), ShortTerm::Two(g1, g2)) => {
+            for ((((a, &f1), &f2), &g1), &g2) in acc.iter_mut().zip(f1).zip(f2).zip(g1).zip(g2) {
+                *a = *a + c * f1 * f2 + d * g1 * g2;
             }
         }
     }
@@ -1466,6 +1610,7 @@ pub(crate) fn monomial_powers(
 }
 
 /// [`monomial_powers`] for a block of points, a bad input's powers being NaN.
+#[inline(always)]
 pub(crate) fn monomial_powers_block(block: &mut PowerBlock<'_>) {
     block.fill(
         |_, x| if x == BAD_VALUE { f64::NAN } else { x },
@@ -1515,6 +1660,7 @@ impl PolyPowers for PolyMap {
         monomial_powers(work, stride, max_pows, input)
     }
 
+    #[inline(always)]
     fn poly_powers_block(&self, block: &mut PowerBlock<'_>, _forward: bool) {
         monomial_powers_block(block);
     }
@@ -1627,6 +1773,52 @@ fn eval_poly_into(
             outp[out_idx] = sum;
         }
     }
+}
+
+/// The ranges of points that an iterative inverse solves for in turn, so that
+/// the arrays each iteration works on stay in the last level of cache. A
+/// point's result does not depend on the others in its batch.
+// The size is not a power of two, since arrays of such a length can start at
+// addresses that compete for the same lines of a cache.
+pub(crate) fn inverse_batches(npoint: usize) -> impl Iterator<Item = std::ops::Range<usize>> {
+    const BATCH: usize = 12_000;
+    (0..npoint)
+        .step_by(BATCH)
+        .map(move |start| start..npoint.min(start + BATCH))
+}
+
+/// Work space of an iterative inverse, which every batch of points uses. An
+/// allocation of this size for each batch can cost more than batches save, if
+/// the allocator returns the memory to the system in between.
+#[derive(Default)]
+pub(crate) struct InverseSpace {
+    /// The outputs at the current guesses, and their derivatives.
+    pub(crate) values: Vec<f64>,
+    /// Whether each point is resolved.
+    pub(crate) flags: Vec<bool>,
+}
+
+/// `ncoord` axes of `npoint` values each in `space`, which grows if it is too
+/// small. The values are those of its last use.
+pub(crate) fn values_of(space: &mut Vec<f64>, npoint: usize, ncoord: usize) -> PointsMut<'_> {
+    let axes = grow(space, npoint * ncoord).chunks_exact_mut(npoint.max(1));
+    PointsMut::from_parts(axes.collect(), npoint)
+}
+
+/// The first `len` elements of `space`, which grows if it is too small. They
+/// are those of its last use.
+pub(crate) fn grow<T: Copy + Default>(space: &mut Vec<T>, len: usize) -> &mut [T] {
+    if space.len() < len {
+        space.resize(len, T::default());
+    }
+    &mut space[..len]
+}
+
+/// [`grow`], with every element set to its default.
+pub(crate) fn clear<T: Copy + Default>(space: &mut Vec<T>, len: usize) -> &mut [T] {
+    let space = grow(space, len);
+    space.fill(T::default());
+    space
 }
 
 /// Take one Newton-Raphson step at each point not yet flagged as resolved,
@@ -1885,12 +2077,20 @@ impl PolyMap {
             // coefficients (polymap.c:6092), which are typically only an
             // approximation of the true inverse (the FITS-SIP convention).
             // It recognizes only BAD_VALUE.
-            let mut target = PointSet::from_points(&pts);
-            R::to_bad_value(&mut target);
-            let mut result = PointSet::zeros(target.npoint(), self.nin);
-            self.newton_raphson_inverse(&target, &mut result)?;
-            out.copy_from(&result.as_points());
-            R::from_bad_value(self, forward, result.npoint(), &mut out);
+            let mut bad_in = None;
+            let target = if R::CHECKS {
+                pts.clone()
+            } else {
+                let bad_in = bad_in.insert(PointSet::from_points(&pts));
+                R::to_bad_value(bad_in);
+                bad_in.as_points()
+            };
+            let mut space = InverseSpace::default();
+            for batch in inverse_batches(pts.npoint()) {
+                let mut result = out.points_mut(batch.clone());
+                self.newton_raphson_inverse(target.points(batch), &mut result, &mut space)?;
+            }
+            R::from_bad_value(self, forward, pts.npoint(), &mut out);
         } else if let Some(tables) = self.term_tables(false) {
             poly_transform(self, false, &tables, &pts, &mut out, R::BAD);
         } else {

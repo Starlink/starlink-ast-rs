@@ -36,7 +36,7 @@ use std::time::Instant;
 
 use starlink_ast::error::AstResult;
 use starlink_ast::regions::{CmpOperator, Moc, Region};
-use starlink_ast::{Channel, StcsChan};
+use starlink_ast::{Channel, ReportLevel, StcsChan};
 
 const ORDERS: [i32; 3] = [8, 10, 12];
 
@@ -108,7 +108,7 @@ fn main() {
             exit(2);
         });
         let mut chan = StcsChan::from_string(&text);
-        chan.config_mut().set_report_level(3);
+        chan.config_mut().set_report_level(ReportLevel::All);
         chan.set_stcs_area(true);
         chan.set_stcs_coords(false);
         chan.set_stcs_props(false);

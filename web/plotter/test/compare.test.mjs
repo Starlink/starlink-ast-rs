@@ -21,6 +21,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { Orbit, initSync } from "../../../js/dist/index.js";
+import { assertPoints } from "../../../js/test/helpers.mjs";
 import { example, examples, repoText, startWorker } from "./harness.mjs";
 
 initSync(readFileSync(new URL("../../../js/dist/wasm/ast_js_bg.wasm", import.meta.url)));
@@ -38,6 +39,30 @@ const PLOTTER_EXCLUDED = [
   ["solar", "ast", ROTATION_INVERSE],
   ["solar_version_a", "ast", ROTATION_INVERSE],
   ["solar_version_pixel", "ast", ROTATION_INVERSE],
+];
+
+/**
+ * Outputs compared with the C library only to the rounding error of the
+ * latitude of the native pole, by `assertRelaxed`: the case and the output.
+ *
+ * All are of the examples AITOFF and HPX, which have the same reference
+ * position. An atan2 gives the latitude of their native pole, and the port of
+ * musl's in WebAssembly gives a value one unit in the last place from that of
+ * the platforms' maths libraries, which is the correctly rounded one. The
+ * elements of the FrameSet's rotation matrix then differ by up to 4, and a
+ * curve along the seam of the projection is split at other points.
+ * The library built natively matches C byte for byte
+ * (crates/ast-js/tests/test_plotter_fixtures.rs). "relaxed outputs still
+ * differ" fails when one matches here too.
+ */
+const WASM_ATAN2_RELAXED = [
+  ["aitoff", "ast"],
+  ["aitoff", "svg"],
+  ["hpx", "ast"],
+  ["hpx", "svg"],
+  ["bad_version", "ast"],
+  ["bad_plot_setting", "ast"],
+  ["zero_naxis", "ast"],
 ];
 
 const CUBE_IS_3D =
@@ -121,6 +146,97 @@ function listed(list, name, ext) {
   return list.some(([c, e]) => c === name && e === ext);
 }
 
+/** The numbers of `text`, and the text with each replaced by a `#`. */
+function splitNumbers(text) {
+  const NUMBER = /-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?/g;
+  return { numbers: (text.match(NUMBER) ?? []).map(Number), rest: text.replace(NUMBER, "#") };
+}
+
+/**
+ * The lines of an SVG document that are not polylines, and the polylines as
+ * arrays of points, by the text of their element but for its points.
+ */
+function splitPolylines(svg) {
+  const others = [];
+  const polylines = new Map();
+  for (const line of svg.split("\n")) {
+    const points = /^ *<polyline .*points="([^"]*)"/.exec(line)?.[1];
+    if (points === undefined) {
+      others.push(line);
+      continue;
+    }
+    const pen = line.replace(points, "");
+    const polyline = points.trim().split(/\s+/).map((p) => p.split(",").map(Number));
+    polylines.set(pen, [...(polylines.get(pen) ?? []), polyline]);
+  }
+  return { others, polylines };
+}
+
+/** The distance of the point `p` from the line between `a` and `b`. */
+function distance(p, a, b) {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const square = dx * dx + dy * dy;
+  const along = square === 0 ? 0 : ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / square;
+  const t = Math.min(1, Math.max(0, along));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+/** The lines from each point of `polylines` to the next. */
+function segments(polylines) {
+  return polylines.flatMap((points) => points.slice(1).map((b, i) => [points[i], b]));
+}
+
+/** Points along `polylines`, no more than a pixel apart. */
+function pointsAlong(polylines) {
+  return segments(polylines).flatMap(([a, b]) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    return Array.from({ length: n + 1 }, (_, i) => [0, 1].map((k) => a[k] + ((b[k] - a[k]) * i) / n));
+  });
+}
+
+/**
+ * Asserts that two SVG documents show the same drawing: the same elements but
+ * for the polylines, and polylines of each pen that nowhere lie more than a
+ * pixel from the other document's, wherever each is split. A pixel is the
+ * rounding of the positions, which are whole pixels.
+ */
+function assertSameDrawing(actual, expected) {
+  const [a, e] = [splitPolylines(actual), splitPolylines(expected)];
+  assert.deepEqual(a.others, e.others);
+  assert.deepEqual([...a.polylines.keys()].sort(), [...e.polylines.keys()].sort());
+  for (const [pen, polylines] of a.polylines) {
+    for (const [from, to] of [
+      [polylines, e.polylines.get(pen)],
+      [e.polylines.get(pen), polylines],
+    ]) {
+      const lines = segments(to);
+      // The segment close to one point is usually the one close to the next.
+      let near = 0;
+      const far = pointsAlong(from).filter((p) => {
+        const close = ([s, t]) => distance(p, s, t) <= 1;
+        if (close(lines[near])) {
+          return false;
+        }
+        const found = lines.findIndex(close);
+        near = Math.max(found, 0);
+        return found < 0;
+      });
+      assert.deepEqual(far, [], `points more than a pixel from the other drawing, of ${pen}`);
+    }
+  }
+}
+
+/** Asserts that an output of WASM_ATAN2_RELAXED is C's but for rounding. */
+function assertRelaxed(ext, actual, expected) {
+  if (ext === "svg") {
+    assertSameDrawing(actual, expected);
+    return;
+  }
+  const [a, e] = [splitNumbers(actual), splitNumbers(expected)];
+  assert.equal(a.rest, e.rest);
+  assertPoints([a.numbers], [e.numbers], 4);
+}
+
 test("outputs match the C library", async () => {
   const all = cases();
   assert.equal(all.length, 18);
@@ -128,12 +244,50 @@ test("outputs match the C library", async () => {
   const failures = [];
   for (const [name, args] of all) {
     for (const [ext, shown] of await differences(worker, name, args)) {
-      if (!listed(PLOTTER_EXCLUDED, name, ext) && !listed(NOT_COMPARED, name, ext)) {
+      if (![PLOTTER_EXCLUDED, NOT_COMPARED, WASM_ATAN2_RELAXED].some((list) => listed(list, name, ext))) {
         failures.push(shown);
       }
     }
   }
   assert.deepEqual(failures, [], failures.join("\n\n"));
+});
+
+test("relaxed outputs match the C library but for rounding", async () => {
+  const all = cases();
+  const worker = startWorker();
+  for (const [name, ext] of WASM_ATAN2_RELAXED) {
+    const got = Object.fromEntries(outputs(await worker.plot(...all.find(([n]) => n === name)[1])))[ext];
+    const want = fixture(name, ext);
+    assert.ok(got.text !== undefined && want.text !== undefined, `${name}.${ext} is an error`);
+    assertRelaxed(ext, got.text, want.text);
+  }
+});
+
+test("relaxed outputs still differ", async () => {
+  const all = cases();
+  const worker = startWorker();
+  for (const [name, ext] of WASM_ATAN2_RELAXED) {
+    const differing = (await differences(worker, name, all.find(([n]) => n === name)[1])).map(([e]) => e);
+    assert.ok(differing.includes(ext), `${name}.${ext} now matches C; remove it from WASM_ATAN2_RELAXED`);
+  }
+});
+
+test("a relaxed output that differs by more than rounding does not match", () => {
+  const ast = fixture("aitoff", "ast").text;
+  assertRelaxed("ast", ast, ast);
+  const m0 = "M0 = -0.8114748329086714";
+  assert.ok(ast.includes(m0));
+  assert.throws(() => assertRelaxed("ast", ast.replace(m0, "M0 = -0.811474832908672"), ast));
+  assert.throws(() => assertRelaxed("ast", ast.replace("SkyFrame", "SpecFrame"), ast));
+
+  const svg = fixture("hpx", "svg").text;
+  assertRelaxed("svg", svg, svg);
+  const line = svg.split("\n").find((l) => l.includes("<polyline"));
+  assert.throws(() => assertRelaxed("svg", svg.replace(`${line}\n`, ""), svg));
+  assert.throws(() => assertRelaxed("svg", svg, svg.replace(`${line}\n`, "")));
+  const moved = line.replace(/(-?\d+),(-?\d+)/g, (_, x, y) => `${Number(x) + 3},${y}`);
+  assert.throws(() => assertRelaxed("svg", svg.replace(line, moved), svg));
+  assert.throws(() => assertRelaxed("svg", svg.replace("</text>", "x</text>"), svg));
 });
 
 test("exclusions still differ", async () => {

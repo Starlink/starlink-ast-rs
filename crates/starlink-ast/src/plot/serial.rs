@@ -21,7 +21,7 @@
 // is already in the FrameSet, so C's SetLogPlot, finding the value
 // unchanged, toggles nothing.
 
-use super::attrs::{Edge, Labelling, TextGapType};
+use super::attrs::{Clip, Edge, Labelling, TextGapType};
 use super::elements::{NPID, PlotElement, grf_item};
 use super::{ClipRegion, Plot, TickValues};
 use crate::constants::BAD_VALUE;
@@ -254,12 +254,12 @@ impl Plot {
             "Clip",
             a.clip.is_some(),
             false,
-            i64::from(clip),
+            clip as i64,
             match clip {
-                0 => "Do not clip at plot edges",
-                1 => "Clip curves at plot edges",
-                2 => "Clip markers at plot edges",
-                _ => "Clip markers and curves at plot edges",
+                Clip::None => "Do not clip at plot edges",
+                Clip::Curves => "Clip curves at plot edges",
+                Clip::Markers => "Clip markers at plot edges",
+                Clip::Both => "Clip markers and curves at plot edges",
             },
         );
         node.write_int(
@@ -698,7 +698,7 @@ impl Plot {
         a.border = read_flag(node, "border");
         a.clip_op = read_flag(node, "clpop");
         if let Some(clip) = read_set_int(node, "clip") {
-            plot.set_clip(clip as i32)?;
+            plot.set_clip((clip as i32).try_into()?);
         }
         let a = &mut plot.attrs;
         a.draw_title = read_flag(node, "drwttl");

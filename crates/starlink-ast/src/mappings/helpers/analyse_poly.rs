@@ -3,27 +3,28 @@
 
 //! Decompose a 2-in/2-out PolyMap into shift / canonical / matrix.
 //!
-//! Mirrors C `fitschan.c::AnalysePoly` (~line 4174). Given a 2-in/2-out
-//! `PolyMap` with iterative inverse enabled, returns three Mappings such
-//! that their composition (map1 → map2 → map3) is equivalent to the
-//! input on the inputs that matter for SIP-keyword extraction:
+//! Mirrors C `AnalysePoly` (fitschan.c:3873). Given a 2-in/2-out `PolyMap`,
+//! returns three Mappings whose forward transformations in series (map1 →
+//! map2 → map3) are equivalent to that of the PolyMap:
 //!
-//! - `map1`: a `ShiftMap` carrying any constant offsets in the input.
-//! - `map2`: a `PolyMap` in canonical SIP shape (each output has a
-//!   linear `1*x_i` term plus quadratic-or-higher distortion).
-//! - `map3`: a `UnitMap` (if the input had no rotation/scaling) or a
-//!   2×2 `MatrixMap` carrying the linear part.
+//! - `map1`: a `ShiftMap` that applies any shift of origin.
+//! - `map2`: a `PolyMap` in canonical SIP shape: each output is the
+//!   corresponding input plus quadratic and higher terms. Its inverse has
+//!   coefficients if that of the supplied PolyMap does and is not found by
+//!   iteration.
+//! - `map3`: a `UnitMap` if there is no rotation or scaling, or else a 2×2
+//!   `MatrixMap` holding the linear terms.
 //!
-//! Returns `None` if the input is not 2-in/2-out, lacks iterative
-//! inverse, or has a singular linear part with non-identity matrix.
-
-use std::collections::BTreeMap;
+//! There is no decomposition if the inverse of the PolyMap is undefined, or
+//! is undefined at the origin of the output system, if the linear terms form a
+//! singular matrix, if they are so large that nothing is left of the others
+//! when they are divided by them, or if the inverse has a term whose powers add
+//! up to more than 9 and has to be changed.
 
 use crate::error::AstResult;
 use crate::mappings::{Mapping, MatrixMap, PolyMap, PolyTerm, ShiftMap};
 
 /// Decomposition produced by [`analyse_poly`].
-#[allow(dead_code)] // Wired up in Group 6 (sip_int_world).
 #[derive(Debug)]
 pub struct AnalysePolyResult {
     /// First mapping in the series — captures origin shift.
@@ -36,258 +37,275 @@ pub struct AnalysePolyResult {
     pub map3_matrix: Option<MatrixMap>,
 }
 
-/// Compute the binomial coefficient `C(n, k)`.
-fn binomial(n: usize, k: usize) -> f64 {
-    if k > n {
-        return 0.0;
+/// Expand `coeff*(x0 + shift0)^p0*(x1 + shift1)^p1` into terms of a
+/// polynomial, each its coefficient and its two powers. Several may have the
+/// same powers.
+// C: `ExpandTerm` (polymap.c), whose order of terms this keeps.
+fn expand_term(coeff: f64, powers: [usize; 2], shift: [f64; 2]) -> Vec<(f64, [usize; 2])> {
+    let mut terms = vec![(coeff, [0, 0])];
+    // C takes out one factor at a time, from the first axis with a power
+    // above zero, and expands the rest first.
+    for axis in [1, 0] {
+        for _ in 0..powers[axis] {
+            terms = terms
+                .into_iter()
+                .flat_map(|(k, powers)| {
+                    let mut raised = powers;
+                    raised[axis] += 1;
+                    [(k, raised), (k * shift[axis], powers)]
+                })
+                .collect();
+        }
     }
-    let k = k.min(n - k);
-    let mut acc: f64 = 1.0;
-    for i in 0..k {
-        acc *= (n - i) as f64;
-        acc /= (i + 1) as f64;
-    }
-    acc
+    terms
 }
 
-/// Substitute `x_j → x_j + shift_j` into every term of `forward`,
-/// expanding via the binomial theorem and accumulating coefficients
-/// for matching `(out_axis, p0, p1)` triples. Mirrors the effect of
-/// `polymap.c::astMergeShift` (with `force=1`, which drops any
-/// constant-term contributions left over from the substitution) for
-/// a 2-in/2-out PolyMap.
-fn merge_shift_2d(forward: &[PolyTerm], shift: [f64; 2]) -> Vec<PolyTerm> {
-    let mut acc: BTreeMap<(usize, usize, usize), f64> = BTreeMap::new();
-    for term in forward {
-        let p0 = term.powers[0];
-        let p1 = term.powers[1];
-        for i in 0..=p0 {
-            let bx = binomial(p0, i) * crate::math::powi(shift[0], (p0 - i) as i32);
-            for j in 0..=p1 {
-                let by = binomial(p1, j) * crate::math::powi(shift[1], (p1 - j) as i32);
-                let contrib = term.coeff * bx * by;
-                if contrib == 0.0 {
-                    continue;
+/// A PolyMap whose forward transformation is that of `polymap`, a 2-in/2-out
+/// PolyMap that is not inverted, applied to its inputs plus `shift`, but with
+/// no constant terms in either transformation. `None` if it is linear.
+// C: `astMergeShift` with `before` and `force` set.
+fn merge_shift(polymap: &PolyMap, shift: [f64; 2]) -> AstResult<Option<PolyMap>> {
+    let constant = |t: &PolyTerm| t.powers.iter().all(|&p| p == 0);
+    let mut result = polymap.clone();
+    let forward: Vec<PolyTerm> = polymap
+        .coeffs(true)
+        .iter()
+        .flat_map(|t| {
+            expand_term(t.coeff, [t.powers[0], t.powers[1]], shift)
+                .into_iter()
+                .map(|(coeff, powers)| PolyTerm {
+                    coeff,
+                    powers: powers.to_vec(),
+                    out_axis: t.out_axis,
+                })
+        })
+        .filter(|t| !constant(t))
+        .collect();
+    result.store_terms(true, &forward);
+
+    // The shift only changes the constant terms of the inverse.
+    let mut inverse = polymap.coeffs(false);
+    if !inverse.is_empty() {
+        inverse.retain(|t| !constant(t));
+        result.store_terms(false, &inverse);
+    }
+
+    // This amalgamates terms that have the same powers.
+    simplified_polymap(&result)
+}
+
+/// `polymap` simplified, or `None` if the result is not a PolyMap because all
+/// its terms are linear.
+fn simplified_polymap(polymap: &PolyMap) -> AstResult<Option<PolyMap>> {
+    let polymap: &dyn Mapping = polymap;
+    let simplified = polymap.simplify()?;
+    Ok(simplified.as_any().downcast_ref::<PolyMap>().cloned())
+}
+
+/// The terms of a polynomial transformation equivalent to multiplying the two
+/// inputs by `matrix`, stored by rows, applying the transformation with terms
+/// `terms`, and adding `shift` to the outputs.
+///
+/// The new terms are found algebraically, so the two are equivalent for all
+/// inputs. Returns `None` if the powers of any term add up to more than 9, the
+/// largest that the names of the keywords in a SIP header allow for.
+// C: `MatrixPolyInputs` (fitschan.c).
+fn matrix_poly_inputs(
+    terms: &[PolyTerm],
+    matrix: [f64; 4],
+    shift: [f64; 2],
+) -> Option<Vec<PolyTerm>> {
+    const MXPOW: usize = 9;
+
+    // The new coefficients, indexed by the output, and by the powers of the
+    // first and second inputs.
+    let mut sum = [[[0.0_f64; MXPOW + 1]; MXPOW + 1]; 2];
+    sum[0][0][0] = shift[0];
+    sum[1][0][0] = shift[1];
+
+    for term in terms {
+        let (i, j) = (term.powers[0], term.powers[1]);
+        let npow = i + j;
+        if npow > MXPOW {
+            return None;
+        }
+        // The term is its coefficient times `i` factors that are each the
+        // first row of the matrix times the new inputs, and `j` factors that
+        // are each the second row times them. Multiply by one factor at a
+        // time. `prod[k]` is the coefficient for power `k` of the first new
+        // input, and the two powers add up to the number of factors.
+        let mut prod = [0.0_f64; MXPOW + 1];
+        prod[0] = term.coeff;
+        for ifac in 0..npow {
+            let row = if ifac < i { 0 } else { 2 };
+            let row = [matrix[row], matrix[row + 1]];
+            prod[ifac + 1] = prod[ifac] * row[0];
+            for k in (1..=ifac).rev() {
+                prod[k] = prod[k] * row[1] + prod[k - 1] * row[0];
+            }
+            prod[0] *= row[1];
+        }
+        for (k, value) in prod.iter().enumerate().take(npow + 1) {
+            sum[term.out_axis - 1][k][npow - k] += value;
+        }
+    }
+
+    let mut result = Vec::new();
+    for (iout, sum) in sum.iter().enumerate() {
+        for (i, sum) in sum.iter().enumerate() {
+            for (j, &coeff) in sum.iter().enumerate().take(MXPOW - i + 1) {
+                if coeff != 0.0 {
+                    result.push(PolyTerm {
+                        coeff,
+                        powers: vec![i, j],
+                        out_axis: iout + 1,
+                    });
                 }
-                let key = (term.out_axis, i, j);
-                *acc.entry(key).or_insert(0.0) += contrib;
             }
         }
     }
-    acc.into_iter()
-        .filter_map(|((out_axis, p0, p1), coeff)| {
-            // Mirrors C MergeShift with force=1: drop the constant
-            // term outright, regardless of any residual coefficient
-            // value. The constant-term residual is bounded by the
-            // iterative-inverse tolerance (TolInverse=1e-6 by default)
-            // and Newton's convergence rate, so it's never large enough
-            // to be physically meaningful — keeping it would break the
-            // bit-for-bit match with the C output, where the C-side
-            // MergeShifts unconditionally zeroes the constant.
-            if coeff == 0.0 || (p0 == 0 && p1 == 0) {
-                None
-            } else {
-                Some(PolyTerm {
-                    coeff,
-                    powers: vec![p0, p1],
-                    out_axis,
-                })
-            }
-        })
-        .collect()
+    Some(result)
 }
 
-/// Decompose a 2-in/2-out `PolyMap` (with iterative inverse enabled)
-/// into ShiftMap → canonical PolyMap → MatrixMap/UnitMap.
+/// Decompose a 2-in/2-out `PolyMap` into ShiftMap → canonical PolyMap →
+/// MatrixMap or UnitMap, as the module documentation describes.
 ///
-/// Returns `None` if the input fails any of:
-/// - 2 inputs and 2 outputs,
-/// - iterative inverse enabled,
-/// - non-singular linear part (or exactly identity, which falls into
-///   the UnitMap branch).
-///
-/// Mirrors `fitschan.c::AnalysePoly`.
-#[allow(dead_code)] // Wired up in Group 6 (sip_int_world).
+/// Any inversion of `polymap` is ignored: it is the original PolyMap that is
+/// decomposed. Returns `None` if it cannot be.
 pub fn analyse_poly(polymap: &PolyMap) -> AstResult<Option<AnalysePolyResult>> {
     if polymap.nin() != 2 || polymap.nout() != 2 {
         return Ok(None);
     }
-    if !polymap.iter_inverse() {
+    let mut polymap = polymap.clone();
+    if polymap.is_inverted() {
+        polymap.invert();
+    }
+
+    // The inverse is either found by iteration or defined by a second set of
+    // coefficients.
+    let iter = polymap.iter_inverse();
+    let inverse_terms = polymap.coeffs(false);
+    if !iter && inverse_terms.is_empty() {
         return Ok(None);
     }
 
-    // Step 1: temporarily clear Invert so that the forward transform is
-    // defined by the supplied coefficients. (We work on a clone here
-    // rather than mutating the input PolyMap.)
-    let mut working = polymap.clone();
-    if working.is_inverted() {
-        working.invert();
-    }
-
-    // Step 2: use the iterative inverse to find what input maps to (0,0).
+    // Find the input position that is transformed to the origin of the output
+    // system. This is the origin of the input system if there are no constant
+    // terms. Otherwise, use the iterative inverse. Any coefficients for the
+    // inverse are not suitable, since they may be only an approximation.
     use crate::coords::PointSet;
-    let zero_in = PointSet::from_rows([[0.0_f64, 0.0]]);
-    let inv_pts = working.transform(&zero_in, false)?;
-    let xo = inv_pts.axis(0)[0];
-    let yo = inv_pts.axis(1)[0];
-
-    // Newton-Raphson on a singular (or ill-conditioned) Jacobian
-    // can return non-finite values. Mirrors the C path's BAD-handling:
-    // we can't decompose if the inverse couldn't be computed.
-    use super::is_bad;
-    if !xo.is_finite() || !yo.is_finite() || is_bad(xo) || is_bad(yo) {
+    let transform = |polymap: &PolyMap, forward: bool| -> AstResult<[f64; 2]> {
+        let origin = PointSet::from_rows([[0.0_f64, 0.0]]);
+        let out = polymap.transform(&origin, forward)?;
+        Ok([out.axis(0)[0], out.axis(1)[0]])
+    };
+    let mut origin = transform(&polymap, true)?;
+    if origin != [0.0, 0.0] {
+        origin = if iter {
+            transform(&polymap, false)?
+        } else {
+            let mut iterative = polymap.clone();
+            iterative.set_iter_inverse(true)?;
+            iterative.set_niter_inverse(6);
+            iterative.set_tol_inverse(1.0e-8)?;
+            transform(&iterative, false)?
+        };
+    }
+    if super::is_bad(origin[0]) || super::is_bad(origin[1]) {
         return Ok(None);
     }
 
-    // Step 3: ShiftMap that translates input by (-xo, -yo).
-    let shift = [-xo, -yo];
+    // The ShiftMap shifts that position to the origin.
+    let shift = [0.0 - origin[0], 0.0 - origin[1]];
     let map1 = ShiftMap::new(shift.to_vec())?;
 
-    // Step 4: build pm1 = polymap composed with the inverse of map1
-    // (i.e. substitute x→x+xo, y→y+yo into the forward terms).
-    let pm1_terms = merge_shift_2d(working.forward_terms(), [xo, yo]);
+    // The rest, `pm1`, is the inverse of the ShiftMap followed by the PolyMap.
+    let Some(pm1) = merge_shift(&polymap, origin)? else {
+        return Ok(None);
+    };
 
-    // Step 5: scan pm1 for linear terms a,b,c,d where
+    // Find the linear terms:
     //   y0 = a*x0 + b*x1 + f(x0,x1)
     //   y1 = c*x0 + d*x1 + g(x0,x1)
-    let mut a = 0.0_f64;
-    let mut a_idx: Option<usize> = None;
-    let mut b = 0.0_f64;
-    let mut b_idx: Option<usize> = None;
-    let mut c = 0.0_f64;
-    let mut c_idx: Option<usize> = None;
-    let mut d = 0.0_f64;
-    let mut d_idx: Option<usize> = None;
-    for (idx, term) in pm1_terms.iter().enumerate() {
-        let (p0, p1) = (term.powers[0], term.powers[1]);
-        match (term.out_axis, p0, p1) {
-            (1, 1, 0) => {
-                a = term.coeff;
-                a_idx = Some(idx);
-            }
-            (1, 0, 1) => {
-                b = term.coeff;
-                b_idx = Some(idx);
-            }
-            (2, 1, 0) => {
-                c = term.coeff;
-                c_idx = Some(idx);
-            }
-            (2, 0, 1) => {
-                d = term.coeff;
-                d_idx = Some(idx);
-            }
-            _ => {}
-        }
-    }
-
+    let pm1_terms = pm1.coeffs(true);
+    let linear = |out_axis: usize, powers: [usize; 2]| {
+        pm1_terms
+            .iter()
+            .find(|t| t.out_axis == out_axis && t.powers == powers)
+            .map_or(0.0, |t| t.coeff)
+    };
+    let (a, b) = (linear(1, [1, 0]), linear(1, [0, 1]));
+    let (c, d) = (linear(2, [1, 0]), linear(2, [0, 1]));
     let det = a * d - b * c;
 
-    // Step 6: dispatch on the structure of the linear part.
-    if a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 {
-        // map3 = UnitMap (encoded as None), map2 = pm1.
-        let mut map2 = PolyMap::new(2, 2, &pm1_terms, None)?;
-        copy_iter_inverse_attrs_into(&working, &mut map2)?;
-        Ok(Some(AnalysePolyResult {
+    // If there is no rotation or scaling, `pm1` needs no change. But any
+    // inverse coefficients it has do not include any constant terms, which may
+    // be needed, so if the inverse is defined by coefficients this is only
+    // possible if there was no shift, when `pm1` is the same as the supplied
+    // PolyMap apart from such terms.
+    if a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 && (iter || shift == [0.0, 0.0]) {
+        return Ok(Some(AnalysePolyResult {
             map1,
-            map2,
+            map2: if iter { pm1 } else { polymap },
             map3_matrix: None,
-        }))
-    } else if det != 0.0 {
-        // map3 = MatrixMap [[a,b],[c,d]].
-        let matrix = ndarray::Array2::from_shape_vec((2, 2), vec![a, b, c, d]).expect("2x2 shape");
-        let mm = MatrixMap::new(matrix)?;
+        }));
+    }
+    if det == 0.0 {
+        return Ok(None);
+    }
 
-        // map2 coefficients: per output, a 1*x_i linear plus scaled
-        // non-linear terms from pm1. Mirrors fitschan.c lines 4470-4550.
-        let is_linear_idx = |idx: usize| {
-            Some(idx) == a_idx || Some(idx) == b_idx || Some(idx) == c_idx || Some(idx) == d_idx
-        };
-        let mut new_terms: Vec<PolyTerm> = Vec::new();
-
-        // Output 1: linear `1 * x0`, then scaled non-linear contributions.
-        new_terms.push(PolyTerm {
+    // The MatrixMap applies the rotation and scaling, which has to be taken
+    // out of the quadratic and higher terms:
+    //   w0 = x0 + ( d*f - b*g )/det
+    //   w1 = x1 + ( a*g - c*f )/det
+    let matrix = [a, b, c, d];
+    let map3 = MatrixMap::new(
+        ndarray::Array2::from_shape_vec((2, 2), matrix.to_vec()).expect("2x2 shape"),
+    )?;
+    let mut forward = Vec::new();
+    for (out_axis, powers, f_scale, g_scale) in [(1, [1, 0], d, -b), (2, [0, 1], -c, a)] {
+        forward.push(PolyTerm {
             coeff: 1.0,
-            powers: vec![1, 0],
-            out_axis: 1,
+            powers: powers.to_vec(),
+            out_axis,
         });
-        for (idx, term) in pm1_terms.iter().enumerate() {
-            if term.coeff == 0.0 || is_linear_idx(idx) {
+        for term in &pm1_terms {
+            if term.powers.iter().sum::<usize>() == 1 {
                 continue;
             }
-            let scaled = if term.out_axis == 1 {
-                d * term.coeff / det
-            } else {
-                -b * term.coeff / det
-            };
-            new_terms.push(PolyTerm {
-                coeff: scaled,
+            let scale = if term.out_axis == 1 { f_scale } else { g_scale };
+            forward.push(PolyTerm {
+                coeff: scale * term.coeff / det,
                 powers: term.powers.clone(),
-                out_axis: 1,
+                out_axis,
             });
         }
+    }
 
-        // Output 2: linear `1 * x1`, then scaled non-linear contributions.
-        new_terms.push(PolyTerm {
-            coeff: 1.0,
-            powers: vec![0, 1],
-            out_axis: 2,
-        });
-        for (idx, term) in pm1_terms.iter().enumerate() {
-            if term.coeff == 0.0 || is_linear_idx(idx) {
-                continue;
-            }
-            let scaled = if term.out_axis == 1 {
-                -c * term.coeff / det
-            } else {
-                a * term.coeff / det
-            };
-            new_terms.push(PolyTerm {
-                coeff: scaled,
-                powers: term.powers.clone(),
-                out_axis: 2,
-            });
-        }
-
-        // Amalgamate same-power terms (mirrors C's `astSimplify(tmap)`).
-        let merged = amalgamate(new_terms);
-        let mut map2 = PolyMap::new(2, 2, &merged, None)?;
-        copy_iter_inverse_attrs_into(&working, &mut map2)?;
-
-        Ok(Some(AnalysePolyResult {
-            map1,
-            map2,
-            map3_matrix: Some(mm),
-        }))
+    // The inverse is the matrix, then the inverse of the supplied PolyMap, and
+    // then the shift.
+    let inverse = if iter {
+        None
     } else {
-        // Non-identity linear part with det == 0: AnalysePoly fails.
-        Ok(None)
-    }
-}
+        match matrix_poly_inputs(&inverse_terms, matrix, shift) {
+            Some(terms) if !terms.is_empty() => Some(terms),
+            _ => return Ok(None),
+        }
+    };
 
-/// Combine same-power terms by summing coefficients. Drops zero-result
-/// terms. Mirrors the effect of `astSimplify` on a freshly-constructed
-/// PolyMap whose terms may have duplicates in the (out_axis, powers)
-/// space.
-fn amalgamate(terms: Vec<PolyTerm>) -> Vec<PolyTerm> {
-    let mut acc: BTreeMap<(usize, usize, usize), f64> = BTreeMap::new();
-    for t in terms {
-        let key = (t.out_axis, t.powers[0], t.powers[1]);
-        *acc.entry(key).or_insert(0.0) += t.coeff;
-    }
-    acc.into_iter()
-        .filter_map(|((out_axis, p0, p1), coeff)| {
-            if coeff == 0.0 {
-                None
-            } else {
-                Some(PolyTerm {
-                    coeff,
-                    powers: vec![p0, p1],
-                    out_axis,
-                })
-            }
-        })
-        .collect()
+    // Simplifying amalgamates terms that have the same powers. The linear
+    // terms can be so large that the scaled coefficients of all the others are
+    // zero, and then the result is not a PolyMap.
+    let map2 = PolyMap::new(2, 2, &forward, inverse.as_deref())?;
+    let Some(mut map2) = simplified_polymap(&map2)? else {
+        return Ok(None);
+    };
+    copy_iter_inverse_attrs_into(&polymap, &mut map2)?;
+    Ok(Some(AnalysePolyResult {
+        map1,
+        map2,
+        map3_matrix: Some(map3),
+    }))
 }
 
 /// Copy the `iter_inverse` / `niter_inverse` / `tol_inverse`
@@ -602,33 +620,162 @@ mod tests {
         assert!(analyse_poly(&pm).expect("ok").is_none());
     }
 
-    #[test]
-    fn binomial_basics() {
-        assert_eq!(binomial(0, 0), 1.0);
-        assert_eq!(binomial(5, 0), 1.0);
-        assert_eq!(binomial(5, 5), 1.0);
-        assert_eq!(binomial(5, 2), 10.0);
-        assert_eq!(binomial(5, 3), 10.0);
-        assert_eq!(binomial(6, 3), 20.0);
+    /// The terms of `polymap`'s transformation, in the layout of the fixtures.
+    fn coeffs_of(polymap: &PolyMap, forward: bool) -> Vec<(f64, i32, i32, i32)> {
+        polymap
+            .coeffs(forward)
+            .iter()
+            .map(|t| {
+                (
+                    t.coeff,
+                    t.out_axis as i32,
+                    t.powers[0] as i32,
+                    t.powers[1] as i32,
+                )
+            })
+            .collect()
     }
 
     #[test]
-    fn merge_shift_zero_drops_constants() {
-        // Zero shift with force=1 should preserve all non-constant
-        // terms unchanged and drop any (0,0) constant.
-        let terms = vec![
-            term(1.0, 1, 2, 1),
-            term(2.0, 1, 0, 0), // dropped
-            term(3.0, 2, 0, 1),
+    fn merging_no_shift_only_drops_the_constants() {
+        let pm =
+            poly_with_iter_inverse(&[term(1.0, 1, 2, 1), term(2.0, 1, 0, 0), term(3.0, 2, 0, 1)]);
+        let merged = merge_shift(&pm, [0.0, 0.0]).unwrap().unwrap();
+        assert_eq!(coeffs_of(&merged, true), [(1.0, 1, 2, 1), (3.0, 2, 0, 1)]);
+        assert!(merged.test_iter_inverse());
+    }
+
+    #[test]
+    fn a_shift_is_expanded_into_the_lower_powers() {
+        // (x0 + 2)^2*(x1 + 3)
+        let mut terms = expand_term(1.0, [2, 1], [2.0, 3.0]);
+        terms.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        assert_eq!(
+            terms,
+            [
+                (12.0, [0, 0]),
+                (4.0, [0, 1]),
+                (6.0, [1, 0]),
+                (6.0, [1, 0]),
+                (2.0, [1, 1]),
+                (2.0, [1, 1]),
+                (3.0, [2, 0]),
+                (1.0, [2, 1]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_matrix_and_a_shift_are_included_in_a_polynomial() {
+        let terms = [
+            term(0.5, 1, 0, 0),
+            term(1.0, 1, 1, 0),
+            term(0.25, 1, 1, 2),
+            term(1.0, 2, 0, 1),
+            term(-0.5, 2, 2, 0),
         ];
-        let merged = merge_shift_2d(&terms, [0.0, 0.0]);
-        let mut got: std::collections::BTreeMap<(usize, usize, usize), f64> =
-            std::collections::BTreeMap::new();
-        for t in &merged {
-            got.insert((t.out_axis, t.powers[0], t.powers[1]), t.coeff);
+        let matrix = [2.0, -1.0, 0.5, 4.0];
+        let new = matrix_poly_inputs(&terms, matrix, [10.0, -20.0]).unwrap();
+        let evaluate = |terms: &[PolyTerm], x: [f64; 2]| {
+            let mut out = [0.0; 2];
+            for t in terms {
+                out[t.out_axis - 1] += t.coeff
+                    * crate::math::powi(x[0], t.powers[0] as i32)
+                    * crate::math::powi(x[1], t.powers[1] as i32);
+            }
+            out
+        };
+        for x in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [-3.0, 2.0], [0.5, 7.0]] {
+            let y = [
+                matrix[0] * x[0] + matrix[1] * x[1],
+                matrix[2] * x[0] + matrix[3] * x[1],
+            ];
+            let want = evaluate(&terms, y);
+            let got = evaluate(&new, x);
+            assert!((got[0] - (want[0] + 10.0)).abs() < 1.0e-9, "{x:?}");
+            assert!((got[1] - (want[1] - 20.0)).abs() < 1.0e-9, "{x:?}");
         }
-        assert_eq!(got.get(&(1, 2, 1)), Some(&1.0));
-        assert_eq!(got.get(&(2, 0, 1)), Some(&3.0));
-        assert_eq!(got.get(&(1, 0, 0)), None, "force=1 drops constant");
+    }
+
+    #[test]
+    fn powers_too_large_for_a_sip_header_have_no_polynomial() {
+        let unit = [1.0, 0.0, 0.0, 1.0];
+        assert!(matrix_poly_inputs(&[term(1.0, 1, 4, 5)], unit, [0.0; 2]).is_some());
+        assert!(matrix_poly_inputs(&[term(1.0, 1, 5, 5)], unit, [0.0; 2]).is_none());
+    }
+
+    /// A PolyMap with a scaled and shifted forward transformation, and
+    /// coefficients that approximate its inverse.
+    fn poly_with_inverse(constant: f64) -> PolyMap {
+        let forward = [
+            term(constant, 1, 0, 0),
+            term(2.0, 1, 1, 0),
+            term(0.002, 1, 2, 0),
+            term(4.0, 2, 0, 1),
+        ];
+        let inverse = [
+            term(-0.5 * constant, 1, 0, 0),
+            term(0.5, 1, 1, 0),
+            term(-0.00025, 1, 2, 0),
+            term(0.25, 2, 0, 1),
+        ];
+        PolyMap::new(2, 2, &forward, Some(&inverse)).unwrap()
+    }
+
+    #[test]
+    fn the_inverse_coefficients_are_kept() {
+        for constant in [0.0, 0.5] {
+            let pm = poly_with_inverse(constant);
+            let result = analyse_poly(&pm).unwrap().unwrap();
+            assert!(!result.map2.iter_inverse());
+            let matrix = result.map3_matrix.as_ref().unwrap();
+
+            // Both transformations are the same as those of the PolyMap.
+            use crate::coords::PointSet;
+            let input = PointSet::from_rows([[0.0, 0.0], [3.0, -5.0], [40.0, 20.0]]);
+            let step = |map: &dyn Mapping, points: &PointSet, forward| {
+                map.transform(points, forward).unwrap()
+            };
+            let output = step(&result.map1, &input, true);
+            let output = step(matrix, &step(&result.map2, &output, true), true);
+            let returned = step(&result.map2, &step(matrix, &input, false), false);
+            let returned = step(&result.map1, &returned, false);
+            for (got, want) in [
+                (output, pm.transform(&input, true).unwrap()),
+                (returned, pm.transform(&input, false).unwrap()),
+            ] {
+                for axis in 0..2 {
+                    for (got, want) in got.axis(axis).iter().zip(want.axis(axis)) {
+                        assert!((got - want).abs() < 1.0e-9, "{got} {want}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_canonical_polymap_is_kept_as_it_is() {
+        let forward = [term(1.0, 1, 1, 0), term(0.001, 1, 1, 1), term(1.0, 2, 0, 1)];
+        let inverse = [
+            term(0.25, 1, 0, 0),
+            term(1.0, 1, 1, 0),
+            term(-0.001, 1, 1, 1),
+            term(1.0, 2, 0, 1),
+        ];
+        let pm = PolyMap::new(2, 2, &forward, Some(&inverse)).unwrap();
+        let result = analyse_poly(&pm).unwrap().unwrap();
+        assert!(result.map3_matrix.is_none());
+        assert_eq!(coeffs_of(&result.map2, true), coeffs_of(&pm, true));
+        assert_eq!(coeffs_of(&result.map2, false), coeffs_of(&pm, false));
+    }
+
+    #[test]
+    fn linear_terms_that_are_too_large_leave_no_polymap() {
+        let pm = poly_with_iter_inverse(&[
+            term(1.0e200, 1, 1, 0),
+            term(1.0e-200, 1, 2, 0),
+            term(1.0, 2, 0, 1),
+        ]);
+        assert!(analyse_poly(&pm).unwrap().is_none());
     }
 }

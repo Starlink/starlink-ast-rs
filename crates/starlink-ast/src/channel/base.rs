@@ -15,7 +15,7 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::source_sink::{StringSink, StringSource};
-use super::{ChannelConfig, Sink, Source};
+use super::{ChannelConfig, Full, Sink, Source};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::fitschan::source_sink::NotCopied;
 use crate::mappings::IntraRegistry;
@@ -192,7 +192,7 @@ impl ChannelBase {
         msg: &str,
         method: &str,
     ) -> AstResult<()> {
-        if self.config.report_level() >= level {
+        if self.config.report_level_value() >= level {
             if self.config.strict() {
                 return Err(AstError::new(
                     ErrorCode::Badin,
@@ -323,7 +323,7 @@ impl ChannelBase {
     pub(crate) fn read_described<'a>(&self, class: &'a str, input: Input<'a>) -> DescribedRead {
         let skip = self.config.skip();
         let strict = self.config.strict();
-        let report_level = self.config.report_level();
+        let report_level = self.config.report_level_value();
         let mut reader = Reader::new(input, class, strict, report_level);
         let mut returned = Vec::new();
         let result = with_registry(&self.intra, || {
@@ -511,7 +511,7 @@ pub(crate) fn write_parts(
         "RpLev",
         c.test_report_level(),
         false,
-        i64::from(c.report_level()),
+        i64::from(c.report_level_value()),
         "Error reporting level",
     );
     node.write_int(
@@ -542,11 +542,11 @@ pub(crate) fn write_parts(
         "Full",
         c.test_full(),
         false,
-        i64::from(full),
+        full as i64,
         match full {
-            f if f < 0 => "Suppress non-essential output",
-            0 => "Output standard information",
-            _ => "Output maximum information",
+            Full::Minimal => "Suppress non-essential output",
+            Full::Standard => "Output standard information",
+            Full::Maximum => "Output maximum information",
         },
     );
     node.write_int(
@@ -578,7 +578,7 @@ pub(crate) fn read_parts(node: &Node, c: &mut ChannelConfig) -> (ObjectId, Optio
         c.set_indent(v as i32);
     }
     if let Some(v) = part.get_int_any_if_set("RpLev") {
-        c.set_report_level(v as i32);
+        c.set_report_level_value(v as i32);
     }
     if let Some(v) = part.get_int_any_if_set("Skip") {
         c.set_skip(v != 0);
@@ -587,7 +587,7 @@ pub(crate) fn read_parts(node: &Node, c: &mut ChannelConfig) -> (ObjectId, Optio
         c.set_strict(v != 0);
     }
     if let Some(v) = part.get_int_any_if_set("Full") {
-        c.set_full(v as i32);
+        c.set_full((v as i32).into());
     }
     if let Some(v) = part.get_int_any_if_set("Comm") {
         c.set_comment(v != 0);

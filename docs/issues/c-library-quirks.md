@@ -57,7 +57,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [SelectorMap's `Transform` negates and re-closes each selector Region in place](#selectormaps-transform-negates-and-re-closes-each-selector-region-in-place)
 - [A LutMap returns a stale result after its LutInterp changes](#a-lutmap-returns-a-stale-result-after-its-lutinterp-changes)
 - [LutMap's inverse interleaves each point's bisection with the rest of its work](#lutmaps-inverse-interleaves-each-points-bisection-with-the-rest-of-its-work)
-- [SplineMap's `Dbvalu` loops to the spline order at run time](#splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
 - [SwitchMap converts its selector to `int` without a range check](#switchmap-converts-its-selector-to-int-without-a-range-check)
 - [RemoveRegions replaces a FrameSet component by a UnitMap, discarding its Mapping](#removeregions-replaces-a-frameset-component-by-a-unitmap-discarding-its-mapping)
 - [A split of a CmpFrame drops what its FrameSet and Region components do](#a-split-of-a-cmpframe-drops-what-its-frameset-and-region-components-do)
@@ -141,11 +140,12 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Simplifying an inverted WinMap with a subnormal scale gives a WinMap of NaN and infinity](#simplifying-an-inverted-winmap-with-a-subnormal-scale-gives-a-winmap-of-nan-and-infinity)
 - [SUN/211 shows examples and output that the current library does not produce](#sun211-shows-examples-and-output-that-the-current-library-does-not-produce)
 - [A write keeps one list of replaced cards for every FitsChan in its thread](#a-write-keeps-one-list-of-replaced-cards-for-every-fitschan-in-its-thread)
+- [The Format of a sky axis changes the source position used to write a spectral axis](#the-format-of-a-sky-axis-changes-the-source-position-used-to-write-a-spectral-axis)
+- [`astPolyTran` takes the error of a 2-D fit to be half its true value](#astpolytran-takes-the-error-of-a-2-d-fit-to-be-half-its-true-value)
 - [A Polygon with vertices near 1e308 contains positions outside it](#a-polygon-with-vertices-near-1e308-contains-positions-outside-it)
 - [A Polygon with a vertex at infinity leaves out positions inside it](#a-polygon-with-a-vertex-at-infinity-leaves-out-positions-inside-it)
 - [A dump nested deep enough crashes the reader](#a-dump-nested-deep-enough-crashes-the-reader)
 - [A units string nested deep enough crashes the unit parser](#a-units-string-nested-deep-enough-crashes-the-unit-parser)
-- [The default LONPOLE ignores the native longitude of the fiducial point](#the-default-lonpole-ignores-the-native-longitude-of-the-fiducial-point)
 - [Writing a FITS header takes about eight times as long for each axis WCSAXES adds](#writing-a-fits-header-takes-about-eight-times-as-long-for-each-axis-wcsaxes-adds)
 - [A PolyMap's NiterInverse has no upper limit, so a dump can make its inverse run for hours](#a-polymaps-niterinverse-has-no-upper-limit-so-a-dump-can-make-its-inverse-run-for-hours)
 - [The `badmat` warning is never given, as reading a matrix that cannot be inverted fails first](#the-badmat-warning-is-never-given-as-reading-a-matrix-that-cannot-be-inverted-fails-first)
@@ -196,8 +196,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [STC-X `AstroCoordsReader` and its value readers keep message texts with the wrong reader name and typos](#stc-x-astrocoordsreader-and-its-value-readers-keep-message-texts-with-the-wrong-reader-name-and-typos)
 - [STC-X `StcMetadataReader` joins two literals of a warning with no space between them](#stc-x-stcmetadatareader-joins-two-literals-of-a-warning-with-no-space-between-them)
 - [STC-X readers give a per-axis unit list such as `deg deg` to the unit mapper whole](#stc-x-readers-give-a-per-axis-unit-list-such-as-deg-deg-to-the-unit-mapper-whole)
-- [YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
-- [YamlChan reports a minor version that is too new as one that is too old](#yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
 - [A YamlChan dump with VerboseRead or PreserveName set cannot be read back](#a-yamlchan-dump-with-verboseread-or-preservename-set-cannot-be-read-back)
 - [YamlChan reports a property of the wrong length with its two numbers swapped](#yamlchan-reports-a-property-of-the-wrong-length-with-its-two-numbers-swapped)
 - [YamlChan scales an `arcsec` celestial axis as `arcmin`](#yamlchan-scales-an-arcsec-celestial-axis-as-arcmin)
@@ -208,7 +206,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (reference branch fe0bef7f): YamlChan reports a negative `constant` dimension as a failure to allocate memory](#resolved-reference-branch-fe0bef7f-yamlchan-reports-a-negative-constant-dimension-as-a-failure-to-allocate-memory)
 - [YamlChan refuses a `rotate3d` that does not rotate](#yamlchan-refuses-a-rotate3d-that-does-not-rotate)
 - [YamlChan loses the domain of an `ortho_polynomial` read with a WinMap](#yamlchan-loses-the-domain-of-an-ortho_polynomial-read-with-a-winmap)
-- [YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
 - [YamlChan reports a `frame` or `baseframe` with no version number twice](#yamlchan-reports-a-frame-or-baseframe-with-no-version-number-twice)
 - [YamlChan reads a quoted number as a number](#yamlchan-reads-a-quoted-number-as-a-number)
 - [YamlChan writes projection parameters in the hash order of a KeyMap](#yamlchan-writes-projection-parameters-in-the-hash-order-of-a-keymap)
@@ -261,6 +258,8 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream 8abdf2d5): `CompressMatrix` recomputes `sqrt( DBL_EPSILON )` for every row and column](#resolved-upstream-8abdf2d5-compressmatrix-recomputes-sqrt-dbl_epsilon--for-every-row-and-column)
 - [RESOLVED (upstream e8880df5): `IsMapLinear` takes an infinite output range to have zero width](#resolved-upstream-e8880df5-ismaplinear-takes-an-infinite-output-range-to-have-zero-width)
 - [RESOLVED (upstream e256cf92): A PolyMap's iterative inverse gives minus infinity for a bad target](#resolved-upstream-e256cf92-a-polymaps-iterative-inverse-gives-minus-infinity-for-a-bad-target)
+- [RESOLVED (upstream 673088b9): MathMap uses a NaN as a number, so `isbad` of an operation with no value is 0](#resolved-upstream-673088b9-mathmap-uses-a-nan-as-a-number-so-isbad-of-an-operation-with-no-value-is-0)
+- [RESOLVED (upstream ce79039f): MathMap's `gauss` never returns for a mean of positive infinity and a zero standard deviation](#resolved-upstream-ce79039f-mathmaps-gauss-never-returns-for-a-mean-of-positive-infinity-and-a-zero-standard-deviation)
 - [RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9](#resolved-upstream-ad35a285-yamlchan-writes-outside-an-array-for-a-remap_axes-input-index-outside-0-to-9)
 - [RESOLVED (reference branch b431c141): YamlChan crashes writing a FrameSet with an identity step between two SkyFrames](#resolved-reference-branch-b431c141-yamlchan-crashes-writing-a-frameset-with-an-identity-step-between-two-skyframes)
 - [RESOLVED (reference branch 9dfab813): YamlChan crashes writing a step whose Mapping it cannot write between Frames that are not SkyFrames](#resolved-reference-branch-9dfab813-yamlchan-crashes-writing-a-step-whose-mapping-it-cannot-write-between-frames-that-are-not-skyframes)
@@ -413,6 +412,11 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [The default uncertainty had zero width on an axis constant at zero](#the-default-uncertainty-had-zero-width-on-an-axis-constant-at-zero)
 - [RESOLVED (upstream 60483ea3): The ChebyMap documentation gives the Chebyshev recurrence with the wrong sign](#resolved-upstream-60483ea3-the-chebymap-documentation-gives-the-chebyshev-recurrence-with-the-wrong-sign)
 - [RESOLVED (upstream f5a2a1cb): XmlChan `OutputText` loops when XmlLength is shorter than an attribute token](#resolved-upstream-f5a2a1cb-xmlchan-outputtext-loops-when-xmllength-is-shorter-than-an-attribute-token)
+- [RESOLVED (upstream e810f6af): SplineMap's `Dbvalu` loops to the spline order at run time](#resolved-upstream-e810f6af-splinemaps-dbvalu-loops-to-the-spline-order-at-run-time)
+- [RESOLVED (upstream 7dd65f4e): YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD](#resolved-upstream-7dd65f4e-yamlchan-reads-a-byear-jyear-or-jd-time-given-as-a-number-as-an-mjd)
+- [RESOLVED (upstream 52c0a373): YamlChan reports a minor version that is too new as one that is too old](#resolved-upstream-52c0a373-yamlchan-reports-a-minor-version-that-is-too-new-as-one-that-is-too-old)
+- [RESOLVED (upstream 60cf85f9): YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial](#resolved-upstream-60cf85f9-yamlchan-reads-every-ortho_polynomial-as-a-chebyshev-polynomial)
+- [RESOLVED (upstream 5d56175d): the default LONPOLE ignored the native longitude of the fiducial point](#resolved-upstream-5d56175d-the-default-lonpole-ignored-the-native-longitude-of-the-fiducial-point)
 
 ---
 
@@ -981,20 +985,6 @@ The port (`inverse_slice` in `crates/starlink-ast/src/mappings/lutmap.rs`) runs 
 That took the port's inverse of a 100-entry table from 16.7 to 13.8 ns per point at 1 000 000 points on macOS aarch64, where C takes 13.0.
 C's loop is shorter than the port's single-loop version was, so its gain will be smaller; it has not been measured.
 A C speed-up: the same split, with the bisection results for a block held in a small array.
-
-### SplineMap's `Dbvalu` loops to the spline order at run time
-
-C location: `splinemap.c` `Dbvalu` (from line 645), called `ky + 1` times per output value by `Db2val`, so ten times per point for a bicubic spline's forward transform.
-
-Every loop in `Dbvalu` runs to the order `k`, a run-time argument, and the coefficients, `dp` and `dm` share one work array indexed by sums of `k` and the loop counters.
-The compiler cannot unroll or keep the values in registers, though `k` is at most `MAX_K` (6) and is almost always 4.
-
-Consequence: a performance cost only; the result is the same.
-
-The port (`dbvalu_k` in `crates/starlink-ast/src/mappings/splinemap.rs`) has one copy per order, chosen by a `match` on `k`, with the coefficients, `dp` and `dm` in three fixed-size arrays and C's arithmetic in C's order; output bits are unchanged on every corpus transform.
-With that, and `Dintrv` inlined, the bicubic SplineMap from the Rubin `lsst2.ast` FrameSet takes 170 ns per point forward and 762 inverse at 100 000 points, where C takes 206 and 850, on macOS aarch64.
-Part of the port's own gain (281 to 170 forward) came from removing bounds checks C never had, so the gain in C will be smaller; it has not been measured.
-A C speed-up: a `Dbvalu` per order (or a macro instantiated for each `k` up to `MAX_K`) with constant loop bounds, selected by a `switch` on `k`.
 
 ### SwitchMap converts its selector to `int` without a range check
 
@@ -2322,6 +2312,37 @@ The port keeps the list in each `CardList` (`crates/starlink-ast/src/fitschan/ca
 The fix is to keep the list, and the flag, in the FitsChan.
 
 
+### The Format of a sky axis changes the source position used to write a spectral axis
+
+C location: `fitschan.c` `MakeFitsFrameSet` (fitschan.c:24805), at upstream 591b351c.
+
+To write a FrameSet with celestial and spectral axes, C stores the reference position of the image in the SpecFrame, by formatting the FK5 longitude with the SkyFrame and setting the attribute from the text:
+
+```c
+astSetC( tfs, "RefRA", astFormat( fk5fs, ilon, reflon ) );
+astSetC( tfs, "RefDec", astFormat( fk5fs, ilat, reflat ) );
+```
+
+`fk5fs` is a copy of the caller's SkyFrame, so it has any Format that the caller has set, while `RefRA` is always read as hours or a sexagesimal time.
+A Format that gives degrees, or a decimal value, therefore gives another position, and the keywords that depend on it are wrong.
+For one cube, the source velocity in the new header was 600.392 with no Format, -1696.498 with `Format(1)=dms.3` and 4101.351 with `Format(1)=%.4f`.
+
+The port is not affected: it sets the position from the two angles (`make_fits_frameset` in `crates/starlink-ast/src/fitschan/fset_to_store/mod.rs`).
+A fix in C would do the same with `astSetRefPos`, which takes radians.
+
+### `astPolyTran` takes the error of a 2-D fit to be half its true value
+
+C location: `polymap.c` `FitPoly2D`, at upstream 591b351c, where `docs/issues/2026-12-28-polytran-accuracy-is-half-the-rms.md` records it as open.
+
+The accuracy that `astPolyTran` compares with `acc` and `maxacc` is documented as a geodesic distance.
+For a map with two inputs and two outputs it is exactly half the root mean square distance between the fitted and the true positions, since the sum of the squares of both residuals is divided by twice the number of positions and by the sum of two equal scale factors.
+So a fit up to twice as bad as `maxacc` is accepted, and a lower order than needed may be used.
+A fit of one variable is not affected.
+
+The port mirrors it, in `crates/starlink-ast/src/mappings/helpers/poly_tran.rs`, so that the order chosen and the coefficients are C's.
+A SIP header is not affected in practice, because `sip_inverse` (`crates/starlink-ast/src/fitschan/sip_inverse.rs`) checks the fit at 441 positions as C's `SIPInverse` does.
+If upstream fixes it, the port follows, and captured polynomial fits may change order.
+
 ### A Polygon with vertices near 1e308 contains positions outside it
 
 C location: `polygon.c` `Cache` and `Polywidth`, and frame.c `LineDef`.
@@ -2371,18 +2392,6 @@ Each level also rescans the string, so the work grows with the length times the 
 The port refuses a units string that nests more than `constants::MAX_UNIT_NESTING` (100) deep with `AST__BADUN` "The units string is nested more than 100 deep." (`units::parser::make_tree`), wherever the string is parsed: setting a Unit, converting between units, and the Frames that read their System from their Unit.
 The deepest units string among the tests nests 5 deep; a string nested to the limit is used on a 2 MiB stack in an unoptimized build (`a_unit_nested_to_the_limit_is_used` in `tests/test_nesting_limits.rs`).
 Question for upstream: should `MakeTree` refuse nesting past a fixed depth?
-
-### The default LONPOLE ignores the native longitude of the fiducial point
-
-C location: `fitschan.c` `WcsNatPole`, at upstream c0962e3d, where `docs/issues/2026-12-24-lonpole-default.md` records it as open.
-
-The FITS Standard 4.0, section 8.3, gives the default of LONPOLE as phi_0 if delta_0 >= theta_0 and phi_0 + 180 degrees otherwise, where phi_0 is the native longitude of the fiducial point, zero unless `PVi_1` is set.
-FITS-WCS paper II, section 2.2, gives plain 0 and 180 degrees, and C uses those.
-So for a header with a non-zero `PVi_0`, a non-zero `PVi_1` and no LONPOLE, C's positions are rotated about the reference point from wcslib's, by 2.1 degrees at the corners of an SFL image 20 degrees across with `PV1_1 = 20`; with LONPOLE set to the value C assumes, the two agree to 5e-14 degrees.
-`SkyPole` always writes LONPOLE if `PVi_1` is not zero, since 6d7ba3b5, so a header C writes gives the same positions whichever default its reader takes.
-
-The port mirrors both: `wcs_nat_pole`, which the reader and writer share, and `sky_pole`, both in `crates/starlink-ast/src/fitschan/fset_to_store/sky_pole.rs`.
-The `*_at_20_35` cases of `crates/starlink-ast/tests/test_fitschan_fiducial_oracle.rs` hold C's values, and would change with a fix.
 
 ### Writing a FITS header takes about eight times as long for each axis WCSAXES adds
 
@@ -2949,29 +2958,6 @@ The mirrored dumps in `crates/starlink-ast/tests/fixtures/xml/ivoa/` are those o
 A C fix: split the attribute with `astChrSplit` as `Position2DReader` does and convert the n-th axis value with the n-th unit, the first unit for both axes when there is one, and the radius, the Ellipse's semi-axes and a Box's sides with the unit of the first axis.
 The `teststc-eg7` and `teststc-eg8` dumps would then hold a Circle centred at (0, 1.5707963267948966), pi/2, with a radius of 0.034906585039886591, 2 degrees, and regenerating them exposes the change; the port's five readers and its holding test change with it.
 
-### YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD
-
-C location: `yamlchan.c` `GetTime` (:5018-5030), at upstream f0b825e2.
-
-To turn a time value into text `astUnformat` reads, `GetTime` prefixes it with `B`, `J`, `JD` or `MJD` for the `byear`, `jyear`, `jd` and `mjd` formats unless it already starts with the prefix, but the test is made on the format name, not the value: `strncasecmp( format, "B", 1 )` and its siblings are always zero, as each format name starts with the letters tested, so no prefix is ever added.
-A value written as a number, as astropy writes these formats, is then read by the TimeFrame as an MJD: `{format: byear, scale: tt, value: '1960.5'}` as an FK4 obstime gives an Epoch of 1864.2447845195154 rather than 1960.5, `jyear` the same, and `{format: jd, value: '2437117.0'}` an Epoch of 8531.3415468857311.
-The `mjd` format is read correctly only because the number is an MJD, and a value that carries its own prefix with no `format`, as in `time_equinox.asdf`, is read correctly.
-The YAML corpus rows `obstime-byear`, `obstime-jyear` and `obstime-jd` hold C's Epochs, and `obstime-mjd` and `obstime-iso` the correct ones; the port's `get_time` is to mirror them.
-A C fix: test `value`, not `format`, in the four conditions; the three rows would then give Epochs of 1960.5 and the JD's date, and regenerating them exposes the change.
-
-Upstream pull request 91 (Starlink/ast, open, not merged) tests the value in the four conditions (its commit `e5372e0b`, comparing three letters for `MJD`), which changes this behavior; the port follows when the pin moves past it.
-
-### YamlChan reports a minor version that is too new as one that is too old
-
-C location: `yamlchan.c`, the leaf-class `MAKE_TEST` macro (:5414-5417), at upstream f0b825e2.
-
-A leaf class is refused when the minor version of its tag is greater than the largest the module handles, but the message says the minor version should be "at least" that number: `astRead(YamlChan): ASDF class (asdf/transform/shift-1.9.0) unsupported minor version number 9 (should be at least 4).`, AST__BASDF, in the YAML corpus row `rejected/bad-minor`.
-The test of the classes with subclasses (:5543-5547) refuses a minor version smaller than its number with the same text, which is right there.
-The port is to give C's text, as the error texts are C's verbatim.
-A C fix: say "at most" in the leaf-class message; the row's `.error` would change with it.
-
-Upstream pull request 91 (Starlink/ast, open, not merged) says "at most" in the leaf-class message (its commit `34837ad5`), which changes this behavior; the port follows when the pin moves past it. The same commit also changes the message of the classes with subclasses, where a minor version is refused for being too small, to "at most", which is not right there; no class with subclasses has a minimum minor version above 0, so no document reaches it.
-
 ### A YamlChan dump with VerboseRead or PreserveName set cannot be read back
 
 C location: `yamlchan.c` `Dump` (:19709) and `astLoadYamlChan` (:20555), and `channel.c` `MAX_NAME` (:156), at upstream f0b825e2.
@@ -3088,19 +3074,6 @@ For one input the window's single axis decides, so the corpus row `ortho-polynom
 A C fix: build the WinMap before resetting the corners, or use separate arrays for the ChebyMap's bounds.
 
 **Rust behavior (mirror):** the port's `read_poly` resets the corners before building the WinMap; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-domain-lost.asdf`, and `test_yamlchan_corpus::rows_read_as_their_expectations` through `ortho-polynomial-1d-window`.
-
-### YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial
-
-C location: `yamlchan.c` `ReadOrthoPolynomial` (:8716) and `ReadPoly` (:8861), at upstream 8a8f7e80.
-
-An ASDF `ortho_polynomial` names its kind in `polynomial_type`: `chebyshev`, `legendre` or `hermite`.
-The reader never reads that property and always builds a ChebyMap, so a Legendre or Hermite polynomial is read as a Chebyshev polynomial with the same coefficients, a different transformation, without an error.
-The writer always writes `polynomial_type: chebyshev`, so a document the C library wrote reads back correctly.
-A C fix: refuse a `polynomial_type` other than `chebyshev` with `AST__BYAML`, since AST has no Mapping for the other kinds.
-
-**Rust behavior (mirror):** the port's `read_ortho_polynomial` ignores `polynomial_type` as C does; `test_yamlchan::reader_branches_match_c` holds it through `tests/yamlchan_read_oracle/reader_branches/ortho-polynomial-legendre.asdf`, which C and the port both read to the ChebyMap of the corpus row `ortho-polynomial-1d`.
-
-Upstream pull request 91 (Starlink/ast, open, not merged) refuses an `ortho_polynomial` whose `polynomial_type` is not `chebyshev` with AST__BYAML, taking a missing one as `chebyshev` (its commit `e9f9eabe`), which changes this behavior; the port follows when the pin moves past it.
 
 ### YamlChan reports a `frame` or `baseframe` with no version number twice
 
@@ -3722,6 +3695,7 @@ This was confirmed, while the uninstalled function still existed, by instrumenti
 
 **Consequence:** anyone porting or reasoning about `astRate` on a CmpMap must use the whole-map numeric path.
 A port of the chain rule would *diverge* from the oracle: it was measured to shift the FELO/VOPT-F2W spectral CDELT3 produced by `FitsFromStore` by ~1e-7 (the per-component numeric rates multiply to a slightly different residue than differentiating the composition once), which is enough to flip a FITS `CDELT3` comment from "Pixel size" back to the stale input "Channel width (m/s)".
+Since upstream 0b2dbab2 a FitsChan read does not use this estimate for a spectral axis: `ChainRate` in `fitschan.c` multiplies the exact rates of the component Mappings, as `chain_rate` in `crates/starlink-ast/src/fitschan/wcs_spectral.rs` does.
 
 **Rust mirror:** `CmpMap::rate` in `crates/starlink-ast/src/mappings/cmpmap.rs` calls `numeric_rate` on the whole composition, as C does, and has no chain-rule override.
 If upstream installs an exact `Rate`, the port follows it, and the FELO/VOPT-F2W references change with it.
@@ -3978,7 +3952,7 @@ So the port gives a NaN input the result C gives `AST__BAD`.
 
 ### The port refuses a MathMap expression nested more than 100 deep, which C compiles
 
-C location: `mathmap.c` `EvaluationSort` (mathmap.c:2787).
+C location: `mathmap.c` `EvaluationSort` (mathmap.c:2823).
 
 C orders an expression's symbols for evaluation with an explicit stack, so it compiles an expression nested to any depth: `y=(((…x…)))` with 100 000 pairs of parentheses gives a MathMap (probe as in `docs/issues/c-oracle-probe-recipe.md`).
 The port compiles with a recursive operator-precedence parser (`mappings/mathmap/parser.rs`), which recurses once for each parenthesis, function argument, unary operator and right operand of `**`, so it refuses an expression nested more than `constants::MAX_EXPRESSION_NESTING` (100) deep with `AST__MIOPA` "the expression is nested more than 100 deep", rather than overflowing the stack.
@@ -4075,6 +4049,29 @@ The step and the guess were then both infinite, so the convergence test `vlensq 
 Fixed upstream in Starlink/ast pull request 136: a bad element of the Jacobian or of the offset now marks the point as bad on every axis, as a singular matrix does.
 
 **Rust behavior:** the port does what the fixed C does (`test_polymap.rs`, `crates/starlink-ast/tests/poly_iter_inverse_oracle/cases.rs`).
+
+### RESOLVED (upstream 673088b9): MathMap uses a NaN as a number, so `isbad` of an operation with no value is 0
+
+C location: `mathmap.c` `EvaluateFunction`, at `b8c42f7b`.
+
+The `astMathMap` documentation says that a numerical error gives `<bad>`, but the tests that trap one look for an overflow or an invalid finite argument.
+An operation that has no value for an infinity (`x - x`, `x*0`, `x/x`, `sin(x)`) left a NaN, which the operators after it used as a number, as they did a NaN given as a coordinate: for an infinite `x`, `isbad(x - x)` was 0, `(x - x) == 0` was 0 and `(x - x) || 0` was 1.
+
+Fixed upstream in Starlink/ast pull request 147: every test of an argument takes a NaN as bad, as does `isbad`, and a NaN left in the result of an expression is returned as `AST__BAD`.
+Results for finite coordinates do not change, and an infinity is still a good value.
+
+**Rust behavior:** the port does what the fixed C does (`test_mathmap_nan_oracle.rs`, `crates/starlink-ast/tests/mathmap_nan_oracle/cases.rs`).
+
+### RESOLVED (upstream ce79039f): MathMap's `gauss` never returns for a mean of positive infinity and a zero standard deviation
+
+C location: `mathmap.c` `EvaluateFunction`, `OP_GAUSS`, at `673088b9`.
+
+The function draws samples until one does not overflow.
+`SAFE_ADD( result, (x1) )` takes the sum to be an overflow when the sample is not negative and the mean is positive infinity, so with a standard deviation of zero, which makes every sample zero, the loop never ends.
+
+Fixed upstream in Starlink/ast pull request 147: an infinite mean is added as it is, and the result is that infinity.
+
+**Rust behavior:** the port does what the fixed C does, held by the same oracle, which evaluates `gauss(x, 0)` and `gauss(x, y)`.
 
 ### RESOLVED (upstream ad35a285): YamlChan writes outside an array for a `remap_axes` input index outside 0 to 9
 
@@ -8123,3 +8120,56 @@ At 25a8d20c the YAML corpus row `proj-zenithal-perspective` (`mu: 1.5`, `gamma: 
 Fixed in `6d8461fa` (Starlink/ast PR 132, merged as `f0b825e2`): both directions use AZP, and `ast_tester/testyamlchan.c` reads `fixtures/programs/testyamlchan/zenithal_perspective.asdf` as an AZP WcsMap and round-trips one.
 The corpus row was regenerated at `f0b825e2` and now holds `Type = "AZP"`, and the row `zenithal-perspective-fixture` mirrors the upstream fixture.
 The port's YamlChan reader was written after the fix and reads `zenithal_perspective` as AZP, so it never mirrored the SZP reading; `test_yamlchan::zenithal_perspective_fixture` and the corpus rows `proj-zenithal-perspective` and `zenithal-perspective-fixture` compare it with C.
+
+### RESOLVED (upstream e810f6af): SplineMap's `Dbvalu` loops to the spline order at run time
+
+C location: `splinemap.c` `Dbvalu`, until Starlink/ast pull request 149.
+
+Every loop in `Dbvalu` ran to the order `k`, a run-time argument, and the coefficients and the differences shared one work array indexed by sums of `k` and the loop counters, so the compiler could not unroll the loops or keep the values in registers.
+It was a performance cost only.
+
+Fixed upstream in Starlink/ast pull request 149: `vspline.c` evaluates the splines for a block of points at a time, and `Dbvalu` is gone.
+The port does the same in `crates/starlink-ast/src/mappings/vspline.rs`.
+
+### RESOLVED (upstream 7dd65f4e): YamlChan reads a `byear`, `jyear` or `jd` time given as a number as an MJD
+
+C location: `yamlchan.c` `GetTime` (:5018-5030), at upstream f0b825e2.
+
+To turn a time value into text `astUnformat` reads, `GetTime` prefixes it with `B`, `J`, `JD` or `MJD` for the `byear`, `jyear`, `jd` and `mjd` formats unless it already starts with the prefix, but the test was made on the format name, not the value, so no prefix was ever added.
+A value written as a number, as astropy writes these formats, was then read by the TimeFrame as an MJD: `{format: byear, scale: tt, value: '1960.5'}` as an FK4 obstime gave an Epoch of 1864.2447845195154 rather than 1960.5.
+
+Fixed upstream in Starlink/ast pull request 91, which tests the value, and accepts the `byear_str` and `jyear_str` formats too (`7e67dddf`).
+
+**Rust behavior:** the port's `get_time` mirrored the fault, and now does what the fixed C does; the YAML corpus rows `obstime-byear`, `obstime-jyear`, `obstime-jd`, `obstime-byear-str` and `obstime-jyear-str` hold it.
+
+### RESOLVED (upstream 52c0a373): YamlChan reports a minor version that is too new as one that is too old
+
+C location: `yamlchan.c`, the leaf-class `MAKE_TEST` macro (:5414-5417), at upstream f0b825e2.
+
+A leaf class is refused when the minor version of its tag is greater than the largest the module handles, but the message said the minor version should be "at least" that number.
+
+Fixed upstream in Starlink/ast pull request 91, which says "at most" in that message; the message of the classes with subclasses, whose minor version is refused for being too small, still says "at least".
+
+**Rust behavior:** the port gives the C library's text (`version_test` in `crates/starlink-ast/src/channel/yamlchan/asdf/class.rs`), held by the YAML corpus row `rejected/bad-minor` and the reader-branch captures.
+
+### RESOLVED (upstream 60cf85f9): YamlChan reads every `ortho_polynomial` as a Chebyshev polynomial
+
+C location: `yamlchan.c` `ReadOrthoPolynomial` (:8716) and `ReadPoly` (:8861), at upstream 8a8f7e80.
+
+An ASDF `ortho_polynomial` names its kind in `polynomial_type`: `chebyshev`, `legendre` or `hermite`.
+The reader never read that property and always built a ChebyMap, so a Legendre or Hermite polynomial was read as a Chebyshev polynomial with the same coefficients, a different transformation, without an error.
+
+Fixed upstream in Starlink/ast pull request 91: a `polynomial_type` other than `chebyshev` is refused with `AST__BYAML`, and a missing one is taken as `chebyshev`.
+
+**Rust behavior:** the port's `read_poly` mirrored the fault, and now does what the fixed C does; the reader-branch capture `ortho-polynomial-legendre` and `test_yamlchan::ortho_polynomial_basis` hold it.
+
+### RESOLVED (upstream 5d56175d): the default LONPOLE ignored the native longitude of the fiducial point
+
+The FITS Standard 4.0, section 8.3, gives the default of LONPOLE as phi_0 if delta_0 >= theta_0 and phi_0 + 180 degrees otherwise, where phi_0 is the native longitude of the fiducial point, zero unless `PVi_1` is set.
+FITS-WCS paper II, section 2.2, gives plain 0 and 180 degrees, and `WcsNatPole` in `fitschan.c` used those.
+So for a header with a non-zero `PVi_0`, a non-zero `PVi_1` and no LONPOLE, C's positions were rotated about the reference point from wcslib's, by 2.1 degrees at the corners of an SFL image 20 degrees across with `PV1_1 = 20`.
+
+Fixed upstream in Starlink/ast pull request 152, which adds phi_0 to the default.
+
+**Rust behavior:** the port mirrored the old default and now has the new one, in `wcs_nat_pole` (`crates/starlink-ast/src/fitschan/fset_to_store/sky_pole.rs`), which the reader and writer share.
+The `*_at_20_35` cases of `crates/starlink-ast/tests/test_fitschan_fiducial_oracle.rs` hold C's values.

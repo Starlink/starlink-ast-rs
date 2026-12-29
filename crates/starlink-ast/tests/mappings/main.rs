@@ -61,6 +61,8 @@ mod test_mapping_attr_strings;
 mod test_mapping_bad;
 #[path = "../test_mathmap.rs"]
 mod test_mathmap;
+#[path = "../test_mathmap_nan_oracle.rs"]
+mod test_mathmap_nan_oracle;
 #[path = "../test_matrixinv.rs"]
 mod test_matrixinv;
 #[path = "../test_matrixmap.rs"]
@@ -133,6 +135,8 @@ mod test_sphmapblock;
 mod test_splinemap;
 #[path = "../test_splinemap_c_api.rs"]
 mod test_splinemap_c_api;
+#[path = "../test_splinemapblock.rs"]
+mod test_splinemapblock;
 #[path = "../test_splinemapedge.rs"]
 mod test_splinemapedge;
 #[path = "../test_switchmap.rs"]

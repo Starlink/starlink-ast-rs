@@ -51,11 +51,21 @@ impl<T: Default> AxisList<T> {
 impl<T: Default> FromIterator<T> for AxisList<T> {
     #[inline]
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        let mut list = Self::new();
-        for v in iter {
-            list.push(v);
+        // Filling the array here rather than with `push` spares each axis the
+        // test for which variant it is, which a transform of one point can
+        // spend a tenth of its time on.
+        let mut iter = iter.into_iter();
+        let mut buf: [T; INLINE_AXES] = Default::default();
+        for len in 0..INLINE_AXES {
+            match iter.next() {
+                Some(v) => buf[len] = v,
+                None => return Self::Inline(buf, len),
+            }
         }
-        list
+        match iter.next() {
+            Some(v) => Self::Heap(buf.into_iter().chain([v]).chain(iter).collect()),
+            None => Self::Inline(buf, INLINE_AXES),
+        }
     }
 }
 

@@ -33,6 +33,75 @@ pub use stcschan::StcsChan;
 pub use xmlchan::{XmlChan, XmlFormat};
 pub use yamlchan::{YamlChan, YamlEncoding};
 
+/// How much detail a Channel includes in the text it writes: the values of
+/// its [Full](ChannelConfig::full) attribute.
+///
+/// Values that are set are always written, whichever it is.
+/// Each has the integer that stands for it in an attribute string, such as
+/// `Full=-1`, and in a dump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Full {
+    /// No default values.
+    Minimal = -1,
+    /// The default values that are useful to a reader, as comments; in a
+    /// [`NativeChannel`]'s text these are lines that begin with `#`.
+    Standard = 0,
+    /// Every default value, as a comment, and the class marker of each class
+    /// that wrote no items.
+    Maximum = 1,
+}
+
+impl From<i32> for Full {
+    /// Any positive integer is [`Maximum`](Self::Maximum), and any negative
+    /// one [`Minimal`](Self::Minimal).
+    // C: channel.c `SetFull`.
+    fn from(value: i32) -> Self {
+        match value {
+            ..0 => Full::Minimal,
+            0 => Full::Standard,
+            1.. => Full::Maximum,
+        }
+    }
+}
+
+/// Which conditions met while reading or writing an object a Channel
+/// reports: the values of its [ReportLevel](ChannelConfig::report_level)
+/// attribute, each of which includes those before it.
+///
+/// Each has the integer that stands for it in an attribute string, such as
+/// `ReportLevel=3`, and in a dump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum ReportLevel {
+    /// No conditions.
+    None = 0,
+    /// The conditions that change significant information, such as an item in
+    /// an object's description that a [`NativeChannel`] does not recognize,
+    /// which may have been added by a later version of AST (the default).
+    #[default]
+    Changes = 1,
+    /// Those, and significant default values, such as the time scale assumed
+    /// when an object read names none.
+    Defaults = 2,
+    /// Those, and any other conditions of interest that have no significant
+    /// effect, such as the use of a synonym.
+    All = 3,
+}
+
+impl From<i32> for ReportLevel {
+    /// Any integer above 3 is [`All`](Self::All), and any negative one
+    /// [`None`](Self::None).
+    // C: channel.c `AddWarning`, which reports a condition if the integer is
+    // at least the condition's level, 1, 2 or 3.
+    fn from(value: i32) -> Self {
+        match value {
+            ..=0 => ReportLevel::None,
+            1 => ReportLevel::Changes,
+            2 => ReportLevel::Defaults,
+            3.. => ReportLevel::All,
+        }
+    }
+}
+
 /// The attributes every Channel has, which control how objects are read
 /// and written.
 ///
@@ -56,7 +125,7 @@ pub use yamlchan::{YamlChan, YamlEncoding};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelConfig {
     comment: Option<bool>,
-    full: Option<i32>,
+    full: Option<Full>,
     skip: Option<bool>,
     strict: Option<bool>,
     indent: Option<i32>,
@@ -64,9 +133,9 @@ pub struct ChannelConfig {
     /// The class's default `Skip`: true for a FitsChan (fitschan.c
     /// `GetSkip`), false otherwise.
     default_skip: bool,
-    /// The class's default `Full`: -1 for a FitsChan (fitschan.c
-    /// `GetFull`), 0 otherwise.
-    default_full: i32,
+    /// The class's default `Full`: `Minimal` for a FitsChan (fitschan.c
+    /// `GetFull`) and an XmlChan (xmlchan.c `GetFull`), `Standard` otherwise.
+    default_full: Full,
     /// The class's default `Indent`: 0 for an StcsChan (stcschan.c
     /// `GetIndent`), 3 otherwise.
     default_indent: i32,
@@ -85,7 +154,7 @@ impl Default for ChannelConfig {
             indent: None,
             report_level: None,
             default_skip: false,
-            default_full: 0,
+            default_full: Full::Standard,
             default_indent: 3,
             default_comment: true,
         }
@@ -106,7 +175,7 @@ impl ChannelConfig {
     pub(crate) fn xmlchan() -> Self {
         Self {
             default_comment: false,
-            default_full: -1,
+            default_full: Full::Minimal,
             default_indent: 0,
             ..Self::default()
         }
@@ -125,7 +194,7 @@ impl ChannelConfig {
     pub(crate) fn fitschan() -> Self {
         Self {
             default_skip: true,
-            default_full: -1,
+            default_full: Full::Minimal,
             ..Self::default()
         }
     }
@@ -162,32 +231,23 @@ impl ChannelConfig {
         self.comment = None;
     }
 
-    /// The `Full` attribute: how much detail text written includes, -1, 0
-    /// or 1.
+    /// The `Full` attribute: how much detail text written includes.
     ///
-    /// Default: 0, or -1 for a [`FitsChan`].
+    /// Default: [`Full::Standard`], or [`Full::Minimal`] for a [`FitsChan`].
     ///
-    /// Values that are set are always written.
-    /// With Full -1, no default values are written.
-    /// With Full 0, the default values that are useful to a reader are
-    /// written as comments; in a NativeChannel's text these are lines that
-    /// begin with `#`.
-    /// With Full 1, every default value is written as a comment, and the
-    /// class marker of each class that wrote no items is written too.
-    ///
+    /// [`Full`] describes the values.
     /// A [`NativeChannel`] and a [`FitsChan`] writing in the `NATIVE`
     /// encoding use it; a [`MocChan`] ignores it.
     ///
     /// [`FitsChan`]: crate::fitschan::FitsChan
     #[doc(alias = "Full")]
-    pub fn full(&self) -> i32 {
+    pub fn full(&self) -> Full {
         self.full.unwrap_or(self.default_full)
     }
 
     /// Set the [Full](Self::full) attribute.
-    /// Any positive value is stored as 1 and any negative one as -1.
-    pub fn set_full(&mut self, full: i32) {
-        self.full = Some(full.signum());
+    pub fn set_full(&mut self, full: Full) {
+        self.full = Some(full);
     }
 
     /// Whether the [Full](Self::full) attribute is set.
@@ -324,43 +384,49 @@ impl ChannelConfig {
     /// The `ReportLevel` attribute: which conditions met while reading or
     /// writing an object are reported.
     ///
-    /// Default: 1.
+    /// Default: [`ReportLevel::Changes`].
     ///
     /// The conditions it selects are reported as warnings or as errors, as
     /// [Strict](Self::strict) decides.
-    /// It takes these values:
-    ///
-    /// - 0: report no conditions.
-    /// - 1: report the conditions that change significant information, such
-    ///   as an item in an object's description that a [`NativeChannel`] does
-    ///   not recognize, which may have been added by a later version of AST.
-    /// - 2: report those, and significant default values, such as the time
-    ///   scale assumed when an object read names none.
-    /// - 3: report those, and any other conditions of interest that have no
-    ///   significant effect, such as the use of a synonym.
+    /// [`ReportLevel`] describes the values.
     ///
     /// The NativeChannel and the [`FitsChan`] report every condition they
-    /// meet at level 1, so 1, 2 and 3 select the same conditions; a
-    /// [`MocChan`] reports none.
+    /// meet at [`ReportLevel::Changes`], so that and the levels above it
+    /// select the same conditions; a [`MocChan`] reports none.
     /// A [`StcsChan`] reading a description reports a property it replaces
-    /// or ignores at level 1, a default it assumes at level 2, and the
-    /// replacement of the time scales `TDT`, `ET` and `IAT` by their
-    /// synonyms `TT` and `TAI` at level 3.
+    /// or ignores at [`ReportLevel::Changes`], a default it assumes at
+    /// [`ReportLevel::Defaults`], and the replacement of the time scales
+    /// `TDT`, `ET` and `IAT` by their synonyms `TT` and `TAI` at
+    /// [`ReportLevel::All`].
     /// A FitsChan's conditions are those its
     /// [Warnings](crate::fitschan::FitsChan::warning_conditions) attribute
-    /// selects; with ReportLevel 0 their `ASTWARN` cards are still stored.
+    /// selects; with [`ReportLevel::None`] their `ASTWARN` cards are still
+    /// stored.
     ///
     /// Other conditions stop a read altogether, and are always errors.
     ///
     /// [`FitsChan`]: crate::fitschan::FitsChan
     #[doc(alias = "ReportLevel")]
-    pub fn report_level(&self) -> i32 {
-        self.report_level.unwrap_or(1)
+    pub fn report_level(&self) -> ReportLevel {
+        self.report_level_value().into()
     }
 
     /// Set the [ReportLevel](Self::report_level) attribute.
-    /// Any value is stored.
-    pub fn set_report_level(&mut self, level: i32) {
+    pub fn set_report_level(&mut self, level: ReportLevel) {
+        self.set_report_level_value(level as i32);
+    }
+
+    /// The integer ReportLevel has in an attribute string and a dump, which
+    /// is the one it was given there.
+    // C: channel.c `GetReportLevel` and `SetReportLevel`, which keep any
+    // integer, where `SetFull` keeps its sign alone.
+    pub(crate) fn report_level_value(&self) -> i32 {
+        self.report_level.unwrap_or(ReportLevel::default() as i32)
+    }
+
+    /// Set the integer [`report_level_value`](Self::report_level_value)
+    /// gives.
+    pub(crate) fn set_report_level_value(&mut self, level: i32) {
         self.report_level = Some(level);
     }
 
@@ -603,13 +669,13 @@ pub trait Channel {
 
 #[cfg(test)]
 mod config_tests {
-    use super::ChannelConfig;
+    use super::{ChannelConfig, Full};
 
     #[test]
     fn xmlchan_defaults_are_the_c_defaults() {
         let config = ChannelConfig::xmlchan();
         assert!(!config.comment());
-        assert_eq!(config.full(), -1);
+        assert_eq!(config.full(), Full::Minimal);
         assert_eq!(config.indent(), 0);
         assert!(!config.skip());
         assert!(!config.test_comment());

@@ -32,7 +32,7 @@ use super::{
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::grf::{Grf, LogGrf};
 use crate::mappings::Mapping;
-use crate::plot::{Edge, Labelling, Plot, PlotElement, TextGapType, UsedState};
+use crate::plot::{Clip, Edge, Labelling, Plot, PlotElement, TextGapType, UsedState};
 use crate::plot3d::Plot3D;
 
 /// A Plot setter's or clearer's result, which is `()` for one that cannot
@@ -159,7 +159,7 @@ plot_class! {
         (clip_op, set_clip_op, test_clip_op, clear_clip_op, bool),
         (draw_title, set_draw_title, test_draw_title, clear_draw_title, bool),
         (escape, set_escape, test_escape, clear_escape, bool),
-        (clip, set_clip, test_clip, clear_clip, i32),
+        (clip, set_clip, test_clip, clear_clip, Clip),
         (grf, set_grf, test_grf, clear_grf, bool),
         (title_gap, set_title_gap, test_title_gap, clear_title_gap, f64),
         (labelling, set_labelling, test_labelling, clear_labelling, Labelling),
@@ -458,7 +458,7 @@ pub(crate) fn plot_set<P: PlotClass>(plot: &mut P, setting: &str) -> AstResult<(
         }
     }
     if let Some(v) = int_value(setting, "clip") {
-        return plot.set_clip(v);
+        return plot.set_clip(v.try_into()?);
     }
     if let Some(v) = int_value(setting, "grf") {
         return plot.set_grf(v != 0);
@@ -617,7 +617,7 @@ pub(crate) fn plot_get_using<P: PlotClass>(
             });
         }
         "clipop" => return Ok(flag(plot.clip_op())),
-        "clip" => return Ok(fmt_int(plot.clip())),
+        "clip" => return Ok(fmt_int(plot.clip() as i32)),
         "grf" => return Ok(flag(plot.grf())),
         "drawtitle" => return Ok(flag(plot.draw_title())),
         "escape" => return Ok(flag(plot.escape())),

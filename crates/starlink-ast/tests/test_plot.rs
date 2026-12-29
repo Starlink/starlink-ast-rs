@@ -322,7 +322,7 @@ fn query_attr(plot: &Plot, name: &str) -> (bool, attrs::Value) {
             "invisible" => (plot.test_invisible(), i(plot.invisible())),
             "border" => (plot.test_border(), i(plot.border())),
             "clipop" => (plot.test_clip_op(), i(plot.clip_op())),
-            "clip" => (plot.test_clip(), I(plot.clip())),
+            "clip" => (plot.test_clip(), I(plot.clip() as i32)),
             "drawtitle" => (plot.test_draw_title(), i(plot.draw_title())),
             "escape" => (plot.test_escape(), i(plot.escape())),
             "titlegap" => (plot.test_title_gap(), D(plot.title_gap())),

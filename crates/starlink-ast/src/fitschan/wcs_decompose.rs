@@ -333,7 +333,9 @@ pub(crate) fn fit_line(
 ///
 /// `dim` holds the length of each grid axis in pixels, if known, and `tol` the
 /// largest acceptable RMS difference for each output. Positions at which the
-/// Mapping is undefined are ignored.
+/// Mapping is undefined are ignored. The positions are chosen so that they are
+/// unlikely to be on an edge of a map of the whole sky, where a rounding error
+/// could cause a large change in the output values.
 // C: CrossOK (fitschan.c).
 pub(crate) fn cross_ok(
     mapping: &dyn Mapping,
@@ -346,6 +348,10 @@ pub(crate) fn cross_ok(
     const NPO2: usize = 5;
     const NP: usize = 2 * NPO2 + 1;
     const NPLINE: f64 = 101.0;
+    // The gaps between the positions on the two axes, in units of the gap that
+    // `fit_line` uses.
+    const STEP1: f64 = 10.007;
+    const STEP2: f64 = 10.002;
 
     let nin = g0.len();
     let length = |axis: usize| dim.get(axis).copied().flatten();
@@ -360,15 +366,38 @@ pub(crate) fn cross_ok(
                 continue;
             }
 
-            // Use every tenth position that `fit_line` uses on each axis.
-            // They cover the length of the axis, or 100 pixels if it is not
-            // known, but do not quite reach the ends: the edges of a map of
-            // the whole sky are often at a native longitude of exactly -180
-            // and +180 degrees, where a rounding error would move a position
-            // to the opposite edge. Position (k1, k2) is number `k1*NP + k2`,
-            // so `g0` is in the middle.
-            let gap1 = 10.0 * length(i1).map_or(1.0, |d| d / NPLINE);
-            let gap2 = 10.0 * length(i2).map_or(1.0, |d| d / NPLINE);
+            // Use a position for about every tenth one that `fit_line` uses on
+            // each axis. They cover the length of the axis, or 100 pixels if it
+            // is not known. None should be on an edge of the sky, since the
+            // same celestial position is then also on another edge, and a
+            // rounding error could move it there. The edges of a map of the
+            // whole sky are often at a native longitude of exactly -180 and
+            // +180 degrees, so the positions do not quite reach the ends of the
+            // axis. A map can also have edges inside it, at an angle to the
+            // axes, such as those of the polar facets in the HPX projection.
+            // These often pass through the centers of many pixels, or along a
+            // diagonal of the array. So each gap is very slightly more than ten
+            // times that of `fit_line`, by a different amount on each axis, and
+            // is not a whole number of pixels. A position is then unlikely to
+            // be on such an edge, although it can be for an unusual fraction in
+            // the reference pixel.
+            //
+            // The amounts added to 10 in `STEP1` and `STEP2` (`a1` and `a2`)
+            // cannot be chosen freely. Consider the position that is `n1` gaps
+            // from `g0` on axis `i1` and `n2` gaps on axis `i2`, where neither
+            // exceeds `NPO2`, and an edge with a slope `s` of 1, 2 or 1/2.
+            // Unless `n1` and `n2` are both zero, `n1*a1 + s*n2*a2` and
+            // `n1*a1 - s*n2*a2` must not be a multiple of a half, or zero. For
+            // instance, 0.004 and 0.002 are not suitable, since `n1 = 1` and
+            // `n2 = 2` give zero if `s` is 1. The amounts must also be small, so
+            // that the outermost positions stay on the map: undefined positions
+            // are ignored, so with 0.07 and 0.02 a map that is distorted near
+            // its edge can be accepted.
+            //
+            // Position (k1, k2) is number `k1*NP + k2`, so `g0` is in the
+            // middle.
+            let gap1 = STEP1 * length(i1).map_or(1.0, |d| d / NPLINE);
+            let gap2 = STEP2 * length(i2).map_or(1.0, |d| d / NPLINE);
             let offset = |k: usize| k as f64 - NPO2 as f64;
             let rows: Vec<Vec<f64>> = (0..NP * NP)
                 .map(|k| {

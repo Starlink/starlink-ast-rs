@@ -25,7 +25,7 @@ use starlink_ast::error::{AstError, AstResult, ErrorCode};
 use starlink_ast::mappings::{
     CmpMap, Composition, IntraFlags, IntraMap, IntraRegistry, IntraTransform, Mapping, ZoomMap,
 };
-use starlink_ast::{AnyObject, from_native_string, from_native_string_with};
+use starlink_ast::{AnyObject, Full, from_native_string, from_native_string_with};
 
 /// A doubling transformation, as the probe registers it: forward y = 2x,
 /// inverse x = y/2, bad staying bad.
@@ -130,7 +130,7 @@ fn dumps_match_the_c_library() {
 fn full_dumps_match_the_c_library() {
     let full = |map: &IntraMap| {
         let mut ch = NativeChannel::with_string_sink();
-        ch.config_mut().set_full(1);
+        ch.config_mut().set_full(Full::Maximum);
         ch.write(&AnyObject::IntraMap(map.clone())).unwrap();
         ch.into_string()
     };

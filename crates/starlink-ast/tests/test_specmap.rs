@@ -6,7 +6,11 @@
 //! Port of relevant tests from `reference/starlink-ast/ast_tester/testspecmap.c`.
 
 use crate::common::native_dump;
+use starlink_ast::AnyObject;
+use starlink_ast::channel::Channel;
+use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::PointSet;
+use starlink_ast::fitschan::FitsChan;
 use starlink_ast::mappings::{Mapping, SpecCvtType, SpecMap};
 
 const C_LIGHT: f64 = 2.99792458e8;
@@ -198,25 +202,6 @@ fn rate_frtowv_is_analytic() {
     assert!(
         (rate - expected).abs() <= 1e-12 * expected.abs(),
         "FrToWv rate: got {rate:.17e}, expected analytic {expected:.17e}"
-    );
-}
-
-/// A multi-step SpecMap, or one whose first conversion is not a freq<->wave
-/// pair, falls back to the base-class finite-difference `astRate` (the C
-/// `parent_rate` branch, specmap.c:2718-2720). The result must still be a
-/// finite, sensible gradient.
-#[test]
-fn rate_multistep_falls_back_to_numeric() {
-    let mut spec = SpecMap::new();
-    spec.add(SpecCvtType::FrToWv, &[]).unwrap();
-    spec.add(SpecCvtType::WvToFr, &[]).unwrap(); // net identity, two steps
-
-    let freq = 1.4204e9_f64;
-    let rate = spec.rate(&[freq], 1, 1).unwrap();
-    // Net mapping is the identity, so d(out)/d(in) = 1.
-    assert!(
-        (rate - 1.0).abs() <= 1e-6,
-        "multi-step rate: got {rate}, expected ~1.0 via numeric fallback"
     );
 }
 
@@ -692,4 +677,216 @@ fn topocentric_to_heliocentric_frequency() {
         (out - want).abs() <= 2.0e-6,
         "TPF2HL gives {out:.17e} Hz, expected {want:.17e}"
     );
+}
+
+// -----------------------------------------------------------------------
+// `rate` is exact for every conversion, in either direction and in any
+// combination.
+// -----------------------------------------------------------------------
+
+/// The rest frequency, in hertz.
+const F0: f64 = 1.42e9;
+
+/// A step of a SpecMap: a conversion and its arguments.
+type Step = (SpecCvtType, &'static [f64]);
+
+fn spec_map(steps: &[Step]) -> SpecMap {
+    let mut map = SpecMap::new();
+    for (cvt, args) in steps {
+        map.add(*cvt, args).unwrap();
+    }
+    map
+}
+
+/// Estimate the rate of change of a one-dimensional Mapping from its values at
+/// eight points around `x`. The error is of order h^8 for a step `h` that is
+/// small compared with the scale on which the function changes.
+fn estimated_rate(map: &SpecMap, x: f64, h: f64) -> f64 {
+    const C: [f64; 4] = [4.0 / 5.0, -1.0 / 5.0, 4.0 / 105.0, -1.0 / 280.0];
+    let mut sum = 0.0;
+    for (i, c) in C.iter().enumerate() {
+        let step = (i + 1) as f64 * h;
+        sum += c * (transform_fwd(map, x + step) - transform_fwd(map, x - step));
+    }
+    sum / h
+}
+
+/// Check `rate` for a SpecMap made of `steps`, at `x` and, for the inverted
+/// SpecMap, at the corresponding output value. `h` is the step to use for the
+/// estimate.
+fn check_rate(steps: &[Step], x: f64, h: f64) {
+    let mut map = spec_map(steps);
+    let y = transform_fwd(&map, x);
+    let rate = map.rate(&[x], 1, 1).unwrap();
+    let close =
+        |got: f64, want: f64| got != BAD_VALUE && (got - want).abs() <= 2.0e-11 * want.abs();
+
+    let want = estimated_rate(&map, x, h);
+    assert!(
+        close(rate, want),
+        "{steps:?}: rate is {rate:e}, expected {want:e}"
+    );
+    map.invert();
+    let got = map.rate(&[y], 1, 1).unwrap();
+    let want = estimated_rate(&map, y, (h * rate).abs());
+    assert!(
+        close(got, want),
+        "{steps:?} inverted: rate is {got:e}, expected {want:e}"
+    );
+}
+
+#[test]
+fn rate_is_exact_for_every_conversion() {
+    use SpecCvtType::*;
+    let one: [(Step, f64, f64); 27] = [
+        ((FrToVl, &[F0]), 1.40e9, 2.0e7),
+        ((VlToFr, &[F0]), 0.0, 3.0e6),
+        ((VlToFr, &[F0]), -1.0e8, 2.0e6),
+        ((EnToFr, &[]), 9.4e-25, 1.0e-26),
+        ((FrToEn, &[]), 1.4e9, 1.0e7),
+        ((WnToFr, &[]), 5.0, 0.1),
+        ((FrToWn, &[]), 1.4e9, 1.0e7),
+        ((WvToFr, &[]), 5.0e-7, 1.0e-8),
+        ((FrToWv, &[]), 6.0e14, 1.0e13),
+        ((AwToFr, &[]), 5.0e-7, 1.0e-8),
+        ((FrToAw, &[]), 6.0e14, 1.0e13),
+        ((VrToVl, &[]), 0.0, 3.0e6),
+        ((VlToVr, &[]), 1.0e8, 2.0e6),
+        ((VoToVl, &[]), 0.0, 3.0e6),
+        ((VlToVo, &[]), -1.0e8, 2.0e6),
+        ((ZoToVl, &[]), 0.5, 0.02),
+        ((VlToZo, &[]), 1.0e8, 2.0e6),
+        ((BtToVl, &[]), 0.1, 0.01),
+        ((VlToBt, &[]), 1.0e7, 1.0e6),
+        ((UsF2Hl, &[3.0e4, 1.5, 0.1]), 1.4e9, 1.0e7),
+        (
+            (TpF2Hl, &[-2.71, 0.34, 4200.0, 60000.0, 1.5, 0.1]),
+            1.4e9,
+            1.0e7,
+        ),
+        ((GeF2Hl, &[60000.0, 1.5, 0.1]), 1.4e9, 1.0e7),
+        ((ByF2Hl, &[60000.0, 1.5, 0.1]), 1.4e9, 1.0e7),
+        ((LkF2Hl, &[1.5, 0.1]), 1.4e9, 1.0e7),
+        ((LdF2Hl, &[1.5, 0.1]), 1.4e9, 1.0e7),
+        ((LgF2Hl, &[1.5, 0.1]), 1.4e9, 1.0e7),
+        ((GlF2Hl, &[1.5, 0.1]), 1.4e9, 1.0e7),
+    ];
+    for (step, x, h) in one {
+        check_rate(&[step], x, h);
+    }
+
+    // Optical velocity to radio velocity in another rest frame, and wavelength
+    // in air to redshift.
+    let vopt: [Step; 5] = [
+        (VoToVl, &[]),
+        (VlToFr, &[F0]),
+        (LkF2Hl, &[1.5, 0.1]),
+        (FrToVl, &[F0]),
+        (VlToVr, &[]),
+    ];
+    check_rate(&vopt, 0.0, 3.0e6);
+    check_rate(&vopt, 5.0e7, 3.0e6);
+    let awav: [Step; 3] = [(AwToFr, &[]), (FrToVl, &[4.6e14]), (VlToZo, &[])];
+    check_rate(&awav, 7.0e-7, 1.0e-8);
+}
+
+/// The rate is bad where the output value is bad or the rate is infinite.
+#[test]
+fn rate_is_bad_where_there_is_none() {
+    use SpecCvtType::*;
+    let none: [(Step, f64); 8] = [
+        ((WvToFr, &[]), 0.0),
+        ((VlToFr, &[F0]), C_LIGHT),
+        ((VlToFr, &[F0]), -C_LIGHT),
+        ((VlToFr, &[F0]), 2.0 * C_LIGHT),
+        ((VlToVo, &[]), C_LIGHT),
+        ((VlToVr, &[]), -C_LIGHT),
+        ((FrToVl, &[F0]), BAD_VALUE),
+        ((BtToVl, &[]), BAD_VALUE),
+    ];
+    for (step, x) in none {
+        let rate = spec_map(&[step]).rate(&[x], 1, 1).unwrap();
+        assert_eq!(rate, BAD_VALUE, "{step:?} at {x:e}");
+    }
+    assert_eq!(SpecMap::new().rate(&[BAD_VALUE], 1, 1).unwrap(), BAD_VALUE);
+}
+
+/// A SpecMap with three axes copies the sky position, and uses it to find the
+/// change of rest frame.
+#[test]
+fn rate_of_a_three_dimensional_specmap() {
+    let at = [1.4e9, 1.5, 0.1];
+    for converts in [false, true] {
+        let mut map = SpecMap::with_nin(3).unwrap();
+        if converts {
+            map.add(
+                SpecCvtType::TpF2Hl,
+                &[-2.71, 0.34, 4200.0, 60000.0, 0.5, 0.2],
+            )
+            .unwrap();
+        }
+        for _ in 0..2 {
+            let out = map.transform(&PointSet::from_rows([at]), true).unwrap();
+            let want = out.point(0)[0] / at[0];
+            let rate = map.rate(&at, 1, 1).unwrap();
+            assert!((rate - want).abs() <= 1.0e-15, "{rate:e}, not {want:e}");
+            for (out, inp) in (1..=3).flat_map(|o| (1..=3).map(move |i| (o, i))) {
+                if (out, inp) == (1, 1) || (converts && out == 1) {
+                    continue;
+                }
+                let rate = map.rate(&at, out, inp).unwrap();
+                let want = if out == inp { 1.0 } else { 0.0 };
+                assert_eq!(rate, want, "output {out} with input {inp}");
+            }
+            map.invert();
+        }
+
+        // The frequency also depends on the sky position.
+        if converts {
+            let rate = map.rate(&at, 1, 2).unwrap();
+            assert!(rate != BAD_VALUE && rate != 0.0, "{rate:e}");
+        }
+    }
+}
+
+/// A FITS spectral axis that is not linear has the right scale, since the rate
+/// of change of a SpecMap is exact. The axis is linear in the last letter of its
+/// `CTYPE` value, and its rate of change at the reference point is `CDELT`. At
+/// zero velocity the rate of change of any type of velocity with any other is
+/// one.
+#[test]
+fn nonlinear_spectral_axes_have_the_right_scale() {
+    let v = -511.5e3;
+    let vrad = C_LIGHT * (1.0 - ((C_LIGHT - v) / (C_LIGHT + v)).sqrt());
+    // The frequency, as a fraction of the rest frequency.
+    let f = 1.0 + 511.5e6 / C_LIGHT;
+    let vopt = C_LIGHT * (1.0 / f - 1.0);
+    for (ctype, cunit, cdelt, want, tol) in [
+        ("VRAD-V2F", "m/s", 1.0e3, vrad, 1.0e-6),
+        ("VRAD-V2F", "km/s", 1.0, vrad / 1.0e3, 1.0e-9),
+        ("VOPT-F2W", "m/s", 1.0e6, vopt, 1.0e-3),
+        ("VOPT-F2W", "km/s", 1.0e3, vopt / 1.0e3, 1.0e-6),
+    ] {
+        let mut fc = FitsChan::from_header(&format!(
+            "NAXIS   = 1\n\
+             NAXIS1  = 1024\n\
+             CTYPE1  = '{ctype}'\n\
+             CUNIT1  = '{cunit}'\n\
+             CRVAL1  = 0.0\n\
+             CRPIX1  = 512.5\n\
+             CDELT1  = {cdelt:?}\n\
+             RESTFRQ = 1.4204E9\n\
+             SPECSYS = 'LSRK'"
+        ))
+        .unwrap();
+        let Some(AnyObject::FrameSet(fs)) = fc.read().unwrap() else {
+            panic!("{ctype} in {cunit}: the header was not read");
+        };
+        let out = fs.transform(&PointSet::from_rows([[1.0]]), true).unwrap();
+        let found = out.point(0)[0];
+        assert!(
+            (found - want).abs() <= tol,
+            "{ctype} in {cunit} is {found:e}, not {want:e}"
+        );
+    }
 }

@@ -19,10 +19,12 @@
 // outside this module; allow dead_code module-wide.
 #![allow(dead_code)]
 
-use super::Encoding;
 use super::card_list::CardList;
+use super::celestial_units::card_factor;
 use super::fits_match::match_keyword;
+use super::fset_to_store::fiducial::{NativePole, fiducial_at_native_pole, fiducial_at_pole};
 use super::warning::{Warning, Warnings};
+use super::{Encoding, PolyTan};
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::mtr_solve::mtr_solve_vec;
@@ -33,22 +35,13 @@ const DD2R: f64 = std::f64::consts::PI / 180.0;
 const DR2D: f64 = 180.0 / std::f64::consts::PI;
 
 /// The FitsChan attributes the translations depend on.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct TransAttrs {
     /// CarLin: a `-CAR` projection is linear, so its CRPIX is not wrapped.
     pub car_lin: bool,
     /// PolyTan: whether a `-TAN` projection with PV distortion terms is
-    /// read as `-TPN`; negative to decide from the PV cards present.
-    pub poly_tan: i32,
-}
-
-impl Default for TransAttrs {
-    fn default() -> Self {
-        TransAttrs {
-            car_lin: false,
-            poly_tan: -1,
-        }
-    }
+    /// read as `-TPN`.
+    pub poly_tan: PolyTan,
 }
 
 /// The warnings `SpecTrans` raises, by where C's cursor is when it raises
@@ -127,17 +120,13 @@ pub(crate) fn spec_trans_inplace(
     // `GetValue2( ret, this, … )`) needs this snapshot to read.
     let src = cards.clone();
 
-    // Translation 1 (fitschan.c:31266-31273): RADECSYS → RADESYS.
-    // FITS-PC and FITS-IRAF only.
-    if matches!(encoding, Encoding::FitsPc | Encoding::FitsIraf) {
-        rename_keyword(cards, "RADECSYS", "RADESYS");
-    }
-
-    // Translation 2 (fitschan.c:31277-31283): LONGPOLE → LONPOLE.
-    // FITS-PC and FITS-IRAF only.
-    if matches!(encoding, Encoding::FitsPc | Encoding::FitsIraf) {
-        rename_keyword(cards, "LONGPOLE", "LONPOLE");
-    }
+    // Translations 1 and 2 (fitschan.c:35036-35053): RADECSYS → RADESYS and
+    // LONGPOLE → LONPOLE. Only FITS-PC and FITS-IRAF take the values, but the
+    // cards are used up by a read with any encoding, as are those of the
+    // CmVALi family below.
+    let pc_names = matches!(encoding, Encoding::FitsPc | Encoding::FitsIraf);
+    rename_keyword(cards, "RADECSYS", "RADESYS", true, pc_names);
+    rename_keyword(cards, "LONGPOLE", "LONPOLE", false, pc_names);
 
     // Zero CDELT (fitschan.c:32363-32405): replace any zero CDELT with a
     // non-zero value so the pixel→IWC matrix stays invertible (a zero on the
@@ -163,12 +152,10 @@ pub(crate) fn spec_trans_inplace(
     // the function apply that gate internally.
     translate_projp(cards, encoding);
 
-    // Translation 6 (fitschan.c:31566-31707): C{m}{VAL/PIX/YPE/NIT/ELT}{i}
+    // Translation 6 (fitschan.c:35344-35478): C{m}{VAL/PIX/YPE/NIT/ELT}{i}
     // → CRVAL{i}{S} / CRPIX{i}{S} / CTYPE{i}{S} / CUNIT{i}{S} /
-    // CDELT{i}{S} where S = 'A' + (m-1). FITS-PC / FITS-IRAF only.
-    if matches!(encoding, Encoding::FitsPc | Encoding::FitsIraf) {
-        translate_cnxxx(cards);
-    }
+    // CDELT{i}{S}. FITS-PC / FITS-IRAF only, except for CmELTi.
+    translate_cnxxx(cards, pc_names)?;
 
     // Translations 7, 8, 10 (fitschan.c:31709-31762): EPOCH /
     // EQUINOX normalization. Primary plane only; no encoding gate.
@@ -685,7 +672,7 @@ fn translate_qv_to_pv(cards: &mut CardList) {
     }
 }
 
-/// Resolve the auto (`PolyTan = -1`) decision from the PV cards, mirroring
+/// Resolve the auto (`PolyTan::Auto`) decision from the PV cards, mirroring
 /// C `GetUsedPolyTan` (fitschan.c:13986-14169).
 ///
 /// Returns `true` when the distorted-TAN (TPN) convention applies: a PVi_m
@@ -712,15 +699,17 @@ fn translate_qv_to_pv(cards: &mut CardList) {
 fn get_used_poly_tan(
     cards: &mut CardList,
     src: &CardList,
-    poly_tan: i32,
+    poly_tan: PolyTan,
     axlon: usize,
     axlat: usize,
     s: char,
     warnings: &mut Vec<Warning>,
 ) -> bool {
-    // A PolyTan that is set decides on its own.
-    if poly_tan >= 0 {
-        return poly_tan != 0;
+    // `Yes` and `No` decide on their own.
+    match poly_tan {
+        PolyTan::Yes => return true,
+        PolyTan::No => return false,
+        PolyTan::Auto => {}
     }
 
     // Build the PVi_m keyword name for axis ax, order m, version s.
@@ -820,7 +809,7 @@ fn get_used_poly_tan(
 /// Translation #16 helper: TPV → TPN, and TAN+PolyTan → TPN.
 ///
 /// Mirrors fitschan.c:31554-31576. For the `-TPV` rename, the CTYPE suffix
-/// is changed directly. For the TAN case, the C default `PolyTan = -1`
+/// is changed directly. For the TAN case, the default `PolyTan::Auto`
 /// (auto-detect) is resolved by `get_used_poly_tan`: if PVi_m distortion
 /// cards are present on the latitude axis (or on the longitude axis with
 /// `m > 4`), the projection is promoted from TAN to TPN.
@@ -830,7 +819,7 @@ fn get_used_poly_tan(
 fn translate_tpv_and_polytan_to_tpn(
     cards: &mut CardList,
     src: &CardList,
-    poly_tan: i32,
+    poly_tan: PolyTan,
     warnings: &mut Vec<Warning>,
 ) {
     for s in std::iter::once(' ').chain('A'..='Z') {
@@ -1326,6 +1315,11 @@ fn shift_car(cards: &mut CardList) -> AstResult<()> {
             }
             None => 1.0,
         };
+        let cdelt = if i == axlon || i == axlat {
+            cdelt * card_factor(cards, i + 1, ' ')
+        } else {
+            cdelt
+        };
         for j in 0..naxis {
             let unit = if i == j { 1.0 } else { 0.0 };
             let pc = cards.get_float(&format!("PC{}_{}", i + 1, j + 1));
@@ -1440,47 +1434,46 @@ fn translate_restfreq(cards: &mut CardList) {
     }
 }
 
-/// Translation #21 helper: AIPS spectral CTYPE → modern FITS-WCS
-/// equivalents (`VELO-LSR` → `VRAD` + SPECSYS=LSRK etc.) plus
-/// `LAMBDA` → `WAVE`.
+/// Translation #21 helper: replace the AIPS spectral CTYPE values and any
+/// VELREF by the FITS-WCS CTYPE and SPECSYS they stand for (see
+/// [`is_aips_spectral`](super::guess_encoding::is_aips_spectral)), and `LAMBDA`
+/// by `WAVE`. Only the first such axis of each version is changed.
 ///
-/// Mirrors fitschan.c:32150-32175 + the `IsAIPSSpectral` helper at
-/// fitschan.c:20233-20329. Per-version letter; no encoding gate.
+/// VELREF has no form for an alternate axis description, so is only used by the
+/// primary one. A SPECSYS value in the header takes precedence over the AIPS
+/// standard of rest. Per-version letter; no encoding gate.
+// C: the AIPS spectral section of `SpecTrans` (fitschan.c).
 fn translate_aips_spectral_ctype(cards: &mut CardList) {
+    use super::guess_encoding::is_aips_spectral;
     for s in std::iter::once(' ').chain('A'..='Z') {
         for j in 1..=9 {
-            let key = if s == ' ' {
-                format!("CTYPE{j}")
-            } else {
-                format!("CTYPE{j}{s}")
-            };
+            let key = versioned(&format!("CTYPE{j}"), s);
             let Some(ctype) = cards.get_string(&key) else {
                 continue;
             };
-            let trimmed = ctype.trim_end();
-            {
-                if let Some((wctype, wspecsys)) = super::guess_encoding::is_aips_spectral(&ctype) {
-                    let comment = cards
-                        .find(&key)
-                        .and_then(|c| c.comment.clone())
-                        .unwrap_or_default();
-                    cards.set_string(&key, wctype, &comment);
-                    let specsys_key = if s == ' ' {
-                        "SPECSYS".to_string()
-                    } else {
-                        format!("SPECSYS{s}")
-                    };
-                    cards.set_string(&specsys_key, wspecsys, "Spectral reference frame");
-                    // C: `break` out of the per-axis loop after the
-                    // first AIPS spectral hit.
-                    break;
+            let comment = cards
+                .find(&key)
+                .and_then(|c| c.comment.clone())
+                .unwrap_or_default();
+            // VELREF is only read if it could affect this axis.
+            let velref = if s == ' ' && is_aips_spectral(&ctype, Some(1)).is_some() {
+                super::celestial_units::velref(cards)
+            } else {
+                None
+            };
+            if let Some(aips) = is_aips_spectral(&ctype, velref) {
+                cards.set_string(&key, aips.ctype, &comment);
+                let key = versioned("SPECSYS", s);
+                if let Some(specsys) = aips.specsys
+                    && cards
+                        .get_string(&key)
+                        .is_none_or(|text| text.trim_end_matches(' ').is_empty())
+                {
+                    cards.set_string(&key, specsys, "Spectral reference frame");
                 }
+                break;
             }
-            if trimmed == "LAMBDA" {
-                let comment = cards
-                    .find(&key)
-                    .and_then(|c| c.comment.clone())
-                    .unwrap_or_default();
+            if ctype.trim_end() == "LAMBDA" {
                 cards.set_string(&key, "WAVE", &comment);
                 break;
             }
@@ -1764,7 +1757,8 @@ fn translate_ncp_gls(
                 let crval_key = key("CRVAL", axlat);
                 let crval = cards
                     .get_float(&crval_key)
-                    .ok_or_else(|| no_value(&crval_key))?;
+                    .ok_or_else(|| no_value(&crval_key))?
+                    * card_factor(cards, axlat, s);
                 let sinval = crate::math::sin(crval * DD2R);
                 if sinval == 0.0 {
                     continue;
@@ -1784,18 +1778,21 @@ fn translate_ncp_gls(
                     .iter()
                     .any(|template| key_fields(src, template, 0).0 > 0);
                 let crval = match cards.get_float(&key("CRVAL", axlat)) {
-                    Some(v) if !is_sfl && v != 0.0 => v,
+                    Some(v) if !is_sfl && v != 0.0 => v * card_factor(cards, axlat, s),
                     _ => continue,
                 };
                 cards.set_float(&pv_key(axlon, 2), crval, "Projection parameter");
                 cards.set_float(&pv_key(axlon, 1), 0.0, "Projection parameter");
                 cards.set_float(&pv_key(axlon, 0), 1.0, "Projection parameter");
 
-                // If the reference point is at the north pole, the default
-                // value of LONPOLE (zero) would rotate the graticule through
-                // 180 degrees.
+                // If the reference point is at a pole, the default value of
+                // LONPOLE (zero) would rotate the graticule through 180
+                // degrees. `wcs_nat_pole` uses the same tolerances to see if
+                // the reference point is at a pole.
+                let refval = crval * DD2R;
                 let lonpole = versioned("LONPOLE", s);
-                if crate::mappings::helpers::ast_equal(crate::math::sin(crval * DD2R), 1.0)
+                if (fiducial_at_native_pole(refval) == Some(NativePole::North)
+                    || fiducial_at_pole(refval, refval))
                     && cards.get_float(&lonpole).is_none()
                 {
                     cards.set_float(&lonpole, 180.0, "Longitude of native north pole");
@@ -1926,85 +1923,94 @@ fn translate_epoch_equinox(cards: &mut CardList) {
     }
 }
 
-/// Translation #6 helper: rewrite the FITS-PC alt-axis form
-/// `C{m}{VAL,PIX,YPE,NIT,ELT}{i}` to the standard
-/// `{CRVAL,CRPIX,CTYPE,CUNIT,CDELT}{i}{S}` form (S = 'A' + m-1).
-/// Mirrors fitschan.c:31566-31707.
+/// Translation #6 helper: rewrite the names FITS-PC gives to the keywords of
+/// an alternate description, `C{m}{VAL,PIX,YPE,NIT,ELT}{i}`, to the standard
+/// `{CRVAL,CRPIX,CTYPE,CUNIT,CDELT}{i}{S}`. The value replaces any that the
+/// standard keyword has. Mirrors fitschan.c:35344-35478.
 ///
-/// The CmELTi → CDELTi{S} branch additionally backfills zero
-/// CDELT values from the corresponding CRVAL (× 0.01), or 1.0 when
-/// CRVAL is also zero — to match C's "redundant axis" workaround
-/// (fitschan.c:31672-31677).
+/// An encoding that does not have these names, for which `pc_names` is
+/// `false`, uses up the cards but takes only the values of CmELTi.
 ///
-/// The CmELTi branch in C also propagates a per-version PC matrix
-/// from any 6-digit `PC{jjj}{iii}` cards present (fitschan.c:31685-
-/// 31573). That branch only ever fires under FITS-IRAF (which is
-/// the only encoding that emits `PC{jjj}{iii}` form on write); we
-/// port it as-is so the round-trip is exact.
-fn translate_cnxxx(cards: &mut CardList) {
-    // Discover (m, axis_max) ranges. m ∈ 1..=9 (alt letter A..I).
-    for m in 1..=9 {
-        let alt = (b'A' + (m - 1) as u8) as char;
-        // Translate value-style cards (CRVAL/CRPIX/CTYPE/CUNIT) one-for-one.
-        for kind in ["VAL", "PIX", "YPE", "NIT"] {
-            let dst_prefix = match kind {
-                "VAL" => "CRVAL",
-                "PIX" => "CRPIX",
-                "YPE" => "CTYPE",
-                "NIT" => "CUNIT",
-                _ => unreachable!(),
-            };
-            for i in 1..=9 {
-                let from = format!("C{m}{kind}{i}");
-                let to = format!("{dst_prefix}{i}{alt}");
-                rename_keyword(cards, &from, &to);
-            }
-        }
-        // CmELTi → CDELTi{S} with the zero-fix and PC propagation.
-        // First find naxis (highest C{m}ELT index).
-        let mut naxis_m = 0;
-        for j in 1..=9 {
-            if cards.find(&format!("C{m}ELT{j}")).is_some() {
-                naxis_m = j;
-            }
-        }
-        if naxis_m == 0 {
+/// The version S is `A` for the lowest `m` in use, which is found for each
+/// keyword separately, `B` for the next, and so on.
+///
+/// A CmELTi of zero is replaced by a hundredth of the CRVAL of the axis, or
+/// 1.0 if that is zero, since the axis is redundant and its scale does not
+/// matter. The PC matrix of the version is copied from any `PCjjjiii` cards.
+///
+/// # Errors
+///
+/// If one of the CmELTi keywords is missing, or its value is not a number.
+fn translate_cnxxx(cards: &mut CardList, pc_names: bool) -> AstResult<()> {
+    let versions = |lo: i32, hi: i32| (lo..=hi).zip('A'..='Z');
+    for (kind, standard, string) in [
+        ("VAL", "CRVAL", false),
+        ("PIX", "CRPIX", false),
+        ("YPE", "CTYPE", true),
+        ("NIT", "CUNIT", true),
+    ] {
+        let (n, lo, hi) = cards.key_fields(&format!("C%1d{kind}%d"), 2);
+        if n == 0 {
             continue;
         }
-        // Per-row CDELT.
-        for j in 1..=naxis_m {
-            let cdelt_key = format!("C{m}ELT{j}");
-            let mut cdeltj = cards.get_float(&cdelt_key).unwrap_or(0.0);
-            cards.delete_consumed(&cdelt_key);
-            if cdeltj == 0.0 {
-                // Fill in from CRVAL{j}{S} (already translated above).
-                let crval_alt = cards.get_float(&format!("CRVAL{j}{alt}")).unwrap_or(0.0);
-                cdeltj = 0.01 * crval_alt;
-                if cdeltj == 0.0 {
-                    cdeltj = 1.0;
-                }
-            }
-            cards.set_float(&format!("CDELT{j}{alt}"), cdeltj, "Pixel scale");
-        }
-        // PCjjjiii → PCj_i{S} for the CmELTi block (mirrors C:31556-31573).
-        for j in 1..=naxis_m {
-            for i in 1..=naxis_m {
-                // Absent elements take the unit-matrix default. Only the
-                // elements actually read are consumed, so a header whose
-                // 6-digit matrix is never reached keeps its cards.
-                let key = format!("PC{j:03}{i:03}");
-                let dval = match cards.get_float(&key) {
-                    Some(v) => {
-                        cards.delete_consumed(&key);
-                        v
-                    }
-                    None if i == j => 1.0,
-                    None => 0.0,
-                };
-                cards.set_float(&format!("PC{j}_{i}{alt}"), dval, "PC matrix element");
+        for (m, alt) in versions(lo[0], hi[0]) {
+            for i in lo[1]..=hi[1] {
+                let from = format!("C{m}{kind}{i}");
+                let to = format!("{standard}{i}{alt}");
+                rename_keyword(cards, &from, &to, string, pc_names);
             }
         }
     }
+
+    let (n, lo, hi) = cards.key_fields("C%1dELT%d", 2);
+    if n == 0 {
+        return Ok(());
+    }
+    let naxis = hi[1];
+    for (m, alt) in versions(lo[0], hi[0]) {
+        for j in 1..=naxis {
+            let key = format!("C{m}ELT{j}");
+            let mut cdelt = required_float(cards, &key)?;
+            cards.delete_consumed(&key);
+            if cdelt == 0.0 {
+                cdelt = 0.01 * required_float(cards, &format!("CRVAL{j}{alt}"))?;
+                if cdelt == 0.0 {
+                    cdelt = 1.0;
+                }
+            }
+            cards.set_float(&format!("CDELT{j}{alt}"), cdelt, "Pixel scale");
+        }
+        for j in 1..=naxis {
+            for i in 1..=naxis {
+                // Absent elements take the unit-matrix default. Every version
+                // reads the same cards, so they are marked as used and not
+                // deleted.
+                let value = cards
+                    .get_float_marked(&format!("PC{j:03}{i:03}"))
+                    .unwrap_or(f64::from(i == j));
+                cards.set_float(&format!("PC{j}_{i}{alt}"), value, "PC matrix element");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The floating point value of a keyword that must have one.
+// C: GetValue with `report` set.
+fn required_float(cards: &CardList, keyword: &str) -> AstResult<f64> {
+    cards.get_float(keyword).ok_or_else(|| {
+        if cards.find(keyword).is_some() {
+            AstError::new_tracked(
+                ErrorCode::Ftcnv,
+                format!("Cannot convert FITS keyword '{keyword}' to floating point."),
+            )
+        } else {
+            AstError::new_tracked(
+                ErrorCode::Bdfts,
+                format!("Unable to find a value for FITS keyword \"{keyword}\"."),
+            )
+        }
+    })
 }
 
 /// Translation #5 helper: PROJPi → PV<axlat>_i. Mirrors
@@ -2230,15 +2236,11 @@ fn translate_pc_family(cards: &mut CardList, s: char, encoding: Encoding) -> Ast
     if s == ' ' && key_fields(cards, "PC%3d%3d", 0).0 > 0 {
         for j in 1..=naxis {
             for i in 1..=naxis {
-                let key = format!("PC{j:03}{i:03}");
-                let dval = match cards.get_float(&key) {
-                    Some(v) => {
-                        cards.delete_consumed(&key);
-                        v
-                    }
-                    None if i == j => 1.0,
-                    None => 0.0,
-                };
+                // The alternate descriptions of a FITS-PC header read the same
+                // cards, so they are not deleted.
+                let dval = cards
+                    .get_float_marked(&format!("PC{j:03}{i:03}"))
+                    .unwrap_or(f64::from(i == j));
                 cards.set_float(&format!("PC{j}_{i}"), dval, "PC matrix element");
             }
         }
@@ -2264,7 +2266,8 @@ fn translate_pc_family(cards: &mut CardList, s: char, encoding: Encoding) -> Ast
     let cdelti = cdelt(axlon)?;
     let cosrota = crate::math::cos(crota.to_radians());
     let sinrota = crate::math::sin(crota.to_radians());
-    let lambda = cdeltj / cdelti;
+    let lambda =
+        (cdeltj * card_factor(cards, axlat, ' ')) / (cdelti * card_factor(cards, axlon, ' '));
     // Diagonal: cos(crota) on the celestial axes, 1.0 elsewhere.
     for i in 1..=naxis {
         let dval = if i == axlon || i == axlat {
@@ -2291,39 +2294,39 @@ fn translate_pc_family(cards: &mut CardList, s: char, encoding: Encoding) -> Ast
     Ok(())
 }
 
-/// Move a keyword's value and comment from `from` to `to`, deleting
-/// the original card.
+/// Give the value of the keyword `from`, as text if `string` is set or else as
+/// a floating point number, to the standard keyword `to`, and use up the cards
+/// for `from`.
 ///
-/// If `to` is already present, the source is dropped (matches C
-/// `SpecTrans` semantics: an existing standard value is never
-/// overwritten by its non-standard alias). Both string-valued and
-/// float-valued cards are handled; integer values are formatted
-/// as floats since the destinations in this module are all
-/// continuous numeric quantities.
+/// The value replaces any that `to` has. Nothing is changed if there is no
+/// `from` card, or if its value cannot be converted. If `apply` is `false` the
+/// cards for `from` are used up, but `to` is not changed.
 ///
-/// Returns `true` if a rename actually occurred (i.e. `from` was
-/// present and `to` was absent).
-fn rename_keyword(cards: &mut CardList, from: &str, to: &str) -> bool {
-    if cards.find(to).is_some() {
-        // Destination present — discard the source.
-        cards.delete_consumed(from);
-        return false;
-    }
+/// Returns `true` if `to` was given a value.
+// C: SpecTrans puts the value in a second FitsChan, whose cards WcsToStore
+// reads after those of the header, so that they have precedence.
+fn rename_keyword(cards: &mut CardList, from: &str, to: &str, string: bool, apply: bool) -> bool {
     let comment = cards
         .find(from)
         .and_then(|c| c.comment.clone())
         .unwrap_or_default();
-    if let Some(value) = cards.get_float(from) {
+    let found = if string {
+        let value = cards.get_string(from);
+        if let (Some(value), true) = (&value, apply) {
+            cards.set_string(to, value, &comment);
+        }
+        value.is_some()
+    } else {
+        let value = cards.get_float(from);
+        if let (Some(value), true) = (value, apply) {
+            cards.set_float(to, value, &comment);
+        }
+        value.is_some()
+    };
+    if found {
         cards.delete_consumed(from);
-        cards.set_float(to, value, &comment);
-        return true;
     }
-    if let Some(value) = cards.get_string(from) {
-        cards.delete_consumed(from);
-        cards.set_string(to, &value, &comment);
-        return true;
-    }
-    false
+    found && apply
 }
 
 #[cfg(test)]
@@ -2463,7 +2466,9 @@ mod tests {
     fn rename_keyword_moves_value_and_comment_to_new_name() {
         let mut cards =
             CardList::from_header("RADECSYS= 'FK5     '           / Reference frame\nEND").unwrap();
-        assert!(rename_keyword(&mut cards, "RADECSYS", "RADESYS"));
+        assert!(rename_keyword(
+            &mut cards, "RADECSYS", "RADESYS", true, true
+        ));
         assert!(cards.find("RADECSYS").is_none());
         assert_eq!(cards.get_string("RADESYS"), Some("FK5     ".to_string()));
     }
@@ -2471,23 +2476,26 @@ mod tests {
     #[test]
     fn rename_keyword_no_op_when_source_absent() {
         let mut cards = CardList::from_header("END").unwrap();
-        assert!(!rename_keyword(&mut cards, "RADECSYS", "RADESYS"));
+        assert!(!rename_keyword(
+            &mut cards, "RADECSYS", "RADESYS", true, true
+        ));
         assert!(cards.find("RADECSYS").is_none());
         assert!(cards.find("RADESYS").is_none());
     }
 
     #[test]
-    fn rename_keyword_no_op_when_destination_already_present() {
+    fn rename_keyword_replaces_a_value_that_is_already_present() {
         let mut cards = CardList::from_header(
             "RADECSYS= 'FK4     '           / Old\n\
              RADESYS = 'FK5     '           / New\n\
              END",
         )
         .unwrap();
-        assert!(!rename_keyword(&mut cards, "RADECSYS", "RADESYS"));
-        // Source consumed; destination preserved.
+        assert!(rename_keyword(
+            &mut cards, "RADECSYS", "RADESYS", true, true
+        ));
         assert!(cards.find("RADECSYS").is_none());
-        assert_eq!(cards.get_string("RADESYS"), Some("FK5     ".to_string()));
+        assert_eq!(cards.get_string("RADESYS"), Some("FK4     ".to_string()));
     }
 
     #[test]
@@ -2506,7 +2514,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_radesys_when_both_present() {
+    fn radecsys_replaces_radesys_when_both_are_present() {
         let mut cards =
             CardList::from_header("RADECSYS= 'FK4     '\nRADESYS = 'FK5     '\nEND").unwrap();
         spec_trans_inplace(
@@ -2516,7 +2524,7 @@ mod tests {
             &mut crate::fitschan::spec_trans::TransWarnings::default(),
         )
         .unwrap();
-        assert_eq!(cards.get_string("RADESYS"), Some("FK5     ".to_string()));
+        assert_eq!(cards.get_string("RADESYS"), Some("FK4     ".to_string()));
     }
 
     #[test]
@@ -2815,20 +2823,71 @@ mod tests {
         assert_eq!(cards.get_float("PC2_2A"), Some(1.0));
     }
 
-    #[test]
-    fn cnxxx_translation_skipped_for_fits_wcs() {
-        // FITS-WCS uses *A..*Z directly; Cnxxx is foreign and should
-        // be left alone.
-        let mut cards = CardList::from_header("C1YPE1  = 'GLON-TAN'\nEND").unwrap();
+    /// Translate `header`, and return the cards.
+    fn translated(header: &str, encoding: Encoding) -> CardList {
+        let mut cards = CardList::from_header(header).unwrap();
         spec_trans_inplace(
             &mut cards,
-            Encoding::FitsWcs,
+            encoding,
             TransAttrs::default(),
             &mut crate::fitschan::spec_trans::TransWarnings::default(),
         )
         .unwrap();
-        assert!(cards.find("C1YPE1").is_some());
-        assert!(cards.find("CTYPE1A").is_none());
+        cards
+    }
+
+    #[test]
+    fn the_names_of_fits_pc_are_used_up_but_not_applied_by_other_encodings() {
+        let header = "RADECSYS= 'FK4'\nLONGPOLE= 170.0\nC1YPE1  = 'GLON-TAN'\nEND";
+        let cards = translated(header, Encoding::FitsWcs);
+        for name in ["RADECSYS", "LONGPOLE", "C1YPE1"] {
+            assert!(cards.find(name).is_none(), "{name}");
+        }
+        for name in ["RADESYS", "LONPOLE", "CTYPE1A"] {
+            assert!(cards.find(name).is_none(), "{name}");
+        }
+        assert_eq!(
+            cards.take_consumed_names(),
+            ["RADECSYS", "LONGPOLE", "C1YPE1"]
+        );
+    }
+
+    #[test]
+    fn the_names_of_fits_pc_replace_the_standard_ones() {
+        let header = "C1VAL1  = 30.0\nCRVAL1A = 100.0\nLONPOLE = 180.0\nLONGPOLE= 170.0\nEND";
+        let cards = translated(header, Encoding::FitsPc);
+        assert_eq!(cards.get_float("CRVAL1A"), Some(30.0));
+        assert_eq!(cards.get_float("LONPOLE"), Some(170.0));
+    }
+
+    #[test]
+    fn every_description_of_a_fits_pc_header_has_its_matrix() {
+        let header = "CDELT1  = -0.1\nCDELT2  = 0.1\n\
+             PC001001= 0.8\nPC001002= -0.6\nPC002001= 0.6\nPC002002= 0.8\n\
+             C2ELT1  = -0.2\nC2ELT2  = 0.2\nC3ELT1  = -0.3\nC3ELT2  = 0.3\nEND";
+        let cards = translated(header, Encoding::FitsPc);
+        for s in ["", "A", "B"] {
+            for (key, value) in [("1_1", 0.8), ("1_2", -0.6), ("2_1", 0.6), ("2_2", 0.8)] {
+                let key = format!("PC{key}{s}");
+                assert_eq!(cards.get_float(&key), Some(value), "{key}");
+            }
+        }
+        // The first number in use is that of version A.
+        assert_eq!(cards.get_float("CDELT1A"), Some(-0.2));
+        assert_eq!(cards.get_float("CDELT1B"), Some(-0.3));
+    }
+
+    #[test]
+    fn a_fits_pc_description_needs_the_scale_of_every_axis() {
+        let mut cards = CardList::from_header("C1ELT2  = 0.2\nEND").unwrap();
+        let error = spec_trans_inplace(
+            &mut cards,
+            Encoding::FitsPc,
+            TransAttrs::default(),
+            &mut crate::fitschan::spec_trans::TransWarnings::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Bdfts);
     }
 
     #[test]
@@ -3395,7 +3454,9 @@ mod tests {
     fn rename_keyword_handles_float_values() {
         let mut cards =
             CardList::from_header("LONGPOLE=                180.0 / Old name\nEND").unwrap();
-        assert!(rename_keyword(&mut cards, "LONGPOLE", "LONPOLE"));
+        assert!(rename_keyword(
+            &mut cards, "LONGPOLE", "LONPOLE", false, true
+        ));
         assert_eq!(cards.get_float("LONPOLE"), Some(180.0));
         assert!(cards.find("LONGPOLE").is_none());
     }

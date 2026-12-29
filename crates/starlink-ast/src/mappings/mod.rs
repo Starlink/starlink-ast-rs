@@ -46,6 +46,7 @@ pub use pcdmap::PcdMap;
 mod grismmap;
 pub use grismmap::GrismMap;
 mod splinemap;
+mod vspline;
 pub use splinemap::SplineMap;
 pub(crate) mod unitnormmap;
 pub use unitnormmap::UnitNormMap;

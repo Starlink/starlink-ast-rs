@@ -15,7 +15,7 @@ use std::io::Write;
 
 use super::native_write::{RenderOptions, render_native_with_options};
 use super::{AnyObject, Serializable};
-use crate::channel::ChannelConfig;
+use crate::channel::{ChannelConfig, Full};
 use crate::error::{AstError, AstResult, ErrorCode};
 
 /// The text a Native Channel configured by `config` writes for `obj`: each
@@ -40,7 +40,7 @@ fn show_text<T: Serializable + ?Sized>(obj: &T) -> AstResult<String> {
 fn compact_text<T: Serializable + ?Sized>(obj: &T) -> AstResult<String> {
     let mut config = ChannelConfig::default();
     config.set_comment(false);
-    config.set_full(-1);
+    config.set_full(Full::Minimal);
     config.set_indent(0);
     channel_text(obj, &config)
 }
@@ -72,8 +72,8 @@ macro_rules! object_text {
                 ///
                 /// The text is what a [`NativeChannel`](crate::channel::NativeChannel)
                 /// with the default [`ChannelConfig`](crate::channel::ChannelConfig) writes
-                /// (Comment true, Full 0, Indent 3): it includes comments,
-                /// writes as comments the default values that help a reader,
+                /// (Comment `true`, Full [`Full::Standard`](crate::Full::Standard),
+                /// Indent 3): it includes comments, writes as comments the default values that help a reader,
                 /// and indents nested objects.
                 /// Errors writing to standard output are ignored.
                 ///
@@ -90,8 +90,8 @@ macro_rules! object_text {
                 /// This object's minimal Native serialization.
                 ///
                 /// The text is what a [`NativeChannel`](crate::channel::NativeChannel)
-                /// with Comment false, Full -1 and Indent 0 writes: no comments,
-                /// no default values and one leading space on every line, each
+                /// with Comment `false`, Full [`Full::Minimal`](crate::Full::Minimal)
+                /// and Indent 0 writes: no comments, no default values and one leading space on every line, each
                 /// line ending in a newline.
                 /// Read it back with [`from_native_string`](crate::from_native_string).
                 ///
@@ -166,7 +166,8 @@ macro_rules! object_text {
             ///
             /// The text is what a [`NativeChannel`](crate::channel::NativeChannel)
             /// with the default [`ChannelConfig`](crate::channel::ChannelConfig) writes
-            /// (Comment true, Full 0, Indent 3).
+            /// (Comment `true`, Full [`Full::Standard`](crate::Full::Standard),
+            /// Indent 3).
             /// Errors writing to standard output are ignored.
             ///
             /// # Errors
@@ -188,7 +189,8 @@ macro_rules! object_text {
 
             /// The object's minimal Native serialization: the text a
             /// [`NativeChannel`](crate::channel::NativeChannel) with Comment
-            /// false, Full -1 and Indent 0 writes.
+            /// `false`, Full [`Full::Minimal`](crate::Full::Minimal) and Indent 0
+            /// writes.
             /// Read it back with [`from_native_string`](crate::from_native_string).
             ///
             /// # Errors
@@ -202,6 +204,14 @@ macro_rules! object_text {
                 }
             }
         }
+
+        /// Each class, and whether a reference to one can be shared between
+        /// threads.
+        #[cfg(test)]
+        const SYNC: &[(&str, bool)] = {
+            use tests::NotSync as _;
+            &[$(($class, tests::IsSync::<$ty>::SYNC),)*]
+        };
     };
     (@unbox $x:ident, boxed) => { *$x };
     (@unbox $x:ident) => { $x };
@@ -283,6 +293,31 @@ mod tests {
     use crate::serial::any_object_to_node;
 
     include!("../../tests/show_tostring_oracle/cases.rs");
+
+    /// `IsSync::<T>::SYNC` is whether `T` is `Sync`: the constant of the type
+    /// is preferred to the trait's, and exists only if `T` is.
+    pub(super) struct IsSync<T>(std::marker::PhantomData<T>);
+
+    pub(super) trait NotSync {
+        const SYNC: bool = false;
+    }
+
+    impl<T> NotSync for IsSync<T> {}
+
+    impl<T: Sync> IsSync<T> {
+        pub(super) const SYNC: bool = true;
+    }
+
+    /// An object is used by one thread at a time, which the compiler enforces
+    /// as long as no class is `Sync`. MathMap's random numbers rely on it.
+    // C: `test_unlocked_use_fails` of testthreads.c, where the use of an
+    // Object the thread has not locked is an error.
+    #[test]
+    fn no_class_can_be_shared_between_threads() {
+        const { assert!(IsSync::<f64>::SYNC && !IsSync::<std::cell::Cell<f64>>::SYNC) };
+        let shared: Vec<_> = super::SYNC.iter().filter(|(_, sync)| *sync).collect();
+        assert!(shared.is_empty(), "these classes are Sync: {shared:?}");
+    }
 
     #[test]
     fn show_text_matches_ast_show() {

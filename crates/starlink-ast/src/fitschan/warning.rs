@@ -12,11 +12,11 @@ use crate::error::{AstError, AstResult, ErrorCode};
 
 /// C's `ALLWARNINGS`: every condition the Warnings attribute accepts, lower
 /// case, with a space before and after each name.
-const ALL_WARNINGS: &str = " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt ";
+const ALL_WARNINGS: &str = " distortion noequinox noradesys nomjd-obs nolonpole nolatpole tnx zpx badcel noctype badlat badmat badval badctype badpv badkeyname badkeyvalue badalt badunit ";
 
 /// The Warnings attribute's default.
 pub(crate) const DEFAULT_WARNINGS: &str =
-    "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE";
+    "BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat BadCTYPE BadUnit";
 
 /// A warning and the condition that raised it.
 #[derive(Debug, Clone, PartialEq)]
@@ -191,6 +191,7 @@ mod tests {
             "badcel",
             "badmat",
             "badctype",
+            "badunit",
         ] {
             assert!(reports(DEFAULT_WARNINGS, c), "{c}");
         }

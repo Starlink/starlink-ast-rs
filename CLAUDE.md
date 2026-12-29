@@ -87,6 +87,7 @@ cargo run --release -p ast-bench -- help     # tier 5: transform benchmarks
 # wasm-bindgen-cli, Node 24+, and `npm ci` in js/):
 cargo test -p ast-js                         # the binding's plain-Rust layer, natively
 tools/build_js.sh --test --typecheck         # build js/dist, run the Node tests, type-check the README
+tools/build_plotter.sh --reuse-package --test  # then the browser plotter and its Node tests, which CI also runs
 PATH="$(tools/install_binaryen.sh <dir>):$PATH" tools/build_js.sh --check-size  # optimized, as CI builds it, under 7 MB
 ```
 

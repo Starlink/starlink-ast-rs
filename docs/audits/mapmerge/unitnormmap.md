@@ -3,14 +3,14 @@
 C source: reference/starlink-ast/src/unitnormmap.c
 Rust: crates/starlink-ast/src/mappings/unitnormmap.rs
 Audited: 2026-08-21 against pin 3cf4bc5c
-Citations: verified against pin 9b6bbab0
+Citations: verified against pin 591b351c
 Extension points: classified
 
 Uncited C steps:
-- unitnormmap.c:356 (fn MakeMergedMap) — the function prologue, not a step; its leading blank field keeps it out of the tool's prologue test
+- unitnormmap.c:360 (fn MakeMergedMap) — the function prologue, not a step; its leading blank field keeps it out of the tool's prologue test
 
-C's body runs `unitnormmap.c:852-915 (fn MapMerge)`. It walks the pairs from `where - 1` to the
-end of the list, asking `MakeMergedMap` (`unitnormmap.c:355-537 (fn MakeMergedMap)`) about each, and
+C's body runs `unitnormmap.c:856-919 (fn MapMerge)`. It walks the pairs from `where - 1` to the
+end of the list, asking `MakeMergedMap` (`unitnormmap.c:359-541 (fn MakeMergedMap)`) about each, and
 splices in the first result. Both are audited here.
 
 `UnitNormMap::map_merge` (`unitnormmap.rs:567-599 (fn map_merge)`) walks the same pairs and calls
@@ -22,26 +22,26 @@ which member of the pair is the UnitNormMap. The splice itself is
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | Initialize the returned result to -1 | unitnormmap.c:852-854 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
-| 2 | Check the global error status and bail out | unitnormmap.c:855-857 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | In series, walk the pairs from `where - 1` to the end of the list | unitnormmap.c:860-866 (fn MapMerge) | unitnormmap.rs:587-589 (fn map_merge) | architecture | ported |
-| 4 | Set both members of each pair to the Invert values the list requests, then restore them | unitnormmap.c:867-873 (fn MapMerge) | unitnormmap.rs:590-592 (fn map_merge) | architecture | ported |
-| 5 | Ask `MakeMergedMap` about the pair, stop at the first it accepts, and report no change when none does | unitnormmap.c:874-884 (fn MapMerge) | unitnormmap.rs:592-598 (fn map_merge) | architecture | ported |
-| 6 | Replace the first of the pair with the merged Mapping and update its invert flag | unitnormmap.c:886-891 (fn MapMerge) | unitnormmap.rs:593 (fn map_merge), mappings/simplify.rs:727-731 (fn replace_pair_with) | architecture | ported |
-| 7 | Annul the second of the pair, shuffle the rest down and clear the vacated element | unitnormmap.c:892-903 (fn MapMerge) | unitnormmap.rs:593 (fn map_merge), mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
-| 8 | Decrement the Mapping count and return the index of the first modified element | unitnormmap.c:904-906 (fn MapMerge) | unitnormmap.rs:594 (fn map_merge) | architecture | ported |
-| 9 | In parallel, a UnitNormMap combines with nothing | unitnormmap.c:910-912 (fn MapMerge) | unitnormmap.rs:575-577 (fn map_merge) | architecture | ported |
-| 10 | Return the result | unitnormmap.c:914-915 (fn MapMerge) | unitnormmap.rs:590 (fn map_merge),594 (fn map_merge) | ceremony | ported |
-| 11 | `MakeMergedMap`: check the global error status and bail out | unitnormmap.c:407-409 (fn MakeMergedMap) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 12 | Initialize the returned Mapping to NULL | unitnormmap.c:410-412 (fn MakeMergedMap) | -- | ceremony | n/a: the Rust helper returns `Option<DynMapping>`, so "no merge" is `None` |
-| 13 | Classify both Mappings as UnitNormMap, ShiftMap, WinMap or other, and decline unless both are classified and at least one is a UnitNormMap | unitnormmap.c:413-424 (fn MakeMergedMap) | unitnormmap.rs:664-674 (fn make_merged_map) | architecture | ported |
-| 14 | ShiftMap followed by a forward UnitNormMap gives a forward UnitNormMap | unitnormmap.c:425-441 (fn MakeMergedMap) | unitnormmap.rs:706-724 (fn try_merge_into_unitnormmap) | architecture | ported |
-| 15 | A unit-scale WinMap followed by a forward UnitNormMap likewise, declining when the scales are not unity | unitnormmap.c:442-462 (fn MakeMergedMap) | unitnormmap.rs:726-752 (fn try_merge_into_unitnormmap) | architecture | ported |
-| 16 | An inverted UnitNormMap followed by a ShiftMap gives an inverted UnitNormMap | unitnormmap.c:463-479 (fn MakeMergedMap) | unitnormmap.rs:497-521 (fn try_merge) | architecture | ported |
-| 17 | An inverted UnitNormMap followed by a WinMap likewise, declining on non-unit scales | unitnormmap.c:480-500 (fn MakeMergedMap) | unitnormmap.rs:524-555 (fn try_merge) | architecture | ported |
-| 18 | Two UnitNormMaps merge only in opposite directions; compare their centers | unitnormmap.c:501-515 (fn MakeMergedMap) | unitnormmap.rs:449-463 (fn try_merge) | architecture | ported |
-| 19 | With identical centers they cancel to a UnitMap | unitnormmap.c:516-520 (fn MakeMergedMap) | unitnormmap.rs:465-474 (fn try_merge) | architecture | ported |
-| 20 | Otherwise a forward then an inverted UnitNormMap gives a ShiftMap | unitnormmap.c:521-537 (fn MakeMergedMap) | unitnormmap.rs:469-480 (fn try_merge) | architecture | ported |
+| 1 | Initialize the returned result to -1 | unitnormmap.c:856-858 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
+| 2 | Check the global error status and bail out | unitnormmap.c:859-861 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | In series, walk the pairs from `where - 1` to the end of the list | unitnormmap.c:864-870 (fn MapMerge) | unitnormmap.rs:587-589 (fn map_merge) | architecture | ported |
+| 4 | Set both members of each pair to the Invert values the list requests, then restore them | unitnormmap.c:871-877 (fn MapMerge) | unitnormmap.rs:590-592 (fn map_merge) | architecture | ported |
+| 5 | Ask `MakeMergedMap` about the pair, stop at the first it accepts, and report no change when none does | unitnormmap.c:878-888 (fn MapMerge) | unitnormmap.rs:592-598 (fn map_merge) | architecture | ported |
+| 6 | Replace the first of the pair with the merged Mapping and update its invert flag | unitnormmap.c:890-895 (fn MapMerge) | unitnormmap.rs:593 (fn map_merge), mappings/simplify.rs:727-731 (fn replace_pair_with) | architecture | ported |
+| 7 | Annul the second of the pair, shuffle the rest down and clear the vacated element | unitnormmap.c:896-907 (fn MapMerge) | unitnormmap.rs:593 (fn map_merge), mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
+| 8 | Decrement the Mapping count and return the index of the first modified element | unitnormmap.c:908-910 (fn MapMerge) | unitnormmap.rs:594 (fn map_merge) | architecture | ported |
+| 9 | In parallel, a UnitNormMap combines with nothing | unitnormmap.c:914-916 (fn MapMerge) | unitnormmap.rs:575-577 (fn map_merge) | architecture | ported |
+| 10 | Return the result | unitnormmap.c:918-919 (fn MapMerge) | unitnormmap.rs:590 (fn map_merge),594 (fn map_merge) | ceremony | ported |
+| 11 | `MakeMergedMap`: check the global error status and bail out | unitnormmap.c:411-413 (fn MakeMergedMap) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 12 | Initialize the returned Mapping to NULL | unitnormmap.c:414-416 (fn MakeMergedMap) | -- | ceremony | n/a: the Rust helper returns `Option<DynMapping>`, so "no merge" is `None` |
+| 13 | Classify both Mappings as UnitNormMap, ShiftMap, WinMap or other, and decline unless both are classified and at least one is a UnitNormMap | unitnormmap.c:417-428 (fn MakeMergedMap) | unitnormmap.rs:664-674 (fn make_merged_map) | architecture | ported |
+| 14 | ShiftMap followed by a forward UnitNormMap gives a forward UnitNormMap | unitnormmap.c:429-445 (fn MakeMergedMap) | unitnormmap.rs:706-724 (fn try_merge_into_unitnormmap) | architecture | ported |
+| 15 | A unit-scale WinMap followed by a forward UnitNormMap likewise, declining when the scales are not unity | unitnormmap.c:446-466 (fn MakeMergedMap) | unitnormmap.rs:726-752 (fn try_merge_into_unitnormmap) | architecture | ported |
+| 16 | An inverted UnitNormMap followed by a ShiftMap gives an inverted UnitNormMap | unitnormmap.c:467-483 (fn MakeMergedMap) | unitnormmap.rs:497-521 (fn try_merge) | architecture | ported |
+| 17 | An inverted UnitNormMap followed by a WinMap likewise, declining on non-unit scales | unitnormmap.c:484-504 (fn MakeMergedMap) | unitnormmap.rs:524-555 (fn try_merge) | architecture | ported |
+| 18 | Two UnitNormMaps merge only in opposite directions; compare their centers | unitnormmap.c:505-519 (fn MakeMergedMap) | unitnormmap.rs:449-463 (fn try_merge) | architecture | ported |
+| 19 | With identical centers they cancel to a UnitMap | unitnormmap.c:520-524 (fn MakeMergedMap) | unitnormmap.rs:465-474 (fn try_merge) | architecture | ported |
+| 20 | Otherwise a forward then an inverted UnitNormMap gives a ShiftMap | unitnormmap.c:525-541 (fn MakeMergedMap) | unitnormmap.rs:469-480 (fn try_merge) | architecture | ported |
 
 ## Row 3 — the scan reaches past the nominee
 
@@ -98,7 +98,7 @@ Every rule above needs a neighbor: an adjacent ShiftMap or unit-scale WinMap to
 absorb, or an opposite-direction UnitNormMap to cancel against.
 `unitnormmap.c` has no `Simplify` vtab slot, so a UnitNormMap on its own is
 returned unchanged, and the base `Simplify` reaches this `MapMerge` by nominating
-it in a list of one (`mapping.c:17038-17050 (fn Simplify)`). The port matches that by
+it in a list of one (`mapping.c:17003-17015 (fn Simplify)`). The port matches that by
 implementing `map_merge` and leaving `Mapping::simplified` at its default, so a
 lone UnitNormMap can never be stamped as simplified in isolation.
 
@@ -111,7 +111,7 @@ absorptions would be missed entirely if this class relied on the generic path.
 
 ## A note C leaves in place
 
-`unitnormmap.c:391 (fn MakeMergedMap)` records that C's own ShiftMap-plus-UnitNormMap branch never
+`unitnormmap.c:395 (fn MakeMergedMap)` records that C's own ShiftMap-plus-UnitNormMap branch never
 runs, because a ShiftMap has become a WinMap by the time this is reached — see
 row 3 of `shift.md`. The branch is kept in C and ported here for the same reason:
 it is the documented rule even where the path is unreachable.

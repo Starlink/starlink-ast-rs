@@ -1094,7 +1094,7 @@ fn corpus_mapping(name: &str) -> DynMapping {
 }
 
 /// The header of a document C writes.
-const HEADER: &str = "#ASDF 1.0.0\n%YAML 1.1\n%TAG ! tag:stsci.edu:asdf/\n--- !core/asdf-1.1.0\n";
+const HEADER: &str = "#ASDF 1.0.0\n#ASDF_STANDARD 1.5.0\n%YAML 1.1\n%TAG ! tag:stsci.edu:asdf/\n--- !core/asdf-1.1.0\n";
 
 /// The transform C wrote for the first step of the FrameSet of the case
 /// `case`: its tag, and the lines of its properties, each indented by

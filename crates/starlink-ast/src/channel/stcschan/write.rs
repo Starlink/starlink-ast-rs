@@ -31,7 +31,7 @@
 // port works on a copy, so the KeyMap given to a write is unchanged
 // (docs/issues/c-library-quirks.md).
 
-use super::super::Channel;
+use super::super::{Channel, Full};
 use super::StcsChan;
 use super::read::{SpaceId, space_id};
 use super::words::is_space;
@@ -1187,7 +1187,7 @@ pub(super) fn write_region(
     props: &mut KeyMap,
 ) -> AstResult<bool> {
     let mut ok = true;
-    let defs = chan.config().full() > 0;
+    let defs = chan.config().full() == Full::Maximum;
 
     // STC-S requires that the shape refers to the coordinate system the
     // description gives, while an AST Region's class gives its shape in the

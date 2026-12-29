@@ -29,7 +29,7 @@ use crate::mappings::{
     SimplifyOutcome, UnitMap, WinMap,
 };
 
-use super::class::{error_naming_class, get0_a, get1_a, get1_d, get1_i, is_a};
+use super::class::{error_naming_class, get0_a, get0_c, get1_a, get1_d, get1_i, is_a};
 use super::simple::{in_context, required, series};
 use super::values::{NdArray, get_quantity_v, get_sequence, read_ndarray};
 use super::{
@@ -596,8 +596,9 @@ fn corners(array: &NdArray, what: &str, ndim: usize) -> AstResult<([f64; 2], [f6
 /// # Errors
 ///
 /// [`ErrorCode::Byaml`] if the coefficients are absent, are not an array of
-/// one or two axes, or have rows of differing lengths, or if the domain or
-/// window is not one pair of values per input.
+/// one or two axes, or have rows of differing lengths, if the domain or
+/// window is not one pair of values per input, or if an `ortho_polynomial`
+/// has a `polynomial_type` other than `chebyshev`.
 // C: ReadPoly (:9764).
 //
 // For an ortho_polynomial C builds the ChebyMap that has the domain only
@@ -607,6 +608,23 @@ fn corners(array: &NdArray, what: &str, ndim: usize) -> AstResult<([f64; 2], [f6
 // domain, so the domain is lost (docs/issues/c-library-quirks.md); the port
 // does the same.
 pub(super) fn read_poly(r: &mut AsdfReader, km: &KeyMap, is_ortho: bool) -> AstResult<DynMapping> {
+    // The other bases an ortho_polynomial can have need other basis functions
+    // than a ChebyMap's. One that names no basis is taken to be Chebyshev.
+    if is_ortho {
+        let basis = get0_c(km, "polynomial_type", true, Some("chebyshev"))?;
+        if let Some(basis) = basis
+            && !basis.eq_ignore_ascii_case("chebyshev")
+        {
+            return Err(read_error(
+                ErrorCode::Byaml,
+                &format!(
+                    "The '{basis}' polynomial_type of an ASDF ortho_polynomial is not supported \
+                     by AST (only 'chebyshev' is)."
+                ),
+            ));
+        }
+    }
+
     let subkm = required(get0_a(km, "coefficients", false, None)?)?;
 
     // The coefficients, the first axis varying fastest, and C's number of

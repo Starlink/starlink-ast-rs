@@ -11,22 +11,21 @@
 //!
 //! # CSC's single precision
 //!
-//! CSC works in single precision.
-//! Its working variables and coefficients are `f32`, and an expression of
-//! `f32` operands is evaluated in single precision.
-//! Where an `f32` meets an `f64` value, the expression is evaluated in
-//! `f64` and rounded to `f32` once, on assignment.
-//! A coefficient is converted from its `f64` value rather than parsed
-//! directly as `f32`, so it rounds twice.
+//! CSC's polynomials, which map the cube face onto the tangent plane and back,
+//! are those of the COBE software and are evaluated in single precision.
+//! The spherical geometry on either side of them is in double precision.
+//! In single precision it would be wrong by up to 3 arc-seconds close to a
+//! pole, where the latitude is the arc-sine of a value close to 1.
 
-// The single-precision rules follow the C, whose `float` variables meet
-// `double` literals such as `1.0` and so widen those expressions to double.
-// The reference build disables floating-point contraction, so no multiply-add
-// is fused.
+// The division between the two precisions is that of WCSLIB 8.10. The
+// reference build disables floating-point contraction, so no multiply-add is
+// fused.
 
 // Lineage: every function below is ported from `reference/starlink-ast/wcslib/proj.c`
 // (`reference/starlink-ast` at fe26cc9b); the `flag > 0` tests of the C
 // bodies are applied unconditionally.
+
+#![allow(clippy::excessive_precision)] // the coefficients as published
 
 use super::math;
 
@@ -338,49 +337,37 @@ pub(super) fn csc_set(prm: &mut PrjPrm) -> Status {
     Status::Ok
 }
 
-/// A `float` constant as C initialises it: from a `double` literal.
-const fn float_of(v: f64) -> f32 {
-    v as f32
-}
-
-// astCSCfwd: a coordinate may exceed 1 by this much for rounding (a
-// `float` in C).
-const CSC_FWD_TOL: f32 = float_of(1.0e-7);
+// astCSCfwd: a coordinate may exceed 1 by this much for rounding.
+const CSC_FWD_TOL: f64 = 1.0e-7;
 // astCSCfwd: the squares below this are taken as zero, "to avoid floating
 // underflows" in the C.
-const CSC_FWD_UNDERFLOW: f64 = 1.0e-16;
+const CSC_FWD_UNDERFLOW: f32 = 1.0e-16;
 // astCSCfwd: the coefficients of the polynomial that maps the tangent
 // plane onto the cube face, `float` in C.
-const CSC_GSTAR: f32 = float_of(1.37484847732);
-const CSC_MM: f32 = float_of(0.004869491981);
-const CSC_GAMMA: f32 = float_of(-0.13161671474);
-const CSC_OMEGA1: f32 = float_of(-0.159596235474);
-const CSC_D0: f32 = float_of(0.0759196200467);
-const CSC_D1: f32 = float_of(-0.0217762490699);
-const CSC_C00: f32 = float_of(0.141189631152);
-const CSC_C10: f32 = float_of(0.0809701286525);
-const CSC_C01: f32 = float_of(-0.281528535557);
-const CSC_C11: f32 = float_of(0.15384112876);
-const CSC_C20: f32 = float_of(-0.178251207466);
-const CSC_C02: f32 = float_of(0.106959469314);
+const CSC_GSTAR: f32 = 1.37484847732;
+const CSC_MM: f32 = 0.004869491981;
+const CSC_GAMMA: f32 = -0.13161671474;
+const CSC_OMEGA1: f32 = -0.159596235474;
+const CSC_D0: f32 = 0.0759196200467;
+const CSC_D1: f32 = -0.0217762490699;
+const CSC_C00: f32 = 0.141189631152;
+const CSC_C10: f32 = 0.0809701286525;
+const CSC_C01: f32 = -0.281528535557;
+const CSC_C11: f32 = 0.15384112876;
+const CSC_C20: f32 = -0.178251207466;
+const CSC_C02: f32 = 0.106959469314;
 
 // reference/starlink-ast/wcslib/proj.c, astCSCfwd; reference/starlink-ast at fe26cc9b.
-// The C works in `float` throughout; see the module documentation.
 #[inline(always)]
 pub(super) fn csc_fwd<T: Trig>(prm: &PrjPrm, phi: f64, theta: f64) -> (Status, f64, f64) {
-    csc_fwd_rest(prm, csc_fwd_front::<T>(prm, phi, theta))
+    csc_fwd_rest(prm, csc_fwd_position(csc_fwd_front::<T>(prm, phi, theta)))
 }
 
 /// The first stage of [`csc_fwd`]: [`Status::Ok`] and the direction cosines
-/// `(l, m, n)` of (`phi`, `theta`) before their rounding to single
-/// precision, `l` and `m` from the cosine of `theta` in single precision.
+/// `(l, m, n)` of (`phi`, `theta`).
 #[inline(always)]
-pub(super) fn csc_fwd_front<T: Trig>(_prm: &PrjPrm, phi: f64, theta: f64) -> Stage {
-    let cthe = T::cosd(theta) as f32;
-    let l = cthe as f64 * T::cosd(phi);
-    let m = cthe as f64 * T::sind(phi);
-    let n = T::sind(theta);
-    (Status::Ok, l, m, n)
+pub(super) fn csc_fwd_front<T: Trig>(prm: &PrjPrm, phi: f64, theta: f64) -> Stage {
+    tsc_fwd_front::<T>(prm, phi, theta)
 }
 
 /// The smallest magnitude [`f32_rounding_near`] tests; below it, it reports
@@ -413,51 +400,53 @@ pub(super) fn f32_rounding_near(v: f64, margin: u64) -> bool {
 }
 
 /// [`csc_fwd`]'s second stage in a slice: [`csc_fwd_rest`] on the kernels'
-/// direction cosines, or `None` where their drift could change a value's
-/// rounding to single precision.
-// Everything after the rounding is computed from the single-precision
-// values, so where they are Libm's, the face, the status and the outputs
-// are Libm's bit for bit. The cosine of `theta`, which the stage rounds
-// before it multiplies, is recomputed here with the stage's own trigonometry
-// `T`, which gives the vectorized loop's bits: Rust never contracts a
-// multiply and an add into a fused multiply-add, and `T` says which of the
-// kernel's are fused, so its operations and their roundings are the same in
-// scalar and vector code. It and `n` are kernel values, within 2
-// ULP of Libm's (see `Kernel`). `l` and `m` are that cosine in single
-// precision, alike on both paths where its rounding is, times a kernel
-// value, rounded once on each path: within 3 eps of themselves (eps =
-// 2^-52), which is at most 6 ULP, since an ULP of a double is more than eps
-// / 2 of it. Each is tested against twice its drift, which covers
-// evaluating the test from the kernels' value rather than Libm's.
+/// direction cosines, or `None` where their drift could change the cube face
+/// or the single-precision value of a position on it.
+// Everything after the rounding to single precision is computed from the
+// rounded values, so where the face and those are Libm's, the status and the
+// outputs are Libm's bit for bit. A position on the face is a quotient of two
+// direction cosines, each within 5 eps of Libm's (eps = 2^-52; see
+// `cube_face_near_tie`), rounded once on each path: within 11 eps of Libm's,
+// which is at most 22 ULP, since an ULP of a double is more than eps / 2 of
+// it. The margin is twice that, which covers evaluating the test from the
+// kernels' value rather than Libm's.
 #[inline(always)]
 pub(super) fn csc_fwd_finish<T: Trig>(
     prm: &PrjPrm,
     _phi: f64,
-    theta: f64,
+    _theta: f64,
     stage: Stage,
 ) -> Option<(Status, f64, f64)> {
     let (_, l, m, n) = stage;
-    let cthe = T::cosd(theta);
-    let near = f32_rounding_near(cthe, 4)
-        | f32_rounding_near(l, 12)
-        | f32_rounding_near(m, 12)
-        | f32_rounding_near(n, 4);
-    if near {
+    let position = csc_fwd_position(stage);
+    if cube_face_near_tie(l, m, n)
+        || f32_rounding_near(position.a, 44)
+        || f32_rounding_near(position.b, 44)
+    {
         None
     } else {
-        Some(csc_fwd_rest(prm, stage))
+        Some(csc_fwd_rest(prm, position))
     }
 }
 
-/// The rest of [`csc_fwd`], given the direction cosines from
-/// [`csc_fwd_front`]: the face, the position on it, and the status.
+/// A position on the tangent plane of a cube face.
+struct FacePosition {
+    /// The position on the face, from -1 to 1 on each axis.
+    a: f64,
+    b: f64,
+    /// The position of the face's center on the plane of the projection.
+    x0: f32,
+    y0: f32,
+}
+
+/// The cube face of the direction cosines from [`csc_fwd_front`], and the
+/// position on it.
 #[inline(always)]
-fn csc_fwd_rest(prm: &PrjPrm, (_, l, m, n): Stage) -> (Status, f64, f64) {
-    let (l, m, n) = (l as f32, m as f32, n as f32);
+fn csc_fwd_position((_, l, m, n): Stage) -> FacePosition {
     let (face, rho) = cube_face!(l, m, n);
 
-    let xi: f32;
-    let eta: f32;
+    let xi;
+    let eta;
     let x0: f32;
     let y0: f32;
     if face == 0 {
@@ -492,31 +481,32 @@ fn csc_fwd_rest(prm: &PrjPrm, (_, l, m, n): Stage) -> (Status, f64, f64) {
         y0 = -2.0;
     }
 
-    let a = xi / rho;
-    let b = eta / rho;
+    FacePosition {
+        a: xi / rho,
+        b: eta / rho,
+        x0,
+        y0,
+    }
+}
+
+/// The rest of [`csc_fwd`], given the position on the cube face: the
+/// polynomials, and the status.
+#[inline(always)]
+fn csc_fwd_rest(prm: &PrjPrm, position: FacePosition) -> (Status, f64, f64) {
+    let FacePosition { a, b, x0, y0 } = position;
+    let a = a as f32;
+    let b = b as f32;
 
     let a2 = a * a;
     let b2 = b * b;
-    let ca2 = (1.0 - a2 as f64) as f32;
-    let cb2 = (1.0 - b2 as f64) as f32;
+    let ca2 = 1.0 - a2;
+    let cb2 = 1.0 - b2;
 
     // Avoid floating underflows.
-    let ab = ((a * b) as f64).abs() as f32;
-    let a4 = if a2 as f64 > CSC_FWD_UNDERFLOW {
-        a2 * a2
-    } else {
-        0.0
-    };
-    let b4 = if b2 as f64 > CSC_FWD_UNDERFLOW {
-        b2 * b2
-    } else {
-        0.0
-    };
-    let a2b2 = if ab as f64 > CSC_FWD_UNDERFLOW {
-        a2 * b2
-    } else {
-        0.0
-    };
+    let ab = (a * b).abs();
+    let a4 = if a2 > CSC_FWD_UNDERFLOW { a2 * a2 } else { 0.0 };
+    let b4 = if b2 > CSC_FWD_UNDERFLOW { b2 * b2 } else { 0.0 };
+    let a2b2 = if ab > CSC_FWD_UNDERFLOW { a2 * b2 } else { 0.0 };
 
     let mut xf = a
         * (a2
@@ -548,13 +538,13 @@ fn csc_fwd_rest(prm: &PrjPrm, (_, l, m, n): Stage) -> (Status, f64, f64) {
                     + b2 * (CSC_OMEGA1 - cb2 * (CSC_D0 + CSC_D1 * b2))));
 
     if (xf as f64).abs() > 1.0 {
-        if (xf as f64).abs() > 1.0 + CSC_FWD_TOL as f64 {
+        if (xf as f64).abs() > 1.0 + CSC_FWD_TOL {
             return (Status::BadPoint, 0.0, 0.0);
         }
         xf = c_copysign(1.0, xf as f64) as f32;
     }
     if (yf as f64).abs() > 1.0 {
-        if (yf as f64).abs() > 1.0 + CSC_FWD_TOL as f64 {
+        if (yf as f64).abs() > 1.0 + CSC_FWD_TOL {
             return (Status::BadPoint, 0.0, 0.0);
         }
         yf = c_copysign(1.0, yf as f64) as f32;
@@ -569,34 +559,34 @@ fn csc_fwd_rest(prm: &PrjPrm, (_, l, m, n): Stage) -> (Status, f64, f64) {
 
 // astCSCrev: the coefficients of the polynomial that maps the cube face
 // onto the tangent plane, `float` in C.
-const CSC_P00: f32 = float_of(-0.27292696);
-const CSC_P10: f32 = float_of(-0.07629969);
-const CSC_P20: f32 = float_of(-0.22797056);
-const CSC_P30: f32 = float_of(0.54852384);
-const CSC_P40: f32 = float_of(-0.62930065);
-const CSC_P50: f32 = float_of(0.25795794);
-const CSC_P60: f32 = float_of(0.02584375);
-const CSC_P01: f32 = float_of(-0.02819452);
-const CSC_P11: f32 = float_of(-0.01471565);
-const CSC_P21: f32 = float_of(0.48051509);
-const CSC_P31: f32 = float_of(-1.74114454);
-const CSC_P41: f32 = float_of(1.71547508);
-const CSC_P51: f32 = float_of(-0.53022337);
-const CSC_P02: f32 = float_of(0.27058160);
-const CSC_P12: f32 = float_of(-0.56800938);
-const CSC_P22: f32 = float_of(0.30803317);
-const CSC_P32: f32 = float_of(0.98938102);
-const CSC_P42: f32 = float_of(-0.83180469);
-const CSC_P03: f32 = float_of(-0.60441560);
-const CSC_P13: f32 = float_of(1.50880086);
-const CSC_P23: f32 = float_of(-0.93678576);
-const CSC_P33: f32 = float_of(0.08693841);
-const CSC_P04: f32 = float_of(0.93412077);
-const CSC_P14: f32 = float_of(-1.41601920);
-const CSC_P24: f32 = float_of(0.33887446);
-const CSC_P05: f32 = float_of(-0.63915306);
-const CSC_P15: f32 = float_of(0.52032238);
-const CSC_P06: f32 = float_of(0.14381585);
+const CSC_P00: f32 = -0.27292696;
+const CSC_P10: f32 = -0.07629969;
+const CSC_P20: f32 = -0.22797056;
+const CSC_P30: f32 = 0.54852384;
+const CSC_P40: f32 = -0.62930065;
+const CSC_P50: f32 = 0.25795794;
+const CSC_P60: f32 = 0.02584375;
+const CSC_P01: f32 = -0.02819452;
+const CSC_P11: f32 = -0.01471565;
+const CSC_P21: f32 = 0.48051509;
+const CSC_P31: f32 = -1.74114454;
+const CSC_P41: f32 = 1.71547508;
+const CSC_P51: f32 = -0.53022337;
+const CSC_P02: f32 = 0.27058160;
+const CSC_P12: f32 = -0.56800938;
+const CSC_P22: f32 = 0.30803317;
+const CSC_P32: f32 = 0.98938102;
+const CSC_P42: f32 = -0.83180469;
+const CSC_P03: f32 = -0.60441560;
+const CSC_P13: f32 = 1.50880086;
+const CSC_P23: f32 = -0.93678576;
+const CSC_P33: f32 = 0.08693841;
+const CSC_P04: f32 = 0.93412077;
+const CSC_P14: f32 = -1.41601920;
+const CSC_P24: f32 = 0.33887446;
+const CSC_P05: f32 = -0.63915306;
+const CSC_P15: f32 = 0.52032238;
+const CSC_P06: f32 = 0.14381585;
 
 /// CSC's reverse polynomial in `u = s*s`, `v = t*t`, which the reverse
 /// projection evaluates twice, once with the roles of `xx` and `yy`
@@ -618,7 +608,6 @@ fn csc_series(u: f32, v: f32) -> f32 {
 }
 
 // reference/starlink-ast/wcslib/proj.c, astCSCrev; reference/starlink-ast at fe26cc9b.
-// The C works in `float` throughout; see the module documentation.
 #[inline(always)]
 pub(super) fn csc_rev<T: Trig>(prm: &PrjPrm, x: f64, y: f64) -> (Status, f64, f64) {
     let mut xf = (x * prm.w[1]) as f32;
@@ -631,41 +620,37 @@ pub(super) fn csc_rev<T: Trig>(prm: &PrjPrm, x: f64, y: f64) -> (Status, f64, f6
     let xx = xf * xf;
     let yy = yf * yf;
 
-    // `xf + xf*(1.0 - xx)*a` mixes in double literals: it is evaluated in
-    // double precision and rounded once.
-    let mut a = csc_series(xx, yy);
-    a = (xf as f64 + xf as f64 * (1.0 - xx as f64) * a as f64) as f32;
-
-    let mut b = csc_series(yy, xx);
-    b = (yf as f64 + yf as f64 * (1.0 - yy as f64) * b as f64) as f32;
+    let a = xf + xf * (1.0 - xx) * csc_series(xx, yy);
+    let b = yf + yf * (1.0 - yy) * csc_series(yy, xx);
 
     // `a*a + b*b` is single precision; adding 1.0 makes the rest double.
-    let root = math::sqrt((a * a + b * b) as f64 + 1.0);
-    let mut l: f32 = 0.0;
-    let mut m: f32 = 0.0;
-    let mut n: f32 = 0.0;
+    let t = 1.0 / math::sqrt((a * a + b * b) as f64 + 1.0);
+    let (a, b) = (a as f64, b as f64);
+    let mut l = 0.0;
+    let mut m = 0.0;
+    let mut n = 0.0;
     if face == 0 {
-        n = (1.0 / root) as f32;
+        n = t;
         l = -b * n;
         m = a * n;
     } else if face == 1 {
-        l = (1.0 / root) as f32;
+        l = t;
         m = a * l;
         n = b * l;
     } else if face == 2 {
-        m = (1.0 / root) as f32;
+        m = t;
         l = -a * m;
         n = b * m;
     } else if face == 3 {
-        l = (-1.0 / root) as f32;
+        l = -t;
         m = a * l;
         n = -b * l;
     } else if face == 4 {
-        m = (-1.0 / root) as f32;
+        m = -t;
         l = -a * m;
         n = -b * m;
     } else if face == 5 {
-        n = (-1.0 / root) as f32;
+        n = -t;
         l = -b * n;
         m = -a * n;
     }
@@ -673,9 +658,9 @@ pub(super) fn csc_rev<T: Trig>(prm: &PrjPrm, x: f64, y: f64) -> (Status, f64, f6
     let phi = if l == 0.0 && m == 0.0 {
         0.0
     } else {
-        T::atan2d(m as f64, l as f64)
+        T::atan2d(m, l)
     };
-    let theta = T::asind(n as f64);
+    let theta = T::asind(n);
 
     (Status::Ok, phi, theta)
 }

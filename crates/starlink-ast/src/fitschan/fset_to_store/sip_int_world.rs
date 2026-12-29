@@ -1,7 +1,7 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! Port of `fitschan.c::SIPIntWorld` (~line 28495).
+//! Port of `fitschan.c::SIPIntWorld` (fitschan.c:31804).
 //!
 //! Receives a pixel→IWC `Mapping` that contains a 2-in/2-out SIP
 //! `PolyMap` somewhere inside its celestial-axis sub-chain, and:
@@ -9,18 +9,19 @@
 //! 1. Splits out the celestial-axis sub-mapping using
 //!    [`Mapping::map_split`] (mirrors `astMapSplit` of the inverted
 //!    map on the lon/lat outputs).
-//! 2. Walks the simplified series chain looking for a 2-in/2-out
-//!    `PolyMap`.
+//! 2. Walks the simplified series chain looking for a `PolyMap`.
 //! 3. Verifies the pre-PolyMap mapping is a pure shift (with optional
-//!    isotropic scaling) and the post-PolyMap mapping is purely
-//!    linear with no shift.
+//!    scaling) and the post-PolyMap mapping is purely linear with no
+//!    shift.
 //! 4. Factors any scaling into the PolyMap via [`scale_poly_inputs`]
 //!    and decomposes the result via [`analyse_poly`] into shift /
 //!    canonical SIP / matrix segments.
-//! 5. Stores the resulting CRPIX, CD matrix, and SIP A/B/AP/BP
+//! 5. Fits polynomials to a transformation of the PolyMap that has none,
+//!    being found by iteration.
+//! 6. Stores the resulting CRPIX, CD matrix, and SIP A/B/AP/BP
 //!    coefficients in the supplied [`FitsStore`]. Appends `-SIP` to
 //!    the celestial CTYPE values.
-//! 6. Returns a fresh `Mapping` equivalent to the input but with the
+//! 7. Returns a fresh `Mapping` equivalent to the input but with the
 //!    PolyMap replaced by its linear flank, so `make_int_world` can
 //!    re-extract CRPIX / CD on the celestial axes from the linear
 //!    chain.
@@ -29,16 +30,16 @@
 //! rotation in the lower flank, shift in the upper flank, no PolyMap
 //! present, etc.). In that case the FitsStore is left untouched.
 
-#![allow(dead_code)]
 #![allow(clippy::needless_range_loop)]
 
 use crate::coords::PointSet;
 use crate::error::AstResult;
 use crate::fitschan::fits_store::FitsStore;
+use crate::fitschan::sip_inverse::sip_inverse;
 use crate::mappings::helpers::analyse_poly::analyse_poly;
 use crate::mappings::helpers::scale_poly_inputs::scale_poly_inputs;
 use crate::mappings::{
-    CmpMap, Composition, DynMapping, Mapping, PermMap, PolyMap, ShiftMap, UnitMap,
+    CmpMap, Composition, DynMapping, Mapping, PermMap, PolyMap, PolyTerm, ShiftMap, UnitMap,
 };
 
 use crate::constants::BAD_VALUE;
@@ -47,8 +48,8 @@ use crate::constants::BAD_VALUE;
 ///
 /// `inaxes` are the two 0-based input indices of the *original* map
 /// that feed the celestial output pair (mirrors C's returned
-/// `inaxes[2]`). `crpix` is in pixel coords (the inverse of the
-/// stripped chain at IWC origin). `cd[0..4]` is row-major
+/// `inaxes[2]`). `crpix` is in pixel coords (the origin of the
+/// PolyMap's inputs). `cd[0..4]` is row-major
 /// `(CDlon_j1, CDlon_j2, CDlat_j1, CDlat_j2)` where `j1 = inaxes[0]`
 /// and `j2 = inaxes[1]`.
 #[derive(Debug)]
@@ -136,32 +137,26 @@ pub(crate) fn sip_int_world(
     let smap = tmap1.simplify()?;
     let chain = crate::mappings::simplify::flatten(smap.as_ref(), false, true)?;
 
-    // Step 3: locate the first 2-in/2-out PolyMap in the chain.
+    // Step 3: locate the first PolyMap in the chain, which must have two inputs
+    // and two outputs.
     //
     // C skips a ChebyMap here (fitschan.c SIPIntWorld, `astIsAPolyMap &&
     // !astIsAChebyMap`): its coefficients are Chebyshev, not monomial, so the
     // SIP analysis would misread them. The downcast to `PolyMap` excludes a
     // `ChebyMap`, which is its own type, so no test of the class is needed.
-    let mut polymap: Option<PolyMap> = None;
-    let mut imap_pm: usize = 0;
-    for (i, (m, inv, _)) in chain.iter().enumerate() {
-        if let Some(pm) = m.as_any().downcast_ref::<PolyMap>()
-            && pm.nin() == 2
-            && pm.nout() == 2
-        {
-            let mut clone = pm.clone();
-            if *inv {
-                clone.invert();
-            }
-            polymap = Some(clone);
-            imap_pm = i;
-            break;
+    let found = chain.iter().enumerate().find_map(|(i, (m, inv, _))| {
+        let mut polymap = m.as_any().downcast_ref::<PolyMap>()?.clone();
+        if *inv {
+            polymap.invert();
         }
-    }
-    let mut polymap = match polymap {
-        Some(p) => p,
-        None => return Ok(None),
+        Some((i, polymap))
+    });
+    let Some((imap_pm, mut polymap)) = found else {
+        return Ok(None);
     };
+    if polymap.nin() != 2 || polymap.nout() != 2 {
+        return Ok(None);
+    }
 
     // Step 4: assemble pre-PolyMap chain into map_lower (UnitMap if empty)
     // and post-PolyMap chain into map_upper (UnitMap if empty). Each
@@ -247,8 +242,14 @@ pub(crate) fn sip_int_world(
     }
 
     // Step 6: AnalysePoly factors leading shift / canonical SIP /
-    // trailing matrix from the PolyMap. Mirrors fitschan.c:28936.
-    if let Some(decomp) = analyse_poly(&polymap)? {
+    // trailing matrix from the PolyMap. The analysis is of the PolyMap before
+    // it was inverted, if it has been, so it cannot be used in that case.
+    let decomp = if polymap.is_inverted() {
+        None
+    } else {
+        analyse_poly(&polymap)?
+    };
+    if let Some(decomp) = decomp {
         // map_lower ∘ map1 (shift)
         let map1: DynMapping = Box::new(decomp.map1);
         map_lower = Box::new(CmpMap::new(map_lower, map1, Composition::Series)?);
@@ -289,26 +290,29 @@ pub(crate) fn sip_int_world(
     let lower_out = map_lower.transform(&PointSet::from_rows(samples), true)?;
     let iwc = polymap.transform(&lower_out, true)?;
 
-    // Bounding box of the transformed image corners. Give up if any of
-    // them could not be transformed, since map_upper cannot then be
+    // The bounding box of the transformed image, and the box that the image
+    // covers in the input space of the PolyMap. Give up if any of the
+    // positions could not be transformed, since map_upper cannot then be
     // tested over the region in which it is used.
-    let mut lbnd_u = [0.0_f64; 2];
-    let mut ubnd_u = [0.0_f64; 2];
-    for isamp in 0..9 {
-        let pt = iwc.point(isamp);
-        if pt[0] == BAD_VALUE || pt[1] == BAD_VALUE {
-            return Ok(None);
-        }
-        if isamp == 0 {
-            lbnd_u = [pt[0], pt[1]];
-            ubnd_u = [pt[0], pt[1]];
-        } else {
-            lbnd_u[0] = lbnd_u[0].min(pt[0]);
-            ubnd_u[0] = ubnd_u[0].max(pt[0]);
-            lbnd_u[1] = lbnd_u[1].min(pt[1]);
-            ubnd_u[1] = ubnd_u[1].max(pt[1]);
-        }
+    let samples = 0..9;
+    if samples
+        .clone()
+        .any(|i| iwc.axis(0)[i] == BAD_VALUE || iwc.axis(1)[i] == BAD_VALUE)
+    {
+        return Ok(None);
     }
+    let bounds = |points: &PointSet| {
+        let limits = |axis: usize| {
+            let values = &points.axis(axis)[samples.clone()];
+            values.iter().fold((values[0], values[0]), |(lo, hi), &v| {
+                (lo.min(v), hi.max(v))
+            })
+        };
+        let ((x0, x1), (y0, y1)) = (limits(0), limits(1));
+        ([x0, y0], [x1, y1])
+    };
+    let (lbnd_u, ubnd_u) = bounds(&iwc);
+    let (lbnd_in, ubnd_in) = bounds(&lower_out);
 
     // Displacement in map_upper's output space produced by a one pixel
     // step in grid coordinates at the center of the image, used to convert
@@ -385,18 +389,46 @@ pub(crate) fn sip_int_world(
         return Ok(None);
     }
 
-    // Step 9: CRPIX = pixel coords of IWC origin via the simplified
-    // chain (smap, before stripping). Mirrors fitschan.c:29291-29296.
+    // Step 9: CRPIX is the grid position of the origin of the PolyMap's input
+    // space, since the inputs of the polynomials in a SIP header are offsets
+    // from the reference pixel. The inverse of the PolyMap is not used to find
+    // the position at which IWC is zero, since the two transformations of a
+    // PolyMap may not be exact inverses of each other.
     let zero_in = PointSet::from_rows([[0.0_f64, 0.0]]);
-    let crpix_pts = smap.transform(&zero_in, false)?;
-    let crpix_arr = [crpix_pts.point(0)[0], crpix_pts.point(0)[1]];
+    let crpix_pts = map_lower.transform(&zero_in, false)?;
+    let crpix_arr = [crpix_pts.axis(0)[0], crpix_pts.axis(1)[0]];
 
-    // The inverse transformation may be undefined at the IWC origin, in
-    // which case there is no reference pixel and so the SIP conventions
-    // cannot describe the celestial axes. Mirrors
-    // fitschan.c:29298-29302.
+    // The inverse transformation may be undefined, in which case there is no
+    // reference pixel and so the SIP conventions cannot describe the celestial
+    // axes.
     if crpix_arr[0] == BAD_VALUE || crpix_arr[1] == BAD_VALUE {
         return Ok(None);
+    }
+
+    // Step 10: get polynomials for both directions, since some software needs
+    // those for the inverse. A PolyMap has no coefficients for a
+    // transformation that it finds by iteration, so fit polynomials to it over
+    // the area of the image. The inverse is left out of the header if there is
+    // no good fit, but the forward transformation cannot be.
+    let is_area = |lbnd: &[f64; 2], ubnd: &[f64; 2]| lbnd[0] < ubnd[0] && lbnd[1] < ubnd[1];
+    let mut forward = polymap.coeffs(true);
+    if forward.is_empty() {
+        let fitted = if is_area(&lbnd_u, &ubnd_u) {
+            polymap.poly_tran(true, 0.0001, 0.01, 7, &lbnd_u, &ubnd_u)?
+        } else {
+            None
+        };
+        let Some(fitted) = fitted else {
+            return Ok(None);
+        };
+        forward = fitted.coeffs(true);
+    }
+    let mut inverse = polymap.coeffs(false);
+    if inverse.is_empty()
+        && is_area(&lbnd_in, &ubnd_in)
+        && let Some(fitted) = sip_inverse(&polymap, &lbnd_in, &ubnd_in)?
+    {
+        inverse = fitted.coeffs(false);
     }
 
     // CD matrix from the upper fit.
@@ -407,9 +439,9 @@ pub(crate) fn sip_int_world(
         upper_fit.matrix[3],
     ];
 
-    // Step 10: emit SIP A/B/AP/BP from the canonical PolyMap. Mirrors
-    // fitschan.c:29004-29071.
-    emit_sip_coeffs(&polymap, &in_axes, store);
+    let lon_first = in_axes[0] < in_axes[1];
+    store_sip_coeffs(&forward, lon_first, [&mut store.sip_a, &mut store.sip_b]);
+    store_sip_coeffs(&inverse, lon_first, [&mut store.sip_ap, &mut store.sip_bp]);
 
     // Step 11: append `-SIP` to celestial CTYPE. Mirrors C:28966-28983.
     append_sip_suffix(&mut store.ctype[latax]);
@@ -470,158 +502,53 @@ fn append_sip_suffix(slot: &mut Option<String>) {
     }
 }
 
-/// Iterate the polymap's forward (and explicit-inverse, if any) terms
-/// and write SIP A/B/AP/BP coefficients into the FitsStore.
+/// Store the coefficients `terms` of one of the transformations of a PolyMap
+/// in `tables`, which are the A and B tables of the forward transformation or
+/// the AP and BP tables of the inverse. Nothing is stored if there are none.
 ///
-/// The branch on `inaxes[0] < inaxes[1]` mirrors fitschan.c:29018-29044:
-/// when the celestial axes were swapped during `astMapSplit` the
-/// per-output and per-input role of (i, jm) flips.
-fn emit_sip_coeffs(polymap: &PolyMap, inaxes: &[usize; 2], store: &mut FitsStore) {
-    // Forward terms first (drives A / B), then explicit inverse if
-    // present (drives AP / BP). When iter_inverse is on but no
-    // explicit inverse coefficients are stored, AP / BP are not
-    // emitted — matching C's `astPolyCoeffs(polymap, 0, ...)`
-    // returning ncoeff = 0 when no inverse was supplied.
-    let lon_first = inaxes[0] < inaxes[1];
-
-    // Forward — A / B.
-    emit_one_direction(
-        polymap.forward_terms(),
-        lon_first,
-        true, // forward
-        store,
-    );
-
-    // Inverse — AP / BP. Skip if no explicit inverse coeffs.
-    if let Some(inv) = polymap.inverse_terms() {
-        emit_one_direction(inv, lon_first, false, store);
-    }
-}
-
-/// One direction of the SIP coefficient emission loop. `forward`
-/// distinguishes A/B vs AP/BP. `lon_first` is `true` when the
-/// celestial axes are in their natural lon-then-lat order; `false`
-/// flips the role of the two output axes (mirroring C's
-/// `inaxes[0] < inaxes[1]` switch).
-fn emit_one_direction(
-    terms: &[crate::mappings::PolyTerm],
-    lon_first: bool,
-    forward: bool,
-    store: &mut FitsStore,
-) {
+/// `lon_first` is `false` if the celestial axes were swapped when the Mapping
+/// was split, so that the first input and output of the PolyMap are those of
+/// the second pixel axis.
+fn store_sip_coeffs(terms: &[PolyTerm], lon_first: bool, tables: [&mut Vec<Vec<f64>>; 2]) {
     if terms.is_empty() {
         return;
     }
-
-    // Per-output (i, jm) max powers.
-    let mut a_imax = 0_usize;
-    let mut a_jmmax = 0_usize;
-    let mut b_imax = 0_usize;
-    let mut b_jmmax = 0_usize;
-
-    for t in terms {
-        let (i, jm) = if lon_first {
-            (t.powers[0], t.powers[1])
-        } else {
-            (t.powers[1], t.powers[0])
-        };
-        let to_a = if lon_first {
-            t.out_axis == 1
-        } else {
-            t.out_axis == 2
-        };
-        if to_a {
-            if i > a_imax {
-                a_imax = i;
-            }
-            if jm > a_jmmax {
-                a_jmmax = jm;
-            }
-        } else {
-            if i > b_imax {
-                b_imax = i;
-            }
-            if jm > b_jmmax {
-                b_jmmax = jm;
-            }
+    let set = |table: &mut Vec<Vec<f64>>, [i, jm]: [usize; 2], value: f64| {
+        if table.len() <= i {
+            table.resize(i + 1, Vec::new());
         }
-    }
-
-    // Initialize the storage tables with BAD_VALUE for every (i, jm)
-    // ≤ (imax, jmmax), then overwrite with real values.
-    let a_size = a_imax + 1;
-    let a_jsize = a_jmmax + 1;
-    let b_size = b_imax + 1;
-    let b_jsize = b_jmmax + 1;
-
-    let (a_table, b_table) = if forward {
-        (&mut store.sip_a, &mut store.sip_b)
-    } else {
-        (&mut store.sip_ap, &mut store.sip_bp)
+        if table[i].len() <= jm {
+            table[i].resize(jm + 1, BAD_VALUE);
+        }
+        table[i][jm] = value;
     };
-    *a_table = vec![vec![BAD_VALUE; a_jsize]; a_size];
-    *b_table = vec![vec![BAD_VALUE; b_jsize]; b_size];
 
-    // Overwrite with real values, subtracting 1.0 from the linear
-    // identity terms (per fitschan.c:29069: SIP is an additive
-    // correction, so the explicit `1*x_i` linear term gets dropped).
-    for t in terms {
-        let to_a = if lon_first {
-            t.out_axis == 1
-        } else {
-            t.out_axis == 2
-        };
-        let (i, jm) = if lon_first {
-            (t.powers[0], t.powers[1])
-        } else {
-            (t.powers[1], t.powers[0])
-        };
-
-        let mut val = t.coeff;
-        // Subtract the +1 identity terms.
-        if (t.out_axis == 1 && i == 1 && jm == 0) || (t.out_axis == 2 && i == 0 && jm == 1) {
-            val -= 1.0;
-        }
-        if val == 0.0 || val == BAD_VALUE {
-            continue;
-        }
-
-        if to_a {
-            a_table[i][jm] = val;
-        } else {
-            b_table[i][jm] = val;
-        }
-    }
-
-    // Compute the FITS ORDER for each populated table — the maximum
-    // i+jm across non-zero / non-BAD entries.
-    let a_order = compute_fits_order(a_table);
-    let b_order = compute_fits_order(b_table);
-
-    if forward {
-        store.sip_a_order = a_order;
-        store.sip_b_order = b_order;
-    } else {
-        store.sip_ap_order = a_order;
-        store.sip_bp_order = b_order;
-    }
-}
-
-/// FITS ORDER = max(i + j) over non-zero, non-BAD entries.
-fn compute_fits_order(table: &[Vec<f64>]) -> Option<usize> {
-    let mut order = None::<usize>;
-    let mut any = false;
-    for (i, row) in table.iter().enumerate() {
-        for (j, &v) in row.iter().enumerate() {
-            if v == BAD_VALUE || v == 0.0 {
-                continue;
+    // The SIP distortion is an additive correction, rather than a direct
+    // transformation, so the coefficient of the linear term for the axis that
+    // is being corrected is 1.0 less than the PolyMap coefficient. It is -1.0
+    // if the PolyMap has no such term.
+    let linear = [[1, 0], [0, 1]];
+    for (table, linear) in tables.into_iter().zip(linear) {
+        table.clear();
+        set(table, linear, -1.0);
+        let first = linear == [1, 0];
+        for term in terms
+            .iter()
+            .filter(|t| (t.out_axis == 1) == (first == lon_first))
+        {
+            let powers = if lon_first {
+                [term.powers[0], term.powers[1]]
+            } else {
+                [term.powers[1], term.powers[0]]
+            };
+            let mut value = term.coeff;
+            if value != BAD_VALUE && powers == linear {
+                value -= 1.0;
             }
-            any = true;
-            let s = i + j;
-            order = Some(order.map_or(s, |o| o.max(s)));
+            // Powers that are not used are not included in the header.
+            set(table, powers, if value != 0.0 { value } else { BAD_VALUE });
         }
     }
-    if any { order } else { Some(0) }
 }
 
 /// Build the output-side PermMap for the stripped Mapping. Mirrors
@@ -684,7 +611,8 @@ fn build_perm_inputs(nin: usize, inaxes: &[usize; 2], inax2: &[usize]) -> AstRes
 #[allow(clippy::excessive_precision)]
 mod tests {
     use super::*;
-    use crate::mappings::{MatrixMap, PolyTerm, ShiftMap};
+    use crate::fitschan::fits_store::sip_order;
+    use crate::mappings::{MatrixMap, ShiftMap};
     use ndarray::Array2;
 
     /// Captured fixtures from
@@ -937,10 +865,10 @@ mod tests {
         }
 
         // SIP coefficients.
-        assert_eq!(store.sip_a_order, oracle::sip_2d::SIP_A_ORDER);
-        assert_eq!(store.sip_b_order, oracle::sip_2d::SIP_B_ORDER);
-        assert_eq!(store.sip_ap_order, oracle::sip_2d::SIP_AP_ORDER);
-        assert_eq!(store.sip_bp_order, oracle::sip_2d::SIP_BP_ORDER);
+        assert_eq!(sip_order(&store.sip_a), oracle::sip_2d::SIP_A_ORDER);
+        assert_eq!(sip_order(&store.sip_b), oracle::sip_2d::SIP_B_ORDER);
+        assert_eq!(sip_order(&store.sip_ap), oracle::sip_2d::SIP_AP_ORDER);
+        assert_eq!(sip_order(&store.sip_bp), oracle::sip_2d::SIP_BP_ORDER);
         check_sip_table(&store.sip_a, oracle::sip_2d::SIP_A, "SIP_A");
         check_sip_table(&store.sip_b, oracle::sip_2d::SIP_B, "SIP_B");
         check_sip_table(&store.sip_ap, oracle::sip_2d::SIP_AP, "SIP_AP");

@@ -2,6 +2,16 @@
 
 ## Revision history
 
+- **2026-12-29 (rev 50)**: an integer attribute of C whose values stand for
+  choices is an enum with C's integers as its discriminants: `SipReplace`,
+  `PolyTan`, `Full`, `ReportLevel` and Plot's `Clip`.
+  `From<i32>` (`TryFrom<i32>` for `Clip`, which C refuses outside 0 to 3)
+  makes one from C's integer, so attribute strings, dumps and the shim keep
+  the integers.
+  ForceTab, a flag that was an `i32`, is a `bool`.
+  C keeps any integer PolyTan, ReportLevel, ForceTab, SipOK or IgnoreBadAlt is
+  given, and shows it in a get and a dump, so those are stored as the integer
+  and the typed getter gives the choice it stands for.
 - **2026-12-23 (rev 49)**: "Handle registry in the owned-value world" said
   that `Arc<RefCell<T>>` is `Send`; it is not, so the registry sketched there
   cannot be shared by threads as written.

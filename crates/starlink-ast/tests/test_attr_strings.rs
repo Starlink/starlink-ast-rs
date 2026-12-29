@@ -22,7 +22,9 @@ use cases::{CASES, Case, Op, Out};
 use starlink_ast::attributes::Attributes;
 use starlink_ast::error::{AstResult, ErrorCode};
 use starlink_ast::frames::Frame;
-use starlink_ast::{AnyObject, FitsChan, from_native_string};
+use starlink_ast::{
+    AnyObject, Channel, FitsChan, Full, PolyTan, ReportLevel, SipReplace, from_native_string,
+};
 
 /// Operations whose C outcome the Rust library cannot give, by case and
 /// operation, each with its reason.
@@ -267,6 +269,108 @@ fn plot_names_match_the_c_library() {
 #[test]
 fn fitschan_names_match_the_c_library() {
     replay(FITSCHAN);
+}
+
+/// The integers of a settings string are the enums of the typed attributes,
+/// also those that name no value of their own, as `PolyTan=5` does.
+#[test]
+fn integer_settings_are_the_typed_values() {
+    use {Full as F, PolyTan as P, ReportLevel as R, SipReplace as S};
+    let cases = [
+        (-7, S::Iterate, P::Auto, F::Minimal, R::None),
+        (-1, S::Iterate, P::Auto, F::Minimal, R::None),
+        (0, S::No, P::No, F::Standard, R::None),
+        (1, S::PolyFit, P::Yes, F::Maximum, R::Changes),
+        (2, S::PolyFit, P::Yes, F::Maximum, R::Defaults),
+        (3, S::PolyFit, P::Yes, F::Maximum, R::All),
+        (5, S::PolyFit, P::Yes, F::Maximum, R::All),
+    ];
+    for (n, sip_replace, poly_tan, full, report_level) in cases {
+        let mut fc = FitsChan::new().unwrap();
+        fc.set_attributes(&format!(
+            "SipReplace={n},PolyTan={n},Full={n},ReportLevel={n},ForceTab={n},SipOK={n},\
+             IgnoreBadAlt={n}"
+        ))
+        .unwrap();
+        assert_eq!(fc.sip_replace(), sip_replace, "SipReplace={n}");
+        assert_eq!(fc.poly_tan(), poly_tan, "PolyTan={n}");
+        assert_eq!(fc.force_tab(), n != 0, "ForceTab={n}");
+        assert_eq!(fc.sip_ok(), n != 0, "SipOK={n}");
+        assert_eq!(fc.ignore_bad_alt(), n != 0, "IgnoreBadAlt={n}");
+        assert_eq!(fc.config().full(), full, "Full={n}");
+        assert_eq!(fc.config().report_level(), report_level, "ReportLevel={n}");
+    }
+}
+
+/// A typed value has the integer C gives it, by name and in a dump.
+#[test]
+fn typed_values_are_the_integers_of_c() {
+    let mut fc = FitsChan::new().unwrap();
+    for (sip_replace, text) in [
+        (SipReplace::Iterate, "-1"),
+        (SipReplace::No, "0"),
+        (SipReplace::PolyFit, "1"),
+    ] {
+        fc.set_sip_replace(sip_replace);
+        assert_eq!(fc.get_attribute("SipReplace").unwrap(), text);
+    }
+    for (poly_tan, text) in [
+        (PolyTan::Auto, "-1"),
+        (PolyTan::No, "0"),
+        (PolyTan::Yes, "1"),
+    ] {
+        fc.set_poly_tan(poly_tan);
+        assert_eq!(fc.get_attribute("PolyTan").unwrap(), text);
+    }
+    for (flag, text) in [(false, "0"), (true, "1")] {
+        fc.set_force_tab(flag);
+        fc.set_sip_ok(flag);
+        fc.set_ignore_bad_alt(flag);
+        for name in ["ForceTab", "SipOK", "IgnoreBadAlt"] {
+            assert_eq!(fc.get_attribute(name).unwrap(), text, "{name}");
+        }
+    }
+    for (full, text) in [
+        (Full::Minimal, "-1"),
+        (Full::Standard, "0"),
+        (Full::Maximum, "1"),
+    ] {
+        fc.config_mut().set_full(full);
+        assert_eq!(fc.get_attribute("Full").unwrap(), text);
+    }
+    for (level, text) in [
+        (ReportLevel::None, "0"),
+        (ReportLevel::Changes, "1"),
+        (ReportLevel::Defaults, "2"),
+        (ReportLevel::All, "3"),
+    ] {
+        fc.config_mut().set_report_level(level);
+        assert_eq!(fc.get_attribute("ReportLevel").unwrap(), text);
+    }
+}
+
+/// A dump keeps the integer an attribute was given where C's does.
+#[test]
+fn a_dump_keeps_the_integer_of_a_setting() {
+    let mut fc = FitsChan::new().unwrap();
+    fc.set_attributes("PolyTan=5,ForceTab=4,ReportLevel=7,SipOK=6,IgnoreBadAlt=3")
+        .unwrap();
+    let text = AnyObject::FitsChan(Box::new(fc))
+        .to_native_string()
+        .unwrap();
+    let AnyObject::FitsChan(mut back) = from_native_string(&text).unwrap() else {
+        panic!("expected a FitsChan");
+    };
+    assert_eq!(back.get_attribute("PolyTan").unwrap(), "5");
+    assert_eq!(back.poly_tan(), PolyTan::Yes);
+    assert_eq!(back.get_attribute("ForceTab").unwrap(), "4");
+    assert!(back.force_tab());
+    assert_eq!(back.get_attribute("SipOK").unwrap(), "6");
+    assert!(back.sip_ok());
+    assert_eq!(back.get_attribute("IgnoreBadAlt").unwrap(), "3");
+    assert!(back.ignore_bad_alt());
+    assert_eq!(back.get_attribute("ReportLevel").unwrap(), "7");
+    assert_eq!(back.config().report_level(), ReportLevel::All);
 }
 
 /// C's attribute functions call each other without end for a Top, Bottom

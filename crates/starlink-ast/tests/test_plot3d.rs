@@ -1076,7 +1076,7 @@ macro_rules! scalar_readers {
                 "TickAll" => b2f(p.tick_all()),
                 "ForceExterior" => b2f(p.force_exterior()),
                 "Border" => b2f(p.border()),
-                "Clip" => f64::from(p.clip()),
+                "Clip" => f64::from(p.clip() as i32),
                 "ClipOp" => b2f(p.clip_op()),
                 "Escape" => b2f(p.escape()),
                 "Grid" => b2f(p.grid()),
@@ -1122,7 +1122,7 @@ fn p3d_scalar_set(p: &mut Plot3D, setting: &str) -> AstResult<()> {
         "TickAll" => p.set_tick_all(num() != 0.0),
         "ForceExterior" => p.set_force_exterior(num() != 0.0),
         "Border" => p.set_border(num() != 0.0),
-        "Clip" => p.set_clip(num() as i32),
+        "Clip" => p.set_clip((num() as i32).try_into()?),
         "ClipOp" => p.set_clip_op(num() != 0.0),
         "Escape" => p.set_escape(num() != 0.0),
         "Grid" => p.set_grid(num() != 0.0),
@@ -2008,7 +2008,7 @@ fn channel_dump(p: &Plot3D, full: i32) -> String {
     use starlink_ast::{Channel, NativeChannel};
     let mut ch = NativeChannel::with_string_sink();
     ch.config_mut().set_comment(true);
-    ch.config_mut().set_full(full);
+    ch.config_mut().set_full(full.into());
     ch.write(&starlink_ast::AnyObject::Plot3D(Box::new(p.clone())))
         .unwrap();
     ch.into_string()

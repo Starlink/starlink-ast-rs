@@ -521,19 +521,12 @@ pub(crate) fn make_fits_frameset(fs: &FrameSet, encoding: Encoding) -> AstResult
 
     // Set RefRA and RefDec on the SpecFrame through the FrameSet, which keeps
     // its integrity. C formats the values with 20 digits and reads them back,
-    // so they arrive with full precision and are set directly here.
-    //
-    // Normalize to AST's canonical ranges: RA in `[0, 2π)` (via `eraAnp`),
-    // Dec in `(-π, π]` (via `eraAnpm`). Without this, the SlaMap output's
-    // `(-π, π]` RA representation gives a different f64 from C's `[0, 2π)`
-    // one, perturbing the downstream VELOSYS for sources near RA≈0/2π.
-    use crate::frames::skyaxis::{normalise_dec, normalise_ra};
-    let (reflon_quant, reflat_quant) = (normalise_ra(reflon), normalise_dec(reflat));
-
+    // so they arrive with full precision and are set directly here. They are
+    // not normalized: a longitude west of zero stays negative.
     owned.with_integrity(|cur| {
         if let Some(spec) = spec_mut(cur) {
-            spec.set_ref_ra(reflon_quant);
-            spec.set_ref_dec(reflat_quant);
+            spec.set_ref_ra(reflon);
+            spec.set_ref_dec(reflat);
         }
         Ok(())
     })?;

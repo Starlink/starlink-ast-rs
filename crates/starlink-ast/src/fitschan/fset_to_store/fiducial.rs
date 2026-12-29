@@ -14,53 +14,129 @@
 // reachable from non-test code.
 #![allow(dead_code)]
 
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_PI_2, PI};
 
 use crate::coords::PointSet;
 use crate::error::AstResult;
+use crate::fitschan::fits_store::equal_ang;
 use crate::mappings::{Mapping, WcsMap};
 use crate::wcslib::WcsProjection;
 
 const DD2R: f64 = PI / 180.0;
 
-/// Return the native spherical coordinates `(phi, theta)` at the
-/// projection's fiducial point.
+/// A tolerance for equality between angular values in radians.
+// C: TOL2 (fitschan.c).
+pub(crate) const TOL2: f64 = 1.0e-10;
+
+/// A pole of the native spherical coordinates of a projection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NativePole {
+    North,
+    South,
+}
+
+/// The native pole that a fiducial point of native latitude `theta0` (radians)
+/// is at, if any.
 ///
-/// For non-TPN projections the values of PV-parameters 1 and 2 on
-/// the longitude axis are used (defaulting to the projection's
-/// reference-point native coords when PV-parameter 0 is zero — the
-/// C `astGetPV(map, axlon, 0) != 0.0` test). For TPN the PV array
-/// holds polynomial coefficients, so we always use the native
-/// reference-point.
-///
-/// Returns radians.
-///
-/// Mirrors `fitschan.c::GetFiducialNSC`.
-pub(crate) fn get_fiducial_nsc(wcsmap: &WcsMap) -> (f64, f64) {
-    // get_pv() takes the 1-based axis convention used by WcsMap's
-    // PV-attribute API.
-    let axlon_pv = wcsmap.lonax();
-    if wcsmap.projection() != WcsProjection::Tpn {
-        // PV(axlon, 0) == 0 means "use the projection-reference-point
-        // native lon/lat"; PV(axlon, 0) != 0 means "use PV(axlon, 1/2)
-        // (in degrees, convert to radians)". Mirrors C:12706-12714.
-        //
-        // FITS-WCS paper II gives defaults for the longitude-axis PV
-        // parameters when not explicitly set: PV1_1 defaults to
-        // `nat_lon` (degrees), PV1_2 defaults to `nat_lat` (degrees).
-        // C's `astGetPV` (wcsmap.c:2125-2144) applies those defaults
-        // before returning. Our raw `get_pv` returns `None` for
-        // unset slots, so we mirror the C default here.
-        let pv0 = wcsmap.stored_pv(axlon_pv, 0).unwrap_or(0.0);
-        if pv0 != 0.0 {
-            let nat_lon_deg = wcsmap.nat_lon().to_degrees();
-            let nat_lat_deg = wcsmap.nat_lat().to_degrees();
-            let phi_deg = wcsmap.stored_pv(axlon_pv, 1).unwrap_or(nat_lon_deg);
-            let theta_deg = wcsmap.stored_pv(axlon_pv, 2).unwrap_or(nat_lat_deg);
-            return (DD2R * phi_deg, DD2R * theta_deg);
-        }
+/// The equations that give the position of the native pole on the sky are
+/// indeterminate if the fiducial point is at a native pole, so this case needs
+/// its own code, which is only correct at the pole itself. The tolerance only
+/// allows for rounding errors, and corresponds to 2.0E-5 arc-seconds. The
+/// cosine is tested because the sine of an angle changes too slowly near a
+/// pole.
+// C: FiducialAtNativePole (fitschan.c).
+pub(crate) fn fiducial_at_native_pole(theta0: f64) -> Option<NativePole> {
+    if crate::math::cos(theta0).abs() > TOL2 {
+        None
+    } else if crate::math::sin(theta0) > 0.0 {
+        Some(NativePole::North)
+    } else {
+        Some(NativePole::South)
     }
-    (wcsmap.nat_lon(), wcsmap.nat_lat())
+}
+
+/// Whether the fiducial point, of native latitude `theta0` and celestial
+/// latitude `delta0` (radians), is the native south pole and is at a celestial
+/// pole.
+///
+/// If the fiducial point is the native south pole, the native north pole is at
+/// the opposite point on the sky, and so its celestial longitude differs from
+/// that of the fiducial point by 180 degrees. But if both are also at celestial
+/// poles their longitudes are arbitrary, and note 1 in section 2.4 of FITS-WCS
+/// paper II gives the native north pole the longitude of the fiducial point.
+// C: FiducialAtPole (fitschan.c).
+pub(crate) fn fiducial_at_pole(theta0: f64, delta0: f64) -> bool {
+    fiducial_at_native_pole(theta0) == Some(NativePole::South)
+        && crate::math::cos(delta0).abs() <= TOL2
+}
+
+/// Whether projection parameters 1 and 2 of the longitude axis do not describe
+/// the fiducial point.
+///
+/// - A TPN projection uses them to hold polynomial coefficients.
+///
+/// - If the reference point of the projection is the native north pole, a
+///   latitude of zero is 90 degrees from it, where some projections, such as
+///   TAN, are not defined. If parameter 0 is also zero, the pixel given by
+///   CRPIX, and so usually the whole image, would be 90 degrees from the
+///   position given by CRVAL. No useful header describes this, but headers in
+///   which all projection parameters were given the value zero exist, as do
+///   ones in which the parameters of a TAN projection are the coefficients of a
+///   polynomial, for which 1 and 0 represent no distortion. If parameter 0 is
+///   not zero the fiducial point is at the pixel given by CRPIX, and the
+///   latitude is used.
+// C: IgnoreFiducial (fitschan.c).
+fn ignore_fiducial(wcsmap: &WcsMap) -> bool {
+    if wcsmap.projection() == WcsProjection::Tpn {
+        return true;
+    }
+    let axlon = wcsmap.lonax();
+    equal_ang(wcsmap.nat_lat(), FRAC_PI_2)
+        && wcsmap.stored_pv(axlon, 0).unwrap_or(0.0) == 0.0
+        && wcsmap.stored_pv(axlon, 2) == Some(0.0)
+}
+
+/// Clear projection parameters 1 and 2 of the longitude axis of `wcsmap` if
+/// they are to be ignored because they would put CRVAL 90 degrees from the
+/// reference pixel (see [`ignore_fiducial`]). Returns whether they were
+/// cleared.
+// C: CheckFiducial (fitschan.c).
+pub(crate) fn check_fiducial(wcsmap: &mut WcsMap) -> AstResult<bool> {
+    if wcsmap.projection() == WcsProjection::Tpn || !ignore_fiducial(wcsmap) {
+        return Ok(false);
+    }
+    let axlon = wcsmap.lonax();
+    wcsmap.clear_pv(axlon, 1)?;
+    wcsmap.clear_pv(axlon, 2)?;
+    Ok(true)
+}
+
+/// Return the native spherical coordinates `(phi, theta)` at the
+/// projection's fiducial point, in radians.
+///
+/// These are the values of projection parameters 1 and 2 of the longitude
+/// axis, which default to the coordinates of the projection's reference point.
+/// The reference point is also used if the parameters do not describe the
+/// fiducial point (see [`ignore_fiducial`]).
+///
+/// Parameter 0 does not affect the native spherical coordinates of the
+/// fiducial point. It says if the fiducial point, rather than the projection
+/// reference point, is at the pixel given by CRPIX.
+// C: GetFiducialNSC (fitschan.c).
+pub(crate) fn get_fiducial_nsc(wcsmap: &WcsMap) -> (f64, f64) {
+    let (nat_lon, nat_lat) = (wcsmap.nat_lon(), wcsmap.nat_lat());
+    if ignore_fiducial(wcsmap) {
+        return (nat_lon, nat_lat);
+    }
+    // The defaults go through degrees, as C's `astGetPV` gives them.
+    let axlon = wcsmap.lonax();
+    let phi = wcsmap
+        .stored_pv(axlon, 1)
+        .unwrap_or_else(|| nat_lon.to_degrees());
+    let theta = wcsmap
+        .stored_pv(axlon, 2)
+        .unwrap_or_else(|| nat_lat.to_degrees());
+    (DD2R * phi, DD2R * theta)
 }
 
 /// Return the projection plane coordinates `(x0, y0)` of the projection's

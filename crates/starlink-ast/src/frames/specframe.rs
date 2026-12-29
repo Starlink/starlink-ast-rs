@@ -1107,18 +1107,8 @@ impl SpecFrame {
         } else {
             (yout, xout)
         };
-        // RefRA must lie in [0, 2π); RefDec must lie in (-π, π]. AST
-        // (and SLALIB / palGaleq, via eraAnp / eraAnpm) normalizes to
-        // those ranges; our SlaMap goes through Cartesian and ends up
-        // in (-π, π] for the longitude. Re-apply the standard ranges
-        // so RefRA matches C's f64 representation bit-for-bit —
-        // without this, a galactic source with RA ~ 332° comes out as
-        // -28° in f64, and the f32 cast inside SpecMap's LSRK fcorr
-        // (see c-library-quirks.md "SpecMap velocity routines cast
-        // RefRA/RefDec to float") produces a slightly different
-        // velocity, drifting DELTAV by ~30 mm/s.
-        self.set_ref_ra(crate::frames::skyaxis::normalise_ra(refra));
-        self.set_ref_dec(crate::frames::skyaxis::normalise_dec(refdec));
+        self.set_ref_ra(refra);
+        self.set_ref_dec(refdec);
         Ok(())
     }
 
@@ -3380,6 +3370,16 @@ mod tests {
             (f_hz - 999_996_664.359_048).abs() < 1.0e-3,
             "VRAD 1000 m/s -> FREQ should be 999996664.359048 Hz, got {f_hz}"
         );
+    }
+
+    #[test]
+    fn set_ref_pos_stores_the_values_the_conversion_gives() {
+        // astSetRefPos stores the transformed position as it is, so an
+        // unchanged one keeps the turn it was given in.
+        let sky = crate::frames::SkyFrame::new(crate::frames::SkySystem::Fk5);
+        let mut spec = SpecFrame::new(SpecSystem::Freq);
+        spec.set_ref_pos(Some(&sky), -1.6, 7.0).unwrap();
+        assert_eq!((spec.ref_ra(), spec.ref_dec()), (-1.6, 7.0));
     }
 
     #[test]

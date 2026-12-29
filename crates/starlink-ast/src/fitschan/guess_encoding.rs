@@ -61,7 +61,7 @@ fn looks_like_class(cards: &CardList) -> bool {
 }
 
 /// C's `HasAIPSSpecAxis`: whether any of the single-digit CTYPE keywords
-/// holds an AIPS spectral axis type.
+/// holds an AIPS spectral axis type that includes the standard of rest.
 fn has_aips_spec_axis(cards: &CardList) -> bool {
     let (n, lo, hi) = cards.key_fields("CTYPE%1d", 1);
     if n == 0 {
@@ -75,44 +75,79 @@ fn has_aips_spec_axis(cards: &CardList) -> bool {
                     .ok()
                     .flatten()
             })
-            .is_some_and(|got| matches!(got, Got::Str(ctype) if is_aips_spectral(&ctype).is_some()))
+            .is_some_and(|got| {
+                matches!(got, Got::Str(ctype)
+                    if is_aips_spectral(&ctype, None).is_some_and(|aips| aips.specsys.is_some()))
+            })
     })
 }
 
-/// C's `IsAIPSSpectral`: for a CTYPE of 8 characters (ignoring trailing
-/// spaces) of the form `AAAA-BBB` used by AIPS for a spectral axis, the
-/// FITS-WCS CTYPE and SPECSYS it stands for.
-pub(crate) fn is_aips_spectral(ctype: &str) -> Option<(&'static str, &'static str)> {
-    if ctype.trim_end_matches(' ').len() != 8 {
-        return None;
+/// What an AIPS spectral CTYPE stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AipsSpectral {
+    /// The FITS-WCS CTYPE.
+    pub ctype: &'static str,
+    /// The FITS-WCS SPECSYS, or `None` if the standard of rest is not known.
+    pub specsys: Option<&'static str>,
+}
+
+/// The FITS-WCS equivalent of `ctype` if it is one that AIPS uses for a
+/// spectral axis: `FREQ`, `VELO` or `FELO`, either alone or followed by a
+/// standard of rest such as `-LSR`.
+///
+/// `velref` is the value of the VELREF keyword, or `None` if there is none or
+/// it does not apply to the axis. Its standard of rest takes precedence over
+/// that in the CTYPE, and it gives the definition of velocity used by a `VELO`
+/// axis. A value that has no meaning is ignored.
+///
+/// `FREQ` and `VELO` are also FITS-WCS CTYPE values, `VELO` being a
+/// relativistic velocity, so they are only taken to be AIPS values if the
+/// standard of rest is given in one of the AIPS ways. `FELO` is used only by
+/// AIPS. A `VELO` axis is taken to be a radio velocity if there is no VELREF.
+// C: IsAIPSSpectral (fitschan.c). WCSLIB takes `VELO` without VELREF to be an
+// optical velocity.
+pub(crate) fn is_aips_spectral(ctype: &str, velref: Option<i32>) -> Option<AipsSpectral> {
+    const FRAMES: [&str; 7] = [
+        "LSRK", "BARYCENT", "TOPOCENT", "LSRD", "GEOCENTR", "SOURCE", "GALACTOC",
+    ];
+    let (name, rest) = match ctype.trim_end_matches(' ').len() {
+        4 => (ctype.get(..4)?, None),
+        8 => (ctype.get(..4)?, Some(ctype.get(4..8)?)),
+        _ => return None,
+    };
+
+    // The standard of rest at the end of the string. "HEL" is used for the
+    // barycenter.
+    let mut specsys = match rest {
+        None => None,
+        Some("-LSR" | "LSRK") => Some("LSRK"),
+        Some("-LSD") => Some("LSRD"),
+        Some("-HEL") => Some("BARYCENT"),
+        Some("-EAR" | "-GEO") => Some("GEOCENTR"),
+        Some("-OBS" | "-TOP") => Some("TOPOCENT"),
+        Some(_) => return None,
+    };
+
+    // The definition of velocity is only used by a "VELO" axis.
+    let velref = velref.filter(|&v| v >= 0).filter(|&v| {
+        usize::try_from(v % 256).is_ok_and(|i| i <= FRAMES.len()) && !(name == "VELO" && v >= 512)
+    });
+    if let Some(i) = velref.and_then(|v| usize::try_from(v % 256).ok())
+        && i > 0
+    {
+        specsys = Some(FRAMES[i - 1]);
     }
-    let b = ctype.as_bytes();
-    let wctype = if b.starts_with(b"FREQ") {
-        "FREQ    "
-    } else if b.starts_with(b"VELO") {
-        "VRAD    "
-    } else if b.starts_with(b"FELO") {
-        "VOPT-F2W"
-    } else if b.starts_with(b"WAVELENG") {
-        "WAVE    "
-    } else {
-        return None;
+
+    let ctype = match name {
+        "FREQ" if specsys.is_some() => "FREQ    ",
+        "VELO" if specsys.is_some() => match velref {
+            Some(v) if v < 256 => "VOPT    ",
+            _ => "VRAD    ",
+        },
+        "FELO" => "VOPT-F2W",
+        _ => return None,
     };
-    let rest = &b[4..];
-    let wspecsys = if rest.starts_with(b"-LSR") || rest.starts_with(b"LSRK") {
-        "LSRK"
-    } else if rest.starts_with(b"-LSD") {
-        "LSRD"
-    } else if rest.starts_with(b"-HEL") {
-        "BARYCENT"
-    } else if rest.starts_with(b"-EAR") || rest.starts_with(b"-GEO") {
-        "GEOCENTR"
-    } else if rest.starts_with(b"-OBS") || rest.starts_with(b"-TOP") {
-        "TOPOCENT"
-    } else {
-        return None;
-    };
-    Some((wctype, wspecsys))
+    Some(AipsSpectral { ctype, specsys })
 }
 
 #[cfg(test)]
@@ -252,19 +287,49 @@ COMMENT  AST --------------------------------- AST";
 
     #[test]
     fn is_aips_spectral_valid() {
-        assert!(is_aips_spectral("VELO-LSR").is_some());
-        assert!(is_aips_spectral("FREQ-OBS").is_some());
-        assert!(is_aips_spectral("FELO-HEL").is_some());
-        assert!(is_aips_spectral("VELO-TOP").is_some());
-        assert!(is_aips_spectral("FREQ-GEO").is_some());
-        assert!(is_aips_spectral("FELO-EAR").is_some());
-        assert!(is_aips_spectral("VELO-LSD").is_some());
+        assert!(is_aips_spectral("VELO-LSR", None).is_some());
+        assert!(is_aips_spectral("FREQ-OBS", None).is_some());
+        assert!(is_aips_spectral("FELO-HEL", None).is_some());
+        assert!(is_aips_spectral("VELO-TOP", None).is_some());
+        assert!(is_aips_spectral("FREQ-GEO", None).is_some());
+        assert!(is_aips_spectral("FELO-EAR", None).is_some());
+        assert!(is_aips_spectral("VELO-LSD", None).is_some());
 
-        assert!(is_aips_spectral("VELO-XYZ").is_none());
-        assert!(is_aips_spectral("RA---TAN").is_none());
-        assert!(is_aips_spectral("VELO").is_none());
-        assert!(is_aips_spectral("VELOCITY").is_none());
-        assert!(is_aips_spectral("FREQ+LSR").is_none());
+        assert!(is_aips_spectral("VELO-XYZ", None).is_none());
+        assert!(is_aips_spectral("RA---TAN", None).is_none());
+        assert!(is_aips_spectral("VELO", None).is_none());
+        assert!(is_aips_spectral("VELOCITY", None).is_none());
+        assert!(is_aips_spectral("FREQ+LSR", None).is_none());
+        assert!(is_aips_spectral("FREQ", None).is_none());
+        assert!(is_aips_spectral("WAVELENG", None).is_none());
+    }
+
+    #[test]
+    fn velref_gives_the_standard_of_rest_and_the_definition_of_velocity() {
+        let spectral = |ctype: &str, velref: i32| {
+            is_aips_spectral(ctype, Some(velref)).map(|a| (a.ctype.trim_end(), a.specsys))
+        };
+        for (ctype, velref, expected) in [
+            ("VELO-LSR", 257, Some(("VRAD", Some("LSRK")))),
+            ("VELO-LSR", 1, Some(("VOPT", Some("LSRK")))),
+            ("VELO-LSR", 0, Some(("VOPT", Some("LSRK")))),
+            ("VELO-LSR", 256, Some(("VRAD", Some("LSRK")))),
+            ("VELO-LSR", 258, Some(("VRAD", Some("BARYCENT")))),
+            ("VELO", 257, Some(("VRAD", Some("LSRK")))),
+            ("VELO", 3, Some(("VOPT", Some("TOPOCENT")))),
+            ("VELO", 256, None),
+            ("FREQ", 7, Some(("FREQ", Some("GALACTOC")))),
+            ("FREQ", 256, None),
+            ("FELO", 256, Some(("VOPT-F2W", None))),
+            ("FELO", 262, Some(("VOPT-F2W", Some("SOURCE")))),
+            // Values that have no meaning.
+            ("VELO-HEL", 8, Some(("VRAD", Some("BARYCENT")))),
+            ("VELO-HEL", 513, Some(("VRAD", Some("BARYCENT")))),
+            ("FREQ-HEL", 513, Some(("FREQ", Some("LSRK")))),
+            ("VELO-HEL", -5, Some(("VRAD", Some("BARYCENT")))),
+        ] {
+            assert_eq!(spectral(ctype, velref), expected, "{ctype} {velref}");
+        }
     }
 
     #[test]

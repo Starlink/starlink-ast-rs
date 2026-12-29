@@ -18,6 +18,7 @@
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{Points, PointsMut};
+use starlink_ast::from_native_string;
 use starlink_ast::mappings::{Mapping, PolyTerm};
 
 /// C's deterministic sequence of values, a linear congruential generator.
@@ -75,17 +76,12 @@ pub fn tran(map: &dyn Mapping, axes: &[Vec<f64>], forward: bool, chunk: usize) -
 /// NaN output returned as `BAD_VALUE`. An output of `BAD_VALUE` itself, which
 /// that function must not write, is returned as NaN.
 fn tran_nan(map: &dyn Mapping, axes: &[Vec<f64>], forward: bool, chunk: usize) -> Vec<Vec<f64>> {
-    let swap = |v: f64| match v {
-        BAD_VALUE => f64::NAN,
-        v if v.is_nan() => BAD_VALUE,
-        v => v,
-    };
-    let swapped = |axes: &[Vec<f64>]| -> Vec<Vec<f64>> {
+    let each = |axes: &[Vec<f64>], convert: fn(f64) -> f64| -> Vec<Vec<f64>> {
         axes.iter()
-            .map(|a| a.iter().copied().map(swap).collect())
+            .map(|a| a.iter().copied().map(convert).collect())
             .collect()
     };
-    let axes = swapped(axes);
+    let axes = each(axes, |v| if v == BAD_VALUE { f64::NAN } else { v });
     let npoint = axes[0].len();
     let nout = if forward { map.nout() } else { map.nin() };
     let mut out = vec![vec![0.0; npoint]; nout];
@@ -95,7 +91,11 @@ fn tran_nan(map: &dyn Mapping, axes: &[Vec<f64>], forward: bool, chunk: usize) -
         let output = PointsMut::new(out.iter_mut().map(|a| &mut a[start..end])).unwrap();
         map.transform_into_nan(input, forward, output).unwrap();
     }
-    swapped(&out)
+    each(&out, |v| match v {
+        BAD_VALUE => f64::NAN,
+        v if v.is_nan() => BAD_VALUE,
+        v => v,
+    })
 }
 
 /// Transform points in one call and in calls of `chunk` points, through
@@ -136,4 +136,26 @@ pub fn check_agree(
         }
     }
     one
+}
+
+/// Require the iterative inverse of `map` to give the same bits after `map`
+/// has been used, copied, written and read back, and inverted twice.
+/// `text` is `map` as Native text.
+pub fn check_inverse_after_use(map: &(impl Mapping + Clone), text: &str, axes: &[Vec<f64>]) {
+    let npoint = axes[0].len();
+    let first = tran(map, axes, false, npoint);
+    let mut inverted = map.clone();
+    inverted.invert();
+    assert!(tran(&inverted, axes, true, npoint) == first, "inverted");
+    inverted.invert();
+    let read = from_native_string(text).unwrap();
+    let others: [(&str, &dyn Mapping); 4] = [
+        ("again", map),
+        ("copy", &map.clone()),
+        ("read back", read.as_mapping().unwrap()),
+        ("inverted twice", &inverted),
+    ];
+    for (what, other) in others {
+        assert!(tran(other, axes, false, npoint) == first, "{what}");
+    }
 }

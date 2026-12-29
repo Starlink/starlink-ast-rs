@@ -558,3 +558,63 @@ fn equality_compares_compiled_operations() {
     inverted.invert();
     assert!(!eq(&mm("y=x+1", "x=y-1"), &inverted));
 }
+
+/// Expressions at a finite value (2.0), at both infinities and at a bad value,
+/// given as `BAD_VALUE` or NaN. A NaN is a bad value, whether it is a
+/// coordinate or the result of an operation that has no value; an infinity is
+/// a good one. The table is that of `ast_tester/testmathmap.c`.
+#[test]
+fn a_nan_is_a_bad_value_and_an_infinity_is_not() {
+    const INF: f64 = f64::INFINITY;
+    let cases = [
+        // Operations that have no value for an infinity, and others that use
+        // the result of one; then the operators and functions that can have a
+        // value when an argument is bad; then coordinates.
+        ("y = x - x", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = x*0", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = x/x", [1.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = 0*sin(x)", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        (
+            "y = sin(x) - sin(x)",
+            [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE],
+        ),
+        ("y = x + x", [4.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = isbad(x - x)", [0.0, 1.0, 1.0, 1.0]),
+        ("y = isbad(x*0)", [0.0, 1.0, 1.0, 1.0]),
+        ("y = isbad(x/x)", [0.0, 1.0, 1.0, 1.0]),
+        ("y = isbad(sin(x))", [0.0, 1.0, 1.0, 1.0]),
+        ("y = isbad(x + x)", [0.0, 1.0, 1.0, 1.0]),
+        ("y = (x - x) == 0", [1.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = (x - x) != 0", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = !(x - x)", [1.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = min(3, x - x)", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = max(x - x, 3)", [3.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = 3*(x - x)", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = (x - x) || 1", [1.0, 1.0, 1.0, 1.0]),
+        ("y = 1 || (x - x)", [1.0, 1.0, 1.0, 1.0]),
+        ("y = (x - x) || 0", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        (
+            "y = (x - x) || <bad>",
+            [BAD_VALUE, BAD_VALUE, BAD_VALUE, BAD_VALUE],
+        ),
+        ("y = (x - x) && 1", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = 1 && (x - x)", [0.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = (x - x) && 0", [0.0, 0.0, 0.0, 0.0]),
+        ("y = (x - x) ^^ 1", [1.0, BAD_VALUE, BAD_VALUE, BAD_VALUE]),
+        ("y = qif(isbad(x - x), 7, 8)", [8.0, 7.0, 7.0, 7.0]),
+        ("y = x", [2.0, INF, -INF, BAD_VALUE]),
+        ("y = isbad(x)", [0.0, 0.0, 0.0, 1.0]),
+        ("y = -x", [-2.0, -INF, INF, BAD_VALUE]),
+        ("y = 1/x", [0.5, 0.0, 0.0, BAD_VALUE]),
+        ("y = x == x", [1.0, 1.0, 1.0, BAD_VALUE]),
+        ("y = x > 0", [1.0, 1.0, 0.0, BAD_VALUE]),
+        ("y = max(x, 3)", [3.0, INF, 3.0, BAD_VALUE]),
+        ("y = gauss(x, 0)", [2.0, INF, -INF, BAD_VALUE]),
+    ];
+    for (expr, [finite, plus, minus, bad]) in cases {
+        let map = MathMap::new(1, 1, &[expr], &["x"]).unwrap();
+        let input = [2.0, INF, -INF, f64::NAN, BAD_VALUE];
+        let out = map.tran1(&input, true).unwrap();
+        assert_eq!(out, [finite, plus, minus, bad, bad], "{expr}");
+    }
+}

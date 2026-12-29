@@ -17,6 +17,7 @@
 //! - [`write_to_cards`]: write a FitsStore as CLASS keywords into a CardList
 
 use super::card_list::CardList;
+use super::celestial_units::degree_units;
 use super::fits_store::{FitsStore, names_start_of};
 use super::wcs_celestial::wcs_prj_type;
 use crate::constants::BAD_VALUE;
@@ -320,6 +321,11 @@ fn write_store(
     cdelt[axspec] *= specfactor;
     for (i, &val) in cdelt.iter().enumerate() {
         cards.set_float(&format!("CDELT{}", i + 1), val, "Pixel size");
+    }
+
+    // CLASS has no units keyword.
+    for i in 0..NAXIS {
+        degree_units(cards, store, i, &format!("CUNIT{}", i + 1));
     }
 
     if let Some(equinox) = equinox {

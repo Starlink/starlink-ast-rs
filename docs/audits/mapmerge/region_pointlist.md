@@ -3,20 +3,20 @@
 C source: reference/starlink-ast/src/pointlist.c
 Rust: crates/starlink-ast/src/regions/pointlist.rs
 Audited: 2026-09-02 against pin 3e60abaa
-Citations: verified against pin 9b6bbab0
+Citations: verified against pin 591b351c
 Extension points: classified
 
 Uncited C steps:
-- pointlist.c:1135 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
-- pointlist.c:1276 (fn MergePointList) — `Local Variables:` is the local-variable declaration block, not a step
-- pointlist.c:2241 (fn Simplify) — `Local Variables:` is the local-variable declaration block, not a step
+- pointlist.c:1139 (fn MapMerge) — `Local Variables:` is the local-variable declaration block, not a step
+- pointlist.c:1280 (fn MergePointList) — `Local Variables:` is the local-variable declaration block, not a step
+- pointlist.c:2245 (fn Simplify) — `Local Variables:` is the local-variable declaration block, not a step
 
-Three C bodies. `MapMerge` (`pointlist.c:1143-1232 (fn MapMerge)`) is the Region shape:
+Three C bodies. `MapMerge` (`pointlist.c:1147-1236 (fn MapMerge)`) is the Region shape:
 self-simplify first, and only failing that merge with a neighbor, in parallel
-only. `MergePointList` (`pointlist.c:1309-1517 (fn MergePointList)`) is the merge it
+only. `MergePointList` (`pointlist.c:1313-1521 (fn MergePointList)`) is the merge it
 delegates a neighboring Region to — two single-point PointLists become one
 PointList over the combined axes. `Simplify`
-(`pointlist.c:2253-2325 (fn Simplify)`) calls the parent and, unless the base-to-current
+(`pointlist.c:2257-2329 (fn Simplify)`) calls the parent and, unless the base-to-current
 Mapping is already a UnitMap, transforms the defining points into the current
 Frame and rebuilds the PointList there, so the result needs only a UnitMap.
 
@@ -31,77 +31,77 @@ rows from the constructor onwards cite `merge_util.rs`, where that tail lives on
 
 | # | C step | C site | Rust site | extension point | verdict |
 |---|---|---|---|---|---|
-| 1 | `MapMerge`: initialize the result and the merged-pair index | pointlist.c:1143-1146 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
-| 2 | Check the global error status and bail out | pointlist.c:1147-1149 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 3 | Get a pointer to the PointList | pointlist.c:1150-1152 (fn MapMerge) | -- | ceremony | n/a: the Rust function already has `this: &dyn Region` |
-| 4 | Banner: first see whether the PointList reduces on its own, without reference to its neighbors | pointlist.c:1153-1156 (fn MapMerge) | -- | ceremony | n/a: a section banner, not a step |
-| 5 | Simplify the PointList, assuming a changed pointer means something happened | pointlist.c:1157-1160 (fn MapMerge) | mappings/simplify.rs:1892-1893 (fn region_map_merge) | architecture | ported |
-| 6 | Annul the PointList pointer in the list, replace it with the new Region, and mark it forward | pointlist.c:1161-1167 (fn MapMerge) | mappings/simplify.rs:1894 (fn region_map_merge) | architecture | ported |
-| 7 | Return the index of the first modified element | pointlist.c:1168-1171 (fn MapMerge) | mappings/simplify.rs:1895 (fn region_map_merge) | architecture | ported |
-| 8 | Failing that, merge with the Regions on either side — which is possible in parallel only | pointlist.c:1172-1176 (fn MapMerge) | mappings/simplify.rs:1905 (fn region_map_merge) | architecture | ported |
-| 9 | Annul the unwanted simplified pointer | pointlist.c:1177-1178 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
-| 10 | Attempt to merge the PointList with its lower neighbor, if that neighbor is a Region | pointlist.c:1179-1187 (fn MapMerge) | mappings/simplify.rs:1908-1922 (fn region_map_merge) | architecture | ported |
-| 11 | Failing that, attempt the upper neighbor the same way | pointlist.c:1188-1198 (fn MapMerge) | mappings/simplify.rs:1926-1941 (fn region_map_merge) | architecture | ported |
-| 12 | Act only if one of the two produced a merged Region | pointlist.c:1199-1201 (fn MapMerge) | mappings/simplify.rs:1916 (fn region_map_merge),1918 (fn region_map_merge) | architecture | ported |
-| 13 | Annul the first of the two Mappings, replace it with the merged Region, and clear its invert flag | pointlist.c:1202-1207 (fn MapMerge) | mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
-| 14 | Annul the second and shuffle the rest of the list down to fill the gap | pointlist.c:1208-1215 (fn MapMerge) | mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
-| 15 | Clear the vacated element at the end | pointlist.c:1216-1219 (fn MapMerge) | -- | ceremony | n/a: the list is a `Vec`, so the removed entry leaves no slot to blank |
-| 16 | Decrement the Mapping count and return the index of the first modified element | pointlist.c:1220-1225 (fn MapMerge) | mappings/simplify.rs:1918 (fn region_map_merge),1920 (fn region_map_merge) | architecture | ported |
-| 17 | In series, annul the simplified pointer and do nothing | pointlist.c:1226-1229 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped, and the series case falls through to `None` |
-| 18 | Return the result | pointlist.c:1230-1232 (fn MapMerge) | mappings/simplify.rs:1944 (fn region_map_merge) | architecture | ported |
-| 19 | `MergePointList`: initialize the returned pointer | pointlist.c:1309-1311 (fn MergePointList) | -- | ceremony | n/a: the Rust returns `Option<DynMapping>`, so "no merge" is `None` |
-| 20 | Check the local error status and bail out | pointlist.c:1312-1314 (fn MergePointList) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 21 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | pointlist.c:1315-1321 (fn MergePointList) | regions/pointlist.rs:665-666 (fn region_merge) | architecture | ported |
-| 22 | Get the Negated attributes of the two Regions | pointlist.c:1322-1325 (fn MergePointList) | regions/pointlist.rs:667 (fn region_merge) | architecture | ported |
-| 23 | Merge only with another PointList, of equal Negated, each holding a single point | pointlist.c:1326-1333 (fn MergePointList) | regions/pointlist.rs:662 (fn region_merge),659-661 (fn region_merge) | architecture | ported |
-| 24 | Get the number of axes in the two supplied Regions | pointlist.c:1334-1337 (fn MergePointList) | regions/pointlist.rs:674-675 (fn region_merge) | architecture | ported |
-| 25 | Get the number of axes the combination will have | pointlist.c:1338-1340 (fn MergePointList) | regions/pointlist.rs:682 (fn region_merge) | architecture | ported |
-| 26 | Combine the two base Frames into one CmpFrame, in the requested order | pointlist.c:1341-1351 (fn MergePointList) | regions/pointlist.rs:691-697 (fn region_merge) | architecture | ported |
-| 27 | Annul the two base Frame pointers | pointlist.c:1352-1354 (fn MergePointList) | -- | ceremony | n/a: owned values are dropped |
-| 28 | Get pointers to the coordinate data in the two PointLists | pointlist.c:1355-1360 (fn MergePointList) | regions/pointlist.rs:684-688 (fn region_merge) | architecture | ported |
-| 29 | Create a PointSet to hold the single point of the returned PointList | pointlist.c:1361-1363 (fn MergePointList) | regions/pointlist.rs:682 (fn region_merge) | architecture | ported |
-| 30 | Get pointers to its data | pointlist.c:1364-1366 (fn MergePointList) | -- | ceremony | n/a: a `Vec<f64>` is written directly, with no separate data-pointer step |
-| 31 | Check the pointers can be used safely | pointlist.c:1367-1369 (fn MergePointList) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test |
-| 32 | Copy the point positions of the selected axes across in the requested order | pointlist.c:1370-1388 (fn MergePointList) | regions/pointlist.rs:683-689 (fn region_merge) | architecture | ported |
-| 33 | Create the new PointList on the combined base Frame | pointlist.c:1389-1392 (fn MergePointList) | merge_util.rs:173-177 (fn finish_region_merge) | architecture | ported |
-| 34 | Propagate the remaining attributes of the supplied Region to it | pointlist.c:1393-1395 (fn MergePointList) | merge_util.rs:151-160 (fn finish_region_merge) | architecture | ported |
-| 35 | Ensure the Negated flag is set correctly in the returned PointList | pointlist.c:1396-1402 (fn MergePointList) | merge_util.rs:158 (fn finish_region_merge) | architecture | ported |
-| 36 | Assign the result an uncertainty only when both supplied Regions have one | pointlist.c:1403-1406 (fn MergePointList) | merge_util.rs:301-303 (fn combine_uncertainties) | architecture | ported |
-| 37 | Get the base-Frame uncertainties from the two supplied Regions | pointlist.c:1407-1410 (fn MergePointList) | regions/pointlist.rs:733-737 (fn region_merge) | architecture | ported |
-| 38 | Combine them into a single Prism, in the correct order | pointlist.c:1411-1417 (fn MergePointList) | merge_util.rs:304 (fn combine_uncertainties),306 (fn combine_uncertainties) | architecture | ported |
-| 39 | Attempt to simplify the Prism | pointlist.c:1418-1420 (fn MergePointList) | merge_util.rs:304 (fn combine_uncertainties) | architecture | ported |
-| 40 | Use the simplified Prism as the uncertainty for the returned Region | pointlist.c:1421-1423 (fn MergePointList) | merge_util.rs:180-182 (fn finish_region_merge) | architecture | ported |
-| 41 | Free the uncertainty resources | pointlist.c:1424-1429 (fn MergePointList) | -- | ceremony | n/a: owned values are dropped |
-| 42 | Combine the two current Frames into one CmpFrame, in the same order | pointlist.c:1430-1440 (fn MergePointList) | regions/pointlist.rs:701-707 (fn region_merge) | architecture | ported |
-| 43 | Combine the two base-to-current Mappings into one parallel CmpMap | pointlist.c:1441-1454 (fn MergePointList) | regions/pointlist.rs:710-729 (fn region_merge) | architecture | ported |
-| 44 | Map the new Region into the new current Frame | pointlist.c:1455-1457 (fn MergePointList) | merge_util.rs:181 (fn finish_region_merge) | architecture | ported |
-| 45 | The result's FillFactor is the product of the two supplied FillFactors, set only when either was set | pointlist.c:1458-1464 (fn MergePointList) | merge_util.rs:72-74 (fn apply_merge_scaling_to) | architecture | ported |
-| 46 | Scale the result's MeshSize only when either supplied MeshSize was set | pointlist.c:1465-1472 (fn MergePointList) | merge_util.rs:76 (fn apply_merge_scaling_to) | architecture | ported |
-| 47 | Get the two MeshSize values, then clear them so the defaults are returned | pointlist.c:1473-1480 (fn MergePointList) | merge_util.rs:77-78 (fn apply_merge_scaling_to) | architecture | ported |
-| 48 | Form each Region's ratio of used to default MeshSize | pointlist.c:1481-1485 (fn MergePointList) | merge_util.rs:79-80 (fn apply_merge_scaling_to) | architecture | ported |
-| 49 | Set the result's MeshSize to its own default scaled by the product of the two ratios | pointlist.c:1486-1489 (fn MergePointList) | merge_util.rs:81-82 (fn apply_merge_scaling_to) | architecture | ported |
-| 50 | Re-instate the original MeshSize values on the supplied Regions | pointlist.c:1490-1495 (fn MergePointList) | -- | ceremony | n/a: nothing was cleared on the supplied Regions, so there is nothing to restore |
-| 51 | Free the Frame, Mapping and intermediate-Region resources | pointlist.c:1496-1505 (fn MergePointList) | -- | ceremony | n/a: owned values are dropped |
-| 52 | Free the combined base Frame and the PointSet | pointlist.c:1506-1510 (fn MergePointList) | -- | ceremony | n/a: owned values are dropped |
-| 53 | Annul the returned pointer if an error occurred | pointlist.c:1511-1514 (fn MergePointList) | -- | ceremony | n/a: an error is a `Result::Err`, and owned values are dropped |
-| 54 | Return the result | pointlist.c:1515-1517 (fn MergePointList) | merge_util.rs:187 (fn finish_region_merge) | architecture | ported |
-| 55 | `Simplify`: initialize the returned pointer | pointlist.c:2253-2255 (fn Simplify) | -- | ceremony | n/a: the Rust returns `AstResult<(DynMapping, bool)>`, so there is no sentinel to initialize |
-| 56 | Check the global error status and bail out | pointlist.c:2256-2258 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
-| 57 | Obtain a pointer to the Region structure | pointlist.c:2259-2261 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
-| 58 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | pointlist.c:2262-2265 (fn Simplify) | regions/pointlist.rs:955 (fn simplified) | architecture | ported |
-| 59 | Note whether any simplification took place, from whether the returned pointer changed | pointlist.c:2266-2270 (fn Simplify) | regions/pointlist.rs:969 (fn simplified) | architecture | ported |
-| 60 | Get the base-to-current Mapping and act only when it is not already a UnitMap | pointlist.c:2271-2277 (fn Simplify) | regions/pointlist.rs:971-975 (fn simplified) | architecture | ported |
-| 61 | Get a pointer to the current Region Frame | pointlist.c:2278-2280 (fn Simplify) | regions/pointlist.rs:987 (fn simplified) | architecture | ported |
-| 62 | Get the PointSet holding the base Frame positions that define this PointList | pointlist.c:2281-2284 (fn Simplify) | regions/pointlist.rs:989 (fn simplified) | architecture | ported |
-| 63 | Transform the PointSet using that Mapping | pointlist.c:2285-2287 (fn Simplify) | regions/pointlist.rs:986 (fn simplified) | architecture | ported |
-| 64 | Get the positional uncertainty of the simplified PointList in its current Frame | pointlist.c:2288-2291 (fn Simplify) | regions/pointlist.rs:997 (fn simplified) | architecture | ported |
-| 65 | Create a new PointList from the transformed points and that uncertainty, use it in place of the original, and record that something simplified | pointlist.c:2292-2297 (fn Simplify) | regions/pointlist.rs:999-1001 (fn simplified),982 (fn simplified) | architecture | ported |
-| 66 | Free the Frame, PointSet and uncertainty resources | pointlist.c:2298-2302 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 67 | Free the base-to-current Mapping | pointlist.c:2303-2306 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
-| 68 | If anything simplified, overlay the supplied Region's attributes onto the result and return it | pointlist.c:2307-2314 (fn Simplify) | regions/pointlist.rs:1001 (fn simplified),982 (fn simplified) | architecture | ported |
-| 69 | Otherwise return a clone of the supplied pointer | pointlist.c:2315-2319 (fn Simplify) | regions/pointlist.rs:977-982 (fn simplified) | architecture | ported |
-| 70 | Annul the returned pointer if an error occurred | pointlist.c:2320-2322 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, and owned values are dropped |
-| 71 | Return the result | pointlist.c:2323-2325 (fn Simplify) | regions/pointlist.rs:1008 (fn simplified) | architecture | ported |
+| 1 | `MapMerge`: initialize the result and the merged-pair index | pointlist.c:1147-1150 (fn MapMerge) | -- | ceremony | n/a: the Rust signature returns `Option<usize>`, so "no change" is `None` rather than a sentinel index |
+| 2 | Check the global error status and bail out | pointlist.c:1151-1153 (fn MapMerge) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 3 | Get a pointer to the PointList | pointlist.c:1154-1156 (fn MapMerge) | -- | ceremony | n/a: the Rust function already has `this: &dyn Region` |
+| 4 | Banner: first see whether the PointList reduces on its own, without reference to its neighbors | pointlist.c:1157-1160 (fn MapMerge) | -- | ceremony | n/a: a section banner, not a step |
+| 5 | Simplify the PointList, assuming a changed pointer means something happened | pointlist.c:1161-1164 (fn MapMerge) | mappings/simplify.rs:1892-1893 (fn region_map_merge) | architecture | ported |
+| 6 | Annul the PointList pointer in the list, replace it with the new Region, and mark it forward | pointlist.c:1165-1171 (fn MapMerge) | mappings/simplify.rs:1894 (fn region_map_merge) | architecture | ported |
+| 7 | Return the index of the first modified element | pointlist.c:1172-1175 (fn MapMerge) | mappings/simplify.rs:1895 (fn region_map_merge) | architecture | ported |
+| 8 | Failing that, merge with the Regions on either side — which is possible in parallel only | pointlist.c:1176-1180 (fn MapMerge) | mappings/simplify.rs:1905 (fn region_map_merge) | architecture | ported |
+| 9 | Annul the unwanted simplified pointer | pointlist.c:1181-1182 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
+| 10 | Attempt to merge the PointList with its lower neighbor, if that neighbor is a Region | pointlist.c:1183-1191 (fn MapMerge) | mappings/simplify.rs:1908-1922 (fn region_map_merge) | architecture | ported |
+| 11 | Failing that, attempt the upper neighbor the same way | pointlist.c:1192-1202 (fn MapMerge) | mappings/simplify.rs:1926-1941 (fn region_map_merge) | architecture | ported |
+| 12 | Act only if one of the two produced a merged Region | pointlist.c:1203-1205 (fn MapMerge) | mappings/simplify.rs:1916 (fn region_map_merge),1918 (fn region_map_merge) | architecture | ported |
+| 13 | Annul the first of the two Mappings, replace it with the merged Region, and clear its invert flag | pointlist.c:1206-1211 (fn MapMerge) | mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
+| 14 | Annul the second and shuffle the rest of the list down to fill the gap | pointlist.c:1212-1219 (fn MapMerge) | mappings/simplify.rs:731 (fn replace_pair_with) | architecture | ported |
+| 15 | Clear the vacated element at the end | pointlist.c:1220-1223 (fn MapMerge) | -- | ceremony | n/a: the list is a `Vec`, so the removed entry leaves no slot to blank |
+| 16 | Decrement the Mapping count and return the index of the first modified element | pointlist.c:1224-1229 (fn MapMerge) | mappings/simplify.rs:1918 (fn region_map_merge),1920 (fn region_map_merge) | architecture | ported |
+| 17 | In series, annul the simplified pointer and do nothing | pointlist.c:1230-1233 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped, and the series case falls through to `None` |
+| 18 | Return the result | pointlist.c:1234-1236 (fn MapMerge) | mappings/simplify.rs:1944 (fn region_map_merge) | architecture | ported |
+| 19 | `MergePointList`: initialize the returned pointer | pointlist.c:1313-1315 (fn MergePointList) | -- | ceremony | n/a: the Rust returns `Option<DynMapping>`, so "no merge" is `None` |
+| 20 | Check the local error status and bail out | pointlist.c:1316-1318 (fn MergePointList) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 21 | Both Regions must agree on Closed, and either both or neither must have a defined uncertainty | pointlist.c:1319-1325 (fn MergePointList) | regions/pointlist.rs:665-666 (fn region_merge) | architecture | ported |
+| 22 | Get the Negated attributes of the two Regions | pointlist.c:1326-1329 (fn MergePointList) | regions/pointlist.rs:667 (fn region_merge) | architecture | ported |
+| 23 | Merge only with another PointList, of equal Negated, each holding a single point | pointlist.c:1330-1337 (fn MergePointList) | regions/pointlist.rs:662 (fn region_merge),659-661 (fn region_merge) | architecture | ported |
+| 24 | Get the number of axes in the two supplied Regions | pointlist.c:1338-1341 (fn MergePointList) | regions/pointlist.rs:674-675 (fn region_merge) | architecture | ported |
+| 25 | Get the number of axes the combination will have | pointlist.c:1342-1344 (fn MergePointList) | regions/pointlist.rs:682 (fn region_merge) | architecture | ported |
+| 26 | Combine the two base Frames into one CmpFrame, in the requested order | pointlist.c:1345-1355 (fn MergePointList) | regions/pointlist.rs:691-697 (fn region_merge) | architecture | ported |
+| 27 | Annul the two base Frame pointers | pointlist.c:1356-1358 (fn MergePointList) | -- | ceremony | n/a: owned values are dropped |
+| 28 | Get pointers to the coordinate data in the two PointLists | pointlist.c:1359-1364 (fn MergePointList) | regions/pointlist.rs:684-688 (fn region_merge) | architecture | ported |
+| 29 | Create a PointSet to hold the single point of the returned PointList | pointlist.c:1365-1367 (fn MergePointList) | regions/pointlist.rs:682 (fn region_merge) | architecture | ported |
+| 30 | Get pointers to its data | pointlist.c:1368-1370 (fn MergePointList) | -- | ceremony | n/a: a `Vec<f64>` is written directly, with no separate data-pointer step |
+| 31 | Check the pointers can be used safely | pointlist.c:1371-1373 (fn MergePointList) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test |
+| 32 | Copy the point positions of the selected axes across in the requested order | pointlist.c:1374-1392 (fn MergePointList) | regions/pointlist.rs:683-689 (fn region_merge) | architecture | ported |
+| 33 | Create the new PointList on the combined base Frame | pointlist.c:1393-1396 (fn MergePointList) | merge_util.rs:173-177 (fn finish_region_merge) | architecture | ported |
+| 34 | Propagate the remaining attributes of the supplied Region to it | pointlist.c:1397-1399 (fn MergePointList) | merge_util.rs:151-160 (fn finish_region_merge) | architecture | ported |
+| 35 | Ensure the Negated flag is set correctly in the returned PointList | pointlist.c:1400-1406 (fn MergePointList) | merge_util.rs:158 (fn finish_region_merge) | architecture | ported |
+| 36 | Assign the result an uncertainty only when both supplied Regions have one | pointlist.c:1407-1410 (fn MergePointList) | merge_util.rs:301-303 (fn combine_uncertainties) | architecture | ported |
+| 37 | Get the base-Frame uncertainties from the two supplied Regions | pointlist.c:1411-1414 (fn MergePointList) | regions/pointlist.rs:733-737 (fn region_merge) | architecture | ported |
+| 38 | Combine them into a single Prism, in the correct order | pointlist.c:1415-1421 (fn MergePointList) | merge_util.rs:304 (fn combine_uncertainties),306 (fn combine_uncertainties) | architecture | ported |
+| 39 | Attempt to simplify the Prism | pointlist.c:1422-1424 (fn MergePointList) | merge_util.rs:304 (fn combine_uncertainties) | architecture | ported |
+| 40 | Use the simplified Prism as the uncertainty for the returned Region | pointlist.c:1425-1427 (fn MergePointList) | merge_util.rs:180-182 (fn finish_region_merge) | architecture | ported |
+| 41 | Free the uncertainty resources | pointlist.c:1428-1433 (fn MergePointList) | -- | ceremony | n/a: owned values are dropped |
+| 42 | Combine the two current Frames into one CmpFrame, in the same order | pointlist.c:1434-1444 (fn MergePointList) | regions/pointlist.rs:701-707 (fn region_merge) | architecture | ported |
+| 43 | Combine the two base-to-current Mappings into one parallel CmpMap | pointlist.c:1445-1458 (fn MergePointList) | regions/pointlist.rs:710-729 (fn region_merge) | architecture | ported |
+| 44 | Map the new Region into the new current Frame | pointlist.c:1459-1461 (fn MergePointList) | merge_util.rs:181 (fn finish_region_merge) | architecture | ported |
+| 45 | The result's FillFactor is the product of the two supplied FillFactors, set only when either was set | pointlist.c:1462-1468 (fn MergePointList) | merge_util.rs:72-74 (fn apply_merge_scaling_to) | architecture | ported |
+| 46 | Scale the result's MeshSize only when either supplied MeshSize was set | pointlist.c:1469-1476 (fn MergePointList) | merge_util.rs:76 (fn apply_merge_scaling_to) | architecture | ported |
+| 47 | Get the two MeshSize values, then clear them so the defaults are returned | pointlist.c:1477-1484 (fn MergePointList) | merge_util.rs:77-78 (fn apply_merge_scaling_to) | architecture | ported |
+| 48 | Form each Region's ratio of used to default MeshSize | pointlist.c:1485-1489 (fn MergePointList) | merge_util.rs:79-80 (fn apply_merge_scaling_to) | architecture | ported |
+| 49 | Set the result's MeshSize to its own default scaled by the product of the two ratios | pointlist.c:1490-1493 (fn MergePointList) | merge_util.rs:81-82 (fn apply_merge_scaling_to) | architecture | ported |
+| 50 | Re-instate the original MeshSize values on the supplied Regions | pointlist.c:1494-1499 (fn MergePointList) | -- | ceremony | n/a: nothing was cleared on the supplied Regions, so there is nothing to restore |
+| 51 | Free the Frame, Mapping and intermediate-Region resources | pointlist.c:1500-1509 (fn MergePointList) | -- | ceremony | n/a: owned values are dropped |
+| 52 | Free the combined base Frame and the PointSet | pointlist.c:1510-1514 (fn MergePointList) | -- | ceremony | n/a: owned values are dropped |
+| 53 | Annul the returned pointer if an error occurred | pointlist.c:1515-1518 (fn MergePointList) | -- | ceremony | n/a: an error is a `Result::Err`, and owned values are dropped |
+| 54 | Return the result | pointlist.c:1519-1521 (fn MergePointList) | merge_util.rs:187 (fn finish_region_merge) | architecture | ported |
+| 55 | `Simplify`: initialize the returned pointer | pointlist.c:2257-2259 (fn Simplify) | -- | ceremony | n/a: the Rust returns `AstResult<(DynMapping, bool)>`, so there is no sentinel to initialize |
+| 56 | Check the global error status and bail out | pointlist.c:2260-2262 (fn Simplify) | -- | ceremony | n/a: errors travel in `AstResult`, so there is no ambient status to test on entry |
+| 57 | Obtain a pointer to the Region structure | pointlist.c:2263-2265 (fn Simplify) | -- | ceremony | n/a: the Rust method already has `&self` |
+| 58 | Invoke the parent Region Simplify, which simplifies the encapsulated FrameSet and uncertainty | pointlist.c:2266-2269 (fn Simplify) | regions/pointlist.rs:955 (fn simplified) | architecture | ported |
+| 59 | Note whether any simplification took place, from whether the returned pointer changed | pointlist.c:2270-2274 (fn Simplify) | regions/pointlist.rs:969 (fn simplified) | architecture | ported |
+| 60 | Get the base-to-current Mapping and act only when it is not already a UnitMap | pointlist.c:2275-2281 (fn Simplify) | regions/pointlist.rs:971-975 (fn simplified) | architecture | ported |
+| 61 | Get a pointer to the current Region Frame | pointlist.c:2282-2284 (fn Simplify) | regions/pointlist.rs:987 (fn simplified) | architecture | ported |
+| 62 | Get the PointSet holding the base Frame positions that define this PointList | pointlist.c:2285-2288 (fn Simplify) | regions/pointlist.rs:989 (fn simplified) | architecture | ported |
+| 63 | Transform the PointSet using that Mapping | pointlist.c:2289-2291 (fn Simplify) | regions/pointlist.rs:986 (fn simplified) | architecture | ported |
+| 64 | Get the positional uncertainty of the simplified PointList in its current Frame | pointlist.c:2292-2295 (fn Simplify) | regions/pointlist.rs:997 (fn simplified) | architecture | ported |
+| 65 | Create a new PointList from the transformed points and that uncertainty, use it in place of the original, and record that something simplified | pointlist.c:2296-2301 (fn Simplify) | regions/pointlist.rs:999-1001 (fn simplified),982 (fn simplified) | architecture | ported |
+| 66 | Free the Frame, PointSet and uncertainty resources | pointlist.c:2302-2306 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
+| 67 | Free the base-to-current Mapping | pointlist.c:2307-2310 (fn Simplify) | -- | ceremony | n/a: owned values are dropped |
+| 68 | If anything simplified, overlay the supplied Region's attributes onto the result and return it | pointlist.c:2311-2318 (fn Simplify) | regions/pointlist.rs:1001 (fn simplified),982 (fn simplified) | architecture | ported |
+| 69 | Otherwise return a clone of the supplied pointer | pointlist.c:2319-2323 (fn Simplify) | regions/pointlist.rs:977-982 (fn simplified) | architecture | ported |
+| 70 | Annul the returned pointer if an error occurred | pointlist.c:2324-2326 (fn Simplify) | -- | ceremony | n/a: an error is a `Result::Err`, and owned values are dropped |
+| 71 | Return the result | pointlist.c:2327-2329 (fn Simplify) | regions/pointlist.rs:1008 (fn simplified) | architecture | ported |
 
 ## Row 60 — why the rebuild is worth doing
 
@@ -116,9 +116,9 @@ buys something.
 
 C reads the uncertainty with `astGetUncFrm( new, AST__CURRENT )` and hands it to
 `astPointList`, whose `astInitRegion` calls the private `SetUnc`
-(`region.c:11130 (fn SetUnc)`). That maps the supplied uncertainty into the new
+(`region.c:11134 (fn SetUnc)`). That maps the supplied uncertainty into the new
 PointList's base Frame, ensures it is bounded, and re-centers it on the first
-defining position (`region.c:11247-11252 (fn SetUnc)`). Reading in the current Frame is
+defining position (`region.c:11251-11256 (fn SetUnc)`). Reading in the current Frame is
 what makes the mapping meaningful: the rebuilt PointList's base Frame *is* the old
 current Frame. The port takes the same two steps —
 `get_unc_frm(FrameRef::Current)` then `set_uncertainty`
@@ -144,16 +144,16 @@ as well, in the same order, so it lives once in
 `merge_util.rs:142-191 (fn finish_region_merge)`. Row 40 is the one that matters. C installs
 the combined uncertainty with `astSetUnc`, and `astSetUnc` re-centers the
 uncertainty on the merged Region's first defining point
-(`region.c:11247-11252 (fn SetUnc)`); for a Box uncertainty, `Box`'s `RegCentre` rebuilds
+(`region.c:11251-11256 (fn SetUnc)`); for a Box uncertainty, `Box`'s `RegCentre` rebuilds
 the corner as a geodesic offset in the combined base Frame
-(`box.c:2901 (fn RegCentre)`). A merge that assigns the uncertainty into place instead
+(`box.c:2905 (fn RegCentre)`). A merge that assigns the uncertainty into place instead
 performs rows 36 to 39, 44 and 54 correctly and still produces a different
 Region, because the corner it carries is the one it was handed rather than the one
 C regenerates.
 
 Row 35 is the one place the three merges differ: `MergePointList` propagates the
 Negated value its two PointLists share, where `MergeBox` and `MergeInterval` clear
-it outright (`box.c:1967 (fn MergeBox)`, `interval.c:1577 (fn MergeInterval)`).
+it outright (`box.c:1971 (fn MergeBox)`, `interval.c:1581 (fn MergeInterval)`).
 `MergeOverlay`'s `negated` field (`merge_util.rs:158 (fn finish_region_merge)`) is what
 carries that difference through the shared tail.
 

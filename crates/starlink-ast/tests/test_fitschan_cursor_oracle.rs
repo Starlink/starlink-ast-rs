@@ -291,16 +291,16 @@ fn run(fc: &mut FitsChan, op: &str, out: &mut String, h: &mut Harness) {
         }),
         "AI" => {
             let (v, set) = match arg(1) {
-                "SipReplace" => (i32::from(fc.sip_replace()), fc.test_sip_replace()),
+                "SipReplace" => (fc.sip_replace() as i32, fc.test_sip_replace()),
                 "CarLin" => (i32::from(fc.car_lin()), fc.test_car_lin()),
                 "FitsRounding" => (fc.fits_rounding(), fc.test_fits_rounding()),
                 "FitsDigits" => (fc.fits_digits(), fc.test_fits_digits()),
                 "DefB1950" => (i32::from(fc.def_b1950().unwrap()), fc.test_def_b1950()),
-                "PolyTan" => (fc.poly_tan(), fc.test_poly_tan()),
+                "PolyTan" => (fc.poly_tan() as i32, fc.test_poly_tan()),
                 "IgnoreBadAlt" => (i32::from(fc.ignore_bad_alt()), fc.test_ignore_bad_alt()),
                 "Iwc" => (i32::from(fc.iwc()), fc.test_iwc()),
                 "Skip" => (i32::from(fc.config().skip()), fc.config().test_skip()),
-                "Full" => (fc.config().full(), fc.config().test_full()),
+                "Full" => (fc.config().full() as i32, fc.config().test_full()),
                 other => panic!("no int attribute {other}"),
             };
             format!("= {v} {}\n", i32::from(set))
@@ -315,16 +315,16 @@ fn run(fc: &mut FitsChan, op: &str, out: &mut String, h: &mut Harness) {
         "ASI" => {
             let v: i32 = arg(2).parse().unwrap();
             match arg(1) {
-                "SipReplace" => fc.set_sip_replace(v != 0),
+                "SipReplace" => fc.set_sip_replace(v.into()),
                 "CarLin" => fc.set_car_lin(v != 0),
                 "FitsRounding" => fc.set_fits_rounding(v),
                 "FitsDigits" => fc.set_fits_digits(v),
                 "DefB1950" => fc.set_def_b1950(v != 0),
-                "PolyTan" => fc.set_poly_tan(v),
+                "PolyTan" => fc.set_poly_tan(v.into()),
                 "IgnoreBadAlt" => fc.set_ignore_bad_alt(v != 0),
                 "Iwc" => fc.set_iwc(v != 0),
                 "Skip" => fc.config_mut().set_skip(v != 0),
-                "Full" => fc.config_mut().set_full(v),
+                "Full" => fc.config_mut().set_full(v.into()),
                 "Comment" => fc.config_mut().set_comment(v != 0),
                 "Strict" => fc.config_mut().set_strict(v != 0),
                 other => panic!("no int attribute {other}"),

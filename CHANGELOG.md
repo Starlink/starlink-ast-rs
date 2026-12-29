@@ -36,6 +36,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   A read gives the FrameSet that the first GWCS `wcs` object of an ASDF document describes, its frames read as SkyFrames (ICRS, FK4, FK4-NO-E, FK5, galactic, supergalactic, ecliptic, under the tag `ecliptic` or `barycentricmeanecliptic`, and AzEl, with their epochs, equinoxes and observatory positions) and basic Frames; the ASDF transforms are read (`identity`, `scale`, `multiplyscale`, `shift`, `remap_axes`, `constant`, `linear1d`, `planar2d`, `rotate2d`, `rotate3d`, `rotate_sequence_3d`, `affine`, `spherical_cartesian`, the sky projections, `healpix` and `healpix_polar` among them, `compose`, `concatenate`, `fix_inputs`, `polynomial`, `ortho_polynomial`, `divide` and `fitswcs_imaging`), with an explicit `inverse` folded into its transform as the C library folds it; a `divide` or `fitswcs_imaging` is read as the Mappings the C library builds for it, with the transform's description in their associated KeyMap.
   A number is read as a double if it has a decimal point or an exponent, or is too large for an integer, and as an integer otherwise (an `e` in a hexadecimal number is a digit); a number with an exponent but no decimal point, such as `1e+20`, is a string to YAML 1.1 and PyYAML, and reading it as a double is the C library's extension, as YAML 1.2 does.
   A plain `.nan`, `.NaN` or `.NAN` is read as a bad value and a plain YAML spelling of infinity (`.inf`, `-.Inf`, `+.INF` and the like) as an infinity, while quoted spellings, `nan` and `inf` are strings, as YAML takes them to be; a quoted number is read as a number, as the C library reads it, although YAML takes it to be a string.
+  A time is read in the formats `iso`, `byear`, `byear_str`, `jyear`, `jyear_str`, `jd` and `mjd`, its value with the prefix that names its kind or without it, and an `ortho_polynomial` whose `polynomial_type` is not `chebyshev` is refused, as in the C library since its pull request 91.
   Errors are reported with the C library's codes and messages, including its known slips (`docs/issues/c-library-quirks.md`).
   A class whose name is known and whose version is refused fails with `ErrorCode::Basdf` and the version message alone, wherever it appears, as in the C library; a class with no version is reported as the class tests report it, followed, where a reader expected the class, by that reader's `ErrorCode::Byaml` message.
   A step whose transform does not fit the frame of the next step, or the units of its own celestial frame, fails with `ErrorCode::Innco` and the C library's CmpMap message.
@@ -50,6 +51,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   As in the C library, the `wcs` is named with an empty string, and the scalings between degrees and radians are merged into an `affine` of at most ten rows.
   A `wcs` transforms points as the FrameSet written does, as the C library writes it: the scalings between degrees and radians are merged in the right direction, into a custom inverse too, a step simplified to one transform keeps its name and custom inverse, and each Mapping on the path from the base Frame to the current Frame is written in the direction the path uses it.
   As the C library does, an axis whose Symbol or Label is not set is written with its own default, a vector of one value and the steps of a FrameSet of one Frame are written as sequences, a frame that lists no axis property is written with its number of axes as `naxes`, which the reader takes, a WcsMap whose longitude axis is not its first is written with its axes in its own order, and a conversion between degrees and radians, or an identity, with a custom inverse is kept with that inverse.
+  The document declares version 1.5.0 of the ASDF standard, without which the Python asdf package takes it to follow the oldest version and does not recognize its objects; that package still does not recognize the `fitswcs_imaging` and `spherical_cartesian` transforms, which need a later version.
   The C library's reader reads only a `wcs`, so a document written for a Frame or a Mapping that is not a FrameSet cannot be read back, by either.
   A write changes nothing in the Object written, and the document depends only on the Object, not on earlier writes.
   In the NATIVE encoding (`YamlEncoding::Native`) any Object is written, as the YAML transliteration of its Native dump, byte for byte as the C library writes it, every double with all its significant digits, and read back as the C library reads it, to an Object with the same Native dump; a document whose tags are AST tags is read in that encoding when YamlEncoding is not set.
@@ -169,6 +171,32 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Changed
 
+- `starlink-ast`: **breaking:** `FitsChan::sip_replace` and `set_sip_replace` give and take the new enum `SipReplace` rather than a `bool`, since the SipReplace attribute has a third value: `SipReplace::Iterate` asks for the inverse of every SIP distortion to be found by iteration, which is accurate at any distance from the image.
+  Pass `SipReplace::PolyFit` for `true` and `SipReplace::No` for `false`; in an attribute string they are still 1 and 0, and `Iterate` is -1.
+- `starlink-ast`: **breaking:** the other integer attributes whose values stand for choices are enums too, rather than an `i32`: `FitsChan::poly_tan` gives a `PolyTan` (`Auto`, `No` or `Yes` for -1, 0 and 1), `ChannelConfig::full` a `Full` (`Minimal`, `Standard` or `Maximum` for -1, 0 and 1) and `ChannelConfig::report_level` a `ReportLevel` (`None`, `Changes`, `Defaults` or `All` for 0 to 3), and their setters take them.
+  `From<i32>` makes each of these, and `SipReplace`, from the C library's integer, taking those outside its range as the C library does.
+  Attribute strings and dumps have the integers they had.
+- `starlink-ast`: **breaking:** `FitsChan::force_tab` and `set_force_tab` give and take a `bool` rather than an `i32`, as those of the other flags do.
+- `starlink-ast`: a `FitsChan` read of a header with a SIP distortion fits the polynomial for its inverse over the image and a margin of a tenth of its size on each side, and uses it only if it is accurate to 0.01 pixels everywhere there, as the C library does since its pull request 152.
+  It could be wrong by a few hundredths of a pixel, or by many if the reference pixel is far outside the image.
+  Otherwise, or if the header does not give the size of the image or either dimension is less than 100 pixels, the inverse is found by iteration.
+  The size of a compressed image is taken from its `ZNAXISi` keywords, rather than from those of the table that holds it.
+- `starlink-ast`: a `FitsChan` read uses the `CUNITi` keywords of celestial axes, as the C library does since its pull request 152, so `CRVALi` and `CDELTi` values in arcseconds, say, are converted to degrees; they were taken to be in degrees.
+  A value that is not a unit of angle is still taken to be degrees and is reported by the new `BadUnit` condition of the Warnings attribute, which is one of the defaults.
+  A write over a header that has these cards changes them to `deg`.
+- `starlink-ast`: a `FitsChan` read of a FITS-WCS header uses `PVi_1` and `PVi_2` of the longitude axis, which place the fiducial point of the projection, whether or not `PVi_0` is set, as FITS-WCS paper II requires and the C library does since its pull request 152.
+  They are ignored, with a `BadPV` warning, if they would put the image 90 degrees from its stated position, as zero values do for an azimuthal projection.
+  The default of `LONPOLE` now includes `PVi_1`, as version 4.0 of the FITS Standard describes.
+- `starlink-ast`: the FITS-AIPS and FITS-AIPS++ encodings use the `VELREF` keyword, as the C library does since its pull request 152: a read takes from it the standard of rest and the choice between radio and optical velocity, and a write includes it.
+- `starlink-ast`: the CSC projection gives the results of current versions of WCSLIB, in double precision, as the C library does since its pull request 152.
+  They were wrong by up to 3 arcseconds near the centers of the polar faces and by a few hundredths of an arcsecond elsewhere.
+- `starlink-ast`: a `FitsChan` reads and writes a spectral axis that is not linear in the quantity it describes, such as `VRAD-V2F`, with a scale found from exact derivatives, as the C library does since its pull request 152; the estimate used before could change it by one part in a million.
+- `starlink-ast`: PolyMap and ChebyMap are faster: on x86-64 their forward transformations use AVX2 or AVX-512 where the processor has them, on every processor two short terms share a pass over the points, blocks are used from 8 points instead of 16, and the iterative inverse works on 12,000 points at a time so that its arrays stay in cache.
+  The results are unchanged, bit for bit.
+- `starlink-ast`: SplineMap is faster, as the C library's is since its pull request 149: on an Apple M4 Max a cubic spline transforms 10,000 points about 9 times faster forward and 18 times inverse, and a single point 2.4 and 10 times.
+  Results may change in the last digits, and differ in them between processors with and without a fused multiply-add.
+  The inverse of a position no longer depends on the other positions transformed with it, and a value that is infinite, or whose square overflows, has no inverse.
+  `SplineMap::rate` gives a bad value if all the knots on either axis coincide, whatever the order of the spline.
 - `starlink-ast`: the sines, cosines and arctangents of SphMap, WcsMap and SlaMap's FK4 conversions use fused multiply-adds on a processor that has them, as the C library's SphMap does since its pull request 142.
   Results may differ from earlier releases by a few ULP, and between processors with and without the instruction.
   On both, SphMap now gives the C library's results bit for bit, for a vector whose components are below 1e153.
@@ -192,6 +220,9 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   A UnitNormMap of more than three coordinates with an infinite center gives `BAD_VALUE`, where it gave NaN, for a point whose coordinate on that axis is infinite.
   `Mapping::tran_grid` and `Mapping::quad_approx` keep an infinite transformed position, as the C library does, where they made it bad; resampling and rebinning still make it bad.
   An IntraMap gives `BAD_VALUE` for a NaN its transformation gives, as every other Mapping does.
+- `starlink-ast`: a MathMap takes a NaN that one of its operations gives, such as the difference of two infinities, as a bad value in the operations that follow, as in the C library with its `isbad` corrected: `isbad(x - x)` is 1 for an infinite `x`, where it was 0, and `(x - x) == 0` is bad, where it was 0.
+  A NaN coordinate was already bad, and results for finite coordinates do not change.
+- `starlink-ast`: a MathMap transforms points without copying its input, which makes it about 10% faster for a single point, and its `transform_into_nan` writes NaN as it goes, which makes that about 20% faster for a single point and 10% for many.
 - `starlink-ast`: simplifying a TranMap records on its component Mappings that they have been simplified, as the C library does, also when the TranMap does not reduce, so its Native dump carries the C library's `IsSimp` cards; a TranMap merge decides whether a component reduced as the C library does, by whether simplifying it gave a new Mapping.
 - `starlink-ast`: `ZoomMap::new` and `ZoomMap::set_zoom` report a zoom factor of zero with the C library's messages, as does a YamlChan writing a one-axis WinMap whose scale is zero.
 - `starlink-ast`: a WcsMap no longer passes a NaN input on an axis it does not project, or on any axis of a WcsMap with no projection, through to its output; it gives `BAD_VALUE`.
@@ -261,6 +292,27 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
+- `starlink-ast`: a FITS header with a SIP distortion keeps its reference pixel when it is read and written again, as in the C library since its pull request 152; it moved by about 0.01 pixels, or by several if the distortion had constant terms, and every position with it.
+  The new header has no constant or linear terms in its `A` and `B` polynomials, which the SIP convention does not allow: they go into the reference pixel and the CD matrix, and an inverse polynomial is changed to match.
+  A distortion with no linear terms can be written, and the inverse polynomial is included whenever one can be fitted to within 0.01 pixels everywhere in the image.
+- `starlink-ast`: a `FitsChan` keeps the integer its SipOK or IgnoreBadAlt attribute is given in an attribute string or a dump, and gives it back there, as the C library does: `SipOK=5` became 1.
+- `starlink-ast`: `SpecMap::rate` is exact for the spectral axis, as in the C library since its pull request 152; it could be wrong by 4% for a radio or optical velocity of zero, and gave a value where the SpecMap itself gives `BAD_VALUE`.
+- `starlink-ast`: a Mapping that is a rotation or reflection between two SphMaps simplifies to a shift in longitude whenever their PolarLong values allow it, as in the C library since its pull request 152, and not only if the values do not differ by whole turns.
+  So an image with an SFL projection centered on a celestial pole can be written to a FITS header.
+- `starlink-ast`: a `FitsChan` read of a header whose projection parameters put the fiducial point very close to a native pole gives the right positions, as in the C library since its pull request 152.
+  They were wrong by up to 2 arcseconds, and longitudes were wrong by 180 degrees for a fiducial point at the native south pole and a celestial pole.
+- `starlink-ast`: a `FitsChan` write succeeds if the FitsChan already holds cards with no value for the keywords that describe the coordinates, other than `CRVAL1`, as in the C library since its pull request 152.
+- `starlink-ast`: a `FitsChan` write in the FITS-AIPS or FITS-AIPS++ encoding gives an axis that is linear in optical velocity the type `VELO`, as the C library does since its pull request 152, and not `FELO`, which describes an axis linear in frequency.
+- `starlink-ast`: a `FitsChan` read of a FITS-PC or FITS-IRAF header takes the FITS-PC form of a keyword, such as `C1VAL1` or a `PC001001` card, in preference to the FITS-WCS form if it has both, uses up the cards of the first form under every encoding, and gives every axis description the header's `PCiiijjj` matrix, as the C library does.
+- `starlink-ast`: a source position given to `SpecFrame::set_ref_pos` or read from a FITS header is kept as it is, as in the C library, rather than being normalized to a right ascension from 0 to 24 hours.
+- `starlink-ast`: a `FitsChan` write keeps the comment of a card it replaces if the values are equal to within 1e-12, however small they are, as the C library does.
+- `starlink-ast`: the MathMap functions `exp`, `sinh` and `cosh` and the operators `**`, `<<` and `>>` give infinity where an infinite argument makes the result infinite, as in the C library, where they gave a bad value, and `csch` of minus infinity is -0, not 0.
+- `starlink-ast`: a MathMap's `gauss(x1, x2)` returns positive infinity if that is its mean, `x1`, and its standard deviation is zero, where it never returned.
+- `starlink-ast`: a `FitsChan` read of a header with a SIP distortion gives the right positions whichever `A` and `B` coefficients it has, as in the C library since its pull request 145.
+  The pixel offset that the distortion is added to was left out for an axis if none of its coefficients had a power of that axis, for instance if `A_2_0` was the only one, so every pixel in a row or column could have the same position.
+- `starlink-ast`: a `FitsChan` write of a SIP distortion puts both `A_ORDER` and `B_ORDER` in the header, with values of at least 2, and does the same with `AP_ORDER` and `BP_ORDER` if there are coefficients for the inverse, as other software needs; an alternate axis description with a distortion no longer reduces the values that the primary one needs.
+- `starlink-ast`: a `FitsChan` write of a polynomial distortion with extremely large linear terms keeps the terms of higher order in the SIP coefficients, where they were lost.
+- `starlink-ast`: a `FitsChan` writes whole-sky maps in the HPX projection that it took to be distorted, because a rounding error moved a position from the edge of one polar facet to the edge of the next.
 - `starlink-ast`: a units string that cannot be parsed, such as `()` or `m*()`, is an error with code `ErrorCode::Badun` wherever units are converted, as in the C library since its pull request 140; it was taken for units with no conversion.
   Writing a FITS header still accepts one, as the C library does.
 - `starlink-ast`: a `FitsChan` read of a header whose longitude axis has a non-zero `PVi_0`, which gives the CRVAL values to the point with native coordinates `PVi_1` and `PVi_2`, puts that point at CRPIX, as the C library does; the shift of origin was left out, so every position was wrong, by 50 degrees for an SFL projection with a native latitude of 50.
@@ -453,6 +505,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 - `starlink-ast`: a date whose day is outside its month, such as `2012-03-00` or `2012-02-30`, reads as the C library reads it, counting on from the start of the month, where it was not read at all.
 - `starlink-ast`: the guide's Cargo chapter gives the crates.io dependency, `starlink-ast = "0.1"`, rather than saying the crate is unpublished and must come from its repository.
 - `starlink-ast`: SlaMap's conversions between equatorial and horizon coordinates (`E2H` and `H2E`) take the sine and cosine of each angle with the platform's combined function, as the C library built with clang or GCC does; an unoptimized build on macOS had differed from an optimized one, and from the C library, in the last bit of some azimuths and elevations.
+- `starlink-ast`: a `FitsChan` read of a `-CAR` header with `CarLin` set gives no warnings about projection parameters, since it makes no projection.
 
 ## [starlink-ast 0.1.0] - 2026-10-26
 

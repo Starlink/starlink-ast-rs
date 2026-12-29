@@ -77,7 +77,7 @@ use moc::moc::range::RangeMOC;
 use moc::qty::Hpx;
 use starlink_ast::error::{AstError, ErrorCode};
 use starlink_ast::regions::{CmpOperator, Moc, Region};
-use starlink_ast::{AnyObject, Channel, StcsChan};
+use starlink_ast::{AnyObject, Channel, ReportLevel, StcsChan};
 
 use super::common::stcs_corpus::{
     CENTER_RULE_EXCLUDED, Document, NOT_A_REGION, NOT_A_SKY_AREA, corpus_dir, documents, file,
@@ -351,7 +351,7 @@ struct Written {
 /// ReportLevel 3.
 fn written(name: &str, obj: &AnyObject, variant: &WriteVariant) -> Written {
     let mut chan = StcsChan::with_string_sink();
-    chan.config_mut().set_report_level(3);
+    chan.config_mut().set_report_level(ReportLevel::All);
     chan.config_mut().set_indent(variant.indent);
     chan.set_stcs_length(variant.stcs_length);
     let count = chan

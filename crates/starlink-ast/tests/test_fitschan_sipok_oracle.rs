@@ -16,7 +16,7 @@
 #[path = "fitschan_sipok_oracle/cases.rs"]
 mod cases;
 
-use starlink_ast::{Channel, Encoding, FitsChan};
+use starlink_ast::{Channel, Encoding, FitsChan, SipReplace};
 
 /// Encodings whose write the port does not yet match, with the reason. The
 /// companion test fails once an entry matches, so the list cannot go stale.
@@ -42,7 +42,7 @@ fn run(enc: &str, sip_ok: &str) -> String {
         "/tests/fixtures/wcsconv/inputs/sip.head"
     );
     let mut fin = FitsChan::new().unwrap();
-    fin.set_sip_replace(false);
+    fin.set_sip_replace(SipReplace::No);
     for line in std::fs::read_to_string(path).unwrap().lines() {
         fin.put_fits(line, false).unwrap();
     }

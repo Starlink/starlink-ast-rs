@@ -146,6 +146,30 @@ const COEFFS1: [f64; 12] = [
 const COEFFS2: [f64; 12] = [
     1.0, 1.0, 1.0, 0.0, 1.0e-3, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0,
 ];
+const COEFFS3: [f64; 8] = [1.0e-4, 1.0, 0.0, 2.0, 1.0e-4, 2.0, 2.0, 0.0];
+const COEFFS4: [f64; 16] = [
+    1.0e200, 1.0, 1.0, 0.0, 1.0e-4, 1.0, 2.0, 0.0, //
+    1.0e200, 2.0, 0.0, 1.0, 1.0e-4, 2.0, 0.0, 2.0,
+];
+const SIP_CARDS: [&str; 17] = [
+    "NAXIS   = 2",
+    "NAXIS1  = 100",
+    "NAXIS2  = 200",
+    "CRPIX1  = 50",
+    "CRPIX2  = 100",
+    "CRVAL1  = 10",
+    "CRVAL2  = 20",
+    "CTYPE1  = 'RA---TAN-SIP'",
+    "CTYPE2  = 'DEC--TAN-SIP'",
+    "CDELT1  = -0.001",
+    "CDELT2  = 0.001",
+    "A_ORDER = 2",
+    "A_1_0   = -1.0",
+    "A_0_2   = 1.0E-4",
+    "B_ORDER = 2",
+    "B_0_1   = -1.0",
+    "B_2_0   = 1.0E-4",
+];
 const SIN_CARDS: [&str; 21] = [
     "NAXIS   = 2",
     "NAXIS1  = 100",
@@ -316,6 +340,28 @@ const CASES: &[(&str, Case)] = &[
         let fs2 = two_frame(base(&fs), series(poly(&COEFFS1), fmap(&fs)), current(&fs));
         let mut fc = fitschan("Encoding=FITS-WCS", &["NAXIS1  = 100", "NAXIS2  = 200"]);
         check_write(&mut fc, fs2, 1)
+    }),
+    // The inverse of a polynomial with no linear terms is undefined at the
+    // reference point.
+    ("a polynomial with no linear terms", || {
+        let fs = tan_frameset();
+        let fs2 = two_frame(base(&fs), poly_sky(&fs, &COEFFS3), current(&fs));
+        let mut fc = fitschan("Encoding=FITS-WCS", &["NAXIS1  = 100", "NAXIS2  = 200"]);
+        check_write(&mut fc, fs2, 1)
+    }),
+    // The coefficients cancel the linear terms.
+    ("a SIP header with no linear terms", || {
+        let mut fc = fitschan("Encoding=FITS-WCS", &["NAXIS1  = 100", "NAXIS2  = 200"]);
+        check_write(&mut fc, read_cards(&SIP_CARDS), 1)
+    }),
+    // The other terms are lost when they are divided by the linear ones.
+    ("a polynomial with huge linear terms", || {
+        let fs = tan_frameset();
+        let fs2 = two_frame(base(&fs), poly_sky(&fs, &COEFFS4), current(&fs));
+        let mut fc = fitschan("Encoding=FITS-WCS", &["NAXIS1  = 100", "NAXIS2  = 200"]);
+        check_write(&mut fc, fs2, 1)?;
+        check_card(&mut fc, "A_1_0", true, Some("           10.0E+199"))?;
+        check_card(&mut fc, "A_2_0", true, Some("              0.0001"))
     }),
     ("distorted sky axes and a third axis", || {
         let fs = tan_frameset();

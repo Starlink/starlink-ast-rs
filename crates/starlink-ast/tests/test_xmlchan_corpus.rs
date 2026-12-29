@@ -55,7 +55,7 @@ use std::path::{Path, PathBuf};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use starlink_ast::error::AstResult;
-use starlink_ast::{AnyObject, Channel, NativeChannel, XmlChan, XmlFormat};
+use starlink_ast::{AnyObject, Channel, Full, NativeChannel, XmlChan, XmlFormat};
 
 use super::common::native_round_trip::round_trip_native_fixtures;
 use super::common::{
@@ -243,12 +243,12 @@ const SETTINGS: [Setting; 8] = [
     ("full0", |c| {
         c.config_mut().set_indent(1);
         c.config_mut().set_comment(true);
-        c.config_mut().set_full(0);
+        c.config_mut().set_full(Full::Standard);
     }),
     ("full1", |c| {
         c.config_mut().set_indent(1);
         c.config_mut().set_comment(true);
-        c.config_mut().set_full(1);
+        c.config_mut().set_full(Full::Maximum);
     }),
     ("len60", |c| c.set_xml_length(60)),
     ("len60-indent", |c| {
@@ -663,8 +663,8 @@ fn every_written_xml_reads_back_to_the_object() {
 
 /// The Native fixtures found, the Objects read from them, and the files at
 /// which the Native Channel stops with an error.
-const ROUND_TRIP_FILES: usize = 1092;
-const ROUND_TRIP_OBJECTS: usize = 1092;
+const ROUND_TRIP_FILES: usize = 1106;
+const ROUND_TRIP_OBJECTS: usize = 1106;
 const ROUND_TRIP_UNREAD: usize = 0;
 
 /// Round trips through an XmlChan in the NATIVE format known to fail, as

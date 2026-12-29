@@ -645,6 +645,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+    use crate::channel::ReportLevel;
     use crate::channel::base::ChannelBase;
     use crate::channel::xmlchan::XMLNS;
     use crate::channel::xmlchan::tree::{ReadContext, read_usable_element};
@@ -815,7 +816,7 @@ mod tests {
     fn report_warning_at_report_level_0_adds_nothing_but_still_fails_when_strict() {
         let elem = element(&in_stc("<Circle/>"), "Circle");
         let mut chan = XmlChan::new();
-        chan.base.config.set_report_level(0);
+        chan.base.config.set_report_level(ReportLevel::None);
         chan.report(&elem, Severity::Warning, "msg")
             .expect("no error");
         assert!(chan.base.warnings.is_empty());

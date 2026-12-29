@@ -68,7 +68,7 @@ pub(crate) mod serial;
 pub(crate) mod text;
 mod ticks;
 
-pub use attrs::{Edge, Labelling, TextGapType};
+pub use attrs::{Clip, Edge, Labelling, TextGapType};
 pub use draw::Draw;
 pub use elements::PlotElement;
 #[cfg(feature = "attribute-strings")]

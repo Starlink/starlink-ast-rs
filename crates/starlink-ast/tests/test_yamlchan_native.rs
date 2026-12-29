@@ -134,7 +134,7 @@ fn input(name: &str) -> AnyObject {
 fn write_native(obj: &AnyObject, full: i32) -> String {
     let mut chan = YamlChan::with_string_sink();
     chan.set_yaml_encoding(YamlEncoding::Native);
-    chan.config_mut().set_full(full);
+    chan.config_mut().set_full(full.into());
     assert_eq!(chan.write(obj).expect("the write"), 1);
     chan.into_string()
 }
@@ -467,8 +467,8 @@ fn encoding_selects_what_is_read() -> AstResult<()> {
 
 /// The Native fixtures found, the Objects read from them, the files at which
 /// the Native Channel stops with an error, and the Objects compared.
-const ROUND_TRIP_FILES: usize = 1092;
-const ROUND_TRIP_OBJECTS: usize = 1092;
+const ROUND_TRIP_FILES: usize = 1106;
+const ROUND_TRIP_OBJECTS: usize = 1106;
 const ROUND_TRIP_UNREAD: usize = 0;
 
 /// Round trips through a YamlChan in the NATIVE encoding known to fail, as

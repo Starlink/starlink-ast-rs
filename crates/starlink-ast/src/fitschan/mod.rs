@@ -10,6 +10,7 @@
 pub mod card;
 pub mod card_list;
 mod card_value;
+pub(crate) mod celestial_units;
 pub(crate) mod dump;
 pub(crate) mod enc_aips;
 pub(crate) mod enc_class;
@@ -24,6 +25,7 @@ pub mod format;
 pub(crate) mod fset_to_store;
 pub(crate) mod guess_encoding;
 mod options;
+pub(crate) mod sip_inverse;
 pub(crate) mod source_sink;
 pub(crate) mod spec_trans;
 pub(crate) mod warning;
@@ -47,7 +49,7 @@ pub use wcs_tab::TableSource;
 
 use std::sync::Arc;
 
-use crate::channel::{Channel, ChannelConfig, Sink};
+use crate::channel::{Channel, ChannelConfig, ReportLevel, Sink};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::mappings::intramap::with_registry;
 use crate::mappings::{IntraRegistry, IntraTransform};
@@ -147,6 +149,89 @@ impl AltAxes {
         [AltAxes::All, AltAxes::Ident, AltAxes::None]
             .into_iter()
             .find(|a| a.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// Whether a read of a foreign encoding takes the `PVi_m` keywords of a
+/// `TAN` projection to be the coefficients of a polynomial distortion: the
+/// values of a FitsChan's [PolyTan](FitsChan::poly_tan) attribute.
+///
+/// Each has the integer that stands for it in an attribute string, such as
+/// `PolyTan=0`, and in a dump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PolyTan {
+    /// The header decides (the default).
+    ///
+    /// The distorted `TAN` convention is used if there are `PVi_m` keywords
+    /// for the latitude axis, or for the longitude axis with `m` greater than
+    /// 4, and the standard otherwise.
+    /// Distortion coefficients that are all zero on either axis are then
+    /// ignored, with a `BadPV` warning.
+    #[default]
+    Auto = -1,
+    /// The header follows the published standard.
+    No = 0,
+    /// The header follows the distorted `TAN` convention.
+    Yes = 1,
+}
+
+impl From<i32> for PolyTan {
+    /// Any positive integer is [`Yes`](Self::Yes), and any negative one
+    /// [`Auto`](Self::Auto).
+    // C: fitschan.c `GetUsedPolyTan`.
+    fn from(value: i32) -> Self {
+        match value {
+            ..0 => PolyTan::Auto,
+            0 => PolyTan::No,
+            1.. => PolyTan::Yes,
+        }
+    }
+}
+
+/// Whether a FITS-WCS read replaces the inverse transformation of a SIP
+/// distortion that the header gives, and with what: the values of a
+/// FitsChan's [SipReplace](FitsChan::sip_replace) attribute.
+///
+/// Each has the integer that stands for it in an attribute string, such as
+/// `SipReplace=-1`, and in a dump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SipReplace {
+    /// The SIP keywords describing the inverse are ignored, and the inverse of
+    /// each position is found by iteration.
+    ///
+    /// This is accurate at any distance from the image, but takes longer to
+    /// transform each position.
+    Iterate = -1,
+    /// The SIP keywords describing the inverse are used as they are.
+    ///
+    /// They are often inaccurate.
+    /// The inverse is found by iteration if there are none.
+    No = 0,
+    /// The SIP keywords describing the inverse are ignored, and a polynomial
+    /// is fitted to the forward transformation when the header is read (the
+    /// default).
+    ///
+    /// It covers the image and a margin of a tenth of its width and height on
+    /// each side, within which it is accurate to 0.01 pixels, and usually to
+    /// better than 0.001 pixels.
+    /// It is less accurate further from the image.
+    /// The inverse is found by iteration, as for [`Iterate`](Self::Iterate),
+    /// if there is no such polynomial, if the header does not give the size of
+    /// the image, or if either dimension is less than 100 pixels.
+    #[default]
+    PolyFit = 1,
+}
+
+impl From<i32> for SipReplace {
+    /// Any positive integer is [`PolyFit`](Self::PolyFit), and any negative
+    /// one [`Iterate`](Self::Iterate).
+    // C: fitschan.c `SetSipReplace`.
+    fn from(value: i32) -> Self {
+        match value {
+            ..0 => SipReplace::Iterate,
+            0 => SipReplace::No,
+            1.. => SipReplace::PolyFit,
+        }
     }
 }
 
@@ -273,8 +358,11 @@ pub enum Encoding {
     /// - The only celestial coordinate systems are equatorial, galactic and
     ///   ecliptic.
     /// - A spectral axis must be frequency, radio velocity or optical
-    ///   velocity, sampled linearly in frequency, in the LSRK, LSRD,
-    ///   barycentric or geocentric standard of rest.
+    ///   velocity, sampled linearly in frequency or, for a velocity, in
+    ///   velocity, in the LSRK, LSRD, barycentric or geocentric standard of
+    ///   rest.
+    ///   The `VELREF` keyword holds the standard of rest and the definition
+    ///   of velocity.
     /// - A sky projection can be written only if its projection parameters
     ///   all have their default values, and the AIT and MER projections
     ///   only if the longitude and latitude CRVAL are zero.
@@ -488,7 +576,7 @@ pub struct FitsChan {
     /// The CDMatrix attribute, `None` when unset.
     cd_matrix: Option<bool>,
     /// The SipReplace attribute, `None` when unset.
-    sip_replace: Option<bool>,
+    sip_replace: Option<SipReplace>,
     /// The CarLin attribute, `None` when unset.
     car_lin: Option<bool>,
     /// The FitsTol attribute, `None` when unset.
@@ -498,7 +586,7 @@ pub struct FitsChan {
     /// The PolyTan attribute, `None` when unset.
     poly_tan: Option<i32>,
     /// The IgnoreBadAlt attribute, `None` when unset.
-    ignore_bad_alt: Option<bool>,
+    ignore_bad_alt: Option<i32>,
     /// The Warnings attribute, `None` when unset.
     warning_conditions: Option<String>,
     /// The AltAxes attribute, `None` when unset.
@@ -520,7 +608,7 @@ pub struct FitsChan {
     /// The Clean attribute, when set.
     clean: Option<bool>,
     /// The SipOK attribute, when set.
-    sip_ok: Option<bool>,
+    sip_ok: Option<i32>,
     /// The Object-class Ident attribute, when set.
     ident: Option<String>,
     /// The Object-class UseDefs attribute, when set: only through
@@ -833,7 +921,7 @@ impl FitsChan {
         {
             return Ok(());
         }
-        if self.config.report_level() >= 1 {
+        if self.config.report_level() >= ReportLevel::Changes {
             if self.config.strict() {
                 return Err(warning::strict_error(
                     warning.method.unwrap_or(method),
@@ -852,7 +940,10 @@ impl FitsChan {
     /// force makes a warning [`warn`](Self::warn) would store an error at
     /// the point it is raised, as C's `Warn` makes it.
     fn warn_list(&self, method: &'static str) -> Warnings {
-        if self.config.strict() && !self.clean() && self.config.report_level() >= 1 {
+        if self.config.strict()
+            && !self.clean()
+            && self.config.report_level() >= ReportLevel::Changes
+        {
             Warnings::strict(self.warning_conditions(), method)
         } else {
             Warnings::new()
@@ -2260,12 +2351,24 @@ impl FitsChan {
     /// Default: true.
     #[doc(alias = "SipOK")]
     pub fn sip_ok(&self) -> bool {
-        self.sip_ok.unwrap_or(true)
+        self.sip_ok_value() != 0
     }
 
     /// Set [SipOK](Self::sip_ok).
     pub fn set_sip_ok(&mut self, sip_ok: bool) {
-        self.sip_ok = Some(sip_ok);
+        self.set_sip_ok_value(i32::from(sip_ok));
+    }
+
+    /// The integer SipOK has in an attribute string and a dump, which is the
+    /// one it was given there.
+    // C: fitschan.c `GetSipOK` and `SetSipOK`, which keep any integer.
+    pub(crate) fn sip_ok_value(&self) -> i32 {
+        self.sip_ok.unwrap_or(1)
+    }
+
+    /// Set the integer [`sip_ok_value`](Self::sip_ok_value) gives.
+    pub(crate) fn set_sip_ok_value(&mut self, v: i32) {
+        self.sip_ok = Some(v);
     }
 
     /// Whether [SipOK](Self::sip_ok) is set.
@@ -2295,7 +2398,7 @@ impl FitsChan {
             fits_axis_order: self.fits_axis_order().to_string(),
             crval_source: Some(std::rc::Rc::new(self.clone())),
             tab_ok: self.tab_ok(),
-            force_tab: self.force_tab() != 0,
+            force_tab: self.force_tab(),
             tables: Default::default(),
         }
     }
@@ -2316,24 +2419,33 @@ impl FitsChan {
     }
 
     /// Set [SipReplace](Self::sip_replace).
-    pub fn set_sip_replace(&mut self, v: bool) {
+    pub fn set_sip_replace(&mut self, v: SipReplace) {
         self.sip_replace = Some(v);
     }
 
-    /// The SipReplace attribute: whether a read of a FITS-WCS header with
-    /// SIP keywords replaces the inverse transformation they describe.
+    /// The SipReplace attribute: how the inverse transformation of a SIP
+    /// distortion, from world to pixel coordinates, is found when a FITS-WCS
+    /// header is read.
     ///
-    /// When true, the SIP keywords describing the inverse transformation,
-    /// from world to pixel coordinates, are ignored, and a new inverse is
-    /// found by fitting the forward transformation.
-    /// When false, the inverse keywords are used as they are.
     /// The SIP scheme is described at
     /// <http://irsa.ipac.caltech.edu/data/SPITZER/docs/files/spitzer/shupeADASS.pdf>.
+    /// [`SipReplace`] describes the values.
     ///
-    /// Default: true.
+    /// If the header describes only the inverse transformation, it is always
+    /// used, and the forward transformation is found from it by iteration
+    /// unless SipReplace is [`SipReplace::No`], when it is undefined.
+    ///
+    /// The iteration is that of [`PolyMap`](crate::mappings::PolyMap): the
+    /// distortion is a PolyMap with
+    /// [`iter_inverse`](crate::mappings::PolyMap::iter_inverse) set,
+    /// [`niter_inverse`](crate::mappings::PolyMap::niter_inverse) set to 6 and
+    /// [`tol_inverse`](crate::mappings::PolyMap::tol_inverse) to 1e-8, which are
+    /// stricter than the defaults of the last two.
+    ///
+    /// Default: [`SipReplace::PolyFit`].
     #[doc(alias = "SipReplace")]
-    pub fn sip_replace(&self) -> bool {
-        self.sip_replace.unwrap_or(true)
+    pub fn sip_replace(&self) -> SipReplace {
+        self.sip_replace.unwrap_or_default()
     }
 
     /// Whether [SipReplace](Self::sip_replace) has been set.
@@ -2450,8 +2562,8 @@ impl FitsChan {
     }
 
     /// Set [PolyTan](Self::poly_tan).
-    pub fn set_poly_tan(&mut self, v: i32) {
-        self.poly_tan = Some(v);
+    pub fn set_poly_tan(&mut self, v: PolyTan) {
+        self.set_poly_tan_value(v as i32);
     }
 
     /// The PolyTan attribute: how a read of a foreign encoding treats a
@@ -2466,19 +2578,25 @@ impl FitsChan {
     /// (<http://fits.gsfc.nasa.gov/registry/tpvwcs.html>) and is used by the
     /// SCAMP program and the Dark Energy Camera.
     /// A projection read under the convention is the AST `TPN` projection.
+    /// [`PolyTan`] describes the values.
     ///
-    /// - 0: the header follows the published standard.
-    /// - Positive: the header follows the distorted `TAN` convention.
-    /// - Negative: the header decides: the distorted `TAN` convention is used
-    ///   if there are `PVi_m` keywords for the latitude axis, or for the
-    ///   longitude axis with `m` greater than 4, and the standard otherwise.
-    ///   Distortion coefficients that are all zero on either axis are then
-    ///   ignored, with a `BadPV` warning.
-    ///
-    /// Default: -1.
+    /// Default: [`PolyTan::Auto`].
     #[doc(alias = "PolyTan")]
-    pub fn poly_tan(&self) -> i32 {
-        self.poly_tan.unwrap_or(-1)
+    pub fn poly_tan(&self) -> PolyTan {
+        self.poly_tan_value().into()
+    }
+
+    /// The integer PolyTan has in an attribute string and a dump, which is
+    /// the one it was given there.
+    // C: fitschan.c `GetPolyTan` and `SetPolyTan`, which keep any integer,
+    // where `SetSipReplace` keeps its sign alone.
+    pub(crate) fn poly_tan_value(&self) -> i32 {
+        self.poly_tan.unwrap_or(PolyTan::default() as i32)
+    }
+
+    /// Set the integer [`poly_tan_value`](Self::poly_tan_value) gives.
+    pub(crate) fn set_poly_tan_value(&mut self, v: i32) {
+        self.poly_tan = Some(v);
     }
 
     /// Whether [PolyTan](Self::poly_tan) has been set.
@@ -2493,7 +2611,7 @@ impl FitsChan {
 
     /// Set [IgnoreBadAlt](Self::ignore_bad_alt).
     pub fn set_ignore_bad_alt(&mut self, v: bool) {
-        self.ignore_bad_alt = Some(v);
+        self.set_ignore_bad_alt_value(i32::from(v));
     }
 
     /// The IgnoreBadAlt attribute: whether a read leaves out an alternate
@@ -2509,7 +2627,21 @@ impl FitsChan {
     /// Default: false.
     #[doc(alias = "IgnoreBadAlt")]
     pub fn ignore_bad_alt(&self) -> bool {
-        self.ignore_bad_alt.unwrap_or(false)
+        self.ignore_bad_alt_value() != 0
+    }
+
+    /// The integer IgnoreBadAlt has in an attribute string and a dump, which
+    /// is the one it was given there.
+    // C: fitschan.c `GetIgnoreBadAlt` and `SetIgnoreBadAlt`, which keep any
+    // integer.
+    pub(crate) fn ignore_bad_alt_value(&self) -> i32 {
+        self.ignore_bad_alt.unwrap_or(0)
+    }
+
+    /// Set the integer [`ignore_bad_alt_value`](Self::ignore_bad_alt_value)
+    /// gives.
+    pub(crate) fn set_ignore_bad_alt_value(&mut self, v: i32) {
+        self.ignore_bad_alt = Some(v);
     }
 
     /// Whether [IgnoreBadAlt](Self::ignore_bad_alt) has been set.
@@ -2556,7 +2688,7 @@ impl FitsChan {
     /// method that met it.
     ///
     /// Default: `"BadKeyName BadKeyValue Tnx Zpx BadPV BadCel BadMat
-    /// BadCTYPE"`.
+    /// BadCTYPE BadUnit"`.
     #[doc(alias = "Warnings")]
     pub fn warning_conditions(&self) -> &str {
         self.warning_conditions
@@ -2736,22 +2868,34 @@ impl FitsChan {
     }
 
     /// Set [ForceTab](Self::force_tab).
-    pub fn set_force_tab(&mut self, v: i32) {
-        self.force_tab = Some(v);
+    pub fn set_force_tab(&mut self, v: bool) {
+        self.set_force_tab_value(i32::from(v));
     }
 
-    /// The ForceTab attribute, a flag: whether a FITS-WCS write uses the
-    /// `-TAB` algorithm wherever it can.
+    /// The ForceTab attribute: whether a FITS-WCS write uses the `-TAB`
+    /// algorithm wherever it can.
     ///
     /// It has an effect only when [TabOK](Self::tab_ok) is positive.
-    /// When it is non-zero, the write uses the `-TAB` algorithm even where
-    /// another algorithm could describe an axis; when it is zero, only where
-    /// no other algorithm can.
+    /// When it is `true`, the write uses the `-TAB` algorithm even where
+    /// another algorithm could describe an axis; when it is `false`, only
+    /// where no other algorithm can.
     ///
-    /// Default: 0.
+    /// Default: false.
     #[doc(alias = "ForceTab")]
-    pub fn force_tab(&self) -> i32 {
+    pub fn force_tab(&self) -> bool {
+        self.force_tab_value() != 0
+    }
+
+    /// The integer ForceTab has in an attribute string and a dump, which is
+    /// the one it was given there.
+    // C: fitschan.c `GetForceTab` and `SetForceTab`, which keep any integer.
+    pub(crate) fn force_tab_value(&self) -> i32 {
         self.force_tab.unwrap_or(0)
+    }
+
+    /// Set the integer [`force_tab_value`](Self::force_tab_value) gives.
+    pub(crate) fn set_force_tab_value(&mut self, v: i32) {
+        self.force_tab = Some(v);
     }
 
     /// Whether [ForceTab](Self::force_tab) has been set.
@@ -2848,6 +2992,9 @@ impl FitsChan {
     /// - `BadPV`: a read of a foreign encoding finds a `PVi_m` keyword for a
     ///   projection parameter the CTYPE projection does not use, or `PV`
     ///   values otherwise unsuited to the projection.
+    /// - `BadUnit`: a read of a foreign encoding finds a `CUNITi` keyword for
+    ///   a celestial axis whose value is not a unit of angle; the values on
+    ///   the axis are taken to be in degrees.
     /// - `BadVal`: a read of a foreign encoding cannot convert the value of a
     ///   keyword to the type expected, as when a string is given for a
     ///   floating value or the keyword has no value, being a commentary
@@ -3081,7 +3228,7 @@ impl FitsChan {
         let format = |c: &FitsCard| c.format_with_digits_and_rounding(digits, rounding);
         let options = enc_native::NativeWriteOptions {
             with_comments: comm,
-            full: self.config.full(),
+            full: self.config.full() as i32,
             format: &format,
         };
         enc_native::write_keyword_native(&mut block, node, &options, &mut self.keyseq, &taken)?;
@@ -3120,6 +3267,15 @@ impl FitsChan {
         warnings: &mut Warnings,
     ) -> AstResult<Option<AnyObject>> {
         let mut stores = wcs_keywords::extract_wcs_keywords_with_alts(trans)?;
+        // The rest of the library requires celestial values in degrees. Any
+        // warning goes at the end of the header, where C's current card is.
+        cursors.push((warnings.len(), None));
+        celestial_units::celestial_units(
+            trans,
+            (stores.primary.iter_mut().map(|st| (' ', st)))
+                .chain(stores.alts.iter_mut().map(|(s, st)| (*s, st))),
+            warnings,
+        )?;
         for st in stores
             .primary
             .iter_mut()
@@ -3453,7 +3609,7 @@ impl Channel for FitsChan {
                     // (channel.c Read; C's FitsChan reads through the
                     // Channel class).
                     let strict = self.config.strict();
-                    let report_level = self.config.report_level();
+                    let report_level = self.config.report_level_value();
                     let mut lines = text.lines().map(str::to_string);
                     let mut next_line = || lines.next();
                     let mut reader = Reader::new(

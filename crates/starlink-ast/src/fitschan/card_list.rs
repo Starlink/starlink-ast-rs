@@ -1092,6 +1092,24 @@ impl CardList {
             .unwrap_or(self.cards.len());
     }
 
+    /// The index of the card that setting a value for `keyword` replaces, if
+    /// there is one: the card after the current one if it has that keyword, and
+    /// otherwise the first card with the keyword, whether or not it has been
+    /// used.
+    // C: SearchCard (fitschan.c).
+    fn replaced_index(&self, keyword: &str) -> Option<usize> {
+        let matches = |c: &FitsCard| c.keyword.eq_ignore_ascii_case(keyword);
+        match self.cards.get(self.position + 1) {
+            Some(c) if matches(c) => Some(self.position + 1),
+            _ => self.cards.iter().position(matches),
+        }
+    }
+
+    /// The card that setting a value for `keyword` replaces, if there is one.
+    pub(crate) fn replaced_by(&self, keyword: &str) -> Option<&FitsCard> {
+        Some(&self.cards[self.replaced_index(keyword)?])
+    }
+
     /// Store a card as C's `SetValue` does: overwrite a card with the same
     /// keyword, or else insert the card in front of the current card.
     ///
@@ -1104,14 +1122,7 @@ impl CardList {
             card.flags.new_write = true;
             card.flags.new_version = true;
         }
-        // C's `SearchCard` (fitschan.c:27472) tries the card after the
-        // current one, then the first card with the keyword, used or not.
-        let matches = |c: &FitsCard| c.keyword.eq_ignore_ascii_case(&card.keyword);
-        let found = match self.cards.get(self.position + 1) {
-            Some(c) if matches(c) => Some(self.position + 1),
-            _ => self.cards.iter().position(matches),
-        };
-        if let Some(idx) = found {
+        if let Some(idx) = self.replaced_index(&card.keyword) {
             // C's `SaveReplaced`: keep a copy of a card that was in the
             // FitsChan before the axis descriptions now being written, so
             // that it can be put back if they are abandoned.
@@ -1227,13 +1238,14 @@ impl Default for CardList {
 /// given as a keyword template. RESTFREQ, RESTWAV and the SIP coefficients
 /// are among those that are not.
 fn is_findwcs_keyword(keyword: &str) -> bool {
-    const TEMPLATES: [&str; 57] = [
+    const TEMPLATES: [&str; 58] = [
         "CRVAL%d%0c",
         "CRPIX%d%0c",
         "CDELT%d%0c",
         "CROTA%d",
         "CTYPE%d%0c",
         "CUNIT%d%0c",
+        "VELREF",
         "PC%3d%3d%0c",
         "CD%3d%3d%0c",
         "CD%1d_%1d%0c",
@@ -1303,6 +1315,7 @@ fn is_findwcs_keyword(keyword: &str) -> bool {
 /// or commentary card never keeps its comment this way.
 fn same_value_as_written(existing: &FitsValue, new: &FitsValue, keyword: &str) -> bool {
     use super::card_value::{Got, Want, cnv_type};
+    use crate::mappings::helpers::ast_equal;
     let want = match new {
         FitsValue::Int(_) => Want::Int,
         FitsValue::KInt(_) => Want::KInt,
@@ -1320,38 +1333,17 @@ fn same_value_as_written(existing: &FitsValue, new: &FitsValue, keyword: &str) -
     match (got, new) {
         (Got::Int(a), FitsValue::Int(b)) => i64::from(a) == *b,
         (Got::KInt(a), FitsValue::KInt(b)) => a == *b,
-        (Got::Float(a), FitsValue::Float(b)) => floats_similar(a, *b),
+        (Got::Float(a), FitsValue::Float(b)) => ast_equal(a, *b),
         (Got::Str(a), FitsValue::String(b)) => a.trim_end().eq_ignore_ascii_case(b.trim_end()),
         (Got::Logical(a), FitsValue::Logical(b)) => a == *b,
         (Got::ComplexF(ra, ia), FitsValue::ComplexFloat(rb, ib)) => {
-            floats_similar(ra, *rb) && floats_similar(ia, *ib)
+            ast_equal(ra, *rb) && ast_equal(ia, *ib)
         }
         (Got::ComplexI(ra, ia), FitsValue::ComplexInt(rb, ib)) => {
             i64::from(ra) == *rb && i64::from(ia) == *ib
         }
         _ => false,
     }
-}
-
-/// Check if two floats are "the same value" for comment-preservation.
-///
-/// Mirrors C's `EQUAL` macro (object.h ~244, fitschan.c ~1389):
-///   `fabs(a - b) <= 1.0E5 * max((|a| + |b|) * DBL_EPSILON, DBL_MIN)`
-///
-/// This is what C's `SetFits` (fitschan.c:15744) compares against
-/// when deciding whether to preserve an existing card's comment on
-/// overwrite. The 1e5 multiplier on machine epsilon gives roughly
-/// `1.1e-11 * (|a| + |b|)` of absolute tolerance, generous enough
-/// to absorb the kind of FP residue a `pixel → IWC → spectral`
-/// re-derivation can accumulate (~5e-9 relative on a 1.4204e9 Hz
-/// CRVAL, for instance).
-fn floats_similar(a: f64, b: f64) -> bool {
-    if a == b {
-        return true;
-    }
-    let scale = (a.abs() + b.abs()) * f64::EPSILON;
-    let tol = 1.0e5 * scale.max(f64::MIN_POSITIVE);
-    (a - b).abs() <= tol
 }
 
 // ---------------------------------------------------------------------------
@@ -1361,6 +1353,23 @@ fn floats_similar(a: f64, b: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comment_is_kept_if_the_value_is_close() {
+        let mut cards =
+            CardList::from_header("A_0_4   = 1.347E-15 / mine\nCRVAL1  = 5.0 / mine\nEND").unwrap();
+        for (keyword, value, comment) in [
+            // Coefficients closer than 1e-12 are taken to be the same.
+            ("A_0_4", 1.4275e-15, "mine"),
+            ("A_0_4", 1.4275e-9, "new"),
+            ("CRVAL1", 5.0 + 1.0e-10, "mine"),
+            ("CRVAL1", 5.0 + 1.0e-9, "new"),
+        ] {
+            cards.set_float(keyword, value, "new");
+            let card = cards.find(keyword).unwrap();
+            assert_eq!(card.comment.as_deref(), Some(comment), "{keyword} {value}");
+        }
+    }
 
     /// A failed write puts back each card it replaced, in its place, and a
     /// replaced card whose keyword the write then removed comes back at the

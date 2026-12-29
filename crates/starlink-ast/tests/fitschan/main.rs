@@ -36,6 +36,8 @@ mod test_fitschan_astwarn;
 mod test_fitschan_axis_count_oracle;
 #[path = "../test_fitschan_c_inline.rs"]
 mod test_fitschan_c_inline;
+#[path = "../test_fitschan_celestial_units.rs"]
+mod test_fitschan_celestial_units;
 #[path = "../test_fitschan_class.rs"]
 mod test_fitschan_class;
 #[path = "../test_fitschan_corpus_write_oracle.rs"]
@@ -48,6 +50,8 @@ mod test_fitschan_cursor_oracle;
 mod test_fitschan_encodings;
 #[path = "../test_fitschan_encodings_oracle.rs"]
 mod test_fitschan_encodings_oracle;
+#[path = "../test_fitssip.rs"]
+mod test_fitssip;
 #[cfg(feature = "attribute-strings")]
 #[path = "../test_fitswrite.rs"]
 mod test_fitswrite;
@@ -85,6 +89,8 @@ mod test_fitschan_tab_write_oracle;
 mod test_fitschan_tables_oracle;
 #[path = "../test_fitschan_time.rs"]
 mod test_fitschan_time;
+#[path = "../test_fitschan_velref.rs"]
+mod test_fitschan_velref;
 #[path = "../test_fitschan_wcs.rs"]
 mod test_fitschan_wcs;
 #[path = "../test_fitschan_wcs_write.rs"]

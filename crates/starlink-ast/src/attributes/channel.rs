@@ -106,21 +106,21 @@ type IntSetter = fn(&mut FitsChan, i32);
 
 /// FitsChan's `SetAttrib`.
 pub(crate) fn fitschan_set(fc: &mut FitsChan, setting: &str) -> AstResult<()> {
-    let flags: [(&str, FlagSetter); 7] = [
+    let flags: [(&str, FlagSetter); 4] = [
         ("cdmatrix", FitsChan::set_cd_matrix),
         ("defb1950", FitsChan::set_def_b1950),
-        ("ignorebadalt", FitsChan::set_ignore_bad_alt),
         ("carlin", FitsChan::set_car_lin),
-        ("sipreplace", FitsChan::set_sip_replace),
-        ("sipok", FitsChan::set_sip_ok),
         ("iwc", FitsChan::set_iwc),
     ];
-    let ints: [(&str, IntSetter); 5] = [
+    let ints: [(&str, IntSetter); 8] = [
         ("fitsdigits", FitsChan::set_fits_digits),
         ("fitsrounding", FitsChan::set_fits_rounding),
         ("tabok", FitsChan::set_tab_ok),
-        ("forcetab", FitsChan::set_force_tab),
-        ("polytan", FitsChan::set_poly_tan),
+        ("forcetab", FitsChan::set_force_tab_value),
+        ("ignorebadalt", FitsChan::set_ignore_bad_alt_value),
+        ("sipok", FitsChan::set_sip_ok_value),
+        ("polytan", FitsChan::set_poly_tan_value),
+        ("sipreplace", |fc, v| fc.set_sip_replace(v.into())),
     ];
     if let Some(v) = int_value(setting, "card") {
         return fc.set_card(i64::from(v));
@@ -200,11 +200,11 @@ fn channel_set(fc: &mut FitsChan, setting: &str) -> AstResult<()> {
     if let Some(v) = int_value(setting, "comment") {
         config.set_comment(v != 0);
     } else if let Some(v) = int_value(setting, "full") {
-        config.set_full(v);
+        config.set_full(v.into());
     } else if let Some(v) = int_value(setting, "indent") {
         config.set_indent(v);
     } else if let Some(v) = int_value(setting, "reportlevel") {
-        config.set_report_level(v);
+        config.set_report_level_value(v);
     } else if let Some(v) = int_value(setting, "skip") {
         config.set_skip(v != 0);
     } else if let Some(v) = string_value(setting, "sinkfile") {
@@ -240,13 +240,13 @@ pub(crate) fn fitschan_get(fc: &mut FitsChan, name: &str) -> AstResult<String> {
         "cdmatrix" => flag(fc.cd_matrix()?),
         "defb1950" => flag(fc.def_b1950()?),
         "tabok" => fmt_int(fc.tab_ok()),
-        "forcetab" => fmt_int(fc.force_tab()),
-        "ignorebadalt" => flag(fc.ignore_bad_alt()),
+        "forcetab" => fmt_int(fc.force_tab_value()),
+        "ignorebadalt" => fmt_int(fc.ignore_bad_alt_value()),
         "carlin" => flag(fc.car_lin()),
-        "sipreplace" => flag(fc.sip_replace()),
+        "sipreplace" => fmt_int(fc.sip_replace() as i32),
         "fitstol" => fmt_double(fc.fits_tol()),
-        "polytan" => fmt_int(fc.poly_tan()),
-        "sipok" => flag(fc.sip_ok()),
+        "polytan" => fmt_int(fc.poly_tan_value()),
+        "sipok" => fmt_int(fc.sip_ok_value()),
         "iwc" => flag(fc.iwc()),
         "clean" => flag(fc.clean()),
         "fitsaxisorder" => fc.fits_axis_order().to_string(),
@@ -268,9 +268,9 @@ fn channel_get(fc: &FitsChan, name: &str) -> AstResult<String> {
     let flag = |v: bool| fmt_int(i32::from(v));
     Ok(match name {
         "comment" => flag(config.comment()),
-        "full" => fmt_int(config.full()),
+        "full" => fmt_int(config.full() as i32),
         "indent" => fmt_int(config.indent()),
-        "reportlevel" => fmt_int(config.report_level()),
+        "reportlevel" => fmt_int(config.report_level_value()),
         "skip" => flag(config.skip()),
         "sourcefile" => fc.source_file().unwrap_or("").to_string(),
         "sinkfile" => fc.sink_file().unwrap_or("").to_string(),
