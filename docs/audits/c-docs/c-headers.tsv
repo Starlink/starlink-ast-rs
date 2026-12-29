@@ -246,7 +246,7 @@ class	MathMap	MathMap	mathmap.c	ca5bd376a35a9dc2
 attribute	Seed	Seed	mathmap.c	5f06df69e1fd6cb0
 attribute	SimpFI	SimpFI	mathmap.c	98507ea295c81b19
 attribute	SimpIF	SimpIF	mathmap.c	777825e2c561d415
-function	astMathMap	astMathMap	mathmap.c	f1c6ff3922bd24b8
+function	astMathMap	astMathMap	mathmap.c	02b5ea1c8b62a2fe
 class	MatrixMap	MatrixMap	matrixmap.c	e003fcc1202144da
 function	astMatrixMap	astMatrixMap	matrixmap.c	10e939e8ba594a1a
 function	astAppendString	astAppendString	memory.c	92c6978553f3c397

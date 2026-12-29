@@ -74,6 +74,14 @@ pub(crate) trait BadRule {
     /// The value written for a bad point.
     const BAD: f64;
 
+    /// `v` as this rule writes it, where `v` marks bad as a Mapping's own
+    /// values do under either rule, with `BAD_VALUE`: an entry of a table, or
+    /// what a function that knows no other bad value returned.
+    #[inline]
+    fn stored(v: f64) -> f64 {
+        if is_bad(v) { Self::BAD } else { v }
+    }
+
     /// Transform through a component Mapping under this rule.
     fn transform(
         map: &dyn Mapping,

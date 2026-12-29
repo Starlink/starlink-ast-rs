@@ -198,6 +198,9 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   A UnitNormMap of more than three coordinates with an infinite center gives `BAD_VALUE`, where it gave NaN, for a point whose coordinate on that axis is infinite.
   `Mapping::tran_grid` and `Mapping::quad_approx` keep an infinite transformed position, as the C library does, where they made it bad; resampling and rebinning still make it bad.
   An IntraMap gives `BAD_VALUE` for a NaN its transformation gives, as every other Mapping does.
+- `starlink-ast`: a MathMap takes a NaN that one of its operations gives, such as the difference of two infinities, as a bad value in the operations that follow, as in the C library with its `isbad` corrected: `isbad(x - x)` is 1 for an infinite `x`, where it was 0, and `(x - x) == 0` is bad, where it was 0.
+  A NaN coordinate was already bad, and results for finite coordinates do not change.
+- `starlink-ast`: a MathMap transforms points without copying its input, which makes it about 10% faster for a single point, and its `transform_into_nan` writes NaN as it goes, which makes that about 20% faster for a single point and 10% for many.
 - `starlink-ast`: simplifying a TranMap records on its component Mappings that they have been simplified, as the C library does, also when the TranMap does not reduce, so its Native dump carries the C library's `IsSimp` cards; a TranMap merge decides whether a component reduced as the C library does, by whether simplifying it gave a new Mapping.
 - `starlink-ast`: `ZoomMap::new` and `ZoomMap::set_zoom` report a zoom factor of zero with the C library's messages, as does a YamlChan writing a one-axis WinMap whose scale is zero.
 - `starlink-ast`: a WcsMap no longer passes a NaN input on an axis it does not project, or on any axis of a WcsMap with no projection, through to its output; it gives `BAD_VALUE`.
@@ -267,6 +270,8 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
 
 ### Fixed
 
+- `starlink-ast`: the MathMap functions `exp`, `sinh` and `cosh` and the operators `**`, `<<` and `>>` give infinity where an infinite argument makes the result infinite, as in the C library, where they gave a bad value, and `csch` of minus infinity is -0, not 0.
+- `starlink-ast`: a MathMap's `gauss(x1, x2)` returns positive infinity if that is its mean, `x1`, and its standard deviation is zero, where it never returned.
 - `starlink-ast`: a `FitsChan` read of a header with a SIP distortion gives the right positions whichever `A` and `B` coefficients it has, as in the C library since its pull request 145.
   The pixel offset that the distortion is added to was left out for an axis if none of its coefficients had a power of that axis, for instance if `A_2_0` was the only one, so every pixel in a row or column could have the same position.
 - `starlink-ast`: a `FitsChan` write of a SIP distortion puts both `A_ORDER` and `B_ORDER` in the header, with values of at least 2, and does the same with `AP_ORDER` and `BP_ORDER` if there are coefficients for the inverse, as other software needs; an alternate axis description with a distortion no longer reduces the values that the primary one needs.
