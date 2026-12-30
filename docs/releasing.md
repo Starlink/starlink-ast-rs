@@ -8,7 +8,15 @@ The npm package `starlink-ast`, built from `js/`, is released on its own, as [Th
 ## Every release
 
 1. Move the crate's `Unreleased` entries in `CHANGELOG.md` under a new `## [<crate> <version>] - <YYYY-MM-DD>` heading, leave an `Unreleased` section above it holding only the entries of the crates and the package that are not being released, and at the bottom of the file add the heading's link, `https://github.com/Starlink/starlink-ast-rs/releases/tag/<crate>-v<version>`, and point the `Unreleased` link at the comparison from this tag to `main`.
-   The version heading names the crate because each crate has its own version sequence; the entries under it need not.
+   The version heading names the crate because each crate has its own version sequence; the entries under it do not.
+   Then edit the entries as prose, as the C library's release notes are edited, for a reader who is upgrading from the last published version:
+
+   - Begin with a short paragraph on what the release is about.
+   - Keep the headings that the top of `CHANGELOG.md` lists, in that order, and put the most important entries first under each.
+   - Merge the entries that concern the same thing, with a nested list where there are several faults, and let the last one decide where they disagree.
+   - Leave out the history of the release's own development, such as a fix to a class that the last version did not have, and a speed measured against anything but the last version.
+   - Say what a user sees, what was wrong and by how much, in one to three sentences, without pull request numbers, commits or the names of internal functions.
+
 2. Decide the version with `cargo-semver-checks`, which compares the public API against the last version published on crates.io:
 
    ```shell
@@ -19,7 +27,7 @@ The npm package `starlink-ast`, built from `js/`, is released on its own, as [Th
    It lists every breaking change it finds and the bump it requires.
    A reported break is either a bug to fix or the reason `y` rises in `0.y.z`; it is never silenced.
    It only vetoes: a bump larger than it requires passes, and it never chooses the number.
-   It does not compare the types of a function's arguments and result, so a method that starts to return an `AstResult`, say, passes unreported: each such change needs an entry marked **breaking:** in the changelog when it is made.
+   It does not compare the types of a function's arguments and result, so a method that starts to return an `AstResult`, say, passes unreported: each such change needs an entry under "Changes that may break existing code" in the changelog when it is made.
 3. Set `version` in the crate's `Cargo.toml`; that field is the only place the version is recorded, and the release workflow refuses a tag that does not match it.
    Between releases the field holds the last published version, with no pre-release suffix: the size of the bump is decided by step 2 from what actually changed, so it cannot be chosen in advance.
    `Cargo.lock` records the version too and changes on the next cargo run.
