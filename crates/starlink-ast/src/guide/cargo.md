@@ -4,10 +4,10 @@ Add the library to the `[dependencies]` of your `Cargo.toml`:
 
 ```toml
 [dependencies]
-starlink-ast = "0.1"
+starlink-ast = "0.2"
 ```
 
-The versions published on [crates.io](https://crates.io/crates/starlink-ast) follow semantic versioning, so `"0.1"` accepts every `0.1.z` release.
+The versions published on [crates.io](https://crates.io/crates/starlink-ast) follow semantic versioning, so `"0.2"` accepts every `0.2.z` release.
 To build against the development version instead, name the repository:
 
 ```toml

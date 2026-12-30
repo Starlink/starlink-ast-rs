@@ -19,7 +19,7 @@ For background on the motivation for the port see [DMTN-349](https://dmtn-349.ls
 
 ```toml
 [dependencies]
-starlink-ast = "0.1"
+starlink-ast = "0.2"
 ```
 
 The crate is Rust throughout, including the PAL, ERFA and WCSLIB routines it uses, so building needs a Rust toolchain and no C compiler.

@@ -7,7 +7,7 @@ Its functions are those of the C library, documented in [SUN/211](https://www.st
 Attribute names, their values and the library's error codes are C's too, so SUN/211's attribute reference applies unchanged.
 Axis numbers and Frame indices count from 1, as in SUN/211.
 
-The package is built from the source of the `starlink-ast` Rust crate in this repository, which was at crate version 0.1.0 when this release was made.
+The package is built from the source of the `starlink-ast` Rust crate in this repository, which was at crate version 0.2.0 when this release was made.
 That source may be ahead of the crate published as that version: the package has every change made to the library up to its own release.
 `astVersion()` gives the version of AST that the crate ports.
 
