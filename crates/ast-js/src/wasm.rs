@@ -1964,7 +1964,7 @@ impl FitsTable {
 // Module functions
 // ------------------------------------------------------------------------
 
-/// The version of AST this library ports, as it reports it: `"ast 9.6.0"`.
+/// The version of AST this library ports, as it reports it: `"ast 9.7.0"`.
 #[wasm_bindgen(js_name = astVersion)]
 pub fn ast_version() -> String {
     PACKAGE_STRING.to_string()

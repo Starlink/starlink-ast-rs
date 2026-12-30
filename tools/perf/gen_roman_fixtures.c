@@ -10,6 +10,7 @@
    which times them over random inputs for the Roman Space Telescope's WCS;
    `ast-bench roman` loads these dumps into both engines and repeats that
    benchmark. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "ast.h"
@@ -144,6 +145,39 @@ static AstMapping *pipeline( void ) {
    return (AstMapping *) astCmpMap( first, matfull2(), 1, " " );
 }
 
+/* A cubic SplineMap of 30 by 30 coefficients over the image, which displaces
+   a position by a few pixels. The knots are evenly spaced, with those at each
+   end coincident, and the coefficients are rounded to be the same on every
+   platform. */
+#define IMAGE_HALF 2048.0
+#define SPLINE_N 30
+#define SPLINE_K 4
+static AstMapping *spline4( void ) {
+   static double cu[ SPLINE_N*SPLINE_N ];
+   static double cv[ SPLINE_N*SPLINE_N ];
+   double t[ SPLINE_N + SPLINE_K ];
+   double g[ SPLINE_N ];
+   for( int i = 0; i < SPLINE_N + SPLINE_K; i++ ) {
+      int j = i - SPLINE_K + 1;
+      if( j < 0 ) j = 0;
+      if( j > SPLINE_N - SPLINE_K + 1 ) j = SPLINE_N - SPLINE_K + 1;
+      t[ i ] = IMAGE_HALF*( 2.0*j/( SPLINE_N - SPLINE_K + 1 ) - 1.0 );
+   }
+   for( int i = 0; i < SPLINE_N; i++ ) {
+      g[ i ] = ( t[ i + 1 ] + t[ i + 2 ] + t[ i + 3 ] )/3.0;
+   }
+   for( int i = 0; i < SPLINE_N; i++ ) {
+      for( int j = 0; j < SPLINE_N; j++ ) {
+         double a = g[ i ]/IMAGE_HALF;
+         double b = g[ j ]/IMAGE_HALF;
+         cu[ j + SPLINE_N*i ] = (float)( g[ i ] + 5.0*sin( 2.0*a + 1.5*b ) );
+         cv[ j + SPLINE_N*i ] = (float)( g[ j ] + 5.0*cos( 1.2*a - 2.2*b ) );
+      }
+   }
+   return (AstMapping *) astSplineMap( SPLINE_K, SPLINE_K, SPLINE_N, SPLINE_N,
+                                       t, t, cu, cv, " " );
+}
+
 static const struct { const char *name; AstMapping *(* build)( void ); } FIXTURES[] = {
    { "sphmap.map", sphmap },
    { "poly2.map", poly2 },
@@ -154,6 +188,7 @@ static const struct { const char *name; AstMapping *(* build)( void ); } FIXTURE
    { "matfull2.map", matfull2 },
    { "matfull3.map", matfull3 },
    { "pipe.map", pipeline },
+   { "spline4.map", spline4 },
 };
 
 int main( int argc, char **argv ) {

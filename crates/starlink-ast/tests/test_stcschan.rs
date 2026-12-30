@@ -15,6 +15,8 @@
 //!   checks the entries the C library was seen to return for `doc3`.
 //! - Each write goes through its own channel too, made by [`write_obj`] with
 //!   the Indent and StcsLength C's channel has at that point.
+//! - The Channel of `test4` is not shared by its texts either, and its
+//!   messages are compared in full where C looks for part of them.
 //! - C's sink strips trailing blanks from each line before comparing it, so
 //!   [`write_obj`] does the same.
 
@@ -1004,65 +1006,134 @@ mod reading {
     }
 }
 
-// Descriptions on which the C library crashes, where the port reports an
-// error or goes on reading; they cannot be corpus documents while C crashes
-// on them (docs/reports/2026-12-02-stcschan-c-defects.md).
-mod c_crashes {
+/// Incomplete and malformed text, which is reported as an error or read
+/// without harm.
+// C: `test4`, with the messages in full and the properties read checked.
+mod incomplete_text {
     use super::read_doc;
     use starlink_ast::AnyObject;
-    use starlink_ast::error::ErrorCode;
+    use starlink_ast::error::{AstError, ErrorCode};
 
-    // C reads the word after `unit` as NULL, since a redshift sub-phrase
-    // ends the text, and compares it with the units it supports, which
-    // crashes; the port reports the NULL word as C's message would show it.
-    #[test]
-    fn a_redshift_unit_at_the_end_of_the_text_is_an_error() {
-        let (result, _) = read_doc("RedshiftInterval 1 2 unit", true, false, false);
-        let err = result.unwrap_err();
-        assert_eq!(err.code(), ErrorCode::Badin);
-        assert_eq!(
-            err.message(),
-            "astRead(StcsChan): Unsupported units ((null)) for the redshift sub-phrase \
-             within an STC-S description: 'RedshiftInterval 1 2 unit'."
-        );
+    /// The error `text` gives.
+    #[track_caller]
+    fn error(text: &str) -> AstError {
+        match read_doc(text, true, true, true).0 {
+            Err(err) => err,
+            Ok(obj) => panic!("'{text}' was read: {obj:?}"),
+        }
     }
 
-    // C reports the error, then crashes in Read on some runs, depending on
-    // where the address space is laid out.
+    /// Check that `text` gives `AST__BADIN` with `message`.
+    #[track_caller]
+    fn is_badin(text: &str, message: &str) {
+        let err = error(text);
+        assert_eq!(err.code(), ErrorCode::Badin, "{text}");
+        assert_eq!(err.message(), message, "{text}");
+    }
+
+    // The redshift sub-phrase is the last one, so the text may end after
+    // `unit`.
     #[test]
-    fn a_three_dimensional_spherical_flavor_is_an_error() {
+    fn a_redshift_unit_at_the_end_of_the_text_is_an_error() {
+        for text in ["RedshiftInterval 1 2 unit", "Redshift TOPOCENTER 0.5 unit"] {
+            is_badin(
+                text,
+                &format!(
+                    "astRead(StcsChan): Unsupported units () for the redshift sub-phrase within \
+                     an STC-S description: '{text}'."
+                ),
+            );
+        }
+        let (result, _) = read_doc(
+            "Redshift TOPOCENTER REDSHIFT OPTICAL 0.5 unit Hz",
+            true,
+            true,
+            true,
+        );
+        assert!(result.unwrap().is_some());
+    }
+
+    // The text may end after the type too, and then there is no Doppler
+    // definition.
+    #[test]
+    fn a_redshift_type_at_the_end_of_the_text_reads_without_a_doppler_definition() {
+        for (text, kind) in [
+            ("Redshift VELOCITY", "VELOCITY"),
+            ("Redshift TOPOCENTER REDSHIFT", "REDSHIFT"),
+            ("RedshiftInterval VELOCITY", "VELOCITY"),
+        ] {
+            let (result, _) = read_doc(text, true, true, true);
+            assert!(result.unwrap().is_some(), "{text}");
+            let (result, _) = read_doc(text, false, false, true);
+            let Ok(Some(AnyObject::KeyMap(km))) = result else {
+                panic!("the properties of '{text}' are not a KeyMap: {result:?}");
+            };
+            let Some(Some(AnyObject::KeyMap(red))) = km.get_0a("REDSHIFT_PROPS").unwrap() else {
+                panic!("no REDSHIFT_PROPS for '{text}'");
+            };
+            assert_eq!(red.get_0c("TYPE").unwrap().as_deref(), Some(kind), "{text}");
+            assert!(!red.map_has_key("DOPPLERDEF").unwrap(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_flavor_that_is_not_supported_is_an_error() {
         for (text, flavor) in [
             ("Circle ICRS SPHER3 10 20 30 1", "SPHER3"),
             ("Circle ICRS UNITSPHER 10 20 1", "UNITSPHER"),
+            ("AllSky SPHER3", "SPHER3"),
         ] {
-            let (result, _) = read_doc(text, true, true, true);
-            let err = result.unwrap_err();
-            assert_eq!(err.code(), ErrorCode::Badin, "{text}");
-            assert_eq!(
-                err.message(),
-                format!(
+            is_badin(
+                text,
+                &format!(
                     "astRead(StcsChan): Unsupported space 'Flavor' ({flavor}) found in STC-S \
                      description."
                 ),
-                "{text}"
             );
         }
     }
 
-    // C reads the word after VELOCITY as NULL and matches it against
-    // OPTICAL, which crashes; the port stores no Doppler definition and
-    // reads on.
+    // A property that is followed by something that is not a value, with and
+    // without an earlier sub-phrase.
     #[test]
-    fn a_redshift_type_at_the_end_of_the_text_reads_without_a_doppler_definition() {
-        let (result, _) = read_doc("Redshift VELOCITY", false, false, true);
-        let Ok(Some(AnyObject::KeyMap(km))) = result else {
-            panic!("the properties are not a KeyMap: {result:?}");
-        };
-        let Some(Some(AnyObject::KeyMap(red))) = km.get_0a("REDSHIFT_PROPS").unwrap() else {
-            panic!("no REDSHIFT_PROPS");
-        };
-        assert_eq!(red.get_0c("TYPE").unwrap().as_deref(), Some("VELOCITY"));
-        assert!(!red.map_has_key("DOPPLERDEF").unwrap());
+    fn a_property_with_no_value_is_an_error() {
+        let long = "x".repeat(60);
+        for start in ["", "Time TT 1996-01-01T00:00:00 unit s "] {
+            for prop in ["unit", "Error", "Resolution", "Size", "PixSize", "Position"] {
+                let text = format!("{start}Circle ICRS 10 20 1 {prop}");
+                let err = error(&text);
+                assert_eq!(err.code(), ErrorCode::Badin, "{text}");
+                assert!(err.message().starts_with("astRead(StcsChan)"), "{err:?}");
+
+                let text = format!("{start}Circle ICRS 10 20 1 {prop} fred");
+                let err = error(&text);
+                assert_eq!(err.code(), ErrorCode::Badin, "{text}");
+                assert!(err.message().contains("fred"), "{err:?}");
+
+                let text = format!("{start}Circle ICRS 10 20 1 {prop} {long}");
+                let err = error(&text);
+                assert_eq!(err.code(), ErrorCode::Bgwrd, "{text}");
+                assert!(err.message().contains("Word is too long"), "{err:?}");
+            }
+        }
+    }
+
+    // A message quotes up to 50 characters of the text, here a little
+    // shorter and longer than that.
+    #[test]
+    fn a_message_quotes_up_to_fifty_characters() {
+        let start = "TimeInterval TT GEOCENTER 1996-01-01T00:00:00";
+        for n in 1..10 {
+            let text = format!("{start} {}", "x".repeat(n));
+            let err = error(&text);
+            assert_eq!(err.code(), ErrorCode::Badin, "{text}");
+            let quoted = if n < 4 {
+                format!("'{text}'")
+            } else {
+                format!("'{start} xxxx...'")
+            };
+            assert!(err.message().contains(&quoted), "{quoted}: {err:?}");
+        }
     }
 }
 

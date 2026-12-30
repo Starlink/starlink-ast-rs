@@ -8,6 +8,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::constants::BAD_VALUE;
+use crate::coords::Scratch;
 use crate::math::{frexp, ldexp};
 
 use super::super::helpers::is_bad;
@@ -56,25 +57,12 @@ pub(crate) fn evaluate(
         return;
     }
 
-    // Allocate stack workspace
-    let mut work = vec![0.0_f64; npoint * (stack_size.saturating_sub(1))];
+    let mut work = Scratch::new(npoint * (stack_size - 1));
 
-    // Stack pointers: stack[0] -> output, stack[i>0] -> work slices
+    // Slot 0 of the stack is the output, and the rest are work space.
     let mut stack: Vec<&mut [f64]> = Vec::with_capacity(stack_size);
-
-    // We need to use unsafe to create multiple mutable slices from work.
-    // This is safe because each stack slot refers to a disjoint region.
-    unsafe {
-        let work_ptr = work.as_mut_ptr();
-        // Placeholder - we'll rebuild this per evaluation
-        stack.push(std::slice::from_raw_parts_mut(output.as_mut_ptr(), npoint));
-        for i in 1..stack_size {
-            stack.push(std::slice::from_raw_parts_mut(
-                work_ptr.add((i - 1) * npoint),
-                npoint,
-            ));
-        }
-    }
+    stack.push(&mut output[..npoint]);
+    stack.extend(work.chunks_exact_mut(npoint));
 
     let d2r = PI / 180.0;
     let r2d = 180.0 / PI;

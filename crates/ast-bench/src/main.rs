@@ -31,6 +31,7 @@ commands:
   values
   ulps --base <git-ref> [--max N]
   vforce [--max-n N] [--reps R]
+  engines [--engine rust|c|both] [--only name[,name...]] [--sides S,S,...] [--reps R] [--values <dir>]
   roman [--engine rust|c|both] [--only name[,name...]] [--max-n N] [--reps R] [--markdown] [-o file.csv]
 ";
 
@@ -307,6 +308,28 @@ fn ulps(args: &[String]) -> Result<Vec<String>, String> {
     Ok(errors)
 }
 
+/// `engines`: time the cases of `engines.txt`, a line for each batch as it is
+/// timed, or with `--values`, write their results instead.
+fn time_engines(args: &[String]) -> Result<Vec<String>, String> {
+    use ast_bench::engines::{cases, run, write_values};
+    check_not_counting()?;
+    let only: Vec<&str> = opt(args, "--only").map_or(Vec::new(), |t| t.split(',').collect());
+    let cases = cases(&only)?;
+    if let Some(dir) = opt(args, "--values") {
+        write_values(&cases, engines(args)?, Path::new(dir))?;
+        return Ok(Vec::new());
+    }
+    let sides = parse_npoints(opt(args, "--sides").unwrap_or("1,16,256"))?;
+    let reps = match opt(args, "--reps") {
+        Some(v) => v.parse().map_err(|e| format!("--reps {v:?}: {e}"))?,
+        None => 1,
+    };
+    run(&cases, engines(args)?, &sides, reps, &mut |t| {
+        println!("{t}")
+    })?;
+    Ok(Vec::new())
+}
+
 /// `vforce`: SphMap through the port and through Apple's vForce, as a
 /// yardstick for the vectorized port (macOS, with the `vforce` feature).
 #[cfg(all(target_os = "macos", feature = "vforce"))]
@@ -451,6 +474,7 @@ fn main() -> ExitCode {
         Some("ulps") => ulps(&args[1..]),
         Some("vforce") => vforce(&args[1..]),
         Some("roman") => roman(&args[1..]),
+        Some("engines") => time_engines(&args[1..]),
         Some(other) => Err(format!("unknown command {other:?}\n{USAGE}")),
     };
     match result {

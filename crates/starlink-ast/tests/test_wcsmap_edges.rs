@@ -744,3 +744,113 @@ fn csc_geometry_is_in_double_precision() {
         check_fwd(label, WcsProjection::Csc, &[], phi, theta, x, y, TOL);
     }
 }
+
+/// Project a grid of 5 by 5 positions on the plane, from (`x0`, `y0`) to
+/// (`x1`, `y1`), to native coordinates and back, one at a time and in one
+/// call, and check that each is recovered.
+fn check_plane_grid(
+    label: &str,
+    pv: &[(usize, usize, f64)],
+    (x0, x1): (f64, f64),
+    (y0, y1): (f64, f64),
+    tol: f64,
+) {
+    let mut map = WcsMap::new(2, WcsProjection::Tpn, 1, 2).unwrap();
+    for &(axis, m, v) in pv {
+        map.set_pv(axis, m, v).unwrap();
+    }
+    let mut plane = Vec::new();
+    for i in 0..5 {
+        for j in 0..5 {
+            plane.push([
+                x0 + 0.25 * f64::from(i) * (x1 - x0),
+                y0 + 0.25 * f64::from(j) * (y1 - y0),
+            ]);
+        }
+    }
+    let input = PointSet::from_rows(plane.iter().map(|q| q.map(f64::to_radians)));
+    let native = map.transform(&input, false).unwrap();
+    let together = map.transform(&native, true).unwrap();
+    for (i, &[x, y]) in plane.iter().enumerate() {
+        let native = native.point(i);
+        let alone = tran(&map, true, native[0], native[1]);
+        for (xout, yout) in [alone, (together.point(i)[0], together.point(i)[1])] {
+            check_value(label, "x", xout, x, tol);
+            check_value(label, "y", yout, y, tol);
+        }
+    }
+}
+
+/// TPN, whose polynomial is inverted by iteration.
+///
+/// In the first case the polynomial is that of a chip half a degree from the
+/// reference point. The correction is at most 0.04 degrees in the chip, but
+/// the individual terms are much larger, so the linear part of the polynomial
+/// does not describe it there and the iteration must not begin from the
+/// solution of the linear part. In the second the cross terms are larger than
+/// the linear ones, and the iteration must not begin from the uncorrected
+/// position. The last has the scale of a photographic plate in degrees per
+/// millimeter. The grids of the last two include positions where one or both
+/// of the coordinates are zero, which can only be found to be some rounding
+/// error.
+#[test]
+fn tpn_grids_are_recovered() {
+    check_plane_grid(
+        "tpn chip far from the reference point",
+        &[
+            (1, 0, -0.295878504077707),
+            (1, 1, 0.866011183676709),
+            (1, 2, 2.26750342356808),
+            (1, 4, 0.219348000270931),
+            (1, 5, 0.580325418698329),
+            (1, 6, -6.12064826098557),
+            (1, 7, -0.400748913633612),
+            (1, 8, 0.199777012808791),
+            (1, 9, -0.91899841611033),
+            (1, 10, 5.39787916372972),
+            (2, 0, 0.248275105477227),
+            (2, 1, -0.966265659677964),
+            (2, 2, -0.0419135875361023),
+            (2, 4, 5.40170768186432),
+            (2, 5, -0.00614867079910255),
+            (2, 6, 0.161238624870791),
+            (2, 7, -4.83609948306927),
+            (2, 8, 0.305525497073842),
+            (2, 9, -0.458337350267591),
+            (2, 10, 0.013775093888852),
+        ],
+        (0.003, 0.489),
+        (0.24, 0.5),
+        1.0e-9,
+    );
+    check_plane_grid(
+        "tpn large cross terms",
+        &[
+            (1, 1, 1.0),
+            (1, 2, 3.0),
+            (1, 10, 0.3),
+            (2, 1, 1.0),
+            (2, 2, -3.0),
+            (2, 10, 0.3),
+        ],
+        (-0.5, 0.5),
+        (-0.5, 0.5),
+        1.0e-9,
+    );
+    check_plane_grid(
+        "tpn plate scale",
+        &[
+            (1, 0, 0.05),
+            (1, 1, 0.0187),
+            (1, 2, 1e-5),
+            (1, 7, 1e-8),
+            (2, 0, -0.02),
+            (2, 1, 0.0187),
+            (2, 2, -2e-5),
+            (2, 7, 1e-8),
+        ],
+        (-170.0, 170.0),
+        (-170.0, 170.0),
+        1.0e-6,
+    );
+}

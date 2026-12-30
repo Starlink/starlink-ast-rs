@@ -340,3 +340,56 @@ Two remain above the output alone, both bounded (they do not grow with chain dep
 - **RateMap** holds about one copy beyond its result. C's `RateMap` Transform (ratemap.c) estimates the rate through `astRate` per point, which is the reference.
 
 Parallel CmpMaps also copy each component's input and output where cmpmap.c uses `astSetSubPoints` views, a constant factor of about two that does not grow with depth.
+
+## Addendum: allocation and inner loops compared with C 9.7.0 (2026-12-29)
+
+After the sync with version 9.7.0 C took 2 to 8% less time than the port for whole Roman WFI images and LSSTCam ones to the sky, and up to 1.3 times faster for some classes.
+Profiles of both libraries, and the loops that the compilers made of them, gave these causes, each now removed (`febd4676`, `88c3322f`, `cf51ebb2`, `b52c4dfb`) without a change to any output bit:
+
+- **Work space allocated for every batch.**
+  A series CmpMap passes 8192 points at a time, and it and MathMap allocated their work space for each batch.
+  macOS's allocator returns blocks of that size to the system, and `madvise` took 3.3 of the 53 ns for each Roman point, where a profile of C had none.
+  `coords::scratch` now keeps the blocks for each thread.
+  Smaller batches, of 1024 or 2048 points, were slower than those of 8192.
+  Other systems' allocators were not tried.
+- **Seven divisions in the arctangent, against four in C.**
+  Without vectors, as the npm package is built, branches are faster than finding every alternative, so the arctangent has both forms.
+- **A range test in ChebyMap's inner loop**, which held it to 2 points at a time where C does 8.
+- **A bounds check for each knot in SplineMap**, and a needless pass over the sums in PolyMap's NaN path.
+
+Nanoseconds for each of 65536 points on an Apple M4 Max in High Power Mode, medians over seven rounds of `ast-bench engines`:
+
+| Transformation | Before | After | Change | NaN path, before | After | Change | C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Roman WFI, to sky | 55.6 | 50.4 | -9% | 53.2 | 48.6 | -9% | 51.6 |
+| Roman WFI, to pixels | 54.8 | 50.8 | -7% | 52.9 | 48.5 | -8% | 51.6 |
+| LSSTCam, with a SplineMap, to sky | 50.5 | 48.0 | -5% | 50.2 | 47.1 | -6% | 47.8 |
+| LSSTCam, with a SplineMap, to pixels | 108 | 103 | -4% | 105 | 101 | -4% | 110 |
+| LSSTCam, with PolyMaps alone, to sky | 34.7 | 33.5 | -3% | 34.2 | 32.8 | -4% | 35.4 |
+| LSSTCam, with PolyMaps alone, to pixels | 66.0 | 64.5 | -2% | 63.6 | 62.2 | -2% | 75.5 |
+| Plain TAN projection, rotated, to sky | 29.2 | 28.4 | -3% | 28.9 | 28.0 | -3% | 30.5 |
+| Plain TAN projection, rotated, to pixels | 30.5 | 29.5 | -3% | 30.3 | 29.2 | -4% | 43.8 |
+| SphMap, forward | 9.44 | 8.69 | -8% | 9.41 | 8.69 | -8% | 9.03 |
+| PolyMap, 2 axes, degree 1, forward | 0.883 | 0.9 | +2% | 0.884 | 0.76 | -14% | 0.769 |
+| PolyMap, 2 axes, degree 1, inverse | 7.63 | 7.35 | -4% | 6.19 | 5.60 | -9% | 5.51 |
+| PolyMap, 2 axes, degree 2, forward | 1.75 | 1.73 | -1% | 1.75 | 1.62 | -7% | 1.56 |
+| PolyMap, 2 axes, degree 2, inverse | 16.4 | 16.4 | +0% | 14.2 | 13.4 | -6% | 12.8 |
+| PolyMap, 2 axes, degree 5, forward | 5.71 | 5.86 | +3% | 5.77 | 5.69 | -1% | 5.29 |
+| PolyMap, 2 axes, degree 5, inverse | 33.9 | 34.2 | +1% | 31.7 | 31.0 | -2% | 30.7 |
+| ChebyMap, 2 axes, degree 3, forward | 3.17 | 2.51 | -21% | 3.16 | 2.37 | -25% | 2.69 |
+| ChebyMap, 2 axes, degree 3, inverse | 39.9 | 38.2 | -4% | 38.6 | 36.6 | -5% | 31.0 |
+| SplineMap, cubic, 30 x 30 coefficients, forward | 14.4 | 13.2 | -8% | 14.0 | 12.8 | -8% | 11.3 |
+| SplineMap, cubic, 30 x 30 coefficients, inverse | 62.8 | 58.8 | -6% | 61.9 | 58.5 | -6% | 51.5 |
+
+A Roman position on its own takes 6 to 8% less time than before, and a MathMap 30% less, since it no longer copies its outputs.
+A SphMap forward takes up to 6 ns more for one point, on top of 35, because the arctangent finds every alternative and has no other point to share the work with.
+
+What is left, and what is known of it:
+
+- SplineMap: its sums still make 12 bounds checks for each point, and C one test.
+  A trial with unchecked indexing took about 1.1 times as long as C, so there is another cause.
+- ChebyMap's iterative inverse: not looked for.
+- PolyMap at degree 5: not explained. Neither library fuses operations there, and blocks of 1024 points in place of 256 did not help.
+- PolyMap on the ordinary path takes 1.1 to 1.2 times as long as C forward and 1.1 to 1.4 times for its iterative inverse, and the NaN path about as long as C: why the tests for bad values cost more than in C has not been looked for.
+
+`tools/perf/compare_engines.py time` includes the npm package, and should be run for a change to a kernel: a loop that is faster with vectors can be slower without them.

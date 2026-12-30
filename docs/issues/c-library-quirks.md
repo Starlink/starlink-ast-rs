@@ -14,7 +14,6 @@ Put it in section 1 unless you can name either the upstream commit that fixes it
 When an entry moves between sections, say what moved it — an upstream commit, or a decision — in the entry itself, because the section alone does not record why.
 An entry that the port mirrors and upstream then fixes turns the mirror into a bug, which is what the upstream sync protocol in `CLAUDE.md` is looking for.
 
-
 ## Contents
 
 ### [Open questions for upstream](#open-questions-for-upstream)
@@ -171,8 +170,6 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [Nested Differences in an STC-S description grow threefold per level](#nested-differences-in-an-stc-s-description-grow-threefold-per-level)
 - [STC-S per-axis units are set on a Region axis as the rest of the property](#stc-s-per-axis-units-are-set-on-a-region-axis-as-the-rest-of-the-property)
 - [Words after an STC-S redshift sub-phrase are ignored, and the reader takes one more word from the source](#words-after-an-stc-s-redshift-sub-phrase-are-ignored-and-the-reader-takes-one-more-word-from-the-source)
-- [An STC-S redshift sub-phrase ending at `unit` or at its type crashes the reader](#an-stc-s-redshift-sub-phrase-ending-at-unit-or-at-its-type-crashes-the-reader)
-- [An STC-S `SPHER3` or `UNITSPHER` space flavor crashes the reader after its error](#an-stc-s-spher3-or-unitspher-space-flavor-crashes-the-reader-after-its-error)
 - [An STC-S redshift with no Doppler definition reads to a wavelength axis and cannot be written](#an-stc-s-redshift-with-no-doppler-definition-reads-to-a-wavelength-axis-and-cannot-be-written)
 - [A Polygon miscounts the boundary crossings of a line from its reference point through a vertex](#a-polygon-miscounts-the-boundary-crossings-of-a-line-from-its-reference-point-through-a-vertex)
 - [`astAddRegion` with MinOrder above MaxOrder coarsens the complement the wrong way round](#astaddregion-with-minorder-above-maxorder-coarsens-the-complement-the-wrong-way-round)
@@ -228,7 +225,11 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [WcsMap `ClearAttrib` looks for `prpjp(m)`, so a `ProjP` cannot be cleared by name](#wcsmap-clearattrib-looks-for-prpjpm-so-a-projp-cannot-be-cleared-by-name)
 - [WcsMap's read-only `PVMax(i)` is not among its read-only names](#wcsmaps-read-only-pvmaxi-is-not-among-its-read-only-names)
 - [`astGetFits<X>` with no name at end-of-file names the keyword `(null)` in its error](#astgetfitsx-with-no-name-at-end-of-file-names-the-keyword-null-in-its-error)
-- [TPN's inverse gives up where a projection plane coordinate is zero but for rounding](#tpns-inverse-gives-up-where-a-projection-plane-coordinate-is-zero-but-for-rounding)
+- [A spectral axis with a topocentric standard of rest is not written as FITS-AIPS](#a-spectral-axis-with-a-topocentric-standard-of-rest-is-not-written-as-fits-aips)
+- [`astRate` is wrong at a position that is zero or very small for a Mapping with no `Rate` of its own](#astrate-is-wrong-at-a-position-that-is-zero-or-very-small-for-a-mapping-with-no-rate-of-its-own)
+- [The units in CUNIT are ignored on a celestial axis that uses a table](#the-units-in-cunit-are-ignored-on-a-celestial-axis-that-uses-a-table)
+- [A linear PolyMap simplifies inside a CmpMap but not by itself](#a-linear-polymap-simplifies-inside-a-cmpmap-but-not-by-itself)
+- [Simplifying a linear PolyMap discards the inverse it was given](#simplifying-a-linear-polymap-discards-the-inverse-it-was-given)
 
 ### [Addressed here, and not going upstream](#addressed-here-and-not-going-upstream)
 
@@ -419,6 +420,9 @@ An entry that the port mirrors and upstream then fixes turns the mirror into a b
 - [RESOLVED (upstream 5d56175d): the default LONPOLE ignored the native longitude of the fiducial point](#resolved-upstream-5d56175d-the-default-lonpole-ignored-the-native-longitude-of-the-fiducial-point)
 
 ---
+- [RESOLVED (upstream 5e28bf93): TPN's inverse gives up where a projection plane coordinate is zero but for rounding](#resolved-upstream-5e28bf93-tpns-inverse-gives-up-where-a-projection-plane-coordinate-is-zero-but-for-rounding)
+- [RESOLVED (upstream 8597c492): An STC-S redshift sub-phrase ending at `unit` or at its type crashes the reader](#resolved-upstream-8597c492-an-stc-s-redshift-sub-phrase-ending-at-unit-or-at-its-type-crashes-the-reader)
+- [RESOLVED (upstream 8597c492): An STC-S `SPHER3` or `UNITSPHER` space flavor crashes the reader after its error](#resolved-upstream-8597c492-an-stc-s-spher3-or-unitspher-space-flavor-crashes-the-reader-after-its-error)
 
 ## Open questions for upstream
 
@@ -1512,7 +1516,6 @@ A fix upstream would pass the SkyAxis Format to the parser, or have the SkyAxis 
 
 To be raised upstream.
 
-
 ### A SkyFrame's own SkyAxes are not latitude axes, so `astAxOffset` wraps its latitude into 0 to 2pi
 
 A SkyFrame never sets the IsLatitude attribute of its own SkyAxis objects: it sets it only temporarily while formatting (`skyframe.c:3503`) and on a copy when an axis is picked out (`skyframe.c:10282`).
@@ -1539,7 +1542,6 @@ The result is the origin taken as a UTC MJD, whatever the System: at the submodu
 A fix upstream would convert `result` rather than re-reading the origin; the mirror would then become a bug.
 
 To be raised upstream.
-
 
 ### SkyFrame LAST depends on which LAST values the process computed earlier
 
@@ -2311,7 +2313,6 @@ No header has been found that does this, so the effect is unproven.
 The port keeps the list in each `CardList` (`crates/starlink-ast/src/fitschan/card_list.rs`), so a write puts back only its own cards.
 The fix is to keep the list, and the flag, in the FitsChan.
 
-
 ### The Format of a sky axis changes the source position used to write a spectral axis
 
 C location: `fitschan.c` `MakeFitsFrameSet` (fitschan.c:24805), at upstream 591b351c.
@@ -2671,26 +2672,6 @@ It then sets the word context done and calls `GetNextWord` once more, which take
 So a description followed by more text reads without a warning, and an `astRead` that follows on the same source does not see the line the first one took when its document ended at the end of a line (read from the source; no fixture reaches the second effect).
 The port mirrors both (`read_props` in `crates/starlink-ast/src/channel/stcschan/read.rs`, which leaves its loop after a redshift sub-phrase and calls `next_word` once more after `set_done`).
 A C fix: warn about words left after the last sub-phrase, and free the context without reading a further word.
-
-### An STC-S redshift sub-phrase ending at `unit` or at its type crashes the reader
-
-C location: `stcschan.c` `ReadProps` (stcschan.c:4441 and stcschan.c:4497), at upstream 37f52a20.
-
-When the text ends, `GetNextWord` returns NULL, and two places of `ReadProps` pass that word on without testing it.
-After a redshift `unit`, the test of the unit word against the units each sub-phrase allows calls `strcmp( word, "s" )` (stcschan.c:4497), so `RedshiftInterval 1 2 unit` crashes `astRead` with SIGSEGV.
-After a redshift type, the test for a Doppler definition calls `astChrMatch( word, "OPTICAL" )` (stcschan.c:4441), so `Redshift VELOCITY` crashes in the same way (an oracle probe on Linux x86_64, three runs each, at upstream 37f52a20 with the `Time` fix of `u/timj/stcs-corpus`).
-The port reads both: after `unit` it reports C's message for an unsupported unit with the NULL word shown as `(null)`, as C's message would show it, and after the type it stores no Doppler definition and reads on (`c_crashes` in `crates/starlink-ast/tests/test_stcschan.rs`).
-A C fix: test the word for NULL before comparing it, in both places.
-
-### An STC-S `SPHER3` or `UNITSPHER` space flavor crashes the reader after its error
-
-C location: `stcschan.c` `Read` (stcschan.c:2901-2903, 2606, 3020 and 3033-3035), at upstream 37f52a20.
-
-`Read` reports `AST__BADIN` "Unsupported space 'Flavor' (…) found in STC-S description." for a flavor other than `SPHER2`, `CART1`, `CART2` and `CART3`, and goes on with no Frame.
-With the error status set, `astChrSplit` returns NULL at once without setting the count of words it was given, the local `nword`, which was never initialized (stcschan.c:2606), and the loop that frees the words then reads `words[ iaxis ]` for as many axes as the stack gave `nword`.
-So `Circle ICRS SPHER3 10 20 30 1` and `Circle ICRS UNITSPHER 10 20 1` report the error and then crash with SIGSEGV on some runs, depending on what the stack held (an oracle probe on Linux x86_64: three of six runs of each, at upstream 37f52a20 with the `Time` fix of `u/timj/stcs-corpus`).
-The port reports the error and returns it (`a_three_dimensional_spherical_flavor_is_an_error` in `crates/starlink-ast/tests/test_stcschan.rs`); no corpus document holds it, as C's result is not repeatable.
-A C fix: initialize `nword` to 0, or skip the units when the status is bad.
 
 ### An STC-S redshift with no Doppler definition reads to a wavelength axis and cannot be written
 
@@ -3397,79 +3378,63 @@ The message passes that pointer to `%s`, which C leaves undefined; macOS prints 
 A probe of `astGetFitsS( fc, NULL, &value )` on an empty FitsChan, and again with the current card past the last card, gave that error both times against the library at `f0b825e2`, linked with `ast_err` (without it the error reporting itself crashes the probe).
 
 The port raises the same `AST__FTCNV` with the name empty, `Cannot convert FITS keyword '' to string.` (`get_value` in `crates/starlink-ast/src/fitschan/mod.rs`, which every `get_fits_*` method calls), which the npm package's `getFitsS()` with no name shows too.
-It does not mirror the `(null)`, where the STC-S reader's unsupported-unit message does; whether to mirror it is open.
+It does not mirror the `(null)`, where the STC-S reader's messages about a missing word do; whether to mirror it is open.
 
 A C fix: report end-of-file as its own error, or give `CardName`'s null result as an empty name, before formatting the message.
 
-### TPN's inverse gives up where a projection plane coordinate is zero but for rounding
+### A spectral axis with a topocentric standard of rest is not written as FITS-AIPS
 
-`wcslib/tpn.c` `astTPNfwd` (line 258) finds the projection plane coordinates of a TPN position by Newton's method, and stops when each step is no more than 1e-5 of the coordinate it changes:
+C location: `fitschan.c` `AIPSSpectral`, at upstream 77e916f2, where `docs/issues/2026-12-29-aips-topocentric-axis-not-written.md` records it as open.
 
-```c
-if( fabs(dx) <= tol*fabs(x) && fabs(dy) <= tol*fabs(y) ) {
-```
+`astRead` understands every standard of rest the AIPS keyword `VELREF` can give, but `AIPSSpectral` has codes for `LSRK`, `LSRD`, `BARYCENT` and `GEOCENTR` only, so `astWrite` with the FITS-AIPS or FITS-AIPS++ encoding returns 0 for a FrameSet whose spectral axis has any other, the topocentric one included.
+Nothing wrong is written.
 
-At the reference pixel both coordinates should be zero, so the limit is a fraction of a rounding error and may never be met.
-After 50 steps the function gives up, and the sky position of the reference pixel transforms to a bad pixel position.
-It takes an unusual header: the polynomial must have a constant term (`PVi_0`), and cross terms (`PVi_2`) that are not small compared with the linear ones.
+The port mirrors it (`aips_spectral` in `crates/starlink-ast/src/fitschan/enc_aips.rs`): of the eight standards of rest it writes the same four.
+A C fix, as the upstream document proposes: write `TOPOCENT` as `-OBS` with 3 added to `VELREF`.
 
-This header shows it:
+### `astRate` is wrong at a position that is zero or very small for a Mapping with no `Rate` of its own
 
-```text
-CTYPE1  = 'RA---TPN'
-CTYPE2  = 'DEC--TPN'
-CRPIX1  = 50.0
-CRPIX2  = 40.0
-CDELT1  = -0.5
-CDELT2  = 0.5
-CRVAL1  = 10.0
-CRVAL2  = 50.0
-RADESYS = 'ICRS'
-PV2_1   = 1.0
-PV1_0   = 1.0
-PV1_1   = 20.0
-PV1_2   = 35.0
-```
+C location: `mapping.c` `Rate`, at upstream 77e916f2, where `docs/issues/2026-12-29-astrate-wrong-near-zero.md` records it as open.
 
-Pixel positions transformed to the sky and back, on macOS aarch64 at `9b6bbab0`:
+The first interval the numerical estimate tries is 2.2E-7 of the position, or 2.2E-7 if that is zero.
+Where the Mapping passes through a value much larger than its output, such as a frequency of 1.4E9 Hz on the way from one velocity to another, the change of the output over so short an interval is lost in rounding, and a gradient of zero in two intervals is taken to mean that the Mapping is linear.
+Between a radio velocity in m/s and an apparent radial velocity in km/s, where the rate is 0.001, C gives 0.00095934 at 0 m/s and 0 at 0.001 m/s, with no error.
 
-```text
-(50, 40)                     -> (11.555342, 49.989603) -> bad
-(50.000000001, 40.000000001) -> (11.555342, 49.989603) -> (50.000000001, 40.000000001)
-(51, 41)                     -> (23.127961, 49.753463) -> (51, 41)
-```
+The port mirrors it (`numeric_rate` in `crates/starlink-ast/src/mappings/rate.rs`) and gives the same two values.
+FITS headers are not affected, since the rate of a spectral axis is found by the chain rule.
+An exact `Rate` for CmpMap would avoid it here ("CmpMap has no `Rate` of its own").
 
-The last bits of the arithmetic decide the result, so the same header may work on another platform: with a change of one unit in the last place of a sine or cosine the same code gives (50, 40).
+### The units in CUNIT are ignored on a celestial axis that uses a table
 
-Each row here is 2000 headers with random coefficients, and `PVi_1` within 1% of 1:
+C location: `fitschan.c` `WcsCelestial`, at upstream 77e916f2, where `docs/issues/2026-12-29-cunit-ignored-for-tab-axes.md` records it as open.
 
-| Constant terms up to | Cross terms up to | Reference pixel bad |
-|---:|---:|---:|
-| 0 | 2 | 0 |
-| 1 | 0.01 | 1 |
-| 1 | 0.5 | 240 |
-| 1 | 2 | 590 |
-| 1 | 40 | 58 |
-| 0.001 | 40 | 46 |
+`astRead` takes the celestial coordinates in the table of a `-TAB` axis to be in degrees whatever `CUNITi` says, with no warning, although it converts any unit of angle on an axis with a projection.
+The FITS Standard requires degrees, so a header with another unit does not conform to it.
 
-A pixel 0.0001 away was never bad.
-None of 16 000 headers with coefficients like those SCAMP writes (constant terms up to 0.1 degrees, cross and higher terms up to 0.01) had a bad reference pixel.
+The port mirrors it (`crates/starlink-ast/src/fitschan/wcs_celestial.rs`): a table written in degrees reads to the same positions after `CUNIT1` and `CUNIT2` are changed to `arcsec`.
+A C fix: include the factor for the unit where `WcsCelestial` scales the values from the table.
 
-The position being matched, `xi`, is equal to the constant term but for a rounding error of about 1e-16, so the solution is about 1e-17 rather than zero.
-The step is found from `f - xi`, which can only be a multiple of the rounding error of the constant term.
-Often it is exactly zero after one step, and the test is met; but if the products with the cross terms round the other way, it changes between values of about that size for ever, and `dx` is as large as `x`.
+### A linear PolyMap simplifies inside a CmpMap but not by itself
 
-A possible fix is to accept a step that is negligible compared with the positions as well:
+C location: `mapping.c` `Simplify` and `polymap.c` `MapMerge`, at upstream 77e916f2, where `docs/issues/2026-12-29-polymap-alone-not-simplified.md` records it as open.
 
-```c
-if( fabs(dx) <= tol*fabs(x) + eps && fabs(dy) <= tol*fabs(y) + eps ) {
-```
+`PolyMap::MapMerge` replaces a PolyMap whose forward transformation is linear with a MatrixMap and a ShiftMap in a CmpMap.
+For a PolyMap by itself, `Mapping::Simplify` goes round again, `CmpMap::MapMerge` splits that CmpMap into its two components, and `Simplify` returns the original Mapping because the list no longer has one element.
+So a linear PolyMap with a matrix that is not diagonal and a shift that is not zero is returned unchanged, but the same PolyMap in a CmpMap becomes a MatrixMap and a ShiftMap.
+The two transform positions identically.
 
-with `eps` equal to `4*DBL_EPSILON*prj->r0`, which is 5e-14 degrees.
-In a trial of `astTPNfwd` by itself, with constant terms up to 1 and cross terms up to 2, this reduced the failures at the reference pixel from 2467 to 2 in 20 000, and results elsewhere in the image did not change.
+The port mirrors it (the loop over a list of one in `crates/starlink-ast/src/mappings/simplify.rs`).
+A C fix, as the upstream document proposes: let `Mapping::Simplify` return a CmpMap of a list that has grown.
 
-The port mirrors this (`crates/starlink-ast/src/wcslib/tpn.rs`).
-The header above is `TPN_at_20_35` of `fitschan_fiducial_probe.c`, and `test_fitschan_fiducial_oracle.rs` accepts either result for it off the macOS capture platform (`TPN_REFERENCE_PIXEL`), which a fix makes unnecessary.
+### Simplifying a linear PolyMap discards the inverse it was given
+
+C location: `polymap.c` `MapMerge`, at upstream 77e916f2, where `docs/issues/2026-12-29-polymap-linear-drops-inverse.md` records it as needing a decision.
+
+A PolyMap whose forward transformation is linear is replaced by simpler Mappings whatever its inverse coefficients are, and its inverse becomes the exact inverse of the forward transformation.
+If the two sets of coefficients are not an inverse pair, `astSimplify` returns a Mapping with a different inverse: `y = 2x` given with the inverse `x = 0.7y` simplifies to a ZoomMap whose inverse is `x = 0.5y`.
+The comment in the C source shows that this was deliberate.
+
+The port mirrors it (`PolyMap::linear_replacement` in `crates/starlink-ast/src/mappings/polymap.rs`).
 
 ## Addressed here, and not going upstream
 
@@ -5845,7 +5810,6 @@ C-generated fixtures by ~33 mm/s on sip-3d / sip-3d-swap.
 diverged to the correct (deterministic) behavior, so no code change was
 needed. The historical discussion below is retained for context.
 
-
 **C location:** `matrixmap.c:2478-2485` — inside `MapSplit`, building
 the sub-matrix for the kept inputs and outputs:
 
@@ -5918,7 +5882,6 @@ the UB on the Rust side.
 the intended `scales[iin]` math, so no code change was needed. The
 historical discussion below is retained for context.
 
-
 **C location:** `fitschan.c:27095-27139` — inside `ScalePolyInputs`,
 after the forward-coefficient scaling loop:
 
@@ -5979,7 +5942,6 @@ preserving field width). The Rust port already parsed the full `"SS.fff"`
 substring correctly, so no code change was needed; the azel fixtures
 already carried the correct value. The historical discussion below is
 retained for context.
-
 
 **C location:** `fitschan.c:8489-8564` — `DateObs()`'s `astSscanf`
 patterns for the modern ISO-8601 form, e.g. line 8453:
@@ -6084,7 +6046,6 @@ C's buggy round-trip output `08:38:39.870`.
 The port mirrored the bug in `sip_int_world` (`let nout = nin;`) until stage 2 of the `fe26cc9b` sync, which reads `map.nout()` as C now does.
 The historical discussion below is retained for context.
 
-
 **C location:** `fitschan.c:28784-28785` — inside `SIPIntWorld`,
 just after declaring `nin` and `nout`:
 
@@ -6188,7 +6149,6 @@ those passing the f64 values straight through.
 **Status:** Fixed upstream at commit 17416d33 (the second `*specfactor`
 was dropped). The Rust port never mirrored the double-multiply, so no code
 change was needed. The historical discussion below is retained for context.
-
 
 **C location:** `fitschan.c:6874` and `fitschan.c:6969` — inside
 `CLASSFromStore`'s spectral CDELT handling and VELO-LSR computation:
@@ -8174,3 +8134,98 @@ Fixed upstream in Starlink/ast pull request 152, which adds phi_0 to the default
 
 **Rust behavior:** the port mirrored the old default and now has the new one, in `wcs_nat_pole` (`crates/starlink-ast/src/fitschan/fset_to_store/sky_pole.rs`), which the reader and writer share.
 The `*_at_20_35` cases of `crates/starlink-ast/tests/test_fitschan_fiducial_oracle.rs` hold C's values.
+
+### RESOLVED (upstream 5e28bf93): TPN's inverse gives up where a projection plane coordinate is zero but for rounding
+
+`wcslib/tpn.c` `astTPNfwd` finds the projection plane coordinates of a TPN position by Newton's method, and until `5e28bf93` stopped only when each step was no more than 1e-5 of the coordinate it changed:
+
+```c
+if( fabs(dx) <= tol*fabs(x) && fabs(dy) <= tol*fabs(y) ) {
+```
+
+At the reference pixel both coordinates should be zero, so the limit is a fraction of a rounding error and may never be met.
+After 50 steps the function gives up, and the sky position of the reference pixel transforms to a bad pixel position.
+It takes an unusual header: the polynomial must have a constant term (`PVi_0`), and cross terms (`PVi_2`) that are not small compared with the linear ones.
+
+This header shows it:
+
+```text
+CTYPE1  = 'RA---TPN'
+CTYPE2  = 'DEC--TPN'
+CRPIX1  = 50.0
+CRPIX2  = 40.0
+CDELT1  = -0.5
+CDELT2  = 0.5
+CRVAL1  = 10.0
+CRVAL2  = 50.0
+RADESYS = 'ICRS'
+PV2_1   = 1.0
+PV1_0   = 1.0
+PV1_1   = 20.0
+PV1_2   = 35.0
+```
+
+Pixel positions transformed to the sky and back, on macOS aarch64 at `9b6bbab0`:
+
+```text
+(50, 40)                     -> (11.555342, 49.989603) -> bad
+(50.000000001, 40.000000001) -> (11.555342, 49.989603) -> (50.000000001, 40.000000001)
+(51, 41)                     -> (23.127961, 49.753463) -> (51, 41)
+```
+
+The last bits of the arithmetic decide the result, so the same header may work on another platform: with a change of one unit in the last place of a sine or cosine the same code gives (50, 40).
+
+Each row here is 2000 headers with random coefficients, and `PVi_1` within 1% of 1:
+
+| Constant terms up to | Cross terms up to | Reference pixel bad |
+|---:|---:|---:|
+| 0 | 2 | 0 |
+| 1 | 0.01 | 1 |
+| 1 | 0.5 | 240 |
+| 1 | 2 | 590 |
+| 1 | 40 | 58 |
+| 0.001 | 40 | 46 |
+
+A pixel 0.0001 away was never bad.
+None of 16 000 headers with coefficients like those SCAMP writes (constant terms up to 0.1 degrees, cross and higher terms up to 0.01) had a bad reference pixel.
+
+The position being matched, `xi`, is equal to the constant term but for a rounding error of about 1e-16, so the solution is about 1e-17 rather than zero.
+The step is found from `f - xi`, which can only be a multiple of the rounding error of the constant term.
+Often it is exactly zero after one step, and the test is met; but if the products with the cross terms round the other way, it changes between values of about that size for ever, and `dx` is as large as `x`.
+
+A possible fix is to accept a step that is negligible compared with the positions as well:
+
+```c
+if( fabs(dx) <= tol*fabs(x) + eps && fabs(dy) <= tol*fabs(y) + eps ) {
+```
+
+with `eps` equal to `4*DBL_EPSILON*prj->r0`, which is 5e-14 degrees.
+In a trial of `astTPNfwd` by itself, with constant terms up to 1 and cross terms up to 2, this reduced the failures at the reference pixel from 2467 to 2 in 20 000, and results elsewhere in the image did not change.
+
+Fixed upstream in `5e28bf93`: a step no more than 1e-12 of `r0` also ends the iteration.
+The same release starts the iteration from the uncorrected position where that is a better guess than the solution of the linear terms (`8113d6c1`), since a camera's chip far from its reference point could otherwise give a pixel position thousands of pixels away, and skips the terms above third order if there are none (`48f72c9d`).
+
+**Rust behavior:** the port mirrored the fault, and now does what the fixed C does (`crates/starlink-ast/src/wcslib/tpn.rs`).
+The header above is `TPN_at_20_35` of `test_fitschan_fiducial_oracle.rs`, and `tpn_grids_are_recovered` in `crates/starlink-ast/tests/test_wcsmap_edges.rs` holds the choice of starting point.
+
+### RESOLVED (upstream 8597c492): An STC-S redshift sub-phrase ending at `unit` or at its type crashes the reader
+
+C location: `stcschan.c` `ReadProps` (stcschan.c:4441 and stcschan.c:4497), at upstream 37f52a20.
+
+When the text ends, `GetNextWord` returns NULL, and two places of `ReadProps` pass that word on without testing it.
+After a redshift `unit`, the test of the unit word against the units each sub-phrase allows calls `strcmp( word, "s" )` (stcschan.c:4497), so `RedshiftInterval 1 2 unit` crashes `astRead` with SIGSEGV.
+After a redshift type, the test for a Doppler definition calls `astChrMatch( word, "OPTICAL" )` (stcschan.c:4441), so `Redshift VELOCITY` crashes in the same way (an oracle probe on Linux x86_64, three runs each, at upstream 37f52a20 with the `Time` fix of `u/timj/stcs-corpus`).
+Fixed upstream in `8597c492`, which tests the word for NULL in both places.
+
+**Rust behavior:** the port always read both, and now gives the fixed C's message after `unit`, `Unsupported units () for the redshift sub-phrase`, with nothing in the parentheses; after the type it stores no Doppler definition and reads on (`incomplete_text` in `crates/starlink-ast/tests/test_stcschan.rs`).
+
+### RESOLVED (upstream 8597c492): An STC-S `SPHER3` or `UNITSPHER` space flavor crashes the reader after its error
+
+C location: `stcschan.c` `Read` (stcschan.c:2901-2903, 2606, 3020 and 3033-3035), at upstream 37f52a20.
+
+`Read` reports `AST__BADIN` "Unsupported space 'Flavor' (…) found in STC-S description." for a flavor other than `SPHER2`, `CART1`, `CART2` and `CART3`, and goes on with no Frame.
+With the error status set, `astChrSplit` returns NULL at once without setting the count of words it was given, the local `nword`, which was never initialized (stcschan.c:2606), and the loop that frees the words then reads `words[ iaxis ]` for as many axes as the stack gave `nword`.
+So `Circle ICRS SPHER3 10 20 30 1` and `Circle ICRS UNITSPHER 10 20 1` report the error and then crash with SIGSEGV on some runs, depending on what the stack held (an oracle probe on Linux x86_64: three of six runs of each, at upstream 37f52a20 with the `Time` fix of `u/timj/stcs-corpus`).
+Fixed upstream in `8597c492`, which returns after the error.
+
+**Rust behavior:** the port always reported the error and returned it (`a_flavor_that_is_not_supported_is_an_error` in `crates/starlink-ast/tests/test_stcschan.rs`).

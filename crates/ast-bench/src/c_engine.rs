@@ -21,6 +21,9 @@ pub enum Variant {
     Bench,
     /// The build that counts calls into libm, PAL, ERFA and wcslib.
     Count,
+    /// The build with the options of the C library's own release build, which
+    /// let the compiler fuse a multiply and an add.
+    Release,
 }
 
 impl Variant {
@@ -28,6 +31,7 @@ impl Variant {
         match self {
             Variant::Bench => "bench",
             Variant::Count => "count",
+            Variant::Release => "release",
         }
     }
 
@@ -90,6 +94,7 @@ fn submodule_pin() -> Result<String, String> {
 }
 
 type LoadFn = unsafe extern "C" fn(*const c_char, *const c_char, *mut c_char, c_int) -> *mut c_void;
+type SimplifyFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
 type DimFn = unsafe extern "C" fn(*mut c_void) -> c_int;
 type TranFn =
     unsafe extern "C" fn(*mut c_void, c_int, c_int, c_int, *const f64, c_int, *mut f64) -> c_int;
@@ -101,6 +106,7 @@ type DumpFn = unsafe extern "C" fn(*mut c_char, c_int) -> c_int;
 pub struct CEngine {
     path: PathBuf,
     load: LoadFn,
+    simplify: SimplifyFn,
     nin: DimFn,
     nout: DimFn,
     tran: TranFn,
@@ -133,6 +139,9 @@ impl CEngine {
         // with exactly the signature of the type it is read as.
         unsafe {
             let load = *lib.get::<LoadFn>(b"abe_load").map_err(|e| fail(&e))?;
+            let simplify = *lib
+                .get::<SimplifyFn>(b"abe_simplify")
+                .map_err(|e| fail(&e))?;
             let nin = *lib.get::<DimFn>(b"abe_nin").map_err(|e| fail(&e))?;
             let nout = *lib.get::<DimFn>(b"abe_nout").map_err(|e| fail(&e))?;
             let tran = *lib.get::<TranFn>(b"abe_tran").map_err(|e| fail(&e))?;
@@ -161,6 +170,7 @@ impl CEngine {
             Ok(CEngine {
                 path: path.to_path_buf(),
                 load,
+                simplify,
                 nin,
                 nout,
                 tran,
@@ -243,7 +253,23 @@ pub struct CMapping<'a> {
     map: *mut c_void,
 }
 
-impl CMapping<'_> {
+impl<'a> CMapping<'a> {
+    /// The simplified Mapping from the base Frame to the current one of a
+    /// FrameSet or header.
+    pub fn simplify(self) -> Result<CMapping<'a>, String> {
+        let this = std::mem::ManuallyDrop::new(self);
+        // SAFETY: `map` is a live handle from abe_load, which abe_simplify
+        // frees; `ManuallyDrop` keeps it from being freed again.
+        let map = unsafe { (this.engine.simplify)(this.map) };
+        if map.is_null() {
+            return Err("C could not simplify the Mapping".into());
+        }
+        Ok(CMapping {
+            engine: this.engine,
+            map,
+        })
+    }
+
     /// Number of input coordinates.
     pub fn nin(&self) -> usize {
         // SAFETY: `map` is a live handle from abe_load.

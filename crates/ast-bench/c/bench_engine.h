@@ -11,6 +11,10 @@
    Native text, exactly as ast_tester/transform_oracle_util.c's
    oracle_load_mapping does. */
 void *abe_load( const char *root, const char *relpath, char *err, int errlen );
+/* Replace a loaded FrameSet or header by its simplified Mapping from the
+   base Frame to the current one; returns NULL (map freed, status cleared)
+   on an AST error. */
+void *abe_simplify( void *map );
 int abe_nin( void *map );
 int abe_nout( void *map );
 

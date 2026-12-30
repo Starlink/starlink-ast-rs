@@ -146,6 +146,25 @@ Regenerate the fixtures from the reference library:
     tools/perf/build_c_engine.sh bench
     target/perf/c/bench/gen_roman_fixtures crates/ast-bench/fixtures/roman
 
+## The same transforms in Rust, C and JavaScript
+
+    ast-bench engines [--engine rust|c|both] [--only name[,name...]] [--sides S,S,...] [--reps R] [--values <dir>]
+    node js/bench/engines.mjs [--only name,...] [--sides S,...] [--reps R] [--package dir] [--engine name] [--values dir]
+
+time the cases of `engines.txt`, which are whole images and single Mappings, through the port's two paths, the C library, and the npm package.
+An image's simplified Mapping from pixels to sky is timed, both ways, over a square grid of `S` by `S` positions, as in the C library's `perf/bench_frameset.c`; the time to read the image and make that Mapping is given too.
+Each prints a line for each batch: the case, the direction, the points in a call, the engine and the seconds per call.
+The package's times include copying the points into WebAssembly's memory and out again, which the `unit` case shows alone.
+The C library here is built with the options of its own release build, by `tools/perf/build_c_engine.sh release`, and not with those of the other commands, since the aim is to compare what people run.
+
+    tools/perf/compare_engines.py time -o times.tsv
+    tools/perf/compare_engines.py tables times.tsv
+    tools/perf/compare_engines.py figure times.tsv figure.svg
+    tools/perf/compare_engines.py values
+
+runs the two programs in turn five times, prints the medians as Markdown tables, draws the two cameras' speeds, and compares the coordinates the engines give; its header says what to build first.
+`docs/reports/2026-12-29-performance-rust-c-javascript.md` is made from it.
+
 ## Where C's single-point time goes
 
     tools/perf/build_c_engine.sh bench

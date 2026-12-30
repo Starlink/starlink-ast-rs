@@ -1,0 +1,30 @@
+# The cases of `ast-bench engines` and js/bench/engines.mjs, which time the
+# same transforms in Rust, C and JavaScript.
+#
+# Each line: name, kind, file under crates/, the range of each input axis,
+# and the direction the ranges are the inputs of. The kind is `image`, a FITS
+# header or FrameSet whose simplified Mapping from pixels to sky is timed, or
+# `mapping`, a Mapping timed as it is read. The points are a square grid over
+# the first two axes, with any other axis at the middle of its range; the
+# other direction is given the results.
+roman         image    starlink-ast/tests/fixtures/programs/testyamlchan/roman_wfi01_l2.ast      0.5:4088.5,0.5:4088.5  forward
+lsst2         image    starlink-ast/tests/fixtures/wcsconv/inputs/lsst2.ast                      0.5:4072.5,0.5:4000.5  forward
+lsst          image    starlink-ast/tests/fixtures/wcsconv/inputs/lsst.ast                       0.5:4072.5,0.5:4000.5  forward
+sip           image    starlink-ast/tests/fixtures/wcsconv/inputs/sip.head                       0.5:256.5,0.5:256.5    forward
+sip-mosaic    image    starlink-ast/tests/fixtures/wcsconv/inputs/sip-mosaic.head                0.5:2048.5,0.5:4096.5  forward
+tnx           image    starlink-ast/tests/fixtures/wcsconv/inputs/tnx.head                       0.5:2048.5,0.5:4096.5  forward
+zpx           image    starlink-ast/tests/fixtures/wcsconv/inputs/zpx.head                       0.5:2048.5,0.5:4100.5  forward
+cube          image    starlink-ast/tests/fixtures/wcsconv/inputs/a20070718_00010_02_cube.ast    0.5:1000.5,0.5:1000.5,0.5:1000.5  forward
+dss           image    starlink-ast/tests/fixtures/wcsconv/inputs/dss.ast                        0.5:1000.5,0.5:1000.5  forward
+tan-rotated   image    starlink-ast/tests/fixtures/wcsconv/inputs/tan-rotated.head               0.5:100.5,0.5:100.5    forward
+hpx-wholesky  image    starlink-ast/tests/fixtures/wcsconv/inputs/hpx-wholesky.head              0.5:16000.5,0.5:8000.5 forward
+poly1         mapping  ast-bench/fixtures/roman/poly1.map                                        -2048:2048,-2048:2048  forward
+poly2         mapping  ast-bench/fixtures/roman/poly2.map                                        -2048:2048,-2048:2048  forward
+poly5         mapping  ast-bench/fixtures/roman/poly5.map                                        -2048:2048,-2048:2048  forward
+cheby3        mapping  ast-bench/fixtures/roman/cheby3.map                                       -2048:2048,-2048:2048  forward
+spline        mapping  ast-bench/fixtures/roman/spline4.map                                      -2048:2048,-2048:2048  forward
+matrix2       mapping  ast-bench/fixtures/roman/matfull2.map                                     -2048:2048,-2048:2048  forward
+matrix3       mapping  ast-bench/fixtures/roman/matfull3.map                                     -1:1,-1:1,-1:1         forward
+sphmap        mapping  ast-bench/fixtures/roman/sphmap.map                                       0:6.283185307179586,-1.5707963267948966:1.5707963267948966  inverse
+tan           mapping  ast-bench/fixtures/wcsmap_tan.map                                         -0.1:0.1,-0.1:0.1      inverse
+unit          mapping  ast-bench/fixtures/unitmap_2d.map                                         0:1,0:1                forward

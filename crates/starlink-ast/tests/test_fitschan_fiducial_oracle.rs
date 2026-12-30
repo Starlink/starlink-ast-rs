@@ -161,7 +161,7 @@ const OFF_PLATFORM_DRIFT_LICENSED: &[&str] = &[
     "tpn",
     "COO_by_default",
     "AZP_at_20_35",
-    TPN_REFERENCE_PIXEL,
+    "TPN_at_20_35",
 ];
 
 /// The most a value of a header in [`OFF_PLATFORM_DRIFT_LICENSED`] may
@@ -171,22 +171,6 @@ const OFF_PLATFORM_BOUND: crate::common::DriftTol = crate::common::DriftTol {
     ulps: 0,
     atol: 3.0e-13,
 };
-
-/// The header whose reference pixel, (50, 40), has projection plane
-/// coordinates that are zero but for rounding. TPN's inverse stops when a
-/// step is below 1e-5 of the coordinate, so the last bits decide whether it
-/// stops, giving the pixel, or gives up, giving a bad position as C does on
-/// the capture platform. Off it, either is accepted.
-const TPN_REFERENCE_PIXEL: &str = "TPN_at_20_35";
-
-/// Whether `got` is the other result of [`TPN_REFERENCE_PIXEL`]'s reference
-/// pixel.
-fn is_reference_pixel(name: &str, got: &str, want: &str) -> bool {
-    name == TPN_REFERENCE_PIXEL
-        && !crate::common::on_capture_platform()
-        && want == "< BAD BAD"
-        && crate::common::drift_text_eq(got, "< 50 40", OFF_PLATFORM_BOUND)
-}
 
 /// The bound a header's values are held to, if they differ from C's.
 fn licence(name: &str) -> Option<crate::common::DriftTol> {
@@ -245,9 +229,7 @@ fn reads_match_c() {
         let licensed = licence(name);
         let exact = first_difference(&got, want, line_eq);
         let difference = match licensed {
-            Some(tol) => first_difference(&got, want, |g, w| {
-                licensed_line_eq(g, w, tol) || is_reference_pixel(name, g, w)
-            }),
+            Some(tol) => first_difference(&got, want, |g, w| licensed_line_eq(g, w, tol)),
             None => exact,
         };
         if let Some((i, n)) = difference {

@@ -445,6 +445,39 @@ impl<'a> PointsMut<'a> {
         Ok(Self { axes, npoint })
     }
 
+    /// A view of `ncoord` axes of `npoint` values that follow one another in
+    /// `data`, which holds them all. It is quicker to make than one from
+    /// [`from_strided`](PointsMut::from_strided), by an amount that shows when
+    /// a chain of Mappings transforms one point.
+    #[inline]
+    pub(crate) fn from_contiguous(data: &'a mut [f64], ncoord: usize, npoint: usize) -> Self {
+        let mut chunks = data.chunks_exact_mut(npoint.max(1));
+        let axes = if ncoord <= INLINE_AXES {
+            let mut buf: [&mut [f64]; INLINE_AXES] = Default::default();
+            for slot in buf.iter_mut().take(ncoord) {
+                *slot = if npoint == 0 {
+                    &mut []
+                } else {
+                    chunks.next().expect("one chunk per axis")
+                };
+            }
+            AxisList::Inline(buf, ncoord)
+        } else {
+            AxisList::Heap(
+                (0..ncoord)
+                    .map(|_| {
+                        if npoint == 0 {
+                            &mut [][..]
+                        } else {
+                            chunks.next().expect("one chunk per axis")
+                        }
+                    })
+                    .collect(),
+            )
+        };
+        Self::from_parts(axes, npoint)
+    }
+
     /// A view whose axes the caller knows are all `npoint` long.
     #[inline]
     pub(crate) fn from_parts(axes: AxisList<&'a mut [f64]>, npoint: usize) -> Self {

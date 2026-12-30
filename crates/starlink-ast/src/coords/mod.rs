@@ -6,8 +6,10 @@
 mod pointlist;
 mod points;
 mod pointset;
+mod scratch;
 
 pub(crate) use points::PointShape;
+pub(crate) use scratch::Scratch;
 
 pub use pointlist::PointList;
 pub use points::{INLINE_AXES, PointBuf, PointMut, Points, PointsMut, WritePoint};

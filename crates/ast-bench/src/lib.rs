@@ -12,6 +12,7 @@ pub mod bits;
 pub mod c_engine;
 pub mod cases;
 pub mod compare;
+pub mod engines;
 pub mod fingerprint;
 pub mod load;
 pub mod nan_paths;

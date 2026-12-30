@@ -1176,35 +1176,53 @@ fn power_rows(max_pow: usize) -> usize {
 }
 
 impl PowerBlock<'_> {
-    /// Fill the rows of every input that some term uses. `first_power` gives
-    /// row 1 from the input values of an axis, and `next_power` gives each
-    /// later row from row 1 and the two rows before it.
+    /// Fill the rows of every input that some term uses. `first_power` fills
+    /// row 1 of an axis from its input values, and `next_power` gives each
+    /// value of a later row from those of row 1, of the row before it and of
+    /// the row before that.
     #[inline(always)]
     pub(crate) fn fill(
         &mut self,
-        first_power: impl Fn(usize, f64) -> f64,
+        first_power: impl Fn(usize, &[f64], &mut [f64]),
         next_power: impl Fn(f64, f64, f64) -> f64,
     ) {
+        let (len, stride) = (self.len, self.stride);
         let mut rest = &mut *self.rows;
         for (axis, (input, &max_pow)) in self.input.iter().zip(self.max_pows).enumerate() {
-            let (rows, after) = rest.split_at_mut(power_rows(max_pow) * self.stride);
+            let (rows, after) = rest.split_at_mut(power_rows(max_pow) * stride);
             rest = after;
             if max_pow == 0 {
                 continue;
             }
-            let x = &input[self.start..self.start + self.len];
-            for (v, &x) in rows[self.stride..].iter_mut().zip(x) {
-                *v = first_power(axis, x);
-            }
+            first_power(
+                axis,
+                &input[self.start..][..len],
+                &mut rows[stride..][..len],
+            );
             for p in 2..=max_pow {
-                let (done, new) = rows.split_at_mut(p * self.stride);
-                let row = |p: usize| &done[p * self.stride..][..self.len];
-                let earlier = row(1).iter().zip(row(p - 1)).zip(row(p - 2));
-                for (v, ((&x1, &prev), &prev2)) in new.iter_mut().zip(earlier) {
-                    *v = next_power(x1, prev, prev2);
-                }
+                let (done, new) = rows.split_at_mut(p * stride);
+                let row = |p: usize| &done[p * stride..][..len];
+                next_row(&mut new[..len], row(1), row(p - 1), row(p - 2), &next_power);
             }
         }
+    }
+}
+
+/// One later row of [`PowerBlock::fill`]. A function of its own, with slices
+/// of one length, tells the compiler that the rows do not overlap and end
+/// together, which it needs to know to unroll the loop.
+#[inline(always)]
+fn next_row(
+    new: &mut [f64],
+    x1: &[f64],
+    prev: &[f64],
+    prev2: &[f64],
+    next_power: impl Fn(f64, f64, f64) -> f64,
+) {
+    let n = new.len();
+    let earlier = x1[..n].iter().zip(&prev[..n]).zip(&prev2[..n]);
+    for (v, ((&x1, &prev), &prev2)) in new.iter_mut().zip(earlier) {
+        *v = next_power(x1, prev, prev2);
     }
 }
 
@@ -1436,7 +1454,7 @@ fn poly_blocks<P: PolyPowers + ?Sized>(
     // `align_offset` may decline to answer, which costs only speed.
     let skip = buffer.as_ptr().align_offset(ALIGN).min(SPARE);
     let (rows, work) = buffer[skip..].split_at_mut(nrows * stride);
-    let (acc, term) = work.split_at_mut(stride);
+    let (sum, term) = work.split_at_mut(stride);
     for &row in &first {
         rows[row * stride..][..stride].fill(1.0);
     }
@@ -1454,7 +1472,12 @@ fn poly_blocks<P: PolyPowers + ?Sized>(
             forward,
         );
         for (out, term_indices) in pout.iter_mut().zip(tables.by_output) {
-            let acc = &mut acc[..len];
+            // A NaN sum is what the NaN protocol stores, so there the sum is
+            // formed in the output. Otherwise the output is written once, with
+            // `bad` for NaN.
+            let out = &mut out[start..start + len];
+            let sum = &mut sum[..len];
+            let acc = if bad.is_nan() { &mut *out } else { &mut *sum };
             acc.fill(0.0);
             let term_of = |idx: usize| {
                 let t = &tables.terms[idx];
@@ -1486,8 +1509,10 @@ fn poly_blocks<P: PolyPowers + ?Sized>(
                 }
                 add_term(acc, c, &mut f, &mut term[..len]);
             }
-            for (o, &a) in out[start..start + len].iter_mut().zip(acc.iter()) {
-                *o = if a.is_nan() { bad } else { a };
+            if !bad.is_nan() {
+                for (o, &a) in out.iter_mut().zip(sum.iter()) {
+                    *o = if a.is_nan() { bad } else { a };
+                }
             }
         }
     }
@@ -1621,7 +1646,11 @@ pub(crate) fn monomial_powers(
 #[inline(always)]
 pub(crate) fn monomial_powers_block(block: &mut PowerBlock<'_>) {
     block.fill(
-        |_, x| if x == BAD_VALUE { f64::NAN } else { x },
+        |_, x, row| {
+            for (v, &x) in row.iter_mut().zip(x) {
+                *v = if x == BAD_VALUE { f64::NAN } else { x };
+            }
+        },
         |x, prev, _| prev * x,
     );
 }
