@@ -20,4 +20,4 @@ vforce = []
 
 [dependencies]
 starlink-ast = { path = "../starlink-ast" }
-libloading = { version = "0.8", optional = true }
+libloading = { version = "0.9", optional = true }
