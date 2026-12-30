@@ -566,6 +566,8 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
   Two documents change: at order 8, `adass2010-figure1-nobox.moc` gains 71 cells and its `.fullin.moc` loses 56, and `compound-with-time.moc` gains 73 and its `.fullin.moc` loses 53.
   The Moc that the port makes therefore still lies between the two sets.
   Until then `crates/starlink-ast/Cargo.toml` holds the dev-dependency at `=0.10.2` and `.github/dependabot.yml` ignores later versions; remove both, and run `write_expectations` in `test_stcschan_corpus.rs`.
+- Once a release of `stc-s` after 0.1.0 is out (asked for in <https://github.com/cds-astro/cds-stc-rust/issues/2>), set `stcs=no` on the `box-missing-bsize` row of `ast_tester/fixtures/stcs/corpus.txt`, on the C side as well as here, in the change that updates the crate.
+  Its Box parser then refuses an odd number of values, so `every_grammar_document_parses_with_the_stc_s_crate` fails on that row until it says so.
 
 ### Done: sync to `77e916f2` (the v9.7.0 release)
 
