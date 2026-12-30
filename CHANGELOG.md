@@ -197,6 +197,7 @@ The npm package `starlink-ast`, built from `js/`, is versioned on its own too: i
   The results are unchanged, bit for bit.
 - `starlink-ast`: a CmpMap and a MathMap reuse the work space for their intermediate results, rather than allocating it for every batch of points, which makes the FrameSet of a Roman WFI image about 5% faster for large point sets on an Apple M4 Max.
   Each thread keeps up to 8 megabytes of it until the thread ends.
+- `starlink-ast`: large point sets transform faster through some Mappings, with the same results, bit for bit: on an Apple M4 Max a ChebyMap takes about 25% less time forward, a SphMap 8% forward, a SplineMap 6 to 8%, and a PolyMap up to 15% through `transform_into_nan`.
 - `starlink-ast`: SplineMap is faster, as the C library's is since its pull request 149: on an Apple M4 Max a cubic spline transforms 10,000 points about 9 times faster forward and 18 times inverse, and a single point 2.4 and 10 times.
   Results may change in the last digits, and differ in them between processors with and without a fused multiply-add.
   The inverse of a position no longer depends on the other positions transformed with it, and a value that is infinite, or whose square overflows, has no inverse.

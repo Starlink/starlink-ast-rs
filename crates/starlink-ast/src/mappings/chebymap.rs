@@ -2007,12 +2007,24 @@ impl PolyPowers for ChebyMap {
             return monomial_powers_block(block);
         };
         block.fill(
-            |axis, x| {
-                let t = clamp_round_off(x * scale[axis] + offset[axis], offset[axis]);
-                if x != BAD_VALUE && t.abs() <= 1.0 {
-                    t
-                } else {
-                    f64::NAN
+            |axis, x, row| {
+                let (scale, offset) = (scale[axis], offset[axis]);
+                // Few blocks have a position outside the range, and the first
+                // loop is much faster for finding only whether there is one.
+                let mut outside = false;
+                for (t, &x) in row.iter_mut().zip(x) {
+                    *t = x * scale + offset;
+                    outside |= !((t.abs() <= 1.0) & (x != BAD_VALUE));
+                }
+                if outside {
+                    for (t, &x) in row.iter_mut().zip(x) {
+                        let v = clamp_round_off(*t, offset);
+                        *t = if x != BAD_VALUE && v.abs() <= 1.0 {
+                            v
+                        } else {
+                            f64::NAN
+                        };
+                    }
                 }
             },
             |x, prev, prev2| 2.0 * x * prev - prev2,

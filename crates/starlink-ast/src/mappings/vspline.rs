@@ -256,9 +256,13 @@ impl<const N: usize> Axis<N> {
         }
 
         // Row r of the knots is knot r - k + 2 from the start of the interval.
-        for (r, row) in self.knots[..2 * k - 2].iter_mut().enumerate() {
-            for (knot, &i) in row[..n].iter_mut().zip(&self.interval[..n]) {
-                *knot = t[i + 2 + r - k];
+        // They are taken point by point, which needs one test of the bounds of
+        // `t` for each point.
+        let nknot = 2 * k - 2;
+        for (p, &i) in self.interval[..n].iter().enumerate() {
+            let near = &t[i + 2 - k..][..nknot];
+            for (row, &knot) in self.knots[..nknot].iter_mut().zip(near) {
+                row[p] = knot;
             }
         }
 
