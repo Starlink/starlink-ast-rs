@@ -102,7 +102,7 @@ starlink-ast-rs/
 
 ## Releasing
 
-A user-visible change to a published crate is recorded under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) as it lands.
+A user-visible change to a published package comes with a news fragment, which [docs/news-fragments.md](docs/news-fragments.md) describes, and [CHANGELOG.md](CHANGELOG.md) links to each package's changelog.
 [docs/releasing.md](docs/releasing.md) is the release checklist, including the `cargo semver-checks` run that decides the version bump.
 
 ## License

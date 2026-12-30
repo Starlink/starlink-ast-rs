@@ -28,6 +28,7 @@ autotests = false
 # C library that the archive's build, which compiles no C, has no use for.
 include = [
     "/build.rs",
+    "/CHANGELOG.md",
     "/clippy.toml",
     "/COPYRIGHT",
     "/LICENSE",

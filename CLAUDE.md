@@ -547,12 +547,15 @@ The C ABI is **frozen**. Existing applications must keep linking.
   been through six revisions — five of stakeholder feedback, then one
   reconciliation against the implementation; resist the urge to
   redesign on the fly.
-- A user-visible change to a published crate (`starlink-ast`, later
-  `starlink-ast-capi`) gets an entry under `Unreleased` in `CHANGELOG.md`
-  in the same commit, under one of the headings listed at the top of that
-  file: one to three sentences on what a user sees, not how the code
-  changed. Releases follow `docs/releasing.md`; `cargo semver-checks`
-  decides the version bump.
+- A user-visible change to a published package (`starlink-ast`,
+  `starlink-ast-egui`, the npm package in `js/`, later
+  `starlink-ast-capi`) gets a news fragment in that package's
+  `newsfragments/` in the same commit: one to three sentences on what a
+  user sees, not how the code changed. A change that users of two packages
+  see gets one in each. `docs/news-fragments.md` has the names and types,
+  and CI's `News fragments` workflow runs `tools/news.sh check`. Never add
+  to a `CHANGELOG.md` by hand. Releases follow `docs/releasing.md`;
+  `cargo semver-checks` decides the version bump.
 - Prefer small, focused PRs that land one class or one batch of tests
   at a time. The implementation plan (forthcoming) will decompose
   the delivery order into PR-sized chunks.
