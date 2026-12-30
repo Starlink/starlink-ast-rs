@@ -12,9 +12,11 @@
 
 use quick_xml::Writer;
 use quick_xml::events::attributes::Attribute;
-use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
+use quick_xml::events::{BytesComment, BytesEnd, BytesStart, Event};
+use quick_xml::name::QName;
 
 use super::XMLNS;
+use super::tree::add_escapes;
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::native_write::{DBL_DIG, format_double_g, use_item};
@@ -86,7 +88,7 @@ pub(crate) fn render(node: &Node, options: &XmlRenderOptions<'_>) -> AstResult<S
     // C: xmlchan.c `WriteEnd` (:12497-12501) shows the tree with
     // `astXmlShow` when Indent is set and with `astXmlFormat` otherwise.
     let mut writer = if options.indent {
-        Writer::new_with_indent(Vec::new(), b' ', IND_INC)
+        Writer::new_with_indent(Vec::new(), ' ', IND_INC)
     } else {
         Writer::new(Vec::new())
     };
@@ -105,6 +107,15 @@ fn element_name(name: &str, options: &XmlRenderOptions<'_>) -> String {
         name.to_string()
     } else {
         format!("{}:{name}", options.prefix)
+    }
+}
+
+/// The attribute `name` with the value `value`, its special characters
+/// escaped.
+fn attribute<'a>(name: &'a str, value: &str) -> Attribute<'a> {
+    Attribute {
+        key: QName(name),
+        value: add_escapes(value).into(),
     }
 }
 
@@ -137,19 +148,19 @@ fn write_object(
             } else {
                 format!("xmlns:{}", options.prefix)
             };
-            start.push_attribute(Attribute::from((xmlns.as_str(), XMLNS)));
+            start.push_attribute(attribute(xmlns.as_str(), XMLNS));
             true
         }
         Some(item) => {
-            start.push_attribute(Attribute::from(("label", item.label)));
+            start.push_attribute(attribute("label", item.label));
             if !item.set {
-                start.push_attribute(Attribute::from(("default", "true")));
+                start.push_attribute(attribute("default", "true"));
             }
             // C: xmlchan.c:12258 tests the usage comment's pointer alone.
             if options.comment
                 && let Some(comment) = item.comment
             {
-                start.push_attribute(Attribute::from(("desc", comment)));
+                start.push_attribute(attribute("desc", comment));
             }
             item.set
         }
@@ -163,7 +174,16 @@ fn write_object(
         && !comment.is_empty()
     {
         elem.open(writer)?;
-        write_event(writer, Event::Comment(BytesText::from_escaped(comment)))?;
+        let comment = BytesComment::new(comment).map_err(|_| {
+            AstError::new(
+                ErrorCode::Inter,
+                format!(
+                    "astWrite(XmlChan): the class comment \"{comment}\" would end an XML \
+                     comment (internal AST programming error)."
+                ),
+            )
+        })?;
+        write_event(writer, Event::Comment(comment))?;
     }
 
     // C: the items of an unset Object are not written (`objectset` in each
@@ -180,7 +200,7 @@ fn write_object(
                 {
                     elem.open(writer)?;
                     let mut isa = BytesStart::new(element_name("_isa", options));
-                    isa.push_attribute(Attribute::from(("class", class.as_str())));
+                    isa.push_attribute(attribute("class", class.as_str()));
                     push_desc(&mut isa, entry.comment.as_deref(), options);
                     write_event(writer, Event::Empty(isa))?;
                 }
@@ -236,7 +256,7 @@ fn push_desc(start: &mut BytesStart<'_>, comment: Option<&str>, options: &XmlRen
         && let Some(comment) = comment
         && !comment.is_empty()
     {
-        start.push_attribute(Attribute::from(("desc", comment)));
+        start.push_attribute(attribute("desc", comment));
     }
 }
 
@@ -253,14 +273,14 @@ fn write_value(
     options: &XmlRenderOptions<'_>,
 ) -> AstResult<()> {
     let mut start = BytesStart::new(element_name("_attribute", options));
-    start.push_attribute(Attribute::from(("name", name)));
+    start.push_attribute(attribute("name", name));
     let text = match value {
         NodeValue::Int(v) => v.to_string(),
         NodeValue::Double(v) if *v == BAD_VALUE => BAD_STRING.to_string(),
         NodeValue::Double(v) => format_double_g(*v, DBL_DIG),
         NodeValue::String(s) => {
             if options.quoted {
-                start.push_attribute(Attribute::from(("quoted", "true")));
+                start.push_attribute(attribute("quoted", "true"));
             }
             s.clone()
         }
@@ -274,10 +294,10 @@ fn write_value(
             ));
         }
     };
-    start.push_attribute(Attribute::from(("value", text.as_str())));
+    start.push_attribute(attribute("value", text.as_str()));
     push_desc(&mut start, comment, options);
     if !set {
-        start.push_attribute(Attribute::from(("default", "true")));
+        start.push_attribute(attribute("default", "true"));
     }
     write_event(writer, Event::Empty(start))
 }

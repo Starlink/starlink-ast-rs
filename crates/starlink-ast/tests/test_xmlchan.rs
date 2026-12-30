@@ -631,6 +631,16 @@ mod writing {
         let back = read_xml(&text, false).expect("read").expect("an object");
         assert_eq!(dump(&back), read_fixture("frame-escapes.native"));
     }
+
+    #[test]
+    fn white_space_in_a_value_is_written_as_it_is() {
+        // C's `AddEscapes` (xml.c) replaces the five special characters
+        // alone.
+        let title = "a\tb\nc\rd";
+        let frame = BasicFrameBuilder::new(1).title(title).build().unwrap();
+        let text = write_xml(&AnyObject::BasicFrame(frame), |_| {});
+        assert!(text.contains(&format!("value=\"{title}\"")), "{text:?}");
+    }
 }
 
 mod testxmlchan {
