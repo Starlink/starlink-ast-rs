@@ -274,3 +274,24 @@ fn guide_names_nothing_the_port_lacks() {
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
+
+/// The version of the crate that `text` tells its reader to depend on, from
+/// the line `starlink-ast = "<version>"`.
+fn dependency_version(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("starlink-ast = \"")?.strip_suffix('"'))
+}
+
+#[test]
+fn documents_name_the_version_of_this_crate() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let version = concat!(
+        env!("CARGO_PKG_VERSION_MAJOR"),
+        ".",
+        env!("CARGO_PKG_VERSION_MINOR")
+    );
+    for file in ["README.md", "src/guide/cargo.md"] {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        assert_eq!(dependency_version(&text), Some(version), "{file}");
+    }
+}

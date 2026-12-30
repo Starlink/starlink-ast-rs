@@ -24,6 +24,7 @@ The npm package `starlink-ast`, built from `js/`, is released on its own, as [Th
    Between releases the field holds the last published version, with no pre-release suffix: the size of the bump is decided by step 2 from what actually changed, so it cannot be chosen in advance.
    `Cargo.lock` records the version too and changes on the next cargo run.
    For `starlink-ast`, also change the crate version `js/README.md` records ("at crate version ... when this release was made"): `tools/build_js.sh` fails when it is not the crate's, so CI's `js` job fails until it is.
+   When `y` rises, also change the `starlink-ast = "0.y"` that `crates/starlink-ast/README.md` and the guide's Cargo chapter, `src/guide/cargo.md`, tell the reader to write; `documents_name_the_version_of_this_crate` in `tests/test_guide.rs` fails until they agree.
 4. Build the archive in isolation, which is what docs.rs and every user will build:
 
    ```shell
@@ -32,12 +33,12 @@ The npm package `starlink-ast`, built from `js/`, is released on its own, as [Th
 
    `cargo package` builds the unpacked archive to check that it compiles, but runs no tests.
    The archive carries the subset of `tests/fixtures/` that `tests/fixtures/DIST_MANIFEST` names, as the C library's default `make dist` does: enough to show that a build works, without the corpora that exist to catch library defects.
-   `cargo test` from the unpacked archive reports the tests that need the rest as ignored; CI's `package` job runs exactly that on every pull request, and `tests/test_dist_manifest.rs` fails if the manifest and the `include` list in `Cargo.toml` differ.
-   To run it by hand, unpack `target/package/starlink-ast-<version>.crate` somewhere outside the repository and run `cargo test` there.
+   `cargo test --features attribute-strings` from the unpacked archive reports the tests that need the rest as ignored; CI's `package` job runs exactly that on every pull request, and `tests/test_dist_manifest.rs` fails if the manifest and the `include` list in `Cargo.toml` differ.
+   To run it by hand, unpack `target/package/starlink-ast-<version>.crate` somewhere outside the repository and run that command there; the feature has to be named because the repository's tests reach it through a dev-dependency of the crate on itself, which the archive drops.
 
 5. Run the full suite in the repository checkout, `cargo test -p starlink-ast --no-fail-fast`, and the tier 3 and 4 checks when the submodule is present.
    The checkout has the fixture corpora the archive leaves out, so this covers more than step 4.
-6. Commit the changes of steps 1 and 3, `CHANGELOG.md`, the crate's `Cargo.toml`, `Cargo.lock` and `js/README.md`, as `starlink-ast: release <version>`.
+6. Commit the changes of steps 1 and 3, `CHANGELOG.md`, the crate's `Cargo.toml` and `README.md`, the guide's Cargo chapter, `Cargo.lock` and `js/README.md`, as `starlink-ast: release <version>`.
    Merge it to `main`, tag the commit that lands on `main` (a squash or merge commit is fine) as `starlink-ast-v<version>`, and push the tag:
 
    ```shell
