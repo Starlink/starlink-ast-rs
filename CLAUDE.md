@@ -549,8 +549,10 @@ The C ABI is **frozen**. Existing applications must keep linking.
   redesign on the fly.
 - A user-visible change to a published crate (`starlink-ast`, later
   `starlink-ast-capi`) gets an entry under `Unreleased` in `CHANGELOG.md`
-  in the same commit, in Keep a Changelog form. Releases follow
-  `docs/releasing.md`; `cargo semver-checks` decides the version bump.
+  in the same commit, under one of the headings listed at the top of that
+  file: one to three sentences on what a user sees, not how the code
+  changed. Releases follow `docs/releasing.md`; `cargo semver-checks`
+  decides the version bump.
 - Prefer small, focused PRs that land one class or one batch of tests
   at a time. The implementation plan (forthcoming) will decompose
   the delivery order into PR-sized chunks.

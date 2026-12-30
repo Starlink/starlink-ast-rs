@@ -156,7 +156,20 @@ To further facilitate the storage of coordinate system information in astronomic
 Instead of using free-format text, a FitsChan converts AST Objects to and from FITS header cards.
 It also allows the information to be encoded in the FITS cards in a number of ways (called *encodings*), so that WCS information from a variety of sources can be handled.
 
-**Further reading:** For a more complete description of Channels see [Saving and Restoring Objects](crate::guide::channels) and for FitsChans see [Storing AST Objects in FITS Headers](crate::guide::fitschans) and [Using Foreign FITS Encodings](crate::guide::foreign_fits).
+An [`XmlChan`](crate::XmlChan) is a specialized form of Channel that stores the text in the form of XML markup.
+Two markup formats are provided.
+One is closely related to the text format produced by the basic Channel class (no schema or DTD is available describing this format).
+The other is a subset of an early draft of the IVOA Space-Time-Coordinates XML (STC-X) schema (V1.20) described at <http://www.ivoa.net/Documents/WD/STC/STC-20050225.html>.
+XML documents which use only the subset of the STC schema supported by AST can be read by an XmlChan to produce corresponding AST Objects (the Stc classes), but the reverse is not possible: AST Objects cannot be written out in the form of STC documents.
+The version of STC-X that has been adopted by the IVOA differs in several significant respects from V1.20, and therefore this format is of historical interest only.
+
+A [`YamlChan`](crate::YamlChan) provides facilities for reading and writing WCS information stored in YAML format using a subset of the ASDF model developed at STScI (see <https://asdf-standard.readthedocs.io>).
+
+Finally, a [`StcsChan`](crate::StcsChan) provides facilities for reading and writing IVOA STC-S region descriptions.
+STC-S (see <http://www.ivoa.net/Documents/latest/STC-S.html>) is a linear string syntax that allows simple specification of STC metadata.
+AST supports a subset of the STC-S specification, allowing an STC-S description of a region within an AST-supported astronomical coordinate system to be converted into an equivalent AST Region, and vice-versa.
+
+**Further reading:** For a more complete description of Channels see [Saving and Restoring Objects](crate::guide::channels), which includes sections on [XmlChans](crate::guide::channels#storing-ast-objects-as-xml-xmlchan), [StcsChans](crate::guide::channels#reading-and-writing-stc-s-descriptions-stcschans) and [YamlChans](crate::guide::channels#reading-and-writing-asdf-wcs-descriptions-yamlchan), and for FitsChans see [Storing AST Objects in FITS Headers](crate::guide::fitschans) and [Using Foreign FITS Encodings](crate::guide::foreign_fits).
 Also see the [`Encoding`](crate::Encoding) type.
 
 ## Producing Graphical Output
