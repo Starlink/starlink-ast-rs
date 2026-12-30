@@ -1,0 +1,29 @@
+name: News fragments
+
+# A pull request that changes the source of a published package adds a news
+# fragment for it (docs/news-fragments.md), unless it carries the "no news"
+# label because a user would notice nothing. Dependabot's need none.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  news:
+    if: >-
+      !contains(github.event.pull_request.labels.*.name, 'no news')
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history, to find where the branch left its base.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Each changed package has a fragment
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: tools/news.sh check "$BASE"

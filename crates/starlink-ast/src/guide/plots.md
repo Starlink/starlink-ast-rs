@@ -574,7 +574,9 @@ Two backends come with the library:
 - [`LogGrf`](crate::grf::LogGrf) draws nothing and writes a line of text for each call, which is useful for testing and for seeing what a Plot asks of a backend.
 - [`SvgGrf`](crate::grf::SvgGrf) draws to SVG.
 
-Either can be used as a template for writing your own.
+A third, for programs whose interface is built with [egui](https://docs.rs/egui), is in a crate of its own, [`starlink-ast-egui`](https://docs.rs/starlink-ast-egui).
+
+Any of them can be used as a template for writing your own.
 For details of the interface a wrapper type must provide, see the documentation of the [`Grf`](crate::grf::Grf) trait.
 
 Three-dimensional graphical output, including fully annotated 3-D coordinate grids, is provided by the [`Plot3D`](crate::plot3d::Plot3D) class, which draws through the 3-D counterpart of this interface, [`Grf3d`](crate::grf::Grf3d), using the methods of the [`Draw3d`](crate::plot3d::Draw3d) trait.

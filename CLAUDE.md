@@ -25,8 +25,8 @@ starlink-ast-rs/
 │   │   └── vendor/            # ast_err.msg (build.rs makes the error codes) and its provenance README;
 │   │                          #   the crate compiles no C: PAL, ERFA and wcslib are Rust
 │   ├── starlink-ast-capi/     # cdylib; re-exports ast.h symbols
-│   ├── ast-plugins/           # Grf / Grf3d backends (PLplot, SVG, logging)
-│   ├── ast-plot-demo/         # egui window drawing Plot grids (not a default member)
+│   ├── starlink-ast-egui/     # published: the Grf backend that draws with egui (needs a newer Rust)
+│   ├── ast-plot-demo/         # egui window drawing Plot grids, on starlink-ast-egui (not a default member)
 │   ├── ast-js/                # the npm package's binding: plain-Rust layer + wasm-bindgen wrappers
 │   ├── ast-ffi-tests/         # builds starlink-ast-capi, runs C ast_tester programs
 │   ├── ast-oracle-tests/      # links starlink-ast + reference libast.a
@@ -547,12 +547,15 @@ The C ABI is **frozen**. Existing applications must keep linking.
   been through six revisions — five of stakeholder feedback, then one
   reconciliation against the implementation; resist the urge to
   redesign on the fly.
-- A user-visible change to a published crate (`starlink-ast`, later
-  `starlink-ast-capi`) gets an entry under `Unreleased` in `CHANGELOG.md`
-  in the same commit, under one of the headings listed at the top of that
-  file: one to three sentences on what a user sees, not how the code
-  changed. Releases follow `docs/releasing.md`; `cargo semver-checks`
-  decides the version bump.
+- A user-visible change to a published package (`starlink-ast`,
+  `starlink-ast-egui`, the npm package in `js/`, later
+  `starlink-ast-capi`) gets a news fragment in that package's
+  `newsfragments/` in the same commit: one to three sentences on what a
+  user sees, not how the code changed. A change that users of two packages
+  see gets one in each. `docs/news-fragments.md` has the names and types,
+  and CI's `News fragments` workflow runs `tools/news.sh check`. Never add
+  to a `CHANGELOG.md` by hand. Releases follow `docs/releasing.md`;
+  `cargo semver-checks` decides the version bump.
 - Prefer small, focused PRs that land one class or one batch of tests
   at a time. The implementation plan (forthcoming) will decompose
   the delivery order into PR-sized chunks.

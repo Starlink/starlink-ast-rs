@@ -28,6 +28,7 @@ autotests = false
 # C library that the archive's build, which compiles no C, has no use for.
 include = [
     "/build.rs",
+    "/CHANGELOG.md",
     "/clippy.toml",
     "/COPYRIGHT",
     "/LICENSE",
@@ -106,14 +107,14 @@ audit-tools = { path = "../audit-tools" }
 starlink-ast = { path = ".", features = ["attribute-strings"] }
 # The CDS HEALPix library, the reference the Moc is checked against in
 # `test_moccds.rs`.
-cdshealpix = "0.10.2"
+# Held at 0.10.2, which made the .moc files of tests/fixtures/stcs: 0.10.3 finds
+# other cells for two documents, and the files are copies of the C library's.
+cdshealpix = "=0.10.2"
 # The CDS MOC and STC-S crates, which the STC-S corpus is checked against in
 # `test_stcschan_corpus.rs` and `tests/common/stcs_oracle.rs`: `moc` makes a MOC from a document's space
-# sub-phrase and `stc-s` parses the document by the IVOA grammar, with `nom`
-# for its error type.
+# sub-phrase and `stc-s` parses the document by the IVOA grammar.
 moc = "0.19"
 stc-s = "0.1"
-nom = "7"
 
 [features]
 # Emit every constructed `AstError` as a `tracing::error!` event. Off by

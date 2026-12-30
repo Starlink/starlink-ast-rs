@@ -9,7 +9,7 @@
 //! weight and text keeps its size at every zoom.
 
 use eframe::egui::epaint::{Mesh, Shape};
-use eframe::egui::{Pos2, Rect, Vec2};
+use eframe::egui::{Pos2, Rect, Vec2, emath::TSTransform};
 use std::sync::Arc;
 
 /// The factor one step of scroll zooms by.
@@ -141,6 +141,15 @@ pub fn map_shape(view: SkyView, center: Pos2, shape: &Shape) -> Shape {
             cb.rect = Rect::from_min_max(m(cb.rect.min), m(cb.rect.max));
             Shape::Callback(cb)
         }
+        Shape::Band(band) => {
+            let mut b = band.clone();
+            // A band's points are turned about the origin, which its own
+            // transform allows for; it scales the stroke too.
+            b.transform(TSTransform::new(m(Pos2::ZERO).to_vec2(), view.zoom));
+            b.stroke = band.stroke;
+            Shape::Band(b)
+        }
+        Shape::Clear(rect) => Shape::Clear(Rect::from_min_max(m(rect.min), m(rect.max))),
     }
 }
 
@@ -158,7 +167,7 @@ pub fn status_with_zoom(status: &str, zoom: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::epaint::{TextShape, Vertex};
+    use eframe::egui::epaint::{BandPoint, BandShape, TextShape, Vertex};
     use eframe::egui::{Color32, FontId, Stroke, StrokeKind};
 
     const PANEL: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(800.0, 600.0));
@@ -310,7 +319,7 @@ mod tests {
         assert_eq!(m.indices, vec![0, 1, 2]);
 
         let galley = crate::test_support::run(|ctx| {
-            ctx.fonts(|f| f.layout_no_wrap("Dec".to_owned(), FontId::default(), Color32::WHITE))
+            ctx.fonts_mut(|f| f.layout_no_wrap("Dec".to_owned(), FontId::default(), Color32::WHITE))
         });
         let text = Shape::Text(TextShape::new(p1, galley.clone(), Color32::WHITE));
         let Shape::Text(t) = map_shape(view, center, &text) else {
@@ -329,6 +338,27 @@ mod tests {
             panic!("not a line segment");
         };
         assert!(close(points[0], expect(p1)));
+
+        let band = BandShape {
+            points: vec![BandPoint::new(p1.x, p1.y..=p3.y)],
+            fill: Color32::BLUE,
+            stroke,
+            stroke_kind: StrokeKind::Middle,
+            angle: 0.0,
+        };
+        let Shape::Band(b) = map_shape(view, center, &Shape::Band(band)) else {
+            panic!("not a band");
+        };
+        let point = &b.points[0];
+        assert_eq!(Pos2::new(point.x, point.y.min), expect(p1));
+        assert_eq!(Pos2::new(point.x, point.y.max), expect(p3));
+        assert_eq!(b.stroke.width, 1.5);
+
+        let clear = Shape::Clear(Rect::from_min_max(p1, p2));
+        let Shape::Clear(rect) = map_shape(view, center, &clear) else {
+            panic!("not a cleared rect");
+        };
+        assert_eq!(rect, Rect::from_min_max(expect(p1), expect(p2)));
 
         assert!(matches!(map_shape(view, center, &Shape::Noop), Shape::Noop));
     }

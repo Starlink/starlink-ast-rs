@@ -88,7 +88,7 @@ starlink-ast-rs/
 │   ├── starlink-ast/      # pure-Rust idiomatic API
 │   │   └── vendor/        # ast_err.msg, which build.rs turns into the error codes
 │   ├── starlink-ast-capi/ # cdylib; re-exports ast.h symbols
-│   ├── ast-plugins/       # Grf / Grf3d backends
+│   ├── starlink-ast-egui/ # draws Plots in an egui program; a published crate of its own
 │   ├── ast-plot-demo/     # egui demo window (see "Demos")
 │   ├── ast-js/            # the npm package's WebAssembly (see "JavaScript and TypeScript")
 │   ├── ast-ffi-tests/     # tier 3: C tests vs Rust libast
@@ -102,7 +102,7 @@ starlink-ast-rs/
 
 ## Releasing
 
-A user-visible change to a published crate is recorded under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) as it lands.
+A user-visible change to a published package comes with a news fragment, which [docs/news-fragments.md](docs/news-fragments.md) describes, and [CHANGELOG.md](CHANGELOG.md) links to each package's changelog.
 [docs/releasing.md](docs/releasing.md) is the release checklist, including the `cargo semver-checks` run that decides the version bump.
 
 ## License

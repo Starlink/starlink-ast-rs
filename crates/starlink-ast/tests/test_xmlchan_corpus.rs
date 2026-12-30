@@ -581,7 +581,7 @@ fn canonical_events(text: &str) -> Vec<Event<'static>> {
             .unwrap_or_else(|e| panic!("{e}: {joined}"))
         {
             Event::Eof => return events,
-            Event::Text(t) if t.iter().all(u8::is_ascii_whitespace) => {}
+            Event::Text(t) if t.bytes().all(|b| b.is_ascii_whitespace()) => {}
             event => events.push(event.into_owned()),
         }
     }
@@ -1090,7 +1090,7 @@ fn element_names(xml: &str) -> BTreeSet<String> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e) | Event::Empty(e)) => {
-                names.insert(String::from_utf8(e.local_name().as_ref().to_vec()).unwrap());
+                names.insert(e.local_name().as_ref().to_string());
             }
             Ok(Event::Eof) => break,
             Ok(_) => {}

@@ -22,7 +22,10 @@
 //!   is useful for testing a Plot and for seeing what it asks of a backend.
 //! - [`SvgGrf`] draws to SVG.
 //!
-//! Both model the same page: graphics coordinates from 0 to 1 on each axis
+//! The [`starlink-ast-egui`](https://docs.rs/starlink-ast-egui) crate has
+//! another, for programs whose interface is built with egui.
+//!
+//! The two here model the same page: graphics coordinates from 0 to 1 on each axis
 //! of a page 200 mm square, with characters 4 mm high at a text size of 1
 //! and each character of text 0.6 times its height wide.
 //!

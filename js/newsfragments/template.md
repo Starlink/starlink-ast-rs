@@ -1,0 +1,1 @@
+../../tools/changelog_template.md

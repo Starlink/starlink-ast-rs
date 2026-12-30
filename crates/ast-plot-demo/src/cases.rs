@@ -281,8 +281,10 @@ pub fn plot_from_header(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::{Color32, Shape};
     use starlink_ast::grf::LogGrf;
     use starlink_ast::plot::Draw;
+    use starlink_ast_egui::EguiGrf;
 
     #[test]
     fn every_case_has_its_header() {
@@ -322,6 +324,25 @@ mod tests {
             let gbox = graphics_box(800.0, 600.0, plot_box(&c));
             let mut plot = build_plot(&c, c.attr, gbox).unwrap();
             plot.draw_grid(&mut LogGrf::new(Vec::new())).unwrap();
+        }
+    }
+
+    #[test]
+    fn every_case_draws_through_egui_grf() {
+        for c in cases() {
+            let shapes = crate::test_support::run(|ctx| {
+                let screen = ctx.content_rect();
+                let mut grf = EguiGrf::new(ctx, screen, Color32::WHITE, Color32::BLACK);
+                let gbox = graphics_box(screen.width(), screen.height(), plot_box(&c));
+                let mut plot = build_plot(&c, c.attr, gbox).unwrap();
+                plot.draw_grid(&mut grf).unwrap();
+                grf.into_shapes()
+            });
+            assert!(
+                shapes.iter().any(|s| matches!(s, Shape::Text(_))),
+                "{}",
+                c.name
+            );
         }
     }
 }

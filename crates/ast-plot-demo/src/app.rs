@@ -6,19 +6,19 @@
 
 use std::rc::Rc;
 
-use eframe::egui::{self, CentralPanel, Color32, ComboBox, Rect, Shape, TextEdit, TopBottomPanel};
+use eframe::egui::{self, CentralPanel, Color32, ComboBox, Panel, Rect, Shape, TextEdit};
 use starlink_ast::grf::{Orbit, ProjectOptions, Scene, Window, legible_scale, project_scene};
 use starlink_ast::plot::Draw;
 
 use crate::cases::{DemoCase, MIN_SIDE, build_plot, cases, graphics_box, plot_box};
 use crate::cases_stcs::{StcsCase, read_sky_document, stcs_cases};
 use crate::cases3d::{DemoCase3d, cases3d, record_scene};
-use crate::grf::{EguiGrf, UnitGrf};
 use crate::sky_view::{self, SkyView, map_shape, panned, status_with_zoom, zoomed};
 use crate::stcs_view::{
     DocumentRead, MocCache, MocSettings, StcsCaseDraw, StcsDrawing, cds_available, draw_stcs_case,
     read_document,
 };
+use starlink_ast_egui::{EguiGrf, UnitGrf};
 
 /// The largest height of the case menu's popup, in points: the 3-D and STC-S
 /// groups without scrolling on a screen tall enough, the popup being no
@@ -556,9 +556,9 @@ impl DemoApp {
     }
 
     /// The side panel of STC-S case `index`: its text and the reader's warnings.
-    fn stcs_panel(&self, ctx: &egui::Context, index: usize) {
+    fn stcs_panel(&self, ui: &mut egui::Ui, index: usize) {
         let case = self.stcs[index];
-        egui::SidePanel::right("stcs").show(ctx, |ui| {
+        Panel::right("stcs").show(ui, |ui| {
             ui.heading(case.name);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let mut text = case.text;
@@ -629,8 +629,9 @@ impl DemoApp {
 }
 
 impl eframe::App for DemoApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        TopBottomPanel::top("controls").show(ctx, |ui| {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        Panel::top("controls").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let before = (self.selected, self.selected3d, self.selected_stcs);
                 // The 3-D group comes first, then the STC-S group, and the
@@ -701,7 +702,7 @@ impl eframe::App for DemoApp {
         if let Some(i) = stcs {
             // The status of the drawing last made: the drawing is made in the
             // central panel, which egui lays out after this one.
-            TopBottomPanel::bottom("status").show(ctx, |ui| {
+            Panel::bottom("status").show(ui, |ui| {
                 if let Some(Ok(drawing)) = self.stcs_drawing.as_ref().map(|d| &d.result) {
                     let status = status_with_zoom(&drawing.status, self.sky_view.zoom);
                     if !status.is_empty() {
@@ -715,17 +716,17 @@ impl eframe::App for DemoApp {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
             });
-            self.stcs_panel(ctx, i);
+            self.stcs_panel(ui, i);
         } else if self.selected3d.is_none() {
             // A Plot grid has no status of its own; the zoom alone makes one.
             let status = status_with_zoom("", self.sky_view.zoom);
             if !status.is_empty() {
-                TopBottomPanel::bottom("status").show(ctx, |ui| {
+                Panel::bottom("status").show(ui, |ui| {
                     ui.label(status);
                 });
             }
         }
-        CentralPanel::default().show(ctx, |ui| {
+        CentralPanel::default().show(ui, |ui| {
             let rect = ui.available_rect_before_wrap();
             let visuals = ui.visuals();
             let (foreground, background) = (visuals.text_color(), visuals.panel_fill);
@@ -949,9 +950,12 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            ctx.run(input, |ctx| {
-                eframe::App::update(app, ctx, &mut eframe::Frame::_new_kittest());
-            })
+            let mut output = ctx.run_ui(input, |ui| {
+                eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
+            });
+            // No renderer takes the textures, which egui would report.
+            output.textures_delta.clear();
+            output
         };
         // A fresh context knows no widgets in its first pass, so nothing can be
         // hovered, and it draws an STC-S picture in that pass, which spends
@@ -1070,6 +1074,8 @@ mod tests {
             egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: Vec2::new(0.0, 50.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 modifiers: egui::Modifiers::NONE,
             },
         ];
@@ -1210,6 +1216,8 @@ mod tests {
             egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: Vec2::new(0.0, 50.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 modifiers: egui::Modifiers::NONE,
             },
         ];
@@ -1459,7 +1467,7 @@ mod tests {
         assert!(!flat.is_empty());
         let smallest = in_plane.iter().copied().fold(f32::INFINITY, f32::min);
         assert!(smallest < 2.0, "{in_plane:?}");
-        let nominal = crate::grf::BASE_FONT_SIZE;
+        let nominal = starlink_ast_egui::BASE_FONT_SIZE;
         assert!(
             flat.iter()
                 .all(|&s| (0.8 * nominal..=1.2 * nominal).contains(&s)),
@@ -1641,9 +1649,10 @@ mod tests {
             screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(800.0, 600.0))),
             ..Default::default()
         };
-        let output = ctx.run(input, |ctx| {
-            eframe::App::update(&mut app, ctx, &mut eframe::Frame::_new_kittest());
+        let mut output = ctx.run_ui(input, |ui| {
+            eframe::App::ui(&mut app, ui, &mut eframe::Frame::_new_kittest());
         });
+        output.textures_delta.clear();
         let mut found = None;
         for clipped in &output.shapes {
             if let Shape::Text(t) = &clipped.shape
@@ -1669,9 +1678,10 @@ mod tests {
             screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(800.0, 600.0))),
             ..Default::default()
         };
-        let output = ctx.run(input, |ctx| {
-            eframe::App::update(&mut app, ctx, &mut eframe::Frame::_new_kittest());
+        let mut output = ctx.run_ui(input, |ui| {
+            eframe::App::ui(&mut app, ui, &mut eframe::Frame::_new_kittest());
         });
+        output.textures_delta.clear();
         let scene = match &app.scenes.view {
             Some((_, Ok(shapes))) => shapes.clone(),
             _ => panic!("the scene is projected"),

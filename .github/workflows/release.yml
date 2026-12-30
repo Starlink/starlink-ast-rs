@@ -1,8 +1,9 @@
 name: Release
 
-# Publishes the starlink-ast crate to crates.io when a starlink-ast-v<version>
-# tag is pushed, and the starlink-ast npm package, js/, to npm when a
-# js-v<version> tag is pushed.
+# Publishes a crate to crates.io when a <crate>-v<version> tag is pushed, and
+# the starlink-ast npm package, js/, to npm when a js-v<version> tag is pushed.
+# Either then makes the GitHub release, with the version's section of the
+# package's changelog as its notes.
 # Authentication is Trusted Publishing on both registries: the job exchanges a
 # GitHub OIDC token for a short-lived publish token, so no secret is stored in
 # the repository.  Each registry must have this repository and workflow file
@@ -14,11 +15,11 @@ on:
   push:
     tags:
       - "starlink-ast-v*"
+      - "starlink-ast-egui-v*"
       - "js-v*"
 
 env:
   CARGO_TERM_COLOR: always
-  CRATE: starlink-ast
 
 jobs:
   # The same checks a pull request gets, run on the tagged commit: tiers 1 and
@@ -30,7 +31,7 @@ jobs:
       contents: read
 
   publish:
-    if: startsWith(github.ref_name, 'starlink-ast-v')
+    if: startsWith(github.ref_name, 'starlink-ast-')
     needs: ci
     runs-on: ubuntu-latest
     permissions:
@@ -47,12 +48,18 @@ jobs:
         # A tag that names one version while Cargo.toml says another would
         # publish the wrong thing under a misleading tag.
         run: |
+          crate=${GITHUB_REF_NAME%-v*}
           version=$(cargo metadata --no-deps --format-version 1 \
-            | jq -r --arg crate "$CRATE" '.packages[] | select(.name == $crate) | .version')
+            | jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .version')
           echo "crate version: $version"
           echo "tag:           $GITHUB_REF_NAME"
-          test "$GITHUB_REF_NAME" = "$CRATE-v$version"
+          test "$GITHUB_REF_NAME" = "$crate-v$version"
+          echo "CRATE=$crate" >> "$GITHUB_ENV"
           echo "version=$version" >> "$GITHUB_ENV"
+
+      - name: The changelog has this version
+        # Before anything is published: a published version cannot be replaced.
+        run: tools/release_notes.py "crates/$CRATE/CHANGELOG.md" "$version"
 
       - name: Check whether this version is already on crates.io
         # Lets a tag be re-pushed, and lets a release that was bootstrapped by
@@ -112,6 +119,10 @@ jobs:
           test "$GITHUB_REF_NAME" = "js-v$version"
           echo "version=$version" >> "$GITHUB_ENV"
 
+      - name: The changelog has this version
+        # Before anything is published: a published version cannot be replaced.
+        run: tools/release_notes.py js/CHANGELOG.md "$version"
+
       - name: npm supports Trusted Publishing
         # npm exchanges the OIDC token from version 11.5.1.
         run: |
@@ -150,3 +161,39 @@ jobs:
         if: steps.published.outputs.exists == 'false'
         working-directory: js
         run: npm publish --provenance --access public
+
+  # The GitHub release, once the package is published or found to be. A job of
+  # its own, so that no job that publishes can write to the repository.
+  github-release:
+    needs: [publish, publish-npm]
+    if: >-
+      !cancelled()
+      && (needs.publish.result == 'success' || needs.publish-npm.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      # Needed to create a release.
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create the release
+        # A release that is already there, made by hand or by an earlier run,
+        # is left as it is.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          package=${GITHUB_REF_NAME%-v*}
+          version=${GITHUB_REF_NAME##*-v}
+          # "Latest" on the repository's page is the library itself.
+          case $package in
+            starlink-ast) changelog=crates/$package/CHANGELOG.md title="$package $version" latest=true ;;
+            js) changelog=js/CHANGELOG.md title="starlink-ast for npm $version" latest=false ;;
+            *) changelog=crates/$package/CHANGELOG.md title="$package $version" latest=false ;;
+          esac
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME already has a release; nothing to do"
+            exit 0
+          fi
+          tools/release_notes.py "$changelog" "$version" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$title" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest="$latest"

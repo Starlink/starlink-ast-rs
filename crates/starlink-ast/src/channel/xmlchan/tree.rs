@@ -55,7 +55,7 @@ use std::io::{self, BufRead, Read};
 
 use quick_xml::Reader;
 use quick_xml::encoding::EncodingError;
-use quick_xml::escape::{escape, unescape};
+use quick_xml::escape::unescape;
 use quick_xml::events::{BytesStart, Event};
 
 use super::XMLNS;
@@ -186,7 +186,7 @@ impl XmlItem {
                 }
                 text
             }
-            XmlItem::Text(data) => escape(data.as_str()).into_owned(),
+            XmlItem::Text(data) => add_escapes(data),
             XmlItem::CData(data) => format!("<![CDATA[{data}]]>"),
             XmlItem::Comment(data) => format!("<!--{data}-->"),
             XmlItem::Pi(data) => format!("<?{data}?>"),
@@ -341,7 +341,7 @@ pub(crate) fn tag_text(
         }
     }
     for (key, value) in attrs {
-        text.push_str(&format!(" {key}=\"{}\"", escape(value.as_str())));
+        text.push_str(&format!(" {key}=\"{}\"", add_escapes(value)));
     }
     text.push_str(if empty { "/>" } else { ">" });
     text
@@ -540,6 +540,25 @@ fn doctype_in_body(raw: &str) -> AstError {
     ))
 }
 
+/// `text` with the five special characters of XML written as entity
+/// references, and every other character, white space included, as it is.
+// C: xml.c `AddEscapes`. quick-xml's own `escape` and `Attribute::from` also
+// write a tab, newline or carriage return as a numeric reference.
+pub(super) fn add_escapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            '&' => out.push_str("&amp;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// Character data as written, decoded.
 fn decode_text(raw: &str) -> AstResult<String> {
     unescape(raw)
@@ -551,17 +570,17 @@ fn decode_text(raw: &str) -> AstResult<String> {
 /// if it is a piece of character data, and say whether it was.
 // quick-xml reports character data as `Text` events split at each entity
 // reference, which it reports as a `GeneralRef` event.
-fn gather_text(event: &Event<'_>, pending: &mut String) -> AstResult<bool> {
+fn gather_text(event: &Event<'_>, pending: &mut String) -> bool {
     match event {
-        Event::Text(text) => pending.push_str(&utf8(text)?),
+        Event::Text(text) => pending.push_str(text),
         Event::GeneralRef(reference) => {
             pending.push('&');
-            pending.push_str(&utf8(reference)?);
+            pending.push_str(reference);
             pending.push(';');
         }
-        _ => return Ok(false),
+        _ => return false,
     }
-    Ok(true)
+    true
 }
 
 /// Whether `text` is all white space, as C's `isspace` sees it.
@@ -575,22 +594,22 @@ pub(crate) fn is_blank(text: &str) -> bool {
 /// content.
 fn start_element(start: &BytesStart<'_>, scope: &Scope<'_>) -> AstResult<XmlElement> {
     let qname = start.name();
-    let name = utf8(qname.local_name().as_ref())?;
-    let prefix = qname.prefix().map(|p| utf8(p.as_ref())).transpose()?;
+    let name = qname.local_name().as_ref().to_string();
+    let prefix = qname.prefix().map(|p| p.as_ref().to_string());
     let mut declarations = Vec::new();
     let mut attrs = Vec::new();
     for attr in start.attributes() {
         let attr = attr.map_err(not_well_formed)?;
-        let key = utf8(attr.key.as_ref())?;
+        let key: &str = attr.key.as_ref();
         // C: xml.c:6947-6956 keeps a namespace URI as written and decodes
         // only the values of attributes.
-        let value = utf8(&attr.value)?;
+        let value = attr.value.into_owned();
         if key == "xmlns" {
             declarations.push((None, value));
         } else if let Some(p) = key.strip_prefix("xmlns:") {
             declarations.push((Some(p.to_string()), value));
         } else {
-            attrs.push((key, decode_text(&value)?));
+            attrs.push((key.to_string(), decode_text(&value)?));
         }
     }
     let namespace = scope.resolve(&declarations, prefix.as_deref());
@@ -687,7 +706,7 @@ fn read_from_document(
     loop {
         buf.clear();
         let event = reader.read_event_into(&mut buf).map_err(not_well_formed)?;
-        if gather_text(&event, &mut pending)? {
+        if gather_text(&event, &mut pending) {
             continue;
         }
         if !pending.is_empty() {
@@ -763,9 +782,11 @@ fn read_from_document(
                 }
             }
             Event::End(end) => {
-                let end_name = utf8(end.name().as_ref())?;
+                let end_name = end.name();
                 match open.last() {
-                    Some(top) if qualified(top.prefix.as_deref(), &top.name) == end_name => {
+                    Some(top)
+                        if qualified(top.prefix.as_deref(), &top.name) == end_name.as_ref() =>
+                    {
                         open.pop();
                     }
                     Some(top) => return Err(mismatched_end(&top.tag(), &utf8(&buf)?)),
@@ -870,7 +891,7 @@ fn read_content(
     loop {
         buf.clear();
         let event = reader.read_event_into(&mut buf).map_err(not_well_formed)?;
-        if gather_text(&event, &mut pending)? {
+        if gather_text(&event, &mut pending) {
             continue;
         }
         let parent = building.len() - 1;
@@ -900,9 +921,9 @@ fn read_content(
                 XmlItem::Element(start_element(&start, &scope)?)
             }
             Event::End(end) => {
-                let end_name = utf8(end.name().as_ref())?;
+                let end_name = end.name();
                 let top = &building[parent];
-                if qualified(top.prefix.as_deref(), &top.name) != end_name {
+                if qualified(top.prefix.as_deref(), &top.name) != end_name.as_ref() {
                     return Err(mismatched_end(
                         &element_tag(top, top.items.is_empty()),
                         &utf8(&buf)?,
@@ -917,9 +938,9 @@ fn read_content(
                     None => return Ok(done),
                 }
             }
-            Event::CData(cdata) => XmlItem::CData(utf8(&cdata)?),
-            Event::Comment(comment) => XmlItem::Comment(utf8(&comment)?),
-            Event::PI(pi) => XmlItem::Pi(utf8(&pi)?),
+            Event::CData(cdata) => XmlItem::CData(cdata.to_string()),
+            Event::Comment(comment) => XmlItem::Comment(comment.to_string()),
+            Event::PI(pi) => XmlItem::Pi(pi.to_string()),
             Event::Decl(_) => return Err(declaration_in_body(&utf8(&buf)?)),
             Event::DocType(_) => return Err(doctype_in_body(&utf8(&buf)?)),
             Event::Eof => {

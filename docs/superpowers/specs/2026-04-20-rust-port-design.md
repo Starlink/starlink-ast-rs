@@ -2,6 +2,13 @@
 
 ## Revision history
 
+- **2026-12-30 (rev 51)**: a graphics backend that needs another crate is a
+  published crate of its own, named for what it draws with, not a feature of
+  one crate for all of them: a backend has its dependency's types in its
+  interface, so with one crate each breaking release of egui, several a year,
+  would be a breaking release of every backend.
+  `starlink-ast-egui` is the first, and `ast-plugins`, a stub that nothing
+  used, is removed.
 - **2026-12-29 (rev 50)**: an integer attribute of C whose values stand for
   choices is an enum with C's integers as its discriminants: `SipReplace`,
   `PolyTan`, `Full`, `ReportLevel` and Plot's `Clip`.
@@ -623,7 +630,7 @@ starlink-ast-rs/                # new fresh repo, Rust-only history
 │   │       ├── wcslib/        #   AST's wcslib fork, pre-port (deleted at step 6a)
 │   │       └── README.md      #   provenance notes: where each came from, what was changed
 │   ├── starlink-ast-capi/     # cdylib; re-exports ast.h symbols
-│   ├── ast-plugins/           # optional Grf / Grf3d backends that need other crates
+│   ├── starlink-ast-egui/     # the Grf backend that draws with egui, a published crate
 │   ├── ast-ffi-tests/         # builds starlink-ast-capi, runs C ast_tester programs
 │   ├── ast-oracle-tests/      # links starlink-ast + reference libast.a
 │   └── ast-bench/             # transform benches: Rust, optionally vs C
@@ -1704,10 +1711,11 @@ progress the same way it tracks today's Fortran → C migrations.
    reads ASDF but does not write, or read its NATIVE encoding, yet.*
 9. Regions (including region integrity).
 10. `Plot` / `Plot3D`, with the logging and SVG backends in
-    `starlink-ast` and backends that need other crates in `ast-plugins`.
+    `starlink-ast` and each backend that needs another crate in a crate of
+    its own.
     *Status: `Plot` and `Plot3D` done (merged 2026-11-22 and 2026-11-30),
-    with the logging and SVG backends in `starlink_ast::grf`; `ast-plugins` is
-    still a stub, the PGPLOT and PLplot backends being unported.*
+    with the logging and SVG backends in `starlink_ast::grf` and the egui one
+    in `starlink-ast-egui`; the PGPLOT and PLplot backends are unported.*
 11. **Tier-1 completeness gate.** Confirms every C test program in
     `ast_tester/` has a green Rust counterpart and every reference
     fixture has landed under `crates/starlink-ast/tests/fixtures/`. By
