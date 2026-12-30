@@ -559,6 +559,14 @@ algorithms `astResample`, `astRebin`, `astRebinSeq`, `astTranGrid` and
 
 ## 8. Upstream syncs
 
+### To do at the next sync
+
+- Regenerate the `.moc` files of `ast_tester/fixtures/stcs` with `cdshealpix` 0.10.3, on the C side as well as here since the two trees are copies.
+  Its release notes say that 0.10.2 took the distance from a cell's center to its furthest vertex to be too small, which agrees with what changes: the sets of cells that a region touches only gain cells, and the sets that it contains only lose them.
+  Two documents change: at order 8, `adass2010-figure1-nobox.moc` gains 71 cells and its `.fullin.moc` loses 56, and `compound-with-time.moc` gains 73 and its `.fullin.moc` loses 53.
+  The Moc that the port makes therefore still lies between the two sets.
+  Until then `crates/starlink-ast/Cargo.toml` holds the dev-dependency at `=0.10.2` and `.github/dependabot.yml` ignores later versions; remove both, and run `write_expectations` in `test_stcschan_corpus.rs`.
+
 ### Done: sync to `77e916f2` (the v9.7.0 release)
 
 The pin moved from `591b351c` to `77e916f2`, the v9.7.0 release, on `u/timj/sync-77e916f2` from `main`, done 2026-12-29.

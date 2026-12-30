@@ -4,8 +4,7 @@
 # The workspace and the actions each get one pull request a week for their
 # minor and patch updates together; a major update gets a pull request of its
 # own. Cargo counts a change in the first nonzero part of a version as major,
-# so 0.41 to 0.42 is one. The fuzz targets get one pull request a week for all
-# their updates, majors included. A release is proposed only once it is a
+# so 0.41 to 0.42 is one. A release is proposed only once it is a
 # week old, so a compromised or broken release has time to be yanked first
 # (security updates do not wait).
 #
@@ -27,19 +26,34 @@ updates:
     groups:
       cargo-minor-and-patch:
         update-types: [minor, patch]
+    # Versions the workspace cannot take yet. Remove an entry once what it waits
+    # for has happened, and the update is proposed.
+    ignore:
+      # Until a release of stc-s takes nom 8: a test names the error type of the
+      # nom that stc-s parses with.
+      - dependency-name: nom
+        versions: [">=8"]
+      # Until a release of levenberg-marquardt takes nalgebra 0.35: its traits
+      # are implemented on this workspace's nalgebra types.
+      - dependency-name: nalgebra
+        versions: [">=0.35"]
+      # Until the .moc files of ast_tester/fixtures/stcs in the C library are
+      # regenerated with it (PLAN.md section 8).
+      - dependency-name: cdshealpix
+        versions: [">=0.10.3"]
 
   # The fuzz targets are a workspace of their own, with no committed lock file.
-  # They are not part of the tested library, so their updates come together,
-  # majors included.
+  # Only libfuzzer-sys is theirs. The rest come from the starlink-ast crate,
+  # whose requirements are in the root Cargo.toml, and an update made from here
+  # would change that file but not the root Cargo.lock.
   - package-ecosystem: cargo
     directory: /fuzz
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
-    groups:
-      fuzz:
-        patterns: ["*"]
+    allow:
+      - dependency-name: libfuzzer-sys
 
   # The actions used by .github/workflows/.
   - package-ecosystem: github-actions
