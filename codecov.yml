@@ -1,5 +1,21 @@
 # Codecov configuration.
-#
+
+coverage:
+  status:
+    # The whole project's coverage may not fall more than the threshold below
+    # the base commit's. The AVX-512 kernels, about 0.05% of the lines, run
+    # only where the CI machine has those instructions, so the coverage of the
+    # same code differs by that much between runs.
+    project:
+      default:
+        target: auto
+        threshold: 0.1%
+    # The lines that a pull request changes must be covered at least as well as
+    # the whole project is at the base commit, which is what `auto` means here.
+    patch:
+      default:
+        target: auto
+
 # Coverage is uploaded from target/lcov.info, which the coverage
 # workflow has already restricted to crates/starlink-ast/src/ with
 # cargo-llvm-cov's filename filter. The ignore list below is defense in depth:
