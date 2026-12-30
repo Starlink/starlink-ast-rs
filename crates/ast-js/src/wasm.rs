@@ -1057,6 +1057,58 @@ impl Frame {
         })
     }
 
+    /// A DSBSpecFrame, the spectral axis of a dual sideband instrument.
+    #[wasm_bindgen(js_name = dsbSpec)]
+    pub fn dsb_spec(options: Option<String>) -> Result<Frame, JsValue> {
+        Ok(Frame {
+            inner: objects::dsb_spec_frame(self::options(&options))?,
+        })
+    }
+
+    /// A FluxFrame: a flux or surface brightness, all of it measured at the
+    /// spectral position `specVal`, which is given in the system and units
+    /// of the SpecFrame `specFrame`.
+    ///
+    /// Without `specVal`, `convert` finds conversions between units of one
+    /// flux system, such as Jy and mJy, but not between systems.
+    /// Without `specFrame`, `specVal` is in Hz for a flux per unit
+    /// frequency and in Angstrom for one per unit wavelength.
+    pub fn flux(
+        #[wasm_bindgen(js_name = "specVal", unchecked_optional_param_type = "number | null")]
+        spec_val: Option<f64>,
+        #[wasm_bindgen(
+            js_name = "specFrame",
+            unchecked_optional_param_type = "FrameLike | null"
+        )]
+        spec_frame: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "string | null")] options: Option<String>,
+    ) -> Result<Frame, JsValue> {
+        let spec_frame = if spec_frame.is_null_or_undefined() {
+            None
+        } else {
+            Some(frame_arg(&spec_frame, "specFrame")?)
+        };
+        Ok(Frame {
+            inner: objects::flux_frame(spec_val, spec_frame.as_deref(), self::options(&options))?,
+        })
+    }
+
+    /// A SpecFluxFrame: the axis of the SpecFrame `spec` followed by that of
+    /// the FluxFrame `flux`, each flux being measured at the spectral
+    /// position beside it.
+    #[wasm_bindgen(js_name = specFlux)]
+    pub fn spec_flux(
+        #[wasm_bindgen(unchecked_param_type = "FrameLike")] spec: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "FrameLike")] flux: JsValue,
+        options: Option<String>,
+    ) -> Result<Frame, JsValue> {
+        let spec = frame_arg(&spec, "spec")?;
+        let flux = frame_arg(&flux, "flux")?;
+        Ok(Frame {
+            inner: objects::spec_flux_frame(spec.as_ref(), flux.as_ref(), self::options(&options))?,
+        })
+    }
+
     /// A TimeFrame.
     pub fn time(options: Option<String>) -> Result<Frame, JsValue> {
         Ok(Frame {

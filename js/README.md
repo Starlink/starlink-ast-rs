@@ -92,7 +92,7 @@ Every object belongs to the JavaScript object that holds it, and nothing is shar
 - A method that returns an object returns a new one: `frameSet.frame(i)` is a copy of the Frame, and `mapping.simplify()` and `frameSet.mapping(from, to)` are new Mappings.
   This differs from C, where `astGetFrame` returns the FrameSet's own Frame.
 - An object passed to a method or a constructor is copied, and the copy is what the callee keeps: the caller's object is unchanged, still usable and still the caller's to free.
-  That holds for `addFrame`, `remapFrame`, `Mapping.series`, `Mapping.parallel`, `Frame.compound`, `new FrameSet`, `putTable`, `putTables`, `write`, `convert`, `findFrame` and `toNative`, and for the table a table source returns.
+  That holds for `addFrame`, `remapFrame`, `Mapping.series`, `Mapping.parallel`, `Frame.compound`, `Frame.flux`, `Frame.specFlux`, `new FrameSet`, `putTable`, `putTables`, `write`, `convert`, `findFrame` and `toNative`, and for the table a table source returns.
   One object may be passed twice to one call, as in `Mapping.series(m, m)`.
   An object may not be passed to a method of its own, as in `frameSet.convert(frameSet)`, which throws wasm-bindgen's "recursive use of an object" `Error` because the object is in use for the call; pass `frameSet.copy()` instead.
 - `copy()` is a deep copy.
@@ -247,6 +247,30 @@ const toPixels = wcs.mapping("current", "base"); // a new Mapping, sky to pixels
 
 `convert` and `findFrame` called on a FrameSet may change its base and current Frames, as `astConvert` and `astFindFrame` do.
 The FrameSet passed to them as `to` or `template` is copied, so it is not changed, where in C it would be.
+
+## Fluxes
+
+`Frame.flux(specVal, specFrame, options)` is a FluxFrame, a Frame for a flux density or surface brightness.
+`convert` between two of them gives the conversion between their systems and units.
+A flux per unit wavelength becomes one per unit frequency only at a known spectral position, which is `specVal`, in the system and units of `specFrame`:
+
+```ts
+import { Frame } from "starlink-ast";
+
+using spectrum = Frame.spec("System=FREQ,Unit=Hz");
+using from = Frame.flux(5.99584916e14, spectrum, "System=FLXDNW,Unit=erg/s/cm**2/Angstrom");
+using to = Frame.flux(5.99584916e14, spectrum, "System=FLXDN,Unit=Jy");
+using conversion = from.convert(to);
+if (conversion === null) {
+  throw new Error("no conversion between these fluxes");
+}
+const [jansky] = conversion.tranPoint([1e-17]); // 8.339e-6 Jy at 5000 Angstrom
+```
+
+`System` is `FLXDN` (a flux density per unit frequency), `FLXDNW` (per unit wavelength), `SFCBR` or `SFCBRW` (the same as surface brightnesses, per unit solid angle).
+Between units of one system, such as Jy and mJy, no spectral position is needed: `Frame.flux(null, null, "Unit=Jy")`.
+
+For a spectrum, whose every point has its own spectral position, `Frame.specFlux(spec, flux, options?)` joins a SpecFrame and a FluxFrame into a SpecFluxFrame, whose `convert` converts each flux at the position beside it.
 
 ## FITS headers and tables
 
@@ -468,8 +492,8 @@ The type definitions, `dist/index.d.ts`, document each method.
 
 **FitsTable.** `new FitsTable(header?)`, which takes the table's columns from a FitsChan holding a binary table's header; `addColumn(name, type, dims?, unit?)`, `putColumnData`, `getColumnData`, `columnNames`, `removeColumn`, `nrow`, `ncolumn`, `class`.
 
-**Frame.** `new Frame(naxes, options?)`, `Frame.sky`, `Frame.spec`, `Frame.time` and `Frame.compound(a, b, options?)`, a CmpFrame; `naxes`; `format`, `formatPoint`, `unformat`, `norm`, `distance`, `offset`, `offset2`, `angle`, `axAngle`, `axDistance`, `axOffset`, `resolve`, `intersect`; `convert(to, domainList?)` and `findFrame(template, domainList?)`, which give a FrameSet or `null`; `pickAxes(axes)`, which gives `{ frame, map }`; `copy`, `class`, `isA` and the attribute methods.
-A DSBSpecFrame or FluxFrame comes from a FitsChan read; this release has no constructor for them.
+**Frame.** `new Frame(naxes, options?)`, `Frame.sky`, `Frame.spec`, `Frame.dsbSpec`, a DSBSpecFrame, `Frame.time`, `Frame.flux(specVal?, specFrame?, options?)`, a FluxFrame, `Frame.specFlux(spec, flux, options?)`, a SpecFluxFrame, and `Frame.compound(a, b, options?)`, a CmpFrame; `naxes`; `format`, `formatPoint`, `unformat`, `norm`, `distance`, `offset`, `offset2`, `angle`, `axAngle`, `axDistance`, `axOffset`, `resolve`, `intersect`; `convert(to, domainList?)` and `findFrame(template, domainList?)`, which give a FrameSet or `null`; `pickAxes(axes)`, which gives `{ frame, map }`; `copy`, `class`, `isA` and the attribute methods.
+The `specFrame` and `spec` of `Frame.flux` and `Frame.specFlux` may not be a DSBSpecFrame.
 
 **Mapping.** `Mapping.unit`, `Mapping.shift`, `Mapping.zoom`, `Mapping.window`, `Mapping.matrix(nin, nout, elements)` (row by row, `nout` rows of `nin`), `Mapping.diagonal`, `Mapping.perm`, `Mapping.lut(lut, start, inc)`, `Mapping.series` and `Mapping.parallel`; `nin`, `nout`; `tran`, `tranPoint`, `rate(at, ax1, ax2)`, the derivative of output `ax1` with respect to input `ax2`; `mapSplit(inAxes)`, which gives `{ outAxes, map }` or `null`; `invert`, `simplify`, `copy`, `class`, `isA` and the attribute methods.
 

@@ -2,7 +2,7 @@ This is the first release of the npm package `starlink-ast`, the library compile
 It covers:
 
 - FITS headers, read and written, with the FitsChan card methods, the warnings as a list, and `-TAB` tables from typed arrays;
-- the Frame classes, the simple Mappings and the FrameSet operations, including `findIdent`, `pickAxes` and `mapSplit`, and Native text;
+- the Frame classes, with a constructor for each but the Regions, the simple Mappings and the FrameSet operations, including `findIdent`, `pickAxes` and `mapSplit`, and Native text;
 - transforms of whole axes with `tran`, and of single points with `tranPoint` and `formatPoint`, with `NaN` for a bad value;
 - every attribute of an object by its name, and an `AstError` with AST's code and message for every failure.
 

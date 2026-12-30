@@ -424,6 +424,9 @@ Enough to build a `-TAB` lookup table from typed-array columns, which is what Fi
 ```ts
 new Frame(naxes: number, options?: string);
 Frame.sky(options?: string): Frame;   Frame.spec(options?: string): Frame;   Frame.time(options?: string): Frame;
+Frame.dsbSpec(options?: string): Frame;                                     // a DSBSpecFrame
+Frame.flux(specVal?: number | null, specFrame?: FrameLike | null, options?: string): Frame;  // a FluxFrame
+Frame.specFlux(spec: FrameLike, flux: FrameLike, options?: string): Frame;  // a SpecFluxFrame
 Frame.compound(a: FrameLike, b: FrameLike, options?: string): Frame;        // a CmpFrame
 naxes: number;
 format(axis: number, value: number): string;
@@ -445,7 +448,9 @@ pickAxes(axes: number[]): { frame: Frame; map: Mapping };
 copy(): Frame;
 ```
 
-`Frame.sky`, `Frame.spec` and `Frame.time` return a `Frame` whose `class` is `"SkyFrame"`, `"SpecFrame"` or `"TimeFrame"`; a DSBSpecFrame or FluxFrame comes from a FitsChan read and has no constructor in this release.
+`Frame.sky`, `Frame.spec` and `Frame.time` return a `Frame` whose `class` is `"SkyFrame"`, `"SpecFrame"` or `"TimeFrame"`.
+Every Frame class but the Regions has a constructor (issue 80): `Frame.flux` takes the arguments of `astFluxFrame`, and an absent, `null` or `NaN` `specVal` is C's `AST__BAD`, the spectral position being unknown.
+`specFrame`, `spec` and `flux` must be of the class the C constructor takes, and a Frame of another class is a `TypeError` naming both; a DSBSpecFrame, which C takes as the SpecFrame it is, is refused because the library's FluxFrame and SpecFluxFrame hold a plain SpecFrame.
 
 **Mapping, and FrameSet acting on its base-to-current Mapping.**
 
@@ -623,6 +628,7 @@ Direction, not scope, so that the first release's shape leaves room.
 - The three approach picks: role classes, a thin TypeScript layer, the explicit build script.
 - The FitsChan card API is in the first release, as the header parser Firefly would otherwise keep.
 - `Frame.time` and `Frame.compound` join the constructors; `Mapping.diagonal` joins the mapping constructors.
+- `dsbSpec` and `specFlux` as the names of the DSBSpecFrame and SpecFluxFrame constructors; `flux` and its arguments are as issue 80 proposed them.
 - `frame(i)` returns a copy; nothing aliases (accepted by both projects in review).
 - The error shape: `code` as the `AST__` name, `status` as the number, `messages` as the list.
 - `getNumber` parses `get`'s text and so carries 15 significant digits.

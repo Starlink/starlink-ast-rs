@@ -168,6 +168,8 @@ test("an argument of the wrong class is a TypeError naming the parameter", () =>
 
   wrong(() => new FrameSet(map), "frame", frameLike);
   wrong(() => Frame.compound(frame, map), "b", frameLike);
+  wrong(() => Frame.flux(1, map), "specFrame", frameLike);
+  wrong(() => Frame.specFlux(null, frame), "spec", frameLike);
   wrong(() => Mapping.series(frame, map), "a", mappingLike);
   wrong(() => Mapping.parallel(map, table), "b", mappingLike);
   wrong(() => Mapping.series(null, map), "a", mappingLike);

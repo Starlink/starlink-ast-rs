@@ -12,7 +12,7 @@ use ast_js::{Fault, Outcome};
 use starlink_ast::attributes::Attributes;
 use starlink_ast::classes::{frame_class_name, mapping_class_name};
 use starlink_ast::error::ErrorCode;
-use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, SkyFrame, SkySystem};
+use starlink_ast::frames::{BasicFrameBuilder, CmpFrame, Frame, SkyFrame, SkySystem};
 use starlink_ast::keymap::KeyMap;
 use starlink_ast::mappings::{Mapping, ZoomMap};
 use starlink_ast::plot::Plot;
@@ -195,6 +195,46 @@ fn frame_constructors_apply_their_options() {
     assert_eq!(frame_class_name(both.as_ref()), "CmpFrame");
     assert_eq!(both.naxes(), 3);
     assert_eq!(both.get_attribute("Domain").unwrap(), "CUBE");
+    let dsb = objects::dsb_spec_frame("SideBand=LO").unwrap();
+    assert_eq!(frame_class_name(dsb.as_ref()), "DSBSpecFrame");
+}
+
+#[test]
+fn flux_constructors_build_their_classes_and_refuse_others() {
+    let hertz = objects::spec_frame("System=FREQ,Unit=Hz").unwrap();
+    let mut flux = objects::flux_frame(Some(6e14), Some(hertz.as_ref()), "System=FLXDNW").unwrap();
+    assert_eq!(frame_class_name(flux.as_ref()), "FluxFrame");
+    assert_eq!(flux.get_attribute("SpecVal").unwrap(), "600000000000000");
+    assert_eq!(flux.get_attribute("System").unwrap(), "FLXDNW");
+    for unknown in [None, Some(f64::NAN)] {
+        let mut flux = objects::flux_frame(unknown, None, "").unwrap();
+        assert_eq!(flux.get_attribute("SpecVal").unwrap(), "<bad>");
+        assert!(!flux.test_attribute("System").unwrap());
+    }
+
+    let mut both =
+        objects::spec_flux_frame(hertz.as_ref(), flux.as_ref(), "Domain=SPECTRUM").unwrap();
+    assert_eq!(frame_class_name(both.as_ref()), "SpecFluxFrame");
+    assert_eq!(both.get_attribute("Domain").unwrap(), "SPECTRUM");
+    assert_eq!(both.get_attribute("System(2)").unwrap(), "FLXDNW");
+
+    let refused = |result: Outcome<Box<dyn Frame>>, message: &str| match result {
+        Err(Fault::Type(m)) => assert_eq!(m, message),
+        other => panic!("expected a type fault, got {other:?}"),
+    };
+    let dsb = objects::dsb_spec_frame("").unwrap();
+    refused(
+        objects::flux_frame(None, Some(dsb.as_ref()), ""),
+        "specFrame must be a SpecFrame, not a DSBSpecFrame",
+    );
+    refused(
+        objects::spec_flux_frame(flux.as_ref(), hertz.as_ref(), ""),
+        "spec must be a SpecFrame, not a FluxFrame",
+    );
+    refused(
+        objects::spec_flux_frame(hertz.as_ref(), hertz.as_ref(), ""),
+        "flux must be a FluxFrame, not a SpecFrame",
+    );
 }
 
 #[test]

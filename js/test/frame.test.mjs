@@ -84,6 +84,85 @@ test("convert gives a FrameSet, or null when there is no conversion", () => {
   assert.equal(Frame.spec().convert(Frame.sky()), null);
 });
 
+test("flux converts between flux systems at the spectral value", () => {
+  const spectrum = Frame.spec("System=FREQ,Unit=Hz");
+  const from = Frame.flux(5.99584916e14, spectrum, "System=FLXDNW,Unit=erg/s/cm**2/Angstrom");
+  const to = Frame.flux(5.99584916e14, spectrum, "System=FLXDN,Unit=Jy");
+  assert.equal(from.class, "FluxFrame");
+  assert.equal(from.naxes, 1);
+  assert.equal(from.getNumber("SpecVal"), 5.99584916e14);
+  assert.equal(from.test("SpecVal"), false);
+  const conversion = from.convert(to);
+  assert.equal(conversion.get("Unit"), "Jy");
+  // 1e-17 erg/s/cm^2/Angstrom at 5000 Angstrom, from F_nu = F_lambda lambda^2 / c.
+  const jansky = conversion.tranPoint([1e-17])[0];
+  assert.ok(Math.abs(jansky / 8.339102379953801e-6 - 1) < 1e-8, String(jansky));
+
+  // The spectral value is what relates the two systems.
+  assert.equal(Frame.flux(null, null, "System=FLXDNW").convert(Frame.flux()), null);
+});
+
+test("flux needs no spectral value to change units within a system", () => {
+  for (const none of [undefined, null, NaN]) {
+    const jansky = Frame.flux(none, none === undefined ? undefined : null, "Unit=Jy");
+    assert.equal(jansky.get("SpecVal"), "<bad>");
+    const [milli] = jansky.convert(Frame.flux(none, null, "Unit=mJy")).tranPoint([1.5]);
+    assert.ok(Math.abs(milli - 1500) < 1e-9, String(milli));
+  }
+  assert.equal(Frame.flux().get("System"), "FLXDN");
+});
+
+test("flux copies its SpecFrame", () => {
+  const spectrum = Frame.spec("System=FREQ,Unit=Hz");
+  const flux = Frame.flux(6e14, spectrum);
+  spectrum.set("System=WAVE");
+  spectrum.free();
+  assert.match(flux.get("Title"), /Hz$/);
+});
+
+test("dsbSpec makes a DSBSpecFrame", () => {
+  const dsb = Frame.dsbSpec("System=FREQ,Unit=GHz,DSBCentre=350,IF=4,SideBand=USB");
+  assert.equal(dsb.class, "DSBSpecFrame");
+  assert.equal(dsb.isA("SpecFrame"), true);
+  assert.equal(dsb.get("SideBand"), "USB");
+  assert.equal(dsb.getNumber("IF"), 4);
+  assert.equal(Frame.dsbSpec().test("System"), false);
+});
+
+test("specFlux joins a SpecFrame and a FluxFrame", () => {
+  const spec = Frame.spec("System=WAVE,Unit=Angstrom");
+  const both = Frame.specFlux(
+    spec,
+    Frame.flux(null, null, "System=FLXDNW,Unit=erg/s/cm**2/Angstrom"),
+    "Title=Spectrum",
+  );
+  assert.equal(both.class, "SpecFluxFrame");
+  assert.equal(both.naxes, 2);
+  assert.equal(both.get("Title"), "Spectrum");
+  assert.equal(both.get("Unit(2)"), "erg/s/cm**2/Angstrom");
+  // Each point's own wavelength is where its flux is converted.
+  const jansky = Frame.specFlux(spec, Frame.flux(null, null, "Unit=Jy"));
+  const conversion = both.convert(jansky);
+  const [wavelength, flux] = conversion.tranPoint([5000, 1e-17]);
+  assert.ok(Math.abs(wavelength / 5000 - 1) < 1e-12);
+  assert.ok(Math.abs(flux / 8.339102379953801e-6 - 1) < 1e-8, String(flux));
+  const twice = conversion.tranPoint([10000, 1e-17])[1];
+  assert.ok(Math.abs(twice / flux - 4) < 1e-12, String(twice / flux));
+});
+
+test("a Frame of the wrong class given to flux or specFlux is a TypeError", () => {
+  const wrong = (call, message) =>
+    assert.throws(call, (e) => e instanceof TypeError && e.message === message);
+  const spec = Frame.spec();
+  const flux = Frame.flux();
+  const frameSet = new FrameSet(spec);
+  wrong(() => Frame.flux(1, Frame.sky()), "specFrame must be a SpecFrame, not a SkyFrame");
+  wrong(() => Frame.flux(1, frameSet), "specFrame must be a SpecFrame, not a FrameSet");
+  wrong(() => Frame.flux(1, Frame.dsbSpec()), "specFrame must be a SpecFrame, not a DSBSpecFrame");
+  wrong(() => Frame.specFlux(flux, flux), "spec must be a SpecFrame, not a FluxFrame");
+  wrong(() => Frame.specFlux(spec, spec), "flux must be a FluxFrame, not a SpecFrame");
+});
+
 test("findFrame gives a FrameSet, or null when nothing matches", () => {
   const chan = new FitsChan();
   chan.putCards(headerCards("crates/starlink-ast/tests/fixtures/wcsconv/inputs/tan-cdmatrix.head"));
