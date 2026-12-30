@@ -352,6 +352,7 @@ These include:
 - Formatting coordinate values (either pixel or galactic coordinates) ready for display to a user ([Formatting Axis Values](crate::guide::frames#formatting-axis-values) and [Normalizing Frame Coordinates](crate::guide::frames#normalizing-frame-coordinates)).
 - Inquiring about axis labels (or other axis information — [Frame Attributes](crate::guide::frames#frame-attributes)) which might be used, for example, to label columns of coordinates in a table ([Frame Axis Attributes](crate::guide::frames#frame-axis-attributes)).
 - Aligning the image with another image from which a similar FrameSet has been obtained ([Example — Registering Two Images](crate::guide::frameset_ops#example--registering-two-images)).
+- Creating a [`Plot`](crate::plot::Plot) ([Producing Graphical Output](crate::guide::plots)), which can be used to overlay a variety of graphical information (including a coordinate grid) on the displayed image.
 - Generating a new FrameSet which reflects any geometrical processing you perform on the associated image data ([Example — Binning an Image](crate::guide::frameset_ops#example--binning-an-image)).
   This new FrameSet could then be written out as FITS headers to describe the modified image ([Writing Foreign WCS Information to a FITS Header](#writing-foreign-wcs-information-to-a-fits-header)).
 

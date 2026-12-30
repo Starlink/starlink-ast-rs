@@ -690,7 +690,7 @@ This should not be taken to imply that the GRID convention for numbering pixels 
 
 Each axis of a Frame has a Unit attribute which holds the physical units used to describe positions on the axis.
 
-The Unit attribute may be *passive*, so that no part of the AST system uses the Unit string for any purpose and no account is taken of it when finding the Mapping between two Frames.
+The Unit attribute may be *passive*, so that no part of the AST system uses the Unit string for any purpose (other than inclusion in axis labels produced by a [`Plot`](crate::plot::Plot)) and no account is taken of it when finding the Mapping between two Frames.
 Thus if the conversion between a pair of 1-dimensional Frames representing velocity was found (using [`convert_to`](crate::frames::FrameSearch::convert_to)) the returned Mapping would always be a UnitMap, even if the Unit attributes of the two Frames were "km/h" and "m/s".
 Alternatively, the Unit attribute may be *active*; that is, differences in the Unit attribute may be taken into account when finding the Mapping between two Frames.
 Basic Frames and SkyFrames have passive Unit attributes by default, but the methods [`set_active_unit`](crate::frames::Frame::set_active_unit) and [`get_active_unit`](crate::frames::Frame::get_active_unit) allow this default behavior to be changed.

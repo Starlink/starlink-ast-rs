@@ -9,8 +9,9 @@ This means that Objects may need converting into a number of different external 
 
 In this section, we discuss the basic I/O facilities which support external representations based on a textual format referred to as the AST "native format".
 These are implemented using a new kind of Object — a Channel.
-We will examine later how to use another representation, based on the use of FITS headers, for storing Objects.
-This is implemented using a more specialized form of Channel called a FitsChan ([Storing AST Objects in FITS Headers](crate::guide::fitschans)).
+We will examine later how to use other representations, based on an XML format or on the use of FITS headers, for storing Objects.
+These are implemented using more specialized forms of Channel called XmlChan ([Storing AST Objects as XML](#storing-ast-objects-as-xml-xmlchan)) and FitsChan ([Storing AST Objects in FITS Headers](crate::guide::fitschans)).
+Two others, StcsChan ([Reading and writing STC-S descriptions](#reading-and-writing-stc-s-descriptions-stcschans)) and YamlChan ([Reading and writing ASDF WCS descriptions](#reading-and-writing-asdf-wcs-descriptions-yamlchan)), read and write the descriptions of regions and coordinate systems that other software uses.
 
 What every kind of Channel has in common is the [`Channel`](crate::Channel) trait.
 The basic Channel, which uses the native format, is a [`NativeChannel`](crate::NativeChannel).
@@ -918,8 +919,8 @@ assert_eq!(native_dump(&back)?, native_dump(&wcs)?);
 # Ok::<(), starlink_ast::error::AstError>(())
 ```
 
-The YAML is written as the C library built with libyaml writes it, byte for byte, and read as the C library reads it.
-The C library meant is the one with the fixes to its NATIVE encoding that are not yet in a release.
+The YAML is written as version 9.7.0 of the C library, built with libyaml, writes it, byte for byte, and read as that version reads it.
+Earlier versions have faults in their NATIVE encoding.
 Strings are quoted and numbers plain, every double with all its significant digits, so a string that looks like a number stays a string and a finite number keeps its value to the last bit.
 The exceptions are those of a Native dump: an infinite value is written but refused on reading, as a [`NativeChannel`](crate::NativeChannel) refuses it, and negative zero is written as zero.
 YAML has no comments, so the defaults a Native dump writes as comments are not written, while [Full](crate::ChannelConfig::set_full) decides which `IsA` entries are, as it does in a Native dump.

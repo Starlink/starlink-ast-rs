@@ -22,7 +22,7 @@ It records where the guide in `starlink_ast::guide` came from, so that a later c
 - Between `9b6bbab0` and `591b351c` three passages of `sun_master.tex` changed, and the same passages of `guide::fits_wcs` follow them: the use of CUNIT for celestial axes, user defined fiducial points, and writing a FrameSet with a SIP distortion.
 - Between `591b351c` and `77e916f2` (the v9.7.0 release) the only changes to `sun_master.tex` were the document date and the release-notes appendix.
 - Only the C edition is ported: text inside `f+` … `f-` blocks is the Fortran edition's and is ignored, as `selectfc` does.
-- The section Reading and writing ASDF WCS descriptions (YamlChan) at the end of `guide::channels` has no counterpart in `sun_master.tex`, which does not describe the class beyond its reference entry; it is written for the Rust API and so has no row below.
+- The section Reading and writing ASDF WCS descriptions (YamlChan) at the end of `guide::channels` has no counterpart in `sun_master.tex`, which does not describe the class beyond its reference entry and a sentence in Input/Output Facilities; it is written for the Rust API and so has no row below.
 
 On an upstream sync, `git -C reference/starlink-ast diff 6691f492..<new pin> -- sun_master.tex` shows what changed, and the section table below says where each changed section lives in the guide.
 

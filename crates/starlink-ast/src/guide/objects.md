@@ -52,8 +52,11 @@ If we look at some of the other Objects used by the AST library, we can see how 
 - A [`UnitMap`](crate::mappings::UnitMap) and a [`ZoomMap`](crate::mappings::ZoomMap) are Mappings.
 - A [`BasicFrame`](crate::frames::BasicFrame) is a Frame.
 - A [`FrameSet`](crate::frames::FrameSet) is both a Frame and a Mapping.
-- A [`FitsChan`](crate::FitsChan) is a Channel, and is not a Mapping.
+- A [`Plot`](crate::plot::Plot) is a FrameSet that can also draw, and it too is both a Frame and a Mapping.
+- A [`FitsChan`](crate::FitsChan) and an [`XmlChan`](crate::XmlChan) are Channels, and are not Mappings.
 
+The most specialized Object we have shown here is the Plot (which we will not discuss in detail until [Producing Graphical Output](crate::guide::plots)).
+You can use a Plot not only for its own specialized behavior, but also whenever a Frame or a Mapping is called for.
 The general rule is that an Object may be used wherever a trait it implements is called for.
 We can therefore use our ZoomMap whenever a Mapping is called for.
 

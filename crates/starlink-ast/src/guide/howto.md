@@ -59,7 +59,7 @@ let wcsinfo = fitschan.read()?;
 The result should be a FrameSet, `wcsinfo`, which contains the WCS information.
 It can now be used to perform many useful tasks, some of which are illustrated in the following recipes.
 
-Some datasets which do not easily yield FITS header cards may require a different approach, possibly involving use of a [`Channel`](crate::Channel) ([Saving and Restoring Objects](crate::guide::channels)) rather than a FitsChan.
+Some datasets which do not easily yield FITS header cards may require a different approach, possibly involving use of a [`Channel`](crate::Channel) or [`XmlChan`](crate::XmlChan) ([Saving and Restoring Objects](crate::guide::channels)) rather than a FitsChan.
 The whole process can probably be encapsulated in a similar way for most data systems, whether they use FITS header cards or not.
 
 For more details about reading WCS information from datasets, see [Identifying Foreign Encodings on Input](crate::guide::foreign_fits#identifying-foreign-encodings-on-input) and [Reading Foreign WCS Information from a FITS Header](crate::guide::foreign_fits#reading-foreign-wcs-information-from-a-fits-header).
@@ -603,7 +603,7 @@ while let Some(card) = fitschan2.find_fits("%f", true)? {
 
 Here, we have simply written each card to the standard output stream, but you would obviously replace this with code to store the cards in your output dataset.
 
-For data systems that do not use FITS header cards, a different approach may be needed, possibly involving use of a Channel ([Saving and Restoring Objects](crate::guide::channels)) rather than a FitsChan.
+For data systems that do not use FITS header cards, a different approach may be needed, possibly involving use of a Channel or XmlChan ([Saving and Restoring Objects](crate::guide::channels)) rather than a FitsChan.
 The whole process can probably be encapsulated in a similar way for most data systems, whether they use FITS header cards or not.
 
 For an overview of how to propagate WCS information through data processing steps, see [Propagating WCS Information through Data Processing Steps](crate::guide::foreign_fits#propagating-wcs-information-through-data-processing-steps).
