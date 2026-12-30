@@ -184,9 +184,9 @@ jobs:
           "$RUNNER_TEMP/ts6/node_modules/.bin/tsc" --version
           "$RUNNER_TEMP/ts6/node_modules/.bin/tsc" --noEmit -p js/tsconfig.test.json
 
-      - name: Test the README example extractor
+      - name: Test the README example and release notes extractors
         if: matrix.node == '24'
-        run: pipx run --spec pytest==9.2.0 pytest tools/test_extract_readme_examples.py
+        run: pipx run --spec pytest==9.2.0 pytest tools/test_extract_readme_examples.py tools/test_release_notes.py
 
       - name: Build and test the browser plotter
         # On the package the step above built.
