@@ -77,6 +77,7 @@ const OBJECT_AND_MAPPING: &[&str] = &["frame2_", "frame1_object"];
 const FRAME: &[&str] = &["frame_"];
 const SKY: &[&str] = &["sky_"];
 const SPECTRAL: &[&str] = &["spec_", "dsb_"];
+const FLUX: &[&str] = &["flux_", "specflux_"];
 const TIME_AND_COMPOUND: &[&str] = &["time_", "cmp_"];
 const FRAMESET: &[&str] = &["fs_"];
 const PLOT: &[&str] = &["plot_"];
@@ -129,6 +130,8 @@ fn frame_mut(obj: &mut AnyObject) -> &mut dyn Frame {
         AnyObject::SkyFrame(f) => f,
         AnyObject::SpecFrame(f) => f,
         AnyObject::DSBSpecFrame(f) => f,
+        AnyObject::FluxFrame(f) => f,
+        AnyObject::SpecFluxFrame(f) => f.as_mut(),
         AnyObject::TimeFrame(f) => f,
         AnyObject::CmpFrame(f) => f,
         AnyObject::FrameSet(f) => f,
@@ -249,6 +252,11 @@ fn skyframe_names_match_the_c_library() {
 #[test]
 fn spectral_names_match_the_c_library() {
     replay(SPECTRAL);
+}
+
+#[test]
+fn flux_names_match_the_c_library() {
+    replay(FLUX);
 }
 
 #[test]
@@ -550,6 +558,7 @@ fn every_case_is_replayed() {
         FRAME,
         SKY,
         SPECTRAL,
+        FLUX,
         TIME_AND_COMPOUND,
         FRAMESET,
         PLOT,

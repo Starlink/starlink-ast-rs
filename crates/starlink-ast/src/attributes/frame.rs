@@ -55,6 +55,13 @@ pub(crate) trait FrameClass: Frame {
     fn clear_system_attr(&mut self) -> AstResult<()>;
     /// Clear AlignSystem.
     fn clear_align_system_attr(&mut self) -> AstResult<()>;
+    /// The function a clear of Unit names in its error for an axis the
+    /// Frame does not have.
+    // C: frame.c's astClearUnit names astSetUnit (c-library-quirks.md); a
+    // class that over-rides it checks the axis itself and names it rightly.
+    fn clear_unit_method(&self) -> &'static str {
+        "astSetUnit"
+    }
 }
 
 /// The 1-based axis an attribute string gives, checked against the Frame's
@@ -569,9 +576,8 @@ fn frame_clear_own<F: FrameClass + ?Sized>(frame: &mut F, name: &str) -> Option<
     } else if name == "title" {
         frame.clear_title()
     } else if let Some(axis) = axis_name(name, "unit") {
-        // C's astClearUnit names astSetUnit in its error
-        // (c-library-quirks.md).
-        validate_axis(frame, axis, "astSetUnit").and_then(|axis| frame.clear_unit(axis))
+        validate_axis(frame, axis, frame.clear_unit_method())
+            .and_then(|axis| frame.clear_unit(axis))
     } else if name == "obslat" {
         frame.clear_obs_lat()
     } else if name == "obslon" {

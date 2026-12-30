@@ -295,27 +295,103 @@ impl CmpFrame {
     }
 
     /// Whether System is set: it reads as "Compound" either way.
-    #[cfg(feature = "attribute-strings")]
     pub(crate) fn system_flag(&self) -> bool {
         self.system_set
     }
 
     /// Record whether System is set.
-    #[cfg(feature = "attribute-strings")]
     pub(crate) fn set_system_flag(&mut self, set: bool) {
         self.system_set = set;
     }
 
     /// Whether AlignSystem is set.
-    #[cfg(feature = "attribute-strings")]
     pub(crate) fn align_system_flag(&self) -> bool {
         self.align_system_set
     }
 
     /// Record whether AlignSystem is set.
-    #[cfg(feature = "attribute-strings")]
     pub(crate) fn set_align_system_flag(&mut self, set: bool) {
         self.align_system_set = set;
+    }
+
+    /// The items a CmpFrame writes, its Frame-class defaults read through
+    /// `frame`: the CmpFrame itself, or the object of a class derived from
+    /// CmpFrame that it stands for.
+    // C: cmpframe.c `Dump`, whose getters are the object's own class's.
+    pub(crate) fn to_node_through(&self, frame: &dyn Frame) -> AstResult<Node> {
+        let mut node = Node::new("CmpFrame");
+
+        // --- Object-level attributes (before IsA Object) ---
+        super::frame_attrs::write_object_part(
+            &mut node,
+            &self.attrs.id,
+            self.attrs.ident.as_deref(),
+            self.attrs.use_defs,
+            crate::frames::Frame::use_defs(self),
+            &self.mapping_flags.assoc,
+        )?;
+
+        let naxes = self.naxes();
+
+        // Serialize child frames to get their Lbl/Uni/Dir info.
+        let node_a = FrameToNode::to_node(self.frame1.as_ref())?;
+        let node_b = FrameToNode::to_node(self.frame2.as_ref())?;
+
+        // The Frame class's part, read through the CmpFrame's getters
+        // (frame.c:14250). A CmpFrame is a plain Frame in that function's
+        // sense, and its own Frame structure holds no axes, so Naxes is a
+        // comment and there are no Prm cards or Axis objects; the CmpFrame
+        // writes its permutation itself, as Axp.
+        super::frame_attrs::write_frame_cards(
+            &mut node,
+            &super::frame_attrs::TraitDump {
+                frame,
+                attrs: &self.attrs,
+                system: (self.system_set, "Compound".to_string()),
+                align_system: (self.align_system_set, "Compound".to_string()),
+                perm: self.perm.clone(),
+                is_frame: true,
+                own_naxes: 0,
+                // The Mapping class's part (mapping.c `Dump`): a CmpFrame
+                // is a Mapping, so a Report set on it is written.
+                mapping: Some(crate::serial::MappingPart::of_frame(
+                    &self.mapping_flags,
+                    naxes,
+                    naxes,
+                    false,
+                    true,
+                    true,
+                )),
+            },
+        )?;
+
+        // IsA Frame marker
+        node.push_isa("Frame", Some("Coordinate system description".to_string()));
+
+        // Axis permutation array (cmpframe.c `Dump`): `Axp{ext}`, the
+        // 1-based internal axis, set when the axis is permuted.
+        for ax in 1..=naxes {
+            let internal_1based = self.perm[ax - 1] + 1;
+            let set = internal_1based != ax;
+            node.write_int(
+                &format!("Axp{ax}"),
+                set,
+                false,
+                internal_1based as i64,
+                &if set {
+                    format!("Axis {ax} permuted to use internal axis {internal_1based}")
+                } else {
+                    format!("Axis {ax} not permuted")
+                },
+            );
+        }
+
+        // The component Frames, which C writes with Full -1 unless Full is
+        // 1 (cmpframe.c `Dump`).
+        node.push_full_capped_object("FrameA", node_a, Some("First component Frame".to_string()));
+        node.push_full_capped_object("FrameB", node_b, Some("Second component Frame".to_string()));
+
+        Ok(node)
     }
 
     /// Validate that `axis` is in 1..=naxes, returning an error if not.
@@ -1257,79 +1333,8 @@ impl Serializable for CmpFrame {
     }
 
     fn to_node(&self) -> AstResult<Node> {
-        let mut node = Node::new(self.class_name());
+        let mut node = self.to_node_through(self)?;
         node.class_comment = Some("Compound coordinate system description".to_string());
-
-        // --- Object-level attributes (before IsA Object) ---
-        super::frame_attrs::write_object_part(
-            &mut node,
-            &self.attrs.id,
-            self.attrs.ident.as_deref(),
-            self.attrs.use_defs,
-            crate::frames::Frame::use_defs(self),
-            &self.mapping_flags.assoc,
-        )?;
-
-        let naxes = self.naxes();
-
-        // Serialize child frames to get their Lbl/Uni/Dir info.
-        let node_a = FrameToNode::to_node(self.frame1.as_ref())?;
-        let node_b = FrameToNode::to_node(self.frame2.as_ref())?;
-
-        // The Frame class's part, read through the CmpFrame's getters
-        // (frame.c:14250). A CmpFrame is a plain Frame in that function's
-        // sense, and its own Frame structure holds no axes, so Naxes is a
-        // comment and there are no Prm cards or Axis objects; the CmpFrame
-        // writes its permutation itself, as Axp.
-        super::frame_attrs::write_frame_cards(
-            &mut node,
-            &super::frame_attrs::TraitDump {
-                frame: self,
-                attrs: &self.attrs,
-                system: (self.system_set, "Compound".to_string()),
-                align_system: (self.align_system_set, "Compound".to_string()),
-                perm: self.perm.clone(),
-                is_frame: true,
-                own_naxes: 0,
-                // The Mapping class's part (mapping.c `Dump`): a CmpFrame
-                // is a Mapping, so a Report set on it is written.
-                mapping: Some(crate::serial::MappingPart::of_frame(
-                    &self.mapping_flags,
-                    naxes,
-                    naxes,
-                    false,
-                    true,
-                    true,
-                )),
-            },
-        )?;
-
-        // IsA Frame marker
-        node.push_isa("Frame", Some("Coordinate system description".to_string()));
-
-        // Axis permutation array (cmpframe.c `Dump`): `Axp{ext}`, the
-        // 1-based internal axis, set when the axis is permuted.
-        for ax in 1..=naxes {
-            let internal_1based = self.perm[ax - 1] + 1;
-            let set = internal_1based != ax;
-            node.write_int(
-                &format!("Axp{ax}"),
-                set,
-                false,
-                internal_1based as i64,
-                &if set {
-                    format!("Axis {ax} permuted to use internal axis {internal_1based}")
-                } else {
-                    format!("Axis {ax} not permuted")
-                },
-            );
-        }
-
-        // The component Frames, which C writes with Full -1 unless Full is
-        // 1 (cmpframe.c `Dump`).
-        node.push_full_capped_object("FrameA", node_a, Some("First component Frame".to_string()));
-        node.push_full_capped_object("FrameB", node_b, Some("Second component Frame".to_string()));
-
         Ok(node)
     }
 

@@ -57,6 +57,9 @@ impl SpecClass for DSBSpecFrame {
 macro_rules! spec_frame_class {
     ($class:ty) => {
         impl FrameClass for $class {
+            fn clear_unit_method(&self) -> &'static str {
+                "astClearUnit"
+            }
             fn set_system_text(&mut self, text: &str) -> AstResult<bool> {
                 match SpecSystem::parse(text) {
                     Some(sys) => self.spec_part_mut().set_system(sys).map(|()| true),

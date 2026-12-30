@@ -527,6 +527,33 @@ fn test_specfluxframe_format_axes() {
     assert!(sff.format(3, 1.0).is_err());
 }
 
+/// With its axes swapped, a SpecFluxFrame's first axis is the flux and its
+/// second the spectral one, for everything asked of an axis.
+// C: cmpframe.c, which looks each axis up in the permutation array.
+#[test]
+fn test_specfluxframe_swapped_axes() {
+    let mut sff = SpecFluxFrame::new(
+        SpecFrame::new(SpecSystem::Wavelen),
+        FluxFrame::new(FluxSystem::FluxDen),
+    );
+    sff.perm_axes(&[2, 1]).unwrap();
+    assert_eq!(sff.label(1).unwrap(), "Flux density");
+    assert_eq!(sff.label(2).unwrap(), "Wavelength");
+    assert_eq!(sff.unit(1).unwrap(), "W/m^2/Hz");
+    assert_eq!(sff.unit(2).unwrap(), "Angstrom");
+
+    sff.set_label(1, "Signal").unwrap();
+    assert_eq!(sff.flux_frame().label(1).unwrap(), "Signal");
+    assert!(!sff.spec_frame().test_label(1).unwrap());
+
+    sff.set_format_str(2, "%.2f").unwrap();
+    assert_eq!(sff.format(2, 1.5).unwrap(), "1.50");
+    assert_eq!(sff.format(1, 1.5).unwrap(), "1.5");
+
+    sff.perm_axes(&[2, 1]).unwrap();
+    assert_eq!(sff.label(2).unwrap(), "Signal");
+}
+
 #[test]
 fn test_specfluxframe_distance() {
     let sf = SpecFrame::new(SpecSystem::Freq);

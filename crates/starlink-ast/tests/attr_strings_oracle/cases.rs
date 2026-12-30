@@ -2692,6 +2692,1086 @@ pub const CASES: &[Case] = &[
 "###,
     },
     Case {
+        name: "spec_clear_axis",
+        fitschan: false,
+        object: r###" Begin SpecFrame 	# Description of spectral coordinate system
+#   Title = "Wavelength" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "SPECTRUM" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   System = "WAVE" 	# Coordinate system type
+#   Uni1 = "Angstrom" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+#   SoR = "Heliocentric" 	# Standard of rest
+ End SpecFrame
+"###,
+        ops: &[
+            (Op::Clear("Unit(3)"), Out::Err(E::Axiin, &["astClearUnit(SpecFrame): Axis index (3) invalid - it should be in the range 1 to 1."])),
+            (Op::Get("Unit"), Out::Value("Angstrom")),
+            (Op::Test("Unit"), Out::Flag(false)),
+        ],
+        dump: r###" Begin SpecFrame 	# Description of spectral coordinate system
+#   Title = "Wavelength" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "SPECTRUM" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   System = "WAVE" 	# Coordinate system type
+#   Uni1 = "Angstrom" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+#   SoR = "Heliocentric" 	# Standard of rest
+ End SpecFrame
+"###,
+    },
+    Case {
+        name: "dsb_clear_axis",
+        fitschan: false,
+        object: r###" Begin DSBSpecFrame 	# Dual sideband spectral axis
+#   Title = "Wavelength" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "DSBSPECTRUM" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Wavelength (LSB)" 	# Label for axis 1
+#   System = "WAVE" 	# Coordinate system type
+#   Uni1 = "Angstrom" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+#   SoR = "Heliocentric" 	# Standard of rest
+ IsA SpecFrame 	# Description of spectral coordinate system
+#   DSBCen = 30000000000 	# Central frequency (Hz topo)
+#   IF = 4000000000 	# Intermediate frequency (Hz)
+#   SideBn = "LSB" 	# Represents lower sideband
+#   AlSdBn = 0 	# Align sidebands?
+ End DSBSpecFrame
+"###,
+        ops: &[
+            (Op::Clear("Unit(3)"), Out::Err(E::Axiin, &["astClearUnit(DSBSpecFrame): Axis index (3) invalid - it should be in the range 1 to 1."])),
+            (Op::Get("Unit"), Out::Value("Angstrom")),
+            (Op::Test("Unit"), Out::Flag(false)),
+        ],
+        dump: r###" Begin DSBSpecFrame 	# Dual sideband spectral axis
+#   Title = "Wavelength" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "DSBSPECTRUM" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Wavelength (LSB)" 	# Label for axis 1
+#   System = "WAVE" 	# Coordinate system type
+#   Uni1 = "Angstrom" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+#   SoR = "Heliocentric" 	# Standard of rest
+ IsA SpecFrame 	# Description of spectral coordinate system
+#   DSBCen = 30000000000 	# Central frequency (Hz topo)
+#   IF = 4000000000 	# Intermediate frequency (Hz)
+#   SideBn = "LSB" 	# Represents lower sideband
+#   AlSdBn = 0 	# Align sidebands?
+ End DSBSpecFrame
+"###,
+    },
+    Case {
+        name: "flux_system",
+        fitschan: false,
+        object: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+ End FluxFrame
+"###,
+        ops: &[
+            (Op::Get("System"), Out::Value("FLXDN")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Get("Unit"), Out::Value("W/m^2/Hz")),
+            (Op::Test("Unit"), Out::Flag(false)),
+            (Op::Get("Label"), Out::Value("Flux density")),
+            (Op::Get("Symbol"), Out::Value("S_nu")),
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Get("System"), Out::Value("FLXDNW")),
+            (Op::Test("System"), Out::Flag(true)),
+            (Op::Get("Unit"), Out::Value("W/m^2/Angstrom")),
+            (Op::Test("Unit"), Out::Flag(false)),
+            (Op::Get("Label"), Out::Value("Flux wavelength density")),
+            (Op::Get("Symbol"), Out::Value("S_lambda")),
+            (Op::Get("Title"), Out::Value("Flux wavelength density")),
+            (Op::Set("System=sfcbr"), Out::Done),
+            (Op::Get("System"), Out::Value("SFCBR")),
+            (Op::Get("Unit"), Out::Value("W/m^2/Hz/arcmin**2")),
+            (Op::Set("System=SFCBRW "), Out::Done),
+            (Op::Get("System"), Out::Value("SFCBRW")),
+            (Op::Get("Unit"), Out::Value("W/m^2/Angstrom/arcmin**2")),
+            (Op::Get("Title"), Out::Value("Surface brightness (per wavelength)")),
+            (Op::Set("System=SRCBR"), Out::Done),
+            (Op::Get("System"), Out::Value("SFCBRW")),
+            (Op::Set("System=nonsense"), Out::Err(E::Attin, &["astSetAttrib(FluxFrame): Invalid System description \"nonsense\"."])),
+            (Op::Get("System"), Out::Value("SFCBRW")),
+            (Op::Set("System=FREQ"), Out::Err(E::Attin, &["astSetAttrib(FluxFrame): Invalid System description \"FREQ\"."])),
+            (Op::Set("System=FLXDN"), Out::Done),
+            (Op::Set("Unit=Jy"), Out::Done),
+            (Op::Get("Unit"), Out::Value("Jy")),
+            (Op::Test("Unit"), Out::Flag(true)),
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Get("Unit"), Out::Value("W/m^2/Angstrom")),
+            (Op::Set("Unit=erg/s/cm**2/Angstrom"), Out::Done),
+            (Op::Get("Unit"), Out::Value("erg/s/cm**2/Angstrom")),
+            (Op::Get("Label"), Out::Value("Flux wavelength density")),
+            (Op::Set("System=FLXDN"), Out::Done),
+            (Op::Get("Unit"), Out::Value("Jy")),
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Get("Unit"), Out::Value("erg/s/cm**2/Angstrom")),
+            (Op::Clear("System"), Out::Done),
+            (Op::Get("System"), Out::Value("FLXDNW")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Get("Unit"), Out::Value("erg/s/cm**2/Angstrom")),
+            (Op::Clear("Unit"), Out::Done),
+            (Op::Get("Unit"), Out::Value("W/m^2/Hz")),
+            (Op::Test("Unit"), Out::Flag(false)),
+            (Op::Get("System"), Out::Value("FLXDN")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Set("Unit=W/m**2/Hz/arcmin**2"), Out::Done),
+            (Op::Get("System"), Out::Value("SFCBR")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Set("Unit=log(Jy)"), Out::Done),
+            (Op::Get("Unit"), Out::Value("log(Jy)")),
+            (Op::Get("Label"), Out::Value("log( Flux density )")),
+            (Op::Get("Symbol"), Out::Value("log( S_nu )")),
+            (Op::Get("System"), Out::Value("FLXDN")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Clear("Unit"), Out::Done),
+            (Op::Get("AlignSystem"), Out::Value("FLXDN")),
+            (Op::Test("AlignSystem"), Out::Flag(false)),
+            (Op::Set("AlignSystem=FLXDNW"), Out::Done),
+            (Op::Get("AlignSystem"), Out::Value("FLXDNW")),
+            (Op::Test("AlignSystem"), Out::Flag(true)),
+            (Op::Clear("AlignSystem"), Out::Done),
+            (Op::Get("AlignSystem"), Out::Value("FLXDN")),
+            (Op::Test("AlignSystem"), Out::Flag(false)),
+            (Op::Set("AlignSystem=bad"), Out::Err(E::Attin, &["astSetAttrib(FluxFrame): Invalid AlignSystem description \"bad\"."])),
+            (Op::Set("AlignSystem=sfcbrw"), Out::Done),
+            (Op::Get("AlignSystem"), Out::Value("SFCBRW")),
+            (Op::Set("System=FLXDNW,Unit=erg/s/cm**2/Angstrom"), Out::Done),
+            (Op::Get("System"), Out::Value("FLXDNW")),
+            (Op::Get("Unit"), Out::Value("erg/s/cm**2/Angstrom")),
+            (Op::Set("Unit=Jy,System=FLXDNW"), Out::Done),
+            (Op::Get("Unit"), Out::Value("erg/s/cm**2/Angstrom")),
+        ],
+        dump: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux wavelength density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux wavelength density" 	# Label for axis 1
+    System = "FLXDNW" 	# Coordinate system type
+    AlSys = "SFCBRW" 	# Alignment coordinate system
+#   Uni1 = "erg/s/cm**2/Angstrom" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+          Unit = "erg/s/cm**2/Angstrom" 	# Axis units
+       End Axis
+ IsA Frame 	# Coordinate system description
+    UFlxdnw = "erg/s/cm**2/Angstrom" 	# Preferred units for flux wavelength density
+    USfcbr = "W/m**2/Hz/arcmin**2" 	# Preferred units for surface brightness
+ End FluxFrame
+"###,
+    },
+    Case {
+        name: "flux_badunit",
+        fitschan: false,
+        object: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+ End FluxFrame
+"###,
+        ops: &[
+            (Op::Set("Unit=furlongs"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Get("Unit"), Out::Value("furlongs")),
+            (Op::Test("Unit"), Out::Flag(true)),
+            (Op::Get("System"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Get("Label"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Get("Title"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Get("Symbol"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Set("System=FLXDN"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Get("System"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Clear("System"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Clear("Unit"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Get("Unit"), Out::Value("furlongs")),
+            (Op::Test("Unit"), Out::Flag(true)),
+            (Op::Get("System"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Set("Unit=Jy"), Out::Done),
+            (Op::Get("Unit"), Out::Value("Jy")),
+            (Op::Test("Unit"), Out::Flag(true)),
+            (Op::Get("System"), Out::Value("FLXDN")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Get("Title"), Out::Value("Flux density")),
+        ],
+        dump: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "Jy" 	# Units for axis 1 (Jansky)
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+          Unit = "Jy" 	# Axis units (Jansky)
+       End Axis
+ IsA Frame 	# Coordinate system description
+    UFlxdn = "Jy" 	# Preferred units for flux density
+ End FluxFrame
+"###,
+    },
+    Case {
+        name: "flux_badunit_set",
+        fitschan: false,
+        object: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+ End FluxFrame
+"###,
+        ops: &[
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Set("Unit=furlongs"), Out::Done),
+            (Op::Get("Unit"), Out::Value("furlongs")),
+            (Op::Test("Unit"), Out::Flag(true)),
+            (Op::Get("System"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Get("Title"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Set("System=SFCBR"), Out::Err(E::Badun, &["astGetSystem(FluxFrame): The current units (furlongs) cannot be used with any of the supported flux systems."])),
+            (Op::Set("Unit=W/m**2/nm"), Out::Done),
+            (Op::Get("Unit"), Out::Value("W/m**2/nm")),
+            (Op::Test("Unit"), Out::Flag(true)),
+            (Op::Get("System"), Out::Value("FLXDNW")),
+            (Op::Test("System"), Out::Flag(false)),
+        ],
+        dump: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux wavelength density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux wavelength density" 	# Label for axis 1
+#   System = "FLXDNW" 	# Coordinate system type
+#   Uni1 = "W/m**2/nm" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+          Unit = "W/m**2/nm" 	# Axis units
+       End Axis
+ IsA Frame 	# Coordinate system description
+    UFlxdnw = "W/m**2/nm" 	# Preferred units for flux wavelength density
+ End FluxFrame
+"###,
+    },
+    Case {
+        name: "flux_specval",
+        fitschan: false,
+        object: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density at = 5.995849E+14 Hz" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+    SpcFr = 	# SpcVl coord system
+       Begin SpecFrame 	# Description of spectral coordinate system
+#         Title = "Frequency" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "SPECTRUM" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Frequency" 	# Label for axis 1
+          System = "FREQ" 	# Coordinate system type
+#         Uni1 = "Hz" 	# Units for axis 1 (Hertz)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "Hz" 	# Axis units (Hertz)
+             End Axis
+       IsA Frame 	# Coordinate system description
+#         SoR = "Heliocentric" 	# Standard of rest
+          UFreq = "Hz" 	# Preferred units for frequency
+       End SpecFrame
+    DfSpc = 599584916000000 	# Default spectral position
+ End FluxFrame
+"###,
+        ops: &[
+            (Op::Get("SpecVal"), Out::Value("599584916000000")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Get("Title"), Out::Value("Flux density at = 5.995849E+14 Hz")),
+            (Op::Set("SpecVal=4.5e14"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("450000000000000")),
+            (Op::Test("SpecVal"), Out::Flag(true)),
+            (Op::Get("Title"), Out::Value("Flux density at = 4.5E+14 Hz")),
+            (Op::Set(" spec val = 1.25E15 "), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("1250000000000000")),
+            (Op::Set("SpecVal=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"specval=x\" is invalid for a FluxFrame."])),
+            (Op::Set("SpecVal=5000 Angstrom"), Out::Err(E::Badat, &["astSet: The attribute setting \"specval=5000 Angstrom\" is invalid for a FluxFrame."])),
+            (Op::Set("SpecVal="), Out::Err(E::Badat, &["astSet: The attribute setting \"specval= \" is invalid for a FluxFrame."])),
+            (Op::Get("SpecVal"), Out::Value("1250000000000000")),
+            (Op::Set("SpecVal(1)=7"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("7")),
+            (Op::Get("SpecVal(1)"), Out::Value("7")),
+            (Op::Test("SpecVal(1)"), Out::Flag(true)),
+            (Op::Clear("SpecVal(1)"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("599584916000000")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Set("SpecVal=0"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("0")),
+            (Op::Test("SpecVal"), Out::Flag(true)),
+            (Op::Clear("SpecVal"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("599584916000000")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Set("SpecVal=0.1234567890123456789"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("0.12345678901234568")),
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("0.12345678901234568")),
+            (Op::Get("Title"), Out::Value("Flux wavelength density at = 0.1234568 Hz")),
+            (Op::Get("Digits"), Out::Value("7")),
+            (Op::Set("SpecVal=-1.7976931348623157e308"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("599584916000000")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+        ],
+        dump: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux wavelength density at = 5.995849E+14 Hz" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux wavelength density" 	# Label for axis 1
+    System = "FLXDNW" 	# Coordinate system type
+#   Uni1 = "W/m^2/Angstrom" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+    SpcFr = 	# SpcVl coord system
+       Begin SpecFrame 	# Description of spectral coordinate system
+#         Title = "Frequency" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "SPECTRUM" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Frequency" 	# Label for axis 1
+          System = "FREQ" 	# Coordinate system type
+#         Uni1 = "Hz" 	# Units for axis 1 (Hertz)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "Hz" 	# Axis units (Hertz)
+             End Axis
+       IsA Frame 	# Coordinate system description
+#         SoR = "Heliocentric" 	# Standard of rest
+          UFreq = "Hz" 	# Preferred units for frequency
+       End SpecFrame
+    DfSpc = 599584916000000 	# Default spectral position
+ End FluxFrame
+"###,
+    },
+    Case {
+        name: "flux_specval_bad",
+        fitschan: false,
+        object: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+ End FluxFrame
+"###,
+        ops: &[
+            (Op::Get("SpecVal"), Out::Value("<bad>")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Get("Title"), Out::Value("Flux density")),
+            (Op::Set("SpecVal=5000"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("5000")),
+            (Op::Test("SpecVal"), Out::Flag(true)),
+            (Op::Get("Title"), Out::Value("Flux density at = 5000 Hz")),
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux wavelength density at = 5000 Angstrom")),
+            (Op::Clear("SpecVal"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("<bad>")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Get("Title"), Out::Value("Flux wavelength density")),
+        ],
+        dump: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux wavelength density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux wavelength density" 	# Label for axis 1
+    System = "FLXDNW" 	# Coordinate system type
+#   Uni1 = "W/m^2/Angstrom" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+ End FluxFrame
+"###,
+    },
+    Case {
+        name: "flux_axis",
+        fitschan: false,
+        object: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+ End FluxFrame
+"###,
+        ops: &[
+            (Op::Clear("Unit(3)"), Out::Err(E::Axiin, &["astClearUnit(FluxFrame): Axis index (3) invalid - it should be in the range 1 to 1."])),
+            (Op::Set("Unit=mJy"), Out::Done),
+            (Op::Get("Unit"), Out::Value("mJy")),
+            (Op::Test("Unit"), Out::Flag(true)),
+            (Op::Get("Unit(1)"), Out::Value("mJy")),
+            (Op::Set("Label=Flux"), Out::Done),
+            (Op::Get("Label"), Out::Value("Flux")),
+            (Op::Test("Label"), Out::Flag(true)),
+            (Op::Set("Symbol=f"), Out::Done),
+            (Op::Get("Symbol"), Out::Value("f")),
+            (Op::Test("Symbol"), Out::Flag(true)),
+            (Op::Set("Format=%.3f"), Out::Done),
+            (Op::Get("Format"), Out::Value("%.3f")),
+            (Op::Test("Format"), Out::Flag(true)),
+            (Op::Set("Direction=0"), Out::Done),
+            (Op::Get("Direction"), Out::Value("0")),
+            (Op::Test("Direction"), Out::Flag(true)),
+            (Op::Set("Top=500"), Out::Done),
+            (Op::Get("Top"), Out::Value("500")),
+            (Op::Test("Top"), Out::Flag(true)),
+            (Op::Set("Bottom=1"), Out::Done),
+            (Op::Get("Bottom"), Out::Value("1")),
+            (Op::Test("Bottom"), Out::Flag(true)),
+            (Op::Clear("Unit"), Out::Done),
+            (Op::Get("Unit"), Out::Value("W/m^2/Hz")),
+            (Op::Test("Unit"), Out::Flag(false)),
+            (Op::Clear("Label"), Out::Done),
+            (Op::Get("Label"), Out::Value("Flux density")),
+            (Op::Test("Label"), Out::Flag(false)),
+            (Op::Clear("Symbol"), Out::Done),
+            (Op::Get("Symbol"), Out::Value("S_nu")),
+            (Op::Test("Symbol"), Out::Flag(false)),
+            (Op::Clear("Format"), Out::Done),
+            (Op::Get("Format"), Out::Value("%1.7G")),
+            (Op::Test("Format"), Out::Flag(false)),
+            (Op::Clear("Direction"), Out::Done),
+            (Op::Clear("Top"), Out::Done),
+            (Op::Clear("Bottom"), Out::Done),
+            (Op::Get("Top"), Out::Value("1.7976931348623157e+308")),
+            (Op::Test("Top"), Out::Flag(false)),
+            (Op::Set("Unit(1)=MJy"), Out::Done),
+            (Op::Get("Unit"), Out::Value("MJy")),
+            (Op::Set("Unit(2)=x"), Out::Err(E::Axiin, &["astSetUnit(FluxFrame): Axis index (2) invalid - it should be in the range 1 to 1."])),
+            (Op::Get("Unit(2)"), Out::Err(E::Axiin, &["astGetUnit(FluxFrame): Axis index (2) invalid - it should be in the range 1 to 1."])),
+            (Op::Test("Unit(0)"), Out::Err(E::Axiin, &["astTestUnit(FluxFrame): Axis index (0) invalid - it should be in the range 1 to 1."])),
+            (Op::Set("Label(1)=L1"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("L1")),
+            (Op::Get("Digits"), Out::Value("7")),
+            (Op::Test("Digits"), Out::Flag(false)),
+            (Op::Set("Digits=5"), Out::Done),
+            (Op::Get("Digits(1)"), Out::Value("5")),
+            (Op::Get("Class"), Out::Value("FluxFrame")),
+            (Op::Get("Class(1)"), Out::Value("Axis")),
+            (Op::Set("Ident(1)=ax"), Out::Done),
+            (Op::Get("Ident(1)"), Out::Value("ax")),
+            (Op::Set("Ident=whole"), Out::Done),
+            (Op::Get("Ident"), Out::Value("whole")),
+            (Op::Test("Ident"), Out::Flag(true)),
+            (Op::Clear("Ident"), Out::Done),
+            (Op::Get("Ident"), Out::Value("")),
+            (Op::Test("Ident"), Out::Flag(false)),
+            (Op::Get("Naxes"), Out::Value("1")),
+            (Op::Get("Title"), Out::Value("Flux density")),
+            (Op::Test("Title"), Out::Flag(false)),
+            (Op::Set("Title=My flux"), Out::Done),
+            (Op::Get("Title"), Out::Value("My flux")),
+            (Op::Test("Title"), Out::Flag(true)),
+            (Op::Clear("Title"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux density")),
+            (Op::Test("Title"), Out::Flag(false)),
+            (Op::Get("Domain"), Out::Value("FLUX")),
+            (Op::Test("Domain"), Out::Flag(false)),
+            (Op::Set("Domain=sig nal"), Out::Done),
+            (Op::Get("Domain"), Out::Value("SIGNAL")),
+            (Op::Test("Domain"), Out::Flag(true)),
+            (Op::Clear("Domain"), Out::Done),
+            (Op::Get("Domain"), Out::Value("FLUX")),
+            (Op::Test("Domain"), Out::Flag(false)),
+            (Op::Set("Epoch=2001"), Out::Done),
+            (Op::Get("Epoch"), Out::Value("2001.0")),
+            (Op::Test("Epoch"), Out::Flag(true)),
+            (Op::Set("ObsLat=N19"), Out::Done),
+            (Op::Get("ObsLat"), Out::Value("N19:00:00.00")),
+            (Op::Set("Fred=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"fred=1\" is invalid for a FluxFrame."])),
+            (Op::Get("Fred"), Out::Err(E::Badat, &["astGet: The FluxFrame given does not have an attribute called \"fred\"."])),
+            (Op::Test("Fred"), Out::Err(E::Badat, &["astTest: The attribute name \"fred\" is invalid for a FluxFrame."])),
+            (Op::Clear("Fred"), Out::Err(E::Badat, &["astClear: The attribute name \"fred\" is invalid for a FluxFrame."])),
+            (Op::Get("NormUnit"), Out::Value("MJy")),
+            (Op::Get("InternalUnit"), Out::Value("MJy")),
+            (Op::Set("System(1)=FLXDNW"), Out::Done),
+            (Op::Get("System"), Out::Value("FLXDNW")),
+            (Op::Get("Nin"), Out::Value("1")),
+            (Op::Get("MaxAxes"), Out::Value("1")),
+            (Op::Set("RestFreq=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"restfreq=1\" is invalid for a FluxFrame."])),
+            (Op::Get("StdOfRest"), Out::Err(E::Badat, &["astGet: The FluxFrame given does not have an attribute called \"stdofrest\"."])),
+            (Op::Set("Naxes=2"), Out::Err(E::Nowrt, &["astSet: The setting \"naxes=2\" is invalid for a FluxFrame.", "This is a read-only attribute."])),
+            (Op::Clear("Naxes"), Out::Err(E::Nowrt, &["astClear: Invalid attempt to clear the \"naxes\" value for a FluxFrame.", "This is a read-only attribute."])),
+            (Op::Get(" "), Out::Err(E::Badat, &["astGet(FluxFrame): A blank attribute name was given."])),
+        ],
+        dump: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux wavelength density" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+    Epoch = 2001 	# Julian epoch of observation
+#   Lbl1 = "Flux wavelength density" 	# Label for axis 1
+    System = "FLXDNW" 	# Coordinate system type
+#   Uni1 = "W/m^2/Angstrom" 	# Units for axis 1
+    Digits = 5 	# Default formatting precision
+    ObsLat = 0.33161255787892263 	# Observers geodetic latitude (rads)
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+          Ident = "ax" 	# Permanent Object identification string
+       IsA Object 	# AST Object
+       End Axis
+ IsA Frame 	# Coordinate system description
+    UFlxdn = "MJy" 	# Preferred units for flux density
+ End FluxFrame
+"###,
+    },
+    Case {
+        name: "flux_dump",
+        fitschan: false,
+        object: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density at = 5.995849E+14 Hz" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+    SpcFr = 	# SpcVl coord system
+       Begin SpecFrame 	# Description of spectral coordinate system
+#         Title = "Frequency" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "SPECTRUM" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Frequency" 	# Label for axis 1
+          System = "FREQ" 	# Coordinate system type
+#         Uni1 = "Hz" 	# Units for axis 1 (Hertz)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "Hz" 	# Axis units (Hertz)
+             End Axis
+       IsA Frame 	# Coordinate system description
+#         SoR = "Heliocentric" 	# Standard of rest
+          UFreq = "Hz" 	# Preferred units for frequency
+       End SpecFrame
+    DfSpc = 599584916000000 	# Default spectral position
+ End FluxFrame
+"###,
+        ops: &[
+            (Op::Set("System=SFCBRW,AlignSystem=FLXDN,SpecVal=4e14,Unit=erg/s/cm**2/Angstrom/arcsec**2,Label=SB,Epoch=2005,ObsLat=N20,Ident=ff,Title=A flux,Digits=9,Format=%.2g,Domain=SIGNAL"), Out::Done),
+        ],
+        dump: r###" Begin FluxFrame 	# Description of flux values
+    Ident = "ff" 	# Permanent Object identification string
+ IsA Object 	# AST Object
+    Title = "A flux" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+    Domain = "SIGNAL" 	# Coordinate system domain
+    Epoch = 2005 	# Julian epoch of observation
+#   Lbl1 = "SB" 	# Label for axis 1
+    System = "SFCBRW" 	# Coordinate system type
+    AlSys = "FLXDN" 	# Alignment coordinate system
+#   Uni1 = "erg/s/cm**2/Angstrom/arcsec**2" 	# Units for axis 1
+    Digits = 9 	# Default formatting precision
+    ObsLat = 0.3490658503988659 	# Observers geodetic latitude (rads)
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+          Label = "SB" 	# Axis Label
+          Unit = "erg/s/cm**2/Angstrom/arcsec**2" 	# Axis units
+          Format = "%.2g" 	# Format specifier
+       End Axis
+ IsA Frame 	# Coordinate system description
+    SpcVl = 400000000000000 	# Spectral position
+    SpcFr = 	# SpcVl coord system
+       Begin SpecFrame 	# Description of spectral coordinate system
+#         Title = "Frequency" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "SPECTRUM" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Frequency" 	# Label for axis 1
+          System = "FREQ" 	# Coordinate system type
+#         Uni1 = "Hz" 	# Units for axis 1 (Hertz)
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "Hz" 	# Axis units (Hertz)
+             End Axis
+       IsA Frame 	# Coordinate system description
+#         SoR = "Heliocentric" 	# Standard of rest
+          UFreq = "Hz" 	# Preferred units for frequency
+       End SpecFrame
+    DfSpc = 599584916000000 	# Default spectral position
+    USfcbrw = "erg/s/cm**2/Angstrom/arcsec**2" 	# Preferred units for surface brightness (per wavelength)
+ End FluxFrame
+"###,
+    },
+    Case {
+        name: "specflux_own",
+        fitschan: false,
+        object: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux density versus Wavelength" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   Uni1 = "Angstrom" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin SpecFrame 	# Description of spectral coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End SpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+        ops: &[
+            (Op::Get("Class"), Out::Value("SpecFluxFrame")),
+            (Op::Get("Naxes"), Out::Value("2")),
+            (Op::Get("Title"), Out::Value("Flux density versus Wavelength")),
+            (Op::Test("Title"), Out::Flag(false)),
+            (Op::Get("Domain"), Out::Value("SPECTRUM-FLUX")),
+            (Op::Test("Domain"), Out::Flag(false)),
+            (Op::Get("System"), Out::Value("Compound")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Get("System(1)"), Out::Value("WAVE")),
+            (Op::Get("System(2)"), Out::Value("FLXDN")),
+            (Op::Set("System(1)=wave"), Out::Done),
+            (Op::Get("System(1)"), Out::Value("WAVE")),
+            (Op::Set("System(2)=FLXDNW"), Out::Done),
+            (Op::Get("System(2)"), Out::Value("FLXDNW")),
+            (Op::Set("System=FLXDN"), Out::Done),
+            (Op::Get("System(2)"), Out::Value("FLXDN")),
+            (Op::Get("System(1)"), Out::Value("WAVE")),
+            (Op::Set("System=ENER"), Out::Done),
+            (Op::Get("System(1)"), Out::Value("ENER")),
+            (Op::Set("System=nonsense"), Out::Err(E::Badat, &["astSet: The attribute setting \"system=nonsense\" is invalid for the given SpecFluxFrame."])),
+            (Op::Set("System=Compound"), Out::Done),
+            (Op::Get("System"), Out::Value("Compound")),
+            (Op::Test("System"), Out::Flag(true)),
+            (Op::Clear("System"), Out::Done),
+            (Op::Get("System"), Out::Value("Compound")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Get("AlignSystem"), Out::Value("Compound")),
+            (Op::Test("AlignSystem"), Out::Flag(false)),
+            (Op::Set("AlignSystem=Compound"), Out::Done),
+            (Op::Get("AlignSystem"), Out::Value("Compound")),
+            (Op::Test("AlignSystem"), Out::Flag(true)),
+            (Op::Clear("AlignSystem"), Out::Done),
+            (Op::Get("AlignSystem"), Out::Value("Compound")),
+            (Op::Test("AlignSystem"), Out::Flag(false)),
+            (Op::Get("Unit(1)"), Out::Value("J")),
+            (Op::Test("Unit(1)"), Out::Flag(false)),
+            (Op::Get("Unit(2)"), Out::Value("W/m^2/Hz")),
+            (Op::Test("Unit(2)"), Out::Flag(false)),
+            (Op::Set("Unit(2)=Jy"), Out::Done),
+            (Op::Get("Unit(2)"), Out::Value("Jy")),
+            (Op::Test("Unit(2)"), Out::Flag(true)),
+            (Op::Set("Unit(1)=eV"), Out::Done),
+            (Op::Get("Unit(1)"), Out::Value("eV")),
+            (Op::Clear("Unit(2)"), Out::Done),
+            (Op::Get("Unit(2)"), Out::Value("W/m^2/Hz")),
+            (Op::Test("Unit(2)"), Out::Flag(false)),
+            (Op::Get("Label(1)"), Out::Value("Energy")),
+            (Op::Get("Label(2)"), Out::Value("Flux density")),
+            (Op::Set("Label(2)=Flux"), Out::Done),
+            (Op::Get("Label(2)"), Out::Value("Flux")),
+            (Op::Test("Label(2)"), Out::Flag(true)),
+            (Op::Clear("Label(2)"), Out::Done),
+            (Op::Get("Label(2)"), Out::Value("Flux density")),
+            (Op::Test("Label(2)"), Out::Flag(false)),
+            (Op::Get("Symbol(2)"), Out::Value("S_nu")),
+            (Op::Get("SpecVal"), Out::Value("<bad>")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Set("SpecVal=1.5"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("1.5")),
+            (Op::Test("SpecVal"), Out::Flag(true)),
+            (Op::Set("SpecVal(1)=2"), Out::Err(E::Badat, &["astSet: The attribute setting \"specval(1)=2\" is invalid for the given SpecFluxFrame."])),
+            (Op::Set("SpecVal(2)=3"), Out::Done),
+            (Op::Get("SpecVal(2)"), Out::Value("3")),
+            (Op::Get("SpecVal(1)"), Out::Err(E::Badat, &["astGet: The SpecFluxFrame given does not have an attribute called \"specval(1)\"."])),
+            (Op::Clear("SpecVal"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("<bad>")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Set("RestFreq=230.5"), Out::Done),
+            (Op::Get("RestFreq"), Out::Value("230.50000000000003")),
+            (Op::Get("RestFreq(1)"), Out::Value("230.50000000000003")),
+            (Op::Get("RestFreq(2)"), Out::Err(E::Badat, &["astGet: The SpecFluxFrame given does not have an attribute called \"restfreq(2)\"."])),
+            (Op::Set("StdOfRest=LSRK"), Out::Done),
+            (Op::Get("StdOfRest"), Out::Value("LSRK")),
+            (Op::Test("StdOfRest"), Out::Flag(true)),
+            (Op::Set("Title=spectrum"), Out::Done),
+            (Op::Get("Title"), Out::Value("spectrum")),
+            (Op::Test("Title"), Out::Flag(true)),
+            (Op::Clear("Title"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux density versus Energy")),
+            (Op::Test("Title"), Out::Flag(false)),
+            (Op::Set("Domain=SP"), Out::Done),
+            (Op::Get("Domain"), Out::Value("SP")),
+            (Op::Test("Domain"), Out::Flag(true)),
+            (Op::Clear("Domain"), Out::Done),
+            (Op::Get("Domain"), Out::Value("SPECTRUM-FLUX")),
+            (Op::Test("Domain"), Out::Flag(false)),
+            (Op::Set("Ident=sf"), Out::Done),
+            (Op::Get("Ident"), Out::Value("sf")),
+            (Op::Test("Ident"), Out::Flag(true)),
+            (Op::Clear("Ident"), Out::Done),
+            (Op::Get("Ident"), Out::Value("")),
+            (Op::Test("Ident"), Out::Flag(false)),
+            (Op::Set("ID=1"), Out::Done),
+            (Op::Get("ID"), Out::Value("1")),
+            (Op::Test("ID"), Out::Flag(true)),
+            (Op::Clear("ID"), Out::Done),
+            (Op::Get("ID"), Out::Value("")),
+            (Op::Test("ID"), Out::Flag(false)),
+            (Op::Set("Epoch=2001"), Out::Done),
+            (Op::Get("Epoch"), Out::Value("2001.0")),
+            (Op::Test("Epoch"), Out::Flag(true)),
+            (Op::Set("Digits=5"), Out::Done),
+            (Op::Get("Digits(2)"), Out::Value("7")),
+            (Op::Set("Digits(2)=8"), Out::Done),
+            (Op::Get("Digits(2)"), Out::Value("8")),
+            (Op::Get("Class(2)"), Out::Value("Axis")),
+            (Op::Get("Label(3)"), Out::Err(E::Axiin, &["astPrimaryFrame(SpecFluxFrame): Axis index (3) invalid - it should be in the range 1 to 2."])),
+            (Op::Set("Label(3)=x"), Out::Err(E::Axiin, &["astPrimaryFrame(SpecFluxFrame): Axis index (3) invalid - it should be in the range 1 to 2."])),
+            (Op::Set("Fred=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"fred=1\" is invalid for the given SpecFluxFrame."])),
+            (Op::Get("Fred"), Out::Err(E::Badat, &["astGet: The SpecFluxFrame given does not have an attribute called \"fred\"."])),
+            (Op::Test("Fred"), Out::Err(E::Badat, &["astTest: The SpecFluxFrame given does not have an attribute called \"fred\"."])),
+            (Op::Clear("Fred"), Out::Err(E::Badat, &["astClear: The SpecFluxFrame given does not have an attribute called \"fred\"."])),
+            (Op::Set("Fred(2)=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"fred(2)=1\" is invalid for the given SpecFluxFrame."])),
+            (Op::Get("Fred(2)"), Out::Err(E::Badat, &["astGet: The SpecFluxFrame given does not have an attribute called \"fred(2)\"."])),
+            (Op::Get("Fred(9)"), Out::Err(E::Axiin, &["astPrimaryFrame(SpecFluxFrame): Axis index (9) invalid - it should be in the range 1 to 2."])),
+            (Op::Get("Nin"), Out::Value("2")),
+            (Op::Set("Label=both"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("both")),
+            (Op::Get("Label(2)"), Out::Value("both")),
+            (Op::Clear("Label"), Out::Done),
+            (Op::Get("Label"), Out::Value("Energy")),
+            (Op::Get("UseDefs"), Out::Value("1")),
+            (Op::Test("UseDefs"), Out::Flag(false)),
+            (Op::Set("Top(2)=9"), Out::Done),
+            (Op::Get("Top(2)"), Out::Value("9")),
+            (Op::Test("Top(2)"), Out::Flag(true)),
+            (Op::Get("Top(1)"), Out::Value("1.7976931348623157e+308")),
+        ],
+        dump: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux density versus Energy" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+    Epoch = 2001 	# Julian epoch of observation
+#   Lbl1 = "Energy" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   Uni1 = "eV" 	# Units for axis 1 (electron-Volt)
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+#   Dig2 = 8 	# Individual precision for axis 2
+    Digits = 5 	# Default formatting precision
+#   Fmt2 = "%1.8G" 	# Format specifier for axis 2
+#   Top2 = 9 	# Highest legal axis value
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin SpecFrame 	# Description of spectral coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Epoch = 2001 	# Julian epoch of observation
+          System = "ENER" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "eV" 	# Axis units (electron-Volt)
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SoR = "LSRK" 	# Standard of rest
+          RstFrq = 230500000000 	# Rest frequency (Hz)
+          UEner = "eV" 	# Preferred units for energy
+       End SpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Epoch = 2001 	# Julian epoch of observation
+          System = "FLXDN" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Digits = 8 	# Default formatting precision
+                Top = 9 	# Maximum legal axis value
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+    },
+    Case {
+        name: "specflux_perm",
+        fitschan: false,
+        object: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux density versus Wavelength" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   Uni1 = "Angstrom" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    Axp1 = 2 	# Axis 1 permuted to use internal axis 2
+    Axp2 = 1 	# Axis 2 permuted to use internal axis 1
+    FrameA = 	# First component Frame
+       Begin SpecFrame 	# Description of spectral coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End SpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+        ops: &[
+            (Op::Get("Title"), Out::Value("Flux density versus Wavelength")),
+            (Op::Get("Domain"), Out::Value("SPECTRUM-FLUX")),
+            (Op::Get("Label(1)"), Out::Value("Flux density")),
+            (Op::Get("Label(2)"), Out::Value("Wavelength")),
+            (Op::Get("Symbol(1)"), Out::Value("S_nu")),
+            (Op::Get("Unit(1)"), Out::Value("W/m^2/Hz")),
+            (Op::Get("Unit(2)"), Out::Value("Angstrom")),
+            (Op::Get("System(1)"), Out::Value("FLXDN")),
+            (Op::Get("System(2)"), Out::Value("WAVE")),
+            (Op::Set("Unit(1)=Jy"), Out::Done),
+            (Op::Get("Unit(1)"), Out::Value("Jy")),
+            (Op::Get("Unit(2)"), Out::Value("Angstrom")),
+            (Op::Set("System(2)=WAVE"), Out::Done),
+            (Op::Get("System(2)"), Out::Value("WAVE")),
+            (Op::Get("Unit(2)"), Out::Value("Angstrom")),
+            (Op::Set("SpecVal(1)=3"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("3")),
+            (Op::Set("Label(1)=F"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("F")),
+            (Op::Test("Label(1)"), Out::Flag(true)),
+            (Op::Test("Label(2)"), Out::Flag(false)),
+            (Op::Clear("Label(1)"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("Flux density")),
+            (Op::Test("Label(1)"), Out::Flag(false)),
+            (Op::Set("Format(2)=%.2f"), Out::Done),
+            (Op::Get("Format(2)"), Out::Value("%.2f")),
+            (Op::Get("Format(1)"), Out::Value("%1.7G")),
+            (Op::Set("Digits(1)=4"), Out::Done),
+            (Op::Get("Digits(1)"), Out::Value("4")),
+            (Op::Test("Digits(1)"), Out::Flag(true)),
+            (Op::Get("Digits(2)"), Out::Value("7")),
+            (Op::Test("Digits(2)"), Out::Flag(false)),
+            (Op::Set("Direction(2)=0"), Out::Done),
+            (Op::Get("Direction(1)"), Out::Value("1")),
+            (Op::Get("Direction(2)"), Out::Value("0")),
+            (Op::Set("Top(1)=5"), Out::Done),
+            (Op::Get("Top(1)"), Out::Value("5")),
+            (Op::Test("Top(2)"), Out::Flag(false)),
+            (Op::Get("StdOfRest(2)"), Out::Value("Heliocentric")),
+            (Op::Get("StdOfRest(1)"), Out::Err(E::Badat, &["astGet: The SpecFluxFrame given does not have an attribute called \"stdofrest(1)\"."])),
+        ],
+        dump: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux density versus Wavelength" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   Uni1 = "Angstrom" 	# Units for axis 1
+#   Uni2 = "Jy" 	# Units for axis 2 (Jansky)
+#   Dig2 = 4 	# Individual precision for axis 2
+#   Digits = 7 	# Default formatting precision
+#   Fmt2 = "%1.4G" 	# Format specifier for axis 2
+#   Dir1 = 0 	# Plot axis 1 in reverse direction
+#   Top2 = 5 	# Highest legal axis value
+ IsA Frame 	# Coordinate system description
+    Axp1 = 2 	# Axis 1 permuted to use internal axis 2
+    Axp2 = 1 	# Axis 2 permuted to use internal axis 1
+    FrameA = 	# First component Frame
+       Begin SpecFrame 	# Description of spectral coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          System = "WAVE" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Format = "%.2f" 	# Format specifier
+                Dirn = 0 	# Plot in reverse direction (hint)
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End SpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "Jy" 	# Axis units (Jansky)
+                Digits = 4 	# Default formatting precision
+                Top = 5 	# Maximum legal axis value
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcVl = 3 	# Spectral position
+          UFlxdn = "Jy" 	# Preferred units for flux density
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+    },
+    Case {
+        name: "specflux_dump",
+        fitschan: false,
+        object: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux density versus Wavelength" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   Uni1 = "Angstrom" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin SpecFrame 	# Description of spectral coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End SpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+        ops: &[
+            (Op::Set("System(1)=WAVE,System(2)=FLXDNW,Unit(2)=erg/s/cm**2/Angstrom,System=Compound,AlignSystem=Compound,Title=sf,Domain=SF,Digits=6,Digits(2)=9,Epoch=2005,StdOfRest=LSRK,Ident=id"), Out::Done),
+        ],
+        dump: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+    Ident = "id" 	# Permanent Object identification string
+ IsA Object 	# AST Object
+    Title = "sf" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+    Domain = "SF" 	# Coordinate system domain
+    Epoch = 2005 	# Julian epoch of observation
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   Lbl2 = "Flux wavelength density" 	# Label for axis 2
+    System = "Compound" 	# Coordinate system type
+    AlSys = "Compound" 	# Alignment coordinate system
+#   Uni1 = "Angstrom" 	# Units for axis 1
+#   Uni2 = "erg/s/cm**2/Angstrom" 	# Units for axis 2
+#   Dig2 = 9 	# Individual precision for axis 2
+    Digits = 6 	# Default formatting precision
+#   Fmt2 = "%1.9G" 	# Format specifier for axis 2
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin SpecFrame 	# Description of spectral coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Epoch = 2005 	# Julian epoch of observation
+          System = "WAVE" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SoR = "LSRK" 	# Standard of rest
+       End SpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Epoch = 2005 	# Julian epoch of observation
+          System = "FLXDNW" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "erg/s/cm**2/Angstrom" 	# Axis units
+                Digits = 9 	# Default formatting precision
+             End Axis
+       IsA Frame 	# Coordinate system description
+          UFlxdnw = "erg/s/cm**2/Angstrom" 	# Preferred units for flux wavelength density
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+    },
+    Case {
         name: "time_own",
         fitschan: false,
         object: r###" Begin TimeFrame 	# Description of time coordinate system
@@ -3398,6 +4478,120 @@ pub const CASES: &[Case] = &[
 "###,
     },
     Case {
+        name: "cmp_sky_flux",
+        fitschan: false,
+        object: r###" Begin CmpFrame 	# Compound coordinate system description
+#   Title = "3-d compound coordinate system" 	# Title of coordinate system
+#   Naxes = 3 	# Number of coordinate axes
+#   Domain = "SKY-FLUX" 	# Coordinate system domain
+#   Lbl1 = "Right ascension" 	# Label for axis 1
+#   Lbl2 = "Declination" 	# Label for axis 2
+#   Lbl3 = "Flux density" 	# Label for axis 3
+#   Uni1 = "hh:mm:ss.s" 	# Units for axis 1
+#   Uni2 = "ddd:mm:ss" 	# Units for axis 2
+#   Uni3 = "W/m^2/Hz" 	# Units for axis 3
+#   Dir1 = 0 	# Plot axis 1 in reverse direction
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin SkyFrame 	# Description of celestial coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+          Ax2 = 	# Axis number 2
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+       IsA Frame 	# Coordinate system description
+       End SkyFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          DfSpc = 599584916000000 	# Default spectral position
+       End FluxFrame
+ End CmpFrame
+"###,
+        ops: &[
+            (Op::Get("Class"), Out::Value("CmpFrame")),
+            (Op::Get("Title"), Out::Value("3-d compound coordinate system")),
+            (Op::Get("Domain"), Out::Value("SKY-FLUX")),
+            (Op::Get("Unit(3)"), Out::Value("W/m^2/Hz")),
+            (Op::Set("Unit(3)=Jy"), Out::Done),
+            (Op::Get("Unit(3)"), Out::Value("Jy")),
+            (Op::Test("Unit(3)"), Out::Flag(true)),
+            (Op::Get("System(3)"), Out::Value("FLXDN")),
+            (Op::Set("System(3)=FLXDNW"), Out::Done),
+            (Op::Get("System(3)"), Out::Value("FLXDNW")),
+            (Op::Get("Unit(3)"), Out::Value("W/m^2/Angstrom")),
+            (Op::Get("Label(3)"), Out::Value("Flux wavelength density")),
+            (Op::Get("SpecVal"), Out::Value("599584916000000")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Set("SpecVal=600"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("600")),
+            (Op::Test("SpecVal"), Out::Flag(true)),
+            (Op::Get("SpecVal(3)"), Out::Value("600")),
+            (Op::Get("SpecVal(1)"), Out::Err(E::Badat, &["astGet: The CmpFrame given does not have an attribute called \"specval(1)\"."])),
+            (Op::Set("System=Galactic"), Out::Done),
+            (Op::Get("System(1)"), Out::Value("GALACTIC")),
+            (Op::Get("System(3)"), Out::Value("FLXDNW")),
+            (Op::Set("System=FLXDN"), Out::Done),
+            (Op::Get("System(1)"), Out::Value("GALACTIC")),
+            (Op::Get("System(3)"), Out::Value("FLXDN")),
+            (Op::Clear("SpecVal"), Out::Done),
+            (Op::Get("SpecVal"), Out::Value("599584916000000")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Clear("System(3)"), Out::Done),
+            (Op::Test("System(3)"), Out::Flag(false)),
+            (Op::Set("Unit(3)=furlongs"), Out::Err(E::Badat, &["astSet: The attribute setting \"unit(3)=furlongs\" is invalid for the given CmpFrame."])),
+            (Op::Get("Unit(3)"), Out::Value("furlongs")),
+            (Op::Get("Label(3)"), Out::Err(E::Badat, &["astGet: The CmpFrame given does not have an attribute called \"label(3)\"."])),
+            (Op::Set("Unit(3)=mJy"), Out::Done),
+            (Op::Get("Label(3)"), Out::Value("Flux density")),
+            (Op::Get("Fred(3)"), Out::Err(E::Badat, &["astGet: The CmpFrame given does not have an attribute called \"fred(3)\"."])),
+            (Op::Get("Class(3)"), Out::Value("Axis")),
+        ],
+        dump: r###" Begin CmpFrame 	# Compound coordinate system description
+#   Title = "3-d compound coordinate system" 	# Title of coordinate system
+#   Naxes = 3 	# Number of coordinate axes
+#   Domain = "SKY-FLUX" 	# Coordinate system domain
+#   Lbl1 = "Galactic longitude" 	# Label for axis 1
+#   Lbl2 = "Galactic latitude" 	# Label for axis 2
+#   Lbl3 = "Flux density" 	# Label for axis 3
+#   Uni1 = "degrees" 	# Units for axis 1
+#   Uni2 = "degrees" 	# Units for axis 2
+#   Uni3 = "mJy" 	# Units for axis 3
+#   Dir1 = 0 	# Plot axis 1 in reverse direction
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin SkyFrame 	# Description of celestial coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          System = "GALACTIC" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+          Ax2 = 	# Axis number 2
+             Begin SkyAxis 	# Celestial coordinate axis
+             End SkyAxis
+       IsA Frame 	# Coordinate system description
+       End SkyFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "mJy" 	# Axis units
+             End Axis
+       IsA Frame 	# Coordinate system description
+          DfSpc = 599584916000000 	# Default spectral position
+          UFlxdn = "mJy" 	# Preferred units for flux density
+       End FluxFrame
+ End CmpFrame
+"###,
+    },
+    Case {
         name: "cmp_dump",
         fitschan: false,
         object: r###" Begin CmpFrame 	# Compound coordinate system description
@@ -3864,6 +5058,296 @@ pub const CASES: &[Case] = &[
     Map2 = 	# Mapping between nodes 1 and 2
        Begin UnitMap 	# Unit (null) Mapping
           Nin = 2 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+       End UnitMap
+ End FrameSet
+"###,
+    },
+    Case {
+        name: "fs_flux",
+        fitschan: false,
+        object: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux density at = 5.995849E+14 Hz" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin FluxFrame 	# Description of flux values
+#         Title = "Flux density at = 5.995849E+14 Hz" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "FLUX" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Flux density" 	# Label for axis 1
+#         System = "FLXDN" 	# Coordinate system type
+#         Uni1 = "W/m^2/Hz" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin SpecFrame 	# Description of spectral coordinate system
+#               Title = "Frequency" 	# Title of coordinate system
+                Naxes = 1 	# Number of coordinate axes
+#               Domain = "SPECTRUM" 	# Coordinate system domain
+#               Epoch = 2000 	# Julian epoch of observation
+#               Lbl1 = "Frequency" 	# Label for axis 1
+                System = "FREQ" 	# Coordinate system type
+#               Uni1 = "Hz" 	# Units for axis 1 (Hertz)
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "Hz" 	# Axis units (Hertz)
+                   End Axis
+             IsA Frame 	# Coordinate system description
+#               SoR = "Heliocentric" 	# Standard of rest
+                UFreq = "Hz" 	# Preferred units for frequency
+             End SpecFrame
+          DfSpc = 599584916000000 	# Default spectral position
+       End FluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin UnitMap 	# Unit (null) Mapping
+          Nin = 1 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+       End UnitMap
+ End FrameSet
+"###,
+        ops: &[
+            (Op::Get("Class"), Out::Value("FrameSet")),
+            (Op::Get("Unit"), Out::Value("W/m^2/Hz")),
+            (Op::Test("Unit"), Out::Flag(false)),
+            (Op::Set("Unit=Jy"), Out::Done),
+            (Op::Get("Unit"), Out::Value("Jy")),
+            (Op::Test("Unit"), Out::Flag(true)),
+            (Op::Get("SpecVal"), Out::Value("599584916000000")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Get("System"), Out::Value("FLXDNW")),
+            (Op::Test("System"), Out::Flag(true)),
+            (Op::Get("Unit"), Out::Value("W/m^2/Angstrom")),
+            (Op::Set("Unit=erg/s/cm**2/Angstrom"), Out::Done),
+            (Op::Get("Label"), Out::Value("Flux wavelength density")),
+            (Op::Get("Title"), Out::Value("Flux wavelength density at = 5.995849E+14 Hz")),
+            (Op::Set("System=nonsense"), Out::Err(E::Attin, &["astSetAttrib(FluxFrame): Invalid System description \"nonsense\"."])),
+            (Op::Set("Fred=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"fred=1\" is invalid for a FluxFrame."])),
+            (Op::Get("Fred"), Out::Err(E::Badat, &["astGet: The FluxFrame given does not have an attribute called \"fred\"."])),
+        ],
+        dump: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux wavelength density at = 5.995849E+14 Hz" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux wavelength density" 	# Label for axis 1
+#   System = "FLXDNW" 	# Coordinate system type
+#   Uni1 = "erg/s/cm**2/Angstrom" 	# Units for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin FluxFrame 	# Description of flux values
+#         Title = "Flux wavelength density at = 5.995849E+14 Hz" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "FLUX" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Flux wavelength density" 	# Label for axis 1
+          System = "FLXDNW" 	# Coordinate system type
+#         Uni1 = "erg/s/cm**2/Angstrom" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "erg/s/cm**2/Angstrom" 	# Axis units
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin SpecFrame 	# Description of spectral coordinate system
+#               Title = "Frequency" 	# Title of coordinate system
+                Naxes = 1 	# Number of coordinate axes
+#               Domain = "SPECTRUM" 	# Coordinate system domain
+#               Epoch = 2000 	# Julian epoch of observation
+#               Lbl1 = "Frequency" 	# Label for axis 1
+                System = "FREQ" 	# Coordinate system type
+#               Uni1 = "Hz" 	# Units for axis 1 (Hertz)
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "Hz" 	# Axis units (Hertz)
+                   End Axis
+             IsA Frame 	# Coordinate system description
+#               SoR = "Heliocentric" 	# Standard of rest
+                UFreq = "Hz" 	# Preferred units for frequency
+             End SpecFrame
+          DfSpc = 599584916000000 	# Default spectral position
+          UFlxdn = "Jy" 	# Preferred units for flux density
+          UFlxdnw = "erg/s/cm**2/Angstrom" 	# Preferred units for flux wavelength density
+       End FluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin ZoomMap 	# Zoom about the origin
+          Nin = 1 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+          Zoom = 119916983655834.69 	# Zoom factor
+       End ZoomMap
+ End FrameSet
+"###,
+    },
+    Case {
+        name: "fs_flux_clear",
+        fitschan: false,
+        object: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux density at = 5.995849E+14 Hz" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin FluxFrame 	# Description of flux values
+#         Title = "Flux density at = 5.995849E+14 Hz" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "FLUX" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Flux density" 	# Label for axis 1
+#         System = "FLXDN" 	# Coordinate system type
+#         Uni1 = "W/m^2/Hz" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin SpecFrame 	# Description of spectral coordinate system
+#               Title = "Frequency" 	# Title of coordinate system
+                Naxes = 1 	# Number of coordinate axes
+#               Domain = "SPECTRUM" 	# Coordinate system domain
+#               Epoch = 2000 	# Julian epoch of observation
+#               Lbl1 = "Frequency" 	# Label for axis 1
+                System = "FREQ" 	# Coordinate system type
+#               Uni1 = "Hz" 	# Units for axis 1 (Hertz)
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "Hz" 	# Axis units (Hertz)
+                   End Axis
+             IsA Frame 	# Coordinate system description
+#               SoR = "Heliocentric" 	# Standard of rest
+                UFreq = "Hz" 	# Preferred units for frequency
+             End SpecFrame
+          DfSpc = 599584916000000 	# Default spectral position
+       End FluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin UnitMap 	# Unit (null) Mapping
+          Nin = 1 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+       End UnitMap
+ End FrameSet
+"###,
+        ops: &[
+            (Op::Set("System=FLXDNW,Unit=mW/m**2/nm"), Out::Done),
+            (Op::Clear("System,Unit"), Out::Done),
+            (Op::Get("System"), Out::Value("FLXDN")),
+            (Op::Test("System"), Out::Flag(false)),
+            (Op::Get("Unit"), Out::Value("W/m^2/Hz")),
+            (Op::Test("Unit"), Out::Flag(false)),
+        ],
+        dump: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux density at = 5.995849E+14 Hz" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin FluxFrame 	# Description of flux values
+#         Title = "Flux density at = 5.995849E+14 Hz" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "FLUX" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Flux density" 	# Label for axis 1
+#         System = "FLXDN" 	# Coordinate system type
+#         Uni1 = "W/m^2/Hz" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin SpecFrame 	# Description of spectral coordinate system
+#               Title = "Frequency" 	# Title of coordinate system
+                Naxes = 1 	# Number of coordinate axes
+#               Domain = "SPECTRUM" 	# Coordinate system domain
+#               Epoch = 2000 	# Julian epoch of observation
+#               Lbl1 = "Frequency" 	# Label for axis 1
+                System = "FREQ" 	# Coordinate system type
+#               Uni1 = "Hz" 	# Units for axis 1 (Hertz)
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "Hz" 	# Axis units (Hertz)
+                   End Axis
+             IsA Frame 	# Coordinate system description
+#               SoR = "Heliocentric" 	# Standard of rest
+                UFreq = "Hz" 	# Preferred units for frequency
+             End SpecFrame
+          DfSpc = 599584916000000 	# Default spectral position
+       End FluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin UnitMap 	# Unit (null) Mapping
+          Nin = 1 	# Number of input coordinates
           IsSimp = 1 	# Mapping has been simplified
        IsA Mapping 	# Mapping between coordinate systems
        End UnitMap
