@@ -1,6 +1,6 @@
 # ast-plot-demo
 
-A window that draws the coordinate grid of a Starlink AST Plot through [egui](https://github.com/emilk/egui).
+A window that draws the coordinate grid of a Starlink AST Plot through [egui](https://github.com/emilk/egui), with the backend of the [`starlink-ast-egui`](../starlink-ast-egui/README.md) crate.
 
 Pick one of the grid test cases from the "Case" menu.
 Each is a FITS header, a plot box and some Plot attributes, the same cases `starlink-ast`'s grid tests draw.

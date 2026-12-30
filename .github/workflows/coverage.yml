@@ -26,7 +26,7 @@ env:
   CARGO_TERM_COLOR: always
   # Sources kept out of the report, which covers crates/starlink-ast/src/ only.
   # LLVM's regular expressions have no lookahead, so this names what to drop.
-  COVERAGE_IGNORE: 'crates/(audit-tools|ast-[^/]*|starlink-ast-capi)/'
+  COVERAGE_IGNORE: 'crates/(audit-tools|ast-[^/]*|starlink-ast-(capi|egui))/'
 
 jobs:
   coverage:

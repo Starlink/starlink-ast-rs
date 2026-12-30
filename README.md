@@ -88,7 +88,7 @@ starlink-ast-rs/
 │   ├── starlink-ast/      # pure-Rust idiomatic API
 │   │   └── vendor/        # ast_err.msg, which build.rs turns into the error codes
 │   ├── starlink-ast-capi/ # cdylib; re-exports ast.h symbols
-│   ├── ast-plugins/       # Grf / Grf3d backends
+│   ├── starlink-ast-egui/ # draws Plots in an egui program; a published crate of its own
 │   ├── ast-plot-demo/     # egui demo window (see "Demos")
 │   ├── ast-js/            # the npm package's WebAssembly (see "JavaScript and TypeScript")
 │   ├── ast-ffi-tests/     # tier 3: C tests vs Rust libast

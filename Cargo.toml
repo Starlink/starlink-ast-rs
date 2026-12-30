@@ -3,7 +3,6 @@ members = ["crates/*"]
 default-members = [
     "crates/starlink-ast",
     "crates/starlink-ast-capi",
-    "crates/ast-plugins",
 ]
 # Version 3 is version 2 choosing dependency versions that support each
 # package's rust-version, so the lock file cannot quietly outgrow it.

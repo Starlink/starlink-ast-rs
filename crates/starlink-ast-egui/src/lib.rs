@@ -1,7 +1,49 @@
 // Copyright 2026 Association of Universities for Research in Astronomy (AURA)
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-//! A graphics backend that draws through egui's painter.
+//! Draws the coordinate grids of [`starlink_ast`] with [`egui`].
+//!
+//! [`EguiGrf`] is a [`Grf`], the interface through which a
+//! [`Plot`](starlink_ast::plot::Plot) draws.
+//! It collects egui shapes, which the program then paints:
+//!
+//! ```no_run
+//! use egui::{Rect, Ui};
+//! use starlink_ast::error::AstResult;
+//! use starlink_ast::frames::FrameSet;
+//! use starlink_ast::plot::{Draw, Plot};
+//! use starlink_ast_egui::EguiGrf;
+//!
+//! /// Draws the coordinate grid of an image of `nx` by `ny` pixels over `rect`.
+//! fn paint_grid(ui: &Ui, rect: Rect, wcs: &FrameSet, nx: f64, ny: f64) -> AstResult<()> {
+//!     // The labels go in a margin around the image.
+//!     let (margin, w, h) = (60.0, rect.width(), rect.height());
+//!     let graphics = [margin, margin, w - margin, h - margin];
+//!     let mut plot = Plot::new(wcs, graphics, [0.5, 0.5, nx + 0.5, ny + 0.5])?;
+//!
+//!     let visuals = ui.visuals();
+//!     let mut grf = EguiGrf::new(ui.ctx(), rect, visuals.text_color(), visuals.panel_fill);
+//!     plot.draw_grid(&mut grf)?;
+//!     ui.painter().extend(grf.into_shapes());
+//!     Ok(())
+//! }
+//! ```
+//!
+//! Drawing a grid takes much longer than painting its shapes, so a program
+//! that repaints often keeps the shapes and draws the grid again only when
+//! the rectangle, the scale of the screen or the colors change.
+//!
+//! [`UnitGrf`] puts the unit square over an `EguiGrf`, which is what
+//! [`project_scene`](starlink_ast::grf::project_scene) needs to draw a
+//! [`Plot3D`](starlink_ast::plot3d::Plot3D).
+//!
+//! # Versions of egui
+//!
+//! egui's types are in this crate's interface, so a program must use the
+//! same breaking release of egui as this crate does.
+//! It is re-exported as [`egui`](mod@egui).
+//!
+//! # Coordinates and text
 //!
 //! Graphics coordinates are egui points, x to the right from the left edge
 //! of the drawing rectangle and y upward from its bottom edge, so equal
@@ -15,8 +57,10 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{
-    self, Color32, FontId, Galley, Pos2, Rect, Shape, Stroke, Vec2,
+pub use egui;
+
+use egui::{
+    Color32, FontId, Galley, Pos2, Rect, Shape, Stroke, Vec2,
     epaint::{StrokeKind, TextShape},
 };
 use starlink_ast::error::{AstError, AstResult, ErrorCode};
@@ -53,8 +97,12 @@ const PGPLOT_COLOURS: [Color32; 14] = [
 
 /// A [`Grf`] that collects egui shapes for a drawing rectangle.
 ///
-/// It must be used inside an egui pass, such as an app's `update`, where
-/// egui's fonts are ready.
+/// It must be used inside an egui pass, such as the `ui` method of an eframe
+/// app, where egui's fonts are ready.
+///
+/// Color index 0 is the background and 1 the foreground; 2 to 15 are
+/// PGPLOT's colors, and any other index draws in the foreground color.
+/// Text is always in egui's proportional font, whatever its font index.
 pub struct EguiGrf {
     ctx: egui::Context,
     /// Whether text first paints the background over its box.
@@ -187,7 +235,7 @@ impl EguiGrf {
         }
         let galley = self
             .ctx
-            .fonts(|f| f.layout_no_wrap(text.to_owned(), self.font(), Color32::PLACEHOLDER));
+            .fonts_mut(|f| f.layout_no_wrap(text.to_owned(), self.font(), Color32::PLACEHOLDER));
         let (w, h) = (galley.size().x, galley.size().y);
         // The baseline's distance below the top of the text.
         let ascent = galley
@@ -345,7 +393,7 @@ impl Grf for EguiGrf {
 
     fn char_height(&mut self) -> AstResult<[f32; 2]> {
         let font = self.font();
-        let r = self.ctx.fonts(|f| f.row_height(&font));
+        let r = self.ctx.fonts_mut(|f| f.row_height(&font));
         Ok([r, r])
     }
 
@@ -375,12 +423,9 @@ impl Grf for EguiGrf {
 /// page pixels whose angle the backend reads on the page, so scaling it
 /// would turn text wrongly in a rectangle that is not square.
 pub struct UnitGrf<'a> {
-    /// The backend drawn into.
-    pub inner: &'a mut EguiGrf,
-    /// The width, in points, of the unit square's x extent.
-    pub width: f32,
-    /// The height, in points, of the unit square's y extent.
-    pub height: f32,
+    inner: &'a mut EguiGrf,
+    width: f32,
+    height: f32,
 }
 
 impl<'a> UnitGrf<'a> {
@@ -472,11 +517,11 @@ impl Grf for UnitGrf<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cases::{build_plot, cases, graphics_box, plot_box};
-    use eframe::egui::{self, Color32, Pos2, RawInput, Rect, Shape, epaint::ColorMode};
+    use egui::{self, Color32, Pos2, RawInput, Rect, Shape, epaint::ColorMode};
     use starlink_ast::error::ErrorCode;
     use starlink_ast::grf::{Grf, GrfAttr, GrfPrimitive, HJust, Justification, VJust};
-    use starlink_ast::plot::Draw;
+    use starlink_ast::plot::{Draw, Plot};
+    use starlink_ast::{AnyObject, Channel, FitsChan};
 
     const SCREEN: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(800.0, 600.0));
 
@@ -496,10 +541,11 @@ mod tests {
             .native_pixels_per_point = Some(ppp);
         let mut f = Some(f);
         let mut result = None;
-        let _ = ctx.run(input, |ctx| {
-            let grf = EguiGrf::new(ctx, SCREEN, Color32::WHITE, Color32::BLACK);
+        let output = ctx.run_ui(input, |ui| {
+            let grf = EguiGrf::new(ui.ctx(), SCREEN, Color32::WHITE, Color32::BLACK);
             result = Some((f.take().unwrap())(grf));
         });
+        output.drop_without_applying_deltas();
         result.unwrap()
     }
 
@@ -538,10 +584,13 @@ mod tests {
             assert!(g.cap(GrfCap::Unicode, 0));
             let font = g.font();
             for c in ["\u{2212}", "µ", "Å", "°"] {
-                assert!(g.ctx.fonts(|f| f.has_glyphs(&font, c)), "no glyph for {c}");
+                assert!(
+                    g.ctx.fonts_mut(|f| f.has_glyphs(&font, c)),
+                    "no glyph for {c}"
+                );
             }
             // A character the default fonts lack, so the check can fail.
-            assert!(!g.ctx.fonts(|f| f.has_glyphs(&font, "漢")));
+            assert!(!g.ctx.fonts_mut(|f| f.has_glyphs(&font, "漢")));
         });
     }
 
@@ -696,19 +745,37 @@ mod tests {
     }
 
     #[test]
-    fn every_case_draws_through_egui_grf() {
-        for c in cases() {
-            let shapes = with_grf(1.0, |mut g| {
-                let gbox = graphics_box(800.0, 600.0, plot_box(&c));
-                let mut plot = build_plot(&c, c.attr, gbox).unwrap();
-                plot.draw_grid(&mut g).unwrap();
-                g.into_shapes()
-            });
-            assert!(
-                shapes.iter().any(|s| matches!(s, Shape::Text(_))),
-                "{}",
-                c.name
-            );
+    fn a_plot_draws_its_grid_in_the_rect() {
+        let header = "CTYPE1  = 'RA---TAN'\n\
+                      CTYPE2  = 'DEC--TAN'\n\
+                      CRPIX1  = 50.5\n\
+                      CRPIX2  = 50.5\n\
+                      CRVAL1  = 150.1\n\
+                      CRVAL2  = 2.2\n\
+                      CDELT1  = -0.01\n\
+                      CDELT2  = 0.01\n\
+                      END";
+        let wcs = match FitsChan::from_header(header).unwrap().read().unwrap() {
+            Some(AnyObject::FrameSet(wcs)) => wcs,
+            other => panic!("not a FrameSet: {other:?}"),
+        };
+        let shapes = with_grf(1.0, |mut g| {
+            let graphics = [100.0, 100.0, 700.0, 500.0];
+            let mut plot = Plot::new(&wcs, graphics, [0.5, 0.5, 100.5, 100.5]).unwrap();
+            plot.draw_grid(&mut g).unwrap();
+            g.into_shapes()
+        });
+        let labels: Vec<&str> = shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"Right ascension"), "{labels:?}");
+        assert!(labels.contains(&"Declination"), "{labels:?}");
+        for s in &shapes {
+            assert!(SCREEN.contains_rect(s.visual_bounding_rect()), "{s:?}");
         }
     }
 
@@ -779,8 +846,8 @@ mod tests {
             .entry(input.viewport_id)
             .or_default()
             .native_pixels_per_point = Some(1.0);
-        let _ = ctx.run(input, |ctx| {
-            let mut inner = EguiGrf::new(ctx, rect, Color32::WHITE, Color32::BLACK);
+        let output = ctx.run_ui(input, |ui| {
+            let mut inner = EguiGrf::new(ui.ctx(), rect, Color32::WHITE, Color32::BLACK);
             let (tb, tb_inner, ch);
             {
                 let mut u = UnitGrf::new(&mut inner, 200.0, 100.0);
@@ -814,6 +881,7 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         });
+        output.drop_without_applying_deltas();
     }
 
     #[test]

@@ -25,8 +25,8 @@ starlink-ast-rs/
 │   │   └── vendor/            # ast_err.msg (build.rs makes the error codes) and its provenance README;
 │   │                          #   the crate compiles no C: PAL, ERFA and wcslib are Rust
 │   ├── starlink-ast-capi/     # cdylib; re-exports ast.h symbols
-│   ├── ast-plugins/           # Grf / Grf3d backends (PLplot, SVG, logging)
-│   ├── ast-plot-demo/         # egui window drawing Plot grids (not a default member)
+│   ├── starlink-ast-egui/     # published: the Grf backend that draws with egui (needs a newer Rust)
+│   ├── ast-plot-demo/         # egui window drawing Plot grids, on starlink-ast-egui (not a default member)
 │   ├── ast-js/                # the npm package's binding: plain-Rust layer + wasm-bindgen wrappers
 │   ├── ast-ffi-tests/         # builds starlink-ast-capi, runs C ast_tester programs
 │   ├── ast-oracle-tests/      # links starlink-ast + reference libast.a

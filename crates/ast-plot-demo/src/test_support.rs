@@ -15,6 +15,7 @@ pub fn run<R>(f: impl FnOnce(&egui::Context) -> R) -> R {
     };
     let mut f = Some(f);
     let mut result = None;
-    let _ = ctx.run(input, |ctx| result = Some((f.take().unwrap())(ctx)));
+    let output = ctx.run_ui(input, |ui| result = Some((f.take().unwrap())(ui.ctx())));
+    output.drop_without_applying_deltas();
     result.unwrap()
 }

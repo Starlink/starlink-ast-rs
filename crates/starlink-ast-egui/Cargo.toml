@@ -1,0 +1,36 @@
+[package]
+name = "starlink-ast-egui"
+version = "0.1.0"
+edition.workspace = true
+# That of the egui release below, not the workspace's: a dependent of
+# starlink-ast alone does not build this crate.
+rust-version = "1.95"
+license.workspace = true
+repository.workspace = true
+description = "Draws the coordinate grids of the Starlink AST library, starlink-ast, with egui"
+documentation = "https://docs.rs/starlink-ast-egui"
+readme = "README.md"
+keywords = ["astronomy", "wcs", "egui", "plot", "starlink"]
+categories = ["science", "gui", "visualization"]
+include = [
+    "/CHANGELOG.md",
+    "/COPYRIGHT",
+    "/LICENSE",
+    "/README.md",
+    "/examples/**",
+    "/src/**",
+]
+
+[lints]
+workspace = true
+
+[dependencies]
+# In the public API, so a new breaking release of egui needs one of this crate.
+egui = { version = "0.38", default-features = false }
+starlink-ast = { path = "../starlink-ast", version = "0.2" }
+
+[dev-dependencies]
+# The window of the example.
+eframe = "0.38"
+# The tests lay out text, which needs egui's own fonts.
+egui = { version = "0.38", default-features = false, features = ["default_fonts"] }

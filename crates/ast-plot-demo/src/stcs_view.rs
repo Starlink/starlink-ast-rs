@@ -16,12 +16,12 @@ use starlink_ast::regions::Region;
 
 use crate::cases::{MIN_SIDE, graphics_box};
 use crate::cases_stcs::{SkyDocument, StcsCase};
-use crate::grf::EguiGrf;
 use crate::moc_layer::{
     MocBuild, bracket_violations, build_moc, cell_polygons, cell_shapes, draw_skipped_outlines,
     empty_reason, overlap_only, read_cds_moc,
 };
 use crate::sky_plot::{SKY_PLOT_BOX, build_sky_plot, draw_document};
+use starlink_ast_egui::EguiGrf;
 
 /// What the MOC controls ask for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

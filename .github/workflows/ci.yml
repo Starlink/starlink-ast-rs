@@ -89,10 +89,11 @@ jobs:
         # Rust engine only: needs neither the submodule nor a C build.
         run: cargo test -p ast-bench
 
-      - name: Demo tests
-        # The egui demo needs no system packages to build: on Linux, winit
-        # and glutin load X11 or Wayland and OpenGL when the window opens.
-        run: cargo test -p ast-plot-demo
+      - name: egui backend and demo tests
+        # The demo, and the backend's example, need no system packages to
+        # build: on Linux, winit and glutin load X11 or Wayland and OpenGL
+        # when the window opens.
+        run: cargo test -p starlink-ast-egui -p ast-plot-demo
 
       - name: Clippy
         run: cargo clippy --workspace -- -D warnings
@@ -207,8 +208,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2.9.3
 
-      - name: Build the archive
-        run: cargo package -p starlink-ast --locked
+      - name: Build the archives
+        # Together, so that starlink-ast-egui is built on this starlink-ast
+        # and not the last one published.
+        run: cargo package -p starlink-ast -p starlink-ast-egui --locked
 
       - name: Test from the archive
         # The workspace's target directory, so the cached dependency builds
@@ -218,7 +221,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
           mkdir "$RUNNER_TEMP/archive"
-          tar -xzf target/package/starlink-ast-*.crate -C "$RUNNER_TEMP/archive"
+          tar -xzf target/package/starlink-ast-[0-9]*.crate -C "$RUNNER_TEMP/archive"
           cd "$RUNNER_TEMP"/archive/starlink-ast-*
           # The repository's tests reach attribute strings through a
           # dev-dependency of the crate on itself, which the archive drops.
