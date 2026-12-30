@@ -279,7 +279,7 @@ fn stc_s_parses(text: &str) -> bool {
     // The trim removes the newline ending the file, which the crate's
     // grammar does not allow, not anything of the description.
     matches!(
-        stc_s::Stc::parse::<nom::error::VerboseError<&str>>(text.trim()),
+        stc_s::Stc::parse::<()>(text.trim()),
         Ok((rem, _)) if rem.is_empty()
     )
 }

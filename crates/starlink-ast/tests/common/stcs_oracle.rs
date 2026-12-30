@@ -117,8 +117,9 @@ impl std::error::Error for OracleError {}
 /// STC-S document `text` parsed by the `stc-s` crate.
 fn parse(text: &str) -> Result<Stc, OracleError> {
     // The trim removes the newline ending the file, which the crate's
-    // grammar does not allow.
-    match Stc::parse::<nom::error::VerboseError<&str>>(text.trim()) {
+    // grammar does not allow. The type argument is the error type, and `()`
+    // is one that needs no dependency on the crate's own parser library.
+    match Stc::parse::<()>(text.trim()) {
         Ok(("", stc)) => Ok(stc),
         Ok((rem, _)) => Err(OracleError::Parse(format!("{rem:?} remains"))),
         Err(e) => Err(OracleError::Parse(e.to_string())),

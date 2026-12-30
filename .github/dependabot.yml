@@ -34,10 +34,6 @@ updates:
     # Versions the workspace cannot take yet. Remove an entry once what it waits
     # for has happened, and the update is proposed.
     ignore:
-      # Until a release of stc-s takes nom 8: a test names the error type of the
-      # nom that stc-s parses with.
-      - dependency-name: nom
-        versions: [">=8"]
       # Until a release of levenberg-marquardt takes nalgebra 0.35: its traits
       # are implemented on this workspace's nalgebra types.
       - dependency-name: nalgebra
