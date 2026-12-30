@@ -24,6 +24,11 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      # Released together, and neither builds with another version of the other.
+      # A major update also raises the version of starlink-ast-egui
+      # (docs/releasing.md).
+      egui:
+        patterns: [egui, eframe]
       cargo-minor-and-patch:
         update-types: [minor, patch]
     # Versions the workspace cannot take yet. Remove an entry once what it waits
