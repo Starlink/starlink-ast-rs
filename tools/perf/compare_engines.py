@@ -194,11 +194,12 @@ def tables(args):
 
 INK, FAINT, GRID = "#191919", "#666666", "#e4e4e4"
 SERIES = {
-    "rust-nan": ("Rust, NaN path", "#257de0"),
+    "rust": ("Rust", "#1757ac"),
+    "rust-nan": ("Rust, NaN path", "#84b9f3"),
     "c": ("C", "#f47230"),
     "js": ("JavaScript", "#00b894"),
 }
-PANEL_W, PANEL_H, LEFT, TOP, GAP_X, GAP_Y = 300, 190, 46, 70, 62, 62
+PANEL_W, PANEL_H, LEFT, TOP, GAP_X, GAP_Y = 300, 190, 46, 70, 74, 62
 
 
 def panel(times, case, way, x0, y0):
@@ -232,19 +233,21 @@ def panel(times, case, way, x0, y0):
             f'<polyline points="{path}" fill="none" stroke="{color}" stroke-width="2" '
             'stroke-linejoin="round" stroke-linecap="round"/>'
         )
-    # Each line's last value, moved apart where two would overlap.
-    ends = sorted((at(*line[-1])[1], line[-1][1]) for line in lines.values())
+    # Each line's last value and color, moved apart where two would overlap.
+    ends = sorted((at(*line[-1])[1], line[-1][1], SERIES[engine][1]) for engine, line in lines.items())
     last = -math.inf
-    for y, v in ends:
+    for y, v, color in ends:
         last = max(y, last + 14)
-        out.append(f'<text x="{x0 + PANEL_W + 6}" y="{last + 4:.1f}" fill="{INK}">{number(v)}</text>')
+        x = x0 + PANEL_W + 6
+        out.append(f'<line x1="{x}" x2="{x + 8}" y1="{last:.1f}" y2="{last:.1f}" stroke="{color}" stroke-width="2"/>')
+        out.append(f'<text x="{x + 12}" y="{last + 4:.1f}" fill="{INK}">{number(v)}</text>')
     return out
 
 
 def figure(args):
     """Draw the speed of the two cameras' transforms."""
     times = read_times(args.times)
-    width = LEFT + 2 * PANEL_W + GAP_X + 44
+    width = LEFT + 2 * PANEL_W + GAP_X + 56
     height = TOP + 2 * PANEL_H + GAP_Y + 48
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '

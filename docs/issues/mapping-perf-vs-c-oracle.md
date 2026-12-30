@@ -390,6 +390,6 @@ What is left, and what is known of it:
   A trial with unchecked indexing took about 1.1 times as long as C, so there is another cause.
 - ChebyMap's iterative inverse: not looked for.
 - PolyMap at degree 5: not explained. Neither library fuses operations there, and blocks of 1024 points in place of 256 did not help.
-- PolyMap's iterative inverse on the ordinary path takes 1.1 to 1.4 times as long as C, and the NaN path about as long as C: not looked for.
+- PolyMap on the ordinary path takes 1.1 to 1.2 times as long as C forward and 1.1 to 1.4 times for its iterative inverse, and the NaN path about as long as C: why the tests for bad values cost more than in C has not been looked for.
 
 `tools/perf/compare_engines.py time` includes the npm package, and should be run for a change to a kernel: a loop that is faster with vectors can be slower without them.
