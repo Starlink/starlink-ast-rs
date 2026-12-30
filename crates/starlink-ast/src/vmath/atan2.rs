@@ -96,6 +96,11 @@ fn quotient_residual<const FMA: bool>(y: f64, q: f64, x: f64) -> f64 {
     }
 }
 
+/// Whether the target has vectors of `f64`. WebAssembly has them only when it
+/// is built with `simd128`; without them it is faster to branch to the one
+/// numerator and denominator that are needed than to find them all.
+const VECTORS: bool = cfg!(any(not(target_family = "wasm"), target_feature = "simd128"));
+
 /// atan(a + da) for a >= 0 and a small `da`, as an unevaluated sum
 /// `(head, tail)`: fdlibm's reduction to one of five intervals, with the
 /// interval chosen by selects rather than branches, and the last addition
@@ -103,19 +108,32 @@ fn quotient_residual<const FMA: bool>(y: f64, q: f64, x: f64) -> f64 {
 #[inline(always)]
 fn atan_nonneg<const FMA: bool>(a: f64, da: f64) -> (f64, f64) {
     let (c0, c1, c2, c3) = (a < 0.4375, a < 0.6875, a < 1.1875, a < 2.4375);
-    // The numerator and the denominator are chosen separately, from values all
-    // found beforehand. Chosen together, as a pair, they compile to a division
-    // for each interval and a choice of quotient.
-    let (n1, n2, n3) = (2.0 * a - 1.0, a - 1.0, a - 1.5);
-    let (d1, d2, d3) = (2.0 + a, a + 1.0, ma::<FMA>(1.5, a, 1.0));
-    let num = if c3 { n3 } else { -1.0 };
-    let num = if c2 { n2 } else { num };
-    let num = if c1 { n1 } else { num };
-    let num = if c0 { a } else { num };
-    let den = if c3 { d3 } else { a };
-    let den = if c2 { d2 } else { den };
-    let den = if c1 { d1 } else { den };
-    let den = if c0 { 1.0 } else { den };
+    let (num, den) = if VECTORS {
+        // The numerator and the denominator are chosen separately, from values
+        // all found beforehand. Chosen together, as a pair, they compile to a
+        // division for each interval and a choice of quotient.
+        let (n1, n2, n3) = (2.0 * a - 1.0, a - 1.0, a - 1.5);
+        let (d1, d2, d3) = (2.0 + a, a + 1.0, ma::<FMA>(1.5, a, 1.0));
+        let num = if c3 { n3 } else { -1.0 };
+        let num = if c2 { n2 } else { num };
+        let num = if c1 { n1 } else { num };
+        let num = if c0 { a } else { num };
+        let den = if c3 { d3 } else { a };
+        let den = if c2 { d2 } else { den };
+        let den = if c1 { d1 } else { den };
+        let den = if c0 { 1.0 } else { den };
+        (num, den)
+    } else if c0 {
+        (a, 1.0)
+    } else if c1 {
+        (2.0 * a - 1.0, 2.0 + a)
+    } else if c2 {
+        (a - 1.0, a + 1.0)
+    } else if c3 {
+        (a - 1.5, ma::<FMA>(1.5, a, 1.0))
+    } else {
+        (-1.0, a)
+    };
     let x = num / den;
     // Selected, not indexed: an index computed per element is a gather,
     // which stops the loop vectorizing.
