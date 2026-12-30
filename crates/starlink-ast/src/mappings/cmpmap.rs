@@ -39,7 +39,7 @@
 use crate::mappings::helpers::{BadRule, Checked, Propagate};
 use std::fmt;
 
-use crate::coords::{PointSet, Points, PointsMut};
+use crate::coords::{Points, PointsMut, Scratch};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{MappingToNode, Node, Serializable, read_mapping_base, write_mapping_base};
 
@@ -740,8 +740,9 @@ impl CmpMap {
         let [(m1, d1), (m2, d2)] = self.series_stages(fwd);
         let npoint = pts.npoint();
         let nmid = if d1 { m1.nout() } else { m1.nin() };
-        let mut mid = PointSet::zeros(npoint.min(SERIES_BATCH), nmid);
-        let mut mid = mid.as_points_mut();
+        let nbatch = npoint.min(SERIES_BATCH);
+        let mut mid = Scratch::new(nbatch * nmid);
+        let mut mid = PointsMut::from_strided(&mut mid, nmid, nbatch, nbatch)?;
         if npoint <= SERIES_BATCH {
             R::transform(m1, pts, d1, mid.reborrow())?;
             return R::transform(m2, mid.as_points(), d2, out);

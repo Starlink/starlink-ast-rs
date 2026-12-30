@@ -5,7 +5,7 @@
 
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::coords::{Points, PointsMut};
-use starlink_ast::mappings::{Mapping, ShiftMap, UnitMap, ZoomMap};
+use starlink_ast::mappings::{Mapping, MathMap, ShiftMap, UnitMap, ZoomMap};
 
 /// The odd inputs: BAD, NaN, both infinities, and a number.
 const ODD: [f64; 5] = [BAD_VALUE, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 2.0];
@@ -449,8 +449,9 @@ fn unitnormmap_forward_kernel_matches_c_for_each_axis_count() {
 }
 
 /// Transform two points with `map` through both entry points into outputs
-/// one point and one axis larger than it needs, filled with 7.0, and check
-/// that the surplus keeps that value. Returns how many calls succeeded.
+/// one point and one axis larger than it needs, and check that the surplus
+/// keeps the value it was filled with: a number, and `BAD_VALUE`, which a
+/// conversion to NaN would change. Returns how many calls succeeded.
 fn surplus_kept(map: &dyn Mapping, forward: bool) -> usize {
     let (nin, nout) = if forward {
         (map.nin(), map.nout())
@@ -459,8 +460,13 @@ fn surplus_kept(map: &dyn Mapping, forward: bool) -> usize {
     };
     let inp: Vec<Vec<f64>> = (0..nin).map(|j| vec![0.5 + j as f64, 2.0]).collect();
     let mut ok = 0;
-    for nan in [false, true] {
-        let mut out = vec![vec![7.0; 3]; nout + 1];
+    for (fill, nan) in [
+        (7.0, false),
+        (7.0, true),
+        (BAD_VALUE, false),
+        (BAD_VALUE, true),
+    ] {
+        let mut out = vec![vec![fill; 3]; nout + 1];
         let pts = Points::new(inp.iter().map(|a| &a[..])).unwrap();
         let view = PointsMut::new(out.iter_mut().map(|a| &mut a[..])).unwrap();
         let r = if nan {
@@ -473,7 +479,7 @@ fn surplus_kept(map: &dyn Mapping, forward: bool) -> usize {
         }
         ok += 1;
         assert!(
-            out[..nout].iter().all(|a| a[2] == 7.0) && out[nout].iter().all(|&v| v == 7.0),
+            out[..nout].iter().all(|a| a[2] == fill) && out[nout].iter().all(|&v| v == fill),
             "nan={nan}: surplus output written: {out:?}"
         );
     }
@@ -487,12 +493,27 @@ fn transforms_that_fill_every_output_leave_surplus_axes_alone() {
 
     // A bad center makes every UnitNormMap output bad.
     let unm = UnitNormMap::new(vec![BAD_VALUE, 0.0]).unwrap();
-    assert_eq!(surplus_kept(&unm, true), 2);
+    assert_eq!(surplus_kept(&unm, true), 4);
 
     // A NullRegion's transform is all bad.
     let frame = BasicFrameBuilder::new(2).build().unwrap();
     let null = NullRegionBuilder::new(frame).build().unwrap();
-    assert_eq!(surplus_kept(&null, true), 2);
+    assert_eq!(surplus_kept(&null, true), 4);
+}
+
+#[test]
+fn a_mathmap_leaves_surplus_outputs_alone() {
+    // The forward transformation has an intermediate value, `r`, and more
+    // than one output.
+    let map = MathMap::new(
+        2,
+        2,
+        &["r = x + y", "p = r * x", "q = p - y"],
+        &["x = p", "y = q"],
+    )
+    .unwrap();
+    assert_eq!(surplus_kept(&map, true), 4);
+    assert_eq!(surplus_kept(&map, false), 4);
 }
 
 /// An infinite term of a WinMap is a number: a NaN result is bad and an

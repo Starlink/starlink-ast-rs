@@ -13,7 +13,7 @@ mod token;
 
 use std::cell::UnsafeCell;
 
-use crate::coords::{PointSet, Points, PointsMut};
+use crate::coords::{PointSet, Points, PointsMut, Scratch};
 use crate::error::{AstError, AstResult, ErrorCode};
 use crate::serial::{Node, Serializable, read_mapping_base, write_mapping_base};
 
@@ -630,71 +630,35 @@ impl MathMap {
             return Ok(());
         }
 
-        let nfun = exprs.len();
+        if npoint == 0 {
+            return Ok(());
+        }
 
-        let input_refs: Vec<&[f64]> = (0..ncoord_in).map(|c| &pts.axis(c)[..npoint]).collect();
-
-        // Allocate intermediate workspace
-        let n_intermediate = nfun.saturating_sub(ncoord_out);
-        let mut intermediates: Vec<Vec<f64>> =
-            (0..n_intermediate).map(|_| vec![0.0; npoint]).collect();
-
-        // Output workspace
-        let mut outputs: Vec<Vec<f64>> = (0..ncoord_out).map(|_| vec![0.0; npoint]).collect();
+        // The functions give the intermediate values first and then the
+        // outputs, and each may use the inputs and what those before it gave.
+        let n_intermediate = exprs.len().saturating_sub(ncoord_out);
+        let mut intermediates = Scratch::new(n_intermediate * npoint);
+        let mut results: Vec<&mut [f64]> = intermediates
+            .chunks_exact_mut(npoint)
+            .chain(out.axes_iter_mut().take(ncoord_out))
+            .collect();
 
         // Safety: MathMap is Send but not Sync. We have exclusive logical
         // access to the RNG during a transform call.
-        let rng_ptr = self.rng.get();
+        let rng = unsafe { &mut *self.rng.get() };
 
-        // Evaluate each function.
-        // We use raw pointers to work around borrow checker limitations:
-        // we need immutable refs to previously computed slots while writing
-        // to the current slot. This is safe because we only write to slot
-        // `ifun` and read from slots `0..ifun`.
-        for ifun in 0..nfun {
-            let mut data_ptrs: Vec<&[f64]> = input_refs.clone();
-
-            // Add previously computed intermediates (read-only)
-            for slot in intermediates.iter().take(n_intermediate.min(ifun)) {
-                // Safety: we only read from slots < ifun which are complete
-                unsafe {
-                    let ptr = slot.as_ptr();
-                    data_ptrs.push(std::slice::from_raw_parts(ptr, npoint));
-                }
-            }
-
-            // Add previously computed outputs (read-only)
-            let prev_outputs = ifun.saturating_sub(n_intermediate);
-            for slot in outputs.iter().take(prev_outputs) {
-                unsafe {
-                    let ptr = slot.as_ptr();
-                    data_ptrs.push(std::slice::from_raw_parts(ptr, npoint));
-                }
-            }
-
-            // Determine where this function's output goes
-            let output_slice: &mut [f64] = if ifun < n_intermediate {
-                &mut intermediates[ifun]
-            } else {
-                &mut outputs[ifun - n_intermediate]
-            };
-
-            // Safety: we have exclusive access to the RNG through the mapping
-            unsafe {
-                evaluator::evaluate(
-                    &exprs[ifun],
-                    &data_ptrs,
-                    npoint,
-                    output_slice,
-                    &mut *rng_ptr,
-                );
-            }
+        for (ifun, expr) in exprs.iter().enumerate() {
+            let (done, rest) = results.split_at_mut(ifun);
+            let data: Vec<&[f64]> = (0..ncoord_in)
+                .map(|c| pts.axis(c))
+                .chain(done.iter().map(|r| &**r))
+                .collect();
+            evaluator::evaluate(expr, &data, npoint, rest[0], rng);
         }
 
-        // Copy outputs to the PointSet
-        for (coord, values) in outputs.iter().enumerate().take(ncoord_out) {
-            for (val, &v) in out.axis_mut(coord).iter_mut().zip(values).take(npoint) {
-                *val = R::stored(v);
+        for axis in out.axes_iter_mut().take(ncoord_out) {
+            for v in &mut axis[..npoint] {
+                *v = R::stored(*v);
             }
         }
 
