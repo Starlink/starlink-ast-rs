@@ -244,33 +244,7 @@ impl PointSet {
     /// A writable view of every axis.
     #[inline]
     pub fn as_points_mut(&mut self) -> PointsMut<'_> {
-        let n = self.npoint;
-        let ncoord = self.ncoord;
-        let mut chunks = self.data.chunks_exact_mut(n.max(1));
-        let axes = if ncoord <= INLINE_AXES {
-            let mut buf: [&mut [f64]; INLINE_AXES] = Default::default();
-            for slot in buf.iter_mut().take(ncoord) {
-                *slot = if n == 0 {
-                    &mut []
-                } else {
-                    chunks.next().expect("one chunk per axis")
-                };
-            }
-            AxisList::Inline(buf, ncoord)
-        } else {
-            AxisList::Heap(
-                (0..ncoord)
-                    .map(|_| {
-                        if n == 0 {
-                            &mut [][..]
-                        } else {
-                            chunks.next().expect("one chunk per axis")
-                        }
-                    })
-                    .collect(),
-            )
-        };
-        PointsMut::from_parts(axes, n)
+        PointsMut::from_contiguous(&mut self.data, self.ncoord, self.npoint)
     }
 }
 

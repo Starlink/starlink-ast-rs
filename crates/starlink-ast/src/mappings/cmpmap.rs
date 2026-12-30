@@ -742,7 +742,7 @@ impl CmpMap {
         let nmid = if d1 { m1.nout() } else { m1.nin() };
         let nbatch = npoint.min(SERIES_BATCH);
         let mut mid = Scratch::new(nbatch * nmid);
-        let mut mid = PointsMut::from_strided(&mut mid, nmid, nbatch, nbatch)?;
+        let mut mid = PointsMut::from_contiguous(&mut mid, nmid, nbatch);
         if npoint <= SERIES_BATCH {
             R::transform(m1, pts, d1, mid.reborrow())?;
             return R::transform(m2, mid.as_points(), d2, out);
