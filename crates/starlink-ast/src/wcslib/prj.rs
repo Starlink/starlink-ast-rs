@@ -2435,12 +2435,13 @@ mod tests {
     /// and the `PV2_m` in `pv2`, of the latitude axis.
     fn tpn_prj(pv1: &[(usize, f64)], pv2: &[(usize, f64)], tpn_tan: bool) -> Prj {
         let axis = |pv: &[(usize, f64)]| {
-            let mut out = vec![None; 22];
-            for &(m, v) in pv {
-                out[m] = Some(v);
-            }
+            let len = pv.iter().map(|&(m, _)| m + 1).max().unwrap_or(0);
+            let mut out = vec![None; len.max(22)];
             for m in [17, 19, 21] {
                 out[m] = Some(0.0);
+            }
+            for &(m, v) in pv {
+                out[m] = Some(v);
             }
             out
         };
@@ -2451,9 +2452,10 @@ mod tests {
     /// projection: [`dss_prj`]'s, and those of `ast_tester/testwcsmap.c`, a
     /// chip far from the reference point, whose iteration starts from the
     /// uncorrected position, one with large cross terms, whose iteration
-    /// must not, and one with the scale of a photographic plate.
+    /// must not, and one with the scale of a photographic plate; and
+    /// [`high_order_prj`]'s.
     #[allow(clippy::excessive_precision)] // the values, as written there
-    fn tpn_prjs() -> [(&'static str, Prj); 4] {
+    fn tpn_prjs() -> [(&'static str, Prj); 5] {
         let chip1 = [
             (0, -0.295878504077707),
             (1, 0.866011183676709),
@@ -2488,7 +2490,120 @@ mod tests {
                 "plate",
                 tpn_prj(&plate(0.05, 1e-5), &plate(-0.02, -2e-5), true),
             ),
+            ("high", high_order_prj(true)),
         ]
+    }
+
+    /// A TPN projection with every term from fourth to seventh order on both
+    /// axes, each a few thousandths of a degree at a degree from the reference
+    /// point. With this scale the iteration starts from the uncorrected
+    /// position close to the reference point, and from the linear solution
+    /// where the high terms are large.
+    fn high_order_prj(tpn_tan: bool) -> Prj {
+        let axis = |phase: usize| {
+            let mut pv = vec![(1, 1.2)];
+            pv.extend((12..40).map(|m| {
+                let sign = if (m + phase).is_multiple_of(3) {
+                    -1.0
+                } else {
+                    1.0
+                };
+                (m, sign * (1.0 + ((m + phase) % 5) as f64) * 1.0e-3)
+            }));
+            pv
+        };
+        tpn_prj(&axis(0), &axis(1), tpn_tan)
+    }
+
+    /// A term of the longitude axis' polynomial: its value and its
+    /// derivatives with respect to x and y. On the latitude axis x and y
+    /// change places.
+    type TpnTerm = Box<dyn Fn(f64, f64) -> [f64; 3]>;
+
+    /// The terms that `PV1_0` to `PV1_39` multiply: the products of each
+    /// degree from x^d to y^d, and after them r^d where d is odd.
+    fn tpn_terms() -> Vec<TpnTerm> {
+        use crate::math::{hypot, powi};
+        // n v^(n - 1), which is zero for a constant.
+        let slope = |v: f64, n: i32| {
+            if n == 0 {
+                0.0
+            } else {
+                f64::from(n) * powi(v, n - 1)
+            }
+        };
+        let mut out: Vec<TpnTerm> = Vec::new();
+        for d in 0..=7 {
+            for j in 0..=d {
+                let i = d - j;
+                out.push(Box::new(move |x, y| {
+                    [
+                        powi(x, i) * powi(y, j),
+                        slope(x, i) * powi(y, j),
+                        powi(x, i) * slope(y, j),
+                    ]
+                }));
+            }
+            if d % 2 == 1 {
+                out.push(Box::new(move |x, y| {
+                    let r = hypot(x, y);
+                    let dr = slope(r, d) / r;
+                    [powi(r, d), dr * x, dr * y]
+                }));
+            }
+        }
+        out
+    }
+
+    /// Each parameter multiplies the term it stands for, in the polynomials
+    /// and in the derivatives that the Newton iteration uses, and the
+    /// iteration finds the point again.
+    #[test]
+    fn tpn_parameters_multiply_their_terms() {
+        // Small enough that no term's slope cancels the coordinate's own.
+        const C: f64 = 0.01;
+        let terms = tpn_terms();
+        assert_eq!(terms.len(), 40);
+        let close = |got: f64, want: f64, tol: f64, what: &str| {
+            assert!(
+                (got - want).abs() <= tol,
+                "{what}: {got:e}, expected {want:e}"
+            );
+        };
+        for (m, term) in terms.iter().enumerate() {
+            for lat in [false, true] {
+                // The other axis has its default, a coordinate unchanged.
+                let unit = f64::from(u8::from(m != 1));
+                let pv = [(1, unit), (m, if m == 1 { 1.0 + C } else { C })];
+                let none = [(1, 1.0)];
+                let p = if lat {
+                    tpn_prj(&none, &pv, false)
+                } else {
+                    tpn_prj(&pv, &none, false)
+                };
+                for (x, y) in [(0.9, 0.7), (-0.8, 0.6), (0.5, -1.1), (-0.7, -0.9)] {
+                    let what = format!("PV{}_{m} at ({x}, {y})", if lat { 2 } else { 1 });
+                    let (u, v) = if lat { (y, x) } else { (x, y) };
+                    let [f, fu, fv] = term(u, v);
+                    let (status, xi, eta) = p.rev_raw(x, y);
+                    assert_eq!(status, Status::Ok, "{what}");
+                    let (with, without) = if lat { (eta, xi) } else { (xi, eta) };
+                    close(with, u + C * f, 1.0e-14, &what);
+                    assert_eq!(without, v, "{what}");
+
+                    let solved = tpn_solve(&p, xi, eta, NEWTON_MAX_ITERATIONS);
+                    assert_eq!(solved.status, Status::Ok, "{what}");
+                    close(solved.x, x, 1.0e-9, &what);
+                    close(solved.y, y, 1.0e-9, &what);
+                    // The derivatives are those a step before the last, which
+                    // was within the iteration's tolerance of the point.
+                    let [fx, fy, gx, gy] = solved.jacobian.expect("a polynomial iterates");
+                    let (du, dv) = if lat { (gy, gx) } else { (fx, fy) };
+                    close(du, 1.0 + C * fu, 3.0e-5, &format!("{what}, along"));
+                    close(dv, C * fv, 3.0e-5, &format!("{what}, across"));
+                }
+            }
+        }
     }
 
     /// Native (phi, theta) for TPN forward: random angles within ±720
@@ -2625,7 +2740,7 @@ mod tests {
             // chip's does not reach the axes.
             let scale = match name {
                 "chip" => continue,
-                "cross" => 0.5,
+                "cross" | "high" => 0.5,
                 _ => 170.0,
             } / 720.0;
             let c: Vec<f64> = degrees(20_000)
