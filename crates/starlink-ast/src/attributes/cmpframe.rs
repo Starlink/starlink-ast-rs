@@ -98,7 +98,7 @@ impl FrameClass for SpecFluxFrame {
 
 /// The 0-based axis of a name with an axis index, checked as C's
 /// `astPrimaryFrame` checks it.
-fn primary_axis<F: FrameClass>(frame: &F, axis: i32) -> AstResult<usize> {
+fn primary_axis(frame: &dyn FrameClass, axis: i32) -> AstResult<usize> {
     let naxes = frame.naxes();
     match usize::try_from(axis) {
         Ok(a) if a >= 1 && a <= naxes => Ok(a - 1),
@@ -113,7 +113,7 @@ fn primary_axis<F: FrameClass>(frame: &F, axis: i32) -> AstResult<usize> {
 
 /// The error for a name nothing in the CmpFrame recognised, for a get, test
 /// or clear.
-fn no_attribute<F: FrameClass>(frame: &F, method: &str, name: &str) -> AstError {
+fn no_attribute(frame: &dyn FrameClass, method: &str, name: &str) -> AstError {
     AstError::new(
         ErrorCode::Badat,
         format!(
@@ -131,7 +131,7 @@ fn indexed_name(name: &str) -> Option<(&str, i32)> {
 }
 
 /// CmpFrame's `SetAttrib`.
-pub(crate) fn cmpframe_set<F: FrameClass>(frame: &mut F, setting: &str) -> AstResult<()> {
+pub(crate) fn cmpframe_set(frame: &mut dyn FrameClass, setting: &str) -> AstResult<()> {
     if frame_set(frame, setting).is_ok() {
         return Ok(());
     }
@@ -168,7 +168,7 @@ pub(crate) fn cmpframe_set<F: FrameClass>(frame: &mut F, setting: &str) -> AstRe
 }
 
 /// CmpFrame's `GetAttrib`.
-pub(crate) fn cmpframe_get<F: FrameClass>(frame: &F, name: &str) -> AstResult<String> {
+pub(crate) fn cmpframe_get(frame: &dyn FrameClass, name: &str) -> AstResult<String> {
     if let Some((attr, axis)) = indexed_name(name) {
         let (primary, paxis) = frame.primary_frame(primary_axis(frame, axis)?);
         let index = primary_axis_index(primary, paxis);
@@ -186,7 +186,7 @@ pub(crate) fn cmpframe_get<F: FrameClass>(frame: &F, name: &str) -> AstResult<St
 }
 
 /// CmpFrame's `TestAttrib`.
-pub(crate) fn cmpframe_test<F: FrameClass>(frame: &F, name: &str) -> AstResult<bool> {
+pub(crate) fn cmpframe_test(frame: &dyn FrameClass, name: &str) -> AstResult<bool> {
     if let Ok(value) = frame_test(frame, name) {
         return Ok(value);
     }
@@ -204,7 +204,7 @@ pub(crate) fn cmpframe_test<F: FrameClass>(frame: &F, name: &str) -> AstResult<b
 }
 
 /// CmpFrame's `ClearAttrib`.
-pub(crate) fn cmpframe_clear<F: FrameClass>(frame: &mut F, name: &str) -> AstResult<()> {
+pub(crate) fn cmpframe_clear(frame: &mut dyn FrameClass, name: &str) -> AstResult<()> {
     if frame_clear(frame, name).is_ok() {
         return Ok(());
     }

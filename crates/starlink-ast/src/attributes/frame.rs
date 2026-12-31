@@ -34,6 +34,10 @@ use crate::serial::native_write::DBL_DIG;
 
 /// What a Frame class supplies for its System and AlignSystem attributes,
 /// whose values are the class's own.
+///
+/// The attribute functions take it as a trait object, so that one copy of
+/// them serves every class: a copy for each would add much to the size of
+/// the WebAssembly module.
 // C: the virtual astSystemCode and astSystemString, and astSetSystem,
 // astGetSystem and the rest, which each class over-rides.
 pub(crate) trait FrameClass: Frame {
@@ -150,7 +154,7 @@ fn is_unit_read_only(text: &str) -> bool {
 }
 
 /// The Frame's own names for a setting: `None` if it is none of them.
-fn frame_set_own<F: FrameClass + ?Sized>(frame: &mut F, setting: &str) -> Option<AstResult<()>> {
+fn frame_set_own(frame: &mut dyn FrameClass, setting: &str) -> Option<AstResult<()>> {
     let class = frame.attr_class();
     Some(if let Some(v) = int_value(setting, "digits") {
         frame.set_digits(v)
@@ -254,7 +258,7 @@ fn frame_set_own<F: FrameClass + ?Sized>(frame: &mut F, setting: &str) -> Option
 }
 
 /// Frame's `SetAttrib`.
-pub(crate) fn frame_set<F: FrameClass + ?Sized>(frame: &mut F, setting: &str) -> AstResult<()> {
+pub(crate) fn frame_set(frame: &mut dyn FrameClass, setting: &str) -> AstResult<()> {
     let equals = setting.find('=');
     let has_axis = matches!((setting.find('('), equals), (Some(op), Some(eq)) if op < eq);
     if let Some(result) = frame_set_own(frame, setting) {
@@ -279,7 +283,7 @@ pub(crate) fn frame_set<F: FrameClass + ?Sized>(frame: &mut F, setting: &str) ->
 /// that Frame's axis index and then without an index; and if nothing takes
 /// it, the Axis object's error is the one reported.
 /// `None` if the setting is not of that form.
-fn axis_path_set<F: FrameClass + ?Sized>(frame: &mut F, setting: &str) -> Option<AstResult<()>> {
+fn axis_path_set(frame: &mut dyn FrameClass, setting: &str) -> Option<AstResult<()>> {
     let scan = scan_whole(setting, "%*[^()=]%n(%d)%n=%*[^\n]%n", 1)?;
     let (name, axis, value) = (
         &setting[..scan.count(0)],
@@ -312,7 +316,7 @@ fn axis_path_set<F: FrameClass + ?Sized>(frame: &mut F, setting: &str) -> Option
 }
 
 /// The Frame's own names for a get: `None` if it is none of them.
-fn frame_get_own<F: FrameClass + ?Sized>(frame: &F, name: &str) -> Option<AstResult<String>> {
+fn frame_get_own(frame: &dyn FrameClass, name: &str) -> Option<AstResult<String>> {
     let flag = |v: bool| Ok(fmt_int(i32::from(v)));
     let count = |v: usize| Ok(fmt_int(i32::try_from(v).unwrap_or(i32::MAX)));
     Some(if name == "digits" {
@@ -390,7 +394,7 @@ fn frame_get_own<F: FrameClass + ?Sized>(frame: &F, name: &str) -> Option<AstRes
 }
 
 /// Frame's `GetAttrib`.
-pub(crate) fn frame_get<F: FrameClass + ?Sized>(frame: &F, name: &str) -> AstResult<String> {
+pub(crate) fn frame_get(frame: &dyn FrameClass, name: &str) -> AstResult<String> {
     if let Some(result) = frame_get_own(frame, name) {
         return result;
     }
@@ -414,7 +418,7 @@ fn axis_form(name: &str) -> Option<(&str, i32)> {
 }
 
 /// The generic axis path of `GetAttrib`; see [`axis_path_set`].
-fn axis_path_get<F: FrameClass + ?Sized>(frame: &F, name: &str) -> Option<AstResult<String>> {
+fn axis_path_get(frame: &dyn FrameClass, name: &str) -> Option<AstResult<String>> {
     let (attr, axis) = axis_form(name)?;
     Some((|| {
         let axis = validate_axis(frame, axis, "astGet")?;
@@ -438,7 +442,7 @@ fn axis_path_get<F: FrameClass + ?Sized>(frame: &F, name: &str) -> Option<AstRes
 }
 
 /// The Frame's own names for a test: `None` if it is none of them.
-fn frame_test_own<F: FrameClass + ?Sized>(frame: &F, name: &str) -> Option<AstResult<bool>> {
+fn frame_test_own(frame: &dyn FrameClass, name: &str) -> Option<AstResult<bool>> {
     Some(if name == "digits" {
         Ok(frame.test_digits())
     } else if let Some(axis) = axis_name(name, "digits") {
@@ -496,7 +500,7 @@ fn frame_test_own<F: FrameClass + ?Sized>(frame: &F, name: &str) -> Option<AstRe
 }
 
 /// Frame's `TestAttrib`.
-pub(crate) fn frame_test<F: FrameClass + ?Sized>(frame: &F, name: &str) -> AstResult<bool> {
+pub(crate) fn frame_test(frame: &dyn FrameClass, name: &str) -> AstResult<bool> {
     if let Some(result) = frame_test_own(frame, name) {
         return result;
     }
@@ -513,7 +517,7 @@ pub(crate) fn frame_test<F: FrameClass + ?Sized>(frame: &F, name: &str) -> AstRe
 }
 
 /// The generic axis path of `TestAttrib`; see [`axis_path_set`].
-fn axis_path_test<F: FrameClass + ?Sized>(frame: &F, name: &str) -> Option<AstResult<bool>> {
+fn axis_path_test(frame: &dyn FrameClass, name: &str) -> Option<AstResult<bool>> {
     let (attr, axis) = axis_form(name)?;
     Some((|| {
         let axis = validate_axis(frame, axis, "astTest")?;
@@ -537,7 +541,7 @@ fn axis_path_test<F: FrameClass + ?Sized>(frame: &F, name: &str) -> Option<AstRe
 }
 
 /// The Frame's own names for a clear: `None` if it is none of them.
-fn frame_clear_own<F: FrameClass + ?Sized>(frame: &mut F, name: &str) -> Option<AstResult<()>> {
+fn frame_clear_own(frame: &mut dyn FrameClass, name: &str) -> Option<AstResult<()>> {
     Some(if name == "digits" {
         frame.clear_digits()
     } else if let Some(axis) = axis_name(name, "digits") {
@@ -596,7 +600,7 @@ fn frame_clear_own<F: FrameClass + ?Sized>(frame: &mut F, name: &str) -> Option<
 }
 
 /// Frame's `ClearAttrib`.
-pub(crate) fn frame_clear<F: FrameClass + ?Sized>(frame: &mut F, name: &str) -> AstResult<()> {
+pub(crate) fn frame_clear(frame: &mut dyn FrameClass, name: &str) -> AstResult<()> {
     if let Some(result) = frame_clear_own(frame, name) {
         return result;
     }
@@ -613,7 +617,7 @@ pub(crate) fn frame_clear<F: FrameClass + ?Sized>(frame: &mut F, name: &str) -> 
 }
 
 /// The generic axis path of `ClearAttrib`; see [`axis_path_set`].
-fn axis_path_clear<F: FrameClass + ?Sized>(frame: &mut F, name: &str) -> Option<AstResult<()>> {
+fn axis_path_clear(frame: &mut dyn FrameClass, name: &str) -> Option<AstResult<()>> {
     let (attr, axis) = axis_form(name)?;
     Some((|| {
         let axis = validate_axis(frame, axis, "astClear")?;
