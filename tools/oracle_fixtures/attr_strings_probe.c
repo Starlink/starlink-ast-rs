@@ -553,6 +553,152 @@ static const struct acase cases[] = {
            "StdOfRest=LSRK,Title=dsb" ),
    } },
 
+/* A clear of a Unit on an axis that does not exist, before any Unit is set:
+   see "flux_axis". */
+   { "spec_clear_axis", "spec", { CLEAR( "Unit(3)" ), SEE( "Unit" ) } },
+   { "dsb_clear_axis", "dsb", { CLEAR( "Unit(3)" ), SEE( "Unit" ) } },
+
+/* FluxFrame's own attribute, SpecVal, and the System and Unit, each of which
+   can change the other. */
+   { "flux_system", "flux", {
+      SEE( "System" ), SEE( "Unit" ), GET( "Label" ), GET( "Symbol" ),
+      SET( "System=FLXDNW" ), SEE( "System" ), SEE( "Unit" ), GET( "Label" ),
+      GET( "Symbol" ), GET( "Title" ), SET( "System=sfcbr" ), GET( "System" ),
+      GET( "Unit" ), SET( "System=SFCBRW " ), GET( "System" ), GET( "Unit" ),
+      GET( "Title" ), SET( "System=SRCBR" ), GET( "System" ),
+      SET( "System=nonsense" ), GET( "System" ), SET( "System=FREQ" ),
+      SET( "System=FLXDN" ), SET( "Unit=Jy" ), SEE( "Unit" ),
+      SET( "System=FLXDNW" ), GET( "Unit" ),
+      SET( "Unit=erg/s/cm**2/Angstrom" ), GET( "Unit" ), GET( "Label" ),
+      SET( "System=FLXDN" ), GET( "Unit" ), SET( "System=FLXDNW" ),
+      GET( "Unit" ), CLEAR( "System" ), SEE( "System" ), GET( "Unit" ),
+      CLEAR( "Unit" ), SEE( "Unit" ), SEE( "System" ),
+      SET( "Unit=W/m**2/Hz/arcmin**2" ), SEE( "System" ),
+      SET( "Unit=log(Jy)" ), GET( "Unit" ), GET( "Label" ), GET( "Symbol" ),
+      SEE( "System" ), CLEAR( "Unit" ), SEE( "AlignSystem" ),
+      CYCLE( "AlignSystem", "AlignSystem=FLXDNW" ), SET( "AlignSystem=bad" ),
+      SET( "AlignSystem=sfcbrw" ), GET( "AlignSystem" ),
+      SET( "System=FLXDNW,Unit=erg/s/cm**2/Angstrom" ), GET( "System" ),
+      GET( "Unit" ), SET( "Unit=Jy,System=FLXDNW" ), GET( "Unit" ),
+   } },
+/* A Unit that no flux system can use, with the System unset and set. The
+   FluxFrame can then be neither written nor cleared of the Unit, so each
+   case ends by setting one that it can use. */
+   { "flux_badunit", "flux", {
+      SET( "Unit=furlongs" ), SEE( "Unit" ), SEE( "System" ), GET( "Label" ),
+      GET( "Title" ), GET( "Symbol" ), SET( "System=FLXDN" ), SEE( "System" ),
+      CLEAR( "System" ), CLEAR( "Unit" ), SEE( "Unit" ), SEE( "System" ),
+      SET( "Unit=Jy" ), SEE( "Unit" ), SEE( "System" ), GET( "Title" ),
+   } },
+   { "flux_badunit_set", "flux", {
+      SET( "System=FLXDNW" ), SET( "Unit=furlongs" ), SEE( "Unit" ),
+      SEE( "System" ), GET( "Title" ), SET( "System=SFCBR" ),
+      SET( "Unit=W/m**2/nm" ), SEE( "Unit" ), SEE( "System" ),
+   } },
+   { "flux_specval", "flux_freq", {
+      SEE( "SpecVal" ), GET( "Title" ), SET( "SpecVal=4.5e14" ),
+      SEE( "SpecVal" ), GET( "Title" ), SET( " spec val = 1.25E15 " ),
+      GET( "SpecVal" ), SET( "SpecVal=x" ), SET( "SpecVal=5000 Angstrom" ),
+      SET( "SpecVal=" ), GET( "SpecVal" ), SET( "SpecVal(1)=7" ),
+      GET( "SpecVal" ), GET( "SpecVal(1)" ), TEST( "SpecVal(1)" ),
+      CLEAR( "SpecVal(1)" ), SEE( "SpecVal" ), SET( "SpecVal=0" ),
+      SEE( "SpecVal" ), CLEAR( "SpecVal" ), SEE( "SpecVal" ),
+      SET( "SpecVal=0.1234567890123456789" ), GET( "SpecVal" ),
+      SET( "System=FLXDNW" ), GET( "SpecVal" ), GET( "Title" ),
+      GET( "Digits" ), SET( "SpecVal=-1.7976931348623157e308" ),
+      SEE( "SpecVal" ),
+   } },
+   { "flux_specval_bad", "flux", {
+      SEE( "SpecVal" ), GET( "Title" ), SET( "SpecVal=5000" ),
+      SEE( "SpecVal" ), GET( "Title" ), SET( "System=FLXDNW" ),
+      GET( "Title" ), CLEAR( "SpecVal" ), SEE( "SpecVal" ), GET( "Title" ),
+   } },
+
+/* The axis attributes of a FluxFrame without an index, and what it
+   inherits. A clear of a Unit that fails comes before any Unit is set: once
+   one has been, C's ClearUnit goes on after the error, to an array element
+   before the first (c-library-quirks.md), and the probe would crash. */
+   { "flux_axis", "flux", {
+      CLEAR( "Unit(3)" ), SET( "Unit=mJy" ), SEE( "Unit" ), GET( "Unit(1)" ), SET( "Label=Flux" ),
+      SEE( "Label" ), SET( "Symbol=f" ), SEE( "Symbol" ),
+      SET( "Format=%.3f" ), SEE( "Format" ), SET( "Direction=0" ),
+      SEE( "Direction" ), SET( "Top=500" ), SEE( "Top" ), SET( "Bottom=1" ),
+      SEE( "Bottom" ), CLEAR( "Unit" ), SEE( "Unit" ), CLEAR( "Label" ),
+      SEE( "Label" ), CLEAR( "Symbol" ), SEE( "Symbol" ), CLEAR( "Format" ),
+      SEE( "Format" ), CLEAR( "Direction" ), CLEAR( "Top" ), CLEAR( "Bottom" ),
+      SEE( "Top" ), SET( "Unit(1)=MJy" ), GET( "Unit" ), SET( "Unit(2)=x" ),
+      GET( "Unit(2)" ), TEST( "Unit(0)" ),
+      SET( "Label(1)=L1" ), GET( "Label(1)" ), SEE( "Digits" ),
+      SET( "Digits=5" ), GET( "Digits(1)" ), GET( "Class" ),
+      GET( "Class(1)" ), SET( "Ident(1)=ax" ), GET( "Ident(1)" ),
+      CYCLE( "Ident", "Ident=whole" ), GET( "Naxes" ), SEE( "Title" ),
+      CYCLE( "Title", "Title=My flux" ), SEE( "Domain" ),
+      CYCLE( "Domain", "Domain=sig nal" ), SET( "Epoch=2001" ), SEE( "Epoch" ),
+      SET( "ObsLat=N19" ), GET( "ObsLat" ), SET( "Fred=1" ), GET( "Fred" ),
+      TEST( "Fred" ), CLEAR( "Fred" ), GET( "NormUnit" ),
+      GET( "InternalUnit" ), SET( "System(1)=FLXDNW" ), GET( "System" ),
+      GET( "Nin" ), GET( "MaxAxes" ), SET( "RestFreq=1" ), GET( "StdOfRest" ),
+      SET( "Naxes=2" ), CLEAR( "Naxes" ), GET( " " ),
+   } },
+   { "flux_dump", "flux_freq", {
+      SET( "System=SFCBRW,AlignSystem=FLXDN,SpecVal=4e14,"
+           "Unit=erg/s/cm**2/Angstrom/arcsec**2,Label=SB,Epoch=2005,"
+           "ObsLat=N20,Ident=ff,Title=A flux,Digits=9,Format=%.2g,"
+           "Domain=SIGNAL" ),
+   } },
+
+/* SpecFluxFrame, which has no attributes of its own: what a CmpFrame does
+   with a SpecFrame and a FluxFrame. */
+   { "specflux_own", "specflux", {
+      GET( "Class" ), GET( "Naxes" ), SEE( "Title" ), SEE( "Domain" ),
+      SEE( "System" ), GET( "System(1)" ), GET( "System(2)" ),
+      SET( "System(1)=wave" ), GET( "System(1)" ), SET( "System(2)=FLXDNW" ),
+      GET( "System(2)" ), SET( "System=FLXDN" ), GET( "System(2)" ),
+      GET( "System(1)" ), SET( "System=ENER" ), GET( "System(1)" ),
+      SET( "System=nonsense" ), SET( "System=Compound" ), SEE( "System" ),
+      CLEAR( "System" ), SEE( "System" ), SEE( "AlignSystem" ),
+      CYCLE( "AlignSystem", "AlignSystem=Compound" ),
+      SEE( "Unit(1)" ), SEE( "Unit(2)" ), SET( "Unit(2)=Jy" ),
+      SEE( "Unit(2)" ), SET( "Unit(1)=eV" ), GET( "Unit(1)" ),
+      CLEAR( "Unit(2)" ), SEE( "Unit(2)" ), GET( "Label(1)" ),
+      GET( "Label(2)" ), CYCLE( "Label(2)", "Label(2)=Flux" ),
+      GET( "Symbol(2)" ), SEE( "SpecVal" ), SET( "SpecVal=1.5" ),
+      SEE( "SpecVal" ), SET( "SpecVal(1)=2" ), SET( "SpecVal(2)=3" ),
+      GET( "SpecVal(2)" ), GET( "SpecVal(1)" ), CLEAR( "SpecVal" ),
+      SEE( "SpecVal" ), SET( "RestFreq=230.5" ), GET( "RestFreq" ),
+      GET( "RestFreq(1)" ), GET( "RestFreq(2)" ), SET( "StdOfRest=LSRK" ),
+      SEE( "StdOfRest" ), CYCLE( "Title", "Title=spectrum" ),
+      CYCLE( "Domain", "Domain=SP" ), CYCLE( "Ident", "Ident=sf" ),
+      CYCLE( "ID", "ID=1" ), SET( "Epoch=2001" ), SEE( "Epoch" ),
+      SET( "Digits=5" ), GET( "Digits(2)" ), SET( "Digits(2)=8" ),
+      GET( "Digits(2)" ), GET( "Class(2)" ), GET( "Label(3)" ),
+      SET( "Label(3)=x" ), SET( "Fred=1" ), GET( "Fred" ), TEST( "Fred" ),
+      CLEAR( "Fred" ), SET( "Fred(2)=1" ), GET( "Fred(2)" ),
+      GET( "Fred(9)" ), GET( "Nin" ), SET( "Label=both" ),
+      GET( "Label(1)" ), GET( "Label(2)" ), CLEAR( "Label" ), GET( "Label" ),
+      SEE( "UseDefs" ), SET( "Top(2)=9" ), SEE( "Top(2)" ), GET( "Top(1)" ),
+   } },
+/* With its axes in the other order. */
+   { "specflux_perm", "specflux_perm", {
+      GET( "Title" ), GET( "Domain" ), GET( "Label(1)" ), GET( "Label(2)" ),
+      GET( "Symbol(1)" ), GET( "Unit(1)" ), GET( "Unit(2)" ),
+      GET( "System(1)" ), GET( "System(2)" ), SET( "Unit(1)=Jy" ),
+      GET( "Unit(1)" ), GET( "Unit(2)" ), SET( "System(2)=WAVE" ),
+      GET( "System(2)" ), GET( "Unit(2)" ), SET( "SpecVal(1)=3" ),
+      GET( "SpecVal" ), SET( "Label(1)=F" ), SEE( "Label(1)" ),
+      TEST( "Label(2)" ), CLEAR( "Label(1)" ), SEE( "Label(1)" ),
+      SET( "Format(2)=%.2f" ), GET( "Format(2)" ), GET( "Format(1)" ),
+      SET( "Digits(1)=4" ), SEE( "Digits(1)" ), SEE( "Digits(2)" ),
+      SET( "Direction(2)=0" ), GET( "Direction(1)" ), GET( "Direction(2)" ),
+      SET( "Top(1)=5" ), GET( "Top(1)" ), TEST( "Top(2)" ),
+      GET( "StdOfRest(2)" ), GET( "StdOfRest(1)" ),
+   } },
+   { "specflux_dump", "specflux", {
+      SET( "System(1)=WAVE,System(2)=FLXDNW,Unit(2)=erg/s/cm**2/Angstrom,"
+           "System=Compound,AlignSystem=Compound,Title=sf,Domain=SF,"
+           "Digits=6,Digits(2)=9,Epoch=2005,StdOfRest=LSRK,Ident=id" ),
+   } },
+
 /* TimeFrame's own attributes. */
    { "time_own", "time", {
       SEE( "TimeScale" ), SET( "TimeScale=TAI" ), SEE( "TimeScale" ),
@@ -684,6 +830,20 @@ static const struct acase cases[] = {
       SET( "Fred=1" ), GET( "Fred" ), TEST( "Fred" ), CLEAR( "Fred" ),
       SET( "Label(2)=two words" ), GET( "Label(2)" ),
    } },
+/* A FluxFrame in a CmpFrame, whose attributes are reached through it. */
+   { "cmp_sky_flux", "cmp_sky_flux", {
+      GET( "Class" ), GET( "Title" ), GET( "Domain" ), GET( "Unit(3)" ),
+      SET( "Unit(3)=Jy" ), SEE( "Unit(3)" ), GET( "System(3)" ),
+      SET( "System(3)=FLXDNW" ), GET( "System(3)" ), GET( "Unit(3)" ),
+      GET( "Label(3)" ), SEE( "SpecVal" ), SET( "SpecVal=600" ),
+      SEE( "SpecVal" ), GET( "SpecVal(3)" ), GET( "SpecVal(1)" ),
+      SET( "System=Galactic" ), GET( "System(1)" ), GET( "System(3)" ),
+      SET( "System=FLXDN" ), GET( "System(1)" ), GET( "System(3)" ),
+      CLEAR( "SpecVal" ), SEE( "SpecVal" ), CLEAR( "System(3)" ),
+      TEST( "System(3)" ), SET( "Unit(3)=furlongs" ), GET( "Unit(3)" ),
+      GET( "Label(3)" ), SET( "Unit(3)=mJy" ), GET( "Label(3)" ),
+      GET( "Fred(3)" ), GET( "Class(3)" ),
+   } },
    { "cmp_dump", "cmp_spec_sky", {
       SET( "System(1)=FREQ,System(2)=Galactic,Label(2)=lon,Epoch=2005,"
            "RestFreq=115.27,StdOfRest=LSRK,Equinox=J2010,Title=cube,"
@@ -720,6 +880,18 @@ static const struct acase cases[] = {
       GET( "System" ), CLEAR( "System,Epoch" ), SEE( "System" ),
       SEE( "Epoch" ), SET( "SkyRef=1:00:00,10:00:00,SkyRefIs=Origin" ),
       GET( "SkyRef" ), GET( "SkyRefIs" ),
+   } },
+/* A FluxFrame as the current Frame: a change of its Unit or System changes
+   the Mapping that reaches it. */
+   { "fs_flux", "fs_grid_flux", {
+      GET( "Class" ), SEE( "Unit" ), SET( "Unit=Jy" ), SEE( "Unit" ),
+      SEE( "SpecVal" ), SET( "System=FLXDNW" ), SEE( "System" ), GET( "Unit" ),
+      SET( "Unit=erg/s/cm**2/Angstrom" ), GET( "Label" ), GET( "Title" ),
+      SET( "System=nonsense" ), SET( "Fred=1" ), GET( "Fred" ),
+   } },
+   { "fs_flux_clear", "fs_grid_flux", {
+      SET( "System=FLXDNW,Unit=mW/m**2/nm" ), CLEAR( "System,Unit" ),
+      SEE( "System" ), SEE( "Unit" ),
    } },
    { "fs_failed", "fs_grid_sky", {
       SET( "System=FK4,Fred=1,Grid=1" ), SEE( "System" ),
@@ -1034,6 +1206,27 @@ static AstObject *make( const char *id ) {
    }
    if( !strcmp( id, "spec" ) ) return (AstObject *) astSpecFrame( " " );
    if( !strcmp( id, "dsb" ) ) return (AstObject *) astDSBSpecFrame( " " );
+   if( !strcmp( id, "flux" ) ) return (AstObject *) astFluxFrame( AST__BAD, NULL, " " );
+   if( !strcmp( id, "flux_freq" ) ) {
+      return (AstObject *) astFluxFrame( 5.99584916e14, astSpecFrame( "System=FREQ,Unit=Hz" ), " " );
+   }
+   if( !strcmp( id, "specflux" ) || !strcmp( id, "specflux_perm" ) ) {
+      int perm[ 2 ] = { 2, 1 };
+      AstSpecFluxFrame *sf = astSpecFluxFrame( astSpecFrame( " " ),
+                                               astFluxFrame( AST__BAD, NULL, " " ), " " );
+      if( !strcmp( id, "specflux_perm" ) ) astPermAxes( sf, perm );
+      return (AstObject *) sf;
+   }
+   if( !strcmp( id, "cmp_sky_flux" ) ) {
+      return (AstObject *) astCmpFrame( astSkyFrame( " " ),
+                                        astFluxFrame( 5.99584916e14, NULL, " " ), " " );
+   }
+   if( !strcmp( id, "fs_grid_flux" ) ) {
+      AstFrameSet *fs = astFrameSet( astFrame( 1, "Domain=GRID" ), " " );
+      astAddFrame( fs, 1, astUnitMap( 1, " " ),
+                   astFluxFrame( 5.99584916e14, astSpecFrame( "System=FREQ,Unit=Hz" ), " " ) );
+      return (AstObject *) fs;
+   }
    if( !strcmp( id, "time" ) ) return (AstObject *) astTimeFrame( " " );
    if( !strcmp( id, "cmp_spec_sky" ) ) {
       return (AstObject *) astCmpFrame( astSpecFrame( " " ), astSkyFrame( " " ), " " );
@@ -1135,6 +1328,10 @@ static void dump( AstObject *obj ) {
    AstChannel *ch = astChannel( NULL, sink, " " );
    dumpbuf[ 0 ] = '\0';
    astWrite( ch, obj );
+   if( !astOK ) {
+      fprintf( stderr, "an object cannot be written: %s\n", nmsg ? msgs[ 0 ] : "" );
+      exit( 1 );
+   }
    ch = astAnnul( ch );
    printf( "r###\"%s\"###", dumpbuf );
 }

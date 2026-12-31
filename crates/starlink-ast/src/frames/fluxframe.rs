@@ -802,6 +802,38 @@ fn transform1(map: &dyn crate::mappings::Mapping, value: f64, forward: bool) -> 
 // ---------------------------------------------------------------------------
 
 impl Frame for FluxFrame {
+    // The attribute strings of C's FluxFrame class.
+    #[cfg(feature = "attribute-strings")]
+    fn attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::fluxframe::fluxframe_set(self, setting)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::fluxframe::fluxframe_get(self, name)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::fluxframe::fluxframe_test(self, name)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::fluxframe::fluxframe_clear(self, name)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_axis(&self, axis: usize) -> AstResult<super::axis::AxisHandle<'_>> {
+        crate::attributes::frame::validate_axis(self, axis as i32, "astGetAxis")?;
+        Ok(super::axis::AxisHandle(super::axis::AxisRef::Plain(
+            &self.axis,
+        )))
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_axis_mut(&mut self, axis: usize) -> AstResult<super::axis::AxisHandleMut<'_>> {
+        crate::attributes::frame::validate_axis(self, axis as i32, "astGetAxis")?;
+        Ok(super::axis::AxisHandleMut(super::axis::AxisMut::Plain(
+            &mut self.axis,
+        )))
+    }
+
     frame_attrs_title!();
     frame_attrs_domain!();
     frame_attrs_epoch!();

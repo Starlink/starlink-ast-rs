@@ -60,7 +60,10 @@ pub struct SpecFluxFrame {
     /// Mirrors C `astGetPerm` on a SpecFluxFrame whose component
     /// order has been permuted via `astPermAxes`.
     swap: bool,
-    // Match-control attributes (used by `astFindFrame` / `astMatch`).
+    /// Whether System and AlignSystem are set. Their value is always
+    /// "Compound", but C records that they were set, and dumps them.
+    system_set: bool,
+    align_system_set: bool,
 }
 
 impl SpecFluxFrame {
@@ -100,6 +103,8 @@ impl SpecFluxFrame {
             spec_frame,
             flux_frame,
             swap: false,
+            system_set: false,
+            align_system_set: false,
         }
     }
 
@@ -114,12 +119,26 @@ impl SpecFluxFrame {
         );
         // A CmpFrame keeps its associated KeyMap with its Mapping flags.
         cmp.mapping_flags.assoc = self.attrs.assoc.clone();
+        cmp.set_system_flag(self.system_set);
+        cmp.set_align_system_flag(self.align_system_set);
         cmp
     }
 
     /// The SpecFrame and FluxFrame components.
     pub(crate) fn components(&self) -> (&SpecFrame, &FluxFrame) {
         (&self.spec_frame, &self.flux_frame)
+    }
+
+    /// Whether System and AlignSystem are set, to read or change.
+    #[cfg(feature = "attribute-strings")]
+    pub(crate) fn system_flags_mut(&mut self) -> (&mut bool, &mut bool) {
+        (&mut self.system_set, &mut self.align_system_set)
+    }
+
+    /// Whether System and AlignSystem are set.
+    #[cfg(feature = "attribute-strings")]
+    pub(crate) fn system_flags(&self) -> (bool, bool) {
+        (self.system_set, self.align_system_set)
     }
 
     /// Mutable access to the SpecFrame and FluxFrame components.
@@ -164,12 +183,24 @@ impl SpecFluxFrame {
     /// Route a 1-based compound axis to the appropriate child frame
     /// and its local 1-based axis index.
     ///
-    /// Axis 1 maps to the SpecFrame; axis 2 maps to the FluxFrame.
+    /// Axis 1 maps to the SpecFrame and axis 2 to the FluxFrame, unless
+    /// the axes are swapped.
+    // C: cmpframe.c, which looks the axis up in its permutation array.
     fn route_axis(&self, axis: usize) -> (&dyn Frame, usize) {
-        if axis == 1 {
+        if (axis == 1) != self.swap {
             (&self.spec_frame, 1)
         } else {
             (&self.flux_frame, 1)
+        }
+    }
+
+    /// [`route_axis`](Self::route_axis), for changing the child frame.
+    fn route_axis_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
+        self.domain_default = std::cell::OnceCell::new();
+        if (axis == 1) != self.swap {
+            (&mut self.spec_frame, 1)
+        } else {
+            (&mut self.flux_frame, 1)
         }
     }
 
@@ -183,11 +214,7 @@ impl SpecFluxFrame {
     /// within it.
     fn axis_component_mut(&mut self, axis: usize) -> AstResult<(&mut dyn Frame, usize)> {
         self.validate_axis(axis)?;
-        Ok(if axis == 1 {
-            (&mut self.spec_frame, 1)
-        } else {
-            (&mut self.flux_frame, 1)
-        })
+        Ok(self.route_axis_mut(axis))
     }
 
     /// Validate that `axis` is 1 or 2.
@@ -230,6 +257,37 @@ impl SpecFluxFrame {
 // ---------------------------------------------------------------------------
 
 impl Frame for SpecFluxFrame {
+    // A SpecFluxFrame has CmpFrame's attribute strings: C gives the class
+    // no attribute functions of its own.
+    #[cfg(feature = "attribute-strings")]
+    fn attr_set(&mut self, setting: &str) -> AstResult<()> {
+        crate::attributes::cmpframe::cmpframe_set(self, setting)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_get(&self, name: &str) -> AstResult<String> {
+        crate::attributes::cmpframe::cmpframe_get(self, name)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_test(&self, name: &str) -> AstResult<bool> {
+        crate::attributes::cmpframe::cmpframe_test(self, name)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_clear(&mut self, name: &str) -> AstResult<()> {
+        crate::attributes::cmpframe::cmpframe_clear(self, name)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_axis(&self, axis: usize) -> AstResult<super::axis::AxisHandle<'_>> {
+        crate::attributes::frame::validate_axis(self, axis as i32, "astGetAxis")?;
+        let (child, local_axis) = self.route_axis(axis);
+        child.attr_axis(local_axis)
+    }
+    #[cfg(feature = "attribute-strings")]
+    fn attr_axis_mut(&mut self, axis: usize) -> AstResult<super::axis::AxisHandleMut<'_>> {
+        crate::attributes::frame::validate_axis(self, axis as i32, "astGetAxis")?;
+        let (child, local_axis) = self.route_axis_mut(axis);
+        child.attr_axis_mut(local_axis)
+    }
+
     // cmpframe.c `Cast`, which SpecFluxFrame inherits: into a class derived
     // from CmpFrame only if this is one of that class, so into a
     // SpecFluxFrame or a CmpFrame, and into any other class through a basic
@@ -343,6 +401,11 @@ impl Frame for SpecFluxFrame {
         }
     }
 
+    fn primary_frame_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
+        let (child, _) = self.route_axis_mut(axis + 1);
+        child.primary_frame_mut(0)
+    }
+
     fn format(&self, axis: usize, value: f64) -> AstResult<String> {
         self.validate_axis(axis)?;
         let (child, local_axis) = self.route_axis(axis);
@@ -419,9 +482,9 @@ impl Frame for SpecFluxFrame {
 
     fn norm(&self, coords: &mut [f64]) -> AstResult<()> {
         super::assert_points_len("norm", self.naxes(), &[&*coords]);
-        // Delegate axis 1 to SpecFrame, axis 2 to FluxFrame.
-        self.spec_frame.norm(&mut coords[..1])?;
-        self.flux_frame.norm(&mut coords[1..2])?;
+        for axis in 1..=2 {
+            self.route_axis(axis).0.norm(&mut coords[axis - 1..axis])?;
+        }
         Ok(())
     }
 
@@ -852,7 +915,7 @@ impl Serializable for SpecFluxFrame {
     /// A SpecFluxFrame has no Dump of its own: C writes the CmpFrame it is,
     /// under its own class name, and then its `IsA CmpFrame` marker.
     fn to_node(&self) -> AstResult<Node> {
-        let mut node = Serializable::to_node(&self.as_cmp_frame())?;
+        let mut node = self.as_cmp_frame().to_node_through(self)?;
         node.class = self.class_name().to_string();
         node.class_comment =
             Some("Compound spectral/flux coordinate system description".to_string());
@@ -867,6 +930,7 @@ impl Serializable for SpecFluxFrame {
     /// SpecFrame and a FluxFrame.
     fn from_node(node: &Node) -> AstResult<Self> {
         let cmp = <super::CmpFrame as Serializable>::from_node(node)?;
+        let (system_set, align_system_set) = (cmp.system_flag(), cmp.align_system_flag());
         let (frame_a, frame_b, perm, attrs) = cmp.into_parts();
         // The components must be a SpecFrame and a FluxFrame, in that order
         // (specfluxframe.c `astLoadSpecFluxFrame`, with astCheckLoaded).
@@ -905,6 +969,8 @@ impl Serializable for SpecFluxFrame {
         let mut sff = SpecFluxFrame::new(spec_frame, flux_frame);
         sff.swap = perm == [1, 0];
         sff.attrs = attrs;
+        sff.system_set = system_set;
+        sff.align_system_set = align_system_set;
         Ok(sff)
     }
 }

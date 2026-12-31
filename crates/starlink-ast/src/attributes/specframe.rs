@@ -57,6 +57,9 @@ impl SpecClass for DSBSpecFrame {
 macro_rules! spec_frame_class {
     ($class:ty) => {
         impl FrameClass for $class {
+            fn clear_unit_method(&self) -> &'static str {
+                "astClearUnit"
+            }
             fn set_system_text(&mut self, text: &str) -> AstResult<bool> {
                 match SpecSystem::parse(text) {
                     Some(sys) => self.spec_part_mut().set_system(sys).map(|()| true),
@@ -125,7 +128,7 @@ fn std_of_rest(text: &str, class: &str) -> AstResult<StdOfRest> {
 
 /// A value in the default units of the SpecFrame's System, from `unit`.
 // C: specframe.c ToUnits, for the method "astSetSpecOrigin".
-fn to_default_units<F: SpecClass + ?Sized>(frame: &F, unit: &str, value: f64) -> AstResult<f64> {
+fn to_default_units(frame: &dyn SpecClass, unit: &str, value: f64) -> AstResult<f64> {
     let def = frame.spec_part().system().default_display_units();
     let map = unit_mapper(unit, def)?.ok_or_else(|| {
         AstError::new(
@@ -157,7 +160,7 @@ fn system_code(system: SpecSystem) -> i32 {
 }
 
 /// SpecFrame's `SetAttrib`.
-pub(crate) fn specframe_set<F: SpecClass + ?Sized>(frame: &mut F, setting: &str) -> AstResult<()> {
+pub(crate) fn specframe_set(frame: &mut dyn SpecClass, setting: &str) -> AstResult<()> {
     let class = frame.attr_class();
     if let Some(name) = AXIS_SHORTCUTS.iter().find(|name| {
         setting
@@ -259,7 +262,7 @@ pub(crate) fn specframe_set<F: SpecClass + ?Sized>(frame: &mut F, setting: &str)
 }
 
 /// SpecFrame's `GetAttrib`.
-pub(crate) fn specframe_get<F: SpecClass + ?Sized>(frame: &F, name: &str) -> AstResult<String> {
+pub(crate) fn specframe_get(frame: &dyn SpecClass, name: &str) -> AstResult<String> {
     let spec = frame.spec_part();
     if AXIS_SHORTCUTS.contains(&name) {
         return frame_get(frame, &format!("{name}(1)"));
@@ -295,7 +298,7 @@ pub(crate) fn specframe_get<F: SpecClass + ?Sized>(frame: &F, name: &str) -> Ast
 }
 
 /// SpecFrame's `TestAttrib`.
-pub(crate) fn specframe_test<F: SpecClass + ?Sized>(frame: &F, name: &str) -> AstResult<bool> {
+pub(crate) fn specframe_test(frame: &dyn SpecClass, name: &str) -> AstResult<bool> {
     let spec = frame.spec_part();
     if AXIS_SHORTCUTS.contains(&name) {
         return frame_test(frame, &format!("{name}(1)"));
@@ -318,7 +321,7 @@ pub(crate) fn specframe_test<F: SpecClass + ?Sized>(frame: &F, name: &str) -> As
 }
 
 /// SpecFrame's `ClearAttrib`.
-pub(crate) fn specframe_clear<F: SpecClass + ?Sized>(frame: &mut F, name: &str) -> AstResult<()> {
+pub(crate) fn specframe_clear(frame: &mut dyn SpecClass, name: &str) -> AstResult<()> {
     if AXIS_SHORTCUTS.contains(&name) {
         return frame_clear(frame, &format!("{name}(1)"));
     }

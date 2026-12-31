@@ -100,6 +100,9 @@ test("a freed object passed as an argument is a TypeError naming the parameter",
   throwsFreedArgument(() => new FrameSet(freed().frame), "frame");
   throwsFreedArgument(() => Frame.compound(freed().frame, new Frame(1)), "a");
   throwsFreedArgument(() => Frame.compound(new Frame(1), freed().frameSet), "b");
+  throwsFreedArgument(() => Frame.flux(1, freed().frame), "specFrame");
+  throwsFreedArgument(() => Frame.specFlux(freed().frame, Frame.flux()), "spec");
+  throwsFreedArgument(() => Frame.specFlux(Frame.spec(), freed().frame), "flux");
   throwsFreedArgument(() => Mapping.series(freed().mapping, live), "a");
   throwsFreedArgument(() => Mapping.series(live, freed().mapping), "b");
   throwsFreedArgument(() => Mapping.parallel(live, freed().frameSet), "b");

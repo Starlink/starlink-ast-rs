@@ -14,8 +14,8 @@
 //! errors.
 //!
 //! It covers `Plot`, `Plot3D`, `FrameSet`, the Frame classes `BasicFrame`,
-//! `SkyFrame`, `SpecFrame`, `DSBSpecFrame`, `TimeFrame` and `CmpFrame`, and
-//! `FitsChan`, and every Mapping held as a `dyn Mapping` through the Mapping
+//! `SkyFrame`, `SpecFrame`, `DSBSpecFrame`, `FluxFrame`, `TimeFrame`,
+//! `CmpFrame` and `SpecFluxFrame`, and `FitsChan`, and every Mapping held as a `dyn Mapping` through the Mapping
 //! attributes (`Invert`, `Report`, `Nin`, `Nout`, `IsLinear`, `IsSimple`,
 //! `TranForward`, `TranInverse`) and the Object ones (`Class`, `ID`, `Ident`,
 //! `UseDefs`), and the classes' own, such as `Zoom` on a ZoomMap or
@@ -63,6 +63,8 @@ pub(crate) mod axis;
 pub(crate) mod channel;
 #[cfg(feature = "attribute-strings")]
 pub(crate) mod cmpframe;
+#[cfg(feature = "attribute-strings")]
+pub(crate) mod fluxframe;
 #[cfg(feature = "attribute-strings")]
 pub(crate) mod frame;
 #[cfg(feature = "attribute-strings")]

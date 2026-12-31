@@ -2266,6 +2266,19 @@ Frame's `ClearUnit` (`frame.c`) validates its axis with the method name `"astSet
 Oracle-verified.
 The port's attribute-string layer gives the same text (`attributes::frame`), pinned by the `frame_axis_attrs` case of `crates/starlink-ast/tests/test_attr_strings.rs`.
 
+### `astClearUnit` on a FluxFrame or SpecFrame goes on after an error, to `usedunits[ -1 ]`
+
+FluxFrame's and SpecFrame's `ClearUnit` (`fluxframe.c`, `specframe.c`, which DSBSpecFrame inherits) validate the axis and read the System with `astGetSystem`, and then index the `usedunits` array with it without testing `astOK`.
+`astGetSystem` returns `AST__BADSYSTEM`, which is -1, when there has been an error, and -1 is less than `nuunits`, so `astFree` is given whatever precedes the array.
+It happens once a Unit has been set, which is what allocates the array:
+
+- `astClear( frame, "Unit(3)" )` after `astSet( frame, "Unit=Jy" )`, or the same on a SpecFrame after `Unit=MHz`: the axis is invalid.
+- `astClear( flux, "Unit" )` after `Unit=Jy` and then `Unit=furlongs`: no flux system can use the current Unit, so `astGetSystem` fails.
+
+Oracle-verified on macOS aarch64: each ends in a segmentation fault after its error is reported.
+A C fix: test `astOK` before the array is used.
+The port gives the error and leaves the Frame as it was (`FluxFrame::clear_unit`, `SpecFrame::clear_unit`); the `flux_axis`, `spec_clear_axis` and `dsb_clear_axis` cases of `crates/starlink-ast/tests/test_attr_strings.rs` clear a bad axis before any Unit is set, where C returns.
+
 ### `ObsLat=N` stores a value that was never assigned
 
 Frame's `SetAttrib` (`frame.c`) reads an `ObsLat` or `ObsLon` setting by stepping over an optional `N`, `S`, `E` or `W` and passing the rest to `astUnformat`, and accepts the value when the number of characters `astUnformat` read equals the length of that rest.
