@@ -14,7 +14,7 @@ use starlink_ast::classes::{class_is_a, frame_class_name, mapping_class_name};
 use starlink_ast::constants::BAD_VALUE;
 use starlink_ast::frames::{
     BasicFrameBuilder, CmpFrame, DSBSpecFrame, FluxFrame, Frame, FrameSet, SkyFrame, SpecFluxFrame,
-    SpecFrame, TimeFrame,
+    SpecFrame, SpectralFrame, TimeFrame,
 };
 use starlink_ast::mappings::{
     CmpMap, Composition, LutMap, Mapping, MatrixMap, PermMap, ShiftMap, UnitMap, WinMap, ZoomMap,
@@ -274,19 +274,25 @@ pub fn spec_frame(options: &str) -> Outcome<Box<dyn Frame>> {
     configured(SpecFrame::unset_system(), options)
 }
 
-/// A copy of `frame` as the class `F`, called `class`, which is what the
-/// constructor's parameter `param` takes.
-fn frame_of_class<F: Frame + Clone + 'static>(
-    frame: &dyn Frame,
-    param: &str,
-    class: &str,
-) -> Outcome<F> {
-    frame.as_any().downcast_ref::<F>().cloned().ok_or_else(|| {
-        Fault::Type(format!(
-            "{param} must be a {class}, not a {}",
-            frame_class_name(frame)
-        ))
-    })
+/// The fault of giving `frame` for the constructor's parameter `param`, which
+/// takes a `class`.
+fn wrong_class(frame: &dyn Frame, param: &str, class: &str) -> Fault {
+    Fault::Type(format!(
+        "{param} must be a {class}, not a {}",
+        frame_class_name(frame)
+    ))
+}
+
+/// A copy of `frame`, given for the constructor's parameter `param`, as the
+/// SpecFrame or DSBSpecFrame it must be.
+fn spectral_frame(frame: &dyn Frame, param: &str) -> Outcome<SpectralFrame> {
+    let any = frame.as_any();
+    if let Some(dsb) = any.downcast_ref::<DSBSpecFrame>() {
+        return Ok(dsb.clone().into());
+    }
+    any.downcast_ref::<SpecFrame>()
+        .map(|spec| spec.clone().into())
+        .ok_or_else(|| wrong_class(frame, param, "SpecFrame"))
 }
 
 /// A DSBSpecFrame, its System unset until `options` sets it.
@@ -295,30 +301,34 @@ pub fn dsb_spec_frame(options: &str) -> Outcome<Box<dyn Frame>> {
 }
 
 /// A FluxFrame for fluxes measured at `spec_val`, a position in the
-/// SpecFrame `spec_frame`; with no `spec_val`, or a NaN, the position is
-/// unknown.
+/// SpecFrame or DSBSpecFrame `spec_frame`; with no `spec_val`, or a NaN, the
+/// position is unknown.
 pub fn flux_frame(
     spec_val: Option<f64>,
     spec_frame: Option<&dyn Frame>,
     options: &str,
 ) -> Outcome<Box<dyn Frame>> {
     let spec_val = spec_val.filter(|v| !v.is_nan()).unwrap_or(BAD_VALUE);
-    let spec_frame = spec_frame
-        .map(|frame| frame_of_class::<SpecFrame>(frame, "specFrame", "SpecFrame"))
-        .transpose()?;
-    configured(FluxFrame::with_spec_val(spec_val, spec_frame), options)
+    let mut flux = FluxFrame::with_spec_val(spec_val, None);
+    if let Some(frame) = spec_frame {
+        flux.set_spec_frame(spectral_frame(frame, "specFrame")?);
+    }
+    configured(flux, options)
 }
 
-/// A SpecFluxFrame of copies of the SpecFrame `spec` and the FluxFrame
-/// `flux`.
+/// A SpecFluxFrame of copies of the SpecFrame or DSBSpecFrame `spec` and the
+/// FluxFrame `flux`.
 pub fn spec_flux_frame(
     spec: &dyn Frame,
     flux: &dyn Frame,
     options: &str,
 ) -> Outcome<Box<dyn Frame>> {
-    let spec = frame_of_class::<SpecFrame>(spec, "spec", "SpecFrame")?;
-    let flux = frame_of_class::<FluxFrame>(flux, "flux", "FluxFrame")?;
-    configured(SpecFluxFrame::new(spec, flux), options)
+    let spec = spectral_frame(spec, "spec")?;
+    let flux = flux
+        .as_any()
+        .downcast_ref::<FluxFrame>()
+        .ok_or_else(|| wrong_class(flux, "flux", "FluxFrame"))?;
+    configured(SpecFluxFrame::new(spec, flux.clone()), options)
 }
 
 /// A TimeFrame, its System unset until `options` sets it.

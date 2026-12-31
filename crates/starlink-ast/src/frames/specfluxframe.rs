@@ -5,7 +5,7 @@
 
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::frames::{DynFrame, FluxFrame, Frame, SpecFrame};
+use crate::frames::{DSBSpecFrame, DynFrame, FluxFrame, Frame, SpecFrame, SpectralFrame};
 use crate::mappings::helpers::{is_c_bad, point_has_c_bad};
 use crate::mappings::{DynMapping, UnitMap};
 use crate::serial::{Node, Serializable};
@@ -23,6 +23,8 @@ use crate::serial::{Node, Serializable};
 /// [`spec_frame`](SpecFluxFrame::spec_frame) and
 /// [`flux_frame`](SpecFluxFrame::flux_frame) give them, and their `_mut`
 /// forms change them.
+/// The spectral component may be a [`DSBSpecFrame`], which
+/// [`dsb_spec_frame`](SpecFluxFrame::dsb_spec_frame) gives.
 /// The per-axis attributes of the Frame trait are those of the component
 /// holding the axis.
 ///
@@ -53,7 +55,7 @@ pub struct SpecFluxFrame {
     /// The default Domain, derived from the components' (cmpframe.c
     /// `GetDomain`), dropped whenever a component is reachable mutably.
     domain_default: std::cell::OnceCell<String>,
-    spec_frame: SpecFrame,
+    spec_frame: SpectralFrame,
     flux_frame: FluxFrame,
     /// External-axis swap flag. `false` (default) leaves axis 0 as
     /// the SpecFrame and axis 1 as the FluxFrame. `true` swaps them.
@@ -73,7 +75,7 @@ impl SpecFluxFrame {
         let t = format!(
             "{} versus {}",
             Frame::label(&self.flux_frame, 1)?,
-            Frame::label(&self.spec_frame, 1)?
+            self.spec_frame.as_frame().label(1)?
         );
         let mut c = t.chars();
         Ok(match c.next() {
@@ -87,7 +89,8 @@ impl SpecFluxFrame {
         true
     }
 
-    /// Create a SpecFluxFrame of a SpecFrame and a FluxFrame.
+    /// Create a SpecFluxFrame of a SpecFrame, or a DSBSpecFrame, and a
+    /// FluxFrame.
     ///
     /// The SpecFrame forms axis 1 and the FluxFrame axis 2.
     /// The FluxFrame's [`spec_val`](FluxFrame::spec_val) is not used, so it
@@ -96,11 +99,11 @@ impl SpecFluxFrame {
     /// are made through [`spec_frame_mut`](SpecFluxFrame::spec_frame_mut)
     /// and [`flux_frame_mut`](SpecFluxFrame::flux_frame_mut).
     #[doc(alias = "astSpecFluxFrame")]
-    pub fn new(spec_frame: SpecFrame, flux_frame: FluxFrame) -> Self {
+    pub fn new(spec_frame: impl Into<SpectralFrame>, flux_frame: FluxFrame) -> Self {
         Self {
             attrs: super::frame_attrs::FrameAttrs::default(),
             domain_default: std::cell::OnceCell::new(),
-            spec_frame,
+            spec_frame: spec_frame.into(),
             flux_frame,
             swap: false,
             system_set: false,
@@ -112,7 +115,7 @@ impl SpecFluxFrame {
     /// inherits from CmpFrame.
     pub(crate) fn as_cmp_frame(&self) -> super::CmpFrame {
         let mut cmp = super::CmpFrame::with_parts(
-            Box::new(self.spec_frame.clone()),
+            self.spec_frame.to_frame(),
             Box::new(self.flux_frame.clone()),
             self.perm(),
             self.attrs.clone(),
@@ -125,8 +128,8 @@ impl SpecFluxFrame {
     }
 
     /// The SpecFrame and FluxFrame components.
-    pub(crate) fn components(&self) -> (&SpecFrame, &FluxFrame) {
-        (&self.spec_frame, &self.flux_frame)
+    pub(crate) fn components(&self) -> (&dyn Frame, &dyn Frame) {
+        (self.spec_frame.as_frame(), &self.flux_frame)
     }
 
     /// Whether System and AlignSystem are set, to read or change.
@@ -142,8 +145,8 @@ impl SpecFluxFrame {
     }
 
     /// Mutable access to the SpecFrame and FluxFrame components.
-    pub(crate) fn components_mut(&mut self) -> (&mut SpecFrame, &mut FluxFrame) {
-        (&mut self.spec_frame, &mut self.flux_frame)
+    pub(crate) fn components_mut(&mut self) -> (&mut dyn Frame, &mut dyn Frame) {
+        (self.spec_frame.as_frame_mut(), &mut self.flux_frame)
     }
 
     /// The axis permutation as a CmpFrame holds it: the internal axis (0 for
@@ -159,14 +162,29 @@ impl SpecFluxFrame {
     }
 
     /// The SpecFrame component, axis 1 unless the axes are swapped.
+    ///
+    /// If the component is a [`DSBSpecFrame`], this is the SpecFrame part of
+    /// it, without the sidebands.
     pub fn spec_frame(&self) -> &SpecFrame {
-        &self.spec_frame
+        self.spec_frame.spec()
     }
 
-    /// The SpecFrame component, to change.
+    /// The SpecFrame component, to change; see
+    /// [`spec_frame`](SpecFluxFrame::spec_frame).
     pub fn spec_frame_mut(&mut self) -> &mut SpecFrame {
         self.domain_default = std::cell::OnceCell::new();
-        &mut self.spec_frame
+        self.spec_frame.spec_mut()
+    }
+
+    /// The spectral component, if it is a DSBSpecFrame.
+    pub fn dsb_spec_frame(&self) -> Option<&DSBSpecFrame> {
+        self.spec_frame.dsb()
+    }
+
+    /// The spectral component, if it is a DSBSpecFrame, to change.
+    pub fn dsb_spec_frame_mut(&mut self) -> Option<&mut DSBSpecFrame> {
+        self.domain_default = std::cell::OnceCell::new();
+        self.spec_frame.dsb_mut()
     }
 
     /// The FluxFrame component, axis 2 unless the axes are swapped.
@@ -187,21 +205,16 @@ impl SpecFluxFrame {
     /// the axes are swapped.
     // C: cmpframe.c, which looks the axis up in its permutation array.
     fn route_axis(&self, axis: usize) -> (&dyn Frame, usize) {
-        if (axis == 1) != self.swap {
-            (&self.spec_frame, 1)
-        } else {
-            (&self.flux_frame, 1)
-        }
+        let (spec, flux) = self.components();
+        (if (axis == 1) != self.swap { spec } else { flux }, 1)
     }
 
     /// [`route_axis`](Self::route_axis), for changing the child frame.
     fn route_axis_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
         self.domain_default = std::cell::OnceCell::new();
-        if (axis == 1) != self.swap {
-            (&mut self.spec_frame, 1)
-        } else {
-            (&mut self.flux_frame, 1)
-        }
+        let swap = self.swap;
+        let (spec, flux) = self.components_mut();
+        (if (axis == 1) != swap { spec } else { flux }, 1)
     }
 
     /// The component holding a 1-based axis, and the axis within it.
@@ -243,12 +256,10 @@ impl SpecFluxFrame {
     /// the spectral system and unit used by the FluxFrame's flux density
     /// system (wavelength/Angstrom or frequency/Hz). Mirrors C `GetSpecFrame`
     /// with `std=1` (specfluxframe.c:307).
-    fn std_spec_frame(&self) -> AstResult<SpecFrame> {
+    fn std_spec_frame(&self) -> AstResult<SpectralFrame> {
         let system = self.flux_frame.system()?;
-        let mut sf = self.spec_frame.clone();
-        sf.set_system(system.density_spec_system())?;
-        sf.store_unit(system.density_unit());
-        Ok(sf)
+        self.spec_frame
+            .standardized(system.density_spec_system(), system.density_unit())
     }
 }
 
@@ -317,7 +328,7 @@ impl Frame for SpecFluxFrame {
     fn use_defs(&self) -> bool {
         self.attrs
             .use_defs
-            .unwrap_or_else(|| self.spec_frame.stored_use_defs().unwrap_or(true))
+            .unwrap_or_else(|| self.components().0.stored_use_defs().unwrap_or(true))
     }
     frame_attrs_match!(min = 0, max = 1_000_000);
 
@@ -325,15 +336,16 @@ impl Frame for SpecFluxFrame {
         // A SpecFluxFrame is a CmpFrame in C, whose `SetFrameFlags` gives
         // the components the same flags (cmpframe.c).
         self.attrs.flags = flags;
-        self.spec_frame.set_frame_flags(flags);
-        self.flux_frame.set_frame_flags(flags);
+        let (spec, flux) = self.components_mut();
+        spec.set_frame_flags(flags);
+        flux.set_frame_flags(flags);
     }
-    cmp_frame_shared_attr!(concrete spec_frame, flux_frame; epoch, epoch_mjd, set_epoch_mjd, test_epoch, clear_epoch);
-    cmp_frame_shared_attr!(concrete spec_frame, flux_frame; obs_lat, obs_lat, set_obs_lat, test_obs_lat, clear_obs_lat);
-    cmp_frame_shared_attr!(concrete spec_frame, flux_frame; obs_lon, obs_lon, set_obs_lon, test_obs_lon, clear_obs_lon);
-    cmp_frame_shared_attr!(concrete spec_frame, flux_frame; obs_alt, obs_alt, set_obs_alt, test_obs_alt, clear_obs_alt);
-    cmp_frame_shared_attr!(concrete spec_frame, flux_frame; dtai, dtai, set_dtai, test_dtai, clear_dtai);
-    cmp_frame_shared_attr!(concrete spec_frame, flux_frame; dut1, dut1, set_dut1, test_dut1, clear_dut1);
+    cmp_frame_shared_attr!(components; epoch, epoch_mjd, set_epoch_mjd, test_epoch, clear_epoch);
+    cmp_frame_shared_attr!(components; obs_lat, obs_lat, set_obs_lat, test_obs_lat, clear_obs_lat);
+    cmp_frame_shared_attr!(components; obs_lon, obs_lon, set_obs_lon, test_obs_lon, clear_obs_lon);
+    cmp_frame_shared_attr!(components; obs_alt, obs_alt, set_obs_alt, test_obs_alt, clear_obs_alt);
+    cmp_frame_shared_attr!(components; dtai, dtai, set_dtai, test_dtai, clear_dtai);
+    cmp_frame_shared_attr!(components; dut1, dut1, set_dut1, test_dut1, clear_dut1);
     cmp_frame_axis_attrs!();
     cmp_frame_plot_methods!();
 
@@ -345,8 +357,8 @@ impl Frame for SpecFluxFrame {
             return d;
         }
         self.domain_default.get_or_init(|| {
-            let dom1 = Frame::domain(&self.spec_frame);
-            let dom2 = Frame::domain(&self.flux_frame);
+            let (spec, flux) = self.components();
+            let (dom1, dom2) = (spec.domain(), flux.domain());
             if dom1.is_empty() && dom2.is_empty() {
                 "CMP".to_string()
             } else {
@@ -373,14 +385,16 @@ impl Frame for SpecFluxFrame {
         match self.attrs.active_unit {
             Some(v) => v,
             None => {
-                Frame::get_active_unit(&self.spec_frame) || Frame::get_active_unit(&self.flux_frame)
+                let (spec, flux) = self.components();
+                spec.get_active_unit() || flux.get_active_unit()
             }
         }
     }
     fn set_active_unit(&mut self, value: bool) {
         self.attrs.active_unit = Some(value);
-        Frame::set_active_unit(&mut self.spec_frame, value);
-        Frame::set_active_unit(&mut self.flux_frame, value);
+        let (spec, flux) = self.components_mut();
+        spec.set_active_unit(value);
+        flux.set_active_unit(value);
     }
     fn test_active_unit(&self) -> bool {
         self.attrs.active_unit.is_some()
@@ -394,11 +408,7 @@ impl Frame for SpecFluxFrame {
     /// or FluxFrame component.
     // C: cmpframe.c `PrimaryFrame`.
     fn primary_frame(&self, axis: usize) -> (&dyn Frame, usize) {
-        if self.perm()[axis] == 0 {
-            self.spec_frame.primary_frame(0)
-        } else {
-            self.flux_frame.primary_frame(0)
-        }
+        self.route_axis(axis + 1).0.primary_frame(0)
     }
 
     fn primary_frame_mut(&mut self, axis: usize) -> (&mut dyn Frame, usize) {
@@ -586,18 +596,13 @@ impl Frame for SpecFluxFrame {
 
     fn overlay(&self, template_axes: &[i32], result: &mut dyn Frame) -> AstResult<()> {
         // A SpecFluxFrame is a CmpFrame in C and uses its Overlay.
-        super::find_frame::compound_overlay(
-            &self.spec_frame,
-            &self.flux_frame,
-            &self.perm(),
-            template_axes,
-            result,
-        )
+        let (spec, flux) = self.components();
+        super::find_frame::compound_overlay(spec, flux, &self.perm(), template_axes, result)
     }
 
     fn axis_overlay_source(&self, axis: usize) -> Option<super::overlay::AxisOverlaySource> {
         match *self.perm().get(axis.checked_sub(1)?)? {
-            0 => self.spec_frame.axis_overlay_source(1),
+            0 => self.spec_frame.as_frame().axis_overlay_source(1),
             _ => self.flux_frame.axis_overlay_source(1),
         }
     }
@@ -607,7 +612,7 @@ impl Frame for SpecFluxFrame {
             .checked_sub(1)
             .and_then(|a| self.perm().get(a).copied())
         {
-            Some(0) => self.spec_frame.apply_axis_overlay(1, source),
+            Some(0) => self.spec_frame.as_frame_mut().apply_axis_overlay(1, source),
             Some(_) => self.flux_frame.apply_axis_overlay(1, source),
             None => {}
         }
@@ -642,10 +647,13 @@ use crate::mappings::{CmpMap, Composition, Mapping, MathMap, PermMap, RateMap, T
 /// The forward half of the flux-scaling TranMap (specfluxframe.c::MakeMapF,
 /// 754). A 2-in/2-out Mapping whose forward transform takes standardized
 /// `(v1, x1)` to standardized `(v2, x2)`, dividing the flux value by the
-/// absolute rate of change of `x2` with respect to `x1`.
-fn make_map_f(x1: &SpecFrame, x2: &SpecFrame) -> AstResult<DynMapping> {
+/// absolute rate of change of `x2` with respect to `x1`; `None` if the two
+/// SpecFrames do not convert.
+fn make_map_f(x1: &SpectralFrame, x2: &SpectralFrame) -> AstResult<Option<DynMapping>> {
     // m: x1 -> x2 spectral mapping.
-    let m = x1.make_spec_mapping(x2)?;
+    let Some(m) = x1.mapping_to(x2)? else {
+        return Ok(None);
+    };
     // rate: d(x2)/d(x1) as a 1-in/1-out mapping (C astRateMap(m,0,0)).
     let rate = RateMap::new(m.clone_box(), 1, 1)?;
     // div: 2-in/1-out, out = in0 / abs(in1) (inverse undefined, matching C).
@@ -662,17 +670,22 @@ fn make_map_f(x1: &SpecFrame, x2: &SpecFrame) -> AstResult<DynMapping> {
     let cmap3 = CmpMap::new(Box::new(cmap2), m, Composition::Parallel)?;
     // ret = perm ∘ cmap3   : (v1,x1) -> (v2,x2)
     let ret = CmpMap::new(Box::new(perm), Box::new(cmap3), Composition::Series)?;
-    Ok(Box::new(ret))
+    Ok(Some(Box::new(ret)))
 }
 
 /// The inverse half of the flux-scaling TranMap (specfluxframe.c::MakeMapI,
 /// 895). Built as a forward `(v2,x2) -> (v1,x1)` Mapping which is then
 /// inverted, so that its *inverse* transform runs `(v2,x2) -> (v1,x1)` — i.e.
 /// its forward direction matches `make_map_f`.
-fn make_map_i(x1: &SpecFrame, x2: &SpecFrame) -> AstResult<DynMapping> {
-    // m: x1 -> x2 spectral mapping; RateMap captures the original invert flag.
-    let m = x1.make_spec_mapping(x2)?;
-    let rate = RateMap::new(m.clone_box(), 1, 1)?;
+fn make_map_i(x1: &SpectralFrame, x2: &SpectralFrame) -> AstResult<Option<DynMapping>> {
+    // m: x1 -> x2 spectral mapping.
+    let Some(m) = x1.mapping_to(x2)? else {
+        return Ok(None);
+    };
+    // The RateMap gives the rate of m as it is here. In C it holds a pointer
+    // to m, so the inversion of m below also shows in the one it holds.
+    let mut rate = RateMap::new(m.clone_box(), 1, 1)?;
+    rate.invert_stored_map();
     // Invert m so its forward goes x2 -> x1.
     let mut m_inv = m;
     m_inv.invert();
@@ -702,7 +715,7 @@ fn make_map_i(x1: &SpecFrame, x2: &SpecFrame) -> AstResult<DynMapping> {
     // ret = cmap5 ∘ cmap4  : (v2,x2) -> (v1,x1), then invert.
     let mut ret = CmpMap::new(Box::new(cmap5), Box::new(cmap4), Composition::Series)?;
     ret.invert();
-    Ok(Box::new(ret))
+    Ok(Some(Box::new(ret)))
 }
 
 /// The second Mapping of MakeSFMapping (specfluxframe.c::MakeMap2, 516): a
@@ -717,9 +730,9 @@ fn make_map2(sff: &SpecFluxFrame) -> AstResult<Option<DynMapping>> {
         return Ok(None);
     };
     // ax2_map: supplied SpecFrame -> density-system SpecFrame.
-    let s1 = sff.spec_frame.clone();
-    let s2 = sff.std_spec_frame()?;
-    let ax2_map = s1.make_spec_mapping(&s2)?;
+    let Some(ax2_map) = sff.spec_frame.mapping_to(&sff.std_spec_frame()?)? else {
+        return Ok(None);
+    };
     // ax3_map: UnitMap on the copied flux axis.
     let ax3_map = UnitMap::new(1)?;
 
@@ -737,17 +750,16 @@ fn make_map3(target: &SpecFluxFrame, result: &SpecFluxFrame) -> AstResult<Option
     // Standardized SpecFrames for the flux-scaling TranMap.
     let sf1 = target.std_spec_frame()?;
     let sf2 = result.std_spec_frame()?;
-    let fmap = make_map_f(&sf1, &sf2)?;
-    let imap = make_map_i(&sf1, &sf2)?;
+    let (Some(fmap), Some(imap)) = (make_map_f(&sf1, &sf2)?, make_map_i(&sf1, &sf2)?) else {
+        return Ok(None);
+    };
     let mapa = TranMap::new(fmap, imap)?;
 
     // Third axis: the conversion from the supplied SpecFrame of the target
-    // to that of the result, which `astConvert` finds, so that a difference
-    // in Domain, say, gives none.
-    let Some(fs) = super::find_frame::convert(&target.spec_frame, &result.spec_frame, &[])? else {
+    // to that of the result.
+    let Some(mapb) = target.spec_frame.mapping_to(&result.spec_frame)? else {
         return Ok(None);
     };
-    let mapb = fs.mapping(super::FrameRef::Base, super::FrameRef::Current)?;
 
     let ret = CmpMap::new(Box::new(mapa), mapb, Composition::Parallel)?;
     Ok(Some(Box::new(ret)))
@@ -776,7 +788,7 @@ fn make_sf_mapping(
     // bug (a frame should equal its own copy); we treat genuinely-identical
     // SpecFluxFrames as equal here. Logged in docs/issues/c-library-quirks.md;
     // revisit if upstream confirms the C behavior is intentional.
-    if Frame::equal(&target.spec_frame, &result.spec_frame)
+    if target.components().0.equal(result.components().0)
         && Frame::equal(&target.flux_frame, &result.flux_frame)
     {
         return Ok(Some(Box::new(UnitMap::new(2)?)));
@@ -951,16 +963,8 @@ impl Serializable for SpecFluxFrame {
         };
         check(&frame_a, "SpecFrame", "first component Frame")?;
         check(&frame_b, "FluxFrame", "second component Frame")?;
-        let spec_frame = frame_a
-            .as_any()
-            .downcast_ref::<SpecFrame>()
-            .ok_or_else(|| {
-                AstError::new(
-                    ErrorCode::Lderr,
-                    "A SpecFluxFrame whose SpecFrame is a DSBSpecFrame cannot be loaded.",
-                )
-            })?
-            .clone();
+        let spec_frame =
+            SpectralFrame::from_frame(frame_a.as_ref()).expect("checked to be a SpecFrame");
         let flux_frame = frame_b
             .as_any()
             .downcast_ref::<FluxFrame>()

@@ -1067,7 +1067,7 @@ impl Frame {
 
     /// A FluxFrame: a flux or surface brightness, all of it measured at the
     /// spectral position `specVal`, which is given in the system and units
-    /// of the SpecFrame `specFrame`.
+    /// of the SpecFrame or DSBSpecFrame `specFrame`.
     ///
     /// Without `specVal`, `convert` finds conversions between units of one
     /// flux system, such as Jy and mJy, but not between systems.
@@ -1093,9 +1093,9 @@ impl Frame {
         })
     }
 
-    /// A SpecFluxFrame: the axis of the SpecFrame `spec` followed by that of
-    /// the FluxFrame `flux`, each flux being measured at the spectral
-    /// position beside it.
+    /// A SpecFluxFrame: the axis of the SpecFrame or DSBSpecFrame `spec`
+    /// followed by that of the FluxFrame `flux`, each flux being measured at
+    /// the spectral position beside it.
     #[wasm_bindgen(js_name = specFlux)]
     pub fn spec_flux(
         #[wasm_bindgen(unchecked_param_type = "FrameLike")] spec: JsValue,

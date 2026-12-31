@@ -104,7 +104,7 @@ function	astPutTableHeader	fitstable.c	FitsTable::put_table_header		yes
 function	astFitsTable	fitstable.c	FitsTable::new;FitsTable::from_header		yes	new for a NULL header, from_header otherwise; no options argument
 class	FluxFrame	fluxframe.c	FluxFrame		yes
 attribute	SpecVal	fluxframe.c	FluxFrame::spec_val		yes
-function	astFluxFrame	fluxframe.c	FluxFrame::with_spec_val;FluxFrame::new;FluxFrame::unset_system		yes	Attributes are set with typed setters rather than an options string; with_spec_val is astFluxFrame(specval, specfrm, ""), and new(system) sets the System unless it is FluxDen, which it leaves unset as unset_system does
+function	astFluxFrame	fluxframe.c	FluxFrame::with_spec_val;FluxFrame::new;FluxFrame::unset_system		yes	Attributes are set with typed setters rather than an options string; with_spec_val is astFluxFrame(specval, specfrm, ""), a DSBSpecFrame being given with set_spec_frame instead, and new(system) sets the System unless it is FluxDen, which it leaves unset as unset_system does
 class	Frame	frame.c	BasicFrame		yes	A plain Frame does not implement Mapping, where C's Frame is a unit Mapping with Nin = Nout = Naxes (PLAN.md 9.6: a bare Frame in a Mapping slot is not supported)
 function	astAngle	frame.c	Frame::angle		yes
 function	astAxAngle	frame.c	Frame::ax_angle		yes	C's header gives -PI/2 to +PI/2 for a 2-D Frame; the code returns astAngle's -PI to +PI, as the port's doc says (docs/issues/c-library-quirks.md)
@@ -475,7 +475,7 @@ class	SlaMap	slamap.c	SlaMap		yes
 function	astSlaAdd	slamap.c	SlaMap::add		yes	C takes the conversion as a string; the port takes SlaCvtType, whose variants carry the conversion list and SlaCvtType::from_code parses the strings
 function	astSlaMap	slamap.c	SlaMap::new		yes	C's reserved flags argument is dropped
 class	SpecFluxFrame	specfluxframe.c	SpecFluxFrame		yes	Holds its SpecFrame and FluxFrame directly rather than being a CmpFrame subclass; their attributes are reached through spec_frame and flux_frame rather than forwarded by name
-function	astSpecFluxFrame	specfluxframe.c	SpecFluxFrame::new		yes	Takes ownership of the two Frames, where C stores the pointers supplied, so later changes go through spec_frame_mut and flux_frame_mut
+function	astSpecFluxFrame	specfluxframe.c	SpecFluxFrame::new		yes	Takes ownership of the two Frames, where C stores the pointers supplied, so later changes go through spec_frame_mut, dsb_spec_frame_mut and flux_frame_mut; the first may be a SpecFrame or a DSBSpecFrame
 class	SpecFrame	specframe.c	SpecFrame		yes
 function	astGetRefPos	specframe.c	SpecFrame::ref_pos		yes
 function	astSetRefPos	specframe.c	SpecFrame::set_ref_pos		yes

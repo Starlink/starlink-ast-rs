@@ -3772,6 +3772,391 @@ pub const CASES: &[Case] = &[
 "###,
     },
     Case {
+        name: "flux_dsb_own",
+        fitschan: false,
+        object: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux density at = 345 GHz" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+    System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+    SpcFr = 	# SpcVl coord system
+       Begin DSBSpecFrame 	# Dual sideband spectral axis
+#         Title = "Frequency (Topocentric)" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "DSBSPECTRUM" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Frequency (USB)" 	# Label for axis 1
+          System = "FREQ" 	# Coordinate system type
+#         Uni1 = "GHz" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "GHz" 	# Axis units
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SoR = "Topocentric" 	# Standard of rest
+          UFreq = "GHz" 	# Preferred units for frequency
+       IsA SpecFrame 	# Description of spectral coordinate system
+          DSBCen = 345800000000 	# Central frequency (Hz topo)
+          IF = -4000000000 	# Intermediate frequency (Hz)
+          SideBn = "USB" 	# Represents upper sideband
+#         AlSdBn = 0 	# Align sidebands?
+       End DSBSpecFrame
+    DfSpc = 345 	# Default spectral position
+ End FluxFrame
+"###,
+        ops: &[
+            (Op::Get("Title"), Out::Value("Flux density at = 345 GHz")),
+            (Op::Get("SpecVal"), Out::Value("345")),
+            (Op::Test("SpecVal"), Out::Flag(false)),
+            (Op::Get("SideBand"), Out::Err(E::Badat, &["astGet: The FluxFrame given does not have an attribute called \"sideband\"."])),
+            (Op::Set("SideBand=LSB"), Out::Err(E::Badat, &["astSet: The attribute setting \"sideband=LSB\" is invalid for a FluxFrame."])),
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux wavelength density at = 345 GHz")),
+            (Op::Get("Unit"), Out::Value("W/m^2/Angstrom")),
+            (Op::Set("SpecVal=338.6"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux wavelength density at = 338.6 GHz")),
+            (Op::Clear("SpecVal"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux wavelength density at = 345 GHz")),
+        ],
+        dump: r###" Begin FluxFrame 	# Description of flux values
+#   Title = "Flux wavelength density at = 345 GHz" 	# Title of coordinate system
+    Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux wavelength density" 	# Label for axis 1
+    System = "FLXDNW" 	# Coordinate system type
+#   Uni1 = "W/m^2/Angstrom" 	# Units for axis 1
+    Ax1 = 	# Axis number 1
+       Begin Axis 	# Coordinate axis
+       End Axis
+ IsA Frame 	# Coordinate system description
+    SpcFr = 	# SpcVl coord system
+       Begin DSBSpecFrame 	# Dual sideband spectral axis
+#         Title = "Frequency (Topocentric)" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "DSBSPECTRUM" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Frequency (USB)" 	# Label for axis 1
+          System = "FREQ" 	# Coordinate system type
+#         Uni1 = "GHz" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "GHz" 	# Axis units
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SoR = "Topocentric" 	# Standard of rest
+          UFreq = "GHz" 	# Preferred units for frequency
+       IsA SpecFrame 	# Description of spectral coordinate system
+          DSBCen = 345800000000 	# Central frequency (Hz topo)
+          IF = -4000000000 	# Intermediate frequency (Hz)
+          SideBn = "USB" 	# Represents upper sideband
+#         AlSdBn = 0 	# Align sidebands?
+       End DSBSpecFrame
+    DfSpc = 345 	# Default spectral position
+ End FluxFrame
+"###,
+    },
+    Case {
+        name: "specflux_dsb_own",
+        fitschan: false,
+        object: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux density versus Frequency (USB)" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "DSBSPECTRUM-FLUX" 	# Coordinate system domain
+#   Lbl1 = "Frequency (USB)" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   Uni1 = "GHz" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin DSBSpecFrame 	# Dual sideband spectral axis
+          Naxes = 1 	# Number of coordinate axes
+          System = "FREQ" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "GHz" 	# Axis units
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SoR = "Topocentric" 	# Standard of rest
+          UFreq = "GHz" 	# Preferred units for frequency
+       IsA SpecFrame 	# Description of spectral coordinate system
+          DSBCen = 345800000000 	# Central frequency (Hz topo)
+          IF = -4000000000 	# Intermediate frequency (Hz)
+          SideBn = "USB" 	# Represents upper sideband
+       End DSBSpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          System = "FLXDN" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin DSBSpecFrame 	# Dual sideband spectral axis
+                Naxes = 1 	# Number of coordinate axes
+                System = "FREQ" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "GHz" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SoR = "Topocentric" 	# Standard of rest
+                UFreq = "GHz" 	# Preferred units for frequency
+             IsA SpecFrame 	# Description of spectral coordinate system
+                DSBCen = 345800000000 	# Central frequency (Hz topo)
+                IF = -4000000000 	# Intermediate frequency (Hz)
+                SideBn = "USB" 	# Represents upper sideband
+             End DSBSpecFrame
+          DfSpc = 345 	# Default spectral position
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+        ops: &[
+            (Op::Get("Title"), Out::Value("Flux density versus Frequency (USB)")),
+            (Op::Test("Title"), Out::Flag(false)),
+            (Op::Get("Domain"), Out::Value("DSBSPECTRUM-FLUX")),
+            (Op::Test("Domain"), Out::Flag(false)),
+            (Op::Get("Label(1)"), Out::Value("Frequency (USB)")),
+            (Op::Test("Label(1)"), Out::Flag(false)),
+            (Op::Get("Symbol(1)"), Out::Value("FREQ")),
+            (Op::Get("SideBand"), Out::Value("USB")),
+            (Op::Test("SideBand"), Out::Flag(true)),
+            (Op::Get("SideBand(1)"), Out::Value("USB")),
+            (Op::Test("SideBand(1)"), Out::Flag(true)),
+            (Op::Get("SideBand(2)"), Out::Err(E::Badat, &["astGet: The SpecFluxFrame given does not have an attribute called \"sideband(2)\"."])),
+            (Op::Test("SideBand(2)"), Out::Err(E::Badat, &["astTest: The SpecFluxFrame given does not have an attribute called \"sideband(2)\"."])),
+            (Op::Set("SideBand(1)=LSB"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("Frequency (LSB)")),
+            (Op::Get("Title"), Out::Value("Flux density versus Frequency (LSB)")),
+            (Op::Set("SideBand=LO"), Out::Done),
+            (Op::Get("SideBand(1)"), Out::Value("LO")),
+            (Op::Get("Title"), Out::Value("Flux density versus Frequency (LO)")),
+            (Op::Set("SideBand(1)=observed"), Out::Done),
+            (Op::Get("SideBand(1)"), Out::Value("USB")),
+            (Op::Set("SideBand(2)=LSB"), Out::Err(E::Badat, &["astSet: The attribute setting \"sideband(2)=LSB\" is invalid for the given SpecFluxFrame."])),
+            (Op::Set("SideBand(1)=x"), Out::Err(E::Badat, &["astSet: The attribute setting \"sideband(1)=x\" is invalid for the given SpecFluxFrame."])),
+            (Op::Get("DSBCentre(1)"), Out::Value("345.80000000000001")),
+            (Op::Test("DSBCentre(1)"), Out::Flag(true)),
+            (Op::Set("IF(1)=5"), Out::Done),
+            (Op::Get("IF(1)"), Out::Value("5")),
+            (Op::Test("IF(1)"), Out::Flag(true)),
+            (Op::Clear("IF(1)"), Out::Done),
+            (Op::Get("IF(1)"), Out::Value("4")),
+            (Op::Test("IF(1)"), Out::Flag(false)),
+            (Op::Set("RestFreq(1)=345.5"), Out::Done),
+            (Op::Get("ImagFreq(1)"), Out::Value("354.16846433800322")),
+            (Op::Set("ImagFreq(1)=1"), Out::Err(E::Badat, &["astSet: The attribute setting \"imagfreq(1)=1\" is invalid for the given SpecFluxFrame."])),
+            (Op::Set("AlignSideBand(1)=1"), Out::Done),
+            (Op::Get("AlignSideBand(1)"), Out::Value("1")),
+            (Op::Test("AlignSideBand(1)"), Out::Flag(true)),
+            (Op::Clear("AlignSideBand(1)"), Out::Done),
+            (Op::Get("AlignSideBand(1)"), Out::Value("0")),
+            (Op::Test("AlignSideBand(1)"), Out::Flag(false)),
+            (Op::Clear("SideBand(1)"), Out::Done),
+            (Op::Get("SideBand(1)"), Out::Value("LSB")),
+            (Op::Test("SideBand(1)"), Out::Flag(false)),
+            (Op::Set("System(1)=WAVE"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("Wavelength (LSB)")),
+            (Op::Get("Unit(1)"), Out::Value("Angstrom")),
+            (Op::Get("DSBCentre(1)"), Out::Value("8669533.1983805671")),
+            (Op::Set("Label(1)=nu"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("nu")),
+            (Op::Test("Label(1)"), Out::Flag(true)),
+            (Op::Clear("Label(1)"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("Wavelength (LSB)")),
+            (Op::Test("Label(1)"), Out::Flag(false)),
+            (Op::Set("Epoch=2005"), Out::Done),
+            (Op::Get("Epoch(1)"), Out::Value("2005.0")),
+            (Op::Set("StdOfRest(1)=LSRK"), Out::Done),
+            (Op::Get("StdOfRest(1)"), Out::Value("LSRK")),
+            (Op::Clear("DSBCentre(1)"), Out::Done),
+            (Op::Get("DSBCentre(1)"), Out::Value("99920960.259493038")),
+            (Op::Test("DSBCentre(1)"), Out::Flag(false)),
+        ],
+        dump: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux density versus Wavelength (LSB)" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "DSBSPECTRUM-FLUX" 	# Coordinate system domain
+    Epoch = 2005 	# Julian epoch of observation
+#   Lbl1 = "Wavelength (LSB)" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   Uni1 = "Angstrom" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin DSBSpecFrame 	# Dual sideband spectral axis
+          Naxes = 1 	# Number of coordinate axes
+          Epoch = 2005 	# Julian epoch of observation
+          System = "WAVE" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SoR = "LSRK" 	# Standard of rest
+          RstFrq = 345500000000 	# Rest frequency (Hz)
+          UFreq = "GHz" 	# Preferred units for frequency
+       IsA SpecFrame 	# Description of spectral coordinate system
+       End DSBSpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Epoch = 2005 	# Julian epoch of observation
+          System = "FLXDN" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin DSBSpecFrame 	# Dual sideband spectral axis
+                Naxes = 1 	# Number of coordinate axes
+                System = "FREQ" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "GHz" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SoR = "Topocentric" 	# Standard of rest
+                UFreq = "GHz" 	# Preferred units for frequency
+             IsA SpecFrame 	# Description of spectral coordinate system
+                DSBCen = 345800000000 	# Central frequency (Hz topo)
+                IF = -4000000000 	# Intermediate frequency (Hz)
+                SideBn = "USB" 	# Represents upper sideband
+             End DSBSpecFrame
+          DfSpc = 345 	# Default spectral position
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+    },
+    Case {
+        name: "specflux_dsb_dump",
+        fitschan: false,
+        object: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux density versus Frequency (USB)" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "DSBSPECTRUM-FLUX" 	# Coordinate system domain
+#   Lbl1 = "Frequency (USB)" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   Uni1 = "GHz" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin DSBSpecFrame 	# Dual sideband spectral axis
+          Naxes = 1 	# Number of coordinate axes
+          System = "FREQ" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+                Unit = "GHz" 	# Axis units
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SoR = "Topocentric" 	# Standard of rest
+          UFreq = "GHz" 	# Preferred units for frequency
+       IsA SpecFrame 	# Description of spectral coordinate system
+          DSBCen = 345800000000 	# Central frequency (Hz topo)
+          IF = -4000000000 	# Intermediate frequency (Hz)
+          SideBn = "USB" 	# Represents upper sideband
+       End DSBSpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          System = "FLXDN" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin DSBSpecFrame 	# Dual sideband spectral axis
+                Naxes = 1 	# Number of coordinate axes
+                System = "FREQ" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "GHz" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SoR = "Topocentric" 	# Standard of rest
+                UFreq = "GHz" 	# Preferred units for frequency
+             IsA SpecFrame 	# Description of spectral coordinate system
+                DSBCen = 345800000000 	# Central frequency (Hz topo)
+                IF = -4000000000 	# Intermediate frequency (Hz)
+                SideBn = "USB" 	# Represents upper sideband
+             End DSBSpecFrame
+          DfSpc = 345 	# Default spectral position
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+        ops: &[
+            (Op::Set("SideBand(1)=LSB,AlignSideBand(1)=1,IF(1)=-5,System(1)=VRAD,RestFreq(1)=345.8,System(2)=FLXDNW,Domain=SF,Epoch=2005"), Out::Done),
+        ],
+        dump: r###" Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#   Title = "Flux wavelength density versus Radio velocity (LSB)" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+    Domain = "SF" 	# Coordinate system domain
+    Epoch = 2005 	# Julian epoch of observation
+#   Lbl1 = "Radio velocity (LSB)" 	# Label for axis 1
+#   Lbl2 = "Flux wavelength density" 	# Label for axis 2
+#   Uni1 = "km/s" 	# Units for axis 1
+#   Uni2 = "W/m^2/Angstrom" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    FrameA = 	# First component Frame
+       Begin DSBSpecFrame 	# Dual sideband spectral axis
+          Naxes = 1 	# Number of coordinate axes
+          Epoch = 2005 	# Julian epoch of observation
+          System = "VRAD" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SoR = "Topocentric" 	# Standard of rest
+          RstFrq = 345800000000 	# Rest frequency (Hz)
+          UFreq = "GHz" 	# Preferred units for frequency
+       IsA SpecFrame 	# Description of spectral coordinate system
+          DSBCen = 345800000000 	# Central frequency (Hz topo)
+          IF = -5000000000 	# Intermediate frequency (Hz)
+          SideBn = "LSB" 	# Represents lower sideband
+          AlSdBn = 1 	# Align sidebands?
+       End DSBSpecFrame
+    FrameB = 	# Second component Frame
+       Begin FluxFrame 	# Description of flux values
+          Naxes = 1 	# Number of coordinate axes
+          Epoch = 2005 	# Julian epoch of observation
+          System = "FLXDNW" 	# Coordinate system type
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin DSBSpecFrame 	# Dual sideband spectral axis
+                Naxes = 1 	# Number of coordinate axes
+                System = "FREQ" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "GHz" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SoR = "Topocentric" 	# Standard of rest
+                UFreq = "GHz" 	# Preferred units for frequency
+             IsA SpecFrame 	# Description of spectral coordinate system
+                DSBCen = 345800000000 	# Central frequency (Hz topo)
+                IF = -4000000000 	# Intermediate frequency (Hz)
+                SideBn = "USB" 	# Represents upper sideband
+             End DSBSpecFrame
+          DfSpc = 345 	# Default spectral position
+       End FluxFrame
+ IsA CmpFrame 	# Compound coordinate system description
+ End SpecFluxFrame
+"###,
+    },
+    Case {
         name: "time_own",
         fitschan: false,
         object: r###" Begin TimeFrame 	# Description of time coordinate system
@@ -5351,6 +5736,1292 @@ pub const CASES: &[Case] = &[
           IsSimp = 1 	# Mapping has been simplified
        IsA Mapping 	# Mapping between coordinate systems
        End UnitMap
+ End FrameSet
+"###,
+    },
+    Case {
+        name: "fs_specflux_wave",
+        fitschan: false,
+        object: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux density versus Frequency" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Frequency" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   System = "Compound" 	# Coordinate system type
+#   Uni1 = "GHz" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+#         Lbl2 = "Axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#         Title = "Flux density versus Frequency" 	# Title of coordinate system
+#         Naxes = 2 	# Number of coordinate axes
+#         Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+#         Lbl1 = "Frequency" 	# Label for axis 1
+#         Lbl2 = "Flux density" 	# Label for axis 2
+#         Uni1 = "GHz" 	# Units for axis 1
+#         Uni2 = "W/m^2/Hz" 	# Units for axis 2
+       IsA Frame 	# Coordinate system description
+          FrameA = 	# First component Frame
+             Begin SpecFrame 	# Description of spectral coordinate system
+                Naxes = 1 	# Number of coordinate axes
+                System = "FREQ" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "GHz" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                UFreq = "GHz" 	# Preferred units for frequency
+             End SpecFrame
+          FrameB = 	# Second component Frame
+             Begin FluxFrame 	# Description of flux values
+                Naxes = 1 	# Number of coordinate axes
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                   End Axis
+             IsA Frame 	# Coordinate system description
+             End FluxFrame
+       IsA CmpFrame 	# Compound coordinate system description
+       End SpecFluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin UnitMap 	# Unit (null) Mapping
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+       End UnitMap
+ End FrameSet
+"###,
+        ops: &[
+            (Op::Set("System(1)=WAVE,Unit(1)=um"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux density versus Wavelength")),
+        ],
+        dump: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux density versus Wavelength" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Wavelength" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   System = "Compound" 	# Coordinate system type
+#   Uni1 = "um" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+#         Lbl2 = "Axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#         Title = "Flux density versus Wavelength" 	# Title of coordinate system
+#         Naxes = 2 	# Number of coordinate axes
+#         Domain = "SPECTRUM-FLUX" 	# Coordinate system domain
+#         Lbl1 = "Wavelength" 	# Label for axis 1
+#         Lbl2 = "Flux density" 	# Label for axis 2
+#         Uni1 = "um" 	# Units for axis 1
+#         Uni2 = "W/m^2/Hz" 	# Units for axis 2
+       IsA Frame 	# Coordinate system description
+          FrameA = 	# First component Frame
+             Begin SpecFrame 	# Description of spectral coordinate system
+                Naxes = 1 	# Number of coordinate axes
+                System = "WAVE" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "um" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                UFreq = "GHz" 	# Preferred units for frequency
+                UWave = "um" 	# Preferred units for wavelength
+             End SpecFrame
+          FrameB = 	# Second component Frame
+             Begin FluxFrame 	# Description of flux values
+                Naxes = 1 	# Number of coordinate axes
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                   End Axis
+             IsA Frame 	# Coordinate system description
+             End FluxFrame
+       IsA CmpFrame 	# Compound coordinate system description
+       End SpecFluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin PermMap 	# Coordinate permutation
+                Nin = 2 	# Number of input coordinates
+                Nout = 3 	# Number of output coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Out1 = 2 	# Output coordinate 1 = input coordinate 2
+                Out2 = 1 	# Output coordinate 2 = input coordinate 1
+                Out3 = 1 	# Output coordinate 3 = input coordinate 1
+                In1 = 3 	# Input coordinate 1 = output coordinate 3
+                In2 = 1 	# Input coordinate 2 = output coordinate 1
+             End PermMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 3 	# Number of input coordinates
+                Nout = 2 	# Number of output coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin MatrixMap 	# Matrix transformation
+                      Nin = 3 	# Number of input coordinates
+                      IsSimp = 1 	# Mapping has been simplified
+                   IsA Mapping 	# Mapping between coordinate systems
+                      M0 = 1 	# Forward matrix value
+                      M1 = 999999999.99999988 	# Forward matrix value
+                      M2 = 1 	# Forward matrix value
+                      IM0 = 1 	# Inverse matrix value
+                      IM1 = 1.0000000000000001e-09 	# Inverse matrix value
+                      IM2 = 1 	# Inverse matrix value
+                      Form = "Diagonal" 	# Matrix storage form
+                   End MatrixMap
+                MapB = 	# Second component Mapping
+                   Begin CmpMap 	# Compound Mapping
+                      Nin = 3 	# Number of input coordinates
+                      Nout = 2 	# Number of output coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      MapA = 	# First component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 3 	# Number of input coordinates
+                            IsSimp = 1 	# Mapping has been simplified
+                         IsA Mapping 	# Mapping between coordinate systems
+                            Series = 0 	# Component Mappings applied in parallel
+                            MapA = 	# First component Mapping
+                               Begin TranMap 	# Compound Transformation Mapping
+                                  Nin = 2 	# Number of input coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  MapA = 	# Mapping for forward transformation
+                                     Begin CmpMap 	# Compound Mapping
+                                        Nin = 2 	# Number of input coordinates
+                                        IsSimp = 1 	# Mapping has been simplified
+                                        Inv = 0 	# Inverse transformation not defined
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        MapA = 	# First component Mapping
+                                           Begin PermMap 	# Coordinate permutation
+                                              Nin = 2 	# Number of input coordinates
+                                              Nout = 3 	# Number of output coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Out1 = 1 	# Output coordinate 1 = input coordinate 1
+                                              Out2 = 2 	# Output coordinate 2 = input coordinate 2
+                                              Out3 = 2 	# Output coordinate 3 = input coordinate 2
+                                              In1 = 1 	# Input coordinate 1 = output coordinate 1
+                                              In2 = 3 	# Input coordinate 2 = output coordinate 3
+                                           End PermMap
+                                        MapB = 	# Second component Mapping
+                                           Begin CmpMap 	# Compound Mapping
+                                              Nin = 3 	# Number of input coordinates
+                                              Nout = 2 	# Number of output coordinates
+                                              IsSimp = 1 	# Mapping has been simplified
+                                              Inv = 0 	# Inverse transformation not defined
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Series = 0 	# Component Mappings applied in parallel
+                                              MapA = 	# First component Mapping
+                                                 Begin CmpMap 	# Compound Mapping
+                                                    Nin = 2 	# Number of input coordinates
+                                                    Nout = 1 	# Number of output coordinates
+                                                    IsSimp = 1 	# Mapping has been simplified
+                                                    Inv = 0 	# Inverse transformation not defined
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    MapA = 	# First component Mapping
+                                                       Begin CmpMap 	# Compound Mapping
+                                                          Nin = 2 	# Number of input coordinates
+                                                          IsSimp = 1 	# Mapping has been simplified
+                                                          Inv = 0 	# Inverse transformation not defined
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Series = 0 	# Component Mappings applied in parallel
+                                                          MapA = 	# First component Mapping
+                                                             Begin UnitMap 	# Unit (null) Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                             End UnitMap
+                                                          MapB = 	# Second component Mapping
+                                                             Begin RateMap 	# Differential Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                                Inv = 0 	# Inverse transformation not defined
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                                Map = 	# Mapping to be differentiated
+                                                                   Begin UnitMap 	# Unit (null) Mapping
+                                                                      Nin = 1 	# Number of input coordinates
+                                                                      IsSimp = 1 	# Mapping has been simplified
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                   End UnitMap
+                                                             End RateMap
+                                                       End CmpMap
+                                                    MapB = 	# Second component Mapping
+                                                       Begin MathMap 	# Transformation using mathematical functions
+                                                          Nin = 2 	# Number of input coordinates
+                                                          Nout = 1 	# Number of output coordinates
+                                                          Inv = 0 	# Inverse transformation not defined
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Fwd1 = "out=in0/abs(in1)" 	# Forward function 1
+                                                          Inv1 = "in0" 	# Inverse function 1
+                                                          Inv2 = "in1" 	# Inverse function 2
+                                                       End MathMap
+                                                 End CmpMap
+                                              MapB = 	# Second component Mapping
+                                                 Begin UnitMap 	# Unit (null) Mapping
+                                                    Nin = 1 	# Number of input coordinates
+                                                    IsSimp = 1 	# Mapping has been simplified
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                 End UnitMap
+                                           End CmpMap
+                                     End CmpMap
+                                  MapB = 	# Mapping for inverse transformation
+                                     Begin CmpMap 	# Compound Mapping
+                                        Nin = 2 	# Number of input coordinates
+                                        IsSimp = 1 	# Mapping has been simplified
+                                        Fwd = 0 	# Forward transformation not defined
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        MapA = 	# First component Mapping
+                                           Begin CmpMap 	# Compound Mapping
+                                              Nin = 2 	# Number of input coordinates
+                                              Nout = 3 	# Number of output coordinates
+                                              IsSimp = 1 	# Mapping has been simplified
+                                              Fwd = 0 	# Forward transformation not defined
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Series = 0 	# Component Mappings applied in parallel
+                                              MapA = 	# First component Mapping
+                                                 Begin CmpMap 	# Compound Mapping
+                                                    Nin = 1 	# Number of input coordinates
+                                                    Nout = 2 	# Number of output coordinates
+                                                    IsSimp = 1 	# Mapping has been simplified
+                                                    Fwd = 0 	# Forward transformation not defined
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    InvA = 1 	# First Mapping used in inverse direction
+                                                    MapA = 	# First component Mapping
+                                                       Begin MathMap 	# Transformation using mathematical functions
+                                                          Nin = 2 	# Number of input coordinates
+                                                          Nout = 1 	# Number of output coordinates
+                                                          Inv = 0 	# Inverse transformation not defined
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Fwd1 = "out=in0*abs(in1)" 	# Forward function 1
+                                                          Inv1 = "in0" 	# Inverse function 1
+                                                          Inv2 = "in1" 	# Inverse function 2
+                                                       End MathMap
+                                                    MapB = 	# Second component Mapping
+                                                       Begin CmpMap 	# Compound Mapping
+                                                          Nin = 2 	# Number of input coordinates
+                                                          IsSimp = 1 	# Mapping has been simplified
+                                                          Fwd = 0 	# Forward transformation not defined
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Series = 0 	# Component Mappings applied in parallel
+                                                          InvB = 1 	# Second Mapping used in inverse direction
+                                                          MapA = 	# First component Mapping
+                                                             Begin UnitMap 	# Unit (null) Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                             End UnitMap
+                                                          MapB = 	# Second component Mapping
+                                                             Begin RateMap 	# Differential Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                                Inv = 0 	# Inverse transformation not defined
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                                Map = 	# Mapping to be differentiated
+                                                                   Begin UnitMap 	# Unit (null) Mapping
+                                                                      Nin = 1 	# Number of input coordinates
+                                                                      Invert = 1 	# Mapping inverted
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                   End UnitMap
+                                                             End RateMap
+                                                       End CmpMap
+                                                 End CmpMap
+                                              MapB = 	# Second component Mapping
+                                                 Begin UnitMap 	# Unit (null) Mapping
+                                                    Nin = 1 	# Number of input coordinates
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                 End UnitMap
+                                           End CmpMap
+                                        MapB = 	# Second component Mapping
+                                           Begin PermMap 	# Coordinate permutation
+                                              Nin = 3 	# Number of input coordinates
+                                              Nout = 2 	# Number of output coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Out1 = 1 	# Output coordinate 1 = input coordinate 1
+                                              Out2 = 3 	# Output coordinate 2 = input coordinate 3
+                                              In1 = 1 	# Input coordinate 1 = output coordinate 1
+                                              In2 = 2 	# Input coordinate 2 = output coordinate 2
+                                              In3 = 2 	# Input coordinate 3 = output coordinate 2
+                                           End PermMap
+                                     End CmpMap
+                               End TranMap
+                            MapB = 	# Second component Mapping
+                               Begin ZoomMap 	# Zoom about the origin
+                                  Nin = 1 	# Number of input coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  Zoom = 999999999.99999988 	# Zoom factor
+                               End ZoomMap
+                         End CmpMap
+                      MapB = 	# Second component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 3 	# Number of input coordinates
+                            Nout = 2 	# Number of output coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            MapA = 	# First component Mapping
+                               Begin CmpMap 	# Compound Mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  IsSimp = 1 	# Mapping has been simplified
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  Series = 0 	# Component Mappings applied in parallel
+                                  MapA = 	# First component Mapping
+                                     Begin UnitMap 	# Unit (null) Mapping
+                                        Nin = 1 	# Number of input coordinates
+                                        IsSimp = 1 	# Mapping has been simplified
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                     End UnitMap
+                                  MapB = 	# Second component Mapping
+                                     Begin CmpMap 	# Compound Mapping
+                                        Nin = 2 	# Number of input coordinates
+                                        IsSimp = 1 	# Mapping has been simplified
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        MapA = 	# First component Mapping
+                                           Begin CmpMap 	# Compound Mapping
+                                              Nin = 2 	# Number of input coordinates
+                                              IsSimp = 1 	# Mapping has been simplified
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Series = 0 	# Component Mappings applied in parallel
+                                              MapA = 	# First component Mapping
+                                                 Begin SpecMap 	# Conversion between spectral coordinate systems
+                                                    Nin = 1 	# Number of input coordinates
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    Nspec = 1 	# Number of conversion steps
+                                                    Spec1 = "FRTOWV" 	# Convert frequency to wavelength (vacuum)
+                                                 End SpecMap
+                                              MapB = 	# Second component Mapping
+                                                 Begin SpecMap 	# Conversion between spectral coordinate systems
+                                                    Nin = 1 	# Number of input coordinates
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    Nspec = 1 	# Number of conversion steps
+                                                    Spec1 = "FRTOWV" 	# Convert frequency to wavelength (vacuum)
+                                                 End SpecMap
+                                           End CmpMap
+                                        MapB = 	# Second component Mapping
+                                           Begin ZoomMap 	# Zoom about the origin
+                                              Nin = 2 	# Number of input coordinates
+                                              IsSimp = 1 	# Mapping has been simplified
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Zoom = 1000000 	# Zoom factor
+                                           End ZoomMap
+                                     End CmpMap
+                               End CmpMap
+                            MapB = 	# Second component Mapping
+                               Begin PermMap 	# Coordinate permutation
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  Out1 = 3 	# Output coordinate 1 = input coordinate 3
+                                  Out2 = 1 	# Output coordinate 2 = input coordinate 1
+                                  In1 = 2 	# Input coordinate 1 = output coordinate 2
+                                  In2 = 1 	# Input coordinate 2 = output coordinate 1
+                                  In3 = 1 	# Input coordinate 3 = output coordinate 1
+                               End PermMap
+                         End CmpMap
+                   End CmpMap
+             End CmpMap
+       End CmpMap
+ End FrameSet
+"###,
+    },
+    Case {
+        name: "fs_flux_dsb",
+        fitschan: false,
+        object: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux density at = 345 GHz" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux density" 	# Label for axis 1
+#   System = "FLXDN" 	# Coordinate system type
+#   Uni1 = "W/m^2/Hz" 	# Units for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin FluxFrame 	# Description of flux values
+#         Title = "Flux density at = 345 GHz" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "FLUX" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Flux density" 	# Label for axis 1
+          System = "FLXDN" 	# Coordinate system type
+#         Uni1 = "W/m^2/Hz" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin DSBSpecFrame 	# Dual sideband spectral axis
+#               Title = "Frequency (Topocentric)" 	# Title of coordinate system
+                Naxes = 1 	# Number of coordinate axes
+#               Domain = "DSBSPECTRUM" 	# Coordinate system domain
+#               Epoch = 2000 	# Julian epoch of observation
+#               Lbl1 = "Frequency (USB)" 	# Label for axis 1
+                System = "FREQ" 	# Coordinate system type
+#               Uni1 = "GHz" 	# Units for axis 1
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "GHz" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SoR = "Topocentric" 	# Standard of rest
+                UFreq = "GHz" 	# Preferred units for frequency
+             IsA SpecFrame 	# Description of spectral coordinate system
+                DSBCen = 345800000000 	# Central frequency (Hz topo)
+                IF = -4000000000 	# Intermediate frequency (Hz)
+                SideBn = "USB" 	# Represents upper sideband
+#               AlSdBn = 0 	# Align sidebands?
+             End DSBSpecFrame
+          DfSpc = 345 	# Default spectral position
+       End FluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin UnitMap 	# Unit (null) Mapping
+          Nin = 1 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+       End UnitMap
+ End FrameSet
+"###,
+        ops: &[
+            (Op::Get("Title"), Out::Value("Flux density at = 345 GHz")),
+            (Op::Set("System=FLXDNW"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux wavelength density at = 345 GHz")),
+            (Op::Get("Unit"), Out::Value("W/m^2/Angstrom")),
+        ],
+        dump: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux wavelength density at = 345 GHz" 	# Title of coordinate system
+#   Naxes = 1 	# Number of coordinate axes
+#   Domain = "FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Flux wavelength density" 	# Label for axis 1
+#   System = "FLXDNW" 	# Coordinate system type
+#   Uni1 = "W/m^2/Angstrom" 	# Units for axis 1
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "1-d coordinate system" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin FluxFrame 	# Description of flux values
+#         Title = "Flux wavelength density at = 345 GHz" 	# Title of coordinate system
+          Naxes = 1 	# Number of coordinate axes
+#         Domain = "FLUX" 	# Coordinate system domain
+#         Epoch = 2000 	# Julian epoch of observation
+#         Lbl1 = "Flux wavelength density" 	# Label for axis 1
+          System = "FLXDNW" 	# Coordinate system type
+#         Uni1 = "W/m^2/Angstrom" 	# Units for axis 1
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+       IsA Frame 	# Coordinate system description
+          SpcFr = 	# SpcVl coord system
+             Begin DSBSpecFrame 	# Dual sideband spectral axis
+#               Title = "Frequency (Topocentric)" 	# Title of coordinate system
+                Naxes = 1 	# Number of coordinate axes
+#               Domain = "DSBSPECTRUM" 	# Coordinate system domain
+#               Epoch = 2000 	# Julian epoch of observation
+#               Lbl1 = "Frequency (USB)" 	# Label for axis 1
+                System = "FREQ" 	# Coordinate system type
+#               Uni1 = "GHz" 	# Units for axis 1
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "GHz" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SoR = "Topocentric" 	# Standard of rest
+                UFreq = "GHz" 	# Preferred units for frequency
+             IsA SpecFrame 	# Description of spectral coordinate system
+                DSBCen = 345800000000 	# Central frequency (Hz topo)
+                IF = -4000000000 	# Intermediate frequency (Hz)
+                SideBn = "USB" 	# Represents upper sideband
+#               AlSdBn = 0 	# Align sidebands?
+             End DSBSpecFrame
+          DfSpc = 345 	# Default spectral position
+       End FluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin ZoomMap 	# Zoom about the origin
+          Nin = 1 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+          Zoom = 39702.466467086495 	# Zoom factor
+       End ZoomMap
+ End FrameSet
+"###,
+    },
+    Case {
+        name: "fs_specflux_dsb",
+        fitschan: false,
+        object: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux density versus Frequency (USB)" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "DSBSPECTRUM-FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Frequency (USB)" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   System = "Compound" 	# Coordinate system type
+#   Uni1 = "GHz" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+#         Lbl2 = "Axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#         Title = "Flux density versus Frequency (USB)" 	# Title of coordinate system
+#         Naxes = 2 	# Number of coordinate axes
+#         Domain = "DSBSPECTRUM-FLUX" 	# Coordinate system domain
+#         Lbl1 = "Frequency (USB)" 	# Label for axis 1
+#         Lbl2 = "Flux density" 	# Label for axis 2
+#         Uni1 = "GHz" 	# Units for axis 1
+#         Uni2 = "W/m^2/Hz" 	# Units for axis 2
+       IsA Frame 	# Coordinate system description
+          FrameA = 	# First component Frame
+             Begin DSBSpecFrame 	# Dual sideband spectral axis
+                Naxes = 1 	# Number of coordinate axes
+                System = "FREQ" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "GHz" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SoR = "Topocentric" 	# Standard of rest
+                UFreq = "GHz" 	# Preferred units for frequency
+             IsA SpecFrame 	# Description of spectral coordinate system
+                DSBCen = 345800000000 	# Central frequency (Hz topo)
+                IF = -4000000000 	# Intermediate frequency (Hz)
+                SideBn = "USB" 	# Represents upper sideband
+             End DSBSpecFrame
+          FrameB = 	# Second component Frame
+             Begin FluxFrame 	# Description of flux values
+                Naxes = 1 	# Number of coordinate axes
+                System = "FLXDN" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SpcFr = 	# SpcVl coord system
+                   Begin DSBSpecFrame 	# Dual sideband spectral axis
+                      Naxes = 1 	# Number of coordinate axes
+                      System = "FREQ" 	# Coordinate system type
+                      Ax1 = 	# Axis number 1
+                         Begin Axis 	# Coordinate axis
+                            Unit = "GHz" 	# Axis units
+                         End Axis
+                   IsA Frame 	# Coordinate system description
+                      SoR = "Topocentric" 	# Standard of rest
+                      UFreq = "GHz" 	# Preferred units for frequency
+                   IsA SpecFrame 	# Description of spectral coordinate system
+                      DSBCen = 345800000000 	# Central frequency (Hz topo)
+                      IF = -4000000000 	# Intermediate frequency (Hz)
+                      SideBn = "USB" 	# Represents upper sideband
+                   End DSBSpecFrame
+                DfSpc = 345 	# Default spectral position
+             End FluxFrame
+       IsA CmpFrame 	# Compound coordinate system description
+       End SpecFluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin UnitMap 	# Unit (null) Mapping
+          Nin = 2 	# Number of input coordinates
+       IsA Mapping 	# Mapping between coordinate systems
+       End UnitMap
+ End FrameSet
+"###,
+        ops: &[
+            (Op::Get("Title"), Out::Value("Flux density versus Frequency (USB)")),
+            (Op::Set("SideBand(1)=LSB"), Out::Done),
+            (Op::Get("Title"), Out::Value("Flux density versus Frequency (LSB)")),
+            (Op::Set("SideBand(1)=LSB,System(1)=WAVE,Unit(1)=um"), Out::Done),
+            (Op::Get("Label(1)"), Out::Value("Wavelength (LSB)")),
+        ],
+        dump: r###" Begin FrameSet 	# Set of inter-related coordinate systems
+#   Title = "Flux density versus Wavelength (LSB)" 	# Title of coordinate system
+#   Naxes = 2 	# Number of coordinate axes
+#   Domain = "DSBSPECTRUM-FLUX" 	# Coordinate system domain
+#   Epoch = 2000 	# Julian epoch of observation
+#   Lbl1 = "Wavelength (LSB)" 	# Label for axis 1
+#   Lbl2 = "Flux density" 	# Label for axis 2
+#   System = "Compound" 	# Coordinate system type
+#   Uni1 = "um" 	# Units for axis 1
+#   Uni2 = "W/m^2/Hz" 	# Units for axis 2
+ IsA Frame 	# Coordinate system description
+    Nframe = 2 	# Number of Frames in FrameSet
+#   Base = 1 	# Index of base Frame
+    Currnt = 2 	# Index of current Frame
+    Lnk2 = 1 	# Node 2 is derived from node 1
+    Frm1 = 	# Frame number 1
+       Begin Frame 	# Coordinate system description
+#         Title = "2-d coordinate system" 	# Title of coordinate system
+          Naxes = 2 	# Number of coordinate axes
+          Domain = "GRID" 	# Coordinate system domain
+#         Lbl1 = "Axis 1" 	# Label for axis 1
+#         Lbl2 = "Axis 2" 	# Label for axis 2
+          Ax1 = 	# Axis number 1
+             Begin Axis 	# Coordinate axis
+             End Axis
+          Ax2 = 	# Axis number 2
+             Begin Axis 	# Coordinate axis
+             End Axis
+       End Frame
+    Frm2 = 	# Frame number 2
+       Begin SpecFluxFrame 	# Compound spectral/flux coordinate system description
+#         Title = "Flux density versus Wavelength (LSB)" 	# Title of coordinate system
+#         Naxes = 2 	# Number of coordinate axes
+#         Domain = "DSBSPECTRUM-FLUX" 	# Coordinate system domain
+#         Lbl1 = "Wavelength (LSB)" 	# Label for axis 1
+#         Lbl2 = "Flux density" 	# Label for axis 2
+#         Uni1 = "um" 	# Units for axis 1
+#         Uni2 = "W/m^2/Hz" 	# Units for axis 2
+       IsA Frame 	# Coordinate system description
+          FrameA = 	# First component Frame
+             Begin DSBSpecFrame 	# Dual sideband spectral axis
+                Naxes = 1 	# Number of coordinate axes
+                System = "WAVE" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                      Unit = "um" 	# Axis units
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SoR = "Topocentric" 	# Standard of rest
+                UFreq = "GHz" 	# Preferred units for frequency
+                UWave = "um" 	# Preferred units for wavelength
+             IsA SpecFrame 	# Description of spectral coordinate system
+                DSBCen = 345800000000 	# Central frequency (Hz topo)
+                IF = -4000000000 	# Intermediate frequency (Hz)
+                SideBn = "LSB" 	# Represents lower sideband
+             End DSBSpecFrame
+          FrameB = 	# Second component Frame
+             Begin FluxFrame 	# Description of flux values
+                Naxes = 1 	# Number of coordinate axes
+                System = "FLXDN" 	# Coordinate system type
+                Ax1 = 	# Axis number 1
+                   Begin Axis 	# Coordinate axis
+                   End Axis
+             IsA Frame 	# Coordinate system description
+                SpcFr = 	# SpcVl coord system
+                   Begin DSBSpecFrame 	# Dual sideband spectral axis
+                      Naxes = 1 	# Number of coordinate axes
+                      System = "FREQ" 	# Coordinate system type
+                      Ax1 = 	# Axis number 1
+                         Begin Axis 	# Coordinate axis
+                            Unit = "GHz" 	# Axis units
+                         End Axis
+                   IsA Frame 	# Coordinate system description
+                      SoR = "Topocentric" 	# Standard of rest
+                      UFreq = "GHz" 	# Preferred units for frequency
+                   IsA SpecFrame 	# Description of spectral coordinate system
+                      DSBCen = 345800000000 	# Central frequency (Hz topo)
+                      IF = -4000000000 	# Intermediate frequency (Hz)
+                      SideBn = "USB" 	# Represents upper sideband
+                   End DSBSpecFrame
+                DfSpc = 345 	# Default spectral position
+             End FluxFrame
+       IsA CmpFrame 	# Compound coordinate system description
+       End SpecFluxFrame
+    Map2 = 	# Mapping between nodes 1 and 2
+       Begin CmpMap 	# Compound Mapping
+          Nin = 2 	# Number of input coordinates
+          IsSimp = 1 	# Mapping has been simplified
+       IsA Mapping 	# Mapping between coordinate systems
+          MapA = 	# First component Mapping
+             Begin PermMap 	# Coordinate permutation
+                Nin = 2 	# Number of input coordinates
+                Nout = 3 	# Number of output coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                Out1 = 2 	# Output coordinate 1 = input coordinate 2
+                Out2 = 1 	# Output coordinate 2 = input coordinate 1
+                Out3 = 1 	# Output coordinate 3 = input coordinate 1
+                In1 = 3 	# Input coordinate 1 = output coordinate 3
+                In2 = 1 	# Input coordinate 2 = output coordinate 1
+             End PermMap
+          MapB = 	# Second component Mapping
+             Begin CmpMap 	# Compound Mapping
+                Nin = 3 	# Number of input coordinates
+                Nout = 2 	# Number of output coordinates
+             IsA Mapping 	# Mapping between coordinate systems
+                MapA = 	# First component Mapping
+                   Begin MatrixMap 	# Matrix transformation
+                      Nin = 3 	# Number of input coordinates
+                      IsSimp = 1 	# Mapping has been simplified
+                   IsA Mapping 	# Mapping between coordinate systems
+                      M0 = 1 	# Forward matrix value
+                      M1 = 999999999.99999988 	# Forward matrix value
+                      M2 = 1 	# Forward matrix value
+                      IM0 = 1 	# Inverse matrix value
+                      IM1 = 1.0000000000000001e-09 	# Inverse matrix value
+                      IM2 = 1 	# Inverse matrix value
+                      Form = "Diagonal" 	# Matrix storage form
+                   End MatrixMap
+                MapB = 	# Second component Mapping
+                   Begin CmpMap 	# Compound Mapping
+                      Nin = 3 	# Number of input coordinates
+                      Nout = 2 	# Number of output coordinates
+                   IsA Mapping 	# Mapping between coordinate systems
+                      MapA = 	# First component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 3 	# Number of input coordinates
+                            IsSimp = 1 	# Mapping has been simplified
+                         IsA Mapping 	# Mapping between coordinate systems
+                            Series = 0 	# Component Mappings applied in parallel
+                            InvB = 1 	# Second Mapping used in inverse direction
+                            MapA = 	# First component Mapping
+                               Begin TranMap 	# Compound Transformation Mapping
+                                  Nin = 2 	# Number of input coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  MapA = 	# Mapping for forward transformation
+                                     Begin CmpMap 	# Compound Mapping
+                                        Nin = 2 	# Number of input coordinates
+                                        IsSimp = 1 	# Mapping has been simplified
+                                        Inv = 0 	# Inverse transformation not defined
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        MapA = 	# First component Mapping
+                                           Begin PermMap 	# Coordinate permutation
+                                              Nin = 2 	# Number of input coordinates
+                                              Nout = 3 	# Number of output coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Out1 = 1 	# Output coordinate 1 = input coordinate 1
+                                              Out2 = 2 	# Output coordinate 2 = input coordinate 2
+                                              Out3 = 2 	# Output coordinate 3 = input coordinate 2
+                                              In1 = 1 	# Input coordinate 1 = output coordinate 1
+                                              In2 = 3 	# Input coordinate 2 = output coordinate 3
+                                           End PermMap
+                                        MapB = 	# Second component Mapping
+                                           Begin CmpMap 	# Compound Mapping
+                                              Nin = 3 	# Number of input coordinates
+                                              Nout = 2 	# Number of output coordinates
+                                              IsSimp = 1 	# Mapping has been simplified
+                                              Inv = 0 	# Inverse transformation not defined
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Series = 0 	# Component Mappings applied in parallel
+                                              InvB = 1 	# Second Mapping used in inverse direction
+                                              MapA = 	# First component Mapping
+                                                 Begin CmpMap 	# Compound Mapping
+                                                    Nin = 2 	# Number of input coordinates
+                                                    Nout = 1 	# Number of output coordinates
+                                                    IsSimp = 1 	# Mapping has been simplified
+                                                    Inv = 0 	# Inverse transformation not defined
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    MapA = 	# First component Mapping
+                                                       Begin CmpMap 	# Compound Mapping
+                                                          Nin = 2 	# Number of input coordinates
+                                                          IsSimp = 1 	# Mapping has been simplified
+                                                          Inv = 0 	# Inverse transformation not defined
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Series = 0 	# Component Mappings applied in parallel
+                                                          MapA = 	# First component Mapping
+                                                             Begin UnitMap 	# Unit (null) Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                             End UnitMap
+                                                          MapB = 	# Second component Mapping
+                                                             Begin RateMap 	# Differential Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                                Inv = 0 	# Inverse transformation not defined
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                                Inv = 1 	# Mapping used in inverse direction
+                                                                Map = 	# Mapping to be differentiated
+                                                                   Begin WinMap 	# Map one window on to another
+                                                                      Nin = 1 	# Number of input coordinates
+                                                                      IsSimp = 1 	# Mapping has been simplified
+                                                                      Invert = 1 	# Mapping inverted
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                      Sft1 = 683600000000 	# Shift for axis 1
+                                                                      Scl1 = -1 	# Scale factor for axis 1
+                                                                   End WinMap
+                                                             End RateMap
+                                                       End CmpMap
+                                                    MapB = 	# Second component Mapping
+                                                       Begin MathMap 	# Transformation using mathematical functions
+                                                          Nin = 2 	# Number of input coordinates
+                                                          Nout = 1 	# Number of output coordinates
+                                                          Inv = 0 	# Inverse transformation not defined
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Fwd1 = "out=in0/abs(in1)" 	# Forward function 1
+                                                          Inv1 = "in0" 	# Inverse function 1
+                                                          Inv2 = "in1" 	# Inverse function 2
+                                                       End MathMap
+                                                 End CmpMap
+                                              MapB = 	# Second component Mapping
+                                                 Begin WinMap 	# Map one window on to another
+                                                    Nin = 1 	# Number of input coordinates
+                                                    IsSimp = 1 	# Mapping has been simplified
+                                                    Invert = 1 	# Mapping inverted
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    Sft1 = 683600000000 	# Shift for axis 1
+                                                    Scl1 = -1 	# Scale factor for axis 1
+                                                 End WinMap
+                                           End CmpMap
+                                     End CmpMap
+                                  MapB = 	# Mapping for inverse transformation
+                                     Begin CmpMap 	# Compound Mapping
+                                        Nin = 2 	# Number of input coordinates
+                                        IsSimp = 1 	# Mapping has been simplified
+                                        Fwd = 0 	# Forward transformation not defined
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        MapA = 	# First component Mapping
+                                           Begin CmpMap 	# Compound Mapping
+                                              Nin = 2 	# Number of input coordinates
+                                              Nout = 3 	# Number of output coordinates
+                                              IsSimp = 1 	# Mapping has been simplified
+                                              Fwd = 0 	# Forward transformation not defined
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              Series = 0 	# Component Mappings applied in parallel
+                                              MapA = 	# First component Mapping
+                                                 Begin CmpMap 	# Compound Mapping
+                                                    Nin = 1 	# Number of input coordinates
+                                                    Nout = 2 	# Number of output coordinates
+                                                    IsSimp = 1 	# Mapping has been simplified
+                                                    Fwd = 0 	# Forward transformation not defined
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    InvA = 1 	# First Mapping used in inverse direction
+                                                    MapA = 	# First component Mapping
+                                                       Begin MathMap 	# Transformation using mathematical functions
+                                                          Nin = 2 	# Number of input coordinates
+                                                          Nout = 1 	# Number of output coordinates
+                                                          Inv = 0 	# Inverse transformation not defined
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Fwd1 = "out=in0*abs(in1)" 	# Forward function 1
+                                                          Inv1 = "in0" 	# Inverse function 1
+                                                          Inv2 = "in1" 	# Inverse function 2
+                                                       End MathMap
+                                                    MapB = 	# Second component Mapping
+                                                       Begin CmpMap 	# Compound Mapping
+                                                          Nin = 2 	# Number of input coordinates
+                                                          IsSimp = 1 	# Mapping has been simplified
+                                                          Fwd = 0 	# Forward transformation not defined
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Series = 0 	# Component Mappings applied in parallel
+                                                          InvB = 1 	# Second Mapping used in inverse direction
+                                                          MapA = 	# First component Mapping
+                                                             Begin UnitMap 	# Unit (null) Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                             End UnitMap
+                                                          MapB = 	# Second component Mapping
+                                                             Begin RateMap 	# Differential Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                                Inv = 0 	# Inverse transformation not defined
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                                Inv = 1 	# Mapping used in inverse direction
+                                                                Map = 	# Mapping to be differentiated
+                                                                   Begin WinMap 	# Map one window on to another
+                                                                      Nin = 1 	# Number of input coordinates
+                                                                      IsSimp = 1 	# Mapping has been simplified
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                      Sft1 = 683600000000 	# Shift for axis 1
+                                                                      Scl1 = -1 	# Scale factor for axis 1
+                                                                   End WinMap
+                                                             End RateMap
+                                                       End CmpMap
+                                                 End CmpMap
+                                              MapB = 	# Second component Mapping
+                                                 Begin UnitMap 	# Unit (null) Mapping
+                                                    Nin = 1 	# Number of input coordinates
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                 End UnitMap
+                                           End CmpMap
+                                        MapB = 	# Second component Mapping
+                                           Begin CmpMap 	# Compound Mapping
+                                              Nin = 3 	# Number of input coordinates
+                                              Nout = 2 	# Number of output coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              MapA = 	# First component Mapping
+                                                 Begin PermMap 	# Coordinate permutation
+                                                    Nin = 3 	# Number of input coordinates
+                                                    Nout = 2 	# Number of output coordinates
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    Out1 = 1 	# Output coordinate 1 = input coordinate 1
+                                                    Out2 = 3 	# Output coordinate 2 = input coordinate 3
+                                                    In1 = 1 	# Input coordinate 1 = output coordinate 1
+                                                    In2 = 2 	# Input coordinate 2 = output coordinate 2
+                                                    In3 = 2 	# Input coordinate 3 = output coordinate 2
+                                                 End PermMap
+                                              MapB = 	# Second component Mapping
+                                                 Begin WinMap 	# Map one window on to another
+                                                    Nin = 2 	# Number of input coordinates
+                                                    IsSimp = 1 	# Mapping has been simplified
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    Sft2 = 683600000000 	# Shift for axis 2
+                                                    Scl2 = -1 	# Scale factor for axis 2
+                                                 End WinMap
+                                           End CmpMap
+                                     End CmpMap
+                               End TranMap
+                            MapB = 	# Second component Mapping
+                               Begin WinMap 	# Map one window on to another
+                                  Nin = 1 	# Number of input coordinates
+                                  IsSimp = 1 	# Mapping has been simplified
+                                  Invert = 1 	# Mapping inverted
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  Sft1 = 683.60000000000002 	# Shift for axis 1
+                                  Scl1 = -0.99999999999999989 	# Scale factor for axis 1
+                               End WinMap
+                         End CmpMap
+                      MapB = 	# Second component Mapping
+                         Begin CmpMap 	# Compound Mapping
+                            Nin = 3 	# Number of input coordinates
+                            Nout = 2 	# Number of output coordinates
+                         IsA Mapping 	# Mapping between coordinate systems
+                            MapA = 	# First component Mapping
+                               Begin MatrixMap 	# Matrix transformation
+                                  Nin = 3 	# Number of input coordinates
+                                  IsSimp = 1 	# Mapping has been simplified
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  M0 = 1 	# Forward matrix value
+                                  M1 = 1.0000000000000003e-09 	# Forward matrix value
+                                  M2 = 1 	# Forward matrix value
+                                  IM0 = 1 	# Inverse matrix value
+                                  IM1 = 999999999.99999976 	# Inverse matrix value
+                                  IM2 = 1 	# Inverse matrix value
+                                  Form = "Diagonal" 	# Matrix storage form
+                               End MatrixMap
+                            MapB = 	# Second component Mapping
+                               Begin CmpMap 	# Compound Mapping
+                                  Nin = 3 	# Number of input coordinates
+                                  Nout = 2 	# Number of output coordinates
+                               IsA Mapping 	# Mapping between coordinate systems
+                                  MapA = 	# First component Mapping
+                                     Begin PermMap 	# Coordinate permutation
+                                        Nin = 3 	# Number of input coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        Out1 = 1 	# Output coordinate 1 = input coordinate 1
+                                        Out2 = 3 	# Output coordinate 2 = input coordinate 3
+                                        Out3 = 3 	# Output coordinate 3 = input coordinate 3
+                                        In1 = 1 	# Input coordinate 1 = output coordinate 1
+                                        In2 = 3 	# Input coordinate 2 = output coordinate 3
+                                        In3 = 3 	# Input coordinate 3 = output coordinate 3
+                                     End PermMap
+                                  MapB = 	# Second component Mapping
+                                     Begin CmpMap 	# Compound Mapping
+                                        Nin = 3 	# Number of input coordinates
+                                        Nout = 2 	# Number of output coordinates
+                                     IsA Mapping 	# Mapping between coordinate systems
+                                        MapA = 	# First component Mapping
+                                           Begin MatrixMap 	# Matrix transformation
+                                              Nin = 3 	# Number of input coordinates
+                                              IsSimp = 1 	# Mapping has been simplified
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              M0 = 1 	# Forward matrix value
+                                              M1 = 999999999.99999976 	# Forward matrix value
+                                              M2 = 1 	# Forward matrix value
+                                              IM0 = 1 	# Inverse matrix value
+                                              IM1 = 1.0000000000000003e-09 	# Inverse matrix value
+                                              IM2 = 1 	# Inverse matrix value
+                                              Form = "Diagonal" 	# Matrix storage form
+                                           End MatrixMap
+                                        MapB = 	# Second component Mapping
+                                           Begin CmpMap 	# Compound Mapping
+                                              Nin = 3 	# Number of input coordinates
+                                              Nout = 2 	# Number of output coordinates
+                                           IsA Mapping 	# Mapping between coordinate systems
+                                              MapA = 	# First component Mapping
+                                                 Begin CmpMap 	# Compound Mapping
+                                                    Nin = 3 	# Number of input coordinates
+                                                    IsSimp = 1 	# Mapping has been simplified
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    Series = 0 	# Component Mappings applied in parallel
+                                                    MapA = 	# First component Mapping
+                                                       Begin TranMap 	# Compound Transformation Mapping
+                                                          Nin = 2 	# Number of input coordinates
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          MapA = 	# Mapping for forward transformation
+                                                             Begin CmpMap 	# Compound Mapping
+                                                                Nin = 2 	# Number of input coordinates
+                                                                IsSimp = 1 	# Mapping has been simplified
+                                                                Inv = 0 	# Inverse transformation not defined
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                                MapA = 	# First component Mapping
+                                                                   Begin PermMap 	# Coordinate permutation
+                                                                      Nin = 2 	# Number of input coordinates
+                                                                      Nout = 3 	# Number of output coordinates
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                      Out1 = 1 	# Output coordinate 1 = input coordinate 1
+                                                                      Out2 = 2 	# Output coordinate 2 = input coordinate 2
+                                                                      Out3 = 2 	# Output coordinate 3 = input coordinate 2
+                                                                      In1 = 1 	# Input coordinate 1 = output coordinate 1
+                                                                      In2 = 3 	# Input coordinate 2 = output coordinate 3
+                                                                   End PermMap
+                                                                MapB = 	# Second component Mapping
+                                                                   Begin CmpMap 	# Compound Mapping
+                                                                      Nin = 3 	# Number of input coordinates
+                                                                      Nout = 2 	# Number of output coordinates
+                                                                      IsSimp = 1 	# Mapping has been simplified
+                                                                      Inv = 0 	# Inverse transformation not defined
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                      Series = 0 	# Component Mappings applied in parallel
+                                                                      MapA = 	# First component Mapping
+                                                                         Begin CmpMap 	# Compound Mapping
+                                                                            Nin = 2 	# Number of input coordinates
+                                                                            Nout = 1 	# Number of output coordinates
+                                                                            IsSimp = 1 	# Mapping has been simplified
+                                                                            Inv = 0 	# Inverse transformation not defined
+                                                                         IsA Mapping 	# Mapping between coordinate systems
+                                                                            MapA = 	# First component Mapping
+                                                                               Begin CmpMap 	# Compound Mapping
+                                                                                  Nin = 2 	# Number of input coordinates
+                                                                                  IsSimp = 1 	# Mapping has been simplified
+                                                                                  Inv = 0 	# Inverse transformation not defined
+                                                                               IsA Mapping 	# Mapping between coordinate systems
+                                                                                  Series = 0 	# Component Mappings applied in parallel
+                                                                                  MapA = 	# First component Mapping
+                                                                                     Begin UnitMap 	# Unit (null) Mapping
+                                                                                        Nin = 1 	# Number of input coordinates
+                                                                                     IsA Mapping 	# Mapping between coordinate systems
+                                                                                     End UnitMap
+                                                                                  MapB = 	# Second component Mapping
+                                                                                     Begin RateMap 	# Differential Mapping
+                                                                                        Nin = 1 	# Number of input coordinates
+                                                                                        Inv = 0 	# Inverse transformation not defined
+                                                                                     IsA Mapping 	# Mapping between coordinate systems
+                                                                                        Map = 	# Mapping to be differentiated
+                                                                                           Begin UnitMap 	# Unit (null) Mapping
+                                                                                              Nin = 1 	# Number of input coordinates
+                                                                                              IsSimp = 1 	# Mapping has been simplified
+                                                                                           IsA Mapping 	# Mapping between coordinate systems
+                                                                                           End UnitMap
+                                                                                     End RateMap
+                                                                               End CmpMap
+                                                                            MapB = 	# Second component Mapping
+                                                                               Begin MathMap 	# Transformation using mathematical functions
+                                                                                  Nin = 2 	# Number of input coordinates
+                                                                                  Nout = 1 	# Number of output coordinates
+                                                                                  Inv = 0 	# Inverse transformation not defined
+                                                                               IsA Mapping 	# Mapping between coordinate systems
+                                                                                  Fwd1 = "out=in0/abs(in1)" 	# Forward function 1
+                                                                                  Inv1 = "in0" 	# Inverse function 1
+                                                                                  Inv2 = "in1" 	# Inverse function 2
+                                                                               End MathMap
+                                                                         End CmpMap
+                                                                      MapB = 	# Second component Mapping
+                                                                         Begin UnitMap 	# Unit (null) Mapping
+                                                                            Nin = 1 	# Number of input coordinates
+                                                                            IsSimp = 1 	# Mapping has been simplified
+                                                                         IsA Mapping 	# Mapping between coordinate systems
+                                                                         End UnitMap
+                                                                   End CmpMap
+                                                             End CmpMap
+                                                          MapB = 	# Mapping for inverse transformation
+                                                             Begin CmpMap 	# Compound Mapping
+                                                                Nin = 2 	# Number of input coordinates
+                                                                IsSimp = 1 	# Mapping has been simplified
+                                                                Fwd = 0 	# Forward transformation not defined
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                                MapA = 	# First component Mapping
+                                                                   Begin CmpMap 	# Compound Mapping
+                                                                      Nin = 2 	# Number of input coordinates
+                                                                      Nout = 3 	# Number of output coordinates
+                                                                      IsSimp = 1 	# Mapping has been simplified
+                                                                      Fwd = 0 	# Forward transformation not defined
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                      Series = 0 	# Component Mappings applied in parallel
+                                                                      MapA = 	# First component Mapping
+                                                                         Begin CmpMap 	# Compound Mapping
+                                                                            Nin = 1 	# Number of input coordinates
+                                                                            Nout = 2 	# Number of output coordinates
+                                                                            IsSimp = 1 	# Mapping has been simplified
+                                                                            Fwd = 0 	# Forward transformation not defined
+                                                                         IsA Mapping 	# Mapping between coordinate systems
+                                                                            InvA = 1 	# First Mapping used in inverse direction
+                                                                            MapA = 	# First component Mapping
+                                                                               Begin MathMap 	# Transformation using mathematical functions
+                                                                                  Nin = 2 	# Number of input coordinates
+                                                                                  Nout = 1 	# Number of output coordinates
+                                                                                  Inv = 0 	# Inverse transformation not defined
+                                                                               IsA Mapping 	# Mapping between coordinate systems
+                                                                                  Fwd1 = "out=in0*abs(in1)" 	# Forward function 1
+                                                                                  Inv1 = "in0" 	# Inverse function 1
+                                                                                  Inv2 = "in1" 	# Inverse function 2
+                                                                               End MathMap
+                                                                            MapB = 	# Second component Mapping
+                                                                               Begin CmpMap 	# Compound Mapping
+                                                                                  Nin = 2 	# Number of input coordinates
+                                                                                  IsSimp = 1 	# Mapping has been simplified
+                                                                                  Fwd = 0 	# Forward transformation not defined
+                                                                               IsA Mapping 	# Mapping between coordinate systems
+                                                                                  Series = 0 	# Component Mappings applied in parallel
+                                                                                  InvB = 1 	# Second Mapping used in inverse direction
+                                                                                  MapA = 	# First component Mapping
+                                                                                     Begin UnitMap 	# Unit (null) Mapping
+                                                                                        Nin = 1 	# Number of input coordinates
+                                                                                     IsA Mapping 	# Mapping between coordinate systems
+                                                                                     End UnitMap
+                                                                                  MapB = 	# Second component Mapping
+                                                                                     Begin RateMap 	# Differential Mapping
+                                                                                        Nin = 1 	# Number of input coordinates
+                                                                                        Inv = 0 	# Inverse transformation not defined
+                                                                                     IsA Mapping 	# Mapping between coordinate systems
+                                                                                        Map = 	# Mapping to be differentiated
+                                                                                           Begin UnitMap 	# Unit (null) Mapping
+                                                                                              Nin = 1 	# Number of input coordinates
+                                                                                              Invert = 1 	# Mapping inverted
+                                                                                           IsA Mapping 	# Mapping between coordinate systems
+                                                                                           End UnitMap
+                                                                                     End RateMap
+                                                                               End CmpMap
+                                                                         End CmpMap
+                                                                      MapB = 	# Second component Mapping
+                                                                         Begin UnitMap 	# Unit (null) Mapping
+                                                                            Nin = 1 	# Number of input coordinates
+                                                                         IsA Mapping 	# Mapping between coordinate systems
+                                                                         End UnitMap
+                                                                   End CmpMap
+                                                                MapB = 	# Second component Mapping
+                                                                   Begin PermMap 	# Coordinate permutation
+                                                                      Nin = 3 	# Number of input coordinates
+                                                                      Nout = 2 	# Number of output coordinates
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                      Out1 = 1 	# Output coordinate 1 = input coordinate 1
+                                                                      Out2 = 3 	# Output coordinate 2 = input coordinate 3
+                                                                      In1 = 1 	# Input coordinate 1 = output coordinate 1
+                                                                      In2 = 2 	# Input coordinate 2 = output coordinate 2
+                                                                      In3 = 2 	# Input coordinate 3 = output coordinate 2
+                                                                   End PermMap
+                                                             End CmpMap
+                                                       End TranMap
+                                                    MapB = 	# Second component Mapping
+                                                       Begin ZoomMap 	# Zoom about the origin
+                                                          Nin = 1 	# Number of input coordinates
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Zoom = 999999999.99999976 	# Zoom factor
+                                                       End ZoomMap
+                                                 End CmpMap
+                                              MapB = 	# Second component Mapping
+                                                 Begin CmpMap 	# Compound Mapping
+                                                    Nin = 3 	# Number of input coordinates
+                                                    Nout = 2 	# Number of output coordinates
+                                                 IsA Mapping 	# Mapping between coordinate systems
+                                                    MapA = 	# First component Mapping
+                                                       Begin CmpMap 	# Compound Mapping
+                                                          Nin = 3 	# Number of input coordinates
+                                                          IsSimp = 1 	# Mapping has been simplified
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Series = 0 	# Component Mappings applied in parallel
+                                                          MapA = 	# First component Mapping
+                                                             Begin UnitMap 	# Unit (null) Mapping
+                                                                Nin = 1 	# Number of input coordinates
+                                                                IsSimp = 1 	# Mapping has been simplified
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                             End UnitMap
+                                                          MapB = 	# Second component Mapping
+                                                             Begin CmpMap 	# Compound Mapping
+                                                                Nin = 2 	# Number of input coordinates
+                                                                IsSimp = 1 	# Mapping has been simplified
+                                                             IsA Mapping 	# Mapping between coordinate systems
+                                                                MapA = 	# First component Mapping
+                                                                   Begin CmpMap 	# Compound Mapping
+                                                                      Nin = 2 	# Number of input coordinates
+                                                                      IsSimp = 1 	# Mapping has been simplified
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                      Series = 0 	# Component Mappings applied in parallel
+                                                                      MapA = 	# First component Mapping
+                                                                         Begin SpecMap 	# Conversion between spectral coordinate systems
+                                                                            Nin = 1 	# Number of input coordinates
+                                                                         IsA Mapping 	# Mapping between coordinate systems
+                                                                            Nspec = 1 	# Number of conversion steps
+                                                                            Spec1 = "FRTOWV" 	# Convert frequency to wavelength (vacuum)
+                                                                         End SpecMap
+                                                                      MapB = 	# Second component Mapping
+                                                                         Begin SpecMap 	# Conversion between spectral coordinate systems
+                                                                            Nin = 1 	# Number of input coordinates
+                                                                         IsA Mapping 	# Mapping between coordinate systems
+                                                                            Nspec = 1 	# Number of conversion steps
+                                                                            Spec1 = "FRTOWV" 	# Convert frequency to wavelength (vacuum)
+                                                                         End SpecMap
+                                                                   End CmpMap
+                                                                MapB = 	# Second component Mapping
+                                                                   Begin ZoomMap 	# Zoom about the origin
+                                                                      Nin = 2 	# Number of input coordinates
+                                                                      IsSimp = 1 	# Mapping has been simplified
+                                                                   IsA Mapping 	# Mapping between coordinate systems
+                                                                      Zoom = 1000000 	# Zoom factor
+                                                                   End ZoomMap
+                                                             End CmpMap
+                                                       End CmpMap
+                                                    MapB = 	# Second component Mapping
+                                                       Begin PermMap 	# Coordinate permutation
+                                                          Nin = 3 	# Number of input coordinates
+                                                          Nout = 2 	# Number of output coordinates
+                                                       IsA Mapping 	# Mapping between coordinate systems
+                                                          Out1 = 3 	# Output coordinate 1 = input coordinate 3
+                                                          Out2 = 1 	# Output coordinate 2 = input coordinate 1
+                                                          In1 = 2 	# Input coordinate 1 = output coordinate 2
+                                                          In2 = 1 	# Input coordinate 2 = output coordinate 1
+                                                          In3 = 1 	# Input coordinate 3 = output coordinate 1
+                                                       End PermMap
+                                                 End CmpMap
+                                           End CmpMap
+                                     End CmpMap
+                               End CmpMap
+                         End CmpMap
+                   End CmpMap
+             End CmpMap
+       End CmpMap
  End FrameSet
 "###,
     },

@@ -134,6 +134,14 @@ impl RateMap {
         self.map.as_ref()
     }
 
+    /// Invert the encapsulated Mapping, as it is stored, leaving the rate this
+    /// RateMap gives as it was: that is the rate in the direction the Mapping
+    /// had when the RateMap was made.
+    // What `astInvert` does in C on a Mapping that a RateMap also points to.
+    pub(crate) fn invert_stored_map(&mut self) {
+        self.map.invert();
+    }
+
     /// The 1-based index of the output of the encapsulated Mapping whose rate
     /// of change this RateMap gives.
     #[allow(dead_code)]

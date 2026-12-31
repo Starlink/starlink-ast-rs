@@ -150,6 +150,25 @@ test("specFlux joins a SpecFrame and a FluxFrame", () => {
   assert.ok(Math.abs(twice / flux - 4) < 1e-12, String(twice / flux));
 });
 
+test("flux and specFlux take a DSBSpecFrame, whose sidebands count when it aligns them", () => {
+  // The local oscillator is at 341.8 GHz, so 338.6 is the image of 345 GHz.
+  const sideband = (name, align) =>
+    Frame.dsbSpec(
+      "StdOfRest=Topo,System=FREQ,Unit=GHz,DSBCentre=345.8,IF=-4," +
+        `SideBand=${name},AlignSideBand=${align}`,
+    );
+  const flux = (value, spec) => Frame.flux(value, spec, "System=FLXDNW");
+  const jansky = (align) => Frame.flux(345, sideband("USB", align), "Unit=Jy");
+  assert.ok(jansky(0).convert(flux(345, sideband("LSB", 0))) instanceof FrameSet);
+  assert.equal(jansky(1).convert(flux(345, sideband("LSB", 1))), null);
+  assert.ok(jansky(1).convert(flux(338.6, sideband("LSB", 1))) instanceof FrameSet);
+
+  const both = Frame.specFlux(sideband("USB", 0), Frame.flux());
+  assert.equal(both.get("Label(1)"), "Frequency (USB)");
+  both.set("SideBand(1)=LSB");
+  assert.equal(both.get("Title"), "Flux density versus Frequency (LSB)");
+});
+
 test("a Frame of the wrong class given to flux or specFlux is a TypeError", () => {
   const wrong = (call, message) =>
     assert.throws(call, (e) => e instanceof TypeError && e.message === message);
@@ -158,7 +177,6 @@ test("a Frame of the wrong class given to flux or specFlux is a TypeError", () =
   const frameSet = new FrameSet(spec);
   wrong(() => Frame.flux(1, Frame.sky()), "specFrame must be a SpecFrame, not a SkyFrame");
   wrong(() => Frame.flux(1, frameSet), "specFrame must be a SpecFrame, not a FrameSet");
-  wrong(() => Frame.flux(1, Frame.dsbSpec()), "specFrame must be a SpecFrame, not a DSBSpecFrame");
   wrong(() => Frame.specFlux(flux, flux), "spec must be a SpecFrame, not a FluxFrame");
   wrong(() => Frame.specFlux(spec, spec), "flux must be a FluxFrame, not a SpecFrame");
 });
