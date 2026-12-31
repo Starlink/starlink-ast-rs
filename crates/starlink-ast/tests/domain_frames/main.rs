@@ -24,6 +24,8 @@ mod test_dsbspecframe_read;
 mod test_flux;
 #[path = "../test_flux_badun.rs"]
 mod test_flux_badun;
+#[path = "../test_flux_dsb.rs"]
+mod test_flux_dsb;
 #[path = "../test_fluxframe.rs"]
 mod test_fluxframe;
 #[path = "../test_sky_convert.rs"]

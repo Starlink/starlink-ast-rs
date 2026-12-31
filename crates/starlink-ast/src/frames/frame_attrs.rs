@@ -1505,35 +1505,34 @@ macro_rules! region_mapping_ident {
 /// it acts on the CmpFrame and on both components; testing it asks the
 /// CmpFrame alone.
 macro_rules! cmp_frame_shared_attr {
-    // Components held by value, reached through the `Frame` trait so that
-    // their own inherent methods do not shadow it.
-    (concrete $f1:ident, $f2:ident; $field:ident, $get:ident, $set:ident, $test:ident, $clear:ident) => {
+    // Components reached through `components` and `components_mut`, which
+    // give them as `dyn Frame`.
+    (components; $field:ident, $get:ident, $set:ident, $test:ident, $clear:ident) => {
         fn $get(&self) -> f64 {
-            use $crate::frames::Frame as F;
             if let Some(v) = self.attrs.$field {
-                v
-            } else if F::$test(&self.$f1) {
-                F::$get(&self.$f1)
-            } else if F::$test(&self.$f2) {
-                F::$get(&self.$f2)
+                return v;
+            }
+            let (f1, f2) = self.components();
+            if !f1.$test() && f2.$test() {
+                f2.$get()
             } else {
-                F::$get(&self.$f1)
+                f1.$get()
             }
         }
         fn $set(&mut self, v: f64) -> $crate::error::AstResult<()> {
-            use $crate::frames::Frame as F;
             self.attrs.$field = Some(v);
-            F::$set(&mut self.$f1, v)?;
-            F::$set(&mut self.$f2, v)
+            let (f1, f2) = self.components_mut();
+            f1.$set(v)?;
+            f2.$set(v)
         }
         fn $test(&self) -> bool {
             self.attrs.$field.is_some()
         }
         fn $clear(&mut self) -> $crate::error::AstResult<()> {
-            use $crate::frames::Frame as F;
             self.attrs.$field = None;
-            F::$clear(&mut self.$f1)?;
-            F::$clear(&mut self.$f2)
+            let (f1, f2) = self.components_mut();
+            f1.$clear()?;
+            f2.$clear()
         }
     };
     ($f1:ident, $f2:ident; $field:ident, $get:ident, $set:ident, $test:ident, $clear:ident) => {

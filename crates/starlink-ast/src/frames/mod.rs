@@ -22,6 +22,7 @@ pub(crate) mod skyaxis;
 mod skyframe;
 mod specfluxframe;
 pub(crate) mod specframe;
+mod spectralframe;
 mod timeframe;
 pub use basic::{BasicFrame, BasicFrameBuilder, FrameSystem};
 pub use cmpframe::CmpFrame;
@@ -33,6 +34,7 @@ pub use sky_convert::{SkyRefIs, SkySystem};
 pub use skyframe::SkyFrame;
 pub use specfluxframe::SpecFluxFrame;
 pub use specframe::{SpecFrame, SpecSystem, StdOfRest};
+pub use spectralframe::SpectralFrame;
 pub use timeframe::{TimeFrame, TimeScale, TimeSystem};
 
 use std::fmt;

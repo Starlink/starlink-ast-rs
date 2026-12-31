@@ -5,7 +5,7 @@
 
 use crate::constants::BAD_VALUE;
 use crate::error::{AstError, AstResult, ErrorCode};
-use crate::frames::{DynFrame, Frame};
+use crate::frames::{DynFrame, Frame, SpectralFrame};
 use crate::mappings::helpers::is_bad;
 use crate::mappings::helpers::is_c_bad;
 use crate::mappings::{DynMapping, UnitMap};
@@ -218,12 +218,12 @@ pub struct FluxFrame {
     /// means the system default units are used.
     axis: super::axis::Axis,
     spec_val: Option<f64>, // spectral position at which flux is measured
-    /// Optional encapsulated SpecFrame defining the coordinate system of
-    /// `spec_val` (mirrors C `this->specframe`, fluxframe.c). When `None`,
-    /// SpecVal is interpreted directly in the FluxFrame's density system
-    /// (the default `GetSpecFrame` path). Required for a meaningful
-    /// cross-density-system flux conversion.
-    specframe: Option<Box<super::specframe::SpecFrame>>,
+    /// Optional encapsulated SpecFrame or DSBSpecFrame defining the
+    /// coordinate system of `spec_val` (mirrors C `this->specframe`,
+    /// fluxframe.c). When `None`, SpecVal is interpreted directly in the
+    /// FluxFrame's density system (the default `GetSpecFrame` path). Required
+    /// for a meaningful cross-density-system flux conversion.
+    specframe: Option<Box<SpectralFrame>>,
     /// The SpecVal used when none is set, given when the FluxFrame is made
     /// (C's `defspecval`), or `BAD_VALUE`.
     def_spec_val: f64,
@@ -246,8 +246,8 @@ impl FluxFrame {
         let specval = self.spec_val();
         if specval != BAD_VALUE {
             let sf = self.get_spec_frame()?;
-            let sv = Frame::format(&sf, 1, specval)?;
-            let su = Frame::unit(&sf, 1)?;
+            let sv = sf.as_frame().format(1, specval)?;
+            let su = sf.as_frame().unit(1)?;
             title.push_str(&format!(" at = {sv} {su}"));
         }
         Ok(title)
@@ -312,6 +312,8 @@ impl FluxFrame {
     /// another FluxFrame.
     /// With no `spec_frame`, `spec_val` is a frequency in Hz for a "per Hz"
     /// System and a wavelength in Angstrom for a "per Angstrom" one.
+    /// To give the position in a [`DSBSpecFrame`](super::DSBSpecFrame),
+    /// attach it with [`set_spec_frame`](FluxFrame::set_spec_frame).
     ///
     /// # Examples
     ///
@@ -329,7 +331,7 @@ impl FluxFrame {
     pub fn with_spec_val(spec_val: f64, spec_frame: Option<super::specframe::SpecFrame>) -> Self {
         let mut f = Self::unset_system();
         f.def_spec_val = spec_val;
-        f.specframe = spec_frame.map(Box::new);
+        f.specframe = spec_frame.map(|frame| Box::new(frame.into()));
         f
     }
 
@@ -582,14 +584,29 @@ impl FluxFrame {
     /// one has been attached.
     /// With none, the SpecVal is a frequency in Hz for a "per Hz" System and
     /// a wavelength in Angstrom for a "per Angstrom" one.
+    /// If a [`DSBSpecFrame`](super::DSBSpecFrame) is attached, this is the
+    /// SpecFrame part of it, without the sidebands.
     pub fn spec_frame(&self) -> Option<&super::specframe::SpecFrame> {
-        self.specframe.as_deref()
+        self.specframe.as_deref().map(SpectralFrame::spec)
     }
 
-    /// Attach the SpecFrame giving the spectral system and units of the
-    /// SpecVal; see [`spec_frame`](FluxFrame::spec_frame).
-    pub fn set_spec_frame(&mut self, sf: super::specframe::SpecFrame) {
-        self.specframe = Some(Box::new(sf));
+    /// The DSBSpecFrame giving the spectral system and units of the SpecVal,
+    /// if the attached Frame is one; see
+    /// [`spec_frame`](FluxFrame::spec_frame).
+    pub fn dsb_spec_frame(&self) -> Option<&super::DSBSpecFrame> {
+        self.specframe.as_deref().and_then(SpectralFrame::dsb)
+    }
+
+    /// Attach the SpecFrame or DSBSpecFrame giving the spectral system and
+    /// units of the SpecVal; see [`spec_frame`](FluxFrame::spec_frame).
+    ///
+    /// The sidebands of a DSBSpecFrame matter only when this FluxFrame is
+    /// converted to one that also has a DSBSpecFrame and both have
+    /// [`align_sideband`](super::DSBSpecFrame::align_sideband) set: the two
+    /// SpecVals are then the same position if they are after conversion
+    /// between the sidebands.
+    pub fn set_spec_frame(&mut self, sf: impl Into<SpectralFrame>) {
+        self.specframe = Some(Box::new(sf.into()));
     }
 
     /// The SpecFrame defining this FluxFrame's spectral (SpecVal) coordinate
@@ -597,7 +614,7 @@ impl FluxFrame {
     /// the encapsulated SpecFrame when present, otherwise a default SpecFrame
     /// whose System/Unit are the FluxFrame's density system (FREQ in Hz or
     /// WAVELEN in Angstrom).
-    fn get_spec_frame(&self) -> AstResult<super::specframe::SpecFrame> {
+    fn get_spec_frame(&self) -> AstResult<SpectralFrame> {
         if let Some(sf) = self.specframe.as_deref() {
             return Ok(sf.clone());
         }
@@ -606,7 +623,7 @@ impl FluxFrame {
         let system = self.system()?;
         let mut sf = super::specframe::SpecFrame::new(system.density_spec_system());
         sf.store_unit(system.density_unit());
-        Ok(sf)
+        Ok(sf.into())
     }
 
     /// Generate the Mapping that converts flux values from `self` (target) to
@@ -657,18 +674,17 @@ impl FluxFrame {
             // FluxFrame (`sfin1`/`sfout1`), plus standardized copies in the
             // density systems (`sfin2`/`sfout2`). Mirrors fluxframe.c:2148-2157.
             let sfin1 = self.get_spec_frame()?;
-            let mut sfin2 = sfin1.clone();
-            sfin2.set_system(sys_in.density_spec_system())?;
-            sfin2.set_unit(1, sys_in.density_unit())?;
+            let sfin2 = sfin1.standardized(sys_in.density_spec_system(), sys_in.density_unit())?;
 
             let sfout1 = result.get_spec_frame()?;
-            let mut sfout2 = sfout1.clone();
-            sfout2.set_system(sys_out.density_spec_system())?;
-            sfout2.set_unit(1, sys_out.density_unit())?;
+            let sfout2 =
+                sfout1.standardized(sys_out.density_spec_system(), sys_out.density_unit())?;
 
             // smap: standardized result system → standardized target system
             // (fluxframe.c:2163, astConvert(sfout2, sfin2)).
-            let smap = sfout2.make_spec_mapping(&sfin2)?;
+            let Some(smap) = sfout2.mapping_to(&sfin2)? else {
+                return Ok(None);
+            };
             let smap = smap.simplify()?;
 
             // Standardize both SpecVals into the result density system and
@@ -682,12 +698,16 @@ impl FluxFrame {
             // smap_in: target's SpecFrame → standardized target system; then
             // smap (inverse) maps the standardized target value back into the
             // standardized result system.
-            let smap_in = sfin1.make_spec_mapping(&sfin2)?;
+            let Some(smap_in) = sfin1.mapping_to(&sfin2)? else {
+                return Ok(None);
+            };
             let specval2 = transform1(smap_in.as_ref(), specval_in_raw, true)?;
             let specval_in = transform1(smap.as_ref(), specval2, false)?;
 
             // smap_out: result's SpecFrame → standardized result system.
-            let smap_out = sfout1.make_spec_mapping(&sfout2)?;
+            let Some(smap_out) = sfout1.mapping_to(&sfout2)? else {
+                return Ok(None);
+            };
             let specval_out = transform1(smap_out.as_ref(), specval_out_raw, true)?;
 
             if is_bad(specval_in) || is_bad(specval_out) {
@@ -1311,8 +1331,11 @@ impl Serializable for FluxFrame {
         // The encapsulated SpecFrame (SpcFr), only when one is attached
         // (fluxframe.c:3828).
         if let Some(sf) = self.specframe.as_deref() {
-            let sf_node = Serializable::to_node(sf)?;
-            node.push_object("SpcFr", sf_node, Some("SpcVl coord system".to_string()));
+            node.push_object(
+                "SpcFr",
+                sf.to_node()?,
+                Some("SpcVl coord system".to_string()),
+            );
         }
 
         // The default SpecVal (fluxframe.c:3838).
@@ -1387,9 +1410,7 @@ impl Serializable for FluxFrame {
             "SpecFrame",
         )? {
             let frame = crate::serial::frame_from_node(sf_node)?;
-            if let Some(sf) = frame.as_any().downcast_ref::<super::specframe::SpecFrame>() {
-                ff.specframe = Some(Box::new(sf.clone()));
-            }
+            ff.specframe = SpectralFrame::from_frame(frame.as_ref()).map(Box::new);
         }
 
         // The default SpecVal (fluxframe.c:4222).

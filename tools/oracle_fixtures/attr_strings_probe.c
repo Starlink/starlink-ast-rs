@@ -699,6 +699,32 @@ static const struct acase cases[] = {
            "Digits=6,Digits(2)=9,Epoch=2005,StdOfRest=LSRK,Ident=id" ),
    } },
 
+/* A DSBSpecFrame as the SpecFrame of each. */
+   { "flux_dsb_own", "flux_dsb", {
+      GET( "Title" ), SEE( "SpecVal" ), GET( "SideBand" ), SET( "SideBand=LSB" ),
+      SET( "System=FLXDNW" ), GET( "Title" ), GET( "Unit" ),
+      SET( "SpecVal=338.6" ), GET( "Title" ), CLEAR( "SpecVal" ), GET( "Title" ),
+   } },
+   { "specflux_dsb_own", "specflux_dsb", {
+      SEE( "Title" ), SEE( "Domain" ), SEE( "Label(1)" ), GET( "Symbol(1)" ),
+      SEE( "SideBand" ), SEE( "SideBand(1)" ), SEE( "SideBand(2)" ),
+      SET( "SideBand(1)=LSB" ), GET( "Label(1)" ), GET( "Title" ),
+      SET( "SideBand=LO" ), GET( "SideBand(1)" ), GET( "Title" ),
+      SET( "SideBand(1)=observed" ), GET( "SideBand(1)" ),
+      SET( "SideBand(2)=LSB" ), SET( "SideBand(1)=x" ),
+      SEE( "DSBCentre(1)" ), CYCLE( "IF(1)", "IF(1)=5" ),
+      SET( "RestFreq(1)=345.5" ), GET( "ImagFreq(1)" ), SET( "ImagFreq(1)=1" ),
+      CYCLE( "AlignSideBand(1)", "AlignSideBand(1)=1" ), CLEAR( "SideBand(1)" ),
+      SEE( "SideBand(1)" ), SET( "System(1)=WAVE" ), GET( "Label(1)" ),
+      GET( "Unit(1)" ), GET( "DSBCentre(1)" ), CYCLE( "Label(1)", "Label(1)=nu" ),
+      SET( "Epoch=2005" ), GET( "Epoch(1)" ), SET( "StdOfRest(1)=LSRK" ),
+      GET( "StdOfRest(1)" ), CLEAR( "DSBCentre(1)" ), SEE( "DSBCentre(1)" ),
+   } },
+   { "specflux_dsb_dump", "specflux_dsb", {
+      SET( "SideBand(1)=LSB,AlignSideBand(1)=1,IF(1)=-5,System(1)=VRAD,"
+           "RestFreq(1)=345.8,System(2)=FLXDNW,Domain=SF,Epoch=2005" ),
+   } },
+
 /* TimeFrame's own attributes. */
    { "time_own", "time", {
       SEE( "TimeScale" ), SET( "TimeScale=TAI" ), SEE( "TimeScale" ),
@@ -892,6 +918,18 @@ static const struct acase cases[] = {
    { "fs_flux_clear", "fs_grid_flux", {
       SET( "System=FLXDNW,Unit=mW/m**2/nm" ), CLEAR( "System,Unit" ),
       SEE( "System" ), SEE( "Unit" ),
+   } },
+   { "fs_specflux_wave", "fs_grid_specflux", {
+      SET( "System(1)=WAVE,Unit(1)=um" ), GET( "Title" ),
+   } },
+/* The same with a DSBSpecFrame: a change of SideBand moves the spectral
+   positions to the other sideband. */
+   { "fs_flux_dsb", "fs_grid_flux_dsb", {
+      GET( "Title" ), SET( "System=FLXDNW" ), GET( "Title" ), GET( "Unit" ),
+   } },
+   { "fs_specflux_dsb", "fs_grid_specflux_dsb", {
+      GET( "Title" ), SET( "SideBand(1)=LSB" ), GET( "Title" ),
+      SET( "SideBand(1)=LSB,System(1)=WAVE,Unit(1)=um" ), GET( "Label(1)" ),
    } },
    { "fs_failed", "fs_grid_sky", {
       SET( "System=FK4,Fred=1,Grid=1" ), SEE( "System" ),
@@ -1192,6 +1230,20 @@ static AstFitsChan *make_fitschan( const char *text ) {
    return fc;
 }
 
+/* The upper sideband about a local oscillator at 341.8 GHz. */
+static AstSpecFrame *dsb_345( void ) {
+   return (AstSpecFrame *) astDSBSpecFrame( "StdOfRest=Topo,System=FREQ,Unit=GHz,"
+                                            "DSBCentre=345.8,IF=-4,SideBand=USB" );
+}
+
+static AstFluxFrame *flux_dsb( void ) {
+   return astFluxFrame( 345.0, dsb_345(), "System=FLXDN" );
+}
+
+static AstSpecFluxFrame *specflux_dsb( void ) {
+   return astSpecFluxFrame( dsb_345(), flux_dsb(), " " );
+}
+
 /* The object a case starts from. */
 static AstObject *make( const char *id ) {
    if( !strncmp( id, "fc_", 3 ) ) return (AstObject *) make_fitschan( head_text( id ) );
@@ -1216,6 +1268,25 @@ static AstObject *make( const char *id ) {
                                                astFluxFrame( AST__BAD, NULL, " " ), " " );
       if( !strcmp( id, "specflux_perm" ) ) astPermAxes( sf, perm );
       return (AstObject *) sf;
+   }
+   if( !strcmp( id, "flux_dsb" ) ) return (AstObject *) flux_dsb();
+   if( !strcmp( id, "specflux_dsb" ) ) return (AstObject *) specflux_dsb();
+   if( !strcmp( id, "fs_grid_flux_dsb" ) ) {
+      AstFrameSet *fs = astFrameSet( astFrame( 1, "Domain=GRID" ), " " );
+      astAddFrame( fs, 1, astUnitMap( 1, " " ), flux_dsb() );
+      return (AstObject *) fs;
+   }
+   if( !strcmp( id, "fs_grid_specflux" ) ) {
+      AstFrameSet *fs = astFrameSet( astFrame( 2, "Domain=GRID" ), " " );
+      astAddFrame( fs, 1, astUnitMap( 2, " " ),
+                   astSpecFluxFrame( astSpecFrame( "System=FREQ,Unit=GHz" ),
+                                     astFluxFrame( AST__BAD, NULL, " " ), " " ) );
+      return (AstObject *) fs;
+   }
+   if( !strcmp( id, "fs_grid_specflux_dsb" ) ) {
+      AstFrameSet *fs = astFrameSet( astFrame( 2, "Domain=GRID" ), " " );
+      astAddFrame( fs, 1, astUnitMap( 2, " " ), specflux_dsb() );
+      return (AstObject *) fs;
    }
    if( !strcmp( id, "cmp_sky_flux" ) ) {
       return (AstObject *) astCmpFrame( astSkyFrame( " " ),

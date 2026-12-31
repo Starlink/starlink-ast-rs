@@ -601,7 +601,7 @@ pub(crate) fn compound_parts(frame: &dyn Frame) -> Option<(&dyn Frame, &dyn Fram
         .downcast_ref::<super::SpecFluxFrame>()
         .map(|sff| {
             let (spec, flux) = sff.components();
-            (spec as &dyn Frame, flux as &dyn Frame, sff.perm())
+            (spec, flux, sff.perm())
         })
 }
 
@@ -612,8 +612,7 @@ fn compound_parts_mut(frame: &mut dyn Frame) -> Option<(&mut dyn Frame, &mut dyn
         return Some(cmp.frames_mut());
     }
     let sff = frame.as_any_mut().downcast_mut::<super::SpecFluxFrame>()?;
-    let (spec, flux) = sff.components_mut();
-    Some((spec as &mut dyn Frame, flux as &mut dyn Frame))
+    Some(sff.components_mut())
 }
 
 /// Set explicitly, on a copy of a target that SubFrame is about to select

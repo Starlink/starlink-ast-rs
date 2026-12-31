@@ -14,7 +14,7 @@ C's body runs `ratemap.c:692-831 (fn MapMerge)`. Rows cover its executable
 comment-delimited steps; the declaration blocks at 678-693 and 700-701 are not
 steps.
 
-`RateMap::map_merge` (`ratemap.rs:331-341 (fn map_merge)`) holds the reduction of the
+`RateMap::map_merge` (`ratemap.rs:339-349 (fn map_merge)`) holds the reduction of the
 encapsulated Mapping, as C's body does, and hands the neighbor cancellation to
 `RateMap::try_merge` through `self_reduce_map_merge`.
 
@@ -25,21 +25,21 @@ encapsulated Mapping, as C's body does, and hands the neighbor cancellation to
 | 3 | Get a pointer to this RateMap | ratemap.c:717-718 (fn MapMerge) | -- | ceremony | n/a: the Rust method already has `&self`; C is downcasting from `AstMapping *` |
 | 4 | Temporarily set the RateMap's Invert flag to the value the list requests | ratemap.c:720-722 (fn MapMerge) | -- | architecture | n/a: the requested orientation is a separate value in `MergeCtx`, so the object is never mutated to carry it |
 | 5 | Get the encapsulated Mapping and temporarily restore the Invert value it had at construction | ratemap.c:724-729 (fn MapMerge) | -- | architecture | n/a: `self.map` is owned and holds its construction orientation already, so there is nothing to save and restore |
-| 6 | First try to simplify the RateMap by simplifying its encapsulated Mapping | ratemap.c:731-733 (fn MapMerge) | ratemap.rs:174-183 (fn reduced_child) | architecture | ported |
-| 7 | If that simplified anything, build a new RateMap around the simplified Mapping and report a change | ratemap.c:735-741 (fn MapMerge) | ratemap.rs:182-192 (fn reduced_child) | architecture | ported |
-| 8 | Otherwise, in series only, try to cancel this RateMap with its own inverse | ratemap.c:742-744 (fn MapMerge) | ratemap.rs:350-353 (fn try_merge) | architecture | ported |
+| 6 | First try to simplify the RateMap by simplifying its encapsulated Mapping | ratemap.c:731-733 (fn MapMerge) | ratemap.rs:182-191 (fn reduced_child) | architecture | ported |
+| 7 | If that simplified anything, build a new RateMap around the simplified Mapping and report a change | ratemap.c:735-741 (fn MapMerge) | ratemap.rs:190-200 (fn reduced_child) | architecture | ported |
+| 8 | Otherwise, in series only, try to cancel this RateMap with its own inverse | ratemap.c:742-744 (fn MapMerge) | ratemap.rs:358-361 (fn try_merge) | architecture | ported |
 | 9 | Start with nothing to cancel against | ratemap.c:746-747 (fn MapMerge) | -- | architecture | n/a: the port's pairwise hook is asked about one neighbor at a time, so there is no candidate index to initialize |
-| 10 | Consider the lower neighbor, if it is a RateMap | ratemap.c:749-751 (fn MapMerge) | ratemap.rs:356 (fn try_merge) | architecture | ported |
-| 11 | Require the two Invert flags to be opposite | ratemap.c:752-755 (fn MapMerge) | ratemap.rs:358-361 (fn try_merge) | architecture | ported |
-| 12 | Require the input and output axis indices to be equal | ratemap.c:757-759 (fn MapMerge) | ratemap.rs:363-366 (fn try_merge) | architecture | ported |
-| 13 | Require the encapsulated Mappings to be equal, comparing them at their construction orientations | ratemap.c:761-776 (fn MapMerge) | ratemap.rs:368-372 (fn try_merge) | architecture | ported |
-| 14 | Likewise consider the upper neighbor | ratemap.c:779-803 (fn MapMerge) | ratemap.rs:356 (fn try_merge) | architecture | ported |
-| 15 | On a cancel, replace both list entries with a UnitMap and report the lower index | ratemap.c:805-816 (fn MapMerge) | ratemap.rs:432-434 (fn try_merge) | architecture | ported |
+| 10 | Consider the lower neighbor, if it is a RateMap | ratemap.c:749-751 (fn MapMerge) | ratemap.rs:364 (fn try_merge) | architecture | ported |
+| 11 | Require the two Invert flags to be opposite | ratemap.c:752-755 (fn MapMerge) | ratemap.rs:366-369 (fn try_merge) | architecture | ported |
+| 12 | Require the input and output axis indices to be equal | ratemap.c:757-759 (fn MapMerge) | ratemap.rs:371-374 (fn try_merge) | architecture | ported |
+| 13 | Require the encapsulated Mappings to be equal, comparing them at their construction orientations | ratemap.c:761-776 (fn MapMerge) | ratemap.rs:376-380 (fn try_merge) | architecture | ported |
+| 14 | Likewise consider the upper neighbor | ratemap.c:779-803 (fn MapMerge) | ratemap.rs:364 (fn try_merge) | architecture | ported |
+| 15 | On a cancel, replace both list entries with a UnitMap and report the lower index | ratemap.c:805-816 (fn MapMerge) | ratemap.rs:440-442 (fn try_merge) | architecture | ported |
 | 16 | Free resources | ratemap.c:817-819 (fn MapMerge) | -- | ceremony | n/a: owned values are dropped |
 | 17 | Re-instate the encapsulated Mapping's original Invert attribute | ratemap.c:820-822 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 18 | Re-instate the RateMap's original Invert attribute | ratemap.c:823-825 (fn MapMerge) | -- | ceremony | n/a: nothing was mutated, so nothing is restored |
 | 19 | Clear the result value if an error occurred | ratemap.c:826-828 (fn MapMerge) | -- | ceremony | n/a: an error is a `Result::Err`, not a value to be cleared alongside one |
-| 20 | Return the result | ratemap.c:829-830 (fn MapMerge) | ratemap.rs:340 (fn map_merge) | ceremony | ported |
+| 20 | Return the result | ratemap.c:829-830 (fn MapMerge) | ratemap.rs:348 (fn map_merge) | ceremony | ported |
 
 ## Rows 6 and 7 — the reduction, and the orientation it runs at
 
