@@ -218,14 +218,22 @@ fn flux_constructors_build_their_classes_and_refuse_others() {
     assert_eq!(both.get_attribute("Domain").unwrap(), "SPECTRUM");
     assert_eq!(both.get_attribute("System(2)").unwrap(), "FLXDNW");
 
+    let dsb = objects::dsb_spec_frame("System=FREQ,SideBand=USB").unwrap();
+    let mut flux_dsb = objects::flux_frame(Some(345.0), Some(dsb.as_ref()), "").unwrap();
+    assert_eq!(
+        flux_dsb.get_attribute("Title").unwrap(),
+        "Flux density at = 345 GHz"
+    );
+    let mut both = objects::spec_flux_frame(dsb.as_ref(), flux.as_ref(), "").unwrap();
+    assert_eq!(both.get_attribute("SideBand(1)").unwrap(), "USB");
+
     let refused = |result: Outcome<Box<dyn Frame>>, message: &str| match result {
         Err(Fault::Type(m)) => assert_eq!(m, message),
         other => panic!("expected a type fault, got {other:?}"),
     };
-    let dsb = objects::dsb_spec_frame("").unwrap();
     refused(
-        objects::flux_frame(None, Some(dsb.as_ref()), ""),
-        "specFrame must be a SpecFrame, not a DSBSpecFrame",
+        objects::flux_frame(None, Some(flux.as_ref()), ""),
+        "specFrame must be a SpecFrame, not a FluxFrame",
     );
     refused(
         objects::spec_flux_frame(flux.as_ref(), hertz.as_ref(), ""),

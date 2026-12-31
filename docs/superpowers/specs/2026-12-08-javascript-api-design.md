@@ -450,7 +450,7 @@ copy(): Frame;
 
 `Frame.sky`, `Frame.spec` and `Frame.time` return a `Frame` whose `class` is `"SkyFrame"`, `"SpecFrame"` or `"TimeFrame"`.
 Every Frame class but the Regions has a constructor (issue 80): `Frame.flux` takes the arguments of `astFluxFrame`, and an absent, `null` or `NaN` `specVal` is C's `AST__BAD`, the spectral position being unknown.
-`specFrame`, `spec` and `flux` must be of the class the C constructor takes, and a Frame of another class is a `TypeError` naming both; a DSBSpecFrame, which C takes as the SpecFrame it is, is refused because the library's FluxFrame and SpecFluxFrame hold a plain SpecFrame.
+`specFrame`, `spec` and `flux` must be of the class the C constructor takes, and a Frame of another class is a `TypeError` naming both; a DSBSpecFrame is a SpecFrame, so it is taken as one, as in C.
 
 **Mapping, and FrameSet acting on its base-to-current Mapping.**
 

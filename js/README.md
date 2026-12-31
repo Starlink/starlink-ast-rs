@@ -493,7 +493,7 @@ The type definitions, `dist/index.d.ts`, document each method.
 **FitsTable.** `new FitsTable(header?)`, which takes the table's columns from a FitsChan holding a binary table's header; `addColumn(name, type, dims?, unit?)`, `putColumnData`, `getColumnData`, `columnNames`, `removeColumn`, `nrow`, `ncolumn`, `class`.
 
 **Frame.** `new Frame(naxes, options?)`, `Frame.sky`, `Frame.spec`, `Frame.dsbSpec`, a DSBSpecFrame, `Frame.time`, `Frame.flux(specVal?, specFrame?, options?)`, a FluxFrame, `Frame.specFlux(spec, flux, options?)`, a SpecFluxFrame, and `Frame.compound(a, b, options?)`, a CmpFrame; `naxes`; `format`, `formatPoint`, `unformat`, `norm`, `distance`, `offset`, `offset2`, `angle`, `axAngle`, `axDistance`, `axOffset`, `resolve`, `intersect`; `convert(to, domainList?)` and `findFrame(template, domainList?)`, which give a FrameSet or `null`; `pickAxes(axes)`, which gives `{ frame, map }`; `copy`, `class`, `isA` and the attribute methods.
-The `specFrame` and `spec` of `Frame.flux` and `Frame.specFlux` may not be a DSBSpecFrame.
+The `specFrame` and `spec` of `Frame.flux` and `Frame.specFlux` may be a SpecFrame or a DSBSpecFrame.
 
 **Mapping.** `Mapping.unit`, `Mapping.shift`, `Mapping.zoom`, `Mapping.window`, `Mapping.matrix(nin, nout, elements)` (row by row, `nout` rows of `nin`), `Mapping.diagonal`, `Mapping.perm`, `Mapping.lut(lut, start, inc)`, `Mapping.series` and `Mapping.parallel`; `nin`, `nout`; `tran`, `tranPoint`, `rate(at, ax1, ax2)`, the derivative of output `ax1` with respect to input `ax2`; `mapSplit(inAxes)`, which gives `{ outAxes, map }` or `null`; `invert`, `simplify`, `copy`, `class`, `isA` and the attribute methods.
 
